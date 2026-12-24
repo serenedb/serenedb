@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 #include <array>
 #include <iresearch/common/identifier.hpp>
@@ -138,39 +137,6 @@ irs::containers::FlatHashSet<duckdb::PhysicalType> LeafTypes(
   return leaves;
 }
 
-std::string DefaultName(const Header& header, const TableDefinition& table,
-                        const Constraint& constraint) {
-  const auto columns = [&] {
-    return absl::StrJoin(constraint.columns, "_", [&](std::string* out, Oid c) {
-      out->append(connector::ColumnOf(table, c)->name);
-    });
-  };
-  switch (constraint.type) {
-    using enum Constraint::Type;
-    case NotNull:
-      return absl::StrCat(header.name, "_", columns(), "_not_null");
-    case Primary:
-      return absl::StrCat(header.name, "_pkey");
-    case Unique:
-      return absl::StrCat(header.name, "_", columns(), "_key");
-    case Foreign:
-      return absl::StrCat(header.name, "_", columns(), "_fkey");
-    case Check: {
-      const Column* only = nullptr;
-      for (const auto used : UsesOf(*constraint.check)) {
-        if (const auto* column = connector::ColumnOf(table, used)) {
-          if (only) {
-            return absl::StrCat(header.name, "_check");
-          }
-          only = column;
-        }
-      }
-      return only ? absl::StrCat(header.name, "_", only->name, "_check")
-                  : absl::StrCat(header.name, "_check");
-    }
-  }
-}
-
 template<typename Taken>
 std::string FirstFree(std::string_view stem, Taken&& taken) {
   std::string name{stem};
@@ -180,7 +146,7 @@ std::string FirstFree(std::string_view stem, Taken&& taken) {
   return name;
 }
 
-void RenameIn(StoredExpression& tree, Oid column, const std::string& name) {
+void RenameIn(StoredExpression& tree, Oid column, std::string_view name) {
   if (!tree || !Reads(*tree, column)) {
     return;
   }
@@ -319,7 +285,7 @@ void NameConstraints(const Change& change, const Header& header,
       continue;
     }
     constraint.name =
-      FirstFree(DefaultName(header, table, constraint),
+      FirstFree(DefaultConstraintName(header, table, constraint),
                 [&](std::string_view name) {
                   if (names.contains(name)) {
                     return true;

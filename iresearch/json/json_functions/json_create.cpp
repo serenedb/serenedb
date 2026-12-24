@@ -161,7 +161,7 @@ public:
 };
 
 static bool HasOwnJSONCast(const CastFunctionSet &casts, const LogicalType &type) {
-	return type.HasAlias() && casts.HasExactRegisteredCast(type, LogicalType::JSON());
+	return type.IsNamed() && casts.HasExactRegisteredCast(type, LogicalType::JSON());
 }
 
 static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &type) {
@@ -253,7 +253,7 @@ static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &
 static std::unique_ptr<FunctionData> JSONCreateBindParams(BindScalarFunctionInput &input, bool object) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
-	auto &casts = CastFunctionSet::Get(input.GetClientContext());
+	auto &casts = CastFunctionSet::Get();
 	auto &bound_arguments = bound_function.GetArguments();
 	bound_arguments.clear();
 	bound_arguments.reserve(arguments.size());
@@ -1480,8 +1480,8 @@ static std::unique_ptr<FunctionData> JSONCopyToJSONDeserialize(Deserializer &des
 	                                        has_timestamp_format, std::move(timestamp_format_string));
 }
 
-LogicalType JSONFunctions::GetJSONCopyPayloadType(ClientContext &context, const LogicalType &type) {
-	return GetJSONType(CastFunctionSet::Get(context), type);
+LogicalType JSONFunctions::GetJSONCopyPayloadType(const LogicalType &type) {
+	return GetJSONType(CastFunctionSet::Get(), type);
 }
 
 std::unique_ptr<FunctionData> JSONFunctions::BindJSONCopyFormats(ClientContext &context, const std::string &date_format,
@@ -1668,8 +1668,8 @@ void JSONFunctions::RegisterJSONCreateCastFunctions(BuiltinFunctions &loader) {
 			}
 		}();
 		// We prefer going to JSON over going to VARCHAR if a function can do either
-		const auto source_to_json_cost = std::max<int64_t>(
-		    CastFunctionSet::ImplicitCastCost(loader.GetDatabaseInstance(), source_type, LogicalType::VARCHAR) - 1, 0);
+		const auto source_to_json_cost =
+		    std::max<int64_t>(loader.Casts().ImplicitCastCost(source_type, LogicalType::VARCHAR) - 1, 0);
 		loader.AddCastFunction(source_type, LogicalType::JSON(), AnyToJSONCastBind, source_to_json_cost);
 	}
 }

@@ -7,18 +7,6 @@
 
 namespace duckdb {
 
-struct FMTPrintf {
-	static void OP(std::string &result, std::string_view format_str, const std::vector<FormatArgument> &format_args) {
-		StringFormat::Printf(result, format_str, format_args);
-	}
-};
-
-struct FMTFormat {
-	static void OP(std::string &result, std::string_view format_str, const std::vector<FormatArgument> &format_args) {
-		StringFormat::Format(result, format_str, format_args);
-	}
-};
-
 static std::unique_ptr<FunctionData> BindPrintfFunction(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -131,9 +119,8 @@ struct PrintfArgumentColumn {
 	UnifiedVectorFormat format;
 };
 
-template <class FORMAT_FUN>
 static void PrintfFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	if (SimplePrintf::TryExecute(args, result, std::is_same<FORMAT_FUN, FMTPrintf>::value)) {
+	if (SimplePrintf::TryExecute(args, result)) {
 		return;
 	}
 	idx_t count = args.size();
@@ -164,7 +151,7 @@ static void PrintfFunction(DataChunk &args, ExpressionState &state, Vector &resu
 
 		const auto &format_string = entry.GetValue();
 		const auto format_view = format_string.AsView();
-		FORMAT_FUN::OP(formatted, format_view, row_args);
+		StringFormat::Printf(formatted, format_view, row_args);
 		if (!irs::utf8_utils::IsValid(formatted.c_str(), formatted.size())) {
 			throw InvalidInputException("Invalid UTF8 produced by format string \"%s\" - note that %%c writes a "
 			                            "single byte, use chr(...) to write a Unicode code point",
@@ -175,19 +162,11 @@ static void PrintfFunction(DataChunk &args, ExpressionState &state, Vector &resu
 }
 
 ScalarFunction PrintfFun::GetFunction() {
-	ScalarFunction printf_fun({}, LogicalType::VARCHAR, PrintfFunction<FMTPrintf>, BindPrintfFunction);
+	ScalarFunction printf_fun({}, LogicalType::VARCHAR, PrintfFunction, BindPrintfFunction);
 	printf_fun.GetSignature().AddParameter("format", LogicalType::VARCHAR);
 	printf_fun.GetSignature().AddArgs("args", LogicalType::ANY);
 	printf_fun.SetFallible();
 	return printf_fun;
-}
-
-ScalarFunction FormatFun::GetFunction() {
-	ScalarFunction format_fun({}, LogicalType::VARCHAR, PrintfFunction<FMTFormat>, BindPrintfFunction);
-	format_fun.GetSignature().AddParameter("format", LogicalType::VARCHAR);
-	format_fun.GetSignature().AddArgs("args", LogicalType::ANY);
-	format_fun.SetFallible();
-	return format_fun;
 }
 
 } // namespace duckdb

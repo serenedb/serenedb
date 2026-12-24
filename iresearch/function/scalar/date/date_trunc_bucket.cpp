@@ -1044,8 +1044,7 @@ std::unique_ptr<BucketRewrite> TimeOfDayRewrite(ClientContext &context, ScalarFu
 		arguments.push_back(std::make_unique<BoundConstantExpression>(format));
 		FunctionBinder binder(context);
 		ErrorData error;
-		shell =
-		    binder.BindScalarFunction(Identifier(DEFAULT_SCHEMA), Identifier("strftime"), std::move(arguments), error);
+		shell = binder.BindScalarFunction("strftime", std::move(arguments), error);
 	}
 	if (!shell) {
 		return nullptr;

@@ -104,6 +104,8 @@ inline std::chrono::steady_clock::duration gHttpKeepAliveTimeout =
 inline std::chrono::steady_clock::duration gHttpBodyTimeout =
   std::chrono::seconds{30};
 
+inline constexpr std::chrono::seconds kTerminateTimeout{1};
+
 template<typename Session>
 class StreamTransport : public TransportBase {
   struct IoUnpin {
@@ -191,10 +193,7 @@ class StreamTransport : public TransportBase {
                     _stream.Cancel();
                     _timer.cancel();
                   });
-    _task->RequestRun();
-    if (auto* reader = _reader.load(std::memory_order_acquire)) {
-      reader->RequestRun();
-    }
+    Wake();
     if (_cancel_token) {
       _cancel_token->Cancel();
     }
@@ -220,9 +219,34 @@ class StreamTransport : public TransportBase {
     }};
   }
 
+  void Wake() {
+    _task->RequestRun();
+    if (auto* reader = _reader.load(std::memory_order_acquire)) {
+      reader->RequestRun();
+    }
+  }
+
+  void TerminateSoon() {
+    if (SendBroken()) {
+      return;
+    }
+    const auto pin = Pin();
+    if (SendBroken() || _terminated.exchange(true, std::memory_order_acq_rel)) {
+      return;
+    }
+    SetDeadline(Clock::now() + kTerminateTimeout);
+    Wake();
+  }
+
   bool SendBroken() const noexcept {
     return _stopping.load(std::memory_order_acquire);
   }
+
+  bool Terminated() const noexcept {
+    return _terminated.load(std::memory_order_acquire);
+  }
+
+  bool Ending() const noexcept { return SendBroken() || Terminated(); }
 
   bool HasUnsentBytes() const noexcept {
     return _send.TotalCommitted() !=
@@ -308,7 +332,7 @@ class StreamTransport : public TransportBase {
       if (_recv.ReadableEnd() != seen) {
         co_return true;
       }
-      if (_read_failed.load(std::memory_order_acquire) || SendBroken()) {
+      if (_read_failed.load(std::memory_order_acquire) || Ending()) {
         co_return false;
       }
       if (CanReadNow()) {
@@ -569,6 +593,7 @@ class StreamTransport : public TransportBase {
     [this](message::SequenceView view) { OnSendViewReady(view); }};
   std::atomic<size_t> _send_written{0};
   std::atomic<bool> _stopping{false};
+  std::atomic<bool> _terminated{false};
   const std::shared_ptr<CpuResumer> _task;
   SendGate _send_gate{_send_written, *_task};
   CancelRegistry* _cancel = nullptr;

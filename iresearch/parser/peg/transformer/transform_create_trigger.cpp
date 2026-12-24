@@ -1,150 +1,170 @@
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/parsed_data/create_trigger_info.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
-#include "iresearch/parser/statement/delete_statement.hpp"
-#include "iresearch/parser/statement/merge_into_statement.hpp"
-#include "iresearch/parser/query_node/insert_query_node.hpp"
-#include "iresearch/parser/query_node/update_query_node.hpp"
+#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/query_node/delete_query_node.hpp"
+#include "iresearch/parser/query_node/insert_query_node.hpp"
 #include "iresearch/parser/query_node/merge_query_node.hpp"
-#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/parser/query_node/update_query_node.hpp"
+#include "iresearch/parser/statement/delete_statement.hpp"
+#include "iresearch/parser/statement/insert_statement.hpp"
+#include "iresearch/parser/statement/merge_into_statement.hpp"
+#include "iresearch/parser/statement/update_statement.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-static std::unique_ptr<QueryNode> ExtractQueryNode(std::unique_ptr<SQLStatement> stmt) {
-	switch (stmt->type) {
-	case StatementType::INSERT_STATEMENT:
-		return irs::utils::downCast<QueryNode>(std::move(stmt->Cast<InsertStatement>().node));
-	case StatementType::UPDATE_STATEMENT:
-		return irs::utils::downCast<QueryNode>(std::move(stmt->Cast<UpdateStatement>().node));
-	case StatementType::DELETE_STATEMENT:
-		return irs::utils::downCast<QueryNode>(std::move(stmt->Cast<DeleteStatement>().node));
-	case StatementType::MERGE_INTO_STATEMENT:
-		return irs::utils::downCast<QueryNode>(std::move(stmt->Cast<MergeIntoStatement>().node));
-	default:
-		throw ParserException("Trigger body must be an INSERT, UPDATE, or DELETE statement");
-	}
+std::unique_ptr<QueryNode> BodyOf(SQLStatement& statement) {
+  switch (statement.type) {
+    case StatementType::INSERT_STATEMENT:
+      return std::move(statement.Cast<InsertStatement>().node);
+    case StatementType::UPDATE_STATEMENT:
+      return std::move(statement.Cast<UpdateStatement>().node);
+    case StatementType::DELETE_STATEMENT:
+      return std::move(statement.Cast<DeleteStatement>().node);
+    default:
+      return std::move(statement.Cast<MergeIntoStatement>().node);
+  }
 }
 
-std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateTriggerStmt(
-    PEGTransformer &transformer, const std::optional<bool> &if_not_exists, const Identifier &trigger_name,
-    const TriggerTiming &trigger_timing, const TriggerEventInfo &trigger_event,
-    std::unique_ptr<BaseTableRef> base_table_name, const std::optional<TriggerTableReferencingInfo> &referencing_clause,
-    const std::optional<TriggerForEach> &for_each_clause, std::unique_ptr<SQLStatement> trigger_body) {
-	auto result = std::make_unique<CreateStatement>();
-	auto info = std::make_unique<CreateTriggerInfo>();
-	info->on_conflict = if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
-	info->SetTriggerName(trigger_name);
-	info->timing = trigger_timing;
-	info->event_type = trigger_event.event_type;
-	info->columns = trigger_event.columns;
-	info->base_table = std::move(base_table_name);
-	if (referencing_clause) {
-		info->referencing_new_table = referencing_clause->new_table;
-		info->referencing_old_table = referencing_clause->old_table;
-	}
-	if (for_each_clause) {
-		info->for_each = *for_each_clause;
-	}
-	info->trigger_action = ExtractQueryNode(std::move(trigger_body));
-	result->info = std::move(info);
-	return result;
+void Take(Identifier& table, const Identifier& given, std::string_view what) {
+  if (given.empty()) {
+    return;
+  }
+  if (!table.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+                    ERR_MSG(what, " TABLE cannot be specified multiple times "
+                                  "in REFERENCING clause"));
+  }
+  table = given;
 }
 
-Identifier PEGTransformerFactory::TransformTriggerName(PEGTransformer &transformer, const Identifier &identifier) {
-	return identifier;
+}  // namespace
+
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTriggerStmt(
+  PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
+  const Identifier& name, const TriggerTiming& timing,
+  const TriggerEventClause& event, std::unique_ptr<BaseTableRef> table,
+  const std::optional<TransitionTables>& transition_tables,
+  const std::optional<TriggerForEach>& for_each,
+  std::unique_ptr<SQLStatement> body) {
+  auto info = std::make_unique<CreateTriggerInfo>();
+  info->name = name;
+  if (if_not_exists) {
+    info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
+  }
+  info->table = table->GetQualifiedName();
+  info->timing = timing;
+  info->event = event.event;
+  info->columns = event.columns;
+  if (transition_tables) {
+    info->new_table = transition_tables->new_table;
+    info->old_table = transition_tables->old_table;
+  }
+  info->for_each = for_each.value_or(TriggerForEach::STATEMENT);
+  info->body = BodyOf(*body);
+  return info;
 }
 
-TriggerTiming PEGTransformerFactory::TransformTriggerBefore(PEGTransformer &transformer) {
-	return TriggerTiming::BEFORE;
+Identifier PEGTransformerFactory::TransformTriggerName(
+  PEGTransformer& transformer, const Identifier& name) {
+  return name;
 }
 
-TriggerTiming PEGTransformerFactory::TransformTriggerAfter(PEGTransformer &transformer) {
-	return TriggerTiming::AFTER;
+TriggerTiming PEGTransformerFactory::TransformTriggerBefore(
+  PEGTransformer& transformer) {
+  return TriggerTiming::BEFORE;
 }
 
-TriggerTiming PEGTransformerFactory::TransformTriggerInsteadOf(PEGTransformer &transformer) {
-	return TriggerTiming::INSTEAD_OF;
+TriggerTiming PEGTransformerFactory::TransformTriggerAfter(
+  PEGTransformer& transformer) {
+  return TriggerTiming::AFTER;
 }
 
-TriggerEventInfo PEGTransformerFactory::TransformTriggerEventInsert(PEGTransformer &transformer) {
-	TriggerEventInfo result;
-	result.event_type = TriggerEventType::INSERT_EVENT;
-	return result;
+TriggerTiming PEGTransformerFactory::TransformTriggerInsteadOf(
+  PEGTransformer& transformer) {
+  return TriggerTiming::INSTEAD_OF;
 }
 
-TriggerEventInfo PEGTransformerFactory::TransformTriggerEventDelete(PEGTransformer &transformer) {
-	TriggerEventInfo result;
-	result.event_type = TriggerEventType::DELETE_EVENT;
-	return result;
+TriggerEventClause PEGTransformerFactory::TransformTriggerEventInsert(
+  PEGTransformer& transformer) {
+  return {.event = TriggerEventType::INSERT_EVENT};
 }
 
-TriggerEventInfo PEGTransformerFactory::TransformTriggerEventUpdate(PEGTransformer &transformer) {
-	TriggerEventInfo result;
-	result.event_type = TriggerEventType::UPDATE_EVENT;
-	return result;
+TriggerEventClause PEGTransformerFactory::TransformTriggerEventDelete(
+  PEGTransformer& transformer) {
+  return {.event = TriggerEventType::DELETE_EVENT};
 }
 
-TriggerEventInfo PEGTransformerFactory::TransformTriggerEventUpdateOf(PEGTransformer &transformer,
-                                                                      const std::vector<std::string> &trigger_column_list) {
-	TriggerEventInfo result;
-	result.event_type = TriggerEventType::UPDATE_EVENT;
-	result.columns = StringsToIdentifiers(trigger_column_list);
-	return result;
+TriggerEventClause PEGTransformerFactory::TransformTriggerEventUpdate(
+  PEGTransformer& transformer) {
+  return {.event = TriggerEventType::UPDATE_EVENT};
 }
 
-std::vector<std::string> PEGTransformerFactory::TransformTriggerColumnList(PEGTransformer &transformer,
-                                                                 const std::vector<Identifier> &col_id) {
-	return IdentifiersToStrings(col_id);
+TriggerEventClause PEGTransformerFactory::TransformTriggerEventUpdateOf(
+  PEGTransformer& transformer, const std::vector<std::string>& columns) {
+  return {.event = TriggerEventType::UPDATE_EVENT,
+          .columns = StringsToIdentifiers(columns)};
 }
 
-TriggerTableReferencingInfo PEGTransformerFactory::TransformReferencingNewTableAs(PEGTransformer &transformer,
-                                                                                  const Identifier &col_id) {
-	TriggerTableReferencingInfo info;
-	info.new_table = Identifier(col_id);
-	return info;
+std::vector<std::string> PEGTransformerFactory::TransformTriggerColumnList(
+  PEGTransformer& transformer, const std::vector<Identifier>& columns) {
+  return IdentifiersToStrings(columns);
 }
 
-TriggerTableReferencingInfo PEGTransformerFactory::TransformReferencingOldTableAs(PEGTransformer &transformer,
-                                                                                  const Identifier &col_id) {
-	TriggerTableReferencingInfo info;
-	info.old_table = Identifier(col_id);
-	return info;
+TransitionTables PEGTransformerFactory::TransformReferencingNewTableAs(
+  PEGTransformer& transformer, const Identifier& name) {
+  return {.new_table = name};
 }
 
-TriggerTableReferencingInfo
-PEGTransformerFactory::TransformReferencingClause(PEGTransformer &transformer,
-                                                  const TriggerTableReferencingInfo &referencing_item,
-                                                  const std::optional<TriggerTableReferencingInfo> &referencing_item_1) {
-	auto result = referencing_item;
-	if (!referencing_item_1) {
-		return result;
-	}
-	if (!referencing_item_1->new_table.empty()) {
-		if (!result.new_table.empty()) {
-			throw ParserException("NEW TABLE cannot be specified multiple times in REFERENCING clause");
-		}
-		result.new_table = referencing_item_1->new_table;
-	}
-	if (!referencing_item_1->old_table.empty()) {
-		if (!result.old_table.empty()) {
-			throw ParserException("OLD TABLE cannot be specified multiple times in REFERENCING clause");
-		}
-		result.old_table = referencing_item_1->old_table;
-	}
-	if (!result.new_table.empty() && !result.old_table.empty() && result.new_table == result.old_table) {
-		throw ParserException("REFERENCING aliases must be distinct");
-	}
-	return result;
+TransitionTables PEGTransformerFactory::TransformReferencingOldTableAs(
+  PEGTransformer& transformer, const Identifier& name) {
+  return {.old_table = name};
 }
 
-TriggerForEach PEGTransformerFactory::TransformForEachRow(PEGTransformer &transformer) {
-	return TriggerForEach::ROW;
+TransitionTables PEGTransformerFactory::TransformReferencingClause(
+  PEGTransformer& transformer, const TransitionTables& first,
+  const std::optional<TransitionTables>& second) {
+  auto tables = first;
+  if (second) {
+    Take(tables.new_table, second->new_table, "NEW");
+    Take(tables.old_table, second->old_table, "OLD");
+    if (tables.new_table == tables.old_table) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+                      ERR_MSG("REFERENCING aliases must be distinct"));
+    }
+  }
+  return tables;
 }
 
-TriggerForEach PEGTransformerFactory::TransformForEachStatement(PEGTransformer &transformer) {
-	return TriggerForEach::STATEMENT;
+TriggerForEach PEGTransformerFactory::TransformForEachRow(
+  PEGTransformer& transformer) {
+  return TriggerForEach::ROW;
 }
 
-} // namespace duckdb
+TriggerForEach PEGTransformerFactory::TransformForEachStatement(
+  PEGTransformer& transformer) {
+  return TriggerForEach::STATEMENT;
+}
+
+}  // namespace duckdb

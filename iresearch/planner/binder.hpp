@@ -55,6 +55,7 @@
 #include "iresearch/common/enums/trigger_type.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/index_vector.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/common/table_column.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
@@ -113,8 +114,6 @@ struct PivotColumnEntry;
 struct PragmaInfo;
 struct UnpivotEntry;
 enum class CopyToType : uint8_t;
-template<class T, class INDEX_TYPE>
-class IndexVector;
 
 enum class BindingMode : uint8_t {
   STANDARD_BINDING,
@@ -245,7 +244,7 @@ enum class MacroFunctionKind : uint8_t {
 
 struct MacroFunctionLookup {
   MacroFunctionKind kind = MacroFunctionKind::OTHER;
-  std::vector<sdb::catalog::ObjectPtr> overloads;
+  sdb::catalog::Functions overloads;
 };
 
 struct BodyScope {
@@ -253,17 +252,21 @@ struct BodyScope {
 
   sdb::catalog::Lookup lookup;
   std::shared_ptr<const sdb::catalog::RunScope> run;
-  const sdb::catalog::Object* body = nullptr;
+  std::shared_ptr<const sdb::catalog::InstanceDirectory> directory;
   sdb::catalog::SecretsOf secrets = sdb::catalog::SecretsOf::Session;
   bool unchecked = false;
   bool restricted = false;
   bool trigger_body = false;
-  bool any_overload = false;
   qualified_name_map_t<MacroFunctionLookup> functions;
   irs::containers::NodeHashMap<const sdb::catalog::Definition*, MacroBodyUse>
     uses;
   irs::containers::NodeHashMap<sdb::catalog::Oid, Value> constants;
   irs::containers::FlatHashMap<sdb::catalog::Oid, BodyScope*> bodies;
+};
+
+struct ViewOutput {
+  std::vector<Identifier> names;
+  std::vector<sdb::catalog::Oid> oids;
 };
 
 struct NamedText {
@@ -307,9 +310,11 @@ struct GlobalBinderState {
   irs::containers::FlatHashSet<sdb::catalog::Oid> trigger_expanded_tables;
   reference_map_t<QueryNode, std::vector<Identifier>> trigger_bases;
   const sdb::catalog::Object* created_trigger = nullptr;
+  std::deque<sdb::catalog::CatalogView> views;
   std::deque<BodyScope> scopes;
   optional_ptr<DefinitionRecorder> recorder;
   std::vector<NamedText> named_texts;
+  bool tracks_sources = false;
 };
 
 class Binder : public std::enable_shared_from_this<Binder> {
@@ -350,15 +355,22 @@ class Binder : public std::enable_shared_from_this<Binder> {
 
   BodyScope& NewScope(sdb::catalog::Lookup lookup);
   BodyScope& ScopeAs(const sdb::catalog::RoleAccess& role);
-  BodyScope& ScopeOf(const sdb::catalog::Object& body);
+  BodyScope& ScopeOf(const sdb::catalog::Object& function);
+  BodyScope& ScopeOf(const sdb::catalog::Object& body, sdb::catalog::Oid place,
+                     const sdb::catalog::Acting& acting);
+  const sdb::catalog::RoleAccess& OwnerOf(const sdb::catalog::Object& object);
   void Enter(BodyScope& body) { scope = &body; }
+  void EnterTrigger(const sdb::catalog::Object& trigger);
 
   optional_ptr<DefinitionRecorder> GetRecorder() const {
     return global_binder_state->recorder;
   }
-  bool TracksSources() const {
-    return scope->body != nullptr || global_binder_state->recorder;
+  void Record(DefinitionRecorder& recorder) {
+    global_binder_state->recorder = recorder;
+    global_binder_state->tracks_sources = true;
   }
+  void TrackSources() { global_binder_state->tracks_sources = true; }
+  bool TracksSources() const { return global_binder_state->tracks_sources; }
 
   void Execute(const sdb::catalog::Object& function);
   RelationChecks NewRelationChecks();
@@ -372,30 +384,37 @@ class Binder : public std::enable_shared_from_this<Binder> {
                       std::span<const uint32_t> columns);
   void RequireIndexCalls(const WriteTarget& target,
                          optional_ptr<const std::vector<PhysicalIndex>> changed);
-  void CheckColumnRead(Binding& binding, const ColumnRefExpression& column);
+  void CheckColumnRead(const Binding& binding, column_t column,
+                       const ColumnRefExpression& written);
+  void NoteRead(const Binding& binding, column_t column);
+  void NoteRead(const Binding& binding, column_t column,
+                const ColumnRefExpression& written, uint32_t part);
+  void NotePositions(const Binding& binding, idx_t count);
+  void NotePositions(std::span<const ColumnSource> sources, idx_t count);
   void NoteStar(const Binding& binding);
-  void AdoptPrivilegeChecks(Binder& other);
+  SortOrder ResolveOrder(const OrderByNode& order) const;
   void CheckPrivileges();
 
   sdb::catalog::Relation GetRelation(const QualifiedName& name,
                                      const Reference& reference,
+                                     const SeenRelation& seen,
                                      QueryLocation location,
                                      const BoundAtClause* at = nullptr);
   FoundFunctions FindFunctions(const QualifiedName& name,
                                const Reference& reference,
                                const sdb::catalog::ArgumentNames& arguments,
                                QueryLocation location);
-  sdb::catalog::ObjectPtr GetObject(sdb::catalog::NameSet set,
-                                    const QualifiedName& name,
-                                    const Reference& reference,
-                                    QueryLocation location);
+  const sdb::catalog::Object& GetObject(sdb::catalog::NameSet set,
+                                        const QualifiedName& name,
+                                        const Reference& reference,
+                                        QueryLocation location);
 
-  sdb::catalog::ObjectPtr FindNamed(sdb::catalog::NameSet set,
-                                    std::string_view text,
-                                    sdb::catalog::AclMode use);
-  sdb::catalog::ObjectPtr GetNamed(sdb::catalog::NameSet set,
-                                   std::string_view text,
-                                   sdb::catalog::AclMode use);
+  const sdb::catalog::Object* FindNamed(sdb::catalog::NameSet set,
+                                        std::string_view text,
+                                        sdb::catalog::AclMode use);
+  const sdb::catalog::Object& GetNamed(sdb::catalog::NameSet set,
+                                       std::string_view text,
+                                       sdb::catalog::AclMode use);
   sdb::catalog::Relation GetNamedRelation(std::string_view text,
                                           sdb::catalog::AclMode use);
   LogicalType GetNamedType(std::string_view text);
@@ -427,7 +446,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
   StatementProperties& GetStatementProperties() const {
     return global_binder_state->prop;
   }
-  void AdoptStatementProperties(Binder& other);
   void SetAlwaysRequireRebind() {
     global_binder_state->prop.always_require_rebind = true;
   }
@@ -463,10 +481,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     std::unique_ptr<ParsedExpression>& expr,
     std::unique_ptr<ParsedExpression>& replacement);
   static std::string ReplaceColumnsAlias(std::string_view alias,
-                                         const std::string& column_name,
+                                         std::string_view column_name,
                                          optional_ptr<duckdb_re2::RE2> regex);
-  std::unique_ptr<ParsedExpression> GetSQLValueFunction(
-    const Identifier& column_name);
   std::unique_ptr<LogicalOperator> UnionOperators(
     std::vector<std::unique_ptr<LogicalOperator>> nodes, idx_t column_count = 1,
     TableIndex table_index = TableIndex());
@@ -508,20 +524,28 @@ class Binder : public std::enable_shared_from_this<Binder> {
 
  private:
   struct CTEChain {
-    explicit CTEChain(Binder& root) : root(root) {}
+    struct Link {
+      idx_t position;
+      std::reference_wrapper<CTEBinding> binding;
+    };
+
+    explicit CTEChain(Binder& root) : root{root} {}
 
     std::reference_wrapper<Binder> root;
-    absl::flat_hash_map<
-      Identifier,
-      absl::InlinedVector<std::pair<idx_t, std::reference_wrapper<CTEBinding>>,
-                          1>,
-      IdentifierHashFunction, IdentifierEquality>
+    absl::flat_hash_map<Identifier, absl::InlinedVector<Link, 1>,
+                        IdentifierHashFunction, IdentifierEquality>
       bindings;
   };
 
   Binder(ClientContext& context, std::shared_ptr<Binder> parent,
          BinderType binder_type);
-  Binder(ClientContext& context, const sdb::catalog::CatalogView& view);
+
+  sdb::catalog::PrivilegeCheck CheckRight(const sdb::catalog::RoleAccess& role,
+                                          const sdb::catalog::Object& object,
+                                          sdb::catalog::AclMode use);
+  sdb::catalog::PrivilegeCheck CheckRight(
+    const sdb::catalog::RoleAccess& role, const sdb::catalog::Object& relation,
+    std::span<const sdb::catalog::Oid> columns, sdb::catalog::AclMode use);
 
   void AddBoundView(const sdb::catalog::Object& view);
 
@@ -578,7 +602,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
                           bool continues_chain);
   BoundStatement FinishCTE(BoundCTEData& bound_cte, BoundStatement child_data);
 
-  std::vector<sdb::catalog::ObjectPtr> FiringTriggers(
+  std::vector<const sdb::catalog::Object*> FiringTriggers(
     const sdb::catalog::Relation& table, TriggerTiming timing,
     TriggerEventType event_type, TriggerForEach for_each);
   std::unique_ptr<BoundStatement> TryExpandTriggers(QueryNode& node,
@@ -586,8 +610,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                                     TriggerEventType event_type);
   BoundStatement ExpandTriggers(
     QueryNode& node, const WriteTarget& target,
-    std::span<const sdb::catalog::ObjectPtr> before_triggers,
-    std::span<const sdb::catalog::ObjectPtr> after_triggers);
+    std::span<const sdb::catalog::Object* const> before_triggers,
+    std::span<const sdb::catalog::Object* const> after_triggers);
   std::unique_ptr<BoundStatement> TryExpandRowTriggers(
     QueryNode& node,
     std::vector<std::unique_ptr<ParsedExpression>>& returning_list,
@@ -596,7 +620,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     QueryNode& node,
     std::vector<std::unique_ptr<ParsedExpression>>& returning_list,
     const WriteTarget& target,
-    std::span<const sdb::catalog::ObjectPtr> triggers,
+    std::span<const sdb::catalog::Object* const> triggers,
     TriggerEventType event_type);
   BoundStatement BindTriggerChain(QueryNode& chain, QueryNode& base,
                                   std::vector<Identifier> old_capture_names);
@@ -633,8 +657,23 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement Bind(
     BaseTableRef& ref, TableRefUse use = TableRefUse::READ,
     sdb::catalog::AclMode target = sdb::catalog::AclMode::NoRights);
+  BoundStatement BindReference(BaseTableRef& ref, CTEBinding& cte);
+  BoundStatement BindTable(BaseTableRef& ref, sdb::catalog::Relation relation,
+                           TableRefUse use, sdb::catalog::AclMode target,
+                           const BoundAtClause* at);
   BoundStatement BindView(BaseTableRef& ref, sdb::catalog::Relation relation,
-                          RelationChecks checks);
+                          TableRefUse use, sdb::catalog::AclMode target,
+                          const BoundAtClause* at);
+  BoundStatement BindBody(const sdb::catalog::Object& view, BodyScope& body,
+                          const BoundAtClause* at);
+  ViewOutput OutputOf(const sdb::catalog::Object& view,
+                      const BoundStatement& body) const;
+  SeenRelation FullNameOf(const sdb::catalog::Relation& relation) const;
+  void RecordRelation(
+    uint32_t node, const sdb::catalog::Relation& relation, SeenRelation name,
+    std::span<const sdb::connector::RelationColumn> columns);
+  void EnterDirectory(
+    std::shared_ptr<const sdb::catalog::InstanceDirectory> directory);
   BoundStatement Bind(FileRef& ref);
   BoundStatement Bind(BoundRefWrapper& ref);
   BoundStatement Bind(JoinRef& ref);
@@ -659,19 +698,18 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void ExtractUnpivotColumnName(ParsedExpression& expr,
                                 std::vector<Identifier>& result);
 
-  BoundStatement BindDescribeQuery(ShowRef& ref);
-  BoundStatement BindShow(ShowRef& ref);
-  BoundStatement BindShowSetting(const Identifier& setting_name);
+  BoundStatement BindDescribe(ShowRef& ref);
   BoundStatement BindSummarize(ShowRef& ref);
 
   std::unique_ptr<BoundAtClause> BindAtClause(optional_ptr<AtClause> at_clause);
 
   std::unique_ptr<QueryNode> BindTableMacro(
     FunctionExpression& function,
-    std::span<const sdb::catalog::ObjectPtr> overloads,
+    std::span<const sdb::catalog::Object* const> overloads,
     const sdb::catalog::Object*& definition, BodyScope*& body, bool& lifted);
-  BoundStatement BindRoutine(TableFunctionRef& ref,
-                             std::span<const sdb::catalog::ObjectPtr> overloads);
+  BoundStatement BindRoutine(
+    TableFunctionRef& ref,
+    std::span<const sdb::catalog::Object* const> overloads);
   bool BindTableFunctionParameters(
     const sdb::catalog::Object& table_function,
     std::vector<std::unique_ptr<ParsedExpression>>& expressions,
@@ -704,15 +742,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     OrderBinder& order_binder, std::unique_ptr<ParsedExpression> expr);
   void MoveCorrelatedExpressions(Binder& other);
 
-  QualifiedName FindBinding(const Identifier& using_column,
-                            std::string_view join_side);
-  bool TryFindBinding(const Identifier& using_column,
-                      std::string_view join_side, QualifiedName& result);
   void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set);
-  QualifiedName RetrieveUsingBinding(Binder& current_binder,
-                                     optional_ptr<UsingColumnSet> current_set,
-                                     const Identifier& column_name,
-                                     std::string_view join_side);
 
   void ExpandStarExpressions(
     std::vector<std::unique_ptr<ParsedExpression>>& select_list,
@@ -725,10 +755,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
   StarExpressionType FindStarExpression(std::unique_ptr<ParsedExpression>& expr,
                                         StarExpression** star, bool is_root,
                                         bool in_columns);
-  void ReplaceUnpackedStarExpression(
-    std::unique_ptr<ParsedExpression>& expr,
-    std::vector<std::unique_ptr<ParsedExpression>>& replacements,
-    StarExpression& star, optional_ptr<duckdb_re2::RE2> regex);
+  void ReplaceUnpackedStarExpression(std::unique_ptr<ParsedExpression>& expr,
+                                     std::vector<StarColumn>& replacements,
+                                     StarExpression& star,
+                                     optional_ptr<duckdb_re2::RE2> regex);
   void BindWhereStarExpression(std::unique_ptr<ParsedExpression>& expr);
   void NormalizeFilterStarExpression(ParsedExpression& expr);
   void NormalizeFilterStarExpressions(SelectNode& statement);
@@ -812,12 +842,14 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::shared_ptr<GlobalBinderState> global_binder_state;
   BodyScope* scope;
   std::vector<std::reference_wrapper<ExpressionBinder>> active_binders;
+  idx_t from_level = 0;
   bool is_outside_flattened = true;
   bool inside_subquery = false;
   bool allow_procedure_call = false;
   bool cte_barrier = false;
   bool binds_function_body = false;
   const sdb::catalog::Object* bound_view = nullptr;
+  const BoundAtClause* at_clause = nullptr;
   idx_t unnamed_subquery_index = 1;
   std::shared_ptr<CTEChain> cte_chain;
   idx_t cte_chain_position = 0;

@@ -111,7 +111,7 @@ SereneDBSearchDelete::GetGlobalSinkState(duckdb::ClientContext& context) const {
   auto& writes = context.Transaction().Writes();
   auto state = std::make_unique<SearchDeleteGlobalState>();
   state->store = std::static_pointer_cast<search::Store>(table.running);
-  writes.RegisterWriter(state->store, table);
+  writes.RegisterWriter(state->store, table, false);
   if (_row_id_handling != duckdb::RowIdHandling::ASSUME_UNIQUE) {
     state->deleted_rows.emplace(
       writes.PinnedVersion(context, *state->store).Segments());

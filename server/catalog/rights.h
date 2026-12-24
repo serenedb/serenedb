@@ -47,7 +47,6 @@ enum class StatementRule : uint8_t {
   CreateDatabase,
   AlterDatabaseOwner,
   CreateSubscription,
-  CreateServer,
   CreateRole,
   CreateSuperuserRole,
   CreateCreateDbRole,

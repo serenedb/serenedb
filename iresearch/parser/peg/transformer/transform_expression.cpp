@@ -21,7 +21,11 @@
 #include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/static_strings.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/strings/ascii.h>
@@ -46,7 +50,7 @@ enum class ParserRewriteCallForm : uint8_t { PLAIN, METHOD_CHAIN };
 //! Names that the parser rewrites into a syntax node instead of a catalog function call.
 //! Every path that can name a function must go through this, or the paths disagree.
 //! Returns nullptr when the name is an ordinary function.
-static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(const std::string &lowercase_name,
+static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(std::string_view lowercase_name,
                                                                    std::vector<FunctionArgument> &function_children,
                                                                    ParserRewriteCallForm call_form) {
 	auto reject_named_arguments = [&function_children](const char *context) {
@@ -141,27 +145,8 @@ PEGTransformerFactory::TransformExpressionStatement(PEGTransformer &transformer,
 	}
 
 	if (any_column_ref) {
-		// Single COLUMN_REF: treat as table scan
-		auto &col_expr = expressions[0]->Cast<ColumnRefExpression>();
-		if (col_expr.IsQualified()) {
-			if (col_expr.ColumnNames().size() >= 4) {
-				throw ParserException(
-				    "Too many qualifiers encountered. Expected \"catalog.schema.table\" or \"schema.table\"");
-			}
-			if (col_expr.ColumnNames().size() == 3) {
-				auto table_description = TableDescription(
-				    QualifiedName(col_expr.ColumnNames()[0], col_expr.ColumnNames()[1], col_expr.ColumnNames()[2]));
-				select_node->from_table = std::make_unique<BaseTableRef>(table_description);
-			} else if (col_expr.ColumnNames().size() == 2) {
-				auto table_description =
-				    TableDescription(QualifiedName({col_expr.ColumnNames()[0]}, col_expr.ColumnNames()[1]));
-				select_node->from_table = std::make_unique<BaseTableRef>(table_description);
-			}
-		} else {
-			auto base_table = std::make_unique<BaseTableRef>();
-			base_table->SetTable(col_expr.GetColumnName());
-			select_node->from_table = std::move(base_table);
-		}
+		select_node->from_table = std::make_unique<BaseTableRef>(
+		    QualifiedName::FromParts(expressions[0]->Cast<ColumnRefExpression>().ColumnNames()));
 		select_node->select_list.push_back(std::make_unique<StarExpression>());
 	} else {
 		for (auto &expr : expressions) {
@@ -205,14 +190,14 @@ PEGTransformerFactory::TransformBaseExpression(PEGTransformer &transformer,
 			auto function_expr = irs::utils::downCast<FunctionExpression>(std::move(indirection_expr));
 			function_expr->GetArgumentsMutable().insert(function_expr->GetArgumentsMutable().begin(), std::move(expr));
 			// A method-chained call names a function too, so it takes the same rewrites.
-			auto lowercase_name = absl::AsciiStrToLower(function_expr->FunctionName().GetIdentifierName());
+			const std::string name = function_expr->FunctionName().GetIdentifierName();
 			const bool distinct = function_expr->Distinct();
 			const bool has_order_by = function_expr->OrderBy() && !function_expr->OrderBy()->orders.empty();
-			if (auto rewritten = TransformParserFunctionRewrite(lowercase_name, function_expr->GetArgumentsMutable(),
+			if (auto rewritten = TransformParserFunctionRewrite(name, function_expr->GetArgumentsMutable(),
 			                                                    ParserRewriteCallForm::METHOD_CHAIN)) {
 				// The method grammar accepts DISTINCT and ORDER BY for every call, but a rewrite yields a
 				// syntax node with nowhere to put them. Reject rather than drop them silently.
-				auto upper_name = absl::AsciiStrToUpper(lowercase_name);
+				auto upper_name = absl::AsciiStrToUpper(name);
 				if (distinct) {
 					throw ParserException("DISTINCT is not supported in %s expressions", upper_name);
 				}
@@ -249,6 +234,11 @@ PEGTransformerFactory::TransformBaseExpression(PEGTransformer &transformer,
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformColumnReference(PEGTransformer &transformer,
                                                                              std::unique_ptr<ColumnRefExpression> child) {
 	return std::move(child);
+}
+
+std::unique_ptr<ColumnRefExpression> PEGTransformerFactory::TransformNestedColumnName(
+    PEGTransformer &transformer, const std::optional<std::vector<Identifier>> &identifier_dot, const Identifier &column_name) {
+	return std::make_unique<ColumnRefExpression>(TransformColumnPath(transformer, identifier_dot, column_name));
 }
 
 std::unique_ptr<ColumnRefExpression> PEGTransformerFactory::TransformNestedSchemaTableColumnName(
@@ -298,7 +288,10 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
     MethodArguments function_expression_arguments, std::optional<std::vector<OrderByNode>> within_group_clause,
     std::optional<std::unique_ptr<ParsedExpression>> filter_clause, const bool &has_result,
     std::optional<std::unique_ptr<WindowExpression>> over_clause) {
-	const auto &qualified_function = function_identifier;
+	auto function = function_identifier;
+	auto &name = function.name;
+	const bool builtin = !function.temporary && function.place.empty() &&
+	                     (function.schema.empty() || function.schema == irs::StaticStrings::kPgCatalogSchema);
 	bool export_clause = has_result;
 	auto distinct = function_expression_arguments.distinct;
 	auto function_children = std::move(function_expression_arguments.arguments);
@@ -314,7 +307,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
 		// COUNT(*) gets converted into COUNT()
 		function_children.clear();
 	}
-	auto lowercase_name = absl::AsciiStrToLower(qualified_function.Name().GetIdentifierName());
 
 	if (over_clause) {
 		if (transformer.in_window_definition) {
@@ -322,8 +314,8 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
 		}
 		//	We map first/last OVER() to first_value/last_value.
 		//	Not sure the semantics match, but we are stuck with it.
-		if (lowercase_name == "first" || lowercase_name == "last") {
-			lowercase_name += "_value";
+		if (builtin && (name == "first" || name == "last")) {
+			name = Identifier {absl::StrCat(name.GetIdentifierName(), "_value")};
 		}
 
 		if (export_clause) {
@@ -332,8 +324,7 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
 
 		transformer.in_window_definition = true;
 		auto expr = std::move(*over_clause);
-		expr->SetQualifiedName(qualified_function.WithName(Identifier()));
-		expr->SetFunctionName(lowercase_name);
+		expr->SetQualifiedName(std::move(function));
 
 		for (auto &arg : function_children) {
 			expr->GetArgumentsMutable().push_back(std::move(arg));
@@ -347,15 +338,16 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
 		transformer.in_window_definition = false;
 		return std::move(expr);
 	}
-	if (lowercase_name == "count" && function_children.empty()) {
-		lowercase_name = "count_star";
+	if (builtin) {
+		if (name == "count" && function_children.empty()) {
+			name = Identifier {"count_star"};
+		}
+		if (auto rewritten = TransformParserFunctionRewrite(name.GetIdentifierName(), function_children,
+		                                                    ParserRewriteCallForm::PLAIN)) {
+			return rewritten;
+		}
 	}
-
-	if (auto rewritten =
-	        TransformParserFunctionRewrite(lowercase_name, function_children, ParserRewriteCallForm::PLAIN)) {
-		return rewritten;
-	}
-	if (lowercase_name == "normalize") {
+	if (builtin && name == "normalize") {
 		if (function_children.size() == 2 &&
 		    function_children[1].GetExpression().GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 			auto &colref = function_children[1].GetExpression().Cast<ColumnRefExpression>();
@@ -385,28 +377,28 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
 		if (order_modifier->orders.size() != 1) {
 			throw ParserException("Cannot use multiple ORDER BY clauses with WITHIN GROUP");
 		}
-		if (lowercase_name == "percentile_cont") {
+		if (builtin && name == "percentile_cont") {
 			if (function_children.size() != 1) {
 				throw ParserException("Wrong number of arguments for PERCENTILE_CONT");
 			}
-			lowercase_name = "quantile_cont";
-		} else if (lowercase_name == "percentile_disc") {
+			name = Identifier {"quantile_cont"};
+		} else if (builtin && name == "percentile_disc") {
 			if (function_children.size() != 1) {
 				throw ParserException("Wrong number of arguments for PERCENTILE_DISC");
 			}
-			lowercase_name = "quantile_disc";
-		} else if (lowercase_name == "mode") {
+			name = Identifier {"quantile_disc"};
+		} else if (builtin && name == "mode") {
 			if (!function_children.empty()) {
 				throw ParserException("Wrong number of arguments for MODE");
 			}
-			lowercase_name = "mode";
 		} else {
-			throw ParserException("Unknown ordered aggregate %s.", qualified_function.Name());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("Unknown ordered aggregate \"", name.GetIdentifierName(), "\"."));
 		}
 	}
-	auto result = std::make_unique<FunctionExpression>(qualified_function.WithName(Identifier(lowercase_name)),
-	                                            std::move(function_children), std::move(filter_expr),
-	                                            std::move(order_modifier), distinct, false, export_clause);
+	auto result = std::make_unique<FunctionExpression>(std::move(function), std::move(function_children),
+	                                            std::move(filter_expr), std::move(order_modifier), distinct, false,
+	                                            export_clause);
 
 	return std::move(result);
 }
@@ -462,27 +454,22 @@ bool PEGTransformerFactory::TransformAllKeyword(PEGTransformer &transformer) {
 
 QualifiedName PEGTransformerFactory::TransformFunctionNameAsQualifiedName(PEGTransformer &transformer,
                                                                           const Identifier &function_name) {
-	return QualifiedName(function_name);
+	return BuiltinName(transformer, sdb::catalog::NameSet::Functions, function_name);
 }
 
 QualifiedName PEGTransformerFactory::TransformSchemaReservedFunctionName(PEGTransformer &transformer,
                                                                          const Identifier &schema_qualification,
                                                                          const Identifier &reserved_function_name) {
-	QualifiedName result({schema_qualification}, reserved_function_name);
-	return result;
+	return QualifiedName::FromParts({schema_qualification, reserved_function_name});
 }
 
 QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaFunctionName(
     PEGTransformer &transformer, const Identifier &catalog_qualification,
     const std::optional<std::vector<Identifier>> &reserved_schema_qualification, const Identifier &reserved_function_name) {
-	std::vector<Identifier> qualification;
-	qualification.push_back(catalog_qualification);
-	if (reserved_schema_qualification) {
-		for (auto &schema : *reserved_schema_qualification) {
-			qualification.push_back(schema);
-		}
-	}
-	return QualifiedName(std::move(qualification), reserved_function_name);
+	return JoinParts(catalog_qualification,
+	                 reserved_schema_qualification ? std::span<const Identifier> {*reserved_schema_qualification}
+	                                               : std::span<const Identifier> {},
+	                 reserved_function_name);
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformArrayBoundedListExpression(
@@ -1213,7 +1200,7 @@ static std::unique_ptr<ParsedExpression> ApplyBetweenInLikeOperator(std::unique_
 		auto function_name = func_expr->FunctionName();
 		auto regex_operator_negated = TryRemoveRegexOperatorNegation(function_name);
 		bool negated_like = has_not && !regex_operator_negated && TryNegateLikeFunction(function_name);
-		func_expr->SetQualifiedName(func_expr->GetQualifiedName().WithName(std::move(function_name)));
+		func_expr->SetFunctionName(std::move(function_name));
 		if (has_not) {
 			if (regex_operator_negated) {
 				expr = std::move(func_expr);
@@ -1485,7 +1472,7 @@ static std::unique_ptr<ParsedExpression> TransformOperatorFunction(const std::st
 	}
 
 	auto result = std::make_unique<FunctionExpression>(
-	    QualifiedName(Identifier(), Identifier(schema_name), Identifier(function_name)), std::move(children));
+	    QualifiedName(Identifier(schema_name), Identifier(function_name)), std::move(children));
 	result->IsOperatorMutable() = true;
 	return std::move(result);
 }
@@ -1675,7 +1662,7 @@ PEGTransformerFactory::TransformInfixOtherOperatorExpression(PEGTransformer &tra
 				std::vector<std::unique_ptr<ParsedExpression>> children;
 				children.push_back(std::move(right_expr));
 
-				select_node->select_list.push_back(std::make_unique<FunctionExpression>("UNNEST", std::move(children)));
+				select_node->select_list.push_back(std::make_unique<FunctionExpression>("unnest", std::move(children)));
 				select_node->from_table = std::make_unique<EmptyTableRef>();
 				select_statement->node = std::move(select_node);
 				subquery_expr->SubqueryMutable() = std::move(select_statement);
@@ -2245,8 +2232,9 @@ PEGTransformerFactory::TransformMethodExpression(PEGTransformer &transformer, co
 	if (method_expression_arguments.has_ignore_nulls) {
 		throw ParserException("RESPECT/IGNORE NULLS is not supported for non-window functions");
 	}
-	auto result =
-	    std::make_unique<FunctionExpression>(Identifier(col_label), std::move(method_expression_arguments.arguments));
+	auto result = std::make_unique<FunctionExpression>(
+	    BuiltinName(transformer, sdb::catalog::NameSet::Functions, Identifier {col_label}),
+	    std::move(method_expression_arguments.arguments));
 	result->DistinctMutable() = method_expression_arguments.distinct;
 	if (!method_expression_arguments.order_bys.empty()) {
 		auto order_by_modifier = std::make_unique<OrderModifier>();
@@ -2440,7 +2428,7 @@ qualified_column_set_t PEGTransformerFactory::TransformExcludeNameSingle(PEGTran
 
 QualifiedColumnName PEGTransformerFactory::TransformExcludeDottedName(PEGTransformer &transformer,
                                                                       const std::vector<std::string> &dotted_identifier) {
-	return StringToQualifiedColumnName(dotted_identifier);
+	return QualifiedColumnName::FromParts(StringsToIdentifiers(dotted_identifier));
 }
 
 QualifiedColumnName PEGTransformerFactory::TransformExcludeColumnName(PEGTransformer &transformer,
@@ -2540,7 +2528,7 @@ std::unique_ptr<WindowExpression> PEGTransformerFactory::TransformWindowFrameCon
     PEGTransformer &transformer, std::optional<std::vector<std::unique_ptr<ParsedExpression>>> window_partition,
     std::optional<std::vector<OrderByNode>> order_by_clause, std::optional<WindowFrame> frame_clause) {
 	//! Create a dummy result to add modifiers to
-	auto result = std::make_unique<WindowExpression>("", "", "");
+	auto result = std::make_unique<WindowExpression>(QualifiedName {});
 	if (window_partition) {
 		result->PartitionsMutable() = std::move(*window_partition);
 	}

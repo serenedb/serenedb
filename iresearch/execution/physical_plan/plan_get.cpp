@@ -109,10 +109,6 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalGet &op) {
 		table_filters = MoveTableFilters(op.table_filters);
 	}
 
-	if (op.function.dependency) {
-		op.function.dependency(dependencies, op.bind_data.get());
-	}
-
 	optional_ptr<PhysicalOperator> filter;
 	optional_ptr<PhysicalOperator> filter_projection;
 	auto &projection_ids = op.projection_ids;

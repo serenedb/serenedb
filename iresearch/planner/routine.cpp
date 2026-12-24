@@ -124,7 +124,7 @@ std::string CandidateOf(const catalog::CatalogView& view,
 }
 
 std::string NoSingleMatch(Binder& binder,
-                          std::span<const catalog::ObjectPtr> overloads,
+                          std::span<const catalog::Object* const> overloads,
                           std::span<const catalog::Object* const> matches) {
   const auto& view = binder.View();
   auto error = absl::StrCat(
@@ -135,15 +135,10 @@ std::string NoSingleMatch(Binder& binder,
       : "() has multiple overloads that match the supplied arguments.\nIn "
         "order to select one, please supply all arguments by name, and/or add "
         "explicit type casts.\nCandidate macros:");
-  const auto append = [&](const catalog::Object& function) {
-    if (catalog::Sees(view, binder.Role(), function)) {
-      absl::StrAppend(&error, "\n\t", CandidateOf(view, function));
+  for (const auto* function : matches.empty() ? overloads : matches) {
+    if (catalog::Sees(view, binder.Role(), *function)) {
+      absl::StrAppend(&error, "\n\t", CandidateOf(view, *function));
     }
-  };
-  if (matches.empty()) {
-    absl::c_for_each(overloads, [&](const auto& each) { append(*each); });
-  } else {
-    absl::c_for_each(matches, [&](const auto* each) { append(*each); });
   }
   return error;
 }
@@ -213,7 +208,7 @@ bool ResultNeedsCast(const LogicalType& result, const LogicalType& declared) {
   return WithoutModifiers(result) != WithoutModifiers(declared);
 }
 
-optional_idx CostOf(std::span<const catalog::ObjectPtr> overloads,
+optional_idx CostOf(std::span<const catalog::Object* const> overloads,
                     std::span<const LogicalType> types) {
   std::vector<Argument> arguments;
   arguments.reserve(types.size());
@@ -222,7 +217,7 @@ optional_idx CostOf(std::span<const catalog::ObjectPtr> overloads,
   }
   auto& casts = CastFunctionSet::Get();
   optional_idx result;
-  for (const auto& function : overloads) {
+  for (const auto* function : overloads) {
     const auto cost = CostOf(casts, function->As<catalog::FunctionDefinition>(),
                              arguments, arguments.size());
     if (cost.IsValid() &&
@@ -234,16 +229,17 @@ optional_idx CostOf(std::span<const catalog::ObjectPtr> overloads,
 }
 
 RoutineCall ChooseRoutine(Binder& binder,
-                          std::span<const catalog::ObjectPtr> overloads,
+                          std::span<const catalog::Object* const> overloads,
                           FunctionExpression& call, idx_t depth,
                           const RoutineArguments& how) {
   RoutineCall result;
   const auto& name = overloads.front()->header.name;
-  const bool typed = absl::c_any_of(overloads, [](const auto& function) {
-    return std::ranges::any_of(
-      InputsOf(function->template As<catalog::FunctionDefinition>()),
-      [](const auto& parameter) { return parameter.type.has_value(); });
-  });
+  const bool typed =
+    absl::c_any_of(overloads, [](const catalog::Object* function) {
+      return std::ranges::any_of(
+        InputsOf(function->As<catalog::FunctionDefinition>()),
+        [](const auto& parameter) { return !!parameter.type; });
+    });
 
   ExpressionBinder expression_binder{binder, binder.context};
   expression_binder.lambda_bindings = how.lambda_bindings;
@@ -302,8 +298,8 @@ RoutineCall ChooseRoutine(Binder& binder,
 
   auto& casts = CastFunctionSet::Get();
   auto lowest = std::numeric_limits<idx_t>::max();
-  std::vector<const catalog::Object*> matches;
-  for (const auto& function : overloads) {
+  catalog::Functions matches;
+  for (const auto* function : overloads) {
     const auto cost = CostOf(casts, function->As<catalog::FunctionDefinition>(),
                              arguments, positional);
     if (!cost.IsValid() || cost.GetIndex() > lowest) {
@@ -313,7 +309,7 @@ RoutineCall ChooseRoutine(Binder& binder,
       lowest = cost.GetIndex();
       matches.clear();
     }
-    matches.push_back(function.get());
+    matches.push_back(function);
   }
   if (matches.size() != 1) {
     result.error = NoSingleMatch(binder, overloads, matches);

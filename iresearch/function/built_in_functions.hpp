@@ -20,6 +20,9 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -27,10 +30,12 @@
 #include <vector>
 
 #include "catalog/builtin.h"
+#include "catalog/definition.h"
 #include "catalog/kind.h"
 #include "catalog/oid.h"
 #include "iresearch/common/types.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
+#include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/type_constructor.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -55,6 +60,7 @@ class BuiltinFunctions final {
   sdb::catalog::AggregateDefinition& AddFunction(AggregateFunction function);
   sdb::catalog::AggregateDefinition& AddFunction(
     AggregateFunctionSet functions);
+  sdb::catalog::WindowFunctionDefinition& AddFunction(WindowFunction function);
   sdb::catalog::WindowFunctionDefinition& AddFunction(
     WindowFunctionSet functions);
   sdb::catalog::TableFunctionDefinition& AddFunction(TableFunction function);
@@ -65,25 +71,34 @@ class BuiltinFunctions final {
     PragmaFunctionSet functions);
   void AddFunction(CopyFunction function);
 
-  sdb::catalog::ScalarFunctionDefinition& ReplaceFunction(
-    ScalarFunctionSet functions);
-  sdb::catalog::TableFunctionDefinition& ReplaceFunction(
-    TableFunctionSet functions);
-
   std::vector<sdb::catalog::BuiltinMacroDefinition*> AddMacro(
     std::string_view name, std::string_view definition);
+  void AddView(std::string_view name, std::string_view query);
+  void AddView(sdb::catalog::Header header,
+               std::shared_ptr<sdb::catalog::ViewDefinition> view) {
+    _state->views.push_back(view);
+    _state->builtins.Add(std::move(header), std::move(view));
+  }
   void AddAlias(std::string_view alias, std::string_view name);
 
-  sdb::catalog::ScalarFunctionDefinition* FindFunction(std::string_view name);
-  sdb::catalog::ScalarFunctionDefinition& GetFunction(std::string_view name);
-  sdb::catalog::AggregateDefinition* FindAggregate(std::string_view name);
+  bool HasFunction(std::string_view name) const {
+    const auto it = _state->entries.find(name);
+    return it != _state->entries.end() &&
+           absl::c_any_of(it->second, [](const Entry& entry) {
+             return entry.kind == sdb::catalog::Kind::Function ||
+                    sdb::catalog::IsBuiltinFunction(entry.kind);
+           });
+  }
+  sdb::catalog::ScalarFunctionDefinition* FindFunction(
+    std::string_view name) const;
+  sdb::catalog::ScalarFunctionDefinition& GetFunction(
+    std::string_view name) const;
+  sdb::catalog::AggregateDefinition* FindAggregate(std::string_view name) const;
   sdb::catalog::TableFunctionDefinition& GetTableFunction(
-    std::string_view name);
+    std::string_view name) const;
 
   void AddType(std::string_view name, LogicalType type, sdb::catalog::Oid oid,
                bind_logical_type_function_t bind = nullptr);
-  void AddType(std::string_view name, sdb::catalog::Oid oid,
-               std::shared_ptr<const sdb::catalog::BuiltinTypeDefinition> type);
   void AddCollation(std::string_view name, ScalarFunction function,
                     bool combinable = false,
                     bool not_required_for_equality = false);
@@ -102,36 +117,37 @@ class BuiltinFunctions final {
     Casts().RegisterCombineTypesRule(rule);
   }
   void Add(sdb::catalog::Kind kind, std::string_view name,
-           std::shared_ptr<const sdb::catalog::Definition> definition,
+           std::shared_ptr<sdb::catalog::Definition> definition,
            sdb::catalog::Oid oid = 0);
 
   void Close();
 
  private:
-  struct Key {
-    bool operator==(const Key&) const = default;
-
-    template<typename H>
-    friend H AbslHashValue(H state, const Key& key) {
-      return H::combine(std::move(state), key.schema, key.kind, key.name);
-    }
-
+  struct Entry {
     sdb::catalog::Oid schema = 0;
     sdb::catalog::Kind kind = sdb::catalog::Kind::None;
-    std::string name;
+    std::shared_ptr<sdb::catalog::Definition> definition;
   };
 
   struct State {
     sdb::catalog::Builtins& builtins;
-    irs::containers::FlatHashMap<Key, std::shared_ptr<sdb::catalog::Definition>>
-      definitions;
+    irs::containers::FlatHashMap<std::string, std::vector<Entry>> entries;
     std::vector<std::shared_ptr<sdb::catalog::BuiltinMacroDefinition>> macros;
+    std::vector<std::shared_ptr<sdb::catalog::ViewDefinition>> views;
   };
 
+  const std::shared_ptr<sdb::catalog::Definition>* FindEntry(
+    sdb::catalog::Kind kind, std::string_view name) const;
   template<typename D>
-  D* Find(std::string_view name);
+  D* Find(std::string_view name) const;
   template<typename D, typename Set>
-  D& Merge(Set functions, bool replace);
+  D& Merge(Set functions);
+
+  sdb::catalog::Kind KindOfCall(
+    std::string_view name, sdb::catalog::FunctionDefinition::Type macro,
+    std::initializer_list<sdb::catalog::Kind> kinds) const;
+  template<typename Tree>
+  void MarkBuiltins(std::shared_ptr<const Tree>& tree) const;
 
   std::shared_ptr<State> _state;
   sdb::catalog::Oid _schema;
@@ -139,13 +155,13 @@ class BuiltinFunctions final {
 
 void RegisterDefaultFunctions(BuiltinFunctions& builtins);
 
-void RegisterReadFunctions(BuiltinFunctions& builtins);
-void RegisterRangeFunctions(BuiltinFunctions& builtins);
 void RegisterArrowFunctions(BuiltinFunctions& builtins);
-void RegisterSystemFunctions(BuiltinFunctions& builtins);
-void RegisterCopyFunctions(BuiltinFunctions& builtins);
-void RegisterPragmaFunctions(BuiltinFunctions& builtins);
-void RegisterDefaultMacros(BuiltinFunctions& builtins);
 void RegisterCoordinateSystems(BuiltinFunctions& builtins);
+void RegisterCopyFunctions(BuiltinFunctions& builtins);
+void RegisterDefaultMacros(BuiltinFunctions& builtins);
+void RegisterPragmaFunctions(BuiltinFunctions& builtins);
+void RegisterReadFunctions(BuiltinFunctions& builtins);
+void RegisterSystemFunctions(BuiltinFunctions& builtins);
+void RegisterTableFunctions(BuiltinFunctions& builtins);
 
 }  // namespace duckdb

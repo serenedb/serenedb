@@ -102,9 +102,9 @@ void Reown(Header& header, Oid before, Oid after) {
 
 }  // namespace
 
-std::vector<ObjectPtr> OwnedSequences(const Change& change,
-                                      const Object& table) {
-  std::vector<ObjectPtr> sequences;
+std::vector<const Object*> OwnedSequences(const Change& change,
+                                          const Object& table) {
+  std::vector<const Object*> sequences;
   change.View().ForEachReference(
     table.header.oid, [&](const ReferenceKey& key) {
       if (key.kind != Kind::Sequence ||
@@ -112,7 +112,7 @@ std::vector<ObjectPtr> OwnedSequences(const Change& change,
            sequences.back()->header.oid == key.object)) {
         return;
       }
-      const auto& sequence = change.Find(key.object);
+      const auto* sequence = change.Find(key.object);
       if (sequence &&
           sequence->As<SequenceDefinition>().table == table.header.oid) {
         sequences.push_back(sequence);
@@ -125,8 +125,8 @@ void Rename(Change& change, const Object& object, std::string new_name) {
   if (new_name == object.header.name) {
     RefuseOwnName(change.View(), object);
   }
-  auto renamed = std::make_shared<Object>(object);
-  renamed->header.name = std::move(new_name);
+  auto renamed = object;
+  renamed.header.name = std::move(new_name);
   change.PutNamed(std::move(renamed));
 }
 
@@ -156,24 +156,24 @@ void SetSchema(Change& change, const Object& object, const Object& schema) {
       ERR_MSG("cannot move ", Describe(change.Names(), object),
               " into a schema of another database"));
   }
-  std::vector<ObjectPtr> moving;
+  std::vector<const Object*> moving;
   if (object.header.kind == Kind::Table || object.header.kind == Kind::View) {
     view.ForEachReference(object.header.oid, [&](const ReferenceKey& key) {
       if (key.kind != Kind::Index) {
         return;
       }
-      if (const auto& index = change.Find(key.object);
+      if (const auto* index = change.Find(key.object);
           index && index->header.parent == object.header.oid) {
         CheckNamesIn(change, *index, schema);
       }
     });
     moving = OwnedSequences(change, object);
   }
-  moving.push_back(std::make_shared<Object>(object));
-  for (const auto& moved : moving) {
+  moving.push_back(&object);
+  for (const auto* moved : moving) {
     CheckNamesIn(change, *moved, schema);
   }
-  for (const auto& moved : moving) {
+  for (const auto* moved : moving) {
     auto header = moved->header;
     header.parent = to;
     change.Put(*moved, std::move(header));
@@ -248,7 +248,7 @@ void GiveTo(Change& change, const Object& object, Oid owner) {
   if (object.header.kind != Kind::Table) {
     return;
   }
-  for (const auto& sequence : OwnedSequences(change, object)) {
+  for (const auto* sequence : OwnedSequences(change, object)) {
     if (sequence->header.grants_given) {
       auto owned = sequence->header;
       Reown(owned, before, owner);

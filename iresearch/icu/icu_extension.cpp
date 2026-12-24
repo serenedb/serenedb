@@ -1,14 +1,10 @@
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/time_zone_names.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar_function.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/main/connection.hpp"
 #include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/parser/parsed_data/create_collation_info.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/icu/icu-current.hpp"
 #include "iresearch/icu/icu-dateadd.hpp"
@@ -23,7 +19,6 @@
 #include "iresearch/icu/icu-timezone.hpp"
 #include "iresearch/icu/icu-zone-transitions.hpp"
 #include "iresearch/optimizer/rule/monotone_predicate.hpp"
-#include "iresearch/duckdb.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 #include "iresearch/icu/collation/collation_collator.hpp"
 #include "iresearch/icu/datetime/calendar.hpp"
@@ -444,11 +439,14 @@ static bool IsTimeZoneName(std::string_view name) {
 }
 
 void RegisterIcu(BuiltinFunctions &loader) {
-	// iterate over all the collations
+	const auto add_collation = [&](std::string_view name, const std::string &collation, const std::string &tag) {
+		auto function = GetCollateFunction(collation, tag);
+		loader.AddFunction(function);
+		loader.AddCollation(name, std::move(function));
+		loader.AddFunction(GetICUCollateFunction(collation, tag));
+	};
 	for (auto &collation : collation::Collator::GetCollations()) {
-		CreateCollationInfo info(Identifier(collation), GetCollateFunction(collation, ""), false, false);
-		loader.AddCollation(info);
-		loader.AddFunction(GetICUCollateFunction(collation, ""));
+		add_collation(collation, collation, "");
 	}
 
 	/**
@@ -461,9 +459,7 @@ void RegisterIcu(BuiltinFunctions &loader) {
 	 * e.g. "und@colcaselevel=yes;colstrength=primary"
 	 *
 	 */
-	CreateCollationInfo info("icu_noaccent", GetCollateFunction("noaccent", "und-u-ks-level1-kc-true"), false, false);
-	loader.AddCollation(info);
-	loader.AddFunction(GetICUCollateFunction("noaccent", "und-u-ks-level1-kc-true"));
+	add_collation("icu_noaccent", "noaccent", "und-u-ks-level1-kc-true");
 
 	ScalarFunction sort_key("icu_sort_key", {}, LogicalType::VARCHAR, ICUCollateFunction<true>, ICUSortKeyBind);
 	sort_key.GetSignature().AddParameter("str", LogicalType::VARCHAR).AddParameter("collator", LogicalType::VARCHAR);

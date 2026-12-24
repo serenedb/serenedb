@@ -20,9 +20,7 @@
 
 #include "iresearch/httpfs/settings.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 
 #include <chrono>
 #include <cstdlib>
@@ -37,34 +35,6 @@
 
 namespace irs::httpfs {
 namespace {
-
-void MergeHeaders(const duckdb::Value& headers, http::Options& options) {
-  if (headers.IsNull()) {
-    return;
-  }
-  if (headers.type().id() != duckdb::LogicalTypeId::MAP) {
-    throw duckdb::InvalidInputException(
-      "extra_http_headers must be a MAP(VARCHAR, VARCHAR), got \"%s\"",
-      headers.type().ToString());
-  }
-  for (const auto& child : duckdb::MapValue::GetChildren(headers)) {
-    const auto& pair = duckdb::StructValue::GetChildren(child);
-    auto name = pair[0].GetValue<std::string>();
-    if (pair[1].IsNull()) {
-      throw duckdb::InvalidInputException(
-        "extra_http_headers value for \"%s\" must not be NULL", name);
-    }
-    auto value = pair[1].GetValue<std::string>();
-    auto it = absl::c_find_if(options.extra_headers, [&](const auto& header) {
-      return absl::EqualsIgnoreCase(header.first, name);
-    });
-    if (it != options.extra_headers.end()) {
-      it->second = std::move(value);
-    } else {
-      options.extra_headers.emplace_back(std::move(name), std::move(value));
-    }
-  }
-}
 
 bool Disabled(const duckdb::Value& value) {
   return !value.IsNull() && !value.GetValue<bool>();
@@ -106,9 +76,9 @@ void SetFromEnvironment(duckdb::DBConfig& config, const char* setting,
 }  // namespace
 
 http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
-                          duckdb::FileOpenerInfo& info,
+                          std::string_view path,
                           std::span<const char* const> secret_types) {
-  auto options = http::ReadOptions(opener, &info);
+  auto options = http::ReadOptions(opener);
   if (!opener) {
     return options;
   }
@@ -118,28 +88,21 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
   if (secret_types.empty()) {
     return options;
   }
-  duckdb::KeyValueSecretReader reader{
-    *opener, &info, const_cast<const char**>(secret_types.data()),
-    secret_types.size()};
+  duckdb::KeyValueSecretReader reader{*opener, path, secret_types};
   duckdb::Value value;
-  if (reader.TryGetSecretKey(duckdb::Identifier{"http_proxy"}, value) &&
-      !value.IsNull()) {
-    if (auto proxy = value.ToString(); !proxy.empty()) {
+  if (reader.TryGetSecretKey("http_proxy", value) && !value.IsNull()) {
+    if (const auto proxy = value.ToString(); !proxy.empty()) {
       http::ParseProxy(proxy, options.proxy);
     }
   }
-  if (reader.TryGetSecretKey(duckdb::Identifier{"verify_ssl"}, value) &&
-      !value.IsNull()) {
+  if (reader.TryGetSecretKey("verify_ssl", value) && !value.IsNull()) {
     options.verify = value.GetValue<bool>();
   }
-  reader.TryGetSecretKey(duckdb::Identifier{"http_proxy_username"},
-                         options.proxy.username);
-  reader.TryGetSecretKey(duckdb::Identifier{"http_proxy_password"},
-                         options.proxy.password);
-  reader.TryGetSecretKey(duckdb::Identifier{"bearer_token"},
-                         options.bearer_token);
-  if (reader.TryGetSecretKey(duckdb::Identifier{"extra_http_headers"}, value)) {
-    MergeHeaders(value, options);
+  reader.TryGetSecretKey("http_proxy_username", options.proxy.username);
+  reader.TryGetSecretKey("http_proxy_password", options.proxy.password);
+  reader.TryGetSecretKey("bearer_token", options.bearer_token);
+  if (reader.TryGetSecretKey("extra_http_headers", value)) {
+    http::MergeHeaders(value, options);
   }
   return options;
 }
@@ -196,7 +159,7 @@ void ExtraHttpHeadersSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
       "NULL is not a valid option for extra_http_headers");
   }
   irs::http::Options options;
-  irs::httpfs::MergeHeaders(parameter, options);
+  irs::http::MergeHeaders(parameter, options);
 }
 
 void CaCertFileSetting::OnSet(SettingCallbackInfo& info, Value& parameter) {

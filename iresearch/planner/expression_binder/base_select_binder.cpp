@@ -7,6 +7,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
@@ -92,18 +93,13 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression &expr) {
 	// check the list of group columns for a match
 	auto &group_map = node.bind_state.group_map;
 	auto entry = group_map.find(expr);
-	if (entry != group_map.end()) {
-		return entry->second;
+	if (entry == group_map.end()) {
+		return ProjectionIndex();
 	}
-#ifdef D_ASSERT_IS_ENABLED
-	if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
-		for (auto map_entry : group_map) {
-			D_ASSERT(!map_entry.first.get().Equals(expr));
-			D_ASSERT(!expr.Equals(map_entry.first.get()));
-		}
+	if (auto recorder = binder.GetRecorder()) {
+		recorder->SameAs(expr, entry->first.get());
 	}
-#endif
-	return ProjectionIndex();
+	return entry->second;
 }
 
 BindResult BaseSelectBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {

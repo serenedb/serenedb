@@ -714,7 +714,7 @@ std::unique_ptr<FunctionData> BindQuantile(BindAggregateFunctionInput &input) {
 // Function definitions
 //===--------------------------------------------------------------------===//
 static bool CanInterpolate(const LogicalType &type) {
-	if (type.HasAlias()) {
+	if (type.IsNamed()) {
 		return false;
 	}
 	switch (type.id()) {

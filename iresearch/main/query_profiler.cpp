@@ -20,6 +20,7 @@
 #include "iresearch/main/profiler/profiling_utils.hpp"
 #include "iresearch/main/profiler/gathered_metrics.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
@@ -856,9 +857,8 @@ std::string QueryProfiler::ToJSON() const {
 }
 
 void QueryProfiler::WriteToFile(const char *path, std::string &info) const {
-	auto &fs = FileSystem::GetFileSystem(*context.db);
 	auto flags = FileOpenFlags::FILE_FLAGS_WRITE | FileOpenFlags::FILE_FLAGS_FILE_CREATE_NEW;
-	auto file = fs.OpenFile(path, flags);
+	auto file = irs::Runtime::Get().Files().OpenFile(path, flags);
 	if (!file) {
 		throw IOException("Could not open the profiling output file \"%s\" for writing", path);
 	}

@@ -21,7 +21,6 @@
 #include "replication/settings.h"
 
 #include <algorithm>
-#include <iresearch/main/config.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <string_view>
@@ -34,8 +33,7 @@ namespace sdb::replication {
 namespace {
 
 duckdb::Value Global(std::string_view name) {
-  return GetGlobalSetting(duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db()),
-                          name);
+  return GetGlobalSetting(irs::Runtime::Get().Config(), name);
 }
 
 int64_t Millis(std::string_view name) {

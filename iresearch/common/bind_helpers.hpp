@@ -7,21 +7,25 @@
 //===----------------------------------------------------------------------===//
 #pragma once
 
+#include <optional>
 #include <vector>
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/types.hpp"
 
 namespace duckdb {
 
 class Value;
 struct BoundOrderByNode;
 struct BoundStatement;
-struct LogicalType;
 struct OrderByNode;
+struct TableFunctionBindInput;
 struct TableIndex;
 class Binder;
 class ClientContext;
 
+void BindTypeNames(TableFunctionBindInput &input);
+std::optional<LogicalType> TypeOfOption(ClientContext &context, const Value &value);
 Value ConvertVectorToValue(std::vector<Value> set);
 void ParseColumnsParameter(ClientContext &context, const Value &value, const std::string &function,
                            std::vector<Identifier> &names, std::vector<LogicalType> &types);

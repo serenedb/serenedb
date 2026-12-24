@@ -30,6 +30,8 @@
 
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -87,6 +89,35 @@ std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(
   auto result =
     std::make_unique<FunctionExpression>(std::move(name), std::move(arguments));
   result->reference.builtin = kind;
+  return result;
+}
+
+std::unique_ptr<FunctionExpression> FunctionExpression::OfKeyword(
+  std::string_view word) {
+  static const irs::containers::FlatHashMap<std::string_view, std::string_view>
+    kFunctions{
+      {"current_catalog", "current_database"},
+      {"current_date", "current_date"},
+      {"current_role", "current_role"},
+      {"current_schema", "current_schema"},
+      {"current_time", "get_current_time"},
+      {"current_timestamp", "get_current_timestamp"},
+      {"current_user", "current_user"},
+      {"localtime", "current_localtime"},
+      {"localtimestamp", "current_localtimestamp"},
+      {"session_user", "session_user"},
+      {"system_user", "system_user"},
+      {"user", "current_user"},
+    };
+  const auto entry = kFunctions.find(word);
+  if (entry == kFunctions.end()) {
+    return nullptr;
+  }
+  auto result = Builtin(Identifier{entry->second},
+                        std::vector<std::unique_ptr<ParsedExpression>>{});
+  if (entry->second != word) {
+    result->SetAlias(Identifier{word});
+  }
   return result;
 }
 

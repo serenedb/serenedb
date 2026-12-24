@@ -20,8 +20,10 @@
 
 #include "catalog/names.h"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/common/types.hpp>
@@ -32,10 +34,17 @@
 
 #include "catalog/builtin.h"
 #include "catalog/print.h"
+#include "catalog/references.h"
 #include "catalog/search_path.h"
 
 namespace sdb::catalog {
 namespace {
+
+std::string FrontOfFunctionName(std::string_view name) {
+  std::string front{name};
+  front.push_back(kEndOfFunctionName);
+  return front;
+}
 
 void AppendOid(std::string& out, Oid oid) {
   char bytes[sizeof(Oid)];
@@ -116,7 +125,7 @@ std::string_view NounOf(Kind kind) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DUPLICATE_FUNCTION),
         ERR_MSG("function ", header.name, "(",
-                Printer{view, view.PlaceOf(object)}.Arguments(object, false),
+                Printer{view, view.PlaceOf(object)}.ArgumentTypes(object),
                 ") already exists in schema \"",
                 view.Get(header.parent).header.name, "\""));
     case NameSet::Triggers:
@@ -261,17 +270,21 @@ NameSet SetOf(Kind kind) noexcept {
 
 std::string FunctionName(std::string_view name,
                          std::span<const Parameter> parameters) {
-  std::string key{name};
-  key.push_back('\0');
+  const duckdb::LogicalType untyped{duckdb::LogicalTypeId::UNKNOWN};
+  auto key = FrontOfFunctionName(name);
   for (const auto& parameter : parameters) {
-    if (!parameter.IsInput()) {
-      continue;
+    if (parameter.IsInput()) {
+      AppendType(key, parameter.type ? *parameter.type : untyped);
     }
-    if (parameter.type) {
-      AppendType(key, *parameter.type);
-    } else {
-      key.push_back('?');
-    }
+  }
+  return key;
+}
+
+std::string FunctionName(std::string_view name,
+                         std::span<const duckdb::LogicalType> types) {
+  auto key = FrontOfFunctionName(name);
+  for (const auto& type : types) {
+    AppendType(key, type);
   }
   return key;
 }
@@ -302,6 +315,46 @@ std::string WrapperGrantsName(Oid wrapper) {
   std::string name;
   AppendOid(name, wrapper);
   return name;
+}
+
+std::string DefaultConstraintName(const Header& header,
+                                  const TableDefinition& table,
+                                  const Constraint& constraint) {
+  const auto name_of = [&](Oid oid) -> const std::string* {
+    const auto it = absl::c_find_if(
+      table.columns, [&](const Column& column) { return column.oid == oid; });
+    return it == table.columns.end() ? nullptr : &it->name;
+  };
+  const auto columns = [&] {
+    return absl::StrJoin(constraint.columns, "_",
+                         [&](std::string* out, Oid column) {
+                           out->append(*name_of(column));
+                         });
+  };
+  switch (constraint.type) {
+    using enum Constraint::Type;
+    case NotNull:
+      return absl::StrCat(header.name, "_", columns(), "_not_null");
+    case Primary:
+      return absl::StrCat(header.name, "_pkey");
+    case Unique:
+      return absl::StrCat(header.name, "_", columns(), "_key");
+    case Foreign:
+      return absl::StrCat(header.name, "_", columns(), "_fkey");
+    case Check: {
+      const std::string* only = nullptr;
+      for (const auto used : UsesOf(*constraint.check)) {
+        if (const auto* name = name_of(used)) {
+          if (only) {
+            return absl::StrCat(header.name, "_check");
+          }
+          only = name;
+        }
+      }
+      return only ? absl::StrCat(header.name, "_", *only, "_check")
+                  : absl::StrCat(header.name, "_check");
+    }
+  }
 }
 
 std::vector<ObjectName> NamesOf(const Object& object, Oid schema) {
@@ -348,8 +401,7 @@ std::vector<ObjectName> NamesOf(const Object& object, Oid schema) {
     case Kind::Aggregate:
     case Kind::WindowFunction:
     case Kind::TableFunction: {
-      auto name = header.name;
-      name.push_back('\0');
+      auto name = FrontOfFunctionName(header.name);
       name.push_back(static_cast<char>(header.kind));
       add(header.parent, set, std::move(name), header.oid);
       break;

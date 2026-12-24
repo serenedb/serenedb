@@ -52,7 +52,7 @@ RoleDefinition WithAttributes(RoleDefinition role,
                               const duckdb::RoleAttributes& attributes);
 void RenameRole(Change& change, const Object& role, std::string new_name,
                 Oid session_role, Oid current_role);
-void DropRoles(Change& change, std::span<const ObjectPtr> roles,
+void DropRoles(Change& change, std::span<const Object* const> roles,
                Oid session_role, Oid current_role);
 
 struct MembershipChange {

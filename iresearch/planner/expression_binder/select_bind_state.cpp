@@ -1,7 +1,35 @@
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/table_binding.hpp"
 
 namespace duckdb {
+
+idx_t SelectBindState::PlaceOf(idx_t position) const {
+	if (sources.empty()) {
+		return position;
+	}
+	for (idx_t i = 0; i < sources.size(); i++) {
+		if (!sources[i].key.StartsWith(kHiddenColumn) && position-- == 0) {
+			return i;
+		}
+	}
+	return static_cast<idx_t>(NumericLimits<int64_t>::Maximum());
+}
+
+idx_t SelectBindState::ItemAt(Binder &binder, idx_t position) const {
+	binder.NotePositions(sources, position + 1);
+	return PlaceOf(position);
+}
+
+optional_idx SelectBindState::FindOutput(const Identifier &name) const {
+	if (const auto entry = alias_map.find(name); entry != alias_map.end()) {
+		return entry->second;
+	}
+	const auto entry = name_map.find(name);
+	return entry == name_map.end() || entry->second == DConstants::INVALID_INDEX ? optional_idx()
+	                                                                             : optional_idx(entry->second);
+}
 
 std::unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {
 	ReferenceAlias(index);

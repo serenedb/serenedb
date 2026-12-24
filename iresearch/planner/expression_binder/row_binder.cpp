@@ -1,0 +1,83 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/planner/expression_binder/row_binder.hpp"
+
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/assert.hpp"
+
+namespace duckdb {
+
+BindResult RowBinder::BindExpression(
+  std::unique_ptr<ParsedExpression>& expression, idx_t depth,
+  bool root_expression) {
+  switch (expression->GetExpressionClass()) {
+    case ExpressionClass::WINDOW:
+      return BindResult(BinderException::Unsupported(
+        *expression,
+        absl::StrCat("window functions are not allowed in ", _clause.all)));
+    case ExpressionClass::SUBQUERY:
+      return BindResult(BinderException::Unsupported(
+        *expression, absl::StrCat("cannot use subquery in ", _clause.one)));
+    default:
+      return ExpressionBinder::BindExpression(expression, depth,
+                                              root_expression);
+  }
+}
+
+std::string RowBinder::UnsupportedAggregateMessage() {
+  return absl::StrCat("aggregate functions are not allowed in ", _clause.all);
+}
+
+std::unique_ptr<Expression> RowBinder::BindOverRow(
+  std::unique_ptr<ParsedExpression>& expression) {
+  auto result = Bind(expression);
+  const auto& tables = binder.bind_context.GetBindingsList();
+  if (tables.empty()) {
+    return result;
+  }
+  const auto& table = *tables.front();
+  const auto position = [&](const ColumnBinding& column) {
+    SDB_ASSERT(column.table_index == table.GetIndex());
+    const auto index = column.column_index.GetIndex();
+    if (table.GetBindingType() != BindingType::TABLE) {
+      return index;
+    }
+    const auto& relation = table.Cast<TableBinding>();
+    return static_cast<idx_t>(
+      relation.columns[relation.bound_column_ids[index].GetPrimaryIndex()]
+        .in_row);
+  };
+  ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+    result, [&](BoundColumnRefExpression& column,
+                std::unique_ptr<Expression>& reference) {
+      reference = std::make_unique<BoundReferenceExpression>(
+        column.GetAlias(), column.GetReturnType(), position(column.Binding()));
+    });
+  return result;
+}
+
+}  // namespace duckdb

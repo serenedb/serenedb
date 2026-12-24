@@ -120,7 +120,9 @@ struct CommentInfo final : AlterInfoOf<CommentInfo, AlterType::Comment> {
   std::string ToString() const final;
 
   AlterTarget target;
+  QualifiedName table;
   Identifier column;
+  Identifier constraint;
   std::string comment;
 };
 

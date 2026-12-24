@@ -35,7 +35,6 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parser/sql_statement.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <optional>
 #include <string>
@@ -109,7 +108,6 @@ yaclib::Task<ToolResult> ReadDoc(RequestContext& ctx, const ToolArgs& args) {
   if (!args.path || args.path->empty()) {
     co_return Error("read_doc: path is required");
   }
-  auto& db = irs::Runtime::Get().Db();
   const auto resolved = docs::ResolveLink(*args.path);
   if (!resolved) {
     co_return Error(absl::StrCat("No documentation at path: ", *args.path,
@@ -446,7 +444,7 @@ yaclib::Task<ToolResult> CheckSql(RequestContext& ctx, const ToolArgs& args) {
   try {
     auto& connection = ctx.Connection();
     context = connection.context.get();
-    statements = connection.ExtractStatements(sql, nullptr, false);
+    statements = connection.ExtractStatements(sql);
   } catch (const std::exception& e) {
     invalid.emplace(e);
   }

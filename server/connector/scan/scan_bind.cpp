@@ -46,9 +46,6 @@
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
-#include "catalog/print.h"
-#include "catalog/search_path.h"
-#include "catalog/session.h"
 #include "catalog/transaction.h"
 #include "catalog/view.h"
 #include "connector/optimizer/iresearch_plan.h"
@@ -303,8 +300,6 @@ void SetView(duckdb::ClientContext& context, ScanBindData& data,
   auto& relation = data.relation;
   relation.oid = object.header.oid;
   relation.kind = ScanKind::ViewIndex;
-  relation.store = &index.RunningAs<search::Store>();
-  relation.row_group_size = relation.config->row_group_size;
   data.score.prune = relation.config->top_k_scorer;
   auto& spec = data.view.emplace();
   spec.fast_path = ResolveViewFastPath(
@@ -388,35 +383,40 @@ std::unique_ptr<AnnFilter> MakeAnnFilter(
 }  // namespace
 
 std::unique_ptr<ScanBindData> BindScan(duckdb::ClientContext& context,
-                                       const catalog::CatalogVersion& version,
-                                       const catalog::Object& relation) {
+                                       const catalog::LocalRelation& local) {
   SDB_IF_FAILURE("connector::ScanBind") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
+  const auto& relation = *local.object;
   auto data = std::make_unique<ScanBindData>();
   auto& spec = data->relation;
   spec.scanned = relation.header.oid;
   spec.name = relation.header.name;
-  spec.qualifier = Qualifier(context, relation);
+  spec.temporary = local.version == &context.View().Session();
+  spec.directory = local.directory;
   auto& writes = context.Transaction().Writes();
+  const auto set_store = [&](const catalog::Object& holder, catalog::Oid index) {
+    auto& store = holder.RunningAs<search::Store>();
+    spec.store = &store;
+    spec.config = writes.ConfigOf(context, store, index);
+    spec.layout = writes.Read(context, store).version->layout;
+    spec.row_group_size = spec.layout->Options().row_group_size;
+  };
   if (relation.header.kind == catalog::Kind::Table) {
-    spec.config =
-      writes.ConfigOf(context, relation.RunningAs<search::Store>(), 0);
+    set_store(relation, 0);
     SetTable(*data, relation, ScanKind::Table);
     return data;
   }
   spec.index = &relation.As<catalog::IndexDefinition>();
-  const auto& host = *version.Find(relation.header.parent);
+  const auto& host = *local.version->Find(relation.header.parent);
   if (host.header.kind == catalog::Kind::View) {
-    spec.config =
-      writes.ConfigOf(context, relation.RunningAs<search::Store>(), 0);
+    set_store(relation, 0);
     SetView(context, *data, host, relation);
     return data;
   }
-  spec.config = writes.ConfigOf(context, host.RunningAs<search::Store>(),
-                                relation.header.oid);
+  set_store(host, relation.header.oid);
   if (!spec.config) {
-    search::ThrowConcurrentUpdate();
+    catalog::ThrowConcurrentUpdate();
   }
   SetTable(*data, host, ScanKind::TableIndex);
   return data;
@@ -559,7 +559,7 @@ bool ScanBindData::IsColumnNotNull(ColumnId col_id) const {
     return false;
   }
   const auto* column = FindColumn(*relation.table, col_id);
-  return column && IsNotNull(*relation.table, column->oid);
+  return column && IsNotNull(relation.table->constraints, column->oid);
 }
 
 bool ScanBindData::IsPointRead() const {
@@ -617,16 +617,8 @@ std::optional<uint64_t> UniqueMatchBound(const ScanBindData& scan,
 std::optional<uint64_t> UniqueColumnBound(const ScanBindData& scan,
                                           ColumnId column,
                                           const duckdb::Expression& filter) {
-  if (!scan.relation.OnTable()) {
-    return std::nullopt;
-  }
-  const auto& table = *scan.relation.table;
-  const auto* found = FindColumn(table, column);
-  if (!found ||
-      absl::c_none_of(table.constraints, [&](const catalog::Constraint& key) {
-        return key.IsKey() && key.columns.size() == 1 &&
-               key.columns.front() == found->oid;
-      })) {
+  if (!scan.relation.OnTable() ||
+      !IsSingleColumnKey(scan, column, KeyKinds::Unique)) {
     return std::nullopt;
   }
   return KeyValueCount(filter);

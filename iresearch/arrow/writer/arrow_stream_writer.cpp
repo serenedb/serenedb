@@ -78,10 +78,10 @@ std::vector<LogicalType> GetTypeChildren(const LogicalType &type) {
 // every nested list, array, struct, map and union child is described as well
 void AddTypeMetadata(ArrowSchema *schema, const LogicalType &type, const std::string &type_metadata_namespace) {
 	std::vector<std::pair<std::string, std::string>> metadata;
-	// The <namespace>:type value: DuckDB's name for the type without its parameters, or
-	// its alias such as JSON
-	if (type.HasAlias()) {
-		metadata.emplace_back(absl::StrCat(type_metadata_namespace, kTypeKey), type.GetAlias());
+	// The <namespace>:type value: the name of the type without its parameters, or its own
+	// name such as JSON
+	if (type.IsNamed()) {
+		metadata.emplace_back(absl::StrCat(type_metadata_namespace, kTypeKey), type.Name());
 	} else {
 		metadata.emplace_back(absl::StrCat(type_metadata_namespace, kTypeKey), magic_enum::enum_name(type.id()));
 	}

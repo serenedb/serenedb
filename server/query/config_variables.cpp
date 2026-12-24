@@ -30,8 +30,6 @@
 
 #include <cmath>
 #include <deque>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/assert.hpp>
 #include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/enums/trigger_type.hpp>
@@ -61,12 +59,14 @@
 #include <string>
 #include <string_view>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/transaction.h"
+#include "catalog/kind.h"
+#include "catalog/lookup.h"
+#include "catalog/object.h"
+#include "catalog/rights.h"
+#include "catalog/session.h"
+#include "catalog/transactions.h"
 #include "iresearch/icu/icu-helpers.hpp"
 #include "iresearch/utils/log.hpp"
-#include "jobs/scheduler.h"
 #include "network/pg/hba.h"
 #include "network/pg/ident_map.h"
 #include "pg/connection_context.h"
@@ -75,6 +75,7 @@
 #include "query/config_variable_names.h"
 #include "replication/settings.h"
 #include "replication/worker_slots.h"
+#include "search/store_options.h"
 #include "utils/run_history.h"
 
 namespace sdb {
@@ -193,6 +194,11 @@ CreateroleSelfGrant ParseCreateroleSelfGrant(std::string_view text) {
 CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context) {
   return ParseCreateroleSelfGrant(duckdb::StringValue::Get(
     irs::GetSetting(context, "createrole_self_grant")));
+}
+
+duckdb::ReplicationRole GetReplicationRole(duckdb::ClientContext& context) {
+  return irs::GetEnumSetting<duckdb::ReplicationRole>(
+    context, "session_replication_role");
 }
 
 using duckdb::LogicalTypeId;
@@ -380,14 +386,11 @@ void SetCreateroleSelfGrant(duckdb::ClientContext&, duckdb::SetScope,
   ParseCreateroleSelfGrant(value.ToString());
 }
 
-const duckdb::RoleEntry& RoleNamed(duckdb::ClientContext& ctx,
-                                   std::string_view name) {
-  return duckdb::CatalogEntryRetriever{ctx}
-    .GetEntry(
-      duckdb::AclMode::NoRights,
-      duckdb::EntryLookupInfo{duckdb::CatalogType::ROLE_ENTRY,
-                              duckdb::QualifiedName{duckdb::Identifier{name}}})
-    ->Cast<duckdb::RoleEntry>();
+catalog::ObjectPtr RoleNamed(duckdb::ClientContext& ctx,
+                             std::string_view name) {
+  const duckdb::QualifiedName written{duckdb::Identifier{name}};
+  return catalog::SessionLookup(ctx).Get(catalog::NameSet::Roles,
+                                         {.name = written});
 }
 
 void SetDefaultTablespace(duckdb::ClientContext& ctx, duckdb::SetScope,
@@ -396,9 +399,9 @@ void SetDefaultTablespace(duckdb::ClientContext& ctx, duckdb::SetScope,
   if (name.empty()) {
     return;
   }
-  auto& cluster = catalog::ClusterOf(ctx);
-  if (!cluster.Set(duckdb::CatalogType::TABLESPACE_ENTRY)
-         .Get(cluster.GetCatalogTransaction(ctx), duckdb::Identifier{name})) {
+  const duckdb::QualifiedName written{duckdb::Identifier{name}};
+  if (!catalog::SessionLookup(ctx).Find(catalog::NameSet::Tablespaces,
+                                        {.name = written})) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("invalid value for parameter "
                             "\"default_tablespace\": \"",
@@ -408,8 +411,7 @@ void SetDefaultTablespace(duckdb::ClientContext& ctx, duckdb::SetScope,
 }
 
 void ResetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope) {
-  auto& conn = ConnectionContext::Get(ctx);
-  conn.SetEffectiveRole(conn.GetSessionRoleId());
+  ConnectionContext::Get(ctx).SetCurrentRole(ctx.Session().SessionRole());
 }
 
 void SetJwtClaims(duckdb::ClientContext& ctx, duckdb::SetScope,
@@ -430,38 +432,33 @@ void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
     value = duckdb::Value{"none"};
     return;
   }
-  auto& conn = ConnectionContext::Get(ctx);
-  const auto& role = RoleNamed(ctx, name);
-  if (!duckdb::Check<duckdb::AclMode::SetRole>(
-        ctx, duckdb::Role(ctx, conn.GetSessionRoleId()),
-        duckdb::PrivilegeTarget::Role(role.oid))) {
+  const auto role = RoleNamed(ctx, name);
+  if (!catalog::Check(ctx.View(), ctx.Role(ctx.Session().SessionRole()), *role,
+                      catalog::AclMode::SetRole)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     ERR_MSG("permission denied to set role \"", name, "\""));
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_set_role");
-  conn.SetEffectiveRole(role.oid);
+  ConnectionContext::Get(ctx).SetCurrentRole(role->header.oid);
 }
 
 void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
                             duckdb::Value& value) {
   const auto name = value.ToString();
   auto& conn = ConnectionContext::Get(ctx);
-  const auto& role = RoleNamed(ctx, name);
-  const auto login = conn.GetLoginRoleId();
-  if (role.oid != login) {
-    const duckdb::Identifier identifier{name};
-    const duckdb::StatementNaming naming{.name = {&identifier, 1}};
-    duckdb::Check<duckdb::StatementRule::SetSessionAuthorization>(
-      duckdb::Role(ctx, login))
-      .Require(&naming);
+  const auto role = RoleNamed(ctx, name)->header.oid;
+  if (const auto login = ctx.Session().LoggedIn().role; role != login) {
+    catalog::Check(ctx.Role(login),
+                   catalog::StatementRule::SetSessionAuthorization)
+      .Require(name);
   }
-  conn.SetSessionRole(role.oid);
+  conn.SetSessionRole(role);
   conn.SetSetting("role", "none");
 }
 
 void ResetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope) {
   auto& conn = ConnectionContext::Get(ctx);
-  conn.ResetIdentity();
+  conn.SetSessionRole(ctx.Session().LoggedIn().role);
   conn.SetSetting("role", "none");
 }
 
@@ -1379,9 +1376,9 @@ constexpr std::pair<std::string_view, VariableDescription>
         kSuperuserSetting,
         LogicalTypeId::UBIGINT,
         "Bytes all databases share for cached objects such as decoded "
-        "columnstore dictionaries and idle tokenizers. Each database evicts "
-        "its least recently used objects first. The default 0 uses an eighth "
-        "of memory_limit, at least 256 MB. Only a superuser may change it.",
+        "columnstore dictionaries and idle tokenizers. The least recently "
+        "used objects leave first. The default 0 uses an eighth of "
+        "memory_limit, at least 256 MB. Only a superuser may change it.",
         [] { return duckdb::Value::UBIGINT(0); },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
           SetObjectCacheSize(value);
@@ -1410,7 +1407,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "268435456 (256MB).",
         [] {
           return duckdb::Value::UBIGINT(
-            catalog::InvertedIndexSettings{}.segment_memory_max);
+            search::StoreOptions{}.segment_memory_max);
         },
         SegmentMemoryMax,
       },
@@ -1438,7 +1435,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "(compaction_max_segments = ...) overrides it. Default 10.",
         [] {
           return duckdb::Value::UINTEGER(
-            catalog::InvertedIndexSettings{}.compaction_max_segments);
+            search::StoreOptions{}.compaction_max_segments);
         },
         RejectZero<"compaction_max_segments">,
       },
@@ -1472,7 +1469,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "5368709120 (5GB).",
         [] {
           return duckdb::Value::UBIGINT(
-            catalog::InvertedIndexSettings{}.compaction_max_segments_bytes);
+            search::StoreOptions{}.compaction_max_segments_bytes);
         },
         RejectZero<"compaction_max_segments_bytes">,
       },
@@ -1488,7 +1485,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         "2097152 (2MB).",
         [] {
           return duckdb::Value::UBIGINT(
-            catalog::InvertedIndexSettings{}.compaction_floor_segment_bytes);
+            search::StoreOptions{}.compaction_floor_segment_bytes);
         },
         RejectZero<"compaction_floor_segment_bytes">,
       },
@@ -1688,9 +1685,8 @@ constexpr std::pair<std::string_view, VariableDescription>
       {
         kUserSetting,
         LogicalTypeId::BOOLEAN,
-        "Not used. Added for PostgreSQL compatibility only.",
+        "Checks routine bodies during CREATE FUNCTION and CREATE PROCEDURE.",
         [] { return duckdb::Value{true}; },
-        NoOverwrite<"check_function_bodies">,
       },
     },
     {
@@ -1820,7 +1816,6 @@ constexpr std::pair<std::string_view, VariableDescription>
         .default_value = [] { return duckdb::Value{"origin"}; },
         .set_callback =
           OneOfEnum<duckdb::ReplicationRole, "session_replication_role">,
-        .rebind = true,
       },
     },
     {
@@ -1868,7 +1863,6 @@ constexpr std::pair<std::string_view, VariableDescription>
           "tablespace).",
         .default_value = [] { return duckdb::Value{""}; },
         .set_callback = SetDefaultTablespace,
-        .rebind = true,
       },
     },
     {
@@ -1910,7 +1904,6 @@ constexpr std::pair<std::string_view, VariableDescription>
           "Sets the time zone for displaying and interpreting time stamps.",
         .default_value = [] { return duckdb::Value{"Etc/UTC"}; },
         .set_callback = CheckTimeZone,
-        .rebind = true,
       },
     },
     {
@@ -1960,6 +1953,7 @@ const duckdb::case_insensitive_map_view_t<const VariableDescription*>
 
 const duckdb::case_insensitive_set_view_t kNonTransactionalSettings = {
   "sdb_faults",
+  "transaction_isolation",
 };
 
 }  // namespace
@@ -1978,7 +1972,7 @@ void SettingCallback(duckdb::SettingCallbackInfo& info, duckdb::Value& value) {
   }
   auto& context = *info.context;
   if (info.scope == duckdb::SetScope::GLOBAL &&
-      !context.transaction.IsAutoCommit()) {
+      !context.Session().AutoCommit()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("parameter \"", name, "\" is global and cannot be ",
@@ -2009,7 +2003,6 @@ struct ServerSettingTable {
       .set_callback = callback,
       .no_reset_all = desc.access.context == duckdb::SettingContext::INTERNAL ||
                       desc.access.session_identity,
-      .rebind = desc.rebind,
       .access = desc.access,
       .get_default = desc.default_value,
       .refuses_null = true,

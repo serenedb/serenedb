@@ -6,8 +6,7 @@
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function_binder.hpp"
 
 namespace duckdb {
@@ -276,9 +275,8 @@ std::unique_ptr<FunctionData> SumNoOverflowDeserialize(Deserializer &deserialize
 		arguments.push_back(child.get().Copy());
 		argument_types.push_back(child.get().GetReturnType());
 	}
-	auto &entry = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier("sum"));
 	FunctionBinder binder(context);
-	auto logical = binder.ResolveFunction(entry.functions.GetFunctionByArguments(context, argument_types), arguments);
+	auto logical = binder.ResolveFunction(GetBuiltinAggregateFunction(context, "sum", argument_types), arguments);
 	if (logical.second || (!return_type.IsAggregateState() && logical.first.GetReturnType() != return_type)) {
 		throw SerializationException("Cannot reconstruct the logical sum signature");
 	}

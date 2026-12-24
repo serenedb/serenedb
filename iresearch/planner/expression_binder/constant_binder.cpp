@@ -1,5 +1,6 @@
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -15,8 +16,7 @@ BindResult ConstantBinder::BindExpression(std::unique_ptr<ParsedExpression> &exp
 	case ExpressionClass::COLUMN_REF: {
 		auto &colref = expr.Cast<ColumnRefExpression>();
 		if (!colref.IsQualified()) {
-			auto value_function = GetSQLValueFunction(colref.GetColumnName());
-			if (value_function) {
+			if (auto value_function = FunctionExpression::OfKeyword(colref.GetColumnName())) {
 				expr_ptr = std::move(value_function);
 				return BindExpression(expr_ptr, depth, root_expression);
 			}

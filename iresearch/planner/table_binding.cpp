@@ -48,10 +48,14 @@ std::vector<std::string> VisibleNames(const Binding& binding) {
   visible.reserve(binding.GetColumnCount());
   for (idx_t i = 0; i < binding.GetColumnCount(); ++i) {
     if (!binding.IsHidden(i)) {
-      visible.push_back(binding.GetColumnNames()[i].GetIdentifierName());
+      visible.push_back(binding.WrittenName(i));
     }
   }
   return visible;
+}
+
+std::string_view WithoutMark(std::string_view name, std::string_view mark) {
+  return name.starts_with(mark) ? name.substr(mark.size()) : name;
 }
 
 sdb::catalog::Oid TableOid(const sdb::catalog::Relation& relation) {
@@ -98,8 +102,16 @@ void Binding::Initialize() {
     names.shown = bound;
   }
   for (const auto i : repeated) {
+    const std::string name = bound[i].GetIdentifierName();
+    const auto plain = WithoutMark(name, kHiddenColumn);
+    const auto hidden =
+      std::string_view{name}.substr(0, name.size() - plain.size());
     for (idx_t n = 1;; ++n) {
-      Identifier key{absl::StrCat(bound[i].GetIdentifierName(), ":", n)};
+      const auto numbered = absl::StrCat(plain, ":", n);
+      if (hidden.empty() && name_map.contains(Identifier{numbered})) {
+        continue;
+      }
+      Identifier key{absl::StrCat(hidden, kRepeatedColumn, numbered)};
       if (name_map.emplace(key, i).second) {
         bound[i] = std::move(key);
         break;
@@ -134,26 +146,37 @@ void Binding::AddColumnAlias(const Identifier& column_alias,
   name_map.try_emplace(column_alias, column_index);
 }
 
-void Binding::Show(idx_t column, const Identifier& name) {
-  SDB_ASSERT(IsHidden(column));
-  if (names.shown.empty()) {
-    names.shown = names.bound;
-  }
-  name_map.erase(names.bound[column]);
-  names.bound[column] = name;
-  name_map.try_emplace(name, column);
+bool Binding::IsRepeated(idx_t column) const {
+  return WithoutMark(names.bound[column].GetIdentifierName(), kHiddenColumn)
+    .starts_with(kRepeatedColumn);
 }
 
-const Identifier& Binding::GetRegisteredColumnName(
-  const Identifier& column_name) const {
-  const auto entry = name_map.find(column_name);
-  return entry == name_map.end() ? column_name : entry->first;
+std::string Binding::NameInTree(idx_t column) const {
+  const std::string_view name = names.bound[column].GetIdentifierName();
+  const auto numbered = WithoutMark(name, kHiddenColumn);
+  if (!numbered.starts_with(kRepeatedColumn)) {
+    return std::string{name};
+  }
+  const auto given = WithoutMark(numbered, kRepeatedColumn);
+  return absl::StrCat(name.substr(0, name.size() - numbered.size()),
+                      given.substr(0, given.rfind(':')));
 }
 
-void Binding::SetBoundColumnAlias(ColumnRefExpression& colref) const {
-  if (colref.GetAlias().empty()) {
-    colref.SetAlias(GetRegisteredColumnName(colref.GetColumnName()));
+std::string Binding::WrittenName(idx_t column) const {
+  return std::string{
+    WithoutMark(names.bound[column].GetIdentifierName(), kRepeatedColumn)};
+}
+
+void Binding::SetBoundColumnAlias(ColumnRefExpression& colref,
+                                  column_t column) const {
+  if (!colref.GetAlias().empty()) {
+    return;
   }
+  const auto& name = colref.GetColumnName();
+  colref.SetAlias(name.StartsWith(kHiddenColumn) ||
+                      name.StartsWith(kRepeatedColumn)
+                    ? GetColumnDisplayNames()[column]
+                    : name);
 }
 
 ErrorData Binding::ColumnNotFoundError(const Identifier& column_name) const {
@@ -169,7 +192,7 @@ BindResult Binding::Bind(ColumnRefExpression& colref, idx_t depth) {
   if (!TryGetBindingIndex(colref.GetColumnName(), column_index)) {
     return BindResult(ColumnNotFoundError(colref.GetColumnName()));
   }
-  SetBoundColumnAlias(colref);
+  SetBoundColumnAlias(colref, column_index);
   return BindResult(std::make_unique<BoundColumnRefExpression>(
     colref.GetName(), types[column_index],
     ColumnBinding(index, ProjectionIndex(column_index)), depth));
@@ -181,7 +204,6 @@ ColumnSource Binding::SourceOf(column_t column) const {
 
 ColumnSource ViewBinding::SourceOf(column_t column) const {
   return {
-    .key = names.bound[column],
     .column = column < oids.size() ? oids[column] : 0,
     .node = node,
     .position = static_cast<uint32_t>(column),
@@ -210,7 +232,6 @@ TableBinding::TableBinding(
 
 ColumnSource TableBinding::SourceOf(column_t column) const {
   return {
-    .key = names.bound[column],
     .column = column < columns.size() ? columns[column].oid : 0,
     .node = node,
     .position = static_cast<uint32_t>(column),
@@ -339,7 +360,7 @@ BindResult TableBinding::Bind(ColumnRefExpression& colref, idx_t depth) {
   SDB_ASSERT(!IsVirtualGenerated(column_index));
   const auto virtual_column = virtual_columns.find(column_index);
   if (virtual_column == virtual_columns.end()) {
-    SetBoundColumnAlias(colref);
+    SetBoundColumnAlias(colref, column_index);
     return BindResult(std::make_unique<BoundColumnRefExpression>(
       colref.GetName(), types[column_index], GetColumnBinding(column_index),
       depth));

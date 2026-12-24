@@ -432,7 +432,7 @@ static std::unique_ptr<ParsedExpression> ListSortUnbind(FunctionUnbindInput &inp
 	}
 	auto &data = input.expression.BindInfo()->Cast<ListSortBindData>();
 	if (!data.default_collation ||
-	    TypeVisitor::Contains(data.child_type, [](const LogicalType &type) { return type.HasAlias(); })) {
+	    TypeVisitor::Contains(data.child_type, [](const LogicalType &type) { return type.IsNamed(); })) {
 		return nullptr;
 	}
 	auto type = TypeVisitor::VisitReplace(data.child_type, [&](const LogicalType &child) {

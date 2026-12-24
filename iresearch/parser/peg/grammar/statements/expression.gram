@@ -1,6 +1,6 @@
 ColumnReference <- NestedSchemaTableColumnName / CatalogReservedSchemaTableColumnName / SchemaReservedTableColumnName / TableReservedColumnName / NestedColumnName
-# a column of a table in a nested schema chain - five or more components, where the qualification is deeper than
-# catalog + schema and it is no longer positional which components are schemas and which is the table
+NestedColumnName <- IdentifierDot* ColumnName
+# five or more parts: pg_temp.place.schema.table.column, or the fields of a column
 NestedSchemaTableColumnName <- CatalogQualification ReservedSchemaQualification ReservedSchemaQualification ReservedSchemaQualification+ ReservedColumnName
 CatalogReservedSchemaTableColumnName <- CatalogQualification ReservedSchemaQualification ReservedTableQualification ReservedColumnName
 SchemaReservedTableColumnName <- SchemaQualification ReservedTableQualification ReservedColumnName

@@ -27,7 +27,7 @@
 #include <iresearch/store/storage.hpp>
 #include <utility>
 
-#include "catalog/database_directory.h"
+#include "catalog/directory.h"
 #include "catalog/log.h"
 
 namespace sdb::catalog {
@@ -148,7 +148,7 @@ std::vector<std::string> Pins::Names() const {
 void RemoveParked(std::vector<ParkedFiles> parked) {
   for (auto& [root, files] : parked) {
     BeginStorageWork();
-    RemoveStorage(root, [root, files = std::move(files)] {
+    RemoveStorage([root = std::move(root), files = std::move(files)] {
       return irs::RemoveIndexFiles(StorageFileSystem(), root, files);
     });
   }

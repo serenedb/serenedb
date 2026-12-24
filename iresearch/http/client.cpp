@@ -1026,14 +1026,16 @@ bool Exchange::Attempt() {
       if (written && connection.ReadHead(_method == Method::Head)) {
         break;
       }
-      if (!fresh && connection.stream.BytesReceived() == received_before) {
+      const bool unsent = connection.stream.BytesSent() == sent_before;
+      if (!fresh && connection.stream.BytesReceived() == received_before &&
+          (unsent || !_request.once)) {
         key = std::move(connection.key);
         Drop(false);
         continue;
       }
       _result.error = connection.error.empty() ? connection.stream.Error()
                                                : std::move(connection.error);
-      _result.unsent = connection.stream.BytesSent() == sent_before;
+      _result.unsent = unsent;
       Drop(false);
       return false;
     }
@@ -1087,15 +1089,15 @@ bool Exchange::Next() {
     _head.reset();
     if (!Attempt()) {
       Log();
-      if ((_method != Method::Post || _result.unsent) &&
-          _budget.Allows(false) && Retry(false, {})) {
+      if ((Repeatable() || _result.unsent) && _budget.Allows(false) &&
+          Retry(false, {})) {
         continue;
       }
       break;
     }
     const auto status = _head->status;
     const bool throttled = status == 429 || status == 503;
-    if (IsRetryable(status) && _method != Method::Post &&
+    if (IsRetryable(status) && Repeatable() &&
         (!throttled || _options.retry_throttled) && _budget.Allows(throttled)) {
       const std::string retry_after{
         _head->headers.Find("Retry-After").value_or("")};
@@ -1157,7 +1159,7 @@ void Exchange::Fail() {
 
 bool Exchange::Failed() {
   Fail();
-  if (_method == Method::Post || !_budget.Allows(false) || !Retry(false, {})) {
+  if (!Repeatable() || !_budget.Allows(false) || !Retry(false, {})) {
     return false;
   }
   _finished = false;

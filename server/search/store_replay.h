@@ -88,7 +88,7 @@ class StoreReplay {
     return std::span{_chunks}.subspan(piece.begin, piece.end - piece.begin);
   }
   std::vector<std::shared_ptr<StoreEntry>> Entries(const Store& store,
-                                                   const NumbersPtr& holds) &&;
+                                                   const Layout& layout) &&;
 
  private:
   Segment& Find(uint64_t id);

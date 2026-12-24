@@ -78,12 +78,11 @@ LogicalType WithoutModifiers(const LogicalType& type);
 bool IsVoid(const LogicalType& type) noexcept;
 bool ResultNeedsCast(const LogicalType& result, const LogicalType& declared);
 
-optional_idx CostOf(std::span<const sdb::catalog::ObjectPtr> overloads,
+optional_idx CostOf(std::span<const sdb::catalog::Object* const> overloads,
                     std::span<const LogicalType> arguments);
-RoutineCall ChooseRoutine(Binder& binder,
-                          std::span<const sdb::catalog::ObjectPtr> overloads,
-                          FunctionExpression& call, idx_t depth,
-                          const RoutineArguments& how = {});
+RoutineCall ChooseRoutine(
+  Binder& binder, std::span<const sdb::catalog::Object* const> overloads,
+  FunctionExpression& call, idx_t depth, const RoutineArguments& how = {});
 std::unique_ptr<DummyBinding> BindParameters(
   const sdb::catalog::Object& function,
   std::vector<std::unique_ptr<ParsedExpression>>& arguments);

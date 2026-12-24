@@ -1,6 +1,5 @@
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/function/table/read_csv.hpp"
-#include "iresearch/catalog/catalog.hpp"
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
@@ -205,35 +204,9 @@ void ReadCSVTableFunction::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(std::move(single_file_set));
 }
 
-std::unique_ptr<TableRef> ReadCSVReplacement(ClientContext &context, ReplacementScanInput &input) {
-	auto table_name = ReplacementScan::GetFullPath(input);
-	auto lower_name = absl::AsciiStrToLower(table_name);
-	// remove any compression
-	if (absl::EndsWith(lower_name, CompressionExtensionFromType(FileCompressionType::GZIP))) {
-		lower_name = lower_name.substr(0, lower_name.size() - 3);
-	} else if (absl::EndsWith(lower_name, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
-		lower_name = lower_name.substr(0, lower_name.size() - 4);
-	}
-	if (!absl::EndsWith(lower_name, ".csv") && !absl::StrContains(lower_name, ".csv?") &&
-	    !absl::EndsWith(lower_name, ".tsv") && !absl::StrContains(lower_name, ".tsv?")) {
-		return nullptr;
-	}
-	auto table_function = std::make_unique<TableFunctionRef>();
-	std::vector<std::unique_ptr<ParsedExpression>> children;
-	children.push_back(ConstantExpression::String(table_name));
-	table_function->function = std::make_unique<FunctionExpression>("read_csv_auto", std::move(children));
-
-	if (!FileSystem::HasGlob(table_name)) {
-		auto &fs = FileSystem::GetFileSystem(context);
-		table_function->alias = Identifier(fs.ExtractBaseName(table_name));
-	}
-
-	return std::move(table_function);
-}
-
-void BuiltinFunctions::RegisterReadFunctions() {
-	CSVCopyFunction::RegisterFunction(*this);
-	ReadCSVTableFunction::RegisterFunction(*this);
+void RegisterReadFunctions(BuiltinFunctions &builtins) {
+	CSVCopyFunction::RegisterFunction(builtins);
+	ReadCSVTableFunction::RegisterFunction(builtins);
 }
 
 } // namespace duckdb

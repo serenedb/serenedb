@@ -3514,8 +3514,7 @@ std::unique_ptr<duckdb::Expression> BindSumToResult(
   return duckdb::BoundCastExpression::AddCastToType(
     input.context,
     duckdb::FunctionBinder{input.context}.BindScalarFunction(
-      duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{"+"},
-      std::move(input.children), true),
+      "+", std::move(input.children), true),
     input.bound_function.GetReturnType());
 }
 

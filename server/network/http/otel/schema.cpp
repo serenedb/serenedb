@@ -35,11 +35,10 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/cluster.h"
+#include "catalog/transactions.h"
 #include "connector/functions/otel.h"
 #include "network/http/common.h"
 #include "otel/schema_sql.h"
-#include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
 
 namespace sdb::otel {
@@ -47,21 +46,20 @@ namespace {
 
 class Creator {
  public:
-  Creator(std::string_view database, duckdb::idx_t database_id,
+  Creator(std::string_view name, catalog::Oid database,
           std::string_view schema = "public")
-    : _system{{.user = irs::StaticStrings::kDefaultUser,
-               .role = pg::kRootUser,
-               .database = database,
-               .database_id = database_id},
-              {.what = "OpenTelemetry schema in database", .name = database}},
+    : _system{{.login = LoginAs(catalog::kBootstrapRole, database)},
+              {.what = "OpenTelemetry schema in database", .name = name}},
+      _database{database},
       _schema{schema} {}
 
-  bool Exists(std::string_view table) {
-    auto result = _system.conn->Query(
-      absl::StrCat("SELECT 1 FROM pg_tables WHERE schemaname = ",
-                   network::http::SqlLiteral(_schema),
-                   " AND tablename = ", network::http::SqlLiteral(table)));
-    return !result->HasError() && result->RowCount() == 1;
+  bool Exists(std::string_view name) const {
+    const auto stored = catalog::Transactions::Get().Published();
+    const auto schema =
+      stored->Find({_database, catalog::NameSet::Schemas, _schema});
+    const auto& table =
+      stored->Find(stored->Find({schema, catalog::NameSet::Relations, name}));
+    return schema != 0 && table && table->header.kind == catalog::Kind::Table;
   }
 
   absl::Status Run(std::string_view sql) {
@@ -138,8 +136,14 @@ class Creator {
 
  private:
   SystemConnection _system;
+  catalog::Oid _database;
   std::string _schema;
 };
+
+catalog::Oid Find(std::string_view database) {
+  return catalog::FindDatabase(*catalog::Transactions::Get().Published(),
+                               database);
+}
 
 }  // namespace
 
@@ -151,33 +155,21 @@ std::string InsertSql(std::string_view schema, std::string_view table,
 }
 
 absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
-  std::string name;
-  duckdb::idx_t oid = 0;
-  const auto read = [&](const duckdb::DatabaseEntry& entry) {
-    name = entry.name.GetIdentifierName();
-    oid = entry.oid;
-  };
-  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(database, read)) {
-    // CREATE DATABASE has to run somewhere: the default database always
-    // exists and every role may connect to it.
-    if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
-          irs::StaticStrings::kDefaultDatabase, read)) {
+  if (Find(database) == 0) {
+    static constexpr auto kFrom = irs::StaticStrings::kDefaultDatabase;
+    const auto from = Find(kFrom);
+    if (from == 0) {
       return absl::NotFoundError("default database not found");
     }
-    Creator bootstrap{name, oid};
-    if (const auto status = bootstrap.Run(absl::StrCat(
+    if (const auto status = Creator{kFrom, from}.Run(absl::StrCat(
           "CREATE DATABASE ", network::http::SqlIdentifier(database)));
         !status.ok()) {
       return absl::InternalError(absl::StrCat(
         "cannot create database '", database, "': ", status.message()));
     }
-    if (!catalog::ReadEntry<duckdb::DatabaseEntry>(database, read)) {
-      return absl::InternalError(absl::StrCat(
-        "database '", database, "' not visible after CREATE DATABASE"));
-    }
     SDB_INFO(STARTUP, "OpenTelemetry database created: ", database);
   }
-  Creator creator{name, oid, schema};
+  Creator creator{database, Find(database), schema};
   std::vector<std::string_view> created;
   if (auto status = creator.Create(created); !status.ok()) {
     return status;
@@ -198,17 +190,12 @@ absl::Status EnsureSchema(std::string_view database, std::string_view schema) {
 }
 
 absl::Status CheckSchema(std::string_view database, std::string_view schema) {
-  std::string name;
-  duckdb::idx_t oid = 0;
-  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
-        database, [&](const duckdb::DatabaseEntry& entry) {
-          name = entry.name.GetIdentifierName();
-          oid = entry.oid;
-        })) {
+  const auto oid = Find(database);
+  if (oid == 0) {
     return absl::NotFoundError(
       absl::StrCat("database '", database, "' does not exist"));
   }
-  if (auto status = Creator{name, oid, schema}.Check(); !status.ok()) {
+  if (auto status = Creator{database, oid, schema}.Check(); !status.ok()) {
     return absl::FailedPreconditionError(
       absl::StrCat("database '", database,
                    "' does not match the built-in schema: ", status.message()));

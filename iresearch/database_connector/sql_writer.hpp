@@ -21,7 +21,7 @@
 #pragma once
 
 #include <iresearch/database_connector/sql_dialect.hpp>
-#include <iresearch/parser/parsed_expression.hpp>
+#include <iresearch/parser/statement/insert_statement.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <span>
 #include <string>
@@ -42,7 +42,8 @@ void AppendPath(const SqlDialect& dialect, std::string& out,
 
 bool AppendFilter(const SqlDialect& dialect, std::string& out,
                   std::string_view column, const duckdb::Expression& filter);
-bool AppendExpression(const SqlDialect& dialect, std::string& out,
-                      const duckdb::ParsedExpression& expression);
+bool AppendOnConflict(const SqlDialect& dialect, std::string& out,
+                      std::string_view table,
+                      const duckdb::OnConflictInfo& conflict);
 
 }  // namespace sdb::remote

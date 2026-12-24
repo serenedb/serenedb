@@ -23,7 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <functional>
-#include <iresearch/database_connector/sql_session.hpp>
+#include <iresearch/database_connector/sql_dialect.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/optimizer/column_binding_replacer.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
@@ -73,7 +73,7 @@ std::optional<FoundScan> FindScan(duckdb::ClientContext& context,
   auto& data = get.bind_data->Cast<catalog::RemoteScanData>();
   const auto& dialect = *catalog::SourceKindOf(*data.server).dialect;
   if (data.limit || data.offset != 0 || !data.order.empty() ||
-      static_cast<const SqlOwn&>(*data.object->own).plain ||
+      data.object->columns.empty() || (data.query && data.query->plain) ||
       !IsOn(context, dialect.OrderSetting())) {
     return std::nullopt;
   }
@@ -135,9 +135,8 @@ std::optional<std::vector<catalog::RemoteOrder>> OrderOf(
       : direction == duckdb::OrderType::ASCENDING
         ? duckdb::OrderByNullType::NULLS_LAST
         : duckdb::OrderByNullType::NULLS_FIRST;
-    if (!described.comparable ||
-        !scan.dialect.AppendOrder(text, described.name, described.type,
-                                  direction, nulls)) {
+    if (!scan.dialect.AppendOrder(text, described.name, described.type,
+                                  described.remote_type, direction, nulls)) {
       return std::nullopt;
     }
     result.push_back({.column = *column, .order = direction, .nulls = nulls});

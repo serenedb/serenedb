@@ -89,6 +89,8 @@ class KeyValueSecretReader {
                        const char* type)
     : KeyValueSecretReader{opener, path, std::span{&type, 1}} {}
 
+  const KeyValueSecret* Secret() const noexcept { return secret.get(); }
+
   SettingLookupResult TryGetSecretKey(const Identifier& secret_key,
                                       Value& result) const;
   SettingLookupResult TryGetSecretKeyOrSetting(const Identifier& secret_key,

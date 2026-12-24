@@ -18,98 +18,69 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
-#include <absl/functional/function_ref.h>
+#include <absl/strings/str_cat.h>
 
-#include <iresearch/catalog/catalog_entry/database_entry.hpp>
-#include <iresearch/catalog/catalog_entry/role_entry.hpp>
 #include <iresearch/main/settings.hpp>
-#include <iterator>
+#include <string>
 #include <string_view>
+#include <vector>
 
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
+
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+using sdb::catalog::SettingDefinition;
 
 namespace sdb::pg {
 namespace {
 
-using Config = std::vector<std::string>;
+constexpr Kind kWithSettings[] = {Kind::Setting, Kind::Database};
 
-struct RoleSettingRow {
-  const duckdb::RoleEntry& role;
-  const Config& config;
-};
-
-struct DatabaseSettingRow {
-  duckdb::idx_t database;
-  duckdb::idx_t role;
-  const Config& config;
+struct SettingRow {
+  const SettingDefinition& setting;
+  const std::vector<std::string>& values;
 };
 
 class PgDbRoleSetting final : public SystemTableScan<kPgDbRoleSettingSql> {
  public:
   using SystemTableScan::SystemTableScan;
 
-  static constexpr std::tuple kSources{
-    CatalogSetSource{
-      SystemCatalog::Cluster, duckdb::CatalogType::ROLE_ENTRY, {}},
-    CatalogSetSource{
-      SystemCatalog::Cluster, duckdb::CatalogType::DATABASE_ENTRY, {}}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Instance,
+    .kinds = kWithSettings,
+  }};
 
-  static constexpr auto kRoleSetting = Shape<kSql, const RoleSettingRow>(
-    Col<"setrole">([](const auto& row) { return row.role.oid; }),
-    Col<"setconfig">(
-      [](const auto& row) -> const auto& { return row.config; }));
+  static constexpr auto kSetting = Shape<kSql, const SettingRow>(
+    Col<"setdatabase">([](const auto& row) { return row.setting.database; }),
+    Col<"setrole">([](const auto& row) { return row.setting.role; }),
+    Col<"setconfig">([](const auto& row) -> const auto& { return row.values; }));
 
-  static constexpr auto kDatabaseSetting =
-    Shape<kSql, const DatabaseSettingRow>(
-      Col<"setdatabase">(&DatabaseSettingRow::database),
-      Col<"setrole">(&DatabaseSettingRow::role),
-      Col<"setconfig">(
-        [](const auto& row) -> const auto& { return row.config; }));
-
-  void Row(const duckdb::RoleEntry& role) {
-    WithReadable(role.Config(), [&](const Config& config) {
-      Emit<kRoleSetting>({role, config});
-    });
-  }
-
-  void Row(const duckdb::DatabaseEntry& database) {
-    for (const auto& setting : database.Settings()) {
-      WithReadable(setting.config, [&](const Config& config) {
-        Emit<kDatabaseSetting>({database.oid, setting.role, config});
-      });
-    }
-  }
-
- private:
-  bool Readable(std::string_view entry) const {
-    const auto access = duckdb::Settings::GetAccess(
-      Context(), duckdb::Identifier{entry.substr(0, entry.find('='))});
-    return !access || duckdb::Settings::CanRead(Role(), *access);
-  }
-
-  void WithReadable(const Config& config,
-                    absl::FunctionRef<void(const Config&)> emit) const {
-    const auto readable = [&](std::string_view entry) {
-      return Readable(entry);
-    };
-    if (absl::c_all_of(config, readable)) {
-      if (!config.empty()) {
-        emit(config);
+  void Row(const Object&, const SettingDefinition& setting) {
+    std::vector<std::string> values;
+    values.reserve(setting.values.size());
+    for (const auto& [name, value] : setting.values) {
+      const auto access =
+        duckdb::Settings::GetAccess(Context(), duckdb::Identifier{name});
+      if (!access || duckdb::Settings::CanRead(Role(), *access)) {
+        values.push_back(absl::StrCat(name, "=", value));
       }
-      return;
     }
-    Config shown;
-    absl::c_copy_if(config, std::back_inserter(shown), readable);
-    if (!shown.empty()) {
-      emit(shown);
+    if (!values.empty()) {
+      Emit<kSetting>({setting, values});
     }
+  }
+
+  void Row(const Object& database, const catalog::DatabaseDefinition&) {
+    Version().ForEachIn(
+      database.header.oid, catalog::NameSet::Settings,
+      [&](std::string_view, const catalog::ObjectPtr& setting) {
+        Row(*setting, setting->As<SettingDefinition>());
+      });
   }
 };
 
 }  // namespace
 
-SystemTable gPgDbRoleSetting = SystemTableOf<PgDbRoleSetting>();
+constinit const SystemTable gPgDbRoleSetting = SystemTableOf<PgDbRoleSetting>();
 
 }  // namespace sdb::pg

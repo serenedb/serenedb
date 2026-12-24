@@ -595,30 +595,26 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
-| `access_mode` | Whether databases open read-only: `automatic`, `read_only` or `read_write`. It cannot change while the server runs. | `VARCHAR` | `GLOBAL` | `superuser` | `automatic` |
 | `application_name` | The name of the client application, shown in `pg_stat_activity`. Clients usually set it when they connect. | `VARCHAR` | `SESSION` | `user` |  |
 | `archive_command` | Kept for PostgreSQL clients that read it. It has no effect and cannot be changed. | `VARCHAR` | read-only | `internal` |  |
 | `archive_mode` | Kept for PostgreSQL clients that read it. It has no effect and cannot be changed. | `VARCHAR` | read-only | `internal` | `off` |
 | `bytea_output` | The output format of `bytea` values: `hex` or `escape`. | `VARCHAR` | `SESSION` | `user` | `hex` |
 | `Calendar` | The calendar used to compute the parts of timestamps with time zone, such as `gregorian`. | `VARCHAR` | `SESSION` | `superuser` | `gregorian` |
-| `check_function_bodies` | Accepted for PostgreSQL compatibility. Setting it `off` gives a warning, and function bodies are still checked. | `BOOLEAN` | `SESSION` | `user` | `on` |
+| `check_function_bodies` | Whether `CREATE FUNCTION` and `CREATE PROCEDURE` check a body that is given as a string: that it parses, and that the tables, columns and functions it uses exist. Off, the errors come when the function is called. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `checkpoint_timeout` | Kept for PostgreSQL clients that read it. It has no effect and cannot be changed; snapshots follow `max_wal_size`. | `INTEGER` | read-only | `internal` | `300` |
 | `client_encoding` | The character set encoding of the client. Only `UTF8` is supported. | `VARCHAR` | `SESSION` | `user` | `UTF8` |
 | `client_min_messages` | Accepted for PostgreSQL compatibility. Another value gives a warning, and the messages sent to the client stay the same. | `VARCHAR` | `SESSION` | `user` | `notice` |
-| `current_transaction_invalidation_policy` | Which errors make the current transaction unusable: `STANDARD_POLICY`, `ALL_ERRORS_INVALIDATE_TRANSACTION` or `SYNTACTIC_ERRORS_DO_NOT_INVALIDATE`. | `VARCHAR` | `GLOBAL` | `superuser` | `STANDARD_POLICY` |
 | `custom_user_agent` | Text added to the user agent of the server's HTTP requests. It cannot change while the server runs. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `data_directory` | The server directory. | `VARCHAR` | read-only | `internal` | the directory the server was started with |
 | `DateStyle` | Accepted for PostgreSQL clients, which often set it when they connect. Dates and times print in ISO format, such as `2024-03-01`, whatever the value. | `VARCHAR` | `SESSION` | `user` | `ISO, MDY` |
 | `default_table_access_method` | Accepted for PostgreSQL compatibility. Another value gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `heap` |
 | `default_tablespace` | The [tablespace](./sql/statements/create-tablespace.md) for tables and inverted indexes on views whose `CREATE` names none. Empty uses the tablespace of their database. A tablespace that does not exist is an error. | `VARCHAR` | `SESSION` | `user` |  |
-| `default_transaction_invalidation_policy` | Which errors make a transaction unusable: `ALL_ERRORS_INVALIDATE_TRANSACTION` for any error, `SYNTACTIC_ERRORS_DO_NOT_INVALIDATE` for any error except parser and binder errors. | `VARCHAR` | `GLOBAL` | `user` | `ALL_ERRORS_INVALIDATE_TRANSACTION` |
 | `default_transaction_isolation` | The isolation level of the transactions the session starts: `repeatable read` or `read committed`. | `VARCHAR` | `SESSION` | `user` | `repeatable read` |
 | `default_transaction_read_only` | When on, a transaction the session opens with `BEGIN` is read-only, as with `BEGIN READ ONLY`. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `dialect_compatibility_mode` | Accepts SQL of another dialect: `spark` or `none`. | `VARCHAR` | `SESSION` | `user` | `NONE` |
 | `errors_as_json` | Makes `serenedb shell` print errors as JSON. Clients over the PostgreSQL protocol get the usual error messages either way. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `extra_float_digits` | How floating-point values print: `1`, and higher values, print the shortest form that reads back exactly; `0` and lower round them. | `INTEGER` | `SESSION` | `user` | `1` |
 | `idle_in_transaction_session_timeout` | Accepted for PostgreSQL compatibility. A value other than `0` gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `0` |
-| `immediate_transaction_mode` | Whether `BEGIN` starts the transaction at once. Off, the transaction starts when it is first used. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `in_hot_standby` | Kept for PostgreSQL clients that read it: always `off`. | `BOOLEAN` | read-only | `internal` | `off` |
 | `integer_datetimes` | Kept for PostgreSQL clients that read it: `on`. Setting it gives a warning that it is not enforced. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `IntervalStyle` | Accepted for PostgreSQL clients. Intervals print in the `postgres` style, such as `1 day 02:00:00`, whatever the value. | `VARCHAR` | `SESSION` | `user` | `postgres` |
@@ -670,7 +666,6 @@ Authentication, [secrets](./sql/statements/create-secret.md), and what queries m
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
 | `allow_asterisks_in_http_paths` | Allows `*` in the paths of HTTP URLs that queries read. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `allow_persistent_secrets` | Allows persistent secrets, which are kept across restarts. Off, the server neither loads nor creates persistent secrets. It can change only before the server first uses a secret after a start. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `allow_unredacted_secrets` | Allows secrets to be shown without redaction. It cannot change while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `enable_external_access` | Whether queries may reach files and other state outside the server, such as with `COPY` or `read_csv`. Off, the server's own databases, tables, indexes and existing tablespaces keep working, and `CREATE TABLESPACE` is refused for a location outside `allowed_directories`. Once it is off, it cannot be turned on again while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `createrole_self_grant` | When a role with `CREATEROLE` creates a role, also grant the created role to its creator with these options: `set`, `inherit` or both, separated by commas. Empty grants only the `ADMIN OPTION` every creator gets. See [Grantors](../operate/security/role-membership.md#grantors). | `VARCHAR` | `SESSION` | `user` |  |
@@ -678,7 +673,6 @@ Authentication, [secrets](./sql/statements/create-secret.md), and what queries m
 | `password_encryption` | How `CREATE ROLE` and `ALTER ROLE` store a password given in clear text: `scram-sha-256` stores a SCRAM-SHA-256 verifier, and `md5` stores an MD5 hash, which only `md5` authentication accepts. A password given already hashed is stored as it is. | `VARCHAR` | `SESSION` | `user` | `scram-sha-256` |
 | `scram_iterations` | The iteration count of the SCRAM-SHA-256 verifiers created for passwords. | `INTEGER` | `SESSION` | `user` | `4096` |
 | `sdb_ident` | User name maps, in `pg_ident.conf` syntax, as one string with one `map system-user role` line per mapping. The `map` option of the `ident`, `peer`, `cert`, `oauth` and `jwt` rules of `hba` uses them. A change applies to connections opened afterwards, and the maps are kept in `pg_ident.conf` in the server directory or in the file `--ident_config` names. Empty removes every map. | `VARCHAR` | `GLOBAL` | `superuser` |  |
-| `secret_directory` | Not used: the server keeps persistent secrets in the server directory with the rest of the catalog, and their values are stored unencrypted. | `VARCHAR` | `GLOBAL` | `superuser` | the `secrets` folder in `temp_directory` |
 
 ### Logging, metrics and profiling
 
@@ -835,7 +829,6 @@ For tests and diagnosis only. Several of them can corrupt data.
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
 | `__iceberg_unsafe_struct_null_default_interp` | For testing: reads a `NULL` default of an Iceberg `STRUCT` field as an empty struct whose fields take their own defaults. The only value accepted other than `NULL` is `'{}'`. | `VARCHAR` | `GLOBAL` | `superuser` | `NULL` |
-| `disable_database_invalidation` | Keeps a database usable after a fatal error. Correct behavior after such an error is not guaranteed. It cannot change while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `disable_parquet_prefetching` | Turns off read-ahead in the Parquet reader. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `disable_timestamptz_casts` | Turns off casts from `TIMESTAMP` to `TIMESTAMPTZ`. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `force_compression` | The compression method data written afterwards must use where it can, such as `bitpacking`. `auto` lets the server choose. | `VARCHAR` | `GLOBAL` | `superuser` | `auto` |
@@ -857,7 +850,6 @@ Settings that fit none of the groups above.
 | `catalog_error_max_schemas` | The most schemas searched for "did you mean" suggestions in an error about a missing object. | `UBIGINT` | `GLOBAL` | `user` | `100` |
 | `default_collation` | The collation of text comparisons that name none, such as `nocase`. | `VARCHAR` | `GLOBAL` | `user` |  |
 | `default_order` | The sort direction when `ORDER BY` names none: `ASC` or `DESC`, also written `ASCENDING` or `DESCENDING`. | `VARCHAR` | `GLOBAL` | `user` | `ASCENDING` |
-| `default_secret_storage` | Where `CREATE PERSISTENT SECRET` stores a secret that names no storage. | `VARCHAR` | `GLOBAL` | `superuser` | `local_file` |
 | `disabled_filesystems` | File systems that queries may not use, such as `LocalFileSystem`. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `disabled_log_types` | Log types the logger skips when `logging_mode` is `DISABLE_SELECTED`. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `enable_curl_server_cert_verification` | Verifies the certificates of HTTPS servers; a secret's `VERIFY_SSL` overrides it for its paths. | `BOOLEAN` | `SESSION` | `superuser` | `on` |

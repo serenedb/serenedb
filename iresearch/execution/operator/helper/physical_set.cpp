@@ -1,29 +1,16 @@
 #include "iresearch/execution/operator/helper/physical_set.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
+#include "catalog/session.h"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/connection_manager.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/setting_info.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
-
-void PhysicalSet::SetGenericVariable(ClientContext &context, idx_t setting_index, SetScope scope, Value target_value) {
-	Settings::Set(context, setting_index, scope, std::move(target_value));
-}
-
-void PhysicalSet::Rebind(ClientContext &context, SetScope scope) {
-	if (scope != SetScope::GLOBAL) {
-		context.BumpBindingGeneration();
-		return;
-	}
-	for (auto &connection : ConnectionManager::Get(context).GetConnectionList()) {
-		connection->BumpBindingGeneration();
-	}
-}
 
 Value PhysicalSet::SessionValue(ClientContext &context, const Identifier &name, optional_idx setting_index) {
 	if (setting_index.IsValid() && !ClientConfig::GetConfig(context).user_settings.IsSet(setting_index.GetIndex())) {
@@ -48,8 +35,8 @@ void PhysicalSet::SetCustomVariable(ClientContext &context, const Identifier &na
 }
 
 void PhysicalSet::SetVariable(ClientContext &context, const Identifier &name, SetScope scope, const Value &value,
-                              bool check_access, optional_ptr<const RoleAccess> role) {
-	auto &checked_as = role ? *role : Role(context);
+                              bool check_access, const sdb::catalog::RoleAccess *role) {
+	auto &checked_as = role ? *role : context.Role();
 	auto &config = DBConfig::GetConfig(context);
 	config.CheckLock(name);
 	auto option = DBConfig::GetOptionByName(name);
@@ -58,7 +45,7 @@ void PhysicalSet::SetVariable(ClientContext &context, const Identifier &name, Se
 			SetCustomVariable(context, name, scope, value);
 			return;
 		}
-		throw Catalog::UnrecognizedConfigurationError(context, name);
+		Settings::ThrowUnrecognized(context, name);
 	}
 	SetScope variable_scope = GetSettingScope(*option, scope);
 	if (check_access) {
@@ -84,10 +71,7 @@ void PhysicalSet::SetVariable(ClientContext &context, const Identifier &name, Se
 			SettingCallbackInfo info(context, variable_scope);
 			option->set_callback(info, input_val);
 		}
-		SetGenericVariable(context, option->setting_idx.GetIndex(), variable_scope, std::move(input_val));
-		if (option->rebind) {
-			Rebind(context, variable_scope);
-		}
+		Settings::Set(context, option->setting_idx.GetIndex(), variable_scope, std::move(input_val));
 		return;
 	}
 	switch (variable_scope) {
@@ -103,9 +87,6 @@ void PhysicalSet::SetVariable(ClientContext &context, const Identifier &name, Se
 		break;
 	default:
 		throw InternalException("Unsupported SetScope for variable");
-	}
-	if (option->rebind) {
-		Rebind(context, variable_scope);
 	}
 }
 
@@ -146,13 +127,13 @@ SourceResultType PhysicalSet::GetDataInternal(ExecutionContext &context, DataChu
 	return SourceResultType::FINISHED;
 }
 
-void PhysicalSet::WarnOutsideTransaction(ClientContext &context, SetScope scope, const char *statement) {
-	if (scope != SetScope::LOCAL || !context.transaction.IsAutoCommit()) {
+void PhysicalSet::WarnOutsideTransaction(ClientContext &context, SetScope scope, std::string_view statement) {
+	if (scope != SetScope::LOCAL || !context.Session().AutoCommit()) {
 		return;
 	}
 	const auto msg = absl::StrCat(statement, " can only be used in transaction blocks");
 	if (!context.EmitWarning(msg.c_str(), "NO_ACTIVE_SQL_TRANSACTION")) {
-		throw InvalidInputException(msg);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION), ERR_MSG(msg));
 	}
 }
 

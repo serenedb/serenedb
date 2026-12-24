@@ -94,129 +94,140 @@ std::string SetOwnerInfo::ToString() const {
 }
 
 std::string CommentInfo::ToString() const {
-  return absl::StrCat(
-    "COMMENT ON ",
-    column.empty() ? target.ToString()
-                   : absl::StrCat("COLUMN ", target.object.ToString(), ".",
-                                  SQLIdentifier::ToString(column)),
-    " IS ", comment.empty() ? "NULL" : SQLString::ToString(comment), ";");
+  const auto of = target.object.ToString();
+  const auto on = [&] {
+    if (!column.empty()) {
+      return absl::StrCat("COLUMN ", of, ".", SQLIdentifier::ToString(column));
+    }
+    if (!constraint.empty()) {
+      return absl::StrCat("CONSTRAINT ", SQLIdentifier::ToString(constraint),
+                          " ON ",
+                          target.type == ObjectType::Domain ? "DOMAIN " : "",
+                          of);
+    }
+    return table.empty()
+             ? target.ToString()
+             : absl::StrCat(target.ToString(), " ON ", table.ToString());
+  }();
+  return absl::StrCat("COMMENT ON ", on, " IS ",
+                      comment.empty() ? "NULL" : SQLString::ToString(comment),
+                      ";");
+}
+
+std::string AlterTableInfo::ToString(const Action& action) {
+  const auto path = [](const Path& names) { return IdentifierPathToSQL(names); };
+  return std::visit(
+    absl::Overload{
+      [&](const AddColumn& add) {
+        auto sql = absl::StrCat(
+          "ADD COLUMN ", add.if_not_exists ? "IF NOT EXISTS " : "",
+          path(add.parent), add.parent.empty() ? "" : ".",
+          add.column.ToString());
+        for (const auto& constraint : add.constraints) {
+          absl::StrAppend(&sql, " ", constraint.ToString(true));
+        }
+        return sql;
+      },
+      [&](const DropColumn& drop) {
+        return absl::StrCat("DROP COLUMN ", drop.if_exists ? "IF EXISTS " : "",
+                            path(drop.column), drop.cascade ? " CASCADE" : "");
+      },
+      [&](const RenameColumn& rename) {
+        return absl::StrCat("RENAME COLUMN ", path(rename.column), " TO ",
+                            SQLIdentifier::ToString(rename.new_name));
+      },
+      [&](const SetColumnType& set) {
+        return absl::StrCat(
+          "ALTER COLUMN ", path(set.column), " TYPE",
+          set.type ? absl::StrCat(" ", set.type->ToString()) : std::string{},
+          set.expression ? " USING " : "",
+          set.expression ? set.expression->ToString() : std::string{});
+      },
+      [&](const SetDefault& set) {
+        return absl::StrCat("ALTER COLUMN ", path(set.column),
+                            set.value ? " SET DEFAULT " : " DROP DEFAULT",
+                            set.value ? set.value->ToString() : std::string{});
+      },
+      [&](const SetNotNull& set) {
+        return absl::StrCat("ALTER COLUMN ", path(set.column),
+                            set.not_null ? " SET" : " DROP", " NOT NULL");
+      },
+      [&](const SetCompression& set) {
+        const bool given = set.compression != CompressionType::COMPRESSION_AUTO;
+        return absl::StrCat(
+          "ALTER COLUMN ", SQLIdentifier::ToString(set.column),
+          " SET COMPRESSION ",
+          given ? CompressionTypeToString(set.compression) : "DEFAULT",
+          given && set.level != 0
+            ? absl::StrCat("(compression_level = ", set.level, ")")
+            : std::string{});
+      },
+      [&](const AddConstraint& add) {
+        return absl::StrCat("ADD ", add.constraint.ToString());
+      },
+      [&](const ValidateConstraint& validate) {
+        return absl::StrCat("VALIDATE CONSTRAINT ",
+                            SQLIdentifier::ToString(validate.name));
+      },
+      [&](const DropConstraint& drop) {
+        return absl::StrCat("DROP CONSTRAINT ",
+                            drop.if_exists ? "IF EXISTS " : "",
+                            SQLIdentifier::ToString(drop.name),
+                            drop.cascade ? " CASCADE" : "");
+      },
+      [&](const RenameConstraint& rename) {
+        return absl::StrCat("RENAME CONSTRAINT ",
+                            SQLIdentifier::ToString(rename.name), " TO ",
+                            SQLIdentifier::ToString(rename.new_name));
+      },
+      [&](const SetTriggerFiring& set) {
+        const auto verb = [&] -> std::string_view {
+          switch (set.firing) {
+            case TriggerFiring::ORIGIN:
+              return "ENABLE TRIGGER ";
+            case TriggerFiring::REPLICA:
+              return "ENABLE REPLICA TRIGGER ";
+            case TriggerFiring::ALWAYS:
+              return "ENABLE ALWAYS TRIGGER ";
+            case TriggerFiring::DISABLED:
+              return "DISABLE TRIGGER ";
+          }
+        }();
+        return absl::StrCat(verb, set.trigger.empty()
+                                    ? "ALL"
+                                    : SQLIdentifier::ToString(set.trigger));
+      },
+      [&](const SetSort& set) {
+        return set.sort.empty()
+                 ? "RESET SORTED BY"
+                 : absl::StrCat(
+                     "SET SORTED BY (",
+                     absl::StrJoin(set.sort, ", ", ToStringFormatter{}), ")");
+      },
+      [&](const SetPartition& set) {
+        return set.partition.empty()
+                 ? "RESET PARTITIONED BY"
+                 : absl::StrCat(
+                     "SET PARTITIONED BY (",
+                     absl::StrJoin(set.partition, ", ", ToStringFormatter{}),
+                     ")");
+      },
+      [&](const SetOptions& set) {
+        return absl::StrCat("SET (", duckdb::ToString(set.options), ")");
+      },
+      [&](const ResetOptions& reset) {
+        return absl::StrCat("RESET (", Quoted(reset.names), ")");
+      },
+    },
+    action);
 }
 
 std::string AlterTableInfo::ToString() const {
-  const auto path = [](const Path& names) { return IdentifierPathToSQL(names); };
-  const auto action_sql = [&] {
-    return std::visit(
-      absl::Overload{
-        [&](const AddColumn& add) {
-          auto sql = absl::StrCat("ADD COLUMN ",
-                                  add.if_not_exists ? "IF NOT EXISTS " : "",
-                                  path(add.parent),
-                                  add.parent.empty() ? "" : ".",
-                                  add.column.ToString());
-          for (const auto& constraint : add.constraints) {
-            using Type = sdb::catalog::Constraint::Type;
-            if (constraint.type == Type::NotNull && add.column.serial) {
-              continue;
-            }
-            absl::StrAppend(&sql, " ",
-                            constraint.type == Type::Primary  ? "PRIMARY KEY"
-                            : constraint.type == Type::Unique ? "UNIQUE"
-                                                              : "NOT NULL");
-          }
-          return sql;
-        },
-        [&](const DropColumn& drop) {
-          return absl::StrCat("DROP COLUMN ", drop.if_exists ? "IF EXISTS " : "",
-                              path(drop.column), drop.cascade ? " CASCADE" : "");
-        },
-        [&](const RenameColumn& rename) {
-          return absl::StrCat("RENAME COLUMN ", path(rename.column), " TO ",
-                              SQLIdentifier::ToString(rename.new_name));
-        },
-        [&](const SetColumnType& set) {
-          return absl::StrCat(
-            "ALTER COLUMN ", path(set.column), " TYPE",
-            set.type ? absl::StrCat(" ", set.type->ToString()) : std::string{},
-            set.expression ? " USING " : "",
-            set.expression ? set.expression->ToString() : std::string{});
-        },
-        [&](const SetDefault& set) {
-          return absl::StrCat(
-            "ALTER COLUMN ", path(set.column),
-            set.value ? " SET DEFAULT " : " DROP DEFAULT",
-            set.value ? set.value->ToString() : std::string{});
-        },
-        [&](const SetNotNull& set) {
-          return absl::StrCat("ALTER COLUMN ", path(set.column),
-                              set.not_null ? " SET" : " DROP", " NOT NULL");
-        },
-        [&](const SetCompression& set) {
-          const bool given =
-            set.compression != CompressionType::COMPRESSION_AUTO;
-          return absl::StrCat(
-            "ALTER COLUMN ", SQLIdentifier::ToString(set.column),
-            " SET COMPRESSION ",
-            given ? CompressionTypeToString(set.compression) : "DEFAULT",
-            given && set.level != 0
-              ? absl::StrCat("(compression_level = ", set.level, ")")
-              : std::string{});
-        },
-        [&](const AddConstraint& add) {
-          return absl::StrCat("ADD ", add.constraint.ToString());
-        },
-        [&](const DropConstraint& drop) {
-          return absl::StrCat("DROP CONSTRAINT ",
-                              drop.if_exists ? "IF EXISTS " : "",
-                              SQLIdentifier::ToString(drop.name),
-                              drop.cascade ? " CASCADE" : "");
-        },
-        [&](const RenameConstraint& rename) {
-          return absl::StrCat("RENAME CONSTRAINT ",
-                              SQLIdentifier::ToString(rename.name), " TO ",
-                              SQLIdentifier::ToString(rename.new_name));
-        },
-        [&](const SetTriggerFiring& set) {
-          const auto verb = [&] -> std::string_view {
-            switch (set.firing) {
-              case TriggerFiring::ORIGIN:
-                return "ENABLE TRIGGER ";
-              case TriggerFiring::REPLICA:
-                return "ENABLE REPLICA TRIGGER ";
-              case TriggerFiring::ALWAYS:
-                return "ENABLE ALWAYS TRIGGER ";
-              case TriggerFiring::DISABLED:
-                return "DISABLE TRIGGER ";
-            }
-          }();
-          return absl::StrCat(verb, set.trigger.empty()
-                                      ? "ALL"
-                                      : SQLIdentifier::ToString(set.trigger));
-        },
-        [&](const SetSort& set) {
-          return set.sort.empty()
-                   ? "RESET SORTED BY"
-                   : absl::StrCat(
-                       "SET SORTED BY (",
-                       absl::StrJoin(set.sort, ", ", ToStringFormatter{}), ")");
-        },
-        [&](const SetPartition& set) {
-          return set.partition.empty()
-                   ? "RESET PARTITIONED BY"
-                   : absl::StrCat(
-                       "SET PARTITIONED BY (",
-                       absl::StrJoin(set.partition, ", ", ToStringFormatter{}),
-                       ")");
-        },
-        [&](const SetOptions& set) {
-          return absl::StrCat("SET (", duckdb::ToString(set.options), ")");
-        },
-        [&](const ResetOptions& reset) {
-          return absl::StrCat("RESET (", Quoted(reset.names), ")");
-        },
-      },
-      action);
-  }();
-  return Alter(target, action_sql);
+  return Alter(target,
+               absl::StrJoin(actions, ", ",
+                             [](std::string* out, const Action& action) {
+                               out->append(ToString(action));
+                             }));
 }
 
 std::string AlterRoleInfo::ToString() const {
@@ -258,20 +269,19 @@ std::string MembershipInfo::ToString() const {
                         revoke ? " DROP USER " : " ADD USER ",
                         RoleSpec::ToString(members), ";");
   }
-  const std::pair<const std::optional<bool>&, std::string_view> options[] = {
-    {admin_option, "ADMIN"},
-    {inherit_option, "INHERIT"},
-    {set_option, "SET"},
-  };
   std::string option_for;
   std::vector<std::string> with;
-  for (const auto& [option, keyword] : options) {
+  const auto add = [&](const std::optional<bool>& option,
+                       std::string_view keyword) {
     if (option && revoke) {
       option_for = absl::StrCat(keyword, " OPTION FOR ");
     } else if (option) {
       with.push_back(absl::StrCat(keyword, *option ? " TRUE" : " FALSE"));
     }
-  }
+  };
+  add(admin_option, "ADMIN");
+  add(inherit_option, "INHERIT");
+  add(set_option, "SET");
   return absl::StrCat(
     revoke ? "REVOKE " : "GRANT ", option_for, RoleSpec::ToString(roles),
     revoke ? " FROM " : " TO ", RoleSpec::ToString(members),
@@ -331,16 +341,7 @@ std::string AlterIndexInfo::ToString() const {
   if (set.empty()) {
     return Alter(target, absl::StrCat("RESET (", Quoted(reset), ")"));
   }
-  return Alter(target, absl::StrCat(
-                         "SET (",
-                         absl::StrJoin(set, ", ",
-                                       [](std::string* out, const auto& option) {
-                                         absl::StrAppend(
-                                           out,
-                                           SQLString::ToString(option.first),
-                                           " = ", option.second.ToSQLString());
-                                       }),
-                         ")"));
+  return Alter(target, absl::StrCat("SET (", duckdb::ToString(set), ")"));
 }
 
 std::string AlterSequenceInfo::ToString() const {
@@ -431,7 +432,7 @@ std::string AlterSubscriptionInfo::ToString() const {
   const auto with = [&] {
     return options.empty()
              ? std::string{}
-             : absl::StrCat(" WITH ", SubscriptionOptionsToString(options));
+             : absl::StrCat(" WITH (", duckdb::ToString(options), ")");
   };
   return Alter(target, [&] -> std::string {
     switch (action) {
@@ -450,9 +451,9 @@ std::string AlterSubscriptionInfo::ToString() const {
       case Action::RefreshPublication:
         return absl::StrCat("REFRESH PUBLICATION", with());
       case Action::Skip:
-        return absl::StrCat("SKIP ", SubscriptionOptionsToString(options));
+        return absl::StrCat("SKIP (", duckdb::ToString(options), ")");
       case Action::SetOptions:
-        return absl::StrCat("SET ", SubscriptionOptionsToString(options));
+        return absl::StrCat("SET (", duckdb::ToString(options), ")");
     }
   }());
 }

@@ -76,6 +76,9 @@ struct AlterTableInfo final : AlterInfoOf<AlterTableInfo, AlterType::Table> {
   struct AddConstraint {
     ParsedConstraint constraint;
   };
+  struct ValidateConstraint {
+    Identifier name;
+  };
   struct DropConstraint {
     Identifier name;
     bool if_exists = false;
@@ -104,14 +107,15 @@ struct AlterTableInfo final : AlterInfoOf<AlterTableInfo, AlterType::Table> {
 
   using Action =
     std::variant<AddColumn, DropColumn, RenameColumn, SetColumnType, SetDefault,
-                 SetNotNull, SetCompression, AddConstraint, DropConstraint,
-                 RenameConstraint, SetTriggerFiring, SetSort, SetPartition,
-                 SetOptions, ResetOptions>;
+                 SetNotNull, SetCompression, AddConstraint, ValidateConstraint,
+                 DropConstraint, RenameConstraint, SetTriggerFiring, SetSort,
+                 SetPartition, SetOptions, ResetOptions>;
 
+  static std::string ToString(const Action& action);
   std::string ToString() const final;
 
   AlterTarget target;
-  Action action;
+  std::vector<Action> actions;
 };
 
 }  // namespace duckdb

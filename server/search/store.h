@@ -45,6 +45,7 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/directory.h"
 #include "catalog/log.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
@@ -89,7 +90,8 @@ struct SegmentReplacement {
 class Store final : public catalog::Running,
                     public std::enable_shared_from_this<Store> {
  public:
-  Store(catalog::Oid id, std::string path, bool read_only, LayoutPtr layout);
+  Store(catalog::Oid id, std::string path, bool read_only, LayoutPtr layout,
+        std::shared_ptr<const catalog::LocationUse> location = nullptr);
   ~Store() final;
 
   Store(const Store&) = delete;
@@ -109,10 +111,11 @@ class Store final : public catalog::Running,
   }
 
   LayoutPtr CurrentLayout() const ABSL_LOCKS_EXCLUDED(_layout_mutex);
-  void SetLayout(LayoutPtr layout) ABSL_LOCKS_EXCLUDED(_layout_mutex);
+  const LayoutPtr& LockedLayout() const noexcept;
+  void SetLayout(LayoutPtr layout) noexcept ABSL_LOCKS_EXCLUDED(_layout_mutex);
   void PublishLayout(Tick tick);
   const LayoutClaim& Claimed() const noexcept;
-  void Claim(LayoutClaim claim, LayoutPtr layout);
+  void Claim(LayoutClaim claim, LayoutPtr layout) noexcept;
   void EndClaim(Tick transaction) noexcept ABSL_LOCKS_EXCLUDED(_commit_mutex);
   void ClaimInstalled(Tick transaction) noexcept;
 
@@ -123,33 +126,38 @@ class Store final : public catalog::Running,
   [[nodiscard]] ReindexClaim ClaimReindex(duckdb::ClientContext& context);
 
   std::shared_ptr<const StoreVersion> State() const;
+  std::shared_ptr<const StoreVersion> State(
+    catalog::WalkCounters& walks) const {
+    return _versions->Latest(walks);
+  }
   const search::Version<StoreVersion>& VersionAt(
     Tick snapshot, catalog::WalkCounters& walks) const {
-    return _versions.At(snapshot, walks);
+    return _versions->At(snapshot, walks);
   }
   std::shared_ptr<const StoreVersion> SharedVersionAt(
     Tick snapshot, catalog::WalkCounters& walks) const {
-    return _versions.Shared(snapshot, walks);
+    return _versions->Shared(snapshot, walks);
   }
   void PruneVersions(std::span<const Tick> running, Tick published) {
-    _versions.Prune(running, published);
+    _versions->Prune(running, published);
   }
-  bool FreeVersions() { return _versions.FreeRetired(); }
+  bool FreeVersions() { return _versions->FreeRetired(); }
 
   std::unique_ptr<const StoreVersion> View(const StoreVersion& state,
                                            const OwnWrites& own) const;
-  StoreRead Read(const OwnWrites& own) const;
+  StoreRead Read(const OwnWrites& own, catalog::WalkCounters& walks) const;
   std::unique_ptr<const StoreVersion> ColdView() const {
     return Build(*State(), {}, Scope::Cold);
   }
   uint64_t LiveDocs() const;
   uint64_t ByteSize() const;
+  Tick LastWrite() const;
   StoreStats GetStats() const;
 
-  std::shared_ptr<const irs::DocRemoval> Resolve(
-    const std::shared_ptr<const irs::DocRemoval>& removal) const;
-  std::vector<SegmentPatch> Resolve(std::vector<SegmentPatch>&& patches) const;
-  Tick Conflict(const irs::DocRemoval& removal, Tick snapshot) const;
+  void Resolve(std::shared_ptr<const irs::DocRemoval>& removal) const;
+  void Resolve(std::vector<SegmentPatch>& patches) const;
+  Tick Conflict(const irs::DocRemoval& removal, Tick snapshot,
+                catalog::WalkCounters& walks) const;
 
   StoreDelta CommitDelta(const StoreCommit& commit, LoggedRows&& rows) const;
   [[nodiscard]] bool Apply(duckdb::ClientContext& context, Tick tick,
@@ -158,7 +166,7 @@ class Store final : public catalog::Running,
   std::shared_ptr<StoreEntry> SegmentEntry(HeldSegment&& segment) const;
   std::shared_ptr<StoreEntry> PieceEntry(
     HeldSegment&& piece, uint64_t first, const Layout& layout,
-    std::span<const std::shared_ptr<const StoreEntry>> merged) const;
+    std::span<const StoreEntry* const> merged) const;
 
   struct Piece {
     irs::SegmentSession session;
@@ -185,7 +193,7 @@ class Store final : public catalog::Running,
     std::vector<SegmentReplacement> replacements);
 
   class Merge;
-  [[nodiscard]] std::shared_ptr<Merge> ClaimMerge(
+  [[nodiscard]] std::unique_ptr<Merge> ClaimMerge(
     const irs::CompactionPolicy& policy, irs::MergeProgress progress,
     const irs::Workers& workers);
   [[nodiscard]] absl::Status VacuumCompact(duckdb::ClientContext& context,
@@ -215,13 +223,12 @@ class Store final : public catalog::Running,
   void Break(std::string error);
   bool IsBroken() const noexcept { return !_broken.empty(); }
   void RequireReadable() const;
-  bool IsLocal() const noexcept { return _on_disk && !_remote; }
+  bool IsDurable() const noexcept { return _on_disk && !_read_only; }
+  bool IsRemote() const noexcept { return _remote; }
   void CollectFiles(irs::containers::FlatHashSet<std::string>& files) const;
 
-  std::shared_ptr<const StoreVersion> SnapshotState(
-    Tick snapshot, catalog::WalkCounters& walks) const;
-  catalog::RecordBuffer SnapshotRecord(const StoreVersion& state,
-                                       irs::Parallel parallel) const;
+  std::optional<catalog::RecordBuffer> SnapshotRecord(
+    const StoreVersion& state, irs::Parallel parallel) const;
 
  private:
   enum class Scope : uint8_t {
@@ -229,8 +236,8 @@ class Store final : public catalog::Running,
     Cold,
   };
   struct Memory {
-    std::vector<std::shared_ptr<const StoreEntry>> pieces;
-    uint64_t end = 0;
+    std::shared_ptr<const StoreVersion> state;
+    std::vector<const StoreEntry*> pieces;
   };
   struct Replacement {
     std::vector<uint64_t> replaced;
@@ -244,15 +251,15 @@ class Store final : public catalog::Running,
     bool contended = false;
   };
 
-  const StoreVersion& Head() const noexcept { return *_versions.Head().state; }
+  const StoreVersion& Head() const noexcept { return *_versions->Head().state; }
   std::unique_ptr<const StoreVersion> Build(const StoreVersion& state,
                                             const OwnWrites& own,
                                             Scope scope) const;
-  void Publish(std::shared_ptr<StoreVersion> state, Tick tick)
+  void Publish(std::shared_ptr<StoreVersion> state, Tick tick,
+               bool reopened = false)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_commit_mutex);
   void CountPieces(const StoreVersion& state) noexcept;
   void ApplyOptions(const StoreOptions& options) noexcept;
-  bool OwnsFiles() const noexcept { return _on_disk && !_read_only; }
   bool CloseFiles();
   absl::Status RemoveReleased();
 
@@ -271,11 +278,10 @@ class Store final : public catalog::Running,
     return _dirty_bytes.load(std::memory_order_relaxed);
   }
   Memory InMemory() const;
-  std::vector<std::shared_ptr<const StoreEntry>> MergeRun() const;
+  Memory MergeRun() const;
   void MaintainPieces() ABSL_LOCKS_EXCLUDED(_write_out_mutex);
   bool WriteOutLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
-  bool MergePiecesLocked(
-    std::span<const std::shared_ptr<const StoreEntry>> pieces)
+  bool MergePiecesLocked(std::span<const StoreEntry* const> pieces)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
   void RewriteDirtiest();
   void RunCoalesced(std::atomic<uint64_t> Store::* requests,
@@ -324,7 +330,6 @@ class Store final : public catalog::Running,
   std::atomic<bool> _merge_run{false};
   std::atomic<uint32_t> _reindex_state{0};
   std::atomic<uint32_t> _merges{0};
-  std::atomic<uint32_t> _segment_docs_max{0};
   std::atomic<uint64_t> _segment_memory_max{0};
   std::atomic<uint64_t> _compaction_gen{0};
   std::atomic<uint64_t> _piece_bytes{0};
@@ -336,6 +341,7 @@ class Store final : public catalog::Running,
   MaintenanceCounters _maintenance;
   const std::string _memory;
   const std::string _root;
+  std::shared_ptr<const catalog::LocationUse> _location;
   std::string _broken;
   std::shared_ptr<irs::ReleasedSegments> _released =
     std::make_shared<irs::ReleasedSegments>();
@@ -348,7 +354,7 @@ class Store final : public catalog::Running,
   LayoutClaim _claimed ABSL_GUARDED_BY(_commit_mutex);
   mutable absl::Mutex _layout_mutex;
   LayoutPtr _layout ABSL_GUARDED_BY(_layout_mutex);
-  VersionChain<StoreVersion> _versions;
+  std::optional<VersionChain<StoreVersion>> _versions;
   StoreReplay _replay;
 };
 
@@ -362,7 +368,7 @@ class Store::Merge final {
 
   bool Empty() const noexcept { return _claim.Empty(); }
 
-  static void Submit(std::shared_ptr<Merge> merge, const MergeWorkers& workers,
+  static void Submit(std::unique_ptr<Merge> merge, const MergeWorkers& workers,
                      MergeDone done);
 
  private:
@@ -399,7 +405,7 @@ class Store::Merge final {
     Store& _store;
   };
 
-  static void End(std::shared_ptr<Merge> merge);
+  static void End(std::unique_ptr<Merge> merge);
   bool Progress();
   MergeOutcome Commit();
 
@@ -410,10 +416,10 @@ class Store::Merge final {
   irs::MergeProgress _progress;
   irs::Workers _workers;
   std::chrono::steady_clock::time_point _begin;
-  std::shared_ptr<const StoreVersion> _cold;
+  std::unique_ptr<const StoreVersion> _cold;
   SegmentClaims::Claim _claim;
   LayoutPtr _layout;
-  std::vector<std::shared_ptr<const StoreEntry>> _entries;
+  std::vector<const StoreEntry*> _entries;
   std::vector<irs::SegmentView> _views;
   std::optional<irs::MergeWriter> _merger;
   uint64_t _id = 0;

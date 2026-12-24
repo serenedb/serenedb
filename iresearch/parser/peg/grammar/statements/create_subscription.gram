@@ -1,18 +1,19 @@
-CreateSubscriptionStatement <- 'CREATE' 'SUBSCRIPTION' ColId 'CONNECTION' StringLiteral 'PUBLICATION' List(ColId) SubscriptionWith?
-DropSubscriptionStatement <- 'DROP' 'SUBSCRIPTION' IfExists? ColId DropBehavior?
-AlterSubscriptionStatement <- 'ALTER' 'SUBSCRIPTION' ColId SubscriptionAlterAction
+CreateSubscriptionStmt <- 'SUBSCRIPTION' ColId 'CONNECTION' StringLiteral 'PUBLICATION' List(ColId) WithOptionList?
 
-SubscriptionWith <- 'WITH' Parens(List(SubscriptionOption))
-SubscriptionOption <- ColLabel SubscriptionOptionArg?
-SubscriptionOptionArg <- '=' DefArg
-
-SubscriptionAlterAction <- SubscriptionEnableAction / SubscriptionConnectionAction / SubscriptionPublicationAction / SubscriptionRefreshAction / SubscriptionSkipAction / SubscriptionRenameAction / SubscriptionOwnerAction / SubscriptionSetOptions
-SubscriptionEnableAction <- 'ENABLE' / 'DISABLE'
-SubscriptionConnectionAction <- 'CONNECTION' StringLiteral
-SubscriptionPublicationAction <- SubscriptionPublicationMode 'PUBLICATION' List(ColId) SubscriptionWith?
-SubscriptionPublicationMode <- 'SET' / 'ADD' / 'DROP'
-SubscriptionRefreshAction <- 'REFRESH' 'PUBLICATION' SubscriptionWith?
-SubscriptionSkipAction <- 'SKIP' Parens(SubscriptionOption)
-SubscriptionRenameAction <- 'RENAME' 'TO' ColId
-SubscriptionOwnerAction <- 'OWNER' 'TO' OwnerRoleSpec
-SubscriptionSetOptions <- 'SET' Parens(List(SubscriptionOption))
+AlterSubscriptionStmt <- 'SUBSCRIPTION' PlaceName AlterSubscriptionAction
+AlterSubscriptionAction <-
+	SubscriptionEnable /
+	SubscriptionDisable /
+	SubscriptionConnection /
+	SubscriptionPublication /
+	SubscriptionRefresh /
+	SubscriptionSkip /
+	SubscriptionOptions
+SubscriptionEnable <- 'ENABLE'
+SubscriptionDisable <- 'DISABLE'
+SubscriptionConnection <- 'CONNECTION' StringLiteral
+SubscriptionPublication <- PublicationChange 'PUBLICATION' List(ColId) WithOptionList?
+PublicationChange <- 'SET' / 'ADD' / 'DROP'
+SubscriptionRefresh <- 'REFRESH' 'PUBLICATION' WithOptionList?
+SubscriptionSkip <- 'SKIP' Parens(RelOption)
+SubscriptionOptions <- 'SET' RelOptionList

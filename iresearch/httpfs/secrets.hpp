@@ -20,29 +20,12 @@
 
 #pragma once
 
-#include <absl/synchronization/mutex.h>
-
-#include <cstdint>
 #include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
-#include <string_view>
+#include <iresearch/main/secret/secret.hpp>
 
 namespace irs::httpfs {
 
-inline constexpr int64_t kRefreshMarginMs = 5 * 60 * 1000;
-
-absl::Mutex& SecretRefreshMutex();
-
-bool RefreshSecrets(duckdb::ClientContext& context, std::string_view path,
-                    bool expiring_only);
-
-bool Expiring(int64_t expiration_ms);
-
 bool Expiring(const duckdb::KeyValueSecret& secret);
-
-bool RefreshSecret(duckdb::ClientContext& context,
-                   const duckdb::SecretEntry& entry);
 
 void RegisterSecrets(duckdb::BuiltinFunctions& loader);
 

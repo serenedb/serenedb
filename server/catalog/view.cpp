@@ -20,13 +20,38 @@
 
 #include "catalog/view.h"
 
+#include <variant>
+
 #include "catalog/search_path.h"
 
 namespace sdb::catalog {
 
+CatalogView CatalogView::With(std::span<const Operation> operations) const {
+  Operations stored;
+  Operations session;
+  for (const auto& operation : operations) {
+    const auto* put = std::get_if<Put>(&operation);
+    const auto* drop = std::get_if<Drop>(&operation);
+    if (put || drop) {
+      const auto oid = put ? put->object->header.oid : drop->oid;
+      (IsSession(oid) ? session : stored).push_back(operation);
+    }
+  }
+  return {
+    stored.empty() ? _stored : _stored->With(stored),
+    session.empty() ? _session : _session->With(session),
+    _newest,
+  };
+}
+
 const ObjectPtr& CatalogView::FindByPart(Oid part) const noexcept {
   const auto& version = VersionOf(part);
   return version.Find(version.ObjectOfPart(part));
+}
+
+const ObjectPtr& CatalogView::Holding(Oid oid) const noexcept {
+  const auto& object = Find(oid);
+  return object ? object : FindByPart(oid);
 }
 
 Oid CatalogView::OwnerOf(const Object& object) const noexcept {

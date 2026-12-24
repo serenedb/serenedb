@@ -41,8 +41,9 @@ namespace sdb::catalog {
 
 class Change final {
  public:
-  explicit Change(duckdb::ClientContext& context)
-    : _context{context}, _names{SessionLookup(context)} {}
+  explicit Change(duckdb::ClientContext& context,
+                  const RunScope* scope = nullptr)
+    : _context{context}, _names{RunLookup(context, scope)} {}
 
   Lookup& Names() noexcept { return _names; }
   const Lookup& Names() const noexcept { return _names; }
@@ -52,13 +53,14 @@ class Change final {
   }
   Oid NewOid(bool session) const;
 
-  const ObjectPtr& Find(Oid oid) const;
+  const Object* Find(Oid oid) const;
   CatalogView After() const;
 
-  void PutNamed(ObjectPtr object);
-  void Put(ObjectPtr object);
-  void Put(const Object& before, Header header);
-  void Put(const Object& before, std::shared_ptr<const Definition> definition);
+  const Object& PutNamed(Object object);
+  const Object& Put(Object object);
+  const Object& Put(const Object& before, Header header);
+  const Object& Put(const Object& before,
+                    std::shared_ptr<const Definition> definition);
   void Drop(Oid oid);
   void Send(Oid server, std::shared_ptr<const duckdb::SQLStatement> statement,
             std::vector<std::string> target);
@@ -71,7 +73,7 @@ class Change final {
 
  private:
   struct Changed {
-    ObjectPtr before;
+    const Object* before = nullptr;
     size_t place = 0;
   };
 
@@ -83,6 +85,7 @@ class Change final {
 
   duckdb::ClientContext& _context;
   Lookup _names;
+  std::vector<ObjectPtr> _objects;
   Operations _operations;
   irs::containers::FlatHashMap<Oid, Changed> _changes;
   std::vector<irs::pg::SqlErrorData> _notices;

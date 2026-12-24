@@ -35,7 +35,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <string>
 #include <vector>
 
 #include "catalog/directory.h"
@@ -46,21 +45,30 @@
 #include "search/version_chain.h"
 #include "utils/drain_gate.h"
 
-namespace sdb::search {
-
-struct StoreSnapshots;
-struct TableSnapshot;
-
-}  // namespace sdb::search
 namespace sdb::catalog {
 
 inline constexpr Tick kNoSnapshot = std::numeric_limits<Tick>::max();
 
+[[noreturn]] void FailAfterPlace(Tick commit) noexcept;
+
+template<typename Apply>
+void PastPlace(Tick commit, Apply&& apply) noexcept {
+  try {
+    std::forward<Apply>(apply)();
+  } catch (...) {
+    FailAfterPlace(commit);
+  }
+}
+
 struct SessionObjects {
-  explicit SessionObjects(VersionPtr empty) : chain{std::move(empty)} {}
+  SessionObjects();
+  ~SessionObjects();
+
+  Oid TakeOids() ABSL_LOCKS_EXCLUDED(commit_mutex);
 
   search::VersionChain<CatalogVersion> chain;
   absl::Mutex commit_mutex;
+  std::vector<Oid> oid_blocks ABSL_GUARDED_BY(commit_mutex);
 };
 
 struct alignas(64) SessionSlot {
@@ -70,9 +78,11 @@ struct alignas(64) SessionSlot {
   std::atomic<Oid> login{0};
   std::atomic<Oid> place{0};
   std::atomic<Oid> place_before{0};
+  std::atomic<Oid> place_next{0};
   std::atomic<bool> left{false};
   int32_t process = 0;
-  uint64_t number = 0;
+  uint64_t session = 0;
+  std::weak_ptr<duckdb::ClientContext> context;
   std::shared_ptr<SessionObjects> objects;
   SessionSlot* next = nullptr;
 };
@@ -82,6 +92,7 @@ struct SessionInfo {
   int32_t process = 0;
   Oid login = 0;
   Oid place = 0;
+  std::weak_ptr<duckdb::ClientContext> context;
   std::shared_ptr<SessionObjects> objects;
 };
 
@@ -89,16 +100,12 @@ class Transactions final {
  public:
   static Transactions& Get();
 
-  Transactions();
-
   Tick LastCommit() const noexcept {
     return _last_commit.load(std::memory_order_acquire);
   }
+  Tick LastPlaced() const ABSL_LOCKS_EXCLUDED(_sequence_mutex);
   Tick NextId() noexcept {
     return _next_id.fetch_add(1, std::memory_order_relaxed);
-  }
-  Tick PeekId() const noexcept {
-    return _next_id.load(std::memory_order_relaxed);
   }
   uint64_t NextQuery() noexcept {
     return _queries.fetch_add(1, std::memory_order_relaxed);
@@ -108,9 +115,10 @@ class Transactions final {
     return _catalog_commit.load(std::memory_order_acquire);
   }
   VersionPtr Published() const;
-  VersionPtr Installed() const { return _catalog.Latest(_shared_walks); }
-  const search::VersionChain<CatalogVersion>& Catalog() const noexcept {
-    return _catalog;
+  VersionPtr Installed() const { return _catalog->Latest(_shared_walks); }
+  const search::Version<CatalogVersion>& CatalogAt(Tick snapshot,
+                                                   WalkCounters& walks) const {
+    return _catalog->At(snapshot, walks);
   }
 
   Oid NextOid();
@@ -122,15 +130,10 @@ class Transactions final {
   void ReturnSessionOids(std::span<const Oid> blocks) noexcept
     ABSL_LOCKS_EXCLUDED(_walk_mutex);
 
-  struct Opened {
-    std::unique_ptr<Log> log;
-    VersionPtr version;
-    uint64_t next_oid = kFirstStoredOid;
-    bool broken = false;
-  };
-
-  void Open(ServerDirectory directory, Opened opened)
+  void Open(ServerDirectory directory, std::unique_ptr<Log> log,
+            VersionPtr version, uint64_t next_oid)
     ABSL_LOCKS_EXCLUDED(_sequence_mutex);
+  void CloseCatalog();
   void Close() ABSL_LOCKS_EXCLUDED(_sequence_mutex);
   Log* GetLog() const noexcept { return _log.get(); }
   const ServerDirectory& Directory() const noexcept { return _directory; }
@@ -146,10 +149,11 @@ class Transactions final {
   }
   Placed Place(const std::optional<RecordBuffer>& record)
     ABSL_LOCKS_EXCLUDED(_sequence_mutex);
-  void Install(VersionPtr version, Tick commit);
-  void Finish(const Placed& placed, std::optional<RecordBuffer>& record,
-              bool catalog);
-  Tick CommitStorage(absl::Mutex& table,
+  void Install(VersionPtr version, Tick commit)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_objects_mutex);
+  void Write(const Placed& placed, std::optional<RecordBuffer>& record);
+  void Publish(Tick commit, bool catalog, bool wait);
+  void CommitStorage(absl::Mutex& table,
                      absl::FunctionRef<std::optional<RecordBuffer>()> build,
                      absl::FunctionRef<void(Tick)> apply);
   void AwaitPublished(Tick commit) const;
@@ -187,20 +191,25 @@ class Transactions final {
   std::optional<Checkpoint> CaptureFinalCheckpoint();
   bool WriteFinalCheckpoint(Checkpoint final, bool tidy);
 
-  SessionSlot& Join(Oid login, int32_t process);
+  SessionSlot& Join();
+  SessionSlot& JoinSession(Oid login, int32_t process);
   void Leave(SessionSlot& slot) noexcept ABSL_LOCKS_EXCLUDED(_walk_mutex);
+  void SetContext(SessionSlot& slot, duckdb::ClientContext& context)
+    ABSL_LOCKS_EXCLUDED(_walk_mutex);
   void SetObjects(SessionSlot& slot, std::shared_ptr<SessionObjects> objects)
     ABSL_LOCKS_EXCLUDED(_walk_mutex);
   std::vector<SessionInfo> Sessions() ABSL_LOCKS_EXCLUDED(_walk_mutex);
+  uint64_t SessionCount() const noexcept {
+    return _open_sessions.load(std::memory_order_relaxed);
+  }
 
   bool IsMarked(Oid place) ABSL_LOCKS_EXCLUDED(_walk_mutex);
   bool Mark(Oid place, Tick transaction) ABSL_LOCKS_EXCLUDED(_walk_mutex);
   void Unmark(Tick transaction) noexcept ABSL_LOCKS_EXCLUDED(_walk_mutex);
   std::vector<int32_t> AwaitPlace(duckdb::ClientContext& context, Oid place,
-                                  const SessionSlot* except,
                                   absl::Duration timeout)
     ABSL_LOCKS_EXCLUDED(_walk_mutex);
-  void PlaceLeft() noexcept ABSL_LOCKS_EXCLUDED(_walk_mutex);
+  void PlaceLeft() noexcept;
 
   Tick Acquire(std::atomic<Tick>& slot) const noexcept;
   void Ended(Tick snapshot) noexcept;
@@ -253,13 +262,12 @@ class Transactions final {
   static constexpr uint64_t kOidsAhead = 1'024;
   static constexpr int64_t kMinDeadSlots = 64;
 
-  std::optional<Checkpoint> Capture(std::vector<search::TableSnapshot>& tables,
-                                    bool changed_only,
-                                    duckdb::ClientContext* context)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_truncate_mutex);
+  Transactions();
+  ~Transactions();
+
+  SessionSlot& Link(std::unique_ptr<SessionSlot> slot) noexcept;
   absl::Status Truncate(duckdb::CheckpointAbort abort,
                         duckdb::ClientContext* context, const Pinned* pinned);
-  void Publish(Tick commit, bool catalog, bool wait);
   void MaintainLog(Lsn end);
   void TruncateInBackground();
   void RunCollector() noexcept;
@@ -274,7 +282,8 @@ class Transactions final {
   std::atomic<SessionSlot*> _slots{nullptr};
   std::atomic<int64_t> _live_slots{0};
   std::atomic<int64_t> _dead_slots{0};
-  std::atomic<uint64_t> _sessions{0};
+  std::atomic<uint64_t> _last_session{0};
+  std::atomic<uint64_t> _open_sessions{0};
   absl::Mutex _walk_mutex;
   std::vector<Released> _released ABSL_GUARDED_BY(_walk_mutex);
   std::vector<PlaceMark> _marks ABSL_GUARDED_BY(_walk_mutex);
@@ -287,7 +296,7 @@ class Transactions final {
   std::atomic<bool> _garbage_pending{false};
   std::atomic<CollectState> _collect_state{CollectState::Idle};
   absl::Mutex _objects_mutex;
-  absl::Mutex _sequence_mutex;
+  mutable absl::Mutex _sequence_mutex;
   Tick _reserved_commit ABSL_GUARDED_BY(_sequence_mutex) = 0;
   std::array<Lsn, kPublishRing> _commit_end ABSL_GUARDED_BY(_sequence_mutex){};
   Tick _opened_commit ABSL_GUARDED_BY(_sequence_mutex) = 0;
@@ -299,13 +308,13 @@ class Transactions final {
   std::atomic<uint64_t> _next_oid{kFirstStoredOid};
   std::atomic<uint64_t> _logged_oid{0};
   std::atomic<Tick> _catalog_commit{0};
-  search::VersionChain<CatalogVersion> _catalog;
+  std::optional<search::VersionChain<CatalogVersion>> _catalog;
   ServerDirectory _directory;
   std::unique_ptr<Log> _log;
   std::atomic<uint64_t> _max_log_bytes{kDefaultMaxLogBytes};
+  std::atomic<Lsn> _refused_at{0};
   std::atomic<bool> _truncating{false};
   std::atomic<bool> _preparing_next{false};
-  bool _broken = false;
   absl::Mutex _truncate_mutex;
   utils::DrainGate _checkpoints;
 };
@@ -319,12 +328,12 @@ class CommittedView final {
 
   Tick Snapshot() const noexcept { return _snapshot; }
   WalkCounters& Walks() const noexcept { return _slot.walks; }
-  const VersionPtr& Catalog() const noexcept { return _catalog; }
+  const CatalogVersion& Catalog() const noexcept { return *_catalog; }
 
  private:
   SessionSlot& _slot;
-  Tick _snapshot;
-  VersionPtr _catalog;
+  const Tick _snapshot;
+  const VersionPtr _catalog;
 };
 
 size_t VersionBytes(const CatalogVersion& version) noexcept;

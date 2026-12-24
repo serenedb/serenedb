@@ -26,7 +26,6 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 
 using irs::pg::kText;
@@ -128,13 +127,13 @@ class SdbFlags final : public SystemTableScan<kSdbFlagsSql> {
     }),
     Col<"boot_val">([](const auto& row) { return row.Boot(); }),
     Col<"reset_val">([](const auto& row) { return row.Boot(); }),
-    Col<"pending_restart">([](const auto&) { return false; }));
+    Col<"pending_restart">(kAlways<false>));
 
   void Row(const absl::CommandLineFlag* flag) { Emit<kFlag>({*flag, {}, {}}); }
 };
 
 }  // namespace
 
-SystemTable gSdbFlags = SystemTableOf<SdbFlags>();
+constinit const SystemTable gSdbFlags = SystemTableOf<SdbFlags>();
 
 }  // namespace sdb::pg

@@ -329,8 +329,8 @@ std::string_view PostgresTypeName(std::string_view sql_name) noexcept {
   return it == std::end(kSqlNames) ? sql_name : it->name;
 }
 
-std::string_view PostgresReadCast(const duckdb::LogicalType& type,
-                                  const PostgresType& remote) {
+std::optional<std::string_view> PostgresReadCast(
+  const duckdb::LogicalType& type, const PostgresType& remote) {
   if (remote.read == PostgresType::Read::AsText) {
     return "::varchar";
   }
@@ -344,13 +344,7 @@ std::string_view PostgresReadCast(const duckdb::LogicalType& type,
   if (element->read == PostgresType::Read::AsText) {
     return "::varchar[]";
   }
-  if (HasText(remote)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("cannot read composite type ", type.ToString()),
-      ERR_DETAIL("One of its fields has a type that can only be read as text."));
-  }
-  return {};
+  return HasText(remote) ? std::nullopt : std::optional{std::string_view{}};
 }
 
 bool ComparesAsText(uint32_t oid) noexcept {

@@ -18,10 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/utils/static_strings.hpp>
+#include <span>
+#include <string_view>
+#include <vector>
 
-#include "pg/catalog/engine/registry.h"
 #include "pg/catalog/tables/tables.h"
+#include "pg/catalog/utils/acl.h"
+#include "pg/catalog/utils/comments.h"
+
+using sdb::catalog::ObjectPtr;
 
 namespace sdb::pg {
 namespace {
@@ -29,25 +34,27 @@ namespace {
 struct InitPrivilege {
   duckdb::idx_t objoid;
   duckdb::idx_t classoid;
-  duckdb::Permissions permissions;
+  std::span<const catalog::Grant> grants;
 };
 
 SystemRows<InitPrivilege> LoadInitPrivileges(SystemScan&) {
   static const auto kPrivileges = [] {
+    constexpr auto kSchema =
+      static_cast<catalog::Oid>(irs::pg::kPgCatalogSchema);
     std::vector<InitPrivilege> privileges;
-    VisitSystemTables(
-      irs::StaticStrings::kPgCatalogSchema, [&](const SystemTable& table) {
-        privileges.emplace_back(table.Sql().oid, kPgClassTable,
-                                SystemPermissions(table.SuperuserOnly()));
-      });
-    VisitSystemViews(
-      irs::StaticStrings::kPgCatalogSchema, [&](const StaticView& view) {
-        privileges.emplace_back(view.oid, kPgClassTable, view.permissions);
-      });
-    privileges.emplace_back(irs::pg::kPgCatalogSchema, kPgNamespaceTable,
-                            SchemaPermissions());
-    privileges.emplace_back(irs::pg::kPgPublicSchema, kPgNamespaceTable,
-                            PublicSchemaPermissions());
+    const auto add = [&](const ObjectPtr& object) {
+      const auto& header = object->header;
+      privileges.emplace_back(
+        header.oid,
+        header.kind == catalog::Kind::SystemTable ? kPgClassTable
+                                                  : ClassOf(header.kind),
+        *GrantsOf(*object));
+    };
+    const auto& version = catalog::Builtins::Get().Version();
+    version.ForEachIn(
+      kSchema, catalog::NameSet::Relations,
+      [&](std::string_view, const ObjectPtr& object) { add(object); });
+    add(version.Find(kSchema));
     return privileges;
   }();
   return std::span{kPrivileges};
@@ -55,15 +62,12 @@ SystemRows<InitPrivilege> LoadInitPrivileges(SystemScan&) {
 
 constexpr auto kPrivilege = Shape<kPgInitPrivsSql, const InitPrivilege>(
   Col<"objoid">(&InitPrivilege::objoid),
-  Col<"classoid">(&InitPrivilege::classoid),
-  Col<"privtype">([](const auto&) { return 'i'; }),
-  Col<"initprivs">([](const auto& privilege) -> const auto& {
-    return privilege.permissions.acl;
-  }));
+  Col<"classoid">(&InitPrivilege::classoid), Col<"privtype">(kAlways<'i'>),
+  Col<"initprivs">(&InitPrivilege::grants));
 
 }  // namespace
 
-SystemTable gPgInitPrivs =
+constinit const SystemTable gPgInitPrivs =
   SystemTableOf<ArrayTable<kPrivilege, &LoadInitPrivileges>>();
 
 }  // namespace sdb::pg

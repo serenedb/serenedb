@@ -410,13 +410,8 @@ std::unique_ptr<duckdb::FunctionData> SystemOneBind(
   const auto batch_size = FoldArgument(input, 6, kFn, "batch_size");
 
   auto bind = std::make_unique<SystemOneBindData>();
-  bind->endpoint = {
-    .fn = std::string{kFn},
-    .api = &kSystemOneApi,
-    .secret_name = FoldString(input, 8, kFn, "secret_name"),
-    .model = FoldString(input, 7, kFn, "model"),
-    .superuser = input.Role().is_superuser,
-  };
+  bind->endpoint = BindEndpoint(input, BinderOf(input), kFn, kSystemOneApi, 8,
+                                FoldString(input, 7, kFn, "model"));
   const auto kinds =
     int{noul.has_value()} + int{choice.has_value()} + int{score.has_value()};
   if (questions) {

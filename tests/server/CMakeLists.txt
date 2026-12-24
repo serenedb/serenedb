@@ -34,11 +34,9 @@ add_library(
     network_pg_bind_decoder_test.cpp
     network_pg_frames_test.cpp
     network_pg_hba_test.cpp
-    network_pg_implicit_txn_test.cpp
     network_pg_oauth_test.cpp
     network_pg_protocol_state_test.cpp
     network_pg_scram_test.cpp
-    network_pg_simple_query_test.cpp
     network_pg_startup_test.cpp
     network_proxy_protocol_test.cpp
     network_router_test.cpp
@@ -57,11 +55,20 @@ add_library(
     stack_trace_test.cpp
     striped_counters_test.cpp
     text_tree_renderer_test.cpp
+    tsdictionary_test.cpp
     variant_cast_test.cpp
+    catalog/definition_io_test.cpp
+    catalog/every_kind.cpp
     catalog/log_test.cpp
+    catalog/lookup_test.cpp
+    catalog/names_test.cpp
     catalog/pins_test.cpp
-    catalog/entry/tokenizer_test.cpp
-    catalog/entry/inverted_index_config_test.cpp
+    catalog/print_test.cpp
+    catalog/references_test.cpp
+    catalog/rights_test.cpp
+    catalog/search_path_test.cpp
+    catalog/shared_map_test.cpp
+    catalog/version_test.cpp
     connector/ai_functions_test.cpp
     connector/col_filter_share_test.cpp
     connector/copy_in_batches_test.cpp
@@ -84,6 +91,7 @@ add_library(
     connector/ts_query_codec_test.cpp
     connector/vector_explain_test.cpp
     search/compaction/merge_executor_test.cpp
+    search/index_config_test.cpp
 )
 
 target_link_libraries(

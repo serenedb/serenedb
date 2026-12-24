@@ -724,6 +724,7 @@ struct GeoType {
 
 DUCKDB_API LogicalTypeId TransformStringToLogicalTypeId(std::string_view str);
 
+DUCKDB_API LogicalType ParseTypeName(std::string_view str);
 DUCKDB_API LogicalType TransformStringToLogicalType(std::string_view str, ClientContext &context);
 
 //! The PhysicalType used by the row identifiers column

@@ -9,6 +9,8 @@ hand, from the PostgreSQL source in third_party/postgres:
                                    table shapes, index keys
   src/backend/catalog/*.sql        what initdb creates after bootstrap:
                                    views, information_schema, privileges
+  src/backend/catalog/sql_features.txt
+                                   information_schema.sql_features
   src/bin/initdb/initdb.c          the privileges initdb sets itself
   src/include/parser/kwlist.h      keywords
   src/backend/catalog/objectaddress.c

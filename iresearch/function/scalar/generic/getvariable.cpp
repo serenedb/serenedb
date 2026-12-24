@@ -3,7 +3,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
 
 namespace duckdb {
 

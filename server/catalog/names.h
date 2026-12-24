@@ -44,10 +44,15 @@ std::vector<ObjectName> NamesOf(const Object& object, Oid schema);
 
 std::string FunctionName(std::string_view name,
                          std::span<const Parameter> parameters);
+std::string FunctionName(std::string_view name,
+                         std::span<const duckdb::LogicalType> types);
 std::string MembershipName(Oid role, Oid member, Oid grantor);
 std::string SettingName(Oid role);
 std::string DefaultPrivilegesName(Oid role, Oid schema, Kind objects);
 std::string WrapperGrantsName(Oid wrapper);
+std::string DefaultConstraintName(const Header& header,
+                                  const TableDefinition& table,
+                                  const Constraint& constraint);
 
 void CheckNewNames(const CatalogView& view, const Object& object);
 

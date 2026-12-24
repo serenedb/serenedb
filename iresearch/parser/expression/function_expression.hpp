@@ -24,6 +24,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -97,6 +98,7 @@ class FunctionExpression : public ParsedExpression {
   static std::unique_ptr<FunctionExpression> Builtin(
     Identifier name, std::vector<FunctionArgument> arguments,
     sdb::catalog::Kind kind = sdb::catalog::Kind::ScalarFunction);
+  static std::unique_ptr<FunctionExpression> OfKeyword(std::string_view word);
 
   const QualifiedName& GetQualifiedName() const noexcept {
     return qualified_name;

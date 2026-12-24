@@ -158,7 +158,7 @@ std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
 }
 
 std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
-  const Store& store, const NumbersPtr& holds) && {
+  const Store& store, const Layout& layout) && {
   std::vector<std::shared_ptr<StoreEntry>> entries;
   entries.reserve(_segments.size() + _pieces.size());
   const auto finish = [&](std::shared_ptr<StoreEntry> entry,
@@ -183,7 +183,8 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
   for (auto& [id, segment] : _segments) {
     SDB_ENSURE(segment.opened.segment, "segment ", id,
                " of the WAL was never opened");
-    auto entry = store.SegmentEntry(std::move(segment.opened), holds);
+    auto entry = store.SegmentEntry(
+      {.written = std::move(segment.opened), .holds = layout.Holds()});
     SDB_ENSURE(entry->Id() == id && entry->Docs() == segment.logged.rows,
                "the WAL gives segment ", id, " ", segment.logged.rows,
                " rows, its files segment ", entry->Id(), " ", entry->Docs());
@@ -191,9 +192,9 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
   }
   for (auto& piece : _pieces) {
     const auto chunks = Chunks(piece);
-    auto entry =
-      store.PieceEntry(std::move(piece.written), chunks.front().first, holds,
-                       {});
+    auto entry = store.PieceEntry(
+      {.written = std::move(piece.written), .holds = layout.Holds()},
+      chunks.front().first, layout, {});
     irs::DocumentMaskBuilder deleted;
     uint32_t offset = 0;
     for (auto& chunk : chunks) {

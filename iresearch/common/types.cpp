@@ -1,6 +1,5 @@
 #include "iresearch/common/types.hpp"
 
-#include "catalog/builtin.h"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/logical_type_info.hpp"
@@ -14,6 +13,7 @@
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
+#include "iresearch/function/default_types.hpp"
 #include "iresearch/function/type_constructor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -615,12 +615,8 @@ std::string LogicalType::ToString() const {
 }
 
 LogicalTypeId TransformStringToLogicalTypeId(std::string_view str) {
-	const auto *builtin = sdb::catalog::Builtins::Get().Find(sdb::catalog::NameSet::Types, absl::AsciiStrToLower(str));
-	if (!builtin) {
-		return LogicalTypeId::UNBOUND;
-	}
-	const auto &type = builtin->As<sdb::catalog::TypeDefinition>().type;
-	return type.IsNamed() ? LogicalTypeId::UNBOUND : type.id();
+	const auto *definition = FindDefaultType(absl::AsciiStrToLower(str));
+	return definition && !definition->type.IsNamed() ? definition->type.id() : LogicalTypeId::UNBOUND;
 }
 
 static constexpr std::string_view SUGGESTED_TYPES[] = {
@@ -637,27 +633,25 @@ static constexpr std::string_view SUGGESTED_TYPES[] = {
     "VARCHAR",  "CHAR",      "BPCHAR",    "TEXT",
     "STRING",   "MAP(INTEGER, VARCHAR)", "UNION(num INTEGER, text VARCHAR)"};
 
-LogicalType TransformStringToLogicalType(std::string_view str, ClientContext &context) {
+LogicalType ParseTypeName(std::string_view str) {
 	if (absl::EqualsIgnoreCase(str, "null")) {
 		return LogicalType::SQLNULL;
 	}
-	auto type = [&] {
-		try {
-			return Parser(context).ParseType(str);
-		} catch (const std::runtime_error &) {
-			const std::vector<std::string> candidates {std::begin(SUGGESTED_TYPES), std::end(SUGGESTED_TYPES)};
-			throw InvalidInputException(absl::StrCat(
-			    "Value \"", str, "\" can not be converted to a valid type.\nPossible examples as suggestions: \n",
-			    absl::StrJoin(StringUtil::TopNJaroWinkler(candidates, str), "",
-			                  [](std::string *out, const std::string &suggestion) {
-				                  absl::StrAppend(out, "* ", suggestion, "\n");
-			                  })));
-		}
-	}();
-	if (type.IsUnbound()) {
-		Binder::CreateBinder(context)->BindLogicalType(type);
+	try {
+		return Parser::GetBuiltinParser().ParseType(str);
+	} catch (const std::runtime_error &) {
+		const std::vector<std::string> candidates {std::begin(SUGGESTED_TYPES), std::end(SUGGESTED_TYPES)};
+		throw InvalidInputException(
+		    absl::StrCat("Value \"", str, "\" can not be converted to a valid type.\nPossible examples as suggestions: \n",
+		                 absl::StrJoin(StringUtil::TopNJaroWinkler(candidates, str), "",
+		                               [](std::string *out, const std::string &suggestion) {
+			                               absl::StrAppend(out, "* ", suggestion, "\n");
+		                               })));
 	}
-	return type;
+}
+
+LogicalType TransformStringToLogicalType(std::string_view str, ClientContext &context) {
+	return Binder::CreateBinder(context)->GetNamedType(str);
 }
 
 bool LogicalType::IsIntegral() const {
@@ -1023,10 +1017,10 @@ public:
 static bool TryCombineViaImplicitCast(LogicalTypeResolver &logical_type_resolver, const LogicalType &left,
                                       const LogicalType &right, LogicalType &result) {
 	auto left_to_right_cost = logical_type_resolver.context
-	                              ? CastFunctionSet::ImplicitCastCost(*logical_type_resolver.context, left, right)
+	                              ? CastFunctionSet::Get().ImplicitCastCost(left, right)
 	                              : CastRules::ImplicitCast(left, right);
 	auto right_to_left_cost = logical_type_resolver.context
-	                              ? CastFunctionSet::ImplicitCastCost(*logical_type_resolver.context, right, left)
+	                              ? CastFunctionSet::Get().ImplicitCastCost(right, left)
 	                              : CastRules::ImplicitCast(right, left);
 	if (left_to_right_cost >= 0 && (left_to_right_cost < right_to_left_cost || right_to_left_cost < 0)) {
 		// we can implicitly cast left to right, return right
@@ -1068,8 +1062,7 @@ static bool TryGetMaxLogicalTypeInternal(LogicalTypeResolver &logical_type_resol
 	// without one, check only the built-in rules
 	bool success;
 	bool matched = optional_context
-	                   ? CastFunctionSet::Get(*optional_context)
-	                         .TryCombineTypes(logical_type_resolver, left, right, result, success)
+	                   ? CastFunctionSet::Get().TryCombineTypes(logical_type_resolver, left, right, result, success)
 	                   : CastFunctionSet::TryCombineTypes(DefaultCombineTypesRules(), logical_type_resolver, left,
 	                                                      right, result, success);
 	if (matched) {
@@ -2034,9 +2027,10 @@ static LogicalType TryDefaultBindTypeExpression(const ParsedExpression &expr) {
 		throw InvalidInputException("Cannot default bind unbound type with non-type expression");
 	}
 	const auto &type_expr = expr.Cast<TypeExpression>();
-	const auto *builtin =
-	    sdb::catalog::Builtins::Get().Find(sdb::catalog::NameSet::Types, type_expr.GetTypeName());
-	if (!builtin) {
+	const auto &name = type_expr.GetQualifiedName();
+	const auto *definition =
+	    !name.IsQualified() || name.schema == "pg_catalog" ? FindDefaultType(name.name.GetIdentifierName()) : nullptr;
+	if (!definition) {
 		return LogicalType::UNBOUND(expr.Copy());
 	}
 
@@ -2056,7 +2050,7 @@ static LogicalType TryDefaultBindTypeExpression(const ParsedExpression &expr) {
 			throw InvalidInputException("Cannot default bind unbound type with non-type, non-expression parameter");
 		}
 	}
-	return BindType(nullptr, *builtin, arguments, QueryLocation());
+	return definition->constructors.Bind(nullptr, definition->type, arguments);
 }
 
 LogicalType UnboundType::TryDefaultBind(const LogicalType &unbound_type) {

@@ -46,7 +46,7 @@
 #include "catalog/definition.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
-#include "catalog/version.h"
+#include "catalog/relation.h"
 #include "connector/column_id.h"
 #include "connector/functions/ts_offsets.h"
 #include "connector/score_emit.h"
@@ -230,6 +230,7 @@ struct RelationSpec {
   search::Store* store = nullptr;
   std::shared_ptr<const search::IndexConfig> config;
   search::LayoutPtr layout;
+  std::shared_ptr<const catalog::InstanceDirectory> directory;
   ScanKind kind = ScanKind::Table;
   bool temporary = false;
   uint32_t row_group_size = 0;
@@ -316,8 +317,7 @@ bool IsSereneDBScan(const duckdb::LogicalGet& get);
 void ShareScanPayloads(const duckdb::PhysicalOperator& write_input);
 
 std::unique_ptr<ScanBindData> BindScan(duckdb::ClientContext& context,
-                                       const catalog::CatalogVersion& version,
-                                       const catalog::Object& relation);
+                                       const catalog::LocalRelation& relation);
 
 bool LooksUpByPk(const ScanBindData& bind);
 

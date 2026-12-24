@@ -26,7 +26,7 @@
 #include <string_view>
 #include <yaclib/coro/task.hpp>
 
-#include "network/credentials.h"
+#include "catalog/oid.h"
 #include "network/http/common.h"
 #include "network/http/request.h"
 #include "network/pg/hba.h"
@@ -37,7 +37,7 @@ namespace sdb::network::http {
 struct AuthContext {
   std::string user;
   std::string system_user;
-  uint64_t role = 0;
+  catalog::Oid role = 0;
   std::string claims;
 
   bool operator==(const AuthContext&) const = default;
@@ -53,9 +53,8 @@ struct AuthResult {
 
 class HeaderSecrets {
  public:
-  explicit HeaderSecrets(const CredentialProvider& credentials,
-                         std::string_view user, std::string_view password)
-    : _credentials{credentials}, _user{user}, _password{password} {}
+  HeaderSecrets(std::string_view user, std::string_view password)
+    : _user{user}, _password{password} {}
 
   yaclib::Task<pg::LoginStatus> Password(std::string& password) {
     password = _password;
@@ -74,7 +73,6 @@ class HeaderSecrets {
   }
 
  private:
-  const CredentialProvider& _credentials;
   std::string_view _user;
   std::string_view _password;
 };
@@ -99,13 +97,10 @@ Refusal Refuse(const pg::hba::Rule& token_rule, const HttpRequest& request,
 
 template<typename Session>
 yaclib::Task<AuthResult> Authenticate(
-  const CredentialProvider* credentials, std::string_view authorization,
-  std::string_view anonymous_role, const pg::LoginPeer& peer,
-  std::string_view database, pg::hba::HostLookup& host, Session& session) {
+  std::string_view authorization, std::string_view anonymous_role,
+  const pg::LoginPeer& peer, std::string_view database,
+  pg::hba::HostLookup& host, Session& session) {
   const AuthResult refused{.status = HttpStatus::Unauthorized};
-  if (!credentials) {
-    co_return peer.address.is_loopback() ? AuthResult{} : refused;
-  }
   std::string decoded;
   std::string derived_role;
   std::string_view user;
@@ -139,7 +134,7 @@ yaclib::Task<AuthResult> Authenticate(
   if (user.empty()) {
     co_return refused;
   }
-  HeaderSecrets secrets{*credentials, user, secret};
+  HeaderSecrets secrets{user, secret};
   auto result =
     co_await pg::Login(peer, user, database, host, secrets, session);
   const auto role = pg::ReadRoleLogin(user);

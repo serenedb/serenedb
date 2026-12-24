@@ -44,6 +44,7 @@ struct ExtraBoundInfo {
 };
 
 struct ColumnSource {
+  Identifier name;
   Identifier key;
   sdb::catalog::Oid column = 0;
   uint32_t node = 0;

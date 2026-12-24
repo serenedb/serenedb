@@ -97,21 +97,9 @@ struct Settings {
 	//! Format a setting's Value as the text users see in SHOW / pg_settings.
 	//! PG-compliant: booleans render as "on"/"off", not "true"/"false".
 	DUCKDB_API static Value FormatDisplayValue(ClientContext &context, const Value &value);
-	DUCKDB_API static void ResolveCurrentValues(ClientContext &context, std::vector<std::string> &config);
-	static std::string_view ConfigKey(std::string_view entry) {
-		return entry.substr(0, entry.find('='));
-	}
-	static std::string_view ConfigValue(std::string_view entry) {
-		const auto separator = entry.find('=');
-		return separator == std::string_view::npos ? std::string_view() : entry.substr(separator + 1);
-	}
-	DUCKDB_API static void ApplyConfigChange(std::vector<std::string> &config, const std::vector<std::string> &set_config,
-	                                         const std::vector<std::string> &reset_config, bool reset_all_config);
-	DUCKDB_API static std::string ConfigNameToSQL(std::string_view name);
-	DUCKDB_API static std::string ConfigToSQL(std::string_view entry);
+	static std::string CurrentText(ClientContext &context, const Identifier &name);
 	DUCKDB_API static Identifier PathName(const std::vector<Identifier> &path);
 	DUCKDB_API static bool IsValidCustomName(std::string_view name);
-	DUCKDB_API static void CheckCustomName(const Identifier &name);
 	DUCKDB_API static bool IsCustomName(const Identifier &name);
 	DUCKDB_API static std::optional<SettingAccess> GetAccess(ClientContext &context, const Identifier &name);
 	DUCKDB_API static void CheckValue(ClientContext &context, const Identifier &name, const Value &value);

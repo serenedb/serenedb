@@ -34,7 +34,6 @@
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/uuid.hpp>
 #include <iresearch/formats/byte_escaper.hpp>
-#include <iresearch/httpfs/secrets.hpp>
 #include <iresearch/httpfs/upload.hpp>
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
@@ -603,29 +602,16 @@ bool S3Store::Refresh(const Config& failed, const void* used) {
   } else {
     opener = std::make_unique<duckdb::RuntimeFileOpener>();
   }
-  auto reload = [&](bool proactive) {
-    auto config = Resolve(opener.get(), _refresh_path, proactive);
-    if (Redirected()) {
-      config.region = failed.region;
-      config.endpoint = failed.endpoint;
-    }
-    return config;
-  };
-  auto config = reload(true);
-  if (SameAuth(config, failed) && context) {
-    absl::MutexLock secrets{&SecretRefreshMutex()};
-    config = reload(false);
-    if (SameAuth(config, failed) &&
-        RefreshSecrets(*context, _refresh_path, false)) {
-      config = reload(false);
-    }
+  auto config = Resolve(opener.get(), _refresh_path, failed.secret.get());
+  if (Redirected()) {
+    config.region = failed.region;
+    config.endpoint = failed.endpoint;
   }
   if (SameAuth(config, failed)) {
     return false;
   }
-  duckdb::FileOpenerInfo info{_refresh_path};
   auto transport = std::make_shared<Config::Transport>();
-  transport->options = RequestOptions(opener.get(), info);
+  transport->options = RequestOptions(opener.get(), _refresh_path);
   transport->options.stats = _options.stats;
   transport->extra = TakeHeaders(transport->options, config.route.kind);
   config.refreshed = std::move(transport);

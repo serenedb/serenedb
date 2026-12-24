@@ -1,74 +1,104 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/function/builtin_function_lookup.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/window_function_catalog_entry.hpp"
+#include <utility>
+
+#include "catalog/builtin.h"
+#include "iresearch/common/error_data.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/function/function_binder.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+namespace {
 
-std::shared_ptr<const ScalarFunction> GetBuiltinScalarFunction(ClientContext &context, const Identifier &name,
-                                                          const std::vector<LogicalType> &arguments) {
-	auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, name);
-	return entry.functions.GetFunctionByArguments(context, arguments);
+template<typename D>
+const auto& Overloads(std::string_view name) {
+  return sdb::catalog::Builtins::Get().Get<D>(name).functions;
 }
 
-std::shared_ptr<const AggregateFunction> GetBuiltinAggregateFunction(ClientContext &context, const Identifier &name,
-                                                                const std::vector<LogicalType> &arguments) {
-	auto &entry = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, name);
-	return entry.functions.GetFunctionByArguments(context, arguments);
+}  // namespace
+
+std::shared_ptr<const ScalarFunction> GetBuiltinScalarFunction(
+  ClientContext& context, std::string_view name,
+  const std::vector<LogicalType>& arguments) {
+  return Overloads<sdb::catalog::ScalarFunctionDefinition>(name)
+    .GetFunctionByArguments(context, arguments);
 }
 
-std::shared_ptr<const AggregateFunction> TryGetBuiltinAggregateFunction(ClientContext &context, const Identifier &name,
-                                                                   const std::vector<LogicalType> &arguments) {
-	auto &entry = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, name);
-
-	ErrorData error;
-	FunctionBinder function_binder(context);
-	auto index = function_binder.BindFunction(entry.functions.name, entry.functions, arguments, error);
-	if (!index.IsValid()) {
-		return nullptr;
-	}
-	return entry.functions.GetFunctionByOffset(index.GetIndex());
+std::shared_ptr<const AggregateFunction> GetBuiltinAggregateFunction(
+  ClientContext& context, std::string_view name,
+  const std::vector<LogicalType>& arguments) {
+  return Overloads<sdb::catalog::AggregateDefinition>(name)
+    .GetFunctionByArguments(context, arguments);
 }
 
-std::shared_ptr<const WindowFunction> GetBuiltinWindowFunction(ClientContext &context, const Identifier &name,
-                                                          const std::vector<LogicalType> &arguments) {
-	auto &entry = Catalog::GetBuiltinEntry<WindowFunctionCatalogEntry>(context, name);
-	return entry.functions.GetFunctionByArguments(context, arguments);
+std::shared_ptr<const AggregateFunction> TryGetBuiltinAggregateFunction(
+  ClientContext& context, std::string_view name,
+  const std::vector<LogicalType>& arguments) {
+  const auto& functions = Overloads<sdb::catalog::AggregateDefinition>(name);
+  ErrorData error;
+  FunctionBinder binder{context};
+  const auto offset =
+    binder.BindFunction(functions.name, functions, arguments, error);
+  return offset.IsValid() ? functions.GetFunctionByOffset(offset.GetIndex())
+                          : nullptr;
 }
 
-std::unique_ptr<Expression> BindBuiltinScalarExpression(ClientContext &context, const Identifier &name,
-                                                   std::vector<std::unique_ptr<Expression>> children) {
-	auto &entry = Catalog::GetBuiltinEntry<ScalarFunctionCatalogEntry>(context, name);
-
-	// Bind the children as the arguments of a call, so that functions that capture the aliases of their arguments
-	// (e.g. struct_pack) receive them as named arguments
-	std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
-	arguments.reserve(children.size());
-	for (auto &child : children) {
-		arguments.emplace_back(Identifier(), std::move(child));
-	}
-
-	ErrorData error;
-	FunctionBinder function_binder(context);
-	auto expr = function_binder.BindScalarFunction(entry, std::move(arguments), error);
-	if (!expr) {
-		error.Throw();
-	}
-	return expr;
+std::shared_ptr<const WindowFunction> GetBuiltinWindowFunction(
+  ClientContext& context, std::string_view name,
+  const std::vector<LogicalType>& arguments) {
+  return Overloads<sdb::catalog::WindowFunctionDefinition>(name)
+    .GetFunctionByArguments(context, arguments);
 }
 
-std::unique_ptr<BoundFunctionExpression> BindBuiltinScalarFunction(ClientContext &context, const Identifier &name,
-                                                              std::vector<std::unique_ptr<Expression>> children) {
-	auto expr = BindBuiltinScalarExpression(context, name, std::move(children));
-	if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-		throw InvalidInputException("BindBuiltinScalarFunction did not return a BoundFunctionExpression");
-	}
-	return irs::utils::downCast<BoundFunctionExpression>(std::move(expr));
+std::unique_ptr<Expression> BindBuiltinScalarExpression(
+  ClientContext& context, std::string_view name,
+  std::vector<std::unique_ptr<Expression>> children) {
+  return FunctionBinder{context}.BindScalarFunction(name, std::move(children));
 }
 
-} // namespace duckdb
+std::unique_ptr<BoundFunctionExpression> BindBuiltinScalarFunction(
+  ClientContext& context, std::string_view name,
+  std::vector<std::unique_ptr<Expression>> children) {
+  auto bound = BindBuiltinScalarExpression(context, name, std::move(children));
+  if (bound->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    throw InternalException("%s was not bound as a function call", name);
+  }
+  return irs::utils::downCast<BoundFunctionExpression>(std::move(bound));
+}
+
+std::unique_ptr<BoundAggregateExpression> BindBuiltinAggregate(
+  ClientContext& context, std::string_view name,
+  std::vector<std::unique_ptr<Expression>> children,
+  std::unique_ptr<Expression> filter, AggregateType type) {
+  std::vector<LogicalType> arguments;
+  arguments.reserve(children.size());
+  for (const auto& child : children) {
+    arguments.push_back(child->GetReturnType());
+  }
+  return FunctionBinder{context}.BindAggregateFunction(
+    GetBuiltinAggregateFunction(context, name, arguments), std::move(children),
+    std::move(filter), type);
+}
+
+}  // namespace duckdb

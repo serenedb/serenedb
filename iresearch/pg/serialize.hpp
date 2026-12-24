@@ -35,7 +35,6 @@
 #include <iresearch/formats/text_rows.hpp>
 #include <iresearch/formats/value_text.hpp>
 #include <iresearch/icu/tz_calendar.hpp>
-#include <iresearch/pg/hooks.hpp>
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -46,6 +45,8 @@
 #include <span>
 #include <string_view>
 #include <vector>
+
+#include "pg/catalog/utils/session.h"
 
 namespace irs::pg {
 
@@ -76,7 +77,7 @@ using TypesSerializationCache =
 
 struct SerializationCaches {
   TypesSerializationCache types;
-  SessionPtr session;
+  std::optional<sdb::pg::Session> session;
 };
 
 struct SerializationSettings {

@@ -8,11 +8,10 @@
 
 #pragma once
 
-#include "iresearch/catalog/role_graph.hpp"
+#include "catalog/role_graph.h"
 #include "iresearch/common/enums/set_scope.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parser/parsed_data/vacuum_info.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 
 namespace duckdb {
@@ -43,12 +42,10 @@ public:
 	}
 
 	static void SetVariable(ClientContext &context, const Identifier &name, SetScope scope, const Value &value,
-	                        bool check_access = true, optional_ptr<const RoleAccess> role = nullptr);
-	static void WarnOutsideTransaction(ClientContext &context, SetScope scope, const char *statement);
+	                        bool check_access = true, const sdb::catalog::RoleAccess *role = nullptr);
+	static void WarnOutsideTransaction(ClientContext &context, SetScope scope, std::string_view statement);
 	static void SetCustomVariable(ClientContext &context, const Identifier &name, SetScope scope, const Value &value);
-	static void SetGenericVariable(ClientContext &context, idx_t setting_index, SetScope scope, Value target_value);
 	static Value SessionValue(ClientContext &context, const Identifier &name, optional_idx setting_index);
-	static void Rebind(ClientContext &context, SetScope scope);
 	static SetScope GetSettingScope(const ConfigurationOption &option, SetScope variable_scope);
 
 public:

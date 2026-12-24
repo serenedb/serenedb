@@ -32,6 +32,7 @@
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/common/types/value.hpp>
+#include <iresearch/index/column_info.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/parser/query_node.hpp>
 #include <iresearch/parser/reference.hpp>
@@ -258,6 +259,11 @@ struct ViewDefinition : Definition {
   bool secure = false;
 };
 
+inline constexpr std::string_view kInvertedIndexTypeName = "inverted";
+inline constexpr std::string_view kIvfKeyMethod = "ivf";
+inline constexpr std::string_view kHnswKeyMethod = "hnsw";
+inline constexpr std::string_view kIncludedKeyMethod = "included";
+
 struct IndexKey {
   Oid column = 0;
   Oid dictionary = 0;
@@ -274,7 +280,7 @@ struct IncludedColumn {
   duckdb::CompressionType compression =
     duckdb::CompressionType::COMPRESSION_AUTO;
   uint8_t compression_level = 0;
-  bool distinct = false;
+  irs::DistinctStats distinct = irs::DistinctStats::None;
 };
 
 struct IndexDefinition : Definition {
@@ -318,6 +324,8 @@ struct Domain {
   StoredExpression default_value;
   std::vector<DomainCheck> checks;
   bool not_null = false;
+  Oid not_null_oid = 0;
+  std::string not_null_name;
 };
 
 struct TypeDefinition : Definition {
@@ -383,7 +391,6 @@ struct DictionaryDefinition : Definition {
   static constexpr auto kKind = Kind::Dictionary;
 
   StoredExpression stages;
-  std::string config;
   uint64_t features = 0;
 };
 
@@ -426,8 +433,11 @@ struct DefinitionAxis : irs::Axis<D::kKind...> {
   template<Kind K, typename F>
   IRS_FORCE_INLINE static decltype(auto) Call(F&& f) {
     constexpr auto kIndex = [] {
+      constexpr Kind kKinds[] = {D::kKind...};
       size_t index = 0;
-      static_cast<void>(((D::kKind == K || (++index, false)) || ...));
+      while (kKinds[index] != K) {
+        ++index;
+      }
       return index;
     }();
     return std::forward<F>(f)

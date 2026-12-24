@@ -27,6 +27,7 @@
 #include <iresearch/database_connector/sql_session.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,11 +60,9 @@ struct PostgresTypeRow {
 
 struct PostgresOwn final : SqlOwn {
   std::vector<PostgresType> types;
-  std::vector<duckdb::Value> parameters;
   std::vector<uint32_t> parameter_types;
   uint64_t pages = 0;
-  bool in_transaction = true;
-  bool command = false;
+  bool plain_table = false;
 };
 
 using FindPostgresType =
@@ -76,8 +75,8 @@ duckdb::LogicalType ToPostgres(const duckdb::LogicalType& type);
 std::string PostgresTypeName(const duckdb::LogicalType& type);
 std::string_view PostgresTypeName(std::string_view sql_name) noexcept;
 
-std::string_view PostgresReadCast(const duckdb::LogicalType& type,
-                                  const PostgresType& remote);
+std::optional<std::string_view> PostgresReadCast(
+  const duckdb::LogicalType& type, const PostgresType& remote);
 bool ComparesAsText(uint32_t oid) noexcept;
 bool WritesAsText(const duckdb::LogicalType& type, const PostgresType& remote);
 irs::pg::RemoteType WireType(const PostgresType& type);

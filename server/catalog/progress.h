@@ -23,6 +23,7 @@
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -55,7 +56,7 @@ struct ProgressValue {
 template<typename T>
 struct ProgressSwap {
   std::optional<T> expected;
-  T value;
+  T value{};
 };
 
 struct ProgressChange {
@@ -68,6 +69,7 @@ struct ProgressChange {
   bool assign = false;
 };
 
+ProgressChange Decide(const ProgressValue& value, ProgressChange change);
 ProgressValue Apply(const ProgressValue& value, const ProgressChange& change);
 
 class Progress : public Running {
@@ -84,17 +86,22 @@ class Progress : public Running {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
     return _versions.back().value;
   }
-  void Install(Tick commit, Tick published, ProgressValue value)
+  void Install(Tick commit, ProgressValue value)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
  private:
+  static constexpr size_t kPruneAt = 16;
+
   struct Version {
     Tick commit = 0;
     ProgressValue value;
   };
 
+  void Prune() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+
   mutable absl::Mutex _mutex;
   std::vector<Version> _versions ABSL_GUARDED_BY(_mutex);
+  size_t _prune_at ABSL_GUARDED_BY(_mutex) = kPruneAt;
 };
 
 }  // namespace sdb::catalog

@@ -28,7 +28,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
 #include <iresearch/http/settings.hpp>
@@ -36,14 +35,14 @@
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/secret/secret.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
 #include <iresearch/parallel/task.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parallel/task_scheduler_token.hpp>
+#include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -51,6 +50,9 @@
 #include <tuple>
 #include <utility>
 
+#include "catalog/definition.h"
+#include "catalog/secret.h"
+#include "catalog/view.h"
 #include "query/config.h"
 #include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
@@ -220,49 +222,55 @@ uint64_t RetryDelayMs(uint32_t initial_ms, uint32_t attempt,
                   kMaxRetryDelayMs);
 }
 
+void CheckSecretUse(const EndpointRef& ref, std::string_view name) {
+  if (ref.superuser) {
+    return;
+  }
+  const auto shared = GetGlobalSetting(irs::Runtime::Get().Config(),
+                                       ref.api->default_secret);
+  if (shared.IsNull() || shared.ToString() != name) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG(ref.fn, ": permission denied for secret '", name, "'"),
+      ERR_HINT("Only roles with the SUPERUSER attribute may use a secret "
+               "other than the server-wide ",
+               ref.api->default_secret, "."));
+  }
+}
+
+catalog::ObjectPtr DefaultSecret(duckdb::ClientContext& context,
+                                 const EndpointRef& ref) {
+  const auto name = ReadStringSetting(context, ref.api->default_secret);
+  if (name.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(ref.fn, ": no secret given"),
+                    ERR_HINT("Pass secret_name := '<name>' or SET ",
+                             ref.api->default_secret, " = '<name>'."));
+  }
+  CheckSecretUse(ref, name);
+  return catalog::GetSecretByName(context, ref.secrets, name);
+}
+
 Endpoint ResolveEndpoint(duckdb::ClientContext& context,
                          const EndpointRef& ref) {
   const auto& api = *ref.api;
   const std::string_view fn = ref.fn;
-  const auto name = ref.secret_name
-                      ? *ref.secret_name
-                      : ReadStringSetting(context, api.default_secret);
-  if (name.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(fn, ": no secret given"),
-                    ERR_HINT("Pass secret_name := '<name>' or SET ",
-                             api.default_secret, " = '<name>'."));
+  const auto secret = ref.secret != 0 ? context.View().Find(ref.secret)
+                                      : DefaultSecret(context, ref);
+  const std::string_view name = secret->header.name;
+  if (ref.secret != 0) {
+    CheckSecretUse(ref, name);
   }
-  if (!ref.superuser) {
-    const auto shared = GetGlobalSetting(duckdb::DBConfig::GetConfig(context),
-                                         api.default_secret);
-    if (shared.IsNull() || shared.ToString() != name) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-        ERR_MSG(fn, ": permission denied for secret '", name, "'"),
-        ERR_HINT("Only roles with the SUPERUSER attribute may use a secret "
-                 "other than the server-wide ",
-                 api.default_secret, "."));
-    }
-  }
-  auto& secret_manager = duckdb::SecretManager::Get(context);
-  auto txn = duckdb::CatalogTransaction::GetSystemCatalogTransaction(context);
-  auto entry = secret_manager.GetSecretByName(txn, name);
-  if (!entry || !entry->secret) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                    ERR_MSG(fn, ": secret '", name, "' not found"));
-  }
-  const auto actual = entry->secret->GetType().GetIdentifierName();
+  const auto& actual = secret->As<catalog::SecretDefinition>().type;
   if (actual != api.secret_type) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG(fn, ": secret '", name, "' has type '", actual,
                             "', expected '", api.secret_type, "'"));
   }
-  const auto& kv =
-    irs::utils::downCast<const duckdb::KeyValueSecret>(*entry->secret);
+  const auto values = catalog::ValuesOf(&context, *secret);
   auto get = [&](std::string_view key, std::string_view fallback) {
     duckdb::Value v;
-    if (kv.TryGetValue(duckdb::Identifier{key}, v) && !v.IsNull()) {
+    if (values->TryGetValue(duckdb::Identifier{key}, v) && !v.IsNull()) {
       if (auto value = v.ToString(); !value.empty()) {
         return value;
       }
@@ -630,6 +638,32 @@ std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
     return std::nullopt;
   }
   return value->ToString();
+}
+
+EndpointRef BindEndpoint(const duckdb::BindFunctionInput& input,
+                         duckdb::optional_ptr<duckdb::Binder> binder,
+                         std::string_view fn, const Api& api,
+                         duckdb::idx_t secret_name,
+                         std::optional<std::string> model) {
+  auto& context = input.GetClientContext();
+  EndpointRef ref{
+    .fn = std::string{fn},
+    .api = &api,
+    .model = std::move(model),
+    .superuser = (binder ? binder->Role() : context.Role()).superuser,
+  };
+  if (binder) {
+    ref.secrets = binder->Scope().secrets;
+  }
+  if (const auto name = FoldString(input, secret_name, fn, "secret_name")) {
+    CheckSecretUse(ref, *name);
+    const auto secret =
+      binder ? binder->GetNamed(catalog::NameSet::Secrets, *name,
+                                catalog::AclMode::NoRights)
+             : catalog::GetSecretByName(context, ref.secrets, *name);
+    ref.secret = secret->header.oid;
+  }
+  return ref;
 }
 
 void LoadEndpoint(duckdb::ClientContext& context, const EndpointRef& ref) {

@@ -13,7 +13,6 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/duckdb.hpp"
 #include "parquet_types.h"
 #include "iresearch/parquet/parquet_column_schema.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"

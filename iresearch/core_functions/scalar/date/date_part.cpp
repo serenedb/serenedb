@@ -2787,13 +2787,11 @@ ScalarFunctionSet JulianDayFun::GetFunctions() {
 //! call has one argument and must be rendered under the replacement's own name
 static std::unique_ptr<ParsedExpression> DatePartUnbind(FunctionUnbindInput &input) {
 	auto &function = input.expression.Function();
-	if (input.children.size() == 1) {
-		return std::make_unique<FunctionExpression>(function.GetQualifiedName(), std::move(input.children));
-	}
-	if (input.children.size() != 2) {
+	if (input.children.size() != 1 && input.children.size() != 2) {
 		return nullptr;
 	}
-	return std::make_unique<FunctionExpression>(function.GetDefinition()->GetQualifiedName(), std::move(input.children));
+	return FunctionExpression::Builtin(input.children.size() == 1 ? function.GetName() : function.GetDefinition()->name,
+	                                   std::move(input.children));
 }
 
 // Names the "part,ts" pair shared by date_part's per-type overloads.

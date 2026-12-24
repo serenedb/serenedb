@@ -107,11 +107,13 @@ Runtime::Runtime(void (*configure)(duckdb::DBConfig&))
     duckdb::Settings::Get<duckdb::ExternalThreadsSetting>(_config));
   _scheduler.SetAsyncThreads(
     duckdb::DBConfig::GetSystemMaxAsyncThreads(*_config.file_system));
+  gStarted = this;
   _scheduler.RelaunchThreads();
 }
 
 Runtime::~Runtime() {
   StopScheduler();
+  gStarted = nullptr;
   log::SetLogger(nullptr);
   _object_cache.Close();
   _memory_files.Clear();

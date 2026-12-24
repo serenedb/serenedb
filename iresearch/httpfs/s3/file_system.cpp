@@ -53,8 +53,7 @@ std::string DirectoryPath(std::string_view directory) {
   return absl::StrCat(directory, "/");
 }
 
-std::string Fingerprint(const S3Store& store,
-                        const duckdb::SecretEntry* secret) {
+std::string Fingerprint(const S3Store& store) {
   const auto settings = store.Settings();
   const auto& config = *settings;
   const auto& options = store.Options();
@@ -63,9 +62,6 @@ std::string Fingerprint(const S3Store& store,
     absl::StrAppend(&result, value.size(), ":", value);
   };
   add(store.Bucket());
-  add(secret ? std::string_view{secret->storage_mode} : std::string_view{});
-  add(secret ? std::string_view{secret->secret->GetName().GetIdentifierName()}
-             : std::string_view{});
   add(config.route.prefix);
   add(config.endpoint.Canonical());
   add(config.region);
@@ -73,8 +69,9 @@ std::string Fingerprint(const S3Store& store,
   add(config.credentials.secret_access_key);
   add(config.credentials.session_token);
   add(config.bearer);
-  absl::StrAppend(&result, reinterpret_cast<uintptr_t>(config.provider.get()),
-                  ":", reinterpret_cast<uintptr_t>(config.tokens.get()), ":",
+  absl::StrAppend(&result, reinterpret_cast<uintptr_t>(config.secret.get()),
+                  ":", reinterpret_cast<uintptr_t>(config.provider.get()), ":",
+                  reinterpret_cast<uintptr_t>(config.tokens.get()), ":",
                   static_cast<int>(config.style), ":",
                   static_cast<int>(config.profile), ":", config.requester_pays,
                   ":", config.refresh, ":", options.verify, ":",
@@ -105,8 +102,7 @@ S3FileSystem::Target S3FileSystem::Open(
   const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener,
   Config config) {
   auto object = ParseObject(path, config);
-  duckdb::FileOpenerInfo info{path};
-  auto options = RequestOptions(opener, info);
+  auto options = RequestOptions(opener, path);
   auto bucket = object.bucket;
   auto store = std::make_shared<S3Store>(std::move(config), std::move(bucket),
                                          std::move(options), opener, path);
@@ -120,9 +116,7 @@ bool S3FileSystem::CanHandleFile(const std::string& path) {
   if (path.find("://") == std::string::npos) {
     return false;
   }
-  const auto aliases =
-    AliasPrefixes(Runtime::Get().Config());
-  return Match(path, aliases).has_value();
+  return Match(path, AliasPrefixes(Runtime::Get().Config())).has_value();
 }
 
 std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
@@ -214,13 +208,11 @@ void S3FileSystem::RemoveFiles(
   containers::FlatHashMap<std::string, size_t> index;
   std::vector<Batch> batches;
   for (const auto& path : paths) {
-    std::shared_ptr<const duckdb::SecretEntry> secret;
-    auto config = Resolve(opener, path, true, &secret);
-    auto [object, store] = Open(path, opener, std::move(config));
+    auto [object, store] = Open(path, opener);
     ReadOnly(object.version);
     Forget(path);
     auto [it, inserted] =
-      index.try_emplace(Fingerprint(*store, secret.get()), batches.size());
+      index.try_emplace(Fingerprint(*store), batches.size());
     if (inserted) {
       batches.push_back({std::move(store), {}});
     }

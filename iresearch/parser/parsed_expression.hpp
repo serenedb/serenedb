@@ -8,8 +8,11 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
+
 #include "iresearch/common/tree_delete.hpp"
 #include "iresearch/parser/base_expression.hpp"
+#include <memory>
 #include <vector>
 #include "iresearch/parser/qualified_name.hpp"
 
@@ -18,147 +21,44 @@ class Deserializer;
 class ParsedExpression;
 class Serializer;
 
-//! Lightweight const view of a ParsedExpression's direct children.
-//! Stores up to INLINE_CAPACITY children on the stack; spills to heap beyond that.
-//! Iterating yields const ParsedExpression& — read-only access, works on const expressions.
-class ConstChildrenView {
+template <typename Child>
+class ChildrenOf {
 public:
-	static constexpr idx_t INLINE_CAPACITY = 8;
+	struct Iterator {
+		Child *const *position;
 
-	ConstChildrenView() : count(0) {
-	}
-	ConstChildrenView(const ConstChildrenView &) = delete;
-	ConstChildrenView &operator=(const ConstChildrenView &) = delete;
-	ConstChildrenView(ConstChildrenView &&other) noexcept : count(other.count), overflow(std::move(other.overflow)) {
-		if (count <= INLINE_CAPACITY) {
-			for (idx_t i = 0; i < count; i++) {
-				inline_storage[i] = other.inline_storage[i];
-			}
+		Child &operator*() const {
+			return **position;
 		}
-		other.count = 0;
-	}
-
-	void Append(const ParsedExpression &child) {
-		if (count < INLINE_CAPACITY) {
-			inline_storage[count] = &child;
-		} else {
-			if (overflow.empty()) {
-				overflow.reserve(count + 8);
-				for (idx_t i = 0; i < count; i++) {
-					overflow.push_back(inline_storage[i]);
-				}
-			}
-			overflow.push_back(&child);
-		}
-		count++;
-	}
-
-	struct iterator {
-		const ParsedExpression **ptr;
-		const ParsedExpression &operator*() const {
-			return **ptr;
-		}
-		iterator &operator++() {
-			++ptr;
+		Iterator &operator++() {
+			++position;
 			return *this;
 		}
-		bool operator!=(const iterator &other) const {
-			return ptr != other.ptr;
-		}
+		bool operator==(const Iterator &) const = default;
 	};
 
-	iterator begin() {
-		auto *ptr = count <= INLINE_CAPACITY ? inline_storage : overflow.data();
-		return {ptr};
+	void Append(Child &child) {
+		children.push_back(&child);
 	}
-	iterator end() {
-		auto *ptr = count <= INLINE_CAPACITY ? inline_storage : overflow.data();
-		return {ptr + count};
+	Iterator begin() const {
+		return {children.data()};
 	}
-
+	Iterator end() const {
+		return {children.data() + children.size()};
+	}
 	idx_t size() const {
-		return count;
+		return children.size();
 	}
 	bool empty() const {
-		return count == 0;
+		return children.empty();
 	}
 
 private:
-	idx_t count;
-	const ParsedExpression *inline_storage[INLINE_CAPACITY];
-	std::vector<const ParsedExpression *> overflow;
+	absl::InlinedVector<Child *, 8> children;
 };
 
-//! Lightweight mutable view of a ParsedExpression's direct children (as owning-pointer references).
-//! Stores up to INLINE_CAPACITY children on the stack; spills to heap beyond that.
-//! Iterating yields unique_ptr<ParsedExpression>& — supports both reading and in-place replacement.
-class ChildrenView {
-public:
-	static constexpr idx_t INLINE_CAPACITY = 8;
-
-	ChildrenView() : count(0) {
-	}
-	ChildrenView(const ChildrenView &) = delete;
-	ChildrenView &operator=(const ChildrenView &) = delete;
-	ChildrenView(ChildrenView &&other) noexcept : count(other.count), overflow(std::move(other.overflow)) {
-		if (count <= INLINE_CAPACITY) {
-			for (idx_t i = 0; i < count; i++) {
-				inline_storage[i] = other.inline_storage[i];
-			}
-		}
-		other.count = 0;
-	}
-
-	void Append(std::unique_ptr<ParsedExpression> &child) {
-		if (count < INLINE_CAPACITY) {
-			inline_storage[count] = &child;
-		} else {
-			if (overflow.empty()) {
-				overflow.reserve(count + 8);
-				for (idx_t i = 0; i < count; i++) {
-					overflow.push_back(inline_storage[i]);
-				}
-			}
-			overflow.push_back(&child);
-		}
-		count++;
-	}
-
-	struct iterator {
-		std::unique_ptr<ParsedExpression> **ptr;
-		std::unique_ptr<ParsedExpression> &operator*() const {
-			return **ptr;
-		}
-		iterator &operator++() {
-			++ptr;
-			return *this;
-		}
-		bool operator!=(const iterator &other) const {
-			return ptr != other.ptr;
-		}
-	};
-
-	iterator begin() {
-		auto *ptr = count <= INLINE_CAPACITY ? inline_storage : overflow.data();
-		return {ptr};
-	}
-	iterator end() {
-		auto *ptr = count <= INLINE_CAPACITY ? inline_storage : overflow.data();
-		return {ptr + count};
-	}
-
-	idx_t size() const {
-		return count;
-	}
-	bool empty() const {
-		return count == 0;
-	}
-
-private:
-	idx_t count;
-	std::unique_ptr<ParsedExpression> *inline_storage[INLINE_CAPACITY];
-	std::vector<std::unique_ptr<ParsedExpression> *> overflow;
-};
+using ConstChildrenView = ChildrenOf<const ParsedExpression>;
+using ChildrenView = ChildrenOf<std::unique_ptr<ParsedExpression>>;
 
 //!  The ParsedExpression class is a base class that can represent any expression
 //!  part of a SQL statement.

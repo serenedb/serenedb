@@ -149,6 +149,7 @@ struct SnapshotFile {
   bool exists = false;
   SnapshotHeader header;
   std::vector<uint8_t> bytes;
+  std::span<const uint8_t> segments;
   std::vector<std::span<uint8_t>> records;
 };
 
@@ -286,7 +287,8 @@ SnapshotFile ReadSnapshot(duckdb::FileSystem& fs, const std::string& path) {
   if (snapshot.records.size() < 2) {
     ThrowDamagedSnapshot(path);
   }
-  SegmentCount(path, snapshot.records[1]);
+  snapshot.segments = snapshot.records[1];
+  SegmentCount(path, snapshot.segments);
   snapshot.records.erase(snapshot.records.begin(),
                          snapshot.records.begin() + 2);
   return snapshot;
@@ -369,6 +371,30 @@ class SnapshotWriter {
   uint64_t _position = 0;
 };
 
+SnapshotHeader HeaderOf(const Log::Identity& identity, uint64_t oids,
+                        bool clean) {
+  SnapshotHeader header{
+    .version = duckdb::StorageVersionToDisk(irs::BuildVersions().written),
+    .clean = clean ? uint64_t{1} : uint64_t{0},
+    .oids = oids,
+    .mock_nonce = identity.mock_nonce};
+  absl::c_copy(identity.server_id.Bytes(), header.server_id.begin());
+  return header;
+}
+
+template<typename Records>
+uint64_t WriteRecords(duckdb::FileHandle& file, const SnapshotHeader& header,
+                      std::span<const uint8_t> segments,
+                      const Records& records) {
+  SnapshotWriter out{file};
+  out.Record({reinterpret_cast<const uint8_t*>(&header), sizeof(header)});
+  out.Record(segments);
+  for (const auto& record : records) {
+    out.Record(record);
+  }
+  return out.Finish();
+}
+
 [[noreturn]] void ThrowDamaged(const std::string& dir, std::string_view why) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
                   ERR_MSG("WAL '", dir, "' is damaged: ", why));
@@ -387,6 +413,13 @@ std::vector<std::string> LogFiles(duckdb::FileSystem& fs,
                },
                nullptr, {.strict = true});
   return files;
+}
+
+void RemoveLogFiles(duckdb::FileSystem& fs, const std::string& dir) {
+  for (const auto& name : LogFiles(fs, dir)) {
+    fs.TryRemoveFile(fs.JoinPath(dir, name));
+  }
+  fs.SyncDirectory(dir);
 }
 
 void RemoveFrom(duckdb::FileSystem& fs, const std::string& dir,
@@ -408,9 +441,7 @@ struct Scanned {
   uint64_t next = 0;
   Lsn end = 0;
   Lsn covered = 0;
-  bool snapshot = false;
   bool clean = false;
-  Log::Identity identity;
   uint64_t snapshot_bytes = 0;
   uint64_t oids = 0;
   size_t torn_from = 0;
@@ -425,8 +456,6 @@ Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
     .first_begin = snapshot.begin,
     .end = snapshot.covered,
     .covered = snapshot.covered,
-    .snapshot = exists,
-    .identity = IdentityOf(snapshot),
     .oids = snapshot.oids,
   };
   std::vector<uint8_t> last;
@@ -579,20 +608,54 @@ void Log::Copy(duckdb::FileSystem& fs, const std::string& from,
 
 void Log::Discard(duckdb::FileSystem& fs, const std::string& dir,
                   const std::string& snapshot) {
-  const auto past = ReadSnapshot(fs, snapshot);
-  if (!past.exists) {
+  const auto head = ReadHead(fs, snapshot);
+  if (!head) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
                     ERR_MSG("could not discard the WAL after snapshot \"",
                             snapshot, "\": it does not exist"));
   }
   fs.CreateDirectoryExtended(
     dir, {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
-  for (const auto& name : LogFiles(fs, dir)) {
-    fs.RemoveFile(fs.JoinPath(dir, name));
-  }
-  FillChunk(
-    *CreateChunkFile(fs, fs.JoinPath(dir, ChunkName(past.header.number))));
+  RemoveLogFiles(fs, dir);
+  FillChunk(*CreateChunkFile(fs, fs.JoinPath(dir, ChunkName(head->number))));
   fs.SyncDirectory(dir);
+}
+
+void Log::Create(duckdb::FileSystem& fs, const std::string& dir,
+                 const std::string& snapshot, const Identity& identity,
+                 uint64_t oids, std::span<const RecordBuffer> records) {
+  RemoveLogFiles(fs, dir);
+  const auto header = HeaderOf(identity, oids, /*clean=*/true);
+  const auto write = [&](duckdb::FileHandle& file) {
+    WriteRecords(file, header, SegmentsRecord({}), records);
+  };
+  if (duckdb::Path::IsRemote(snapshot)) {
+    irs::CreateWhole(fs, snapshot, write);
+  } else {
+    irs::WriteWhole(fs, snapshot, write, true);
+  }
+}
+
+void Log::Restore(duckdb::FileSystem& fs, const std::string& pin,
+                  const std::string& dir, const std::string& snapshot,
+                  const Identity& identity) {
+  const auto past = ReadSnapshot(fs, pin);
+  if (!past.exists) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FILE),
+      ERR_MSG("could not restore snapshot \"", pin, "\": it does not exist"));
+  }
+  auto header = HeaderOf(identity, past.header.oids, /*clean=*/false);
+  header.covered = past.header.covered;
+  header.number = past.header.number;
+  header.begin = past.header.begin;
+  irs::WriteWhole(
+    fs, snapshot,
+    [&](duckdb::FileHandle& file) {
+      WriteRecords(file, header, past.segments, past.records);
+    },
+    true);
+  Discard(fs, dir, snapshot);
 }
 
 Log::Log(duckdb::FileSystem& fs, std::string dir, std::string snapshot)
@@ -678,10 +741,7 @@ Log::Replayed Log::Replay(Apply apply) {
   _reserved = end;
   _written.store(end, std::memory_order_release);
   _durable.store(end, std::memory_order_release);
-  return {.snapshot = scanned.snapshot,
-          .clean = scanned.clean,
-          .identity = scanned.identity,
-          .oids = scanned.oids};
+  return {.clean = scanned.clean, .oids = scanned.oids};
 }
 
 Log::Range Log::Reserve(size_t payload_size) {
@@ -909,13 +969,8 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
                         std::span<const uint64_t> segments,
                         std::span<const RecordBuffer> records, bool clean) {
   absl::MutexLock files{&_files_mutex};
-  SnapshotHeader header{
-    .version = duckdb::StorageVersionToDisk(irs::BuildVersions().written),
-    .covered = covered,
-    .clean = clean ? uint64_t{1} : uint64_t{0},
-    .oids = oids,
-    .mock_nonce = _identity.mock_nonce};
-  absl::c_copy(_identity.server_id.Bytes(), header.server_id.begin());
+  auto header = HeaderOf(_identity, oids, clean);
+  header.covered = covered;
   {
     absl::MutexLock lock{&_mutex};
     SDB_ASSERT(covered <= _durable.load(std::memory_order_acquire));
@@ -934,13 +989,7 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
   irs::WriteWhole(
     _fs, _snapshot_path,
     [&](duckdb::FileHandle& file) {
-      SnapshotWriter out{file};
-      out.Record({reinterpret_cast<const uint8_t*>(&header), sizeof(header)});
-      out.Record(index);
-      for (const auto& record : records) {
-        out.Record(record);
-      }
-      size = out.Finish();
+      size = WriteRecords(file, header, index, records);
     },
     true);
   _snapshot_bytes.store(size, std::memory_order_relaxed);
@@ -988,10 +1037,7 @@ void Log::Clear() {
     _next.reset();
     _has_next.store(false, std::memory_order_relaxed);
   }
-  for (const auto& name : LogFiles(_fs, _dir)) {
-    _fs.TryRemoveFile(_fs.JoinPath(_dir, name));
-  }
-  SyncDirectory();
+  RemoveLogFiles(_fs, _dir);
 }
 
 }  // namespace sdb::catalog

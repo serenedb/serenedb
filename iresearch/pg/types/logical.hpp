@@ -23,7 +23,6 @@
 #include <cstdint>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/decimal.hpp>
-#include <iresearch/inet/inet_type.hpp>
 #include <iresearch/pg/catalog/builtin_types.hpp>
 #include <optional>
 
@@ -174,6 +173,10 @@ inline bool IsCtid(const duckdb::LogicalType& type) {
   return type.Oid() == kSdbCtid;
 }
 
+inline bool IsTsquery(const duckdb::LogicalType& type) {
+  return type.Oid() == kTsquery;
+}
+
 inline bool IsMoney(const duckdb::LogicalType& type) {
   return type.Oid() == kMoney;
 }
@@ -222,7 +225,24 @@ inline bool IsInetOrCidr(const duckdb::LogicalType& type) {
   return IsInet(type) || IsCidr(type);
 }
 
-inline duckdb::LogicalType INET() { return duckdb::make_inet_type(); }
-inline duckdb::LogicalType CIDR() { return duckdb::make_cidr_type(); }
+inline duckdb::LogicalType InetStructure() {
+  return duckdb::LogicalType::STRUCT({
+    {"ip_type", duckdb::LogicalType::UTINYINT},
+    {"address", duckdb::LogicalType::HUGEINT},
+    {"mask", duckdb::LogicalType::USMALLINT},
+  });
+}
+
+inline duckdb::LogicalType INET() {
+  static const auto kType =
+    duckdb::LogicalType::Builtin(InetStructure(), kInet, "INET");
+  return kType;
+}
+
+inline duckdb::LogicalType CIDR() {
+  static const auto kType =
+    duckdb::LogicalType::Builtin(InetStructure(), kCidr, "CIDR");
+  return kType;
+}
 
 }  // namespace irs::pg

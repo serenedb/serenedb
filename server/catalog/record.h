@@ -1,0 +1,110 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/container/btree_map.h>
+
+#include <cstdint>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/storage/versions/storage_version.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "catalog/directory.h"
+#include "catalog/log.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/progress.h"
+#include "catalog/sequence.h"
+#include "catalog/version.h"
+#include "search/store_commit.h"
+#include "search/store_replay.h"
+
+namespace sdb::catalog {
+
+struct CounterState {
+  Oid counter = 0;
+  CounterValue value;
+};
+
+struct ProgressState {
+  Oid object = 0;
+  ProgressChange change;
+};
+
+struct RelationRows {
+  Oid relation = 0;
+  const search::StoreDelta* delta = nullptr;
+};
+
+class RecordWriter final {
+ public:
+  RecordWriter() : _serializer{_buffer} { _serializer.Begin(); }
+  RecordWriter(const RecordWriter&) = delete;
+  RecordWriter& operator=(const RecordWriter&) = delete;
+
+  void Objects(std::span<const ObjectPtr> objects, std::span<const Oid> drops);
+  void Oids(uint64_t next);
+  void Counters(std::span<const CounterState> counters);
+  void Progress(std::span<const ProgressState> progress);
+  void Unreleased(std::span<const UnreleasedLocation> locations);
+  void Rows(std::span<const RelationRows> rows);
+
+  RecordBuffer Finish() && {
+    _serializer.End();
+    return std::move(_buffer);
+  }
+
+ private:
+  RecordBuffer _buffer;
+  duckdb::BinarySerializer _serializer;
+};
+
+RecordBuffer RowsRecord(Oid relation, const search::StoreDelta& delta);
+RecordBuffer CountersRecord(std::span<const CounterState> counters);
+RecordBuffer OidsRecord(uint64_t next);
+RecordBuffer ReleasedRecord(Oid tablespace);
+RecordBuffer StoppedRecord(bool stopped);
+std::vector<RecordBuffer> CatalogRecords(
+  const CatalogVersion& version, Tick commit,
+  std::span<const UnreleasedLocation> unreleased);
+
+struct LogContents {
+  absl::btree_map<Oid, std::shared_ptr<Object>> objects;
+  irs::containers::FlatHashMap<Oid, CounterValue> counters;
+  irs::containers::FlatHashMap<Oid, ProgressValue> progress;
+  irs::containers::FlatHashMap<Oid, std::string> unreleased;
+  irs::containers::NodeHashMap<Oid, search::StoreReplay> rows;
+  uint64_t oids = 0;
+  bool stopped = false;
+};
+
+void ReadRecord(duckdb::ClientContext& context, LogContents& contents,
+                std::span<uint8_t> payload, duckdb::StorageVersion version);
+VersionPtr VersionOf(const LogContents& contents);
+bool ChangesNothing(std::span<uint8_t> payload);
+
+}  // namespace sdb::catalog

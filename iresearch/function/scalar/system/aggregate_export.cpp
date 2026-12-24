@@ -610,7 +610,7 @@ LogicalType CreateSortedAggregateStateType(const BoundAggregateFunction &inner_f
 
 // parses a single entry of the to_aggregate_state signature list - either a TYPE value (e.g. make_type('VARCHAR'))
 // or a string naming a type (e.g. 'VARCHAR')
-LogicalType ParseSignatureType(ClientContext &context, const Value &arg) {
+LogicalType ParseSignatureType(BindScalarFunctionInput &input, const Value &arg) {
 	if (arg.IsNull()) {
 		throw BinderException("to_aggregate_state: the signature cannot contain NULL values");
 	}
@@ -618,7 +618,7 @@ LogicalType ParseSignatureType(ClientContext &context, const Value &arg) {
 		return TypeValue::GetType(arg);
 	}
 	if (arg.type().id() == LogicalTypeId::VARCHAR) {
-		return TransformStringToLogicalType(StringValue::Get(arg), context);
+		return input.GetNamedType(StringValue::Get(arg));
 	}
 	throw BinderException("to_aggregate_state: the signature must be a list of types");
 }
@@ -717,7 +717,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(BindScalarFunctionInput &inpu
 	// the signature lists all of the argument types in order
 	std::vector<LogicalType> argument_types;
 	for (auto &arg : ListValue::GetChildren(signature_val)) {
-		argument_types.push_back(ParseSignatureType(context, arg));
+		argument_types.push_back(ParseSignatureType(input, arg));
 	}
 
 	// constant_parameters holds the values of arguments that must be re-bound with a specific constant rather than a

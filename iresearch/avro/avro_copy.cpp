@@ -1169,7 +1169,7 @@ std::unique_ptr<FunctionData> ReadAvroCopyBind(ClientContext &context, CopyFromF
                                           std::vector<Identifier> &expected_names, std::vector<LogicalType> &expected_types) {
 	auto info = input.info.Copy();
 	TakeBlockCompressionOptions(info->options, AVRO_BLOCK_CODECS, "Avro");
-	CopyFromFunctionBindInput read_input(*info, input.tf, input.table);
+	CopyFromFunctionBindInput read_input {*info, input.tf, input.relation, input.binder};
 	return TableFunctionMultiFileWrapper::MultiFileBindCopyWith(context, read_input, expected_names, expected_types,
 	                                                            ReadAvro::GetSingleFileFunction(),
 	                                                            ReadAvro::GetMultiFileSettings());

@@ -64,10 +64,7 @@ CopyFormatKeyword <- 'BINARY'
 CopyBooleanKeyword <- 'ON'
 CopyVerboseKeyword <- 'VERBOSE'
 
-CopyFromDatabase <- CopyFromDatabaseWithFlag / CopyFromDatabaseWithoutFlag
-CopyFromDatabaseWithFlag <- 'FROM' 'DATABASE' ColId 'TO' ColId CopyDatabaseFlag
-CopyFromDatabaseWithoutFlag <- 'FROM' 'DATABASE' ColId 'TO' ColId
-
+CopyFromDatabase <- 'FROM' 'DATABASE' PlaceName 'TO' PlaceName CopyDatabaseFlag?
 CopyDatabaseFlag <- Parens(SchemaOrData)
 SchemaOrData <- CopySchema / CopyData
 CopySchema <- 'SCHEMA'

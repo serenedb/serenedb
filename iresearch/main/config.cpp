@@ -98,7 +98,7 @@ static const std::vector<ConfigurationOption> &AllOptions() {
 	static const auto options = [] {
 		std::vector<ConfigurationOption> result(std::begin(internal_options), std::end(internal_options) - 1);
 		auto setting_idx = GeneratedSettingInfo::MaxSettingIndex;
-		for (auto option : HostSettings()) {
+		for (auto option : ServerSettings()) {
 			option.setting_idx = setting_idx++;
 			result.push_back(option);
 		}

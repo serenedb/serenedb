@@ -26,11 +26,12 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/httpfs/store.hpp>
 #include <iresearch/main/config.hpp>
-#include <iresearch/main/secret/secret_manager.hpp>
+#include <iresearch/main/secret/secret.hpp>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace irs::httpfs::s3 {
@@ -111,6 +112,7 @@ struct Config {
   bool requester_pays = false;
   std::string user_project;
   std::shared_ptr<const Transport> refreshed;
+  std::shared_ptr<const duckdb::KeyValueSecret> secret;
   bool refresh = true;
 
   bool Anonymous() const noexcept {
@@ -126,11 +128,11 @@ struct Config {
 };
 
 Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
-               std::string_view path, bool proactive = true,
-               std::shared_ptr<const duckdb::SecretEntry>* matched = nullptr);
+               std::string_view path,
+               const duckdb::KeyValueSecret* refused = nullptr);
 
 http::Options RequestOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
-                             duckdb::FileOpenerInfo& info);
+                             std::string_view path);
 
 struct Object {
   std::string bucket;

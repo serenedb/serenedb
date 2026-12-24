@@ -76,6 +76,8 @@ std::string FunctionAttributes::ToString() const {
   if (search_path) {
     absl::StrAppend(&sql, " SET search_path TO ",
                     SQLString::ToString(*search_path));
+  } else if (current_search_path) {
+    absl::StrAppend(&sql, " SET search_path FROM CURRENT");
   } else if (reset_search_path) {
     absl::StrAppend(&sql, " RESET search_path");
   }
@@ -110,7 +112,7 @@ std::string ParsedFunction::ToString(Type type) const {
   absl::StrAppend(&sql, attributes.ToString());
   std::visit(
     absl::Overload{
-      [&](const std::string& text) {
+      [&](std::string_view text) {
         absl::StrAppend(&sql, " AS ", SQLString::ToString(text));
       },
       [&](const std::shared_ptr<const ParsedExpression>& expression) {

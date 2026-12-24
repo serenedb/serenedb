@@ -33,16 +33,18 @@ namespace duckdb {
 class ReindexStatement final
   : public StatementOf<ReindexStatement, StatementType::REINDEX_STATEMENT> {
  public:
-  ReindexStatement(QualifiedName index, bool concurrently)
-    : index{std::move(index)}, concurrently{concurrently} {}
+  ReindexStatement(QualifiedName name, bool concurrently, bool of_table = false)
+    : name{std::move(name)}, concurrently{concurrently}, of_table{of_table} {}
 
   std::string ToString() const final {
-    return absl::StrCat("REINDEX INDEX ", concurrently ? "CONCURRENTLY " : "",
-                        index.ToString(), ";");
+    return absl::StrCat("REINDEX ", of_table ? "TABLE " : "INDEX ",
+                        concurrently ? "CONCURRENTLY " : "", name.ToString(),
+                        ";");
   }
 
-  QualifiedName index;
+  QualifiedName name;
   bool concurrently;
+  bool of_table;
 };
 
 }  // namespace duckdb

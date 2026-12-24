@@ -165,8 +165,7 @@ struct ST_TileEnvelope {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "conversion");
+			func.SetCategory("conversion");
 		});
 	}
 };
@@ -1253,8 +1252,7 @@ struct ST_AsMVT {
 			}
 
 			func.SetDescription(DESCRIPTION);
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 			func.CanThrowErrors();
 		});
 	}

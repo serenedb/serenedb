@@ -52,7 +52,6 @@ public:
 	bool &IsOperatorMutable() {
 		return is_operator;
 	}
-	//! Whose names and rights count when the call runs, null for those of the session
 	const std::shared_ptr<const sdb::catalog::RunScope> &Scope() const {
 		return scope;
 	}

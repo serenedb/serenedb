@@ -8,11 +8,10 @@
 
 #pragma once
 
-#include "iresearch/catalog/role_graph.hpp"
+#include "catalog/role_graph.h"
 #include "iresearch/common/enums/set_scope.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/parser/parsed_data/vacuum_info.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 
 namespace duckdb {
@@ -42,7 +41,7 @@ public:
 
 	static void ResetAll(ClientContext &context, SetScope scope, bool discard);
 	static void ResetVariable(ClientContext &context, const Identifier &name, SetScope scope,
-	                          optional_ptr<const RoleAccess> check_as = nullptr);
+	                          const sdb::catalog::RoleAccess *check_as = nullptr);
 
 public:
 	const string_t name;

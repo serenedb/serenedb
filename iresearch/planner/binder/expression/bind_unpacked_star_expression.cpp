@@ -9,7 +9,8 @@ namespace duckdb {
 using expression_list_t = std::vector<std::unique_ptr<ParsedExpression>>;
 
 static void AddChild(std::unique_ptr<ParsedExpression> &child, expression_list_t &new_children,
-                     expression_list_t &replacements, StarExpression &star, optional_ptr<duckdb_re2::RE2> regex) {
+                     std::vector<StarColumn> &replacements, StarExpression &star,
+                     optional_ptr<duckdb_re2::RE2> regex) {
 	if (!StarExpression::IsColumnsUnpacked(*child)) {
 		// Just add the child directly
 		new_children.push_back(std::move(child));
@@ -23,25 +24,20 @@ static void AddChild(std::unique_ptr<ParsedExpression> &child, expression_list_t
 	// Replace the child with the replacement expression(s)
 	for (auto &replacement : replacements) {
 		auto new_expr = unpack_child->Copy();
-		Binder::ReplaceStarExpression(new_expr, replacement);
-		if (StarExpression::IsColumns(star)) {
-			auto expr = Binder::GetResolvedColumnExpression(*replacement);
-			if (expr) {
-				auto &colref = expr->Cast<ColumnRefExpression>();
-				if (new_expr->GetAlias().empty()) {
-					new_expr->SetAlias(colref.GetColumnName());
-				} else {
-					new_expr->SetAlias(Identifier(Binder::ReplaceColumnsAlias(
-					    new_expr->GetAlias().GetIdentifierName(), colref.GetColumnName().GetIdentifierName(), regex)));
-				}
-			}
+		Binder::ReplaceStarExpression(new_expr, replacement.expression);
+		if (StarExpression::IsColumns(star) && Binder::GetResolvedColumnExpression(*replacement.expression)) {
+			auto &name = replacement.source.name;
+			new_expr->SetAlias(new_expr->GetAlias().empty()
+			                       ? name
+			                       : Identifier(Binder::ReplaceColumnsAlias(new_expr->GetAlias().GetIdentifierName(),
+			                                                                name.GetIdentifierName(), regex)));
 		}
 		new_children.push_back(std::move(new_expr));
 	}
 }
 
-static void ReplaceInFunction(std::unique_ptr<ParsedExpression> &expr, expression_list_t &star_list, StarExpression &star,
-                              optional_ptr<duckdb_re2::RE2> regex) {
+static void ReplaceInFunction(std::unique_ptr<ParsedExpression> &expr, std::vector<StarColumn> &star_list,
+                              StarExpression &star, optional_ptr<duckdb_re2::RE2> regex) {
 	auto &function_expr = expr->Cast<FunctionExpression>();
 
 	// Replace children
@@ -71,8 +67,8 @@ static void ReplaceInFunction(std::unique_ptr<ParsedExpression> &expr, expressio
 	}
 }
 
-static void ReplaceInOperator(std::unique_ptr<ParsedExpression> &expr, expression_list_t &star_list, StarExpression &star,
-                              optional_ptr<duckdb_re2::RE2> regex) {
+static void ReplaceInOperator(std::unique_ptr<ParsedExpression> &expr, std::vector<StarColumn> &star_list,
+                              StarExpression &star, optional_ptr<duckdb_re2::RE2> regex) {
 	auto &operator_expr = expr->Cast<OperatorExpression>();
 
 	std::vector<ExpressionType> allowed_types({
@@ -100,7 +96,7 @@ static void ReplaceInOperator(std::unique_ptr<ParsedExpression> &expr, expressio
 	operator_expr.GetChildrenMutable() = std::move(new_children);
 }
 
-void Binder::ReplaceUnpackedStarExpression(std::unique_ptr<ParsedExpression> &expr, expression_list_t &star_list,
+void Binder::ReplaceUnpackedStarExpression(std::unique_ptr<ParsedExpression> &expr, std::vector<StarColumn> &star_list,
                                            StarExpression &star, optional_ptr<duckdb_re2::RE2> regex) {
 	D_ASSERT(expr);
 	auto expression_class = expr->GetExpressionClass();

@@ -1,0 +1,48 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <cstdint>
+#include <iresearch/main/client_context.hpp>
+#include <memory>
+#include <span>
+#include <vector>
+
+#include "catalog/log.h"
+#include "catalog/transactions.h"
+#include "catalog/version.h"
+#include "search/store.h"
+
+namespace sdb::search {
+
+std::vector<std::shared_ptr<Store>> StoresOf(
+  const catalog::CatalogVersion& version);
+
+bool RecoverStores(duckdb::ClientContext& context,
+                   std::span<const std::shared_ptr<Store>> stores);
+void PreloadSegments(std::span<const std::shared_ptr<Store>> stores);
+
+std::vector<TableSnapshot> CaptureStores(const catalog::CommittedView& view);
+std::vector<uint64_t> SegmentsOf(std::span<const TableSnapshot> tables);
+std::vector<catalog::RecordBuffer> RowRecords(
+  std::span<const TableSnapshot> tables, duckdb::ClientContext* context);
+
+}  // namespace sdb::search

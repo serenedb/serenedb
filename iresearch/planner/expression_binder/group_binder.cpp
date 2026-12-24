@@ -42,8 +42,8 @@ void GroupBinder::ThrowIfUnnestInLambda(const ColumnBinding &column_binding) {
 	}
 }
 
-void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state, ProjectionIndex group_index,
-                                   std::unique_ptr<ParsedExpression> &expr_ptr) {
+void GroupBinder::ReplaceSelectRef(Binder &binder, SelectNode &node, SelectBindState &bind_state,
+                                   ProjectionIndex group_index, std::unique_ptr<ParsedExpression> &expr_ptr) {
 	auto &expr = *expr_ptr;
 	idx_t select_list_idx;
 	switch (expr.GetExpressionClass()) {
@@ -54,12 +54,11 @@ void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state
 			return;
 		}
 		auto &alias_name = colref.GetColumnName();
-		auto entry = bind_state.alias_map.find(alias_name);
-		if (entry == bind_state.alias_map.end()) {
-			// no matching alias found
+		const auto output = bind_state.FindOutput(alias_name);
+		if (!output.IsValid()) {
 			return;
 		}
-		select_list_idx = entry->second;
+		select_list_idx = output.GetIndex();
 		bind_state.group_alias_map[alias_name] = group_index;
 		break;
 	}
@@ -72,7 +71,7 @@ void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state
 			return;
 		}
 		// INTEGER constant: we use the integer as an index into the select list (e.g. GROUP BY 1)
-		select_list_idx = (idx_t)index - 1;
+		select_list_idx = bind_state.ItemAt(binder, static_cast<idx_t>(index) - 1);
 		break;
 	}
 	case ExpressionClass::PARAMETER:

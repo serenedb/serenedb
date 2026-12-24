@@ -755,8 +755,7 @@ static idx_t NextInstanceId() {
 	return next_id++;
 }
 
-//! Whether this process still owes a directory its sweep. Leaked, mutex included: a DatabaseInstance
-//! can be created during static destruction, and locking a destroyed mutex throws.
+//! Whether this process still owes a directory its sweep
 static bool ClaimDirectorySweep(const std::string &temp_directory) {
 	struct SweptDirectories {
 		absl::Mutex lock;
@@ -894,8 +893,6 @@ TemporaryDirectoryHandle::~TemporaryDirectoryHandle() {
 	try {
 		CleanupTemporaryDirectory();
 	} catch (...) { // NOLINT
-		            // ~DatabaseInstance resets the log manager before the buffer manager that owns us, so there is
-		            // nowhere to report this; a later instance reaps whatever was left behind
 	}
 }
 

@@ -1,319 +1,291 @@
-#include <absl/strings/str_cat.h>
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/parser/peg/ast/unpivot_name_values.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
+#include <absl/algorithm/container.h>
+
+#include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/common/types/uuid.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-void PEGTransformerFactory::AddPivotEntry(PEGTransformer &transformer, std::string enum_name, std::unique_ptr<SelectNode> base,
-                                          std::unique_ptr<ParsedExpression> column, std::unique_ptr<QueryNode> subquery,
-                                          bool has_parameters) {
-	auto result = std::make_unique<CreatePivotEntry>();
-	result->enum_name = std::move(enum_name);
-	result->base = std::move(base);
-	result->column = std::move(column);
-	result->subquery = std::move(subquery);
-	result->has_parameters = has_parameters;
-	transformer.pivot_entries.push_back(std::move(result));
+using Expressions = std::vector<std::unique_ptr<ParsedExpression>>;
+
+std::unique_ptr<QueryNode> ValuesInData(PEGTransformer& transformer,
+                                        TableRef& source,
+                                        const ParsedExpression& column) {
+  auto select = std::make_unique<SelectNode>();
+  transformer.ExtractCTEsRecursive(select->cte_map);
+  select->from_table = source.Copy();
+  select->select_list.push_back(
+    std::make_unique<CastExpression>(LogicalType::VARCHAR, column.Copy()));
+  select->where_clause = std::make_unique<OperatorExpression>(
+    ExpressionType::OPERATOR_IS_NOT_NULL, column.Copy());
+  select->modifiers.push_back(std::make_unique<DistinctModifier>());
+  auto order = std::make_unique<OrderModifier>();
+  order->orders.emplace_back(OrderType::ASCENDING,
+                             OrderByNullType::ORDER_DEFAULT,
+                             ConstantExpression::Integer(1));
+  select->modifiers.push_back(std::move(order));
+  return select;
 }
 
-std::vector<PivotColumn> PEGTransformerFactory::TransformPivotOn(PEGTransformer &transformer,
-                                                            std::vector<PivotColumn> pivot_column_list) {
-	return pivot_column_list;
+arena_ptr<TransformResultValue> SelectResult(
+  PEGTransformer& transformer, std::unique_ptr<SelectNode> select) {
+  auto statement = std::make_unique<SelectStatement>();
+  statement->node = std::move(select);
+  return transformer.MakeResult<std::unique_ptr<SelectStatement>>(
+    std::move(statement));
 }
 
-std::vector<PivotColumn> PEGTransformerFactory::TransformPivotColumnList(PEGTransformer &transformer,
-                                                                    std::vector<PivotColumn> pivot_column_entry) {
-	for (auto &col : pivot_column_entry) {
-		// Re-wrap multiple pivot expressions into a single row() only when IN entries are
-		// scalar (size 1). For tuple IN entries the unpacked expressions must stay separate
-		// so that each value maps to its corresponding pivot expression.
-		if (col.pivot_expressions.size() > 1) {
-			bool has_tuple_entries = false;
-			for (auto &entry : col.entries) {
-				if (entry.values.size() > 1) {
-					has_tuple_entries = true;
-					break;
-				}
-			}
-			if (!has_tuple_entries) {
-				auto row_function = std::make_unique<FunctionExpression>("row", std::move(col.pivot_expressions));
-				col.pivot_expressions.push_back(std::move(row_function));
-			}
-		}
-		for (auto &expr : col.pivot_expressions) {
-			if (expr->IsScalar()) {
-				throw ParserException(expr->GetQueryLocation(), "Cannot pivot on constant value \"%s\"",
-				                      expr->ToString());
-			}
-			if (expr->HasSubquery()) {
-				throw ParserException(expr->GetQueryLocation(), "Cannot pivot on subquery \"%s\"", expr->ToString());
-			}
-		}
-	}
-	return pivot_column_entry;
+}  // namespace
+
+std::vector<PivotColumn> PEGTransformerFactory::TransformPivotOn(
+  PEGTransformer& transformer, std::vector<PivotColumn> columns) {
+  return columns;
 }
 
-PivotColumn PEGTransformerFactory::TransformPivotColumnSubquery(PEGTransformer &transformer,
-                                                                std::unique_ptr<ParsedExpression> base_expression,
-                                                                std::unique_ptr<SelectStatement> select_statement_internal) {
-	PivotColumn result;
-	result.pivot_expressions.push_back(std::move(base_expression));
-	result.subquery = std::move(select_statement_internal->node);
-	return result;
+std::vector<PivotColumn> PEGTransformerFactory::TransformPivotColumnList(
+  PEGTransformer& transformer, std::vector<PivotColumn> columns) {
+  for (auto& column : columns) {
+    auto& expressions = column.pivot_expressions;
+    if (expressions.size() > 1 &&
+        absl::c_none_of(column.entries, [](const PivotColumnEntry& entry) {
+          return entry.values.size() > 1;
+        })) {
+      auto row = std::make_unique<FunctionExpression>(
+        "row", std::exchange(expressions, {}));
+      expressions.push_back(std::move(row));
+    }
+    for (const auto& expression : expressions) {
+      const bool constant = expression->IsScalar();
+      if (constant || expression->HasSubquery()) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("Cannot pivot on ", constant ? "constant value" : "subquery",
+                  " \"", expression->ToString(), "\""),
+          CURSOR_POS(expression->GetQueryLocation().CursorPosition()));
+      }
+    }
+  }
+  return columns;
 }
 
-PivotColumn PEGTransformerFactory::TransformPivotColumnExpression(PEGTransformer &transformer,
-                                                                  std::unique_ptr<ParsedExpression> expression) {
-	PivotColumn result;
-	result.pivot_expressions.push_back(std::move(expression));
-	return result;
+PivotColumn PEGTransformerFactory::TransformPivotColumnSubquery(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression,
+  std::unique_ptr<SelectStatement> values) {
+  PivotColumn column;
+  column.pivot_expressions.push_back(std::move(expression));
+  column.subquery = std::move(values->node);
+  return column;
 }
 
-void PEGTransformerFactory::InitializePivotStatementTrampoline(PEGTransformer &transformer,
-                                                               GeneratedTransformProcess &process) {
-	auto &list_pr = process.parse_result.Cast<ListParseResult>();
-	process.manual_state = transformer.ParamCount();
-	process.ReserveChildSlots(5);
-	process.PushChild({list_pr.GetChild(1)}, 0);
+PivotColumn PEGTransformerFactory::TransformPivotColumnExpression(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
+  PivotColumn column;
+  column.pivot_expressions.push_back(std::move(expression));
+  return column;
+}
+
+void PEGTransformerFactory::InitializePivotStatementTrampoline(
+  PEGTransformer& transformer, GeneratedTransformProcess& process) {
+  auto& parts = process.parse_result.Cast<ListParseResult>();
+  process.manual_state = transformer.ParamCount();
+  process.ReserveChildSlots(5);
+  process.PushChild({parts.GetChild(1)}, 0);
 }
 
 arena_ptr<TransformResultValue>
-PEGTransformerFactory::FinalizePivotStatementTrampoline(PEGTransformer &transformer,
-                                                        GeneratedTransformProcess &process) {
-	auto &list_pr = process.parse_result.Cast<ListParseResult>();
-	if (!process.child_results[4]) {
-		bool has_parameters = transformer.ParamCount() > process.manual_state;
-		process.SetChildResult(4, transformer.MakeResult<bool>(has_parameters));
-		auto &pivot_columns = list_pr.Child<OptionalParseResult>(2);
-		auto &pivot_aggregates = list_pr.Child<OptionalParseResult>(3);
-		auto &pivot_group = list_pr.Child<OptionalParseResult>(4);
-		bool pushed_child = false;
-		if (pivot_group.HasResult()) {
-			process.PushChild({pivot_group.GetResult()}, 3);
-			pushed_child = true;
-		}
-		if (pivot_aggregates.HasResult()) {
-			process.PushChild({pivot_aggregates.GetResult()}, 2);
-			pushed_child = true;
-		}
-		if (pivot_columns.HasResult()) {
-			process.PushChild({pivot_columns.GetResult()}, 1);
-			pushed_child = true;
-		}
-		if (pushed_child) {
-			return nullptr;
-		}
-	}
-	auto source = process.TakeResult<std::unique_ptr<TableRef>>(0);
-	auto has_parameters = process.TakeResult<bool>(4);
-	auto &pivot_columns = list_pr.Child<OptionalParseResult>(2);
-	auto &pivot_group = list_pr.Child<OptionalParseResult>(4);
-	auto select_node = std::make_unique<SelectNode>();
-	if (!pivot_columns.HasResult()) {
-		select_node->from_table = std::move(source);
-		if (pivot_group.HasResult()) {
-			auto pivot_group_list = process.TakeResult<std::vector<std::string>>(3);
-			GroupingSet set;
-			for (idx_t gr = 0; gr < pivot_group_list.size(); gr++) {
-				auto &group = pivot_group_list[gr];
-				auto colref = std::make_unique<ColumnRefExpression>(Identifier(group));
-				select_node->select_list.push_back(colref->Copy());
-				select_node->groups.group_expressions.push_back(std::move(colref));
-				set.insert(ProjectionIndex(gr));
-			}
-			select_node->groups.grouping_sets.push_back(std::move(set));
-		}
-		auto &pivot_using_opt = list_pr.Child<OptionalParseResult>(3);
-		if (pivot_using_opt.HasResult()) {
-			auto pivot_using = process.TakeResult<std::vector<std::unique_ptr<ParsedExpression>>>(2);
-			for (auto &col : pivot_using) {
-				select_node->select_list.push_back(std::move(col));
-			}
-		}
-		auto result = std::make_unique<SelectStatement>();
-		result->node = std::move(select_node);
-		return transformer.MakeResult<std::unique_ptr<SelectStatement>>(std::move(result));
-	}
-	auto columns = process.TakeResult<std::vector<PivotColumn>>(1);
-	for (idx_t c = 0; c < columns.size(); c++) {
-		auto &col = columns[c];
-		if (!col.pivot_enum.empty() || !col.entries.empty()) {
-			continue;
-		}
-		if (col.pivot_expressions.size() != 1) {
-			throw InternalException("PIVOT statement with multiple names in pivot entry!?");
-		}
-		auto enum_name = absl::StrCat("__pivot_enum_", UUID::ToString(UUID::GenerateRandomUUID()));
+PEGTransformerFactory::FinalizePivotStatementTrampoline(
+  PEGTransformer& transformer, GeneratedTransformProcess& process) {
+  auto& parts = process.parse_result.Cast<ListParseResult>();
+  auto& written_columns = parts.Child<OptionalParseResult>(2);
+  auto& written_aggregates = parts.Child<OptionalParseResult>(3);
+  auto& written_groups = parts.Child<OptionalParseResult>(4);
+  if (!process.child_results[4]) {
+    process.SetChildResult(4, transformer.MakeResult<bool>(
+                                transformer.ParamCount() >
+                                process.manual_state));
+    if (written_groups.HasResult()) {
+      process.PushChild({written_groups.GetResult()}, 3);
+    }
+    if (written_aggregates.HasResult()) {
+      process.PushChild({written_aggregates.GetResult()}, 2);
+    }
+    if (written_columns.HasResult()) {
+      process.PushChild({written_columns.GetResult()}, 1);
+    }
+    if (process.HasPendingChild()) {
+      return nullptr;
+    }
+  }
+  auto source = process.TakeResult<std::unique_ptr<TableRef>>(0);
+  const bool has_parameters = process.TakeResult<bool>(4);
+  std::vector<Identifier> groups;
+  if (written_groups.HasResult()) {
+    groups =
+      StringsToIdentifiers(process.TakeResult<std::vector<std::string>>(3));
+  }
+  Expressions aggregates;
+  if (written_aggregates.HasResult()) {
+    aggregates = process.TakeResult<Expressions>(2);
+  }
 
-		auto new_select = std::make_unique<SelectNode>();
-		transformer.ExtractCTEsRecursive(new_select->cte_map);
-		new_select->from_table = source->Copy();
-		AddPivotEntry(transformer, enum_name, std::move(new_select), col.pivot_expressions[0]->Copy(),
-		              std::move(col.subquery), has_parameters);
-		col.pivot_enum = Identifier(enum_name);
-	}
+  if (!written_columns.HasResult()) {
+    auto select = std::make_unique<SelectNode>();
+    select->from_table = std::move(source);
+    if (!groups.empty()) {
+      GroupingSet set;
+      for (auto& group : groups) {
+        set.insert(ProjectionIndex(select->groups.group_expressions.size()));
+        select->select_list.push_back(
+          std::make_unique<ColumnRefExpression>(group));
+        select->groups.group_expressions.push_back(
+          std::make_unique<ColumnRefExpression>(std::move(group)));
+      }
+      select->groups.grouping_sets.push_back(std::move(set));
+    }
+    for (auto& aggregate : aggregates) {
+      select->select_list.push_back(std::move(aggregate));
+    }
+    return SelectResult(transformer, std::move(select));
+  }
 
-	select_node->select_list.push_back(std::make_unique<StarExpression>());
-	auto pivot_ref = std::make_unique<PivotRef>();
-	pivot_ref->source = std::move(source);
-	auto &pivot_aggregates = list_pr.Child<OptionalParseResult>(3);
-	if (pivot_aggregates.HasResult()) {
-		pivot_ref->aggregates = process.TakeResult<std::vector<std::unique_ptr<ParsedExpression>>>(2);
-	} else {
-		std::vector<std::unique_ptr<ParsedExpression>> children;
-		auto function = std::make_unique<FunctionExpression>("count_star", std::move(children));
-		pivot_ref->aggregates.push_back(std::move(function));
-	}
-	if (pivot_group.HasResult()) {
-		pivot_ref->groups = StringsToIdentifiers(process.TakeResult<std::vector<std::string>>(3));
-	}
-	pivot_ref->pivots = std::move(columns);
-	select_node->from_table = std::move(pivot_ref);
-	auto result = std::make_unique<SelectStatement>();
-	result->node = std::move(select_node);
-	return transformer.MakeResult<std::unique_ptr<SelectStatement>>(std::move(result));
+  auto pivot = std::make_unique<PivotRef>();
+  pivot->pivots = process.TakeResult<std::vector<PivotColumn>>(1);
+  for (auto& column : pivot->pivots) {
+    if (!column.pivot_enum.empty() || !column.entries.empty()) {
+      continue;
+    }
+    SDB_ASSERT(column.pivot_expressions.size() == 1);
+    const auto& expression = *column.pivot_expressions.front();
+    if (has_parameters) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("PIVOT statements with pivot elements extracted from the data "
+                "cannot have parameters in their source.\n"
+                "In order to use parameters the PIVOT values must be manually "
+                "specified, e.g.:\nPIVOT ... ON ",
+                expression.ToString(), " IN (val1, val2, ...)"));
+    }
+    if (transformer.pivot_on_data.empty()) {
+      transformer.pivot_on_data = expression.ToString();
+    }
+    if (!column.subquery) {
+      column.subquery = ValuesInData(transformer, *source, expression);
+    }
+  }
+  if (aggregates.empty()) {
+    aggregates.push_back(
+      std::make_unique<FunctionExpression>("count_star", Expressions{}));
+  }
+  pivot->source = std::move(source);
+  pivot->aggregates = std::move(aggregates);
+  pivot->groups = std::move(groups);
+  return SelectResult(transformer, AllOf(std::move(pivot)));
 }
 
 std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformPivotUsing(PEGTransformer &transformer,
-                                           std::vector<std::unique_ptr<ParsedExpression>> target_list) {
-	return target_list;
+PEGTransformerFactory::TransformPivotUsing(
+  PEGTransformer& transformer,
+  std::vector<std::unique_ptr<ParsedExpression>> aggregates) {
+  return aggregates;
 }
 
-std::vector<std::string> PEGTransformerFactory::TransformUnpivotHeaderSingle(PEGTransformer &transformer,
-                                                                   const Identifier &col_id_or_string) {
-	std::vector<std::string> result;
-	result.push_back(col_id_or_string.GetIdentifierName());
-	return result;
+std::vector<std::string> PEGTransformerFactory::TransformUnpivotHeaderSingle(
+  PEGTransformer& transformer, const Identifier& name) {
+  return {name.GetIdentifierName()};
 }
 
-std::vector<std::string> PEGTransformerFactory::TransformUnpivotHeaderList(PEGTransformer &transformer,
-                                                                 const std::vector<Identifier> &col_id_or_string) {
-	return IdentifiersToStrings(col_id_or_string);
+std::vector<std::string> PEGTransformerFactory::TransformUnpivotHeaderList(
+  PEGTransformer& transformer, const std::vector<Identifier>& names) {
+  return IdentifiersToStrings(names);
 }
 
-std::vector<std::string> PEGTransformerFactory::TransformParenthesizedNameList(PEGTransformer &transformer,
-                                                                     const std::vector<Identifier> &col_id_or_string) {
-	return IdentifiersToStrings(col_id_or_string);
+std::vector<std::string> PEGTransformerFactory::TransformParenthesizedNameList(
+  PEGTransformer& transformer, const std::vector<Identifier>& names) {
+  return IdentifiersToStrings(names);
 }
 
-std::vector<std::string> PEGTransformerFactory::TransformBareNameList(PEGTransformer &transformer,
-                                                            const std::vector<Identifier> &col_id_or_string) {
-	return IdentifiersToStrings(col_id_or_string);
+std::vector<std::string> PEGTransformerFactory::TransformBareNameList(
+  PEGTransformer& transformer, const std::vector<Identifier>& names) {
+  return IdentifiersToStrings(names);
 }
 
-bool PEGTransformerFactory::TransformIncludeNulls(PEGTransformer &transformer) {
-	return true;
+bool PEGTransformerFactory::TransformIncludeNulls(PEGTransformer& transformer) {
+  return true;
 }
 
-bool PEGTransformerFactory::TransformExcludeNulls(PEGTransformer &transformer) {
-	return false;
+bool PEGTransformerFactory::TransformExcludeNulls(PEGTransformer& transformer) {
+  return false;
 }
 
-void PEGTransformerFactory::InitializeUnpivotStatementTrampoline(PEGTransformer &transformer,
-                                                                 GeneratedTransformProcess &process) {
-	auto &list_pr = process.parse_result.Cast<ListParseResult>();
-	process.manual_state = transformer.ParamCount();
-	process.ReserveChildSlots(4);
-	process.PushChild({list_pr.GetChild(1)}, 0);
+void PEGTransformerFactory::InitializeUnpivotStatementTrampoline(
+  PEGTransformer& transformer, GeneratedTransformProcess& process) {
+  auto& parts = process.parse_result.Cast<ListParseResult>();
+  process.ReserveChildSlots(3);
+  auto& names = parts.Child<OptionalParseResult>(4);
+  if (names.HasResult()) {
+    process.PushChild({names.GetResult()}, 2);
+  }
+  process.PushChild({parts.GetChild(3)}, 1);
+  process.PushChild({parts.GetChild(1)}, 0);
 }
 
 arena_ptr<TransformResultValue>
-PEGTransformerFactory::FinalizeUnpivotStatementTrampoline(PEGTransformer &transformer,
-                                                          GeneratedTransformProcess &process) {
-	auto &list_pr = process.parse_result.Cast<ListParseResult>();
-	if (!process.child_results[3]) {
-		bool has_parameters = transformer.ParamCount() > process.manual_state;
-		process.SetChildResult(3, transformer.MakeResult<bool>(has_parameters));
-		auto &unpivot_names_opt = list_pr.Child<OptionalParseResult>(4);
-		if (unpivot_names_opt.HasResult()) {
-			process.PushChild({unpivot_names_opt.GetResult()}, 2);
-		}
-		process.PushChild({list_pr.GetChild(3)}, 1);
-		return nullptr;
-	}
-	auto source = process.TakeResult<std::unique_ptr<TableRef>>(0);
-	auto has_parameters = process.TakeResult<bool>(3);
-	auto target_list = process.TakeResult<std::vector<std::unique_ptr<ParsedExpression>>>(1);
-	auto &unpivot_names_opt = list_pr.Child<OptionalParseResult>(4);
-	std::vector<PivotColumn> columns;
-	UnpivotNameValues name_and_values;
-	if (!unpivot_names_opt.HasResult()) {
-		PivotColumn col;
-		col.unpivot_names.push_back("name");
-		for (auto &expr : target_list) {
-			PivotColumnEntry entry;
-			entry.alias = expr->GetAlias();
-			entry.expr = std::move(expr);
-			col.entries.push_back(std::move(entry));
-		}
-		columns.push_back(std::move(col));
-	} else {
-		name_and_values = process.TakeResult<UnpivotNameValues>(2);
-		auto unpivot_list_size = name_and_values.column.unpivot_names.size();
-		if (unpivot_list_size != 1) {
-			throw NotImplementedException("Only expected a single value after NAME, got %d instead.",
-			                              unpivot_list_size);
-		}
-		auto &col = name_and_values.column;
-		for (auto &expr : target_list) {
-			PivotColumnEntry entry;
-			entry.alias = expr->GetAlias();
-			entry.expr = std::move(expr);
-			col.entries.push_back(std::move(entry));
-		}
-		columns.push_back(std::move(col));
-	}
-
-	for (idx_t c = 0; c < columns.size(); c++) {
-		auto &col = columns[c];
-		if (!col.pivot_enum.empty() || !col.entries.empty()) {
-			continue;
-		}
-		if (col.pivot_expressions.size() != 1) {
-			throw InternalException("PIVOT statement with multiple names in pivot entry!?");
-		}
-		auto enum_name = absl::StrCat("__pivot_enum_", UUID::ToString(UUID::GenerateRandomUUID()));
-
-		auto new_select = std::make_unique<SelectNode>();
-		transformer.ExtractCTEsRecursive(new_select->cte_map);
-		new_select->from_table = source->Copy();
-		AddPivotEntry(transformer, enum_name, std::move(new_select), col.pivot_expressions[0]->Copy(),
-		              std::move(col.subquery), has_parameters);
-		col.pivot_enum = Identifier(enum_name);
-	}
-
-	auto pivot_ref = std::make_unique<PivotRef>();
-	pivot_ref->source = std::move(source);
-	if (!unpivot_names_opt.HasResult()) {
-		pivot_ref->unpivot_names.push_back("value");
-	} else {
-		pivot_ref->unpivot_names = name_and_values.unpivot_names;
-	}
-
-	pivot_ref->pivots = std::move(columns);
-	auto select_node = std::make_unique<SelectNode>();
-	select_node->from_table = std::move(pivot_ref);
-	select_node->select_list.push_back(std::make_unique<StarExpression>());
-	auto result = std::make_unique<SelectStatement>();
-	result->node = std::move(select_node);
-	return transformer.MakeResult<std::unique_ptr<SelectStatement>>(std::move(result));
+PEGTransformerFactory::FinalizeUnpivotStatementTrampoline(
+  PEGTransformer& transformer, GeneratedTransformProcess& process) {
+  auto unpivot = std::make_unique<PivotRef>();
+  unpivot->source = process.TakeResult<std::unique_ptr<TableRef>>(0);
+  PivotColumn column;
+  if (process.child_results[2]) {
+    auto names = process.TakeResult<UnpivotNameValues>(2);
+    column = std::move(names.column);
+    unpivot->unpivot_names = std::move(names.unpivot_names);
+  } else {
+    column.unpivot_names.push_back("name");
+    unpivot->unpivot_names.push_back("value");
+  }
+  for (auto& target : process.TakeResult<Expressions>(1)) {
+    PivotColumnEntry entry;
+    entry.alias = target->GetAlias();
+    entry.expr = std::move(target);
+    column.entries.push_back(std::move(entry));
+  }
+  unpivot->pivots.push_back(std::move(column));
+  return SelectResult(transformer, AllOf(std::move(unpivot)));
 }
 
-UnpivotNameValues PEGTransformerFactory::TransformIntoNameValues(PEGTransformer &transformer,
-                                                                 const Identifier &col_id_or_string,
-                                                                 const std::vector<std::string> &optional_parens_name_list) {
-	UnpivotNameValues result;
-	PivotColumn column;
-	column.unpivot_names.push_back(Identifier(col_id_or_string));
-	result.column = std::move(column);
-	result.unpivot_names = StringsToIdentifiers(optional_parens_name_list);
-	return result;
+UnpivotNameValues PEGTransformerFactory::TransformIntoNameValues(
+  PEGTransformer& transformer, const Identifier& name,
+  const std::vector<std::string>& values) {
+  UnpivotNameValues result{.unpivot_names = StringsToIdentifiers(values)};
+  result.column.unpivot_names.push_back(name);
+  return result;
 }
-} // namespace duckdb
+
+}  // namespace duckdb

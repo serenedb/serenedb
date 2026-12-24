@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/types.hpp>
@@ -83,9 +85,12 @@ class Layout final {
  public:
   Layout(StoreOptions options,
          std::shared_ptr<const catalog::Definition> definition, bool is_table,
-         std::vector<catalog::Oid> rules, LayoutParts committed,
-         LayoutParts added);
+         std::vector<catalog::Oid> rules, LayoutParts committed);
+  Layout(std::shared_ptr<const Layout> committed, LayoutParts added);
 
+  const std::shared_ptr<const Layout>& WithoutAdded() const noexcept {
+    return _without_added;
+  }
   bool IsTable() const noexcept { return _is_table; }
   const StoreOptions& Options() const noexcept { return _options; }
   const std::shared_ptr<const catalog::Definition>& Definition()
@@ -99,9 +104,7 @@ class Layout final {
   const std::shared_ptr<const IndexConfig>& Config() const noexcept {
     return _config;
   }
-  const std::shared_ptr<const IndexConfig>& CommittedConfig() const noexcept {
-    return _committed_config;
-  }
+  const IndexConfig* CommittedConfig(catalog::Oid index = 0) const noexcept;
   const NumbersPtr& Holds() const noexcept { return _holds; }
   const irs::Scorer* Scorer() const noexcept { return _scorer.get(); }
   const std::vector<irs::SortKey>* Sort() const noexcept {
@@ -111,11 +114,13 @@ class Layout final {
   bool Complete(const NumbersPtr& holds) const noexcept {
     return holds == _holds || holds->HasAll(_needs);
   }
-  bool HasColumnsOf(
-    const std::shared_ptr<const catalog::Definition>& definition) const;
+  bool HasColumnsOf(const catalog::Definition& definition) const;
   bool ReadsColumn(irs::field_id column) const noexcept;
 
  private:
+  void Finish();
+
+  std::shared_ptr<const Layout> _without_added;
   StoreOptions _options;
   std::shared_ptr<const catalog::Definition> _definition;
   std::vector<catalog::Oid> _rules;
@@ -123,7 +128,7 @@ class Layout final {
   LayoutParts _added;
   std::shared_ptr<const IndexConfig> _committed_config;
   std::shared_ptr<const IndexConfig> _config;
-  std::unique_ptr<const irs::Scorer> _scorer;
+  std::shared_ptr<const irs::Scorer> _scorer;
   std::vector<irs::SortKey> _sort;
   NumbersPtr _holds;
   Numbers _needs;
@@ -143,9 +148,11 @@ KeySpec UniqueKeyOf(const catalog::Object& index,
 LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
                      const catalog::Object& relation,
                      const Layout* before = nullptr);
-LayoutPtr WithAdded(const Layout& layout,
+LayoutPtr WithAdded(const LayoutPtr& layout,
                     const catalog::CatalogVersion& version,
                     const catalog::Object& table, const LayoutChange& change);
 LayoutPtr WithAddedOf(LayoutPtr layout, const Layout& running);
+LayoutPtr Renumbered(const Layout& layout,
+                     absl::FunctionRef<catalog::Oid(catalog::Oid)> number);
 
 }  // namespace sdb::search

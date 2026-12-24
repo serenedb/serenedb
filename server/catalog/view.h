@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-
 #pragma once
 
 #include <iresearch/utils/assert.hpp>
@@ -29,6 +28,7 @@
 #include "catalog/kind.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
+#include "catalog/operation.h"
 #include "catalog/role_graph.h"
 #include "catalog/version.h"
 
@@ -45,6 +45,11 @@ class CatalogView final {
   const CatalogVersion& Session() const noexcept { return *_session; }
   const CatalogVersion& Newest() const noexcept { return *_newest; }
 
+  CatalogView With(std::span<const Operation> operations) const;
+  CatalogView WithSession(VersionPtr session) const {
+    return {_stored, std::move(session), _newest};
+  }
+
   const CatalogVersion& VersionOf(Oid oid) const noexcept {
     return IsBuiltin(oid)   ? Builtins::Get().Version()
            : IsSession(oid) ? *_session
@@ -60,6 +65,7 @@ class CatalogView final {
     return *object;
   }
   const ObjectPtr& FindByPart(Oid part) const noexcept;
+  const ObjectPtr& Holding(Oid oid) const noexcept;
 
   Oid OwnerOf(const Object& object) const noexcept;
   Oid SchemaOf(const Object& object) const noexcept;

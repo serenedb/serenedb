@@ -22,6 +22,7 @@ std::unique_ptr<CommonTableExpressionInfo> CommonTableExpressionInfo::Copy() con
 	}
 	result->materialized = materialized;
 	result->is_trigger_generated = is_trigger_generated;
+	result->rows_of = rows_of;
 	result->trigger = trigger;
 	return result;
 }

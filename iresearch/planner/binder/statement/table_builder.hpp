@@ -1,0 +1,77 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <cstddef>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "catalog/definition.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/statement/change.h"
+#include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/planner/binder.hpp"
+
+namespace duckdb {
+
+class TableBuilder final {
+ public:
+  TableBuilder(Binder& binder, sdb::catalog::Change& change,
+               sdb::catalog::Header header,
+               const sdb::catalog::TableDefinition& definition);
+
+  const sdb::catalog::Object& Table() const noexcept { return _table; }
+  sdb::catalog::TableDefinition& Definition() noexcept { return *_definition; }
+  sdb::catalog::Oid NewOid() const;
+
+  void AddColumn(const ParsedColumn& column, sdb::catalog::Oid oid = 0);
+  void AddValues(std::span<const ParsedColumn> columns);
+  void SetValue(sdb::catalog::Column& column, const ParsedExpression& value);
+  void AddNotNull(sdb::catalog::Oid column, std::string name = {},
+                  bool validated = true);
+  void AddConstraint(const ParsedConstraint& constraint);
+  void SetSort(std::span<const ParsedSortKey> sort);
+  void NameConstraints();
+
+  std::vector<sdb::catalog::ObjectPtr> sequences;
+  sdb::catalog::ObjectPtr session_object;
+
+ private:
+  void AddSerial(sdb::catalog::Column& column);
+  void AddCheck(const ParsedConstraint& constraint);
+  void AddKey(const ParsedConstraint& constraint);
+  void AddReference(const ParsedConstraint& constraint);
+  const sdb::catalog::Object& Referenced(
+    const sdb::catalog::Relation& relation, const QualifiedName& written) const;
+  void CheckReferencedTypes(const sdb::catalog::Constraint& key,
+                            const sdb::catalog::TableDefinition& parent) const;
+
+  Binder& _binder;
+  sdb::catalog::Change& _change;
+  std::shared_ptr<sdb::catalog::TableDefinition> _definition;
+  sdb::catalog::Object _table;
+  size_t _constraints_before;
+};
+
+}  // namespace duckdb

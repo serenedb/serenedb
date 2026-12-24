@@ -5,12 +5,10 @@ SHOW ALL;
 ----
 name	setting	description
 __iceberg_unsafe_struct_null_default_interp	NULL	DANGEROUS TESTING-ONLY SETTING: interpret a null Iceberg STRUCT default as an empty struct whose fields use their own defaults. The only non-null value accepted is '{}'.
-access_mode	automatic	Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE).
 allocator_background_threads	off	Whether to enable the allocator background threads.
 allocator_bulk_deallocation_flush_threshold	512.0 MiB	If a bulk deallocation larger than this occurs, flush outstanding allocations.
 allocator_flush_threshold	134217728B	Peak allocation threshold at which to flush the allocator after completing a task.
 allow_asterisks_in_http_paths	off	Allow '*' character in URLs users can query
-allow_persistent_secrets	on	Allow the creation of persistent secrets that are stored and loaded on restarts.
 allow_unredacted_secrets	off	Allow printing unredacted secrets.
 allowed_configs	[]	List of configuration options that are ALWAYS allowed to be changed, even when lock_configuration is true.
 allowed_directories	[]	List of directories, and directory prefixes, that are ALWAYS allowed to be queried, even when enable_external_access is false.
@@ -50,7 +48,7 @@ ch_binary_as_blob	off	Read ClickHouse String/FixedString columns as BLOB instead
 ch_experimental_filter_pushdown	on	Whether or not to use filter pushdown
 ch_order_pushdown	on	Push ORDER BY and LIMIT clauses to ClickHouse (default: true)
 ch_statement_timeout_millis	NULL	Maximum milliseconds a ClickHouse scan/execute query may run (0 = unlimited)
-check_function_bodies	on	Not used. Added for PostgreSQL compatibility only.
+check_function_bodies	on	Checks routine bodies during CREATE FUNCTION and CREATE PROCEDURE.
 checkpoint_timeout	300	Not used. Added for PostgreSQL compatibility only.
 client_encoding	UTF8	Sets the client's character set encoding.
 client_min_messages	notice	Sets the message levels that are sent to the client.
@@ -61,7 +59,6 @@ compaction_max_segments_bytes	5368709120	Byte budget of one background compactio
 compaction_threads	0	Caps the threads each background merge of a table or of an inverted index over a view runs on: background compaction and the writes of rows held in memory to disk, vector index builds included, and the snapshots of background checkpoints. More threads finish a merge sooner, fewer leave more CPU to queries. VACUUM runs on the threads of its session. 0 = half of threads, at least 1. At most 1024. Default 0. Server-global.
 createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
-current_transaction_invalidation_policy	STANDARD_POLICY	Which types of exceptions invalidate the database for the current transaction.
 custom_user_agent	(empty)	HTTP request metadata that can be set by callers/wrappers to tag their own traffic in the requests the database makes.
 data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
@@ -69,14 +66,11 @@ default_block_size	262144	The block size of new tables in databases created with
 default_collation	(empty)	The collation setting used when none is specified.
 default_null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
 default_order	ASCENDING	The order type used when none is specified (ASC or DESC).
-default_secret_storage	local_file	Allows switching the default storage for secrets.
 default_table_access_method	heap	Not used. Added for PostgreSQL compatibility only.
 default_tablespace	(empty)	The tablespace tables and inverted indexes on views are created in when CREATE names none. Default: '' (the database's own tablespace).
-default_transaction_invalidation_policy	ALL_ERRORS_INVALIDATE_TRANSACTION	When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.
 default_transaction_isolation	repeatable read	Sets the transaction isolation level of each new transaction.
 default_transaction_read_only	off	Sets the default read-only status of new transactions.
 dialect_compatibility_mode	NONE	Enable SQL dialect compatibility for a certain engine, e.g. `SET dialect_compatibility_mode='spark'`.
-disable_database_invalidation	on	Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
 disabled_compression_methods	(empty)	Disable a specific, comma-separated set of compression methods.
@@ -144,7 +138,6 @@ iceberg_use_server_side_scan_planning	off	Whether or not to use server-side scan
 idle_in_transaction_session_timeout	0	Not used. Added for PostgreSQL compatibility only.
 ieee_floating_point_ops	off	Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.
 ignore_unknown_crs	off	Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data.
-immediate_transaction_mode	off	Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.
 in_hot_standby	off	Shows whether hot standby is currently active.
 integer_datetimes	on	Shows whether datetimes are integer based.
 integer_division	on	Whether or not the / operator defaults to integer division, or to floating point division.
@@ -272,14 +265,13 @@ sdb_job_history_size	1024	Number of recent job runs, across all jobs, that sdb_j
 sdb_job_max_depth	16	Maximum number of job runs in one chain of EXECUTE JOB calls, where a job's body executes another job; a run that would go deeper fails. Default 16. Server-global.
 sdb_levenshtein_max_terms	50	The maximum number of dictionary terms a fuzzy predicate (`ts_levenshtein`) expands to per index segment. Terms closest to the query survive; the rest neither match nor contribute to scoring. Higher values improve recall on wide expansions at the cost of per-query work. 0 removes the cap, so every term within the edit distance matches. Default 50.
 sdb_lookup_join_source_hop	off	When true, a LOOKUP_JOIN over an inverted index that returns only source columns reads the row keys from the index in one LOOKUP_JOIN and the source columns in a second one. Default: false.
-sdb_object_cache_size	0	Bytes all databases share for cached objects such as decoded columnstore dictionaries and idle tokenizers. Each database evicts its least recently used objects first. The default 0 uses an eighth of memory_limit, at least 256 MB. Only a superuser may change it.
+sdb_object_cache_size	0	Bytes all databases share for cached objects such as decoded columnstore dictionaries and idle tokenizers. The least recently used objects leave first. The default 0 uses an eighth of memory_limit, at least 256 MB. Only a superuser may change it.
 sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: each query compiles its own patterns. Server-global.
 sdb_reindex_history_size	1024	Number of recent REINDEX passes, across all indexes, that sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps none. Default 1024. Server-global.
 sdb_rendering	postgres	The text form of the values in query results sent as text: 'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true and false). COPY takes its RENDERING option instead. Default 'postgres'.
 sdb_stack_trace_timeout	100	How long sdb_stack_trace() waits for each thread to report its stack, in milliseconds, from 1 to 10000; a thread that does not report in time is returned with no frames. Default: 100.
 search_backfill_group_bytes	1073741824	Bytes of existing segments a CREATE INDEX on a table rewrites before swapping them in and moving on. Bounds the build's peak disk (~2x one group) and the length of each publish; a value above the table's size means a single swap. 0 = no limit (one swap for the whole table). Default 1073741824 (1GB).
 search_path	<slt:ignore>	Sets the default catalog search path as a comma-separated list of values.
-secret_directory	<slt:ignore>	Set the directory in which persistent secrets are stored.
 segment_docs_max	0	Document count at which the segment writer of an inverted index over a view rolls over to a new on-disk segment. The index's WITH (segment_docs_max = ...) overrides it. 0 = unlimited (memory limit governs).
 segment_memory_max	268435456	In-memory bytes of committed rows, deletes and in-place updates a table holds before writing them to disk, and the bytes a parallel write to a table or the segment writer of an inverted index over a view fills before rolling over to a new on-disk segment (also the CREATE INDEX backfill commit cadence). Their WITH (segment_memory_max = ...) overrides it. A write to a table holds up to compaction_floor_segment_bytes of its own rows in memory; more go to disk as segments of their own, and to a segment of its own when the table already holds this much. Below 4294967296. Default 268435456 (256MB).
 server_encoding	UTF8	Shows the server (database) character set encoding.
@@ -320,12 +312,10 @@ SHOW ALL;
 ----
 name	setting	description
 __iceberg_unsafe_struct_null_default_interp	NULL	DANGEROUS TESTING-ONLY SETTING: interpret a null Iceberg STRUCT default as an empty struct whose fields use their own defaults. The only non-null value accepted is '{}'.
-access_mode	automatic	Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE).
 allocator_background_threads	off	Whether to enable the allocator background threads.
 allocator_bulk_deallocation_flush_threshold	512.0 MiB	If a bulk deallocation larger than this occurs, flush outstanding allocations.
 allocator_flush_threshold	134217728B	Peak allocation threshold at which to flush the allocator after completing a task.
 allow_asterisks_in_http_paths	off	Allow '*' character in URLs users can query
-allow_persistent_secrets	on	Allow the creation of persistent secrets that are stored and loaded on restarts.
 allow_unredacted_secrets	off	Allow printing unredacted secrets.
 allowed_configs	[]	List of configuration options that are ALWAYS allowed to be changed, even when lock_configuration is true.
 allowed_directories	[]	List of directories, and directory prefixes, that are ALWAYS allowed to be queried, even when enable_external_access is false.
@@ -365,7 +355,7 @@ ch_binary_as_blob	off	Read ClickHouse String/FixedString columns as BLOB instead
 ch_experimental_filter_pushdown	on	Whether or not to use filter pushdown
 ch_order_pushdown	on	Push ORDER BY and LIMIT clauses to ClickHouse (default: true)
 ch_statement_timeout_millis	NULL	Maximum milliseconds a ClickHouse scan/execute query may run (0 = unlimited)
-check_function_bodies	on	Not used. Added for PostgreSQL compatibility only.
+check_function_bodies	on	Checks routine bodies during CREATE FUNCTION and CREATE PROCEDURE.
 checkpoint_timeout	300	Not used. Added for PostgreSQL compatibility only.
 client_encoding	UTF8	Sets the client's character set encoding.
 client_min_messages	notice	Sets the message levels that are sent to the client.
@@ -376,7 +366,6 @@ compaction_max_segments_bytes	5368709120	Byte budget of one background compactio
 compaction_threads	0	Caps the threads each background merge of a table or of an inverted index over a view runs on: background compaction and the writes of rows held in memory to disk, vector index builds included, and the snapshots of background checkpoints. More threads finish a merge sooner, fewer leave more CPU to queries. VACUUM runs on the threads of its session. 0 = half of threads, at least 1. At most 1024. Default 0. Server-global.
 createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
-current_transaction_invalidation_policy	STANDARD_POLICY	Which types of exceptions invalidate the database for the current transaction.
 custom_user_agent	(empty)	HTTP request metadata that can be set by callers/wrappers to tag their own traffic in the requests the database makes.
 data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
@@ -384,14 +373,11 @@ default_block_size	262144	The block size of new tables in databases created with
 default_collation	(empty)	The collation setting used when none is specified.
 default_null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
 default_order	ASCENDING	The order type used when none is specified (ASC or DESC).
-default_secret_storage	local_file	Allows switching the default storage for secrets.
 default_table_access_method	heap	Not used. Added for PostgreSQL compatibility only.
 default_tablespace	(empty)	The tablespace tables and inverted indexes on views are created in when CREATE names none. Default: '' (the database's own tablespace).
-default_transaction_invalidation_policy	ALL_ERRORS_INVALIDATE_TRANSACTION	When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.
 default_transaction_isolation	read committed	Sets the transaction isolation level of each new transaction.
 default_transaction_read_only	off	Sets the default read-only status of new transactions.
 dialect_compatibility_mode	NONE	Enable SQL dialect compatibility for a certain engine, e.g. `SET dialect_compatibility_mode='spark'`.
-disable_database_invalidation	on	Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
 disabled_compression_methods	(empty)	Disable a specific, comma-separated set of compression methods.
@@ -459,7 +445,6 @@ iceberg_use_server_side_scan_planning	off	Whether or not to use server-side scan
 idle_in_transaction_session_timeout	0	Not used. Added for PostgreSQL compatibility only.
 ieee_floating_point_ops	off	Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.
 ignore_unknown_crs	off	Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data.
-immediate_transaction_mode	off	Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.
 in_hot_standby	off	Shows whether hot standby is currently active.
 integer_datetimes	on	Shows whether datetimes are integer based.
 integer_division	on	Whether or not the / operator defaults to integer division, or to floating point division.
@@ -587,14 +572,13 @@ sdb_job_history_size	1024	Number of recent job runs, across all jobs, that sdb_j
 sdb_job_max_depth	16	Maximum number of job runs in one chain of EXECUTE JOB calls, where a job's body executes another job; a run that would go deeper fails. Default 16. Server-global.
 sdb_levenshtein_max_terms	50	The maximum number of dictionary terms a fuzzy predicate (`ts_levenshtein`) expands to per index segment. Terms closest to the query survive; the rest neither match nor contribute to scoring. Higher values improve recall on wide expansions at the cost of per-query work. 0 removes the cap, so every term within the edit distance matches. Default 50.
 sdb_lookup_join_source_hop	off	When true, a LOOKUP_JOIN over an inverted index that returns only source columns reads the row keys from the index in one LOOKUP_JOIN and the source columns in a second one. Default: false.
-sdb_object_cache_size	0	Bytes all databases share for cached objects such as decoded columnstore dictionaries and idle tokenizers. Each database evicts its least recently used objects first. The default 0 uses an eighth of memory_limit, at least 256 MB. Only a superuser may change it.
+sdb_object_cache_size	0	Bytes all databases share for cached objects such as decoded columnstore dictionaries and idle tokenizers. The least recently used objects leave first. The default 0 uses an eighth of memory_limit, at least 256 MB. Only a superuser may change it.
 sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: each query compiles its own patterns. Server-global.
 sdb_reindex_history_size	1024	Number of recent REINDEX passes, across all indexes, that sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps none. Default 1024. Server-global.
 sdb_rendering	postgres	The text form of the values in query results sent as text: 'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true and false). COPY takes its RENDERING option instead. Default 'postgres'.
 sdb_stack_trace_timeout	100	How long sdb_stack_trace() waits for each thread to report its stack, in milliseconds, from 1 to 10000; a thread that does not report in time is returned with no frames. Default: 100.
 search_backfill_group_bytes	1073741824	Bytes of existing segments a CREATE INDEX on a table rewrites before swapping them in and moving on. Bounds the build's peak disk (~2x one group) and the length of each publish; a value above the table's size means a single swap. 0 = no limit (one swap for the whole table). Default 1073741824 (1GB).
 search_path	<slt:ignore>	Sets the default catalog search path as a comma-separated list of values.
-secret_directory	<slt:ignore>	Set the directory in which persistent secrets are stored.
 segment_docs_max	0	Document count at which the segment writer of an inverted index over a view rolls over to a new on-disk segment. The index's WITH (segment_docs_max = ...) overrides it. 0 = unlimited (memory limit governs).
 segment_memory_max	268435456	In-memory bytes of committed rows, deletes and in-place updates a table holds before writing them to disk, and the bytes a parallel write to a table or the segment writer of an inverted index over a view fills before rolling over to a new on-disk segment (also the CREATE INDEX backfill commit cadence). Their WITH (segment_memory_max = ...) overrides it. A write to a table holds up to compaction_floor_segment_bytes of its own rows in memory; more go to disk as segments of their own, and to a segment of its own when the table already holds this much. Below 4294967296. Default 268435456 (256MB).
 server_encoding	UTF8	Shows the server (database) character set encoding.

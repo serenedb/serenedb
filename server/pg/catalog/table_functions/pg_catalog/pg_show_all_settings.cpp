@@ -29,7 +29,6 @@
 #include <string_view>
 #include <vector>
 
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 
 namespace sdb::pg {
@@ -131,7 +130,7 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
     Col<"source">([](const auto& row) {
       return std::string_view{row.Session() ? "session" : "default"};
     }),
-    Col<"pending_restart">([](const auto&) { return false; }),
+    Col<"pending_restart">(kAlways<false>),
     Col<"setting">(
       [](const auto& row) -> const auto& { return row.Displayed(); }),
     Col<"boot_val">([](const auto& row) -> const auto& { return row.Boot(); }),
@@ -167,6 +166,7 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
 
 }  // namespace
 
-SystemTable gPgShowAllSettings = SystemTableOf<PgShowAllSettings>();
+constinit const SystemTable gPgShowAllSettings =
+  SystemTableOf<PgShowAllSettings>();
 
 }  // namespace sdb::pg

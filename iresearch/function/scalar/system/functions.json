@@ -29,6 +29,14 @@
         "struct": "WriteLogFun"
     },
     {
+        "name": "parse_sdb_log_message",
+        "parameters": "type,message",
+        "description": "Parse the message into the expected logical type",
+        "example": "parse_sdb_log_message('FileSystem', log_message)",
+        "type": "scalar_function",
+        "struct": "ParseLogMessageFun"
+    },
+    {
         "name": "current_connection_id",
         "description": "Get the current connection_id",
         "example": "current_connection_id()",

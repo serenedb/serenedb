@@ -23,9 +23,9 @@
 #include <absl/functional/any_invocable.h>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <iresearch/common/file_system.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -34,6 +34,7 @@
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "server/utils/lockfile.h"
+#include "server/utils/unique_id.h"
 
 namespace sdb::catalog {
 
@@ -57,8 +58,6 @@ struct ServerDirectory {
 };
 
 duckdb::FileSystem& StorageFileSystem();
-void CreateDirectory(const std::string& path);
-void RemoveTreeOrThrow(const std::string& path);
 bool RemoveTree(const std::string& path) noexcept;
 void BeginStorageWork() noexcept;
 void EndStorageWork(bool tidy) noexcept;
@@ -70,31 +69,50 @@ std::string StoreDirOf(std::string_view tablespace_directory);
 void RequireStoreDir(const std::string& store);
 const std::shared_ptr<std::atomic_uint64_t>& SegmentIds();
 bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory);
-void RemoveStorage(std::string store, absl::AnyInvocable<bool()> remove_files);
+void RemoveStorage(absl::AnyInvocable<bool()> remove);
+
+class LocationUse final {
+ public:
+  LocationUse(Oid tablespace, std::string path);
+  ~LocationUse();
+  LocationUse(const LocationUse&) = delete;
+  LocationUse& operator=(const LocationUse&) = delete;
+
+ private:
+  const Oid _tablespace;
+};
 
 class Location final : public Running {
  public:
-  Location(Oid tablespace, std::string path)
-    : _path{std::move(path)}, _tablespace{tablespace} {}
+  Location(Oid tablespace, std::string path);
 
   const std::string& Path() const noexcept { return _path; }
 
   void Create() const;
+  void Claim() const;
+  std::shared_ptr<const LocationUse> Use() const;
+  void AwaitRelease() const;
+  void Start() final;
   void Dropped() noexcept final;
 
  private:
-  std::string _path;
-  Oid _tablespace;
+  const Oid _tablespace;
+  const std::string _path;
+  std::shared_ptr<const LocationUse> _use;
+};
+
+struct UnreleasedLocation {
+  Oid tablespace = 0;
+  std::string path;
 };
 
 std::string NormalizeLocation(std::string_view location);
-void ClaimLocation(const std::string& location);
-void ReleaseLocation(std::string location, Oid tablespace);
-std::vector<std::string> UnreleasedLocations();
-void AwaitRelease(std::string location, Oid tablespace);
-bool AddDroppedStores(const irs::containers::FlatHashSet<std::string>& live,
-                      std::vector<std::string>& stores);
+void AwaitRelease(UnreleasedLocation location);
+std::vector<UnreleasedLocation> UnreleasedLocations();
+bool AddDroppedStores(std::vector<std::string>& stores);
 void ReleaseDroppedLocations();
+
+inline constexpr size_t kLocationOwnerBytes = UniqueId::kBytes + sizeof(Oid);
 
 struct LockedOwner {
   std::string path;
@@ -102,7 +120,7 @@ struct LockedOwner {
   std::string content;
 };
 
-LockedOwner LockOwner(const std::string& directory);
+LockedOwner LockOwner(std::string_view what, const std::string& directory);
 void WriteOwner(LockedOwner& owner, std::string content);
 
 }  // namespace sdb::catalog

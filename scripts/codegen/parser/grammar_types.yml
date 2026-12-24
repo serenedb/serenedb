@@ -25,7 +25,7 @@
 # for syntax-only rules and temporary manual exceptions; matcher-provided rules
 # belong in matcher_rule_overrides instead.
 # Note: some entries (e.g. SingleArrowPair,
-# IntervalNumber, Program) also appear in type categories because
+# Program) also appear in type categories because
 # they are manually implemented and referenced as children by auto-generated
 # rules. The excluded status only suppresses Internal auto-generation.
 #
@@ -60,49 +60,23 @@ SQLStatement:
   by_value: true
   rules:
     - Statement
-    - JobBody
-    - JobScript
     - AlterStatement
     - AnalyzeStatement
     - AttachStatement
-    - CreateDatabaseStatement
-    - DropDatabaseStatement
-    - CreateTSDictionaryStatement
-    - DropTSDictionaryStatement
     - ListenStatement
     - NotifyStatement
     - UnlistenStatement
-    - CreateRoleStatement
-    - DropRoleStatement
     - ReassignOwnedStatement
     - DropOwnedStatement
-    - AlterRoleStatement
-    - AlterGroupStatement
-    - AlterOwnerStatement
-    - AlterDefaultPrivilegesStatement
     - GrantStatement
     - RevokeStatement
-    - CreatePolicyStatement
-    - AlterPolicyStatement
-    - DropPolicyStatement
-    - AlterTableRowSecurityStatement
-    - CreateServerStatement
-    - DropServerStatement
-    - CreateTablespaceStatement
-    - DropTablespaceStatement
-    - AlterTablespaceStatement
     - CallStatement
     - CheckpointStatement
     - CommentStatement
-    - CommentDomainStatement
-    - CommentRoutineStatement
-    - ConnectStatement
     - CopyStatement
     - CopyVariations
     - CopySelect
     - CopyFromDatabase
-    - CopyFromDatabaseWithFlag
-    - CopyFromDatabaseWithoutFlag
     - CopyTable
     - CreateStatement
     - DeallocateStatement
@@ -110,12 +84,7 @@ SQLStatement:
     - DeleteStatement
     - TruncateStatement
     - DetachStatement
-    - DisconnectStatement
     - DropStatement
-    - CreatePublicationStatement
-    - CreateSubscriptionStatement
-    - DropSubscriptionStatement
-    - AlterSubscriptionStatement
     - ExecuteStatement
     - ExecuteJobStatement
     - ExplainStatement
@@ -142,13 +111,6 @@ SQLStatement:
     - UseStatement
     - VacuumStatement
     - PragmaAssignOrFunction
-    - AttachToExternalResource
-    - ConnectToExternalResource
-    - ExternalResourceStatement
-    - CreateExternalResourceStmt
-    - RegisterExternalResourceStmt
-    - DestroyExternalResourceStmt
-    - ShowExternalResourcesStmt
     - ReindexStatement
 
 SelectStatement:
@@ -188,7 +150,6 @@ QueryNode:
   type: "std::unique_ptr<QueryNode>"
   by_value: true
   rules:
-    - ShowDeprecatedSelect
     - DescribeSelect
     - ShowTables
     - ShowAllTables
@@ -213,143 +174,201 @@ SetOperationNode:
     - SetopClause
     - SetIntersectClause
 
-CreateStatement:
-  type: "std::unique_ptr<CreateStatement>"
+CreateInfo:
+  type: "std::unique_ptr<CreateInfo>"
   by_value: true
   rules:
+    - CreateStatementVariation
+    - CreateDatabaseStmt
+    - CreateDictionaryStmt
+    - CreateDomainStmt
+    - CreateIndexStmt
+    - CreateJobStmt
+    - CreateMacroStmt
+    - CreatePolicyStmt
+    - CreatePublicationStmt
+    - CreateRoleStmt
     - CreateSchemaStmt
     - CreateSecretStmt
     - CreateSequenceStmt
-    - CreateStatementVariation
+    - CreateServerStmt
+    - CreateSubscriptionStmt
     - CreateTableStmt
-    - CreateIndexStmt
-    - CreateMacroStmt
+    - CreateTablespaceStmt
+    - CreateTriggerStmt
     - CreateTypeStmt
     - CreateViewStmt
-    - CreateTriggerStmt
-    - CreateJobStmt
-    - CreateDomainStmt
-
-DropStatement:
-  type: "std::unique_ptr<DropStatement>"
-  by_value: true
-  rules:
-    - DropEntries
-    - DropTable
-    - DropTableFunction
-    - DropFunction
-    - DropSchema
-    - DropIndex
-    - DropSequence
-    - DropCollation
-    - DropType
-    - DropSecret
-    - DropTrigger
-    - DropJob
-    - DropDomain
-
-AlterInfo:
-  type: "std::unique_ptr<AlterInfo>"
-  by_value: true
-  rules:
-    - AlterOptions
-    - AlterSetSchemaStmt
-    - AlterRoutineSetSchemaStmt
-    - AlterTableStmt
-    - AlterDatabaseStmt
-    - AlterDatabaseConfigStmt
-    - AlterDatabaseOptionsStmt
-    - AlterViewStmt
-    - AlterIndexStmt
-    - AlterFunctionStmt
-    - AlterFunctionAttributesStmt
-    - AlterSchemaStmt
-    - AlterSequenceStmt
-    - AlterSequenceOptions
-    - RenameAlterSequenceOptions
-    - SetSequenceOption
-    - AlterJobStmt
-    - AlterJobAction
-    - AlterJobRename
-    - AlterJobSuspend
-    - AlterJobResume
-    - AlterJobSetSchedule
-    - AlterDomainStmt
-    - AlterDomainAction
-    - DomainSetDefault
-    - DomainDropDefault
-    - DomainSetNotNull
-    - DomainDropNotNull
-    - DomainDropConstraint
-    - DomainRenameConstraint
-    - DomainRename
-    - DomainSetSchema
-    - AddDomainConstraint
-    - ValidateConstraint
-
-AlterTableInfo:
-  type: "std::unique_ptr<AlterTableInfo>"
-  by_value: true
-  rules:
-    - AlterTableOptions
-    - AlterIndexAlter
-    - AlterSchemaOptions
-    - AddColumn
-    - DropConstraint
-    - DropColumn
-    - SetPartitionedBy
-    - ResetPartitionedBy
-    - AlterColumn
-    - AlterColumnEntry
-    - DropDefault
-    - ChangeNullability
-    - AlterType
-    - AddOrDropDefault
-    - AddDefault
-    - SetCompressionDefault
-    - SetCompressionCodec
-    - RenameColumn
-    - RenameAlter
-    - AddConstraint
-    - RenameConstraint
-    - EnableTrigger
-    - DisableTrigger
-    - SetSortedBy
-    - ResetSortedBy
-    - SetTablespace
-    - SetOptions
-    - ResetOptions
-
-CreateTypeInfo:
-  type: "std::unique_ptr<CreateTypeInfo>"
-  by_value: true
-  rules:
     - CreateType
     - CreateTypeComposite
     - CreateTypeFromType
     - EnumSelectType
     - EnumStringLiteralList
 
-ConnectInfo:
-  type: "std::unique_ptr<ConnectInfo>"
+DropInfo:
+  type: "DropInfo"
   by_value: true
   rules:
-    - SessionTarget
-    - LocalSessionTarget
-    - StringSessionTarget
-    - CatalogSessionTarget
+    - DropEntries
+    - DropCollation
+    - DropDatabase
+    - DropFunction
+    - DropIndex
+    - DropMacroTable
+    - DropNamed
+    - DropPlace
+    - DropPolicy
+    - DropRole
+    - DropSchema
+    - DropSecret
+    - DropSequence
+    - DropTable
+    - DropTrigger
+    - DropType
 
-MacroFunction:
-  type: "std::unique_ptr<MacroFunction>"
+AlterInfo:
+  type: "std::unique_ptr<AlterInfo>"
   by_value: true
   rules:
-    - MacroDefinition
-    - MacroDefinitionBody
+    - AlterOptions
+    - AlterDatabaseSettingsStmt
+    - AlterDatabaseStmt
+    - AlterDefaultPrivilegesStmt
+    - AlterDomainStmt
+    - AlterFunctionStmt
+    - AlterGroupStmt
+    - AlterIndexStmt
+    - AlterJobStmt
+    - AlterOwnerStmt
+    - AlterPolicyStmt
+    - AlterRenameStmt
+    - AlterRoleStmt
+    - AlterRowSecurityStmt
+    - AlterSchemaStmt
+    - AlterSequenceStmt
+    - AlterServerStmt
+    - AlterSetSchemaStmt
+    - AlterSubscriptionStmt
+    - AlterTableStmt
+    - AlterViewStmt
+    - AlterRoleAttributes
+    - AlterRoleRename
+    - AlterRoleSettings
+    - AlterJobAction
+    - AlterJobResume
+    - AlterJobSetSchedule
+    - AlterJobSuspend
+    - AlterDomainAction
+    - AddDomainConstraint
+    - DomainDropConstraint
+    - DomainDropDefault
+    - DomainDropNotNull
+    - DomainRenameConstraint
+    - DomainSetDefault
+    - DomainSetNotNull
+    - ValidateConstraint
+    - AlterSubscriptionAction
+    - SubscriptionConnection
+    - SubscriptionDisable
+    - SubscriptionEnable
+    - SubscriptionOptions
+    - SubscriptionPublication
+    - SubscriptionRefresh
+    - SubscriptionSkip
+    - CommentTarget
+    - CommentColumn
+    - CommentConstraint
+    - CommentDomainConstraint
+    - CommentNamed
+    - CommentPlace
+    - CommentRoutine
+    - CommentTrigger
+    - DefaultPrivAction
+    - DefaultPrivGrant
+    - DefaultPrivRevoke
+    - GrantForm
+    - GrantMembership
+    - GrantPrivileges
+    - RevokeForm
+    - RevokeMemberOption
+    - RevokeMembership
+    - RevokePrivileges
+
+AlterTarget:
+  type: "AlterTarget"
+  by_value: true
+  rules:
+    - AlterOwnerTarget
+    - AlterRenameTarget
+    - AlterSetSchemaTarget
+    - MovedTarget
+    - OwnedPlaceTarget
+    - OwnedTarget
+    - RenamedPlaceTarget
+    - RenamedTarget
+    - RoutineTarget
+
+TableActionClause:
+  type: "TableActionClause"
+  by_value: true
+  rules:
+    - AlterIndexAction
+    - AlterSchemaAction
+    - AlterTableAction
+    - AlterViewAction
+    - AddColumn
+    - AddConstraint
+    - AlterColumn
+    - DisableTrigger
+    - DropColumn
+    - DropConstraint
+    - EnableTrigger
+    - RenameColumn
+    - RenameConstraint
+    - ResetOptions
+    - ResetPartitionedBy
+    - ResetSortedBy
+    - SetOptions
+    - SetPartitionedBy
+    - SetSortedBy
+    - SetTablespace
+    - AlterColumnAction
+    - AlterType
+    - DropDefault
+    - DropNotNull
+    - SetCompressionCodec
+    - SetCompressionDefault
+    - SetDefault
+    - SetNotNull
+    - ValidateTableConstraint
+
+FunctionBodyClause:
+  type: "FunctionBodyClause"
+  by_value: true
+  rules:
     - AsMacroBody
     - AtomicMacroBody
+    - MacroBody
+    - MacroDefinitionBody
     - ReturnMacroBody
-    - TableMacroDefinition
     - ScalarMacroDefinition
+    - TableMacroDefinition
+
+FunctionClause:
+  type: "FunctionClause"
+  by_value: true
+  rules:
+    - FunctionDecorator
+    - FunctionDecorators
+    - FunctionSetting
+    - IgnoredClause
+    - LanguageClause
+    - NotStrictClause
+    - ReturnsSet
+    - ReturnsTable
+    - ReturnsType
+    - SecurityClause
+    - StrictClause
+    - VolatilityClause
 
 OnConflictInfo:
   type: "std::unique_ptr<OnConflictInfo>"
@@ -388,8 +407,8 @@ UpdateSetInfo:
     - UpdateMatchSetClause
     - UpdateMatchSetInfo
 
-Constraint:
-  type: "std::unique_ptr<Constraint>"
+ParsedConstraint:
+  type: "ParsedConstraint"
   by_value: true
   rules:
     - TopLevelConstraint
@@ -695,6 +714,7 @@ TableRef:
     - NearestValuesRef
     - NearestTableFunction
     - NearestTableSubquery
+    - NearestFileRef
     - NearestBaseTableRef
     - NearestParensTableRef
     - JoinByClause
@@ -709,6 +729,10 @@ TableRef:
     - TableFunctionAliasColon
     - TableSubquery
     - SubqueryReference
+    - DescribeTarget
+    - DescribeBaseTableName
+    - DescribeStringLiteral
+    - FileTableRef
     - BaseTableRef
     - ParensTableRef
     - ValuesRef
@@ -768,7 +792,6 @@ ExpressionList:
     - OverlayArguments
     - OverlayParameters
     - OverlayExpressionList
-    - PartitionOptions
     - PivotUsing
     - WindowClause
     - SetAssignment
@@ -826,13 +849,65 @@ OrderByNodeList:
     - OrderByAll
     - WithinGroupClause
     - GenericCopyOptionParenthesizedExpressionList
-    - SortedOptions
 
-MacroParameterList:
-  type: "std::vector<MacroParameter>"
+ParameterClauseList:
+  type: "std::vector<ParameterClause>"
   by_value: true
   rules:
     - MacroParameters
+
+SharedExpressionList:
+  type: "std::vector<SharedExpression>"
+  by_value: true
+  rules:
+    - PartitionOptions
+
+SortKeyList:
+  type: "std::vector<ParsedSortKey>"
+  by_value: true
+  rules:
+    - SortedOptions
+
+IdentifierVector:
+  type: "std::vector<Identifier>"
+  by_value: false
+  rules:
+    - ColumnPath
+    - IdentifierList
+    - PrivilegeColumns
+
+QualifiedNameList:
+  type: "std::vector<QualifiedName>"
+  by_value: false
+  rules:
+    - DefaultPrivInSchema
+
+RoleSpecList:
+  type: "std::vector<RoleSpec>"
+  by_value: false
+  rules:
+    - DefaultPrivForRole
+    - MemberList
+
+PrivilegeList:
+  type: "std::vector<PrivilegeClause>"
+  by_value: false
+  rules:
+    - AllPrivileges
+    - PrivilegeList
+    - SomePrivileges
+
+MemberOptionList:
+  type: "std::vector<MemberOptionClause>"
+  by_value: false
+  rules:
+    - MemberOptionList
+
+ServerOptionList:
+  type: "std::vector<ServerOption>"
+  by_value: false
+  rules:
+    - ServerOptions
 
 StringList:
   type: "std::vector<std::string>"
@@ -843,8 +918,6 @@ StringList:
     - ColumnList
     - NameList
     - DottedIdentifier
-    - CommentTarget
-    - CommentStringLiteralIdentifier
     - ColumnAliases
     - TriggerColumnList
     - StarSymbolColumnList
@@ -857,20 +930,11 @@ StringList:
     - ParenthesizedNameList
     - BareNameList
 
-ExternalResourceOptionsPtr:
-  type: "std::unique_ptr<ExternalResourceOptions>"
-  by_value: true
-  rules:
-    - ExternalResourceSource
-    - ExternalResourceCreateClause
-    - ExternalResourceReferenceClause
-
 GenericCopyOptionList:
   type: "std::vector<GenericCopyOption>"
   by_value: false
   rules:
     - AttachOptions
-    - ExternalResourceCreationOptions
     - GenericCopyOptionList
     - CopyGenericOptionList
     - CopyOptions
@@ -908,9 +972,10 @@ QualifiedName:
   type: "QualifiedName"
   by_value: false
   rules:
+    - ExportSource
+    - InDatabase
+    - PlaceName
     - QualifiedSequenceName
-    - SeqOwner
-    - SeqOwnerNone
     - IdentifierOrStringLiteral
     - QualifiedTypeName
     - TypeNameAsQualifiedName
@@ -926,10 +991,6 @@ QualifiedName:
     - SchemaReservedFunctionName
     - CatalogReservedSchemaFunctionName
     - QualifiedTableFunction
-    - UseTarget
-    - UseTargetCatalogSchema
-    - SchemaNameAsUseTarget
-    - CatalogNameAsUseTarget
     - CatalogReservedSchemaIdentifier
     - SchemaReservedIdentifierOrStringLiteral
 
@@ -1088,8 +1149,8 @@ GenericCopyOptionValue:
     - CopyVerboseKeyword
     - GenericCopyOptionExpression
 
-MacroParameter:
-  type: "MacroParameter"
+ParameterClause:
+  type: "ParameterClause"
   by_value: true
   rules:
     - MacroParameter
@@ -1098,10 +1159,13 @@ MacroParameter:
     - ModeParameter
     - DefaultParameter
     - ParameterSignature
+    - FuncArg
+    - NamedFuncArg
+    - UnnamedFuncArg
 
 ParameterMode:
-  type: "char"
-  by_value: true
+  type: "ParameterMode"
+  by_value: false
   rules:
     - FuncArgMode
     - InArgMode
@@ -1109,16 +1173,16 @@ ParameterMode:
     - InoutArgMode
     - VariadicArgMode
 
-JobScheduleInfo:
-  type: "JobScheduleInfo"
+ParsedSchedule:
+  type: "ParsedSchedule"
   by_value: true
   rules:
     - JobSchedule
     - JobEvery
     - JobAfter
 
-TriggerEventInfo:
-  type: "TriggerEventInfo"
+TriggerEventClause:
+  type: "TriggerEventClause"
   by_value: false
   rules:
     - TriggerEvent
@@ -1127,14 +1191,170 @@ TriggerEventInfo:
     - TriggerEventUpdate
     - TriggerEventUpdateOf
 
-TriggerTableReferencingInfo:
-  type: "TriggerTableReferencingInfo"
+TransitionTables:
+  type: "TransitionTables"
   by_value: false
   rules:
     - ReferencingClause
     - ReferencingItem
     - ReferencingNewTableAs
     - ReferencingOldTableAs
+
+TriggerFiring:
+  type: "TriggerFiring"
+  by_value: false
+  rules:
+    - TriggerFireMode
+    - ReplicaFireMode
+    - AlwaysFireMode
+
+ObjectType:
+  type: "ObjectType"
+  by_value: false
+  rules:
+    - CommentNamedType
+    - CommentPlaceType
+    - DefaultPrivObjType
+    - DroppedPlaceType
+    - GrantNamedType
+    - GrantObjTypePlural
+    - GrantPlaceType
+    - JobOrDictionary
+    - MovedType
+    - OwnedPlaceType
+    - OwnedType
+    - RenamedPlaceType
+    - RenamedType
+    - RoutineKind
+    - RoutineOrMacro
+    - TableOrView
+    - TypeOrDomain
+
+ObjectName:
+  type: "ObjectName"
+  by_value: false
+  rules:
+    - RoutineSignature
+
+RoleSpec:
+  type: "RoleSpec"
+  by_value: false
+  rules:
+    - AllRoles
+    - AlterRoleTarget
+    - GrantedBy
+    - Grantee
+    - GroupGrantee
+    - OwnerRoleSpec
+    - PlainRole
+    - PublicGrantee
+    - SchemaAuthorization
+    - SpecialRole
+    - TablespaceOwner
+
+RoleAttributes:
+  type: "RoleAttributes"
+  by_value: false
+  rules:
+    - ConnLimitOption
+    - PasswordNullOption
+    - PasswordOption
+    - RoleFlag
+    - RoleOption
+    - SysIdOption
+    - ValidUntilOption
+
+RoleClause:
+  type: "RoleClause"
+  by_value: true
+  rules:
+    - AdminClause
+    - CreateRoleClause
+    - InRoleClause
+    - RoleMembersClause
+    - RoleOptionClause
+
+SettingsClause:
+  type: "SettingsClause"
+  by_value: false
+  rules:
+    - ResetAllClause
+    - ResetClause
+    - SetClause
+    - SetFromCurrentClause
+    - SettingsClause
+
+GrantTargetClause:
+  type: "GrantTargetClause"
+  by_value: true
+  rules:
+    - GrantAllInSchema
+    - GrantNamed
+    - GrantPlaces
+    - GrantRoutines
+    - GrantTarget
+
+DatabaseClauses:
+  type: "DatabaseClauses"
+  by_value: false
+  rules:
+    - DatabaseAllowConnections
+    - DatabaseClause
+    - DatabaseClauses
+    - DatabaseConnectionLimit
+    - DatabaseOption
+    - DatabaseOwner
+
+AlterServerOption:
+  type: "AlterServerInfo::Option"
+  by_value: false
+  rules:
+    - AddServerOption
+    - AlterServerOption
+    - DropServerOption
+    - PlainServerOption
+    - SetServerOption
+
+SequenceOptions:
+  type: "SequenceOptions"
+  by_value: false
+  rules:
+    - SeqAsType
+    - SeqCache
+    - SeqCycle
+    - SeqIncrement
+    - SeqMaxValue
+    - SeqMinValue
+    - SeqNoCycle
+    - SeqNoMaxValue
+    - SeqNoMinValue
+    - SeqOwnedBy
+    - SeqOwnedByNone
+    - SeqStartWith
+    - SequenceOption
+
+AlterSequenceClause:
+  type: "AlterSequenceClause"
+  by_value: false
+  rules:
+    - AlterSequenceOption
+    - AlterSequenceSetting
+    - SeqRestart
+
+IndexColumnsClause:
+  type: "IndexColumnsClause"
+  by_value: true
+  rules:
+    - IncludeClause
+    - IndexColumns
+    - IndexKeyColumns
+
+ParsedIndexKey:
+  type: "ParsedIndexKey"
+  by_value: true
+  rules:
+    - IncludedColumn
+    - IndexElement
 
 VacuumOptions:
   type: "VacuumOptions"
@@ -1155,35 +1375,63 @@ SettingInfo:
     - ResetAll
     - ResetAliasedSetting
 
-PartitionSortedOptions:
-  type: "PartitionSortedOptions"
+PartitionAndSort:
+  type: "PartitionAndSort"
   by_value: true
   rules:
     - PartitionSortedOptions
     - PartitionOptSortedOptions
     - SortedOptPartitionOptions
 
-ColumnElements:
-  type: "ColumnElements"
+TableElementList:
+  type: "std::vector<TableElement>"
   by_value: true
   rules:
     - CreateTableColumnList
 
-CreateTableDefinition:
-  type: "CreateTableDefinition"
+TableClause:
+  type: "TableClause"
   by_value: true
   rules:
     - CreateTableDefinition
     - CreateTableAs
     - CreateColumnList
 
-CreateTableColumnElement:
-  type: "CreateTableColumnElement"
+TableElement:
+  type: "TableElement"
   by_value: true
   rules:
     - CreateTableColumnElement
     - CreateTableColumnDefinition
     - CreateTableConstraint
+
+ColumnWithClauses:
+  type: "ColumnWithClauses"
+  by_value: true
+  rules:
+    - AddColumnEntry
+    - ColumnDefinition
+
+ColumnClause:
+  type: "ColumnClause"
+  by_value: true
+  rules:
+    - ColumnConstraint
+    - NamedColumnConstraint
+    - ColumnConstraintElement
+    - NullConstraint
+    - NotNullConstraint
+    - UniqueConstraint
+    - PrimaryKeyConstraint
+    - DefaultValue
+    - CheckConstraint
+    - ForeignKeyConstraint
+    - ColumnCollation
+    - ColumnCompression
+    - DomainClause
+    - DomainConstraint
+    - NamedDomainConstraint
+    - DomainConstraintElement
 
 # ---------------------------------------------------------------------------
 # Primitive types
@@ -1191,14 +1439,28 @@ CreateTableColumnElement:
 
 String:
   type: "std::string"
-  by_value: false
+  by_value: true
   rules:
     - StringLiteral
-    - DropOrSet
-    - DatabaseOwnerName
-    - TriggerFireMode
-    - ReplicaFireMode
-    - AlwaysFireMode
+    - BigintType
+    - BooleanType
+    - DoubleType
+    - IntType
+    - IntegerType
+    - RealType
+    - SmallintType
+    - AlterGroupAction
+    - JobBody
+    - JobScript
+    - MacroOrFunction
+    - MemberOptionName
+    - PasswordEncryption
+    - PrivilegeKeyword
+    - PublicationChange
+    - RoleOrUser
+    - SecurityRole
+    - ServerType
+    - ServerVersion
     - SequenceName
     - DottedColLabel
     - DotColLabel
@@ -1210,7 +1472,6 @@ String:
     - TypeFuncKeyword
     - IndexName
     - Identifier
-    - ExportSource
     - ReservedKeyword
     - LikeVariations
     - LikeToken
@@ -1253,37 +1514,15 @@ String:
     - CubeOrRollup
     - CubeKeyword
     - RollupKeyword
-    - UpdateAction
-    - DeleteAction
-    - KeyAction
-    - NoKeyAction
-    - RestrictKeyAction
-    - CascadeKeyAction
-    - SetNullKeyAction
-    - SetDefaultKeyAction
-    - SeqMinOrMax
     - OperatorLiteral
     - VacuumOption
     - OptAnalyze
     - OptFull
     - OptFreeze
     - OptVerbose
-    - ExplainOptionAnalyze
-    - DropNullability
-    - SetNullability
-    - MinValue
-    - MaxValue
     - UpdateSetColumnTarget
     - ReindexKind
     - ReindexConcurrently
-
-ConstraintCheckMode:
-  type: "ConstraintCheckMode"
-  by_value: false
-  rules:
-    - ConstraintTiming
-    - ImmediateConstraint
-    - DeferredConstraint
 
 Bool:
   type: "bool"
@@ -1311,8 +1550,25 @@ Bool:
     - GeneratedColumnType
     - VirtualGeneratedColumn
     - StoredGeneratedColumn
-    - NullConstraint
-    - NotNullColumnConstraint
+    - ConstraintTiming
+    - ImmediateConstraint
+    - DeferredConstraint
+    - KeyActions
+    - UpdateFirstKeyActions
+    - DeleteFirstKeyActions
+    - UpdateAction
+    - DeleteAction
+    - KeyAction
+    - SupportedKeyAction
+    - UnsupportedKeyAction
+    - Persistence
+    - PersistentKeyword
+    - TemporaryKeyword
+    - OptionBool
+    - CopyDatabaseFlag
+    - SchemaOrData
+    - CopySchema
+    - CopyData
     - PreserveRows
     - DeleteRows
     - DistinctOrAll
@@ -1361,16 +1617,6 @@ Bool:
     - CheckpointForce
     - IfNotExists
     - OrReplace
-    - ShowAllModifier
-    - FunctionTypeMacro
-    - FunctionTypeMacroKeyword
-    - FunctionTypeFunction
-    - MacroOrFunction
-    - MacroKeyword
-    - FunctionKeyword
-    - ProcedureKeyword
-    - FunctionTypeProcedure
-    - FunctionTypeRoutine
     - DeallocatePrepare
     - CreateRecursive
     - CreateSecure
@@ -1389,7 +1635,6 @@ Bool:
     - DropDatabaseForce
     - NotValid
 
-
 Int64:
   type: "int64_t"
   by_value: false
@@ -1398,18 +1643,19 @@ Int64:
     - ArrayKeywordWithBounds
     - SquareBracketsArray
     - ArrayKeyword
+    - ConnectionLimit
 
 LogicalType:
   type: "LogicalType"
   by_value: false
   rules:
     - Type
-    - SetofType
 
 LogicalTypeList:
   type: "std::vector<LogicalType>"
   by_value: false
   rules:
+    - FuncArgSignature
     - TypeList
 
 TransactionModifierType:
@@ -1436,32 +1682,6 @@ TransactionIsolationLevel:
 # Structs passed by value (contain move-only members like std::unique_ptr<T>)
 # ---------------------------------------------------------------------------
 
-AddColumnEntry:
-  type: "AddColumnEntry"
-  by_value: true
-  rules:
-    - AddColumnEntry
-
-ColumnConstraintEntry:
-  type: "ColumnConstraintEntry"
-  by_value: true
-  rules:
-    - ColumnConstraint
-    - NamedColumnConstraint
-    - ColumnConstraintElement
-    - NotNullConstraint
-    - UniqueConstraint
-    - PrimaryKeyConstraint
-    - DefaultValue
-    - CheckConstraint
-    - ForeignKeyConstraint
-    - ColumnCollation
-    - ColumnCompression
-    - DomainClause
-    - DomainConstraint
-    - NamedDomainConstraint
-    - DomainConstraintElement
-
 AnalyzeTarget:
   type: "AnalyzeTarget"
   by_value: true
@@ -1473,28 +1693,6 @@ CommonTableExpressionMap:
   by_value: true
   rules:
     - WithClause
-
-CatalogType:
-  type: "CatalogType"
-  by_value: false
-  rules:
-    - CommentOnType
-    - CommentTable
-    - CommentSequence
-    - CommentMacroTable
-    - CommentMacro
-    - CommentView
-    - CommentDatabase
-    - CommentIndex
-    - CommentSchema
-    - CommentType
-    - CommentColumn
-    - CommentRole
-    - TableOrView
-    - SetSchemaEntryType
-    - SetSchemaDictionary
-    - MaterializedViewEntry
-
 
 Value:
   type: "Value"
@@ -1559,15 +1757,6 @@ DatePartSpecifier:
     - HourToSecond
     - MinuteToSecond
 
-CopyDatabaseType:
-  type: "CopyDatabaseType"
-  by_value: false
-  rules:
-    - CopyDatabaseFlag
-    - SchemaOrData
-    - CopySchema
-    - CopyData
-
 LogicalTypeId:
   type: "LogicalTypeId"
   by_value: false
@@ -1575,13 +1764,6 @@ LogicalTypeId:
     - TimeOrTimestamp
     - TimeTypeId
     - TimestampTypeId
-    - IntType
-    - IntegerType
-    - SmallintType
-    - BigintType
-    - RealType
-    - BooleanType
-    - DoubleType
 
 ShowType:
   type: "ShowType"
@@ -1644,15 +1826,6 @@ ExpressionType:
     - OperatorGreaterThan
     - OperatorLessThanEquals
     - OperatorGreaterThanEquals
-
-SecretPersistType:
-  type: "SecretPersistType"
-  by_value: false
-  rules:
-    - Temporary
-    - Persistent
-    - TempPersistent
-    - TemporaryPersistent
 
 DiscardTarget:
   type: "DiscardTarget"
@@ -1727,17 +1900,6 @@ QualifiedColumnName:
 # Structs / pairs passed by value (contain move-only members like std::unique_ptr<T>)
 # ---------------------------------------------------------------------------
 
-DescribeTarget:
-  type: "DescribeTarget"
-  by_value: true
-  rules:
-    - DescribeTarget
-    - DescribeBaseTableName
-    - DescribeStringLiteral
-    - ShowTarget
-    - ShowDeprecatedQualifiedTableName
-    - ShowSettingName
-
 OnConflictExpressionTarget:
   type: "OnConflictExpressionTarget"
   by_value: true
@@ -1754,24 +1916,6 @@ InsertValues:
     - SelectInsertValues
     - DefaultValues
 
-SequenceOptionEntry:
-  type: "std::pair<std::string, std::unique_ptr<SequenceOption>>"
-  by_value: true
-  rules:
-    - SequenceOption
-    - SeqSetCycle
-    - SeqCycle
-    - SeqNoCycle
-    - SeqSetIncrement
-    - SeqSetMinMax
-    - SeqNoMinMax
-    - SeqStartWith
-    - SeqCache
-    - SeqAsType
-    - SeqOwnedBy
-    - AlterSequenceOption
-    - SeqRestart
-
 SetOperationTail:
   type: "std::pair<std::unique_ptr<SetOperationNode>, std::unique_ptr<SelectStatement>>"
   by_value: true
@@ -1779,8 +1923,8 @@ SetOperationTail:
     - SelectSetOpChainTail
     - IntersectChainTail
 
-RelOptionMap:
-  type: "case_insensitive_map_t<std::unique_ptr<ParsedExpression>>"
+ParsedOptions:
+  type: "ParsedOptions"
   by_value: true
   rules:
     - WithList
@@ -1788,6 +1932,12 @@ RelOptionMap:
     - RelOptionOrOids
     - RelOptionList
     - Oids
+    - IndexOpclassOptions
+
+ReplaceMap:
+  type: "case_insensitive_map_t<std::unique_ptr<ParsedExpression>>"
+  by_value: true
+  rules:
     - ReplaceList
     - ReplaceEntries
     - ReplaceEntrySingle
@@ -1827,56 +1977,35 @@ overrides:
   # common.gram
   ColIdType: "std::pair<Identifier, LogicalType>"
   ColIdTypeList: "child_list_t<LogicalType>"
-  # create_database.gram
-  CreateDatabaseOptions:
-    type: "case_insensitive_map_t<Value>"
+  # create_job.gram
+  JobStatement:
+    type: "std::string"
     by_value: true
-  CreateDatabaseOption: "std::pair<std::string, Value>"
-  CreateDatabaseOwner: "std::pair<std::string, Value>"
-  DatabaseOption: "std::pair<std::string, Value>"
-  DatabaseConnectionLimit: "std::pair<std::string, Value>"
-  DatabaseAllowConnections: "std::pair<std::string, Value>"
+    pass_location: true
+  # create_place.gram
+  ServerOption: "ServerOption"
   # create_index.gram
   RelOption:
-    type: "std::pair<Identifier, std::unique_ptr<ParsedExpression>>"
-    by_value: true
-  IndexElement:
-    type: "IndexElementDefinition"
+    type: "std::pair<Identifier, SharedExpression>"
     by_value: true
   IndexOpclass:
-    type: "IndexOpclassDefinition"
+    type: "OpclassClause"
     by_value: true
-  IndexOpclassOptions:
-    type: "case_insensitive_map_t<Value>"
+  IndexOpclassOption:
+    type: "std::pair<Identifier, SharedExpression>"
     by_value: true
-  IndexOpclassOption: "std::pair<std::string, Value>"
-  IndexColumns:
-    type: "IndexColumnsDefinition"
+  # create_macro.gram
+  MacroDefinition:
+    type: "FunctionWithType"
     by_value: true
-  IndexKeyColumns:
-    type: "IndexColumnsDefinition"
-    by_value: true
-  IncludeClause:
-    type: "IndexColumnsDefinition"
-    by_value: true
-  IncludedColumn:
-    type: "IncludedColumnDefinition"
-    by_value: true
-  # create_schema.gram
-  SchemaAuthorization: "RoleSpec"
   # create_table.gram
-  ColumnDefinition:
-    type: "ConstraintColumnDefinition"
-    by_value: true
-  KeyActions: "KeyActions"
-  UpdateFirstKeyActions: "KeyActions"
-  DeleteFirstKeyActions: "KeyActions"
+  CompressionCodec: "CompressionClause"
   GeneratedColumn:
-    type: "GeneratedColumnDefinition"
+    type: "GeneratedClause"
     by_value: true
-  IdentifierList:
-    type: "ColumnList"
-    by_value: true
+  # rbac.gram
+  MemberOption: "MemberOptionClause"
+  Privilege: "PrivilegeClause"
   # expression.gram
   NotExpression:
     type: "std::vector<bool>"
@@ -1975,7 +2104,6 @@ IdentifierType:
     - ColIdOrString
     - TriggerTarget
     - AllTriggers
-    - UserTriggers
     - DeallocateTarget
     - DeallocateAll
     - UsingColumnName
@@ -2001,11 +2129,11 @@ IdentifierType:
     - InsertAlias
     - UpdateAlias
     - TableAliasColon
-    - SecretStorageSpecifier
     - SettingPath
+    - ShowTarget
+    - ShowSettingName
     - SecretName
     - TriggerName
-    - DropSecretStorage
     - ConstraintName
     - ConstraintNameClause
     - ExplainOptionName
@@ -2143,96 +2271,28 @@ packrat_memoized_rules:
 # ---------------------------------------------------------------------------
 
 excluded_rules:
-  # Syntax only: the 'EXTERNAL' 'RESOURCE' keyword pair, shared by every singular form.
-  - ExternalResourceKeyword
   # Suggestion-only: exists so autocomplete offers the special SHOW forms as keywords; parsing of e.g.
   # "SHOW databases" resolves through ShowSettingName (the identifier), which the transformer special-cases.
   - ShowSpecialForm
   - PivotStatement
   - UnpivotStatement
-  - TSDictionaryDefinition
-  - TSDictionaryDefElement
-  - TSDictionaryDefArg
-  - TSDictionaryExpression
-  - TSDictionaryWith
-  - CreateRoleClause
-  - RoleMembershipClause
-  - InRoleClause
-  - RoleMembersClause
-  - AdminClause
-  - AlterRoleRename
-  - AlterRoleConfig
-  - AlterRoleSet
-  - AlterRoleReset
-  - AlterRoleOptionList
-  - AlterRoleOption
-  - AlterGroupAction
-  - ConnLimitOption
-  - ValidUntilOption
-  - OwnerTarget
-  - GrantRoutineKind
-  - OwnerRoutineTarget
-  - OwnerUnqualifiedTarget
-  - OwnerNamedTarget
-  - OwnerRoleSpec
-  - GroupGrantee
-  - MemberOptionName
-  - AlterRoleTarget
-  - AlterRoleAll
-  - AlterRoleInDatabase
-  - DefaultPrivForRole
-  - DefaultPrivInSchema
-  - DefaultPrivAction
-  - DefaultPrivGrant
-  - DefaultPrivRevoke
-  - GrantTablePrivilege
-  - RevokeTablePrivilege
-  - GrantRoleMembership
-  - RevokeRoleMembership
-  - RevokeGrantOptionFor
-  - RevokeAdminOptionFor
-  - GrantTarget
-  - GrantAllInSchema
-  - GrantFunctionTarget
-  - RoutineSignature
-  - FuncArgSignature
-  - FuncArg
-  - GrantUnqualifiedTarget
-  - GrantNamedTarget
-  - GrantedBy
-  - MemberOptionList
-  - Grantee
-  - RoleOption
-  - SysIdOption
-  - PasswordOption
+  - GrantOptionFor
+  - WithGrantOption
+  - PolicyChange
   - PolicyRename
   - PolicyAlterClauses
+  - PolicyPermissive
+  - PolicyForCmd
   - PolicyToRoles
-  - PolicyRole
   - PolicyUsing
   - PolicyCheck
-  - PrivilegeList
-  - AllPrivileges
-  - Privilege
-  - PrivilegeColumns
-  - ServerOptions
-  - ServerOption
-  - TablespaceOwner
+  - RowSecurityVerb
   - Program
   - TopLevelStatement
   - Statement
   - "%whitespace"
   - List
   - Parens
-  - DropFunctionItem
-  - FunctionDecorator
-  - ReturnsClause
-  - ReturnsTable
-  - ReturnsNull
-  - VolatilityKeyword
-  - StrictClause
-  - LanguageClause
-  - SecurityClause
   - CostClause
   - RowsClause
   - ParallelClause
@@ -2250,35 +2310,19 @@ excluded_rules:
   - PlainIdentifier
   - QuotedIdentifier
   - CharacterType
-  - IntervalNumber
   - AtTimeZoneOperator
   - PublicationFor
   - PublicationForAllTables
   - PublicationForTable
-  - SubscriptionWith
-  - SubscriptionOption
-  - SubscriptionOptionArg
-  - SubscriptionAlterAction
-  - SubscriptionEnableAction
-  - SubscriptionConnectionAction
-  - SubscriptionPublicationAction
-  - SubscriptionPublicationMode
-  - SubscriptionRefreshAction
-  - SubscriptionSkipAction
-  - SubscriptionRenameAction
-  - SubscriptionOwnerAction
-  - SubscriptionSetOptions
   - UsingSample
   - TableSample
   - NamedParameterAssignment
   - ParameterDefault
   - ByName
   - CollateOperator
-  - ExportClause
   - ValueOrValues
   - PivotKeyword
   - UnpivotKeyword
-  - Unique
   - RowOrStruct
   - SetData
   - SelectStatementInternal

@@ -24,7 +24,7 @@
 
 #include <iresearch/common/enums/role_capability.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <memory>
+#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <span>
 #include <vector>
 
@@ -70,9 +70,9 @@ struct RoleAccess {
 
 class RoleGraph final {
  public:
-  RoleGraph(std::span<const ObjectPtr> roles,
-            std::span<const ObjectPtr> memberships,
-            std::span<const ObjectPtr> databases);
+  RoleGraph(std::span<const Object* const> roles,
+            std::span<const Object* const> memberships,
+            std::span<const Object* const> databases);
 
   RoleGraph(const RoleGraph&) = delete;
   RoleGraph& operator=(const RoleGraph&) = delete;
@@ -99,7 +99,7 @@ class RoleGraph final {
   };
   struct InDatabase {
     Oid owner = 0;
-    std::shared_ptr<const Accesses> accesses;
+    const Accesses* accesses = nullptr;
   };
 
   std::span<const Edge> EdgesOf(Oid member) const noexcept;
@@ -109,6 +109,7 @@ class RoleGraph final {
   irs::containers::FlatHashMap<Oid, RoleOption> _options;
   std::vector<Edge> _edges;
   Accesses _accesses;
+  irs::containers::NodeHashMap<Oid, Accesses> _by_owner;
   irs::containers::FlatHashMap<Oid, InDatabase> _by_database;
 };
 

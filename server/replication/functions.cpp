@@ -21,28 +21,34 @@
 #include "replication/functions.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/thread_annotations.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/function/built_in_functions.hpp>
+#include <cstdint>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_state.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/pg_lsn.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
-#include "catalog/catalog.h"
-#include "catalog/cluster.h"
-#include "catalog/entry/replication_lsn.h"
+#include "catalog/definition.h"
+#include "catalog/kind.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/progress.h"
+#include "catalog/statement/change.h"
+#include "catalog/transaction.h"
+#include "catalog/view.h"
 #include "pg/connection_context.h"
 #include "replication/origin_session.h"
 #include "replication/subscription_engine.h"
@@ -66,7 +72,7 @@ class OriginHolders {
     return holders;
   }
 
-  std::optional<int32_t> Holder(idx_t origin) const {
+  std::optional<int32_t> Holder(catalog::Oid origin) const {
     absl::MutexLock lock{&_mu};
     const auto it = _holders.find(origin);
     if (it == _holders.end()) {
@@ -75,12 +81,12 @@ class OriginHolders {
     return it->second;
   }
 
-  bool Acquire(idx_t origin, int32_t pid) {
+  bool Acquire(catalog::Oid origin, int32_t pid) {
     absl::MutexLock lock{&_mu};
     return _holders.try_emplace(origin, pid).second;
   }
 
-  void Release(idx_t origin, int32_t pid) {
+  void Release(catalog::Oid origin, int32_t pid) {
     absl::MutexLock lock{&_mu};
     const auto it = _holders.find(origin);
     if (it != _holders.end() && it->second == pid) {
@@ -90,7 +96,8 @@ class OriginHolders {
 
  private:
   mutable absl::Mutex _mu;
-  irs::containers::FlatHashMap<idx_t, int32_t> _holders ABSL_GUARDED_BY(_mu);
+  irs::containers::FlatHashMap<catalog::Oid, int32_t> _holders
+    ABSL_GUARDED_BY(_mu);
 };
 
 }  // namespace
@@ -116,18 +123,16 @@ OriginSession& RequireSession(duckdb::ClientContext& context) {
   return *session;
 }
 
-struct Origin {
-  catalog::ReplicationLsnEntry& entry;
-  duckdb::Catalog& catalog;
-  bool subscription;
-};
+bool IsSubscription(const catalog::Object& origin) {
+  return origin.header.kind == catalog::Kind::Subscription;
+}
 
-std::optional<idx_t> SubscriptionOriginOid(std::string_view name) {
-  if (!name.starts_with("pg_")) {
+std::optional<catalog::Oid> SubscriptionOf(std::string_view origin) {
+  if (!origin.starts_with("pg_")) {
     return std::nullopt;
   }
-  const auto digits = name.substr(3);
-  idx_t oid = 0;
+  const auto digits = origin.substr(3);
+  catalog::Oid oid = 0;
   if (digits.empty() || !absl::c_all_of(digits, absl::ascii_isdigit) ||
       !absl::SimpleAtoi(digits, &oid)) {
     return std::nullopt;
@@ -135,58 +140,45 @@ std::optional<idx_t> SubscriptionOriginOid(std::string_view name) {
   return oid;
 }
 
-std::optional<Origin> FindOrigin(duckdb::ClientContext& context,
-                                 std::string_view name) {
-  if (const auto oid = SubscriptionOriginOid(name)) {
-    for (const auto& database :
-         catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(context))) {
-      auto& catalog = database->GetCatalog().Cast<catalog::SereneDBCatalog>();
-      auto entry =
-        catalog.LookupOid(catalog.GetCatalogTransaction(context), *oid);
-      if (entry && entry->type == duckdb::CatalogType::SUBSCRIPTION_ENTRY) {
-        return Origin{entry->Cast<catalog::ReplicationLsnEntry>(), catalog,
-                      true};
-      }
-    }
-    return std::nullopt;
+catalog::ObjectPtr FindOrigin(duckdb::ClientContext& context,
+                              std::string_view name) {
+  const auto& stored = context.View().Stored();
+  if (const auto oid = SubscriptionOf(name)) {
+    const auto& subscription = stored.Find(*oid);
+    return subscription && IsSubscription(*subscription) ? subscription
+                                                         : nullptr;
   }
-  auto& cluster = catalog::ClusterOf(context);
-  auto entry =
-    cluster.Set(duckdb::CatalogType::REPLICATION_ORIGIN_ENTRY)
-      .Get(cluster.GetCatalogTransaction(context), duckdb::Identifier{name});
-  if (!entry) {
-    return std::nullopt;
-  }
-  return Origin{entry->Cast<catalog::ReplicationLsnEntry>(), cluster, false};
+  return stored.Find(stored.Find({0, catalog::NameSet::Origins, name}));
 }
 
-Origin RequireOrigin(duckdb::ClientContext& context, std::string_view name) {
+catalog::ObjectPtr RequireOrigin(duckdb::ClientContext& context,
+                                 std::string_view name) {
   auto origin = FindOrigin(context, name);
   if (!origin) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
       ERR_MSG("replication origin \"", name, "\" does not exist"));
   }
-  return *origin;
+  return origin;
 }
 
-bool WorkerActive(const Origin& origin) {
-  auto* engine = SubscriptionEngine::gInstance;
-  return origin.subscription && engine != nullptr &&
-         engine->Running(origin.entry.oid);
+bool WorkerActive(const catalog::Object& origin) {
+  return IsSubscription(origin) &&
+         origin.RunningAs<SubscriptionState>().IsRunning();
 }
 
-void RequireIdle(const Origin& origin) {
+void RequireIdle(const catalog::Object& origin) {
+  const auto oid = origin.header.oid;
   if (WorkerActive(origin)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
-                    ERR_MSG("replication origin with ID ", origin.entry.oid,
-                            " is already active for the apply worker of "
-                            "subscription \"",
-                            origin.entry.name.GetIdentifierName(), "\""));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_IN_USE),
+      ERR_MSG("replication origin with ID ", oid,
+              " is already active for the apply worker of subscription \"",
+              origin.header.name, "\""));
   }
-  if (const auto pid = OriginHolders::Instance().Holder(origin.entry.oid)) {
+  if (const auto pid = OriginHolders::Instance().Holder(oid)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
-                    ERR_MSG("replication origin with ID ", origin.entry.oid,
+                    ERR_MSG("replication origin with ID ", oid,
                             " is already active for PID ", *pid));
   }
 }
@@ -199,12 +191,6 @@ uint64_t RequireLsn(std::string_view text) {
       ERR_MSG("invalid input syntax for type pg_lsn: \"", text, "\""));
   }
   return *lsn;
-}
-
-catalog::SessionTransaction& Transaction(duckdb::ClientContext& context,
-                                         duckdb::Catalog& catalog) {
-  catalog::DeclareModified(catalog.GetCatalogTransaction(context), catalog);
-  return catalog::SessionOf(context, catalog);
 }
 
 void ValidateNewName(std::string_view name) {
@@ -242,13 +228,17 @@ void CreateOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                               "\"pg_replication_origin_roname_index\""),
                       ERR_DETAIL("Key (roname)=(", name, ") already exists."));
     }
-    auto& cluster = catalog::ClusterOf(context);
-    const auto transaction = cluster.GetCatalogTransaction(context);
-    catalog::DeclareModified(transaction, cluster);
-    duckdb::CreateReplicationOriginInfo info;
-    info.SetName(duckdb::Identifier{name});
-    auto created = cluster.CreateReplicationOrigin(transaction, info);
-    writer.WriteValue(static_cast<int64_t>(created->oid));
+    catalog::Change change{context};
+    const auto oid = change.NewOid(/*session=*/false);
+    change.PutNamed(std::make_shared<const catalog::Object>(catalog::Object{
+      .header = {.oid = oid,
+                 .owner = catalog::kBootstrapRole,
+                 .kind = catalog::Kind::Origin,
+                 .name = std::string{name}},
+      .definition = std::make_shared<const catalog::OriginDefinition>(),
+    }));
+    std::move(change).Apply();
+    writer.WriteValue(int64_t{oid});
   }
 }
 
@@ -259,28 +249,22 @@ void DropOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     if (!value.IsValid()) {
       continue;
     }
-    const auto name = value.GetValue().AsView();
-    const auto origin = RequireOrigin(context, name);
-    if (origin.subscription) {
+    const auto origin = RequireOrigin(context, value.GetValue().AsView());
+    const auto oid = origin->header.oid;
+    if (IsSubscription(*origin)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
-                      ERR_MSG("could not drop replication origin with ID ",
-                              origin.entry.oid, ", in use by subscription \"",
-                              origin.entry.name.GetIdentifierName(), "\""));
+                      ERR_MSG("could not drop replication origin with ID ", oid,
+                              ", in use by subscription \"",
+                              origin->header.name, "\""));
     }
-    if (const auto pid = OriginHolders::Instance().Holder(origin.entry.oid)) {
+    if (const auto pid = OriginHolders::Instance().Holder(oid)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
-                      ERR_MSG("could not drop replication origin with ID ",
-                              origin.entry.oid, ", in use by PID ", *pid));
+                      ERR_MSG("could not drop replication origin with ID ", oid,
+                              ", in use by PID ", *pid));
     }
-    auto& cluster = catalog::ClusterOf(context);
-    const auto transaction = cluster.GetCatalogTransaction(context);
-    catalog::DeclareModified(
-      transaction, cluster,
-      duckdb::DatabaseModificationType::DROP_CATALOG_ENTRY);
-    duckdb::DropInfo info;
-    info.type = duckdb::CatalogType::REPLICATION_ORIGIN_ENTRY;
-    info.SetName(duckdb::Identifier{name});
-    cluster.DropReplicationOrigin(transaction, info);
+    catalog::Change change{context};
+    change.Drop(oid);
+    std::move(change).Apply();
   }
   ReturnVoid(result);
 }
@@ -293,12 +277,12 @@ void OriginOid(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   for (auto value : names) {
     const auto origin = value.IsValid()
                           ? FindOrigin(context, value.GetValue().AsView())
-                          : std::nullopt;
+                          : nullptr;
     if (!origin) {
       writer.WriteNull();
       continue;
     }
-    writer.WriteValue(static_cast<int64_t>(origin->entry.oid));
+    writer.WriteValue(int64_t{origin->header.oid});
   }
 }
 
@@ -322,9 +306,8 @@ void OriginProgress(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       writer.WriteNull();
       continue;
     }
-    WriteLsn(
-      writer,
-      RequireOrigin(context, value.GetValue().AsView()).entry.RemoteLsn());
+    const auto origin = RequireOrigin(context, value.GetValue().AsView());
+    WriteLsn(writer, context.Transaction().ProgressOf(*origin).position);
   }
 }
 
@@ -339,42 +322,36 @@ void AdvanceOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
     const auto lsn = RequireLsn(lsns[i].GetValue().AsView());
     const auto origin = RequireOrigin(context, names[i].GetValue().AsView());
-    RequireIdle(origin);
-    Transaction(context, origin.catalog)
-      .AssignReplicationLsn(origin.entry, lsn);
+    RequireIdle(*origin);
+    context.Transaction().Advance(origin, {.position = lsn, .assign = true});
   }
   ReturnVoid(result);
 }
 
 void SetupSession(duckdb::ClientContext& context, std::string_view name,
                   int32_t acquired_by) {
-  if (Session(context)) {
+  auto& connection = ConnectionContext::Get(context);
+  if (connection.replication_origin) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OBJECT_IN_USE),
       ERR_MSG("cannot setup replication origin when one is already setup"));
   }
   const auto origin = RequireOrigin(context, name);
-  const auto id = origin.entry.oid;
-  const auto pid = ConnectionContext::Get(context).GetBackendPid();
+  const auto oid = origin->header.oid;
+  const auto pid = connection.GetBackendPid();
   auto& holders = OriginHolders::Instance();
   if (acquired_by != 0) {
-    if (holders.Holder(id) != acquired_by) {
+    if (holders.Holder(oid) != acquired_by) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
                       ERR_MSG("could not find replication state slot for "
                               "replication origin with OID ",
-                              id, " which was acquired by ", acquired_by));
+                              oid, " which was acquired by ", acquired_by));
     }
-  } else {
-    if (WorkerActive(origin)) {
-      RequireIdle(origin);
-    }
-    if (!holders.Acquire(id, pid)) {
-      RequireIdle(origin);
-    }
+  } else if (WorkerActive(*origin) || !holders.Acquire(oid, pid)) {
+    RequireIdle(*origin);
   }
-  ConnectionContext::Get(context).replication_origin =
-    std::make_unique<OriginSession>(id, std::string{name}, pid,
-                                    acquired_by == 0);
+  connection.replication_origin = std::make_unique<OriginSession>(
+    oid, std::string{name}, pid, acquired_by == 0);
 }
 
 void SessionSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
@@ -398,21 +375,10 @@ void SessionSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   ReturnVoid(result);
 }
 
-void ForgetXactLsn(duckdb::ClientContext& context,
-                   const OriginSession& session) {
-  if (!context.transaction.HasActiveTransaction()) {
-    return;
-  }
-  if (const auto origin = FindOrigin(context, session.name)) {
-    catalog::SessionOf(context, origin->catalog)
-      .ForgetReplicationLsn(origin->entry);
-  }
-}
-
-void SessionReset(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+void SessionReset(duckdb::DataChunk&, duckdb::ExpressionState& state,
                   duckdb::Vector& result) {
   auto& context = state.GetContext();
-  ForgetXactLsn(context, RequireSession(context));
+  context.Transaction().ForgetPosition(RequireSession(context).origin);
   ConnectionContext::Get(context).replication_origin.reset();
   ReturnVoid(result);
 }
@@ -430,12 +396,13 @@ void SessionIsSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 void SessionProgress(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
   auto& context = state.GetContext();
-  const auto& session = RequireSession(context);
-  const auto origin = FindOrigin(context, session.name);
+  const auto origin = FindOrigin(context, RequireSession(context).name);
+  const auto lsn =
+    origin ? context.Transaction().ProgressOf(*origin).position : 0;
   auto writer =
     duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
   for (idx_t i = 0; i < args.size(); ++i) {
-    WriteLsn(writer, origin ? origin->entry.RemoteLsn() : 0);
+    WriteLsn(writer, lsn);
   }
 }
 
@@ -450,37 +417,43 @@ void XactSetup(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
     const auto lsn = RequireLsn(lsns[i].GetValue().AsView());
     const auto origin = RequireOrigin(context, session.name);
-    auto& transaction = Transaction(context, origin.catalog);
-    transaction.ForgetReplicationLsn(origin.entry);
-    transaction.PushReplicationLsn(origin.entry, lsn);
+    auto& transaction = context.Transaction();
+    transaction.ForgetPosition(origin->header.oid);
+    transaction.Advance(origin, {.position = lsn});
   }
   ReturnVoid(result);
 }
 
-void XactReset(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+void XactReset(duckdb::DataChunk&, duckdb::ExpressionState& state,
                duckdb::Vector& result) {
   auto& context = state.GetContext();
-  if (auto* session = Session(context)) {
-    ForgetXactLsn(context, *session);
+  if (const auto* session = Session(context)) {
+    context.Transaction().ForgetPosition(session->origin);
   }
   ReturnVoid(result);
 }
 
-void ResetSubscriptionStats(duckdb::DataChunk& args, duckdb::ExpressionState&,
+void ResetSubscriptionStats(duckdb::DataChunk& args,
+                            duckdb::ExpressionState& state,
                             duckdb::Vector& result) {
+  const auto& stored = state.GetContext().View().Stored();
+  const auto reset = [](const catalog::ObjectPtr& object) {
+    if (object && IsSubscription(*object)) {
+      object->RunningAs<SubscriptionState>().ResetStats();
+    }
+  };
   auto ids = args.data[0].Values<int64_t>();
   for (idx_t i = 0; i < args.size(); ++i) {
-    std::optional<idx_t> subscription;
-    if (const auto id = ids[i]; id.IsValid()) {
-      if (id.GetValue() == 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("invalid subscription OID 0"));
-      }
-      subscription = static_cast<idx_t>(id.GetValue());
+    const auto id = ids[i];
+    if (!id.IsValid()) {
+      stored.ForEach(reset);
+      continue;
     }
-    if (auto* engine = SubscriptionEngine::gInstance) {
-      engine->ResetStats(subscription);
+    if (id.GetValue() == 0) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("invalid subscription OID 0"));
     }
+    reset(stored.Find(static_cast<catalog::Oid>(id.GetValue())));
   }
   ReturnVoid(result);
 }
@@ -496,13 +469,12 @@ void Register(duckdb::BuiltinFunctions& loader, const char* name,
   scalar.SetVolatile();
   scalar.SetFallible();
   scalar.required_capability = duckdb::RoleCapability::Superuser;
-  loader.AddFunction(scalar);
+  loader.AddFunction(std::move(scalar));
 }
 
 }  // namespace
 
-void RegisterReplicationFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader(db);
+void RegisterReplicationFunctions(duckdb::BuiltinFunctions& loader) {
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto boolean = duckdb::LogicalType::BOOLEAN;
   Register(loader, "pg_stat_reset_subscription_stats", {irs::pg::OID()},

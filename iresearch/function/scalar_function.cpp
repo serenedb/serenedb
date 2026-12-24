@@ -9,6 +9,10 @@
 
 namespace duckdb {
 
+LogicalType BindScalarFunctionInput::GetNamedType(std::string_view name) {
+	return binder ? binder->GetNamedType(name) : TransformStringToLogicalType(name, GetClientContext());
+}
+
 const sdb::catalog::RoleAccess &BindScalarFunctionInput::Role() const {
 	return binder ? binder->Role() : GetClientContext().Role();
 }

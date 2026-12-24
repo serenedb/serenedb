@@ -33,10 +33,10 @@
 
 namespace sdb::connector {
 
-inline constexpr std::string_view kTSQueryTypeName = "TSQUERY";
+inline constexpr std::string_view kTSQueryTypeName = "tsquery";
 inline constexpr std::string_view kTokenizerTypeName = "tokenize";
 inline constexpr std::string_view kBoostTypeName = "boost";
-inline constexpr std::string_view kModifierTSQueryTypeName = "TSQUERY_MODIFIER";
+inline constexpr std::string_view kModifierTSQueryTypeName = "tsquery_modifier";
 
 // `EXPR::slop(N)` - composable phrase-slop modifier, parallel to
 // tokenize / boost. Only meaningful on a phrase; rejected elsewhere.
@@ -130,12 +130,12 @@ inline bool IsTsDictFunctionName(std::string_view name) {
 
 // Geo -- ST_Distance_Centroid is only usable inside an index scan
 // (the filter builder turns `expr OP const` into a GeoDistanceFilter).
-inline constexpr std::string_view kGeoInRange = "ST_Distance_Between";
-inline constexpr std::string_view kGeoDistance = "ST_Distance_Centroid";
-inline constexpr std::string_view kGeoIntersects = "ST_Intersects";
-inline constexpr std::string_view kGeoContains = "ST_Contains";
+inline constexpr std::string_view kGeoInRange = "st_distance_between";
+inline constexpr std::string_view kGeoDistance = "st_distance_centroid";
+inline constexpr std::string_view kGeoIntersects = "st_intersects";
+inline constexpr std::string_view kGeoContains = "st_contains";
 
-duckdb::LogicalType MakeTSQueryType();
+const duckdb::LogicalType& MakeTSQueryType();
 
 // Stub body shared by optimizer-claimed search functions across TUs:
 // throws if a claimed function is ever executed as a plain scalar.

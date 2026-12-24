@@ -72,7 +72,7 @@ constexpr auto kMapping = Shape<kPgIdentFileMappingsSql, const IdentRow>(
 
 }  // namespace
 
-SystemTable gPgIdentFileMappings =
+constinit const SystemTable gPgIdentFileMappings =
   SystemTableOf<ArrayTable<kMapping, &LoadIdentMappings>>();
 
 }  // namespace sdb::pg

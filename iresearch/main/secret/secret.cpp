@@ -25,6 +25,7 @@
 
 #include "catalog/secret.h"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
@@ -113,6 +114,9 @@ bool KeyValueSecretReader::Renew() {
   if (renewed == secret) {
     return false;
   }
+  DUCKDB_LOG_DEBUG(opener, "Successfully refreshed secret: %s, new key_id: %s",
+                   secret->GetName(),
+                   renewed->TryGetValue("key_id").ToString());
   secret = std::move(renewed);
   return true;
 }

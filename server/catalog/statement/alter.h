@@ -39,8 +39,8 @@ void SetComment(Change& change, const Object& object, Oid part,
 Part& PartOf(Header& header, Oid oid);
 void DropEmptyParts(Header& header);
 
-std::vector<ObjectPtr> OwnedSequences(const Change& change,
-                                      const Object& table);
+std::vector<const Object*> OwnedSequences(const Change& change,
+                                          const Object& table);
 void CheckNewOwner(const Change& change, const Object& object,
                    const Object& owner);
 

@@ -1,0 +1,175 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "catalog/place_script.h"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
+#include <cstddef>
+#include <iresearch/common/sql_identifier.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <string_view>
+#include <utility>
+
+#include "catalog/definition.h"
+#include "catalog/kind.h"
+#include "catalog/print.h"
+#include "catalog/references.h"
+#include "catalog/search_path.h"
+#include "catalog/sequence.h"
+
+namespace sdb::catalog {
+namespace {
+
+constexpr NameSet kInSchema[] = {
+  NameSet::Types, NameSet::Relations, NameSet::Functions,
+  NameSet::Dictionaries, NameSet::Jobs,
+};
+
+std::vector<const Object*> ObjectsOf(
+  const CatalogView& view, Oid place,
+  absl::FunctionRef<bool(const Object&)> wanted) {
+  std::vector<const Object*> objects;
+  const auto add = [&](std::string_view, const ObjectPtr& object) {
+    if (wanted(*object)) {
+      objects.push_back(object.get());
+    }
+  };
+  const auto add_schema = [&](std::string_view, const ObjectPtr& schema) {
+    const auto before = objects.size();
+    objects.push_back(schema.get());
+    for (const auto set : kInSchema) {
+      const auto first = objects.size();
+      view.ForEachIn(schema->header.oid, set, add);
+      const auto last = objects.size();
+      for (auto i = first; set == NameSet::Relations && i < last; ++i) {
+        view.ForEachIn(objects[i]->header.oid, NameSet::Triggers, add);
+      }
+    }
+    if (objects.size() == before + 1 && !wanted(*schema)) {
+      objects.pop_back();
+    }
+  };
+  const auto& home = view.Find(place);
+  if (home->header.kind == Kind::Schema) {
+    add_schema(home->header.name, home);
+  } else {
+    view.ForEachIn(place, NameSet::Schemas, add_schema);
+    view.ForEachIn(place, NameSet::Subscriptions, add);
+  }
+  return objects;
+}
+
+bool IsMadeLater(const Object& object, Oid used) {
+  if (const auto* sequence = object.If<SequenceDefinition>()) {
+    return used == sequence->table;
+  }
+  const auto* table = object.If<TableDefinition>();
+  return table && absl::c_any_of(
+                    table->constraints, [&](const Constraint& constraint) {
+                      return constraint.type == Constraint::Type::Foreign &&
+                             constraint.referenced_table == used;
+                    });
+}
+
+std::vector<const Object*> InOrderOfUse(const CatalogView& view,
+                                        std::vector<const Object*> objects) {
+  absl::c_sort(objects, [](const Object* a, const Object* b) {
+    const bool a_is_schema = a->header.kind == Kind::Schema;
+    const bool b_is_schema = b->header.kind == Kind::Schema;
+    return a_is_schema != b_is_schema ? a_is_schema
+                                      : a->header.oid < b->header.oid;
+  });
+  irs::containers::FlatHashMap<Oid, const Object*> left;
+  left.reserve(objects.size());
+  for (const auto* object : objects) {
+    left.emplace(object->header.oid, object);
+  }
+
+  struct Visited {
+    const Object* object;
+    std::vector<Use> uses;
+    size_t next = 0;
+  };
+  std::vector<const Object*> ordered;
+  ordered.reserve(objects.size());
+  std::vector<Visited> stack;
+  const auto visit = [&](Oid oid) {
+    if (const auto it = left.find(oid); it != left.end()) {
+      stack.push_back({it->second, UsesOf(*it->second)});
+      left.erase(it);
+    }
+  };
+  for (const auto* object : objects) {
+    visit(object->header.oid);
+    while (!stack.empty()) {
+      auto& top = stack.back();
+      if (top.next == top.uses.size()) {
+        ordered.push_back(top.object);
+        stack.pop_back();
+        continue;
+      }
+      const auto& used = view.Holding(top.uses[top.next++].referenced);
+      if (used && !IsMadeLater(*top.object, used->header.oid)) {
+        visit(used->header.oid);
+      }
+    }
+  }
+  return ordered;
+}
+
+}  // namespace
+
+PlaceScript ScriptOf(const CatalogView& view, Oid place,
+                     absl::FunctionRef<bool(const Object&)> wanted) {
+  const Printer printer{view, place};
+  PlaceScript script;
+  for (const auto* object :
+       InOrderOfUse(view, ObjectsOf(view, place, wanted))) {
+    const auto& header = object->header;
+    if (header.kind == Kind::Schema) {
+      if (header.oid != place && header.name != kPublicSchema) {
+        absl::StrAppend(&script.before_rows, "CREATE SCHEMA IF NOT EXISTS ",
+                        printer.Name(*object), ";\n");
+      }
+    } else if (const auto text = printer.Create(*object, Script::BeforeRows);
+               !text.empty()) {
+      absl::StrAppend(&script.before_rows, text, ";\n");
+    }
+    if (header.oid != place) {
+      absl::StrAppend(&script.after_rows, printer.AfterRows(*object),
+                      printer.Comments(*object));
+    }
+    if (header.kind == Kind::Table) {
+      script.tables.push_back(object);
+    } else if (header.kind == Kind::Sequence) {
+      const auto value = object->RunningAs<Counter>().Value();
+      if (value.called) {
+        absl::StrAppend(&script.after_rows, "SELECT setval(",
+                        duckdb::SQLString::ToString(printer.Name(*object)),
+                        ", ", value.last, ");\n");
+      }
+    }
+  }
+  return script;
+}
+
+}  // namespace sdb::catalog

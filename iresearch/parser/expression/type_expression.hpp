@@ -79,7 +79,6 @@ private:
 	//! Children of the type expression (e.g. type parameters)
 	std::vector<std::unique_ptr<ParsedExpression>> children;
 
-	//! The type this expression was made from, which binding returns as is
 	LogicalType bound_type = LogicalType::INVALID;
 };
 

@@ -1,11 +1,9 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
+#include "catalog/builtin.h"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/scalar_function.hpp"
-#include "iresearch/parser/parsed_data/create_function_info.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/catalog/default/default_functions.hpp"
 
 namespace duckdb {
 
@@ -28,15 +26,14 @@ public:
 	template <class CALLBACK>
 	static void RegisterMacro(BuiltinFunctions &loader, const char *name, CALLBACK &&callback);
 
-	// TODO:
-	static void AddTableFunctionDocs(BuiltinFunctions &loader, const char *name, const char *desc, const char *example,
-	                                 const InsertionOrderPreservingMap<std::string> &tags);
+	static void RegisterTable(BuiltinFunctions &loader, TableFunctionSet functions, const char *description,
+	                          const char *example = "");
 
 	static std::string RemoveIndentAndTrailingWhitespace(const char *str);
 
 private:
-	static void Register(BuiltinFunctions &loader, const char *name, ScalarFunctionBuilder &builder);
-	static void Register(BuiltinFunctions &loader, const char *name, AggregateFunctionBuilder &builder);
+	static void Register(BuiltinFunctions &loader, ScalarFunctionBuilder &builder);
+	static void Register(BuiltinFunctions &loader, AggregateFunctionBuilder &builder);
 	static void Register(BuiltinFunctions &loader, const char *name, MacroFunctionBuilder &builder);
 };
 
@@ -65,7 +62,7 @@ private:
 	}
 
 	ScalarFunction function;
-	FunctionDescription description = {};
+	sdb::catalog::FunctionDescription description;
 };
 
 inline void ScalarFunctionVariantBuilder::AddParameter(const char *name, const LogicalType &type) {
@@ -122,7 +119,9 @@ class ScalarFunctionBuilder {
 public:
 	template <class CALLBACK>
 	void AddVariant(CALLBACK &&callback);
-	void SetTag(const std::string &key, const std::string &value);
+	void SetCategory(std::string value) {
+		category = std::move(value);
+	}
 	void SetDescription(const std::string &desc);
 	void SetExample(const std::string &ex);
 
@@ -131,8 +130,8 @@ private:
 	}
 
 	ScalarFunctionSet set;
-	std::vector<FunctionDescription> descriptions = {};
-	InsertionOrderPreservingMap<std::string> tags = {};
+	std::vector<sdb::catalog::FunctionDescription> descriptions;
+	std::string category;
 
 	// If not set by a variant
 	std::string default_description;
@@ -145,10 +144,6 @@ inline void ScalarFunctionBuilder::SetDescription(const std::string &desc) {
 
 inline void ScalarFunctionBuilder::SetExample(const std::string &ex) {
 	default_example = FunctionBuilder::RemoveIndentAndTrailingWhitespace(ex.c_str());
-}
-
-inline void ScalarFunctionBuilder::SetTag(const std::string &key, const std::string &value) {
-	tags[key] = value;
 }
 
 template <class CALLBACK>
@@ -176,8 +171,8 @@ class MacroFunctionBuilder {
 	friend class FunctionBuilder;
 
 public:
-	void AddDefinition(const std::vector<std::string> &parameters, const std::string &body, const char *desc = nullptr,
-	                   const char *example = nullptr) {
+	void AddDefinition(const std::vector<std::string> &parameters, const std::string &body, const char *desc = "",
+	                   const char *example = "") {
 		macros.push_back({parameters, body, desc, example});
 	}
 
@@ -200,7 +195,9 @@ class AggregateFunctionBuilder {
 	friend class FunctionBuilder;
 
 public:
-	void SetTag(const std::string &key, const std::string &value);
+	void SetCategory(std::string value) {
+		category = std::move(value);
+	}
 	void SetDescription(const std::string &desc);
 	void SetExample(const std::string &ex);
 	void SetFunction(const AggregateFunction &function);
@@ -211,7 +208,7 @@ private:
 	}
 	std::string description;
 	std::string example;
-	InsertionOrderPreservingMap<std::string> tags;
+	std::string category;
 	AggregateFunctionSet set;
 };
 
@@ -224,9 +221,6 @@ inline void AggregateFunctionBuilder::SetDescription(const std::string &desc) {
 }
 inline void AggregateFunctionBuilder::SetExample(const std::string &ex) {
 	example = ex;
-}
-inline void AggregateFunctionBuilder::SetTag(const std::string &key, const std::string &value) {
-	tags[key] = value;
 }
 
 inline void AggregateFunctionBuilder::CanThrowErrors() {
@@ -241,15 +235,14 @@ template <class CALLBACK>
 void FunctionBuilder::RegisterScalar(BuiltinFunctions &loader, const char *name, CALLBACK &&callback) {
 	ScalarFunctionBuilder builder(name);
 	callback(builder);
-
-	Register(loader, name, builder);
+	Register(loader, builder);
 }
 
 template <class CALLBACK>
 void FunctionBuilder::RegisterAggregate(BuiltinFunctions &loader, const char *name, CALLBACK &&callback) {
 	AggregateFunctionBuilder builder(name);
 	callback(builder);
-	Register(loader, name, builder);
+	Register(loader, builder);
 }
 
 template <class CALLBACK>

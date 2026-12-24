@@ -43,7 +43,7 @@ duckdb::PhysicalOperator& WriteRemote(duckdb::ClientContext& context,
                                       duckdb::PhysicalOperator& child);
 duckdb::PhysicalOperator& CreateRemote(
   duckdb::ClientContext& context, duckdb::PhysicalPlanGenerator& planner,
-  const ObjectPtr& server, std::shared_ptr<const duckdb::SQLStatement> create,
+  const Object& server, std::unique_ptr<const duckdb::SQLStatement> create,
   RemotePath target, duckdb::PhysicalOperator& child);
 bool SendsConflict(const RemoteRelation& relation,
                    const duckdb::OnConflictInfo& conflict);

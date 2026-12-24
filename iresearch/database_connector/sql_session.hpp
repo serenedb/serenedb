@@ -23,9 +23,9 @@
 #include <cstdint>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/database_connector/sql_dialect.hpp>
-#include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/planner/table_filter.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -35,16 +35,39 @@
 
 namespace sdb::remote {
 
-struct SqlOwn : catalog::RemoteOwn {
-  std::vector<std::string> selects;
-  std::string row_id_select;
-  bool plain = false;
+struct SqlColumn {
+  std::string name;
+  std::string select;
 };
 
+struct SqlVirtualColumn {
+  duckdb::column_t column;
+  std::string_view select;
+};
+
+struct SqlOwn : catalog::RemoteOwn {
+  std::vector<SqlColumn> columns;
+  std::span<const SqlVirtualColumn> virtual_columns;
+  std::string from;
+};
+
+struct SqlParts {
+  std::vector<std::string> conditions;
+  std::string snapshot;
+};
+
+std::string OrderText(const SqlDialect& dialect,
+                      const catalog::RemoteObject& object,
+                      std::span<const catalog::RemoteOrder> order);
+std::string LimitText(std::optional<uint64_t> limit, uint64_t offset);
+std::string_view SelectOf(const catalog::RemoteObject& object, uint32_t column);
 bool AppendColumnFilter(const SqlDialect& dialect, std::string& out,
                         const catalog::RemoteObject& object,
                         duckdb::column_t column,
-                        const duckdb::TableFilter& filter);
+                        const duckdb::Expression& filter);
+void SetQueryColumns(const SqlDialect& dialect,
+                     const catalog::RemoteObject& query,
+                     std::span<const std::string_view> casts, SqlOwn& own);
 
 class SqlCursor {
  public:
@@ -53,6 +76,17 @@ class SqlCursor {
   virtual void Start(std::string_view sql) = 0;
   virtual bool Next(duckdb::DataChunk& out) = 0;
 };
+
+struct SqlRead {
+  duckdb::ClientContext& context;
+  const catalog::RemoteObject& object;
+  std::vector<duckdb::column_t> columns;
+  const catalog::RemoteQuery* query = nullptr;
+  std::string snapshot;
+};
+
+std::vector<duckdb::LogicalType> TypesOf(const SqlRead& read);
+void SetRowCount(const SqlRead& read, uint64_t rows, duckdb::DataChunk& out);
 
 class SqlSession : public catalog::RemoteSession {
  public:
@@ -63,14 +97,12 @@ class SqlSession : public catalog::RemoteSession {
     catalog::RemoteCall& call, const catalog::RemoteObject& object,
     const catalog::ReadRequest& request) final;
 
-  virtual std::unique_ptr<SqlCursor> Open(
-    duckdb::ClientContext& context, const catalog::RemoteObject& object,
-    std::span<const duckdb::column_t> columns, bool first) = 0;
+  virtual std::unique_ptr<SqlCursor> Open(const SqlRead& read, bool first) = 0;
 
  protected:
-  virtual std::vector<std::string> Split(catalog::RemoteCall& call,
-                                         const catalog::RemoteObject& object,
-                                         uint32_t readers) = 0;
+  virtual SqlParts Split(catalog::RemoteCall& call,
+                         const catalog::RemoteObject& object,
+                         uint32_t readers) = 0;
 
   const SqlDialect& Dialect() const noexcept { return _dialect; }
 

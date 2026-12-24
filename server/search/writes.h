@@ -68,11 +68,6 @@ enum class KeyConflict : uint8_t {
   UpsertUpdate,
 };
 
-struct LogSection {
-  catalog::Oid relation = 0;
-  StoreDelta delta;
-};
-
 using StoresByOid = absl::btree_map<catalog::Oid, std::shared_ptr<Store>>;
 using LayoutsByOid = absl::btree_map<catalog::Oid, LayoutPtr>;
 
@@ -147,17 +142,22 @@ class Writes {
                      feed);
   void Relayout(const std::shared_ptr<Store>& store, LayoutPtr layout);
 
+  void Discard(const Store& store);
+
   bool Truncates(const Store& store) const;
   void RequireAlone(const Store& store);
   bool HasChanges() const;
+  bool WritesRows(const Store& store) const;
   void Prepare(duckdb::ClientContext& context);
   void AddLocked(StoresByOid& stores) const;
   bool Validate(duckdb::ClientContext& context, const LayoutsByOid& layouts);
-  std::vector<LogSection> TakeLog(duckdb::ClientContext& context);
-  void Apply(duckdb::ClientContext& context, Tick tick) noexcept;
+  std::vector<LogSection> TakeLog();
+  void Apply(duckdb::ClientContext& context, Tick tick);
   void Finish() noexcept;
 
-  Tick TakeConflict() noexcept { return std::exchange(_conflict, 0); }
+  Tick Conflict() const noexcept {
+    return _conflict.load(std::memory_order_relaxed);
+  }
   void Abort() noexcept;
 
  private:
@@ -165,17 +165,26 @@ class Writes {
     catalog::ObjectPtr table;
     const catalog::Constraint* constraint = nullptr;
   };
+  struct RemovedRowKeys {
+    std::vector<StoreWrites::RemovedKeys> keys;
+    duckdb::StringHeap heap;
+  };
 
   Tick Snapshot() const noexcept;
   catalog::WalkCounters& Walks() const noexcept;
+  void WaitFor(Tick commit) noexcept;
+  [[noreturn]] void Lose(const StoreWrites& w);
+
   StoreWrites& EnsureStoreWrites(const std::shared_ptr<Store>& store);
   StoreWrites* FindStoreWrites(const Store& store) const;
   const StoreWrites::Pin& EnsurePin(duckdb::ClientContext& context,
                                     StoreWrites& w);
   bool HasOwnWrites(const Store& store) const;
+  RemovedRowKeys RemovedKeysOf(duckdb::ClientContext& context,
+                               const StoreWrites& w, const StoreVersion& reader,
+                               const irs::DocRemoval& removal) const;
   void Pack(duckdb::ClientContext& context, StoreWrites& w);
-  void ValidateStore(duckdb::ClientContext& context, StoreWrites& w,
-                     const Layout& layout);
+  void CheckLayout(const StoreWrites& w);
 
   catalog::ObjectPtr TableOf(const StoreWrites& w) const;
   std::string ConstraintOf(const KeySpec& spec) const;
@@ -219,7 +228,7 @@ class Writes {
   mutable absl::Mutex _mutex;
   std::atomic<StoreWrites*> _listed{nullptr};
   std::atomic<bool> _statement_checks{false};
-  Tick _conflict = 0;
+  std::atomic<Tick> _conflict{0};
   irs::containers::NodeHashMap<const Store*, StoreWrites> _writes;
 };
 

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <memory>
 
 #include "iresearch/parser/parsed_expression.hpp"
@@ -48,9 +49,9 @@ struct RoutineBody {
 
 class RoutineSlot final {
  public:
-  RoutineSlot();
-  RoutineSlot(const RoutineSlot&) : RoutineSlot{} {}
-  RoutineSlot& operator=(const RoutineSlot&);
+  RoutineSlot() = default;
+  RoutineSlot(const RoutineSlot&) noexcept {}
+  RoutineSlot& operator=(const RoutineSlot& other);
   ~RoutineSlot();
 
   const RoutineBody& Of(
@@ -61,9 +62,7 @@ class RoutineSlot final {
   static RoutineSlot Deserialize(Deserializer&) { return {}; }
 
  private:
-  struct State;
-
-  std::unique_ptr<State> _state;
+  mutable std::atomic<const RoutineBody*> _body{nullptr};
 };
 
 }  // namespace duckdb

@@ -125,17 +125,15 @@ uint64_t KeyDistinct(const ScanBindData& bind,
   if (!bind.relation.OnTable()) {
     return 0;
   }
-  const auto& constraints = bind.relation.table->constraints;
-  for (const auto& key : bind.relation.config->constraint_keys) {
-    if (key.columns.size() != 1 || key.columns.front() != column) {
+  for (const auto& spec : bind.relation.layout->Committed().keys) {
+    if (!spec.key.IsSingleColumn() || spec.key.columns.front() != column) {
       continue;
     }
-    if (absl::c_none_of(constraints, [&](const auto& constraint) {
-          return constraint.oid == key.field && !constraint.IsKey();
-        })) {
+    if (spec.kind == search::KeyKind::Unique) {
       return reader.LiveDocs();
     }
-    if (const auto* terms = reader.TermRange(key.field, kConstraintKeyDict)) {
+    if (const auto* terms =
+          reader.TermRange(spec.key.field, kConstraintKeyDict)) {
       return DistinctWith(*terms, RowsOnlyDocs(reader));
     }
   }

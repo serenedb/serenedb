@@ -1,10 +1,6 @@
 #include "iresearch/spatial/util/function_builder.hpp"
 
-#include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/function_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
-
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
@@ -55,141 +51,53 @@ std::string FunctionBuilder::RemoveIndentAndTrailingWhitespace(const char *ptr) 
 	return result;
 }
 
-void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, ScalarFunctionBuilder &builder) {
-	// Register the function
-	loader.AddFunction(std::move(builder.set));
-	auto &db = loader.GetDatabaseInstance();
-
-	// Also add the parameter names. We need to access the catalog entry for this.
-	auto &catalog = Catalog::GetSystemCatalog(db);
-	auto transaction = CatalogTransaction::GetSystemTransaction(db);
-	auto &schema = catalog.GetSchema(transaction, *catalog.GetDefaultSchema());
-	auto catalog_entry = schema.GetEntry(transaction, CatalogType::SCALAR_FUNCTION_ENTRY, Identifier(name));
-	if (!catalog_entry) {
-		// This should not happen, we just registered the function
-		throw InternalException("Function with name \"%s\" not found in FunctionBuilder::AddScalar", name);
-	}
-
-	auto &func_entry = catalog_entry->Cast<FunctionEntry>();
-
-	// Insert all descriptions
-	irs::containers::ReserveMore(func_entry.descriptions, builder.descriptions.size());
-	for (auto &desc : builder.descriptions) {
-
-		// Add default description if none is set
-		if (desc.description.empty()) {
-			desc.description = builder.default_description;
+void FunctionBuilder::Register(BuiltinFunctions &loader, ScalarFunctionBuilder &builder) {
+	auto &definition = loader.AddFunction(std::move(builder.set));
+	for (auto &description : builder.descriptions) {
+		description.description = description.description.empty()
+		                              ? builder.default_description
+		                              : RemoveIndentAndTrailingWhitespace(description.description.c_str());
+		if (description.examples.empty()) {
+			description.examples.push_back(builder.default_example);
 		} else {
-			desc.description = RemoveIndentAndTrailingWhitespace(desc.description.c_str());
-		}
-
-		// Add default example if none is set
-		if (desc.examples.empty()) {
-			desc.examples.push_back(builder.default_example);
-		} else {
-			for (auto &ex : desc.examples) {
-				ex = RemoveIndentAndTrailingWhitespace(ex.c_str());
+			for (auto &example : description.examples) {
+				example = RemoveIndentAndTrailingWhitespace(example.c_str());
 			}
 		}
-
-		func_entry.descriptions.push_back(desc);
-	}
-
-	if (!builder.tags.empty()) {
-		func_entry.tags = std::move(builder.tags);
+		description.categories = {builder.category};
+		definition.descriptions.push_back(std::move(description));
 	}
 }
 
-void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, AggregateFunctionBuilder &builder) {
-	// Register the function
-	loader.AddFunction(std::move(builder.set));
-	auto &db = loader.GetDatabaseInstance();
-
-	// Also add the parameter names. We need to access the catalog entry for this.
-	auto &catalog = Catalog::GetSystemCatalog(db);
-	auto transaction = CatalogTransaction::GetSystemTransaction(db);
-	auto &schema = catalog.GetSchema(transaction, *catalog.GetDefaultSchema());
-	auto catalog_entry = schema.GetEntry(transaction, CatalogType::AGGREGATE_FUNCTION_ENTRY, Identifier(name));
-	if (!catalog_entry) {
-		// This should not happen, we just registered the function
-		throw InternalException("Function with name \"%s\" not found in FunctionBuilder::AddAggregate", name);
-	}
-
-	auto &func_entry = catalog_entry->Cast<FunctionEntry>();
-
-	// Insert all descriptions
-	FunctionDescription function_description;
-	function_description.description = RemoveIndentAndTrailingWhitespace(builder.description.c_str());
-	function_description.examples.push_back(RemoveIndentAndTrailingWhitespace(builder.example.c_str()));
-	func_entry.descriptions.push_back(std::move(function_description));
-
-	if (!builder.tags.empty()) {
-		func_entry.tags = std::move(builder.tags);
-	}
+void FunctionBuilder::Register(BuiltinFunctions &loader, AggregateFunctionBuilder &builder) {
+	loader.AddFunction(std::move(builder.set))
+	    .descriptions.push_back({
+	        .description = RemoveIndentAndTrailingWhitespace(builder.description.c_str()),
+	        .examples = {RemoveIndentAndTrailingWhitespace(builder.example.c_str())},
+	        .categories = {std::move(builder.category)},
+	    });
 }
 
 void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, MacroFunctionBuilder &builder) {
-	std::vector<FunctionDescription> descriptions;
-	std::unique_ptr<CreateMacroInfo> combined_info;
-
-	descriptions.reserve(builder.macros.size());
-	for (auto &def : builder.macros) {
-		// Build macro_definition string: "(param1, param2) AS body"
-		const auto macro_def = absl::StrCat("(", absl::StrJoin(def.parameters, ", "), ") AS ", def.body);
-
-		DefaultMacro macro = {};
-		macro.schema = DEFAULT_SCHEMA;
-		macro.name = name;
-		macro.macro_definition = macro_def.c_str();
-
-		auto info = DefaultFunctionGenerator::CreateInternalMacroInfo(macro);
-		if (!combined_info) {
-			combined_info = std::move(info);
-		} else {
-			irs::containers::ReserveMore(combined_info->macros, info->macros.size());
-			for (auto &m : info->macros) {
-				combined_info->macros.push_back(std::move(m));
-			}
-		}
-
-		FunctionDescription function_description;
-		if (def.description) {
-			function_description.description = RemoveIndentAndTrailingWhitespace(def.description);
-		}
-		if (def.example) {
-			function_description.examples.push_back(RemoveIndentAndTrailingWhitespace(def.example));
-		}
-		descriptions.push_back(std::move(function_description));
-	}
-
-	if (combined_info) {
-		combined_info->descriptions = std::move(descriptions);
-		loader.AddFunction(*combined_info);
+	const auto lower_name = absl::AsciiStrToLower(name);
+	for (const auto &macro : builder.macros) {
+		const auto added = loader.AddMacro(
+		    lower_name, absl::StrCat("(", absl::StrJoin(macro.parameters, ", "), ") AS ", macro.body));
+		added.front()->description = {
+		    .parameter_names = macro.parameters,
+		    .description = RemoveIndentAndTrailingWhitespace(macro.description),
+		    .examples = {RemoveIndentAndTrailingWhitespace(macro.example)},
+		};
 	}
 }
 
-void FunctionBuilder::AddTableFunctionDocs(BuiltinFunctions &loader, const char *name, const char *desc,
-                                           const char *example, const InsertionOrderPreservingMap<std::string> &tags) {
-
-	auto &db = loader.GetDatabaseInstance();
-	auto &catalog = Catalog::GetSystemCatalog(db);
-	auto transaction = CatalogTransaction::GetSystemTransaction(db);
-	auto &schema = catalog.GetSchema(transaction, *catalog.GetDefaultSchema());
-	auto catalog_entry = schema.GetEntry(transaction, CatalogType::TABLE_FUNCTION_ENTRY, Identifier(name));
-	if (!catalog_entry) {
-		// This should not happen, we just registered the function
-		throw InternalException("Function with name \"%s\" not found in FunctionBuilder::AddScalar", name);
-	}
-
-	auto &func_entry = catalog_entry->Cast<FunctionEntry>();
-	FunctionDescription function_description;
-	function_description.description = RemoveIndentAndTrailingWhitespace(desc);
-	function_description.examples.push_back(RemoveIndentAndTrailingWhitespace(example));
-	func_entry.descriptions.push_back(std::move(function_description));
-
-	for (const auto &tag : tags) {
-		func_entry.tags.insert(tag.first, tag.second);
-	}
+void FunctionBuilder::RegisterTable(BuiltinFunctions &loader, TableFunctionSet functions, const char *description,
+                                    const char *example) {
+	loader.AddFunction(std::move(functions))
+	    .descriptions.push_back({
+	        .description = RemoveIndentAndTrailingWhitespace(description),
+	        .examples = {RemoveIndentAndTrailingWhitespace(example)},
+	    });
 }
 
 } // namespace duckdb

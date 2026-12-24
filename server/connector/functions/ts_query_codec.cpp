@@ -21,8 +21,6 @@
 #include "connector/functions/ts_query_codec.h"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -42,6 +40,7 @@
 #include <iresearch/parser/expression/type_expression.hpp>
 #include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/parser/parser.hpp>
+#include <iresearch/pg/catalog/builtin_types.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -98,13 +97,10 @@ std::optional<std::string> RenderTSQueryCall(
   duckdb::ClientContext& context, const duckdb::BoundFunctionExpression& call);
 
 bool IsTSQueryFamilyTypeName(std::string_view name) {
-  return absl::EqualsIgnoreCase(name, kTSQueryTypeName) ||
-         absl::EqualsIgnoreCase(name, kTokenizerTypeName) ||
-         absl::EqualsIgnoreCase(name, kBoostTypeName) ||
-         absl::EqualsIgnoreCase(name, kSlopTypeName) ||
-         absl::EqualsIgnoreCase(name, kScoreTypeName) ||
-         absl::EqualsIgnoreCase(name, kMergeTypeName) ||
-         absl::EqualsIgnoreCase(name, kMinMatchTypeName);
+  return name == kTSQueryTypeName || name == kTokenizerTypeName ||
+         name == kBoostTypeName || name == kSlopTypeName ||
+         name == kScoreTypeName || name == kMergeTypeName ||
+         name == kMinMatchTypeName;
 }
 
 bool IsNumericTypeId(duckdb::LogicalTypeId id) {
@@ -132,10 +128,8 @@ bool IsWhitelistedTypeName(std::string_view name) {
 }
 
 bool IsWhitelistedCastType(const duckdb::TypeExpression& type_expr) {
-  if (!type_expr.GetSchema().empty() || !type_expr.GetCatalog().empty()) {
-    return false;
-  }
-  if (!IsWhitelistedTypeName(type_expr.GetTypeName().GetIdentifierName())) {
+  if (type_expr.GetQualifiedName().IsQualified() ||
+      !IsWhitelistedTypeName(type_expr.GetTypeName().GetIdentifierName())) {
     return false;
   }
   return absl::c_all_of(type_expr.GetChildren(), [](const auto& mod) {
@@ -156,12 +150,10 @@ bool WhitelistWalk(const duckdb::ParsedExpression& expr, size_t depth,
       const auto& func = expr.Cast<duckdb::FunctionExpression>();
       if (func.Distinct() || func.Filter() ||
           (func.OrderBy() && !func.OrderBy()->orders.empty()) ||
-          func.ExportState() || !func.GetQualifiedName().Schema().empty() ||
-          !func.GetQualifiedName().Catalog().empty()) {
+          func.ExportState() || func.GetQualifiedName().IsQualified()) {
         return false;
       }
-      auto name = func.FunctionName().GetIdentifierName();
-      absl::AsciiStrToLower(&name);
+      const auto& name = func.FunctionName().GetIdentifierName();
       const auto op = ClassifyTSQueryFunction(name);
       if (name != "list_value" && name != "-" && name != "+" &&
           op == TSQueryOp::Unknown) {
@@ -734,11 +726,8 @@ std::optional<std::string> RenderTSQueryCall(
 }  // namespace
 
 bool IsTSQueryStructType(const duckdb::LogicalType& type) {
-  if (type.id() != duckdb::LogicalTypeId::STRUCT) {
-    return false;
-  }
-  const auto alias = type.GetAlias();
-  return alias == kTSQueryTypeName || alias == kModifierTSQueryTypeName;
+  const auto oid = type.Oid();
+  return oid == irs::pg::kTsquery || oid == irs::pg::kSdbTsqueryModifier;
 }
 
 std::optional<TSQueryParts> TryGetTSQueryParts(const duckdb::Value& value) {
@@ -836,36 +825,18 @@ std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
   if (!parsed) {
     return nullptr;
   }
-  const bool begin_transaction = !context.transaction.HasActiveTransaction();
-  if (begin_transaction) {
-    try {
-      context.transaction.BeginTransaction();
-    } catch (const std::exception&) {
-      return nullptr;
-    }
-  }
   std::unique_ptr<duckdb::Expression> bound;
   try {
     auto binder = duckdb::Binder::CreateBinder(context);
-    duckdb::ConstantBinder constant_binder(*binder, context, "TSQUERY");
+    duckdb::ConstantBinder constant_binder{*binder, context, "TSQUERY"};
     bound = constant_binder.Bind(parsed);
     if (bound) {
       FoldStructuredConstants(context, bound);
     }
   } catch (const irs::SqlException&) {
-    if (begin_transaction) {
-      context.transaction.Rollback(nullptr);
-    }
     throw;
   } catch (const std::exception&) {
-    bound = nullptr;
-  }
-  if (begin_transaction) {
-    try {
-      context.transaction.Commit();
-    } catch (const std::exception&) {
-      bound = nullptr;
-    }
+    return nullptr;
   }
   if (bound && !IsTSQueryStructType(bound->GetReturnType())) {
     return nullptr;

@@ -54,27 +54,18 @@ uint64_t NextNumber() noexcept {
   return gNumber.fetch_add(1, std::memory_order_relaxed) + 1;
 }
 
-[[noreturn]] void ThrowConcurrent(std::string_view name) {
-  if (name.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
-      ERR_MSG("could not serialize access due to concurrent update"));
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
-    ERR_MSG("could not serialize access due to concurrent update of \"", name,
-            "\""));
-}
-
 bool SameHalves(const Object& a, const Object& b) {
   return a.definition == b.definition && a.header == b.header;
 }
 
-void DropPartsOfMissingColumns(Object& table) {
-  const auto& columns = table.As<TableDefinition>().columns;
-  std::erase_if(table.header.parts, [&](const Part& part) {
-    return absl::c_none_of(
-      columns, [&](const Column& column) { return column.oid == part.oid; });
+void DropMissingParts(Object& object) {
+  const auto kept = PartsOf(object);
+  const auto* table = object.If<TableDefinition>();
+  std::erase_if(object.header.parts, [&](const Part& part) {
+    return !absl::c_binary_search(kept, part.oid) &&
+           !(table && absl::c_any_of(table->columns, [&](const Column& column) {
+               return column.oid == part.oid;
+             }));
   });
 }
 
@@ -84,7 +75,7 @@ ObjectPtr Merged(const Object& started, const ObjectPtr& newest,
   const bool definition = mine->definition != started.definition;
   if ((header && newest->header != started.header) ||
       (definition && newest->definition != started.definition)) {
-    ThrowConcurrent(started.header.name);
+    ThrowConcurrentUpdate(started.header.name);
   }
   if (header && definition) {
     return mine;
@@ -99,8 +90,8 @@ ObjectPtr Merged(const Object& started, const ObjectPtr& newest,
     merged->definition = mine->definition;
     merged->running = mine->running;
   }
-  if (merged->header.kind == Kind::Table) {
-    DropPartsOfMissingColumns(*merged);
+  if (merged->header.kind != Kind::View) {
+    DropMissingParts(*merged);
   }
   return merged;
 }
@@ -125,17 +116,17 @@ bool ChangesRoles(const Object* before, const Object* after) {
 }
 
 std::shared_ptr<const RoleGraph> RolesOf(const CatalogVersion& version) {
-  std::vector<ObjectPtr> roles;
-  std::vector<ObjectPtr> memberships;
-  std::vector<ObjectPtr> databases;
+  std::vector<const Object*> roles;
+  std::vector<const Object*> memberships;
+  std::vector<const Object*> databases;
   const auto add = [&](const CatalogVersion& from) {
     from.ForEachIn(0, NameSet::Roles,
                    [&](std::string_view, const ObjectPtr& role) {
-                     roles.push_back(role);
+                     roles.push_back(role.get());
                    });
     from.ForEachIn(0, NameSet::Memberships,
                    [&](std::string_view, const ObjectPtr& membership) {
-                     memberships.push_back(membership);
+                     memberships.push_back(membership.get());
                    });
   };
   if (const auto& builtins = Builtins::Get(); builtins.Closed()) {
@@ -145,7 +136,7 @@ std::shared_ptr<const RoleGraph> RolesOf(const CatalogVersion& version) {
   version.ForEachIn(0, NameSet::Places,
                     [&](std::string_view, const ObjectPtr& place) {
                       if (place->header.kind == Kind::Database) {
-                        databases.push_back(place);
+                        databases.push_back(place.get());
                       }
                     });
   return std::make_shared<const RoleGraph>(roles, memberships, databases);
@@ -202,11 +193,20 @@ void AppendReferences(std::vector<ReferenceKey>& to, const Object& object,
 
 }  // namespace
 
+void ThrowConcurrentUpdate(std::string_view changed) {
+  constexpr std::string_view kText =
+    "could not serialize access due to concurrent update";
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+    ERR_MSG(kText, changed.empty() ? "" : " of \"", changed,
+            changed.empty() ? "" : "\""));
+}
+
 CatalogVersion::CatalogVersion()
   : _number{NextNumber()}, _roles{[] {
       static const auto kNone = std::make_shared<const RoleGraph>(
-        std::span<const ObjectPtr>{}, std::span<const ObjectPtr>{},
-        std::span<const ObjectPtr>{});
+        std::span<const Object* const>{}, std::span<const Object* const>{},
+        std::span<const Object* const>{});
       return kNone;
     }()} {}
 
@@ -289,12 +289,12 @@ std::shared_ptr<const CatalogVersion> CatalogVersion::With(
     }
     SDB_ASSERT(started);
     if (!newest) {
-      ThrowConcurrent(started->header.name);
+      ThrowConcurrentUpdate(started->header.name);
     }
     if (change.after) {
       change.after = Merged(*started, newest, std::move(change.after));
     } else if (!SameHalves(*started, *newest)) {
-      ThrowConcurrent(started->header.name);
+      ThrowConcurrentUpdate(started->header.name);
     }
   }
   return Changed(std::move(changes));
@@ -393,7 +393,7 @@ std::shared_ptr<const CatalogVersion> CatalogVersion::Changed(
     [&](ObjectName name) {
       if (next->_names.Find(name.key)) {
         const auto& object = next->Find(name.oid);
-        ThrowConcurrent(
+        ThrowConcurrentUpdate(
           object ? object->header.name
                  : next->Find(next->ObjectOfPart(name.oid))->header.name);
       }

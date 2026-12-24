@@ -24,6 +24,7 @@
 #include <iresearch/http/client.hpp>
 #include <iresearch/main/config.hpp>
 #include <span>
+#include <string_view>
 
 namespace irs::httpfs {
 
@@ -31,7 +32,7 @@ inline constexpr uint64_t kListConcurrency = 256;
 inline constexpr uint64_t kPartsInFlight = 20;
 
 http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
-                          duckdb::FileOpenerInfo& info,
+                          std::string_view path,
                           std::span<const char* const> secret_types);
 
 template<typename T>

@@ -24,6 +24,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include <concepts>
 #include <cstddef>
 #include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
@@ -37,6 +38,7 @@
 #include <iresearch/parser/query_node/merge_query_node.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/query_node/update_query_node.hpp>
+#include <iresearch/parser/reference.hpp>
 #include <iresearch/parser/statement/insert_statement.hpp>
 #include <iresearch/parser/statement/merge_into_statement.hpp>
 #include <iresearch/parser/statement/select_statement.hpp>
@@ -46,6 +48,7 @@
 #include <iresearch/parser/tableref/joinref.hpp>
 #include <iresearch/parser/tableref/pivotref.hpp>
 #include <iresearch/parser/tableref/subqueryref.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <string_view>
 #include <utility>
@@ -58,57 +61,62 @@
 namespace sdb::catalog {
 namespace {
 
+using duckdb::Identifier;
+using duckdb::SeenRelation;
 using Names = irs::containers::FlatHashSet<std::string>;
-using Outputs = std::vector<std::unique_ptr<duckdb::ParsedExpression>>;
+
+struct ColumnNow {
+  const std::string* name = nullptr;
+  Oid relation = 0;
+};
+
+struct Moved {
+  std::string place;
+  std::string schema;
+  std::string name;
+  std::vector<Identifier> now;
+};
 
 template<typename Node>
-auto* OutputsOf(Node& node) {
-  auto of = [&]<typename T>() -> decltype(&node.template Cast<T>()) {
-    return &node.template Cast<T>();
-  };
-  using List = std::conditional_t<std::is_const_v<Node>, const Outputs, Outputs>;
+auto OutputsOf(Node& node)
+  -> decltype(&node.template Cast<duckdb::SelectNode>().select_list) {
   switch (node.type) {
     using enum duckdb::QueryNodeType;
     case SELECT_NODE:
-      return static_cast<List*>(
-        &of.template operator()<duckdb::SelectNode>()->select_list);
+      return &node.template Cast<duckdb::SelectNode>().select_list;
     case INSERT_QUERY_NODE:
-      return static_cast<List*>(
-        &of.template operator()<duckdb::InsertQueryNode>()->returning_list);
+      return &node.template Cast<duckdb::InsertQueryNode>().returning_list;
     case UPDATE_QUERY_NODE:
-      return static_cast<List*>(
-        &of.template operator()<duckdb::UpdateQueryNode>()->returning_list);
+      return &node.template Cast<duckdb::UpdateQueryNode>().returning_list;
     case DELETE_QUERY_NODE:
-      return static_cast<List*>(
-        &of.template operator()<duckdb::DeleteQueryNode>()->returning_list);
+      return &node.template Cast<duckdb::DeleteQueryNode>().returning_list;
     case MERGE_QUERY_NODE:
-      return static_cast<List*>(
-        &of.template operator()<duckdb::MergeQueryNode>()->returning_list);
-    default:
-      return static_cast<List*>(nullptr);
-  }
-}
-
-const duckdb::TableRef* TargetOf(const duckdb::QueryNode& node) {
-  switch (node.type) {
-    using enum duckdb::QueryNodeType;
-    case INSERT_QUERY_NODE:
-      return node.Cast<duckdb::InsertQueryNode>().table_ref.get();
-    case UPDATE_QUERY_NODE:
-      return node.Cast<duckdb::UpdateQueryNode>().table.get();
-    case DELETE_QUERY_NODE:
-      return node.Cast<duckdb::DeleteQueryNode>().table.get();
-    case MERGE_QUERY_NODE:
-      return node.Cast<duckdb::MergeQueryNode>().target.get();
+      return &node.template Cast<duckdb::MergeQueryNode>().returning_list;
     default:
       return nullptr;
   }
 }
 
-const duckdb::SeenRelation* SeenIn(const duckdb::TableRef* relation) {
+const duckdb::BaseTableRef* AsTable(const duckdb::TableRef* relation) {
   return relation && relation->type == duckdb::TableReferenceType::BASE_TABLE
-           ? &relation->Cast<duckdb::BaseTableRef>().seen
+           ? &relation->Cast<duckdb::BaseTableRef>()
            : nullptr;
+}
+
+const duckdb::BaseTableRef* TargetOf(const duckdb::QueryNode& node) {
+  switch (node.type) {
+    using enum duckdb::QueryNodeType;
+    case INSERT_QUERY_NODE:
+      return AsTable(node.Cast<duckdb::InsertQueryNode>().table_ref.get());
+    case UPDATE_QUERY_NODE:
+      return AsTable(node.Cast<duckdb::UpdateQueryNode>().table.get());
+    case DELETE_QUERY_NODE:
+      return AsTable(node.Cast<duckdb::DeleteQueryNode>().table.get());
+    case MERGE_QUERY_NODE:
+      return AsTable(node.Cast<duckdb::MergeQueryNode>().target.get());
+    default:
+      return nullptr;
+  }
 }
 
 bool IsRowOfTrigger(std::string_view name) noexcept {
@@ -135,15 +143,31 @@ size_t EndOfName(std::string_view text) noexcept {
   return pos;
 }
 
+template<typename Columns>
+const std::string* NameIn(const Columns& columns, Oid column) {
+  const auto it = absl::c_find_if(
+    columns, [&](const auto& known) { return known.oid == column; });
+  return it == columns.end() ? nullptr : &it->name;
+}
+
 class CurrentNames final {
  public:
-  CurrentNames(const Printer& printer,
-               const duckdb::SeenRelation* outer) noexcept
-    : _printer{printer}, _view{printer.View()}, _outer{outer} {}
+  CurrentNames(const Printer& printer, const Object* holder)
+    : _printer{printer}, _view{printer.View()} {
+    if (!holder) {
+      return;
+    }
+    if (const auto* trigger = holder->If<TriggerDefinition>()) {
+      _in_trigger = true;
+      _outer = &trigger->seen;
+    } else {
+      _outer = &holder->As<IndexDefinition>().seen;
+    }
+    _around = _view.Find(holder->header.parent).get();
+  }
 
   template<typename Tree>
   void WriteInto(Tree& tree) {
-    _in_trigger = _outer && std::same_as<Tree, duckdb::QueryNode>;
     const auto expression = [&](const duckdb::ParsedExpression& node) {
       Read(node);
     };
@@ -163,44 +187,38 @@ class CurrentNames final {
   }
 
  private:
-  struct Moved {
-    const duckdb::SeenRelation* before = nullptr;
-    std::vector<duckdb::Identifier> after;
-  };
-
   void Read(const duckdb::ParsedExpression& node);
   void Read(const duckdb::TableRef& node);
   void Read(const duckdb::QueryNode& node);
+
   void Decide();
+  void Learn(const SeenRelation& seen, const Object* relation);
+  bool NeedsList(const SeenRelation& seen, const Object& relation) const;
+
   void Write(duckdb::ParsedExpression& node);
   void Write(std::unique_ptr<duckdb::TableRef>& node);
   void Write(duckdb::QueryNode& node);
-
   void Write(duckdb::ColumnRefExpression& reference);
   void Write(duckdb::ConstantExpression& constant);
   void Write(duckdb::TypeExpression& type);
-  void Write(std::vector<duckdb::Identifier>& columns,
-             const duckdb::SeenRelation* target) const;
+  void Write(std::vector<Identifier>& columns, const SeenRelation& target) const;
   void Write(std::unique_ptr<duckdb::UpdateSetInfo>& set,
-             const duckdb::SeenRelation* target) const {
+             const SeenRelation& target) const {
     if (set) {
       Write(set->columns, target);
     }
   }
 
-  const Object* HolderOf(Oid column) const noexcept {
-    return column == 0 ? nullptr : _view.FindByPart(column).get();
+  const Object* RelationOf(const duckdb::Reference& reference) const noexcept;
+  const Object* RelationOf(const duckdb::BaseTableRef& table) const noexcept {
+    return table.reference || table.seen.columns.empty()
+             ? RelationOf(table.reference)
+             : _around;
   }
-  const Object* HolderOf(const duckdb::SeenRelation& seen) const noexcept {
-    for (const auto& column : seen.columns) {
-      if (const auto* holder = HolderOf(column.column)) {
-        return holder;
-      }
-    }
-    return nullptr;
+  const std::string* NameOf(Oid column) const noexcept {
+    const auto it = _columns.find(column);
+    return it == _columns.end() ? nullptr : it->second.name;
   }
-
-  bool NeedsList(const duckdb::SeenRelation& seen) const;
   duckdb::QualifiedName NameOf(const duckdb::BaseTableRef& table) const;
   duckdb::QualifiedName NameOf(const duckdb::Reference& reference,
                                duckdb::QualifiedName written) const;
@@ -208,7 +226,8 @@ class CurrentNames final {
 
   const Printer& _printer;
   const CatalogView& _view;
-  const duckdb::SeenRelation* _outer;
+  const SeenRelation* _outer = nullptr;
+  const Object* _around = nullptr;
   bool _in_trigger = false;
   bool _has_star = false;
   bool _natural = false;
@@ -218,22 +237,39 @@ class CurrentNames final {
   Names _qualifiers;
   std::vector<std::string> _outputs;
   std::vector<const duckdb::BaseTableRef*> _tables;
-  irs::containers::FlatHashSet<const duckdb::TableRef*> _targets;
+  irs::containers::FlatHashSet<Oid> _written;
   irs::containers::FlatHashSet<Oid> _listed;
+  irs::containers::FlatHashMap<Oid, ColumnNow> _columns;
   std::vector<Moved> _moved;
 };
+
+const Object* CurrentNames::RelationOf(
+  const duckdb::Reference& reference) const noexcept {
+  if (reference.oid == 0 || reference.builtin != Kind::None ||
+      !reference.remote.empty()) {
+    return nullptr;
+  }
+  const auto* object = _view.Holding(reference.oid).get();
+  return object && object->header.kind == Kind::Index
+           ? _view.Find(object->header.parent).get()
+           : object;
+}
 
 void CurrentNames::Read(const duckdb::ParsedExpression& node) {
   switch (node.GetExpressionClass()) {
     case duckdb::ExpressionClass::COLUMN_REF: {
       const auto& reference = node.Cast<duckdb::ColumnRefExpression>();
       const auto& names = reference.ColumnNames();
-      const auto part =
-        reference.column == 0 ? names.size() - 1 : reference.column_part;
+      const bool marked = reference.column != 0;
+      if (!marked && _in_trigger && names.size() > 1 &&
+          IsRowOfTrigger(names.front())) {
+        break;
+      }
+      const auto part = marked ? reference.column_part : names.size() - 1;
       for (size_t i = 0; i != part; ++i) {
         _qualifiers.emplace(names[i]);
       }
-      if (reference.column == 0) {
+      if (!marked) {
         _loose.insert(names.begin(), names.end());
       }
       if (part == 0) {
@@ -287,7 +323,16 @@ void CurrentNames::Read(const duckdb::TableRef& node) {
 
 void CurrentNames::Read(const duckdb::QueryNode& node) {
   if (const auto* target = TargetOf(node)) {
-    _targets.insert(target);
+    if (const auto* relation = RelationOf(*target)) {
+      _written.insert(relation->header.oid);
+    }
+  }
+  if (node.type == duckdb::QueryNodeType::INSERT_QUERY_NODE) {
+    const auto& insert = node.Cast<duckdb::InsertQueryNode>();
+    if (const auto* relation = RelationOf(insert.reference)) {
+      _written.insert(relation->header.oid);
+      Learn(insert.seen, relation);
+    }
   }
   if (const auto* outputs = OutputsOf(node)) {
     for (const auto& output : *outputs) {
@@ -296,68 +341,76 @@ void CurrentNames::Read(const duckdb::QueryNode& node) {
   }
 }
 
-bool CurrentNames::NeedsList(const duckdb::SeenRelation& seen) const {
+void CurrentNames::Learn(const SeenRelation& seen, const Object* relation) {
+  if (!relation) {
+    return;
+  }
+  for (const auto& column : seen.columns) {
+    if (const auto* name = CurrentColumnName(_view, *relation, column.column)) {
+      _columns.try_emplace(column.column, name, relation->header.oid);
+    }
+  }
+}
+
+bool CurrentNames::NeedsList(const SeenRelation& seen,
+                             const Object& relation) const {
   if (seen.complete && _has_star) {
     return true;
   }
   const bool renamed = absl::c_any_of(seen.columns, [&](const auto& column) {
-    const auto* name = CurrentColumnName(_view, column.column);
+    const auto* name = NameOf(column.column);
     return name && *name != column.name &&
            (_natural || _loose.contains(column.name));
   });
   if (renamed || _has_star) {
     return renamed;
   }
-  const auto* holder = HolderOf(seen);
   const auto hides = [&](const auto& column) {
     return (_natural || _bare.contains(column.name)) &&
            absl::c_none_of(seen.columns, [&](const auto& known) {
              return known.column == column.oid;
            });
   };
-  if (!holder) {
-    return false;
-  }
-  if (const auto* table = holder->If<TableDefinition>()) {
+  if (const auto* table = relation.If<TableDefinition>()) {
     return absl::c_any_of(table->columns, hides);
   }
-  const auto* view = holder->If<ViewDefinition>();
+  const auto* view = relation.If<ViewDefinition>();
   return view && absl::c_any_of(view->columns, hides);
 }
 
 void CurrentNames::Decide() {
-  irs::containers::FlatHashSet<Oid> written;
-  for (const auto* table : _tables) {
-    if (const auto* holder = HolderOf(table->seen);
-        holder && _targets.contains(table)) {
-      written.insert(holder->header.oid);
-    }
+  if (_outer) {
+    Learn(*_outer, _around);
   }
   for (const auto* table : _tables) {
-    if (const auto* holder = HolderOf(table->seen);
-        holder && !written.contains(holder->header.oid) &&
-        NeedsList(table->seen)) {
-      _listed.insert(holder->header.oid);
+    Learn(table->seen, RelationOf(*table));
+  }
+  for (const auto* table : _tables) {
+    if (const auto* relation = RelationOf(*table);
+        relation && !_written.contains(relation->header.oid) &&
+        NeedsList(table->seen, *relation)) {
+      _listed.insert(relation->header.oid);
     }
   }
   for (const auto* table : _tables) {
     const auto& seen = table->seen;
-    if (!table->alias.empty() || seen.schema.empty()) {
+    if (!table->reference || !table->alias.empty()) {
       continue;
     }
     auto name = NameOf(*table);
-    const auto* holder = HolderOf(seen);
-    const bool listed = holder && _listed.contains(holder->header.oid);
+    const auto* relation = RelationOf(*table);
+    const bool listed = relation && _listed.contains(relation->header.oid);
+    std::vector<Identifier> now;
     if (listed || (name.name != seen.name && _qualifiers.contains(seen.name))) {
-      _moved.emplace_back(&seen,
-                          std::vector<duckdb::Identifier>{seen.name});
+      now.emplace_back(seen.name);
     } else if (name.name != seen.name || name.schema != seen.schema ||
                name.place != seen.place) {
-      _moved.emplace_back(&seen, std::vector<duckdb::Identifier>{
-                                   std::move(name.schema),
-                                   std::move(name.name),
-                                 });
+      now.push_back(std::move(name.schema));
+      now.push_back(std::move(name.name));
+    } else {
+      continue;
     }
+    _moved.emplace_back(seen.place, seen.schema, seen.name, std::move(now));
   }
 }
 
@@ -366,14 +419,14 @@ duckdb::QualifiedName CurrentNames::NameOf(
   if (reference.oid == 0 || reference.builtin != Kind::None) {
     return written;
   }
-  const auto& object = _view.FindByPart(reference.oid);
+  const auto& object = _view.Holding(reference.oid);
   if (!object) {
     return written;
   }
+  auto name = _printer.NameOf(*object, reference.oid);
   if (reference.remote.empty()) {
-    return _printer.NameOf(*object);
+    return name;
   }
-  auto name = _printer.NameOf(*object);
   name.place = std::exchange(name.name, reference.remote.back());
   if (reference.remote.size() > 1) {
     name.schema = reference.remote[reference.remote.size() - 2];
@@ -401,27 +454,24 @@ std::unique_ptr<duckdb::TableRef> CurrentNames::ListOf(
   duckdb::BaseTableRef& table) const {
   const auto& seen = table.seen;
   auto select = std::make_unique<duckdb::SelectNode>();
-  const auto add = [&](std::string_view name, std::string_view as) {
-    auto column =
-      std::make_unique<duckdb::ColumnRefExpression>(duckdb::Identifier{name});
-    if (name != as) {
-      column->SetAlias(duckdb::Identifier{as});
-    }
-    select->select_list.push_back(std::move(column));
-  };
   if (seen.complete || !_has_star) {
     for (const auto& column : seen.columns) {
-      const auto* name = CurrentColumnName(_view, column.column);
-      add(name ? *name : column.name, column.name);
+      const auto* name = NameOf(column.column);
+      auto output = std::make_unique<duckdb::ColumnRefExpression>(
+        Identifier{name ? *name : column.name});
+      if (name && *name != column.name) {
+        output->SetAlias(Identifier{column.name});
+      }
+      select->select_list.push_back(std::move(output));
     }
   } else {
     auto star = std::make_unique<duckdb::StarExpression>();
     for (const auto& column : seen.columns) {
-      if (const auto* name = CurrentColumnName(_view, column.column);
+      if (const auto* name = NameOf(column.column);
           name && *name != column.name) {
         star->RenameListMutable().try_emplace(
-          duckdb::QualifiedColumnName{duckdb::Identifier{*name}},
-          duckdb::Identifier{column.name});
+          duckdb::QualifiedColumnName{Identifier{*name}},
+          Identifier{column.name});
       }
     }
     select->select_list.push_back(std::move(star));
@@ -444,8 +494,8 @@ void CurrentNames::Write(std::unique_ptr<duckdb::TableRef>& node) {
     return;
   }
   auto& table = node->Cast<duckdb::BaseTableRef>();
-  if (const auto* holder = HolderOf(table.seen);
-      holder && _listed.contains(holder->header.oid)) {
+  if (const auto* relation = RelationOf(table);
+      relation && _listed.contains(relation->header.oid)) {
     node = ListOf(table);
     return;
   }
@@ -462,75 +512,81 @@ void CurrentNames::Write(std::unique_ptr<duckdb::TableRef>& node) {
 
 void CurrentNames::Write(duckdb::ColumnRefExpression& reference) {
   auto& names = reference.ColumnNamesMutable();
+  const bool of_row =
+    _in_trigger && names.size() > 1 && IsRowOfTrigger(names.front());
+  const bool in_index = _outer && !_in_trigger;
   auto part = names.size() - 1;
+  const std::string* now = nullptr;
   if (reference.column != 0) {
     part = reference.column_part;
-    const bool of_row =
-      _in_trigger && part == 1 && IsRowOfTrigger(names.front());
-    const auto* holder = HolderOf(reference.column);
-    const auto* name = CurrentColumnName(_view, reference.column);
-    if (name &&
-        (of_row || !holder || !_listed.contains(holder->header.oid))) {
-      names[part] = *name;
-    }
-  } else if (_outer) {
-    const bool has_front =
-      names.size() > 1 &&
-      (_in_trigger ? IsRowOfTrigger(names.front())
-                   : names.front() == _outer->name);
-    if (has_front || !_in_trigger) {
-      auto& name = names[has_front ? 1 : 0];
-      const auto column =
-        absl::c_find_if(_outer->columns, [&](const auto& known) {
-          return name == known.name;
-        });
-      const auto* now = column == _outer->columns.end()
-                          ? nullptr
-                          : CurrentColumnName(_view, column->column);
-      if (now) {
-        name = *now;
+    if (const auto known = _columns.find(reference.column);
+        known == _columns.end()) {
+      if (const auto& function = _view.Find(reference.column)) {
+        names.front() = function->header.name;
+        return;
       }
+    } else if (of_row || !_listed.contains(known->second.relation)) {
+      now = known->second.name;
     }
+  } else if (of_row || in_index) {
+    part = of_row || (names.size() > 1 && names.front() == _outer->name);
+    const auto column =
+      absl::c_find_if(_outer->columns, [&](const auto& known) {
+        return names[part] == known.name;
+      });
+    if (column != _outer->columns.end()) {
+      now = NameOf(column->column);
+    }
+  }
+  if (now) {
+    names[part] = *now;
+  }
+  const auto drop_front = [&](size_t count) {
+    names.erase(names.begin(), names.begin() + static_cast<ptrdiff_t>(count));
+  };
+  if (in_index) {
+    drop_front(part);
+    return;
   }
   if (part < 2) {
     return;
   }
-  for (const auto& [before, after] : _moved) {
-    const size_t with_place = part > 2 && names[0] == before->place;
-    if (names[with_place] == before->schema &&
-        names[with_place + 1] == before->name) {
-      const auto first = names.begin();
-      names.erase(first, first + static_cast<ptrdiff_t>(with_place) + 2);
-      names.insert(names.begin(), after.begin(), after.end());
+  for (const auto& moved : _moved) {
+    const size_t with_place = part > 2 && names[0] == moved.place;
+    if (names[with_place] == moved.schema &&
+        names[with_place + 1] == moved.name) {
+      drop_front(with_place + 2);
+      names.insert(names.begin(), moved.now.begin(), moved.now.end());
       return;
     }
   }
 }
 
 void CurrentNames::Write(duckdb::ConstantExpression& constant) {
-  if (constant.reference.oid == 0) {
+  const auto oid = constant.reference.oid;
+  if (oid == 0) {
     return;
   }
-  const auto& object = _view.FindByPart(constant.reference.oid);
+  const auto& object = _view.Holding(oid);
   if (!object) {
     return;
   }
   auto& text = constant.GetLiteralMutable().text;
   switch (object->header.kind) {
     case Kind::Database:
-    case Kind::Server:
-      if (const auto parts = duckdb::QualifiedName::SplitParts(text);
-          parts && parts->size() > 1) {
-        std::string rest;
-        for (size_t i = 1; i != parts->size(); ++i) {
-          absl::StrAppend(&rest, ".",
-                          duckdb::SQLIdentifier::ToString((*parts)[i]));
-        }
-        text = absl::StrCat(_printer.Name(*object), rest);
+    case Kind::Server: {
+      const auto parts = duckdb::QualifiedName::SplitParts(text);
+      if (!parts || parts->size() < 2) {
+        text = object->header.name;
         return;
       }
-      text = object->header.name;
+      text = _printer.Name(*object);
+      for (size_t i = 1; i != parts->size(); ++i) {
+        absl::StrAppend(&text, ".",
+                        duckdb::SQLIdentifier::ToString((*parts)[i]));
+      }
       return;
+    }
     case Kind::Role:
     case Kind::Tablespace:
     case Kind::Secret:
@@ -541,9 +597,8 @@ void CurrentNames::Write(duckdb::ConstantExpression& constant) {
                                 : _printer.Name(*object);
       return;
     default:
-      text = absl::StrCat(
-        _printer.Name(*object),
-        std::string_view{text}.substr(EndOfName(text)));
+      text = absl::StrCat(_printer.NameOf(*object, oid).ToString(),
+                          std::string_view{text}.substr(EndOfName(text)));
   }
 }
 
@@ -587,19 +642,16 @@ void CurrentNames::Write(duckdb::ParsedExpression& node) {
   }
 }
 
-void CurrentNames::Write(std::vector<duckdb::Identifier>& columns,
-                         const duckdb::SeenRelation* target) const {
-  if (!target) {
-    return;
-  }
+void CurrentNames::Write(std::vector<Identifier>& columns,
+                         const SeenRelation& target) const {
   for (auto& column : columns) {
-    const auto seen = absl::c_find_if(target->columns, [&](const auto& known) {
+    const auto seen = absl::c_find_if(target.columns, [&](const auto& known) {
       return column == known.name;
     });
-    if (seen == target->columns.end()) {
+    if (seen == target.columns.end()) {
       continue;
     }
-    if (const auto* name = CurrentColumnName(_view, seen->column)) {
+    if (const auto* name = NameOf(seen->column)) {
       column = *name;
     }
   }
@@ -611,41 +663,39 @@ void CurrentNames::Write(duckdb::QueryNode& node) {
     case INSERT_QUERY_NODE: {
       auto& insert = node.Cast<duckdb::InsertQueryNode>();
       const auto& seen = insert.seen;
+      const auto* relation = RelationOf(insert.reference);
+      const auto* table = relation ? relation->If<TableDefinition>() : nullptr;
       if (insert.columns.empty() && !insert.default_values && seen.complete &&
-          insert.column_order == duckdb::InsertColumnOrder::INSERT_BY_POSITION) {
-        const auto* holder = HolderOf(seen);
-        const auto* table = holder ? holder->If<TableDefinition>() : nullptr;
-        if (table && table->columns.size() != seen.columns.size()) {
-          for (const auto& column : seen.columns) {
-            insert.columns.emplace_back(column.name);
-          }
+          insert.column_order == duckdb::InsertColumnOrder::INSERT_BY_POSITION &&
+          table && table->columns.size() != seen.columns.size()) {
+        for (const auto& column : seen.columns) {
+          insert.columns.emplace_back(column.name);
         }
       }
       insert.qualified_name =
         NameOf(insert.reference, std::move(insert.qualified_name));
-      Write(insert.columns, &seen);
+      Write(insert.columns, seen);
       if (auto& conflict = insert.on_conflict_info) {
-        Write(conflict->indexed_columns, &seen);
-        Write(conflict->set_info, &seen);
+        Write(conflict->indexed_columns, seen);
+        Write(conflict->set_info, seen);
       }
       break;
     }
-    case UPDATE_QUERY_NODE: {
-      auto& update = node.Cast<duckdb::UpdateQueryNode>();
-      Write(update.set_info, SeenIn(update.table.get()));
+    case UPDATE_QUERY_NODE:
+      if (const auto* target = TargetOf(node)) {
+        Write(node.Cast<duckdb::UpdateQueryNode>().set_info, target->seen);
+      }
       break;
-    }
-    case MERGE_QUERY_NODE: {
-      auto& merge = node.Cast<duckdb::MergeQueryNode>();
-      const auto* seen = SeenIn(merge.target.get());
-      for (auto& [_, actions] : merge.actions) {
-        for (auto& action : actions) {
-          Write(action->update_info, seen);
-          Write(action->insert_columns, seen);
+    case MERGE_QUERY_NODE:
+      if (const auto* target = TargetOf(node)) {
+        for (auto& [_, actions] : node.Cast<duckdb::MergeQueryNode>().actions) {
+          for (auto& action : actions) {
+            Write(action->update_info, target->seen);
+            Write(action->insert_columns, target->seen);
+          }
         }
       }
       break;
-    }
     default:
       break;
   }
@@ -653,7 +703,7 @@ void CurrentNames::Write(duckdb::QueryNode& node) {
     for (auto& output : *outputs) {
       auto& before = _outputs[_next_output++];
       if (output->GetColumnName() != before) {
-        output->SetAlias(duckdb::Identifier{std::move(before)});
+        output->SetAlias(Identifier{std::move(before)});
       }
     }
   }
@@ -662,39 +712,49 @@ void CurrentNames::Write(duckdb::QueryNode& node) {
 }  // namespace
 
 const std::string* CurrentColumnName(const CatalogView& view,
-                                     Oid column) noexcept {
+                                     const Object& relation, Oid column) {
   if (column == 0) {
     return nullptr;
   }
-  const auto& holder = view.FindByPart(column);
-  if (!holder) {
+  if (const auto* table = relation.If<TableDefinition>()) {
+    return NameIn(table->columns, column);
+  }
+  const auto* definition = relation.If<ViewDefinition>();
+  if (!definition) {
     return nullptr;
   }
-  const auto in = [&](const auto& columns) -> const std::string* {
-    const auto it = absl::c_find_if(
-      columns, [&](const auto& known) { return known.oid == column; });
-    return it == columns.end() ? nullptr : &it->name;
-  };
-  if (const auto* table = holder->If<TableDefinition>()) {
-    return in(table->columns);
+  const std::string* name = nullptr;
+  if (definition->has_star) {
+    const auto look_in = [&](const duckdb::TableRef& node) {
+      const auto* table = AsTable(&node);
+      if (name || !table || table->reference.builtin != Kind::None ||
+          !table->reference.remote.empty()) {
+        return;
+      }
+      if (const auto& source = view.Holding(table->reference.oid)) {
+        name = CurrentColumnName(view, *source, column);
+      }
+    };
+    VisitTree(*definition->query,
+              TreeReader{[](const duckdb::ParsedExpression&) {}, look_in,
+                         [](const duckdb::QueryNode&) {}});
   }
-  const auto* relation = holder->If<ViewDefinition>();
-  return relation ? in(relation->columns) : nullptr;
+  return name ? name : NameIn(definition->columns, column);
 }
 
 std::unique_ptr<duckdb::ParsedExpression> WithCurrentNames(
   const Printer& printer, const duckdb::ParsedExpression& tree,
-  const duckdb::SeenRelation* outer) {
+  const Object* index) {
   auto copy = tree.Copy();
-  CurrentNames{printer, outer}.WriteInto(*copy);
+  CurrentNames{printer, index}.WriteInto(*copy);
   return copy;
 }
 
 std::unique_ptr<duckdb::QueryNode> WithCurrentNames(
   const Printer& printer, const duckdb::QueryNode& tree,
-  const duckdb::SeenRelation* outer) {
+  const Object* trigger) {
   auto copy = tree.Copy();
-  CurrentNames{printer, outer}.WriteInto(*copy);
+  CurrentNames{printer, trigger}.WriteInto(*copy);
   return copy;
 }
 

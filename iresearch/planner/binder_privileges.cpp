@@ -1,441 +1,498 @@
-#include "iresearch/planner/binder.hpp"
-
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/index_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry_retriever.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/catalog/permissions.hpp"
-#include "iresearch/catalog/privileges.hpp"
-#include "iresearch/common/extension_type_info.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/settings.hpp"
-#include "iresearch/parser/parsed_data/create_index_info.hpp"
-#include "iresearch/parser/parsed_data/create_macro_info.hpp"
-#include "iresearch/parser/parsed_data/create_sequence_info.hpp"
-#include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/parser/parsed_data/create_type_info.hpp"
-#include "iresearch/parser/parsed_data/create_view_info.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/planner/table_binding.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
+
+#include <memory>
+#include <span>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "catalog/builtin.h"
+#include "catalog/plan_uses.h"
+#include "catalog/search_path.h"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 namespace duckdb {
+namespace {
 
-const RoleAccess &Binder::CheckAs() const {
-	return acting.unchecked ? RoleAccess::System() : ActsAs();
+using sdb::catalog::AclMode;
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
+using sdb::catalog::PathEntry;
+using sdb::catalog::PrivilegeCheck;
+using sdb::catalog::RoleAccess;
+
+const Object* GrantedOn(const sdb::catalog::CatalogView& view,
+                        const sdb::catalog::Relation& relation) {
+  if (const auto* local = std::get_if<sdb::catalog::LocalRelation>(&relation)) {
+    if (local->directory) {
+      return nullptr;
+    }
+    const auto& object = *local->object;
+    return object.header.kind == Kind::Index ? &view.Get(object.header.parent)
+                                             : &object;
+  }
+  const auto* system = std::get_if<sdb::catalog::SystemRelation>(&relation);
+  return system ? system->object.get() : nullptr;
 }
 
-const RoleAccess &Binder::ActsAs() const {
-	return acting.privileges ? *acting.privileges : duckdb::Role(context);
+template<typename Matches>
+bool ReadsAny(const sdb::catalog::IndexDefinition& index,
+              const Matches& matches) {
+  return absl::c_any_of(index.keys,
+                        [&](const auto& key) { return matches(key.column); }) ||
+         absl::c_any_of(
+           index.included,
+           [&](const auto& column) { return matches(column.column); }) ||
+         absl::c_any_of(index.seen.columns, [&](const SeenColumn& column) {
+           return matches(column.column);
+         });
 }
 
-const RoleAccess &Binder::Role() const {
-	return acting.current_user ? *acting.current_user : duckdb::Role(context);
+bool IsForEverybody(const Object& function) {
+  return sdb::catalog::IsBuiltinFunction(function.header.kind) &&
+         irs::Resolve<sdb::catalog::BuiltinFunctionAxis>(
+           function.header.kind, [&]<typename D> {
+             return function.As<D>().required == RoleCapability::None;
+           });
 }
 
-optional_idx Binder::BoundRole() const {
-	auto &caller = Role();
-	return &caller != &duckdb::Role(context) && !caller.IsSystem() ? optional_idx(caller.role) : optional_idx();
+sdb::catalog::SearchPathPtr PathIn(const sdb::catalog::CatalogView& view,
+                                   const sdb::catalog::SearchPath& caller,
+                                   Oid database) {
+  const auto& name = view.Get(database).header.name;
+  auto path = std::make_shared<sdb::catalog::SearchPath>();
+  path->entries.reserve(caller.entries.size());
+  for (const auto& entry : caller.entries) {
+    if (entry.place.empty() || entry.place == name) {
+      path->entries.push_back({.schema = entry.schema, .type = entry.type});
+    }
+  }
+  return path;
 }
 
-std::shared_ptr<const std::vector<CatalogSearchEntry>> Binder::BoundSearchPath() const {
-	auto &path = entry_retriever.FunctionSearchPath();
-	if (!path) {
-		return nullptr;
-	}
-	return std::shared_ptr<const std::vector<CatalogSearchEntry>>(path, &path->GetSetPaths());
+}  // namespace
+
+const RoleAccess& Binder::CheckAs() const {
+  return scope->unchecked ? RoleAccess::System() : ActsAs();
 }
 
-const RoleAccess &Binder::FunctionBodyRole(optional_idx owner, const CatalogEntry &routine) {
-	return owner.IsValid() ? duckdb::Role(context, owner.GetIndex(), routine) : Role();
+const RoleAccess& Binder::ActsAs() const {
+  return *scope->lookup.ActsAs().privileges;
 }
 
-void Binder::BindAsFunctionBody(const RoleAccess &role) {
-	acting.lookups = &role;
-	if (ActsAs().IsSystem()) {
-		return;
-	}
-	acting.privileges = &role;
-	acting.current_user = &role;
+const RoleAccess& Binder::Role() const {
+  return *scope->lookup.ActsAs().current_user;
 }
 
-void Binder::BindUnchecked() {
-	acting.unchecked = true;
+Oid Binder::BoundRole() const { return scope->run ? scope->run->role : 0; }
+
+const RoleAccess& Binder::OwnerOf(const Object& object) {
+  if (context.uses) {
+    context.uses->NoteOwner(View(), object);
+  }
+  const auto* role =
+    View().Role(View().OwnerOf(object), View().PlaceOf(object));
+  SDB_ASSERT(role);
+  return *role;
 }
 
-void Binder::BindStoredDefinition() {
-	acting.lookups = &RoleAccess::System();
+BodyScope& Binder::NewScope(sdb::catalog::Lookup lookup) {
+  const auto& acting = lookup.ActsAs();
+  const auto& role = *acting.current_user;
+  auto run = std::make_shared<const sdb::catalog::RunScope>(
+    lookup.Scope(),
+    &role == &context.Role() || role.IsSystem() ? Oid{0} : role.role,
+    acting.security_definer);
+  auto& created = global_binder_state->scopes.emplace_back(std::move(lookup));
+  created.run = std::move(run);
+  created.directory = scope->directory;
+  created.secrets = scope->secrets;
+  created.unchecked = scope->unchecked;
+  created.restricted = scope->restricted;
+  created.trigger_body = scope->trigger_body;
+  return created;
 }
 
-void Binder::Execute(const CatalogEntry &function) {
-	if (acting.unchecked && PermissionsOf(function).owner) {
-		return;
-	}
-	Check<AclMode::Execute>(context, Role(), function).Require();
+BodyScope& Binder::ScopeAs(const RoleAccess& role) {
+  auto names = scope->lookup.Scope();
+  names.user_schema_role = role.role;
+  return NewScope({context,
+                   View(),
+                   std::move(names),
+                   {
+                     .lookups = &role,
+                     .privileges = &role,
+                     .current_user = &role,
+                     .security_definer =
+                       scope->lookup.ActsAs().security_definer,
+                   }});
 }
 
-void Binder::Execute(const MacroCatalogEntry &function, const MacroFunction &overload) {
-	if (acting.unchecked && function.OverloadPermissions(overload).owner) {
-		return;
-	}
-	const StatementNaming procedure {"procedure", {&function.name, 1}};
-	Check<AclMode::Execute>(context, Role(), function.OverloadTarget(overload))
-	    .Require(overload.is_procedure ? &procedure : nullptr);
+BodyScope& Binder::ScopeOf(const Object& function) {
+  const auto& acting = scope->lookup.ActsAs();
+  if (sdb::catalog::IsBuiltin(function.header.oid) ||
+      acting.privileges->IsSystem()) {
+    return *scope;
+  }
+  auto*& known = scope->bodies[function.header.oid];
+  if (known) {
+    return *known;
+  }
+  const auto& definition = function.As<sdb::catalog::FunctionDefinition>();
+  const auto& caller = scope->lookup.Scope();
+  const auto place = View().PlaceOf(function);
+  const bool here = place == 0 || place == caller.place;
+  const auto elsewhere = [&] {
+    return caller.path &&
+           absl::c_any_of(caller.path->entries, [](const PathEntry& entry) {
+             return !entry.place.empty();
+           });
+  };
+  if (!definition.security_definer && !definition.search_path && here &&
+      acting.privileges == acting.current_user &&
+      acting.lookups == acting.current_user && !elsewhere()) {
+    known = scope;
+    return *known;
+  }
+
+  const auto& role =
+    definition.security_definer ? OwnerOf(function) : *acting.current_user;
+  auto names = caller;
+  names.user_schema_role = role.role;
+  if (place != 0) {
+    names.place = place;
+  }
+  if (definition.search_path) {
+    names.path = std::make_shared<const sdb::catalog::SearchPath>(
+      sdb::catalog::ParseSearchPath(*definition.search_path));
+  } else if (caller.path && place != 0) {
+    names.path = PathIn(View(), *caller.path, place);
+  }
+  if (definition.security_definer) {
+    names.session_objects = false;
+  }
+  auto& created = NewScope({context,
+                            View(),
+                            std::move(names),
+                            {
+                              .lookups = &role,
+                              .privileges = &role,
+                              .current_user = &role,
+                              .security_definer = acting.security_definer ||
+                                                  definition.security_definer,
+                            }});
+  if (definition.security_definer) {
+    created.secrets = sdb::catalog::SecretsOf::InstanceOnly;
+  }
+  known = &created;
+  return created;
 }
 
-void Binder::RequireIndexCalls(TableCatalogEntry &table, const RelationChecks &checks,
-                               optional_ptr<const std::vector<PhysicalIndex>> changed) {
-	if (!checks.role) {
-		return;
-	}
-	auto &catalog = table.ParentCatalog();
-	auto transaction = catalog.GetCatalogTransaction(context);
-	auto &columns = table.GetColumns();
-	const auto changes = [&](column_t column) {
-		return absl::c_any_of(
-		    *changed, [&](PhysicalIndex index) { return columns.GetColumn(index).Logical() == LogicalIndex(column); });
-	};
-	catalog.ScanIndexes(context, table, [&](IndexCatalogEntry &index) {
-		if (changed && !absl::c_any_of(index.column_ids, changes)) {
-			return;
-		}
-		catalog.ScanSubjects(transaction, index, [&](CatalogEntry &subject) {
-			if (subject.type != CatalogType::MACRO_ENTRY && subject.type != CatalogType::TABLE_MACRO_ENTRY) {
-				return;
-			}
-			auto &function = subject.Cast<MacroCatalogEntry>();
-			for (auto &overload : function.macros) {
-				Deny(Check<AclMode::Execute>(context, *checks.role, function.OverloadTarget(*overload)), checks);
-			}
-		});
-	});
+BodyScope& Binder::ScopeOf(const Object& body, Oid place,
+                           const sdb::catalog::Acting& acting) {
+  auto names = scope->lookup.Scope();
+  if (!sdb::catalog::IsSession(body.header.oid)) {
+    auto path = std::make_shared<sdb::catalog::SearchPath>();
+    if (!sdb::catalog::IsBuiltin(body.header.oid)) {
+      const auto& schema = View().Get(View().SchemaOf(body)).header.name;
+      path->entries.push_back({.schema = schema});
+      if (schema != sdb::catalog::kPublicSchema) {
+        path->entries.push_back(
+          {.schema = std::string{sdb::catalog::kPublicSchema}});
+      }
+    }
+    names.path = std::move(path);
+    names.place = place;
+    names.session_objects = false;
+  }
+  auto& created = NewScope({context, View(), std::move(names), acting});
+  if (acting.privileges != acting.current_user &&
+      !sdb::catalog::IsSession(body.header.oid)) {
+    created.secrets = sdb::catalog::SecretsOf::InstanceOnly;
+  }
+  return created;
 }
 
-void Binder::RequirePlacement(Catalog &catalog, const CreateInfo &info, optional_ptr<const CatalogEntry> indexed) {
-	if (auto tablespace = catalog.PlacementTablespace(context, info, indexed)) {
-		Check<AclMode::Create>(context, context.security.AccessIn(CheckAs(), catalog.GetName().GetIdentifierName()),
-		                       *tablespace)
-		    .Require();
-	}
+void Binder::EnterTrigger(const Object& trigger) {
+  auto& body =
+    ScopeOf(trigger, View().PlaceOf(trigger), scope->lookup.ActsAs());
+  body.trigger_body = true;
+  cte_barrier = true;
+  Enter(body);
 }
 
-BinderScope::BinderScope(Binder &binder_p)
-    : binder(binder_p), acting(binder.acting), binds_function_body(binder.binds_function_body) {
+void Binder::EnterDirectory(
+  std::shared_ptr<const sdb::catalog::InstanceDirectory> directory) {
+  const auto& version = directory->Version();
+  const auto& view =
+    global_binder_state->views.emplace_back(version, version, version);
+  const auto& outside = scope->lookup;
+  auto& created =
+    NewScope({context, view, outside.Scope(), outside.ActsAs()});
+  created.directory = std::move(directory);
+  Enter(created);
 }
 
-BinderScope::~BinderScope() {
-	if (caller_path) {
-		binder.EntryRetriever().SwapSearchPath(*caller_path);
-	}
-	binder.acting = acting;
-	binder.binds_function_body = binds_function_body;
+PrivilegeCheck Binder::CheckRight(const RoleAccess& role, const Object& object,
+                                  AclMode use) {
+  auto check = sdb::catalog::Check(View(), role, object, use);
+  if (check && context.uses) {
+    context.uses->NoteRight(role, object, use);
+  }
+  return check;
 }
 
-void BinderScope::UseFunctionSearchPath(const std::vector<std::string> &config, const Catalog &catalog) {
-	caller_path.emplace(binder.context);
-	binder.EntryRetriever().SwapSearchPath(*caller_path);
-	binder.UseFunctionSearchPath(config, catalog, *caller_path);
+PrivilegeCheck Binder::CheckRight(const RoleAccess& role,
+                                  const Object& relation,
+                                  std::span<const Oid> columns, AclMode use) {
+  auto check = sdb::catalog::Check(View(), role, relation, columns, use);
+  if (check && context.uses) {
+    context.uses->NoteRight(role, relation, columns, use);
+  }
+  return check;
 }
 
-static bool SessionCatalog(const Catalog &catalog) {
-	return catalog.IsSystemCatalog() || catalog.IsTemporaryCatalog();
-}
-
-static bool OtherDatabase(ClientContext &context, const CatalogSearchEntry &entry, const Identifier &database) {
-	auto &catalog = entry.GetCatalog();
-	return !IsInvalidCatalog(catalog) && catalog != database && !DatabaseManager::Get(context).IsReservedName(catalog);
-}
-
-bool Binder::OwnsSearchPath(const std::vector<std::string> &config, const Catalog &catalog, optional_idx owner) {
-	const bool anchored =
-	    (owner.IsValid() || catalog.Compatibility() == SqlCompatibility::POSTGRES) && !SessionCatalog(catalog);
-	const bool other_user = owner.IsValid() && owner.GetIndex() != Role().role;
-	auto &database = catalog.GetName();
-	auto other = [&](const CatalogSearchEntry &entry) {
-		return OtherDatabase(context, entry, database);
-	};
-	return !config.empty() || (anchored && (other_user || database != entry_retriever.DefaultCatalog() ||
-	                                        absl::c_any_of(entry_retriever.GetSearchPath().GetSetPaths(), other)));
-}
-
-void Binder::UseFunctionSearchPath(const std::vector<std::string> &config, const Catalog &catalog,
-                                   const CatalogEntryRetriever &caller) {
-	const auto session = caller.DefaultCatalog();
-	const auto database = SessionCatalog(catalog) ? session : catalog.GetName();
-	std::vector<CatalogSearchEntry> paths;
-	if (config.empty()) {
-		for (auto path : caller.GetSearchPath().GetSetPaths()) {
-			if (IsInvalidCatalog(path.GetCatalog()) || path.GetCatalog() == session) {
-				path.SetCatalog(database);
-			} else if (OtherDatabase(context, path, database)) {
-				continue;
-			}
-			paths.push_back(std::move(path));
-		}
-	}
-	if (!config.empty()) {
-		paths = CatalogSearchEntry::ParseList(Settings::ConfigValue(config.front()));
-		for (auto &path : paths) {
-			if (path.GetCatalog().empty()) {
-				path.SetCatalog(database);
-			}
-		}
-	}
-	if (auto role = BoundRole(); role.IsValid()) {
-		const Identifier user(RoleName(role.GetIndex()));
-		for (auto &path : paths) {
-			if (path.GetSchema() == "$user") {
-				path.SetSchema(user);
-			}
-		}
-	}
-	entry_retriever.ReplaceSearchPath(std::move(paths), database);
-}
-
-bool Binder::BindsBodiesAsOwner(const Catalog &catalog) {
-	return catalog.Compatibility() == SqlCompatibility::POSTGRES && !catalog.IsTemporaryCatalog();
-}
-
-void Binder::BindAsTriggerBody(const TriggerCatalogEntry &trigger) {
-	acting.trigger_body = true;
-	cte_barrier = true;
-	auto &catalog = trigger.ParentCatalog();
-	SetBodySearchPath(catalog, trigger.ParentSchemaName(), BindsBodiesAsOwner(catalog));
-}
-
-BoundStatement Binder::BindTarget(TableRef &ref, TableRefUse use, AclMode target) {
-	return ref.type == TableReferenceType::BASE_TABLE ? Bind(ref.Cast<BaseTableRef>(), use, target) : Bind(ref);
+void Binder::Execute(const Object& function) {
+  if (IsForEverybody(function) ||
+      (scope->unchecked && !sdb::catalog::IsBuiltin(function.header.oid))) {
+    return;
+  }
+  CheckRight(Role(), function, AclMode::Execute).Require();
 }
 
 RelationChecks Binder::NewRelationChecks() {
-	auto &role = CheckAs();
-	if (role.is_superuser) {
-		return {};
-	}
-	return {&role, global_binder_state->relation_references++};
+  const auto& role = CheckAs();
+  if (role.IsSystem() || (role.superuser && !context.uses)) {
+    return {};
+  }
+  return {&role, global_binder_state->relation_references++};
 }
 
-RelationChecks Binder::ReadChecks(const StandardEntry &relation, RelationChecks checks) {
-	if (!checks.role || Check<AclMode::Select>(context, *checks.role, relation)) {
-		return {};
-	}
-	return checks;
+RelationChecks Binder::ReadChecks(const sdb::catalog::Relation& relation,
+                                  RelationChecks checks) {
+  if (!checks.role) {
+    return {};
+  }
+  const auto* object = GrantedOn(View(), relation);
+  if (!object || CheckRight(*checks.role, *object, AclMode::Select)) {
+    return {};
+  }
+  return checks;
 }
 
-RelationChecks Binder::ReadChecks(const StandardEntry &relation, TableRefUse use, AclMode target) {
-	if (use == TableRefUse::UTILITY_TARGET) {
-		return {};
-	}
-	const auto relation_checks = NewRelationChecks();
-	if (relation_checks.role && target != AclMode::NoRights) {
-		Deny(Check(context, *relation_checks.role, relation, target), relation_checks);
-	}
-	auto checks = ReadChecks(relation, relation_checks);
-	if (checks.role && use == TableRefUse::READ) {
-		auto check = Check<AclMode::Select>(context, *checks.role, PrivilegeTarget::Columns(relation, {}));
-		if (!check) {
-			Deny(check, checks);
-			return {};
-		}
-	}
-	return checks;
+RelationChecks Binder::ReadChecks(const sdb::catalog::Relation& relation,
+                                  TableRefUse use, AclMode target) {
+  const auto* object = GrantedOn(View(), relation);
+  if (!object) {
+    return {};
+  }
+  if (use == TableRefUse::UTILITY_TARGET) {
+    if (target != AclMode::NoRights) {
+      CheckRight(ActsAs(), *object, target).Require();
+    }
+    return {};
+  }
+  const auto written = NewRelationChecks();
+  if (!written.role) {
+    return {};
+  }
+  if (target != AclMode::NoRights) {
+    Deny(CheckRight(*written.role, *object, target), written);
+  }
+  const auto read = ReadChecks(relation, written);
+  if (read.role && use == TableRefUse::READ) {
+    const auto check =
+      sdb::catalog::Check(View(), *read.role, *object, {}, AclMode::Select);
+    if (!check) {
+      Deny(check, read);
+      return {};
+    }
+  }
+  return read;
 }
 
-void Binder::Deny(const PrivilegeCheck &check, const RelationChecks &checks) {
-	auto &state = *global_binder_state;
-	if (!check && (state.relation_check || checks.reference < state.denied_reference)) {
-		state.relation_check = check;
-		state.denied_reference = checks.reference;
-	}
+void Binder::Deny(const PrivilegeCheck& check, const RelationChecks& checks) {
+  auto& state = *global_binder_state;
+  if (!check &&
+      (state.relation_check || checks.reference < state.denied_reference)) {
+    state.relation_check = check;
+    state.denied_reference = checks.reference;
+  }
 }
 
-void Binder::CheckColumnRead(Binding &binding, const Identifier &column) {
-	column_t index;
-	if (!binding.checks.role || !binding.TryGetBindingIndex(column, index)) {
-		return;
-	}
-	auto &relation = *binding.GetStandardEntry();
-	if (index >= VIRTUAL_COLUMN_START) {
-		Deny(Check<AclMode::Select>(context, *binding.checks.role, relation), binding.checks);
-		return;
-	}
-	const LogicalIndex read(index);
-	Deny(Check<AclMode::Select>(context, *binding.checks.role, PrivilegeTarget::Columns(relation, {&read, 1})),
-	     binding.checks);
+void Binder::RequireColumns(const WriteTarget& target, AclMode use,
+                            std::span<const uint32_t> columns) {
+  if (!target.checks.role) {
+    return;
+  }
+  const auto* object = GrantedOn(View(), target.relation);
+  if (!object) {
+    return;
+  }
+  std::vector<Oid> oids;
+  oids.reserve(columns.size());
+  for (const auto column : columns) {
+    oids.push_back(target.columns[column].oid);
+  }
+  Deny(CheckRight(*target.checks.role, *object, oids, use), target.checks);
 }
 
-void Binder::AdoptPrivilegeChecks(Binder &other) {
-	auto &source = *other.global_binder_state;
-	D_ASSERT(&source != global_binder_state.get());
-	Deny(source.relation_check, {nullptr, source.denied_reference});
-	source.relation_check = PrivilegeCheck();
+void Binder::RequireIndexCalls(
+  const WriteTarget& target,
+  optional_ptr<const std::vector<PhysicalIndex>> changed) {
+  const auto* local =
+    std::get_if<sdb::catalog::LocalRelation>(&target.relation);
+  if (!target.checks.role || !local || local->directory) {
+    return;
+  }
+  const auto is_changed = [&](Oid column) {
+    return absl::c_any_of(*changed, [&](PhysicalIndex index) {
+      return target.columns[target.rows[index.index]].oid == column;
+    });
+  };
+  local->version->ForEachReference(
+    local->object->header.oid, Kind::Index,
+    [&, last = Oid{0}](const sdb::catalog::ReferenceKey& key) mutable {
+      if (std::exchange(last, key.object) == key.object) {
+        return;
+      }
+      const auto& index =
+        View().Get(key.object).As<sdb::catalog::IndexDefinition>();
+      if (changed && !ReadsAny(index, is_changed)) {
+        return;
+      }
+      for (const auto used : index.used) {
+        const auto& object = View().Find(used);
+        if (object && object->header.kind == Kind::Function) {
+          Deny(CheckRight(*target.checks.role, *object, AclMode::Execute),
+               target.checks);
+        }
+      }
+    });
+}
+
+void Binder::CheckColumnRead(const Binding& binding, column_t column,
+                             const ColumnRefExpression& written) {
+  NoteRead(binding, column, written, written.column_part);
+  if (!binding.checks.role) {
+    return;
+  }
+  const auto& relation = *GrantedOn(View(), *binding.GetRelation());
+  if (column >= VIRTUAL_COLUMN_START) {
+    Deny(CheckRight(*binding.checks.role, relation, AclMode::Select),
+         binding.checks);
+    return;
+  }
+  const auto oid = binding.SourceOf(column).column;
+  Deny(CheckRight(*binding.checks.role, relation, {&oid, 1}, AclMode::Select),
+       binding.checks);
+}
+
+void Binder::NoteRead(const Binding& binding, column_t column) {
+  auto recorder = GetRecorder();
+  if (!recorder) {
+    return;
+  }
+  if (column >= VIRTUAL_COLUMN_START) {
+    const auto& virtual_column =
+      binding.Cast<TableBinding>().virtual_columns.at(column);
+    recorder->ReadVirtual(binding.node, virtual_column.name,
+                          virtual_column.type);
+    return;
+  }
+  const auto read = [&](column_t position) {
+    if (const auto source = binding.SourceOf(position); source.node != 0) {
+      recorder->Read(source.node, source.position);
+    }
+  };
+  read(column);
+  if (binding.IsRepeated(column)) {
+    const auto name = binding.NameInTree(column);
+    for (column_t i = 0; i < column; ++i) {
+      if (binding.NameInTree(i) == name) {
+        read(i);
+      }
+    }
+  }
+}
+
+void Binder::NoteRead(const Binding& binding, column_t column,
+                      const ColumnRefExpression& written, uint32_t part) {
+  auto recorder = GetRecorder();
+  if (!recorder || written.node == 0) {
+    return;
+  }
+  NoteRead(binding, column);
+  if (binding.GetRelation() && column < VIRTUAL_COLUMN_START) {
+    recorder->Column(written.node, binding.SourceOf(column).column, part);
+  }
+}
+
+void Binder::NotePositions(const Binding& binding, idx_t count) {
+  if (!GetRecorder()) {
+    return;
+  }
+  for (idx_t i = 0; count != 0 && i < binding.GetColumnCount(); ++i) {
+    if (!binding.IsHidden(i)) {
+      NoteRead(binding, i);
+      --count;
+    }
+  }
+}
+
+void Binder::NotePositions(std::span<const ColumnSource> sources,
+                           idx_t count) {
+  auto recorder = GetRecorder();
+  if (!recorder) {
+    return;
+  }
+  for (const auto& source : sources) {
+    if (count == 0) {
+      return;
+    }
+    if (!source.key.StartsWith(kHiddenColumn)) {
+      if (source.node != 0) {
+        recorder->Read(source.node, source.position);
+      }
+      --count;
+    }
+  }
+}
+
+void Binder::NoteStar(const Binding& binding) {
+  if (auto recorder = GetRecorder()) {
+    recorder->Star(binding.node);
+  }
 }
 
 void Binder::CheckPrivileges() {
-	global_binder_state->relation_check.Require();
+  global_binder_state->relation_check.Require();
 }
 
-idx_t Binder::CreationOwner(const CreateInfo &info, const Catalog &catalog) {
-	if (info.type == CatalogType::SEQUENCE_ENTRY) {
-		auto &sequence = info.Cast<CreateSequenceInfo>();
-		if (sequence.serial) {
-			auto table = Catalog::GetEntry(
-			    NoCheck, context,
-			    EntryLookupInfo(CatalogType::TABLE_ENTRY,
-			                    QualifiedName::FromPath({sequence.owned_by.begin(), sequence.owned_by.end() - 1})),
-			    OnEntryNotFound::RETURN_NULL);
-			if (table) {
-				return table->permissions.owner;
-			}
-		}
-	}
-	auto &database = catalog.GetName().GetIdentifierName();
-	auto &owner = context.security.AccessIn(CheckAs(), database);
-	if (owner.role == DConstants::INVALID_INDEX) {
-		throw PermissionException("permission denied for database %s", database);
-	}
-	return owner.role;
-}
-
-void Binder::RequireReplacedOwner(SchemaCatalogEntry &schema, const CreateInfo &info, const Identifier &name) {
-	const bool merges_overloads =
-	    info.on_conflict == OnCreateConflict::ALTER_ON_CONFLICT &&
-	    (info.type == CatalogType::MACRO_ENTRY || info.type == CatalogType::TABLE_MACRO_ENTRY);
-	const bool replaces = info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ||
-	                      (info.on_conflict == OnCreateConflict::ALTER_ON_CONFLICT && !merges_overloads);
-	auto &role = CheckAs();
-	if (role.is_superuser || !replaces) {
-		return;
-	}
-	auto existing = schema.GetEntry(schema.catalog.GetCatalogTransaction(context), info.type, name);
-	if (!existing) {
-		return;
-	}
-	if (existing->type != CatalogType::MACRO_ENTRY && existing->type != CatalogType::TABLE_MACRO_ENTRY) {
-		Check<AclMode::Own>(context, role, *existing).Require();
-		return;
-	}
-	auto &macro = existing->Cast<MacroCatalogEntry>();
-	for (auto &overload : macro.macros) {
-		Check<AclMode::Own>(context, role, macro.OverloadTarget(*overload)).Require();
-	}
-}
-
-void Binder::RequireUserSchema(const SchemaCatalogEntry &schema, const Identifier &name) {
-	if (schema.internal) {
-		throw PermissionException::WithDetail("System catalog modifications are currently disallowed.",
-		                                      "permission denied to create \"%s.%s\"", schema.name.GetIdentifierName(),
-		                                      name.GetIdentifierName());
-	}
-}
-
-void Binder::RequireParentCreate(SchemaCatalogEntry &schema) {
-	auto parents = schema.GetParentSchemaPath(schema.ParentCatalog().GetCatalogTransaction(context));
-	if (!parents.empty()) {
-		entry_retriever.GetSchema(AclMode::Create, schema.ParentCatalog().GetName(), parents,
-		                          OnEntryNotFound::THROW_EXCEPTION);
-	}
-}
-
-void Binder::RefuseSystemTablespace(const CatalogEntry &entry) {
-	if (entry.type == CatalogType::TABLESPACE_ENTRY && entry.internal) {
-		throw NotImplementedException(
-		    irs::containers::NodeHashMap<std::string, std::string> {
-		        {"detail", "A system tablespace cannot be renamed, given to another owner or granted on."}},
-		    absl::StrCat("tablespace \"", entry.name.GetIdentifierName(), "\" is a system tablespace"));
-	}
-}
-
-void Binder::RequireIndexCreate(StandardEntry &relation, const CreateIndexInfo &info) {
-	auto &schema = relation.ParentSchema(context);
-	Check<AclMode::Create>(context, CheckAs(), schema).Require();
-	RequireReplacedOwner(schema, info, info.GetIndexName());
-	RequirePlacement(relation.catalog, info, relation);
-}
-
-void Binder::OwnDefinedOverloads(CreateInfo &info, idx_t defined) {
-	auto &macros = info.Cast<CreateMacroInfo>().macros;
-	for (idx_t i = 0; i < defined; i++) {
-		macros[i]->permissions = info.permissions;
-	}
-}
-
-void Binder::RequireTypeUsage(const LogicalType &type, Catalog &catalog) {
-	if (CheckAs().is_superuser) {
-		return;
-	}
-	if (auto extension = type.GetExtensionInfo()) {
-		auto oid = extension->properties.find(ExtensionTypeInfo::CATALOG_OID_PROPERTY);
-		if (oid != extension->properties.end()) {
-			auto entry = catalog.LookupOwner(catalog.GetCatalogTransaction(context), oid->second.GetValue<idx_t>());
-			if (entry && entry->type == CatalogType::TYPE_ENTRY) {
-				Check<AclMode::Usage>(context, CheckAs(), *entry).Require();
-			}
-			return;
-		}
-	}
-	if (!type.HasParameters()) {
-		return;
-	}
-	switch (type.id()) {
-	case LogicalTypeId::LIST:
-		return RequireTypeUsage(ListType::GetChildType(type), catalog);
-	case LogicalTypeId::ARRAY:
-		return RequireTypeUsage(ArrayType::GetChildType(type), catalog);
-	case LogicalTypeId::MAP:
-		RequireTypeUsage(MapType::KeyType(type), catalog);
-		return RequireTypeUsage(MapType::ValueType(type), catalog);
-	case LogicalTypeId::STRUCT:
-		for (auto &child : StructType::GetChildTypes(type)) {
-			RequireTypeUsage(child.second, catalog);
-		}
-		return;
-	case LogicalTypeId::UNION:
-		for (idx_t i = 0; i < UnionType::GetMemberCount(type); i++) {
-			RequireTypeUsage(UnionType::GetMemberType(type, i), catalog);
-		}
-		return;
-	default:
-		return;
-	}
-}
-
-void Binder::RequireStoredTypes(const CreateInfo &info, Catalog &catalog, idx_t defined) {
-	const auto require = [&](const LogicalType &type) {
-		RequireTypeUsage(type, catalog);
-	};
-	switch (info.type) {
-	case CatalogType::TABLE_ENTRY:
-		for (auto &column : info.Cast<CreateTableInfo>().columns.Logical()) {
-			require(column.Type());
-		}
-		return;
-	case CatalogType::VIEW_ENTRY:
-		for (auto &type : info.Cast<CreateViewInfo>().types) {
-			require(type);
-		}
-		return;
-	case CatalogType::TYPE_ENTRY:
-		if (auto &type = info.Cast<CreateTypeInfo>().type; type.id() == LogicalTypeId::STRUCT) {
-			for (auto &attribute : StructType::GetChildTypes(type)) {
-				require(attribute.second);
-			}
-		}
-		return;
-	default:
-		break;
-	}
-	auto &macros = info.Cast<CreateMacroInfo>().macros;
-	for (idx_t i = 0; i < (defined ? defined : macros.size()); i++) {
-		absl::c_for_each(macros[i]->types, require);
-		absl::c_for_each(macros[i]->return_types, require);
-	}
-}
-
-} // namespace duckdb
+}  // namespace duckdb

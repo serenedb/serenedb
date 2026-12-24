@@ -38,6 +38,10 @@ std::string PivotColumn::ToString() const {
 		absl::StrAppend(&result, " IN ", SQLIdentifier::ToString(pivot_enum));
 		return result;
 	}
+	if (subquery) {
+		absl::StrAppend(&result, " IN (", subquery->ToString(), ")");
+		return result;
+	}
 	const auto value_formatter = [](std::string *out, const Value &value) {
 		out->append(value.ToSQLString());
 	};
@@ -59,7 +63,7 @@ std::string PivotColumn::ToString() const {
 }
 
 bool PivotColumnEntry::Equals(const PivotColumnEntry &other) const {
-	if (alias != other.alias) {
+	if (alias != other.alias || !ParsedExpression::Equals(expr, other.expr)) {
 		return false;
 	}
 	if (values.size() != other.values.size()) {
@@ -91,7 +95,7 @@ bool PivotColumn::Equals(const PivotColumn &other) const {
 			return false;
 		}
 	}
-	return true;
+	return subquery ? subquery->Equals(other.subquery.get()) : !other.subquery;
 }
 
 PivotColumn PivotColumn::Copy() const {
@@ -104,6 +108,7 @@ PivotColumn PivotColumn::Copy() const {
 		result.entries.push_back(entry.Copy());
 	}
 	result.pivot_enum = pivot_enum;
+	result.subquery = subquery ? subquery->Copy() : nullptr;
 	return result;
 }
 
@@ -191,7 +196,7 @@ std::unique_ptr<TableRef> PivotRef::Copy() {
 	copy->groups = groups;
 	copy->column_name_alias = column_name_alias;
 	copy->include_nulls = include_nulls;
-	copy->alias = alias;
+	CopyProperties(*copy);
 	return std::move(copy);
 }
 

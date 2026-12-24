@@ -20,10 +20,13 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/base/thread_annotations.h>
 #include <absl/functional/function_ref.h>
+#include <absl/hash/hash.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/time/time.h>
+#include <absl/types/span.h>
 
 #include <atomic>
 #include <cstdint>
@@ -35,11 +38,13 @@
 #include <iresearch/database_connector/sql_dialect.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/secret/secret.hpp>
 #include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/parser/statement/insert_statement.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/planner/tableref/bound_at_clause.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
 #include <optional>
@@ -96,6 +101,7 @@ enum class FetchCost : uint8_t {
 };
 
 using RemotePath = std::vector<std::string>;
+using RemoteKeys = std::shared_ptr<const duckdb::KeyValueSecret>;
 
 struct SourceOption {
   std::string_view name;
@@ -104,6 +110,8 @@ struct SourceOption {
   std::string_view forced;
   bool password = false;
   bool any_owner = false;
+  bool in_secret = false;
+  bool login = false;
 };
 
 struct RemoteCall {
@@ -138,7 +146,7 @@ struct RemoteObject {
   std::optional<uint64_t> rows;
   std::string text;
   std::string comment;
-  std::shared_ptr<const RemoteOwn> own;
+  std::unique_ptr<const RemoteOwn> own;
   uint64_t number = 0;
   uint64_t version = 0;
   uint32_t row_ids_written = 0;
@@ -203,8 +211,48 @@ class RemoteSink {
 struct FileLayout;
 class Source;
 
+struct RemoteNameView {
+  NameSet set = NameSet::Relations;
+  std::span<const std::string> path;
+  std::string_view at;
+};
+
+struct RemoteName {
+  explicit RemoteName(const RemoteNameView& name)
+    : set{name.set}, path{name.path.begin(), name.path.end()}, at{name.at} {}
+
+  operator RemoteNameView() const noexcept { return {set, path, at}; }
+
+  NameSet set;
+  RemotePath path;
+  std::string at;
+};
+
+struct RemoteNameHash {
+  using is_transparent = void;
+
+  size_t operator()(const RemoteNameView& name) const noexcept {
+    return absl::HashOf(name.set, name.at, absl::MakeConstSpan(name.path));
+  }
+};
+
+struct RemoteNameEqual {
+  using is_transparent = void;
+
+  bool operator()(const RemoteNameView& left,
+                  const RemoteNameView& right) const noexcept {
+    return left.set == right.set && left.at == right.at &&
+           absl::c_equal(left.path, right.path);
+  }
+};
+
+template<typename T>
+using RemoteNames =
+  irs::containers::NodeHashMap<RemoteName, T, RemoteNameHash, RemoteNameEqual>;
+
 struct Described {
   std::shared_ptr<const RemoteObject> object;
+  std::unique_ptr<const Object> as_object;
   bool asked = false;
 };
 
@@ -214,13 +262,19 @@ struct AsOf {
 };
 
 struct RemoteState {
-  ObjectPtr server;
+  bool Unchanged() const ABSL_LOCKS_EXCLUDED(mutex);
+
+  const Object* server = nullptr;
+  ObjectPtr unnamed;
   std::shared_ptr<Source> source;
   std::optional<AsOf> as_of;
-  irs::containers::FlatHashMap<std::string, Described> seen;
-  std::vector<RemotePath> changed;
   CommitKind commit = CommitKind::None;
   bool read_only = false;
+  mutable absl::Mutex mutex;
+  RemoteNames<Described> seen ABSL_GUARDED_BY(mutex);
+  std::vector<RemoteNames<Described>::node_type> replaced
+    ABSL_GUARDED_BY(mutex);
+  std::vector<RemotePath> changed ABSL_GUARDED_BY(mutex);
 };
 
 class RemoteSession {
@@ -229,12 +283,12 @@ class RemoteSession {
 
   virtual void List(RemoteCall& call, const RemotePath& parent,
                     absl::FunctionRef<void(RemoteObject)> found) = 0;
-  virtual std::shared_ptr<RemoteObject> Describe(
+  virtual std::optional<RemoteObject> Describe(
     RemoteCall& call, NameSet set, const RemotePath& path,
     const duckdb::BoundAtClause* at) = 0;
-  virtual std::shared_ptr<RemoteObject> Planned(
-    RemoteCall& call, const duckdb::SQLStatement& create,
-    const RemotePath& target);
+  virtual RemoteObject Planned(RemoteCall& call,
+                               const duckdb::SQLStatement& create,
+                               const RemotePath& target);
   virtual bool Unchanged(RemoteCall& call, const RemoteObject& object);
 
   virtual std::vector<std::unique_ptr<RemoteRows>> Read(
@@ -245,7 +299,8 @@ class RemoteSession {
     std::unique_ptr<duckdb::FunctionData>& bind_data);
   virtual std::unique_ptr<RemoteRows> Fetch(RemoteCall& call,
                                             const RemoteObject& object,
-                                            duckdb::DataChunk& row_ids,
+                                            std::span<const uint32_t> key,
+                                            duckdb::DataChunk& values,
                                             std::span<const uint32_t> columns);
   virtual FetchCost Fetches(RemoteCall& call, const RemoteObject& object);
   virtual std::unique_ptr<FileLayout> Layout(RemoteCall& call,
@@ -256,12 +311,15 @@ class RemoteSession {
                                             const WriteRequest& request);
   virtual void Change(RemoteCall& call, const duckdb::SQLStatement& statement,
                       const RemotePath& target);
-  virtual std::shared_ptr<RemoteObject> DescribeQuery(RemoteCall& call,
-                                                      const std::string& text,
-                                                      bool in_transaction);
+  virtual RemoteObject DescribeQuery(RemoteCall& call, std::string_view text,
+                                     bool in_transaction);
 
-  virtual CommitResult Commit(RemoteCall& call) = 0;
-  virtual void Rollback() noexcept = 0;
+  virtual RemoteKeys KeysFor(std::string_view type, std::string_view path);
+  virtual RemoteKeys RenewKeys(RemoteCall& call,
+                               const duckdb::KeyValueSecret& seen);
+
+  virtual CommitResult Commit(RemoteCall&) { return CommitResult::Done; }
+  virtual void Rollback() noexcept {}
 
   RemoteState& State() noexcept { return _state; }
   const RemoteState& State() const noexcept { return _state; }
@@ -273,14 +331,15 @@ class RemoteSession {
 class Descriptions final {
  public:
   AsOf Now() ABSL_LOCKS_EXCLUDED(_mutex);
-  Described Get(RemoteCall& call, RemoteSession& session, NameSet set,
-                const RemotePath& path, const duckdb::BoundAtClause* at,
+  Described Get(RemoteCall& call, RemoteSession& session,
+                const RemoteNameView& name, const duckdb::BoundAtClause* at,
                 absl::Duration max_staleness) ABSL_LOCKS_EXCLUDED(_mutex);
-  void Put(NameSet set, const AsOf& as_of, std::shared_ptr<RemoteObject> object)
+  std::shared_ptr<const RemoteObject> Put(NameSet set, const AsOf& as_of,
+                                          RemoteObject object)
     ABSL_LOCKS_EXCLUDED(_mutex);
   std::shared_ptr<const RemoteObject> GetQuery(RemoteCall& call,
                                                RemoteSession& session,
-                                               const std::string& text,
+                                               std::string_view text,
                                                bool in_transaction,
                                                absl::Duration max_staleness)
     ABSL_LOCKS_EXCLUDED(_mutex);
@@ -291,15 +350,32 @@ class Descriptions final {
 
  private:
   struct Entry {
-    Entry(NameSet set, RemotePath path, const duckdb::BoundAtClause* at);
+    Entry(const RemoteNameView& name, const duckdb::BoundAtClause* at);
 
-    const NameSet set;
-    const RemotePath path;
+    const RemoteName name;
     const std::unique_ptr<const duckdb::BoundAtClause> at;
     std::atomic<bool> asking{false};
     std::shared_ptr<const RemoteObject> object;
     AsOf answer{.time = absl::InfinitePast()};
     AsOf question{.time = absl::InfinitePast()};
+  };
+  using EntryPtr = std::shared_ptr<Entry>;
+
+  struct ByName {
+    using is_transparent = void;
+
+    static const RemoteNameView& Of(const RemoteNameView& name) noexcept {
+      return name;
+    }
+    static RemoteNameView Of(const EntryPtr& entry) noexcept {
+      return entry->name;
+    }
+    size_t operator()(const auto& named) const noexcept {
+      return RemoteNameHash{}(Of(named));
+    }
+    bool operator()(const auto& left, const auto& right) const noexcept {
+      return RemoteNameEqual{}(Of(left), Of(right));
+    }
   };
 
   struct Query {
@@ -308,16 +384,17 @@ class Descriptions final {
   };
 
   AsOf Next() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  std::shared_ptr<const RemoteObject> Keep(std::string_view key,
-                                           const std::shared_ptr<Entry>& entry,
-                                           const AsOf& as_of,
-                                           std::shared_ptr<RemoteObject> object)
+  const EntryPtr& EntryFor(const RemoteNameView& name,
+                           const duckdb::BoundAtClause* at)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  std::shared_ptr<const RemoteObject> Keep(Entry& entry, const AsOf& as_of,
+                                           std::optional<RemoteObject> object)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   absl::Mutex _mutex;
-  irs::containers::NodeHashMap<std::string, std::shared_ptr<Entry>> _entries
+  irs::containers::FlatHashSet<EntryPtr, ByName, ByName> _entries
     ABSL_GUARDED_BY(_mutex);
-  irs::containers::FlatHashMap<uint64_t, std::shared_ptr<Entry>> _numbers
+  irs::containers::FlatHashMap<uint64_t, Entry*> _numbers
     ABSL_GUARDED_BY(_mutex);
   irs::containers::FlatHashMap<std::string, Query> _queries
     ABSL_GUARDED_BY(_mutex);
@@ -330,18 +407,16 @@ class Source {
   Source() noexcept;
   virtual ~Source() = default;
 
-  virtual CommitKind Connect(RemoteCall& call) = 0;
+  virtual void Connect(RemoteCall& call) = 0;
   virtual std::unique_ptr<RemoteSession> Begin(RemoteCall& call,
                                                bool read_only) = 0;
 
-  CommitKind Connected(RemoteCall& call);
   Descriptions& Known() noexcept { return _known; }
   uint32_t Number() const noexcept { return _number; }
 
  private:
   Descriptions _known;
   const uint32_t _number;
-  std::atomic<uint8_t> _commit;
 };
 
 struct SourceKind {
@@ -351,13 +426,15 @@ struct SourceKind {
   std::optional<RemotePath> (*default_namespace)(const Options& options);
   Options (*parse)(std::string_view attached);
   std::shared_ptr<Source> (*make)(const Options& settings, bool restricted);
+  void (*complete)(RemoteCall& call, const duckdb::KeyValueSecret* secret,
+                   Options& settings) = nullptr;
   const remote::SqlDialect* dialect = nullptr;
   absl::Duration max_staleness = absl::InfiniteDuration();
+  CommitKind commit = CommitKind::None;
   bool time_travel = false;
   bool reads_files = false;
   bool fills_defaults = false;
   bool update_needs_whole_row = false;
-  bool merge_matches_twice = false;
   bool writes_in_ctes = false;
   bool parallel_deletes = false;
   bool on_conflict = false;
@@ -397,6 +474,9 @@ class RunningServer final : public Running {
   std::shared_ptr<const Definition> _loaded_from ABSL_GUARDED_BY(_mutex);
 };
 
+const SourceKind* FindSourceKind(std::string_view name);
+const SourceOption* FindSourceOption(const SourceKind& kind,
+                                     std::string_view name);
 const SourceKind& SourceKindOf(const Object& server);
 std::optional<RemotePath> DefaultNamespaceOf(const Object& server);
 
@@ -413,34 +493,50 @@ void CheckServer(const Object& server, const RoleAccess& owner);
 void ConnectServer(duckdb::ClientContext& context, const Object& server);
 
 std::unique_ptr<RemoteSession> BeginRemote(duckdb::ClientContext& context,
-                                           const ObjectPtr& server,
+                                           const Object& server,
                                            bool read_only);
 void CommitRemote(duckdb::ClientContext& context, RemoteSession& session);
 void RollbackRemote(RemoteSession& session) noexcept;
-void ChangeRemote(duckdb::ClientContext& context, const ObjectPtr& server,
+void ChangeRemote(duckdb::ClientContext& context, const Object& server,
                   const duckdb::SQLStatement& statement,
                   const RemotePath& target);
 void RemoteChanged(RemoteSession& session, const RemotePath& path);
+void RequireWritable(const RemoteSession& session);
 
 RemoteCall CallOf(duckdb::ClientContext& context, const Object& server);
-std::shared_ptr<const RemoteObject> DescribeRemote(
-  duckdb::ClientContext& context, const ObjectPtr& server,
-  const RemotePath& path, const duckdb::BoundAtClause* at,
-  NameSet set = NameSet::Relations, bool fresh = false);
+const std::shared_ptr<const RemoteObject>& DescribeRemote(
+  duckdb::ClientContext& context, const Object& server, const RemotePath& path,
+  const duckdb::BoundAtClause* at, NameSet set = NameSet::Relations,
+  bool fresh = false);
+const Object* FindRemoteObject(duckdb::ClientContext& context,
+                               const Object& server, const RemotePath& path,
+                               NameSet set);
 std::shared_ptr<const RemoteObject> DescribeRemoteQuery(
-  duckdb::ClientContext& context, const ObjectPtr& server,
-  const std::string& text, bool in_transaction);
-void ListRemote(duckdb::ClientContext& context, const ObjectPtr& server,
+  duckdb::ClientContext& context, const Object& server, std::string_view text,
+  bool in_transaction);
+void ListRemote(duckdb::ClientContext& context, const Object& server,
                 const RemotePath& parent,
                 absl::FunctionRef<void(RemoteObject)> found);
-bool HoldsRemote(duckdb::ClientContext& context, const ObjectPtr& server,
+bool HoldsRemote(duckdb::ClientContext& context, const Object& server,
                  uint64_t number);
-bool AskRemoteAgain(duckdb::ClientContext& context, const ObjectPtr& server);
+bool AskRemoteAgain(RemoteSession& session);
+
+struct FoundKeys {
+  Oid server = 0;
+  RemoteKeys keys;
+};
+
+FoundKeys FindRemoteKeys(duckdb::ClientContext& context, std::string_view type,
+                         std::string_view path);
+RemoteKeys RenewRemoteKeys(duckdb::ClientContext& context, Oid server,
+                           const duckdb::KeyValueSecret& seen);
 
 [[noreturn]] void ThrowCannotConnect(const Object& server,
                                      std::string_view reason);
 [[noreturn]] void ThrowConnectionLost(const Object& server,
                                       std::string_view reason);
+[[noreturn]] void ThrowNotConfirmed(const Object& server,
+                                    std::string_view what);
 [[noreturn]] void ThrowRemoteCannot(const Object& server,
                                     std::string_view what);
 

@@ -1,0 +1,746 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "catalog/start.h"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <iresearch/common/enums/role_capability.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/path.hpp>
+#include <iresearch/common/query_context.hpp>
+#include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/temporary_file_manager.hpp>
+#include <iresearch/store/storage.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/log.hpp>
+#include <iresearch/utils/parallel_for.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/static_strings.hpp>
+#include <memory>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "backup/pg_control.h"
+#include "backup/restore.h"
+#include "catalog/definition.h"
+#include "catalog/log.h"
+#include "catalog/names.h"
+#include "catalog/pins.h"
+#include "catalog/record.h"
+#include "catalog/running.h"
+#include "catalog/search_path.h"
+#include "catalog/transactions.h"
+#include "network/credentials.h"
+#include "search/recovery.h"
+#include "search/store.h"
+
+namespace sdb::catalog {
+namespace {
+
+std::optional<UniqueId> ReadServerOwner(duckdb::FileSystem& fs,
+                                        const ServerDirectory& layout) {
+  const auto path = fs.JoinPath(layout.directory, kOwnerFile);
+  const auto content =
+    irs::TryReadWhole<std::string>(duckdb::QueryContext{}, fs, path);
+  if (!content) {
+    return std::nullopt;
+  }
+  auto owner = UniqueId::FromBytes(*content);
+  if (!owner) {
+    SDB_FATAL(STARTUP, "'", path,
+              "' is damaged: it must hold the last 16 bytes of the ",
+              kOwnerFile, " file of a WAL directory, the id of that directory");
+  }
+  return owner;
+}
+
+void TakeServerOwner(duckdb::FileSystem& fs, const ServerDirectory& layout,
+                     const UniqueId& wal_id, bool replace) {
+  const auto path = fs.JoinPath(layout.directory, kOwnerFile);
+  auto bytes = wal_id.Bytes();
+  try {
+    if (replace) {
+      irs::WriteWhole(fs, path, bytes, true);
+    } else {
+      irs::CreateWhole(fs, path, [&](duckdb::FileHandle& file) {
+        file.Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 0);
+      });
+    }
+  } catch (const std::exception& e) {
+    SDB_FATAL(STARTUP, "could not take the server directory '",
+              layout.directory, "' for the WAL directory ", wal_id.Hex(), ": ",
+              duckdb::ErrorData{e}.RawMessage());
+  }
+}
+
+struct WalOwner {
+  UniqueId server;
+  UniqueId wal;
+
+  bool operator==(const WalOwner&) const = default;
+};
+
+std::optional<WalOwner> ReadWalOwner(const LockedOwner& owner) {
+  const std::string_view content{owner.content};
+  if (content.empty()) {
+    return std::nullopt;
+  }
+  const auto server = UniqueId::FromBytes(content.substr(0, UniqueId::kBytes));
+  if (server && (content.size() == UniqueId::kBytes ||
+                 content.size() == kLocationOwnerBytes)) {
+    SDB_FATAL(STARTUP, "'", owner.path,
+              "' names a server and no WAL directory, as the ", kOwnerFile,
+              " of a tablespace location or a temporary directory does: "
+              "give --wal_directory a directory of its own");
+  }
+  const auto wal = content.size() == 2 * UniqueId::kBytes
+                     ? UniqueId::FromBytes(content.substr(UniqueId::kBytes))
+                     : std::nullopt;
+  if (!server || !wal) {
+    SDB_FATAL(STARTUP, "'", owner.path, "' is damaged");
+  }
+  return WalOwner{.server = *server, .wal = *wal};
+}
+
+[[noreturn]] void RefuseWal(const WalOwner& owner,
+                            const ServerDirectory& layout,
+                            std::string_view held) {
+  SDB_FATAL(STARTUP, "the WAL directory '", layout.wal,
+            "' belongs to the server ", owner.server.Hex(), ", and '",
+            layout.directory, "' holds ", held);
+}
+
+void ClaimTemp(LockedOwner& owner, const ServerDirectory& layout,
+               const UniqueId& server_id) {
+  if (owner.content.size() == kLocationOwnerBytes) {
+    SDB_FATAL(STARTUP, "the tablespace location '", layout.temp,
+              "' is also the temporary directory of this server: give "
+              "--wal_directory and --temp_directory directories of their own");
+  }
+  const auto self = server_id.Bytes();
+  const bool own = owner.content == self;
+  if (!own && !owner.content.empty()) {
+    SDB_INFO(STARTUP,
+             "removing what another server left in the temporary "
+             "directory '",
+             layout.temp, "'");
+  }
+  duckdb::TemporaryDirectoryHandle::RemoveLeftovers(layout.temp, own);
+  if (!own) {
+    WriteOwner(owner, self);
+  }
+}
+
+enum class WalStart : uint8_t {
+  Continue,
+  Empty,
+  AtSnapshot,
+};
+
+enum class OwnerStart : uint8_t {
+  Kept,
+  Taken,
+  Replaced,
+};
+
+struct OpenedServer {
+  std::optional<backup::BackupCopy> restore;
+  Log::Identity identity;
+  UniqueId wal_id;
+  WalStart wal = WalStart::Continue;
+  OwnerStart owner = OwnerStart::Kept;
+};
+
+void RequireNothingPast(duckdb::FileSystem& fs, const CatalogStart& start,
+                        const Log::Head& stored, const std::string& wal_id) {
+  const auto& layout = start.directory;
+  const auto owner_path = fs.JoinPath(layout.directory, kOwnerFile);
+  if (!stored.clean) {
+    SDB_FATAL(STARTUP, "the server directory '", layout.directory, "' has no ",
+              kOwnerFile,
+              ", and its snapshot needs the WAL directory that wrote it: "
+              "write the last 16 bytes of the ",
+              kOwnerFile, " file of that WAL directory to '", owner_path,
+              "' and start the server with that WAL directory");
+  }
+  if (wal_id == start.abandon_wal) {
+    SDB_WARN(STARTUP, "starting '", layout.directory,
+             "' from its snapshot: the WAL directory ", wal_id,
+             " is cleared, with any commits it holds past the snapshot");
+    return;
+  }
+  bool past = false;
+  try {
+    past = Log::HoldsPast(fs, layout.wal, stored, &ChangesNothing);
+  } catch (const std::exception& e) {
+    SDB_FATAL(STARTUP, "the server directory '", layout.directory, "' has no ",
+              kOwnerFile, ", and its WAL directory '", layout.wal,
+              "' can't be read: ", duckdb::ErrorData{e}.RawMessage(),
+              "; to drop what it holds, start with --abandon_wal=", wal_id);
+  }
+  if (past) {
+    SDB_FATAL(STARTUP, "the server directory '", layout.directory, "' has no ",
+              kOwnerFile, ", and the WAL directory '", layout.wal,
+              "' holds commits past its snapshot: when they are this "
+              "server's, write the last 16 bytes of '",
+              fs.JoinPath(layout.wal, kOwnerFile), "' to '", owner_path,
+              "' and start again; to drop them, start with --abandon_wal=",
+              wal_id);
+  }
+}
+
+void RequireAbandoned(const CatalogStart& start, const std::string& owner) {
+  const auto& directory = start.directory.directory;
+  if (owner != start.abandon_wal) {
+    SDB_FATAL(STARTUP, "the server directory '", directory,
+              "' belongs to the WAL directory ", owner,
+              ", which may hold commits its snapshot does not have: "
+              "start the server with that WAL directory, or, when it is "
+              "lost, start with --abandon_wal=",
+              owner, " and lose those commits");
+  }
+  SDB_WARN(STARTUP, "starting '", directory,
+           "' from its snapshot without the WAL directory ", owner,
+           ": the commits only that WAL holds are lost");
+}
+
+std::string FirstPassword() {
+  const char* password = std::getenv("POSTGRES_PASSWORD");
+  if (!password || !*password) {
+    return {};
+  }
+  if (network::IsScramVerifier(password) || network::IsMd5Verifier(password)) {
+    return password;
+  }
+  auto verifier = network::BuildScramVerifierString(password);
+  if (!verifier) {
+    SDB_FATAL(STARTUP, "could not hash the password of POSTGRES_PASSWORD");
+  }
+  SDB_INFO(STARTUP, "initial password set for role '",
+           irs::StaticStrings::kDefaultUser, "' from POSTGRES_PASSWORD");
+  return *std::move(verifier);
+}
+
+void MakeFirstObjects(LogContents& contents, bool default_database) {
+  contents.oids = kFirstStoredOid;
+  const auto add = [&](std::shared_ptr<Object> object) {
+    const auto oid = object->header.oid;
+    contents.objects.emplace(oid, std::move(object));
+  };
+  auto role = std::make_shared<RoleDefinition>();
+  role->options = RoleOption::Superuser | RoleOption::Inherit |
+                  RoleOption::CreateRole | RoleOption::CreateDb |
+                  RoleOption::Login | RoleOption::Replication |
+                  RoleOption::BypassRls;
+  role->password = FirstPassword();
+  add(std::make_shared<Object>(
+    Header{.oid = kBootstrapRole,
+           .kind = Kind::Role,
+           .name = std::string{irs::StaticStrings::kDefaultUser}},
+    std::move(role)));
+  if (!default_database) {
+    return;
+  }
+  const auto database = static_cast<Oid>(contents.oids++);
+  add(std::make_shared<Object>(
+    Header{.oid = database,
+           .owner = kBootstrapRole,
+           .kind = Kind::Database,
+           .name = std::string{irs::StaticStrings::kDefaultDatabase}},
+    std::make_shared<DatabaseDefinition>()));
+  add(std::make_shared<Object>(*MakePublicSchema(
+    static_cast<Oid>(contents.oids++), database,
+    static_cast<Oid>(
+      duckdb::PredefinedRoleOid(duckdb::RoleCapability::DatabaseOwner)))));
+}
+
+Log::Identity CreateServer(duckdb::FileSystem& fs, const CatalogStart& start) {
+  const auto& layout = start.directory;
+  if (start.require_existing) {
+    SDB_FATAL(STARTUP, "'", layout.directory,
+              "' holds no server, and --require_existing refuses to "
+              "create one");
+  }
+  if (HoldsFiles(fs, layout.StoreDir())) {
+    SDB_FATAL(STARTUP, "'", layout.directory,
+              "' holds segments but no snapshot: refusing to start an "
+              "empty server over them");
+  }
+  const Log::Identity identity{.server_id = UniqueId::New(),
+                               .mock_nonce = backup::NewMockNonce()};
+  LogContents contents;
+  MakeFirstObjects(contents, start.default_database);
+  fs.CreateDirectoryExtended(layout.StoreDir(),
+                             {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
+                              .sync = true,
+                              .owner_only = true});
+  if (!layout.Remote()) {
+    fs.TryRemoveFile(fs.JoinPath(layout.directory, backup::kPgControlFile));
+  }
+  Log::Create(fs, layout.wal, layout.SnapshotPath(), identity, contents.oids,
+              CatalogRecords(*VersionOf(contents), 0, {}));
+  SDB_IF_FAILURE("crash_after_first_snapshot") { SDB_IMMEDIATE_ABORT(); }
+  return identity;
+}
+
+UniqueId IdOfCopy(const UniqueId& server) {
+  constexpr auto kKept = sizeof(server.High());
+  auto bytes = server.Bytes();
+  bytes.replace(kKept, std::string::npos, UniqueId::New().Bytes(), kKept,
+                std::string::npos);
+  return *UniqueId::FromBytes(bytes);
+}
+
+OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
+  const auto& layout = start.directory;
+  const bool remote = layout.Remote();
+  OpenedServer opened{.restore = backup::FindRestore(layout)};
+  const auto& restore = opened.restore;
+  const auto stored = restore
+                        ? std::optional{Log::Head{.identity = restore->identity}}
+                        : Log::ReadHead(fs, layout.SnapshotPath());
+  const auto claimed = ReadWalOwner(*start.wal_owner);
+  if (claimed && !stored) {
+    RefuseWal(*claimed, layout, "no server");
+  }
+  if (claimed) {
+    const auto& server = stored->identity.server_id;
+    if (restore ? claimed->server.High() != server.High()
+                : claimed->server != server) {
+      RefuseWal(*claimed, layout,
+                absl::StrCat(restore ? "a backup of the server " : "the server ",
+                             server.Hex()));
+    }
+  }
+  opened.wal_id = claimed && !restore ? claimed->wal : UniqueId::New();
+  if (remote) {
+    const auto owner = ReadServerOwner(fs, layout);
+    if (!owner) {
+      if (stored && !restore) {
+        RequireNothingPast(fs, start, *stored, opened.wal_id.Hex());
+        opened.wal = WalStart::Empty;
+      }
+      opened.owner = OwnerStart::Taken;
+    } else if (*owner != opened.wal_id) {
+      if (!restore) {
+        RequireAbandoned(start, owner->Hex());
+        opened.wal = WalStart::AtSnapshot;
+      }
+      opened.owner = OwnerStart::Replaced;
+    }
+  }
+  if (restore) {
+    opened.identity = {.server_id = IdOfCopy(restore->identity.server_id),
+                       .mock_nonce = restore->identity.mock_nonce};
+    backup::Restore(layout, *restore, opened.identity);
+  } else if (stored) {
+    opened.identity = stored->identity;
+  } else {
+    opened.identity = CreateServer(fs, start);
+    opened.wal = WalStart::Continue;
+  }
+  const auto& server = opened.identity.server_id;
+  if (claimed != WalOwner{.server = server, .wal = opened.wal_id}) {
+    WriteOwner(*start.wal_owner,
+               absl::StrCat(server.Bytes(), opened.wal_id.Bytes()));
+  }
+  if (start.temp_owner) {
+    ClaimTemp(*start.temp_owner, layout, server);
+  }
+  backup::PositionSource::Instance().Adopt(
+    remote ? std::string{} : layout.directory, server,
+    opened.identity.mock_nonce);
+  return opened;
+}
+
+void DisableSubscriptions(Log& log, LogContents& contents) {
+  std::vector<ProgressState> disabled;
+  for (const auto& [oid, object] : contents.objects) {
+    if (object->header.kind != Kind::Subscription) {
+      continue;
+    }
+    auto& value = contents.progress[oid];
+    if (!value.enabled) {
+      continue;
+    }
+    disabled.push_back(
+      {.object = oid,
+       .change = {.enabled = ProgressSwap<bool>{.value = false}}});
+    value = Apply(value, disabled.back().change);
+    SDB_WARN(REPLICATION, "subscription \"", object->header.name,
+             "\" in database \"",
+             contents.objects.at(object->header.parent)->header.name,
+             "\" was disabled because the server was restored from a backup; "
+             "check its replication slot, then ALTER SUBSCRIPTION ... ENABLE");
+  }
+  if (!disabled.empty()) {
+    RecordWriter writer;
+    writer.Progress(disabled);
+    log.Append(std::move(writer).Finish());
+  }
+}
+
+struct StoreListing {
+  std::string directory;
+  std::vector<std::string> files;
+  uint64_t top_segment = 0;
+};
+
+std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
+  std::vector<StoreListing> listings(directories.size());
+  irs::ParallelFor(irs::IoWorkers(), directories.size(), [&](size_t i) {
+    auto& listing = listings[i];
+    listing.directory = std::move(directories[i]);
+    try {
+      StorageFileSystem().ListFiles(
+        listing.directory,
+        [&](duckdb::OpenFileInfo& info) {
+          uint64_t id = 0;
+          if (!duckdb::FileSystem::IsDirectory(info) &&
+              irs::ParseSegmentId(info.path, id)) {
+            listing.top_segment = std::max(listing.top_segment, id);
+            listing.files.push_back(std::move(info.path));
+          }
+        },
+        nullptr, {.strict = true});
+    } catch (const std::exception& e) {
+      SDB_FATAL(STARTUP, "cannot list directory '", listing.directory,
+                "': ", duckdb::ErrorData{e}.RawMessage());
+    }
+  });
+  for (const auto& listing : listings) {
+    irs::ReserveSegmentId(*SegmentIds(), listing.top_segment);
+  }
+  return listings;
+}
+
+using StoresByPath =
+  irs::containers::FlatHashMap<std::string, std::vector<ObjectPtr>>;
+
+StoresByPath PathsOf(const CatalogVersion& version) {
+  StoresByPath stores;
+  version.ForEach([&](const ObjectPtr& object) {
+    if (HasStore(version, *object)) {
+      stores[StorePathOf(version, *object)].push_back(object);
+    }
+  });
+  return stores;
+}
+
+void RequirePresent(const StoresByPath& stores) {
+  std::vector<const StoresByPath::value_type*> local;
+  for (const auto& store : stores) {
+    if (!duckdb::Path::IsRemote(store.first)) {
+      local.push_back(&store);
+    }
+  }
+  std::vector<uint8_t> absent(local.size());
+  irs::ParallelFor(irs::IoWorkers(), local.size(), [&](size_t i) {
+    absent[i] = !StorageFileSystem().DirectoryExists(local[i]->first);
+  });
+  for (size_t i = 0; i != local.size(); ++i) {
+    if (absent[i]) {
+      const auto& first = local[i]->second.front()->header;
+      SDB_FATAL(STARTUP, "the directory '", local[i]->first, "' of ",
+                first.name, " (oid ", first.oid, ") is missing");
+    }
+  }
+}
+
+bool RemoveOrphans(std::span<const StoreListing> listings,
+                   const StoresByPath& stores) {
+  auto& pins = Pins::Get();
+  bool removed = true;
+  for (const auto& listing : listings) {
+    irs::containers::FlatHashSet<std::string> keep;
+    if (const auto it = stores.find(listing.directory); it != stores.end()) {
+      for (const auto& relation : it->second) {
+        relation->RunningAs<search::Store>().CollectFiles(keep);
+      }
+    }
+    std::vector<std::string> orphans;
+    for (const auto& file : listing.files) {
+      uint64_t id = 0;
+      if (keep.contains(file) ||
+          (irs::ParseSegmentId(file, id) &&
+           pins.ParkIfHeld(listing.directory, id, std::span{&file, 1}))) {
+        continue;
+      }
+      orphans.push_back(file);
+    }
+    removed =
+      irs::RemoveIndexFiles(StorageFileSystem(), listing.directory, orphans) &&
+      removed;
+  }
+  return removed;
+}
+
+void ClaimLocation(const ServerDirectory& directory, const Location& location,
+                   bool clean) {
+  const auto& path = location.Path();
+  const bool remote = duckdb::Path::IsRemote(path);
+  if (clean && remote) {
+    return;
+  }
+  auto& fs = StorageFileSystem();
+  if (!remote && !fs.DirectoryExists(path)) {
+    SDB_WARN(STARTUP, "the tablespace location '", path,
+             "' does not exist, and no table or index can be placed in it "
+             "until it does: mount it, or create it with an empty directory '",
+             kStoreDir, "' in it");
+    return;
+  }
+  if (const auto kind = directory.KindOf(path); !kind.empty()) {
+    SDB_FATAL(STARTUP, "the tablespace location '", path, "' is also ", kind,
+              " of this server: give --wal_directory and --temp_directory "
+              "directories of their own");
+  }
+  try {
+    location.Claim();
+  } catch (const std::exception& e) {
+    SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+  }
+  if (!remote && !fs.DirectoryExists(StoreDirOf(path))) {
+    SDB_WARN(STARTUP, "the tablespace location '", path,
+             "' has no directory '", kStoreDir,
+             "', and no table or index can be placed in it until it does: "
+             "mount the location if it is a mount point, or create '",
+             StoreDirOf(path), "' if the location was recreated empty");
+  }
+}
+
+}  // namespace
+
+ObjectPtr MakePublicSchema(Oid oid, Oid database, Oid owner) {
+  return std::make_shared<Object>(
+    Header{
+      .oid = oid,
+      .parent = database,
+      .owner = owner,
+      .kind = Kind::Schema,
+      .grants_given = true,
+      .name = std::string{kPublicSchema},
+      .grants = {{.role = kPublic, .grantor = owner, .rights = AclMode::Usage},
+                 {.role = owner,
+                  .grantor = owner,
+                  .rights = AclMode::Usage | AclMode::Create}},
+    },
+    std::make_shared<SchemaDefinition>());
+}
+
+void StartCatalog(const CatalogStart& start) {
+  const auto& directory = start.directory;
+  LogContents contents;
+  auto& transactions = Transactions::Get();
+  if (directory.InMemory()) {
+    MakeFirstObjects(contents, start.default_database);
+    transactions.Open(directory, nullptr, VersionOf(contents), contents.oids);
+    return;
+  }
+  auto& fs = StorageFileSystem();
+  BeginStorageWork();
+  const auto opened = [&] {
+    try {
+      return OpenServer(fs, start);
+    } catch (const std::exception& e) {
+      SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
+    }
+  }();
+
+  duckdb::Connection connection;
+  auto& context = *connection.context;
+  auto log =
+    std::make_unique<Log>(fs, directory.wal, directory.SnapshotPath());
+  if (opened.wal == WalStart::AtSnapshot) {
+    Log::Discard(fs, directory.wal, directory.SnapshotPath());
+  } else if (opened.wal == WalStart::Empty) {
+    log->Clear();
+  }
+  const auto replayed = log->Replay(
+    [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
+      ReadRecord(context, contents, payload, version);
+    });
+  contents.oids = std::max(contents.oids, replayed.oids);
+  const bool clean = opened.owner != OwnerStart::Replaced &&
+                     (contents.stopped || replayed.clean);
+  log->SetIdentity(opened.identity);
+  if (opened.owner != OwnerStart::Kept) {
+    TakeServerOwner(fs, directory, opened.wal_id,
+                    opened.owner == OwnerStart::Replaced);
+  }
+  if (!directory.Remote()) {
+    fs.CreateDirectoryExtended(
+      directory.StoreDir(), {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
+                             .sync = true,
+                             .owner_only = true});
+  }
+  if (clean) {
+    log->Append(StoppedRecord(false));
+  }
+  if (opened.restore) {
+    DisableSubscriptions(*log, contents);
+    backup::FinishRestore(directory, *opened.restore);
+  }
+  try {
+    Pins::Get().Load(fs, directory.BackupsDir());
+  } catch (const std::exception& e) {
+    SDB_FATAL(STARTUP, "cannot read the backups of '", directory.directory,
+              "': ", duckdb::ErrorData{e}.RawMessage());
+  }
+
+  const auto version = VersionOf(contents);
+  transactions.Open(directory, std::move(log), version, contents.oids);
+  const auto give_running = [&](bool tablespaces) {
+    for (auto& [_, object] : contents.objects) {
+      if ((object->header.kind == Kind::Tablespace) == tablespaces) {
+        object->running = RestoreRunning(*version, *object, contents);
+      }
+    }
+  };
+  give_running(true);
+  const auto paths = PathsOf(*version);
+  RequirePresent(paths);
+  give_running(false);
+  std::vector<std::string> directories{directory.StoreDir()};
+  for (const auto& [_, object] : contents.objects) {
+    if (object->header.kind == Kind::Tablespace) {
+      const auto& location = object->RunningAs<Location>();
+      ClaimLocation(directory, location, clean);
+      directories.push_back(StoreDirOf(location.Path()));
+    }
+  }
+  for (auto& [tablespace, path] : contents.unreleased) {
+    AwaitRelease({.tablespace = tablespace, .path = std::move(path)});
+  }
+  const bool dropped = AddDroppedStores(directories);
+  const bool sweep = !clean || !Pins::Get().Empty() || dropped;
+  std::vector<StoreListing> listings;
+  if (sweep) {
+    listings = ListStores(std::move(directories));
+  }
+  const auto stores = search::StoresOf(*version);
+  bool tidy = true;
+  context.RunFunctionInTransaction(
+    [&] { tidy = search::RecoverStores(context, stores); });
+  if (sweep) {
+    tidy = RemoveOrphans(listings, paths) && tidy;
+  }
+  ReleaseDroppedLocations();
+  EndStorageWork(tidy);
+  search::PreloadSegments(stores);
+}
+
+void LogStop() {
+  if (auto* log = Transactions::Get().GetLog(); log && StorageTidy()) {
+    log->Append(StoppedRecord(true));
+  }
+}
+
+void ReleaseServerOwner(const ServerDirectory& directory) {
+  if (directory.Remote()) {
+    auto& fs = StorageFileSystem();
+    fs.TryRemoveFile(fs.JoinPath(directory.directory, kOwnerFile));
+  }
+}
+
+VersionPtr ReadInstance(duckdb::ClientContext& context,
+                        const ServerDirectory& directory,
+                        const std::string& snapshot, const std::string& log,
+                        std::string_view database) {
+  auto& fs = duckdb::FileSystem::GetFileSystem(context);
+  LogContents contents;
+  Log::Read(fs, log, snapshot,
+            [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
+              ReadRecord(context, contents, payload, version);
+            });
+  {
+    const auto whole = VersionOf(contents);
+    const auto place = whole->Find(
+      NameView{.scope = 0, .set = NameSet::Places, .name = database});
+    if (place == 0 || whole->Find(place)->header.kind != Kind::Database) {
+      return nullptr;
+    }
+    absl::erase_if(contents.objects, [&](const auto& stored) {
+      const auto& [oid, object] = stored;
+      const auto kind = object->header.kind;
+      return oid != place &&
+             (whole->PlaceOf(*object) != place || kind == Kind::Job ||
+              kind == Kind::Subscription || kind == Kind::DefaultPrivileges);
+    });
+    absl::erase_if(contents.rows, [&](const auto& rows) {
+      return !contents.objects.contains(rows.first);
+    });
+  }
+  auto version = VersionOf(contents);
+  const auto path = directory.StoreDir();
+  std::vector<std::shared_ptr<search::Store>> stores;
+  for (auto& [oid, object] : contents.objects) {
+    if (!HasStore(*version, *object)) {
+      if (object->header.kind == Kind::Sequence ||
+          object->header.kind == Kind::Dictionary) {
+        object->running = RestoreRunning(*version, *object, contents);
+      }
+      continue;
+    }
+    if (const auto tablespace = TablespaceOf(*version, *object);
+        tablespace != 0 && !IsBuiltin(tablespace)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot read database \"", database, "\" of \"",
+                directory.directory, "\": ",
+                object->header.kind == Kind::Table ? "table" : "index", " \"",
+                object->header.name, "\" is placed in a tablespace"));
+    }
+    if (!fs.DirectoryExists(path)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_FILE),
+        ERR_MSG("the directory \"", path, "\" of ", object->header.name,
+                " (oid ", oid, ") is missing"));
+    }
+    auto store = std::make_shared<search::Store>(
+      oid, path, /*read_only=*/true, search::MakeLayout(*version, *object));
+    if (const auto rows = contents.rows.find(oid);
+        rows != contents.rows.end()) {
+      store->Replay() = std::move(rows->second);
+    }
+    object->running = store;
+    stores.push_back(std::move(store));
+  }
+  search::RecoverStores(context, stores);
+  for (const auto& store : stores) {
+    store->RequireReadable();
+  }
+  return version;
+}
+
+}  // namespace sdb::catalog

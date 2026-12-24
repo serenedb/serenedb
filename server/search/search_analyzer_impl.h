@@ -59,6 +59,8 @@ class Features final {
     return (_index_features & features) == features;
   }
 
+  std::string Names() const;
+
   constexpr bool operator==(const Features& rhs) const noexcept = default;
   constexpr auto operator<=>(const Features& rhs) const noexcept = default;
 

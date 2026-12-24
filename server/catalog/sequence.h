@@ -56,6 +56,11 @@ struct SequenceRuns {
 
 class Counter final : public Running {
  public:
+  struct Taken {
+    SequenceRun run;
+    Lsn place = 0;
+  };
+
   Counter(Oid oid, CounterValue value, bool committed) noexcept
     : _oid{oid}, _value{value}, _reserved{value}, _committed{committed} {}
 
@@ -66,12 +71,13 @@ class Counter final : public Running {
   CounterValue Value() const ABSL_LOCKS_EXCLUDED(_mutex);
   CounterValue Reserved() const ABSL_LOCKS_EXCLUDED(_mutex);
 
-  SequenceRun Take(const Object& sequence, uint64_t count)
+  Taken Take(const Object& sequence, uint64_t count)
     ABSL_LOCKS_EXCLUDED(_mutex);
-  void Set(const Object& sequence, CounterValue value)
+  Lsn Set(const Object& sequence, CounterValue value)
     ABSL_LOCKS_EXCLUDED(_mutex);
 
   void Commit(Lsn place) noexcept ABSL_LOCKS_EXCLUDED(_mutex);
+  std::optional<CounterValue> Settle() ABSL_LOCKS_EXCLUDED(_mutex);
 
   void Replacing() noexcept {
     _replacing.fetch_add(1, std::memory_order_seq_cst);
@@ -84,16 +90,15 @@ class Counter final : public Running {
   }
 
  private:
-  struct Reservation {
+  struct Logged {
+    RecordBuffer record;
     Log::Range range;
-    CounterValue value;
-    Lsn needed = 0;
   };
 
+  Log* LogOf(const Object& sequence) const noexcept;
   uint64_t Block(uint64_t cache) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  Log::Range Reserve(Log& log, CounterValue value)
+  Logged Reserve(Log& log, CounterValue value)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void Await(Log* log, const Reservation& reservation) const;
 
   const Oid _oid;
   mutable absl::Mutex _mutex;
@@ -101,9 +106,7 @@ class Counter final : public Running {
   CounterValue _reserved ABSL_GUARDED_BY(_mutex);
   uint64_t _used ABSL_GUARDED_BY(_mutex) = 0;
   uint64_t _left ABSL_GUARDED_BY(_mutex) = 0;
-  uint64_t _fresh ABSL_GUARDED_BY(_mutex) = 0;
   Lsn _place ABSL_GUARDED_BY(_mutex) = 0;
-  Lsn _older_place ABSL_GUARDED_BY(_mutex) = 0;
   std::atomic<uint32_t> _replacing{0};
   std::atomic<bool> _committed;
 };
@@ -124,7 +127,7 @@ class SequenceCache final {
  private:
   struct Cached {
     Oid counter = 0;
-    SequenceRun run;
+    Counter::Taken taken;
     std::optional<int64_t> last;
   };
 

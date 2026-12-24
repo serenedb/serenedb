@@ -37,6 +37,4 @@ struct CreateSubscriptionInfo final
   sdb::catalog::Options options;
 };
 
-std::string SubscriptionOptionsToString(const sdb::catalog::Options& options);
-
 }  // namespace duckdb

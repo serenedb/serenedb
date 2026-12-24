@@ -27,11 +27,11 @@
 
 #include "catalog/builtin.h"
 #include "catalog/definition.h"
-#include "iresearch/function/macro_function.hpp"
 #include "iresearch/function/table/catalog_listing.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/function/type_constructor.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/planner/routine.hpp"
 
 namespace duckdb {
 namespace {

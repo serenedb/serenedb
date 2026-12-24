@@ -24,19 +24,23 @@
 
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "connector/relation_column.hpp"
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/reference_map.hpp"
+#include "iresearch/common/table_column.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/parser/qualified_name_set.hpp"
+#include "iresearch/parser/reference.hpp"
 #include "iresearch/planner/bound_statement.hpp"
 #include "iresearch/planner/table_binding.hpp"
 
@@ -47,13 +51,22 @@ class PositionalReferenceExpression;
 class StarExpression;
 
 struct UsingColumnSet {
-  QualifiedName primary_binding;
-  std::vector<QualifiedName> bindings;
+  struct Column {
+    QualifiedName table;
+    Identifier name;
+
+    bool operator==(const Column&) const = default;
+  };
+
+  Identifier name;
+  Column primary;
+  std::vector<Column> columns;
+  bool has_name = true;
 };
 
-enum class ColumnBindType : uint8_t {
-  EXPAND_GENERATED_COLUMNS,
-  DO_NOT_EXPAND_GENERATED_COLUMNS,
+struct StarColumn {
+  std::unique_ptr<ParsedExpression> expression;
+  ColumnSource source;
 };
 
 class BindContext {
@@ -61,27 +74,20 @@ class BindContext {
   explicit BindContext(Binder& binder) : binder(binder) {}
 
   optional_ptr<Binding> GetMatchingBinding(
-    const Identifier& column_name,
-    QueryErrorContext context = QueryErrorContext());
+    const Identifier& column_name, QueryLocation location,
+    sdb::catalog::Oid known = 0);
   std::vector<std::reference_wrapper<Binding>> GetMatchingBindings(
     const Identifier& column_name);
   std::vector<Identifier> GetSimilarBindings(const Identifier& column_name);
 
   BindResult BindColumn(ColumnRefExpression& colref, idx_t depth);
-  Identifier GetColumnDisplayName(ColumnRefExpression& colref);
-  std::string BindColumn(PositionalReferenceExpression& ref,
-                         Identifier& table_name, Identifier& column_name);
+  Identifier GetColumnDisplayName(const ColumnRefExpression& colref);
+  std::unique_ptr<ColumnRefExpression> TryPositionToColumn(
+    const PositionalReferenceExpression& ref, idx_t& count);
   std::unique_ptr<ColumnRefExpression> PositionToColumn(
-    PositionalReferenceExpression& ref);
+    const PositionalReferenceExpression& ref);
 
-  std::unique_ptr<ParsedExpression> CreateColumnReference(
-    const QualifiedName& table_alias, const Identifier& column_name,
-    ColumnBindType bind_type = ColumnBindType::EXPAND_GENERATED_COLUMNS);
-
-  void GenerateAllColumnExpressions(
-    StarExpression& expr,
-    std::vector<std::unique_ptr<ParsedExpression>>& new_select_list,
-    optional_ptr<std::vector<ColumnSource>> sources = nullptr);
+  std::vector<StarColumn> ColumnsOfStar(const StarExpression& star);
 
   const std::vector<std::unique_ptr<Binding>>& GetBindingsList() const {
     return bindings_list;
@@ -113,15 +119,12 @@ class BindContext {
                      CTEType cte_type = CTEType::CAN_BE_REFERENCED);
   void AddCTEBinding(std::unique_ptr<CTEBinding> binding);
 
-  void AddUsingBinding(const Identifier& column_name, UsingColumnSet& set);
+  void AddUsingBinding(UsingColumnSet& set);
+  void RemoveUsingBinding(UsingColumnSet& set);
   optional_ptr<UsingColumnSet> GetUsingBinding(const Identifier& column_name);
   optional_ptr<UsingColumnSet> GetUsingBinding(const Identifier& column_name,
                                                const QualifiedName& binding);
-  void RemoveUsingBinding(const Identifier& column_name, UsingColumnSet& set);
-  void TransferUsingBinding(BindContext& current_context,
-                            optional_ptr<UsingColumnSet> current_set,
-                            UsingColumnSet& new_set,
-                            const Identifier& using_column);
+  void NoteRead(const UsingColumnSet& set);
 
   void AddContext(BindContext other);
   void RemoveContext(const std::vector<QualifiedName>& aliases);
@@ -132,17 +135,17 @@ class BindContext {
                                    const Identifier& column_name,
                                    ErrorData& out_error);
   optional_ptr<Binding> GetBinding(TableIndex index);
-  std::vector<std::reference_wrapper<Binding>> GetBindings(
-    const QualifiedName& alias, ErrorData& out_error);
 
   void BeginFromItem() { from_item_counter++; }
 
  private:
   optional_ptr<Binding> FindInScopes(
     absl::FunctionRef<optional_ptr<Binding>(BindContext&)> find);
-  static std::string AmbiguityException(
-    const QualifiedName& alias,
-    const std::vector<std::reference_wrapper<Binding>>& bindings);
+  ErrorData TableNotFound(const QualifiedName& alias) const;
+  [[noreturn]] void ThrowAmbiguous(const QualifiedName& alias) const;
+  [[noreturn]] void ThrowAmbiguous(
+    const Identifier& column,
+    const reference_set_t<UsingColumnSet>& sets) const;
 
   Binder& binder;
   std::vector<std::unique_ptr<Binding>> bindings_list;
@@ -153,6 +156,12 @@ class BindContext {
   std::vector<std::unique_ptr<CTEBinding>> cte_bindings;
 };
 
+std::unique_ptr<ParsedExpression> MergedColumn(const UsingColumnSet& set);
+ColumnNames ListedNames(const SeenRelation& seen,
+                        std::span<const sdb::connector::RelationColumn> columns,
+                        const virtual_column_map_t& virtual_columns);
+ColumnNames NamesOf(const BoundStatement& statement);
+void NameColumns(BoundStatement& statement, const ColumnNames& names);
 ColumnNames AliasColumnNames(std::string_view table, ColumnNames names,
                              const std::vector<Identifier>& column_aliases);
 

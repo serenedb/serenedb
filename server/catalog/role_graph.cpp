@@ -43,18 +43,18 @@ const RoleAccess& RoleAccess::System() {
   return kSystem;
 }
 
-RoleGraph::RoleGraph(std::span<const ObjectPtr> roles,
-                     std::span<const ObjectPtr> memberships,
-                     std::span<const ObjectPtr> databases) {
+RoleGraph::RoleGraph(std::span<const Object* const> roles,
+                     std::span<const Object* const> memberships,
+                     std::span<const Object* const> databases) {
   std::vector<Oid> all;
   all.reserve(roles.size());
   _options.reserve(roles.size());
-  for (const auto& role : roles) {
+  for (const auto* role : roles) {
     all.push_back(role->header.oid);
     _options.emplace(role->header.oid, role->As<RoleDefinition>().options);
   }
   _edges.reserve(memberships.size());
-  for (const auto& object : memberships) {
+  for (const auto* object : memberships) {
     const auto& membership = object->As<MembershipDefinition>();
     if (_options.contains(membership.role)) {
       _edges.emplace_back(membership.member, membership.role,
@@ -70,24 +70,22 @@ RoleGraph::RoleGraph(std::span<const ObjectPtr> roles,
   if (!_options.contains(kDatabaseOwner)) {
     return;
   }
-  irs::containers::FlatHashMap<Oid, std::shared_ptr<const Accesses>> by_owner;
-  for (const auto& database : databases) {
+  for (const auto* database : databases) {
     const auto owner = database->header.owner;
     if (!_options.contains(owner)) {
       continue;
     }
-    auto& accesses = by_owner[owner];
-    if (!accesses) {
+    const auto [it, is_new] = _by_owner.try_emplace(owner);
+    if (is_new) {
       std::vector<Oid> members{kDatabaseOwner};
       for (const auto& access : _accesses.roles) {
         if (access.BelongsTo(owner)) {
           members.push_back(access.role);
         }
       }
-      accesses =
-        std::make_shared<const Accesses>(AccessesOf(members, owner));
+      it->second = AccessesOf(members, owner);
     }
-    _by_database.emplace(database->header.oid, InDatabase{owner, accesses});
+    _by_database.emplace(database->header.oid, InDatabase{owner, &it->second});
   }
 }
 

@@ -1,199 +1,172 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/identifier.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
+#include <absl/hash/hash.h>
+#include <absl/strings/str_cat.h>
+
+#include <compare>
+#include <concepts>
+#include <cstddef>
+#include <map>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include "iresearch/common/constants.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include <string>
-#include <map>
-#include <vector>
-
-#include <absl/hash/hash.h>
-#include <absl/strings/match.h>
-#include <absl/strings/str_cat.h>
-#include <concepts>
-#include <string_view>
 
 namespace duckdb {
 
 class Identifier {
-public:
-	Identifier() = default;
-	Identifier(const char *str) : value(str) { // NOLINT
-	}
-	Identifier(std::string str) noexcept : value(std::move(str)) { // NOLINT
-	}
-	Identifier(std::string_view str) : value(str) { // NOLINT
-	}
+ public:
+  Identifier() = default;
+  Identifier(const char* name) : _name{name} {}
+  Identifier(std::string name) noexcept : _name{std::move(name)} {}
+  Identifier(std::string_view name) : _name{name} {}
 
-	operator std::string_view() const noexcept { // NOLINT
-		return value;
-	}
-	explicit operator const std::string &() const {
-		return value;
-	}
+  operator std::string_view() const noexcept { return _name; }
+  explicit operator const std::string&() const noexcept { return _name; }
+  const std::string& GetIdentifierName() const noexcept { return _name; }
 
-	const std::string &GetIdentifierName() const {
-		return value;
-	}
+  bool empty() const noexcept { return _name.empty(); }
+  void clear() noexcept { _name.clear(); }
+  size_t size() const noexcept { return _name.size(); }
+  const char* c_str() const noexcept { return _name.c_str(); }
 
-	bool empty() const { // NOLINT: match std::string interface
-		return value.empty();
-	}
-	void clear() { // NOLINT: match std::string interface
-		value.clear();
-	}
-	idx_t size() const { // NOLINT: match std::string interface
-		return value.size();
-	}
-	const char *c_str() const { // NOLINT: match std::string interface
-		return value.c_str();
-	}
+  bool StartsWith(std::string_view prefix) const noexcept {
+    return _name.starts_with(prefix);
+  }
+  bool EndsWith(std::string_view suffix) const noexcept {
+    return _name.ends_with(suffix);
+  }
+  hash_t Hash() const { return absl::Hash<std::string_view>{}(_name); }
 
-	bool StartsWith(std::string_view prefix) const {
-		return value.starts_with(prefix);
-	}
+  friend bool operator==(const Identifier& lhs,
+                         const Identifier& rhs) = default;
+  friend auto operator<=>(const Identifier& lhs,
+                          const Identifier& rhs) = default;
+  friend bool operator==(
+    const Identifier& lhs,
+    const std::convertible_to<std::string_view> auto& rhs) {
+    return lhs._name == std::string_view{rhs};
+  }
 
-	bool EndsWith(std::string_view suffix) const {
-		return value.ends_with(suffix);
-	}
+  template<typename H>
+  friend H AbslHashValue(H state, const Identifier& name) {
+    return H::combine(std::move(state), name._name);
+  }
+  template<typename Sink>
+  friend void AbslStringify(Sink& sink, const Identifier& name) {
+    sink.Append(name._name);
+  }
 
-	hash_t Hash() const {
-		return absl::Hash<std::string_view>()(value);
-	}
-
-	friend bool operator==(const Identifier &a, const Identifier &b) = default;
-	friend auto operator<=>(const Identifier &a, const Identifier &b) = default;
-	friend bool operator==(const Identifier &a, const std::convertible_to<std::string_view> auto &b) {
-		return a.value == std::string_view(b);
-	}
-
-	template <typename H>
-	friend H AbslHashValue(H state, const Identifier &identifier) {
-		return H::combine(std::move(state), identifier.value);
-	}
-
-private:
-	std::string value;
+ private:
+  std::string _name;
 };
 
 struct IdentifierNameFormatter {
-	void operator()(std::string *out, const Identifier &identifier) const {
-		out->append(identifier.GetIdentifierName());
-	}
+  void operator()(std::string* out, std::string_view name) const {
+    out->append(name);
+  }
 };
 
 class IdentifierRef {
-public:
-	IdentifierRef() = default;
-	explicit IdentifierRef(std::string_view value_p) : value(value_p) {
-	}
+ public:
+  IdentifierRef() = default;
+  explicit IdentifierRef(std::string_view name) : _name{name} {}
 
-	const IdentifierRef &GetIdentifierName() const {
-		return *this;
-	}
+  const IdentifierRef& GetIdentifierName() const noexcept { return *this; }
 
-	operator std::string() const { // NOLINT: allow implicit conversion to string
-		return std::string(value);
-	}
+  operator std::string() const { return std::string{_name}; }
+  operator Identifier() const { return Identifier{_name}; }
+  operator std::string_view() const noexcept { return _name; }
 
-	operator Identifier() const { // NOLINT: allow implicit conversion to Identifier
-		return Identifier(value);
-	}
-
-	operator std::string_view() const { // NOLINT: allow implicit conversion to std::string_view
-		return value;
-	}
-
-private:
-	std::string_view value;
+ private:
+  std::string_view _name;
 };
 
-//! String concatenation (std::operator+ is a template and cannot use the implicit conversion, so we provide our own)
-inline std::string operator+(const Identifier &a, const std::string &b) {
-	return absl::StrCat(a.GetIdentifierName(), b);
+std::string operator+(const Identifier& lhs,
+                      const std::convertible_to<std::string_view> auto& rhs) {
+  return absl::StrCat(lhs, std::string_view{rhs});
 }
-inline std::string operator+(const std::string &a, const Identifier &b) {
-	return absl::StrCat(a, b.GetIdentifierName());
+template<typename T>
+  requires(std::convertible_to<T, std::string_view> &&
+           !std::same_as<T, Identifier>)
+std::string operator+(const T& lhs, const Identifier& rhs) {
+  return absl::StrCat(std::string_view{lhs}, rhs);
 }
-inline std::string operator+(const Identifier &a, const char *b) {
-	return absl::StrCat(a.GetIdentifierName(), b);
+inline std::string operator+(const Identifier& lhs, char rhs) {
+  return absl::StrCat(lhs, std::string_view{&rhs, 1});
 }
-inline std::string operator+(const char *a, const Identifier &b) {
-	return absl::StrCat(a, b.GetIdentifierName());
-}
-inline std::string operator+(const Identifier &a, const Identifier &b) {
-	return absl::StrCat(a.GetIdentifierName(), b.GetIdentifierName());
-}
-inline std::string operator+(const Identifier &a, char b) {
-	return absl::StrCat(a.GetIdentifierName(), std::string_view(&b, 1));
-}
-inline std::string operator+(char a, const Identifier &b) {
-	return absl::StrCat(std::string_view(&a, 1), b.GetIdentifierName());
-}
-
-//! Appending an identifier to a string appends the raw name
-inline std::string &operator+=(std::string &a, const Identifier &b) {
-	a += b.GetIdentifierName();
-	return a;
+inline std::string operator+(char lhs, const Identifier& rhs) {
+  return absl::StrCat(std::string_view{&lhs, 1}, rhs);
 }
 
 struct IdentifierHashFunction {
-	using is_transparent = void;
+  using is_transparent = void;
 
-	uint64_t operator()(std::string_view name) const {
-		return absl::Hash<std::string_view>()(name);
-	}
+  size_t operator()(std::string_view name) const {
+    return absl::Hash<std::string_view>{}(name);
+  }
 };
 
 struct IdentifierEquality {
-	using is_transparent = void;
+  using is_transparent = void;
 
-	bool operator()(std::string_view a, std::string_view b) const {
-		return a == b;
-	}
+  bool operator()(std::string_view lhs, std::string_view rhs) const {
+    return lhs == rhs;
+  }
 };
 
 struct IdentifierCompare {
-	using is_transparent = void;
+  using is_transparent = void;
 
-	bool operator()(std::string_view a, std::string_view b) const {
-		return a < b;
-	}
+  bool operator()(std::string_view lhs, std::string_view rhs) const {
+    return lhs < rhs;
+  }
 };
 
-template <typename T>
-using identifier_map_t = irs::containers::NodeHashMap<Identifier, T, IdentifierHashFunction, IdentifierEquality>;
+template<typename T>
+using identifier_map_t =
+  irs::containers::NodeHashMap<Identifier, T, IdentifierHashFunction,
+                               IdentifierEquality>;
 
-using identifier_set_t = irs::containers::NodeHashSet<Identifier, IdentifierHashFunction, IdentifierEquality>;
+using identifier_set_t =
+  irs::containers::NodeHashSet<Identifier, IdentifierHashFunction,
+                               IdentifierEquality>;
 
-template <typename T>
+template<typename T>
 using identifier_tree_t = std::map<Identifier, T, IdentifierCompare>;
 
-//! Helper to convert a vector of identifiers to a vector of (raw) strings (for interop with string-based APIs)
-inline std::vector<std::string> IdentifiersToStrings(const std::vector<Identifier> &identifiers) {
-	std::vector<std::string> result;
-	result.reserve(identifiers.size());
-	for (auto &identifier : identifiers) {
-		result.push_back(identifier.GetIdentifierName());
-	}
-	return result;
+inline std::vector<std::string> IdentifiersToStrings(
+  const std::vector<Identifier>& identifiers) {
+  return {identifiers.begin(), identifiers.end()};
 }
 
-inline std::vector<Identifier> StringsToIdentifiers(const std::vector<std::string> &strings) {
-	std::vector<Identifier> result;
-	result.reserve(strings.size());
-	for (auto &str : strings) {
-		result.emplace_back(str);
-	}
-	return result;
+inline std::vector<Identifier> StringsToIdentifiers(
+  const std::vector<std::string>& strings) {
+  return {strings.begin(), strings.end()};
 }
 
-} // namespace duckdb
+}  // namespace duckdb

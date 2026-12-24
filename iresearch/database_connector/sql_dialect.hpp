@@ -35,7 +35,7 @@ class SqlDialect {
 
   virtual void AppendName(std::string& out, std::string_view name) const = 0;
   virtual void AppendText(std::string& out, std::string_view text) const = 0;
-  virtual void AppendConstant(std::string& out,
+  virtual bool AppendConstant(std::string& out,
                               const duckdb::Value& value) const = 0;
   virtual void AppendField(std::string& out, std::string_view parent,
                            std::string_view name) const = 0;
@@ -43,6 +43,7 @@ class SqlDialect {
                           const duckdb::LogicalType& type) const = 0;
   virtual bool AppendOrder(std::string& out, std::string_view column,
                            const duckdb::LogicalType& type,
+                           std::string_view remote_type,
                            duckdb::OrderType order,
                            duckdb::OrderByNullType nulls) const = 0;
   virtual bool AppendRowIdFilter(std::string& out,
@@ -53,6 +54,8 @@ class SqlDialect {
   virtual std::string_view NoColumn() const noexcept { return "NULL"; }
   virtual std::string_view TextCollation() const noexcept { return {}; }
   virtual bool ComparesNulls() const noexcept { return false; }
+  virtual bool NestsEverything() const noexcept { return false; }
+  virtual bool EscapesBackslash() const noexcept { return false; }
   virtual std::string_view OrderSetting() const noexcept = 0;
   virtual std::string_view FilterSetting() const noexcept = 0;
 };

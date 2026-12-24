@@ -1,59 +1,81 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/statement/set_statement.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <memory>
+#include <string>
+#include <utility>
+
 #include "iresearch/common/enums/set_scope.hpp"
 #include "iresearch/common/enums/set_type.hpp"
-#include "iresearch/parser/sql_statement.hpp"
+#include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/sql_statement.hpp"
 
 namespace duckdb {
 
 class SetStatement : public SQLStatement {
-public:
-	static constexpr const StatementType TYPE = StatementType::SET_STATEMENT;
+ public:
+  static constexpr auto TYPE = StatementType::SET_STATEMENT;
 
-protected:
-	SetStatement(Identifier name_p, SetScope scope_p, SetType type_p);
-	SetStatement(const SetStatement &other) = default;
+  Identifier name;
+  SetScope scope;
+  SetType set_type;
 
-public:
-	Identifier name;
-	SetScope scope;
-	SetType set_type;
+ protected:
+  SetStatement(Identifier name, SetScope scope, SetType set_type)
+    : SQLStatement{TYPE},
+      name{std::move(name)},
+      scope{scope},
+      set_type{set_type} {}
+  SetStatement(const SetStatement&) = default;
 };
 
-class SetVariableStatement : public SetStatement {
-public:
-	SetVariableStatement(Identifier name_p, std::unique_ptr<ParsedExpression> value_p, SetScope scope_p);
+class SetVariableStatement final : public SetStatement {
+ public:
+  SetVariableStatement(Identifier name, std::unique_ptr<ParsedExpression> value,
+                       SetScope scope)
+    : SetStatement{std::move(name), scope, SetType::SET},
+      value{std::move(value)} {}
+  SetVariableStatement(const SetVariableStatement& other)
+    : SetStatement{other}, value{other.value->Copy()} {}
 
-protected:
-	SetVariableStatement(const SetVariableStatement &other);
+  std::unique_ptr<SQLStatement> Copy() const final {
+    return std::make_unique<SetVariableStatement>(*this);
+  }
+  std::string ToString() const final;
 
-public:
-	std::unique_ptr<SQLStatement> Copy() const override;
-	std::string ToString() const override;
-
-public:
-	std::unique_ptr<ParsedExpression> value;
+  std::unique_ptr<ParsedExpression> value;
 };
 
-class ResetVariableStatement : public SetStatement {
-public:
-	ResetVariableStatement(Identifier name_p, SetScope scope_p);
+class ResetVariableStatement final : public SetStatement {
+ public:
+  ResetVariableStatement(Identifier name, SetScope scope)
+    : SetStatement{std::move(name), scope, SetType::RESET} {}
+  ResetVariableStatement(const ResetVariableStatement&) = default;
 
-protected:
-	ResetVariableStatement(const ResetVariableStatement &other) = default;
-
-public:
-	std::unique_ptr<SQLStatement> Copy() const override;
-	std::string ToString() const override;
+  std::unique_ptr<SQLStatement> Copy() const final {
+    return std::make_unique<ResetVariableStatement>(*this);
+  }
+  std::string ToString() const final;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

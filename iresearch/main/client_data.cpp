@@ -1,20 +1,15 @@
 #include "iresearch/main/client_data.hpp"
-#include "iresearch/common/multi_file/multi_file_list.hpp"
 
-#include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/enums/identifier_case_mode.hpp"
 #include "iresearch/common/opener_file_system.hpp"
 #include "iresearch/common/random_engine.hpp"
-#include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_context_file_opener.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/database_manager.hpp"
+#include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
 
@@ -186,12 +181,6 @@ public:
 	BufferPool &GetBufferPool() const override {
 		return buffer_manager.GetBufferPool();
 	}
-	const DatabaseInstance &GetDatabase() const override {
-		return buffer_manager.GetDatabase();
-	}
-	DatabaseInstance &GetDatabase() override {
-		return buffer_manager.GetDatabase();
-	}
 	TemporaryMemoryManager &GetTemporaryMemoryManager() override {
 		return buffer_manager.GetTemporaryMemoryManager();
 	}
@@ -239,34 +228,11 @@ private:
 	BufferManager &buffer_manager;
 };
 
-ClientData::ClientData(ClientContext &context, std::shared_ptr<AttachedDatabase> shared_temporary_objects)
-    : temporary_objects(std::move(shared_temporary_objects)),
-      catalog_search_path(std::make_unique<CatalogSearchPath>(context)) {
-	auto &db = DatabaseInstance::GetDatabase(context);
-
-	SetDefaultDatabase(db, DatabaseManager::Get(db).GetDefaultDatabase());
-	if (Settings::Get<PreserveIdentifierCaseSetting>(context) != IdentifierCaseMode::PRESERVE_CASE) {
-		prepared_statements = identifier_map_t<std::shared_ptr<PreparedStatementEntry>>(0, IdentifierHashFunction(true),
-		                                                                           IdentifierEquality(true));
-	}
-	profiler = std::make_shared<QueryProfiler>(context);
-	random_engine = std::make_unique<RandomEngine>();
-	sequence_session = std::make_unique<SequenceSession>();
-	file_opener = std::make_unique<ClientContextFileOpener>(context);
-	client_file_system = std::make_unique<ClientFileSystem>(context);
-	client_buffer_manager = std::make_unique<ClientBufferManager>(context, db.GetBufferManager());
-
-	if (!temporary_objects) {
-		temporary_objects = std::make_shared<AttachedDatabase>(db, AttachedDatabaseType::TEMP_DATABASE);
-		temporary_objects->oid = DatabaseManager::Get(db).NextOid();
-		temporary_objects->Initialize();
-	}
-}
-
-void ClientData::SetDefaultDatabase(DatabaseInstance &db, const Identifier &name) {
-	default_database = name;
-	auto attached = db.GetDatabaseManager().GetDatabase(name);
-	object_cache = attached ? GlobalObjectCache::Handle(*attached) : GlobalObjectCache::Handle(db);
+ClientData::ClientData(ClientContext &context)
+    : profiler(std::make_shared<QueryProfiler>(context)), random_engine(std::make_unique<RandomEngine>()),
+      file_opener(std::make_unique<ClientContextFileOpener>(context)),
+      client_file_system(std::make_unique<ClientFileSystem>(context)),
+      client_buffer_manager(std::make_unique<ClientBufferManager>(context, irs::Runtime::Get().Buffers())) {
 }
 
 ClientData::~ClientData() {

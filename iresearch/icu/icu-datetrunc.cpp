@@ -6,7 +6,8 @@
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
+#include "catalog/transaction.h"
+#include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
 
@@ -230,8 +231,7 @@ ICUDateFunc::part_trunc_t ICUDateFunc::TruncationFactory(DatePartSpecifier type)
 }
 
 timestamp_tz_t ICUDateFunc::CurrentMidnight(Calendar *calendar, ExpressionState &state) {
-	const timestamp_tz_t current_timestamp(MetaTransaction::Get(state.GetContext()).start_timestamp);
-	auto current_micros = SetTime(calendar, current_timestamp);
+	auto current_micros = SetTime(calendar, state.GetContext().Transaction().Start());
 	ICUDateTrunc::TruncDay(calendar, current_micros);
 	return GetTime(calendar);
 }

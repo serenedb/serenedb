@@ -35,6 +35,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -56,6 +57,7 @@ struct RelationKey {
 struct RelationScan {
   duckdb::TableFunction function;
   std::unique_ptr<duckdb::FunctionData> bind_data;
+  std::string location;
 };
 
 struct ConflictReplace {

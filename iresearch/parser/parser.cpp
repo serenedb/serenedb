@@ -48,15 +48,13 @@ Parser::Parser(Parser &&other) noexcept : statements(std::move(other.statements)
 }
 
 ParserOptions ParserOptions::Builtin() {
-	return ParserOptions();
+	ParserOptions options;
+	options.identifier_case_mode = IdentifierCaseMode::LOWERCASE;
+	return options;
 }
 
 Parser Parser::GetBuiltinParser() {
 	return Parser(ParserOptions::Builtin());
-}
-
-const CompiledGrammar &Parser::GetGrammar() const {
-	return options.grammar ? *options.grammar : CompiledGrammar::Base();
 }
 
 static std::string_view ReplaceUnicodeSpaces(std::string_view query, std::vector<char> &new_query,
@@ -252,8 +250,7 @@ void Parser::ParseQuery(std::string_view query_p) {
 	const auto query = NormalizeSQLString(query_p, stripped);
 	std::vector<MatcherToken> tokens;
 	ParserTokenizerBehavior behavior(query, tokens);
-	auto &tokenizer = GetGrammar().GetTokenizer();
-	tokenizer.TokenizeInput(behavior);
+	CompiledGrammar::Base().GetTokenizer().TokenizeInput(behavior);
 	auto token_iterator = TokenIterator::FromTokenizer(tokens);
 	while (token_iterator.Current()) {
 		auto stmt = ParseTopLevelStatement(token_iterator);
@@ -298,7 +295,7 @@ static void VerifyCreateDepth(const CreateInfo &info, ExpressionDepthCheck &chec
 	}
 	case sdb::catalog::Kind::Function:
 		for (const auto &overload : info.Cast<CreateFunctionInfo>().overloads) {
-			std::visit(absl::Overload {[](const std::string &) {},
+			std::visit(absl::Overload {[](std::string_view) {},
 			                           [&](const std::shared_ptr<const ParsedExpression> &body) { verify(body); },
 			                           [&](const std::vector<std::shared_ptr<const QueryNode>> &body) {
 				                           for (const auto &query : body) {
@@ -388,9 +385,8 @@ std::unique_ptr<SQLStatement> Parser::ParseTopLevelStatement(TokenIterator &toke
 	if (!token_iterator.Current()) {
 		return nullptr;
 	}
-	auto &compiled_grammar = GetGrammar();
 	idx_t height = 0;
-	auto statement = PEGTransformerFactory::TransformTopLevelStatement(token_iterator, options, compiled_grammar,
+	auto statement = PEGTransformerFactory::TransformTopLevelStatement(token_iterator, options, CompiledGrammar::Base(),
 	                                                                   parse_results, height);
 	if (!statement) {
 		return statement;
@@ -415,7 +411,7 @@ QueryCompleteness Parser::CheckCompleteness(std::string_view query) {
 	std::vector<MatcherToken> tokens;
 	try {
 		CompletenessTokenizerBehavior behavior(NormalizeSQLString(query, stripped), tokens);
-		auto &grammar = GetGrammar();
+		auto &grammar = CompiledGrammar::Base();
 		grammar.GetTokenizer().TokenizeInput(behavior);
 		if (behavior.unterminated) {
 			return QueryCompleteness::Unterminated;

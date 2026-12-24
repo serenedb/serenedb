@@ -936,7 +936,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(idx_t depth, idx_t max_d
 		// Try to parse the CRS
 		LogicalType target_type;
 
-		auto lookup = CoordinateReferenceSystem::TryIdentify(context, crs);
+		auto lookup = CoordinateReferenceSystem::TryIdentify(crs);
 		if (lookup) {
 			target_type = LogicalType::GEOMETRY(*lookup);
 		} else {

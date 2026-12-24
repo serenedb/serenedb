@@ -33,7 +33,6 @@
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/formats/byte_escaper.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
-#include <iresearch/pg/hooks.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/char.hpp>
 #include <iresearch/pg/types/geometric.hpp>
@@ -59,6 +58,9 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+
+#include "connector/functions/ts_query_codec.h"
+#include "pg/catalog/functions/pg_catalog/regproc.h"
 
 namespace irs::pg {
 
@@ -689,7 +691,7 @@ IRS_FORCE_INLINE void ReadInet(const RUVF& vdata, duckdb::idx_t row,
 struct TsqueryBinCore {
   IRS_FORCE_INLINE static void Render(SerializationContext& ctx,
                                       const RUVF& vdata, duckdb::idx_t idx) {
-    GetHooks().tsquery_out(
+    sdb::connector::WriteTSQueryRowText(
       vdata, idx, [&](std::string_view text) { ctx.writer->Write(text); });
   }
 };
@@ -1256,7 +1258,7 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
       if (IsCidr(type)) {
         return visit.template operator()<InetBinCore<true>, kCidr>();
       }
-      if (GetHooks().is_tsquery(type)) {
+      if (IsTsquery(type)) {
         return visit.template operator()<TsqueryBinCore, kText>();
       }
       if (IsRange(type)) {
@@ -1305,9 +1307,9 @@ SerializationFunction GetArraySerialization(const duckdb::LogicalType& type,
 
 bool IsBinaryString(const duckdb::LogicalType& type) {
   return type.IsJSONType() ||
-         (!type.HasAlias() && (type.id() == duckdb::LogicalTypeId::VARCHAR ||
-                               type.id() == duckdb::LogicalTypeId::CHAR ||
-                               type.id() == duckdb::LogicalTypeId::BLOB));
+         (!type.IsNamed() && (type.id() == duckdb::LogicalTypeId::VARCHAR ||
+                              type.id() == duckdb::LogicalTypeId::CHAR ||
+                              type.id() == duckdb::LogicalTypeId::BLOB));
 }
 
 ColumnSerializer GetColumnSerialization(const duckdb::LogicalType& type,
@@ -1793,17 +1795,17 @@ struct XmlRender {
 struct RegRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
                      std::string& out) {
-    out.append(GetHooks().reg_out(
-      *args.context->caches->session, args.reg,
-      static_cast<uint64_t>(ValueAt<int64_t>(*args.data, idx))));
+    out.append(
+      sdb::pg::RegOut(*args.context->caches->session, args.reg,
+                      static_cast<uint64_t>(ValueAt<int64_t>(*args.data, idx))));
   }
 };
 
 struct TsqueryRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
                      std::string& out) {
-    GetHooks().tsquery_out(*args.data, idx,
-                           [&](std::string_view text) { out.append(text); });
+    sdb::connector::WriteTSQueryRowText(
+      *args.data, idx, [&](std::string_view text) { out.append(text); });
   }
 };
 
@@ -1934,14 +1936,6 @@ bool IsPlainString(const duckdb::LogicalType& type) {
          !IsXml(type);
 }
 
-duckdb::LogicalType Unaliased(const duckdb::LogicalType& type) {
-  if (type.id() == duckdb::LogicalTypeId::DECIMAL) {
-    return duckdb::LogicalType::DECIMAL(duckdb::DecimalType::GetWidth(type),
-                                        duckdb::DecimalType::GetScale(type));
-  }
-  return duckdb::LogicalType{type.id()};
-}
-
 bool HasOwnText(const duckdb::LogicalType& type) {
   switch (type.id()) {
     case duckdb::LogicalTypeId::BIGINT:
@@ -1960,13 +1954,13 @@ std::optional<duckdb::LogicalType> ValueTypeOf(
   if (!duckdb::ValueTextColumn::HasText(type.id())) {
     return std::nullopt;
   }
-  if (!type.HasAlias()) {
+  if (!type.IsNamed()) {
     return type;
   }
   if (HasOwnText(type)) {
     return std::nullopt;
   }
-  return Unaliased(type);
+  return type.WithoutName();
 }
 
 class TextBuilder {
@@ -2033,8 +2027,7 @@ class TextBuilder {
         if (IsRange(type)) {
           return Range(type, level, std::move(null_text));
         }
-        if (!IsInetOrCidr(type) && !GetHooks().is_tsquery(type) &&
-            !GeometricOf(type)) {
+        if (!IsInetOrCidr(type) && !IsTsquery(type) && !GeometricOf(type)) {
           return Record(type, level, std::move(null_text));
         }
         break;
@@ -2193,7 +2186,7 @@ class TextBuilder {
         if (IsCidr(type)) {
           return Bounded<InetRender<true>>(std::move(null_text));
         }
-        if (GetHooks().is_tsquery(type)) {
+        if (IsTsquery(type)) {
           return Appended<TsqueryRender>(std::move(null_text));
         }
         if (const auto geometric = GeometricOf(type)) {
@@ -2211,7 +2204,7 @@ class TextBuilder {
   void AttachSession() {
     auto& caches = Caches(_context);
     if (!caches.session) {
-      caches.session = GetHooks().open_session(_context.client);
+      caches.session.emplace(sdb::pg::MakeSession(_context.client));
     }
   }
 

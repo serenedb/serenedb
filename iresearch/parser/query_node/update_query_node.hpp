@@ -11,7 +11,7 @@
 #include "iresearch/parser/query_node.hpp"
 #include "iresearch/parser/tableref.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
+#include "iresearch/parser/parsed_data/write_info.hpp"
 
 namespace duckdb {
 class Serializer;

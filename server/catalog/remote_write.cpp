@@ -23,7 +23,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <atomic>
 #include <iresearch/common/stack_depth.hpp>
+#include <iresearch/database_connector/sql_writer.hpp>
 #include <iresearch/execution/operator/order/physical_order.hpp>
 #include <iresearch/execution/operator/persistent/physical_copy_to_file.hpp>
 #include <iresearch/execution/operator/persistent/physical_merge_into.hpp>
@@ -55,7 +57,7 @@ namespace sdb::catalog {
 namespace {
 
 struct Creation {
-  std::shared_ptr<const duckdb::SQLStatement> statement;
+  std::unique_ptr<const duckdb::SQLStatement> statement;
   RemotePath target;
 };
 
@@ -71,35 +73,38 @@ struct WriteTarget {
     };
   }
 
-  std::shared_ptr<const RemoteObject> Create(
-    duckdb::ClientContext& context) const {
+  const RemoteObject& Create(duckdb::ClientContext& context) const {
     context.Transaction().WriteTo(context, server->header.oid);
-    ChangeRemote(context, server, *creation->statement, creation->target);
-    return DescribeRemote(context, server, creation->target, nullptr);
+    ChangeRemote(context, *server, *creation->statement, creation->target);
+    const auto& made =
+      DescribeRemote(context, *server, creation->target, nullptr);
+    if (!made) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+                      ERR_MSG("relation \"",
+                              absl::StrJoin(creation->target, "."),
+                              "\" does not exist"));
+    }
+    return *made;
   }
 
   std::unique_ptr<FileLayout> Layout(duckdb::ClientContext& context,
                                      const RemoteObject& into) const {
     auto call = CallOf(context, *server);
     return context.Transaction()
-      .Remote(context, server)
+      .Remote(context, *server)
       .Layout(call, into, Request());
   }
 
   std::unique_ptr<RemoteSink> Open(duckdb::ClientContext& context,
                                    const RemoteObject& into) const {
     context.Transaction().WriteTo(context, server->header.oid);
-    auto& session = context.Transaction().Remote(context, server);
-    if (session.State().read_only) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
-        ERR_MSG("server \"", server->header.name, "\" is read-only"));
-    }
+    auto& session = context.Transaction().Remote(context, *server);
+    RequireWritable(session);
     auto call = CallOf(context, *server);
     return session.Write(call, into, Request());
   }
 
-  ObjectPtr server;
+  const Object* server = nullptr;
   std::shared_ptr<const RemoteObject> object;
   std::optional<Creation> creation;
   std::vector<uint32_t> given;
@@ -167,8 +172,8 @@ class CopyToRemoteFiles final : public duckdb::PhysicalCopyToFile {
     duckdb::ClientContext& context) const final {
     if (_target.creation) {
       auto& self = const_cast<CopyToRemoteFiles&>(*this);
-      self._made = _target.Create(context);
-      self.Set(*_target.Layout(context, *_made));
+      self._into = &_target.Create(context);
+      self.Set(*_target.Layout(context, *_into));
     }
     return PhysicalCopyToFile::GetGlobalSinkState(context);
   }
@@ -190,13 +195,11 @@ class CopyToRemoteFiles final : public duckdb::PhysicalCopyToFile {
     order_columns = std::move(layout.order);
   }
 
-  const RemoteObject& Into() const noexcept {
-    return _made ? *_made : *_target.object;
-  }
+  const RemoteObject& Into() const noexcept { return *_into; }
 
  private:
   const WriteTarget& _target;
-  std::shared_ptr<const RemoteObject> _made;
+  const RemoteObject* _into = _target.object.get();
 };
 
 class PassToRemote final : public duckdb::PhysicalOperator {
@@ -301,8 +304,9 @@ class WriteToRemote final : public duckdb::PhysicalOperator {
     duckdb::ClientContext& context) const final {
     auto state = std::make_unique<SinkState>();
     if (!files) {
-      const auto made = target.creation ? target.Create(context) : nullptr;
-      state->sink = target.Open(context, made ? *made : *target.object);
+      state->sink = target.Open(context, target.creation
+                                           ? target.Create(context)
+                                           : *target.object);
     }
     return state;
   }
@@ -668,17 +672,17 @@ duckdb::PhysicalOperator& WriteRemote(duckdb::ClientContext& context,
 
 duckdb::PhysicalOperator& CreateRemote(
   duckdb::ClientContext& context, duckdb::PhysicalPlanGenerator& planner,
-  const ObjectPtr& server, std::shared_ptr<const duckdb::SQLStatement> create,
+  const Object& server, std::unique_ptr<const duckdb::SQLStatement> create,
   RemotePath target, duckdb::PhysicalOperator& child) {
   auto& session = context.Transaction().Remote(context, server);
-  auto call = CallOf(context, *server);
-  std::shared_ptr<const RemoteObject> planned =
-    session.Planned(call, *create, target);
+  auto call = CallOf(context, server);
+  auto planned = std::make_shared<const RemoteObject>(
+    session.Planned(call, *create, target));
   auto& rows = Cast(context, planner, child, *planned);
   auto given = AllOf(*planned);
   auto& write = planner
                   .Make<WriteToRemote>(WriteTarget{
-                    .server = server,
+                    .server = &server,
                     .object = std::move(planned),
                     .creation =
                       Creation{
@@ -693,6 +697,15 @@ duckdb::PhysicalOperator& CreateRemote(
   }
   write.children.push_back(rows);
   return write;
+}
+
+bool SendsConflict(const RemoteRelation& relation,
+                   const duckdb::OnConflictInfo& conflict) {
+  const auto& kind = SourceKindOf(*relation.server);
+  std::string text;
+  return kind.on_conflict &&
+         remote::AppendOnConflict(*kind.dialect, text,
+                                  relation.object->path.back(), conflict);
 }
 
 }  // namespace sdb::catalog

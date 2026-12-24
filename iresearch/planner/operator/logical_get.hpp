@@ -8,6 +8,11 @@
 
 #pragma once
 
+#include <optional>
+
+#include "catalog/definition.h"
+#include "catalog/oid.h"
+#include "catalog/relation.h"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/common/enums/ordinality_request_type.hpp"
 #include "iresearch/planner/logical_operator.hpp"
@@ -18,7 +23,6 @@
 #include "iresearch/storage/table/row_group_order_options.hpp"
 
 namespace duckdb {
-class TableCatalogEntry;
 class DynamicTableFilterSet;
 struct LogicalPlanSQLExportField;
 
@@ -35,6 +39,7 @@ public:
 	           std::vector<LogicalType> returned_types, std::vector<Identifier> returned_names,
 	           virtual_column_map_t virtual_columns = virtual_column_map_t());
 
+	std::optional<sdb::catalog::Relation> relation;
 	//! The table index in the current bind context
 	TableIndex table_index;
 	//! The function that is called, together with the argument types this call was bound with
@@ -73,7 +78,7 @@ public:
 	bool has_pushed_projection = false;
 	//! The effective AT clause the table was looked up with, retained for SQL reconstruction
 	std::unique_ptr<BoundAtClause> at_clause;
-	optional_idx bound_role;
+	sdb::catalog::Oid bound_role = 0;
 	//! Contains a reference to dynamically generated table filters (through e.g. a join up in the tree)
 	std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
 	//! Information for WITH ORDINALITY
@@ -92,8 +97,7 @@ private:
 	void AddScanParams(MAP &result) const;
 
 public:
-	//! Returns the underlying table that is being scanned, or nullptr if there is none
-	optional_ptr<TableCatalogEntry> GetTable() const;
+	const sdb::catalog::TableDefinition *GetTable() const;
 	//! Returns any column to query - preferably the cheapest column
 	//! This is used when we are running e.g. a COUNT(*) and don't care about the contents of any columns in the table
 	column_t GetAnyColumn() const;

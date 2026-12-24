@@ -22,10 +22,10 @@
 
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/parser/query_node.hpp>
-#include <iresearch/parser/reference.hpp>
 #include <memory>
 #include <string>
 
+#include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/print.h"
 #include "catalog/view.h"
@@ -33,13 +33,13 @@
 namespace sdb::catalog {
 
 const std::string* CurrentColumnName(const CatalogView& view,
-                                     Oid column) noexcept;
+                                     const Object& relation, Oid column);
 
 std::unique_ptr<duckdb::ParsedExpression> WithCurrentNames(
   const Printer& printer, const duckdb::ParsedExpression& tree,
-  const duckdb::SeenRelation* outer = nullptr);
+  const Object* index = nullptr);
 std::unique_ptr<duckdb::QueryNode> WithCurrentNames(
   const Printer& printer, const duckdb::QueryNode& tree,
-  const duckdb::SeenRelation* outer = nullptr);
+  const Object* trigger = nullptr);
 
 }  // namespace sdb::catalog

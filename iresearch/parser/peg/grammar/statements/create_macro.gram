@@ -1,16 +1,15 @@
 CreateMacroStmt <- MacroOrFunction IfNotExists? QualifiedName List(MacroDefinition)
+MacroOrFunction <- 'MACRO' / 'FUNCTION' / 'PROCEDURE'
 
-MacroOrFunction <- MacroKeyword / FunctionKeyword / ProcedureKeyword
-MacroKeyword <- 'MACRO'
-FunctionKeyword <- 'FUNCTION'
-ProcedureKeyword <- 'PROCEDURE'
+MacroDefinition <- Parens(MacroParameters?) FunctionDecorators? MacroBody FunctionDecorators?
 
-MacroDefinition <- Parens(MacroParameters?) FunctionDecorator* (AsMacroBody / AtomicMacroBody / ReturnMacroBody) FunctionDecorator*
-
+MacroBody <- AsMacroBody / AtomicMacroBody / ReturnMacroBody
 AsMacroBody <- 'AS' MacroDefinitionBody
 AtomicMacroBody <- 'BEGIN' 'ATOMIC' SelectStatementInternal ';'? 'END'
 ReturnMacroBody <- 'RETURN' Expression
 MacroDefinitionBody <- TableMacroDefinition / ScalarMacroDefinition
+ScalarMacroDefinition <- Expression
+TableMacroDefinition <- 'TABLE' SelectStatementInternal
 
 MacroParameters <- List(MacroParameter)
 MacroParameter <- NamedParameter / DefaultParameter / ModeParameter / SimpleParameter
@@ -20,19 +19,31 @@ ParameterDefault <- 'DEFAULT' / '='
 ModeParameter <- FuncArgMode TypeFuncName Type?
 SimpleParameter <- TypeFuncName Type?
 
-ScalarMacroDefinition <- Expression
-TableMacroDefinition <- 'TABLE' SelectStatementInternal
+FunctionDecorators <- FunctionDecorator+
+FunctionDecorator <-
+	ReturnsTable /
+	StrictClause /
+	NotStrictClause /
+	ReturnsSet /
+	ReturnsType /
+	VolatilityClause /
+	LanguageClause /
+	SecurityClause /
+	IgnoredClause /
+	FunctionSetting
 
-FunctionDecorator <- ReturnsClause / VolatilityKeyword / StrictClause / LanguageClause / SecurityClause / CostClause / RowsClause / ParallelClause / LeakproofClause / AlterRoleConfig
-
-ReturnsClause <- 'RETURNS' (ReturnsTable / ReturnsNull / SetofType / Type)
-ReturnsTable <- 'TABLE' Parens(List(ColIdType))
-ReturnsNull <- 'NULL' 'ON' 'NULL' 'INPUT'
-VolatilityKeyword <- 'IMMUTABLE' / 'STABLE' / 'VOLATILE'
-StrictClause <- 'STRICT' / ('CALLED' 'ON' 'NULL' 'INPUT')
+ReturnsTable <- 'RETURNS' 'TABLE' Parens(List(ColIdType))
+ReturnsSet <- 'RETURNS' 'SETOF' Type
+ReturnsType <- 'RETURNS' Type
+VolatilityClause <- 'IMMUTABLE' / 'STABLE' / 'VOLATILE'
+StrictClause <- 'STRICT' / ('RETURNS' 'NULL' 'ON' 'NULL' 'INPUT')
+NotStrictClause <- 'CALLED' 'ON' 'NULL' 'INPUT'
 LanguageClause <- 'LANGUAGE' Identifier
-SecurityClause <- 'EXTERNAL'? 'SECURITY' ('DEFINER' / 'INVOKER')
+SecurityClause <- 'EXTERNAL'? 'SECURITY' SecurityRole
+SecurityRole <- 'DEFINER' / 'INVOKER'
+IgnoredClause <- CostClause / RowsClause / ParallelClause / LeakproofClause
 CostClause <- 'COST' NumberLiteral
 RowsClause <- 'ROWS' NumberLiteral
 ParallelClause <- 'PARALLEL' Identifier
 LeakproofClause <- 'NOT'? 'LEAKPROOF'
+FunctionSetting <- SettingsClause

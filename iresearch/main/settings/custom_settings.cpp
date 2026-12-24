@@ -11,13 +11,16 @@
 
 #include "iresearch/main/settings.hpp"
 
+#include "catalog/lookup.h"
+#include "catalog/search_path.h"
+#include "catalog/session.h"
+#include "catalog/transaction.h"
+#include "query/login_settings.h"
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/heap.hpp"
 #include "iresearch/common/limits.hpp"
-#include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/text_parse.hpp"
@@ -27,9 +30,7 @@
 #include "iresearch/http/client.hpp"
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/parser/parser.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
@@ -38,6 +39,8 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/storage/block_allocator.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -108,19 +111,15 @@ void RefuseNull(const char *name, const Value &input) {
 	}
 }
 
-} // namespace
-
-//===----------------------------------------------------------------------===//
-// Access Mode
-//===----------------------------------------------------------------------===//
-bool AccessModeSetting::OnGlobalSet(DBConfig &config, const Value &input) {
-	auto *runtime = irs::Runtime::Find();
-	if (runtime) {
-		throw InvalidInputException("Cannot change access_mode setting while the server is running - it must be set when "
-		                            "opening or attaching the database");
-	}
-	return true;
+void SetPath(ClientContext &context, sdb::catalog::SearchPath path) {
+	auto &session = context.Session();
+	session.Use({
+	    .place = session.Place(),
+	    .path = std::make_shared<const sdb::catalog::SearchPath>(std::move(path)),
+	});
 }
+
+} // namespace
 
 //===----------------------------------------------------------------------===//
 // Allocator Background Threads
@@ -165,39 +164,12 @@ void AllocatorFlushThresholdSetting::OnSet(SettingCallbackInfo &info, Value &inp
 }
 
 //===----------------------------------------------------------------------===//
-// Allow Persistent Secrets
-//===----------------------------------------------------------------------===//
-void AllowPersistentSecretsSetting::SetGlobal(DBConfig &config, const Value &input) {
-	RefuseNull(Name, input);
-	auto value = input.DefaultCastAs(LogicalType::BOOLEAN);
-	config.secret_manager->SetEnablePersistentSecrets(value.GetValue<bool>());
-}
-
-void AllowPersistentSecretsSetting::ResetGlobal(DBConfig &config) {
-	config.secret_manager->ResetEnablePersistentSecrets();
-}
-
-Value AllowPersistentSecretsSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value::BOOLEAN(config.secret_manager->PersistentSecretsEnabled());
-}
-
-//===----------------------------------------------------------------------===//
 // Allow Unredacted Secrets
 //===----------------------------------------------------------------------===//
 void AllowUnredactedSecretsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	RefuseNull(Name, input);
 	if (irs::Runtime::Find() && input.GetValue<bool>()) {
 		throw InvalidInputException("Cannot change allow_unredacted_secrets setting while the server is running");
-	}
-}
-
-//===----------------------------------------------------------------------===//
-// Disable Database Invalidation
-//===----------------------------------------------------------------------===//
-void DisableDatabaseInvalidationSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (irs::Runtime::Find()) {
-		throw InvalidInputException("Cannot change disable_database_invalidation setting while the server is running");
 	}
 }
 
@@ -418,22 +390,6 @@ void DefaultOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
 		throw InvalidInputException("Unrecognized parameter for option DEFAULT_ORDER \"%s\". Expected ASC or DESC.",
 		                            parameter);
 	}
-}
-
-//===----------------------------------------------------------------------===//
-// Default Secret Storage
-//===----------------------------------------------------------------------===//
-void DefaultSecretStorageSetting::SetGlobal(DBConfig &config, const Value &input) {
-	config.secret_manager->SetDefaultStorage(input.ToString());
-}
-
-void DefaultSecretStorageSetting::ResetGlobal(DBConfig &config) {
-	config.secret_manager->ResetDefaultStorage();
-}
-
-Value DefaultSecretStorageSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return config.secret_manager->DefaultStorage();
 }
 
 //===----------------------------------------------------------------------===//
@@ -1222,58 +1178,41 @@ void ReadAheadDepthSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 // Schema
 //===----------------------------------------------------------------------===//
 void SchemaSetting::SetLocal(ClientContext &context, const Value &input) {
-	auto parameter = input.ToString();
-	auto &client_data = ClientData::Get(context);
-	client_data.catalog_search_path->Set(CatalogSearchEntry::Parse(parameter), CatalogSetPathType::SET_SCHEMA);
+	RefuseNull(Name, input);
+	const auto text = input.ToString();
+	auto path = sdb::catalog::ParseSearchPath(text);
+	if (path.entries.size() != 1) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("invalid value for parameter \"", Name, "\": \"", text, "\""),
+		                ERR_DETAIL("One schema is expected."), ERR_HINT("search_path takes several."));
+	}
+	SetPath(context, std::move(path));
 }
 
 void SchemaSetting::ResetLocal(ClientContext &context) {
-	// FIXME: catalog_search_path is controlled by both SchemaSetting and SearchPathSetting
-	auto &client_data = ClientData::Get(context);
-	client_data.catalog_search_path->Reset();
+	SearchPathSetting::ResetLocal(context);
 }
 
 Value SchemaSetting::GetSetting(const ClientContext &context) {
-	auto &client_data = ClientData::Get(context);
-	return client_data.catalog_search_path->GetResolvedDefault().GetSchema();
+	const auto schemas = sdb::catalog::SessionLookup(const_cast<ClientContext &>(context)).SchemasOnPath(false);
+	return Value(schemas.empty() ? std::string() : schemas.front());
 }
 
 //===----------------------------------------------------------------------===//
 // Search Path
 //===----------------------------------------------------------------------===//
 void SearchPathSetting::SetLocal(ClientContext &context, const Value &input) {
-	if (input.IsNull()) {
-		throw InvalidInputException("%s setting cannot be NULL", Name);
-	}
-	auto parameter = input.ToString();
-	auto &client_data = ClientData::Get(context);
-	client_data.catalog_search_path->Set(CatalogSearchEntry::ParseList(parameter), CatalogSetPathType::SET_SCHEMAS);
+	RefuseNull(Name, input);
+	SetPath(context, sdb::catalog::ParseSearchPath(input.ToString()));
 }
 
 void SearchPathSetting::ResetLocal(ClientContext &context) {
-	// FIXME: catalog_search_path is controlled by both SchemaSetting and SearchPathSetting
-	auto &client_data = ClientData::Get(context);
-	client_data.catalog_search_path->Reset();
+	auto &session = context.Session();
+	session.Use({.place = session.Place(), .path = sdb::PathAt(context, session.Place())});
 }
 
 Value SearchPathSetting::GetSetting(const ClientContext &context) {
-	return Value(ClientData::Get(context).catalog_search_path->SettingValue());
-}
-
-//===----------------------------------------------------------------------===//
-// Secret Directory
-//===----------------------------------------------------------------------===//
-void SecretDirectorySetting::SetGlobal(DBConfig &config, const Value &input) {
-	config.secret_manager->SetPersistentSecretPath(input.ToString());
-}
-
-void SecretDirectorySetting::ResetGlobal(DBConfig &config) {
-	config.secret_manager->ResetPersistentSecretPath();
-}
-
-Value SecretDirectorySetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return config.secret_manager->PersistentSecretPath();
+	return Value(sdb::catalog::ToString(*context.Session().Path()));
 }
 
 //===----------------------------------------------------------------------===//
@@ -1512,40 +1451,26 @@ void WarningsAsErrorsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	}
 }
 
-void CurrentTransactionInvalidationPolicySetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (!info.context) {
-		throw InvalidInputException(
-		    "current_transaction_invalidation_policy can only be set when there is an active client context");
-	}
-	info.context->transaction.SetInvalidationPolicy(
-	    EnumFromString<TransactionInvalidationPolicy>(input.GetValue<std::string>()));
-}
-
 //===----------------------------------------------------------------------===//
 // Default Transaction Isolation
 //===----------------------------------------------------------------------===//
 void DefaultTransactionIsolationSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
-	if (parameter.IsNull()) {
-		throw InvalidInputException("%s setting cannot be NULL", Name);
-	}
-	auto level = EnumFromString<TransactionIsolationLevel>(StringValue::Get(parameter));
-	if (info.context && info.context->transaction.IsAutoCommit()) {
-		info.context->transaction.SetIsolationLevel(level);
-	}
+	RefuseNull(Name, parameter);
+	ClientContext::SupportedIsolation(EnumFromString<TransactionIsolationLevel>(StringValue::Get(parameter)));
 }
 
 //===----------------------------------------------------------------------===//
 // Transaction Isolation
 //===----------------------------------------------------------------------===//
 void TransactionIsolationSetting::SetLocal(ClientContext &context, const Value &input) {
-	if (context.transaction.IsAutoCommit()) {
-		// SET transaction_isolation outside a transaction has no effect;
-		// emit a PG-style warning if a handler is installed.
-		context.EmitWarning("SET TRANSACTION can only be used in transaction blocks", "NO_ACTIVE_SQL_TRANSACTION");
+	RefuseNull(Name, input);
+	const auto isolation =
+	    ClientContext::SupportedIsolation(EnumFromString<TransactionIsolationLevel>(StringValue::Get(input)));
+	if (!context.Session().InTransactionBlock()) {
+		context.WarnUser("SET TRANSACTION can only be used in transaction blocks", "NO_ACTIVE_SQL_TRANSACTION");
 		return;
 	}
-	auto level = EnumFromString<TransactionIsolationLevel>(StringValue::Get(input));
-	context.transaction.SetIsolationLevel(level);
+	context.SetIsolation(isolation);
 }
 
 void TransactionIsolationSetting::ResetLocal(ClientContext &context) {
@@ -1553,7 +1478,15 @@ void TransactionIsolationSetting::ResetLocal(ClientContext &context) {
 }
 
 Value TransactionIsolationSetting::GetSetting(const ClientContext &context) {
-	return Value(magic_enum::enum_name(context.transaction.GetIsolationLevel()));
+	const auto level = [&] {
+		if (!context.Session().HasTransaction()) {
+			return Settings::Get<DefaultTransactionIsolationSetting>(context);
+		}
+		return context.Transaction().GetIsolation() == sdb::catalog::Isolation::RepeatableRead
+		           ? TransactionIsolationLevel::REPEATABLE_READ
+		           : TransactionIsolationLevel::READ_COMMITTED;
+	}();
+	return Value(magic_enum::enum_name(level));
 }
 
 } // namespace duckdb

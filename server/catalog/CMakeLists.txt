@@ -2,18 +2,44 @@ target_sources(
     sereneserver
     PRIVATE
         builtin.cpp
+        commit.cpp
+        current_names.cpp
+        definition_io.cpp
+        directory.cpp
+        log.cpp
         lookup.cpp
+        names.cpp
+        pins.cpp
+        place_script.cpp
         plan_uses.cpp
-        rights.cpp
-        role_graph.cpp
-        search_path.cpp
-        session.cpp
-        instance_directory.cpp
+        print.cpp
+        progress.cpp
+        record.cpp
+        references.cpp
         register_sources.cpp
         remote_scan.cpp
         remote_write.cpp
+        rights.cpp
+        role_graph.cpp
+        running.cpp
+        search_path.cpp
+        secret.cpp
+        sequence.cpp
+        session.cpp
         source.cpp
+        start.cpp
+        statement/alter.cpp
+        statement/change.cpp
+        statement/create.cpp
+        statement/describe.cpp
+        statement/drop.cpp
+        statement/grant.cpp
+        statement/role.cpp
+        statement/sequence.cpp
+        statement/table.cpp
         transaction.cpp
+        transactions.cpp
+        tree.cpp
         version.cpp
         view.cpp
 )

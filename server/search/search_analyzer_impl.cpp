@@ -158,14 +158,12 @@ std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound) {
 std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
   const irs::analysis::BoundTokenizerOptions& bound) {
   return irs::analysis::TokenizerPool::Get(
-    irs::Runtime::Get().Db(), BoundPoolKey(bound),
-    [&] { return irs::analysis::Clone(bound); });
+    BoundPoolKey(bound), [&] { return irs::analysis::Clone(bound); });
 }
 
 std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
   irs::analysis::BoundTokenizerOptions&& bound) {
-  return irs::analysis::TokenizerPool::Get(irs::Runtime::Get().Db(),
-                                           BoundPoolKey(bound),
+  return irs::analysis::TokenizerPool::Get(BoundPoolKey(bound),
                                            [&] { return std::move(bound); });
 }
 

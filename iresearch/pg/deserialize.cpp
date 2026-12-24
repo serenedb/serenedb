@@ -62,7 +62,6 @@
 #include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/pg/deserialize.hpp>
-#include <iresearch/pg/hooks.hpp>
 #include <iresearch/pg/input_error.hpp>
 #include <iresearch/pg/types/char.hpp>
 #include <iresearch/pg/types/geometric.hpp>
@@ -89,14 +88,20 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/session.h"
+#include "connector/functions/ts_query_codec.h"
+#include "pg/catalog/functions/pg_catalog/regproc.h"
+#include "pg/catalog/utils/session.h"
+
 namespace irs::pg {
 
 void VectorSink::Tsquery(std::string_view text) {
-  GetHooks().tsquery_in(vec, row, text);
+  sdb::connector::WriteTSQueryRow(
+    vec, row, sdb::connector::TSQueryPartsForType(vec.GetType(), text));
 }
 
 void ValueSink::Tsquery(std::string_view text) {
-  out = GetHooks().tsquery_value(type, text);
+  out = sdb::connector::MakeTSQueryValue(type, text);
 }
 
 duckdb::TextParsed VectorSink::ByteaText(std::string_view text) {
@@ -1309,9 +1314,10 @@ struct RegText {
     SDB_ASSERT(context.client);
     uint64_t oid = kInvalidOid;
     const auto lookup = [&] {
-      oid = GetHooks().reg_in(*context.client, Kind, data);
+      oid = *sdb::pg::RegIn(sdb::pg::MakeSession(context.client), Kind, data,
+                            nullptr);
     };
-    if (context.client->transaction.HasActiveTransaction()) {
+    if (context.client->Session().HasTransaction()) {
       lookup();
     } else {
       context.client->RunFunctionInTransaction(lookup);
@@ -2610,7 +2616,7 @@ DeserializationFunction<Sink> GetDeserialization(
         return SelectDecoder<Nested<DeserializeBinaryInet<true>>,
                              Nested<DeserializeTextInet<true>>, Sink>(binary);
       }
-      if (GetHooks().is_tsquery(type)) {
+      if (IsTsquery(type)) {
         return SelectDecoder<ValidTextBin<TsqueryCore>, TsqueryCore, Sink>(
           binary);
       }

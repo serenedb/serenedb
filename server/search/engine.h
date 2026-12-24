@@ -30,22 +30,15 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <memory>
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>
 
-namespace irs {
-
-class Runtime;
-
-}  // namespace irs
-namespace sdb {
-namespace search {
+namespace sdb::search {
 
 class Store;
-
-class SearchEngine;
 
 const irs::Workers& BuildWorkers();
 
@@ -92,7 +85,7 @@ class SearchEngine final {
  public:
   inline static SearchEngine* gInstance = nullptr;
 
-  explicit SearchEngine(irs::Runtime& runtime);
+  explicit SearchEngine(irs::AsyncRuntime& runtime);
   ~SearchEngine() {
     if (gInstance == this) {
       gInstance = nullptr;
@@ -104,7 +97,7 @@ class SearchEngine final {
 
   void StartTasks(const std::shared_ptr<Store>& store);
 
-  bool IsStopping() const noexcept;
+  bool IsStopping() const noexcept { return _runtime.IsStopping(); }
 
   irs::Workers BackgroundWorkers(size_t width) const noexcept {
     return {
@@ -124,7 +117,7 @@ class SearchEngine final {
   void LeaveMerge() noexcept;
 
  private:
-  irs::Runtime& _runtime;
+  irs::AsyncRuntime& _runtime;
   irs::Workers _build_workers;
   std::shared_ptr<duckdb::SchedulerAccount> _merge_account;
   MergeContexts _merges;
@@ -136,5 +129,4 @@ class SearchEngine final {
 
 inline SearchEngine& GetSearchEngine() { return *SearchEngine::gInstance; }
 
-}  // namespace search
-}  // namespace sdb
+}  // namespace sdb::search

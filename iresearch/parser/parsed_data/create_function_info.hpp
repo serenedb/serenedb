@@ -54,6 +54,7 @@ struct FunctionAttributes {
   std::optional<bool> strict;
   std::optional<bool> security_definer;
   std::optional<std::string> search_path;
+  bool current_search_path = false;
   bool reset_search_path = false;
 };
 

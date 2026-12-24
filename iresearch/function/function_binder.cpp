@@ -9,7 +9,6 @@
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast_rules.hpp"
-#include "iresearch/function/macro_function.hpp"
 #include "iresearch/function/type_constructor.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -19,6 +18,7 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/routine.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/container/btree_map.h>
@@ -37,7 +37,7 @@ static void Execute(optional_ptr<Binder> binder, ClientContext &context, const s
 	if (binder) {
 		binder->Execute(function);
 	} else {
-		sdb::catalog::Check(context.View(), context.Role(), function, AclMode::Execute).Require();
+		sdb::catalog::Check(context.View(), context.Role(), function, sdb::catalog::AclMode::Execute).Require();
 	}
 }
 
@@ -1654,8 +1654,8 @@ FunctionBinder::ResolveFunction(std::shared_ptr<const ScalarFunction> function_p
 		if (declared.id() == LogicalTypeId::DECIMAL &&
 		    arguments[i]->GetExpressionClass() == ExpressionClass::BOUND_PARAMETER &&
 		    arguments[i]->GetReturnType().IsUnknown()) {
-			arguments[i] = BoundCastExpression::AddCastToType(context, std::move(arguments[i]),
-			                                                  MacroFunction::WithoutTypmod(declared, context));
+			arguments[i] =
+			    BoundCastExpression::AddCastToType(context, std::move(arguments[i]), WithoutModifiers(declared));
 		}
 	}
 
@@ -1719,8 +1719,8 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(std::shared_ptr<c
 	}
 	if (result_func->Function().HasBindExpressionCallback()) {
 		// if a bind_expression callback is registered - call it and emit the resulting expression
-		FunctionBindExpressionInput input(context, result_func->FunctionMutable(), result_func->BindInfoMutable().get(),
-		                                  result_func->GetChildrenMutable());
+		FunctionBindExpressionInput input {context, result_func->FunctionMutable(), result_func->BindInfoMutable().get(),
+		                                   result_func->GetChildrenMutable(), binder};
 		result = result_func->Function().GetBindExpressionCallback()(input);
 	}
 

@@ -29,13 +29,10 @@
 #include <absl/time/time.h>
 
 #include <algorithm>
-#include <array>
 #include <chrono>
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/common/path.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/doc_removal.hpp>
@@ -43,39 +40,26 @@
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_order.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/main/database_file_opener.hpp>
-#include <iresearch/main/database_manager.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
+#include <iresearch/runtime/runtime_files.hpp>
 #include <iresearch/storage/block_manager.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/transaction/meta_transaction.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
-#include <optional>
 #include <utility>
 
-#include "catalog/catalog.h"
+#include "catalog/directory.h"
 #include "catalog/pins.h"
 #include "catalog/record.h"
-#include "catalog/transaction.h"
-#include "connector/column_id.h"
-#include "connector/constraint_keys.h"
+#include "catalog/transactions.h"
 #include "connector/search_sink_writer.hpp"
-#include "connector/term_dict.h"
-#include "pg/connection_context.h"
-#include "search/engine.h"
 #include "search/log_entry.h"
-#include "search/scorer_options.h"
-#include "search/store_version.h"
 #include "search/task.h"
 #include "search/version_chain.tpp"
 #include "server/utils/lifecycle.h"
@@ -89,24 +73,20 @@ uint64_t MillisSince(std::chrono::steady_clock::time_point begin) {
     .count();
 }
 
-std::string MemoryRoot(duckdb::idx_t db_id, duckdb::idx_t id) {
-  return duckdb::FileSystem::JoinPath(
-    absl::StrCat(duckdb::MemoryFileSystem::PREFIX, db_id), absl::StrCat(id));
+std::string NextMemoryRoot() {
+  static constinit std::atomic<uint64_t> gStores{0};
+  return absl::StrCat(duckdb::MemoryFileSystem::PREFIX,
+                      gStores.fetch_add(1, std::memory_order_relaxed));
 }
 
-template<typename Visit>
-void VisitSegmentFiles(const StoreVersion& state, Visit&& visit) {
-  for (const auto& entry : state.entries) {
-    if (!entry->piece) {
-      for (auto& file : irs::SegmentFileNames(entry->segment->Files())) {
-        visit(std::move(file));
-      }
-    }
-  }
+std::shared_ptr<const StoreVersion> EmptyVersion(LayoutPtr layout) {
+  auto version = std::make_shared<StoreVersion>();
+  version->layout = std::move(layout);
+  return version;
 }
 
 std::vector<std::string> UnpinnedFiles(
-  const std::string& root, std::vector<irs::ReleasedSegment>& segments) {
+  std::string_view root, std::vector<irs::ReleasedSegment>& segments) {
   auto& pins = catalog::Pins::Get();
   std::vector<std::string> files;
   std::erase_if(segments, [&](const irs::ReleasedSegment& segment) {
@@ -122,7 +102,7 @@ std::vector<std::string> UnpinnedFiles(
   return files;
 }
 
-void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
+void RemoveUnpinned(std::string_view root, irs::ReleasedSegments& released) {
   auto segments = released.Take();
   const auto files = UnpinnedFiles(root, segments);
   if (!irs::RemoveIndexFiles(catalog::StorageFileSystem(), root, files)) {
@@ -130,7 +110,7 @@ void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
   }
 }
 
-bool RemoveSegments(const std::string& root,
+bool RemoveSegments(std::string_view root,
                     std::vector<irs::ReleasedSegment> segments) {
   auto& fs = catalog::StorageFileSystem();
   const auto files = UnpinnedFiles(root, segments);
@@ -158,10 +138,10 @@ struct RecoveryTask final : duckdb::BaseExecutorTask {
   absl::AnyInvocable<void()> run;
 };
 
-std::vector<irs::DocMap> MergeMaps(
-  std::span<const std::shared_ptr<const StoreEntry>> entries,
-  std::span<const irs::SegmentView> views, const irs::MergeWriter& merger,
-  uint64_t target, bool sorted) {
+std::vector<irs::DocMap> MergeMaps(std::span<const StoreEntry* const> entries,
+                                   std::span<const irs::SegmentView> views,
+                                   const irs::MergeWriter& merger,
+                                   uint64_t target, bool sorted) {
   std::vector<irs::DocMap> maps;
   maps.reserve(views.size());
   for (size_t i = 0; i != views.size(); ++i) {
@@ -183,30 +163,60 @@ std::vector<irs::DocMap> MergeMaps(
   return maps;
 }
 
-std::vector<uint64_t> Ids(
-  std::span<const std::shared_ptr<const StoreEntry>> entries) {
+std::vector<uint64_t> Ids(std::span<const StoreEntry* const> entries) {
   std::vector<uint64_t> ids;
   ids.reserve(entries.size());
-  for (const auto& entry : entries) {
+  for (const auto* entry : entries) {
     ids.push_back(entry->Id());
   }
   return ids;
 }
 
 std::vector<std::span<const irs::FieldPatch>> Folded(
-  std::span<const std::shared_ptr<const StoreEntry>> entries) {
+  std::span<const StoreEntry* const> entries) {
   std::vector<std::span<const irs::FieldPatch>> folded;
   folded.reserve(entries.size());
-  for (const auto& entry : entries) {
+  for (const auto* entry : entries) {
     folded.push_back(entry->patches ? entry->patches->Fields()
                                     : std::span<const irs::FieldPatch>{});
   }
   return folded;
 }
 
+NumbersPtr HeldByAll(std::span<const StoreEntry* const> entries,
+                     const Layout& layout) {
+  if (absl::c_all_of(entries, [&](const StoreEntry* entry) {
+        return entry->holds == layout.Holds();
+      })) {
+    return layout.Holds();
+  }
+  auto held = *layout.Holds();
+  for (const auto* entry : entries) {
+    held = held.Common(*entry->holds);
+  }
+  return std::make_shared<const Numbers>(std::move(held));
+}
+
+std::vector<irs::SegmentView> PieceView(
+  std::span<const StoreEntry* const> pieces, bool keep_deleted) {
+  std::vector<irs::SegmentView> views;
+  views.reserve(pieces.size());
+  for (const auto* piece : pieces) {
+    views.emplace_back(*piece->segment,
+                       keep_deleted ? nullptr : piece->deleted.get(),
+                       piece->patches.get(), piece->first);
+  }
+  return views;
+}
+
 size_t SortedMergeInputsMax() {
   SDB_IF_FAILURE("sorted_merge_4_inputs_max") { return 4; }
   return irs::kSortedMergeInputsMax;
+}
+
+size_t MergeInputsMax(const Layout& layout) {
+  return layout.Sort() ? SortedMergeInputsMax()
+                       : std::numeric_limits<size_t>::max();
 }
 
 irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
@@ -223,66 +233,45 @@ irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
 
 }  // namespace
 
-irs::SegmentWriterOptions Store::MergeOptions(
-  const irs::IndexFieldOptions* options, bool to_disk) const {
-  return {
-    .scorer = _topk_scorer.get(),
-    .field_options = options,
-    .sort = to_disk && !_sort.empty() ? &_sort : nullptr,
-  };
-}
-
-Store::Store(std::shared_ptr<catalog::DatabaseDirectory> directory,
-             std::string path, bool in_memory, bool read_only,
-             duckdb::idx_t db_id, duckdb::idx_t id,
-             const catalog::InvertedIndexSettings& options,
-             const std::optional<irs::ScorerOptions>& top_k_scorer, bool is_new)
-  : StoreLayout{id, top_k_scorer},
-    _db_id{db_id},
-    _directory{std::move(directory)},
-    _path{std::move(path)},
-    _in_memory{in_memory},
+Store::Store(catalog::Oid id, std::string path, bool read_only,
+             LayoutPtr layout,
+             std::shared_ptr<const catalog::LocationUse> location)
+  : _id{id},
+    _on_disk{!path.empty()},
     _read_only{read_only},
-    _segment_memory_max{options.segment_memory_max},
-    _segment_docs_max{options.segment_docs_max} {
+    _remote{duckdb::RuntimeFileSystem::IsRemote(path)},
+    _memory{NextMemoryRoot()},
+    _root{_on_disk ? std::move(path)
+                   : duckdb::FileSystem::JoinPath(_memory, "segments")},
+    _location{std::move(location)},
+    _layout{std::move(layout)} {
   SDB_ASSERT(id != 0);
-  SetTasksSettings(options);
-  if (TopKScorer()) {
-    _topk_scorer = MakeScorer(*TopKScorer());
+  const auto current = CurrentLayout();
+  ApplyOptions(current->Options());
+  auto& fs = catalog::StorageFileSystem();
+  const bool detached = _on_disk && _read_only;
+  const auto hnsw = std::make_shared<irs::HnswBases>();
+  _segments = std::make_shared<const irs::SegmentDirectory>(
+    fs, _root, detached ? nullptr : _released, hnsw, !IsDurable());
+  _writes = detached
+              ? std::make_shared<const irs::SegmentDirectory>(
+                  fs, fs.JoinPath(_memory, "segments"), nullptr, hnsw, true)
+              : _segments;
+  if (current->IsTable()) {
+    _pieces = std::make_shared<const irs::SegmentDirectory>(
+      fs, fs.JoinPath(_memory, "pieces"), nullptr, hnsw, true);
   }
-  if (is_new) {
-    Open();
+  _versions.emplace(EmptyVersion(current));
+  if (IsDurable()) {
+    catalog::BeginStorageWork();
   }
-}
-
-Store::Store(std::shared_ptr<catalog::DatabaseDirectory> directory,
-             std::string path, bool in_memory, bool read_only,
-             duckdb::idx_t db_id, duckdb::idx_t id,
-             const catalog::SearchTableOptions& options,
-             const duckdb::ColumnList& columns, std::vector<irs::SortKey> sort)
-  : StoreLayout{id,
-                options.optimize_top_k.empty()
-                  ? std::nullopt
-                  : std::optional{ParseScorerExpression(
-                      nullptr, options.optimize_top_k)},
-                columns, options.row_group_size, options.block_size},
-    _db_id{db_id},
-    _directory{std::move(directory)},
-    _path{std::move(path)},
-    _in_memory{in_memory},
-    _read_only{read_only},
-    _segment_memory_max{options.segment_memory_max},
-    _sort{std::move(sort)} {
-  if (TopKScorer()) {
-    _topk_scorer = MakeScorer(*TopKScorer());
-  }
-  SetTasksSettings(options);
-  ResetConfig();
 }
 
 Store::~Store() {
-  const bool dropped = OwnerDropped() && OwnsFiles();
-  const bool tidy = !OwnsFiles() || OwnerDropped() || CloseFiles();
+  const bool dropped = IsDropped() && IsDurable();
+  const bool tidy =
+    !IsDurable() || ((IsDropped() || CloseFiles()) && !IsBroken());
+  _replay = {};
   _versions.reset();
   _writes.reset();
   _pieces.reset();
@@ -290,28 +279,27 @@ Store::~Store() {
   if (dropped) {
     catalog::BeginStorageWork();
     _released->Drop(
-      [root = _root](std::vector<irs::ReleasedSegment> segments) noexcept {
-        catalog::RemoveStorage(
-          root, [root, segments = std::move(segments)] mutable {
-            return RemoveSegments(root, std::move(segments));
-          });
+      [root = _root, location = std::move(_location)](
+        std::vector<irs::ReleasedSegment> segments) mutable noexcept {
+        catalog::RemoveStorage([root = std::move(root),
+                                location = std::move(location),
+                                segments = std::move(segments)] mutable {
+          const bool tidy = RemoveSegments(root, std::move(segments));
+          location.reset();
+          return tidy;
+        });
       });
   } else {
     _released->Close();
   }
-  if (!_root.empty()) {
-    catalog::RemoveTree(MemoryRoot(_db_id, _id));
-  }
-  if (OwnsFiles()) {
+  catalog::RemoveTree(_memory);
+  if (IsDurable()) {
     catalog::EndStorageWork(tidy);
   }
 }
 
 bool Store::CloseFiles() {
-  if (!_versions) {
-    return false;
-  }
-  const auto head = HeadState();
+  const auto head = State();
   _versions.reset();
   _writes.reset();
   RemoveUnpinned(_root, *_released);
@@ -319,42 +307,166 @@ bool Store::CloseFiles() {
   return _released->Empty();
 }
 
-void Store::Open() {
-  auto& db = irs::Runtime::Get().Db();
-  auto& fs = catalog::StorageFileSystem();
-  _on_disk = !_in_memory;
-  const auto memory = MemoryRoot(_db_id, _id);
-  _root = _on_disk ? _path : fs.JoinPath(memory, "segments");
-  _remote = duckdb::DatabaseFileSystem::IsRemote(_root);
-  if (OwnsFiles()) {
-    catalog::BeginStorageWork();
+void Store::Start() {
+  if (_read_only || IsDropped() || IsBroken()) {
+    return;
   }
-  const bool detached = _on_disk && _read_only;
-  const auto hnsw = std::make_shared<irs::HnswBases>();
-  _segments = std::make_shared<const irs::SegmentDirectory>(
-    db, fs, _root, detached ? nullptr : _released, hnsw, !OwnsFiles());
-  _writes = detached
-              ? std::make_shared<const irs::SegmentDirectory>(
-                  db, fs, fs.JoinPath(memory, "segments"), nullptr, hnsw, true)
-              : _segments;
-  {
-    WithPublishedConfig([&](const auto& config) { OpenVersions(config); });
-  }
-  if (IsSearchTable()) {
-    _pieces = std::make_shared<const irs::SegmentDirectory>(
-      db, fs, fs.JoinPath(memory, "pieces"), nullptr, hnsw, true);
+  _released->OnRelease([weak = weak_from_this()]() noexcept {
+    if (const auto store = weak.lock()) {
+      store->RequestCleanup();
+    }
+  });
+  GetSearchEngine().StartTasks(*this);
+}
+
+void Store::Dropped() noexcept {
+  if (!_read_only) {
+    _dropped.store(true, std::memory_order_release);
   }
 }
 
-void Store::EnsureOpen() {
-  if (!Opened()) {
-    Open();
+void Store::ApplyOptions(const StoreOptions& options) noexcept {
+  const auto set = [](auto& setting, auto value) {
+    setting.store(value, std::memory_order_relaxed);
+  };
+  set(_tasks_settings.compaction_interval_msec, options.compaction_interval_ms);
+  set(_tasks_settings.compaction_max_segments, options.compaction_max_segments);
+  set(_tasks_settings.compaction_max_segments_bytes,
+      options.compaction_max_segments_bytes);
+  set(_tasks_settings.compaction_floor_segment_bytes,
+      options.compaction_floor_segment_bytes);
+  set(_segment_memory_max, options.segment_memory_max);
+}
+
+LayoutPtr Store::CurrentLayout() const {
+  absl::MutexLock lock{&_layout_mutex};
+  return _layout;
+}
+
+const LayoutPtr& Store::LockedLayout() const noexcept
+  ABSL_NO_THREAD_SAFETY_ANALYSIS {
+  _commit_mutex.AssertHeld();
+  return _layout;
+}
+
+void Store::SetLayout(LayoutPtr layout) noexcept {
+  _commit_mutex.AssertHeld();
+  ApplyOptions(layout->Options());
+  absl::MutexLock lock{&_layout_mutex};
+  _layout.swap(layout);
+}
+
+void Store::PublishLayout(Tick tick) {
+  _commit_mutex.AssertHeld();
+  auto next = std::make_shared<StoreVersion>(Head());
+  next->arranged = tick;
+  Publish(std::move(next), tick);
+}
+
+const LayoutClaim& Store::Claimed() const noexcept {
+  _commit_mutex.AssertHeld();
+  return _claimed;
+}
+
+void Store::Claim(LayoutClaim claim, LayoutPtr layout) noexcept {
+  _commit_mutex.AssertHeld();
+  _claimed = std::move(claim);
+  SetLayout(std::move(layout));
+}
+
+void Store::ClaimInstalled(Tick transaction) noexcept {
+  _commit_mutex.AssertHeld();
+  if (_claimed.transaction == transaction) {
+    _claimed = {};
   }
 }
 
-bool Store::Absent() const {
-  return _on_disk && !duckdb::Path::IsRemote(_path) &&
-         !catalog::StorageFileSystem().DirectoryExists(_path);
+void Store::EndClaim(Tick transaction) noexcept {
+  absl::MutexLock lock{&_commit_mutex};
+  if (_claimed.transaction != transaction) {
+    return;
+  }
+  _claimed = {};
+  if (auto committed = LockedLayout()->WithoutAdded()) {
+    SetLayout(std::move(committed));
+  }
+}
+
+Store::ReindexClaim Store::ClaimReindex(duckdb::ClientContext& context) {
+  _reindex_state.fetch_add(kReindexWaiter);
+  absl::Cleanup leave = [this] { _reindex_state.fetch_sub(kReindexWaiter); };
+  absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
+  context.Await([this] { return !(_reindex_state.load() & kReindexing); });
+  [[maybe_unused]] const auto previous = _reindex_state.fetch_or(kReindexing);
+  SDB_ASSERT(!(previous & kReindexing));
+  return ReindexClaim{this};
+}
+
+void Store::ReindexReleaser::operator()(Store* store) const noexcept {
+  SDB_ASSERT(store);
+  if (store->_reindex_state.fetch_and(~kReindexing) >= kReindexWaiter) {
+    duckdb::ClientContext::Notify();
+  }
+}
+
+void Store::Renumber(absl::FunctionRef<catalog::Oid(catalog::Oid)> number) {
+  absl::MutexLock lock{&_commit_mutex};
+  _id = number(_id);
+  auto layout = Renumbered(*LockedLayout(), number);
+  auto next = std::make_shared<StoreVersion>(Head());
+  next->layout = layout;
+  next->SealView();
+  SetLayout(std::move(layout));
+  _versions->ReplaceInitial(std::move(next));
+}
+
+irs::SegmentWriterOptions Store::MergeOptions(const Layout& layout,
+                                              bool to_disk) const noexcept {
+  return {
+    .scorer = layout.Scorer(),
+    .field_options = layout.Config().get(),
+    .sort = to_disk ? layout.Sort() : nullptr,
+  };
+}
+
+irs::SegmentLimits Store::Limits(const Layout& layout) const noexcept {
+  irs::SegmentLimits limits;
+  const auto& options = layout.Options();
+  if (!layout.IsTable()) {
+    if (options.segment_docs_max != 0) {
+      limits.docs =
+        std::min<uint32_t>(options.segment_docs_max, irs::doc_limits::kMaxDocs);
+    }
+    SDB_IF_FAILURE("segment_1000_docs_max") { limits.docs = 1000; }
+  }
+  if (options.segment_memory_max != 0) {
+    limits.memory = options.segment_memory_max;
+  }
+  return limits;
+}
+
+irs::SegmentSession Store::Session(const Layout& layout) const {
+  return {_writes,
+          {
+            .scorer = layout.Scorer(),
+            .workers = &BuildWorkers(),
+            .sort = layout.Sort(),
+          },
+          *catalog::SegmentIds(),
+          Limits(layout)};
+}
+
+Store::Piece Store::StartPiece(const Layout& layout, uint64_t id) const {
+  SDB_ASSERT(_pieces);
+  Piece piece{
+    .session = {_pieces,
+                {.scorer = layout.Scorer(), .workers = &BuildWorkers()},
+                *catalog::SegmentIds(),
+                Limits(layout)},
+    .id = id,
+  };
+  piece.session.SetHot(piece.id);
+  return piece;
 }
 
 void Store::SyncSegments() const {
@@ -366,22 +478,8 @@ void Store::SyncSegments() const {
   }
 }
 
-void Store::PruneVersions(std::span<const Tick> running, Tick published) {
-  if (_versions) {
-    Versions().Prune(running, published);
-  }
-}
-
-bool Store::FreeVersions() { return _versions && Versions().FreeRetired(); }
-
-std::shared_ptr<const StoreVersion> Store::BuildSnapshot() {
-  SDB_ASSERT(_versions);
-  WriteOut();
-  return ColdView();
-}
-
 bool Store::Settle() {
-  if (!_versions || !Unsettled()) {
+  if (!Unsettled()) {
     return false;
   }
   WriteOut();
@@ -389,7 +487,6 @@ bool Store::Settle() {
 }
 
 void Store::Pack() {
-  SDB_ASSERT(_versions);
   auto& fs = catalog::StorageFileSystem();
   const auto state = State();
   std::vector<uint64_t> laid_out;
@@ -411,53 +508,15 @@ void Store::Pack() {
   }
   if (!laid_out.empty()) {
     SDB_PARK_ONCE_ON_FAILURE("pause_pack_before_reopen");
-    CommitUnlogged([&](Tick tick) { Reopen(tick, laid_out); });
+    CommitUnlogged([&](Tick tick) {
+      _commit_mutex.AssertHeld();
+      Reopen(tick, laid_out);
+    });
   }
-}
-
-irs::SegmentLimits Store::Limits() const noexcept {
-  irs::SegmentLimits limits;
-  if (const auto docs = _segment_docs_max.load(std::memory_order_relaxed);
-      docs != 0) {
-    limits.docs = std::min<uint32_t>(docs, irs::doc_limits::kMaxDocs);
-  }
-  if (!IsSearchTable()) {
-    SDB_IF_FAILURE("segment_1000_docs_max") { limits.docs = 1000; }
-  }
-  if (const auto memory = _segment_memory_max.load(std::memory_order_relaxed);
-      memory != 0) {
-    limits.memory = memory;
-  }
-  return limits;
-}
-
-irs::SegmentSession Store::Session() const {
-  SDB_ASSERT(_writes);
-  return {_writes,
-          {
-            .scorer = _topk_scorer.get(),
-            .workers = &BuildWorkers(),
-            .sort = _sort.empty() ? nullptr : &_sort,
-          },
-          *catalog::SegmentIds(),
-          Limits()};
-}
-
-Store::Piece Store::StartPiece() {
-  SDB_ASSERT(_pieces);
-  Piece piece{
-    .session = {_pieces,
-                {.scorer = _topk_scorer.get(), .workers = &BuildWorkers()},
-                *catalog::SegmentIds(),
-                Limits()},
-    .id = irs::NextSegmentId(*catalog::SegmentIds()),
-  };
-  piece.session.SetHot(piece.id);
-  return piece;
 }
 
 void Store::PiecesAdded() noexcept {
-  if (PieceBytes() + DirtyBytes() < _segment_memory_max && !HasMergeRun()) {
+  if (!OverBudget() && !_merge_run.load(std::memory_order_relaxed)) {
     return;
   }
   RunCoalesced(
@@ -467,7 +526,7 @@ void Store::PiecesAdded() noexcept {
 
 void Store::RunCoalesced(std::atomic<uint64_t> Store::* requests,
                          void (*work)(Store&), std::string_view what) noexcept {
-  auto& runtime = irs::Runtime::Get();
+  auto& runtime = irs::AsyncRuntime::Get();
   if (lifecycle::IsStopping() || runtime.IsStopping() ||
       (this->*requests).fetch_add(1, std::memory_order_acq_rel) != 0) {
     return;
@@ -501,21 +560,19 @@ void Store::RunCoalesced(std::atomic<uint64_t> Store::* requests,
 }
 
 void Store::MaintainPieces() {
-  if (!_pieces || OwnerDropped()) {
+  if (!_pieces || IsDropped()) {
     return;
   }
   for (;;) {
     absl::MutexLock lock{&_write_out_mutex};
-    const auto pieces = PieceBytes();
-    const auto dirty = DirtyBytes();
-    if (pieces + dirty < _segment_memory_max) {
+    if (!OverBudget()) {
       const auto run = MergeRun();
-      if (run.empty() || !MergePiecesLocked(run)) {
+      if (run.pieces.empty() || !MergePiecesLocked(run.pieces)) {
         return;
       }
       continue;
     }
-    if (pieces < dirty) {
+    if (PieceBytes() < DirtyBytes()) {
       break;
     }
     WriteOutLocked();
@@ -524,8 +581,7 @@ void Store::MaintainPieces() {
 }
 
 void Store::RewriteDirtiest() {
-  SDB_ASSERT(_versions);
-  if (OwnerDropped()) {
+  if (IsDropped()) {
     return;
   }
   uint64_t target = 0;
@@ -545,8 +601,6 @@ void Store::RewriteDirtiest() {
       target = entry->Id();
     }
   }
-  auto options = CompactionOptions();
-  SDB_ASSERT(options);
   if (most == 0) {
     return;
   }
@@ -563,8 +617,8 @@ void Store::RewriteDirtiest() {
     };
   auto& engine = GetSearchEngine();
   const auto merge = engine.BackgroundMerges();
-  Merge::Submit(Claim(
-                  fold, [] { return true; }, std::move(options),
+  Merge::Submit(ClaimMerge(
+                  fold, [] { return true; },
                   engine.BackgroundWorkers(merge.threads)),
                 merge, [weak = weak_from_this()](const MergeOutcome& outcome) {
                   if (!outcome.merged) {
@@ -576,21 +630,18 @@ void Store::RewriteDirtiest() {
                 });
 }
 
-bool Store::MergePiecesLocked(
-  std::span<const std::shared_ptr<const StoreEntry>> pieces) {
-  const auto field_options = CompactionOptions();
-  SDB_ASSERT(field_options);
-  const auto views = Store::PieceView(pieces, /*keep_deleted=*/true);
+bool Store::MergePiecesLocked(std::span<const StoreEntry* const> pieces) {
+  const auto layout = CurrentLayout();
+  const auto views = PieceView(pieces, /*keep_deleted=*/true);
   const auto id = irs::NextSegmentId(*catalog::SegmentIds());
   uint64_t docs = 0;
-  for (const auto& piece : pieces) {
+  for (const auto* piece : pieces) {
     docs += piece->Docs();
   }
-  irs::MergeWriter merger{_pieces,
-                          MergeOptions(field_options.get(), /*to_disk=*/false)};
+  irs::MergeWriter merger{_pieces, MergeOptions(*layout, /*to_disk=*/false)};
   merger.Reset(views);
   irs::WrittenSegment written;
-  if (docs < field_options->row_group_size) {
+  if (docs < layout->Options().row_group_size) {
     written = merger.FlushPiece(id);
   } else {
     written = RunMerge(merger, id);
@@ -604,8 +655,9 @@ bool Store::MergePiecesLocked(
   }
   auto maps = MergeMaps(pieces, views, merger, id, /*sorted=*/false);
   std::vector<std::shared_ptr<StoreEntry>> added;
-  added.push_back(
-    PieceEntry(std::move(written), pieces.front()->first, pieces));
+  added.push_back(PieceEntry(
+    {.written = std::move(written), .holds = HeldByAll(pieces, *layout)},
+    pieces.front()->first, *layout, pieces));
   CommitReplace(Ids(pieces), Folded(pieces), std::move(added), std::move(maps),
                 0, /*logged=*/false);
   SDB_PARK_ONCE_ON_FAILURE("pause_search_pieces_merged");
@@ -619,23 +671,25 @@ std::shared_ptr<const StoreVersion> Store::CommitReplace(
   uint64_t memory_below, bool logged) {
   SDB_ASSERT(!_read_only);
   absl::c_sort(maps, irs::kBySourceRank);
-  std::optional<Store::Replacement> prepared;
+  std::optional<Replacement> prepared;
   std::shared_ptr<const StoreVersion> published;
   catalog::Transactions::Get().CommitStorage(
     CommitMutex(),
     [&] {
+      _commit_mutex.AssertHeld();
       prepared.emplace(PrepareReplace(replaced, folded, std::move(added),
                                       std::move(maps), memory_below));
       std::optional<catalog::RecordBuffer> record;
-      if (logged && !_in_memory && !OwnerDropped() && !Empty(prepared->delta)) {
-        record = catalog::SearchRecord(_db_id, _id, prepared->delta);
+      if (logged && IsDurable() && !IsDropped() && !Empty(prepared->delta)) {
+        record = catalog::RowsRecord(_id, prepared->delta);
       }
       return record;
     },
     [&](Tick tick) {
+      _commit_mutex.AssertHeld();
       published = Replace(tick, std::move(*prepared));
       _storage_tick.store(tick, std::memory_order_release);
-      QueueReleaseCleanup(shared_from_this(), tick);
+      QueueReleaseCleanup(*this, tick);
     });
   return published;
 }
@@ -650,7 +704,7 @@ void Store::CommitUnlogged(absl::FunctionRef<void(Tick)> apply) {
 }
 
 void Store::WriteOut() {
-  if (!_versions || !_pieces || OwnerDropped()) {
+  if (!_pieces || IsDropped()) {
     return;
   }
   absl::MutexLock lock{&_write_out_mutex};
@@ -659,29 +713,30 @@ void Store::WriteOut() {
 }
 
 bool Store::WriteOutLocked() {
-  auto memory = InMemory();
-  auto& pieces = memory.pieces;
+  auto [state, pieces] = InMemory();
   if (pieces.empty()) {
     return false;
   }
+  const auto layout = CurrentLayout();
+  const bool complete = layout->Complete(pieces.front()->holds);
+  auto end = state->memory_end;
   bool rest = false;
   uint64_t docs = 0;
   for (size_t i = 0; i < pieces.size(); ++i) {
     docs += pieces[i]->Docs();
     if (docs > irs::doc_limits::kMaxDocs ||
-        (!_sort.empty() && i == irs::kSortedMergeInputsMax)) {
+        (layout->Sort() && i == irs::kSortedMergeInputsMax) ||
+        layout->Complete(pieces[i]->holds) != complete) {
       SDB_ASSERT(i != 0);
-      memory.end = pieces[i]->first;
+      end = pieces[i]->first;
       pieces.resize(i);
       rest = true;
       break;
     }
   }
-  const auto field_options = CompactionOptions();
-  const auto views = Store::PieceView(pieces, /*keep_deleted=*/false);
+  const auto views = PieceView(pieces, /*keep_deleted=*/false);
   const auto id = irs::NextSegmentId(*catalog::SegmentIds());
-  irs::MergeWriter merger{_writes,
-                          MergeOptions(field_options.get(), /*to_disk=*/true)};
+  irs::MergeWriter merger{_writes, MergeOptions(*layout, /*to_disk=*/true)};
   merger.Reset(views);
   auto written = RunMerge(merger, id, /*presorted=*/false);
   SDB_IF_FAILURE("search_cleanup_during_write_out") {
@@ -692,29 +747,20 @@ bool Store::WriteOutLocked() {
   std::vector<irs::DocMap> maps;
   if (written.segment) {
     irs::SyncSegments({&written, 1});
-    maps = MergeMaps(pieces, views, merger, id, !_sort.empty());
-    added.push_back(SegmentEntry(std::move(written)));
+    maps = MergeMaps(pieces, views, merger, id, layout->Sort());
+    added.push_back(SegmentEntry(
+      {.written = std::move(written), .holds = HeldByAll(pieces, *layout)}));
   }
   SyncSegments();
   CommitReplace(Ids(pieces), Folded(pieces), std::move(added), std::move(maps),
-                memory.end, /*logged=*/true);
+                end, /*logged=*/true);
   NudgeCompaction();
   return rest;
 }
 
-std::shared_ptr<const StoreVersion> Store::SnapshotState(
-  Tick snapshot, catalog::WalkCounters& walks) {
-  EnsureOpen();
-  if (!_versions || _in_memory) {
-    return nullptr;
-  }
-  const auto& version = VersionAt(snapshot, walks);
-  return version.tick <= snapshot ? version.state : nullptr;
-}
-
-catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
-                                            irs::Parallel parallel) const {
-  const auto stored = TableColumnIds();
+std::optional<catalog::RecordBuffer> Store::SnapshotRecord(
+  const StoreVersion& state, irs::Parallel parallel) const {
+  const auto& stored = state.layout->CommittedConfig()->table_columns;
   StoreDelta delta;
   for (const auto& entry : state.entries) {
     const auto deleted =
@@ -769,49 +815,31 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
       }
     };
   }
-  PackDelta(delta, irs::compression::kFrameBytes, parallel);
   delta.manifest = state.manifest;
-  return catalog::SearchRecord(_db_id, _id, delta);
-}
-
-void Store::ApplyOptions(const catalog::InvertedIndexSettings& options) {
-  SetTasksSettings(options);
-  _segment_memory_max = options.segment_memory_max;
-  _segment_docs_max = options.segment_docs_max;
-}
-
-void Store::StartTasks() {
-  if (!_writes || _read_only) {
-    return;
+  if (Empty(delta)) {
+    return std::nullopt;
   }
-#ifdef SDB_DEV
-  const bool already = _tasks_started.exchange(true);
-  SDB_ASSERT(!already, "Store::StartTasks called twice for store ", _id);
-#endif
-  _released->OnRelease([weak = weak_from_this()]() noexcept {
-    if (const auto store = weak.lock()) {
-      store->RequestCleanup();
-    }
-  });
-  GetSearchEngine().StartTasks(shared_from_this());
+  PackDelta(delta, irs::compression::kFrameBytes, parallel);
+  return catalog::RowsRecord(_id, delta);
 }
 
 ResultWithTime Store::CleanupUnsafe() {
   const auto begin = std::chrono::steady_clock::now();
-  if (_versions) {
-    auto& transactions = catalog::Transactions::Get();
-    const auto oldest = transactions.RefreshOldest();
-    if (!_read_only && Collectable(oldest)) {
-      CommitUnlogged([&](Tick tick) { Collect(tick, oldest); });
-    }
-    const auto running = transactions.RunningSnapshots();
-    const auto* own = FindSnapshots(running.stores, _id);
-    PruneVersions(own ? std::span<const Tick>{own->running} : running.snapshots,
-                  running.published);
-    transactions.AdvanceEpoch();
-    if (FreeVersions()) {
-      transactions.GarbageQueued();
-    }
+  auto& transactions = catalog::Transactions::Get();
+  const auto oldest = transactions.RefreshOldest();
+  if (!_read_only && Collectable(oldest)) {
+    CommitUnlogged([&](Tick tick) {
+      _commit_mutex.AssertHeld();
+      Collect(tick, oldest);
+    });
+  }
+  const auto running = transactions.RunningSnapshots();
+  const auto* own = FindSnapshots(running.stores, _id);
+  PruneVersions(own ? std::span<const Tick>{own->running} : running.snapshots,
+                running.published);
+  transactions.AdvanceEpoch();
+  if (FreeVersions()) {
+    transactions.GarbageQueued();
   }
   auto result = RemoveReleased();
   SDB_PARK_ONCE_ON_FAILURE("search_cleanup_after_remove");
@@ -840,24 +868,89 @@ void Store::RequestCleanup() noexcept {
   RunCoalesced(&Store::_cleanup_requests, &DoCleanup, "cleaning up its files");
 }
 
-std::shared_ptr<Store::Merge> Store::Claim(
-  const irs::CompactionPolicy& policy, irs::MergeProgress progress,
-  std::shared_ptr<const irs::IndexFieldOptions> field_options,
-  const irs::Workers& workers) {
-  return std::make_shared<Merge>(shared_from_this(), policy,
-                                 std::move(progress), std::move(field_options),
-                                 workers);
+std::optional<StaleSegments> Store::ClaimStale(duckdb::ClientContext& context,
+                                               uint64_t bytes_max) {
+  for (;;) {
+    WriteOut();
+    std::shared_ptr<const StoreVersion> version = ColdView();
+    const auto layout = CurrentLayout();
+    const auto stale = [&](size_t i) {
+      return !layout->Complete(version->entries[i]->holds);
+    };
+    const auto segments = version->Segments();
+    uint64_t live = 0;
+    for (size_t i = 0; i != segments.size(); ++i) {
+      if (stale(i)) {
+        live += segments[i].LiveDocs();
+      }
+    }
+    if (live == 0) {
+      return std::nullopt;
+    }
+    if (auto claim = _claims.Take(segments, bytes_max, stale); !claim.Empty()) {
+      return StaleSegments{
+        .version = std::move(version),
+        .layout = CurrentLayout(),
+        .claim = std::move(claim),
+        .live = live,
+      };
+    }
+    SDB_PARK_ONCE_ON_FAILURE("pause_search_backfill_waits_for_merges");
+    absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
+    context.Await([&] { return !_claims.AnyClaimed(segments, stale); });
+  }
 }
 
-ResultWithTime Store::CompactUnsafe(
-  const irs::CompactionPolicy& policy, const irs::MergeProgress& progress,
-  bool& empty_compaction,
-  std::shared_ptr<const irs::IndexFieldOptions> field_options,
-  const irs::Workers& workers, const MergeWorkers& merge) {
+std::shared_ptr<const StoreVersion> Store::ReplaceSegments(
+  std::span<const irs::SegmentView* const> replaced, const Layout& layout,
+  std::vector<SegmentReplacement> replacements) {
+  std::vector<uint64_t> ids;
+  std::vector<std::span<const irs::FieldPatch>> folded;
+  ids.reserve(replaced.size());
+  folded.reserve(replaced.size());
+  for (const auto* segment : replaced) {
+    ids.push_back(segment->Id());
+    folded.push_back(segment->Patches() ? segment->Patches()->Fields()
+                                        : std::span<const irs::FieldPatch>{});
+  }
+  std::vector<std::shared_ptr<StoreEntry>> added;
+  std::vector<irs::DocMap> maps;
+  SDB_IF_FAILURE("search_replacement_swap_fails") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+  }
+  added.reserve(replacements.size());
+  for (auto& [written, absorbed] : replacements) {
+    SDB_ASSERT(written.segment);
+    const auto target = written.segment->Id();
+    irs::containers::ReserveMore(maps, absorbed.size());
+    for (auto& map : absorbed) {
+      map.target = target;
+      maps.push_back(std::move(map));
+    }
+    added.push_back(
+      SegmentEntry({.written = std::move(written), .holds = layout.Holds()}));
+  }
+  SyncSegments();
+  return CommitReplace(ids, folded, std::move(added), std::move(maps), 0,
+                       /*logged=*/true);
+}
+
+std::shared_ptr<Store::Merge> Store::ClaimMerge(
+  const irs::CompactionPolicy& policy, irs::MergeProgress progress,
+  const irs::Workers& workers) {
+  return std::make_shared<Merge>(shared_from_this(), policy,
+                                 std::move(progress), workers);
+}
+
+ResultWithTime Store::CompactUnsafe(const irs::CompactionPolicy& policy,
+                                    const irs::MergeProgress& progress,
+                                    bool& empty_compaction,
+                                    const irs::Workers& workers,
+                                    const MergeWorkers& merge) {
   MergeOutcome outcome;
   absl::Notification finished;
-  Merge::Submit(Claim(policy, progress, std::move(field_options), workers),
-                merge, [&](const MergeOutcome& result) {
+  Merge::Submit(ClaimMerge(policy, progress, workers), merge,
+                [&](const MergeOutcome& result) {
                   outcome = result;
                   finished.Notify();
                 });
@@ -871,43 +964,44 @@ ResultWithTime Store::CompactUnsafe(
 
 Store::Merge::Merge(std::shared_ptr<Store> owner,
                     const irs::CompactionPolicy& policy,
-                    irs::MergeProgress progress,
-                    std::shared_ptr<const irs::IndexFieldOptions> field_options,
-                    const irs::Workers& workers)
+                    irs::MergeProgress progress, const irs::Workers& workers)
   : _store{std::move(owner)},
     _counted{*_store},
-    _field_options{std::move(field_options)},
     _progress{std::move(progress)},
     _workers{workers},
-    _begin{std::chrono::steady_clock::now()},
-    _merger{_store->_writes,
-            _store->MergeOptions(_field_options.get(), /*to_disk=*/true)} {
-  if (!_entered) {
+    _begin{std::chrono::steady_clock::now()} {
+  if (!_entered || _store->IsDropped()) {
     return;
   }
   auto& store = *_store;
   SDB_PARK_ONCE_ON_FAILURE("search_compaction_before_selection");
-  if (store.IsSearchTable() && !store.IsCurrentConfig(_field_options.get())) {
-    return;
-  }
   try {
     _cold = store.ColdView();
-    _claim = store._claims.Select(policy, _cold->Segments(),
-                                  store._sort.empty()
-                                    ? std::numeric_limits<size_t>::max()
-                                    : SortedMergeInputsMax());
+    const auto segments = _cold->Segments();
+    const auto before = store.CurrentLayout();
+    _claim = store._claims.Select(
+      policy, segments, MergeInputsMax(*before),
+      [&](size_t i) { return before->Complete(_cold->entries[i]->holds); });
     if (_claim.Empty()) {
       return;
     }
     SDB_PARK_ONCE_ON_FAILURE("pause_irs_compaction_registered");
+    _layout = store.CurrentLayout();
     _views.reserve(_claim.Segments().size());
     _entries.reserve(_claim.Segments().size());
     for (const auto* segment : _claim.Segments()) {
+      const auto& entry = _cold->entries[segment - segments.data()];
+      if (!_layout->Complete(entry->holds)) {
+        _claim = {};
+        return;
+      }
       _views.push_back(*segment);
-      _entries.push_back(_cold->entries[segment - _cold->Segments().data()]);
+      _entries.push_back(entry);
     }
     _id = irs::NextSegmentId(*catalog::SegmentIds());
-    _merger.Reset(_views);
+    _merger.emplace(store._writes,
+                    store.MergeOptions(*_layout, /*to_disk=*/true));
+    _merger->Reset(_views);
   } catch (const std::exception& e) {
     _claim = {};
     _error = absl::InternalError(
@@ -929,7 +1023,7 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
   }
   try {
     self._lease.emplace(GetSearchEngine().Merges(), workers);
-    self._running = self._merger.Start(
+    self._running = self._merger->Start(
       **self._lease, self._id, [&self] { return self.Progress(); },
       &self._workers);
   } catch (const std::exception& e) {
@@ -940,7 +1034,7 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
     return;
   }
   self._running->OnFinished([merge = std::move(merge)]() mutable noexcept {
-    irs::Runtime::Get()
+    irs::AsyncRuntime::Get()
       .Run([merge = std::move(merge)]() mutable { End(std::move(merge)); })
       .Detach();
   });
@@ -963,15 +1057,17 @@ MergeOutcome Store::Merge::Commit() {
   if (_running) {
     SDB_ASSERT(_error.ok());
     try {
-      if (auto written = _running->Finish()) {
+      if (auto written = _running->Finish(); written && !store.IsDropped()) {
         SDB_ASSERT(written->segment);
         irs::SyncSegments({&*written, 1});
         SDB_PARK_ONCE_ON_FAILURE("pause_search_compact_before_publish");
         auto maps =
-          MergeMaps(_entries, _views, _merger, _id, !store._sort.empty());
+          MergeMaps(_entries, _views, *_merger, _id, _layout->Sort());
         store.SyncSegments();
         std::vector<std::shared_ptr<StoreEntry>> added;
-        added.push_back(store.SegmentEntry(std::move(*written)));
+        added.push_back(
+          store.SegmentEntry({.written = std::move(*written),
+                              .holds = HeldByAll(_entries, *_layout)}));
         store.CommitReplace(Ids(_entries), Folded(_entries), std::move(added),
                             std::move(maps), 0, /*logged=*/true);
         outcome.merged = true;
@@ -992,28 +1088,6 @@ MergeOutcome Store::Merge::Commit() {
   return outcome;
 }
 
-std::shared_ptr<const irs::IndexFieldOptions> Store::CompactionOptions() {
-  if (IsSearchTable()) {
-    return CompactionConfig();
-  }
-  // Cloned for this merge: the merge encodes against what it took for its
-  // whole length, and an ALTER writes a new configuration rather than mutating
-  // this one, while a DROP destroys the bound index but not this clone.
-  auto& db = irs::Runtime::Get().Db();
-  for (auto& attached : duckdb::DatabaseManager::Get(db).GetDatabases()) {
-    if (attached->oid != _db_id) {
-      continue;
-    }
-    const catalog::CommittedView view;
-    const auto entry =
-      attached->GetCatalog()
-        .Cast<catalog::SereneDBCatalog>()
-        .FindIn<catalog::InvertedIndexEntry>(view.Transaction(db), _id);
-    return entry ? entry->Config() : nullptr;
-  }
-  return nullptr;
-}
-
 absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
                                   uint32_t target_segments) {
   const irs::MergeWriter::FlushProgress progress = [&context] {
@@ -1026,8 +1100,7 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   WriteOut();
   const auto merge = MergeWorkersOf(context);
   const auto workers = GetSearchEngine().BackgroundWorkers(merge.threads);
-  const auto inputs_max =
-    _sort.empty() ? std::numeric_limits<size_t>::max() : SortedMergeInputsMax();
+  const auto inputs_max = MergeInputsMax(*CurrentLayout());
   for (size_t pass = 0; pass < 8; ++pass) {
     std::vector<std::vector<uint64_t>> groups;
     {
@@ -1106,9 +1179,7 @@ Store::GroupCompaction Store::CompactGroup(std::span<const uint64_t> ids,
       }
     };
   bool empty = false;
-  result.status =
-    CompactUnsafe(group, progress, empty, CompactionOptions(), workers, merge)
-      .res;
+  result.status = CompactUnsafe(group, progress, empty, workers, merge).res;
   result.merged = !empty;
   return result;
 }
@@ -1118,106 +1189,79 @@ void Store::AwaitMerges(duckdb::ClientContext& context) {
   context.Await([this] { return _merges.load() == 0; });
 }
 
-CompactionClaims::FloorGuard Store::ArmCompactionFloor(
-  duckdb::ClientContext& context) {
-  auto floor = _claims.ClaimFloor();
-  if (floor.Arm(*catalog::SegmentIds())) {
-    return floor;
-  }
-  SDB_PARK_ONCE_ON_FAILURE("pause_search_backfill_floor_retry");
-  {
-    absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
-    context.Await([this] { return !_claims.Compacting(); });
-  }
-  [[maybe_unused]] const bool armed = floor.Arm(*catalog::SegmentIds());
-  SDB_ASSERT(armed);
-  return floor;
-}
-
 StoreStats Store::GetStats() const {
-  auto stats = VersionStats();
+  const auto state = State();
+  const auto cold = Build(*state, {}, Scope::Cold);
+  auto stats = StoreStats::FromVersion(*cold);
+  stats.numBufferedDocs = state->LiveDocs() - cold->LiveDocs();
+  for (const auto& entry : state->entries) {
+    if (!entry->Piece()) {
+      stats.numFiles += std::popcount(entry->segment->Files().kinds);
+    }
+  }
   _maintenance.Fill(stats);
   return stats;
 }
 
-std::shared_ptr<const StoreVersion> Store::ReplaceSegments(
-  std::span<const irs::SegmentView* const> replaced,
-  std::vector<SegmentReplacement> replacements) {
-  SDB_ASSERT(_versions);
-  std::vector<uint64_t> ids;
-  std::vector<std::span<const irs::FieldPatch>> folded;
-  ids.reserve(replaced.size());
-  folded.reserve(replaced.size());
-  for (const auto* segment : replaced) {
-    ids.push_back(segment->Id());
-    folded.push_back(segment->Patches() ? segment->Patches()->Fields()
-                                        : std::span<const irs::FieldPatch>{});
-  }
-  std::vector<std::shared_ptr<StoreEntry>> added;
-  std::vector<irs::DocMap> maps;
-  SDB_IF_FAILURE("search_replacement_swap_fails") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
-  }
-  added.reserve(replacements.size());
-  for (auto& [written, absorbed] : replacements) {
-    SDB_ASSERT(written.segment);
-    const auto target = written.segment->Id();
-    irs::containers::ReserveMore(maps, absorbed.size());
-    for (auto& map : absorbed) {
-      map.target = target;
-      maps.push_back(std::move(map));
-    }
-    added.push_back(SegmentEntry(std::move(written)));
-  }
-  SyncSegments();
-  auto published = CommitReplace(ids, folded, std::move(added), std::move(maps),
-                                 0, /*logged=*/true);
-  Rewritten(published->tick);
-  return published;
-}
-
-StoreReplay* Store::Replay() {
-  EnsureOpen();
-  return _versions ? &_replay : nullptr;
-}
-
 void Store::CollectFiles(
   irs::containers::FlatHashSet<std::string>& files) const {
-  if (OwnsFiles() && _versions) {
-    VisitSegmentFiles(*HeadState(),
-                      [&](std::string file) { files.insert(std::move(file)); });
+  if (!IsDurable()) {
+    return;
+  }
+  const auto add = [&](const irs::SegmentFiles& segment) {
+    for (auto& file : irs::SegmentFileNames(segment)) {
+      files.insert(std::move(file));
+    }
+  };
+  for (const auto& entry : State()->entries) {
+    if (!entry->piece) {
+      add(entry->segment->Files());
+    }
+  }
+  for (const auto& [_, segment] : _replay.Segments()) {
+    add(segment.logged.files);
   }
 }
 
 void Store::ScheduleRecovery(duckdb::ClientContext& context,
                              duckdb::TaskExecutor& replays) {
-  EnsureOpen();
-  if (!_versions) {
+  if (IsBroken()) {
     return;
   }
-  irs::ReserveSegmentId(*catalog::SegmentIds(), _replay.Top());
-  for (auto& [_, segment] : _replay.Segments()) {
-    segment.opened = OpenSegment(segment.logged);
-  }
-  for (auto& piece : _replay.Cut()) {
-    replays.ScheduleTask(
-      std::make_unique<RecoveryTask>(replays, [this, &context, &piece] {
-        piece.written = ReplayPiece(context, _replay.Chunks(piece));
-      }));
+  try {
+    irs::ReserveSegmentId(*catalog::SegmentIds(), _replay.Top());
+    for (auto& [_, segment] : _replay.Segments()) {
+      segment.opened = OpenSegment(segment.logged);
+    }
+    for (auto& piece : _replay.Cut()) {
+      replays.ScheduleTask(
+        std::make_unique<RecoveryTask>(replays, [this, &context, &piece] {
+          try {
+            piece.written =
+              ReplayPiece(context, *CurrentLayout(), _replay.Chunks(piece));
+          } catch (const std::exception& e) {
+            Break(duckdb::ErrorData{e}.RawMessage());
+          }
+        }));
+    }
+  } catch (const std::exception& e) {
+    Break(duckdb::ErrorData{e}.RawMessage());
   }
 }
 
 irs::WrittenSegment Store::ReplayPiece(
-  duckdb::ClientContext& context, std::span<const StoreReplay::Chunk> chunks) {
-  auto piece = StartPiece();
+  duckdb::ClientContext& context, const Layout& layout,
+  std::span<const StoreReplay::Chunk> chunks) {
+  SDB_IF_FAILURE("search_replay_piece_fails") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+  }
+  auto piece =
+    StartPiece(layout, irs::NextSegmentId(*catalog::SegmentIds()));
   uint64_t rows = 0;
   {
-    const auto sink = connector::MakeSearchTableInsertSink(
-                        piece.session, *this, _replay.RowsCatalog(), context)
-                        .sink;
+    const auto sink = connector::MakeTableSink(piece.session, layout, context);
     for (const auto& chunk : chunks) {
-      connector::WriteChunkToSearchSink(*sink, *chunk.rows, *chunk.columns, _id,
-                                        context);
+      connector::WriteChunkToSearchSink(*sink, *chunk.rows, *chunk.columns);
       rows += chunk.rows->size();
     }
   }
@@ -1229,20 +1273,48 @@ irs::WrittenSegment Store::ReplayPiece(
 }
 
 bool Store::FinishReplay() {
-  EnsureOpen();
-  if (!_versions) {
+  if (IsBroken()) {
     return false;
   }
-  const bool replayed = _replay.Replayed();
-  const auto memory_end = _replay.MemoryEnd();
-  auto manifest = _replay.Manifest();
-  Recover(std::move(_replay).Entries(*this), memory_end, std::move(manifest));
-  _replay = StoreReplay{};
-  return replayed;
+  try {
+    const bool replayed = _replay.Replayed();
+    const auto layout = CurrentLayout();
+    auto next = std::make_shared<StoreVersion>(Head());
+    next->memory_end = _replay.MemoryEnd();
+    next->manifest = _replay.Manifest();
+    auto entries = std::move(_replay).Entries(*this, *layout);
+    next->entries.assign(std::make_move_iterator(entries.begin()),
+                         std::make_move_iterator(entries.end()));
+    CountPieces(*next);
+    next->Seal(nullptr);
+    _versions->ReplaceInitial(std::move(next));
+    _replay = StoreReplay{};
+    return replayed;
+  } catch (const std::exception& e) {
+    Break(duckdb::ErrorData{e}.RawMessage());
+    return false;
+  }
 }
 
-std::shared_ptr<const StoreVersion> Store::PreloadState() const {
-  return _versions && !_remote && _on_disk ? State() : nullptr;
+void Store::Break(std::string error) {
+  absl::MutexLock lock{&_layout_mutex};
+  if (_broken.empty()) {
+    SDB_WARN(SEARCH, "the rows of table ", _id,
+             " could not be read, it fails until the next start: ", error);
+    _broken = std::move(error);
+  }
+}
+
+void Store::RequireReadable() const {
+  if (!IsBroken()) [[likely]] {
+    return;
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATA_CORRUPTED),
+    ERR_MSG(CurrentLayout()->IsTable() ? "table" : "index", " with OID ", _id,
+            " could not be read when the server started"),
+    ERR_DETAIL(_broken),
+    ERR_HINT("Restore its files and start the server again, or drop it."));
 }
 
 }  // namespace sdb::search

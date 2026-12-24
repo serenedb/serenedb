@@ -1,7 +1,6 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
+#include "iresearch/function/scalar/system_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -79,21 +78,11 @@ void ParseLogMessageFunction(DataChunk &args, ExpressionState &state, Vector &re
 
 } // namespace
 
-void ParseLogMessageFun::RegisterFunction(BuiltinFunctions &set) {
-	auto fun = ScalarFunction({}, LogicalType::ANY, ParseLogMessageFunction, ParseLogMessageBind, nullptr, nullptr,
-	                          LogicalType(LogicalTypeId::INVALID));
-	fun.name = Identifier("parse_sdb_log_message");
+ScalarFunction ParseLogMessageFun::GetFunction() {
+	ScalarFunction fun({}, LogicalType::ANY, ParseLogMessageFunction, ParseLogMessageBind);
 	fun.GetSignature().AddParameter("type", LogicalType::VARCHAR).AddParameter("message", LogicalType::VARCHAR);
 	fun.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
-
-	FunctionDescription description;
-	description.parameter_names = {"type", "message"};
-	description.parameter_types = {LogicalType::ANY, LogicalType::ANY};
-	description.description = "Parse the message into the expected logical type";
-	description.examples = {"parse_sdb_log_message('FileSystem', log_message)"};
-	CreateScalarFunctionInfo info(std::move(fun));
-	info.descriptions.push_back(std::move(description));
-	set.AddFunction(std::move(info));
+	return fun;
 }
 
 } // namespace duckdb

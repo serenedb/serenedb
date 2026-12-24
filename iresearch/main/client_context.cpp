@@ -37,7 +37,6 @@
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/uuid.hpp"
 #include "iresearch/execution/column_binding_resolver.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/logging/log_manager.hpp"
@@ -52,7 +51,6 @@
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/parser_options.hpp"
-#include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/parser/statement/execute_statement.hpp"
 #include "iresearch/parser/statement/prepare_statement.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -91,24 +89,6 @@ bool Covers(std::string_view granted, std::string_view path) {
   }
   return FileSystem::HasGlob(std::string{granted}) &&
          Glob(path.data(), path.size(), granted.data(), granted.size());
-}
-
-PreparedStatementInfo InfoOf(PreparedStatementData& data) {
-  PreparedStatementInfo info;
-  info.names = data.names;
-  info.types = data.types;
-  info.statement_type = data.statement_type;
-  info.properties = data.properties;
-  if (data.unbound_statement) {
-    info.named_param_map = data.unbound_statement->named_param_map;
-  }
-  for (const auto& entry : data.value_map) {
-    LogicalType type;
-    if (data.TryGetType(entry.first, type)) {
-      info.parameter_types.emplace(entry.first, std::move(type));
-    }
-  }
-  return info;
 }
 
 }  // namespace
@@ -235,6 +215,41 @@ bool ClientContext::IsPreparedStatementHandle(std::string_view name) {
   return name.starts_with(kHandlePrefix);
 }
 
+bool ClientContext::IsCurrent(
+  std::string_view handle, const std::shared_ptr<PreparedStatementData>& plan) {
+  const auto& statements = client_data->prepared_statements;
+  const auto entry = statements.find(handle);
+  if (entry == statements.end() || entry->second->plan != plan ||
+      plan->properties.executes_prepared_statement) {
+    return false;
+  }
+  if (!plan->uses || _session->Aborted()) {
+    return true;
+  }
+  bool current = false;
+  RunFunctionInTransaction([&] { current = plan->IsCurrent(*this); });
+  return current;
+}
+
+std::string ClientContext::NewHandle() {
+  std::string handle;
+  do {
+    handle = absl::StrCat(kHandlePrefix, ++_handles);
+  } while (client_data->prepared_statements.contains(handle));
+  return handle;
+}
+
+std::unique_ptr<PreparedStatement> ClientContext::HandleOf(
+  std::shared_ptr<PreparedStatementEntry> entry) {
+  auto lock = LockContext();
+  auto handle = NewHandle();
+  auto plan = entry->plan;
+  client_data->prepared_statements.try_emplace(Identifier{handle},
+                                               std::move(entry));
+  return std::make_unique<PreparedStatement>(
+    shared_from_this(), std::move(handle), std::move(plan));
+}
+
 std::shared_ptr<PreparedStatementEntry> ClientContext::AddUnplanned(
   const Identifier& name, std::unique_ptr<SQLStatement> statement) {
   auto prepared = std::make_shared<PreparedStatementData>(statement->type);
@@ -251,13 +266,12 @@ std::shared_ptr<PreparedStatementEntry> ClientContext::AddUnplanned(
 
 std::unique_ptr<PreparedStatement> ClientContext::PrepareInternal(
   ClientContextLock& lock, std::unique_ptr<SQLStatement> statement,
-  ParameterTypes types, optional_ptr<const Identifier> name) {
-  auto query = statement->query;
-  const Identifier handle{
-    absl::StrCat(kHandlePrefix, UUID::ToString(UUID::GenerateRandomUUID()))};
+  ParameterTypes types, optional_ptr<const Identifier> name,
+  bool failure_keeps_block) {
+  auto handle = NewHandle();
   auto prepare = std::make_unique<PrepareStatement>();
-  prepare->name = handle;
-  prepare->query = query;
+  prepare->name = Identifier{handle};
+  prepare->query = statement->query;
   prepare->stmt_location = statement->stmt_location;
   prepare->statement = std::move(statement);
   if (types) {
@@ -265,6 +279,7 @@ std::unique_ptr<PreparedStatement> ClientContext::PrepareInternal(
   }
   QueryParameters parameters;
   parameters.result_eagerness = ResultEagerness::FORCED;
+  parameters.failure_keeps_block = failure_keeps_block;
   RunStatement(lock, std::move(prepare), parameters, false)->ThrowIfError();
   auto& statements = client_data->prepared_statements;
   const auto entry = statements.find(handle);
@@ -275,13 +290,12 @@ std::unique_ptr<PreparedStatement> ClientContext::PrepareInternal(
     throw CatalogException::DuplicatePreparedStatement(*name);
   }
   return std::make_unique<PreparedStatement>(
-    shared_from_this(), handle.GetIdentifierName(), std::move(query),
-    InfoOf(*prepared->plan));
+    shared_from_this(), std::move(handle), prepared->plan);
 }
 
-std::unique_ptr<PreparedStatement> ClientContext::PrepareOf(
+std::unique_ptr<PreparedStatement> ClientContext::Replan(
   const std::shared_ptr<PreparedStatementEntry>& entry,
-  std::unique_ptr<SQLStatement> statement, ParameterTypes types, bool custom) {
+  std::unique_ptr<SQLStatement> statement, ParameterTypes types) {
   auto lock = LockContext();
   const auto query = statement->query;
   try {
@@ -289,28 +303,30 @@ std::unique_ptr<PreparedStatement> ClientContext::PrepareOf(
     auto prepared = PrepareInternal(lock, std::move(statement), types, nullptr);
     auto& handle =
       client_data->prepared_statements.find(prepared->GetName())->second;
-    if (custom) {
-      handle->MakeCustomPlanOf(entry);
-    } else {
-      entry->Replan(std::move(handle->plan));
-      handle = entry;
-    }
+    entry->Replan(std::move(handle->plan));
+    handle = entry;
     return prepared;
   } catch (const std::exception& ex) {
     return std::make_unique<PreparedStatement>(Failed(ex, query));
   }
 }
 
-std::unique_ptr<PreparedStatement> ClientContext::Replan(
-  const std::shared_ptr<PreparedStatementEntry>& entry,
-  std::unique_ptr<SQLStatement> statement, ParameterTypes types) {
-  return PrepareOf(entry, std::move(statement), types, false);
-}
-
 std::unique_ptr<PreparedStatement> ClientContext::PrepareCustomPlan(
   const std::shared_ptr<PreparedStatementEntry>& entry,
   std::unique_ptr<SQLStatement> statement, ParameterTypes types) {
-  return PrepareOf(entry, std::move(statement), types, true);
+  auto lock = LockContext();
+  try {
+    InitialCleanup(lock);
+    auto prepared = PrepareInternal(lock, std::move(statement), types, nullptr,
+                                    /*failure_keeps_block=*/true);
+    if (entry) {
+      client_data->prepared_statements.find(prepared->GetName())
+        ->second->MakeCustomPlanOf(entry);
+    }
+    return prepared;
+  } catch (const std::exception& ex) {
+    return std::make_unique<PreparedStatement>(ErrorData{ex});
+  }
 }
 
 std::unique_ptr<PreparedStatement> ClientContext::Prepare(
@@ -549,7 +565,6 @@ ParserOptions ClientContext::GetParserOptions() {
   options.identifier_case_mode =
     Settings::Get<PreserveIdentifierCaseSetting>(*this);
   options.integer_division = Settings::Get<IntegerDivisionSetting>(*this);
-  options.grammar = CompiledGrammar::Get(*this);
   return options;
 }
 

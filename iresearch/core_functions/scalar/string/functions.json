@@ -62,14 +62,6 @@
         "type": "scalar_function"
     },
     {
-        "name": "format",
-        "parameters": "format,...",
-        "description": "Formats a string using the fmt syntax.",
-        "example": "format('Benchmark \"{}\" took {} seconds', 'CSV', 42)",
-        "categories": ["string"],
-        "type": "scalar_function"
-    },
-    {
         "name": "format_bytes",
         "parameters": "integer",
         "description": "Converts `integer` to a human-readable representation using units based on powers of 2 (KiB, MiB, GiB, etc.).",

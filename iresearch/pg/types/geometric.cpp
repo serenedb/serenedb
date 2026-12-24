@@ -2636,7 +2636,7 @@ void Division(Functions& functions, std::string_view procedure,
 
 template<Geometric K>
 void RegisterType(duckdb::CastFunctionSet& casts) {
-  const auto type = MakeType(K);
+  const auto type = Sql<typename Kind<K>::Value>::Type();
   RegisterTextInput(casts, type, TextToGeometric<K>, InitInput);
   casts.RegisterCastFunction(type, duckdb::LogicalType::VARCHAR,
                              BindGeometricToText<K>, 50);
@@ -2654,8 +2654,7 @@ void RegisterCasts(duckdb::CastFunctionSet& casts) {
   RegisterType<Geometric::Line>(casts);
   RegisterType<Geometric::Lseg>(casts);
   RegisterType<Geometric::Box>(casts);
-  RegisterTextInput(casts, duckdb::LogicalType::LIST(MakeType(Geometric::Box)),
-                    BindTextToBoxes);
+  RegisterTextInput(casts, duckdb::LogicalType::LIST(BOX()), BindTextToBoxes);
   RegisterType<Geometric::Path>(casts);
   RegisterType<Geometric::Polygon>(casts);
   RegisterType<Geometric::Circle>(casts);

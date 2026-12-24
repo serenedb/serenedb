@@ -92,18 +92,8 @@ bool InsertQueryNode::Equals(const QueryNode *other_p) const {
 	} else if (select_statement || other.select_statement) {
 		return false;
 	}
-	if (!OnConflictInfo::Equals(on_conflict_info, other.on_conflict_info)) {
-		return false;
-	}
-	if (returning_list.size() != other.returning_list.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < returning_list.size(); i++) {
-		if (!ParsedExpression::Equals(returning_list[i], other.returning_list[i])) {
-			return false;
-		}
-	}
-	return true;
+	return OnConflictInfo::Equals(on_conflict_info, other.on_conflict_info) &&
+	       ParsedExpression::ListEquals(returning_list, other.returning_list);
 }
 
 std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {

@@ -41,8 +41,7 @@ enum class TemporaryBufferSize : uint64_t {
 	DEFAULT = DEFAULT_BLOCK_ALLOC_SIZE,
 };
 
-//! The instance a temporary file belongs to: the process that created it, and which
-//! DatabaseInstance within that process.
+//! Whose a temporary file is: the process that created it, and which directory handle within that process
 struct TemporaryFileOwner {
 	int64_t pid = 0;
 	idx_t instance = 0;

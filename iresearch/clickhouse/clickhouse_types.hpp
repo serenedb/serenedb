@@ -24,16 +24,19 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/database_connector/sql_session.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-namespace duckdb {
+#include "catalog/source.h"
 
-class ClientContext;
+namespace sdb::remote {
 
 enum class ClickHouseTime : uint8_t {
   None,
@@ -47,47 +50,48 @@ struct ClickHouseEnum {
   explicit ClickHouseEnum(std::vector<std::pair<int16_t, std::string>> entries);
 
   std::vector<int16_t> values;
-  Vector labels;
+  duckdb::Vector labels;
 };
 
 struct ClickHouseType {
-  LogicalType type;
+  duckdb::LogicalType type;
   std::string wire;
   ClickHouseTime time = ClickHouseTime::None;
   std::shared_ptr<const ClickHouseEnum> labels;
   std::vector<ClickHouseType> children;
 };
 
-std::optional<ClickHouseType> ParseClickHouseType(std::string_view text);
+struct ClickHouseOwn final : SqlOwn {
+  const ClickHouseType* TypeOf(uint32_t column) const noexcept {
+    return types[column] ? &*types[column] : nullptr;
+  }
 
-struct ClickHouseColumns {
-  std::vector<std::string> names;
-  std::vector<LogicalType> types;
-  std::vector<std::string> selects;
-  std::vector<std::optional<ClickHouseType>> parsed;
-  std::vector<std::string> clickhouse_types;
-
-  void Add(std::string name, std::string type, bool binary_as_blob);
-  bool PushdownUnsafe(idx_t column) const;
+  std::vector<std::optional<ClickHouseType>> types;
+  std::string split_key;
+  uint32_t row_id = 0;
+  std::string row_id_select;
+  SqlVirtualColumn row_id_column;
 };
 
-void ClickHouseConvert(ClientContext& context, const ClickHouseType* type,
-                       Vector& source, Vector& target, idx_t count);
+std::optional<ClickHouseType> ParseClickHouseType(std::string_view text);
+void AddClickHouseColumn(catalog::RemoteObject& object, ClickHouseOwn& own,
+                         std::string name, std::string type,
+                         bool binary_as_blob);
 
-LogicalType ClickHouseSendType(const LogicalType& type);
+void ClickHouseConvert(duckdb::ClientContext& context,
+                       const ClickHouseType* type, duckdb::Vector& source,
+                       duckdb::Vector& target, duckdb::idx_t count);
+void ClickHouseConvert(duckdb::ClientContext& context,
+                       duckdb::DataChunk& source, duckdb::DataChunk& target,
+                       duckdb::idx_t count,
+                       std::span<const ClickHouseType* const> types);
 
-void CheckClickHouseRange(const ClickHouseType& type, Vector& vector,
-                          idx_t count);
+bool HasTime(const ClickHouseType& type);
+void CheckClickHouseRange(const ClickHouseType& type, duckdb::Vector& vector,
+                          duckdb::idx_t count);
 
-std::string ClickHouseQuoteIdentifier(std::string_view name);
+duckdb::LogicalType ClickHouseSendType(const duckdb::LogicalType& type);
+std::string ClickHouseTypeName(const duckdb::LogicalType& type, bool nullable);
+std::string ClickHouseLiteral(const duckdb::Value& value);
 
-std::string ClickHouseStringLiteral(std::string_view value);
-
-std::string ClickHouseValueLiteral(const Value& value);
-
-std::string LogicalTypeToClickHouseType(const LogicalType& type, bool nullable);
-
-bool ClickHouseComparisonUnsafe(const LogicalType& type,
-                                std::string_view clickhouse_type);
-
-}  // namespace duckdb
+}  // namespace sdb::remote

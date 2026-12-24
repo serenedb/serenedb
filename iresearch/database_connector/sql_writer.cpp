@@ -33,6 +33,7 @@
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/expression/operator_expression.hpp>
+#include <iresearch/parser/statement/update_statement.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -40,6 +41,7 @@
 #include <iresearch/planner/expression/bound_operator_expression.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace sdb::remote {
@@ -139,11 +141,12 @@ bool AppendComparison(const SqlDialect& dialect, std::string& out,
   if (value.type().id() != duckdb::LogicalTypeId::VARCHAR ||
       dialect.TextCollation().empty()) {
     absl::StrAppend(&out, subject, comparison);
-    dialect.AppendConstant(out, value);
-    return true;
+    return dialect.AppendConstant(out, value);
   }
   std::string constant;
-  dialect.AppendConstant(constant, value);
+  if (!dialect.AppendConstant(constant, value)) {
+    return false;
+  }
   const bool equal = type == duckdb::ExpressionType::COMPARE_EQUAL;
   if (equal) {
     absl::StrAppend(&out, "(", subject, comparison, constant, " AND ");
@@ -170,18 +173,14 @@ bool AppendIn(const SqlDialect& dialect, std::string& out,
     }
     const auto& value =
       entry->Cast<duckdb::BoundConstantExpression>().GetValue();
-    if (!HasLiteral(value.type())) {
+    std::string constant;
+    if (!HasLiteral(value.type()) || !dialect.AppendConstant(constant, value)) {
       return false;
     }
-    absl::StrAppend(&out, separator);
+    absl::StrAppend(&out, separator, constant);
     if (collated) {
-      std::string constant;
-      dialect.AppendConstant(constant, value);
-      absl::StrAppend(&out, constant);
       absl::StrAppend(&collated_list, separator);
       AppendCollated(dialect, collated_list, constant);
-    } else {
-      dialect.AppendConstant(out, value);
     }
     separator = ", ";
   }
@@ -216,125 +215,149 @@ bool AppendAll(const SqlDialect& dialect, std::string& out,
   return true;
 }
 
-bool AppendList(
-  const SqlDialect& dialect, std::string& out,
-  std::span<const std::unique_ptr<duckdb::ParsedExpression>> expressions,
-  std::string_view separator) {
-  std::string_view before;
-  for (const auto& expression : expressions) {
-    absl::StrAppend(&out, before);
-    if (!AppendExpression(dialect, out, *expression)) {
-      return false;
-    }
-    before = separator;
-  }
-  return true;
-}
+class ConflictWriter {
+ public:
+  ConflictWriter(const SqlDialect& dialect, std::string& out,
+                 std::string_view table) noexcept
+    : _dialect{dialect}, _out{out}, _table{table} {}
 
-bool AppendOperator(const SqlDialect& dialect, std::string& out,
-                    const duckdb::OperatorExpression& expression) {
-  const std::span children{expression.GetChildren()};
-  const auto in_list = [&](std::string_view word) {
-    absl::StrAppend(&out, "(");
-    if (!AppendExpression(dialect, out, *children.front())) {
-      return false;
+  bool Append(const duckdb::ParsedExpression& expression) {
+    switch (expression.GetExpressionClass()) {
+      case duckdb::ExpressionClass::CONSTANT:
+        return Literal(
+          expression.Cast<duckdb::ConstantExpression>().GetLiteral());
+      case duckdb::ExpressionClass::COLUMN_REF:
+        return Column(
+          expression.Cast<duckdb::ColumnRefExpression>().ColumnNames());
+      case duckdb::ExpressionClass::COMPARISON: {
+        const auto& comparison =
+          expression.Cast<duckdb::ComparisonExpression>();
+        const auto type = comparison.GetExpressionType();
+        const auto name = ComparisonOperator(type);
+        return !name.empty() &&
+               (!IsNullComparison(type) || _dialect.ComparesNulls()) &&
+               Text("(") && Append(comparison.Left()) && Text(name) &&
+               Append(comparison.Right()) && Text(")");
+      }
+      case duckdb::ExpressionClass::CONJUNCTION: {
+        const auto& conjunction =
+          expression.Cast<duckdb::ConjunctionExpression>();
+        return Text("(") &&
+               List(conjunction.GetChildren(),
+                    conjunction.GetExpressionType() ==
+                        duckdb::ExpressionType::CONJUNCTION_AND
+                      ? " AND "
+                      : " OR ") &&
+               Text(")");
+      }
+      case duckdb::ExpressionClass::OPERATOR:
+        return Operator(expression.Cast<duckdb::OperatorExpression>());
+      case duckdb::ExpressionClass::FUNCTION:
+        return Function(expression.Cast<duckdb::FunctionExpression>());
+      case duckdb::ExpressionClass::CASE:
+        return Case(expression.Cast<duckdb::CaseExpression>());
+      case duckdb::ExpressionClass::DEFAULT:
+        return Text("DEFAULT");
+      default:
+        return false;
     }
-    absl::StrAppend(&out, word);
-    if (!AppendList(dialect, out, children.subspan(1), ", ")) {
-      return false;
-    }
-    absl::StrAppend(&out, "))");
+  }
+
+ private:
+  using Expressions =
+    std::span<const std::unique_ptr<duckdb::ParsedExpression>>;
+
+  bool Text(std::string_view text) {
+    absl::StrAppend(&_out, text);
     return true;
-  };
-  const auto around = [&](std::string_view before, std::string_view after) {
-    absl::StrAppend(&out, before);
-    if (!AppendList(dialect, out, children, ", ")) {
+  }
+
+  bool Column(const std::vector<duckdb::Identifier>& names) {
+    const bool excluded = names.size() == 2 && names.front() == "excluded";
+    if (names.size() > 2 ||
+        (names.size() == 2 && !excluded && names.front() != _table)) {
       return false;
     }
-    absl::StrAppend(&out, after);
+    _dialect.AppendName(_out, excluded ? "excluded" : _table);
+    absl::StrAppend(&_out, ".");
+    _dialect.AppendName(_out, names.back());
     return true;
-  };
-  switch (expression.GetExpressionType()) {
-    case duckdb::ExpressionType::OPERATOR_NOT:
-      return around("(NOT ", ")");
-    case duckdb::ExpressionType::OPERATOR_IS_NULL:
-      return around("(", " IS NULL)");
-    case duckdb::ExpressionType::OPERATOR_IS_NOT_NULL:
-      return around("(", " IS NOT NULL)");
-    case duckdb::ExpressionType::OPERATOR_COALESCE:
-      return around("COALESCE(", ")");
-    case duckdb::ExpressionType::COMPARE_IN:
-      return in_list(" IN (");
-    case duckdb::ExpressionType::COMPARE_NOT_IN:
-      return in_list(" NOT IN (");
-    default:
-      return false;
   }
-}
 
-bool AppendFunction(const SqlDialect& dialect, std::string& out,
-                    const duckdb::FunctionExpression& expression) {
-  const auto& arguments = expression.GetArguments();
-  const std::string_view name = expression.FunctionName();
-  if (!expression.IsOperator() || arguments.size() != 2 ||
-      (name != "+" && name != "-" && name != "*" && name != "||")) {
-    return false;
-  }
-  absl::StrAppend(&out, "(");
-  if (!AppendExpression(dialect, out, arguments[0].GetExpression())) {
-    return false;
-  }
-  absl::StrAppend(&out, " ", name, " ");
-  if (!AppendExpression(dialect, out, arguments[1].GetExpression())) {
-    return false;
-  }
-  absl::StrAppend(&out, ")");
-  return true;
-}
-
-bool AppendCase(const SqlDialect& dialect, std::string& out,
-                const duckdb::CaseExpression& expression) {
-  absl::StrAppend(&out, "CASE");
-  if (const auto& operand = expression.Operand()) {
-    absl::StrAppend(&out, " ");
-    if (!AppendExpression(dialect, out, *operand)) {
-      return false;
+  bool Literal(const duckdb::Literal& literal) {
+    switch (literal.kind) {
+      case duckdb::LiteralKind::NULL_LITERAL:
+      case duckdb::LiteralKind::BOOLEAN:
+      case duckdb::LiteralKind::INTEGER:
+      case duckdb::LiteralKind::NUMERIC:
+        return Text(literal.ToString());
+      case duckdb::LiteralKind::STRING:
+        _dialect.AppendText(_out, literal.text);
+        return true;
+      default:
+        return false;
     }
   }
-  for (const auto& check : expression.CaseChecks()) {
-    absl::StrAppend(&out, " WHEN ");
-    if (!AppendExpression(dialect, out, *check.when_expr)) {
-      return false;
-    }
-    absl::StrAppend(&out, " THEN ");
-    if (!AppendExpression(dialect, out, *check.then_expr)) {
-      return false;
-    }
-  }
-  absl::StrAppend(&out, " ELSE ");
-  if (!AppendExpression(dialect, out, expression.Else())) {
-    return false;
-  }
-  absl::StrAppend(&out, " END");
-  return true;
-}
 
-bool AppendLiteral(const SqlDialect& dialect, std::string& out,
-                   const duckdb::Literal& literal) {
-  switch (literal.kind) {
-    case duckdb::LiteralKind::NULL_LITERAL:
-    case duckdb::LiteralKind::BOOLEAN:
-    case duckdb::LiteralKind::INTEGER:
-    case duckdb::LiteralKind::NUMERIC:
-      absl::StrAppend(&out, literal.ToString());
-      return true;
-    case duckdb::LiteralKind::STRING:
-      dialect.AppendText(out, literal.text);
-      return true;
-    default:
-      return false;
+  bool List(Expressions expressions, std::string_view separator) {
+    std::string_view before;
+    return absl::c_all_of(expressions, [&](const auto& expression) {
+      return Text(std::exchange(before, separator)) && Append(*expression);
+    });
   }
-}
+
+  bool Operator(const duckdb::OperatorExpression& expression) {
+    const Expressions children{expression.GetChildren()};
+    const auto around = [&](std::string_view before, std::string_view after) {
+      return Text(before) && List(children, ", ") && Text(after);
+    };
+    const auto in_list = [&](std::string_view word) {
+      return Text("(") && Append(*children.front()) && Text(word) &&
+             List(children.subspan(1), ", ") && Text("))");
+    };
+    switch (expression.GetExpressionType()) {
+      case duckdb::ExpressionType::OPERATOR_NOT:
+        return around("(NOT ", ")");
+      case duckdb::ExpressionType::OPERATOR_IS_NULL:
+        return around("(", " IS NULL)");
+      case duckdb::ExpressionType::OPERATOR_IS_NOT_NULL:
+        return around("(", " IS NOT NULL)");
+      case duckdb::ExpressionType::OPERATOR_COALESCE:
+        return around("COALESCE(", ")");
+      case duckdb::ExpressionType::COMPARE_IN:
+        return in_list(" IN (");
+      case duckdb::ExpressionType::COMPARE_NOT_IN:
+        return in_list(" NOT IN (");
+      default:
+        return false;
+    }
+  }
+
+  bool Function(const duckdb::FunctionExpression& expression) {
+    const auto& arguments = expression.GetArguments();
+    const std::string_view name = expression.FunctionName();
+    return expression.IsOperator() && arguments.size() == 2 &&
+           (name == "+" || name == "-" || name == "*" || name == "||") &&
+           Text("(") && Append(arguments[0].GetExpression()) && Text(" ") &&
+           Text(name) && Text(" ") && Append(arguments[1].GetExpression()) &&
+           Text(")");
+  }
+
+  bool Case(const duckdb::CaseExpression& expression) {
+    const auto& operand = expression.Operand();
+    return Text("CASE") && (!operand || (Text(" ") && Append(*operand))) &&
+           absl::c_all_of(expression.CaseChecks(),
+                          [&](const auto& check) {
+                            return Text(" WHEN ") && Append(*check.when_expr) &&
+                                   Text(" THEN ") && Append(*check.then_expr);
+                          }) &&
+           Text(" ELSE ") && Append(expression.Else()) && Text(" END");
+  }
+
+  const SqlDialect& _dialect;
+  std::string& _out;
+  const std::string_view _table;
+};
 
 }  // namespace
 
@@ -426,71 +449,47 @@ bool AppendFilter(const SqlDialect& dialect, std::string& out,
   }
 }
 
-bool AppendExpression(const SqlDialect& dialect, std::string& out,
-                      const duckdb::ParsedExpression& expression) {
-  switch (expression.GetExpressionClass()) {
-    case duckdb::ExpressionClass::CONSTANT:
-      return AppendLiteral(
-        dialect, out,
-        expression.Cast<duckdb::ConstantExpression>().GetLiteral());
-    case duckdb::ExpressionClass::COLUMN_REF: {
-      const auto& names =
-        expression.Cast<duckdb::ColumnRefExpression>().ColumnNames();
-      if (names.size() != 2) {
-        return false;
-      }
-      dialect.AppendName(out, names[0]);
-      absl::StrAppend(&out, ".");
-      dialect.AppendName(out, names[1]);
-      return true;
+bool AppendOnConflict(const SqlDialect& dialect, std::string& out,
+                      std::string_view table,
+                      const duckdb::OnConflictInfo& conflict) {
+  ConflictWriter writer{dialect, out, table};
+  absl::StrAppend(&out, " ON CONFLICT");
+  if (!conflict.indexed_columns.empty()) {
+    std::string_view separator = " (";
+    for (const auto& column : conflict.indexed_columns) {
+      absl::StrAppend(&out, std::exchange(separator, ", "));
+      dialect.AppendName(out, column);
     }
-    case duckdb::ExpressionClass::COMPARISON: {
-      const auto& comparison = expression.Cast<duckdb::ComparisonExpression>();
-      const auto type = comparison.GetExpressionType();
-      const auto name = ComparisonOperator(type);
-      if (name.empty() || (IsNullComparison(type) && !dialect.ComparesNulls())) {
-        return false;
-      }
-      absl::StrAppend(&out, "(");
-      if (!AppendExpression(dialect, out, comparison.Left())) {
-        return false;
-      }
-      absl::StrAppend(&out, name);
-      if (!AppendExpression(dialect, out, comparison.Right())) {
-        return false;
-      }
-      absl::StrAppend(&out, ")");
-      return true;
-    }
-    case duckdb::ExpressionClass::CONJUNCTION: {
-      const auto& conjunction =
-        expression.Cast<duckdb::ConjunctionExpression>();
-      absl::StrAppend(&out, "(");
-      if (!AppendList(dialect, out, conjunction.GetChildren(),
-                      conjunction.GetExpressionType() ==
-                          duckdb::ExpressionType::CONJUNCTION_AND
-                        ? " AND "
-                        : " OR ")) {
-        return false;
-      }
-      absl::StrAppend(&out, ")");
-      return true;
-    }
-    case duckdb::ExpressionClass::OPERATOR:
-      return AppendOperator(dialect, out,
-                            expression.Cast<duckdb::OperatorExpression>());
-    case duckdb::ExpressionClass::FUNCTION:
-      return AppendFunction(dialect, out,
-                            expression.Cast<duckdb::FunctionExpression>());
-    case duckdb::ExpressionClass::CASE:
-      return AppendCase(dialect, out,
-                        expression.Cast<duckdb::CaseExpression>());
-    case duckdb::ExpressionClass::DEFAULT:
-      absl::StrAppend(&out, "DEFAULT");
-      return true;
-    default:
-      return false;
+    absl::StrAppend(&out, ")");
   }
+  if (conflict.condition) {
+    absl::StrAppend(&out, " WHERE ");
+    if (!writer.Append(*conflict.condition)) {
+      return false;
+    }
+  }
+  if (conflict.action_type == duckdb::OnConflictAction::NOTHING) {
+    absl::StrAppend(&out, " DO NOTHING");
+    return true;
+  }
+  if (conflict.action_type != duckdb::OnConflictAction::UPDATE) {
+    return false;
+  }
+  const auto& update = *conflict.set_info;
+  std::string_view separator = " DO UPDATE SET ";
+  for (size_t i = 0; i != update.columns.size(); ++i) {
+    absl::StrAppend(&out, std::exchange(separator, ", "));
+    dialect.AppendName(out, update.columns[i]);
+    absl::StrAppend(&out, " = ");
+    if (!writer.Append(*update.expressions[i])) {
+      return false;
+    }
+  }
+  if (update.condition) {
+    absl::StrAppend(&out, " WHERE ");
+    return writer.Append(*update.condition);
+  }
+  return true;
 }
 
 }  // namespace sdb::remote

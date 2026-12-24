@@ -1,52 +1,112 @@
 AlterStatement <- 'ALTER' AlterOptions
 
-AlterOptions <- AlterSetSchemaStmt / AlterRoutineSetSchemaStmt / AlterTableStmt / AlterViewStmt / AlterIndexStmt / AlterFunctionStmt / AlterFunctionAttributesStmt / AlterSequenceStmt / AlterDatabaseStmt / AlterDatabaseConfigStmt / AlterDatabaseOptionsStmt / AlterSchemaStmt / AlterJobStmt / AlterDomainStmt
+AlterOptions <-
+	AlterOwnerStmt /
+	AlterRenameStmt /
+	AlterSetSchemaStmt /
+	AlterTableStmt /
+	AlterViewStmt /
+	AlterIndexStmt /
+	AlterSequenceStmt /
+	AlterFunctionStmt /
+	AlterDomainStmt /
+	AlterJobStmt /
+	AlterSchemaStmt /
+	AlterDatabaseSettingsStmt /
+	AlterDatabaseStmt /
+	AlterServerStmt /
+	AlterSubscriptionStmt /
+	AlterRoleStmt /
+	AlterGroupStmt /
+	AlterDefaultPrivilegesStmt /
+	AlterPolicyStmt /
+	AlterRowSecurityStmt
 
-AlterSetSchemaStmt <- SetSchemaEntryType IfExists? BaseTableName 'SET' 'SCHEMA' ColId
-SetSchemaEntryType <- CommentTable / CommentView / CommentSequence / CommentType / CommentMacroTable / CommentMacro /
-        SetSchemaDictionary
-SetSchemaDictionary <- 'TEXT' 'SEARCH' 'DICTIONARY'
-AlterRoutineSetSchemaStmt <- GrantRoutineKind IfExists? QualifiedName FuncArgSignature? 'SET' 'SCHEMA' ColId
+AlterOwnerStmt <- AlterOwnerTarget 'OWNER' 'TO' OwnerRoleSpec
+AlterOwnerTarget <- RoutineTarget / OwnedTarget / OwnedPlaceTarget
+OwnedTarget <- OwnedType IfExists? QualifiedName
+OwnedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / 'TABLE' / 'VIEW' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN' / 'JOB'
+OwnedPlaceTarget <- OwnedPlaceType PlaceName
+OwnedPlaceType <- 'SERVER' / 'DATABASE' / 'TABLESPACE' / 'SUBSCRIPTION'
+
+AlterRenameStmt <- AlterRenameTarget 'RENAME' 'TO' ColIdOrString
+AlterRenameTarget <- RoutineTarget / RenamedTarget / RenamedPlaceTarget
+RenamedTarget <- RenamedType IfExists? 'ONLY'? QualifiedName
+RenamedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / 'TABLE' / 'VIEW' / 'INDEX' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN' / 'JOB'
+RenamedPlaceTarget <- RenamedPlaceType PlaceName
+RenamedPlaceType <- 'SERVER' / 'TABLESPACE' / 'SUBSCRIPTION'
+
+AlterSetSchemaStmt <- AlterSetSchemaTarget 'SET' 'SCHEMA' ColId
+AlterSetSchemaTarget <- RoutineTarget / MovedTarget
+MovedTarget <- MovedType IfExists? QualifiedName
+MovedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / ('MACRO' 'TABLE') / 'MACRO' / 'TABLE' / 'VIEW' / 'SEQUENCE' / 'TYPE' / 'DOMAIN'
+
+RoutineTarget <- RoutineKind IfExists? RoutineSignature
+RoutineKind <- 'FUNCTION' / 'ROUTINE' / 'PROCEDURE'
+RoutineSignature <- QualifiedName FuncArgSignature?
+FuncArgSignature <- Parens(List(FuncArg)?)
+FuncArg <- NamedFuncArg / UnnamedFuncArg
+NamedFuncArg <- FuncArgMode? FunctionName Type
+UnnamedFuncArg <- FuncArgMode? Type
+FuncArgMode <- InArgMode / OutArgMode / InoutArgMode / VariadicArgMode
+InArgMode <- 'IN'
+OutArgMode <- 'OUT'
+InoutArgMode <- 'INOUT'
+VariadicArgMode <- 'VARIADIC'
 
 AlterJobStmt <- 'JOB' IfExists? QualifiedName AlterJobAction
-AlterJobAction <- AlterJobRename / AlterJobSuspend / AlterJobResume / AlterJobSetSchedule
-AlterJobRename <- 'RENAME' 'TO' ColId
+AlterJobAction <- AlterJobSuspend / AlterJobResume / AlterJobSetSchedule
 AlterJobSuspend <- 'SUSPEND'
 AlterJobResume <- 'RESUME'
 AlterJobSetSchedule <- 'SET' 'SCHEDULE' JobSchedule
 
-AlterIndexStmt <- 'INDEX' IfExists? BaseTableName AlterIndexAlter
-AlterIndexAlter <- RenameAlter / SetTablespace / SetOptions / ResetOptions
-AlterFunctionStmt <- GrantRoutineKind IfExists? QualifiedName FuncArgSignature? RenameAlter
-AlterFunctionAttributesStmt <- GrantRoutineKind QualifiedName FuncArgSignature? FunctionDecorator+ 'RESTRICT'?
+AlterIndexStmt <- 'INDEX' IfExists? BaseTableName AlterIndexAction
+AlterIndexAction <- SetTablespace / SetOptions / ResetOptions
+AlterFunctionStmt <- RoutineKind RoutineSignature FunctionDecorators 'RESTRICT'?
+AlterSchemaStmt <- 'SCHEMA' IfExists? QualifiedName AlterSchemaAction
+AlterSchemaAction <- SetOptions / ResetOptions
 
-AlterTableStmt <- 'TABLE' IfExists? 'ONLY'? BaseTableName List(AlterTableOptions)
-AlterSchemaStmt <- 'SCHEMA' IfExists? QualifiedName AlterSchemaOptions
-AlterSchemaOptions <- RenameAlter / SetOptions / ResetOptions
+AlterTableStmt <- 'TABLE' IfExists? 'ONLY'? BaseTableName List(AlterTableAction)
+AlterTableAction <-
+	AddColumn /
+	DropConstraint /
+	DropColumn /
+	AlterColumn /
+	AddConstraint /
+	ValidateTableConstraint /
+	RenameConstraint /
+	RenameColumn /
+	SetPartitionedBy /
+	ResetPartitionedBy /
+	SetSortedBy /
+	ResetSortedBy /
+	SetTablespace /
+	SetOptions /
+	ResetOptions /
+	EnableTrigger /
+	DisableTrigger
 
-AlterTableOptions <- AddColumn / DropConstraint / DropColumn / AlterColumn / AddConstraint / ChangeNullability /
-        RenameConstraint / RenameColumn / RenameAlter / SetPartitionedBy / ResetPartitionedBy / SetSortedBy / ResetSortedBy / SetTablespace / SetOptions / ResetOptions /
-        EnableTrigger / DisableTrigger
+AlterViewStmt <- 'VIEW' IfExists? QualifiedName AlterViewAction
+AlterViewAction <- RenameColumn / SetOptions / ResetOptions
 
-AddConstraint <- 'ADD' TopLevelConstraint
+AddConstraint <- 'ADD' TopLevelConstraint NotValid?
+ValidateTableConstraint <- 'VALIDATE' 'CONSTRAINT' ConstraintName
 EnableTrigger <- 'ENABLE' TriggerFireMode? 'TRIGGER' TriggerTarget
 DisableTrigger <- 'DISABLE' 'TRIGGER' TriggerTarget
 TriggerFireMode <- ReplicaFireMode / AlwaysFireMode
 ReplicaFireMode <- 'REPLICA'
 AlwaysFireMode <- 'ALWAYS'
-TriggerTarget <- AllTriggers / UserTriggers / ColId
-AllTriggers <- 'ALL'
-UserTriggers <- 'USER'
+TriggerTarget <- AllTriggers / ColId
+AllTriggers <- 'ALL' / 'USER'
 DropConstraint <- 'DROP' 'CONSTRAINT' IfExists? ConstraintName DropBehavior?
 RenameConstraint <- 'RENAME' 'CONSTRAINT' ConstraintName 'TO' ConstraintName
 AddColumn <- 'ADD' 'COLUMN'? IfNotExists? AddColumnEntry
 AddColumnEntry <- DottedIdentifier Type? GeneratedColumn? ColumnConstraint*
-DropColumn <- 'DROP' 'COLUMN'? IfExists? NestedColumnName DropBehavior?
-AlterColumn <- 'ALTER' 'COLUMN'? NestedColumnName AlterColumnEntry
-RenameColumn <- 'RENAME' 'COLUMN'? NestedColumnName 'TO' ColIdOrString
-NestedColumnName <- IdentifierDot* ColumnName
+DropColumn <- 'DROP' 'COLUMN'? IfExists? ColumnPath DropBehavior?
+AlterColumn <- 'ALTER' 'COLUMN'? ColumnPath AlterColumnAction
+RenameColumn <- 'RENAME' 'COLUMN'? ColumnPath 'TO' ColIdOrString
+ColumnPath <- IdentifierDot* ColumnName
 IdentifierDot <- Identifier '.'
-RenameAlter <- 'RENAME' 'TO' ColIdOrString
 SetPartitionedBy <- 'SET' 'PARTITIONED' 'BY' Parens(List(Expression))
 ResetPartitionedBy <- 'RESET' 'PARTITIONED' 'BY'
 SetSortedBy <- 'SET' 'SORTED' 'BY' Parens(OrderByExpressions)
@@ -55,53 +115,44 @@ SetTablespace <- 'SET' 'TABLESPACE' ColId
 SetOptions <- 'SET' RelOptionList
 ResetOptions <- 'RESET' RelOptionList
 
-AlterColumnEntry <- AddOrDropDefault / ChangeNullability / AlterType / SetCompressionDefault / SetCompressionCodec
-
-SetCompressionDefault <- 'SET' 'COMPRESSION' 'DEFAULT'
-SetCompressionCodec <- 'SET' 'COMPRESSION' ColIdOrString Parens(List(Expression))?
-
-AddOrDropDefault <- AddDefault / DropDefault
-AddDefault <- 'SET' 'DEFAULT' Expression
+AlterColumnAction <- SetDefault / DropDefault / SetNotNull / DropNotNull / AlterType / SetCompressionDefault / SetCompressionCodec
+SetDefault <- 'SET' 'DEFAULT' Expression
 DropDefault <- 'DROP' 'DEFAULT'
-
-ChangeNullability <- DropOrSet 'NOT' 'NULL'
-DropOrSet <- DropNullability / SetNullability
-DropNullability <- 'DROP'
-SetNullability <- 'SET'
+SetNotNull <- 'SET' 'NOT' 'NULL'
+DropNotNull <- 'DROP' 'NOT' 'NULL'
+SetCompressionDefault <- 'SET' 'COMPRESSION' 'DEFAULT'
+SetCompressionCodec <- 'SET' 'COMPRESSION' CompressionCodec
 
 AlterType <- SetData? 'TYPE' Type? ColumnCollation? UsingExpression?
 SetData <- 'SET' 'DATA'?
 UsingExpression <- 'USING' Expression
 
-AlterViewStmt <- 'VIEW' IfExists? BaseTableName RenameAlter
-
-AlterSequenceStmt <- 'SEQUENCE' IfExists? QualifiedSequenceName AlterSequenceOptions
-
+AlterSequenceStmt <- 'SEQUENCE' IfExists? QualifiedSequenceName AlterSequenceOption+
 QualifiedSequenceName <- CatalogQualification? SchemaQualification? SequenceName
-
-AlterSequenceOptions <- RenameAlterSequenceOptions / SetSequenceOption
-RenameAlterSequenceOptions <- RenameAlter
-SetSequenceOption <- AlterSequenceOption+
-AlterSequenceOption <- SeqRestart / SequenceOption
+AlterSequenceOption <- SeqRestart / AlterSequenceSetting
+AlterSequenceSetting <- SequenceOption
 SeqRestart <- 'RESTART' SeqRestartValue?
 SeqRestartValue <- 'WITH'? Expression
 
-AlterDatabaseStmt <- 'DATABASE' IfExists? Identifier 'SET' 'ALIAS' 'TO' Identifier
-AlterDatabaseConfigStmt <- 'DATABASE' ColId AlterRoleConfig
-AlterDatabaseOptionsStmt <- 'DATABASE' ColId 'WITH'? DatabaseOption+
+AlterDatabaseSettingsStmt <- 'DATABASE' PlaceName SettingsClause
+AlterDatabaseStmt <- 'DATABASE' PlaceName 'WITH'? DatabaseOption+
+
+AlterServerStmt <- 'SERVER' PlaceName 'OPTIONS' Parens(List(AlterServerOption))
+AlterServerOption <- AddServerOption / SetServerOption / DropServerOption / PlainServerOption
+AddServerOption <- 'ADD' ColLabel StringLiteral
+SetServerOption <- 'SET' ColLabel StringLiteral
+DropServerOption <- 'DROP' ColLabel
+PlainServerOption <- ColLabel StringLiteral
 
 AlterDomainStmt <- 'DOMAIN' QualifiedName AlterDomainAction
 AlterDomainAction <- DomainSetDefault / DomainDropDefault / DomainSetNotNull / DomainDropNotNull /
-        AddDomainConstraint / DomainDropConstraint / DomainRenameConstraint / ValidateConstraint / DomainRename /
-        DomainSetSchema
+        AddDomainConstraint / DomainDropConstraint / DomainRenameConstraint / ValidateConstraint
 DomainSetDefault <- 'SET' 'DEFAULT' Expression
 DomainDropDefault <- 'DROP' 'DEFAULT'
 DomainSetNotNull <- 'SET' 'NOT' 'NULL'
 DomainDropNotNull <- 'DROP' 'NOT' 'NULL'
 DomainDropConstraint <- 'DROP' 'CONSTRAINT' IfExists? ConstraintName DropBehavior?
 DomainRenameConstraint <- 'RENAME' 'CONSTRAINT' ConstraintName 'TO' ConstraintName
-DomainRename <- 'RENAME' 'TO' ColIdOrString
-DomainSetSchema <- 'SET' 'SCHEMA' ColId
 AddDomainConstraint <- 'ADD' DomainConstraint NotValid?
 NotValid <- 'NOT' 'VALID'
 ValidateConstraint <- 'VALIDATE' 'CONSTRAINT' ConstraintName

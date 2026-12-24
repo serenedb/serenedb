@@ -103,6 +103,7 @@ struct CopyFromFunctionBindInput {
 	const CopyInfo &info;
 	TableFunction &tf;
 	const sdb::catalog::Relation &relation;
+	Binder &binder;
 };
 
 struct CopyToSelectInput {
@@ -121,10 +122,7 @@ struct CopyOption {
 };
 
 struct CopyOptionsInput {
-	explicit CopyOptionsInput(identifier_map_t<CopyOption> &options) : options(options) {
-	}
-
-	identifier_map_t<CopyOption> &options;
+	case_insensitive_map_t<CopyOption> &options;
 };
 
 struct CopyToPropagateStatsInput {

@@ -137,9 +137,7 @@ With both databases on the search path, the table names alone reach them as well
 
 ## Transactional Semantics
 
-A transaction that uses attached databases runs a transaction of its own in each of them. By default, that transaction starts when a statement first refers to the database.
-
-With [`immediate_transaction_mode`](../../settings.md#session-and-postgresql-compatibility) set to `on`, `BEGIN` connects to every attached database at once. The setting holds for the whole server, also when a session changes it with `SET`. An attached PostgreSQL database still starts its transaction at the first statement that uses it.
+A transaction that uses attached databases runs a transaction of its own in each of them. That transaction starts when a statement first refers to the database.
 
 A transaction can read from several attached databases, but it can write to only one of them. A write to a second one fails with `a single transaction can only write to a single attached database`. The databases of the server itself count as one: a transaction can write to several of them, and their changes commit together.
 

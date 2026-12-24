@@ -20,22 +20,24 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "catalog/object.h"
 #include "catalog/oid.h"
-#include "catalog/relation.h"
-#include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/query_node.hpp"
 #include "iresearch/parser/reference.hpp"
+#include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/tableref.hpp"
+#include "iresearch/parser/tableref/pivotref.hpp"
 
 namespace duckdb {
 
@@ -46,18 +48,16 @@ class DefinitionRecorder final {
     OfToday,
   };
 
-  explicit DefinitionRecorder(Stars stars) noexcept : _stars{stars} {}
+  explicit DefinitionRecorder(Stars stars) : _answers(1), _stars{stars} {}
 
   void Number(ParsedExpression& tree);
   void Number(QueryNode& tree);
-  void Write(ParsedExpression& tree);
-  void Write(QueryNode& tree);
-  std::unique_ptr<ParsedExpression> TakeReplacement(uint32_t node);
+  uint32_t NextNode();
 
-  void Found(uint32_t node, const sdb::catalog::Object& object);
-  void Found(uint32_t node, Reference reference, SeenRelation seen,
-             std::vector<SeenColumn> columns);
-  void FoundInTree(uint32_t node);
+  void Found(uint32_t node, const sdb::catalog::Object& object,
+             bool any_overload = false);
+  void Found(uint32_t node, Reference reference, SeenRelation seen);
+  void FoundInTree(uint32_t node, uint32_t rows_of = 0);
   void Mark(uint32_t node, const sdb::catalog::Object& object);
   void Uses(const sdb::catalog::Object& object);
 
@@ -68,45 +68,61 @@ class DefinitionRecorder final {
   void Star(uint32_t node);
   void Column(uint32_t node, sdb::catalog::Oid column, uint32_t part);
 
-  void DotCall(uint32_t node);
-  void Replace(uint32_t node, std::unique_ptr<ParsedExpression> expression);
+  uint32_t DotCall(uint32_t node);
+  void Arguments(uint32_t node,
+                 std::vector<std::unique_ptr<ParsedExpression>> arguments);
+  void Replace(uint32_t node, std::unique_ptr<ParsedExpression> columns);
   void Replace(uint32_t node, std::unique_ptr<TableRef> relation);
-  void Order(uint32_t node, OrderType order, OrderByNullType nulls);
+  void EnumValues(uint32_t node, size_t pivot,
+                  std::vector<PivotColumnEntry> entries);
+  void Order(uint32_t node, SortOrder order);
   void SameAs(const ParsedExpression& item, const ParsedExpression& used);
 
-  Stars StarsMean() const noexcept { return _stars; }
+  void Write(ParsedExpression& tree);
+  void Write(QueryNode& tree);
+
   bool HasStar() const noexcept { return _has_star; }
   SeenRelation SeenOf(uint32_t node) const;
   const std::vector<sdb::catalog::Oid>& Used() const noexcept { return _used; }
   sdb::catalog::Oid SessionObject() const noexcept { return _session_object; }
 
-  uint32_t NextNode();
-
  private:
-  struct SortOrder {
-    OrderType order;
-    OrderByNullType nulls;
+  struct PivotValues {
+    size_t pivot;
+    std::vector<PivotColumnEntry> entries;
+  };
+  struct SameNodes {
+    uint32_t item;
+    uint32_t used;
   };
   struct Answer {
     Reference reference;
     SeenRelation seen;
-    std::vector<SeenColumn> columns;
     std::vector<bool> read;
     std::vector<SeenColumn> virtual_columns;
-    std::unique_ptr<ParsedExpression> expression;
+    std::vector<std::unique_ptr<ParsedExpression>> arguments;
+    std::unique_ptr<ParsedExpression> columns;
     std::unique_ptr<TableRef> relation;
+    std::vector<PivotValues> enum_values;
     std::optional<SortOrder> order;
     sdb::catalog::Oid column = 0;
     uint32_t part = 0;
+    uint32_t dot_call = 0;
+    uint32_t rows_of = 0;
     bool in_tree = false;
-    bool dot_call = false;
   };
 
-  Answer& Of(uint32_t node);
-  void WriteOrders(QueryNode& node);
-  void Write(ParsedExpression& node, Answer& answer);
+  void Meets(sdb::catalog::Oid oid);
+  void Share();
+  template<typename Tree>
+  void WriteInto(Tree& tree);
+  void WriteNode(ParsedExpression& node);
+  void WriteNode(std::unique_ptr<TableRef>& node);
+  void WriteNode(QueryNode& node);
+  void WriteOrders(std::vector<OrderByNode>& orders);
 
   std::vector<Answer> _answers;
+  std::vector<SameNodes> _same;
   std::vector<sdb::catalog::Oid> _used;
   sdb::catalog::Oid _session_object = 0;
   Stars _stars;

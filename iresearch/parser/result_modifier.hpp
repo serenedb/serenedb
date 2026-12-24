@@ -61,6 +61,11 @@ public:
 	}
 };
 
+struct SortOrder {
+	OrderType type;
+	OrderByNullType nulls;
+};
+
 //! Single node in ORDER BY statement
 struct OrderByNode {
 	OrderByNode(OrderType type, OrderByNullType null_order, std::unique_ptr<ParsedExpression> expression)

@@ -50,9 +50,11 @@
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/execute_statement.hpp"
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/parser/statement/prepare_statement.hpp"
+#include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/statement/transaction_statement.hpp"
 #include "iresearch/planner/planner.hpp"
 #include "iresearch/runtime/runtime.hpp"
@@ -62,16 +64,35 @@
 namespace duckdb {
 namespace {
 
-sdb::catalog::Isolation IsolationOf(TransactionIsolationLevel level) {
-  return level == TransactionIsolationLevel::REPEATABLE_READ
-           ? sdb::catalog::Isolation::RepeatableRead
-           : sdb::catalog::Isolation::ReadCommitted;
-}
-
 bool IsExplainAnalyze(const SQLStatement& statement) {
   return statement.type == StatementType::EXPLAIN_STATEMENT &&
          statement.Cast<ExplainStatement>().explain_type ==
            ExplainType::EXPLAIN_ANALYZE;
+}
+
+bool IsQuery(const SQLStatement& statement) {
+  switch (statement.type) {
+    case StatementType::SELECT_STATEMENT: {
+      const auto& node = *statement.Cast<SelectStatement>().node;
+      if (node.type != QueryNodeType::SELECT_NODE) {
+        return true;
+      }
+      const auto& from = node.Cast<SelectNode>().from_table;
+      return from && from->type != TableReferenceType::EMPTY_FROM &&
+             from->type != TableReferenceType::SHOW_REF;
+    }
+    case StatementType::SET_STATEMENT:
+    case StatementType::VARIABLE_SET_STATEMENT:
+    case StatementType::PRAGMA_STATEMENT:
+    case StatementType::PREPARE_STATEMENT:
+    case StatementType::DEALLOCATE_STATEMENT:
+    case StatementType::DISCARD_STATEMENT:
+    case StatementType::USE_STATEMENT:
+    case StatementType::CHECKPOINT_STATEMENT:
+      return false;
+    default:
+      return true;
+  }
 }
 
 const identifier_map_t<BoundParameterData>& ArgumentsOf(
@@ -115,60 +136,101 @@ const SQLStatement& ClientContext::ExecutedBy(
                                    : *entry->second->plan->unbound_statement;
 }
 
+sdb::catalog::Isolation ClientContext::SupportedIsolation(
+  TransactionIsolationLevel level) {
+  switch (level) {
+    case TransactionIsolationLevel::READ_COMMITTED:
+      return sdb::catalog::Isolation::ReadCommitted;
+    case TransactionIsolationLevel::REPEATABLE_READ:
+      return sdb::catalog::Isolation::RepeatableRead;
+    default:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("transaction isolation level \"", magic_enum::enum_name(level),
+                "\" is not supported"),
+        ERR_HINT("Available values: repeatable read, read committed."));
+  }
+}
+
 void ClientContext::EnsureTransaction() {
   if (!_session->HasTransaction()) {
     _session->Begin(
-      *this, IsolationOf(Settings::Get<DefaultTransactionIsolationSetting>(*this)),
+      *this,
+      SupportedIsolation(Settings::Get<DefaultTransactionIsolationSetting>(*this)),
       Settings::Get<DefaultTransactionReadOnlySetting>(*this));
   }
 }
 
+void ClientContext::SetIsolation(sdb::catalog::Isolation isolation) {
+  auto& transaction = Transaction();
+  if (transaction.HadQuery() && transaction.GetIsolation() != isolation) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
+      ERR_MSG(
+        "SET TRANSACTION ISOLATION LEVEL must be called before any query"));
+  }
+  transaction.SetIsolation(isolation);
+}
+
+void ClientContext::BeginBlock(const TransactionInfo& info) {
+  if (_session->Aborted()) {
+    ThrowAborted();
+  }
+  if (!_session->AutoCommit() && !_session->InImplicitBlock()) {
+    WarnUser("there is already a transaction in progress",
+             "ACTIVE_SQL_TRANSACTION");
+    return;
+  }
+  const auto isolation =
+    info.isolation_level ==
+        TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION
+      ? std::nullopt
+      : std::optional{SupportedIsolation(info.isolation_level)};
+  EnsureTransaction();
+  if (isolation) {
+    SetIsolation(*isolation);
+  }
+  if (info.modifier != TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER) {
+    const bool read_only =
+      info.modifier == TransactionModifierType::TRANSACTION_READ_ONLY;
+    auto& transaction = Transaction();
+    if (transaction.HadQuery() && transaction.ReadOnly() && !read_only) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
+        ERR_MSG("transaction read-write mode must be set before any query"));
+    }
+    transaction.SetReadOnly(read_only);
+  }
+  _session->SetAutoCommit(false);
+}
+
+void ClientContext::EndBlock(bool commit) {
+  if (_session->AutoCommit() || _session->InImplicitBlock()) {
+    WarnUser("there is no transaction in progress",
+             "NO_ACTIVE_SQL_TRANSACTION");
+  }
+  if (_session->AutoCommit()) {
+    return;
+  }
+  if (!commit || _session->Aborted()) {
+    _session->Rollback(*this);
+    return;
+  }
+  _session->Commit(*this);
+  SuppressInterrupts();
+}
+
 void ClientContext::ExecuteTransaction(const TransactionInfo& info) {
   switch (info.type) {
-    case TransactionType::BEGIN_TRANSACTION: {
-      if (_session->Aborted()) {
-        ThrowAborted();
-      }
-      if (!_session->AutoCommit()) {
-        WarnUser("there is already a transaction in progress",
-                 "ACTIVE_SQL_TRANSACTION");
-        return;
-      }
-      auto level = info.isolation_level;
-      if (level == TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION) {
-        level = Settings::Get<DefaultTransactionIsolationSetting>(*this);
-      } else {
-        ValidateIsolationLevel(level);
-      }
-      const auto read_only =
-        info.modifier == TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER
-          ? Settings::Get<DefaultTransactionReadOnlySetting>(*this)
-          : info.modifier == TransactionModifierType::TRANSACTION_READ_ONLY;
-      _session->Begin(*this, IsolationOf(level), read_only);
-      _session->SetAutoCommit(false);
-      return;
-    }
+    case TransactionType::BEGIN_TRANSACTION:
+      return BeginBlock(info);
     case TransactionType::COMMIT:
-      if (_session->AutoCommit()) {
-        break;
-      }
-      if (_session->Aborted()) {
-        _session->Rollback(*this);
-        return;
-      }
-      _session->Commit(*this);
-      SuppressInterrupts();
-      return;
+      return EndBlock(/*commit=*/true);
     case TransactionType::ROLLBACK:
-      if (_session->AutoCommit()) {
-        break;
-      }
-      _session->Rollback(*this);
-      return;
+      return EndBlock(/*commit=*/false);
     case TransactionType::INVALID:
       SDB_UNREACHABLE();
   }
-  WarnUser("there is no transaction in progress", "NO_ACTIVE_SQL_TRANSACTION");
 }
 
 void ClientContext::EndTransaction(QueryEnd end, std::string_view failure) {
@@ -324,8 +386,7 @@ const std::string& ClientContext::GetCurrentQuery() {
 }
 
 uint64_t ClientContext::CurrentQueryNumber() const {
-  D_ASSERT(_active_query);
-  return _active_query->number;
+  return _active_query ? _active_query->number : 0;
 }
 
 optional_ptr<const StatementProperties>
@@ -540,9 +601,20 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
     if (_session->Aborted()) {
       ThrowAborted();
     }
+    if (type == StatementType::INVALID_STATEMENT) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot execute prepared statement \"",
+                statement->Cast<ExecuteStatement>().name.GetIdentifierName(),
+                "\" with EXECUTE"),
+        ERR_DETAIL("Only the protocol that prepared it can run it."));
+    }
     EnsureTransaction();
     StartQuery(query);
     Transaction().BeginStatement(*this);
+    if (IsQuery(executed)) {
+      Transaction().Queried();
+    }
     if (!statement->named_param_map.empty()) {
       PreparedStatement::VerifyParameters(ArgumentsOf(parameters),
                                           statement->named_param_map, this);
@@ -554,7 +626,9 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
     result = std::make_unique<QueryResult>(Failed(ex, query));
   }
   if (result->HasError() && _active_query) {
-    EndQuery(QueryEnd::Failed, result->GetErrorObject().RawMessage());
+    EndQuery(parameters.failure_keeps_block ? QueryEnd::Abandoned
+                                            : QueryEnd::Failed,
+             result->GetErrorObject().RawMessage());
   }
   return result;
 }
@@ -725,20 +799,32 @@ void ClientContext::RunTransaction(const TransactionInfo& info) {
   ExecuteTransaction(info);
 }
 
+void ClientContext::CommitImplicitBlock() {
+  auto lock = LockContext();
+  InitialCleanup(lock);
+  if (_session->InImplicitBlock()) {
+    _session->Commit(*this);
+  }
+}
+
+void ClientContext::FailBlock(std::string_view error) {
+  auto lock = LockContext();
+  CleanupInternal(lock);
+  if (_session->InImplicitBlock()) {
+    _session->Rollback(*this);
+  } else if (!_session->AutoCommit() && !_session->Aborted()) {
+    _session->Abort(*this, std::string{error});
+  }
+}
+
 void ClientContext::RunFunctionInTransaction(
   absl::FunctionRef<void()> function) {
   auto lock = LockContext();
-  D_ASSERT(!_active_query);
   if (_session->Aborted()) {
     ThrowAborted();
   }
-  if (_session->HasTransaction()) {
-    try {
-      function();
-    } catch (const std::exception& ex) {
-      EndTransaction(QueryEnd::Failed, ErrorData{ex}.RawMessage());
-      throw;
-    }
+  if (_active_query) {
+    function();
     return;
   }
   ClearInterrupt();

@@ -66,4 +66,11 @@ class QueryLog final : public duckdb::LogType {
 using PostgresQueryLog = QueryLog<QueryLogName::Postgres>;
 using ClickHouseQueryLog = QueryLog<QueryLogName::ClickHouse>;
 
+template<typename Log>
+void LogQuery(duckdb::ClientContext& context, std::string_view query,
+              absl::Time start) {
+  using duckdb::Logger;
+  DUCKDB_LOG(context, Log, query, start);
+}
+
 }  // namespace sdb::remote

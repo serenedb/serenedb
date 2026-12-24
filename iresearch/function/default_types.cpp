@@ -289,16 +289,11 @@ void AddUnion(TypeConstructorSet& constructors) {
 
 LogicalType BindGeometry(BindLogicalTypeInput& input) {
   const auto& text = StringValue::Get(input.modifiers[0].GetValue());
-  if (!input.context) {
-    throw BinderException(input.query_location,
-                          "Cannot create GEOMETRY type with coordinate system "
-                          "without a connection");
-  }
-  if (const auto crs =
-        CoordinateReferenceSystem::TryIdentify(*input.context, text)) {
+  if (const auto crs = CoordinateReferenceSystem::TryIdentify(text)) {
     return LogicalType::GEOMETRY(crs->GetDefinition());
   }
-  if (Settings::Get<IgnoreUnknownCrsSetting>(*input.context)) {
+  if (input.context &&
+      Settings::Get<IgnoreUnknownCrsSetting>(*input.context)) {
     return LogicalType::GEOMETRY();
   }
   throw BinderException(
@@ -331,7 +326,7 @@ struct NamedType {
 struct DefaultType {
   Oid oid = 0;
   Oid schema = 0;
-  std::shared_ptr<const BuiltinTypeDefinition> definition;
+  std::shared_ptr<BuiltinTypeDefinition> definition;
 };
 
 class DefaultTypes final {
@@ -445,7 +440,8 @@ class DefaultTypes final {
 
   void Register(BuiltinFunctions& builtins) const {
     for (const auto& [name, type] : _types) {
-      builtins.InSchema(type.schema).AddType(name, type.oid, type.definition);
+      builtins.InSchema(type.schema)
+        .Add(sdb::catalog::Kind::Type, name, type.definition, type.oid);
     }
   }
 

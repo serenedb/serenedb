@@ -17,10 +17,6 @@
 
 namespace duckdb {
 
-void ExpressionBinder::SetCatalogLookupCallback(catalog_entry_callback_t callback) {
-	binder.SetCatalogLookupCallback(std::move(callback));
-}
-
 ExpressionBinder::ExpressionBinder(Binder &binder, ClientContext &context) : binder(binder), context(context) {
 }
 
@@ -42,14 +38,6 @@ bool ExpressionBinder::IsArgumentReference(const ColumnRefExpression &col_ref) {
 		}
 	}
 	return false;
-}
-
-BindResult ExpressionBinder::BindChunkColumn(const Identifier &name, const LogicalType &type, idx_t position) {
-	if (!chunk_columns.IsValid()) {
-		chunk_columns = binder.GenerateTableIndex();
-	}
-	return BindResult(
-	    std::make_unique<BoundColumnRefExpression>(name, type, ColumnBinding(chunk_columns, ProjectionIndex(position))));
 }
 
 BindResult ExpressionBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression) {
@@ -145,10 +133,11 @@ BindResult ExpressionBinder::BindInEnclosingScope(ColumnRefExpression &col_ref, 
 	// the index of a scope is a depth, so a scope pushed or popped while the search is running would
 	// shift every index underneath it
 	const auto initial_scope_count = ScopeCount();
-	idx_t scope = 1;
-	while (scope < initial_scope_count) {
+	const auto order = SearchOrder(1);
+	std::span<const idx_t> scopes {order};
+	while (!scopes.empty()) {
 		D_ASSERT(ScopeCount() == initial_scope_count);
-		auto resolution = ResolveColumn(col_ref, scope);
+		auto resolution = ResolveColumn(col_ref, scopes);
 		if (!resolution.found) {
 			// no scope reaches the name: report it against every scope that was searched
 			CombineErrors(bind_error, std::move(resolution.error));
@@ -170,7 +159,7 @@ BindResult ExpressionBinder::BindInEnclosingScope(ColumnRefExpression &col_ref, 
 		// it still get their turn
 		expr_ptr = std::move(original);
 		CombineErrors(bind_error, std::move(result.error));
-		scope = resolution.depth + 1;
+		scopes = scopes.subspan(resolution.place + 1);
 	}
 	bind_error.AddQueryLocation(col_ref);
 	return BindResult(std::move(bind_error));
@@ -209,14 +198,6 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(std::unique_ptr<ParsedExpress
 		bind_result.error.Throw();
 	}
 	std::unique_ptr<Expression> result = std::move(bind_result.expression);
-	if (chunk_columns.IsValid()) {
-		ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-		    result, [&](BoundColumnRefExpression &column, std::unique_ptr<Expression> &reference) {
-			    D_ASSERT(column.Binding().table_index == chunk_columns);
-			    reference = std::make_unique<BoundReferenceExpression>(column.GetAlias(), column.GetReturnType(),
-			                                                    column.Binding().column_index.GetIndex());
-		    });
-	}
 	if (target_type.id() != LogicalTypeId::INVALID) {
 		// the binder has a specific target type: add a cast to that type
 		result = BoundCastExpression::AddCastToType(binder, std::move(result), target_type);
@@ -256,9 +237,7 @@ BindResult ExpressionBinder::Bind(std::unique_ptr<ParsedExpression> &expr, idx_t
 		}
 	}
 	if (!result.expression && !result.HasError()) {
-		result = binder.global_binder_state->ignore_expression_errors
-		             ? BindExpressionOrNull(expr, depth, root_expression)
-		             : BindExpression(expr, depth, root_expression);
+		result = BindExpression(expr, depth, root_expression);
 	}
 	if (result.HasError()) {
 		return result;
@@ -269,18 +248,6 @@ BindResult ExpressionBinder::Bind(std::unique_ptr<ParsedExpression> &expr, idx_t
 		result.expression->SetAlias(alias);
 	}
 	return result;
-}
-
-BindResult ExpressionBinder::BindExpressionOrNull(std::unique_ptr<ParsedExpression> &expr, idx_t depth,
-                                                  bool root_expression) {
-	try {
-		auto result = BindExpression(expr, depth, root_expression);
-		if (!result.HasError()) {
-			return result;
-		}
-	} catch (const std::exception &) { // NOLINT(bugprone-empty-catch)
-	}
-	return BindResult(std::make_unique<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
 }
 
 BindResult ExpressionBinder::BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, const std::string &message) {

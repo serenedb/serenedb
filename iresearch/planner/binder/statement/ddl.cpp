@@ -25,20 +25,23 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iterator>
 #include <magic_enum/magic_enum.hpp>
 #include <variant>
 
+#include "catalog/names.h"
 #include "catalog/references.h"
 #include "catalog/rights.h"
 #include "catalog/session.h"
+#include "catalog/source.h"
 #include "catalog/statement/describe.h"
-#include "connector/table_columns.h"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "pg/catalog/oids.h"
+#include "query/config_variable_names.h"
 
 namespace duckdb {
 
@@ -231,7 +234,26 @@ FoundTarget FindIn(Binder& binder, const SoughtTarget& sought, NameSet set) {
   return {.object = std::move(object)};
 }
 
+sdb::catalog::CreateTarget TargetFor(Binder& binder, const QualifiedName& name,
+                                     bool temporary) {
+  auto target = binder.GetLookup().WhereToCreate(
+    Asked{.name = name, .use = AclMode::Create}, temporary);
+  if (target.temporary && target.schema == 0) {
+    target.schema = binder.context.Session().NextOid();
+  }
+  return target;
+}
+
 }  // namespace
+
+std::shared_ptr<Binder> BinderToRun(ClientContext& context,
+                                    const sdb::catalog::RunScope* scope) {
+  auto binder = Binder::CreateBinder(context);
+  if (scope) {
+    binder->Enter(binder->NewScope(sdb::catalog::RunLookup(context, scope)));
+  }
+  return binder;
+}
 
 BoundStatement BindCommand(Binder& binder,
                            std::unique_ptr<const Command> command,
@@ -258,15 +280,31 @@ BoundStatement BindNotice(Binder& binder, std::string_view name,
 }
 
 BoundStatement BindCreate(Binder& binder, std::string_view name,
-                          sdb::catalog::NewObject created, std::string notice) {
+                          sdb::catalog::NewObject created) {
   Writes(binder, created.header.oid);
-  return BindChange(binder, name,
-                    [created = std::move(created), notice = std::move(notice)](
-                      sdb::catalog::Change& change) {
-                      if (Create(change, created) && !notice.empty()) {
-                        change.Notice(notice);
-                      }
-                    });
+  return BindChange(
+    binder, name,
+    [created = std::move(created)](sdb::catalog::Change& change) {
+      static_cast<void>(Create(change, created));
+    });
+}
+
+BoundStatement BindRedefine(
+  Binder& binder, std::string_view name, const sdb::catalog::Object& object,
+  std::shared_ptr<const sdb::catalog::Definition> after) {
+  const auto oid = object.header.oid;
+  Writes(binder, oid);
+  return BindChange(
+    binder, name,
+    [oid, before = object.definition,
+     after = std::move(after)](sdb::catalog::Change& change) {
+      const auto& now = change.Find(oid);
+      if (!now || now->definition != before) {
+        sdb::catalog::ThrowConcurrentUpdate(
+          now ? std::string_view{now->header.name} : std::string_view{});
+      }
+      change.Put(*now, after);
+    });
 }
 
 FoundTarget FindTarget(Binder& binder, const SoughtTarget& sought) {
@@ -330,17 +368,15 @@ std::vector<ObjectPtr> FindRoutines(Binder& binder, const SoughtTarget& sought,
   auto found = binder.GetLookup().FindFunctions(
     Asked{.name = sought.name.name}, arguments);
   if (sought.name.arguments) {
+    std::vector<sdb::catalog::Parameter> parameters;
+    parameters.reserve(types.size());
+    for (const auto& type : types) {
+      parameters.emplace_back().type = type;
+    }
+    const auto key = sdb::catalog::FunctionName({}, parameters);
     std::erase_if(found, [&](const ObjectPtr& function) {
       const auto* own = function->If<sdb::catalog::FunctionDefinition>();
-      return own && sdb::catalog::FunctionName({}, own->parameters) !=
-                      [&] {
-                        std::vector<sdb::catalog::Parameter> parameters;
-                        parameters.reserve(types.size());
-                        for (const auto& type : types) {
-                          parameters.emplace_back().type = type;
-                        }
-                        return sdb::catalog::FunctionName({}, parameters);
-                      }();
+      return own && sdb::catalog::FunctionName({}, own->parameters) != key;
     });
   }
   const bool macro =
@@ -509,12 +545,33 @@ sdb::catalog::Options EvaluateOptions(Binder& binder,
 }
 
 NewPlace WhereToCreate(Binder& binder, const CreateInfo& info) {
-  NewPlace place;
-  place.in = binder.GetLookup().WhereToCreate(
-    Asked{.name = info.name, .use = AclMode::Create}, info.temporary);
-  place.schema = binder.View().Find(place.in.schema);
-  place.explicit_schema = info.name.IsQualified();
-  return place;
+  return {.in = TargetFor(binder, info.name, info.temporary),
+          .explicit_schema = info.name.IsQualified()};
+}
+
+std::optional<BoundStatement> SkipExisting(Binder& binder,
+                                           std::string_view command,
+                                           const CreateInfo& info, Oid scope) {
+  if (info.on_conflict != OnCreateConflict::IGNORE_ON_CONFLICT) {
+    return std::nullopt;
+  }
+  const auto& view = binder.View();
+  const auto& name = info.name.name.GetIdentifierName();
+  const auto& holder = view.Holding(
+    view.VersionOf(scope).Find(NameView{scope, SetOf(info.kind), name}));
+  if (!holder) {
+    return std::nullopt;
+  }
+  return BindNotice(binder, command,
+                    sdb::catalog::AlreadyExists(*holder, name));
+}
+
+BoundStatement SendCreate(Binder& binder, std::string_view command,
+                          const CreateInfo& info, const NewPlace& place) {
+  return SendToServer(
+    binder, command, *place.in.server,
+    {place.in.remote_schema, info.name.name.GetIdentifierName()},
+    std::make_unique<CreateStatement>(info.Copy()));
 }
 
 void ThrowUsesTemporary(Binder& binder, const sdb::catalog::Object& used,
@@ -531,46 +588,92 @@ void ThrowUsesTemporary(Binder& binder, const sdb::catalog::Object& used,
     ERR_HINT(attached ? sdb::catalog::kAttachmentHint : std::string_view{}));
 }
 
-void BecomeTemporary(Binder& binder, NewPlace& place,
-                     const sdb::catalog::Object& used, std::string_view noun,
+void BecomeTemporary(Binder& binder, NewPlace& place, std::string_view noun,
                      const Identifier& name) {
-  const auto& text = name.GetIdentifierName();
+  const auto used = std::exchange(place.session_object, nullptr);
   if (place.explicit_schema) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
       ERR_MSG("cannot create a permanent ", noun, " over temporary ",
-              Describe(binder.GetLookup(), used)),
+              Describe(binder.GetLookup(), *used)),
       ERR_HINT("Leave out the schema to create a temporary ", noun, ". ",
-               used.header.kind == Kind::Server
+               used->header.kind == Kind::Server
                  ? sdb::catalog::kAttachmentHint
                  : std::string_view{}));
   }
-  place.in = binder.GetLookup().WhereToCreate(
-    Asked{.name = QualifiedName{name}, .use = AclMode::Create}, true);
-  place.schema = binder.View().Find(place.in.schema);
-  place.notice =
-    absl::StrCat(noun, " \"", text, "\" will be a temporary ", noun);
+  place.in = TargetFor(binder, QualifiedName{name}, true);
+  place.notice = absl::StrCat(noun, " \"", name.GetIdentifierName(),
+                              "\" will be a temporary ", noun);
 }
 
-LogicalType BindStoredType(Binder& binder, LogicalType type, bool temporary,
-                           std::string_view holder) {
+void ThrowRepeatedColumn(const Identifier& name) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+                  ERR_MSG("column \"", name.GetIdentifierName(),
+                          "\" specified more than once"));
+}
+
+LogicalType BindStoredType(Binder& binder, LogicalType type,
+                           ObjectPtr& session_object) {
   binder.BindLogicalType(type);
   if (TypeVisitor::Contains(type, LogicalTypeId::TYPE)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
                     ERR_MSG("a stored definition cannot have the type TYPE"));
   }
-  const auto& view = binder.View();
   for (const auto used : sdb::catalog::UsesOf(type)) {
-    const auto& direct = view.Find(used);
-    const auto& object = direct ? direct : view.FindByPart(used);
-    if (!temporary && sdb::catalog::IsSession(used)) {
-      ThrowUsesTemporary(binder, *object, holder);
+    const auto& object = binder.View().Holding(used);
+    if (!session_object && sdb::catalog::IsSession(used)) {
+      session_object = object;
     }
-    Require(binder, *object, AclMode::Usage);
+    if (object->header.kind == Kind::Type) {
+      Require(binder, *object, AclMode::Usage);
+    }
   }
   return TypeVisitor::VisitReplace(type, [](const LogicalType& part) {
     return part.IsNamed() && part.Oid() == 0 ? part.WithoutName() : part;
   });
+}
+
+Oid TablespaceFor(Binder& binder, const Identifier& written, Oid database,
+                  std::string_view refusal) {
+  constexpr auto kDefault = static_cast<Oid>(sdb::pg::kPgDefaultTablespace);
+  const bool named = !written.empty();
+  const auto name = [&] {
+    if (named) {
+      return written;
+    }
+    Value value;
+    binder.context.TryGetCurrentSetting(
+      Identifier{sdb::kDefaultTablespaceSetting}, value);
+    return value.IsNull() ? Identifier{} : Identifier{value.ToString()};
+  }();
+  if (name.empty()) {
+    return 0;
+  }
+  const QualifiedName asked{name};
+  const auto& lookup = binder.GetLookup();
+  const auto tablespace =
+    named ? lookup.Get(NameSet::Tablespaces, Asked{.name = asked})
+          : lookup.Find(NameSet::Tablespaces, Asked{.name = asked});
+  if (!tablespace || (!named && !refusal.empty())) {
+    return 0;
+  }
+  if (!refusal.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(refusal));
+  }
+  const auto oid = tablespace->header.oid;
+  if (oid == static_cast<Oid>(sdb::pg::kPgGlobalTablespace)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("only shared relations can be placed in pg_global tablespace"));
+  }
+  const auto& place = binder.View().Find(database);
+  const auto own =
+    place ? place->As<sdb::catalog::DatabaseDefinition>().tablespace : Oid{0};
+  if (oid == (own != 0 ? own : kDefault)) {
+    return 0;
+  }
+  Require(binder, *tablespace, AclMode::Create);
+  return oid;
 }
 
 }  // namespace duckdb

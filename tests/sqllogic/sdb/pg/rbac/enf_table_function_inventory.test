@@ -11,12 +11,9 @@ arrow_scan
 arrow_scan_dumb
 avro_metadata
 check_peg_parser
-clickhouse_clear_cache
 clickhouse_execute
-clickhouse_lookup
 clickhouse_query
 clickhouse_scan
-clickhouse_scan_pushdown
 create_external_resource
 dbgen
 deregister_external_resource
@@ -49,7 +46,6 @@ iceberg_scan_tasks
 iceberg_schema_properties
 iceberg_snapshots
 iceberg_table_properties
-iceberg_to_ducklake
 iceberg_view_metadata
 icu_calendar_names
 iresearch_scan
@@ -85,7 +81,6 @@ parquet_metadata
 parquet_scan
 parquet_schema
 pg_backup_stop
-pg_clear_cache
 pg_config
 pg_extension_update_paths
 pg_hba_file_rules
@@ -98,13 +93,9 @@ pg_stat_get_subscription_stats
 pg_tablespace_databases
 pg_timezone_abbrevs_abbrevs
 pg_timezone_names
-postgres_attach
-postgres_configure_pool
 postgres_execute
-postgres_lookup
 postgres_query
 postgres_scan
-postgres_scan_pushdown
 pragma_database_size
 pragma_platform
 pragma_storage_info
@@ -153,6 +144,7 @@ repl_src
 scan_arrow_ipc
 sdb_available_metrics
 sdb_catalog_sets
+sdb_clear_server_cache
 sdb_columns
 sdb_constraints
 sdb_coordinate_systems

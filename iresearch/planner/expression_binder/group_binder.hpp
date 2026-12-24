@@ -23,7 +23,7 @@ public:
 	GroupBinder(Binder &binder, ClientContext &context, BoundSelectNode &node, SelectBindState &bind_state);
 
 public:
-	static void ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state, ProjectionIndex index,
+	static void ReplaceSelectRef(Binder &binder, SelectNode &node, SelectBindState &bind_state, ProjectionIndex index,
 	                             std::unique_ptr<ParsedExpression> &expr_ptr);
 
 protected:

@@ -62,6 +62,7 @@ constexpr auto kSetting = Shape<kPgConfigSql, const ConfigSetting>(
 
 }  // namespace
 
-SystemTable gPgConfig = SystemTableOf<ArrayTable<kSetting, &LoadSettings>>();
+constinit const SystemTable gPgConfig =
+  SystemTableOf<ArrayTable<kSetting, &LoadSettings>>();
 
 }  // namespace sdb::pg

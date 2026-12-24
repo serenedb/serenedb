@@ -1,5 +1,6 @@
 add_subdirectory(allocator)
 add_subdirectory(arrow)
+add_subdirectory(build_info)
 add_subdirectory(enums)
 add_subdirectory(exception)
 add_subdirectory(multi_file)

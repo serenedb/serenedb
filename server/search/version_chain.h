@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
@@ -28,6 +29,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "catalog/oid.h"
@@ -42,6 +44,13 @@ struct StoreSnapshots {
   std::vector<Tick> running;
   Tick oldest = 0;
 };
+
+inline const StoreSnapshots* FindSnapshots(
+  std::span<const StoreSnapshots> stores, catalog::Oid store) noexcept {
+  const auto it = absl::c_find_if(
+    stores, [&](const StoreSnapshots& own) { return own.store == store; });
+  return it == stores.end() ? nullptr : &*it;
+}
 
 template<typename State>
 struct Version {
@@ -69,7 +78,23 @@ class VersionChain final {
 
   std::shared_ptr<const State> Latest(catalog::WalkCounters& walks) const {
     const catalog::WalkGuard guard{walks};
-    return _head.load(std::memory_order_acquire)->state;
+    return Head().state;
+  }
+
+  template<typename Read>
+  decltype(auto) ReadLatest(catalog::WalkCounters& walks, Read&& read) const {
+    const catalog::WalkGuard guard{walks};
+    return std::forward<Read>(read)(*Head().state);
+  }
+
+  std::shared_ptr<const State> Latest(Tick held,
+                                      catalog::WalkCounters& walks) const {
+    const catalog::WalkGuard guard{walks};
+    const auto& head = Head();
+    if (head.tick <= held) {
+      return {std::shared_ptr<const State>{}, head.state.get()};
+    }
+    return head.state;
   }
 
   std::shared_ptr<const State> Shared(Tick snapshot,
@@ -80,6 +105,9 @@ class VersionChain final {
 
   const Version<State>& Head() const noexcept {
     return *_head.load(std::memory_order_acquire);
+  }
+  bool HasOlder() const noexcept {
+    return _older.load(std::memory_order_relaxed) != 0;
   }
 
   void Publish(std::shared_ptr<const State> state, Tick tick)

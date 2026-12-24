@@ -102,7 +102,7 @@ static std::unique_ptr<ParsedExpression> StructInsertUnbind(FunctionUnbindInput 
 	for (idx_t i = 1; i < input.children.size(); i++) {
 		arguments.emplace_back(return_children[existing_count + i - 1].first, std::move(input.children[i]));
 	}
-	return std::make_unique<FunctionExpression>(function.GetDefinition()->GetQualifiedName(), std::move(arguments));
+	return FunctionExpression::Builtin(function.GetDefinition()->name, std::move(arguments));
 }
 
 ScalarFunction StructInsertFun::GetFunction() {

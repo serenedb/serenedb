@@ -37,6 +37,8 @@
 
 namespace sdb::catalog {
 
+inline constexpr char kEndOfFunctionName = '\0';
+
 struct NameView {
   Oid scope = 0;
   NameSet set;
@@ -82,6 +84,9 @@ class CatalogVersion final {
   Oid SchemaOf(const Object& object) const noexcept;
   Oid PlaceOf(const Object& object) const noexcept;
   const RoleGraph& Roles() const noexcept { return *_roles; }
+  const std::shared_ptr<const RoleGraph>& SharedRoles() const noexcept {
+    return _roles;
+  }
 
   template<typename Each>
   void ForEach(Each&& each) const {
@@ -103,13 +108,27 @@ class CatalogVersion final {
   }
 
   template<typename Each>
+  void ForEachStartingWith(Oid scope, NameSet set, std::string_view prefix,
+                           Each&& each) const {
+    _names.ForEachFrom(NameView{scope, set, prefix},
+                       [&](const NameKey& key, Oid oid) {
+                         if (key.scope != scope || key.set != set ||
+                             !key.name.starts_with(prefix)) {
+                           return false;
+                         }
+                         each(oid);
+                         return true;
+                       });
+  }
+
+  template<typename Each>
   void ForEachFunction(Oid schema, std::string_view name, Each&& each) const {
     _names.ForEachFrom(NameView{schema, NameSet::Functions, name},
                        [&](const NameKey& key, Oid oid) {
                          if (key.scope != schema ||
                              key.set != NameSet::Functions ||
                              !key.name.starts_with(name) ||
-                             key.name[name.size()] != '\0') {
+                             key.name[name.size()] != kEndOfFunctionName) {
                            return false;
                          }
                          each(Find(oid));
@@ -142,6 +161,16 @@ class CatalogVersion final {
       });
   }
 
+  template<typename Each>
+  void ForEachIndex(Oid relation, Each&& each) const {
+    ForEachReference(relation, Kind::Index, [&](const ReferenceKey& key) {
+      if (const Object& index = *Find(key.object);
+          key.part == 0 && index.header.parent == relation) {
+        each(index);
+      }
+    });
+  }
+
   std::shared_ptr<const CatalogVersion> With(
     std::span<const Operation> operations) const;
   std::shared_ptr<const CatalogVersion> With(
@@ -167,5 +196,13 @@ class CatalogVersion final {
 };
 
 using VersionPtr = std::shared_ptr<const CatalogVersion>;
+
+inline Oid FindDatabase(const CatalogVersion& stored,
+                        std::string_view name) noexcept {
+  const auto& place = stored.Find(stored.Find({0, NameSet::Places, name}));
+  return place && place->header.kind == Kind::Database ? place->header.oid : 0;
+}
+
+[[noreturn]] void ThrowConcurrentUpdate(std::string_view changed = {});
 
 }  // namespace sdb::catalog

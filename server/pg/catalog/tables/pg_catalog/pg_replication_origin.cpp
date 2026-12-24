@@ -35,7 +35,7 @@ constexpr auto kOrigin =
 
 }  // namespace
 
-SystemTable gPgReplicationOrigin =
+constinit const SystemTable gPgReplicationOrigin =
   SystemTableOf<ArrayTable<kOrigin, &LoadOrigins>>();
 
 }  // namespace sdb::pg

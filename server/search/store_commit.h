@@ -37,9 +37,9 @@
 #include <limits>
 #include <memory>
 #include <span>
-#include <string_view>
 #include <vector>
 
+#include "catalog/oid.h"
 #include "connector/column_id.h"
 #include "connector/file_manifest.h"
 #include "search/store_version.h"
@@ -98,6 +98,11 @@ struct StoreDelta {
 };
 
 bool Empty(const StoreDelta& delta) noexcept;
+
+struct LogSection {
+  catalog::Oid relation = 0;
+  StoreDelta delta;
+};
 
 struct SegmentPatch {
   uint64_t segment = 0;
@@ -180,8 +185,6 @@ struct StoreCommit {
   std::shared_ptr<const FileManifest> manifest;
   bool replaces_rows = false;
 };
-
-[[noreturn]] void ThrowConcurrentUpdate(std::string_view changed = {});
 
 class LiveSegments {
  public:

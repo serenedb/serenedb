@@ -43,8 +43,6 @@
 namespace sdb::catalog {
 namespace {
 
-constinit const ObjectPtr kDropped;
-
 bool SameLayout(const TableDefinition& before, const TableDefinition& after) {
   const auto keys = [](const TableDefinition& table) {
     return table.constraints |
@@ -64,7 +62,7 @@ bool SameLayout(const TableDefinition& before, const TableDefinition& after) {
                        });
 }
 
-std::shared_ptr<const TableDefinition> TableOf(const ObjectPtr& object) {
+std::shared_ptr<const TableDefinition> TableOf(const Object* object) {
   return object ? std::static_pointer_cast<const TableDefinition>(
                     object->definition)
                 : nullptr;
@@ -77,55 +75,37 @@ Oid Change::NewOid(bool session) const {
                  : Transactions::Get().NextOid();
 }
 
-const ObjectPtr& Change::Find(Oid oid) const {
+const Object* Change::Find(Oid oid) const {
   const auto it = _changes.find(oid);
   if (it == _changes.end()) {
-    return View().Find(oid);
+    return View().Find(oid).get();
   }
   const auto* put = std::get_if<catalog::Put>(&_operations[it->second.place]);
-  return put ? put->object : kDropped;
+  return put ? put->object.get() : nullptr;
 }
 
-CatalogView Change::After() const {
-  Operations stored;
-  Operations session;
-  for (const auto& operation : _operations) {
-    const auto* put = std::get_if<catalog::Put>(&operation);
-    const auto* drop = std::get_if<catalog::Drop>(&operation);
-    if (put || drop) {
-      const auto oid = put ? put->object->header.oid : drop->oid;
-      (IsSession(oid) ? session : stored).push_back(operation);
-    }
-  }
-  return {View().Stored().With(stored), View().Session().With(session),
-          View().Newest().With({})};
+CatalogView Change::After() const { return View().With(_operations); }
+
+const Object& Change::PutNamed(Object object) {
+  CheckNewNames(After(), object);
+  return Put(std::move(object));
 }
 
-void Change::PutNamed(ObjectPtr object) {
-  if (_operations.empty()) {
-    CheckNewNames(View(), *object);
-  } else {
-    CheckNewNames(After(), *object);
-  }
-  Put(std::move(object));
+const Object& Change::Put(Object object) {
+  const auto oid = object.header.oid;
+  const auto& put =
+    _objects.emplace_back(std::make_shared<const Object>(std::move(object)));
+  Set(oid, catalog::Put{put});
+  return *put;
 }
 
-void Change::Put(ObjectPtr object) {
-  const auto oid = object->header.oid;
-  Set(oid, catalog::Put{std::move(object)});
+const Object& Change::Put(const Object& before, Header header) {
+  return Put({std::move(header), before.definition, before.running});
 }
 
-void Change::Put(const Object& before, Header header) {
-  auto after = std::make_shared<Object>(before);
-  after->header = std::move(header);
-  Put(std::move(after));
-}
-
-void Change::Put(const Object& before,
-                 std::shared_ptr<const Definition> definition) {
-  auto after = std::make_shared<Object>(before);
-  after->definition = std::move(definition);
-  Put(std::move(after));
+const Object& Change::Put(const Object& before,
+                          std::shared_ptr<const Definition> definition) {
+  return Put({before.header, std::move(definition), before.running});
 }
 
 void Change::Drop(Oid oid) { Set(oid, catalog::Drop{oid}); }
@@ -138,13 +118,13 @@ void Change::Send(Oid server,
 }
 
 void Change::Set(Oid oid, Operation operation) {
-  const auto it = _changes.find(oid);
-  if (it != _changes.end()) {
+  const auto [it, added] =
+    _changes.try_emplace(oid, View().Find(oid).get(), _operations.size());
+  if (added) {
+    _operations.push_back(std::move(operation));
+  } else {
     _operations[it->second.place] = std::move(operation);
-    return;
   }
-  _changes.try_emplace(oid, View().Find(oid), _operations.size());
-  _operations.push_back(std::move(operation));
 }
 
 void Change::Notice(std::string message, std::string detail) {
@@ -185,11 +165,11 @@ void Change::Claim(const Object& relation,
 
 void Change::ClaimLayouts() const {
   for (const auto& [oid, change] : _changes) {
-    const auto& before = change.before;
+    const auto* before = change.before;
     if (!before) {
       continue;
     }
-    const auto& after = Find(oid);
+    const auto* after = Find(oid);
     if (const auto* table = before->If<TableDefinition>()) {
       if (!after || (after->definition != before->definition &&
                      !SameLayout(*table, after->As<TableDefinition>()))) {
@@ -206,11 +186,8 @@ void Change::ClaimLayouts() const {
     }
   }
   for (const auto& [oid, change] : _changes) {
-    if (change.before && View().Find(oid) != change.before) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
-                      ERR_MSG("could not serialize access due to concurrent "
-                              "update of \"",
-                              change.before->header.name, "\""));
+    if (change.before && View().Find(oid).get() != change.before) {
+      ThrowConcurrentUpdate(change.before->header.name);
     }
   }
 }

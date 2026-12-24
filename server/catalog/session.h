@@ -23,8 +23,8 @@
 #include <cstdint>
 #include <iresearch/main/client_context.hpp>
 #include <memory>
+#include <optional>
 #include <string>
-#include <vector>
 
 #include "catalog/login.h"
 #include "catalog/oid.h"
@@ -45,13 +45,21 @@ class Session final {
   Session& operator=(const Session&) = delete;
 
   const Login& LoggedIn() const noexcept { return _login; }
-  uint64_t Number() const noexcept { return _slot.number; }
+  void CheckLogin() const;
+  uint64_t Number() const noexcept { return _slot.session; }
   SessionSlot& Slot() const noexcept { return _slot; }
 
   Oid Place() const noexcept { return _current.place; }
   const SearchPathPtr& Path() const noexcept { return _current.path; }
   void Use(CurrentPlace current);
   void ResetPlace();
+  void ReturnAfterCommit(bool on) {
+    if (!on) {
+      _after_commit.reset();
+    } else if (!_after_commit) {
+      _after_commit = _current;
+    }
+  }
 
   Oid SessionRole() const noexcept { return _session_role; }
   Oid CurrentRole() const noexcept { return _current_role; }
@@ -70,7 +78,22 @@ class Session final {
   SequenceCache& Sequences() noexcept { return _sequences; }
 
   bool AutoCommit() const noexcept { return _auto_commit; }
-  void SetAutoCommit(bool on) noexcept { _auto_commit = on; }
+  void SetAutoCommit(bool on) noexcept {
+    _auto_commit = on;
+    _implicit = false;
+  }
+  void OpenImplicitBlock() noexcept {
+    if (_auto_commit) {
+      _auto_commit = false;
+      _implicit = true;
+      _continues = false;
+    }
+  }
+  void ContinueBlock() noexcept { _continues = true; }
+  bool InImplicitBlock() const noexcept { return !_auto_commit && _implicit; }
+  bool InTransactionBlock() const noexcept {
+    return !_auto_commit && (!_implicit || _continues);
+  }
 
   bool HasTransaction() const noexcept { return _transaction != nullptr; }
   Transaction& Active() const noexcept { return *_transaction; }
@@ -84,20 +107,23 @@ class Session final {
   void Abort(duckdb::ClientContext& context, std::string error) noexcept;
 
  private:
-  void Enter(CurrentPlace current);
-  void EndTransaction(bool committed) noexcept;
+  void CheckPlace(Oid place) const;
+  void SetPlace(CurrentPlace current) noexcept;
+  void EndTransaction(duckdb::ClientContext& context, bool committed) noexcept;
 
-  Login _login;
+  const Login _login;
   SessionSlot& _slot;
   CurrentPlace _current;
-  CurrentPlace _before;
+  std::optional<CurrentPlace> _before;
+  std::optional<CurrentPlace> _after_commit;
   Oid _session_role = 0;
   Oid _current_role = 0;
   uint64_t _settings = 0;
-  std::vector<Oid> _oid_blocks;
   Oid _next_oid = 0;
-  bool _moved = false;
+  bool _has_context = false;
   bool _auto_commit = true;
+  bool _implicit = false;
+  bool _continues = false;
   std::shared_ptr<SessionObjects> _objects;
   SequenceCache _sequences;
   std::unique_ptr<Transaction> _transaction;

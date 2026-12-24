@@ -25,9 +25,6 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/strip.h>
 
-#include <iresearch/function/scalar_macro_function.hpp>
-#include <iresearch/function/table_macro_function.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -43,8 +40,8 @@ bool ReservedKeyword(std::string_view ident) {
     return true;
   }
   const auto category = duckdb::KeywordHelper::KeywordCategoryType(ident);
-  return category != duckdb::KeywordCategory::KEYWORD_NONE &&
-         category != duckdb::KeywordCategory::KEYWORD_UNRESERVED;
+  return category == duckdb::KeywordCategory::KEYWORD_RESERVED ||
+         category == duckdb::KeywordCategory::KEYWORD_TYPE_FUNC;
 }
 
 }  // namespace
@@ -96,27 +93,6 @@ int32_t ParseInt4(std::string_view text) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
     ERR_MSG("invalid input syntax for type integer: \"", text, "\""));
-}
-
-std::string MacroBody(const duckdb::MacroFunction& macro) {
-  if (!macro.source.empty()) {
-    return macro.source;
-  }
-  if (macro.type == duckdb::MacroType::TABLE_MACRO) {
-    return macro.Cast<duckdb::TableMacroFunction>().query_node->ToString();
-  }
-  return macro.Cast<duckdb::ScalarMacroFunction>().expression->ToString();
-}
-
-std::string_view MacroParameterName(const duckdb::MacroFunction& macro,
-                                    duckdb::idx_t index) {
-  const std::string_view name = macro.parameters[index]
-                                  ->Cast<duckdb::ColumnRefExpression>()
-                                  .GetColumnName()
-                                  .GetIdentifierName();
-  const bool positional = name.size() > 1 && name.front() == '$' &&
-                          absl::c_all_of(name.substr(1), absl::ascii_isdigit);
-  return positional ? std::string_view{} : name;
 }
 
 }  // namespace sdb::pg

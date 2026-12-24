@@ -54,7 +54,7 @@ constexpr RoleOption kGivenByHolders =
 }
 
 struct Granted {
-  ObjectPtr object;
+  const Object* object = nullptr;
   const MembershipDefinition* membership = nullptr;
 };
 
@@ -66,7 +66,7 @@ std::vector<Granted> MembershipsIn(const Change& change, Oid role) {
     [&](std::string_view, const ObjectPtr& object) {
       const auto& membership = object->As<MembershipDefinition>();
       if (membership.role == role) {
-        granted.emplace_back(object, &membership);
+        granted.emplace_back(object.get(), &membership);
       }
     });
   return granted;
@@ -365,10 +365,10 @@ void ForEachOwned(const Change& change, std::span<const Oid> roles, Oid place,
       }
     });
     for (const auto oid : seen) {
-      const ObjectPtr object = change.Find(oid);
+      const auto* object = change.Find(oid);
       const auto in = object ? view.PlaceOf(*object) : 0;
       if (object && (in == 0 || in == place || IsPlace(object->header.kind))) {
-        each(role, object);
+        each(role, *object);
       }
     }
   }
@@ -379,10 +379,10 @@ constexpr bool IsOfInstance(Kind kind) noexcept {
          kind == Kind::Tablespace || kind == Kind::Secret;
 }
 
-void RevokeAllFrom(Change& change, const ObjectPtr& object, Oid role,
+void RevokeAllFrom(Change& change, const Object& object, Oid role,
                    Oid database) {
-  auto header = object->header;
-  const auto owner = change.View().OwnerOf(*object);
+  auto header = object.header;
+  const auto owner = change.View().OwnerOf(object);
   const auto& roles = change.View().Stored().Roles();
   const auto revoke = [&](std::vector<Grant>& grants) {
     for (;;) {
@@ -407,8 +407,8 @@ void RevokeAllFrom(Change& change, const ObjectPtr& object, Oid role,
     revoke(part.grants);
   }
   DropEmptyParts(header);
-  if (header != object->header) {
-    change.Put(*object, std::move(header));
+  if (header != object.header) {
+    change.Put(object, std::move(header));
   }
 }
 
@@ -576,17 +576,16 @@ void RenameRole(Change& change, const Object& role, std::string new_name,
   if (definition.password.starts_with("md5")) {
     auto cleared = std::make_shared<RoleDefinition>(definition);
     cleared->password.clear();
-    const ObjectPtr renamed = change.Find(oid);
-    change.Put(*renamed, std::move(cleared));
+    change.Put(*change.Find(oid), std::move(cleared));
     change.Notice("MD5 password cleared because of role rename");
   }
 }
 
-void DropRoles(Change& change, std::span<const ObjectPtr> roles,
+void DropRoles(Change& change, std::span<const Object* const> roles,
                Oid session_role, Oid current_role) {
   std::vector<Oid> dropped;
   dropped.reserve(roles.size());
-  for (const auto& role : roles) {
+  for (const auto* role : roles) {
     const auto oid = role->header.oid;
     if (oid == current_role || oid == change.Role().role ||
         oid == session_role) {
@@ -606,7 +605,7 @@ void DropRoles(Change& change, std::span<const ObjectPtr> roles,
     CheckAdminOf(change, *role, RoleUse::Drop);
     dropped.push_back(oid);
   }
-  for (const auto& role : roles) {
+  for (const auto* role : roles) {
     if (auto uses = RoleUses{change, role->header.oid, dropped}.Describe();
         !uses.empty()) {
       THROW_SQL_ERROR(
@@ -618,7 +617,7 @@ void DropRoles(Change& change, std::span<const ObjectPtr> roles,
   }
   std::vector<Dropped> targets;
   targets.reserve(roles.size());
-  for (const auto& role : roles) {
+  for (const auto* role : roles) {
     targets.emplace_back(role);
   }
   Drop(change, targets, false);
@@ -691,7 +690,7 @@ const SettingDefinition* SettingsOf(const Change& change, Oid database,
   const auto name = SettingName(role);
   const auto oid =
     change.View().Stored().Find(NameView{database, NameSet::Settings, name});
-  const auto& object = change.Find(oid);
+  const auto* object = change.Find(oid);
   return object ? &object->As<SettingDefinition>() : nullptr;
 }
 
@@ -699,7 +698,7 @@ void ChangeSettings(Change& change, const SettingsChange& settings) {
   const auto name = SettingName(settings.role);
   const auto oid = change.View().Stored().Find(
     NameView{settings.database, NameSet::Settings, name});
-  const ObjectPtr before = change.Find(oid);
+  const auto* before = change.Find(oid);
   auto definition = std::make_shared<SettingDefinition>();
   if (before) {
     *definition = before->As<SettingDefinition>();
@@ -714,10 +713,12 @@ void ChangeSettings(Change& change, const SettingsChange& settings) {
     definition->values.insert_or_assign(setting, value);
   }
   if (!definition->values.empty()) {
-    change.Put(std::make_shared<Object>(
-      before ? before->header
-             : Header{.oid = change.NewOid(false), .kind = Kind::Setting},
-      std::move(definition)));
+    change.Put({
+      .header = before ? before->header
+                       : Header{.oid = change.NewOid(false),
+                                .kind = Kind::Setting},
+      .definition = std::move(definition),
+    });
   } else if (before) {
     change.Drop(oid);
   }
@@ -728,18 +729,18 @@ void ReassignOwned(Change& change, std::span<const Oid> roles,
   const auto& view = change.View();
   RequireNotSystemRole(roles, view, "reassign ownership of objects");
   const auto to = new_owner.header.oid;
-  ForEachOwned(change, roles, database, [&](Oid role, const ObjectPtr& object) {
-    const auto kind = object->header.kind;
-    if (object->header.owner != role || role == to) {
+  ForEachOwned(change, roles, database, [&](Oid role, const Object& object) {
+    const auto kind = object.header.kind;
+    if (object.header.owner != role || role == to) {
       return;
     }
-    const auto& schema = change.Find(view.SchemaOf(*object));
+    const auto* schema = change.Find(view.SchemaOf(object));
     if (kind == Kind::Subscription || IsOfInstance(kind) ||
         (schema && schema->header.owner != to && !IsRelation(kind) &&
          kind != Kind::Type)) {
-      CheckNewOwner(change, *object, new_owner);
+      CheckNewOwner(change, object, new_owner);
     }
-    GiveTo(change, *object, to);
+    GiveTo(change, object, to);
   });
 }
 
@@ -747,22 +748,22 @@ void DropOwned(Change& change, std::span<const Oid> roles, Oid database,
                bool cascade) {
   RequireNotSystemRole(roles, change.View(), "drop objects");
   std::vector<Dropped> targets;
-  ForEachOwned(change, roles, database, [&](Oid role, const ObjectPtr& object) {
-    const auto kind = object->header.kind;
-    const auto* privileges = object->If<DefaultPrivilegesDefinition>();
+  ForEachOwned(change, roles, database, [&](Oid role, const Object& object) {
+    const auto kind = object.header.kind;
+    const auto* privileges = object.If<DefaultPrivilegesDefinition>();
     if (privileges ? privileges->role == role
-                   : object->header.owner == role &&
+                   : object.header.owner == role &&
                        kind != Kind::Subscription &&
                        kind != Kind::WrapperGrants && !IsOfInstance(kind)) {
-      targets.emplace_back(object);
+      targets.emplace_back(&object);
     }
   });
   if (!targets.empty()) {
     Drop(change, targets, cascade);
   }
-  ForEachOwned(change, roles, database, [&](Oid role, const ObjectPtr& object) {
-    if (object->header.kind != Kind::Membership &&
-        object->header.kind != Kind::Setting) {
+  ForEachOwned(change, roles, database, [&](Oid role, const Object& object) {
+    if (object.header.kind != Kind::Membership &&
+        object.header.kind != Kind::Setting) {
       RevokeAllFrom(change, object, role, database);
     }
   });

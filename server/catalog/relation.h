@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-
 #pragma once
 
 #include <memory>
@@ -33,18 +32,18 @@ namespace sdb::catalog {
 
 struct LocalRelation {
   const CatalogVersion* version = nullptr;
-  ObjectPtr object;
+  const Object* object = nullptr;
   Oid part = 0;
   std::shared_ptr<const InstanceDirectory> directory;
 };
 
 struct RemoteRelation {
-  ObjectPtr server;
+  const Object* server = nullptr;
   std::shared_ptr<const RemoteObject> object;
 };
 
 struct SystemRelation {
-  ObjectPtr object;
+  const Object* object = nullptr;
   Oid place = 0;
 };
 

@@ -38,6 +38,11 @@
 namespace duckdb {
 
 struct ParsedColumn {
+  bool IsGenerated() const noexcept {
+    using enum sdb::catalog::Column::Content;
+    return content == Stored || content == Virtual;
+  }
+
   std::string ToString() const;
 
   Identifier name;
@@ -51,7 +56,7 @@ struct ParsedColumn {
 };
 
 struct ParsedConstraint {
-  std::string ToString() const;
+  std::string ToString(bool of_column = false) const;
 
   sdb::catalog::Constraint::Type type = sdb::catalog::Constraint::Type::NotNull;
   bool deferred = false;

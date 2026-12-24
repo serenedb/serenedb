@@ -29,6 +29,23 @@ ExpressionBinder &ExpressionBinder::ScopeAt(idx_t depth) {
 	return enclosing[enclosing.size() - depth];
 }
 
+absl::InlinedVector<idx_t, 8> ExpressionBinder::SearchOrder(idx_t start) const {
+	const auto &enclosing = binder.GetEnclosingScopes();
+	const auto is_last = [&](idx_t depth) {
+		return depth == 0 ? searched_last : enclosing[enclosing.size() - depth].get().searched_last;
+	};
+	absl::InlinedVector<idx_t, 8> order;
+	order.reserve(ScopeCount());
+	for (const bool last : {false, true}) {
+		for (idx_t depth = start; depth < ScopeCount(); depth++) {
+			if (is_last(depth) == last) {
+				order.push_back(depth);
+			}
+		}
+	}
+	return order;
+}
+
 static QueryLocation ExtractLocation(const irs::containers::NodeHashMap<std::string, std::string> &info) {
 	auto pos_entry = info.find("position");
 	if (pos_entry == info.end()) {
@@ -144,18 +161,21 @@ void ExpressionBinder::CombineErrors(ErrorData &current, ErrorData new_error) {
 	current = std::move(new_error);
 }
 
-ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, idx_t start, bool report_errors) {
+ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, std::span<const idx_t> scopes,
+                                                 bool report_errors) {
 	ColumnResolution result;
 	const auto macro_parameter = colref.MacroParameter();
 	optional_ptr<const ExpressionBinder> caller;
 	if (macro_parameter.IsValid()) {
 		caller = binder.global_binder_state->macro_parameters[macro_parameter.GetIndex()].caller;
 	}
-	for (idx_t depth = start; depth < ScopeCount(); depth++) {
+	for (idx_t place = 0; place < scopes.size(); place++) {
+		const auto depth = scopes[place];
 		auto &scope = ScopeAt(depth);
 		if (macro_parameter.IsValid() && &scope == caller.get()) {
 			break;
 		}
+		result.place = place;
 		if (!macro_parameter.IsValid() && scope.ClaimsAlias(colref)) {
 			// the scope has a select-list alias of this name: it owns the reference even though
 			// qualification cannot produce a replacement for it
@@ -179,7 +199,7 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, id
 			result.depth = depth;
 			return result;
 		}
-		if (depth == start) {
+		if (place == 0) {
 			result.error = std::move(error);
 		} else {
 			CombineErrors(result.error, std::move(error));
@@ -189,7 +209,7 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, id
 }
 
 ColumnResolution ExpressionBinder::ResolveMacroParameter(ColumnRefExpression &colref) {
-	return ResolveColumn(colref, 0, false);
+	return ResolveColumn(colref, SearchOrder(0), false);
 }
 
 std::unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const ColumnRefExpression &colref) {
@@ -197,10 +217,9 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const
 	auto result = parameter.argument->Copy();
 	auto &names = colref.ColumnNames();
 	for (idx_t i = parameter.names; i < names.size(); i++) {
-		result = CreateStructExtract(std::move(result), names[i]);
+		result = StructField(std::move(result), names[i]);
 	}
 	result->SetAlias(colref.GetAlias());
-	result->SetNamedParameter(colref.IsNamedParameter());
 	return result;
 }
 
@@ -269,10 +288,11 @@ optional_idx ExpressionBinder::ResolveAggregateOwner(FunctionExpression &aggrega
 			CollectResolvableColumns(*order.expression, lambda_params, columns);
 		}
 	}
+	const auto scopes = SearchOrder(start);
 	auto owner = start;
 	bool found = false;
 	for (auto &colref : columns) {
-		auto resolution = ResolveColumn(colref.get(), start, false);
+		auto resolution = ResolveColumn(colref.get(), scopes, false);
 		if (!resolution.found) {
 			// an alias or a column that does not resolve at all - it says nothing about ownership,
 			// and the scope we settle on reports the error

@@ -3,7 +3,6 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/expression/between_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
@@ -36,7 +35,7 @@ static std::unique_ptr<ParsedExpression> CreateStructExtract(std::unique_ptr<Par
 	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.push_back(std::move(value));
 	children.push_back(ConstantExpression::String(child_name));
-	return std::make_unique<FunctionExpression>("struct_extract", std::move(children));
+	return FunctionExpression::Builtin("struct_extract", std::move(children));
 }
 
 static std::unique_ptr<ParsedExpression> CreateStructExtract(const std::string &column_name, const std::string &child_name) {
@@ -65,7 +64,7 @@ static std::unique_ptr<ParsedExpression> PackValue(const std::string &state, std
 	value->SetAlias(Identifier(MATCH_RECOGNIZE_VALUE_FIELD));
 	std::vector<std::unique_ptr<ParsedExpression>> fields;
 	fields.push_back(std::move(value));
-	auto packed = std::make_unique<FunctionExpression>("struct_pack", std::move(fields));
+	auto packed = FunctionExpression::Builtin("struct_pack", std::move(fields));
 
 	auto in_match = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, CreateStructExtract(state, "is_empty"));
 	auto result = std::make_unique<CaseExpression>();
@@ -152,8 +151,8 @@ static std::unique_ptr<ParsedExpression> MatchScopedValue(ClientContext &context
 	// nth_value counts from the frame's first row, so counting back from the match's last one is the
 	// same window walked the other way round
 	const auto reversed = !first && offset > 0;
-	auto window =
-	    std::make_unique<WindowExpression>("", "", offset > 0 ? "nth_value" : (first ? "first_value" : "last_value"));
+	auto window = WindowExpression::Builtin(offset > 0 ? "nth_value" : (first ? "first_value" : "last_value"),
+	                                        sdb::catalog::Kind::WindowFunction);
 	window->GetArgumentsMutable().emplace_back(std::move(packed));
 	if (offset > 0) {
 		window->GetArgumentsMutable().emplace_back(ConstantExpression::Integer(NumericCast<int64_t>(offset + 1)));
@@ -389,7 +388,7 @@ std::unique_ptr<ParsedExpression> MatchRecognizeSteppedNavigation::Rebuild(const
 		children.push_back(std::move(offset));
 	}
 	std::unique_ptr<ParsedExpression> result =
-	    std::make_unique<FunctionExpression>(Identifier(last ? "last" : "first"), std::move(children));
+	    FunctionExpression::Builtin(last ? "last" : "first", std::move(children), sdb::catalog::Kind::Aggregate);
 	if (marker) {
 		marker->Cast<FunctionExpression>().GetArgumentsMutable()[0].GetExpressionMutable() = std::move(result);
 		result = std::move(marker);
@@ -605,7 +604,7 @@ BindResult MatchRecognizeDefineBinder::BindExpression(std::unique_ptr<ParsedExpr
 	return SelectBinder::BindExpression(expr_ptr, depth, root_expression);
 }
 
-BindResult MatchRecognizeDefineBinder::BindAggregate(FunctionExpression &expr, AggregateFunctionCatalogEntry &function,
+BindResult MatchRecognizeDefineBinder::BindAggregate(FunctionExpression &expr, const sdb::catalog::Object &function,
                                                      idx_t depth) {
 	const auto function_name = absl::AsciiStrToUpper(expr.FunctionName().GetIdentifierName());
 	if (scope != MatchRecognizeScope::CANDIDATE_ROW) {
@@ -734,7 +733,8 @@ BindResult MatchRecognizeDefineBinder::BindNeighbour(FunctionExpression &functio
 	}
 	auto neighbour = window_template.Copy();
 	auto &window = neighbour->Cast<WindowExpression>();
-	window.SetFunctionName(function_name == "PREV" ? "lag" : "lead");
+	window.SetQualifiedName(Identifier {function_name == "PREV" ? "lag" : "lead"});
+	window.reference = {.builtin = sdb::catalog::Kind::WindowFunction};
 	window.GetArgumentsMutable().push_back(std::move(inner));
 	if (arguments.size() == 2) {
 		window.GetArgumentsMutable().push_back(std::move(arguments[1].GetExpressionMutable()));
@@ -909,7 +909,7 @@ BindResult MatchRecognizeMeasureBinder::BindExpression(std::unique_ptr<ParsedExp
 	return SelectBinder::BindExpression(expr_ptr, depth, root_expression);
 }
 
-BindResult MatchRecognizeMeasureBinder::BindAggregate(FunctionExpression &expr, AggregateFunctionCatalogEntry &function,
+BindResult MatchRecognizeMeasureBinder::BindAggregate(FunctionExpression &expr, const sdb::catalog::Object &function,
                                                       idx_t depth) {
 	return BindOverMatch(expr, depth);
 }
@@ -954,10 +954,9 @@ BindResult MatchRecognizeMeasureBinder::BindOverMatch(FunctionExpression &expr, 
 		}
 	}
 
-	auto &qualified = expr.GetQualifiedName();
-	auto window =
-	    std::make_unique<WindowExpression>(qualified.Catalog().GetIdentifierName(), qualified.Schema().GetIdentifierName(),
-	                                qualified.Name().GetIdentifierName());
+	auto window = std::make_unique<WindowExpression>(expr.GetQualifiedName());
+	window->reference = expr.reference;
+	window->node = expr.node;
 	window->GetArgumentsMutable() = std::move(expr.GetArgumentsMutable());
 	window->DistinctMutable() = expr.Distinct();
 	// an ordered aggregate's input order is its own, and match order is no substitute
@@ -990,7 +989,7 @@ static std::unique_ptr<ParsedExpression> Arithmetic(const char *op, std::unique_
 	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.push_back(std::move(left));
 	children.push_back(std::move(right));
-	return std::make_unique<FunctionExpression>(Identifier(op), std::move(children));
+	return FunctionExpression::Builtin(op, std::move(children));
 }
 
 BindResult MatchRecognizeMeasureBinder::BindClassifierStep(FunctionExpression &function, const std::string &function_name,
@@ -1041,7 +1040,7 @@ BindResult MatchRecognizeMeasureBinder::BindClassifierStep(FunctionExpression &f
 	// The classifiers of the whole match, in match order, are what any row of it reads its own
 	// from: a step lands on a row of the match or on nothing, since a row outside it is not
 	// classified by it (5.9). The list is final by construction; the step is what running limits.
-	auto classifiers = std::make_unique<WindowExpression>("", "", "list");
+	auto classifiers = WindowExpression::Builtin("list", sdb::catalog::Kind::Aggregate);
 	classifiers->GetArgumentsMutable().emplace_back(StateField("classifier"));
 	ScopeToMatch(context, state, *classifiers, config, false);
 	auto place = Arithmetic("+", Arithmetic("-", target->Copy(), as_signed(StateField("match_start"))),
@@ -1049,7 +1048,7 @@ BindResult MatchRecognizeMeasureBinder::BindClassifierStep(FunctionExpression &f
 	std::vector<std::unique_ptr<ParsedExpression>> extract_children;
 	extract_children.push_back(std::move(classifiers));
 	extract_children.push_back(std::move(place));
-	auto at = std::make_unique<FunctionExpression>(Identifier("list_extract"), std::move(extract_children));
+	auto at = FunctionExpression::Builtin("list_extract", std::move(extract_children));
 	auto within = std::make_unique<BetweenExpression>(std::move(target), as_signed(StateField("match_start")),
 	                                           as_signed(StateField("match_end")));
 	auto result = std::make_unique<CaseExpression>();
@@ -1063,7 +1062,7 @@ BindResult MatchRecognizeMeasureBinder::BindClassifierStep(FunctionExpression &f
 }
 
 std::unique_ptr<ParsedExpression> MatchRecognizeMeasureBinder::StateField(const std::string &field) {
-	return CreateStructExtract(std::make_unique<ColumnRefExpression>(Identifier(state)), Identifier(field));
+	return CreateStructExtract(state, field);
 }
 
 BindResult MatchRecognizeMeasureBinder::BindGenerated(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,

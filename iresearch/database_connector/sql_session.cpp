@@ -20,77 +20,81 @@
 
 #include "iresearch/database_connector/sql_session.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <algorithm>
 #include <atomic>
 #include <iresearch/common/constants.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/database_connector/sql_writer.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
 namespace sdb::remote {
 namespace {
 
-struct SqlRead {
+struct SharedRead {
   SqlSession& session;
-  duckdb::ClientContext& context;
-  const catalog::RemoteObject& object;
-  std::vector<duckdb::column_t> columns;
+  SqlRead read;
   std::vector<std::string> statements;
   std::atomic<size_t> next{0};
 };
 
 class SqlRows final : public catalog::RemoteRows {
  public:
-  SqlRows(std::shared_ptr<SqlRead> read, bool first) noexcept
-    : _read{std::move(read)}, _first{first} {}
+  SqlRows(std::shared_ptr<SharedRead> shared, bool first) noexcept
+    : _shared{std::move(shared)}, _first{first} {}
 
   uint64_t Batch() const noexcept final { return _statement; }
 
   bool Next(duckdb::DataChunk& out) final {
-    for (;;) {
-      if (!_running && !Start()) {
-        return false;
-      }
+    while (_running || Start()) {
       if (_cursor->Next(out)) {
         return true;
       }
       _running = false;
     }
+    _cursor.reset();
+    return false;
   }
 
  private:
   bool Start() {
-    if (_read->next.load(std::memory_order_relaxed) >=
-        _read->statements.size()) {
-      _cursor.reset();
+    const auto count = _shared->statements.size();
+    if (_shared->next.load(std::memory_order_relaxed) >= count) {
       return false;
     }
     if (!_cursor) {
-      _cursor = _read->session.Open(_read->context, _read->object,
-                                    _read->columns, _first);
+      _cursor = _shared->session.Open(_shared->read, _first);
       if (!_cursor) {
         return false;
       }
     }
-    _statement = _read->next.fetch_add(1, std::memory_order_relaxed);
-    if (_statement >= _read->statements.size()) {
-      _cursor.reset();
+    _statement = _shared->next.fetch_add(1, std::memory_order_relaxed);
+    if (_statement >= count) {
       return false;
     }
-    _cursor->Start(_read->statements[_statement]);
+    _cursor->Start(_shared->statements[_statement]);
     _running = true;
     return true;
   }
 
-  std::shared_ptr<SqlRead> _read;
+  std::shared_ptr<SharedRead> _shared;
   std::unique_ptr<SqlCursor> _cursor;
   size_t _statement = 0;
   bool _first;
   bool _running = false;
 };
+
+const SqlOwn& OwnOf(const catalog::RemoteObject& object) noexcept {
+  return static_cast<const SqlOwn&>(*object.own);
+}
 
 std::string Conditions(const SqlDialect& dialect,
                        const catalog::RemoteObject& object,
@@ -100,11 +104,13 @@ std::string Conditions(const SqlDialect& dialect,
     return out;
   }
   for (const auto& entry : *request.filters) {
+    const auto& filter =
+      *duckdb::ExpressionFilter::GetExpressionFilter(entry.Filter(), "remote")
+         .expr;
     const auto mark = out.size();
     absl::StrAppend(&out, mark == 0 ? "" : " AND ");
     if (!AppendColumnFilter(dialect, out, object,
-                            request.filter_columns[entry.GetIndex()],
-                            entry.Filter())) {
+                            request.filter_columns[entry.GetIndex()], filter)) {
       SDB_ASSERT(duckdb::ExpressionFilter::IsOptionalFilter(entry.Filter()));
       out.resize(mark);
     }
@@ -115,113 +121,190 @@ std::string Conditions(const SqlDialect& dialect,
 std::string SelectFrom(const SqlDialect& dialect,
                        const catalog::RemoteObject& object,
                        std::span<const duckdb::column_t> columns) {
-  const auto& own = static_cast<const SqlOwn&>(*object.own);
+  const auto& own = OwnOf(object);
   std::string out = "SELECT ";
   std::string_view separator;
   for (const auto column : columns) {
-    absl::StrAppend(&out, separator);
-    if (!duckdb::IsVirtualColumn(column)) {
-      absl::StrAppend(&out, own.selects[column]);
-    } else if (column == duckdb::COLUMN_IDENTIFIER_EMPTY ||
-               own.row_id_select.empty()) {
-      absl::StrAppend(&out, dialect.NoColumn());
-    } else {
-      absl::StrAppend(&out, own.row_id_select);
-    }
+    const auto select = [&] -> std::string_view {
+      if (!duckdb::IsVirtualColumn(column)) {
+        return SelectOf(object, static_cast<uint32_t>(column));
+      }
+      const auto it =
+        absl::c_find_if(own.virtual_columns, [&](const auto& known) {
+          return known.column == column;
+        });
+      return it == own.virtual_columns.end() ? dialect.NoColumn() : it->select;
+    }();
+    absl::StrAppend(&out, separator, select);
     separator = ", ";
   }
-  if (columns.empty()) {
-    absl::StrAppend(&out, dialect.NoColumn());
-  }
-  absl::StrAppend(&out, " FROM ");
-  if (object.path.empty()) {
-    absl::StrAppend(&out, "(", object.text, ") AS q");
-  } else {
-    AppendPath(dialect, out, object.path);
-  }
+  absl::StrAppend(&out, columns.empty() ? dialect.NoColumn() : "", " FROM ",
+                  own.from);
   return out;
-}
-
-void AppendEnd(const SqlDialect& dialect, std::string& out,
-               const catalog::RemoteObject& object,
-               const catalog::ReadRequest& request) {
-  std::string_view separator = " ORDER BY ";
-  for (const auto& order : request.order) {
-    const auto& column = object.columns[order.column];
-    std::string name;
-    dialect.AppendName(name, column.name);
-    absl::StrAppend(&out, separator);
-    [[maybe_unused]] const bool ordered = dialect.AppendOrder(
-      out, name, column.type, order.order, order.nulls);
-    SDB_ASSERT(ordered);
-    separator = ", ";
-  }
-  if (request.limit) {
-    absl::StrAppend(&out, " LIMIT ", *request.limit);
-  }
-  if (request.offset != 0) {
-    absl::StrAppend(&out, " OFFSET ", request.offset);
-  }
 }
 
 }  // namespace
 
+std::string OrderText(const SqlDialect& dialect,
+                      const catalog::RemoteObject& object,
+                      std::span<const catalog::RemoteOrder> order) {
+  std::string out;
+  std::string_view separator = "ORDER BY ";
+  for (const auto& key : order) {
+    const auto& column = object.columns[key.column];
+    absl::StrAppend(&out, separator);
+    [[maybe_unused]] const bool ordered = dialect.AppendOrder(
+      out, OwnOf(object).columns[key.column].name, column.type,
+      column.remote_type, key.order, key.nulls);
+    SDB_ASSERT(ordered);
+    separator = ", ";
+  }
+  return out;
+}
+
+std::string LimitText(std::optional<uint64_t> limit, uint64_t offset) {
+  std::string out;
+  if (limit) {
+    absl::StrAppend(&out, "LIMIT ", *limit);
+  }
+  if (offset != 0) {
+    absl::StrAppend(&out, limit ? " " : "", "OFFSET ", offset);
+  }
+  return out;
+}
+
+std::string_view SelectOf(const catalog::RemoteObject& object,
+                          uint32_t column) {
+  const std::string_view select = OwnOf(object).columns[column].select;
+  if (select.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot read column \"", object.columns[column].name, "\" of \"",
+              absl::StrJoin(object.path, "."), "\""),
+      ERR_DETAIL("A field of its type ", object.columns[column].remote_type,
+                 " can only be read as text."));
+  }
+  return select;
+}
+
 bool AppendColumnFilter(const SqlDialect& dialect, std::string& out,
                         const catalog::RemoteObject& object,
                         duckdb::column_t column,
-                        const duckdb::TableFilter& filter) {
-  const auto& expression =
-    *duckdb::ExpressionFilter::GetExpressionFilter(filter, "remote scan").expr;
+                        const duckdb::Expression& filter) {
   if (duckdb::IsVirtualColumn(column)) {
-    return dialect.AppendRowIdFilter(out, expression);
+    return (column == duckdb::COLUMN_IDENTIFIER_ROW_ID ||
+            column == duckdb::COLUMN_IDENTIFIER_CTID) &&
+           dialect.AppendRowIdFilter(out, filter);
   }
-  const auto& described = object.columns[column];
-  if (!described.comparable) {
-    return false;
+  return object.columns[column].comparable &&
+         AppendFilter(dialect, out, OwnOf(object).columns[column].name, filter);
+}
+
+void SetQueryColumns(const SqlDialect& dialect,
+                     const catalog::RemoteObject& query,
+                     std::span<const std::string_view> casts, SqlOwn& own) {
+  irs::containers::FlatHashSet<std::string_view> names;
+  const bool distinct = absl::c_all_of(query.columns, [&](const auto& column) {
+    return names.emplace(column.name).second;
+  });
+  own.columns.reserve(query.columns.size());
+  for (size_t i = 0; i != query.columns.size(); ++i) {
+    std::string name;
+    if (distinct) {
+      dialect.AppendName(name, query.columns[i].name);
+    } else {
+      absl::StrAppend(&name, "c", i);
+    }
+    auto select = casts.empty() ? name : absl::StrCat(name, casts[i]);
+    own.columns.push_back(
+      {.name = std::move(name), .select = std::move(select)});
   }
-  std::string name;
-  dialect.AppendName(name, described.name);
-  return AppendFilter(dialect, out, name, expression);
+  own.from = absl::StrCat("(", query.text, "\n) AS q");
+  if (!distinct) {
+    absl::StrAppend(
+      &own.from, "(",
+      absl::StrJoin(own.columns, ", ",
+                    [](std::string* out, const SqlColumn& column) {
+                      absl::StrAppend(out, column.name);
+                    }),
+      ")");
+  }
+}
+
+std::vector<duckdb::LogicalType> TypesOf(const SqlRead& read) {
+  std::vector<duckdb::LogicalType> types;
+  types.reserve(read.columns.size());
+  for (const auto column : read.columns) {
+    types.push_back(
+      !duckdb::IsVirtualColumn(column) ? read.object.columns[column].type
+      : column == duckdb::COLUMN_IDENTIFIER_EMPTY
+        ? duckdb::LogicalType::BOOLEAN
+        : read.object.virtual_columns.at(column).type);
+  }
+  return types;
+}
+
+void SetRowCount(const SqlRead& read, uint64_t rows, duckdb::DataChunk& out) {
+  for (size_t i = 0; i != read.columns.size(); ++i) {
+    if (duckdb::IsVirtualColumn(read.columns[i])) {
+      duckdb::FlatVector::SetNull(out.data[i], 0, true);
+    } else {
+      *duckdb::FlatVector::GetDataMutable<int64_t>(out.data[i]) =
+        static_cast<int64_t>(rows);
+    }
+  }
+  out.SetChildCardinality(1);
 }
 
 std::vector<std::unique_ptr<catalog::RemoteRows>> SqlSession::Read(
   catalog::RemoteCall& call, const catalog::RemoteObject& object,
   const catalog::ReadRequest& request) {
   std::vector<std::string> statements;
-  if (static_cast<const SqlOwn&>(*object.own).plain) {
+  std::string snapshot;
+  if (request.query &&
+      (object.columns.empty() ||
+       (request.query->plain && !_dialect.NestsEverything()))) {
     statements.push_back(object.text);
   } else {
     const auto conditions = Conditions(_dialect, object, request);
     const auto select = SelectFrom(_dialect, object, request.columns);
-    const bool whole = request.readers < 2 || object.path.empty() ||
+    const bool whole = request.readers < 2 || request.query ||
                        !request.order.empty() || request.limit ||
                        request.offset != 0;
-    const auto parts =
-      whole ? std::vector<std::string>{} : Split(call, object, request.readers);
-    statements.reserve(std::max<size_t>(parts.size(), 1));
-    for (const auto& part : parts) {
+    auto parts = whole ? SqlParts{} : Split(call, object, request.readers);
+    snapshot = std::move(parts.snapshot);
+    statements.reserve(std::max<size_t>(parts.conditions.size(), 1));
+    for (const auto& part : parts.conditions) {
       statements.push_back(absl::StrCat(select, " WHERE ", part,
                                         conditions.empty() ? "" : " AND ",
                                         conditions));
     }
-    if (parts.empty()) {
-      auto& statement = statements.emplace_back(absl::StrCat(
-        select, conditions.empty() ? "" : " WHERE ", conditions));
-      AppendEnd(_dialect, statement, object, request);
+    if (statements.empty()) {
+      const auto order = OrderText(_dialect, object, request.order);
+      const auto limit = LimitText(request.limit, request.offset);
+      statements.push_back(absl::StrCat(
+        select, conditions.empty() ? "" : " WHERE ", conditions,
+        order.empty() ? "" : " ", order, limit.empty() ? "" : " ", limit));
     }
   }
-  const auto readers = std::min<size_t>(request.readers, statements.size());
-  std::shared_ptr<SqlRead> read{new SqlRead{
+  const auto readers =
+    std::clamp<size_t>(request.readers, 1, statements.size());
+  std::shared_ptr<SharedRead> shared{new SharedRead{
     .session = *this,
-    .context = call.session,
-    .object = object,
-    .columns = {request.columns.begin(), request.columns.end()},
+    .read =
+      {
+        .context = call.session,
+        .object = object,
+        .columns = {request.columns.begin(), request.columns.end()},
+        .query = request.query,
+        .snapshot = std::move(snapshot),
+      },
     .statements = std::move(statements),
   }};
   std::vector<std::unique_ptr<catalog::RemoteRows>> rows;
   rows.reserve(readers);
-  for (size_t i = 0; i != std::max<size_t>(readers, 1); ++i) {
-    rows.push_back(std::make_unique<SqlRows>(read, i == 0));
+  for (size_t i = 0; i != readers; ++i) {
+    rows.push_back(std::make_unique<SqlRows>(shared, i == 0));
   }
   return rows;
 }

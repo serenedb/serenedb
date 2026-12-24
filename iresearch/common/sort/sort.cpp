@@ -45,12 +45,7 @@ Sort::Sort(ClientContext &client_context_p, const std::vector<BoundOrderByNode> 
 		decode_modifiers.push_back(OrderModifiers::Parse(order_modifier));
 	}
 
-	ErrorData error;
-	create_sort_key =
-	    binder.BindScalarFunction(Identifier::DefaultSchema(), "create_sort_key", std::move(create_children), error);
-	if (!create_sort_key) {
-		throw InternalException("Unable to bind create_sort_key in Sort::Sort");
-	}
+	create_sort_key = binder.BindScalarFunction("create_sort_key", std::move(create_children));
 
 	auto sort_key_reference =
 	    std::make_unique<BoundReferenceExpression>(create_sort_key->GetReturnType(), static_cast<storage_t>(0));

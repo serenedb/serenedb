@@ -18,13 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-
 #pragma once
+
+#include <absl/container/inlined_vector.h>
 
 #include <cstdint>
 #include <iresearch/common/query_location.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/parser/qualified_name.hpp>
+#include <iresearch/parser/reference.hpp>
 #include <limits>
 #include <optional>
 #include <span>
@@ -91,9 +93,11 @@ struct ArgumentNames {
 struct CreateTarget {
   Oid schema = 0;
   bool temporary = false;
-  ObjectPtr server;
+  const Object* server = nullptr;
   std::string remote_schema;
 };
+
+using Functions = absl::InlinedVector<const Object*, 4>;
 
 class Lookup final {
  public:
@@ -106,24 +110,25 @@ class Lookup final {
 
   std::optional<Relation> FindRelation(const Asked& asked) const;
   Relation GetRelation(const Asked& asked) const;
+  Relation GetRelation(const duckdb::Reference& reference,
+                       const duckdb::SeenRelation& seen,
+                       duckdb::QueryLocation location,
+                       const duckdb::BoundAtClause* at) const;
 
-  ObjectPtr Find(NameSet set, const Asked& asked) const;
-  ObjectPtr Get(NameSet set, const Asked& asked) const;
+  const Object* Find(NameSet set, const Asked& asked) const;
+  const Object& Get(NameSet set, const Asked& asked) const;
 
-  std::vector<ObjectPtr> FindFunctions(const Asked& asked,
-                                       const ArgumentNames& arguments) const;
-  std::vector<ObjectPtr> GetFunctions(const Asked& asked,
-                                      const ArgumentNames& arguments) const;
+  Functions FindFunctions(const Asked& asked,
+                          const ArgumentNames& arguments) const;
+  Functions GetFunctions(const Asked& asked,
+                         const ArgumentNames& arguments) const;
 
-  ObjectPtr FindSchema(const Asked& asked) const;
-  ObjectPtr GetSchema(const Asked& asked) const;
-  ObjectPtr FindPlace(const Asked& asked) const;
-  ObjectPtr GetPlace(const Asked& asked) const;
+  std::vector<std::string> SchemasOnPath(bool implicit) const;
 
   CreateTarget WhereToCreate(const Asked& asked, bool temporary) const;
-  Oid SchemaToCreateIn(const Asked& asked, bool temporary) const;
 
   bool Sees(const Object& object) const;
+  bool LeadsTo(Oid schema, NameSet set, std::string_view key) const;
   std::string NameFor(const Object& object) const;
   std::string NameFor(Oid schema, NameSet set, std::string_view name) const;
 

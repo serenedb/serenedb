@@ -97,7 +97,6 @@ std::shared_ptr<const ListenOptions> ParsePg(
 class PgListener final : public AcceptorBase {
  public:
   PgListener(const ListenContext& context, const ListenSpec& spec) {
-    _deps.credentials = context.credentials;
     _deps.cancel = &context.cancel;
     _deps.max_message_bytes = static_cast<uint32_t>(std::min<uint64_t>(
       absl::GetFlag(FLAGS_pg_max_message_bytes), 0xFFFFFFFFull));

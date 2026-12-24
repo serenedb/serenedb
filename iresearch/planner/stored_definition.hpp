@@ -83,6 +83,7 @@ StoredExpressionTree Store(Binder& binder, const StoredIn& in,
 StoredQueryTree Store(Binder& binder, const StoredIn& in,
                       const QueryNode& parsed);
 
+void CheckBody(Binder& binder, const sdb::catalog::Object& function);
 void BindAgain(ClientContext& context, const sdb::catalog::Object& object);
 
 }  // namespace duckdb

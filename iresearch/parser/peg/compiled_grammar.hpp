@@ -6,8 +6,6 @@
 
 namespace duckdb {
 
-class ClientContext;
-
 using compiled_rules_map_t = case_insensitive_map_t<std::unique_ptr<CompiledGrammarRule>>;
 
 struct CompiledGrammar {
@@ -34,9 +32,7 @@ public:
 	}
 
 public:
-	static const CompiledGrammar &Get(const ClientContext &context);
 	static const CompiledGrammar &Base();
-	static const CompiledGrammar &Passthrough();
 	static CompiledGrammar Create();
 	static CompiledGrammar Compile(ParsedGrammar &grammar);
 

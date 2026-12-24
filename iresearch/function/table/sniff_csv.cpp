@@ -1,3 +1,4 @@
+#include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -64,6 +65,7 @@ static std::unique_ptr<FunctionData> CSVSniffBind(ClientContext &context, TableF
 		result->force_match = it->second.GetValue<bool>();
 		input.named_parameters.erase(it);
 	}
+	BindTypeNames(input);
 	MultiFileOptions file_options;
 	result->options.FromNamedParameters(input.named_parameters, context, file_options);
 	result->options.Verify(file_options);

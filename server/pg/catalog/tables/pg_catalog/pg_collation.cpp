@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 
 namespace sdb::pg {
@@ -37,17 +36,16 @@ constexpr auto kLocale = [](const BuiltinCollation& collation) {
 
 constexpr auto kCollation = Shape<kPgCollationSql, const BuiltinCollation>(
   Col<"oid">(&BuiltinCollation::oid), Col<"collname">(&BuiltinCollation::name),
-  Col<"collnamespace">([](const auto&) { return irs::pg::kPgCatalogSchema; }),
-  Col<"collowner">([](const auto&) { return kRootUser; }),
+  Col<"collnamespace">(kAlways<irs::pg::kPgCatalogSchema>),
+  Col<"collowner">(kAlways<catalog::kBootstrapRole>),
   Col<"collprovider">(&BuiltinCollation::provider),
   Col<"collisdeterministic">(&BuiltinCollation::deterministic),
-  Col<"collencoding">([](const auto&) { return -1; }),
-  Col<"collcollate">(kLocale<'c'>), Col<"collctype">(kLocale<'c'>),
-  Col<"colllocale">(kLocale<'i'>));
+  Col<"collencoding">(kAlways<-1>), Col<"collcollate">(kLocale<'c'>),
+  Col<"collctype">(kLocale<'c'>), Col<"colllocale">(kLocale<'i'>));
 
 }  // namespace
 
-SystemTable gPgCollation =
+constinit const SystemTable gPgCollation =
   SystemTableOf<ArrayTable<kCollation, &LoadCollations, 10>>();
 
 }  // namespace sdb::pg

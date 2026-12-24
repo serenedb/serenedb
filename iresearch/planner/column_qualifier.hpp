@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "iresearch/common/error_data.hpp"
@@ -74,9 +75,10 @@ class ColumnQualifier final {
     const ColumnRefExpression& column, uint32_t& used_parts, ErrorData& error);
   std::unique_ptr<ParsedExpression> ResolveParameter(
     const ColumnRefExpression& column);
+  bool IsColumnOfEnclosingTable(std::span<const Identifier> parts) const;
   std::unique_ptr<ParsedExpression> WholeRow(const ColumnRefExpression& column);
   std::unique_ptr<ParsedExpression> ReferenceTo(
-    const ColumnRefExpression& written, const QualifiedName& table,
+    const ColumnRefExpression& written, const Binding& table,
     const Identifier& column, uint32_t part);
 
   Binder& _binder;

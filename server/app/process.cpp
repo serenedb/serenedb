@@ -31,7 +31,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
 #include <tuple>
@@ -132,9 +132,9 @@ void WaitForShutdown() {
   SDB_PARK_ONCE_ON_FAILURE("hold_shutdown");
   SDB_IF_FAILURE("handover_at_stop") { lifecycle::BeginHandover(); }
   SDB_IF_FAILURE("io_handler_outlives_sessions") {
-    irs::Runtime::Get().Delay(std::chrono::hours{1}).DetachInline([] {
+    irs::AsyncRuntime::Get().Delay(std::chrono::hours{1}).DetachInline([] {
       absl::SleepFor(absl::Seconds(1));
-      std::ignore = irs::Runtime::Get().Db().GetScheduler().NumberOfThreads();
+      std::ignore = irs::Runtime::Get().Scheduler().NumberOfThreads();
     });
   }
   duckdb::FaultPoints::Clear();

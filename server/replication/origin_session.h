@@ -21,15 +21,16 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/typedefs.hpp>
 #include <string>
+
+#include "catalog/oid.h"
 
 namespace sdb::replication {
 
 struct OriginSession {
   ~OriginSession();
 
-  duckdb::idx_t origin;
+  catalog::Oid origin;
   std::string name;
   int32_t pid;
   bool owner;

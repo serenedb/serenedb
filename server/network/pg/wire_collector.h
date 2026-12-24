@@ -87,10 +87,8 @@ class WireSinkContext {
   // but before any task can emit DataRows (the session no longer has a
   // pre-bound PreparedStatement to describe from).
   bool announce_rowdesc = false;
-  bool discard_rows = false;
   // Set by the hook when it takes this context; the session gates the wire
-  // drain on it (a non-QUERY_RESULT statement and discard_rows leave the
-  // context unused).
+  // drain on it (a non-QUERY_RESULT statement leaves the context unused).
   bool engaged = false;
   std::vector<irs::pg::VarFormat> formats;
   irs::pg::SerializationContext proto;
@@ -130,7 +128,6 @@ class WireSinkContext {
   void Reset() {
     context.reset();
     announce_rowdesc = false;
-    discard_rows = false;
     engaged = false;
     proto = irs::pg::SerializationContext{};
     row_encoding = RowEncoding::DataRow;

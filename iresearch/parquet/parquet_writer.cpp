@@ -354,7 +354,7 @@ void ParquetWriter::SetSchemaProperties(const LogicalType &duckdb_type, duckdb_p
 				if (crs.GetType() != CoordinateReferenceSystemType::PROJJSON) {
 					// Try to convert to GeoJSON
 					const auto lookup =
-					    CoordinateReferenceSystem::TryConvert(context, crs, CoordinateReferenceSystemType::PROJJSON);
+					    CoordinateReferenceSystem::TryConvert(crs, CoordinateReferenceSystemType::PROJJSON);
 					if (lookup) {
 						schema_ele.logicalType.GEOMETRY.__isset.crs = true;
 						schema_ele.logicalType.GEOMETRY.crs = KeepString(lookup->GetDefinition());

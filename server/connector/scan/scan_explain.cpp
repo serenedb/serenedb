@@ -541,7 +541,7 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> ScanToStringValue(
   }
   auto& bind = input.bind_data->Cast<ScanBindData>();
   result.insert(bind.relation.IsIndex() ? "Index" : "Table",
-                absl::StrCat(bind.relation.qualifier, bind.relation.name));
+                bind.relation.DisplayName());
   const auto projections = CollectProjections(bind, input);
   bool count_only = input.projected_column_ids;
   if (count_only) {
@@ -601,8 +601,7 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>
 IndexLookupToStringValue(duckdb::TableFunctionToStringInput& input) {
   duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> result;
   const auto& bind = input.bind_data->Cast<ScanBindData>();
-  result.insert("Index",
-                absl::StrCat(bind.relation.qualifier, bind.relation.name));
+  result.insert("Index", bind.relation.DisplayName());
   const auto projections = CollectProjections(bind, input);
   AppendLookup(bind, projections, false, false, result);
   AppendProjections(projections, result);

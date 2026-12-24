@@ -31,44 +31,51 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "catalog/object.h"
+#include "catalog/source.h"
 
 namespace sdb::remote {
 
 class PostgresConnection final {
  public:
-  PostgresConnection(const catalog::Object& server,
+  PostgresConnection(duckdb::ClientContext& context,
+                     const catalog::Object& server,
                      const irs::pg::ConnInfo& info, const std::string& token);
 
   irs::pg::Connection& Wire() noexcept { return _wire; }
+  duckdb::ClientContext& Context() const noexcept { return *_context; }
+  const catalog::Object& Server() const noexcept { return *_server; }
   bool IsOpen() const noexcept { return _wire.IsOpen(); }
+  bool Alive() { return _wire.Alive(); }
+
+  void Enter(duckdb::ClientContext& context,
+             const catalog::Object& server) noexcept;
+  void Before(std::string sql) { _before = std::move(sql); }
   bool Reset() noexcept;
 
-  irs::pg::Result Run(duckdb::ClientContext& context,
-                      const catalog::Object& server, std::string_view sql);
-  irs::pg::Result Run(duckdb::ClientContext& context,
-                      const catalog::Object& server, std::string_view sql,
-                      const irs::pg::Parameters& parameters,
-                      int16_t result_format);
-  irs::pg::Result Describe(duckdb::ClientContext& context,
-                           const catalog::Object& server,
-                           std::string_view sql);
-  void CopyOut(duckdb::ClientContext& context, const catalog::Object& server,
-               std::string_view sql);
-  void CopyIn(duckdb::ClientContext& context, const catalog::Object& server,
-              std::string_view sql);
-  [[noreturn]] void Throw(duckdb::ClientContext& context,
-                          const catalog::Object& server,
-                          std::string_view sql) const;
+  irs::pg::Result Run(std::string_view sql);
+  irs::pg::Result Run(std::string_view sql,
+                      const irs::pg::Parameters& parameters, bool binary);
+  std::vector<irs::pg::Result> RunAll(std::string_view sql);
+  irs::pg::Result Describe(std::string_view sql);
+  void CopyOut(std::string_view sql);
+  void CopyIn(std::string_view sql);
+  uint64_t EndCopyIn(std::string_view sql);
+  catalog::CommitResult Commit(bool wrote);
+  [[noreturn]] void Throw(std::string_view sql) const;
 
  private:
   template<typename Statement>
-  void Do(duckdb::ClientContext& context, const catalog::Object& server,
-          std::string_view sql, Statement&& statement);
+  void Do(std::string_view sql, Statement&& statement);
 
   irs::pg::Connection _wire;
+  duckdb::ClientContext* _context;
+  const catalog::Object* _server;
+  std::string _before;
+  bool _copies_out = false;
 };
 
 using PostgresPool = ConnectionPool<PostgresConnection>;

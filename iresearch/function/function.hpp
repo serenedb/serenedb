@@ -13,7 +13,6 @@
 #include "iresearch/common/named_parameter_map.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/main/external_dependencies.hpp"
 #include "iresearch/common/enums/function_errors.hpp"
 #include "iresearch/common/enums/role_capability.hpp"
 #include "iresearch/common/optional_idx.hpp"

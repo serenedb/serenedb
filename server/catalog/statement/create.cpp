@@ -36,35 +36,14 @@
 #include "catalog/print.h"
 #include "catalog/references.h"
 #include "catalog/rights.h"
+#include "catalog/search_path.h"
 #include "catalog/statement/describe.h"
 #include "catalog/statement/drop.h"
+#include "catalog/statement/table.h"
 #include "connector/table_columns.h"
 
 namespace sdb::catalog {
 namespace {
-
-std::string AlreadyExists(const Object& holder, std::string_view name) {
-  const auto kind = holder.header.kind;
-  return absl::StrCat(IsRelation(kind) ? "relation" : NounOf(holder), " \"",
-                      name, "\" already exists",
-                      kind == Kind::Function ? " with same argument types" : "",
-                      ", skipping");
-}
-
-std::string_view Article(std::string_view noun) {
-  return noun == "index" ? "an " : "a ";
-}
-
-void CheckReplaceable(const Change& change, const Object& old,
-                      const Header& created) {
-  if (old.header.kind != created.kind) {
-    const auto noun = RightsOf(created.kind).noun;
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-      ERR_MSG("\"", created.name, "\" is not ", Article(noun), noun));
-  }
-  Check(change.View(), change.Role(), old, AclMode::Own).Require();
-}
 
 void CheckView(const Lookup& names, const ViewDefinition& before,
                const ViewDefinition& after) {
@@ -186,6 +165,7 @@ ObjectPtr ReplaceTable(Change& change, const ObjectPtr& old,
                        const NewObject& created) {
   const auto& definition =
     static_cast<const TableDefinition&>(*created.definition);
+  RefuseUsedRowType(change, *old);
   DropFormerParts(change, old, definition);
   auto table = std::make_shared<Object>(old->header, created.definition);
   table->header.comment.clear();
@@ -212,16 +192,23 @@ ObjectPtr InPlaceOf(Change& change, const ObjectPtr& old,
   DropReplaced(change, *old, {&target, 1});
   auto object = std::make_shared<Object>(created.header, created.definition);
   if (created.header.kind != Kind::Schema) {
-    object->header.owner = old->header.owner;
+    if (object->header.owner != 0) {
+      object->header.owner = change.View().OwnerOf(*old);
+    }
     object->header.grants = old->header.grants;
     object->header.grants_given = old->header.grants_given;
   }
   return object;
 }
 
-ObjectPtr Replaced(Change& change, const ObjectPtr& old,
-                   const NewObject& created) {
-  CheckReplaceable(change, *old, created.header);
+Oid HolderOf(const Change& change, const Object& created) {
+  const auto& view = change.View();
+  const auto names = NamesOf(created, view.SchemaOf(created));
+  return view.VersionOf(created.header.oid).Find(names.front().key);
+}
+
+ObjectPtr Replacement(Change& change, const ObjectPtr& old,
+                      const NewObject& created) {
   switch (created.header.kind) {
     case Kind::Table:
       return ReplaceTable(change, old, created);
@@ -243,44 +230,89 @@ ObjectPtr Replaced(Change& change, const ObjectPtr& old,
 
 }  // namespace
 
-const ObjectPtr& NameHolder(const Change& change, const Object& object) {
-  const auto& view = change.View();
-  const auto names = NamesOf(object, view.SchemaOf(object));
-  return change.Find(
-    view.VersionOf(object.header.oid).Find(names.front().key));
+ObjectPtr NameHolder(const Change& change, const Object& created) {
+  return change.View().Holding(HolderOf(change, created));
+}
+
+ObjectPtr ReplacedBy(const Change& change, const Object& created) {
+  const auto oid = HolderOf(change, created);
+  auto old = change.View().Holding(oid);
+  if (!old) {
+    return nullptr;
+  }
+  const auto kind = created.header.kind;
+  if (old->header.oid != oid || old->header.kind != kind) {
+    const auto noun = RightsOf(kind).noun;
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                    ERR_MSG("\"", created.header.name, "\" is not ",
+                            noun == "index" ? "an " : "a ", noun));
+  }
+  Check(change.View(), change.Role(), *old, AclMode::Own).Require();
+  return old;
+}
+
+std::string AlreadyExists(const Object& holder, std::string_view name) {
+  const auto kind = holder.header.kind;
+  return absl::StrCat(IsRelation(kind) ? "relation" : NounOf(holder), " \"",
+                      name, "\" already exists",
+                      kind == Kind::Function ? " with same argument types" : "",
+                      ", skipping");
 }
 
 ObjectPtr Create(Change& change, const NewObject& created) {
   auto object = std::make_shared<Object>(created.header, created.definition);
-  const auto& old = NameHolder(change, *object);
+  MakeTemporarySchema(change, object->header.parent);
   ObjectPtr put = std::move(object);
-  if (old) {
-    if (created.on_conflict == duckdb::OnCreateConflict::IGNORE_ON_CONFLICT) {
-      change.Notice(AlreadyExists(*old, created.header.name));
-      return nullptr;
-    }
-    if (created.on_conflict == duckdb::OnCreateConflict::REPLACE_ON_CONFLICT) {
-      put = Replaced(change, ObjectPtr{old}, created);
-    }
-  }
-  if (created.running) {
-    auto running = std::make_shared<Object>(*put);
-    running->running = created.running;
-    put = std::move(running);
+  switch (created.on_conflict) {
+    case duckdb::OnCreateConflict::IGNORE_ON_CONFLICT:
+      if (const auto holder = NameHolder(change, *put)) {
+        change.Notice(AlreadyExists(*holder, created.header.name));
+        return nullptr;
+      }
+      break;
+    case duckdb::OnCreateConflict::REPLACE_ON_CONFLICT:
+      if (const auto old = ReplacedBy(change, *put)) {
+        put = Replacement(change, old, created);
+      }
+      break;
+    case duckdb::OnCreateConflict::ERROR_ON_CONFLICT:
+      break;
   }
   change.PutNamed(put);
   for (const auto& together : created.together) {
-    change.PutNamed(together);
+    auto other = std::make_shared<Object>(*together);
+    MakeTemporarySchema(change, other->header.parent);
+    change.PutNamed(std::move(other));
+  }
+  if (!created.notice.empty()) {
+    change.Notice(created.notice);
   }
   return put;
 }
 
+void MakeTemporarySchema(Change& change, Oid& schema) {
+  if (!IsSession(schema) || change.Find(schema)) {
+    return;
+  }
+  if (const auto existing = change.After().TemporarySchema()) {
+    schema = existing;
+    return;
+  }
+  change.Put(std::make_shared<const Object>(Object{
+    .header = {.oid = schema,
+               .owner = change.Role().role,
+               .kind = Kind::Schema,
+               .name = std::string{kTemporarySchema}},
+    .definition = std::make_shared<const SchemaDefinition>(),
+  }));
+}
+
 Header NewHeader(const Change& change, Kind kind, Oid oid, Oid parent,
-                 std::string name) {
+                 std::string name, Oid owner) {
   Header header{
     .oid = oid,
     .parent = parent,
-    .owner = change.Role().role,
+    .owner = owner != 0 ? owner : change.Role().role,
     .kind = kind,
     .name = std::move(name),
   };

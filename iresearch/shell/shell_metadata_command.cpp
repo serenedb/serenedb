@@ -597,26 +597,6 @@ MetadataResult ShowTables(ShellState &state, const std::vector<std::string> &arg
 	return state.DisplayTables(args);
 }
 
-static std::string JoinArguments(const std::vector<std::string> &args) {
-	return args.empty() ? std::string() : absl::StrJoin(args.begin() + 1, args.end(), " ");
-}
-
-MetadataResult SetServeCommand(ShellState &state, const std::vector<std::string> &args) {
-	if (args.size() < 2) {
-		return MetadataResult::PRINT_USAGE;
-	}
-	state.serve_command = JoinArguments(args);
-	return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetConnectCommand(ShellState &state, const std::vector<std::string> &args) {
-	if (args.size() < 2) {
-		return MetadataResult::PRINT_USAGE;
-	}
-	state.connect_command = JoinArguments(args);
-	return MetadataResult::SUCCESS;
-}
-
 MetadataResult ToggleHighlighting(ShellState &state, const std::vector<std::string> &args) {
 	ShellHighlight::SetHighlighting(state.StringToBool(args[1]));
 	return MetadataResult::SUCCESS;

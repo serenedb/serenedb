@@ -623,7 +623,7 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
   }
 
   state.rg_size = bind_data.relation.RowGroupSize();
-  state.remote = bind_data.relation.store->Remote();
+  state.remote = bind_data.relation.store->IsRemote();
 }
 
 void ClassifyColumnstoreProjections(ScanGlobalState& state,

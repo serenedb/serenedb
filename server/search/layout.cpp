@@ -174,18 +174,19 @@ LayoutIndex MakeIndex(const catalog::Object& index, const StoreOptions& options,
   };
 }
 
-std::vector<catalog::ObjectPtr> IndexesOf(
-  const catalog::CatalogVersion& version, catalog::Oid table) {
-  std::vector<catalog::ObjectPtr> indexes;
-  version.ForEachReference(table, [&](const catalog::ReferenceKey& reference) {
-    if (reference.kind == catalog::Kind::Index && reference.part == 0) {
-      if (const auto& index = version.Find(reference.object);
-          index->header.parent == table) {
-        indexes.push_back(index);
+template<typename Each>
+void ForEachIndexOf(const catalog::CatalogVersion& version, catalog::Oid table,
+                    Each&& each) {
+  version.ForEachReference(
+    table, catalog::Kind::Index, [&](const catalog::ReferenceKey& reference) {
+      if (reference.part != 0) {
+        return;
       }
-    }
-  });
-  return indexes;
+      if (const auto& index = *version.Find(reference.object);
+          index.header.parent == table) {
+        each(index);
+      }
+    });
 }
 
 std::shared_ptr<const IndexConfig> TableConfig(
@@ -296,32 +297,46 @@ const LayoutIndex* FindIndex(const LayoutParts& parts,
 Layout::Layout(StoreOptions options,
                std::shared_ptr<const catalog::Definition> definition,
                bool is_table, std::vector<catalog::Oid> rules,
-               LayoutParts committed, LayoutParts added)
+               LayoutParts committed)
   : _options{std::move(options)},
     _definition{std::move(definition)},
     _rules{std::move(rules)},
     _committed{std::move(committed)},
-    _added{std::move(added)},
     _is_table{is_table} {
+  if (_is_table) {
+    const LayoutParts* const all[] = {&_committed};
+    _committed_config = TableConfig(_options, all);
+    _sort = SortOf(static_cast<const catalog::TableDefinition&>(*_definition));
+  } else {
+    _committed_config = _committed.indexes.front().config;
+  }
+  if (const auto& scorer = _committed_config->top_k_scorer) {
+    _scorer = MakeScorer(*scorer);
+  }
+  Finish();
+}
+
+Layout::Layout(std::shared_ptr<const Layout> committed, LayoutParts added)
+  : _without_added{std::move(committed)},
+    _options{_without_added->_options},
+    _definition{_without_added->_definition},
+    _rules{_without_added->_rules},
+    _committed{_without_added->_committed},
+    _added{std::move(added)},
+    _committed_config{_without_added->_committed_config},
+    _scorer{_without_added->_scorer},
+    _sort{_without_added->_sort},
+    _is_table{_without_added->_is_table} {
+  SDB_ASSERT(!_without_added->_without_added);
+  Finish();
+}
+
+void Layout::Finish() {
   SDB_IF_FAILURE("SearchTable::RebuildConfig") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
   std::vector<irs::field_id> needs;
   AddNeeded(_committed, needs);
-  const auto set_scorer = [&] {
-    if (_config->top_k_scorer) {
-      _scorer = MakeScorer(*_config->top_k_scorer);
-    }
-  };
-  if (!_is_table) {
-    _committed_config = _committed.indexes.front().config;
-    _config = _committed_config;
-    _needs = Numbers{std::move(needs)};
-    _holds = std::make_shared<const Numbers>(_needs);
-    set_scorer();
-    return;
-  }
-  _sort = SortOf(static_cast<const catalog::TableDefinition&>(*_definition));
   AddNeeded(_added, needs);
   std::vector<irs::field_id> columns;
   irs::containers::ReserveMore(
@@ -337,21 +352,27 @@ Layout::Layout(StoreOptions options,
   _needs = Numbers{std::move(needs)};
   _columns = Numbers{std::move(columns)};
   const LayoutParts* const all[] = {&_committed, &_added};
-  _committed_config = TableConfig(_options, std::span{all}.first(1));
   _config = _added.columns.empty() && _added.indexes.empty() &&
                 _added.keys.empty()
               ? _committed_config
               : TableConfig(_options, all);
-  set_scorer();
 }
 
-bool Layout::HasColumnsOf(
-  const std::shared_ptr<const catalog::Definition>& definition) const {
-  if (!_is_table || (definition == _definition && _added.columns.empty())) {
+const IndexConfig* Layout::CommittedConfig(catalog::Oid index) const noexcept {
+  if (index == 0) {
+    return _committed_config.get();
+  }
+  const auto* own = FindIndex(_committed, index);
+  return own ? own->config.get() : nullptr;
+}
+
+bool Layout::HasColumnsOf(const catalog::Definition& definition) const {
+  if (!_is_table ||
+      (&definition == _definition.get() && _added.columns.empty())) {
     return true;
   }
   return Numbers{StoredColumns(
-                   static_cast<const catalog::TableDefinition&>(*definition))}
+                   static_cast<const catalog::TableDefinition&>(definition))}
     .HasAll(_columns);
 }
 
@@ -451,11 +472,11 @@ std::vector<KeySpec> KeysOf(const catalog::CatalogVersion& version,
       keys.push_back(ReferenceOf(version, table, oid, constraint));
     }
   }
-  for (const auto& index : IndexesOf(version, oid)) {
-    if (index->As<catalog::IndexDefinition>().form->unique) {
-      keys.push_back(UniqueKeyOf(*index, table));
+  ForEachIndexOf(version, oid, [&](const catalog::Object& index) {
+    if (index.As<catalog::IndexDefinition>().form->unique) {
+      keys.push_back(UniqueKeyOf(index, table));
     }
-  }
+  });
   return keys;
 }
 
@@ -467,7 +488,7 @@ LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
     parts.indexes.push_back(MakeIndex(relation, options, before));
     return std::make_shared<const Layout>(
       std::move(options), relation.definition, false,
-      std::vector<catalog::Oid>{}, std::move(parts), LayoutParts{});
+      std::vector<catalog::Oid>{}, std::move(parts));
   }
   const auto& table = relation.As<catalog::TableDefinition>();
   auto options = OptionsOf(table.options);
@@ -483,20 +504,21 @@ LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
   }
   parts.primary = PrimaryColumns(table);
   parts.keys = KeysOf(version, table, relation.header.oid);
-  for (const auto& index : IndexesOf(version, relation.header.oid)) {
-    parts.indexes.push_back(MakeIndex(*index, options, before));
-  }
+  ForEachIndexOf(version, relation.header.oid,
+                 [&](const catalog::Object& index) {
+                   parts.indexes.push_back(MakeIndex(index, options, before));
+                 });
   return std::make_shared<const Layout>(std::move(options), relation.definition,
                                         true, std::move(rules),
-                                        std::move(parts), LayoutParts{});
+                                        std::move(parts));
 }
 
-LayoutPtr WithAdded(const Layout& layout,
+LayoutPtr WithAdded(const LayoutPtr& layout,
                     const catalog::CatalogVersion& version,
                     const catalog::Object& table, const LayoutChange& change) {
-  auto added = layout.Added();
+  auto added = layout->Added();
   const auto has = [&](const auto LayoutParts::* list, const auto& same) {
-    return absl::c_any_of(layout.Committed().*list, same) ||
+    return absl::c_any_of(layout->Committed().*list, same) ||
            absl::c_any_of(added.*list, same);
   };
   const auto add_key = [&](KeySpec&& spec) {
@@ -536,28 +558,40 @@ LayoutPtr WithAdded(const Layout& layout,
     std::erase_if(added.indexes, [&](const LayoutIndex& known) {
       return known.oid == index->header.oid;
     });
-    added.indexes.push_back(MakeIndex(*index, layout.Options(), &layout));
+    added.indexes.push_back(MakeIndex(*index, layout->Options(), &*layout));
     if (form->unique) {
       add_key(UniqueKeyOf(*index, definition));
     }
   }
   Append(added.filled, change.filled);
-  return std::make_shared<const Layout>(
-    layout.Options(), layout.Definition(), layout.IsTable(),
-    std::vector<catalog::Oid>{layout.Rules().begin(), layout.Rules().end()},
-    layout.Committed(), std::move(added));
-}
-
-LayoutPtr WithAddedOf(LayoutPtr layout, const Layout& running) {
-  const auto& added = running.Added();
   if (added.columns.empty() && added.indexes.empty() && added.keys.empty() &&
       added.filled.empty()) {
     return layout;
   }
   return std::make_shared<const Layout>(
-    layout->Options(), layout->Definition(), layout->IsTable(),
-    std::vector<catalog::Oid>{layout->Rules().begin(), layout->Rules().end()},
-    layout->Committed(), added);
+    layout->WithoutAdded() ? layout->WithoutAdded() : layout, std::move(added));
+}
+
+LayoutPtr WithAddedOf(LayoutPtr layout, const Layout& running) {
+  if (!running.WithoutAdded()) {
+    return layout;
+  }
+  return std::make_shared<const Layout>(std::move(layout), running.Added());
+}
+
+LayoutPtr Renumbered(const Layout& layout,
+                     absl::FunctionRef<catalog::Oid(catalog::Oid)> number) {
+  auto parts = layout.Committed();
+  for (auto& index : parts.indexes) {
+    index.oid = number(index.oid);
+  }
+  for (auto& spec : parts.keys) {
+    spec.oid = number(spec.oid);
+  }
+  return std::make_shared<const Layout>(
+    layout.Options(), layout.Definition(), layout.IsTable(),
+    std::vector<catalog::Oid>{layout.Rules().begin(), layout.Rules().end()},
+    std::move(parts));
 }
 
 }  // namespace sdb::search

@@ -1,12 +1,10 @@
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
-#include "iresearch/transaction/transaction.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/execution/physical_table_scan_enum.hpp"
 

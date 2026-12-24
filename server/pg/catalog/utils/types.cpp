@@ -20,35 +20,18 @@
 
 #include "pg/catalog/utils/types.h"
 
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/function/type_constructor.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <string>
+#include <utility>
 
+#include "catalog/view.h"
 #include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/session.h"
 
 namespace sdb::pg {
-namespace {
 
 using TypeId = duckdb::LogicalTypeId;
-
-duckdb::LogicalType UserType(const Session& session, uint64_t oid) {
-  if (auto entry = InternalEntryByOid(session, oid);
-      entry && entry->type == duckdb::CatalogType::TYPE_ENTRY) {
-    return entry->Cast<duckdb::TypeCatalogEntry>().user_type;
-  }
-  if (const auto element = ArrayElementOid(session, oid);
-      element != irs::pg::kInvalidOid) {
-    return duckdb::LogicalType::LIST(UserType(session, element));
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                  ERR_MSG("cache lookup failed for type ", oid));
-}
-
-}  // namespace
 
 ColumnType DescribeColumnType(const duckdb::LogicalType& type) {
   const auto info = irs::pg::CatalogLogical2Pg(type);
@@ -105,8 +88,17 @@ duckdb::LogicalType Oid2Type(uint64_t oid, duckdb::ClientContext& context) {
                     ERR_MSG("type ", builtin->name, " is not supported"));
   }
   duckdb::LogicalType type;
-  context.RunFunctionInTransaction(
-    [&] { type = UserType(MakeSession(&context), oid); }, false);
+  context.RunFunctionInTransaction([&] {
+    const auto number = std::in_range<catalog::Oid>(oid)
+                          ? static_cast<catalog::Oid>(oid)
+                          : catalog::Oid{0};
+    const auto& object = context.View().Holding(number);
+    if (!object) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("cache lookup failed for type ", oid));
+    }
+    type = duckdb::TypeOf(*object, number);
+  });
   return type;
 }
 

@@ -1,6 +1,5 @@
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"

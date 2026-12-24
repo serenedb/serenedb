@@ -18,23 +18,27 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
 #include <ranges>
+#include <string_view>
 
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
+
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+using sdb::catalog::TriggerDefinition;
 
 namespace sdb::pg {
 namespace {
 
+constexpr Kind kTriggers[] = {Kind::Trigger};
+
 constexpr SystemIndex kTriggerIndexes[] = {
   {kPgTriggerSql["oid"], SystemLookup::Object},
-  {kPgTriggerSql["tgrelid"], SystemLookup::Object},
+  {kPgTriggerSql["tgrelid"], SystemLookup::Dependents},
 };
 
-int16_t TriggerType(const duckdb::TriggerCatalogEntry& trigger) {
+int16_t TriggerType(const TriggerDefinition& trigger) {
   constexpr int16_t kRow = 1 << 0;
   constexpr int16_t kBefore = 1 << 1;
   constexpr int16_t kInsert = 1 << 2;
@@ -42,12 +46,8 @@ int16_t TriggerType(const duckdb::TriggerCatalogEntry& trigger) {
   constexpr int16_t kUpdate = 1 << 4;
   constexpr int16_t kInstead = 1 << 6;
   int16_t type = 0;
-  switch (trigger.for_each) {
-    case duckdb::TriggerForEach::STATEMENT:
-      break;
-    case duckdb::TriggerForEach::ROW:
-      type |= kRow;
-      break;
+  if (trigger.for_each == duckdb::TriggerForEach::ROW) {
+    type |= kRow;
   }
   switch (trigger.timing) {
     case duckdb::TriggerTiming::BEFORE:
@@ -59,16 +59,18 @@ int16_t TriggerType(const duckdb::TriggerCatalogEntry& trigger) {
       type |= kInstead;
       break;
   }
-  switch (trigger.event_type) {
-    case duckdb::TriggerEventType::INSERT_EVENT:
-      type |= kInsert;
-      break;
-    case duckdb::TriggerEventType::DELETE_EVENT:
-      type |= kDelete;
-      break;
-    case duckdb::TriggerEventType::UPDATE_EVENT:
-      type |= kUpdate;
-      break;
+  for (const auto event : trigger.events) {
+    switch (event) {
+      case duckdb::TriggerEventType::INSERT_EVENT:
+        type |= kInsert;
+        break;
+      case duckdb::TriggerEventType::DELETE_EVENT:
+        type |= kDelete;
+        break;
+      case duckdb::TriggerEventType::UPDATE_EVENT:
+        type |= kUpdate;
+        break;
+    }
   }
   return type;
 }
@@ -87,59 +89,50 @@ char Tgenabled(duckdb::TriggerFiring firing) {
 }
 
 struct Trigger {
-  const duckdb::TableCatalogEntry& table;
-  const duckdb::TriggerCatalogEntry& trigger;
+  const Object& relation;
+  const Object& object;
+  const TriggerDefinition& trigger;
 };
 
 class PgTrigger final : public SystemTableScan<kPgTriggerSql> {
  public:
   using SystemTableScan::SystemTableScan;
 
-  static constexpr std::tuple kSources{
-    CatalogSource{kTableTypes, SystemSchemas::Skip, kTriggerIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Schemas,
+    .kinds = kTriggers,
+    .indexes = kTriggerIndexes,
+  }};
 
   static constexpr auto kTrigger = Shape<kSql, const Trigger>(
-    Col<"oid">([](const auto& row) { return row.trigger.oid; }),
-    Col<"tgrelid">([](const auto& row) { return row.table.oid; }),
-    Col<"tgname">(
-      [](const auto& row) -> const auto& { return row.trigger.name; }),
+    Col<"oid">([](const auto& row) { return row.object.header.oid; }),
+    Col<"tgrelid">([](const auto& row) { return row.relation.header.oid; }),
+    Col<"tgname">([](const auto& row) { return kName(row.object); }),
     Col<"tgtype">([](const auto& row) { return TriggerType(row.trigger); }),
     Col<"tgenabled">(
       [](const auto& row) { return Tgenabled(row.trigger.firing); }),
-    Col<"tgattr">([](const auto& row) {
+    Col<"tgattr">([](const auto& row, SystemScan& scan) {
       return row.trigger.columns |
              std::views::transform(
-               [&table = row.table](const duckdb::Identifier& column) {
-                 return table.GetColumns().ColumnExists(column)
-                          ? Attnum(table.GetColumns().GetColumn(column))
-                          : int16_t{0};
+               [&context = scan.Context(),
+                &relation = row.relation](catalog::Oid column) {
+                 return AttnumOf(context, relation, column);
                });
     }),
     Col<"tgoldtable">([](const auto& row) {
-      return NonEmpty<std::string_view>(
-        row.trigger.referencing_old_table.GetIdentifierName());
+      return NonEmpty<std::string_view>(row.trigger.old_table);
     }),
     Col<"tgnewtable">([](const auto& row) {
-      return NonEmpty<std::string_view>(
-        row.trigger.referencing_new_table.GetIdentifierName());
+      return NonEmpty<std::string_view>(row.trigger.new_table);
     }));
 
-  void Row(const duckdb::TriggerCatalogEntry& trigger) {
-    Emit<kTrigger>({TriggerTable(Transaction(), trigger), trigger});
-  }
-
-  void Row(const duckdb::TableCatalogEntry& table) {
-    if (!Triggered(table)) {
-      return;
-    }
-    table.ScanTriggers(Transaction(), [&](duckdb::CatalogEntry& trigger) {
-      Emit<kTrigger>({table, trigger.Cast<duckdb::TriggerCatalogEntry>()});
-    });
+  void Row(const Object& object, const TriggerDefinition& trigger) {
+    Emit<kTrigger>({View().Get(object.header.parent), object, trigger});
   }
 };
 
 }  // namespace
 
-SystemTable gPgTrigger = SystemTableOf<PgTrigger>();
+constinit const SystemTable gPgTrigger = SystemTableOf<PgTrigger>();
 
 }  // namespace sdb::pg

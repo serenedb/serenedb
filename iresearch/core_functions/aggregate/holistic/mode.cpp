@@ -1,7 +1,5 @@
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/owning_string_map.hpp"
@@ -9,6 +7,7 @@
 #include "iresearch/common/types/sql_value_map.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/function/aggregate/sort_key_helpers.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/optimizer/aggregate_rewrite.hpp"
@@ -27,37 +26,19 @@ namespace duckdb {
 
 namespace {
 
-static std::unique_ptr<BoundAggregateExpression> BindAggregate(ClientContext &context, const char *name,
-                                                          std::vector<std::unique_ptr<Expression>> children,
-                                                          std::unique_ptr<Expression> filter = nullptr) {
-	auto &entry = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier(name));
-	std::vector<LogicalType> child_types;
-	for (auto &child : children) {
-		child_types.push_back(child->GetReturnType());
-	}
-	const auto &function = entry.functions.GetFunctionByArguments(context, child_types);
-	FunctionBinder function_binder(context);
-	return function_binder.BindAggregateFunction(function, std::move(children), std::move(filter));
-}
-
-static std::unique_ptr<Expression> BindScalar(ClientContext &context, const char *name,
-                                         std::vector<std::unique_ptr<Expression>> children) {
-	FunctionBinder function_binder(context);
-	return function_binder.BindScalarFunction(Identifier::DefaultSchema(), name, std::move(children));
-}
-
-static std::unique_ptr<Expression> BindScalar(ClientContext &context, const char *name, std::unique_ptr<Expression> child) {
+static std::unique_ptr<Expression> BindScalar(ClientContext &context, std::string_view name,
+                                              std::unique_ptr<Expression> child) {
 	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(child));
-	return BindScalar(context, name, std::move(children));
+	return BindBuiltinScalarExpression(context, name, std::move(children));
 }
 
-static std::unique_ptr<Expression> BindScalar(ClientContext &context, const char *name, std::unique_ptr<Expression> left,
-                                         std::unique_ptr<Expression> right) {
+static std::unique_ptr<Expression> BindScalar(ClientContext &context, std::string_view name,
+                                              std::unique_ptr<Expression> left, std::unique_ptr<Expression> right) {
 	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(left));
 	children.push_back(std::move(right));
-	return BindScalar(context, name, std::move(children));
+	return BindBuiltinScalarExpression(context, name, std::move(children));
 }
 
 static FrequencyAggregateFinalizeResult FinalizeModeRewrite(FrequencyAggregateFinalizeInput &input) {
@@ -70,7 +51,8 @@ static FrequencyAggregateFinalizeResult FinalizeModeRewrite(FrequencyAggregateFi
 		sort_children.push_back(std::make_unique<BoundConstantExpression>(Value("DESC NULLS LAST")));
 		sort_children.push_back(std::move(input.order_key));
 		sort_children.push_back(std::make_unique<BoundConstantExpression>(Value("ASC NULLS LAST")));
-		auto sort_key = BindScalar(input.rewrite_input.context, "create_sort_key", std::move(sort_children));
+		auto sort_key =
+		    BindBuiltinScalarExpression(input.rewrite_input.context, "create_sort_key", std::move(sort_children));
 		children.push_back(std::move(sort_key));
 		aggregate_name = "arg_min";
 	} else {
@@ -80,7 +62,7 @@ static FrequencyAggregateFinalizeResult FinalizeModeRewrite(FrequencyAggregateFi
 
 	FrequencyAggregateFinalizeResult result;
 	auto aggregate =
-	    BindAggregate(input.rewrite_input.context, aggregate_name, std::move(children), std::move(input.filter));
+	    BindBuiltinAggregate(input.rewrite_input.context, aggregate_name, std::move(children), std::move(input.filter));
 	D_ASSERT(aggregate->GetReturnType() == input.rewrite_input.aggregate.GetReturnType());
 	result.aggregates.push_back(std::move(aggregate));
 	result.result = std::make_unique<BoundColumnRefExpression>(input.rewrite_input.aggregate.GetReturnType(),
@@ -637,13 +619,13 @@ static FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(FrequencyAggregat
 	std::vector<std::unique_ptr<Expression>> total_children;
 	total_children.push_back(input.frequency->Copy());
 	auto total =
-	    BindAggregate(context, "sum", std::move(total_children), input.filter ? input.filter->Copy() : nullptr);
+	    BindBuiltinAggregate(context, "sum", std::move(total_children), input.filter ? input.filter->Copy() : nullptr);
 
 	auto log_frequency = BindScalar(context, "log2", input.frequency->Copy());
 	auto weighted_frequency = BindScalar(context, "*", std::move(input.frequency), std::move(log_frequency));
 	std::vector<std::unique_ptr<Expression>> weighted_children;
 	weighted_children.push_back(std::move(weighted_frequency));
-	auto weighted = BindAggregate(context, "sum", std::move(weighted_children), std::move(input.filter));
+	auto weighted = BindBuiltinAggregate(context, "sum", std::move(weighted_children), std::move(input.filter));
 
 	FrequencyAggregateFinalizeResult result;
 	auto total_type = total->GetReturnType();

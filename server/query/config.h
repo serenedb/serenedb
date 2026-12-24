@@ -22,15 +22,11 @@
 
 #include <absl/algorithm/container.h>
 
-#include <atomic>
+#include <cstdint>
 #include <iresearch/common/enums/set_scope.hpp>
 #include <iresearch/common/enums/trigger_type.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/main/setting_info.hpp>
-#include <iresearch/parser/parsed_data/transaction_info.hpp>
-#include <iresearch/transaction/meta_transaction.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <string>
@@ -54,8 +50,6 @@ enum class Rendering : uint8_t {
   Postgres,
   Duckdb,
 };
-
-using IsolationLevel = duckdb::TransactionIsolationLevel;
 
 struct CreateroleSelfGrant {
   bool inherit = false;
@@ -83,7 +77,6 @@ struct VariableDescription {
   SetVariableCallback set_callback = nullptr;
   ResetVariableCallback reset_callback = nullptr;
   duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
-  bool rebind = false;
 };
 
 const VariableDescription* FindVariable(std::string_view name);

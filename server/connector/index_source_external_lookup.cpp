@@ -89,9 +89,9 @@ duckdb::idx_t ExternalLookupIndexSource::Materialize(
   BorrowKeyColumns(pk, count);
   _survivor_idx.resize(count);
 
-  auto& session = context.Transaction().Remote(
-    context, context.View().Find(_fast_path.server));
-  catalog::RemoteCall call{.session = context, .secrets_of = context.Role()};
+  const auto& server = context.View().Find(_fast_path.server);
+  auto& session = context.Transaction().Remote(context, server);
+  auto call = catalog::CallOf(context, *server);
   const auto rows =
     session.Fetch(call, *_fast_path.remote, _key_chunk, _columns);
   duckdb::idx_t found = 0;

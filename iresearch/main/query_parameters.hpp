@@ -31,6 +31,7 @@ struct QueryParameters {
 	ResultEagerness result_eagerness = ResultEagerness::AUTO;
 	std::shared_ptr<ResultFormat> format;
 	bool caller_drives = false;
+	bool failure_keeps_block = false;
 };
 
 } // namespace duckdb

@@ -56,7 +56,7 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 	}
 
 	if (accept_sql_value_functions) {
-		auto value_function = ExpressionBinder::GetSQLValueFunction(column_names.back());
+		std::unique_ptr<ParsedExpression> value_function = FunctionExpression::OfKeyword(column_names.back());
 		if (value_function) {
 			return BindExpression(value_function, depth, root_expression);
 		}

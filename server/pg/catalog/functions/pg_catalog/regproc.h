@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2025 SereneDB GmbH, Berlin, Germany
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
 /// Licensed under the Apache License, Version 2.0 (the "License");
 /// you may not use this file except in compliance with the License.
@@ -21,18 +21,14 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <iresearch/function/macro_function.hpp>
-#include <iresearch/parser/qualified_name.hpp>
-#include <iresearch/pg/catalog/builtin_types.hpp>
 #include <iresearch/pg/types/logical.hpp>
-#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
 
+#include "catalog/oid.h"
 #include "pg/catalog/utils/session.h"
 
 namespace sdb::pg {
@@ -46,7 +42,8 @@ inline std::string_view AsView(const OutText& text) {
   return *std::get_if<std::string>(&text);
 }
 
-std::string QualifiedOutName(std::string_view schema, std::string_view name);
+std::string QualifiedOutName(const Session& session, catalog::Oid schema,
+                             std::string_view name);
 
 OutText FormatTypeOut(const Session& session, uint64_t oid,
                       std::optional<int32_t> typmod);
@@ -60,27 +57,9 @@ std::optional<uint64_t> RegIn(const Session& session, irs::pg::RegKind kind,
                               std::string_view text,
                               irs::pg::SqlErrorData* soft_error);
 
-struct MacroOverload {
-  const duckdb::MacroCatalogEntry* entry = nullptr;
-  const duckdb::MacroFunction* macro = nullptr;
-};
-
-MacroOverload FindMacro(const Session& session, uint64_t oid);
-
-std::optional<uint64_t> SchemaOid(const Session& session,
-                                  std::string_view schema,
-                                  irs::pg::SqlErrorData* soft_error);
-uint64_t ResolveRelation(const Session& session,
-                         const duckdb::QualifiedName& name);
-duckdb::optional_ptr<duckdb::CatalogEntry> AttachedRelation(
-  const Session& session, std::string_view text);
-OutText RelationName(const Session& session, std::string_view schema,
-                     std::string_view name);
-
-bool RelationVisible(const Session& session, std::string_view schema,
-                     std::string_view name);
-std::optional<bool> RelationIsVisible(const Session& session, uint64_t oid);
 bool TypeExists(const Session& session, uint64_t oid);
+
+std::optional<bool> RelationIsVisible(const Session& session, uint64_t oid);
 std::optional<bool> TypeIsVisible(const Session& session, uint64_t oid);
 std::optional<bool> FunctionIsVisible(const Session& session, uint64_t oid);
 std::optional<bool> CollationIsVisible(const Session& session, uint64_t oid);

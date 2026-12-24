@@ -32,7 +32,6 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
-#include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -42,7 +41,9 @@
 #include "catalog/session.h"
 #include "catalog/transaction.h"
 #include "catalog/transactions.h"
+#include "catalog/version.h"
 #include "search/log_entry.h"
+#include "search/row_rules.h"
 #include "search/task.h"
 
 namespace sdb::search {
@@ -127,11 +128,6 @@ void ForEachLiveChunk(duckdb::ColumnDataCollection& rows,
   }
 }
 
-bool Logged(const Store& store) {
-  return !catalog::IsSession(store.GetId()) &&
-         catalog::Transactions::Get().GetLog();
-}
-
 LayoutPtr LayoutOf(const StoreWrites& w) {
   return w.own_layout ? w.layout : w.store->CurrentLayout();
 }
@@ -163,6 +159,27 @@ void AdoptLayout(StoreWrites& w, LayoutPtr layout) {
 void ResetPin(StoreWrites& w) noexcept {
   w.pinned.store(nullptr, std::memory_order_relaxed);
   w.pin.reset();
+}
+
+void ForgetRows(StoreWrites& w) {
+  w.transactions.clear();
+  w.own_segments.clear();
+  w.own_maps.clear();
+  w.definitions.clear();
+  w.checked_rules.clear();
+  w.unknown_rules.clear();
+  w.touched.clear();
+  w.verified_keys.clear();
+  w.verified_references.clear();
+  w.verified_rules.clear();
+  w.removed_keys.clear();
+  w.removed_rows = false;
+  w.changes = {};
+  w.manifest.reset();
+  ++w.rows_generation;
+  ++w.revision;
+  ForgetKeys(w);
+  ResetPin(w);
 }
 
 void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
@@ -314,8 +331,8 @@ void Writes::WaitFor(Tick commit) noexcept {
 void Writes::Lose(const StoreWrites& w) {
   WaitFor(catalog::Transactions::Get().LastPlaced());
   const auto table = TableOf(w);
-  ThrowConcurrentUpdate(table ? std::string_view{table->header.name}
-                              : std::string_view{});
+  catalog::ThrowConcurrentUpdate(table ? std::string_view{table->header.name}
+                                       : std::string_view{});
 }
 
 StoreWrites& Writes::EnsureStoreWrites(const std::shared_ptr<Store>& store) {
@@ -664,24 +681,20 @@ void Writes::ReplaceRows(const std::shared_ptr<Store>& store) {
   auto& w = EnsureStoreWrites(store);
   absl::MutexLock lock{&w.mutex};
   SDB_ASSERT(w.own_layout);
+  ForgetRows(w);
   auto empty = std::make_shared<StoreVersion>();
   empty->layout = w.layout;
   empty->SealView();
   w.rewritten = std::move(empty);
   w.replaces_rows = true;
-  w.transactions.clear();
-  w.own_segments.clear();
-  w.own_maps.clear();
-  w.definitions.clear();
-  w.unknown_rules.clear();
-  w.touched.clear();
-  w.removed_keys.clear();
-  w.removed_rows = false;
-  w.changes = {};
-  ++w.rows_generation;
-  ++w.revision;
-  ForgetKeys(w);
-  ResetPin(w);
+}
+
+void Writes::Discard(const Store& store) {
+  if (auto* w = FindStoreWrites(store)) {
+    absl::MutexLock lock{&w->mutex};
+    ForgetRows(*w);
+    w->replaces_rows = false;
+  }
 }
 
 void Writes::SetManifest(const std::shared_ptr<Store>& store,
@@ -816,7 +829,7 @@ void Writes::CheckTouched(const StoreWrites& w,
     for (const auto& removal : rows) {
       if (const auto tick = w.store->Conflict(*removal, snapshot)) {
         WaitFor(tick);
-        ThrowConcurrentUpdate();
+        catalog::ThrowConcurrentUpdate();
       }
     }
   }
@@ -846,6 +859,11 @@ bool Writes::HasChanges() const {
   });
 }
 
+bool Writes::WritesRows(const Store& store) const {
+  const auto* w = FindStoreWrites(store);
+  return w && w->prepared;
+}
+
 void Writes::Pack(duckdb::ClientContext& context, StoreWrites& w) {
   auto& store = *w.store;
   auto& changes = w.changes;
@@ -865,7 +883,7 @@ void Writes::Pack(duckdb::ClientContext& context, StoreWrites& w) {
     FlushRows(context, w);
   }
   const auto parallel = irs::On(context);
-  const bool logged = Logged(store);
+  const bool logged = store.IsDurable();
   auto layout = LayoutOf(w);
   if (changes.HasBufferedRows()) {
     const auto rows_id = OwnRowsId(w.rows_generation);
@@ -1019,7 +1037,7 @@ bool Writes::Validate(duckdb::ClientContext& context,
     }
     if (!w.changes.patches.empty()) {
       w.changes.patches = store->Resolve(std::move(w.changes.patches));
-      if (Logged(*store)) {
+      if (store->IsDurable()) {
         PackPatches(w.changes.patches, kLogFrameBytes, irs::On(context));
       }
     }
@@ -1033,7 +1051,7 @@ bool Writes::Validate(duckdb::ClientContext& context,
   return true;
 }
 
-std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext&) {
+std::vector<LogSection> Writes::TakeLog() {
   std::vector<LogSection> sections;
   for (auto& [store, w] : _writes) {
     if (!w.prepared) {
@@ -1047,7 +1065,7 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext&) {
       .manifest = std::move(w.manifest),
       .replaces_rows = w.replaces_rows,
     };
-    if (Logged(*store)) {
+    if (store->IsDurable()) {
       sections.push_back({
         .relation = store->GetId(),
         .delta = store->CommitDelta(w.commit, std::move(w.logged)),
@@ -1057,24 +1075,18 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext&) {
   return sections;
 }
 
-void Writes::Apply(duckdb::ClientContext& context, Tick tick) noexcept {
-  for (auto& [store, w] : _writes) {
+void Writes::Apply(duckdb::ClientContext& context, Tick tick) {
+  for (auto& [_, w] : _writes) {
     if (!w.prepared) {
       continue;
     }
-    try {
-      const bool added = !w.commit.segments.empty();
-      SDB_PARK_ONCE_ON_FAILURE("pause_search_commit_apply");
-      if (w.store->Apply(context, tick, std::move(w.commit))) {
-        QueueReleaseCleanup(w.store, tick);
-      }
-      if (added) {
-        w.store->NudgeCompaction();
-      }
-    } catch (const std::exception& e) {
-      SDB_FATAL(SEARCH, "commit: applying to table ", store->GetId(),
-                " failed after the WAL took it: ",
-                duckdb::ErrorData{e}.RawMessage());
+    const bool added = !w.commit.segments.empty();
+    SDB_PARK_ONCE_ON_FAILURE("pause_search_commit_apply");
+    if (w.store->Apply(context, tick, std::move(w.commit))) {
+      QueueReleaseCleanup(w.store, tick);
+    }
+    if (added) {
+      w.store->NudgeCompaction();
     }
     w.transactions.clear();
   }

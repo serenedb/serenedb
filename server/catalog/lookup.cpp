@@ -26,14 +26,16 @@
 #include <absl/strings/str_join.h>
 
 #include <iresearch/common/sql_identifier.hpp>
-#include <iresearch/common/string_util.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/dispatch.hpp>
+#include <iresearch/utils/jaro_winkler.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/static_strings.hpp>
 #include <utility>
 
 #include "catalog/builtin.h"
@@ -49,12 +51,12 @@
 namespace sdb::catalog {
 namespace {
 
-constexpr std::string_view kBuiltinSchema = "pg_catalog";
+using irs::StaticStrings;
 
 struct SchemaPlace {
   const CatalogVersion* version = nullptr;
-  ObjectPtr schema;
-  ObjectPtr server;
+  const Object* schema = nullptr;
+  const Object* server = nullptr;
   std::shared_ptr<const InstanceDirectory> directory;
   std::string_view name;
   Oid place = 0;
@@ -64,7 +66,7 @@ struct SchemaPlace {
 
 struct Similar {
   double score = 0;
-  std::vector<ObjectPtr> objects;
+  std::vector<const Object*> objects;
 };
 
 struct Reason {
@@ -92,8 +94,6 @@ constexpr MissingText TextOf(NameSet set) noexcept {
       return {"job"};
     case Triggers:
       return {"trigger"};
-    case Constraints:
-      return {"constraint"};
     case Schemas:
       return {"schema", ERRCODE_UNDEFINED_SCHEMA};
     case Subscriptions:
@@ -134,6 +134,27 @@ constexpr MissingText TextOf(NameSet set) noexcept {
   }
 }
 
+std::span<const PathEntry> EntriesOf(const NameScope& scope) noexcept {
+  if (!scope.path) {
+    return {};
+  }
+  return scope.path->entries;
+}
+
+bool IsBuiltinEntry(const PathEntry& entry) noexcept {
+  return entry.type == PathEntry::Type::Schema && entry.place.empty() &&
+         entry.schema == StaticStrings::kPgCatalogSchema;
+}
+
+bool IsTemporaryEntry(const PathEntry& entry) noexcept {
+  return entry.type == PathEntry::Type::Temporary;
+}
+
+bool IsOnlyOurs(const Object& type) noexcept {
+  const auto oid = type.header.oid;
+  return IsBuiltin(oid) && oid >= static_cast<Oid>(irs::pg::kMinSystem);
+}
+
 std::string_view PlaceNoun(const Object& place) noexcept {
   return place.header.kind == Kind::Server ? "server" : "database";
 }
@@ -145,26 +166,7 @@ std::string Joined(const duckdb::QualifiedName& name) {
                        });
 }
 
-bool HasTypes(const FunctionDefinition& function,
-              const std::vector<duckdb::LogicalType>& types) {
-  std::vector<Parameter> parameters;
-  parameters.reserve(types.size());
-  for (const auto& type : types) {
-    auto& parameter = parameters.emplace_back();
-    if (type.id() != duckdb::LogicalTypeId::UNKNOWN) {
-      parameter.type = type;
-    }
-  }
-  return FunctionName({}, parameters) == FunctionName({}, function.parameters);
-}
-
 bool Takes(const FunctionDefinition& function, const ArgumentNames& arguments) {
-  if (arguments.types) {
-    return HasTypes(function, *arguments.types);
-  }
-  if (arguments.count == ArgumentNames::kUnknown) {
-    return true;
-  }
   auto positional = arguments.count - arguments.names.size();
   size_t named = 0;
   for (const auto& parameter : function.parameters) {
@@ -192,42 +194,51 @@ bool Takes(const FunctionDefinition& function, const ArgumentNames& arguments) {
 
 bool Takes(const duckdb::FunctionSignature& signature,
            const ArgumentNames& arguments) {
-  const auto positional = signature.GetPositionalParameterCount();
-  if (arguments.types) {
-    const auto& types = *arguments.types;
-    if (signature.IsVariadic() || positional != types.size()) {
-      return false;
-    }
-    for (size_t i = 0; i != types.size(); ++i) {
-      if (signature.GetParameter(i).GetType() != types[i]) {
-        return false;
-      }
-    }
-    return true;
-  }
-  if (arguments.count == ArgumentNames::kUnknown) {
-    return true;
-  }
   return signature.GetRequiredParameterCount() <= arguments.count &&
          (signature.GetArgs() ||
-          arguments.count - arguments.names.size() <= positional) &&
+          arguments.count - arguments.names.size() <=
+            signature.GetPositionalParameterCount()) &&
          (signature.GetKwargs() ||
           absl::c_all_of(arguments.names, [&](const std::string& name) {
             return signature.GetParameterIndexByName(name).IsValid();
           }));
 }
 
+bool HasTypes(const duckdb::FunctionSignature& signature,
+              std::span<const duckdb::LogicalType> types) {
+  if (signature.IsVariadic() ||
+      signature.GetPositionalParameterCount() != types.size()) {
+    return false;
+  }
+  for (size_t i = 0; i != types.size(); ++i) {
+    if (signature.GetParameter(i).GetType() != types[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+template<typename Fits>
+bool AnyOverload(const Object& builtin, Fits&& fits) {
+  return irs::Resolve<BuiltinFunctionAxis>(
+    builtin.header.kind, [&]<typename D> {
+      return absl::c_any_of(builtin.As<D>().functions.functions,
+                            [&](const auto& overload) {
+                              return fits(overload->GetSignature());
+                            });
+    });
+}
+
 bool Takes(const Object& function, const ArgumentNames& arguments) {
+  if (arguments.count == ArgumentNames::kUnknown) {
+    return true;
+  }
   if (const auto* own = function.If<FunctionDefinition>()) {
     return Takes(*own, arguments);
   }
-  return irs::Resolve<BuiltinFunctionAxis>(
-    function.header.kind, [&]<typename D> {
-      return absl::c_any_of(
-        function.As<D>().functions.functions, [&](const auto& overload) {
-          return Takes(overload->GetSignature(), arguments);
-        });
-    });
+  return AnyOverload(function, [&](const duckdb::FunctionSignature& signature) {
+    return Takes(signature, arguments);
+  });
 }
 
 class Search final {
@@ -242,10 +253,10 @@ class Search final {
       _name{asked.name} {}
 
   std::optional<Relation> FindRelation();
-  ObjectPtr Find(NameSet set);
-  std::vector<ObjectPtr> FindFunctions(const ArgumentNames& arguments);
-  ObjectPtr FindSchema();
-  ObjectPtr FindPlace();
+  Relation GetRelation(const duckdb::Reference& reference);
+  const Object* Find(NameSet set);
+  Functions FindFunctions(const ArgumentNames& arguments);
+  std::vector<std::string> SchemasOnPath(bool implicit);
   CreateTarget WhereToCreate(bool temporary);
   bool LeadsTo(Oid schema, NameSet set, std::string_view key);
   bool LeadsTo(const Object& place);
@@ -266,13 +277,15 @@ class Search final {
     return *_names.ActsAs().privileges;
   }
 
-  ObjectPtr Probe(const CatalogVersion& version, const NameView& name,
-                  Oid* part = nullptr);
-  ObjectPtr PlaceNamed(std::string_view name, bool temporary);
+  const Object* Probe(const CatalogVersion& version, const NameView& name,
+                      Oid* part = nullptr);
+  const Object* PlaceNamed(std::string_view name, bool temporary);
   std::optional<SchemaPlace> Temporary();
   std::optional<SchemaPlace> Builtin(std::string_view name, Oid place) const;
-  std::optional<SchemaPlace> SchemaIn(const ObjectPtr& place,
-                                      std::string_view name);
+  std::optional<SchemaPlace> SchemaIn(const Object& place,
+                                      std::string_view name,
+                                      bool may_be_builtin = true);
+  std::optional<SchemaPlace> InCurrentPlace(std::string_view name);
   std::optional<SchemaPlace> OfEntry(const PathEntry& entry);
   std::optional<SchemaPlace> Named(std::string_view schema);
   std::optional<SchemaPlace> Written();
@@ -282,11 +295,19 @@ class Search final {
   void ForEachSchema(NameSet set, Visit&& visit);
 
   std::optional<Relation> RelationIn(const SchemaPlace& in);
-  ObjectPtr ObjectIn(const SchemaPlace& in, NameSet set);
-  ObjectPtr RemoteAsObject(const SchemaPlace& in, NameSet set,
-                           const RemotePath& path);
-  ObjectPtr BuiltinObject(NameSet set) const;
+  void RefuseTimeTravel() const;
+  const Object* ObjectIn(const SchemaPlace& in, NameSet set);
+  const Object* FindRelationObject();
+  const Object* FindSchema();
+  const Object* FindPlace();
+  Functions FindExactly(std::span<const duckdb::LogicalType> types);
+  const Object* BuiltinObject(NameSet set) const;
   void Use(const Object& object, AclMode use) const;
+  void UseServer(const Object& server) const {
+    if (_asked.use != AclMode::NoRights) {
+      Use(server, AclMode::Usage);
+    }
+  }
   void Took(const Object& object) const;
 
   CreateTarget CreateIn(const SchemaPlace& in) const;
@@ -325,14 +346,14 @@ void Search::Took(const Object& object) const {
   Use(object, _asked.use);
 }
 
-ObjectPtr Search::Probe(const CatalogVersion& version, const NameView& name,
-                        Oid* part) {
+const Object* Search::Probe(const CatalogVersion& version, const NameView& name,
+                            Oid* part) {
   auto oid = version.Find(name);
-  ObjectPtr found;
+  const Object* found = nullptr;
   if (oid != 0) {
-    found = version.Find(oid);
+    found = version.Find(oid).get();
     if (!found) {
-      found = version.Find(version.ObjectOfPart(oid));
+      found = version.Find(version.ObjectOfPart(oid)).get();
       if (part) {
         *part = oid;
       }
@@ -348,7 +369,7 @@ ObjectPtr Search::Probe(const CatalogVersion& version, const NameView& name,
   return found;
 }
 
-ObjectPtr Search::PlaceNamed(std::string_view name, bool temporary) {
+const Object* Search::PlaceNamed(std::string_view name, bool temporary) {
   const NameView key{0, NameSet::Places, name};
   if (temporary) {
     return Probe(_view.Session(), key);
@@ -361,7 +382,7 @@ ObjectPtr Search::PlaceNamed(std::string_view name, bool temporary) {
   if (_scope.path && !SessionObjectsFirst(*_scope.path)) {
     std::swap(first, second);
   }
-  auto found = Probe(*first, key);
+  const auto* found = Probe(*first, key);
   return found ? found : Probe(*second, key);
 }
 
@@ -377,45 +398,48 @@ std::optional<SchemaPlace> Search::Temporary() {
   }
   return SchemaPlace{
     .version = &session,
-    .schema = session.Find(oid),
+    .schema = session.Find(oid).get(),
     .name = kTemporarySchema,
   };
 }
 
 std::optional<SchemaPlace> Search::Builtin(std::string_view name,
                                            Oid place) const {
-  const auto& version = Builtins::Get().Version();
-  const auto oid = version.Find(NameView{0, NameSet::Schemas, name});
-  if (oid == 0) {
+  const auto& builtins = Builtins::Get();
+  const auto* schema = builtins.Find(NameSet::Schemas, name);
+  if (!schema) {
     return std::nullopt;
   }
   return SchemaPlace{
-    .version = &version,
-    .schema = version.Find(oid),
+    .version = &builtins.Version(),
+    .schema = schema,
     .name = name,
     .place = place,
   };
 }
 
-std::optional<SchemaPlace> Search::SchemaIn(const ObjectPtr& place,
-                                            std::string_view name) {
-  const auto oid = place->header.oid;
+std::optional<SchemaPlace> Search::SchemaIn(const Object& place,
+                                            std::string_view name,
+                                            bool may_be_builtin) {
+  const auto oid = place.header.oid;
   SchemaPlace found{.name = name, .place = oid};
-  if (place->header.kind == Kind::Server) {
-    found.server = place;
+  if (place.header.kind == Kind::Server) {
+    found.server = &place;
     if (_context.uses) {
-      _context.uses->NoteObject(*place);
+      _context.uses->NoteObject(place);
     }
-    if (SourceKindOf(*place).make) {
+    if (SourceKindOf(place).make) {
       return found;
     }
     found.directory =
-      place->RunningAs<RunningServer>().DirectoryOf(_context, *place);
+      place.RunningAs<RunningServer>().DirectoryOf(_context, place);
   }
-  if (auto builtin = Builtin(name, oid)) {
-    builtin->server = std::move(found.server);
-    builtin->directory = std::move(found.directory);
-    return builtin;
+  if (may_be_builtin) {
+    if (auto builtin = Builtin(name, oid)) {
+      builtin->server = found.server;
+      builtin->directory = std::move(found.directory);
+      return builtin;
+    }
   }
   found.version = found.directory ? found.directory->Version().get()
                                   : &_view.VersionOf(oid);
@@ -424,6 +448,14 @@ std::optional<SchemaPlace> Search::SchemaIn(const ObjectPtr& place,
     return std::nullopt;
   }
   return found;
+}
+
+std::optional<SchemaPlace> Search::InCurrentPlace(std::string_view name) {
+  if (auto builtin = Builtin(name, _scope.place)) {
+    return builtin;
+  }
+  const auto& place = _view.Find(_scope.place);
+  return place ? SchemaIn(*place, name, false) : std::nullopt;
 }
 
 PrivilegeCheck Search::Usable(const SchemaPlace& in) const {
@@ -447,16 +479,13 @@ std::optional<SchemaPlace> Search::OfEntry(const PathEntry& entry) {
     }
     schema = role->header.name;
   }
-  std::optional<SchemaPlace> found;
-  if (!entry.place.empty()) {
-    if (const auto place = PlaceNamed(entry.place, false)) {
-      found = SchemaIn(place, schema);
+  auto found = [&] -> std::optional<SchemaPlace> {
+    if (entry.place.empty()) {
+      return InCurrentPlace(schema);
     }
-  } else if (found = Builtin(schema, _scope.place); !found) {
-    if (const auto& place = _view.Find(_scope.place)) {
-      found = SchemaIn(place, schema);
-    }
-  }
+    const auto* place = PlaceNamed(entry.place, false);
+    return place ? SchemaIn(*place, schema) : std::nullopt;
+  }();
   if (!found || Usable(*found)) {
     return found;
   }
@@ -468,28 +497,19 @@ std::optional<SchemaPlace> Search::OfEntry(const PathEntry& entry) {
 }
 
 std::optional<SchemaPlace> Search::Named(std::string_view schema) {
+  const Object* place = nullptr;
   if (!_name.place.empty()) {
-    const auto place = PlaceNamed(_name.place, _name.temporary);
+    place = PlaceNamed(_name.place, _name.temporary);
     if (!place) {
       _missing = Missing::Place;
       return std::nullopt;
     }
-    auto found = SchemaIn(place, schema);
-    if (!found) {
-      _missing = Missing::Schema;
-    }
-    return found;
-  }
-  if (schema.empty() || schema == kTemporarySchema) {
+  } else if (schema.empty() || schema == kTemporarySchema) {
     return Temporary();
   }
-  std::optional<SchemaPlace> found;
-  if (!_name.temporary) {
-    found = Builtin(schema, _scope.place);
-    if (const auto& place = _view.Find(_scope.place); !found && place) {
-      found = SchemaIn(place, schema);
-    }
-  }
+  auto found = place             ? SchemaIn(*place, schema)
+               : _name.temporary ? std::nullopt
+                                 : InCurrentPlace(schema);
   if (!found) {
     _missing = Missing::Schema;
   }
@@ -512,17 +532,7 @@ void Search::ForEachSchema(NameSet set, Visit&& visit) {
     }
     return;
   }
-  std::span<const PathEntry> entries;
-  if (_scope.path) {
-    entries = _scope.path->entries;
-  }
-  const auto is_builtin = [](const PathEntry& entry) {
-    return entry.type == PathEntry::Type::Schema && entry.place.empty() &&
-           entry.schema == kBuiltinSchema;
-  };
-  const auto is_temporary = [](const PathEntry& entry) {
-    return entry.type == PathEntry::Type::Temporary;
-  };
+  const auto entries = EntriesOf(_scope);
   const auto temporary = [&] {
     if (!_scope.session_objects) {
       return false;
@@ -532,16 +542,16 @@ void Search::ForEachSchema(NameSet set, Visit&& visit) {
   };
   const bool temporary_last =
     set == NameSet::Functions || set == NameSet::Dictionaries;
-  if (!temporary_last && !absl::c_any_of(entries, is_temporary) &&
+  if (!temporary_last && absl::c_none_of(entries, IsTemporaryEntry) &&
       temporary()) {
     return;
   }
-  if (!absl::c_any_of(entries, is_builtin) &&
-      visit(*Builtin(kBuiltinSchema, _scope.place))) {
+  if (absl::c_none_of(entries, IsBuiltinEntry) &&
+      visit(*Builtin(StaticStrings::kPgCatalogSchema, _scope.place))) {
     return;
   }
   for (const auto& entry : entries) {
-    if (is_temporary(entry)) {
+    if (IsTemporaryEntry(entry)) {
       if (!temporary_last && temporary()) {
         return;
       }
@@ -554,89 +564,65 @@ void Search::ForEachSchema(NameSet set, Visit&& visit) {
   }
 }
 
-std::optional<Relation> Search::RelationIn(const SchemaPlace& in) {
-  const std::string_view name = _name.name;
-  if (in.IsRemote()) {
-    const bool travels = !_asked.at || SourceKindOf(*in.server).time_travel;
-    auto object = DescribeRemote(_context, in.server,
-                                 {std::string{in.name}, std::string{name}},
-                                 travels ? _asked.at : nullptr);
-    if (!object) {
-      return std::nullopt;
-    }
-    if (!travels) {
-      ThrowRemoteCannot(*in.server, "read a table as of an earlier time");
-    }
-    if (_asked.use != AclMode::NoRights) {
-      Use(*in.server, AclMode::Usage);
-    }
-    return RemoteRelation{in.server, std::move(object)};
-  }
-  Oid part = 0;
-  auto object = Probe(
-    *in.version, {in.schema->header.oid, NameSet::Relations, name}, &part);
-  if (!object) {
-    return std::nullopt;
-  }
+void Search::RefuseTimeTravel() const {
   if (_asked.at) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("relation \"", Joined(_name), "\" does not support time travel"),
       CURSOR_POS(_asked.location.CursorPosition()));
   }
-  if (in.directory && !IsBuiltin(object->header.oid)) {
-    if (_asked.use != AclMode::NoRights) {
-      Use(*in.server, AclMode::Usage);
+}
+
+std::optional<Relation> Search::RelationIn(const SchemaPlace& in) {
+  const std::string_view name = _name.name;
+  if (in.IsRemote()) {
+    const bool travels = !_asked.at || SourceKindOf(*in.server).time_travel;
+    const auto& object = DescribeRemote(
+      _context, *in.server, {std::string{in.name}, std::string{name}},
+      travels ? _asked.at : nullptr);
+    if (!object) {
+      return std::nullopt;
     }
+    if (!travels) {
+      ThrowRemoteCannot(*in.server, "read a table as of an earlier time");
+    }
+    UseServer(*in.server);
+    return RemoteRelation{in.server, object};
+  }
+  Oid part = 0;
+  const auto* object = Probe(
+    *in.version, {in.schema->header.oid, NameSet::Relations, name}, &part);
+  if (!object) {
+    return std::nullopt;
+  }
+  RefuseTimeTravel();
+  if (IsBuiltin(object->header.oid)) {
+    Took(*object);
+    return SystemRelation{object, in.place};
+  }
+  if (in.directory) {
+    UseServer(*in.server);
   } else {
     Took(*object);
   }
-  if (IsBuiltin(object->header.oid)) {
-    return SystemRelation{std::move(object), in.place};
-  }
   return LocalRelation{
     .version = in.version,
-    .object = std::move(object),
+    .object = object,
     .part = part,
     .directory = in.directory,
   };
 }
 
-ObjectPtr Search::RemoteAsObject(const SchemaPlace& in, NameSet set,
-                                 const RemotePath& path) {
-  const auto remote =
-    DescribeRemote(_context, in.server, path, nullptr, set);
-  if (!remote) {
-    return nullptr;
-  }
-  Object object{
-    .header =
-      {
-        .parent = in.place,
-        .kind = set == NameSet::Types ? Kind::Type : Kind::Schema,
-        .name = path.back(),
-      },
-  };
-  if (set == NameSet::Types) {
-    auto definition = std::make_shared<TypeDefinition>();
-    definition->type = remote->columns.front().type;
-    object.definition = std::move(definition);
-  } else {
-    object.definition = std::make_shared<SchemaDefinition>();
-  }
-  return std::make_shared<const Object>(std::move(object));
-}
-
-ObjectPtr Search::ObjectIn(const SchemaPlace& in, NameSet set) {
+const Object* Search::ObjectIn(const SchemaPlace& in, NameSet set) {
   const std::string_view name = _name.name;
   if (in.IsRemote()) {
     return set == NameSet::Types
-             ? RemoteAsObject(in, set,
-                              {std::string{in.name}, std::string{name}})
+             ? FindRemoteObject(_context, *in.server,
+                                {std::string{in.name}, std::string{name}}, set)
              : nullptr;
   }
   const auto scope = in.schema->header.oid;
-  auto found = Probe(*in.version, {scope, set, name});
+  const auto* found = Probe(*in.version, {scope, set, name});
   if (!found && set == NameSet::Types && name.starts_with('_')) {
     found = Probe(*in.version, {scope, set, name.substr(1)});
   }
@@ -646,14 +632,13 @@ ObjectPtr Search::ObjectIn(const SchemaPlace& in, NameSet set) {
   return found;
 }
 
-ObjectPtr Search::BuiltinObject(NameSet set) const {
+const Object* Search::BuiltinObject(NameSet set) const {
   if (_name.temporary || !_name.place.empty() ||
-      !(_name.schema.empty() || _name.schema == kBuiltinSchema)) {
+      !(_name.schema.empty() ||
+        _name.schema == StaticStrings::kPgCatalogSchema)) {
     return nullptr;
   }
-  const auto& builtins = Builtins::Get();
-  const auto* object = builtins.Find(set, _name.name);
-  return object ? builtins.Version().Find(object->header.oid) : nullptr;
+  return Builtins::Get().Find(set, _name.name);
 }
 
 std::optional<Relation> Search::FindRelation() {
@@ -665,28 +650,76 @@ std::optional<Relation> Search::FindRelation() {
   return found;
 }
 
-ObjectPtr Search::Find(NameSet set) {
-  ObjectPtr found;
+Relation Search::GetRelation(const duckdb::Reference& reference) {
+  const auto found = [&] -> std::optional<Relation> {
+    if (reference.builtin != Kind::None) {
+      const auto in = Builtin(_name.schema, reference.oid);
+      return in ? RelationIn(*in) : std::nullopt;
+    }
+    const auto* object = _view.Holding(reference.oid).get();
+    if (!object) {
+      return std::nullopt;
+    }
+    if (!reference.remote.empty()) {
+      Use(*object, AclMode::Usage);
+      const auto in = SchemaIn(*object, _name.schema);
+      return in ? RelationIn(*in) : std::nullopt;
+    }
+    RefuseTimeTravel();
+    Took(*object);
+    const auto oid = object->header.oid;
+    return LocalRelation{
+      .version = &_view.VersionOf(oid),
+      .object = object,
+      .part = oid == reference.oid ? 0 : reference.oid,
+    };
+  }();
+  if (!found) {
+    Throw(NameSet::Relations, Joined(_name), {});
+  }
+  return *found;
+}
+
+const Object* Search::FindRelationObject() {
+  const Object* found = nullptr;
+  ForEachSchema(NameSet::Relations, [&](const SchemaPlace& in) {
+    const auto relation = RelationIn(in);
+    if (!relation) {
+      return false;
+    }
+    const auto* system = std::get_if<SystemRelation>(&*relation);
+    if (in.server && !system) {
+      ThrowRemoteCannot(*in.server, absl::StrCat("use relation \"",
+                                                 Joined(_name),
+                                                 "\" this way"));
+    }
+    found = system ? system->object : std::get<LocalRelation>(*relation).object;
+    return true;
+  });
+  return found;
+}
+
+const Object* Search::Find(NameSet set) {
+  const Object* found = nullptr;
   switch (set) {
     using enum NameSet;
-    case Relations: {
-      const auto relation = FindRelation();
-      if (!relation) {
-        return nullptr;
-      }
-      if (const auto* remote = std::get_if<RemoteRelation>(&*relation)) {
-        ThrowRemoteCannot(*remote->server,
-                          absl::StrCat("use relation \"", Joined(_name),
-                                       "\" this way"));
-      }
-      const auto* local = std::get_if<LocalRelation>(&*relation);
-      return local ? local->object : std::get<SystemRelation>(*relation).object;
-    }
+    case Relations:
+      return FindRelationObject();
     case Schemas:
       return FindSchema();
     case Places:
       return FindPlace();
-    case Types:
+    case Types: {
+      const Object* ours = nullptr;
+      ForEachSchema(set, [&](const SchemaPlace& in) {
+        found = ObjectIn(in, set);
+        if (found && IsOnlyOurs(*found)) {
+          ours = std::exchange(found, nullptr);
+        }
+        return static_cast<bool>(found);
+      });
+      return found ? found : ours;
+    }
     case Dictionaries:
     case Jobs:
       ForEachSchema(set, [&](const SchemaPlace& in) {
@@ -723,53 +756,83 @@ ObjectPtr Search::Find(NameSet set) {
   return found;
 }
 
-std::vector<ObjectPtr> Search::FindFunctions(const ArgumentNames& arguments) {
+Functions Search::FindFunctions(const ArgumentNames& arguments) {
+  if (arguments.types) {
+    return FindExactly(*arguments.types);
+  }
   const std::string_view name = _name.name;
-  std::vector<ObjectPtr> found;
-  std::vector<ObjectPtr> others;
+  Functions found;
+  Functions others;
   ForEachSchema(NameSet::Functions, [&](const SchemaPlace& in) {
     if (in.IsRemote()) {
       return false;
     }
     const auto schema = in.schema->header.oid;
+    const auto before = found.size();
     const bool is_temporary = in.place == 0 && IsSession(schema);
-    if (is_temporary && !found.empty()) {
+    if (is_temporary && before != 0) {
       return false;
     }
     if (_context.uses) {
       _context.uses->NoteFunctions(*in.version, schema, name);
     }
-    std::vector<ObjectPtr> here;
+    bool takes = false;
     in.version->ForEachFunction(schema, name, [&](const ObjectPtr& function) {
       if (_names.Sees(*function)) {
-        here.push_back(function);
+        takes = takes || Takes(*function, arguments);
+        found.push_back(function.get());
       }
     });
-    if (absl::c_none_of(here, [&](const ObjectPtr& function) {
-          return Takes(*function, arguments);
-        })) {
+    if (!takes) {
       if (others.empty()) {
-        others = std::move(here);
+        others.assign(found.begin() + static_cast<ptrdiff_t>(before),
+                      found.end());
       }
+      found.resize(before);
       return false;
     }
-    const bool goes_on =
-      found.empty() && IsBuiltin(schema) && !Lookups().IsSystem();
-    absl::c_move(here, std::back_inserter(found));
-    return !goes_on;
+    return before != 0 || !IsBuiltin(schema) || Lookups().IsSystem();
   });
   return found.empty() ? others : found;
 }
 
-ObjectPtr Search::FindSchema() {
-  auto found = Named(_name.name);
+Functions Search::FindExactly(std::span<const duckdb::LogicalType> types) {
+  const auto key = FunctionName(_name.name.GetIdentifierName(), types);
+  Functions found;
+  ForEachSchema(NameSet::Functions, [&](const SchemaPlace& in) {
+    if (in.IsRemote()) {
+      return false;
+    }
+    const auto schema = in.schema->header.oid;
+    if (const auto* own =
+          Probe(*in.version, {schema, NameSet::Functions, key})) {
+      found.push_back(own);
+    } else if (IsBuiltin(schema)) {
+      in.version->ForEachFunction(
+        schema, _name.name, [&](const ObjectPtr& function) {
+          if (function->header.kind != Kind::Function &&
+              AnyOverload(*function,
+                          [&](const duckdb::FunctionSignature& signature) {
+                            return HasTypes(signature, types);
+                          })) {
+            found.push_back(function.get());
+          }
+        });
+    }
+    return !found.empty();
+  });
+  return found;
+}
+
+const Object* Search::FindSchema() {
+  const auto found = Named(_name.name);
   if (!found) {
     return nullptr;
   }
   if (found->IsRemote()) {
     Use(*found->server, AclMode::Usage);
-    return RemoteAsObject(*found, NameSet::Schemas,
-                          {std::string{found->name}});
+    return FindRemoteObject(_context, *found->server,
+                            {std::string{found->name}}, NameSet::Schemas);
   }
   if (!found->directory) {
     Took(*found->schema);
@@ -777,12 +840,44 @@ ObjectPtr Search::FindSchema() {
   return found->schema;
 }
 
-ObjectPtr Search::FindPlace() {
-  auto found = PlaceNamed(_name.name, _name.temporary);
+const Object* Search::FindPlace() {
+  const auto* found = PlaceNamed(_name.name, _name.temporary);
   if (found) {
     Took(*found);
   }
   return found;
+}
+
+std::vector<std::string> Search::SchemasOnPath(bool implicit) {
+  const auto entries = EntriesOf(_scope);
+  const bool has_temporary = _scope.session_objects && Temporary();
+  std::vector<std::string> names;
+  irs::containers::FlatHashSet<std::pair<Oid, std::string_view>> listed;
+  const auto list = [&](Oid place, std::string_view name) {
+    if (listed.emplace(place, name).second) {
+      names.emplace_back(name);
+    }
+  };
+  if (implicit && has_temporary &&
+      absl::c_none_of(entries, IsTemporaryEntry)) {
+    list(0, kTemporarySchema);
+  }
+  if (implicit && absl::c_none_of(entries, IsBuiltinEntry)) {
+    list(_scope.place, StaticStrings::kPgCatalogSchema);
+  }
+  bool is_target = _scope.session_objects;
+  for (const auto& entry : entries) {
+    if (IsTemporaryEntry(entry)) {
+      if (has_temporary || is_target) {
+        list(0, kTemporarySchema);
+      }
+      is_target = false;
+    } else if (const auto found = OfEntry(entry)) {
+      list(found->place, found->name);
+      is_target = false;
+    }
+  }
+  return names;
 }
 
 CreateTarget Search::CreateIn(const SchemaPlace& in) const {
@@ -836,14 +931,12 @@ CreateTarget Search::WhereToCreate(bool temporary) {
   if (temporary) {
     return CreateInTemporary();
   }
-  if (_scope.path) {
-    for (const auto& entry : _scope.path->entries) {
-      if (entry.type == PathEntry::Type::Temporary) {
-        return CreateInTemporary();
-      }
-      if (const auto found = OfEntry(entry)) {
-        return CreateIn(*found);
-      }
+  for (const auto& entry : EntriesOf(_scope)) {
+    if (IsTemporaryEntry(entry)) {
+      return CreateInTemporary();
+    }
+    if (const auto found = OfEntry(entry)) {
+      return CreateIn(*found);
     }
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
@@ -851,20 +944,30 @@ CreateTarget Search::WhereToCreate(bool temporary) {
 }
 
 bool Search::LeadsTo(Oid schema, NameSet set, std::string_view key) {
+  const bool is_type = set == NameSet::Types;
   bool leads = false;
   ForEachSchema(set, [&](const SchemaPlace& in) {
     if (in.IsRemote()) {
+      leads = false;
       return true;
     }
     const auto oid = in.schema->header.oid;
+    if (oid == schema && !is_type) {
+      leads = true;
+      return true;
+    }
+    const auto* found = Probe(*in.version, {oid, set, key});
+    if (!found && oid != schema) {
+      return false;
+    }
     leads = oid == schema;
-    return leads || Probe(*in.version, {oid, set, key});
+    return !(is_type && found && IsOnlyOurs(*found));
   });
   return leads;
 }
 
 bool Search::LeadsTo(const Object& place) {
-  const auto found = PlaceNamed(place.header.name, false);
+  const auto* found = PlaceNamed(place.header.name, false);
   return found && found->header.oid == place.header.oid;
 }
 
@@ -872,14 +975,14 @@ void Search::Compare(const CatalogVersion& version, Oid scope, NameSet set,
                      Similar& best) const {
   const auto written = absl::AsciiStrToLower(_name.name.GetIdentifierName());
   double score = 0;
-  ObjectPtr closest;
+  const Object* closest = nullptr;
   version.ForEachIn(
     scope, set, [&](std::string_view name, const ObjectPtr& object) {
-      const auto similarity = duckdb::StringUtil::SimilarityRating(
-        absl::AsciiStrToLower(name), written);
+      const auto similarity =
+        irs::JaroWinklerSimilarity(absl::AsciiStrToLower(name), written);
       if (similarity > score && _names.Sees(*object)) {
         score = similarity;
-        closest = object;
+        closest = object.get();
       }
     });
   if (!closest || score < best.score) {
@@ -888,7 +991,7 @@ void Search::Compare(const CatalogVersion& version, Oid scope, NameSet set,
   if (score > best.score) {
     best = {.score = score};
   }
-  best.objects.push_back(std::move(closest));
+  best.objects.push_back(closest);
 }
 
 std::string Search::Suggestions(NameSet set, bool only_same) {
@@ -947,7 +1050,7 @@ std::string Search::Suggestions(NameSet set, bool only_same) {
   }
   std::vector<std::string> names;
   names.reserve(best.objects.size());
-  for (const auto& object : best.objects) {
+  for (const auto* object : best.objects) {
     auto name = _names.NameFor(*object);
     names.push_back(name.contains('"') ? std::move(name)
                                        : absl::StrCat("\"", name, "\""));
@@ -969,12 +1072,12 @@ Reason Search::WhyMissing(NameSet set, std::string_view schema) {
     };
   }
   if (!_name.place.empty()) {
-    const auto place = PlaceNamed(_name.place, _name.temporary);
+    const auto* place = PlaceNamed(_name.place, _name.temporary);
     return {.detail = absl::StrCat("There is no schema \"", schema, "\" in ",
                                    PlaceNoun(*place), " \"",
                                    place->header.name, "\".")};
   }
-  if (const auto place = PlaceNamed(schema, _name.temporary)) {
+  if (const auto* place = PlaceNamed(schema, _name.temporary)) {
     std::string inside{kPublicSchema};
     if (place->header.kind == Kind::Server) {
       const auto namespace_path = DefaultNamespaceOf(*place);
@@ -1028,8 +1131,7 @@ void Search::ThrowMissing(NameSet set) {
                                                      : _name.schema);
   } else if (const auto& place = _view.Find(_scope.place);
              place && place->header.kind == Kind::Server &&
-             !_name.IsQualified() &&
-             (!_scope.path || _scope.path->entries.empty())) {
+             !_name.IsQualified() && EntriesOf(_scope).empty()) {
     reason.detail =
       absl::StrCat("Server \"", place->header.name,
                    "\" has no default schema, so the name needs its schema.");
@@ -1075,25 +1177,34 @@ Relation Lookup::GetRelation(const Asked& asked) const {
   search.ThrowMissing(NameSet::Relations);
 }
 
-ObjectPtr Lookup::Find(NameSet set, const Asked& asked) const {
+Relation Lookup::GetRelation(const duckdb::Reference& reference,
+                             const duckdb::SeenRelation& seen,
+                             duckdb::QueryLocation location,
+                             const duckdb::BoundAtClause* at) const {
+  const duckdb::QualifiedName name{seen.place, seen.schema, seen.name};
+  const Asked asked{.name = name, .location = location, .at = at};
+  return Search{_context, *this, asked}.GetRelation(reference);
+}
+
+const Object* Lookup::Find(NameSet set, const Asked& asked) const {
   return Search{_context, *this, asked}.Find(set);
 }
 
-ObjectPtr Lookup::Get(NameSet set, const Asked& asked) const {
+const Object& Lookup::Get(NameSet set, const Asked& asked) const {
   Search search{_context, *this, asked};
-  if (auto found = search.Find(set)) {
-    return found;
+  if (const auto* found = search.Find(set)) {
+    return *found;
   }
   search.ThrowMissing(set);
 }
 
-std::vector<ObjectPtr> Lookup::FindFunctions(
-  const Asked& asked, const ArgumentNames& arguments) const {
+Functions Lookup::FindFunctions(const Asked& asked,
+                                const ArgumentNames& arguments) const {
   return Search{_context, *this, asked}.FindFunctions(arguments);
 }
 
-std::vector<ObjectPtr> Lookup::GetFunctions(
-  const Asked& asked, const ArgumentNames& arguments) const {
+Functions Lookup::GetFunctions(const Asked& asked,
+                               const ArgumentNames& arguments) const {
   Search search{_context, *this, asked};
   if (auto found = search.FindFunctions(arguments); !found.empty()) {
     return found;
@@ -1101,33 +1212,13 @@ std::vector<ObjectPtr> Lookup::GetFunctions(
   search.ThrowMissing(NameSet::Functions);
 }
 
-ObjectPtr Lookup::FindSchema(const Asked& asked) const {
-  return Find(NameSet::Schemas, asked);
-}
-
-ObjectPtr Lookup::GetSchema(const Asked& asked) const {
-  return Get(NameSet::Schemas, asked);
-}
-
-ObjectPtr Lookup::FindPlace(const Asked& asked) const {
-  return Find(NameSet::Places, asked);
-}
-
-ObjectPtr Lookup::GetPlace(const Asked& asked) const {
-  return Get(NameSet::Places, asked);
+std::vector<std::string> Lookup::SchemasOnPath(bool implicit) const {
+  const duckdb::QualifiedName name;
+  return Search{_context, *this, {.name = name}}.SchemasOnPath(implicit);
 }
 
 CreateTarget Lookup::WhereToCreate(const Asked& asked, bool temporary) const {
   return Search{_context, *this, asked}.WhereToCreate(temporary);
-}
-
-Oid Lookup::SchemaToCreateIn(const Asked& asked, bool temporary) const {
-  const auto target = WhereToCreate(asked, temporary);
-  if (target.server) {
-    ThrowRemoteCannot(*target.server,
-                      absl::StrCat("create \"", Joined(asked.name), "\""));
-  }
-  return target.schema;
 }
 
 bool Lookup::Sees(const Object& object) const {
@@ -1135,11 +1226,13 @@ bool Lookup::Sees(const Object& object) const {
          catalog::Sees(_view, *_acting.lookups, object);
 }
 
+bool Lookup::LeadsTo(Oid schema, NameSet set, std::string_view key) const {
+  const duckdb::QualifiedName name;
+  return Search{_context, *this, {.name = name}}.LeadsTo(schema, set, key);
+}
+
 std::string Lookup::NameFor(const Object& object) const {
   const auto& header = object.header;
-  const duckdb::QualifiedName name{duckdb::Identifier{header.name}};
-  const Asked asked{.name = name};
-  Search search{_context, *this, asked};
   const auto set = SetOf(header.kind);
   const bool leads = [&] {
     switch (set) {
@@ -1148,12 +1241,13 @@ std::string Lookup::NameFor(const Object& object) const {
       case Types:
       case Dictionaries:
       case Jobs:
-        return search.LeadsTo(_view.SchemaOf(object), set, header.name);
+        return LeadsTo(_view.SchemaOf(object), set, header.name);
       case Functions:
-        return search.LeadsTo(header.parent, set,
-                              NamesOf(object, 0).front().key.name);
-      case Places:
-        return search.LeadsTo(object);
+        return LeadsTo(header.parent, set, NamesOf(object, 0).front().key.name);
+      case Places: {
+        const duckdb::QualifiedName name;
+        return Search{_context, *this, {.name = name}}.LeadsTo(object);
+      }
       default:
         return false;
     }
@@ -1164,10 +1258,8 @@ std::string Lookup::NameFor(const Object& object) const {
 
 std::string Lookup::NameFor(Oid schema, NameSet set,
                             std::string_view name) const {
-  const duckdb::QualifiedName written{duckdb::Identifier{name}};
-  const Asked asked{.name = written};
   auto quoted = duckdb::SQLIdentifier::ToString(name);
-  return Search{_context, *this, asked}.LeadsTo(schema, set, name)
+  return LeadsTo(schema, set, name)
            ? quoted
            : absl::StrCat(
                Printer{_view, _scope.place}.Name(_view.Get(schema)), ".",

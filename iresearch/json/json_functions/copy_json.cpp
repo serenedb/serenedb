@@ -254,7 +254,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 		csv_copy_options["bbox"] = {Value::BOOLEAN(write_bbox)};
 	}
 	copy_info.options = std::move(csv_copy_options);
-	identifier_map_t<CopyOption> known_options;
+	case_insensitive_map_t<CopyOption> known_options;
 	Binder::AddGenericCopyOptions(known_options);
 	known_options["array"] = CopyOption(LogicalType::BOOLEAN, CopyOptionMode::WRITE_ONLY);
 	known_options["dateformat"] = CopyOption(LogicalType::VARCHAR, CopyOptionMode::WRITE_ONLY);
@@ -426,7 +426,7 @@ std::vector<std::unique_ptr<Expression>> JSONCopySelect(CopyToSelectInput &input
 	std::vector<std::unique_ptr<Expression>> result;
 	auto &payload = input.select_list[0];
 	const auto &type = payload->GetReturnType();
-	auto json_type = JSONFunctions::GetJSONCopyPayloadType(input.context, type);
+	auto json_type = JSONFunctions::GetJSONCopyPayloadType(type);
 	if (json_type == type) {
 		return result;
 	}

@@ -2,7 +2,6 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/algorithm.hpp"
 #include <array>
 #include "iresearch/common/bit_utils.hpp"

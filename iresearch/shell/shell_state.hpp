@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <thread>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/string_util.hpp"
@@ -179,9 +180,7 @@ enum class AutoFormatMode { NO_AUTO_FORMAT, AUTO_FORMAT_COMPLETE_STATEMENTS };
 */
 struct ShellState {
 public:
-	std::unique_ptr<duckdb::DuckDB> db;            /* The database */
-	std::unique_ptr<duckdb::Connection> conn;      /* The primary connection to the database */
-	duckdb::DBConfig config;                  /* Config used for opening the database */
+	std::unique_ptr<duckdb::Connection> conn;
 	uint8_t doXdgOpen = 0;                    /* Invoke start/open/xdg-open in output_reset() */
 	int outCount = 0;                         /* Revert to stdout when reaching zero */
 	int lineno = 0;                           /* Line number of last line read from in */
@@ -218,16 +217,6 @@ public:
 	char thousand_separator = '\0';
 	//! When to use formatting of large numbers (in DuckBox mode)
 	LargeNumberRendering large_number_rendering = LargeNumberRendering::DEFAULT;
-	//! The command to execute when `-serve` is passed in - `create_secret_if_not_exists` persists the
-	//! token the server picks, so that `-connect` works without any configuration
-	std::string serve_command = "CALL quack_serve(create_secret_if_not_exists=true{serve_secret|})";
-	//! The command to execute when `-connect` is passed in - `{type}` is the database type given to
-	//! `-connect`, and decides which extension the connection goes through
-	std::string connect_command = "CONNECT '{type|quack}:'{connect_secret|}";
-	//! Parameters used to expand placeholders in the serve/connect commands
-	irs::containers::NodeHashMap<std::string, std::string> command_parameters;
-	//! Whether the shell was launched as a client using `-connect` - Ctrl-D then exits instead of disconnecting
-	bool started_as_client = false;
 	idx_t last_changes = 0;
 	idx_t total_changes = 0;
 	bool readStdin = true;
@@ -287,7 +276,6 @@ public:
 	//! help-section layout, and (for PSQL) the auto-ATTACH wiring after
 	//! option parsing.
 	ShellSubcommand subcommand = ShellSubcommand::SHELL;
-	ShellEngine engine {};
 	//! PSQL connection parameters. The `-h`/`-p`/`-d`/`-U` flags (plus
 	//! their long forms and the DBNAME/USERNAME positionals) populate
 	//! these; we synthesise an ATTACH against them after option parsing.
@@ -322,6 +310,7 @@ public:
 	bool highlighting_enabled = true;
 	//! Whether or not we are running in safe mode
 	bool safe_mode = false;
+	bool unredacted_secrets = false;
 	//! Whether or not we are highlighting errors
 	OptionType highlight_errors = OptionType::DEFAULT;
 	//! Whether or not we are highlighting results
@@ -414,9 +403,8 @@ public:
 	bool ColumnTypeIsInteger(const char *type);
 	std::unique_ptr<ShellRenderer> GetRenderer();
 	std::unique_ptr<ShellRenderer> GetRenderer(RenderMode mode);
-	std::vector<std::string> TableColumnList(const char *zTab);
 	SuccessState ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> statement);
-	bool TryForwardClusterDdl(const duckdb::SQLStatement &statement, const std::string &original_sql, SuccessState &result);
+	std::optional<SuccessState> ForwardInstanceDdl(const duckdb::SQLStatement &statement, std::string_view sql);
 	static bool UseDescribeRenderMode(const duckdb::SQLStatement &stmt, std::string &describe_table_name);
 	//! Route EXPLAIN ANALYZE output through the shell's direct-printing renderer when on an interactive console
 	void SetupPrettyExplain(duckdb::SQLStatement &statement);
@@ -426,14 +414,9 @@ public:
 	//! Print an error, either with its location in the query (default) or as JSON (agent mode)
 	void PrintDatabaseError(ErrorData error, const std::string &query = {});
 	int RunInitialCommand(const char *sql, bool bail);
-	//! Expand `{parameter|default}` placeholders in a command using the parameters set on the command line
-	bool ExpandCommandParameters(const std::string &command, std::string &result);
-	void AddError();
 
 	SuccessState ExecuteSQL(const std::string &zSql);
-	std::string SchemaObjectsSQL() const;
-	void RunSchemaDumpQuery(const std::string &zQuery);
-	void RunTableDumpQuery(const std::string &zSelect);
+	void Dump(std::span<const std::string> patterns);
 	void OpenDB();
 
 	void SetOrClearFlag(ShellFlags mFlag, const std::string &zArg);
@@ -585,6 +568,6 @@ struct PagerState {
 	uint32_t win_console_cp_before_pager = 0;
 };
 
-void RegisterCopyFileSystem(duckdb::DatabaseInstance &db);
+std::unique_ptr<duckdb::FileSystem> MakeCopyFileSystem();
 
 } // namespace duckdb_shell

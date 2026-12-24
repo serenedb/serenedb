@@ -875,7 +875,7 @@ class UseGramPreviewEmitter:
             f"arena_ptr<TransformResultValue> PEGTransformerFactory::{finalize_name(rule_name)}(PEGTransformer &transformer, "
             f"GeneratedTransformProcess &process) {{"
         )
-        if self.is_parse_result_syntax_only_rule(rule_name, ast):
+        if parse_result_manual_body_exists(rule_name):
             if isinstance(ast, ChoiceNode):
                 lines.append("\tauto &list_pr = process.parse_result.Cast<ListParseResult>();")
                 lines.append("\tauto &choice_pr = list_pr.Child<ChoiceParseResult>(0);")

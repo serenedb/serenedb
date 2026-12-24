@@ -110,11 +110,10 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 }
 
 template <class T>
-void WriteLogValues(T &LogSource, LogLevel level, const string_t *data, const SelectionVector *sel, idx_t size,
+void WriteLogValues(const T &source, LogLevel level, const string_t *data, const SelectionVector *sel, idx_t size,
                     const std::string &type) {
 	for (idx_t i = 0; i < size; i++) {
-		auto &entry = data[sel->get_index(i)];
-		DUCKDB_LOG_INTERNAL(LogSource, type.c_str(), level, std::string_view(entry.GetData(), entry.GetSize()));
+		DUCKDB_LOG_INTERNAL(source, type.c_str(), level, data[sel->get_index(i)].AsView());
 	}
 }
 
@@ -131,14 +130,13 @@ void WriteLogFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 
 	if (!info.disable_logging) {
 		if (info.scope.empty() || info.scope == "connection") {
-			WriteLogValues<const ClientContext>(*info.context, info.level, input_data, idata.sel, args.size(),
-			                                    info.type);
+			WriteLogValues(*info.context, info.level, input_data, idata.sel, args.size(), info.type);
 		} else if (info.scope == "database") {
-			WriteLogValues<const DatabaseInstance>(*info.context->db, info.level, input_data, idata.sel, args.size(),
-			                                       info.type);
+			WriteLogValues(LogManager::Get(*info.context).GlobalLoggerReference(), info.level, input_data, idata.sel,
+			               args.size(), info.type);
 		} else if (info.scope == "file_opener") {
-			WriteLogValues<const FileOpener>(*info.context->client_data->file_opener, info.level, input_data, idata.sel,
-			                                 args.size(), info.type);
+			WriteLogValues(*info.context->client_data->file_opener, info.level, input_data, idata.sel, args.size(),
+			               info.type);
 		} else {
 			throw InvalidInputException(
 			    "write_log: 'scope' argument unknown: '%s'. Valid values are [connection, database, file_opener]",
@@ -164,8 +162,7 @@ static std::unique_ptr<ParsedExpression> WriteLogUnbind(FunctionUnbindInput &inp
 		}
 		arguments.emplace_back(std::move(name), std::move(input.children[i]));
 	}
-	return std::make_unique<FunctionExpression>(input.expression.Function().GetDefinition()->GetQualifiedName(),
-	                                     std::move(arguments));
+	return FunctionExpression::Builtin(input.expression.Function().GetDefinition()->name, std::move(arguments));
 }
 
 } // namespace

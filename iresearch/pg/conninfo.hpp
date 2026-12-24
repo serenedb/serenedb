@@ -150,9 +150,15 @@ struct ConnInfo {
   bool operator==(const ConnInfo&) const = default;
 };
 
+struct ConnInfoValue {
+  std::string name;
+  std::string value;
+};
+
 std::string HomeFile(std::string_view name);
 bool FileExists(const std::string& path);
 
+std::vector<ConnInfoValue> ConnInfoValues(std::string_view conninfo);
 ConnInfo ParseConnInfo(std::string_view conninfo, bool use_defaults);
 
 bool NamesServerFiles(std::string_view conninfo);

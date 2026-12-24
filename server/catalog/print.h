@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <iresearch/common/types.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
+#include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/parser/query_node.hpp>
 #include <string>
 
@@ -44,9 +45,15 @@ class Printer final {
   Printer(const CatalogView& view, Oid home) noexcept
     : _view{view}, _home{home} {}
 
+  const CatalogView& View() const noexcept { return _view; }
+  Oid Home() const noexcept { return _home; }
+
+  duckdb::QualifiedName NameOf(const Object& object, Oid part = 0) const;
   std::string Name(const Object& object) const;
   std::string Signature(const Object& function) const;
+  std::string ArgumentTypes(const Object& function) const;
   std::string Type(const duckdb::LogicalType& type) const;
+  std::string SqlType(const duckdb::LogicalType& type) const;
   std::string Expression(const duckdb::ParsedExpression& expression) const;
   std::string Query(const duckdb::QueryNode& query) const;
 
@@ -56,8 +63,10 @@ class Printer final {
 
   std::string ViewQuery(const Object& view) const;
   std::string ConstraintOf(const Object& object, Oid constraint) const;
+  std::string ConstraintDefinition(const Object& object, Oid constraint) const;
   std::string KeyIndex(const Object& table, const Constraint& key) const;
   std::string IndexElement(const Object& index, size_t position) const;
+  std::string IndexAttribute(const Object& index, size_t position) const;
   std::string Arguments(const Object& function, bool defaults) const;
   std::string Result(const Object& function) const;
 
@@ -65,5 +74,7 @@ class Printer final {
   const CatalogView& _view;
   Oid _home;
 };
+
+std::string ScheduleText(const JobSchedule& schedule);
 
 }  // namespace sdb::catalog

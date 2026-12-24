@@ -391,10 +391,10 @@ struct ArrowGeometry {
 			// Pick out the CRS if present
 			auto crs = val.GetMember("crs");
 			if (crs.IsString()) {
-				duckdb_crs = CoordinateReferenceSystem::TryIdentify(context, crs.GetString());
+				duckdb_crs = CoordinateReferenceSystem::TryIdentify(crs.GetString());
 			} else if (crs.IsObject()) {
 				// Stringify the object
-				duckdb_crs = CoordinateReferenceSystem::TryIdentify(context, crs.ToString(JSONWriteFlags::NONE));
+				duckdb_crs = CoordinateReferenceSystem::TryIdentify(crs.ToString(JSONWriteFlags::NONE));
 			}
 		}
 
@@ -415,22 +415,8 @@ struct ArrowGeometry {
 		throw InvalidInputException("Arrow extension type \"%s\" not supported for geoarrow.wkb", format);
 	}
 
-	static void WriteCRS(JSONStringWriter &writer, const CoordinateReferenceSystem &crs, ClientContext &context) {
-		// Try to convert to preferred formats, in order
-		auto converted = CoordinateReferenceSystem::TryConvert(context, crs, CoordinateReferenceSystemType::PROJJSON);
-		if (!converted) {
-			converted = CoordinateReferenceSystem::TryConvert(context, crs, CoordinateReferenceSystemType::WKT2_2019);
-		}
-		if (!converted) {
-			converted = CoordinateReferenceSystem::TryConvert(context, crs, CoordinateReferenceSystemType::AUTH_CODE);
-		}
-		if (!converted) {
-			converted = CoordinateReferenceSystem::TryConvert(context, crs, CoordinateReferenceSystemType::SRID);
-		}
-		if (!converted) {
-			converted = nullptr;
-		}
-
+	static void WriteCRS(JSONStringWriter &writer, const CoordinateReferenceSystem &crs) {
+		const auto converted = CoordinateReferenceSystem::TryConvert(crs, CoordinateReferenceSystemType::PROJJSON);
 		const auto &crs_def = converted ? converted->GetDefinition() : crs.GetDefinition();
 		const auto &crs_type = converted ? converted->GetType() : crs.GetType();
 
@@ -481,7 +467,7 @@ struct ArrowGeometry {
 		JSONStringWriter writer(JSONWriteFlags::NONE);
 		writer.StartObject();
 		if (GeoType::HasCRS(type)) {
-			WriteCRS(writer, GeoType::GetCRS(type), context);
+			WriteCRS(writer, GeoType::GetCRS(type));
 		}
 		writer.EndObject();
 

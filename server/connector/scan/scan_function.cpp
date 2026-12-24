@@ -759,9 +759,9 @@ void ScanSerialize(duckdb::Serializer& serializer,
                    const duckdb::optional_ptr<duckdb::FunctionData> bind_data,
                    const duckdb::BoundTableFunction&) {
   const auto& bind = bind_data->Cast<ScanBindData>();
-  if (bind.HasPushdowns()) {
+  if (bind.HasPushdowns() || bind.relation.directory) {
     throw duckdb::NotImplementedException(
-      "iresearch_scan serialization of pushed-down search not implemented");
+      "iresearch_scan serialization of this scan not implemented");
   }
   serializer.WriteProperty(100, "oid", bind.relation.scanned);
 }
@@ -771,7 +771,8 @@ std::unique_ptr<duckdb::FunctionData> ScanDeserialize(
   auto& context = deserializer.Get<duckdb::ClientContext&>();
   const auto& view = context.View();
   const auto oid = deserializer.ReadProperty<catalog::Oid>(100, "oid");
-  return BindScan(context, view.VersionOf(oid), view.Get(oid));
+  return BindScan(context,
+                  {.version = &view.VersionOf(oid), .object = view.Find(oid)});
 }
 
 }  // namespace
@@ -850,13 +851,6 @@ duckdb::TableFunction CreateIResearchScanFunction() {
 
 void RegisterIResearchScanFunction(duckdb::BuiltinFunctions& loader) {
   loader.AddFunction(CreateIResearchScanFunction());
-  loader.AddMetric({
-    .name = std::string{kIndexProfileMetric},
-    .metric_type = "map",
-    .description = "Time an inverted index scan spends preparing the index "
-                   "and running its execution plans",
-    .unit = "",
-  });
 }
 
 }  // namespace sdb::connector

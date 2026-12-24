@@ -22,7 +22,6 @@ class Allocator;
 class AsyncTask;
 class BufferPool;
 class TemporaryMemoryManager;
-class AttachedDatabase;
 class BlockManager;
 
 struct BlockLoad {

@@ -91,15 +91,11 @@ struct FunctionStatisticsInput {
 };
 
 struct FunctionBindExpressionInput {
-	FunctionBindExpressionInput(ClientContext &context_p, BoundScalarFunction &bound_function,
-	                            optional_ptr<FunctionData> bind_data_p, std::vector<std::unique_ptr<Expression>> &children_p)
-	    : context(context_p), bound_function(bound_function), bind_data(bind_data_p), children(children_p) {
-	}
-
 	ClientContext &context;
 	BoundScalarFunction &bound_function;
 	optional_ptr<FunctionData> bind_data;
 	std::vector<std::unique_ptr<Expression>> &children;
+	optional_ptr<Binder> binder;
 };
 
 struct FunctionUnbindInput {
@@ -649,6 +645,7 @@ public:
 		}
 		return *binder;
 	}
+	LogicalType GetNamedType(std::string_view name);
 	DUCKDB_API const sdb::catalog::RoleAccess &Role() const;
 
 private:

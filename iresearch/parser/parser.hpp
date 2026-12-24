@@ -20,7 +20,6 @@
 namespace duckdb {
 
 class ClientContext;
-struct CompiledGrammar;
 struct MatcherToken;
 class TokenIterator;
 class GroupByNode;
@@ -39,7 +38,6 @@ enum class QueryCompleteness : uint8_t { Complete, Incomplete, Unterminated };
 //! plan and executed.
 class Parser {
 public:
-	//! Snapshot the connection's parser settings, extensions and cached grammar.
 	explicit Parser(ClientContext &context);
 	//! Preserve identifier spelling when reparsing generated SQL.
 	explicit Parser(ClientContext &context, IdentifierCaseMode identifier_case_mode);
@@ -87,7 +85,6 @@ public:
 	DUCKDB_API std::unique_ptr<QueryNode> ParseSelectNode(std::string_view query);
 	//! Parses a list as found in an ORDER BY expression (i.e. including optional ASCENDING/DESCENDING modifiers)
 	std::vector<OrderByNode> ParseOrderList(std::string_view select_list);
-	//! Parses one type and gives it unbound
 	LogicalType ParseType(std::string_view type);
 
 	static std::string_view StripUnicodeSpaces(std::string_view query_str, std::vector<char> &new_query);
@@ -98,8 +95,6 @@ public:
 
 private:
 	static constexpr idx_t SHALLOW_STATEMENT_HEIGHT = 64;
-
-	const CompiledGrammar &GetGrammar() const;
 
 	ParserOptions options;
 	ParseResultAllocator parse_results;

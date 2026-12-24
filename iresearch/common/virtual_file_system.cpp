@@ -7,6 +7,7 @@
 #include "iresearch/common/pipe_file_system.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parquet/zstd_file_system.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include <absl/synchronization/mutex.h>
@@ -25,6 +26,7 @@ VirtualFileSystem::VirtualFileSystem(std::unique_ptr<FileSystem> &&inner) {
 	default_file_system.file_system = inner.get();
 	default_file_system.owner = std::move(inner);
 	VirtualFileSystem::RegisterCompressionFilesystem(std::make_unique<GZipFileSystem>());
+	VirtualFileSystem::RegisterCompressionFilesystem(std::make_unique<ZStdFileSystem>());
 }
 
 VirtualFileSystem::~VirtualFileSystem() {

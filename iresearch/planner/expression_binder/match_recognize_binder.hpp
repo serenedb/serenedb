@@ -123,10 +123,9 @@ public:
 
 protected:
 	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) override;
-	BindResult BindAggregate(FunctionExpression &expr, AggregateFunctionCatalogEntry &function, idx_t depth) override;
+	BindResult BindAggregate(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth) override;
 	std::string UnsupportedAggregateMessage() override;
 
-public:
 private:
 	//! PREV()/NEXT() walk the ordered partition rather than the match, so they are ordinary windows
 	BindResult BindNeighbour(FunctionExpression &function, const std::string &function_name,
@@ -165,7 +164,7 @@ public:
 
 protected:
 	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) override;
-	BindResult BindAggregate(FunctionExpression &expr, AggregateFunctionCatalogEntry &function, idx_t depth) override;
+	BindResult BindAggregate(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth) override;
 
 private:
 	//! An aggregate in MEASURES aggregates the rows of the match, which is a window over them

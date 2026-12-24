@@ -121,9 +121,7 @@ class Log {
   };
 
   struct Replayed {
-    bool snapshot = false;
     bool clean = false;
-    Identity identity;
     uint64_t oids = 0;
   };
 
@@ -151,6 +149,12 @@ class Log {
                    const std::string& to);
   static void Discard(duckdb::FileSystem& fs, const std::string& dir,
                       const std::string& snapshot);
+  static void Create(duckdb::FileSystem& fs, const std::string& dir,
+                     const std::string& snapshot, const Identity& identity,
+                     uint64_t oids, std::span<const RecordBuffer> records);
+  static void Restore(duckdb::FileSystem& fs, const std::string& pin,
+                      const std::string& dir, const std::string& snapshot,
+                      const Identity& identity);
 
   Log(duckdb::FileSystem& fs, std::string dir, std::string snapshot);
 

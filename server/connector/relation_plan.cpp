@@ -100,6 +100,7 @@ uint32_t PositionOf(const catalog::TableDefinition& table, catalog::Oid oid) {
 std::vector<RelationColumn> TableColumns(
   std::span<const catalog::Column> columns,
   std::span<const catalog::Constraint> constraints) {
+  const NotNullColumns required{constraints};
   std::vector<RelationColumn> result;
   result.reserve(columns.size());
   uint32_t in_row = 0;
@@ -112,7 +113,7 @@ std::vector<RelationColumn> TableColumns(
       .storage = column.storage,
       .in_row = stored ? in_row++ : RelationColumn::kNotInRow,
       .generated = column.IsGenerated(),
-      .not_null = IsNotNull(constraints, column.oid),
+      .not_null = required.Has(column.oid),
     });
   }
   return result;
@@ -247,6 +248,11 @@ bool PatchesColumns(duckdb::ClientContext& context, const LocalRelation& local,
                      })) {
     return false;
   }
+  std::vector<catalog::Oid> sorted_by;
+  for (const auto& key : table.sort) {
+    absl::c_move(catalog::UsesOf(*key.expression),
+                 std::back_inserter(sorted_by));
+  }
   const auto row = RowOf(table);
   const auto layout = StoreOf(local).CurrentLayout();
   const auto patched =
@@ -255,10 +261,7 @@ bool PatchesColumns(duckdb::ClientContext& context, const LocalRelation& local,
       return irs::ColumnPatch::Patchable(column.type) &&
              !column.type.ContainsDomain() &&
              !layout->ReadsColumn(column.storage) &&
-             absl::c_none_of(table.sort, [&](const catalog::SortKey& key) {
-               return absl::c_linear_search(catalog::UsesOf(*key.expression),
-                                            column.oid);
-             });
+             !absl::c_linear_search(sorted_by, column.oid);
     });
   if (patched && context.uses) {
     context.uses->NoteWrittenInPlace(*local.object, columns);
@@ -367,16 +370,6 @@ std::vector<std::unique_ptr<duckdb::Expression>> RowIdReferences(
   return result;
 }
 
-std::vector<std::unique_ptr<duckdb::Expression>> CopyOf(
-  std::span<const std::unique_ptr<duckdb::Expression>> expressions) {
-  std::vector<std::unique_ptr<duckdb::Expression>> result;
-  result.reserve(expressions.size());
-  for (const auto& expression : expressions) {
-    result.push_back(expression->Copy());
-  }
-  return result;
-}
-
 std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
   duckdb::ClientContext& context, duckdb::PhysicalPlanGenerator& planner,
   duckdb::LogicalMergeInto& merge, duckdb::PhysicalOperator& input,
@@ -419,7 +412,6 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
       update.return_chunk = merge.return_chunk;
       update.update_is_del_and_insert = action.update_is_del_and_insert;
       update.update_column_count = action.update_column_count;
-      update.bound_defaults = CopyOf(merge.bound_defaults);
       plan(update, source);
       break;
     }
@@ -450,7 +442,6 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
       auto& source = PlanMergeActionSource(planner, input, condition, *result);
       duckdb::LogicalInsert insert{merge.relation, duckdb::TableIndex{0}};
       insert.return_chunk = merge.return_chunk;
-      insert.bound_defaults = CopyOf(merge.bound_defaults);
       plan(insert, source);
       if (std::holds_alternative<LocalRelation>(merge.relation)) {
         result->op->Cast<SereneDBSearchInsert>().MarkMergeInsert(
@@ -471,15 +462,26 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
 }  // namespace
 
 std::string_view NameOf(const catalog::Relation& relation) noexcept {
-  return std::visit(absl::Overload{
-                      [](const RemoteRelation& remote) -> std::string_view {
-                        return remote.object->path.back();
-                      },
-                      [](const auto& ours) -> std::string_view {
-                        return ours.object->header.name;
-                      },
-                    },
-                    relation);
+  return std::visit(
+    absl::Overload{
+      [](const LocalRelation& local) -> std::string_view {
+        if (local.part == 0) {
+          return local.object->header.name;
+        }
+        const auto& constraints =
+          local.object->As<catalog::TableDefinition>().constraints;
+        return absl::c_find_if(constraints, [&](const auto& constraint) {
+                 return constraint.index == local.part;
+               })->name;
+      },
+      [](const RemoteRelation& remote) -> std::string_view {
+        return remote.object->path.back();
+      },
+      [](const SystemRelation& system) -> std::string_view {
+        return system.object->header.name;
+      },
+    },
+    relation);
 }
 
 std::vector<RelationColumn> ColumnsOf(duckdb::ClientContext& context,
@@ -510,29 +512,25 @@ std::vector<RelationColumn> ColumnsOf(duckdb::ClientContext& context,
 RelationScan ScanOf(duckdb::ClientContext& context,
                     const catalog::Relation& relation,
                     const duckdb::BoundAtClause* at) {
-  const auto refuse_at = [&] {
-    if (at) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("time travel queries on \"", NameOf(relation),
-                              "\" are not supported"));
-    }
-  };
+  SDB_ASSERT(!at || std::holds_alternative<RemoteRelation>(relation));
   return std::visit(
     absl::Overload{
       [&](const LocalRelation& local) {
-        refuse_at();
+        if (local.part != 0) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+            ERR_MSG("cannot open relation \"", NameOf(relation), "\""),
+            ERR_DETAIL("This operation is not supported for indexes."));
+        }
         return RelationScan{
           .function = CreateIResearchScanFunction(),
-          .bind_data = BindScan(context, *local.version, *local.object),
+          .bind_data = BindScan(context, local),
         };
       },
       [&](const RemoteRelation& remote) {
         return catalog::ScanRemote(context, remote, at);
       },
-      [&](const SystemRelation& system) {
-        refuse_at();
-        return pg::ScanOf(system);
-      },
+      [&](const SystemRelation& system) { return pg::ScanOf(context, system); },
     },
     relation);
 }
@@ -735,7 +733,7 @@ std::unique_ptr<duckdb::RowIdSet> MatchedRowsOf(
   const auto& object = context.View().Get(table);
   auto& writes = context.Transaction().Writes();
   auto store = std::static_pointer_cast<search::Store>(object.running);
-  writes.RegisterWriter(store, object);
+  writes.RegisterWriter(store, object, false);
   return std::make_unique<RowPositionSet>(
     writes.PinnedVersion(context, *store).Segments());
 }

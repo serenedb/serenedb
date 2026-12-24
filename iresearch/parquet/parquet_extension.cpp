@@ -1,12 +1,9 @@
-#include "iresearch/duckdb.hpp"
-
 #include <stdint.h>
 #include <string>
 #include <vector>
 #include <memory>
 #include <utility>
 
-#include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parquet/parquet_geometry.hpp"
 #include "iresearch/parquet/parquet_crypto.hpp"
 #include "iresearch/parquet/parquet_metadata.hpp"
@@ -18,13 +15,6 @@
 #include "iresearch/parquet/reader/variant_column_reader.hpp"
 
 #include <cstdlib>
-#include <fstream>
-#include <iostream>
-#include <numeric>
-#include <string>
-#include <vector>
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -40,8 +30,6 @@
 #include "iresearch/function/pragma_function.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/parquet/parquet_multi_file_info.hpp"
@@ -67,11 +55,8 @@
 #include "iresearch/execution/execution_context.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/function_set.hpp"
-#include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/parser/parsed_data/copy_info.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
-#include "iresearch/parser/tableref.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/storage/storage_info.hpp"
@@ -223,8 +208,7 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 				const auto &struct_children = StructValue::GetChildren(shredding_types_value);
 				D_ASSERT(StructType::GetChildTypes(struct_type).size() == struct_children.size());
 				for (idx_t i = 0; i < struct_children.size(); i++) {
-					const auto &col_name =
-					    absl::AsciiStrToLower(StructType::GetChildName(struct_type, i).GetIdentifierName());
+					const auto &col_name = StructType::GetChildName(struct_type, i);
 					auto it = variant_names.find(col_name);
 					if (it == variant_names.end()) {
 						const auto first_named = absl::c_find_if(
@@ -240,9 +224,8 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 						    "column is a partition column. Available names of VARIANT columns: [%s]",
 						    col_name, absl::StrJoin(first_named, variant_names.end(), ", ", IdentifierNameFormatter()));
 					}
-					const auto &child_value = struct_children[i];
-					bind_data->shredding_types.AddChild(Identifier(col_name),
-					                                    ShreddingType::GetShreddingTypes(child_value, context));
+					bind_data->shredding_types.AddChild(col_name,
+					                                    ShreddingType::GetShreddingTypes(struct_children[i], context));
 				}
 			}
 		} else if (option_name == "kv_metadata") {
@@ -582,27 +565,6 @@ static optional_idx ParquetWriteDesiredBatchSize(ClientContext &context, Functio
 }
 
 //===--------------------------------------------------------------------===//
-// Scan Replacement
-//===--------------------------------------------------------------------===//
-std::unique_ptr<TableRef> ParquetScanReplacement(ClientContext &context, ReplacementScanInput &input) {
-	auto table_name = ReplacementScan::GetFullPath(input);
-	if (!ReplacementScan::CanReplace(table_name, {"parquet"})) {
-		return nullptr;
-	}
-	auto table_function = std::make_unique<TableFunctionRef>();
-	std::vector<std::unique_ptr<ParsedExpression>> children;
-	children.push_back(ConstantExpression::String(table_name));
-	table_function->function = std::make_unique<FunctionExpression>("parquet_scan", std::move(children));
-
-	if (!FileSystem::HasGlob(table_name)) {
-		auto &fs = FileSystem::GetFileSystem(context);
-		table_function->alias = Identifier(fs.ExtractBaseName(table_name));
-	}
-
-	return std::move(table_function);
-}
-
-//===--------------------------------------------------------------------===//
 // Select
 //===--------------------------------------------------------------------===//
 // Helper predicates for ParquetWriteSelect
@@ -617,20 +579,20 @@ static bool IsTypeLossy(const LogicalType &type) {
 	return type.id() == LogicalTypeId::HUGEINT || type.id() == LogicalTypeId::UHUGEINT;
 }
 
-static bool IsLossyAliasedType(const LogicalType &type) {
-	return type.HasAlias() && TypeVisitor::Contains(type, IsTypeLossy);
+static bool IsLossyNamedType(const LogicalType &type) {
+	return type.IsNamed() && TypeVisitor::Contains(type, IsTypeLossy);
 }
 
-static LogicalType ReplaceLossyAliasedTypes(const LogicalType &type) {
-	if (IsLossyAliasedType(type)) {
+static LogicalType ReplaceLossyNamedTypes(const LogicalType &type) {
+	if (IsLossyNamedType(type)) {
 		return LogicalType::VARCHAR;
 	}
-	if (!type.HasParameters() || !TypeVisitor::Contains(type, IsLossyAliasedType)) {
+	if (!type.HasParameters() || !TypeVisitor::Contains(type, IsLossyNamedType)) {
 		return type;
 	}
 	auto replace_children = [](child_list_t<LogicalType> children) {
 		for (auto &child : children) {
-			child.second = ReplaceLossyAliasedTypes(child.second);
+			child.second = ReplaceLossyNamedTypes(child.second);
 		}
 		return children;
 	};
@@ -642,28 +604,15 @@ static LogicalType ReplaceLossyAliasedTypes(const LogicalType &type) {
 	case LogicalTypeId::UNION:
 		return LogicalType::UNION(replace_children(UnionType::CopyMemberTypes(type)));
 	case LogicalTypeId::LIST:
-		return LogicalType::LIST(ReplaceLossyAliasedTypes(ListType::GetChildType(type)));
+		return LogicalType::LIST(ReplaceLossyNamedTypes(ListType::GetChildType(type)));
 	case LogicalTypeId::ARRAY:
-		return LogicalType::ARRAY(ReplaceLossyAliasedTypes(ArrayType::GetChildType(type)), ArrayType::GetSize(type));
+		return LogicalType::ARRAY(ReplaceLossyNamedTypes(ArrayType::GetChildType(type)), ArrayType::GetSize(type));
 	case LogicalTypeId::MAP:
-		return LogicalType::MAP(ReplaceLossyAliasedTypes(MapType::KeyType(type)),
-		                        ReplaceLossyAliasedTypes(MapType::ValueType(type)));
+		return LogicalType::MAP(ReplaceLossyNamedTypes(MapType::KeyType(type)),
+		                        ReplaceLossyNamedTypes(MapType::ValueType(type)));
 	default:
 		return type;
 	}
-}
-
-static bool IsExtensionGeometryType(const LogicalType &type, ClientContext &context) {
-	if (type.id() != LogicalTypeId::BLOB) {
-		return false;
-	}
-	if (!type.HasAlias()) {
-		return false;
-	}
-	if (type.GetAlias() != "GEOMETRY") {
-		return false;
-	}
-	return GeoParquetFileMetadata::IsGeoParquetConversionEnabled(context);
 }
 
 static std::vector<std::unique_ptr<Expression>> ParquetWriteSelect(CopyToSelectInput &input) {
@@ -677,18 +626,9 @@ static std::vector<std::unique_ptr<Expression>> ParquetWriteSelect(CopyToSelectI
 		const auto &type = expr->GetReturnType();
 		const auto &name = expr->GetAlias();
 
-		// Spatial types need to be encoded into WKB when writing GeoParquet.
-		// But dont perform this conversion if this is a EXPORT DATABASE statement
-		if (input.copy_to_type == CopyToType::COPY_TO_FILE && IsExtensionGeometryType(type, context)) {
-			// Cast the column to GEOMETRY
+		if (TypeVisitor::Contains(type, IsLossyNamedType)) {
 			auto cast_expr =
-			    BoundCastExpression::AddCastToType(context, std::move(expr), LogicalType::GEOMETRY(), false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		} else if (TypeVisitor::Contains(type, IsLossyAliasedType)) {
-			auto cast_expr =
-			    BoundCastExpression::AddCastToType(context, std::move(expr), ReplaceLossyAliasedTypes(type), false);
+			    BoundCastExpression::AddCastToType(context, std::move(expr), ReplaceLossyNamedTypes(type), false);
 			cast_expr->SetAlias(name);
 			result.push_back(std::move(cast_expr));
 			any_change = true;
@@ -738,17 +678,13 @@ static std::unique_ptr<FunctionData> ParquetCopyFromBind(ClientContext &context,
                                                     std::vector<LogicalType> &expected_types) {
 	auto info = input.info.Copy();
 	TakeBlockCompressionOptions(info->options, PARQUET_BLOCK_CODECS, "Parquet");
-	CopyFromFunctionBindInput read_input(*info, input.tf, input.table);
+	CopyFromFunctionBindInput read_input {*info, input.tf, input.relation, input.binder};
 	return TableFunctionMultiFileWrapper::MultiFileBindCopyWith(context, read_input, expected_names, expected_types,
 	                                                            ParquetScanFunction::GetSingleFileFunction(),
 	                                                            ParquetScanFunction::GetMultiFileSettings());
 }
 
 void RegisterParquet(BuiltinFunctions &loader) {
-	auto &db_instance = loader.GetDatabaseInstance();
-	auto &fs = db_instance.GetFileSystem();
-	fs.RegisterCompressionFilesystem(std::make_unique<ZStdFileSystem>());
-
 	auto scan_fun = MultiFileReader::CreateFunctionSet(ParquetScanFunction::GetMultiFileFunction("read_parquet"));
 	scan_fun.SetName("read_parquet");
 	loader.AddFunction(scan_fun);

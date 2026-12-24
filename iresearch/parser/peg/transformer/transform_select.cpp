@@ -29,10 +29,13 @@
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
+#include "iresearch/parser/tableref/file_ref.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
 #include "iresearch/parser/query_node/update_query_node.hpp"
 #include "iresearch/parser/query_node/delete_query_node.hpp"
 #include "iresearch/parser/query_node/copy_query_node.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/match.h>
 #include "iresearch/utils/down_cast.hpp"
@@ -59,13 +62,10 @@ PEGTransformerFactory::TransformSelectStatement(PEGTransformer &transformer,
 	if (!transformer.select_into_target) {
 		return std::move(select_statement_internal);
 	}
-	auto into_target = std::move(transformer.select_into_target);
-	auto info = std::make_unique<CreateTableInfo>(into_target->GetQualifiedName());
-	info->on_conflict = OnCreateConflict::ERROR_ON_CONFLICT;
-	info->query = std::move(select_statement_internal);
-	auto create_statement = std::make_unique<CreateStatement>();
-	create_statement->info = std::move(info);
-	return std::move(create_statement);
+	auto info = std::make_unique<CreateTableInfo>();
+	info->name = std::exchange(transformer.select_into_target, nullptr)->GetQualifiedName();
+	info->query = std::move(select_statement_internal->node);
+	return std::make_unique<CreateStatement>(std::move(info));
 }
 
 static void PushSelectStatementInternalRemainder(PEGTransformer &transformer, GeneratedTransformProcess &process) {
@@ -330,13 +330,13 @@ PEGTransformerFactory::FinalizeSimpleSelectTrampoline(PEGTransformer &transforme
 }
 
 FunctionArgument PEGTransformerFactory::TransformNamedFunctionArgument(PEGTransformer &transformer,
-                                                                       MacroParameter named_parameter) {
-	named_parameter.expression->SetAlias(named_parameter.name);
+                                                                       ParameterClause named_parameter) {
+	named_parameter.value->SetAlias(named_parameter.name);
 	// Distinguish "user wrote name := value" from "alias set for display"
 	// so the macro binder doesn't misclassify args whose alias is an
 	// auto-derived output label (e.g. ARRAY(subquery) sets alias="array").
-	named_parameter.expression->SetNamedParameter();
-	return FunctionArgument(named_parameter.name, std::move(named_parameter.expression));
+	named_parameter.value->SetNamedParameter();
+	return FunctionArgument(named_parameter.name, std::move(named_parameter.value));
 }
 
 FunctionArgument PEGTransformerFactory::TransformPositionalFunctionArgument(PEGTransformer &transformer,
@@ -344,24 +344,16 @@ FunctionArgument PEGTransformerFactory::TransformPositionalFunctionArgument(PEGT
 	return FunctionArgument(std::move(expression));
 }
 
-MacroParameter PEGTransformerFactory::TransformNamedParameter(PEGTransformer &transformer,
-                                                              const Identifier &named_parameter_name,
-                                                              const std::optional<LogicalType> &type,
-                                                              std::unique_ptr<ParsedExpression> expression) {
-	MacroParameter parameter;
-	parameter.expression = std::move(expression);
-	parameter.name = named_parameter_name;
-	parameter.is_default = true;
-	if (type) {
-		parameter.type = *type;
-	}
-	return parameter;
+ParameterClause PEGTransformerFactory::TransformNamedParameter(PEGTransformer &transformer,
+                                                               const Identifier &named_parameter_name,
+                                                               const std::optional<LogicalType> &type,
+                                                               std::unique_ptr<ParsedExpression> expression) {
+	return {.name = named_parameter_name, .type = type, .value = std::move(expression)};
 }
 
 std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformUnqualifiedBaseTableName(PEGTransformer &transformer,
                                                                                   const Identifier &table_name) {
-	const auto description = TableDescription(QualifiedName(table_name));
-	return std::make_unique<BaseTableRef>(description);
+	return std::make_unique<BaseTableRef>(QualifiedName {table_name});
 }
 
 Identifier PEGTransformerFactory::TransformSchemaQualification(PEGTransformer &transformer,
@@ -382,19 +374,13 @@ Identifier PEGTransformerFactory::TransformCatalogQualification(PEGTransformer &
 QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaIdentifier(
     PEGTransformer &transformer, const Identifier &catalog_qualification,
     const std::vector<Identifier> &reserved_schema_qualification, const Identifier &reserved_identifier_or_string_literal) {
-	std::vector<Identifier> qualification;
-	qualification.push_back(catalog_qualification);
-	for (auto &schema : reserved_schema_qualification) {
-		qualification.push_back(schema);
-	}
-	return QualifiedName(std::move(qualification), reserved_identifier_or_string_literal);
+	return JoinParts(catalog_qualification, reserved_schema_qualification, reserved_identifier_or_string_literal);
 }
 
 QualifiedName PEGTransformerFactory::TransformSchemaReservedIdentifierOrStringLiteral(
     PEGTransformer &transformer, const Identifier &schema_qualification,
     const Identifier &reserved_identifier_or_string_literal) {
-	QualifiedName result({schema_qualification}, reserved_identifier_or_string_literal);
-	return result;
+	return QualifiedName::FromParts({schema_qualification, reserved_identifier_or_string_literal});
 }
 
 void PEGTransformerFactory::InitializeTableRefTrampoline(PEGTransformer &transformer,
@@ -685,6 +671,16 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestBaseTableRef(
 		base_table_name->sample = std::move(*sample_clause);
 	}
 	return std::move(base_table_name);
+}
+
+std::unique_ptr<TableRef>
+PEGTransformerFactory::TransformNearestFileRef(PEGTransformer &transformer, std::string path,
+                                               std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
+	auto result = std::make_unique<FileRef>(std::move(path));
+	if (sample_clause) {
+		result->sample = std::move(*sample_clause);
+	}
+	return result;
 }
 
 std::unique_ptr<TableRef>
@@ -1441,6 +1437,29 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTableRef(PEGTransf
 	return std::move(base_table_name);
 }
 
+std::unique_ptr<TableRef>
+PEGTransformerFactory::TransformFileTableRef(PEGTransformer &transformer,
+                                             const std::optional<Identifier> &table_alias_colon, std::string path,
+                                             const std::optional<TableAlias> &table_alias,
+                                             std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
+	auto result = std::make_unique<FileRef>(std::move(path));
+	if (table_alias_colon && table_alias) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Table reference ", result->ToString(), " cannot have two aliases"));
+	}
+	if (table_alias_colon) {
+		result->alias = *table_alias_colon;
+	}
+	if (table_alias) {
+		result->alias = table_alias->name;
+		result->column_name_alias = table_alias->column_name_alias;
+	}
+	if (sample_clause) {
+		result->sample = std::move(*sample_clause);
+	}
+	return result;
+}
+
 Identifier PEGTransformerFactory::TransformTableAliasColon(PEGTransformer &transformer,
                                                            const Identifier &col_id_or_string) {
 	return col_id_or_string;
@@ -1548,35 +1567,26 @@ PEGTransformerFactory::TransformUnpivotTargetList(PEGTransformer &transformer,
 std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformSchemaReservedTable(PEGTransformer &transformer,
                                                                              const Identifier &schema_qualification,
                                                                              const Identifier &reserved_table_name) {
-	const auto description = TableDescription(QualifiedName({schema_qualification}, reserved_table_name));
-	return std::make_unique<BaseTableRef>(description);
+	return std::make_unique<BaseTableRef>(QualifiedName::FromParts({schema_qualification, reserved_table_name}));
 }
 
 std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformCatalogReservedSchemaTable(
     PEGTransformer &transformer, const Identifier &catalog_qualification,
     const std::vector<Identifier> &reserved_schema_qualification, const Identifier &reserved_table_name) {
-	std::vector<Identifier> qualification;
-	qualification.push_back(catalog_qualification);
-	for (auto &schema : reserved_schema_qualification) {
-		qualification.push_back(schema);
-	}
-	const auto description = TableDescription(QualifiedName(std::move(qualification), reserved_table_name));
-	return std::make_unique<BaseTableRef>(description);
+	return std::make_unique<BaseTableRef>(
+	    JoinParts(catalog_qualification, reserved_schema_qualification, reserved_table_name));
 }
 
 QualifiedName PEGTransformerFactory::TransformQualifiedTableFunction(
     PEGTransformer &transformer, const std::optional<Identifier> &catalog_qualification,
     const std::optional<std::vector<Identifier>> &schema_qualification, const Identifier &table_function_name) {
-	std::vector<Identifier> qualification;
-	if (catalog_qualification) {
-		qualification.push_back(*catalog_qualification);
+	if (!catalog_qualification && !schema_qualification) {
+		return BuiltinName(transformer, sdb::catalog::NameSet::Functions, table_function_name);
 	}
-	if (schema_qualification) {
-		for (auto &schema : *schema_qualification) {
-			qualification.push_back(schema);
-		}
-	}
-	return QualifiedName(std::move(qualification), table_function_name);
+	return JoinParts(catalog_qualification,
+	                 schema_qualification ? std::span<const Identifier> {*schema_qualification}
+	                                      : std::span<const Identifier> {},
+	                 table_function_name);
 }
 
 std::vector<FunctionArgument>
@@ -1592,7 +1602,7 @@ TableAlias PEGTransformerFactory::TransformTableAliasAs(PEGTransformer &transfor
                                                         const QualifiedName &identifier_or_string_literal,
                                                         const std::optional<std::vector<std::string>> &column_aliases) {
 	TableAlias result;
-	result.name = identifier_or_string_literal.Name();
+	result.name = identifier_or_string_literal.name;
 	if (column_aliases) {
 		result.column_name_alias = StringsToIdentifiers(*column_aliases);
 	}

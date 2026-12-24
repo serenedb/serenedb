@@ -70,23 +70,7 @@ std::string TypeWithCollation(const LogicalType& type, bool serial) {
   return sql;
 }
 
-std::string With(const sdb::catalog::Options& options) {
-  if (options.empty()) {
-    return {};
-  }
-  return absl::StrCat(
-    " WITH (",
-    absl::StrJoin(options, ", ",
-                  [](std::string* out, const auto& option) {
-                    absl::StrAppend(out, SQLIdentifier::ToString(option.first));
-                    if (!option.second.IsNull()) {
-                      absl::StrAppend(out, " = ", option.second.ToSQLString());
-                    }
-                  }),
-    ")");
-}
-
-std::string With(const ParsedOptions& options) {
+std::string With(const auto& options) {
   return options.empty() ? std::string{}
                          : absl::StrCat(" WITH (", ToString(options), ")");
 }
@@ -116,6 +100,16 @@ std::string ToString(const ParsedOptions& options) {
       absl::StrAppend(out, SQLString::ToString(option.first));
       if (option.second) {
         absl::StrAppend(out, " = ", option.second->ToString());
+      }
+    });
+}
+
+std::string ToString(const sdb::catalog::Options& options) {
+  return absl::StrJoin(
+    options, ", ", [](std::string* out, const auto& option) {
+      absl::StrAppend(out, SQLIdentifier::ToString(option.first));
+      if (!option.second.IsNull()) {
+        absl::StrAppend(out, " = ", option.second.ToSQLString());
       }
     });
 }
@@ -151,8 +145,10 @@ std::string ParsedColumn::ToString() const {
   return sql;
 }
 
-std::string ParsedConstraint::ToString() const {
+std::string ParsedConstraint::ToString(bool of_column) const {
   using Type = sdb::catalog::Constraint::Type;
+  const auto of = of_column ? std::string{}
+                            : absl::StrCat(" (", Names(columns), ")");
   const auto body = [&] -> std::string {
     switch (type) {
       case Type::NotNull:
@@ -160,16 +156,15 @@ std::string ParsedConstraint::ToString() const {
       case Type::Check:
         return absl::StrCat("CHECK (", check->ToString(), ")");
       case Type::Unique:
-        return absl::StrCat("UNIQUE (", Names(columns), ")",
-                            deferred ? " DEFERRED" : "");
+        return absl::StrCat("UNIQUE", of, deferred ? " DEFERRED" : "");
       case Type::Primary:
-        return absl::StrCat("PRIMARY KEY (", Names(columns), ")",
-                            deferred ? " DEFERRED" : "");
+        return absl::StrCat("PRIMARY KEY", of, deferred ? " DEFERRED" : "");
       case Type::Foreign:
         return absl::StrCat(
-          "FOREIGN KEY (", Names(columns), ") REFERENCES ",
-          referenced_table.ToString(), referenced_columns.empty() ? "" : " (",
-          Names(referenced_columns), referenced_columns.empty() ? "" : ")");
+          of_column ? "" : "FOREIGN KEY", of, of_column ? "" : " ",
+          "REFERENCES ", referenced_table.ToString(),
+          referenced_columns.empty() ? "" : " (", Names(referenced_columns),
+          referenced_columns.empty() ? "" : ")");
     }
   }();
   return absl::StrCat(name.empty() ? "" : "CONSTRAINT ",
@@ -249,15 +244,7 @@ std::string ParsedIndexKey::ToString() const {
     absl::StrAppend(&sql, " ", opclass->ToString());
   }
   if (options) {
-    absl::StrAppend(
-      &sql, " (",
-      absl::StrJoin(*options, ", ",
-                    [](std::string* out, const auto& option) {
-                      absl::StrAppend(
-                        out, SQLIdentifier::ToString(option.first), " = ",
-                        option.second.ToSQLString());
-                    }),
-      ")");
+    absl::StrAppend(&sql, " (", duckdb::ToString(*options), ")");
   }
   absl::StrAppend(&sql,
                   order == OrderType::ASCENDING    ? " ASC"
@@ -476,24 +463,11 @@ std::string CreateSecretInfo::ToString() const {
                       absl::StrJoin(elements, ", "), ");");
 }
 
-std::string SubscriptionOptionsToString(const sdb::catalog::Options& options) {
-  return absl::StrCat(
-    "(",
-    absl::StrJoin(options, ", ",
-                  [](std::string* out, const auto& option) {
-                    absl::StrAppend(out, option.first, " = ",
-                                    option.second.ToSQLString());
-                  }),
-    ")");
-}
-
 std::string CreateSubscriptionInfo::ToString() const {
   return absl::StrCat(
     Head("SUBSCRIPTION"), " CONNECTION ", SQLString::ToString(connection),
     " PUBLICATION ",
-    absl::StrJoin(publications, ", ", SQLIdentifierFormatter{}),
-    options.empty() ? "" : " WITH ",
-    options.empty() ? std::string{} : SubscriptionOptionsToString(options),
+    absl::StrJoin(publications, ", ", SQLIdentifierFormatter{}), With(options),
     ";");
 }
 

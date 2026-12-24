@@ -21,6 +21,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,7 +37,23 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parser/parsed_data/create_database_info.hpp"
+#include "iresearch/parser/parsed_data/create_dictionary_info.hpp"
+#include "iresearch/parser/parsed_data/create_function_info.hpp"
+#include "iresearch/parser/parsed_data/create_index_info.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
+#include "iresearch/parser/parsed_data/create_job_info.hpp"
+#include "iresearch/parser/parsed_data/create_role_info.hpp"
+#include "iresearch/parser/parsed_data/create_schema_info.hpp"
+#include "iresearch/parser/parsed_data/create_secret_info.hpp"
+#include "iresearch/parser/parsed_data/create_sequence_info.hpp"
+#include "iresearch/parser/parsed_data/create_server_info.hpp"
+#include "iresearch/parser/parsed_data/create_subscription_info.hpp"
+#include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/parser/parsed_data/create_tablespace_info.hpp"
+#include "iresearch/parser/parsed_data/create_trigger_info.hpp"
+#include "iresearch/parser/parsed_data/create_type_info.hpp"
+#include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/parser/parsed_data/object_name.hpp"
 #include "iresearch/parser/role_spec.hpp"
 #include "iresearch/parser/sql_statement.hpp"
@@ -44,8 +61,27 @@
 #include "iresearch/planner/bound_statement.hpp"
 #include "iresearch/planner/operator/logical_command.hpp"
 #include "iresearch/planner/stored_definition.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
+
+BoundStatement BindCreateDatabase(Binder& binder, CreateDatabaseInfo& info);
+BoundStatement BindCreateDictionary(Binder& binder, CreateDictionaryInfo& info);
+BoundStatement BindCreateFunction(Binder& binder, CreateFunctionInfo& info);
+BoundStatement BindCreateIndex(Binder& binder, CreateIndexInfo& info);
+BoundStatement BindCreateJob(Binder& binder, CreateJobInfo& info);
+BoundStatement BindCreateRole(Binder& binder, CreateRoleInfo& info);
+BoundStatement BindCreateSchema(Binder& binder, CreateSchemaInfo& info);
+BoundStatement BindCreateSecret(Binder& binder, CreateSecretInfo& info);
+BoundStatement BindCreateSequence(Binder& binder, CreateSequenceInfo& info);
+BoundStatement BindCreateServer(Binder& binder, CreateServerInfo& info);
+BoundStatement BindCreateSubscription(Binder& binder,
+                                      CreateSubscriptionInfo& info);
+BoundStatement BindCreateTable(Binder& binder, CreateTableInfo& info);
+BoundStatement BindCreateTablespace(Binder& binder, CreateTablespaceInfo& info);
+BoundStatement BindCreateTrigger(Binder& binder, CreateTriggerInfo& info);
+BoundStatement BindCreateType(Binder& binder, CreateTypeInfo& info);
+BoundStatement BindCreateView(Binder& binder, CreateViewInfo& info);
 
 BoundStatement BindCommand(Binder& binder,
                            std::unique_ptr<const Command> command,
@@ -74,18 +110,25 @@ BoundStatement BindRun(Binder& binder, std::string_view name, F run) {
 
 template<typename F>
 BoundStatement BindChange(Binder& binder, std::string_view name, F make) {
-  return BindRun(binder, name, [make = std::move(make)](ClientContext& context) {
-    sdb::catalog::Change change{context};
-    make(change);
-    std::move(change).Apply();
-  });
+  return BindRun(binder, name,
+                 [make = std::move(make),
+                  scope = binder.GetRunScope()](ClientContext& context) {
+                   sdb::catalog::Change change{context, scope.get()};
+                   make(change);
+                   std::move(change).Apply();
+                 });
 }
+
+std::shared_ptr<Binder> BinderToRun(ClientContext& context,
+                                    const sdb::catalog::RunScope* scope);
 
 BoundStatement BindNotice(Binder& binder, std::string_view name,
                           std::string message);
 BoundStatement BindCreate(Binder& binder, std::string_view name,
-                          sdb::catalog::NewObject created,
-                          std::string notice = {});
+                          sdb::catalog::NewObject created);
+BoundStatement BindRedefine(
+  Binder& binder, std::string_view name, const sdb::catalog::Object& object,
+  std::shared_ptr<const sdb::catalog::Definition> after);
 
 struct FoundTarget {
   sdb::catalog::ObjectPtr object;
@@ -132,20 +175,52 @@ sdb::catalog::Options EvaluateOptions(Binder& binder,
 
 struct NewPlace {
   sdb::catalog::CreateTarget in;
-  sdb::catalog::ObjectPtr schema;
-  bool explicit_schema = false;
+  sdb::catalog::ObjectPtr session_object;
   std::string notice;
+  bool explicit_schema = false;
 };
 
 NewPlace WhereToCreate(Binder& binder, const CreateInfo& info);
-void BecomeTemporary(Binder& binder, NewPlace& place,
-                     const sdb::catalog::Object& used, std::string_view noun,
+void BecomeTemporary(Binder& binder, NewPlace& place, std::string_view noun,
                      const Identifier& name);
 [[noreturn]] void ThrowUsesTemporary(Binder& binder,
                                      const sdb::catalog::Object& used,
                                      std::string_view holder);
 
-LogicalType BindStoredType(Binder& binder, LogicalType type, bool temporary,
-                           std::string_view holder);
+std::optional<BoundStatement> SkipExisting(Binder& binder,
+                                           std::string_view command,
+                                           const CreateInfo& info,
+                                           sdb::catalog::Oid scope);
+BoundStatement SendCreate(Binder& binder, std::string_view command,
+                          const CreateInfo& info, const NewPlace& place);
+
+template<typename Make>
+auto MakeIn(Binder& binder, NewPlace& place, std::string_view noun,
+            const Identifier& name, Make make) {
+  auto made = make();
+  if (place.session_object && !place.in.temporary) {
+    BecomeTemporary(binder, place, noun, name);
+    made = make();
+  }
+  return made;
+}
+
+[[noreturn]] void ThrowRepeatedColumn(const Identifier& name);
+
+template<typename Names>
+void CheckColumnNames(Names&& names) {
+  irs::containers::FlatHashSet<std::string_view> seen;
+  for (const Identifier& name : names) {
+    if (!seen.insert(name.GetIdentifierName()).second) {
+      ThrowRepeatedColumn(name);
+    }
+  }
+}
+
+LogicalType BindStoredType(Binder& binder, LogicalType type,
+                           sdb::catalog::ObjectPtr& session_object);
+sdb::catalog::Oid TablespaceFor(Binder& binder, const Identifier& written,
+                                sdb::catalog::Oid database,
+                                std::string_view refusal = {});
 
 }  // namespace duckdb

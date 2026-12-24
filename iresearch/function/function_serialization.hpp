@@ -27,7 +27,7 @@ private:
 		if (!function) {
 			throw SerializationException("Failed to find function %s", name);
 		}
-		return function->As<DEFINITION>().functions;
+		return function->template As<DEFINITION>().functions;
 	}
 
 	class DeserializeContext {

@@ -48,8 +48,8 @@ namespace duckdb {
 
 class ColumnRefExpression;
 class LambdaRefExpression;
-class QueryNode;
 struct ColumnBinding;
+struct CommonTableExpressionInfo;
 
 enum class BindingType : uint8_t {
   BASE,
@@ -65,6 +65,7 @@ struct RelationChecks {
 };
 
 inline constexpr std::string_view kHiddenColumn{"\0", 1};
+inline constexpr std::string_view kRepeatedColumn{"\1", 1};
 
 struct ColumnNames {
   std::vector<Identifier> bound;
@@ -81,8 +82,6 @@ struct Binding {
   column_t GetBindingIndex(const Identifier& column_name) const;
   bool HasMatchingBinding(const Identifier& column_name) const;
   void AddColumnAlias(const Identifier& column_alias, column_t column_index);
-  const Identifier& GetRegisteredColumnName(
-    const Identifier& column_name) const;
 
   virtual ErrorData ColumnNotFoundError(const Identifier& column_name) const;
   virtual BindResult Bind(ColumnRefExpression& colref, idx_t depth);
@@ -94,6 +93,7 @@ struct Binding {
   BindingType GetBindingType() const { return binding_type; }
   TableIndex GetIndex() const { return index; }
   const std::vector<LogicalType>& GetColumnTypes() const { return types; }
+  const ColumnNames& GetNames() const { return names; }
   const std::vector<Identifier>& GetColumnNames() const { return names.bound; }
   const std::vector<Identifier>& GetColumnDisplayNames() const {
     return names.shown.empty() ? names.bound : names.shown;
@@ -105,7 +105,9 @@ struct Binding {
   bool ShownByStar(idx_t column) const {
     return !star_is_list || !IsHidden(column);
   }
-  void Show(idx_t column, const Identifier& name);
+  bool IsRepeated(idx_t column) const;
+  std::string NameInTree(idx_t column) const;
+  std::string WrittenName(idx_t column) const;
   void SetColumnType(idx_t column, LogicalType type) {
     types[column] = std::move(type);
   }
@@ -125,7 +127,8 @@ struct Binding {
 
  protected:
   void Initialize();
-  void SetBoundColumnAlias(ColumnRefExpression& colref) const;
+  void SetBoundColumnAlias(ColumnRefExpression& colref,
+                           column_t column) const;
 
   BindingType binding_type;
   bool null_extended = false;
@@ -133,6 +136,7 @@ struct Binding {
  public:
   bool star_is_list = false;
   uint32_t node = 0;
+  uint32_t from_item = 0;
 
  protected:
   QualifiedName alias;
@@ -235,18 +239,14 @@ enum class CTEType : uint8_t {
 struct CTEBinding;
 
 struct CTEBindState {
-  CTEBindState(Binder& parent_binder, QueryNode& cte_def,
-               const std::vector<Identifier>& aliases,
-               optional_ptr<const sdb::catalog::Object> trigger);
+  CTEBindState(Binder& parent_binder, CommonTableExpressionInfo& cte);
   ~CTEBindState();
 
-  bool IsBound() const { return query_binder != nullptr; }
+  bool IsBound() const { return !!query_binder; }
   void Bind(CTEBinding& binding);
 
   Binder& parent_binder;
-  QueryNode& cte_def;
-  const std::vector<Identifier>& aliases;
-  optional_ptr<const sdb::catalog::Object> trigger;
+  CommonTableExpressionInfo& cte;
   idx_t active_binder_count;
   std::shared_ptr<Binder> query_binder;
   BoundStatement query;

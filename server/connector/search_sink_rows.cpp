@@ -39,7 +39,7 @@ SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
                             const SearchSinkTable& table) {
   SearchSinkWriter writer;
   SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_before_config");
-  writer.layout = table.store->CurrentLayout();
+  writer.layout = context.Transaction().Writes().LayoutToWrite(*table.store);
   SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_after_config");
   writer.trx = std::make_unique<irs::SegmentSession>(
     table.store->Session(*writer.layout));

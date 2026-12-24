@@ -9,10 +9,10 @@
 #include "iresearch/spatial/util/geometry_predicate_stats.hpp"
 #include "iresearch/spatial/util/math.hpp"
 
-// DuckDB
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/vector_operations/generic_executor.hpp"
+#include "iresearch/pg/catalog/builtin_types.hpp"
 
 #include <absl/strings/escaping.h>
 #include "iresearch/execution/expression_executor.hpp"
@@ -303,8 +303,7 @@ struct ST_Affine {
 				POINT (2 2)
 			)");
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 
 		// Add helper macros
@@ -586,8 +585,7 @@ struct ST_Area {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -689,8 +687,7 @@ struct ST_AsText {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "conversion");
+			func.SetCategory("conversion");
 		});
 	}
 };
@@ -726,8 +723,7 @@ struct ST_AsWKB {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "conversion");
+			func.SetCategory("conversion");
 		});
 	}
 };
@@ -783,8 +779,7 @@ struct ST_AsHEXWKB {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "conversion");
+			func.SetCategory("conversion");
 		});
 	}
 };
@@ -1025,8 +1020,7 @@ struct ST_AsSVG {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "conversion");
+			func.SetCategory("conversion");
 		});
 	}
 };
@@ -1302,8 +1296,7 @@ struct ST_Centroid {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -1476,8 +1469,7 @@ struct ST_Collect {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -1680,8 +1672,7 @@ struct ST_CollectionExtract {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -1839,8 +1830,7 @@ struct ST_Contains {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "relation");
+			func.SetCategory("relation");
 		});
 	}
 };
@@ -1900,8 +1890,7 @@ struct ST_Dimension {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -2037,8 +2026,7 @@ struct ST_Azimuth {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -2335,8 +2323,7 @@ struct ST_Distance {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -2563,8 +2550,7 @@ struct ST_DistanceWithin {
 				Returns if two geometries are within a target distance of each-other
 			)");
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "relation");
+			func.SetCategory("relation");
 		});
 	}
 };
@@ -2756,8 +2742,7 @@ struct ST_Dump {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -2833,8 +2818,7 @@ struct ST_Expand {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -2921,8 +2905,7 @@ struct ST_Extent {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -3002,8 +2985,7 @@ struct ST_Extent_Approx {
 				This function may be removed or renamed in the future.
 			)");
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -3126,8 +3108,7 @@ float precision. If you prefer accuracy, please use some other function like `ST
                 false
             )");
 
-            func.SetTag("ext", "spatial");
-            func.SetTag("category", "property");
+            func.SetCategory("property");
         });
     }
 };
@@ -3272,8 +3253,7 @@ struct ST_ExteriorRing {
 
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -3323,8 +3303,7 @@ struct ST_Reverse {
 				variant.SetExample("SELECT ST_AsText(ST_Reverse('LINESTRING(0 0, 1 1)'::GEOMETRY));");
 			});
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -3548,8 +3527,7 @@ struct ST_FlipCoordinates {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -3641,8 +3619,7 @@ struct ST_ForceBase {
 			func.SetDescription(IMPL::DESCRIPTION);
 			func.SetExample(IMPL::EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -3731,12 +3708,12 @@ struct ST_GeometryType {
 	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		// Create an enum type for all geometry types
 		// Ensure that these are in the same order as the LegacyGeometryType enum
-		const std::vector<std::string> enum_values = {"POINT", "LINESTRING", "POLYGON", "MULTIPOINT", "MULTILINESTRING",
-		                                    "MULTIPOLYGON", "GEOMETRYCOLLECTION",
-		                                    // or...
-		                                    "UNKNOWN"};
-
-		input.GetBoundFunction().SetReturnType(GeoTypes::CreateEnumType("GEOMETRY_TYPE", enum_values));
+		static constexpr std::string_view KINDS[] = {"POINT", "LINESTRING", "POLYGON", "MULTIPOINT", "MULTILINESTRING",
+		                                             "MULTIPOLYGON", "GEOMETRYCOLLECTION",
+		                                             // or...
+		                                             "UNKNOWN"};
+		static const auto type = GeoTypes::ENUM(irs::pg::kSdbGeometryKind, "GEOMETRY_TYPE", KINDS);
+		input.GetBoundFunction().SetReturnType(type);
 		return nullptr;
 	}
 
@@ -3850,8 +3827,7 @@ struct ST_GeometryType {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -3953,8 +3929,7 @@ struct ST_GeomFromHEXWKB {
 				func.SetDescription(DESCRIPTION);
 				func.SetExample(EXAMPLE);
 
-				func.SetTag("ext", "spatial");
-				func.SetTag("category", "construction");
+				func.SetCategory("construction");
 			});
 		}
 	}
@@ -4089,8 +4064,7 @@ struct ST_GeomFromText {
 			func.SetDescription(DOCUMENTATION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "conversion");
+			func.SetCategory("conversion");
 		});
 	}
 };
@@ -4386,8 +4360,7 @@ struct ST_GeomFromWKB {
 
 			builder.SetDescription("Deserialize a POINT_2D from a WKB encoded blob");
 			builder.SetExample("");
-			builder.SetTag("ext", "spatial");
-			builder.SetTag("category", "conversion");
+			builder.SetCategory("conversion");
 		});
 
 		FunctionBuilder::RegisterScalar(loader, "ST_LineString2DFromWKB", [](ScalarFunctionBuilder &builder) {
@@ -4402,8 +4375,7 @@ struct ST_GeomFromWKB {
 
 			builder.SetDescription("Deserialize a LINESTRING_2D from a WKB encoded blob");
 			builder.SetExample("");
-			builder.SetTag("ext", "spatial");
-			builder.SetTag("category", "conversion");
+			builder.SetCategory("conversion");
 		});
 
 		FunctionBuilder::RegisterScalar(loader, "ST_Polygon2DFromWKB", [](ScalarFunctionBuilder &builder) {
@@ -4418,8 +4390,7 @@ struct ST_GeomFromWKB {
 
 			builder.SetDescription("Deserialize a POLYGON_2D from a WKB encoded blob");
 			builder.SetExample("");
-			builder.SetTag("ext", "spatial");
-			builder.SetTag("category", "conversion");
+			builder.SetCategory("conversion");
 		});
 
 		/*
@@ -4434,8 +4405,7 @@ struct ST_GeomFromWKB {
 
 		    builder.SetDescription(DESCRIPTION);
 		    builder.SetExample(EXAMPLE);
-		    builder.SetTag("ext", "spatial");
-		    builder.SetTag("category", "conversion");
+		    builder.SetCategory("conversion");
 		});
 		*/
 	}
@@ -4505,8 +4475,7 @@ struct ST_HasZ {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -4575,8 +4544,7 @@ struct ST_HasM {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -4640,8 +4608,7 @@ struct ST_LineInterpolatePoint {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "referencing");
+			func.SetCategory("referencing");
 		});
 	}
 };
@@ -4719,8 +4686,7 @@ struct ST_LineInterpolatePoints {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "referencing");
+			func.SetCategory("referencing");
 		});
 	}
 };
@@ -4791,8 +4757,7 @@ struct ST_LineLocatePoint {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "referencing");
+			func.SetCategory("referencing");
 		});
 	}
 };
@@ -4854,8 +4819,7 @@ struct ST_LineSubstring {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "referencing");
+			func.SetCategory("referencing");
 		});
 	}
 };
@@ -4957,8 +4921,7 @@ struct ST_LocateAlong {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "referencing");
+			func.SetCategory("referencing");
 		});
 	}
 };
@@ -5097,8 +5060,7 @@ struct ST_LocateBetween {
 
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "referencing");
+			func.SetCategory("referencing");
 		});
 	}
 };
@@ -5183,8 +5145,7 @@ struct ST_ZMFlag {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -5350,8 +5311,7 @@ struct ST_Distance_Sphere {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -5537,8 +5497,7 @@ struct ST_Hilbert {
 				variant.SetFunction(ExecuteBox<float>);
 			});
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
@@ -5759,8 +5718,7 @@ struct ST_InteriorRingN {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -5840,8 +5798,7 @@ struct ST_InterpolatePoint {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "referencing");
+			func.SetCategory("referencing");
 		});
 	}
 };
@@ -5889,8 +5846,7 @@ struct ST_Intersects {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "relation");
+			func.SetCategory("relation");
 		});
 	}
 };
@@ -5960,8 +5916,7 @@ struct ST_Intersects_Extent {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "relation");
+			func.SetCategory("relation");
 		});
 	}
 };
@@ -6018,8 +5973,7 @@ struct ST_IsClosed {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -6098,8 +6052,7 @@ struct ST_IsEmpty {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -6190,8 +6143,7 @@ struct ST_Length {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -6265,8 +6217,7 @@ struct ST_MakeEnvelope {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -6452,8 +6403,7 @@ struct ST_MakeLine {
 				variant.SetExample(EXAMPLE_BINARY);
 			});
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -6610,8 +6560,7 @@ struct ST_MakePolygon {
 				                   "ST_Point(0.75, 0.75), ST_Point(0.25, 0.25)])]);");
 			});
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -6710,8 +6659,7 @@ struct ST_MakeBox2D {
 				variant.SetExample(EXAMPLE_BINARY);
 			});
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -6797,8 +6745,7 @@ struct ST_Multi {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -6867,8 +6814,7 @@ struct ST_NGeometries {
 				func.SetDescription(DESCRIPTION);
 				func.SetExample(EXAMPLE);
 
-				func.SetTag("ext", "spatial");
-				func.SetTag("category", "property");
+				func.SetCategory("property");
 			});
 		}
 	}
@@ -6946,8 +6892,7 @@ struct ST_NInteriorRings {
 				func.SetDescription(DESCRIPTION);
 				func.SetExample(EXAMPLE);
 
-				func.SetTag("ext", "spatial");
-				func.SetTag("category", "property");
+				func.SetCategory("property");
 			});
 		}
 	}
@@ -7079,8 +7024,7 @@ struct ST_NPoints {
 				func.SetDescription(DESCRIPTION);
 				func.SetExample(EXAMPLE);
 
-				func.SetTag("ext", "spatial");
-				func.SetTag("category", "property");
+				func.SetCategory("property");
 			});
 		}
 	}
@@ -7200,8 +7144,7 @@ struct ST_Perimeter {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -7359,8 +7302,7 @@ struct ST_Point {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 
 		FunctionBuilder::RegisterScalar(loader, "ST_Point2D", [](ScalarFunctionBuilder &func) {
@@ -7373,8 +7315,7 @@ struct ST_Point {
 				variant.SetDescription("Creates a POINT_2D");
 			});
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 
 		FunctionBuilder::RegisterScalar(loader, "ST_MakePoint", [](ScalarFunctionBuilder &func) {
@@ -7390,8 +7331,7 @@ struct ST_Point {
 			func.SetDescription(DESCRIPTION_MAKE_POINT);
 			func.SetExample(EXAMPLE_MAKE_POINT);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 
 		FunctionBuilder::RegisterScalar(loader, "ST_Point3D", [](ScalarFunctionBuilder &func) {
@@ -7405,8 +7345,7 @@ struct ST_Point {
 				variant.SetDescription("Creates a POINT_3D");
 			});
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 
 		FunctionBuilder::RegisterScalar(loader, "ST_MakePoint", [](ScalarFunctionBuilder &func) {
@@ -7420,8 +7359,7 @@ struct ST_Point {
 				variant.SetDescription("Creates a POINT_3D.");
 			});
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 
 		FunctionBuilder::RegisterScalar(loader, "ST_Point4D", [](ScalarFunctionBuilder &func) {
@@ -7436,8 +7374,7 @@ struct ST_Point {
 				variant.SetDescription("Creates a POINT_4D");
 			});
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 
 		FunctionBuilder::RegisterScalar(loader, "ST_MakePoint", [](ScalarFunctionBuilder &func) {
@@ -7452,8 +7389,7 @@ struct ST_Point {
 				variant.SetDescription("Creates a POINT_4D.");
 			});
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -7591,8 +7527,7 @@ struct ST_PointN {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLe);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -7657,8 +7592,7 @@ struct ST_Points {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -7792,8 +7726,7 @@ struct ST_QuadKey {
 				variant.CanThrowErrors();
 			});
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
@@ -8094,8 +8027,7 @@ struct ST_RemoveRepeatedPoints {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "construction");
+			func.SetCategory("construction");
 		});
 	}
 };
@@ -8213,8 +8145,7 @@ struct ST_StartPoint {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -8336,8 +8267,7 @@ struct ST_EndPoint {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };
@@ -8383,8 +8313,7 @@ struct ST_Within {
 			func.SetDescription(DESCRIPTION);
 			func.SetExample(EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "relation");
+			func.SetCategory("relation");
 		});
 	}
 };
@@ -8466,8 +8395,7 @@ struct PointAccessFunctionBase {
 				variant.SetDescription(OP::DESCRIPTION);
 				variant.SetExample(OP::EXAMPLE);
 			});
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 
 		if (OP::ORDINATE == VertexOrdinate::X || OP::ORDINATE == VertexOrdinate::Y) {
@@ -8481,8 +8409,7 @@ struct PointAccessFunctionBase {
 					variant.SetDescription(OP::DESCRIPTION);
 					variant.SetExample(OP::EXAMPLE);
 				});
-				func.SetTag("ext", "spatial");
-				func.SetTag("category", "property");
+				func.SetCategory("property");
 			});
 		}
 	}
@@ -8736,8 +8663,7 @@ struct VertexAggFunctionBase {
 			func.SetDescription(OP::DESCRIPTION);
 			func.SetExample(OP::EXAMPLE);
 
-			func.SetTag("ext", "spatial");
-			func.SetTag("category", "property");
+			func.SetCategory("property");
 		});
 	}
 };

@@ -58,6 +58,7 @@ RowRules::RowRules(duckdb::ClientContext& context, const catalog::Object& object
                    std::span<const duckdb::PhysicalIndex> assigned)
   : table{object.header.name} {
   const auto& definition = object.As<catalog::TableDefinition>();
+  const NotNullColumns required{definition.constraints};
   uint32_t in_row = 0;
   for (const auto& column : definition.columns) {
     if (column.content == catalog::Column::Content::Virtual) {
@@ -67,7 +68,7 @@ RowRules::RowRules(duckdb::ClientContext& context, const catalog::Object& object
       continue;
     }
     const auto position = in_row++;
-    if (IsNotNull(definition.constraints, column.oid)) {
+    if (required.Has(column.oid)) {
       not_null.emplace_back(position, column.name);
     }
     if (column.type.ContainsDomain() &&

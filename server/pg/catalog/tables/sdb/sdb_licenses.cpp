@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 #include "server/utils/credits.h"
 
@@ -58,6 +57,7 @@ constexpr auto kLicense = Shape<kSdbLicensesSql, const License>(
 
 }  // namespace
 
-SystemTable gSdbLicenses = SystemTableOf<ArrayTable<kLicense, &LoadLicenses>>();
+constinit const SystemTable gSdbLicenses =
+  SystemTableOf<ArrayTable<kLicense, &LoadLicenses>>();
 
 }  // namespace sdb::pg

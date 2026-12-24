@@ -16,7 +16,6 @@
 #include <string>
 #include <utility>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/common/common.hpp"

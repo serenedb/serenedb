@@ -1,6 +1,7 @@
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/function/partition_stats.hpp"
 
+#include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/hive_partitioning.hpp"
 #include "iresearch/formats/copy_options.hpp"
@@ -240,7 +241,7 @@ static void VerifySchemaDefinitionType(const LogicalType &definition_type, bool 
 	if (fields[1].first != "type") {
 		throw InvalidInputException("'schema' expects the second field of the struct to be called 'type'");
 	}
-	if (fields[1].second.id() != LogicalTypeId::VARCHAR) {
+	if (fields[1].second.id() != LogicalTypeId::VARCHAR && fields[1].second.id() != LogicalTypeId::TYPE) {
 		throw InvalidInputException("'schema' expects the 'type' field to be of type VARCHAR, not %s",
 		                            magic_enum::enum_name(fields[1].second.id()));
 	}
@@ -308,8 +309,11 @@ static MultiFileColumnDefinition ParseSchemaDefinition(ClientContext &context, c
 	VerifySchemaDefinitionType(column_def.type(), false);
 
 	const auto &children = StructValue::GetChildren(column_def);
-	auto type = TransformStringToLogicalType(StringValue::Get(children[1]), context);
-	MultiFileColumnDefinition result(StringValue::Get(children[0]), type);
+	auto type = TypeOfOption(context, children[1]);
+	if (!type) {
+		throw BinderException("'schema' 'type' cannot be NULL");
+	}
+	MultiFileColumnDefinition result(StringValue::Get(children[0]), *type);
 	result.identifier = map_entry[0];
 	std::string error_message;
 	auto default_value = children[2].TryCastAs(context, result.type, &error_message);
@@ -429,15 +433,13 @@ bool MultiFileReader::ParseOption(const Identifier &key, const Value &val, Multi
 		// verify that all the children of the struct value are VARCHAR
 		auto &children = StructValue::GetChildren(val);
 		for (idx_t i = 0; i < children.size(); i++) {
-			const Value &child = children[i];
-			if (child.type().id() != LogicalType::VARCHAR) {
-				throw InvalidInputException("hive_types: %s must be a VARCHAR, instead: '%s' was provided",
-				                            StructType::GetChildName(val.type(), i), child.type().ToString());
+			auto &name = StructType::GetChildName(val.type(), i);
+			auto type = TypeOfOption(context, children[i]);
+			if (!type) {
+				throw InvalidInputException("hive_types: %s must be a VARCHAR, instead: '%s' was provided", name,
+				                            children[i].type().ToString());
 			}
-			// for every child of the struct, get the logical type
-			LogicalType transformed_type = TransformStringToLogicalType(child.ToString(), context);
-			const std::string &name = StructType::GetChildName(val.type(), i).GetIdentifierName();
-			options.hive_types_schema[name] = transformed_type;
+			options.hive_types_schema[name.GetIdentifierName()] = std::move(*type);
 		}
 		D_ASSERT(!options.hive_types_schema.empty());
 	} else if (key == "schema") {
@@ -505,7 +507,7 @@ void MultiFileReader::BindOptions(MultiFileOptions &options, MultiFileList &file
                                   std::vector<Identifier> &names, MultiFileReaderBindData &bind_data) {
 	// Add the file_row_number column - it is read from the row number virtual column of the reader
 	if (options.file_row_number) {
-		if (StringUtil::CIFind(names, "file_row_number") != DConstants::INVALID_INDEX) {
+		if (absl::c_linear_search(names, "file_row_number")) {
 			throw BinderException("Option file_row_number adds column \"file_row_number\", but a column with this "
 			                      "name is also in the file");
 		}

@@ -74,9 +74,7 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/parser/statement/alter_statement.hpp"
-#include "iresearch/parser/statement/attach_statement.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/parser/statement/drop_statement.hpp"
@@ -84,7 +82,6 @@
 #include "iresearch/shell/shell_progress_bar.hpp"
 #include "iresearch/shell/shell_prompt.hpp"
 #include "linenoise/highlighting.hpp"
-#include "iresearch/shell/shell_extension.hpp"
 #include <ctype.h>
 #include <fast_float/fast_float.h>
 #include <algorithm>
@@ -117,6 +114,10 @@
 #endif
 #include "linenoise/terminal.hpp"
 
+#include "app/embedded.h"
+#include "catalog/kind.h"
+#include "catalog/lookup.h"
+#include "catalog/session.h"
 #include "iresearch/duckdb.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
@@ -125,7 +126,10 @@
 #include "iresearch/shell/shell_docs.hpp"
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/main/client_config.hpp"
+#include "iresearch/main/parse_iterator.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/posix.hpp"
 
 #include <tuple>
@@ -472,10 +476,7 @@ ShellState::~ShellState() {
 	StopInterruptWatcher();
 	last_result.reset();
 	conn.reset();
-	db.reset();
-	if (engine.close) {
-		engine.close();
-	}
+	sdb::app::StopEmbedded();
 	doXdgOpen = 0;
 	ResetOutput();
 	ClearTempFile();
@@ -976,42 +977,6 @@ void ShellState::SetTableName(const char *zName) {
 	zDestTable = zName ? SQLIdentifier::ToString(std::string_view(zName)) : std::string();
 }
 
-/*
-** Execute a query statement that will generate SQL output.  Print
-** the result columns, comma-separated, on a line and then add a
-** semicolon terminator to the end of that line.
-**
-** If the number of columns is 1 and that column contains text "--"
-** then write the semicolon on a separate line.  That way, if a
-** "--" comment occurs at the end of the statement, the comment
-** won't consume the semicolon terminator.
-*/
-void ShellState::RunTableDumpQuery(const std::string &zSelect) {
-	auto &con = *conn;
-	auto result = con.Query(zSelect);
-	if (result->HasError()) {
-		Print(absl::StrCat("/**** ERROR: ", result->GetError(), " *****/\n"));
-		AddError();
-		return;
-	}
-	for (auto &row : *result) {
-		auto zStr = row.GetValue<std::string>(0);
-		PrintSQL(zStr);
-		auto z = zStr.c_str();
-		if (!z) {
-			z = "";
-		}
-		while (z[0] && (z[0] != '-' || z[1] != '-')) {
-			z++;
-		}
-		if (z[0]) {
-			Print("\n;\n");
-		} else {
-			Print(";\n");
-		}
-	}
-}
-
 bool ShellState::ColumnTypeIsInteger(const char *type) {
 	if (!type) {
 		return false;
@@ -1135,42 +1100,67 @@ SuccessState ShellState::ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> 
 	return render_state;
 }
 
-bool ShellState::TryForwardClusterDdl(const duckdb::SQLStatement &statement, const std::string &original_sql,
-                                      SuccessState &result) {
-	if (subcommand != ShellSubcommand::PSQL || psql_dbname.empty()) {
-		return false;
-	}
-	auto cluster_wide = [](duckdb::CatalogType type) {
-		return type == duckdb::CatalogType::DATABASE_ENTRY || type == duckdb::CatalogType::ROLE_ENTRY;
-	};
-	bool forward = false;
-	switch (statement.type) {
-	case duckdb::StatementType::ATTACH_STATEMENT: {
-		auto &info = *statement.Cast<duckdb::AttachStatement>().info;
-		auto entry = info.options.find("type");
-		forward = entry != info.options.end() && !entry->second.IsNull() &&
-		          absl::EqualsIgnoreCase(entry->second.ToString(), "serenedb");
-		break;
-	}
-	case duckdb::StatementType::CREATE_STATEMENT:
-		forward = cluster_wide(statement.Cast<duckdb::CreateStatement>().info->type);
-		break;
-	case duckdb::StatementType::ALTER_STATEMENT:
-		forward = cluster_wide(statement.Cast<duckdb::AlterStatement>().info->GetCatalogType());
-		break;
-	case duckdb::StatementType::DROP_STATEMENT:
-		forward = cluster_wide(statement.Cast<duckdb::DropStatement>().info->type);
-		break;
+namespace {
+
+bool IsOfInstance(sdb::catalog::Kind kind) {
+	switch (kind) {
+		using enum sdb::catalog::Kind;
+	case Role:
+	case Database:
+	case Tablespace:
+	case Server:
+	case Subscription:
+		return true;
 	default:
-		break;
-	}
-	if (!forward) {
 		return false;
 	}
-	auto query = absl::StrCat("CALL postgres_execute(", SQLString::ToString(psql_dbname), ", ",
-	                          SQLString::ToString(original_sql), ", use_transaction := false)");
-	result = ExecuteSQL(query);
-	return true;
+}
+
+bool AltersInstance(const duckdb::AlterInfo &info) {
+	switch (info.type) {
+		using enum duckdb::AlterType;
+	case SetOwner:
+	case Grant:
+	case DefaultPrivileges:
+	case Membership:
+	case Role:
+	case Settings:
+	case Owned:
+	case Database:
+	case Server:
+	case Subscription:
+		return true;
+	case Rename:
+		return IsOfInstance(duckdb::KindOf(info.Cast<duckdb::RenameInfo>().target.type));
+	case Comment:
+		return IsOfInstance(duckdb::KindOf(info.Cast<duckdb::CommentInfo>().target.type));
+	default:
+		return false;
+	}
+}
+
+bool IsOfInstance(const duckdb::SQLStatement &statement) {
+	switch (statement.type) {
+	case duckdb::StatementType::CREATE_STATEMENT:
+		return IsOfInstance(statement.Cast<duckdb::CreateStatement>().info->kind);
+	case duckdb::StatementType::ALTER_STATEMENT:
+		return AltersInstance(*statement.Cast<duckdb::AlterStatement>().info);
+	case duckdb::StatementType::DROP_STATEMENT:
+		return IsOfInstance(duckdb::KindOf(statement.Cast<duckdb::DropStatement>().info->type));
+	default:
+		return false;
+	}
+}
+
+} // namespace
+
+std::optional<SuccessState> ShellState::ForwardInstanceDdl(const duckdb::SQLStatement &statement,
+                                                           std::string_view sql) {
+	if (subcommand != ShellSubcommand::PSQL || psql_dbname.empty() || !IsOfInstance(statement)) {
+		return std::nullopt;
+	}
+	return ExecuteSQL(absl::StrCat("CALL postgres_execute(", SQLString::ToString(psql_dbname), ", ",
+	                               SQLString::ToString(sql), ", use_transaction := false)"));
 }
 
 /*
@@ -1245,12 +1235,9 @@ private:
 SuccessState ShellState::ExecuteSQL(const std::string &zSql) {
 	auto &con = *conn;
 	try {
-		auto iterator = con.context->IterateStatements(zSql);
+		duckdb::ParseIterator iterator(*con.context, zSql);
 		while (iterator.Peek()) {
-			auto statement = iterator.GetStatementForExecution();
-			if (!statement) {
-				continue; // a peel that preprocessing swallowed
-			}
+			auto statement = iterator.GetStatement();
 			auto &statement_query = statement->query.empty() ? zSql : statement->query;
 			idx_t start_pos = statement->stmt_location.offset;
 			idx_t len = statement->stmt_location.length;
@@ -1278,12 +1265,10 @@ SuccessState ShellState::ExecuteSQL(const std::string &zSql) {
 				PrintQueryEstimate(zStmtSql, *statement);
 			}
 
-			// Reset before bind; the `_` replacement scan sets it to true if it fires.
 			last_result_referenced = false;
-			SuccessState forwarded_rc;
-			if (TryForwardClusterDdl(*statement, zStmtSql, forwarded_rc)) {
-				if (forwarded_rc != SuccessState::SUCCESS) {
-					return forwarded_rc;
+			if (const auto forwarded = ForwardInstanceDdl(*statement, zStmtSql)) {
+				if (*forwarded != SuccessState::SUCCESS) {
+					return *forwarded;
 				}
 				continue;
 			}
@@ -1304,112 +1289,6 @@ SuccessState ShellState::ExecuteSQL(const std::string &zSql) {
 	return SuccessState::SUCCESS;
 }
 
-/*
-** Return a list of pointers to strings which are the names of all
-** columns in table zTab.   The memory to hold the names is dynamically
-** allocated and must be released by the caller using a subsequent call
-** to freeColumnList().
-**
-** The azCol[0] entry is usually NULL.  However, if zTab contains a rowid
-** value that needs to be preserved, then azCol[0] is filled in with the
-** name of the rowid column.
-**
-** The first regular column in the table is azCol[1].  The list is terminated
-** by an entry with azCol[i]==0.
-*/
-std::vector<std::string> ShellState::TableColumnList(const char *zTab) {
-	std::vector<std::string> result;
-
-	auto zSql = absl::StrCat("DESCRIBE ", zTab);
-	auto &con = *conn;
-	auto query_result = con.Query(zSql);
-	if (query_result->HasError()) {
-		return result;
-	}
-	result.reserve(query_result->RowCount());
-	for (auto &row : *query_result) {
-		result.push_back(row.GetValue<std::string>(0));
-	}
-	return result;
-}
-
-/*
-** Lookup the schema for a table using the information schema.
-*/
-static std::string getTableSchema(duckdb::Connection &con, std::string_view zTable) {
-	std::string zSchema;
-	auto zSql = absl::StrCat("SELECT table_schema FROM information_schema.tables "
-	                         "WHERE table_name = ",
-	                         SQLString::ToString(zTable),
-	                         " AND table_type='BASE TABLE' "
-	                         "ORDER BY (table_schema='main') DESC LIMIT 1");
-
-	auto query_result = con.Query(zSql);
-	if (query_result->HasError()) {
-		return zSchema;
-	}
-	for (auto &row : *query_result) {
-		zSchema = row.GetValue<std::string>(0);
-	}
-	return zSchema;
-}
-
-/*
-** Build a qualified name: schema.table
-*/
-static std::string buildQualifiedName(std::string_view zSchema, std::string_view zTable) {
-	return absl::StrCat(SQLIdentifier::ToString(zSchema), ".", SQLIdentifier::ToString(zTable));
-}
-
-void ShellState::AddError() {
-	nErr++;
-}
-/*
-** Run zQuery.  Use dump_callback() as the callback routine so that
-** the contents of the query are output as SQL statements.
-**
-** If we get a SQLITE_CORRUPT error, rerun the query after appending
-** "ORDER BY rowid DESC" to the end.
-*/
-void ShellState::RunSchemaDumpQuery(const std::string &zQuery) {
-	auto &con = *conn;
-	auto result = con.Query(zQuery);
-	for (auto &row : *result) {
-		auto zTable = row.GetValue<std::string>(0);
-		auto zType = row.GetValue<std::string>(1);
-		auto zSql = row.GetValue<std::string>(2);
-
-		// print sql
-		PrintSQL(absl::StrCat(zSql, ";\n"));
-		if (zType == "table") {
-			// dump table contents
-			auto zSchema = getTableSchema(con, zTable);
-			auto zQualifiedName = buildQualifiedName(zSchema, zTable);
-
-			auto table_columns = TableColumnList(zQualifiedName.c_str());
-			if (table_columns.empty()) {
-				AddError();
-				break;
-			}
-
-			/* Build an appropriate SELECT statement */
-			const auto sSelect = absl::StrCat("SELECT ", absl::StrJoin(table_columns, ", ", duckdb::SQLIdentifierFormatter()),
-			                                  " FROM ", zQualifiedName);
-
-			auto savedDestTable = std::move(zDestTable);
-			auto savedMode = mode;
-			zDestTable = zSchema.empty() ? SQLIdentifier::ToString(zTable) : std::move(zQualifiedName);
-			mode = cMode = RenderMode::INSERT;
-			auto res = ExecuteSQL(sSelect);
-			zDestTable = std::move(savedDestTable);
-			mode = savedMode;
-			if (res != SuccessState::SUCCESS) {
-				AddError();
-			}
-		}
-	}
-}
-
 SuccessState ShellState::ExecuteQuery(const std::string &query) {
 	auto &con = *conn;
 	auto res = con.Query(query);
@@ -1428,49 +1307,44 @@ std::unique_ptr<duckdb::ProgressBarDisplay> CreateAgentProgressBar() {
 	return std::make_unique<AgentProgressBarDisplay>();
 }
 
-static void RegisterShellLogger(duckdb::DuckDB &db, std::shared_ptr<duckdb::LogStorage> storage_ptr) {
-	auto *db_instance = db.instance.get();
-	auto &log_manager = db_instance->GetLogManager();
-	log_manager.SetLogStorage("shell_log_storage", std::move(storage_ptr));
-	log_manager.SetEnableLogging(db_instance);
-	log_manager.SetLogLevel(duckdb::LogLevel::LOG_WARNING);
-}
-
 void ShellState::OpenDB() {
-	// log storage to stdout
-	auto std_out_log_storage = std::make_shared<ShellLogStorage>(*this);
-	std::shared_ptr<duckdb::LogStorage> storage_ptr = std_out_log_storage;
-
-	if (!db) {
-		try {
-			db = std::make_unique<duckdb::DuckDB>(*engine.open());
-			RegisterShellLogger(*db, storage_ptr);
-			conn = std::make_unique<duckdb::Connection>(*db);
-			interrupt_context.store(conn->context.get(), std::memory_order_release);
-		} catch (std::exception &ex) {
-			PrintDatabaseError(duckdb::ErrorData(ex));
-			ShellState::Exit(1);
+	if (conn) {
+		return;
+	}
+	try {
+		sdb::app::StartEmbedded(false);
+		auto &runtime = irs::Runtime::Get();
+		runtime.Files().RegisterSubSystem(MakeCopyFileSystem());
+		auto &logs = runtime.Logs();
+		logs.SetLogStorage("shell_log_storage", std::make_shared<ShellLogStorage>(*this));
+		logs.SetEnableLogging(true);
+		logs.SetLogLevel(duckdb::LogLevel::LOG_WARNING);
+		if (unredacted_secrets) {
+			duckdb::Settings::Set<duckdb::AllowUnredactedSecretsSetting>(runtime.Config(), duckdb::SetScope::GLOBAL,
+			                                                             duckdb::Value::BOOLEAN(true));
 		}
-		auto &client_config = duckdb::ClientConfig::GetConfig(*conn->context);
-		if (stdout_is_console) {
-			client_config.display_create_func = CreateProgressBar;
-		} else if (agent_mode_active) {
-			// no terminal to draw a progress bar on - print periodic progress lines to stderr instead
-			client_config.display_create_func = CreateAgentProgressBar;
-		}
-		duckdb::RegisterShell(*db->instance);
-		if (agent_mode_active) {
-			// structured errors: the engine renders them as JSON instead of a LINE/caret block
-			ExecuteQuery("SET errors_as_json = true");
-		}
-		if (safe_mode) {
-			ExecuteQuery("SET enable_external_access=false");
-			ExecuteQuery("SET lock_configuration=true");
-		}
-		if (stdout_is_console || agent_mode_active) {
-			ExecuteQuery("PRAGMA enable_progress_bar");
-			ExecuteQuery("PRAGMA enable_print_progress_bar");
-		}
+		conn = std::make_unique<duckdb::Connection>();
+		interrupt_context.store(conn->context.get(), std::memory_order_release);
+	} catch (std::exception &ex) {
+		PrintDatabaseError(duckdb::ErrorData(ex));
+		ShellState::Exit(1);
+	}
+	auto &client_config = duckdb::ClientConfig::GetConfig(*conn->context);
+	if (stdout_is_console) {
+		client_config.display_create_func = CreateProgressBar;
+	} else if (agent_mode_active) {
+		client_config.display_create_func = CreateAgentProgressBar;
+	}
+	if (agent_mode_active) {
+		ExecuteQuery("SET errors_as_json = true");
+	}
+	if (safe_mode) {
+		ExecuteQuery("SET enable_external_access=false");
+		ExecuteQuery("SET lock_configuration=true");
+	}
+	if (stdout_is_console || agent_mode_active) {
+		ExecuteQuery("PRAGMA enable_progress_bar");
+		ExecuteQuery("PRAGMA enable_print_progress_bar");
 	}
 }
 
@@ -1603,15 +1477,15 @@ FILE *ShellState::OpenOutputFile(const char *zFile, int bTextMode) {
 }
 
 std::string ShellState::EnvironmentVariable(const char *name) const {
-	return absl::StrCat(absl::AsciiStrToUpper(engine.name), "_", name);
+	return absl::StrCat("SDB_", name);
 }
 
 std::string ShellState::InitFileName() const {
-	return absl::StrCat(".", engine.name, "rc");
+	return ".sdbrc";
 }
 
 std::string ShellState::HistoryFileName() const {
-	return absl::StrCat(".", engine.name, "_history");
+	return ".sdb_history";
 }
 
 std::string ShellState::FormatHelpText(const std::string &text) const {
@@ -1934,8 +1808,7 @@ MetadataResult ShellState::EnableSafeMode(ShellState &state, const std::vector<s
 	if (state.doXdgOpen) {
 		state.ResetOutput();
 	}
-	if (state.db) {
-		// db has been opened - disable external access
+	if (state.conn) {
 		state.ExecuteQuery("SET enable_external_access=false");
 		state.ExecuteQuery("SET lock_configuration=true");
 	}
@@ -2071,17 +1944,26 @@ bool ShellState::ImportData(const std::vector<std::string> &args) {
 		generic_parameters["ignore_errors"] = "true";
 	}
 	ClearInterrupt();
-	// check if the table exists
 	auto &con = *conn;
-	auto needCommit = con.context->transaction.IsAutoCommit();
-	if (needCommit) {
+	const bool own_block = con.context->Session().AutoCommit();
+	if (own_block) {
 		con.BeginTransaction();
 	}
-	auto table_info = con.TableInfo(duckdb::Identifier(table_name));
+	const absl::Cleanup roll_back = [&] {
+		if (own_block && !con.context->Session().AutoCommit()) {
+			con.Rollback();
+		}
+	};
+	const auto target = SQLIdentifier::ToString(table_name);
+	bool exists = false;
+	con.context->RunFunctionInTransaction([&] {
+		const duckdb::QualifiedName name{duckdb::Identifier{table_name}};
+		exists = sdb::catalog::SessionLookup(*con.context).FindRelation({.name = name}).has_value();
+	});
 
 	auto import_query =
-	    absl::StrCat(table_info ? "INSERT INTO " : "CREATE TABLE ", SQLIdentifier::ToString(table_name),
-	                 table_info ? " " : " AS ", "SELECT * FROM ", function, "(", SQLString::ToString(file_name));
+	    absl::StrCat(exists ? "INSERT INTO " : "CREATE TABLE ", target, exists ? " " : " AS ", "SELECT * FROM ",
+	                 function, "(", SQLString::ToString(file_name));
 	// add the generic parameters
 	for (auto &entry : generic_parameters) {
 		absl::StrAppend(&import_query, ", ", SQLIdentifier::ToString(entry.first), "=",
@@ -2090,14 +1972,11 @@ bool ShellState::ImportData(const std::vector<std::string> &args) {
 	import_query += ")";
 	auto result = con.Query(import_query);
 	if (result->HasError()) {
-		if (needCommit) {
-			con.Rollback();
-		}
 		PrintDatabaseError(absl::StrCat("Failed To Import Error: Failed to import from file '", file_name, "'\n"));
 		PrintDatabaseError(result->GetError());
 		return false;
 	}
-	if (needCommit) {
+	if (own_block) {
 		con.Commit();
 	}
 	return true;
@@ -3078,16 +2957,6 @@ int ShellState::ProcessInput(InputMode mode) {
 		}
 		if (!zLine) {
 			/* End of input */
-			if (!in && stdin_is_interactive && !started_as_client && conn && conn->context &&
-			    conn->context->IsConnected()) {
-				// First Ctrl-D while CONNECT-ed: implicit DISCONNECT instead of exiting. A second
-				// Ctrl-D (now unbound) will exit normally. Shells launched with `-connect` skip this
-				// and exit right away - disconnecting would leave a local shell that was never asked for.
-				fputs("\n", stdout);
-				conn->Query("DISCONNECT");
-				nSql = 0;
-				continue;
-			}
 			if (!in && stdin_is_interactive) {
 				fputs("\n", stdout);
 			}
@@ -3599,9 +3468,6 @@ static void linenoise_completion(const char *zLine, linenoiseCompletions *lc) {
 			return;
 		}
 		auto zSql = absl::StrCat("CALL sql_auto_complete(", SQLString::ToString(zLine), ")");
-		std::unique_ptr<duckdb::DuckDB> localDB;
-		std::unique_ptr<duckdb::Connection> localCon;
-
 		auto &con = *state.conn;
 		auto result = con.Query(zSql);
 		if (result->HasError()) {
@@ -3647,11 +3513,8 @@ void ShellState::Initialize() {
 	rowSeparator = SEP_Row;
 	showHeader = true;
 	main_prompt = std::make_unique<Prompt>();
-	std::string default_prompt;
-	default_prompt = "{max_length:50}{highlight_element:prompt_connect}{setting:connect_name_prefix}{highlight_element:"
-	                 "prompt}{setting:current_database_and_schema}"
-	                 "{color:reset} S ";
-	main_prompt->ParsePrompt(default_prompt);
+	main_prompt->ParsePrompt("{max_length:50}{highlight_element:prompt}{setting:current_database_and_schema}"
+	                         "{color:reset} S ");
 	std::vector<std::string> default_components;
 	default_components.push_back("{setting:progress_bar_percentage} {setting:progress_bar}{setting:eta}");
 	default_components.push_back(
@@ -3987,7 +3850,7 @@ static bool IsStdStreamAConsole(int std_fd) {
 
 namespace duckdb_shell {
 
-int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engine) {
+int RunShell(int argc, char **argv, ShellSubcommand subcommand) {
 	int rc = 0;
 	std::vector<std::string> extra_commands;
 
@@ -4003,7 +3866,6 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 
 	data.Initialize();
 	data.subcommand = subcommand;
-	data.engine = engine;
 	if (subcommand == duckdb_shell::ShellSubcommand::PSQL) {
 		data.normalMode = data.cMode = data.mode = RenderMode::PSQL;
 		// Seed psql connection params from PG* env vars. Explicit flags
@@ -4171,11 +4033,6 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		command_line_calls.emplace_back(option, std::move(arguments));
 	}
 
-	if (data.started_as_client && memory_database) {
-		data.PrintDatabaseError("Invalid Input Error: cannot open a database (" IN_MEMORY_PATH ") together with "
-		                        "-connect\n-connect uses the database of the server it connects to");
-		return 1;
-	}
 	data.out = stdout;
 	data.DetectAgentMode();
 
@@ -4234,17 +4091,11 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		if (data.psql_dbname.empty()) {
 			data.psql_dbname = data.psql_user;
 		}
-		// Escape connection params into the conninfo literal ('->'') and the
-		// attached-database identifier ("->"").
-		auto conn_lit = [](std::string_view s) {
-			return absl::StrReplaceAll(s, {{"'", "''"}});
-		};
-		const std::string db_id = absl::StrReplaceAll(data.psql_dbname, {{"\"", "\"\""}});
-		const auto attach =
-		    absl::StrCat("SET pg_use_text_protocol = true;SET pg_use_binary_copy = false;ATTACH 'host=",
-		                 conn_lit(data.psql_host), " port=", conn_lit(data.psql_port), " dbname=",
-		                 conn_lit(data.psql_dbname), " user=", conn_lit(data.psql_user), "' AS \"", db_id,
-		                 "\" (TYPE postgres);USE \"", db_id, "\";");
+		const auto server = duckdb::SQLQuotedIdentifier::ToString(data.psql_dbname);
+		const auto attach = absl::StrCat(
+		    "ATTACH '' AS ", server, " (TYPE postgres, host ", SQLString::ToString(data.psql_host), ", port ",
+		    SQLString::ToString(data.psql_port), ", dbname ", SQLString::ToString(data.psql_dbname), ", \"user\" ",
+		    SQLString::ToString(data.psql_user), ", use_text_protocol true, use_binary_copy false); USE ", server, ";");
 		auto rc = data.RunInitialCommand(attach.c_str(), /*bail=*/true);
 		if (rc != 0) {
 			return rc;
@@ -4367,10 +4218,10 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 	return rc;
 }
 
-int Run(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engine) {
+int Run(int argc, char **argv, ShellSubcommand subcommand) {
 	int rc = 0;
 	try {
-		rc = RunShell(argc, argv, subcommand, engine);
+		rc = RunShell(argc, argv, subcommand);
 	} catch (const ShellExitException &exit) {
 		rc = exit.exit_code;
 	} catch (std::exception &ex) {

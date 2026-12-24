@@ -410,7 +410,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 		column.type = source.types[i];
 		const bool rendered = options.rendering == ValueRendering::POSTGRES && !source.sniffing &&
 		                      column.type.id() != LogicalTypeId::VARCHAR;
-		auto parse_type = column.type.HasAlias() || rendered ? LogicalType::VARCHAR : column.type;
+		auto parse_type = column.type.IsNamed() || rendered ? LogicalType::VARCHAR : column.type;
 		if (CsvDecodesDirectly(parse_type)) {
 			column.parse_type = parse_type;
 			column.validate_utf8 = true;
@@ -439,7 +439,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 			if (filter.column != DConstants::INVALID_INDEX && expression_filter.column_indexes.empty() &&
 			    !columns[filter.column].force_not_null) {
 				auto &column = columns[filter.column];
-				const bool string_column = column.type.id() == LogicalTypeId::VARCHAR && !column.type.HasAlias() &&
+				const bool string_column = column.type.id() == LogicalTypeId::VARCHAR && !column.type.IsNamed() &&
 				                           column.parse_type.id() == LogicalTypeId::VARCHAR;
 				if (!CollectRawPredicates(*expression_filter.expr, string_column, filter.raw)) {
 					filter.raw.clear();
@@ -1357,7 +1357,7 @@ void CsvScan::Report(idx_t row, CSVError &error, bool force) {
 
 bool CsvScan::NeedsFlushCast(const CsvScanColumn &column) {
 	auto &type = column.type;
-	return type.HasAlias() || (type.id() != LogicalTypeId::VARCHAR && column.parse_type.id() == LogicalTypeId::VARCHAR);
+	return type.IsNamed() || (type.id() != LogicalTypeId::VARCHAR && column.parse_type.id() == LogicalTypeId::VARCHAR);
 }
 
 bool CsvScan::EvaluatesOnFieldBytes(const Expression &expr) {

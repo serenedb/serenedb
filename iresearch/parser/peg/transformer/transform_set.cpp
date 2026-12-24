@@ -81,23 +81,16 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformResetStatement(PEG
 	return std::make_unique<ResetVariableStatement>(reset_target.name, reset_target.scope);
 }
 
-// ResetAliasedSetting <- ('TRANSACTION' 'ISOLATION' 'LEVEL') / ('SESSION' 'AUTHORIZATION') / ('TIME' 'ZONE')
-// PG-compat: RESET takes the same multi-word aliases as SHOW. Map each to
-// its underlying GUC name; the case-insensitive setting lookup picks up the
-// canonical-cased registration (TimeZone) on its own.
-SettingInfo PEGTransformerFactory::TransformResetAliasedSetting(PEGTransformer &transformer,
-                                                                ParseResult &choice_result) {
-	auto &first_kw = choice_result.Cast<ListParseResult>().Child<KeywordParseResult>(0).keyword;
+std::string_view PEGTransformerFactory::AliasedSetting(ParseResult& alias) {
+  const auto keywords = KeywordsOf(alias);
+  return keywords.starts_with("TRANSACTION") ? "transaction_isolation"
+         : keywords.starts_with("SESSION")   ? "session_authorization"
+                                             : "TimeZone";
+}
 
-	SettingInfo info;
-	if (absl::EqualsIgnoreCase(first_kw, "TRANSACTION")) {
-		info.name = "transaction_isolation";
-	} else if (absl::EqualsIgnoreCase(first_kw, "SESSION")) {
-		info.name = "session_authorization";
-	} else {
-		info.name = "timezone";
-	}
-	return info;
+SettingInfo PEGTransformerFactory::TransformResetAliasedSetting(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return {.name = Identifier{AliasedSetting(parse_result)}};
 }
 
 // ResetAll <- ('LOCAL' 'ALL') / 'ALL'
@@ -260,7 +253,7 @@ PEGTransformerFactory::TransformStandardAssignment(PEGTransformer &transformer,
 	// PG-compat for serenedb: SET search_path accepts comma-separated lists
 	// and unquoted/string-literal/DEFAULT shapes. Normalize into a single
 	// already-PG-quoted string before producing the SetVariableStatement.
-	if (set_variable_or_setting.name == "search_path") {
+	if (absl::EqualsIgnoreCase(set_variable_or_setting.name, "search_path")) {
 		return TransformSetSearchPath(set_variable_or_setting.name, set_variable_or_setting.scope,
 		                              std::move(set_assignment));
 	}

@@ -22,7 +22,6 @@
 #include "iresearch/parallel/progress_verifier.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>

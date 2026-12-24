@@ -1,7 +1,6 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
+#include "catalog/definition.h"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/function_serialization.hpp"
 #include "iresearch/main/config.hpp"
@@ -10,8 +9,11 @@
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+
+#include <span>
 
 namespace duckdb {
 
@@ -63,11 +65,15 @@ LogicalGet::LogicalGet(TableIndex table_index, BoundTableFunction function, std:
       virtual_columns(std::move(virtual_columns_p)), extra_info() {
 }
 
-optional_ptr<TableCatalogEntry> LogicalGet::GetTable() const {
-	if (!function.get_bind_info) {
+const sdb::catalog::TableDefinition *LogicalGet::GetTable() const {
+	const auto *local = relation ? std::get_if<sdb::catalog::LocalRelation>(&*relation) : nullptr;
+	if (!local) {
 		return nullptr;
 	}
-	return function.get_bind_info(bind_data.get()).table;
+	const auto &object = *local->object;
+	const auto &host =
+	    object.header.kind == sdb::catalog::Kind::Index ? *local->version->Find(object.header.parent) : object;
+	return host.If<sdb::catalog::TableDefinition>();
 }
 
 template <class MAP>
@@ -277,18 +283,21 @@ bool LogicalGet::TryGetStorageIndex(const ColumnIndex &column_index, StorageInde
 		return false;
 	}
 
-	auto table = GetTable();
-	if (!table || column_index.GetPrimaryIndex() >= table->GetColumns().LogicalColumnCount()) {
-		out_index = StorageIndex::FromColumnIndex(column_index);
+	const auto *table = GetTable();
+	const auto position = column_index.GetPrimaryIndex();
+	out_index = StorageIndex::FromColumnIndex(column_index);
+	if (!table || position >= table->columns.size()) {
 		return true;
 	}
-
-	auto &column = table->GetColumn(LogicalIndex(column_index.GetPrimaryIndex()));
-	if (column.Category() == TableColumnType::GENERATED_VIRTUAL) {
+	using Content = sdb::catalog::Column::Content;
+	if (table->columns[position].content == Content::Virtual) {
 		//! This is a virtual generated column, can't use the row group pruner
 		return false;
 	}
-	out_index = table->GetStorageIndex(column_index);
+	const auto before = std::span {table->columns}.first(position);
+	out_index.SetIndex(position - absl::c_count_if(before, [](const sdb::catalog::Column &column) {
+		                   return column.content == Content::Virtual;
+	                   }));
 	return true;
 }
 
@@ -356,7 +365,7 @@ void LogicalGet::Serialize(Serializer &serializer) const {
 	                                    OrdinalityType::WITHOUT_ORDINALITY);
 	serializer.WritePropertyWithDefault(218, "has_pushed_projection", has_pushed_projection, false);
 	serializer.WritePropertyWithDefault(219, "at_clause", at_clause);
-	serializer.WritePropertyWithDefault<optional_idx>(220, "bound_role", bound_role);
+	serializer.WritePropertyWithDefault(220, "bound_role", bound_role, sdb::catalog::Oid {0});
 }
 
 std::unique_ptr<LogicalOperator> LogicalGet::Deserialize(Deserializer &deserializer) {
@@ -391,7 +400,8 @@ std::unique_ptr<LogicalOperator> LogicalGet::Deserialize(Deserializer &deseriali
 	result->has_pushed_projection =
 	    deserializer.ReadPropertyWithExplicitDefault<bool>(218, "has_pushed_projection", false);
 	result->at_clause = deserializer.ReadPropertyWithDefault<std::unique_ptr<BoundAtClause>>(219, "at_clause");
-	deserializer.ReadPropertyWithDefault<optional_idx>(220, "bound_role", result->bound_role);
+	result->bound_role =
+	    deserializer.ReadPropertyWithExplicitDefault<sdb::catalog::Oid>(220, "bound_role", sdb::catalog::Oid {0});
 	auto &context = deserializer.Get<ClientContext &>();
 	virtual_column_map_t virtual_columns;
 	if (!has_serialize) {

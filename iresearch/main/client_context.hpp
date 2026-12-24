@@ -62,6 +62,7 @@ class CatalogView;
 class PlanUses;
 class Session;
 class Transaction;
+enum class Isolation : uint8_t;
 
 }  // namespace sdb::catalog
 namespace duckdb {
@@ -112,7 +113,10 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   const sdb::catalog::RoleAccess& Role() const;
   const sdb::catalog::RoleAccess& Role(sdb::catalog::Oid bound) const;
 
-  virtual void ValidateIsolationLevel(TransactionIsolationLevel level) {}
+  static sdb::catalog::Isolation SupportedIsolation(
+    TransactionIsolationLevel level);
+  void SetIsolation(sdb::catalog::Isolation isolation);
+
   virtual bool EmitWarning(const char* message, std::string_view subtype) {
     return false;
   }
@@ -205,6 +209,8 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
     std::unique_ptr<SQLStatement> statement, const QueryParameters& parameters);
   void RunNested(std::unique_ptr<SQLStatement> statement);
   void RunTransaction(const TransactionInfo& info);
+  void CommitImplicitBlock();
+  void FailBlock(std::string_view error);
   void RunFunctionInTransaction(absl::FunctionRef<void()> function);
   std::unique_ptr<LogicalOperator> ExtractPlan(std::string_view query);
   void Destroy();
@@ -220,10 +226,14 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   std::unique_ptr<PreparedStatement> PrepareCustomPlan(
     const std::shared_ptr<PreparedStatementEntry>& entry,
     std::unique_ptr<SQLStatement> statement, ParameterTypes types = nullptr);
+  std::unique_ptr<PreparedStatement> HandleOf(
+    std::shared_ptr<PreparedStatementEntry> entry);
   std::shared_ptr<PreparedStatementEntry> RegisterPreparedStatement(
     const Identifier& name, std::unique_ptr<SQLStatement> statement);
   void RemovePreparedStatement(std::string_view name);
   static bool IsPreparedStatementHandle(std::string_view name);
+  bool IsCurrent(std::string_view handle,
+                 const std::shared_ptr<PreparedStatementData>& plan);
 
   SettingLookupResult TryGetCurrentSetting(const sdb::catalog::RoleAccess& role,
                                            const Identifier& key,
@@ -284,6 +294,8 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
 
   const SQLStatement& ExecutedBy(const SQLStatement& statement) const;
   void EnsureTransaction();
+  void BeginBlock(const TransactionInfo& info);
+  void EndBlock(bool commit);
   void ExecuteTransaction(const TransactionInfo& info);
   void EndTransaction(QueryEnd end, std::string_view failure);
 
@@ -295,6 +307,11 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   void InitialCleanup(ClientContextLock& lock);
 
   std::unique_ptr<SQLStatement> ParseStatement(std::string_view query);
+  std::unique_ptr<SQLStatement> VerifyPrepared(ClientContextLock& lock,
+                                               SQLStatement& statement);
+  std::unique_ptr<SQLStatement> VerifyExplained(ClientContextLock& lock,
+                                                SQLStatement& statement,
+                                                bool as_sql, bool strict);
   void StatementVerification(ClientContextLock& lock,
                              std::unique_ptr<SQLStatement>& statement,
                              const QueryParameters& parameters);
@@ -324,14 +341,13 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
     ClientContextLock& lock, std::unique_ptr<SQLStatement> statement,
     const QueryParameters& parameters, bool verify);
 
+  std::string NewHandle();
   std::shared_ptr<PreparedStatementEntry> AddUnplanned(
     const Identifier& name, std::unique_ptr<SQLStatement> statement);
   std::unique_ptr<PreparedStatement> PrepareInternal(
     ClientContextLock& lock, std::unique_ptr<SQLStatement> statement,
-    ParameterTypes types, optional_ptr<const Identifier> name);
-  std::unique_ptr<PreparedStatement> PrepareOf(
-    const std::shared_ptr<PreparedStatementEntry>& entry,
-    std::unique_ptr<SQLStatement> statement, ParameterTypes types, bool custom);
+    ParameterTypes types, optional_ptr<const Identifier> name,
+    bool failure_keeps_block = false);
 
   std::unique_ptr<QueryResult> CompleteDelegated(ClientContextLock& lock,
                                                  QueryResult& result);
@@ -353,6 +369,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   optional_ptr<ProgressBar> _read_progress_bar;
   std::shared_ptr<SchedulerAccount> _scheduler_account;
   std::unique_ptr<sdb::catalog::Session> _session;
+  uint64_t _handles = 0;
 };
 
 }  // namespace duckdb

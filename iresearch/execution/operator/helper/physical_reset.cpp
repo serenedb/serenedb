@@ -1,5 +1,4 @@
 #include "iresearch/execution/operator/helper/physical_reset.hpp"
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/enums/set_scope.hpp"
 #include "iresearch/execution/operator/helper/physical_set.hpp"
 
@@ -61,9 +60,6 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 		} else {
 			config.ResetGenericOption(setting_index);
 		}
-		if (option.rebind) {
-			PhysicalSet::Rebind(context, variable_scope);
-		}
 		return;
 	}
 	switch (variable_scope) {
@@ -106,9 +102,6 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 	default:
 		throw InternalException("Unsupported SetScope for variable");
 	}
-	if (option.rebind) {
-		PhysicalSet::Rebind(context, variable_scope);
-	}
 }
 
 SourceResultType PhysicalReset::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -132,7 +125,7 @@ SourceResultType PhysicalReset::GetDataInternal(ExecutionContext &context, DataC
 }
 
 void PhysicalReset::ResetVariable(ClientContext &context, const Identifier &name, SetScope scope,
-                                  optional_ptr<const RoleAccess> check_as) {
+                                  const sdb::catalog::RoleAccess *check_as) {
 	auto &config = DBConfig::GetConfig(context);
 
 	// Single-target RESET: the handler call moved inside ResetOption /
@@ -150,7 +143,7 @@ void PhysicalReset::ResetVariable(ClientContext &context, const Identifier &name
 		PhysicalSet::SetCustomVariable(context, name, scope, Value(std::string()));
 		return;
 	}
-	throw Catalog::UnrecognizedConfigurationError(context, name);
+	Settings::ThrowUnrecognized(context, name);
 }
 
 void PhysicalReset::ResetAll(ClientContext &context, SetScope scope, bool discard) {

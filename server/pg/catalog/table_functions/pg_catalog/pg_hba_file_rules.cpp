@@ -65,6 +65,7 @@ constexpr auto kRule = Shape<kPgHbaFileRulesSql, const HbaRule>(
 
 }  // namespace
 
-SystemTable gPgHbaFileRules = SystemTableOf<ArrayTable<kRule, &LoadHbaRules>>();
+constinit const SystemTable gPgHbaFileRules =
+  SystemTableOf<ArrayTable<kRule, &LoadHbaRules>>();
 
 }  // namespace sdb::pg

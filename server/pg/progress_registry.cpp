@@ -24,8 +24,6 @@
 
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/valid_checker.hpp>
-#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 
 namespace sdb::pg {
@@ -132,15 +130,12 @@ void ProgressMetrics::Reset() {
   processed.Reset();
 }
 
-BackendState IdleState(duckdb::TransactionContext& transaction) {
-  if (transaction.IsAutoCommit()) {
+BackendState IdleState(const catalog::Session& session) {
+  if (session.AutoCommit()) {
     return BackendState::Idle;
   }
-  if (transaction.HasActiveTransaction() &&
-      duckdb::ValidChecker::IsInvalidated(transaction.ActiveTransaction())) {
-    return BackendState::IdleInTransactionAborted;
-  }
-  return BackendState::IdleInTransaction;
+  return session.Aborted() ? BackendState::IdleInTransactionAborted
+                           : BackendState::IdleInTransaction;
 }
 
 void BackendStatusEntry::Write(const BackendStatus& status) noexcept {
@@ -301,22 +296,7 @@ void ProgressRegistration::Close() noexcept {
   }
 }
 
-size_t ProgressRegistry::OtherSessions(int64_t datid, int32_t pid,
-                                       absl::Duration wait) const {
-  const auto count = [&] {
-    return static_cast<size_t>(
-      absl::c_count_if(_sources, [&](const auto& entry) {
-        return entry.second->client_backend && entry.second->datid == datid &&
-               entry.second->pid != pid;
-      }));
-  };
-  const auto none = [&] { return count() == 0; };
-  absl::MutexLock lock{&_mu};
-  _mu.AwaitWithTimeout(absl::Condition{&none}, wait);
-  return count();
-}
-
-size_t ProgressRegistry::SessionsOf(duckdb::idx_t role) const {
+size_t ProgressRegistry::SessionsOf(catalog::Oid role) const {
   absl::MutexLock lock{&_mu};
   return static_cast<size_t>(absl::c_count_if(_sources, [&](const auto& entry) {
     return entry.second->client_backend && entry.second->role == role;

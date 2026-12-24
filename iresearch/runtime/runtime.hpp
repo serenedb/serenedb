@@ -41,7 +41,7 @@ class Runtime {
     SDB_ASSERT(gInstance);
     return *gInstance;
   }
-  static Runtime* Find() noexcept { return gInstance; }
+  static Runtime* Find() noexcept { return gStarted; }
 
   explicit Runtime(void (*configure)(duckdb::DBConfig&) = nullptr);
   ~Runtime();
@@ -84,6 +84,7 @@ class Runtime {
   };
 
   inline static Runtime* gInstance = nullptr;
+  inline static Runtime* gStarted = nullptr;
 
   Registration _registration{*this};
   duckdb::DBConfig _config;

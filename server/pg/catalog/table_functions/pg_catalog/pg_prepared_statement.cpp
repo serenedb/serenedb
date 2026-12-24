@@ -28,7 +28,6 @@
 #include <string>
 #include <vector>
 
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 
 using irs::pg::Type2Oid;
@@ -125,6 +124,7 @@ class PgPreparedStatement final
 
 }  // namespace
 
-SystemTable gPgPreparedStatement = SystemTableOf<PgPreparedStatement>();
+constinit const SystemTable gPgPreparedStatement =
+  SystemTableOf<PgPreparedStatement>();
 
 }  // namespace sdb::pg

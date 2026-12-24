@@ -11,8 +11,8 @@ namespace duckdb {
 namespace {
 
 //! Whether a lambda source converts to the type implicitly, through a cast registered for it
-bool TakesLambdaSource(ClientContext &context, const LogicalType &type) {
-	auto &casts = CastFunctionSet::Get(context);
+bool TakesLambdaSource(const LogicalType &type) {
+	auto &casts = CastFunctionSet::Get();
 	const auto source = FunctionSignature::LambdaSourceType();
 	return casts.HasExactRegisteredCast(source, type) && casts.ImplicitCastCost(source, type) >= 0;
 }
@@ -22,7 +22,7 @@ bool TakesLambdaSource(ClientContext &context, const LogicalType &type) {
 BindResult ExpressionBinder::BindExpression(CastExpression &expr, idx_t depth) {
 	if (HoldsLambda(expr.Child())) {
 		auto target_type = binder.BindLogicalType(expr.TargetType());
-		if (TakesLambdaSource(context, target_type)) {
+		if (TakesLambdaSource(target_type)) {
 			ErrorData error;
 			auto child = BindLambdaSource(expr.ChildMutable(), depth, error);
 			if (!child) {
@@ -37,8 +37,6 @@ BindResult ExpressionBinder::BindExpression(CastExpression &expr, idx_t depth) {
 	if (result.HasError()) {
 		return result;
 	}
-	// FIXME: We can also implement 'hello'::schema.custom_type; and pass by the schema down here.
-	// Right now just considering its DEFAULT_SCHEMA always
 	auto target_type = binder.BindLogicalType(expr.TargetType());
 	// the children have been successfully resolved
 	auto child = std::move(result.expression);

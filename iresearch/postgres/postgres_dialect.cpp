@@ -57,6 +57,9 @@ std::optional<int64_t> RowIdOf(const duckdb::Expression& expression) {
   if (value.IsNull() || !value.type().IsIntegral()) {
     return std::nullopt;
   }
+  if (value.type().InternalType() == duckdb::PhysicalType::INT64) {
+    return value.GetValueUnsafe<int64_t>();
+  }
   const auto row_id = value.DefaultTryCastAs(duckdb::LogicalType::BIGINT);
   return row_id ? std::optional{row_id->GetValue<int64_t>()} : std::nullopt;
 }
@@ -110,11 +113,11 @@ void PostgresDialect::AppendText(std::string& out,
   AppendQuoted(out, text, '\'', Escape::Double);
 }
 
-void PostgresDialect::AppendConstant(std::string& out,
+bool PostgresDialect::AppendConstant(std::string& out,
                                      const duckdb::Value& value) const {
   if (value.IsNull()) {
     absl::StrAppend(&out, "NULL");
-    return;
+    return true;
   }
   switch (value.type().id()) {
     case duckdb::LogicalTypeId::DOUBLE:
@@ -125,31 +128,32 @@ void PostgresDialect::AppendConstant(std::string& out,
                         : number == 0       ? "'-0'"
                         : number < 0        ? "'-inf'"
                                             : "'inf'",
-                        "::double precision");
-        return;
+                        "::DOUBLE PRECISION");
+        return true;
       }
       break;
     case duckdb::LogicalTypeId::FLOAT:
-      absl::StrAppend(&out, "'", value.ToString(), "'::real");
-      return;
+      absl::StrAppend(&out, "'", value.ToString(), "'::REAL");
+      return true;
     case duckdb::LogicalTypeId::BLOB:
       absl::StrAppend(&out, "'\\x");
       AppendHex(out, duckdb::StringValue::Get(value));
-      absl::StrAppend(&out, "'::bytea");
-      return;
+      absl::StrAppend(&out, "'::BYTEA");
+      return true;
     case duckdb::LogicalTypeId::VARCHAR:
       AppendText(out, duckdb::StringValue::Get(value));
-      return;
+      return true;
     default:
       break;
   }
   if (value.type().IsNumeric() ||
       value.type().id() == duckdb::LogicalTypeId::BOOLEAN) {
     absl::StrAppend(&out, value.ToSQLString());
-    return;
+  } else {
+    AppendText(out, duckdb::StringValue::Get(
+                      value.DefaultCastAs(duckdb::LogicalType::VARCHAR)));
   }
-  AppendText(out, duckdb::StringValue::Get(
-                    value.DefaultCastAs(duckdb::LogicalType::VARCHAR)));
+  return true;
 }
 
 void PostgresDialect::AppendField(std::string& out, std::string_view parent,
@@ -165,11 +169,16 @@ void PostgresDialect::AppendType(std::string& out,
 
 bool PostgresDialect::AppendOrder(std::string& out, std::string_view column,
                                   const duckdb::LogicalType& type,
+                                  std::string_view remote_type,
                                   duckdb::OrderType order,
                                   duckdb::OrderByNullType nulls) const {
+  const bool text = type.id() == duckdb::LogicalTypeId::VARCHAR;
+  if (text && remote_type != "text" && remote_type != "name" &&
+      !remote_type.starts_with("character")) {
+    return false;
+  }
   absl::StrAppend(
-    &out, column,
-    type.id() == duckdb::LogicalTypeId::VARCHAR ? " COLLATE \"C\"" : "",
+    &out, column, text ? " COLLATE \"C\"" : "",
     order == duckdb::OrderType::DESCENDING ? " DESC" : " ASC",
     nulls == duckdb::OrderByNullType::NULLS_FIRST ? " NULLS FIRST"
                                                   : " NULLS LAST");

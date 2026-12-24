@@ -94,8 +94,7 @@ void RegisterPredicate(BuiltinFunctions &loader, const char *name, const char *d
 		});
 
 		func.SetDescription(description);
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "relation");
+		func.SetCategory("relation");
 	});
 }
 
@@ -216,8 +215,7 @@ void RegisterBinaryGeometry(BuiltinFunctions &loader, const char *name, const sc
 			variant.CanThrowErrors();
 		});
 		func.SetDescription(description);
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 }
 
@@ -232,8 +230,7 @@ void RegisterUnaryGeometry(BuiltinFunctions &loader, const char *name, const sca
 			variant.CanThrowErrors();
 		});
 		func.SetDescription(description);
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 }
 
@@ -318,8 +315,7 @@ void RegisterGeometryAggregate(BuiltinFunctions &loader, const char *name, const
 		func.SetFunction(agg);
 		func.CanThrowErrors();
 		func.SetDescription(description);
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 }
 
@@ -332,8 +328,7 @@ void RegisterUnaryBool(BuiltinFunctions &loader, const char *name, const scalar_
 			variant.CanThrowErrors();
 		});
 		func.SetDescription(description);
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "property");
+		func.SetCategory("property");
 	});
 }
 
@@ -424,8 +419,7 @@ void RegisterBoostModule(BuiltinFunctions &loader) {
 			variant.CanThrowErrors();
 		});
 		func.SetDescription("Returns a geometry covering everything within the given distance of the input");
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 
 	FunctionBuilder::RegisterScalar(loader, "ST_Simplify", [&](ScalarFunctionBuilder &func) {
@@ -438,8 +432,7 @@ void RegisterBoostModule(BuiltinFunctions &loader) {
 			variant.CanThrowErrors();
 		});
 		func.SetDescription("Returns a simplified version of the geometry, keeping vertices beyond the tolerance");
-		func.SetTag("ext", "spatial");
-		func.SetTag("category", "construction");
+		func.SetCategory("construction");
 	});
 
 	RegisterGeometryAggregate<ST_Union_Agg_Impl>(loader, "ST_Union_Agg",

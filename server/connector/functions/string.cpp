@@ -35,7 +35,6 @@
 
 #include <algorithm>
 #include <array>
-#include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/blob.hpp>
 #include <iresearch/common/vector_operations/generic_executor.hpp>
@@ -46,7 +45,6 @@
 #include <iresearch/function/scalar/string_common.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/parser/keyword_helper.hpp>
-#include <iresearch/parser/parsed_data/create_scalar_function_info.hpp>
 #include <iresearch/pg/encoding.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -1721,8 +1719,7 @@ void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
     loader.AddFunction(func);
   }
 
-  // format(text, ...) -> text  (PG-compatible, overrides DuckDB's fmt-style
-  // format)
+  // format(text, ...) -> text
   {
     duckdb::ScalarFunction func{"format",
                                 {duckdb::LogicalType::VARCHAR},
@@ -1731,9 +1728,7 @@ void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
                                 PgFormatBind};
     func.GetSignature().AddArgs("args", duckdb::LogicalType::ANY);
     func.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-    duckdb::CreateScalarFunctionInfo info{std::move(func)};
-    info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
-    loader.AddFunction(std::move(info));
+    loader.AddFunction(std::move(func));
   }
 
   // normalize(text [, form]) -> text
@@ -1955,12 +1950,9 @@ void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
   loader.AddFunction(duckdb::ScalarFunction{
     "rtrim", {blob, blob}, blob, ByteaTrimFunction<false, true>});
   {
-    duckdb::ScalarFunctionSet set{"btrim"};
-    for (const auto& function :
-         loader.GetFunction(duckdb::Identifier{"trim"}).functions.functions) {
-      set.AddFunction(function);
-    }
-    loader.AddFunction(set);
+    auto btrim = loader.GetFunction("trim").functions;
+    btrim.SetName("btrim");
+    loader.AddFunction(std::move(btrim));
   }
   for (const std::string_view name : {"substring", "substr"}) {
     loader.AddFunction(duckdb::ScalarFunction{
@@ -1995,12 +1987,9 @@ void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
          OperatorAlias{"like", "~~"},
          OperatorAlias{"notlike", "!~~"},
        }) {
-    duckdb::ScalarFunctionSet set{duckdb::Identifier{name}};
-    for (const auto& function :
-         loader.GetFunction(duckdb::Identifier{source}).functions.functions) {
-      set.AddFunction(function);
-    }
-    loader.AddFunction(set);
+    auto set = loader.GetFunction(source).functions;
+    set.SetName(duckdb::Identifier{name});
+    loader.AddFunction(std::move(set));
   }
 
   loader.AddFunction(duckdb::ScalarFunction{

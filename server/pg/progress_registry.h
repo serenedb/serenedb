@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
-#include <absl/time/time.h>
 
 #include <atomic>
 #include <cstdint>
@@ -32,6 +31,8 @@
 #include <string_view>
 #include <vector>
 
+#include "catalog/oid.h"
+#include "catalog/session.h"
 #include "server/utils/striped_counters.h"
 
 namespace sdb::pg {
@@ -148,7 +149,7 @@ enum class BackendState : uint8_t {
   IdleInTransactionAborted,
 };
 
-BackendState IdleState(duckdb::TransactionContext& transaction);
+BackendState IdleState(const catalog::Session& session);
 
 struct BackendStatus {
   BackendState state{BackendState::Idle};
@@ -193,7 +194,7 @@ struct ProgressSource {
   int32_t pid{0};
   int64_t datid{0};
   bool client_backend{false};
-  duckdb::idx_t role{0};
+  catalog::Oid role{0};
   std::string user;
   std::string database;
   int64_t backend_start_us{0};
@@ -226,7 +227,7 @@ struct DatabaseStats {
 struct ProgressSnapshot {
   int32_t pid{0};
   int64_t datid{0};
-  duckdb::idx_t role{0};
+  catalog::Oid role{0};
   bool client_backend{false};
   std::string user;
   std::string database;
@@ -271,8 +272,7 @@ class ProgressRegistry {
   void CollectTransactions(ProgressSource& source);
   void ForgetDatabase(int64_t datid);
 
-  size_t OtherSessions(int64_t datid, int32_t pid, absl::Duration wait) const;
-  size_t SessionsOf(duckdb::idx_t role) const;
+  size_t SessionsOf(catalog::Oid role) const;
   size_t SessionsIn(int64_t datid) const;
   irs::containers::FlatHashMap<int64_t, int32_t> BackendsPerDatabase() const;
 

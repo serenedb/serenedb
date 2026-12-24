@@ -20,11 +20,10 @@
 
 #include "iresearch/planner/routine_body.hpp"
 
-#include <absl/base/call_once.h>
 #include <absl/functional/overload.h>
 #include <fast_float/fast_float.h>
 
-#include <exception>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -35,8 +34,6 @@
 #include "catalog/definition.h"
 #include "catalog/kind.h"
 #include "catalog/object.h"
-#include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
@@ -62,17 +59,21 @@
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
 
 using sdb::catalog::FunctionDefinition;
 
-std::unique_ptr<QueryNode> ParseBody(const std::string& text) {
+std::unique_ptr<QueryNode> ParseBody(std::string_view text) {
   auto parser = Parser::GetBuiltinParser();
   parser.ParseQuery(text);
   if (parser.statements.size() != 1) {
-    throw ParserException("Function body must contain exactly one statement");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+      ERR_MSG("Function body must contain exactly one statement"));
   }
   auto& statement = *parser.statements.front();
   switch (statement.type) {
@@ -85,8 +86,10 @@ std::unique_ptr<QueryNode> ParseBody(const std::string& text) {
     case StatementType::DELETE_STATEMENT:
       return std::move(statement.Cast<DeleteStatement>().node);
     default:
-      throw ParserException(
-        "Unsupported statement type in SQL function/procedure body: %s", text);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Unsupported statement type in SQL function/procedure body: ",
+                text));
   }
 }
 
@@ -305,33 +308,30 @@ const RoutineBody& RoutineBody::Of(const sdb::catalog::Object& function) {
   return definition.prepared.Of(definition);
 }
 
-struct RoutineSlot::State {
-  absl::once_flag once;
-  std::unique_ptr<const RoutineBody> body;
-  ErrorData error;
-};
-
-RoutineSlot::RoutineSlot() : _state{std::make_unique<State>()} {}
-
-RoutineSlot& RoutineSlot::operator=(const RoutineSlot&) {
-  _state = std::make_unique<State>();
+RoutineSlot& RoutineSlot::operator=(const RoutineSlot& other) {
+  if (this != &other) {
+    std::default_delete<const RoutineBody>{}(
+      _body.exchange(nullptr, std::memory_order_relaxed));
+  }
   return *this;
 }
 
-RoutineSlot::~RoutineSlot() = default;
+RoutineSlot::~RoutineSlot() {
+  std::default_delete<const RoutineBody>{}(
+    _body.load(std::memory_order_relaxed));
+}
 
 const RoutineBody& RoutineSlot::Of(const FunctionDefinition& definition) const {
-  absl::call_once(_state->once, [&] {
-    try {
-      _state->body = std::make_unique<const RoutineBody>(definition);
-    } catch (const std::exception& error) {
-      _state->error = ErrorData{error};
+  const auto* body = _body.load(std::memory_order_acquire);
+  if (!body) {
+    auto made = std::make_unique<const RoutineBody>(definition);
+    if (_body.compare_exchange_strong(body, made.get(),
+                                      std::memory_order_acq_rel,
+                                      std::memory_order_acquire)) {
+      body = made.release();
     }
-  });
-  if (!_state->body) {
-    _state->error.Throw();
   }
-  return *_state->body;
+  return *body;
 }
 
 }  // namespace duckdb

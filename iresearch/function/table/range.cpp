@@ -759,17 +759,17 @@ void RangeTableFunction::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(generate_series);
 }
 
-void BuiltinFunctions::RegisterTableFunctions() {
-	GlobTableFunction::RegisterFunction(*this);
-	RangeTableFunction::RegisterFunction(*this);
-	RepeatTableFunction::RegisterFunction(*this);
-	SummaryTableFunction::RegisterFunction(*this);
-	UnnestTableFunction::RegisterFunction(*this);
-	RepeatRowTableFunction::RegisterFunction(*this);
-	CSVSnifferFunction::RegisterFunction(*this);
-	ReadBlobFunction::RegisterFunction(*this);
-	ReadTextFunction::RegisterFunction(*this);
-	QueryTableFunction::RegisterFunction(*this);
+void RegisterTableFunctions(BuiltinFunctions &builtins) {
+	GlobTableFunction::RegisterFunction(builtins);
+	RangeTableFunction::RegisterFunction(builtins);
+	RepeatTableFunction::RegisterFunction(builtins);
+	SummaryTableFunction::RegisterFunction(builtins);
+	UnnestTableFunction::RegisterFunction(builtins);
+	RepeatRowTableFunction::RegisterFunction(builtins);
+	CSVSnifferFunction::RegisterFunction(builtins);
+	ReadBlobFunction::RegisterFunction(builtins);
+	ReadTextFunction::RegisterFunction(builtins);
+	QueryTableFunction::RegisterFunction(builtins);
 }
 
 } // namespace duckdb

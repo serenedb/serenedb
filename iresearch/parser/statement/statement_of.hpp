@@ -21,9 +21,11 @@
 #pragma once
 
 #include <memory>
+#include <string>
 
 #include "iresearch/common/enums/statement_type.hpp"
 #include "iresearch/parser/sql_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -37,6 +39,19 @@ class StatementOf : public SQLStatement {
   std::unique_ptr<SQLStatement> Copy() const final {
     return std::make_unique<Statement>(static_cast<const Statement&>(*this));
   }
+};
+
+template<typename Statement, StatementType T, typename Node>
+class WriteStatementOf : public StatementOf<Statement, T> {
+ public:
+  WriteStatementOf() : node{std::make_unique<Node>()} {}
+  WriteStatementOf(const WriteStatementOf& other)
+    : StatementOf<Statement, T>{other},
+      node{irs::utils::downCast<Node>(other.node->Copy())} {}
+
+  std::string ToString() const final { return node->ToString(); }
+
+  std::unique_ptr<Node> node;
 };
 
 }  // namespace duckdb

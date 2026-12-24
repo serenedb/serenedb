@@ -27,6 +27,7 @@
 #include <string>
 #include <string_view>
 
+#include "catalog/definition.h"
 #include "catalog/kind.h"
 #include "iresearch/common/enums/on_create_conflict.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
@@ -40,6 +41,7 @@ using ParsedOptions =
                   std::less<>>;
 
 std::string ToString(const ParsedOptions& options);
+std::string ToString(const sdb::catalog::Options& options);
 
 struct CreateInfo {
   explicit CreateInfo(sdb::catalog::Kind kind) noexcept : kind{kind} {}

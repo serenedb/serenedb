@@ -1,6 +1,5 @@
 #include "iresearch/common/arrow/arrow.hpp"
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/arrow/arrow_wrapper.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
@@ -11,7 +10,6 @@
 #include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
 #include "iresearch/function/table/arrow/arrow_type_info.hpp"
 #include "iresearch/function/table_function.hpp"
-#include "iresearch/parser/parsed_data/create_table_function_info.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/logical_type_info.hpp"
@@ -400,7 +398,7 @@ void ArrowTableFunction::RegisterFunction(BuiltinFunctions &set) {
 	set.AddFunction(arrow_dumb);
 }
 
-void BuiltinFunctions::RegisterArrowFunctions() {
-	ArrowTableFunction::RegisterFunction(*this);
+void RegisterArrowFunctions(BuiltinFunctions &builtins) {
+	ArrowTableFunction::RegisterFunction(builtins);
 }
 } // namespace duckdb

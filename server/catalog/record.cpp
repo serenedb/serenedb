@@ -1,0 +1,334 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "catalog/record.h"
+
+#include <algorithm>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/serializer.hpp>
+#include <optional>
+#include <utility>
+
+#include "catalog/definition.h"
+#include "catalog/definition_io.h"
+#include "catalog/operation.h"
+#include "search/log_entry.h"
+
+namespace sdb::catalog {
+namespace {
+
+constexpr size_t kObjectsPerRecord = 4'096;
+
+constexpr duckdb::field_id_t kObjects = 100;
+constexpr duckdb::field_id_t kDrops = 101;
+constexpr duckdb::field_id_t kOids = 102;
+constexpr duckdb::field_id_t kCounters = 103;
+constexpr duckdb::field_id_t kProgress = 104;
+constexpr duckdb::field_id_t kUnreleased = 105;
+constexpr duckdb::field_id_t kRows = 106;
+constexpr duckdb::field_id_t kReleased = 107;
+constexpr duckdb::field_id_t kStopped = 108;
+
+template<typename T>
+void WriteField(duckdb::BinarySerializer& out, duckdb::field_id_t field,
+                const char* tag, const T& value) {
+  out.OnPropertyBegin(field, tag);
+  irs::utils::WriteTuple(out, value);
+  out.OnPropertyEnd();
+}
+
+template<typename T>
+bool ReadField(duckdb::BinaryDeserializer& in, duckdb::field_id_t field,
+               const char* tag, T& value) {
+  const bool present = in.OnOptionalPropertyBegin(field, tag);
+  if (present) {
+    irs::utils::ReadTuple(in, value);
+  }
+  in.OnOptionalPropertyEnd(present);
+  return present;
+}
+
+template<typename T>
+RecordBuffer FieldRecord(duckdb::field_id_t field, const char* tag,
+                         const T& value) {
+  RecordBuffer out;
+  duckdb::BinarySerializer serializer{out};
+  serializer.Begin();
+  WriteField(serializer, field, tag, value);
+  serializer.End();
+  return out;
+}
+
+ProgressChange WholeOf(const ProgressValue& value) {
+  ProgressChange change{
+    .position = value.position,
+    .skip = ProgressSwap<uint64_t>{.value = value.skip},
+    .enabled = ProgressSwap<bool>{.value = value.enabled},
+    .assign = true,
+  };
+  if (value.tables) {
+    change.tables = *value.tables;
+  }
+  return change;
+}
+
+[[noreturn]] void ThrowBrokenLog(Oid oid, std::string_view missing) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+                  ERR_MSG("the WAL is damaged: ", missing, " of the object ",
+                          oid, " is missing"));
+}
+
+void Forget(LogContents& contents, Oid oid) {
+  const auto it = contents.objects.find(oid);
+  if (it == contents.objects.end()) {
+    ThrowBrokenLog(oid, "the definition");
+  }
+  if (const auto* tablespace = it->second->If<TablespaceDefinition>()) {
+    contents.unreleased.insert_or_assign(oid, tablespace->location);
+  }
+  contents.objects.erase(it);
+  contents.progress.erase(oid);
+  contents.rows.erase(oid);
+}
+
+}  // namespace
+
+void RecordWriter::Objects(std::span<const ObjectPtr> objects,
+                           std::span<const Oid> drops) {
+  if (!objects.empty()) {
+    _serializer.OnPropertyBegin(kObjects, "objects");
+    _serializer.OnListBegin(objects.size());
+    for (const auto& object : objects) {
+      WriteObject(_serializer, *object);
+    }
+    _serializer.OnListEnd();
+    _serializer.OnPropertyEnd();
+  }
+  if (!drops.empty()) {
+    WriteField(_serializer, kDrops, "drops", drops);
+  }
+}
+
+void RecordWriter::Oids(uint64_t next) {
+  WriteField(_serializer, kOids, "oids", next);
+}
+
+void RecordWriter::Counters(std::span<const CounterState> counters) {
+  if (!counters.empty()) {
+    WriteField(_serializer, kCounters, "counters", counters);
+  }
+}
+
+void RecordWriter::Progress(std::span<const ProgressState> progress) {
+  if (!progress.empty()) {
+    WriteField(_serializer, kProgress, "progress", progress);
+  }
+}
+
+void RecordWriter::Unreleased(std::span<const UnreleasedLocation> locations) {
+  if (!locations.empty()) {
+    WriteField(_serializer, kUnreleased, "unreleased", locations);
+  }
+}
+
+void RecordWriter::Rows(std::span<const RelationRows> rows) {
+  if (rows.empty()) {
+    return;
+  }
+  _serializer.WriteList(
+    kRows, "rows", rows.size(),
+    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      list.WriteObject([&](duckdb::BinarySerializer& object) {
+        object.WriteProperty(100, "relation", rows[i].relation);
+        object.WriteObject(101, "delta", [&](duckdb::BinarySerializer& delta) {
+          search::WriteStoreDelta(delta, _buffer, *rows[i].delta);
+        });
+      });
+    });
+}
+
+RecordBuffer RowsRecord(Oid relation, const search::StoreDelta& delta) {
+  const RelationRows rows{.relation = relation, .delta = &delta};
+  RecordWriter writer;
+  writer.Rows({&rows, 1});
+  return std::move(writer).Finish();
+}
+
+RecordBuffer CountersRecord(std::span<const CounterState> counters) {
+  return FieldRecord(kCounters, "counters", counters);
+}
+
+RecordBuffer OidsRecord(uint64_t next) {
+  return FieldRecord(kOids, "oids", next);
+}
+
+RecordBuffer ReleasedRecord(Oid tablespace) {
+  return FieldRecord(kReleased, "released", tablespace);
+}
+
+RecordBuffer StoppedRecord(bool stopped) {
+  return FieldRecord(kStopped, "stopped", stopped);
+}
+
+std::vector<RecordBuffer> CatalogRecords(
+  const CatalogVersion& version, Tick commit,
+  std::span<const UnreleasedLocation> unreleased) {
+  std::vector<ObjectPtr> objects;
+  std::vector<CounterState> counters;
+  std::vector<ProgressState> progress;
+  version.ForEach([&](const ObjectPtr& object) {
+    const auto& header = object->header;
+    objects.push_back(object);
+    if (header.kind == Kind::Sequence) {
+      const auto& counter = object->RunningAs<Counter>();
+      counters.push_back(
+        {.counter = counter.GetOid(), .value = counter.Reserved()});
+    } else if (header.kind == Kind::Origin ||
+               header.kind == Kind::Subscription) {
+      progress.push_back(
+        {.object = header.oid,
+         .change = WholeOf(object->RunningAs<Progress>().At(commit))});
+    }
+  });
+  std::vector<RecordBuffer> records;
+  const auto add = [&](const auto& write) {
+    RecordWriter writer;
+    write(writer);
+    records.push_back(std::move(writer).Finish());
+  };
+  records.reserve(objects.size() / kObjectsPerRecord + 2);
+  for (size_t begin = 0; begin < objects.size(); begin += kObjectsPerRecord) {
+    add([&](RecordWriter& writer) {
+      writer.Objects(
+        std::span{objects}.subspan(
+          begin, std::min(kObjectsPerRecord, objects.size() - begin)),
+        {});
+    });
+  }
+  if (!counters.empty() || !progress.empty() || !unreleased.empty()) {
+    add([&](RecordWriter& writer) {
+      writer.Counters(counters);
+      writer.Progress(progress);
+      writer.Unreleased(unreleased);
+    });
+  }
+  return records;
+}
+
+void ReadRecord(duckdb::ClientContext& context, LogContents& contents,
+                std::span<uint8_t> payload, duckdb::StorageVersion version) {
+  duckdb::MemoryStream stream{payload.data(), payload.size()};
+  duckdb::BinaryDeserializer in{stream};
+  in.Begin();
+  in.ReadOptionalList(kObjects, "objects",
+                      [&](duckdb::BinaryDeserializer::List&, duckdb::idx_t) {
+                        auto object = ReadObject(in);
+                        const auto oid = object->header.oid;
+                        contents.objects.insert_or_assign(oid,
+                                                          std::move(object));
+                      });
+  std::vector<Oid> drops;
+  ReadField(in, kDrops, "drops", drops);
+  for (const auto oid : drops) {
+    Forget(contents, oid);
+  }
+  uint64_t oids = 0;
+  if (ReadField(in, kOids, "oids", oids)) {
+    contents.oids = std::max(contents.oids, oids);
+  }
+  std::vector<CounterState> counters;
+  ReadField(in, kCounters, "counters", counters);
+  for (const auto& [counter, value] : counters) {
+    contents.counters.insert_or_assign(counter, value);
+  }
+  std::vector<ProgressState> progress;
+  ReadField(in, kProgress, "progress", progress);
+  for (const auto& [object, change] : progress) {
+    if (contents.objects.contains(object)) {
+      auto& value = contents.progress[object];
+      value = Apply(value, change);
+    }
+  }
+  std::vector<UnreleasedLocation> unreleased;
+  ReadField(in, kUnreleased, "unreleased", unreleased);
+  for (auto& location : unreleased) {
+    contents.unreleased.insert_or_assign(location.tablespace,
+                                         std::move(location.path));
+  }
+  in.ReadOptionalList(
+    kRows, "rows", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+      list.ReadObject([&](duckdb::BinaryDeserializer& object) {
+        const auto relation = object.ReadProperty<Oid>(100, "relation");
+        if (!contents.objects.contains(relation)) {
+          ThrowBrokenLog(relation, "the definition");
+        }
+        object.ReadObject(101, "delta", [&](duckdb::BinaryDeserializer& delta) {
+          search::ReplayStoreDelta(context, contents.rows[relation], delta,
+                                   stream, version);
+        });
+      });
+    });
+  Oid released = 0;
+  if (ReadField(in, kReleased, "released", released)) {
+    contents.unreleased.erase(released);
+  }
+  contents.stopped = false;
+  ReadField(in, kStopped, "stopped", contents.stopped);
+  in.End();
+}
+
+VersionPtr VersionOf(const LogContents& contents) {
+  Operations operations;
+  operations.reserve(contents.objects.size());
+  for (const auto& [oid, object] : contents.objects) {
+    operations.emplace_back(Put{object});
+  }
+  auto version = CatalogVersion{}.With(operations);
+  for (const auto& [oid, object] : contents.objects) {
+    if (const auto parent = object->header.parent;
+        parent != 0 && !IsBuiltin(parent) && !version->Find(parent)) {
+      ThrowBrokenLog(oid, "the parent");
+    }
+  }
+  return version;
+}
+
+bool ChangesNothing(std::span<uint8_t> payload) {
+  duckdb::MemoryStream stream{payload.data(), payload.size()};
+  duckdb::BinaryDeserializer in{stream};
+  in.Begin();
+  const auto lacks = [&](duckdb::field_id_t field) {
+    const bool present = in.OnOptionalPropertyBegin(field, "");
+    in.OnOptionalPropertyEnd(present);
+    return !present;
+  };
+  if (!lacks(kObjects) || !lacks(kDrops)) {
+    return false;
+  }
+  uint64_t oids = 0;
+  ReadField(in, kOids, "oids", oids);
+  return lacks(kCounters) && lacks(kProgress) && lacks(kRows);
+}
+
+}  // namespace sdb::catalog

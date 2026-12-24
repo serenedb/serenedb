@@ -75,6 +75,9 @@ public:
 	BoundAggregateFunction &GetBoundFunction() const {
 		return bound_function;
 	}
+	optional_ptr<Binder> GetBinder() const {
+		return binder;
+	}
 	DUCKDB_API const sdb::catalog::RoleAccess &Role() const;
 
 private:

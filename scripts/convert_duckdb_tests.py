@@ -1014,7 +1014,7 @@ NAME_ARGUMENTS = re.compile(
     r"(?<![\w$.])(?:glob|enable_logging|postgres_query|postgres_execute|"
     r"(?:set_|remove_)?iceberg_(?:column_stats|load_table_response|metadata|"
     r"partition_stats|rewrite_data_files|rollback_to_snapshot|scan|scan_plan|scan_tasks|schema_properties|snapshots|"
-    r"table_properties|to_ducklake|view_metadata))\s*\(", re.I)
+    r"table_properties|view_metadata))\s*\(", re.I)
 NAME_PART = r'(?:"[^"]*"|(?:\$\{\w+\}|[A-Za-z_])(?:\$\{\w+\}|[\w$])*)'
 NAME_ARGUMENT = re.compile(rf"(\s*(?:\w+\s*:?=\s*)?)({NAME_PART}(?:\s*\.\s*{NAME_PART})*)(\s*)")
 S3_BUCKETS = re.compile(r"(\bs3a?://test-bucket(?:-2|-public)?/)(?!presigned/)")

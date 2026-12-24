@@ -170,7 +170,6 @@ constexpr StatementRequirement RequirementOf(StatementRule rule) {
     case Attach:
     case CreateSecret:
     case DropSecret:
-    case CreateServer:
       return {};
     case CreateTablespace:
       return {

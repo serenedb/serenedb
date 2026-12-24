@@ -30,6 +30,7 @@
 
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/interval.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -39,13 +40,13 @@
 #include "catalog/plan_uses.h"
 #include "catalog/remote_files.h"
 #include "catalog/secret.h"
+#include "catalog/session.h"
 #include "catalog/transaction.h"
 #include "catalog/view.h"
 
 namespace sdb::catalog {
 namespace {
 
-constexpr uint8_t kNotConnected = 0xFF;
 constexpr size_t kMaxQueries = 1024;
 constexpr std::string_view kSecret = "secret";
 constexpr std::string_view kReadOnly = "read_only";
@@ -67,10 +68,6 @@ std::span<const SourceOption> CommonOptions() {
   return kOptions;
 }
 
-bool IsCommon(std::string_view name) noexcept {
-  return name == kReadOnly || name == kMaxStaleness;
-}
-
 const Object* FindWrapper(std::string_view source) {
   return Builtins::Get().Find(
     Kind::Wrapper, absl::StrCat(absl::AsciiStrToLower(source), "_fdw"));
@@ -84,24 +81,8 @@ const SourceKind& SourceKindOf(const ServerDefinition& server) {
     .source;
 }
 
-const SourceOption* FindOption(const SourceKind& kind,
-                               std::string_view name) {
-  const auto named = [&](const SourceOption& option) {
-    return absl::EqualsIgnoreCase(option.name, name) ||
-           (!option.alias.empty() &&
-            absl::EqualsIgnoreCase(option.alias, name));
-  };
-  if (const auto it = absl::c_find_if(kind.options, named);
-      it != kind.options.end()) {
-    return &*it;
-  }
-  const auto common = CommonOptions();
-  const auto it = absl::c_find_if(common, named);
-  return it == common.end() ? nullptr : &*it;
-}
-
 const SourceOption& GetOption(const SourceKind& kind, std::string_view name) {
-  if (const auto* option = FindOption(kind, name)) {
+  if (const auto* option = FindSourceOption(kind, name)) {
     return *option;
   }
   std::vector<std::string> names{std::string{kSecret}};
@@ -135,24 +116,36 @@ SecretsOf SecretsFor(duckdb::ClientContext& context, const Object& server) {
                                          : SecretsOf::InstanceOnly;
 }
 
-ObjectPtr SecretFor(duckdb::ClientContext& context, const SourceKind& kind,
-                    const ServerDefinition& server, SecretsOf secrets) {
-  if (secrets == SecretsOf::Nobody || kind.secret_type.empty()) {
+SecretValues::Ptr SecretFor(RemoteCall& call, const SourceKind& kind) {
+  if (kind.secret_type.empty()) {
     return nullptr;
   }
-  return server.secret != 0
-           ? context.View().Find(server.secret)
-           : FindSecretByName(context, secrets,
-                              absl::StrCat("__default_", kind.secret_type));
+  const auto& server = call.server.As<ServerDefinition>();
+  const auto secret =
+    server.secret != 0
+      ? call.session.View().Find(server.secret)
+      : FindSecretByName(call.session, call.secrets,
+                         absl::StrCat("__default_", kind.secret_type));
+  if (!secret) {
+    return nullptr;
+  }
+  if (!kind.complete &&
+      secret->As<SecretDefinition>().type != kind.secret_type) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("secret \"", secret->header.name, "\" is of type ",
+              secret->As<SecretDefinition>().type, ", not ", kind.secret_type));
+  }
+  return ValuesOf(&call.session, *secret);
 }
 
-Options SettingsOf(duckdb::ClientContext& context,
-                   const ServerDefinition& definition, SecretsOf secrets) {
+Options SettingsOf(RemoteCall& call) {
+  const auto& definition = call.server.As<ServerDefinition>();
   const auto& kind = SourceKindOf(definition);
   auto settings = definition.options;
   settings.erase(kReadOnly);
   settings.erase(kMaxStaleness);
-  if (secrets == SecretsOf::Nobody) {
+  if (call.secrets == SecretsOf::Nobody) {
     for (const auto& option : kind.options) {
       if (!option.forced.empty()) {
         settings.insert_or_assign(std::string{option.name},
@@ -161,19 +154,22 @@ Options SettingsOf(duckdb::ClientContext& context,
     }
     return settings;
   }
-  const auto secret = SecretFor(context, kind, definition, secrets);
-  if (!secret) {
-    return settings;
-  }
-  const auto values = ValuesOf(&context, *secret);
-  for (const auto& [name, value] : values->secret_map) {
-    if (value.IsNull()) {
-      continue;
+  const auto secret = SecretFor(call, kind);
+  if (secret && std::string_view{secret->GetType()} == kind.secret_type) {
+    const bool own_login =
+      absl::c_any_of(kind.options, [&](const SourceOption& option) {
+        return option.login && settings.contains(option.name);
+      });
+    for (const auto& [name, value] : secret->secret_map) {
+      const auto* option =
+        value.IsNull() ? nullptr : FindSourceOption(kind, name);
+      if (option && !(own_login && option->login)) {
+        settings.try_emplace(std::string{option->name}, value);
+      }
     }
-    const auto* option = FindOption(kind, name);
-    settings.try_emplace(option ? std::string{option->name}
-                                : absl::AsciiStrToLower(name),
-                         value);
+  }
+  if (kind.complete) {
+    kind.complete(call, secret.get(), settings);
   }
   return settings;
 }
@@ -186,19 +182,6 @@ std::string TextOf(const SourceKind& kind, const Options& settings,
     absl::StrAppend(&text, "\n", name, " ", printed.size(), " ", printed);
   }
   return text;
-}
-
-std::string KeyOf(NameSet set, const RemotePath& path,
-                  const duckdb::BoundAtClause* at) {
-  std::string key = absl::StrCat(static_cast<uint32_t>(set));
-  for (const auto& part : path) {
-    absl::StrAppend(&key, " ", part.size(), " ", part);
-  }
-  if (at) {
-    absl::StrAppend(&key, " at ", std::string_view{at->Unit()}, " ",
-                    at->GetValue().ToString());
-  }
-  return key;
 }
 
 bool IsIn(const RemotePath& path, const RemotePath& parent) {
@@ -230,12 +213,103 @@ bool IsReadOnly(const ServerDefinition& server) {
          duckdb::BooleanValue::Get(it->second);
 }
 
+void ForgetChanged(const RemoteState& state) noexcept {
+  absl::MutexLock lock{&state.mutex};
+  for (const auto& path : state.changed) {
+    state.source->Known().Forget(path);
+  }
+}
+
+template<typename Gone>
+bool ForgetSeen(RemoteState& state, Gone&& gone)
+  ABSL_EXCLUSIVE_LOCKS_REQUIRED(state.mutex) {
+  const auto before = state.replaced.size();
+  for (auto it = state.seen.begin(); it != state.seen.end();) {
+    const auto current = it++;
+    if (gone(current->second)) {
+      state.replaced.push_back(state.seen.extract(current));
+    }
+  }
+  return state.replaced.size() != before;
+}
+
+Described* FindDescribed(duckdb::ClientContext& context, const Object& server,
+                         const RemotePath& path,
+                         const duckdb::BoundAtClause* at, NameSet set,
+                         bool fresh) {
+  auto& session = context.Transaction().Remote(context, server);
+  auto& state = session.State();
+  const auto time = at ? absl::StrCat(std::string_view{at->Unit()}, " ",
+                                      at->GetValue().ToString())
+                       : std::string{};
+  const RemoteNameView name{.set = set, .path = path, .at = time};
+  auto* found = [&] -> Described* {
+    if (!fresh) {
+      absl::MutexLock lock{&state.mutex};
+      if (const auto it = state.seen.find(name); it != state.seen.end()) {
+        return &it->second;
+      }
+    }
+    auto call = CallOf(context, server);
+    call.fresh = fresh;
+    Described described;
+    if (state.Unchanged()) {
+      described = state.source->Known().Get(call, session, name, at,
+                                            MaxStalenessOf(server));
+    } else if (auto changed = session.Describe(call, set, path, at)) {
+      changed->number = NextNumber();
+      described = {
+        .object = std::make_shared<const RemoteObject>(std::move(*changed)),
+        .asked = true,
+      };
+    }
+    if (!described.object) {
+      return nullptr;
+    }
+    absl::MutexLock lock{&state.mutex};
+    if (auto before = state.seen.extract(name)) {
+      state.replaced.push_back(std::move(before));
+    }
+    return &state.seen.try_emplace(name, std::move(described)).first->second;
+  }();
+  if (found && context.uses) {
+    context.uses->NoteRemote(server.header.oid, found->object->number);
+  }
+  return found;
+}
+
+std::unique_ptr<const Object> AsObject(const Object& server,
+                                       const RemoteObject& remote,
+                                       NameSet set) {
+  const bool type = set == NameSet::Types;
+  auto object = std::make_unique<Object>();
+  object->header = {
+    .parent = server.header.oid,
+    .kind = type ? Kind::Type : Kind::Schema,
+    .name = remote.path.back(),
+  };
+  if (type) {
+    auto definition = std::make_shared<TypeDefinition>();
+    definition->type = remote.columns.front().type;
+    object->definition = std::move(definition);
+  } else {
+    object->definition = std::make_shared<const SchemaDefinition>();
+  }
+  return object;
+}
+
 }  // namespace
+
+bool RemoteState::Unchanged() const {
+  absl::MutexLock lock{&mutex};
+  return changed.empty();
+}
 
 void RemoteSink::Written(duckdb::DataChunk&) { SDB_ASSERT(false); }
 
-std::shared_ptr<RemoteObject> RemoteSession::Planned(
-  RemoteCall& call, const duckdb::SQLStatement&, const RemotePath&) {
+RemoteObject RemoteSession::Planned(RemoteCall& call,
+                                    const duckdb::SQLStatement&,
+                                    const RemotePath&) {
   ThrowRemoteCannot(call.server, "create tables");
 }
 
@@ -256,6 +330,7 @@ duckdb::TableFunction RemoteSession::Files(
 
 std::unique_ptr<RemoteRows> RemoteSession::Fetch(RemoteCall& call,
                                                  const RemoteObject&,
+                                                 std::span<const uint32_t>,
                                                  duckdb::DataChunk&,
                                                  std::span<const uint32_t>) {
   ThrowRemoteCannot(call.server, "find rows by their key");
@@ -282,20 +357,34 @@ void RemoteSession::Change(RemoteCall& call, const duckdb::SQLStatement&,
   ThrowRemoteCannot(call.server, "change objects");
 }
 
-std::shared_ptr<RemoteObject> RemoteSession::DescribeQuery(RemoteCall& call,
-                                                           const std::string&,
-                                                           bool) {
+RemoteObject RemoteSession::DescribeQuery(RemoteCall& call, std::string_view,
+                                          bool) {
   ThrowRemoteCannot(call.server, "run statements as text");
 }
 
-Descriptions::Entry::Entry(NameSet set, RemotePath path,
+RemoteKeys RemoteSession::KeysFor(std::string_view, std::string_view) {
+  return nullptr;
+}
+
+RemoteKeys RemoteSession::RenewKeys(RemoteCall&,
+                                    const duckdb::KeyValueSecret&) {
+  return nullptr;
+}
+
+Descriptions::Entry::Entry(const RemoteNameView& name,
                            const duckdb::BoundAtClause* at)
-  : set{set},
-    path{std::move(path)},
+  : name{name},
     at{at ? std::make_unique<const duckdb::BoundAtClause>(*at) : nullptr} {}
 
 AsOf Descriptions::Next() {
   return {.question = ++_questions, .time = absl::Now()};
+}
+
+const Descriptions::EntryPtr& Descriptions::EntryFor(
+  const RemoteNameView& name, const duckdb::BoundAtClause* at) {
+  return *_entries.lazy_emplace(name, [&](const auto& make) {
+    make(std::make_shared<Entry>(name, at));
+  });
 }
 
 AsOf Descriptions::Now() {
@@ -304,25 +393,21 @@ AsOf Descriptions::Now() {
 }
 
 Described Descriptions::Get(RemoteCall& call, RemoteSession& session,
-                            NameSet set, const RemotePath& path,
+                            const RemoteNameView& name,
                             const duckdb::BoundAtClause* at,
                             absl::Duration max_staleness) {
-  const auto key = KeyOf(set, path, at);
   for (;;) {
-    std::shared_ptr<Entry> entry;
+    EntryPtr entry;
     std::shared_ptr<const RemoteObject> known;
     AsOf asked;
     {
       absl::MutexLock lock{&_mutex};
-      auto& slot = _entries.try_emplace(key).first->second;
-      if (!slot) {
-        slot = std::make_shared<Entry>(set, path, at);
+      const auto& slot = EntryFor(name, at);
+      const auto oldest = absl::Now() - max_staleness;
+      if (!call.fresh && slot->object && slot->answer.time >= oldest) {
+        return {.object = slot->object};
       }
       entry = slot;
-      const auto oldest = absl::Now() - max_staleness;
-      if (!call.fresh && entry->object && entry->answer.time >= oldest) {
-        return {.object = entry->object};
-      }
       if (call.fresh || !entry->asking.load(std::memory_order_relaxed) ||
           entry->question.time < oldest) {
         entry->asking.store(true, std::memory_order_relaxed);
@@ -352,57 +437,56 @@ Described Descriptions::Get(RemoteCall& call, RemoteSession& session,
       }
       return {.object = std::move(known), .asked = true};
     }
-    auto described = session.Describe(call, set, path, at);
+    auto described = session.Describe(call, name.set, entry->name.path, at);
     absl::MutexLock lock{&_mutex};
     return {
-      .object = Keep(key, entry, Oldest(asked, session.State().as_of),
+      .object = Keep(*entry, Oldest(asked, session.State().as_of),
                      std::move(described)),
       .asked = true,
     };
   }
 }
 
-void Descriptions::Put(NameSet set, const AsOf& as_of,
-                       std::shared_ptr<RemoteObject> object) {
-  const auto key = KeyOf(set, object->path, nullptr);
+std::shared_ptr<const RemoteObject> Descriptions::Put(NameSet set,
+                                                      const AsOf& as_of,
+                                                      RemoteObject object) {
   absl::MutexLock lock{&_mutex};
-  auto entry = _entries.try_emplace(key).first->second;
-  if (!entry) {
-    entry = std::make_shared<Entry>(set, object->path, nullptr);
-    _entries.insert_or_assign(key, entry);
-  }
-  Keep(key, entry, as_of, std::move(object));
+  const auto entry = EntryFor({.set = set, .path = object.path}, nullptr);
+  return Keep(*entry, as_of, std::move(object));
 }
 
 std::shared_ptr<const RemoteObject> Descriptions::Keep(
-  std::string_view key, const std::shared_ptr<Entry>& entry, const AsOf& as_of,
-  std::shared_ptr<RemoteObject> object) {
-  const auto known = entry->object;
-  if (object) {
-    object->number =
-      known && object->version != 0 && object->version == known->version
+  Entry& entry, const AsOf& as_of, std::optional<RemoteObject> described) {
+  const auto* known = entry.object.get();
+  if (described) {
+    described->number =
+      known && described->version != 0 && described->version == known->version
         ? known->number
         : NextNumber();
   }
-  if (as_of.question < entry->answer.question) {
+  auto object =
+    described ? std::make_shared<const RemoteObject>(std::move(*described))
+              : nullptr;
+  const auto it = _entries.find(RemoteNameView{entry.name});
+  if (as_of.question < entry.answer.question || it == _entries.end() ||
+      it->get() != &entry) {
     return object;
   }
   if (known) {
     _numbers.erase(known->number);
   }
-  entry->answer = as_of;
-  entry->object = object;
+  entry.answer = as_of;
+  entry.object = object;
   if (object) {
-    _numbers.insert_or_assign(object->number, entry);
-  } else if (const auto it = _entries.find(key);
-             it != _entries.end() && it->second == entry) {
+    _numbers.insert_or_assign(object->number, &entry);
+  } else {
     _entries.erase(it);
   }
   return object;
 }
 
 std::shared_ptr<const RemoteObject> Descriptions::GetQuery(
-  RemoteCall& call, RemoteSession& session, const std::string& text,
+  RemoteCall& call, RemoteSession& session, std::string_view text,
   bool in_transaction, absl::Duration max_staleness) {
   AsOf asked;
   {
@@ -414,8 +498,8 @@ std::shared_ptr<const RemoteObject> Descriptions::GetQuery(
       return it->second.object;
     }
   }
-  std::shared_ptr<const RemoteObject> object =
-    session.DescribeQuery(call, text, in_transaction);
+  auto object = std::make_shared<const RemoteObject>(
+    session.DescribeQuery(call, text, in_transaction));
   absl::MutexLock lock{&_mutex};
   if (_forgotten < asked.question) {
     if (_queries.size() == kMaxQueries) {
@@ -429,20 +513,20 @@ std::shared_ptr<const RemoteObject> Descriptions::GetQuery(
 
 bool Descriptions::Holds(RemoteCall& call, RemoteSession& session,
                          uint64_t number, absl::Duration max_staleness) {
-  std::shared_ptr<Entry> entry;
+  EntryPtr entry;
   {
     absl::MutexLock lock{&_mutex};
     const auto it = _numbers.find(number);
     if (it == _numbers.end()) {
       return false;
     }
-    entry = it->second;
-    if (entry->answer.time >= absl::Now() - max_staleness) {
+    if (it->second->answer.time >= absl::Now() - max_staleness) {
       return true;
     }
+    entry = *_entries.find(RemoteNameView{it->second->name});
   }
   const auto described =
-    Get(call, session, entry->set, entry->path, entry->at.get(), max_staleness);
+    Get(call, session, entry->name, entry->at.get(), max_staleness);
   return described.object && described.object->number == number;
 }
 
@@ -451,9 +535,9 @@ void Descriptions::Forget(const RemotePath& path) {
   const auto now = Next();
   _forgotten = now.question;
   _queries.clear();
-  absl::erase_if(_entries, [&](const auto& named) {
-    auto& entry = *named.second;
-    if (!IsIn(entry.path, path)) {
+  absl::erase_if(_entries, [&](const EntryPtr& known) {
+    auto& entry = *known;
+    if (!IsIn(entry.name.path, path)) {
       return false;
     }
     entry.answer = now;
@@ -474,18 +558,7 @@ Source::Source() noexcept
   : _number{[] {
       constinit static std::atomic<uint32_t> gNext{1};
       return gNext.fetch_add(1, std::memory_order_relaxed);
-    }()},
-    _commit{kNotConnected} {}
-
-CommitKind Source::Connected(RemoteCall& call) {
-  const auto known = _commit.load(std::memory_order_acquire);
-  if (known != kNotConnected) {
-    return static_cast<CommitKind>(known);
-  }
-  const auto commit = Connect(call);
-  _commit.store(static_cast<uint8_t>(commit), std::memory_order_release);
-  return commit;
-}
+    }()} {}
 
 Sources& Sources::Get() {
   static absl::NoDestructor<Sources> gSources;
@@ -512,11 +585,16 @@ std::shared_ptr<Source> Sources::With(const SourceKind& kind,
 
 std::shared_ptr<Source> RunningServer::SourceOf(duckdb::ClientContext& context,
                                                 const Object& server) {
-  const auto& definition = server.As<ServerDefinition>();
-  const auto secrets = SecretsFor(context, server);
-  const auto source = Sources::Get().With(
-    SourceKindOf(definition), SettingsOf(context, definition, secrets),
-    secrets == SecretsOf::Nobody);
+  if (!duckdb::Settings::Get<duckdb::EnableExternalAccessSetting>(context)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG("cannot connect to server \"", server.header.name, "\""),
+      ERR_DETAIL("The setting enable_external_access is off."));
+  }
+  auto call = CallOf(context, server);
+  const auto source =
+    Sources::Get().With(SourceKindOf(server), SettingsOf(call),
+                        call.secrets == SecretsOf::Nobody);
   auto last = source;
   absl::MutexLock lock{&_mutex};
   _source.swap(last);
@@ -571,6 +649,27 @@ std::optional<RemotePath> DefaultNamespaceOf(const Object& server) {
   return SourceKindOf(definition).default_namespace(definition.options);
 }
 
+const SourceKind* FindSourceKind(std::string_view name) {
+  const auto* wrapper = FindWrapper(name);
+  return wrapper ? &wrapper->As<WrapperDefinition>().source : nullptr;
+}
+
+const SourceOption* FindSourceOption(const SourceKind& kind,
+                                     std::string_view name) {
+  const auto named = [&](const SourceOption& option) {
+    return absl::EqualsIgnoreCase(option.name, name) ||
+           (!option.alias.empty() &&
+            absl::EqualsIgnoreCase(option.alias, name));
+  };
+  if (const auto it = absl::c_find_if(kind.options, named);
+      it != kind.options.end()) {
+    return &*it;
+  }
+  const auto common = CommonOptions();
+  const auto it = absl::c_find_if(common, named);
+  return it == common.end() ? nullptr : &*it;
+}
+
 std::shared_ptr<ServerDefinition> AttachedServer(duckdb::ClientContext& context,
                                                  std::string_view attached,
                                                  Options options) {
@@ -622,7 +721,7 @@ bool HasServerOption(const ServerDefinition& server, std::string_view name) {
   if (absl::EqualsIgnoreCase(name, kSecret)) {
     return server.secret != 0;
   }
-  const auto* option = FindOption(SourceKindOf(server), name);
+  const auto* option = FindSourceOption(SourceKindOf(server), name);
   return option && server.options.contains(option->name);
 }
 
@@ -635,21 +734,8 @@ void SetServerOption(duckdb::ClientContext& context, SecretsOf secrets,
   }
   const auto& kind = SourceKindOf(server);
   if (absl::EqualsIgnoreCase(name, kSecret) && !kind.secret_type.empty()) {
-    const auto secret_name = value.ToString();
-    const auto secret = FindSecretByName(context, secrets, secret_name);
-    if (!secret && secrets != SecretsOf::Session) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-        ERR_MSG("persistent secret \"", secret_name, "\" does not exist"),
-        ERR_HINT("A secret belongs to its session unless it was created with "
-                 "CREATE PERSISTENT SECRET."));
-    }
-    if (!secret) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-        ERR_MSG("secret \"", secret_name, "\" does not exist"));
-    }
-    server.secret = secret->header.oid;
+    server.secret =
+      GetSecretByName(context, secrets, value.ToString())->header.oid;
     return;
   }
   const auto& option = GetOption(kind, name);
@@ -677,7 +763,7 @@ void DropServerOption(ServerDefinition& server, std::string_view name) {
 }
 
 bool IsPassword(const ServerDefinition& server, std::string_view option) {
-  const auto* found = FindOption(SourceKindOf(server), option);
+  const auto* found = FindSourceOption(SourceKindOf(server), option);
   return found && found->password;
 }
 
@@ -733,70 +819,63 @@ void ConnectServer(duckdb::ClientContext& context, const Object& server) {
 }
 
 std::unique_ptr<RemoteSession> BeginRemote(duckdb::ClientContext& context,
-                                           const ObjectPtr& server,
+                                           const Object& server,
                                            bool read_only) {
-  auto call = CallOf(context, *server);
-  auto source = server->RunningAs<RunningServer>().SourceOf(context, *server);
-  const auto commit = source->Connected(call);
-  read_only |= IsReadOnly(server->As<ServerDefinition>());
+  auto call = CallOf(context, server);
+  auto source = server.RunningAs<RunningServer>().SourceOf(context, server);
+  read_only |= IsReadOnly(server.As<ServerDefinition>());
   auto session = source->Begin(call, read_only);
   auto& state = session->State();
-  state.server = server;
+  state.server = &server;
   state.source = std::move(source);
-  state.commit = commit;
+  state.commit = SourceKindOf(server).commit;
   state.read_only = read_only;
   return session;
 }
 
 void CommitRemote(duckdb::ClientContext& context, RemoteSession& session) {
   auto& state = session.State();
-  const absl::Cleanup forget = [&] {
-    for (const auto& path : state.changed) {
-      state.source->Known().Forget(path);
-    }
-  };
+  const absl::Cleanup ended = [&] { ForgetChanged(state); };
   auto call = CallOf(context, *state.server);
   if (session.Commit(call) == CommitResult::Unknown) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
-      ERR_MSG("server \"", state.server->header.name,
-              "\" did not confirm the commit"),
-      ERR_HINT("The changes may be there or not. Check the data before you "
-               "run the transaction again."));
+    ThrowNotConfirmed(*state.server, "commit");
   }
 }
 
 void RollbackRemote(RemoteSession& session) noexcept {
   session.Rollback();
-  auto& state = session.State();
-  for (const auto& path : state.changed) {
-    state.source->Known().Forget(path);
-  }
+  ForgetChanged(session.State());
 }
 
-void ChangeRemote(duckdb::ClientContext& context, const ObjectPtr& server,
+void ChangeRemote(duckdb::ClientContext& context, const Object& server,
                   const duckdb::SQLStatement& statement,
                   const RemotePath& target) {
   auto& session = context.Transaction().Remote(context, server);
-  if (session.State().read_only) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
-      ERR_MSG("server \"", server->header.name, "\" is read-only"));
-  }
+  RequireWritable(session);
   const absl::Cleanup changed = [&] { RemoteChanged(session, target); };
-  auto call = CallOf(context, *server);
+  auto call = CallOf(context, server);
   session.Change(call, statement, target);
 }
 
 void RemoteChanged(RemoteSession& session, const RemotePath& path) {
   auto& state = session.State();
-  absl::erase_if(state.seen, [&](const auto& named) {
-    return IsIn(named.second.object->path, path);
+  absl::MutexLock lock{&state.mutex};
+  ForgetSeen(state, [&](const Described& described) {
+    return IsIn(described.object->path, path);
   });
   if (state.commit == CommitKind::None) {
     state.source->Known().Forget(path);
   } else if (!absl::c_linear_search(state.changed, path)) {
     state.changed.push_back(path);
+  }
+}
+
+void RequireWritable(const RemoteSession& session) {
+  const auto& state = session.State();
+  if (state.read_only) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+      ERR_MSG("server \"", state.server->header.name, "\" is read-only"));
   }
 }
 
@@ -808,101 +887,136 @@ RemoteCall CallOf(duckdb::ClientContext& context, const Object& server) {
   };
 }
 
-std::shared_ptr<const RemoteObject> DescribeRemote(
-  duckdb::ClientContext& context, const ObjectPtr& server,
-  const RemotePath& path, const duckdb::BoundAtClause* at, NameSet set,
-  bool fresh) {
-  auto& session = context.Transaction().Remote(context, server);
-  auto& state = session.State();
-  auto key = KeyOf(set, path, at);
-  Described described;
-  if (const auto it = state.seen.find(key); it != state.seen.end() && !fresh) {
-    described.object = it->second.object;
-  } else {
-    auto call = CallOf(context, *server);
-    call.fresh = fresh;
-    if (state.changed.empty()) {
-      described = state.source->Known().Get(call, session, set, path, at,
-                                            MaxStalenessOf(*server));
-    } else if (auto object = session.Describe(call, set, path, at)) {
-      object->number = NextNumber();
-      described = {.object = std::move(object), .asked = true};
-    }
-    if (!described.object) {
-      return nullptr;
-    }
-    state.seen.insert_or_assign(std::move(key), described);
-  }
-  if (context.uses) {
-    context.uses->NoteRemote(server->header.oid, described.object->number);
-  }
-  return std::move(described.object);
+const std::shared_ptr<const RemoteObject>& DescribeRemote(
+  duckdb::ClientContext& context, const Object& server, const RemotePath& path,
+  const duckdb::BoundAtClause* at, NameSet set, bool fresh) {
+  static const absl::NoDestructor<std::shared_ptr<const RemoteObject>> kNone;
+  const auto* found = FindDescribed(context, server, path, at, set, fresh);
+  return found ? found->object : *kNone;
 }
 
-void ListRemote(duckdb::ClientContext& context, const ObjectPtr& server,
+const Object* FindRemoteObject(duckdb::ClientContext& context,
+                               const Object& server, const RemotePath& path,
+                               NameSet set) {
+  auto* found = FindDescribed(context, server, path, nullptr, set, false);
+  if (!found) {
+    return nullptr;
+  }
+  auto& state = context.Transaction().Remote(context, server).State();
+  absl::MutexLock lock{&state.mutex};
+  if (!found->as_object) {
+    found->as_object = AsObject(server, *found->object, set);
+  }
+  return found->as_object.get();
+}
+
+void ListRemote(duckdb::ClientContext& context, const Object& server,
                 const RemotePath& parent,
                 absl::FunctionRef<void(RemoteObject)> found) {
   auto& session = context.Transaction().Remote(context, server);
   auto& state = session.State();
   auto& known = state.source->Known();
-  auto call = CallOf(context, *server);
+  auto call = CallOf(context, server);
   const auto asked = known.Now();
   session.List(call, parent, [&](RemoteObject object) {
     RemoteObject listed{.path = object.path, .kind = object.kind};
     if (!object.columns.empty()) {
       const auto set = object.kind == RemoteKind::Type ? NameSet::Types
                                                        : NameSet::Relations;
-      auto described = std::make_shared<RemoteObject>(std::move(object));
-      described->number = NextNumber();
-      if (state.changed.empty()) {
-        known.Put(set, Oldest(asked, state.as_of), described);
-      }
-      state.seen.try_emplace(
-        KeyOf(set, listed.path, nullptr),
-        Described{.object = std::move(described), .asked = true});
+      object.number = NextNumber();
+      Described described{
+        .object = state.Unchanged()
+                    ? known.Put(set, Oldest(asked, state.as_of),
+                                std::move(object))
+                    : std::make_shared<const RemoteObject>(std::move(object)),
+        .asked = true,
+      };
+      listed.number = described.object->number;
+      absl::MutexLock lock{&state.mutex};
+      state.seen.try_emplace(RemoteNameView{.set = set, .path = listed.path},
+                             std::move(described));
     }
     found(std::move(listed));
   });
 }
 
 std::shared_ptr<const RemoteObject> DescribeRemoteQuery(
-  duckdb::ClientContext& context, const ObjectPtr& server,
-  const std::string& text, bool in_transaction) {
+  duckdb::ClientContext& context, const Object& server, std::string_view text,
+  bool in_transaction) {
   auto& session = context.Transaction().Remote(context, server);
   auto& state = session.State();
-  auto call = CallOf(context, *server);
-  return state.changed.empty()
+  auto call = CallOf(context, server);
+  return state.Unchanged()
            ? state.source->Known().GetQuery(call, session, text, in_transaction,
-                                            MaxStalenessOf(*server))
-           : session.DescribeQuery(call, text, in_transaction);
+                                            MaxStalenessOf(server))
+           : std::make_shared<const RemoteObject>(
+               session.DescribeQuery(call, text, in_transaction));
 }
 
-bool HoldsRemote(duckdb::ClientContext& context, const ObjectPtr& server,
+bool HoldsRemote(duckdb::ClientContext& context, const Object& server,
                  uint64_t number) {
   auto& session = context.Transaction().Remote(context, server);
   auto& state = session.State();
-  if (absl::c_any_of(state.seen, [&](const auto& named) {
-        return named.second.object->number == number;
-      })) {
-    return true;
+  {
+    absl::MutexLock lock{&state.mutex};
+    if (absl::c_any_of(state.seen, [&](const auto& named) {
+          return named.second.object->number == number;
+        })) {
+      return true;
+    }
+    if (!state.changed.empty()) {
+      return false;
+    }
   }
-  if (!state.changed.empty()) {
-    return false;
-  }
-  auto call = CallOf(context, *server);
+  auto call = CallOf(context, server);
   return state.source->Known().Holds(call, session, number,
-                                     MaxStalenessOf(*server));
+                                     MaxStalenessOf(server));
 }
 
-bool AskRemoteAgain(duckdb::ClientContext& context, const ObjectPtr& server) {
-  auto& state = context.Transaction().Remote(context, server).State();
-  return absl::erase_if(state.seen, [&](const auto& named) {
-           const auto& [object, asked] = named.second;
-           if (!asked) {
-             state.source->Known().Forget(object->path);
-           }
-           return !asked;
-         }) != 0;
+bool AskRemoteAgain(RemoteSession& session) {
+  auto& state = session.State();
+  absl::MutexLock lock{&state.mutex};
+  return ForgetSeen(state, [&](const Described& described) {
+    if (!described.asked) {
+      state.source->Known().Forget(described.object->path);
+    }
+    return !described.asked;
+  });
+}
+
+FoundKeys FindRemoteKeys(duckdb::ClientContext& context, std::string_view type,
+                         std::string_view path) {
+  FoundKeys found;
+  if (!Sources::Get().Any() || !context.Session().HasTransaction()) {
+    return found;
+  }
+  context.Transaction().ForEachRemote([&](RemoteSession& session) {
+    if (found.keys) {
+      return;
+    }
+    if (auto keys = session.KeysFor(type, path)) {
+      found = {
+        .server = session.State().server->header.oid,
+        .keys = std::move(keys),
+      };
+    }
+  });
+  return found;
+}
+
+RemoteKeys RenewRemoteKeys(duckdb::ClientContext& context, Oid server,
+                           const duckdb::KeyValueSecret& seen) {
+  RemoteSession* holder = nullptr;
+  context.Transaction().ForEachRemote([&](RemoteSession& session) {
+    if (session.State().server->header.oid == server) {
+      holder = &session;
+    }
+  });
+  if (!holder) {
+    return nullptr;
+  }
+  auto call = CallOf(context, *holder->State().server);
+  return holder->RenewKeys(call, seen);
 }
 
 void ThrowCannotConnect(const Object& server, std::string_view reason) {
@@ -916,6 +1030,14 @@ void ThrowConnectionLost(const Object& server, std::string_view reason) {
     ERR_CODE(ERRCODE_CONNECTION_FAILURE),
     ERR_MSG("server \"", server.header.name, "\" closed the connection"),
     ERR_DETAIL(reason));
+}
+
+void ThrowNotConfirmed(const Object& server, std::string_view what) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+                  ERR_MSG("server \"", server.header.name,
+                          "\" did not confirm the ", what),
+                  ERR_HINT("The changes may be there or not. Check the data "
+                           "before you make them again."));
 }
 
 void ThrowRemoteCannot(const Object& server, std::string_view what) {

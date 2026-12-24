@@ -44,14 +44,15 @@
 #include <algorithm>
 #include <chrono>
 #include <functional>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/http/client.hpp>
 #include <iresearch/http/settings.hpp>
-#include <iresearch/runtime/runtime_files.hpp>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parallel/task_scheduler_token.hpp>
 #include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/runtime/runtime_files.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -63,7 +64,6 @@
 #include <tuple>
 #include <vector>
 
-#include "catalog/transaction.h"
 #include "network/credentials.h"
 #include "network/pg/auth_file.h"
 #include "server/utils/simdjson_sink.h"
@@ -1114,7 +1114,8 @@ VerifiedToken ValidateJwt(const hba::JwtOptions& options,
   const bool file = options.jwks_url.empty();
   const auto source =
     absl::StrCat("jwks ", file ? options.jwks_path : options.jwks_url);
-  const uint64_t version = file ? catalog::Transactions::Get().AuthEpoch() : 0;
+  const uint64_t version =
+    file ? gPublishedRules.load(std::memory_order_acquire) : 0;
   return Verify(
     {
       .what = "JWT",

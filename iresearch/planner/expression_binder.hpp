@@ -9,6 +9,7 @@
 #pragma once
 
 #include "catalog/kind.h"
+#include "catalog/lookup.h"
 #include "catalog/object.h"
 #include "catalog/role_graph.h"
 #include "iresearch/common/exception.hpp"
@@ -26,6 +27,8 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/common/enums/collation_type.hpp"
+
+#include <absl/container/inlined_vector.h>
 
 #include <optional>
 #include <span>
@@ -57,10 +60,10 @@ struct FoundFunctions {
     return function || table_function || !routines.empty();
   }
 
-  sdb::catalog::ObjectPtr function;
-  sdb::catalog::ObjectPtr table_function;
-  std::vector<sdb::catalog::ObjectPtr> routines;
-  std::vector<sdb::catalog::ObjectPtr> behind;
+  const sdb::catalog::Object* function = nullptr;
+  const sdb::catalog::Object* table_function = nullptr;
+  sdb::catalog::Functions routines;
+  sdb::catalog::Functions behind;
 };
 
 struct UnfoldedRoutine {
@@ -81,6 +84,7 @@ struct ColumnResolution {
 	bool found = false;
 	//! The index of the resolving scope, i.e. the depth a reference to it binds at
 	idx_t depth = 0;
+	idx_t place = 0;
 	//! The qualified replacement produced by the resolving scope
 	std::unique_ptr<ParsedExpression> qualified;
 	//! The errors of every probed scope, combined - only set when the name is not found
@@ -134,9 +138,8 @@ public:
 	void ExpandSqlFunctionBody(DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
 	                           std::unique_ptr<ParsedExpression> &expr, optional_ptr<const ExpressionBinder> caller);
 	BindResult BindMacroArgumentType(std::unique_ptr<ParsedExpression> &argument, idx_t depth);
-	//! Whether a function of a user behind this builtin fits the arguments better
 	bool PrefersRoutine(FunctionExpression &function, const sdb::catalog::Object &builtin,
-	                    std::span<const sdb::catalog::ObjectPtr> behind, idx_t depth);
+	                    std::span<const sdb::catalog::Object *const> behind, idx_t depth);
 	std::unique_ptr<TableRef> BindTableMacroArguments(QueryNode &body, DummyBinding &binding,
 	                                             std::vector<std::unique_ptr<ParsedExpression>> &arguments);
 	bool BindsAnywhere(const ParsedExpression &argument);
@@ -154,6 +157,7 @@ public:
 
 	optional_ptr<DummyBinding> macro_binding;
 	optional_ptr<std::vector<DummyBinding>> lambda_bindings;
+	bool searched_last = false;
 
 public:
 	std::unique_ptr<Expression> Bind(std::unique_ptr<ParsedExpression> &expr, optional_ptr<LogicalType> result_type = nullptr,
@@ -174,11 +178,6 @@ public:
 
 	//! Bind the expression at the given depth, returning the bound expression or the error
 	[[nodiscard]] BindResult Bind(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression = false);
-
-	//! Returns the STRUCT_EXTRACT operator expression
-	std::unique_ptr<ParsedExpression> CreateStructExtract(std::unique_ptr<ParsedExpression> base, const Identifier &field_name);
-
-	BindResult BindQualifiedColumnName(ColumnRefExpression &colref, const Identifier &table_name);
 
 	//! Entry point for qualifying the column references of the expression
 	static void QualifyColumnNames(Binder &binder, std::unique_ptr<ParsedExpression> &expr,
@@ -208,17 +207,15 @@ public:
 	static bool PushCollation(ClientContext &context, std::unique_ptr<Expression> &source, const LogicalType &sql_type,
 	                          CollationType type = CollationType::ALL_COLLATIONS);
 	static CollationType ComparisonCollationType(ExpressionType comparison_type);
-	static void TestCollation(ClientContext &context, const std::string &collation);
+	static void TestCollation(ClientContext &context, std::string_view collation);
 
 	//! The query scopes an expression can be resolved against, innermost first: this binder followed by
 	//! its enclosing scopes. The index of a scope is the depth a reference bound against it receives.
 	idx_t ScopeCount() const;
 	ExpressionBinder &ScopeAt(idx_t depth);
-
-	//! Resolve a column reference against the scopes at or beyond the given depth, without binding it.
-	//! Resolution consults exactly what a real bind against a scope would, by reusing the qualifier
-	//! that scope builds for itself.
-	ColumnResolution ResolveColumn(ColumnRefExpression &colref, idx_t start, bool report_errors = true);
+	absl::InlinedVector<idx_t, 8> SearchOrder(idx_t start) const;
+	ColumnResolution ResolveColumn(ColumnRefExpression &colref, std::span<const idx_t> scopes,
+	                               bool report_errors = true);
 	//! The scope that owns an aggregate: the innermost one at or beyond `start` in which any of its
 	//! arguments resolves a column. Invalid when no argument resolves a column at or beyond `start` -
 	//! at `start == 0` that pins a constant-only aggregate to the scope it appears in.
@@ -258,7 +255,6 @@ public:
 	//! Exposed to be used from sub-binders that aren't subclasses of ExpressionBinder.
 	virtual BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
 	                                  bool root_expression = false);
-	BindResult BindExpressionOrNull(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression);
 
 	//! FIXME: Generalise this for extensibility.
 	//! Recursively replaces macro parameters with the provided input parameters.
@@ -322,8 +318,6 @@ protected:
 	                                            const optional_ptr<BindLambdaContext> bind_lambda_context,
 	                                            const std::vector<LogicalType> &function_child_types);
 
-	std::unique_ptr<ParsedExpression> GetSQLValueFunction(const Identifier &column_name);
-
 	LogicalType ResolveOperatorType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children);
 	LogicalType ResolveCoalesceType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children);
 	LogicalType ResolveNotType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children);
@@ -341,22 +335,22 @@ protected:
 	                              std::vector<std::unique_ptr<Expression>> bound_children,
 	                              std::vector<LogicalType> function_child_types, idx_t depth);
 	bool IsArgumentReference(const ColumnRefExpression &col_ref);
-	BindResult BindChunkColumn(const Identifier &name, const LogicalType &type, idx_t position);
 	virtual BindResult BindAggregate(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth);
 	BindResult BindWindow(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth);
 	virtual BindResult BindUnnest(FunctionExpression &expr, idx_t depth, bool root_expression);
 	virtual BindResult BindStar(StarExpression &expr, idx_t depth, bool root_expression);
-	BindResult BindMacro(FunctionExpression &expr, std::span<const sdb::catalog::ObjectPtr> overloads, idx_t depth,
+	BindResult BindMacro(FunctionExpression &expr, std::span<const sdb::catalog::Object *const> overloads, idx_t depth,
 	                     std::unique_ptr<ParsedExpression> &expr_ptr);
 	void FindAggregateExprs(std::unique_ptr<ParsedExpression> &expr, std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> &exprs);
 	void UnfoldWindowMacroExpression(std::unique_ptr<ParsedExpression> &expr, const RoutineBody &body);
-	UnfoldedRoutine UnfoldMacroExpression(FunctionExpression &function, std::span<const sdb::catalog::ObjectPtr> overloads,
+	UnfoldedRoutine UnfoldMacroExpression(FunctionExpression &function,
+	                                      std::span<const sdb::catalog::Object *const> overloads,
 	                                      std::unique_ptr<ParsedExpression> &expr, idx_t depth);
 	const MacroFunctionLookup &LookupMacroFunction(const FunctionExpression &function);
 	const MacroBodyUse &GetMacroBodyUse(const sdb::catalog::Object &function);
 	bool InlinesQueryBody(ParsedExpression &body);
 	std::vector<bool> MacroArgumentsBindInPlace(FunctionExpression &function,
-	                                       std::span<const sdb::catalog::ObjectPtr> overloads,
+	                                       std::span<const sdb::catalog::Object *const> overloads,
 	                                       std::vector<std::optional<MacroArgumentScan>> &scans);
 	bool IsSetReturningFunction(const FunctionExpression &function);
 	bool HasSetReturningFunction(const ParsedExpression &expr);
@@ -404,9 +398,6 @@ protected:
 	std::unique_ptr<Expression> BindLambdaSource(std::unique_ptr<ParsedExpression> &expr, idx_t depth, ErrorData &error);
 
 	virtual void ThrowIfUnnestInLambda(const ColumnBinding &column_binding);
-
-private:
-	TableIndex chunk_columns;
 };
 
 } // namespace duckdb

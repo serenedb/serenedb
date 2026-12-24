@@ -23,13 +23,13 @@
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
-#include <cstdint>
 #include <iresearch/common/named_parameter_map.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/secret/secret.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "catalog/definition.h"
@@ -74,9 +74,12 @@ ObjectPtr FindSecret(duckdb::ClientContext* context, SecretsOf whose,
                      std::string_view type, std::string_view path);
 ObjectPtr FindSecretByName(duckdb::ClientContext& context, SecretsOf whose,
                            std::string_view name);
+ObjectPtr GetSecretByName(duckdb::ClientContext& context, SecretsOf whose,
+                          std::string_view name);
 
 SecretValues::Ptr ValuesOf(duckdb::ClientContext* context,
                            const Object& secret);
+SecretValues::Ptr ListedValuesOf(const Object& secret);
 
 SecretDefinition BindSecret(std::string_view type, std::string_view provider,
                             std::vector<std::string> scope,

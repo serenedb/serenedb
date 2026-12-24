@@ -48,6 +48,7 @@ struct ObjectMark {
 struct Reference {
   sdb::catalog::Oid oid = 0;
   sdb::catalog::Kind builtin = sdb::catalog::Kind::None;
+  bool any_overload = false;
   std::vector<std::string> remote;
 
   explicit operator bool() const noexcept {

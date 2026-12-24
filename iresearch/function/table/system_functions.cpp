@@ -20,25 +20,51 @@
 
 #include "iresearch/function/table/system_functions.hpp"
 
+#include <string_view>
+
 namespace duckdb {
+namespace {
+
+constexpr TableFunction (*kFunctions[])() = {
+  PragmaDatabaseSize, PragmaPlatform,          PragmaStorageInfo,
+  PragmaUserAgent,    PragmaVersion,           SdbAvailableMetrics,
+  SdbColumns,         SdbConstraints,          SdbCoordinateSystems,
+  SdbDatabases,       SdbEvictionQueues,       SdbExternalFileCache,
+  SdbFunctions,       SdbIndexes,              SdbKeywords,
+  SdbLogContexts,     SdbLogs,                 SdbMemory,
+  SdbOptimizers,      SdbPreparedStatements,   SdbSchemas,
+  SdbSecrets,         SdbSecretTypeParameters, SdbSecretTypes,
+  SdbSequences,       SdbSettings,             SdbTables,
+  SdbTemporaryFiles,  SdbTriggers,             SdbTypes,
+  SdbVariables,       SdbViews,                TestAllTypes,
+  TestVectorTypes,    WhichSecret,
+};
+
+struct View {
+  std::string_view name;
+  std::string_view query;
+};
+
+constexpr View kViews[] = {
+  {"sdb_columns", "SELECT * FROM sdb_columns() WHERE NOT internal"},
+  {"sdb_constraints", "SELECT * FROM sdb_constraints()"},
+  {"sdb_databases", "SELECT * FROM sdb_databases() WHERE NOT internal"},
+  {"sdb_indexes", "SELECT * FROM sdb_indexes()"},
+  {"sdb_logs", "SELECT * FROM sdb_logs(denormalized_table = true)"},
+  {"sdb_schemas", "SELECT * FROM sdb_schemas() WHERE NOT internal"},
+  {"sdb_tables", "SELECT * FROM sdb_tables() WHERE NOT internal"},
+  {"sdb_types", "SELECT * FROM sdb_types()"},
+  {"sdb_views", "SELECT * FROM sdb_views() WHERE NOT internal"},
+};
+
+}  // namespace
 
 void RegisterSystemFunctions(BuiltinFunctions& builtins) {
-  static constexpr TableFunction (*kFunctions[])() = {
-    PragmaDatabaseSize, PragmaPlatform,          PragmaStorageInfo,
-    PragmaUserAgent,    PragmaVersion,           SdbAvailableMetrics,
-    SdbColumns,         SdbConstraints,          SdbCoordinateSystems,
-    SdbDatabases,       SdbEvictionQueues,       SdbExternalFileCache,
-    SdbFunctions,       SdbIndexes,              SdbKeywords,
-    SdbLogContexts,     SdbLogs,                 SdbMemory,
-    SdbOptimizers,      SdbPreparedStatements,   SdbSchemas,
-    SdbSecrets,         SdbSecretTypeParameters, SdbSecretTypes,
-    SdbSequences,       SdbSettings,             SdbTables,
-    SdbTemporaryFiles,  SdbTriggers,             SdbTypes,
-    SdbVariables,       SdbViews,                TestAllTypes,
-    TestVectorTypes,    WhichSecret,
-  };
   for (const auto make : kFunctions) {
     builtins.AddFunction(make());
+  }
+  for (const auto& view : kViews) {
+    builtins.AddView(view.name, view.query);
   }
   RegisterLogging(builtins);
   RegisterProfiling(builtins);

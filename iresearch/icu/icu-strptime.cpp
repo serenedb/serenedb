@@ -3,7 +3,6 @@
 #include "iresearch/icu/icu-datefunc.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/types/date.hpp"

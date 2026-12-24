@@ -10,14 +10,11 @@ PEGTransformerFactory::TransformBeginTransaction(PEGTransformer &transformer, co
                                                  const bool &has_result_1) {
 	// has_result_1 is the optional [NOT] DEFERRABLE clause: only meaningful in PG
 	// for SERIALIZABLE READ ONLY (rejected upfront here), so it is a parse-only no-op.
-	auto info = std::make_unique<TransactionInfo>(TransactionType::BEGIN_TRANSACTION);
-	if (read_or_write) {
-		info->modifier = *read_or_write;
-	}
-	if (isolation_level_clause) {
-		info->isolation_level = *isolation_level_clause;
-	}
-	return std::make_unique<TransactionStatement>(std::move(info));
+	return std::make_unique<TransactionStatement>(TransactionInfo {
+	    .type = TransactionType::BEGIN_TRANSACTION,
+	    .modifier = read_or_write.value_or(TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER),
+	    .isolation_level = isolation_level_clause.value_or(TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION),
+	});
 }
 
 // IsolationLevelClause <- 'ISOLATION' 'LEVEL' IsolationLevel
@@ -62,13 +59,13 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommitTransaction(
                                                                            const bool &has_result_1) {
 	// has_result_1 is the optional AND [NO] CHAIN clause: serenedb commits without
 	// re-opening, so it is a parse-only no-op (matches PG for non-chained callers).
-	return std::make_unique<TransactionStatement>(std::make_unique<TransactionInfo>(TransactionType::COMMIT));
+	return std::make_unique<TransactionStatement>(TransactionInfo {.type = TransactionType::COMMIT});
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformRollbackTransaction(PEGTransformer &transformer,
                                                                              const bool &has_result,
                                                                              const bool &has_result_1) {
 	// has_result_1 is the optional AND [NO] CHAIN clause: parse-only no-op.
-	return std::make_unique<TransactionStatement>(std::make_unique<TransactionInfo>(TransactionType::ROLLBACK));
+	return std::make_unique<TransactionStatement>(TransactionInfo {.type = TransactionType::ROLLBACK});
 }
 } // namespace duckdb

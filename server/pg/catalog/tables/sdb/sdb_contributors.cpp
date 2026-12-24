@@ -20,7 +20,6 @@
 
 #include <string_view>
 
-#include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 #include "server/utils/credits.h"
 
@@ -50,7 +49,7 @@ constexpr auto kContributor =
 
 }  // namespace
 
-SystemTable gSdbContributors =
+constinit const SystemTable gSdbContributors =
   SystemTableOf<ArrayTable<kContributor, &LoadContributors>>();
 
 }  // namespace sdb::pg

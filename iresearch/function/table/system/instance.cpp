@@ -27,7 +27,7 @@
 #include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/profiler/metrics_manager.hpp"
+#include "iresearch/main/profiler/metric_info.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
@@ -50,9 +50,8 @@ constexpr std::tuple kMetricColumns{
   Col{"unit", &MetricInfo::unit},
 };
 
-ListedRows<MetricInfo> ListMetrics(ClientContext& context,
-                                   TableFunctionInitInput&) {
-  return MetricsManager::Get(context).GetAllMetrics();
+ListedRows<MetricInfo> ListMetrics(ClientContext&, TableFunctionInitInput&) {
+  return AllMetrics();
 }
 
 int64_t ReportedBytes(idx_t bytes) {

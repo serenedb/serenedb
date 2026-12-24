@@ -204,6 +204,16 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
   fs.SyncDirectory(fs.JoinPath(path, ".."));
 }
 
+void CreateWhole(duckdb::FileSystem& fs, const std::string& path,
+                 absl::FunctionRef<void(duckdb::FileHandle&)> write) {
+  const auto handle =
+    fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
+                        duckdb::FileFlags::FILE_FLAGS_FILE_CREATE |
+                        duckdb::FileFlags::FILE_FLAGS_EXCLUSIVE_CREATE);
+  write(*handle);
+  handle->Close();
+}
+
 bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
                       std::span<const std::string> names) {
   if (names.empty()) {

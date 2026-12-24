@@ -28,7 +28,7 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <memory>
 #include <thread>
 #include <utility>
@@ -193,7 +193,7 @@ class ConnectionPool final
       return;
     }
     _closing = true;
-    auto& runtime = irs::Runtime::Get();
+    auto& runtime = irs::AsyncRuntime::Get();
     runtime.Delay(absl::ToChronoNanoseconds(next - now))
       .Then(runtime.Background(),
             [weak = this->weak_from_this()] {

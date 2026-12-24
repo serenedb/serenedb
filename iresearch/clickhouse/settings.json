@@ -1,16 +1,5 @@
 [
   {
-    "name": "ch_binary_as_blob",
-    "description": "Read ClickHouse String/FixedString columns as BLOB instead of VARCHAR",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "false",
-    "on_callbacks": [
-      "set"
-    ],
-    "superuser_read": true
-  },
-  {
     "name": "ch_experimental_filter_pushdown",
     "description": "Whether or not to use filter pushdown",
     "type": "BOOLEAN",

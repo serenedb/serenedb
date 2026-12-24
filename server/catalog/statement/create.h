@@ -23,6 +23,7 @@
 #include <iresearch/common/enums/on_create_conflict.hpp>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "catalog/object.h"
@@ -34,16 +35,19 @@ namespace sdb::catalog {
 struct NewObject {
   Header header;
   std::shared_ptr<const Definition> definition;
-  std::shared_ptr<Running> running;
   std::vector<ObjectPtr> together;
+  std::string notice;
   duckdb::OnCreateConflict on_conflict =
     duckdb::OnCreateConflict::ERROR_ON_CONFLICT;
 };
 
 Header NewHeader(const Change& change, Kind kind, Oid oid, Oid parent,
-                 std::string name);
+                 std::string name, Oid owner = 0);
+void MakeTemporarySchema(Change& change, Oid& schema);
 
-const ObjectPtr& NameHolder(const Change& change, const Object& object);
+ObjectPtr NameHolder(const Change& change, const Object& created);
+ObjectPtr ReplacedBy(const Change& change, const Object& created);
+std::string AlreadyExists(const Object& holder, std::string_view name);
 
 ObjectPtr Create(Change& change, const NewObject& created);
 

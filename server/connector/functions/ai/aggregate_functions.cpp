@@ -178,8 +178,8 @@ std::unique_ptr<duckdb::FunctionData> AggBind(
   }
 
   auto bind = std::make_unique<AggBindData>(context);
-  bind->chat = BindChat(input, input.Role().is_superuser, name,
-                        summarize ? 1 : 2, 0.0, bind->endpoint);
+  bind->chat = BindChat(input, input.GetBinder(), name, summarize ? 1 : 2, 0.0,
+                        bind->endpoint);
   const auto max_context =
     FoldArgument(input, args.size() - 1, name, "max_context_chars");
   const auto chars =

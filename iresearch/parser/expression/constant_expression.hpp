@@ -35,6 +35,9 @@ public:
 	const Literal &GetLiteral() const {
 		return literal;
 	}
+	Literal &GetLiteralMutable() {
+		return literal;
+	}
 
 public:
 	DUCKDB_API static std::unique_ptr<ConstantExpression> Null();

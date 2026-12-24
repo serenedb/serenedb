@@ -1,45 +1,15 @@
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/enums/sql_compatibility.hpp"
+#include "iresearch/common/types/decimal.hpp"
 #include "iresearch/function/scalar/row_comparison.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/catalog/catalog_entry/collate_catalog_entry.hpp"
-
-#include "iresearch/function/scalar/string_functions.hpp"
-
-#include "iresearch/common/types/decimal.hpp"
-#include "iresearch/planner/collation_binding.hpp"
 
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
-
-bool ExpressionBinder::PushCollation(ClientContext &context, std::unique_ptr<Expression> &source,
-                                     const LogicalType &sql_type, CollationType type) {
-	return CollationBinding::PushCollation(context, source, sql_type, type);
-}
-
-CollationType ExpressionBinder::ComparisonCollationType(ExpressionType comparison_type) {
-	switch (comparison_type) {
-	case ExpressionType::COMPARE_EQUAL:
-	case ExpressionType::COMPARE_NOTEQUAL:
-	case ExpressionType::COMPARE_DISTINCT_FROM:
-	case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-		return CollationType::EQUALITY_COLLATIONS;
-	default:
-		return CollationType::ALL_COLLATIONS;
-	}
-}
-
-void ExpressionBinder::TestCollation(ClientContext &context, const std::string &collation) {
-	std::unique_ptr<Expression> expr = std::make_unique<BoundConstantExpression>(Value(""));
-	PushCollation(context, expr, LogicalType::VARCHAR_COLLATION(collation));
-}
 
 static bool SwitchVarcharComparison(const LogicalType &type) {
 	switch (type.id()) {
@@ -202,10 +172,9 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type, std::un
 
 namespace {
 
-bool ComparesAsRow(ClientContext &context, const Expression &expr) {
+bool ComparesAsRow(const Expression &expr) {
 	return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-	       expr.Cast<BoundFunctionExpression>().Function().GetName() == "row" &&
-	       Catalog::DefaultCompatibility(context) == SqlCompatibility::POSTGRES;
+	       expr.Cast<BoundFunctionExpression>().Function().GetName() == "row";
 }
 
 bool IsRowComparison(ExpressionType type) {
@@ -248,7 +217,7 @@ std::unique_ptr<Expression> CreateRowComparison(ExpressionBinder &binder, Expres
 std::unique_ptr<Expression> ExpressionBinder::CreateBoundComparison(ExpressionType comparison_type,
                                                                std::unique_ptr<Expression> left,
                                                                std::unique_ptr<Expression> right, ErrorData &error) {
-	if (IsRowComparison(comparison_type) && ComparesAsRow(context, *left) && ComparesAsRow(context, *right)) {
+	if (IsRowComparison(comparison_type) && ComparesAsRow(*left) && ComparesAsRow(*right)) {
 		return CreateRowComparison(*this, comparison_type, left->Cast<BoundFunctionExpression>().GetChildrenMutable(),
 		                           right->Cast<BoundFunctionExpression>().GetChildrenMutable(), error);
 	}

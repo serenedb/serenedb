@@ -30,14 +30,15 @@ class PostgresDialect final : public SqlDialect {
  public:
   void AppendName(std::string& out, std::string_view name) const final;
   void AppendText(std::string& out, std::string_view text) const final;
-  void AppendConstant(std::string& out,
+  bool AppendConstant(std::string& out,
                       const duckdb::Value& value) const final;
   void AppendField(std::string& out, std::string_view parent,
                    std::string_view name) const final;
   void AppendType(std::string& out,
                   const duckdb::LogicalType& type) const final;
   bool AppendOrder(std::string& out, std::string_view column,
-                   const duckdb::LogicalType& type, duckdb::OrderType order,
+                   const duckdb::LogicalType& type,
+                   std::string_view remote_type, duckdb::OrderType order,
                    duckdb::OrderByNullType nulls) const final;
   bool AppendRowIdFilter(std::string& out,
                          const duckdb::Expression& filter) const final;

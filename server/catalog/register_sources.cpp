@@ -35,6 +35,7 @@
 #include "catalog/builtin.h"
 #include "catalog/lookup.h"
 #include "catalog/remote_scan.h"
+#include "catalog/secret.h"
 #include "pg/catalog/oids.h"
 
 namespace sdb::catalog {
@@ -75,7 +76,7 @@ void Clear(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
   auto lookup = SessionLookup(context);
   if (const auto& name = input.bind_data->Cast<ClearedServer>().name;
       !name.empty()) {
-    const duckdb::QualifiedName asked{.name = duckdb::Identifier{name}};
+    const duckdb::QualifiedName asked{duckdb::Identifier{name}};
     const auto server =
       lookup.GetPlace({.name = asked, .use = AclMode::Usage});
     if (server->header.kind != Kind::Server) {
@@ -95,6 +96,42 @@ void Clear(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
   }
   output.data[0].Append(duckdb::Value::BOOLEAN(true));
   output.SetChildCardinality(1);
+}
+
+std::unique_ptr<duckdb::KeyValueSecret> CreateSourceSecret(
+  duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
+  const auto& kind = *FindSourceKind(input.type);
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(
+    input.scope, input.type, input.provider, input.name);
+  for (const auto& [name, value] : input.options) {
+    const auto& option = *FindSourceOption(kind, name);
+    const duckdb::Identifier known{option.name};
+    secret->secret_map[known] = value;
+    if (option.password) {
+      secret->redact_keys.insert(known);
+    }
+  }
+  return secret;
+}
+
+void AddSourceSecret(duckdb::BuiltinFunctions& loader, const SourceKind& kind) {
+  duckdb::named_parameter_type_map_t parameters;
+  for (const auto& option : kind.options) {
+    if (option.in_secret) {
+      parameters.emplace(option.name, option.type);
+      if (!option.alias.empty()) {
+        parameters.emplace(option.alias, option.type);
+      }
+    }
+  }
+  if (parameters.empty()) {
+    return;
+  }
+  auto type = std::make_shared<SecretTypeDefinition>();
+  type->module = kind.name;
+  type->providers.emplace_back("config", &CreateSourceSecret,
+                               std::move(parameters));
+  loader.InSchema(0).Add(Kind::SecretType, kind.secret_type, std::move(type));
 }
 
 std::optional<RemotePath> DirectorySchema(const Options& options) {
@@ -130,6 +167,7 @@ void AddSource(duckdb::BuiltinFunctions& loader, SourceKind kind) {
   definition->source = std::move(kind);
   loader.InSchema(0).Add(Kind::Wrapper, name, definition,
                          static_cast<Oid>(wrapper->oid));
+  AddSourceSecret(loader, definition->source);
   if (definition->source.dialect) {
     RegisterRemoteFunctions(loader, definition->source);
   }

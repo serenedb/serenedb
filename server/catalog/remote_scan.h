@@ -38,8 +38,10 @@ struct RemoteScanData final : duckdb::FunctionData {
   std::unique_ptr<duckdb::FunctionData> Copy() const final;
   bool Equals(const duckdb::FunctionData& other) const final;
 
-  ObjectPtr server;
+  const Object* server = nullptr;
+  ObjectPtr unnamed;
   std::shared_ptr<const RemoteObject> object;
+  std::optional<RemoteQuery> query;
   std::vector<RemoteOrder> order;
   std::optional<uint64_t> limit;
   uint64_t offset = 0;

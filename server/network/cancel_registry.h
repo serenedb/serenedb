@@ -34,12 +34,15 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/oid.h"
+
 namespace sdb::network {
 
 // A stoppable session, as the registry sees it (Transport implements it).
 class TransportBase {
  public:
   virtual void Stop() = 0;
+  virtual void Terminate() { Stop(); }
 
   virtual ~TransportBase() = default;
 };
@@ -58,20 +61,25 @@ struct CancelToken {
       ctx->Interrupt();
     }
   }
-  // pg_terminate_backend / server shutdown: interrupt the in-flight query and
-  // stop the whole session. Stop runs outside `mu` (its OnStop re-enters
-  // Cancel()) on a locked shared_ptr, so a session mid-teardown is kept alive
-  // for the call and a torn-down one is skipped.
+  // pg_terminate_backend / server shutdown: end the whole session, then
+  // interrupt its query. It runs outside `mu` (Stop re-enters Cancel()) on a
+  // locked shared_ptr, so a session mid-teardown is kept alive for the call and
+  // a torn-down one is skipped.
   void Terminate() {
     std::shared_ptr<TransportBase> locked;
+    bool logged_in = false;
     {
       absl::MutexLock lock{&mu};
-      if (ctx) {
-        ctx->Interrupt();
-      }
+      logged_in = ctx != nullptr;
       locked = session.lock();
     }
-    if (locked) {
+    if (!locked) {
+      return;
+    }
+    if (logged_in) {
+      locked->Terminate();
+      Cancel();
+    } else {
       locked->Stop();
     }
   }
@@ -83,7 +91,7 @@ struct CancelToken {
 
   absl::Mutex mu;
   duckdb::ClientContext* ctx = nullptr;
-  std::atomic<duckdb::idx_t> role = 0;
+  std::atomic<catalog::Oid> role = 0;
   std::weak_ptr<TransportBase> session;
 };
 

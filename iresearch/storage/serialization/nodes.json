@@ -503,6 +503,11 @@
         "id": 103,
         "name": "pivot_enum",
         "type": "Identifier"
+      },
+      {
+        "id": 104,
+        "name": "subquery",
+        "type": "QueryNode*"
       }
     ],
     "pointer_type": "none"
@@ -1718,6 +1723,11 @@
         "id": 102,
         "name": "remote",
         "type": "std::vector<std::string>"
+      },
+      {
+        "id": 103,
+        "name": "any_overload",
+        "type": "bool"
       }
     ],
     "pointer_type": "none"

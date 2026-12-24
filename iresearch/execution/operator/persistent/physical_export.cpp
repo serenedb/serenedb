@@ -64,8 +64,10 @@ static std::string_view CommentTarget(CatalogEntry &entry) {
 	}
 }
 
-static void WriteOverloadComments(std::string &out, std::string_view name, const MacroCatalogEntry &entry,
-                                  const CreateMacroInfo &info) {
+namespace {
+
+void WriteOverloadComments(std::string &out, std::string_view name, const MacroCatalogEntry &entry,
+                           const CreateMacroInfo &info) {
 	for (auto &overload : info.macros) {
 		auto &comment = entry.OverloadComment(*overload);
 		if (comment.IsNull() || absl::c_linear_search(overload->types, LogicalType::UNKNOWN)) {
@@ -79,6 +81,8 @@ static void WriteOverloadComments(std::string &out, std::string_view name, const
 		                ") IS ", comment.ToSQLString(), ";\n");
 	}
 }
+
+} // namespace
 
 static void WriteComments(std::string &out, CatalogEntry &entry, const CreateInfo &info) {
 	const auto target = CommentTarget(entry);

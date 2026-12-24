@@ -105,7 +105,9 @@ optional_ptr<TypeCatalogEntry> TypeCatalogEntry::TryGetDomain(ClientContext &con
 	return entry->Cast<TypeCatalogEntry>();
 }
 
-static LogicalType WithCatalogOid(const LogicalType &type, idx_t oid) {
+namespace {
+
+LogicalType WithCatalogOid(const LogicalType &type, idx_t oid) {
 	auto info = std::make_unique<ExtensionTypeInfo>(*type.GetExtensionInfo());
 	info->properties.erase(ExtensionTypeInfo::BASE_OID_PROPERTY);
 	if (oid) {
@@ -118,6 +120,8 @@ static LogicalType WithCatalogOid(const LogicalType &type, idx_t oid) {
 	}
 	return type.WithExtensionInfo(std::move(info));
 }
+
+} // namespace
 
 LogicalType TypeCatalogEntry::WithoutDomain(const LogicalType &type) {
 	auto base = ExtensionTypeInfo::GetBaseOid(type);

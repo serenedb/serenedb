@@ -174,10 +174,6 @@ void FunctionExpression::Verify() const {
 }
 
 optional_ptr<ParsedExpression> FunctionExpression::IsLambdaFunction() {
-	// Ignore the ->> operator (JSON extension).
-	if (qualified_name.Name() == "->>") {
-		return nullptr;
-	}
 	// Check the children for lambda expressions.
 	for (auto &child : arguments) {
 		if (child.GetExpression().GetExpressionClass() == ExpressionClass::LAMBDA) {

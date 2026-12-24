@@ -1944,24 +1944,6 @@ overrides:
   OtherOperatorExpressionTail:
     type: "OtherOperatorTail"
     by_value: true
-  SingleArrowTail:
-    type: "OtherOperatorTail"
-    by_value: true
-  ArrowChainTail:
-    type: "OtherOperatorTail"
-    by_value: true
-  DoubleArrowTail:
-    type: "OtherOperatorTail"
-    by_value: true
-  SingleArrowBody:
-    type: "ArrowBody"
-    by_value: true
-  ArrowChainBody:
-    type: "ArrowBody"
-    by_value: true
-  ArrowFullBody:
-    type: "ArrowBody"
-    by_value: true
   AdditiveExpressionTail:
     type: "BinaryExpressionTail"
     by_value: true

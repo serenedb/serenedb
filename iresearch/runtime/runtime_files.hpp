@@ -30,7 +30,6 @@ class RuntimeFileOpener final : public FileOpener {
 public:
 	Logger &GetLogger() const override;
 	SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) override;
-	SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result, FileOpenerInfo &info) override;
 	optional_ptr<ClientContext> TryGetClientContext() override {
 		return nullptr;
 	}

@@ -51,31 +51,30 @@ void Binder::BindAssignments(
   columns.reserve(set.columns.size());
   std::vector<bool> is_assigned(target.columns.size());
   for (size_t i = 0; i < set.columns.size(); ++i) {
-    const auto& name = set.columns[i];
-    const auto found = target.Find(name);
-    if (!found) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-        ERR_MSG("Referenced update column ", name, " not found in table!\n",
-                target.ColumnsLike(name)));
-    }
-    const auto column = *found;
-    if (target.IsGenerated(column)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_GENERATED_ALWAYS),
-                      ERR_MSG("Cant update column \"", name,
-                              "\" because it is a generated column!"));
-    }
+    const std::string_view name = set.columns[i];
+    const auto column = target.Get(name);
     if (is_assigned[column]) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("Multiple assignments to same column \"", name, "\""));
+        ERR_MSG("multiple assignments to same column \"", name, "\""));
     }
     is_assigned[column] = true;
     columns.push_back(column);
 
     auto& expression = set.expressions[i];
+    const bool is_default =
+      expression->GetExpressionType() == ExpressionType::VALUE_DEFAULT;
+    if (target.IsGenerated(column)) {
+      if (!is_default) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_GENERATED_ALWAYS),
+          ERR_MSG("column \"", name, "\" can only be updated to DEFAULT"),
+          ERR_DETAIL("Column \"", name, "\" is a generated column."));
+      }
+      continue;
+    }
     const auto& type = *target.columns[column].type;
-    if (expression->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
+    if (is_default) {
       if (target.ServerFills()) {
         assigned.columns.emplace_back(target.columns[column].in_row);
         assigned.values.push_back(
@@ -102,8 +101,9 @@ void Binder::BindAssignments(
 
 bool Binder::BindUpdatedRow(const WriteTarget& target, const LogicalGet& get,
                             bool whole_row, AssignedValues& assigned) {
-  const bool in_place = sdb::connector::UpdatesInPlace(
-    context, target.relation, assigned.columns);
+  const bool in_place =
+    !assigned.columns.empty() &&
+    sdb::connector::UpdatesInPlace(context, target.relation, assigned.columns);
   if (in_place && !whole_row) {
     return false;
   }
@@ -125,8 +125,7 @@ BoundStatement Binder::Bind(UpdateStatement& statement) {
 
 BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   auto scan = BindTarget(*node.table, TableRefUse::DML_TARGET);
-  const auto target =
-    TargetOf(scan, *node.table, "Can only update base table");
+  const auto target = TargetOf(scan, *node.table, "update");
   if (auto expanded =
         TryExpandTriggers(node, target, TriggerEventType::UPDATE_EVENT)) {
     return std::move(*expanded);

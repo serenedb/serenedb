@@ -62,7 +62,6 @@ enum class ExceptionType : uint8_t {
 	SERIALIZATION = 9,    // serialization
 	NOT_IMPLEMENTED = 11, // method not implemented
 	EXPRESSION = 12,      // expression parsing
-	CATALOG = 13,         // catalog related
 	PARSER = 14,          // parser related
 	PLANNER = 15,         // planner related
 	SCHEDULER = 16,       // scheduler related

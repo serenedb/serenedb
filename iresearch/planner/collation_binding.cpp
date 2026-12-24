@@ -75,6 +75,9 @@ std::vector<std::string> FunctionsOfText(ClientContext& context,
   std::string collation{StringType::GetCollation(type)};
   if (collation.empty()) {
     collation = Settings::Get<DefaultCollationSetting>(context);
+    if (collation.empty()) {
+      return {};
+    }
   }
   absl::AsciiStrToLower(&collation);
   const auto text = absl::StripPrefix(collation, kSchemaPrefix);
@@ -208,9 +211,7 @@ bool ExpressionBinder::PushCollation(ClientContext& context,
                                      const LogicalType& type,
                                      CollationType use) {
   StackDepth::Check();
-  const bool has_own_order =
-    type.Oid() != 0 && sdb::catalog::IsBuiltin(type.Oid());
-  if (!has_own_order) {
+  if (!HasOwnOrder(type)) {
     if (StructType::IsStruct(type)) {
       return PushIntoStruct(context, source, type, use);
     }
@@ -228,6 +229,10 @@ bool ExpressionBinder::PushCollation(ClientContext& context,
     source->SetAlias(std::move(alias));
   }
   return !functions.empty();
+}
+
+bool ExpressionBinder::HasOwnOrder(const LogicalType& type) {
+  return type.Oid() != 0 && sdb::catalog::IsBuiltin(type.Oid());
 }
 
 CollationType ExpressionBinder::ComparisonCollationType(ExpressionType type) {

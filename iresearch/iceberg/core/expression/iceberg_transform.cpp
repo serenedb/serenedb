@@ -1,6 +1,5 @@
 #include "iresearch/iceberg/core/expression/iceberg_transform.hpp"
 
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -53,24 +52,19 @@ IcebergTransform IcebergTransform::FromExpression(const ParsedExpression &expr, 
 			break;
 		}
 		auto &base = children[0];
-		auto &remaining_fields = children[1];
+		auto &field = children[1];
 		if (base->GetExpressionType() != ExpressionType::COLUMN_REF) {
 			break;
 		}
-		if (remaining_fields->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+		if (field->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
 			break;
 		}
-		auto &base_column = base->Cast<ColumnRefExpression>();
-		auto &fields_literal = remaining_fields->Cast<ConstantExpression>().GetLiteral();
-		if (fields_literal.kind != LiteralKind::STRING) {
+		auto &field_literal = field->Cast<ConstantExpression>().GetLiteral();
+		if (field_literal.kind != LiteralKind::STRING) {
 			break;
 		}
-		auto fields = base_column.ColumnNames();
-		auto parsed_fields = QualifiedName::ParseComponents(fields_literal.text);
-		irs::containers::ReserveMore(fields, parsed_fields.size());
-		for (auto &parsed_field : parsed_fields) {
-			fields.push_back(std::move(parsed_field));
-		}
+		auto fields = base->Cast<ColumnRefExpression>().ColumnNames();
+		fields.emplace_back(field_literal.text);
 		auto column_lookup = schema.GetFromPath(fields, nullptr);
 		if (!column_lookup) {
 			auto column_name = absl::StrJoin(fields, ".", IdentifierNameFormatter());

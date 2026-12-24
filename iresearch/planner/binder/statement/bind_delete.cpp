@@ -42,8 +42,7 @@ BoundStatement Binder::Bind(DeleteStatement& statement) {
 BoundStatement Binder::BindNode(DeleteQueryNode& node) {
   auto scan = BindTarget(*node.table, TableRefUse::DML_TARGET,
                          sdb::catalog::AclMode::Delete);
-  const auto target =
-    TargetOf(scan, *node.table, "Can only delete from base table");
+  const auto target = TargetOf(scan, *node.table, "delete from");
   if (auto expanded =
         TryExpandTriggers(node, target, TriggerEventType::DELETE_EVENT)) {
     return std::move(*expanded);

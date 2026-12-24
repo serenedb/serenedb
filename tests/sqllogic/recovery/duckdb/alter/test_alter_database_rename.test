@@ -7,10 +7,10 @@ statement ok
 CREATE DATABASE test_db;
 
 statement ok
-CREATE TABLE test_db.sample AS SELECT i FROM range(100) t(i);
+CREATE TABLE test_db.public.sample AS SELECT i FROM range(100) t(i);
 
 query
-SELECT COUNT(*) FROM test_db.sample
+SELECT COUNT(*) FROM test_db.public.sample
 ----
 100
 

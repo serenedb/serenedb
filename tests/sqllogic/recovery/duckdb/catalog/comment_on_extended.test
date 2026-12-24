@@ -69,7 +69,7 @@ very gezellige table 2
 
 # db.table
 statement ok
-COMMENT ON TABLE db2.t2 IS 'another very gezellige table 2'
+COMMENT ON TABLE db2.public.t2 IS 'another very gezellige table 2'
 
 query
 select comment from sdb_tables() where table_name='t2';
@@ -96,7 +96,7 @@ very gezellige index 1
 
 # db.index
 statement ok
-COMMENT ON INDEX db2.test_index IS 'very gezellige index 2'
+COMMENT ON INDEX db2.public.test_index IS 'very gezellige index 2'
 
 query
 select database_name, schema_name, comment from sdb_indexes() where index_name='test_index' order by comment;
@@ -126,7 +126,7 @@ db1	s1	t1	very gezellige column 1
 
 # Using db.tbl.col
 statement ok
-COMMENT ON COLUMN db2.t2.c2 IS 'very gezellige column 2'
+COMMENT ON COLUMN db2.public.t2.c2 IS 'very gezellige column 2'
 
 query
 select database_name, schema_name, table_name, comment from sdb_columns() where column_name='c2' order by comment;

@@ -40,7 +40,6 @@
 #include "iresearch/parser/expression/default_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/parsed_data/write_info.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
@@ -79,17 +78,6 @@ constexpr auto kOmitted = DConstants::INVALID_INDEX;
 constexpr std::string_view kExcluded = "excluded";
 constexpr std::string_view kUpserted = "0_upserted";
 
-uint32_t ColumnOf(const WriteTarget& target, std::string_view name) {
-  const auto column = target.Find(name);
-  if (!column) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("Table \"", target.name,
-                            "\" does not have a column with name \"", name,
-                            "\"\n", target.ColumnsLike(name)));
-  }
-  return *column;
-}
-
 std::vector<RelationKey> ArbitersOf(const OnConflictInfo& conflict,
                                     const WriteTarget& target) {
   auto keys = sdb::connector::KeysOf(target.relation);
@@ -107,7 +95,7 @@ std::vector<RelationKey> ArbitersOf(const OnConflictInfo& conflict,
   std::vector<uint32_t> named;
   named.reserve(conflict.indexed_columns.size());
   for (const auto& name : conflict.indexed_columns) {
-    const auto column = ColumnOf(target, name);
+    const auto column = target.Get(name);
     if (target.IsGenerated(column)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -208,16 +196,18 @@ ReplacedColumns ReplacedBy(const WriteTarget& target,
 
 bool ReadsOnly(const ParsedExpression& expression, const WriteTarget& target,
                const std::vector<bool>& known) {
-  const bool everything = absl::c_all_of(
-    target.rows, [&](uint32_t column) { return known[column]; });
+  const auto everything = [&] {
+    return absl::c_all_of(target.rows,
+                          [&](uint32_t column) { return known[column]; });
+  };
   switch (expression.GetExpressionClass()) {
     case ExpressionClass::STAR:
     case ExpressionClass::SUBQUERY:
-      return everything;
+      return everything();
     case ExpressionClass::COLUMN_REF: {
       const auto column =
         target.Find(expression.Cast<ColumnRefExpression>().GetColumnName());
-      return column && (target.IsGenerated(*column) ? everything
+      return column && (target.IsGenerated(*column) ? everything()
                                                     : known[*column]);
     }
     default:
@@ -340,17 +330,8 @@ class ConflictExpressions final {
 };
 
 std::unique_ptr<TableRef> ExcludedRows(std::unique_ptr<SelectNode> rows) {
-  auto statement = std::make_unique<SelectStatement>();
-  statement->node = std::move(rows);
-  return std::make_unique<SubqueryRef>(std::move(statement),
-                                       Identifier{kExcluded});
-}
-
-std::unique_ptr<SelectNode> AllOf(std::unique_ptr<TableRef> rows) {
-  auto select = std::make_unique<SelectNode>();
-  select->select_list.push_back(std::make_unique<StarExpression>());
-  select->from_table = std::move(rows);
-  return select;
+  return std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(rows)), Identifier{kExcluded});
 }
 
 bool ReadsOnlyColumns(const LogicalOperator& op) {
@@ -391,11 +372,11 @@ std::vector<uint32_t> Binder::BindInsertColumns(
   columns.reserve(names.size());
   std::vector<bool> is_named(target.columns.size());
   for (const auto& name : names) {
-    const auto column = ColumnOf(target, name);
+    const auto column = target.Get(name);
     if (is_named[column]) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
-        ERR_MSG("Duplicate column name \"", name, "\" in INSERT"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+                      ERR_MSG("column \"", name.GetIdentifierName(),
+                              "\" specified more than once"));
     }
     is_named[column] = true;
     columns.push_back(column);
@@ -462,10 +443,7 @@ void Binder::BindValuesList(ExpressionListRef& values,
       auto& value = row[i];
       if (value->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
         if (target.IsGenerated(column)) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_GENERATED_ALWAYS),
-                          ERR_MSG("Cannot insert a non-DEFAULT value into "
-                                  "generated column \"",
-                                  name, "\""));
+          target.RefuseInsert(column);
         }
         continue;
       }
@@ -639,7 +617,7 @@ std::unique_ptr<MergeQueryNode> Binder::MergeOf(
       ExpressionType::CONJUNCTION_OR, std::move(conditions));
   }();
 
-  source = source ? ExcludedRows(AllOf(std::move(source)))
+  source = source ? ExcludedRows(SelectNode::AllOf(std::move(source)))
                   : std::make_unique<EmptyTableRef>();
   if (!by_name) {
     if (!indexes.empty()) {
@@ -670,7 +648,7 @@ std::unique_ptr<MergeQueryNode> Binder::MergeOf(
         distinct->distinct_on_targets.push_back(
           ProposedValue(target, column, true));
       }
-      auto rows = AllOf(std::move(source));
+      auto rows = SelectNode::AllOf(std::move(source));
       rows->modifiers.push_back(std::move(distinct));
       source = ExcludedRows(std::move(rows));
     }
@@ -900,9 +878,7 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
   } else if (node.select_statement) {
     for (const auto column : columns) {
       if (target.IsGenerated(column)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_GENERATED_ALWAYS),
-                        ERR_MSG("Cannot insert into a generated column \"",
-                                target.columns[column].name, "\""));
+        target.RefuseInsert(column);
       }
     }
   }

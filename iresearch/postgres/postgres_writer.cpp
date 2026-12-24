@@ -29,14 +29,15 @@
 #include <atomic>
 #include <cstring>
 #include <iresearch/common/message_buffer.hpp>
-#include <iresearch/common/types/geometry_crs.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/database_connector/sql_writer.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/pg/copy_binary.hpp>
@@ -68,10 +69,12 @@ const PostgresOwn& OwnOf(const catalog::RemoteObject& object) noexcept {
 
 class ZeroBytes final {
  public:
-  explicit ZeroBytes(duckdb::ClientContext& context) {
-    duckdb::Value value;
-    if (context.TryGetCurrentSetting("pg_null_byte_replacement", value) &&
-        !value.IsNull()) {
+  explicit ZeroBytes(const duckdb::ClientContext& context) {
+    const auto& value =
+      duckdb::Settings::Find(context,
+                             duckdb::PgNullByteReplacementSetting::SettingIndex)
+        .value;
+    if (!value.IsNull()) {
       _replacement = duckdb::StringValue::Get(value);
     }
   }
@@ -79,7 +82,7 @@ class ZeroBytes final {
   void Replace(duckdb::DataChunk& rows) const {
     const auto count = rows.size();
     for (auto& column : rows.data) {
-      if (!Has(column, count)) {
+      if (!Has(column)) {
         continue;
       }
       if (!_replacement) {
@@ -97,27 +100,19 @@ class ZeroBytes final {
   }
 
  private:
-  static bool Has(const duckdb::Vector& vector, duckdb::idx_t count) {
+  static bool Has(const duckdb::Vector& vector) {
     switch (vector.GetType().id()) {
-      case duckdb::LogicalTypeId::VARCHAR: {
-        const auto* strings =
-          duckdb::FlatVector::GetData<duckdb::string_t>(vector);
-        const auto& validity = duckdb::FlatVector::Validity(vector);
-        for (duckdb::idx_t i = 0; i != count; ++i) {
-          if (validity.RowIsValid(i) &&
-              std::memchr(strings[i].GetData(), 0, strings[i].GetSize())) {
+      case duckdb::LogicalTypeId::VARCHAR:
+        for (const auto& text : vector.ValidValues<duckdb::string_t>()) {
+          if (text.GetValue().AsView().contains('\0')) {
             return true;
           }
         }
         return false;
-      }
       case duckdb::LogicalTypeId::LIST:
-        return Has(duckdb::ListVector::GetChild(vector),
-                   duckdb::ListVector::GetListSize(vector));
+        return Has(duckdb::ListVector::GetChild(vector));
       case duckdb::LogicalTypeId::STRUCT:
-        return absl::c_any_of(
-          duckdb::StructVector::GetEntries(vector),
-          [&](const duckdb::Vector& field) { return Has(field, count); });
+        return absl::c_any_of(duckdb::StructVector::GetEntries(vector), Has);
       default:
         return false;
     }
@@ -155,20 +150,6 @@ class ZeroBytes final {
 
   std::optional<std::string> _replacement;
 };
-
-int32_t SridOf(const duckdb::LogicalType& type) {
-  if (type.id() != duckdb::LogicalTypeId::GEOMETRY ||
-      !duckdb::GeoType::HasCRS(type)) {
-    return 0;
-  }
-  const std::string_view id = duckdb::GeoType::GetCRS(type).GetIdentifier();
-  const auto colon = id.find(':');
-  int32_t srid = 0;
-  return colon != std::string_view::npos &&
-             absl::SimpleAtoi(id.substr(colon + 1), &srid)
-           ? srid
-           : 0;
-}
 
 void AddSrid(duckdb::Vector& from, duckdb::Vector& to, duckdb::idx_t count,
              int32_t srid) {
@@ -326,7 +307,6 @@ class CopySink final : public catalog::RemoteSink, public ConnectionUser {
     if (rows.size() == 0) {
       return;
     }
-    rows.Flatten();
     _zero_bytes.Replace(rows);
     const duckdb::TaskScheduler::BlockingScope blocking;
     absl::MutexLock lock{&_transaction.Mutex()};
@@ -414,7 +394,6 @@ class InsertSink final : public catalog::RemoteSink {
 
   void Write(duckdb::DataChunk& rows) final {
     if (_serializer) {
-      rows.Flatten();
       _zero_bytes.Replace(rows);
       _serializer->Write(
         _values, _serialization, rows, 0, rows.size(),

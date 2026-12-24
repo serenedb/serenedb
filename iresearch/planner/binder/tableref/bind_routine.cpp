@@ -62,9 +62,8 @@ using sdb::catalog::Object;
 
 std::unique_ptr<SubqueryRef> TableOf(std::unique_ptr<QueryNode> node,
                                      Identifier alias = {}) {
-  auto statement = std::make_unique<SelectStatement>();
-  statement->node = std::move(node);
-  return std::make_unique<SubqueryRef>(std::move(statement), std::move(alias));
+  return std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(node)), std::move(alias));
 }
 
 std::unique_ptr<SelectNode> SelectFrom(std::unique_ptr<ParsedExpression> item,
@@ -85,8 +84,7 @@ std::unique_ptr<QueryNode> RowsBeside(std::unique_ptr<TableRef> values,
 }
 
 std::unique_ptr<QueryNode> OneRowOf(std::unique_ptr<QueryNode> rows) {
-  auto first = SelectFrom(std::make_unique<StarExpression>(),
-                          TableOf(std::move(rows)));
+  auto first = SelectNode::AllOf(TableOf(std::move(rows)));
   auto limit = std::make_unique<LimitModifier>();
   limit->limit = ConstantExpression::Integer(1);
   first->modifiers.push_back(std::move(limit));
@@ -95,7 +93,7 @@ std::unique_ptr<QueryNode> OneRowOf(std::unique_ptr<QueryNode> rows) {
   join->left = std::make_unique<EmptyTableRef>();
   join->right = TableOf(std::move(first));
   join->condition = ConstantExpression::Boolean(true);
-  return SelectFrom(std::make_unique<StarExpression>(), std::move(join));
+  return SelectNode::AllOf(std::move(join));
 }
 
 std::unique_ptr<QueryNode> WithResultNames(std::unique_ptr<QueryNode> rows,
@@ -106,7 +104,7 @@ std::unique_ptr<QueryNode> WithResultNames(std::unique_ptr<QueryNode> rows,
     from->column_name_alias.emplace_back(column.name.empty() ? name
                                                              : column.name);
   }
-  return SelectFrom(std::make_unique<StarExpression>(), std::move(from));
+  return SelectNode::AllOf(std::move(from));
 }
 
 std::unique_ptr<QueryNode> WithOrdinality(std::unique_ptr<QueryNode> rows) {
@@ -114,8 +112,7 @@ std::unique_ptr<QueryNode> WithOrdinality(std::unique_ptr<QueryNode> rows) {
     QualifiedName{Identifier{RowNumberFun::Name}});
   number->reference.builtin = Kind::WindowFunction;
   number->SetAlias("ordinality");
-  auto result = SelectFrom(std::make_unique<StarExpression>(),
-                           TableOf(std::move(rows)));
+  auto result = SelectNode::AllOf(TableOf(std::move(rows)));
   result->select_list.push_back(std::move(number));
   return result;
 }

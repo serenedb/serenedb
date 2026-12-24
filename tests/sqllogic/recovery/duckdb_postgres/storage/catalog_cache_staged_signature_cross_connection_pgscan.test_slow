@@ -35,7 +35,7 @@ CREATE TABLE staged_sig_test(i INTEGER)
 
 connection con1
 statement ok
-INSERT INTO s.staged_sig_test VALUES (42)
+INSERT INTO s.public.staged_sig_test VALUES (42)
 
 # prime con1's cache
 connection con1
@@ -60,11 +60,11 @@ BEGIN
 
 connection con1
 statement ok
-ALTER TABLE s.staged_sig_test ADD COLUMN j INTEGER
+ALTER TABLE s.public.staged_sig_test ADD COLUMN j INTEGER
 
 connection con1
 query
-SELECT j FROM s.staged_sig_test
+SELECT j FROM s.public.staged_sig_test
 ----
 NULL
 
@@ -86,7 +86,7 @@ ROLLBACK
 
 connection con1
 statement error not found
-SELECT j FROM s.staged_sig_test
+SELECT j FROM s.public.staged_sig_test
 
 # con1's cache must still correctly see con2's committed, unrelated change on the next access
 connection con1

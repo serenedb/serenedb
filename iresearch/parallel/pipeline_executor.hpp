@@ -219,8 +219,6 @@ private:
 	//! case of a blocked sink.
 	bool TryFlushCachingOperators(ExecutionBudget &chunk_budget);
 
-	static bool CanCacheType(const LogicalType &type);
-
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
 	//! Blocks until the target count is reached, spawning a thread that fires the interrupt callback shortly after
 	bool TryDebugBlock(int &debug_counter, const InterruptState &interrupt_state_p);

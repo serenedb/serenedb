@@ -29,8 +29,6 @@
 
 namespace sdb::remote {
 
-void AppendQuoted(std::string& out, std::string_view text, char quote,
-                  Escape escape);
 void AppendName(const SqlDialect& dialect, std::string& out,
                 std::string_view name);
 void AppendText(const SqlDialect& dialect, std::string& out,

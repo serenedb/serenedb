@@ -77,7 +77,9 @@ namespace {
     ERR_MSG("duplicate key value violates unique constraint \"", constraint,
             "\""),
     ERR_DETAIL(text ? absl::StrCat("Key ", *text, " already exists.")
-                    : std::string{}));
+                    : std::string{}),
+    ERR_SCHEMA(SchemaNameOf(context, table)), ERR_TABLE(table.header.name),
+    ERR_CONSTRAINT(constraint));
 }
 
 [[noreturn]] void ThrowProposedTwice() {
@@ -99,7 +101,9 @@ namespace {
     ERR_CODE(ERRCODE_UNIQUE_VIOLATION),
     ERR_MSG("could not create unique index \"", constraint, "\""),
     ERR_DETAIL(text ? absl::StrCat("Key ", *text, " is duplicated.")
-                    : std::string{"Duplicate keys exist."}));
+                    : std::string{"Duplicate keys exist."}),
+    ERR_SCHEMA(SchemaNameOf(context, table)), ERR_TABLE(table.header.name),
+    ERR_CONSTRAINT(constraint));
 }
 
 void AddChanged(StoreWrites& w, Tick snapshot,
@@ -127,7 +131,9 @@ void AddChanged(StoreWrites& w, Tick snapshot,
                parent && catalog::Sees(context.View(), role, *parent)
                  ? absl::StrCat("table \"", parent->header.name, "\"")
                  : std::string{"another table"},
-               "."));
+               "."),
+    ERR_SCHEMA(SchemaNameOf(context, table)), ERR_TABLE(table.header.name),
+    ERR_CONSTRAINT(spec.constraint));
 }
 
 [[noreturn]] void ThrowStillReferenced(duckdb::ClientContext& context,
@@ -153,7 +159,9 @@ void AddChanged(StoreWrites& w, Tick snapshot,
             "\" violates foreign key constraint \"",
             referencing.constraint->name, "\" on table \"", child, "\""),
     ERR_DETAIL("Key ", key_text, "is still referenced from table \"", child,
-               "\"."));
+               "\"."),
+    ERR_SCHEMA(SchemaNameOf(context, *referencing.table)), ERR_TABLE(child),
+    ERR_CONSTRAINT(referencing.constraint->name));
 }
 
 const catalog::RoleAccess& WriterAccess(duckdb::ClientContext& context,

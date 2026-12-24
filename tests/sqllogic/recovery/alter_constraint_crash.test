@@ -1,0 +1,106 @@
+control substitution on
+
+# A crash before ALTER TABLE ADD CONSTRAINT or SET NOT NULL commits leaves no
+# constraint and the rows intact, and the ALTER runs again after the restart.
+
+statement ok
+CREATE TABLE acc (a int, b int) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO acc SELECT g, g FROM generate_series(1, 3000) g;
+
+statement ok
+VACUUM (FLUSH_TABLE) acc;
+
+# ADD CHECK, crash before its record is written.
+statement ok
+SET sdb_faults = 'crash_before_catalog_commit';
+
+statement error connection closed
+ALTER TABLE acc ADD CONSTRAINT acc_b_pos CHECK (b > 0);
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) FROM pg_constraint WHERE conname = 'acc_b_pos';
+----
+count
+0
+
+connection after_crash
+statement ok
+INSERT INTO acc VALUES (3001, -1);
+
+connection after_crash
+statement ok
+DELETE FROM acc WHERE a = 3001;
+
+connection after_crash
+statement ok
+ALTER TABLE acc ADD CONSTRAINT acc_b_pos CHECK (b > 0);
+
+connection after_crash
+statement error
+INSERT INTO acc VALUES (3002, -2);
+----
+db error: ERROR: new row for relation "acc" violates check constraint "acc_b_pos"
+DETAIL: Failing row contains (3002, -2).
+
+
+# SET NOT NULL, crash before its record is written.
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_before_catalog_commit';
+
+connection after_crash
+statement error connection closed
+ALTER TABLE acc ALTER COLUMN b SET NOT NULL;
+
+connection after_second_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) FROM acc;
+----
+count
+3000
+
+connection after_second_crash
+statement ok
+INSERT INTO acc VALUES (3003, NULL);
+
+connection after_second_crash
+statement error
+ALTER TABLE acc ALTER COLUMN b SET NOT NULL;
+----
+db error: ERROR: column "b" of relation "acc" contains null values
+
+
+connection after_second_crash
+statement ok
+DELETE FROM acc WHERE a = 3003;
+
+connection after_second_crash
+statement ok
+VACUUM (FLUSH_TABLE) acc;
+
+# Once the record is written the crash loses nothing.
+connection after_second_crash
+statement ok
+SET sdb_faults = 'crash_after_catalog_before_data';
+
+connection after_second_crash
+statement error connection closed
+ALTER TABLE acc ALTER COLUMN b SET NOT NULL;
+
+connection after_third_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) FROM acc;
+----
+count
+3000
+
+connection after_third_crash
+statement error
+INSERT INTO acc VALUES (3004, NULL);
+----
+db error: ERROR: null value in column "b" of relation "acc" violates not-null constraint
+DETAIL: Failing row contains (3004, null).
+

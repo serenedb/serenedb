@@ -35,6 +35,7 @@
 #include "iresearch/parser/expression/positional_reference_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -56,22 +57,31 @@ std::string DistinctName(const QualifiedName& table,
   return table.ToString();
 }
 
-std::string NameLike(const QualifiedName& written, const QualifiedName& table) {
+std::string NameLike(const QualifiedNameView& written,
+                     const QualifiedNameView& table) {
   std::string name;
   if (!written.place.empty() && !table.place.empty()) {
-    absl::StrAppend(&name, table.place.GetIdentifierName(), ".");
+    absl::StrAppend(&name, table.place, ".");
   }
   if (!written.schema.empty() && !table.schema.empty()) {
-    absl::StrAppend(&name, table.schema.GetIdentifierName(), ".");
+    absl::StrAppend(&name, table.schema, ".");
   }
-  absl::StrAppend(&name, table.name.GetIdentifierName());
+  absl::StrAppend(&name, table.name);
   return name;
 }
 
-QualifiedName TableOf(const ColumnRefExpression& column) {
-  const auto& parts = column.ColumnNames();
-  SDB_ASSERT(parts.size() > 1);
-  return QualifiedName::FromParts({parts.begin(), parts.end() - 1});
+optional_ptr<UsingColumnSet> SetWith(
+  const reference_set_t<UsingColumnSet>& sets, const Identifier& column,
+  const QualifiedName& table) {
+  for (const auto& set : sets) {
+    if (absl::c_any_of(set.get().columns,
+                       [&](const UsingColumnSet::Column& merged) {
+                         return merged.name == column && merged.table == table;
+                       })) {
+      return &set.get();
+    }
+  }
+  return nullptr;
 }
 
 class StarList final {
@@ -295,19 +305,9 @@ optional_ptr<UsingColumnSet> BindContext::GetUsingBinding(
 optional_ptr<UsingColumnSet> BindContext::GetUsingBinding(
   const Identifier& column_name, const QualifiedName& binding) {
   const auto entry = using_columns.find(column_name);
-  if (entry == using_columns.end()) {
-    return nullptr;
-  }
-  for (const auto& set : entry->second) {
-    if (absl::c_any_of(set.get().columns,
-                       [&](const UsingColumnSet::Column& column) {
-                         return column.table == binding &&
-                                column.name == column_name;
-                       })) {
-      return &set.get();
-    }
-  }
-  return nullptr;
+  return entry == using_columns.end()
+           ? nullptr
+           : SetWith(entry->second, column_name, binding);
 }
 
 void BindContext::NoteRead(const UsingColumnSet& set) {
@@ -315,8 +315,7 @@ void BindContext::NoteRead(const UsingColumnSet& set) {
     return;
   }
   for (const auto& column : set.columns) {
-    ErrorData missing;
-    if (const auto table = GetBinding(column.table, column.name, missing)) {
+    if (const auto table = GetBinding(column.table, column.name)) {
       binder.NoteRead(*table, table->GetBindingIndex(column.name));
     }
   }
@@ -343,13 +342,13 @@ void BindContext::ThrowAmbiguous(
             "\" can refer to either:\n", absl::StrJoin(sets, "", list)));
 }
 
-ErrorData BindContext::TableNotFound(const QualifiedName& alias) const {
+ErrorData BindContext::NotFound(const QualifiedNameView& table) const {
   std::vector<std::string> candidates;
   candidates.reserve(bindings_list.size());
   for (const auto& binding : bindings_list) {
-    candidates.push_back(NameLike(alias, binding->GetBindingAlias()));
+    candidates.push_back(NameLike(table, binding->GetBindingAlias()));
   }
-  const auto name = NameLike(alias, alias);
+  const auto name = NameLike(table, table);
   return ErrorData(
     ExceptionType::BINDER,
     absl::StrCat("Referenced table \"", name, "\" not found!",
@@ -358,10 +357,19 @@ ErrorData BindContext::TableNotFound(const QualifiedName& alias) const {
                    "Candidate tables")));
 }
 
-void BindContext::ThrowAmbiguous(const QualifiedName& alias) const {
+ErrorData BindContext::NotFound(const QualifiedNameView& table,
+                                const Identifier& column) const {
+  const auto found = absl::c_find_if(bindings_list, [&](const auto& binding) {
+    return binding->GetBindingAlias().EndsWith(table);
+  });
+  return found == bindings_list.end() ? NotFound(table)
+                                      : (*found)->ColumnNotFoundError(column);
+}
+
+void BindContext::ThrowAmbiguous(const QualifiedNameView& table) const {
   std::vector<const QualifiedName*> tables;
   for (const auto& binding : bindings_list) {
-    if (binding->GetBindingAlias().EndsWith(alias)) {
+    if (binding->GetBindingAlias().EndsWith(table)) {
       tables.push_back(&binding->GetBindingAlias());
     }
   }
@@ -393,54 +401,38 @@ void BindContext::ThrowAmbiguous(const QualifiedName& alias) const {
                     name);
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_ALIAS),
-                  ERR_MSG("Ambiguous reference to table \"", alias.ToString(),
+                  ERR_MSG("Ambiguous reference to table \"", table.ToString(),
                           "\" (use: ", names, ")"));
 }
 
-optional_ptr<Binding> BindContext::GetBinding(const QualifiedName& alias,
-                                              const Identifier& column_name,
-                                              ErrorData& out_error) {
-  SDB_ASSERT(!alias.empty());
-  Binding* table = nullptr;
+optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table,
+                                              const Identifier& column) {
+  SDB_ASSERT(!table.name.empty());
   Binding* result = nullptr;
   for (const auto& binding : bindings_list) {
-    if (!binding->GetBindingAlias().EndsWith(alias)) {
-      continue;
-    }
-    if (!table) {
-      table = binding.get();
-    }
-    if (!binding->HasMatchingBinding(column_name)) {
+    if (!binding->GetBindingAlias().EndsWith(table) ||
+        !binding->HasMatchingBinding(column)) {
       continue;
     }
     if (result) {
-      ThrowAmbiguous(alias);
+      ThrowAmbiguous(table);
     }
     result = binding.get();
-  }
-  if (!table) {
-    out_error = TableNotFound(alias);
-  } else if (!result) {
-    out_error = table->ColumnNotFoundError(column_name);
   }
   return result;
 }
 
-optional_ptr<Binding> BindContext::GetBinding(const QualifiedName& alias,
-                                              ErrorData& out_error) {
-  SDB_ASSERT(!alias.empty());
+optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table) {
+  SDB_ASSERT(!table.name.empty());
   Binding* result = nullptr;
   for (const auto& binding : bindings_list) {
-    if (!binding->GetBindingAlias().EndsWith(alias)) {
+    if (!binding->GetBindingAlias().EndsWith(table)) {
       continue;
     }
     if (result) {
-      ThrowAmbiguous(alias);
+      ThrowAmbiguous(table);
     }
     result = binding.get();
-  }
-  if (!result) {
-    out_error = TableNotFound(alias);
   }
   return result;
 }
@@ -492,10 +484,11 @@ Identifier BindContext::GetColumnDisplayName(
 }
 
 BindResult BindContext::BindColumn(ColumnRefExpression& colref, idx_t depth) {
-  ErrorData error;
-  auto binding = GetBinding(TableOf(colref), colref.GetColumnName(), error);
+  const std::span<const Identifier> parts{colref.ColumnNames()};
+  const QualifiedNameView table{parts.first(parts.size() - 1)};
+  auto binding = GetBinding(table, colref.GetColumnName());
   if (!binding) {
-    return BindResult(std::move(error));
+    return BindResult(NotFound(table, colref.GetColumnName()));
   }
   const auto column = binding->GetBindingIndex(colref.GetColumnName());
   auto result = binding->Bind(colref, depth);
@@ -580,8 +573,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
       NoteRead(set);
       return;
     }
-    ErrorData missing;
-    const auto table = GetBinding(known.table, known.name, missing);
+    const auto table = GetBinding(known.table, known.name);
     SDB_ASSERT(table);
     auto source = table->PassOn(table->GetBindingIndex(known.name), tracks);
     source.name = set.name;
@@ -611,7 +603,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
       const auto item = tables.subspan(begin, end - begin);
       for (const auto& [column, sets] : using_columns) {
         for (const auto& table : item) {
-          const auto set = GetUsingBinding(column, table->GetBindingAlias());
+          const auto set = SetWith(sets, column, table->GetBindingAlias());
           if (set && merged.insert(set.get()).second) {
             add_merged(*set);
           }
@@ -633,15 +625,8 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
   }
 
   const QualifiedName relation{star.RelationName()};
-  ErrorData error;
-  auto binding = FindInScopes([&](BindContext& scope) {
-    ErrorData missing;
-    auto found = scope.GetBinding(relation, missing);
-    if (!error.HasError()) {
-      error = std::move(missing);
-    }
-    return found;
-  });
+  auto binding = FindInScopes(
+    [&](BindContext& scope) { return scope.GetBinding(relation); });
   const bool is_struct = !binding;
   if (is_struct) {
     binding = FindInScopes([&](BindContext& scope) {
@@ -650,7 +635,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
   }
   if (!binding) {
     require_from();
-    error.Throw();
+    NotFound(relation).Throw();
   }
   if (!is_struct) {
     add_table(*binding, false);

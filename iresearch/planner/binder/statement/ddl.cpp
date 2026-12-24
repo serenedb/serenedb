@@ -762,11 +762,16 @@ void ThrowRepeatedColumn(const Identifier& name) {
 }
 
 LogicalType BindStoredType(Binder& binder, LogicalType type,
-                           const Object*& session_object) {
+                           const Object*& session_object,
+                           std::string_view column) {
   binder.BindLogicalType(type);
   if (TypeVisitor::Contains(type, LogicalTypeId::TYPE)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
-                    ERR_MSG("a stored definition cannot have the type TYPE"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+      ERR_MSG(column.empty()
+                ? std::string{"a stored definition cannot have the type TYPE"}
+                : absl::StrCat("column \"", column,
+                               "\" has pseudo-type type")));
   }
   for (const auto used : sdb::catalog::UsesOf(type)) {
     const auto& object = *binder.View().Holding(used);
@@ -777,9 +782,7 @@ LogicalType BindStoredType(Binder& binder, LogicalType type,
       Require(binder, object, AclMode::Usage);
     }
   }
-  return TypeVisitor::VisitReplace(type, [](const LogicalType& part) {
-    return part.IsNamed() && part.Oid() == 0 ? part.WithoutName() : part;
-  });
+  return WithoutRemoteName(type);
 }
 
 Oid TablespaceFor(Binder& binder, const Identifier& written, Oid database,

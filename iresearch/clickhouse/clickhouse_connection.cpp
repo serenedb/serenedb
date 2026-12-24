@@ -37,6 +37,7 @@
 #include <iresearch/database_connector/query_log.hpp>
 #include <iresearch/http/settings.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
@@ -118,27 +119,6 @@ std::string_view Clean(std::string_view message) noexcept {
     message.substr(0, message.rfind(" (version ")));
 }
 
-[[noreturn]] void ThrowInvalid(std::string_view option,
-                               std::string_view value) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("invalid value for option \"", option, "\": \"", value, "\""));
-}
-
-ClickHouseCompression CompressionOf(std::string_view method) {
-  const auto name = absl::AsciiStrToLower(method);
-  if (name == "none") {
-    return ClickHouseCompression::None;
-  }
-  if (name == "lz4") {
-    return ClickHouseCompression::Lz4;
-  }
-  if (name == "zstd") {
-    return ClickHouseCompression::Zstd;
-  }
-  ThrowInvalid("compression", method);
-}
-
 std::string_view CompressionMethod(ClickHouseCompression compression) {
   switch (compression) {
     case ClickHouseCompression::None:
@@ -178,15 +158,14 @@ std::string UrlOf(const ClickHouseChannel& channel,
                     "&max_ast_elements=", elements,
                     "&max_expanded_ast_elements=", elements);
   }
-  duckdb::Value timeout;
-  if (request.timed &&
-      channel.context.TryGetCurrentSetting("ch_statement_timeout_millis",
-                                           timeout) &&
-      !timeout.IsNull()) {
-    if (const auto millis = duckdb::UBigIntValue::Get(timeout); millis != 0) {
-      absl::StrAppend(
-        &url, "&max_execution_time=", static_cast<double>(millis) / 1000);
-    }
+  const auto timeout =
+    request.timed
+      ? duckdb::Settings::Get<duckdb::ChStatementTimeoutMillisSetting>(
+          channel.context)
+      : 0;
+  if (timeout != 0) {
+    absl::StrAppend(
+      &url, "&max_execution_time=", static_cast<double>(timeout) / 1000);
   }
   return url;
 }
@@ -286,7 +265,7 @@ ClickHouseSettings::ClickHouseSettings(const catalog::Options& options) {
     } else if (name == "port") {
       port = duckdb::USmallIntValue::Get(value);
       if (port == 0) {
-        ThrowInvalid(name, "0");
+        catalog::ThrowInvalidOption(name, "0");
       }
     } else if (name == "user") {
       user = value.ToString();
@@ -297,7 +276,8 @@ ClickHouseSettings::ClickHouseSettings(const catalog::Options& options) {
     } else if (name == "secure") {
       secure = duckdb::BooleanValue::Get(value);
     } else if (name == "compression") {
-      compression = CompressionOf(value.ToString());
+      compression = catalog::ChoiceOf<ClickHouseCompression>(
+        name, duckdb::StringValue::Get(value));
     } else if (name == "binary_as_blob") {
       binary_as_blob = duckdb::BooleanValue::Get(value);
     }

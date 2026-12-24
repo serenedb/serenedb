@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -36,6 +37,7 @@
 #include "catalog/rights.h"
 #include "catalog/statement/alter.h"
 #include "catalog/statement/describe.h"
+#include "catalog/statement/table.h"
 
 namespace sdb::catalog {
 namespace {
@@ -45,18 +47,37 @@ struct ColumnName {
   std::string_view name;
 };
 
-std::vector<ColumnName> ColumnNamesOf(const Object& relation) {
+std::span<const ViewColumn> ColumnsOf(duckdb::ClientContext& context,
+                                      const Object& relation,
+                                      const ViewDefinition& view,
+                                      bool by_name) {
+  const auto is_known = [&](const Part& part) {
+    return part.grants.empty() ||
+           absl::c_any_of(view.columns, [&](const ViewColumn& column) {
+             return column.oid == part.oid;
+           });
+  };
+  if (view.has_star &&
+      (by_name || !absl::c_all_of(relation.header.parts, is_known))) {
+    return duckdb::Binder::ColumnsOfView(context, relation);
+  }
+  return view.columns;
+}
+
+std::vector<ColumnName> ColumnNamesOf(const Change& change,
+                                      const Object& relation,
+                                      bool by_name = false) {
   std::vector<ColumnName> names;
+  const auto add = [&](const auto& columns) {
+    names.reserve(columns.size());
+    for (const auto& column : columns) {
+      names.emplace_back(column.oid, column.name);
+    }
+  };
   if (const auto* table = relation.If<TableDefinition>()) {
-    names.reserve(table->columns.size());
-    for (const auto& column : table->columns) {
-      names.emplace_back(column.oid, column.name);
-    }
+    add(table->columns);
   } else if (const auto* view = relation.If<ViewDefinition>()) {
-    names.reserve(view->columns.size());
-    for (const auto& column : view->columns) {
-      names.emplace_back(column.oid, column.name);
-    }
+    add(ColumnsOf(change.Context(), relation, *view, by_name));
   }
   return names;
 }
@@ -189,16 +210,11 @@ void ChangeGrants(Change& change, const Object& object,
                             object.header.name));
   }
   const Granting granting{change, object, request, grantor};
-  const auto columns = ColumnNamesOf(object);
+  const auto columns =
+    ColumnNamesOf(change, object, !request.columns.empty());
   for (const auto& named : request.columns) {
-    if (absl::c_none_of(columns, [&](const ColumnName& column) {
-          return column.name == named.column;
-        })) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-        ERR_MSG("column \"", named.column, "\" of relation \"",
-                object.header.name, "\" does not exist"));
-    }
+    static_cast<void>(
+      RequireColumnOf(change.Context(), object, named.column));
   }
   const auto& now = *change.Find(object.header.oid);
   auto header = now.header;
@@ -318,7 +334,7 @@ void RevokeAll(Change& change, const Object& object, Oid role) {
   if (is_grantee(header.grants)) {
     request.rights = RightsOf(header.kind).privileges;
   } else {
-    for (const auto& column : ColumnNamesOf(object)) {
+    for (const auto& column : ColumnNamesOf(change, object)) {
       if (absl::c_any_of(header.parts, [&](const Part& part) {
             return part.oid == column.oid && is_grantee(part.grants);
           })) {

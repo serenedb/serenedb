@@ -30,7 +30,6 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
@@ -52,15 +51,15 @@
 namespace duckdb {
 namespace {
 
-struct JoinSide {
+struct SideColumn {
   optional_ptr<UsingColumnSet> merged;
   UsingColumnSet::Column column;
 };
 
 struct JoinColumn {
   Identifier name;
-  JoinSide left;
-  JoinSide right;
+  SideColumn left;
+  SideColumn right;
 };
 
 [[noreturn]] void ThrowRepeated(std::string_view column,
@@ -70,8 +69,8 @@ struct JoinColumn {
                           "\" appears more than once in ", side, " table"));
 }
 
-JoinSide FindSide(BindContext& scope, const Identifier& name,
-                  std::string_view side) {
+SideColumn FindSide(BindContext& scope, const Identifier& name,
+                    std::string_view side) {
   if (const auto merged = scope.GetUsingBinding(name)) {
     return {merged, merged->primary};
   }
@@ -155,7 +154,7 @@ class NaturalSide final {
   irs::containers::FlatHashMap<std::string_view, size_t> _positions;
 };
 
-JoinSide SideOf(const NaturalSide::Column& column, std::string_view side) {
+SideColumn SideOf(const NaturalSide::Column& column, std::string_view side) {
   if (column.merged) {
     return {column.merged, column.merged->primary};
   }
@@ -180,7 +179,7 @@ std::vector<JoinColumn> NaturalColumns(BindContext& left, BindContext& right) {
   return columns;
 }
 
-std::unique_ptr<Expression> BindSide(Binder& binder, const JoinSide& side) {
+std::unique_ptr<Expression> BindSide(Binder& binder, const SideColumn& side) {
   std::unique_ptr<ParsedExpression> column =
     side.merged ? MergedColumn(*side.merged)
                 : std::make_unique<ColumnRefExpression>(side.column.name,
@@ -262,10 +261,8 @@ BoundStatement Binder::BindJoin(Binder& parent, TableRef& ref) {
 }
 
 BoundStatement Binder::BindNearestJoin(JoinRef& ref) {
-  auto select = std::make_unique<SelectNode>();
-  select->select_list.push_back(std::make_unique<StarExpression>());
   auto target_name = NameOfTarget(*ref.right);
-  select->from_table = std::move(ref.right);
+  auto select = SelectNode::AllOf(std::move(ref.right));
   select->where_clause = std::make_unique<OperatorExpression>(
     ExpressionType::OPERATOR_IS_NOT_NULL, ref.ranking_expression->Copy());
 
@@ -280,10 +277,9 @@ BoundStatement Binder::BindNearestJoin(JoinRef& ref) {
     ConstantExpression::Integer(NumericCast<int64_t>(ref.nearest_count));
   select->modifiers.push_back(std::move(limit));
 
-  auto statement = std::make_unique<SelectStatement>();
-  statement->node = std::move(select);
-  auto nearest =
-    std::make_unique<SubqueryRef>(std::move(statement), std::move(target_name));
+  auto nearest = std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(select)),
+    std::move(target_name));
   nearest->lateral = true;
 
   JoinRef join{JoinRefType::REGULAR};

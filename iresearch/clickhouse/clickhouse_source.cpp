@@ -20,7 +20,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
 #include <iresearch/clickhouse/clickhouse_connection.hpp>
@@ -30,8 +29,7 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/main/builtins.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/pg/conninfo.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -118,11 +116,6 @@ std::span<const catalog::SourceOption> ClickHouseOptions() {
   return kOptions;
 }
 
-void Set(catalog::Options& options, std::string_view name, std::string value) {
-  options.insert_or_assign(absl::AsciiStrToLower(name),
-                           duckdb::Value{std::move(value)});
-}
-
 bool IsUri(std::string_view text) noexcept {
   const auto scheme = text.find("://");
   return scheme != std::string_view::npos && scheme < text.find('=') &&
@@ -132,7 +125,8 @@ bool IsUri(std::string_view text) noexcept {
 catalog::Options ParseUri(std::string_view uri) {
   catalog::Options options;
   const auto set = [&](std::string_view name, std::string_view value) {
-    Set(options, name, duckdb::StringUtil::URLDecode(value));
+    options.insert_or_assign(
+      name, duckdb::Value{duckdb::StringUtil::URLDecode(value)});
   };
   const auto scheme_end = uri.find("://");
   const auto scheme = absl::AsciiStrToLower(uri.substr(0, scheme_end));
@@ -185,46 +179,16 @@ catalog::Options ParseUri(std::string_view uri) {
   return options;
 }
 
-[[noreturn]] void ThrowSyntax(std::string_view reason) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_SYNTAX_ERROR),
-    ERR_MSG("invalid ClickHouse connection string: ", reason));
-}
-
 catalog::Options ParseAttached(std::string_view text) {
   if (IsUri(text)) {
     return ParseUri(text);
   }
   catalog::Options options;
-  for (;;) {
-    text = absl::StripLeadingAsciiWhitespace(text);
-    if (text.empty()) {
-      return options;
-    }
-    const auto name = text.substr(0, text.find_first_of("= \t\n\r\f\v"));
-    text.remove_prefix(name.size());
-    if (!text.starts_with('=')) {
-      ThrowSyntax(absl::StrCat("missing \"=\" after \"", name, "\""));
-    }
-    text.remove_prefix(1);
-    std::string value;
-    if (text.starts_with('\'')) {
-      size_t i = 1;
-      for (; i < text.size() && text[i] != '\''; ++i) {
-        i += text[i] == '\\' && i + 1 < text.size() ? 1 : 0;
-        value += text[i];
-      }
-      if (i >= text.size()) {
-        ThrowSyntax(
-          absl::StrCat("unterminated quoted value for \"", name, "\""));
-      }
-      text.remove_prefix(i + 1);
-    } else {
-      value = text.substr(0, text.find_first_of(" \t\n\r\f\v"));
-      text.remove_prefix(value.size());
-    }
-    Set(options, name, std::move(value));
-  }
+  irs::pg::ParseKeywordValues(
+    text, [&](std::string_view name, std::string value) {
+      options.insert_or_assign(name, duckdb::Value{std::move(value)});
+    });
+  return options;
 }
 
 catalog::Options WithUri(const catalog::Options& options) {
@@ -234,15 +198,9 @@ catalog::Options WithUri(const catalog::Options& options) {
   }
   const auto& kind = *catalog::FindSourceKind("clickhouse");
   catalog::Options settings;
-  for (auto& [name, value] : ParseAttached(uri->second.ToString())) {
-    const auto* option = catalog::FindSourceOption(kind, name);
-    auto converted =
-      option ? value.DefaultTryCastAs(option->type) : std::nullopt;
-    if (!converted) {
-      ThrowSyntax(absl::StrCat("invalid option \"", name, "\""));
-    }
-    settings.insert_or_assign(std::string{option->name},
-                              std::move(*converted));
+  for (auto& [name, value] :
+       ParseAttached(duckdb::StringValue::Get(uri->second))) {
+    catalog::SetSourceOption(kind, settings, name, std::move(value));
   }
   for (const auto& [name, value] : options) {
     settings.insert_or_assign(name, value);

@@ -375,8 +375,6 @@ class ConflictWriter {
   const std::string_view _table;
 };
 
-}  // namespace
-
 void AppendQuoted(std::string& out, std::string_view text, char quote,
                   Escape escape) {
   if (escape == Escape::Double) {
@@ -392,6 +390,8 @@ void AppendQuoted(std::string& out, std::string_view text, char quote,
   }
   out += quote;
 }
+
+}  // namespace
 
 void AppendName(const SqlDialect& dialect, std::string& out,
                 std::string_view name) {

@@ -288,14 +288,14 @@ At the `DEBUG` level, the logger keeps the text of each query as a message of th
 
 ## Error messages
 
-`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. Some errors add fields of their own, such as the name that was not found and where the query names it:
+`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. It has the [SQLSTATE](./error-codes.md) of the error and, where there is one, the position in the query, counted from 0, a detail and a hint:
 
 ```bash
-serenedb shell -c "SET errors_as_json = true; SELECT * FROM nonexistent_tbl;"
+serenedb shell -c "SET errors_as_json = true; CREATE TABLE items (id INTEGER); SELECT * FROM item;"
 ```
 
 ```json
-{"exception_type":"Catalog","exception_message":"Table with name nonexistent_tbl does not exist!\nDid you mean \"pg_partitioned_table\"?","candidates":"pg_partitioned_table","position":"41","name":"nonexistent_tbl","error_subtype":"MISSING_ENTRY","type":"Table","location":"[41,15]"}
+{"exception_type":"Invalid Input","exception_message":"relation \"item\" does not exist","sqlstate":"42P01","position":"74","hint":"Did you mean \"items\"?"}
 ```
 
 Clients over the PostgreSQL protocol get the usual error messages either way.

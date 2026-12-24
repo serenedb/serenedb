@@ -87,7 +87,6 @@ public:
 	optional_ptr<const IcebergSnapshot> GetSnapshotByTimestampMS(timestamp_ms_t timestamp) const;
 
 	//! Version extraction and identification
-	static bool UnsafeVersionGuessingEnabled(ClientContext &context);
 	static std::string GetTableVersionFromHint(const std::string &path, FileSystem &fs, std::string version_format);
 	static std::string GuessTableVersion(const std::string &meta_path, FileSystem &fs, const IcebergOptions &options);
 	static std::string PickTableVersion(std::vector<OpenFileInfo> &found_metadata, std::string &version_pattern, std::string &glob);

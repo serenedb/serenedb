@@ -143,13 +143,6 @@ size_t EndOfName(std::string_view text) noexcept {
   return pos;
 }
 
-template<typename Columns>
-const std::string* NameIn(const Columns& columns, Oid column) {
-  const auto it = absl::c_find_if(
-    columns, [&](const auto& known) { return known.oid == column; });
-  return it == columns.end() ? nullptr : &it->name;
-}
-
 SeenByName ByName(const SeenRelation& seen) {
   SeenByName columns;
   columns.reserve(seen.columns.size());
@@ -159,24 +152,51 @@ SeenByName ByName(const SeenRelation& seen) {
   return columns;
 }
 
-void ForEachStarred(const CatalogView& view, const ViewDefinition& definition,
-                    absl::FunctionRef<void(const Object& relation)> each) {
+const Object* ReferencedRelation(const CatalogView& view,
+                                 const duckdb::Reference& reference) noexcept {
+  if (reference.oid == 0 || reference.builtin != Kind::None ||
+      !reference.remote.empty()) {
+    return nullptr;
+  }
+  const auto* object = view.Holding(reference.oid).get();
+  return object && object->header.kind == Kind::Index
+           ? view.Find(object->header.parent).get()
+           : object;
+}
+
+void ForEachStarred(
+  const CatalogView& view, const ViewDefinition& definition,
+  absl::FunctionRef<void(const Object& relation, const SeenRelation& seen)>
+    each) {
   if (!definition.has_star) {
     return;
   }
   const auto relation = [&](const duckdb::TableRef& node) {
     const auto* table = AsTable(&node);
-    if (!table || table->reference.builtin != Kind::None ||
-        !table->reference.remote.empty()) {
-      return;
-    }
-    if (const auto& source = view.Holding(table->reference.oid)) {
-      each(*source);
+    if (const auto* source =
+          table ? ReferencedRelation(view, table->reference) : nullptr) {
+      each(*source, table->seen);
     }
   };
   VisitTree(*definition.query,
             TreeReader{[](const duckdb::ParsedExpression&) {}, relation,
                        [](const duckdb::QueryNode&) {}});
+}
+
+bool HasNameOfSource(const ViewDefinition& definition, const ViewColumn& column,
+                     const SeenRelation& seen) {
+  const auto position =
+    static_cast<size_t>(&column - definition.columns.data());
+  return column.source != 0 && position >= definition.names.size() &&
+         absl::c_none_of(seen.columns, [&](const duckdb::SeenColumn& known) {
+           return known.column == column.source && known.name != column.name;
+         });
+}
+
+bool IsGone(const ColumnsNow& now) {
+  return absl::c_any_of(now.from, [](const UsedDefinition& used) {
+    return used.definition.expired();
+  });
 }
 
 class CurrentNames final {
@@ -211,8 +231,7 @@ class CurrentNames final {
       Write(node);
     };
     const auto write_query = [&](duckdb::QueryNode& node) { Write(node); };
-    VisitTree(tree,
-              TreeVisitor{write_expression, write_relation, write_query});
+    VisitTree(tree, TreeVisitor{write_expression, write_relation, write_query});
   }
 
  private:
@@ -230,7 +249,8 @@ class CurrentNames final {
   void Write(duckdb::ColumnRefExpression& reference);
   void Write(duckdb::ConstantExpression& constant);
   void Write(duckdb::TypeExpression& type);
-  void Write(std::vector<Identifier>& columns, const SeenRelation& target) const;
+  void Write(std::vector<Identifier>& columns,
+             const SeenRelation& target) const;
   void Write(std::unique_ptr<duckdb::UpdateSetInfo>& set,
              const SeenRelation& target) const {
     if (set) {
@@ -238,10 +258,9 @@ class CurrentNames final {
     }
   }
 
-  const Object* RelationOf(const duckdb::Reference& reference) const noexcept;
   const Object* RelationOf(const duckdb::BaseTableRef& table) const noexcept {
     return table.reference || table.seen.columns.empty()
-             ? RelationOf(table.reference)
+             ? ReferencedRelation(_view, table.reference)
              : _around;
   }
   const std::string_view* NameOf(Oid column) const noexcept {
@@ -278,18 +297,6 @@ class CurrentNames final {
   SeenByName _outer_columns;
   std::vector<Moved> _moved;
 };
-
-const Object* CurrentNames::RelationOf(
-  const duckdb::Reference& reference) const noexcept {
-  if (reference.oid == 0 || reference.builtin != Kind::None ||
-      !reference.remote.empty()) {
-    return nullptr;
-  }
-  const auto* object = _view.Holding(reference.oid).get();
-  return object && object->header.kind == Kind::Index
-           ? _view.Find(object->header.parent).get()
-           : object;
-}
 
 void CurrentNames::Read(const duckdb::ParsedExpression& node) {
   switch (node.GetExpressionClass()) {
@@ -366,7 +373,7 @@ void CurrentNames::Read(const duckdb::QueryNode& node) {
   if (node.type == duckdb::QueryNodeType::INSERT_QUERY_NODE) {
     const auto& insert = node.Cast<duckdb::InsertQueryNode>();
     _inserts.push_back(&insert);
-    if (const auto* relation = RelationOf(insert.reference)) {
+    if (const auto* relation = ReferencedRelation(_view, insert.reference)) {
       _written.insert(relation->header.oid);
       Learn(insert.seen, relation);
     }
@@ -704,10 +711,11 @@ void CurrentNames::Write(duckdb::QueryNode& node) {
     case INSERT_QUERY_NODE: {
       auto& insert = node.Cast<duckdb::InsertQueryNode>();
       const auto& seen = insert.seen;
-      const auto* relation = RelationOf(insert.reference);
+      const auto* relation = ReferencedRelation(_view, insert.reference);
       const auto* table = relation ? relation->If<TableDefinition>() : nullptr;
       if (insert.columns.empty() && !insert.default_values && seen.complete &&
-          insert.column_order == duckdb::InsertColumnOrder::INSERT_BY_POSITION &&
+          insert.column_order ==
+            duckdb::InsertColumnOrder::INSERT_BY_POSITION &&
           table && table->columns.size() != seen.columns.size()) {
         for (const auto& column : seen.columns) {
           insert.columns.emplace_back(column.name);
@@ -757,25 +765,34 @@ void CurrentNames::Write(duckdb::QueryNode& node) {
 
 }  // namespace
 
-const std::string* CurrentColumnName(const CatalogView& view,
-                                     const Object& relation, Oid column) {
-  if (column == 0) {
-    return nullptr;
-  }
-  if (const auto* table = relation.If<TableDefinition>()) {
-    return NameIn(table->columns, column);
-  }
-  const auto* definition = relation.If<ViewDefinition>();
-  if (!definition) {
-    return nullptr;
-  }
-  const std::string* name = nullptr;
-  ForEachStarred(view, *definition, [&](const Object& source) {
-    if (!name) {
-      name = CurrentColumnName(view, source, column);
+const ColumnsNow* KnownColumns(const CatalogView& view,
+                               const ViewDefinition& definition) {
+  for (const auto* known = definition.now.Newest(); known;
+       known = known->older) {
+    const auto& now = known->value;
+    if (absl::c_all_of(now.from, [&](const UsedDefinition& used) {
+          const auto& object = view.Find(used.oid);
+          return object && !object->definition.owner_before(used.definition) &&
+                 !used.definition.owner_before(object->definition);
+        })) {
+      return &now;
     }
-  });
-  return name ? name : NameIn(definition->columns, column);
+    if (IsGone(now)) {
+      break;
+    }
+  }
+  return nullptr;
+}
+
+std::string_view CurrentColumnName(const CatalogView& view,
+                                   const Object& relation, Oid column) {
+  if (const auto* table = relation.If<TableDefinition>()) {
+    const auto* found = ColumnOf(*table, column);
+    return found ? std::string_view{found->name} : std::string_view{};
+  }
+  const auto names = CurrentColumnNames(view, relation);
+  const auto it = names.find(column);
+  return it == names.end() ? std::string_view{} : it->second;
 }
 
 ColumnNames CurrentColumnNames(const CatalogView& view,
@@ -784,16 +801,36 @@ ColumnNames CurrentColumnNames(const CatalogView& view,
     return NamesOfColumns(*table);
   }
   ColumnNames names;
-  if (const auto* definition = relation.If<ViewDefinition>()) {
-    ForEachStarred(view, *definition, [&](const Object& source) {
-      names.merge(CurrentColumnNames(view, source));
-    });
-    for (const auto& column : definition->columns) {
+  const auto* definition = relation.If<ViewDefinition>();
+  if (!definition) {
+    return names;
+  }
+  const auto add = [&](std::span<const ViewColumn> columns) {
+    for (const auto& column : columns) {
       if (column.oid != 0) {
         names.try_emplace(column.oid, column.name);
       }
     }
+  };
+  if (const auto* now =
+        definition->has_star ? KnownColumns(view, *definition) : nullptr) {
+    add(*now->columns);
+  } else {
+    ForEachStarred(view, *definition,
+                   [&](const Object& source, const SeenRelation& seen) {
+                     auto of_source = CurrentColumnNames(view, source);
+                     for (const auto& column : definition->columns) {
+                       if (HasNameOfSource(*definition, column, seen)) {
+                         if (const auto it = of_source.find(column.source);
+                             it != of_source.end()) {
+                           names.try_emplace(column.oid, it->second);
+                         }
+                       }
+                     }
+                     names.merge(of_source);
+                   });
   }
+  add(definition->columns);
   return names;
 }
 

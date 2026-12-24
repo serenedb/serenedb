@@ -204,21 +204,9 @@ void Change::ClaimLayouts() const {
 
 void Change::CheckUsers() const {
   for (const auto oid : _users) {
-    const auto& user = _context.View().Find(oid);
-    if (!user) {
-      continue;
-    }
-    try {
-      duckdb::BindAgain(_context, *user);
-    } catch (const std::exception& e) {
-      const duckdb::ErrorData error{e};
-      if (error.Type() == duckdb::ExceptionType::INTERRUPT) {
-        throw;
-      }
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG(_refusal, " because ", Describe(_names, *user),
-                              " does not fit it any more"),
-                      ERR_DETAIL(error.RawMessage()));
+    if (const auto& user = _context.View().Find(oid)) {
+      BindUser(_names, *user, _refusal,
+               [&] { duckdb::BindAgain(_context, *user); });
     }
   }
 }
@@ -238,6 +226,22 @@ void Change::Apply() && {
       _context.View().Get(oid).running));
   }
   CheckUsers();
+}
+
+void BindUser(const Lookup& names, const Object& user, std::string_view refusal,
+              absl::FunctionRef<void()> bind) {
+  try {
+    bind();
+  } catch (const std::exception& e) {
+    const duckdb::ErrorData error{e};
+    if (error.Type() == duckdb::ExceptionType::INTERRUPT) {
+      throw;
+    }
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(refusal, " because ", Describe(names, user),
+                            " does not fit it any more"),
+                    ERR_DETAIL(error.RawMessage()));
+  }
 }
 
 }  // namespace sdb::catalog

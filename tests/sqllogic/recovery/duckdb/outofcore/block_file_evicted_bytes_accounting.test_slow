@@ -48,7 +48,7 @@ statement ok
 CREATE DATABASE acct;
 
 statement ok
-CREATE TABLE acct.t (id INTEGER, val VARCHAR);
+CREATE TABLE acct.public.t (id INTEGER, val VARCHAR);
 
 # Write ~57 MB of incompressible OVERFLOW_STRINGS data in 20-row batches.
 # Each row → one OVERFLOW_STRINGS block of ~576 KB → one .block file on eviction.
@@ -56,7 +56,7 @@ CREATE TABLE acct.t (id INTEGER, val VARCHAR);
 loop b 0 5
 
 statement maybe
-INSERT INTO acct.t SELECT range + ${b}*20, hex(repeat(md5(range::VARCHAR)::BLOB, 9000)) FROM range(20);
+INSERT INTO acct.public.t SELECT range + ${b}*20, hex(repeat(md5(range::VARCHAR)::BLOB, 9000)) FROM range(20);
 ----
 <REGEX>:.*invalidated.*
 

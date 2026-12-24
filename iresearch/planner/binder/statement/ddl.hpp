@@ -285,7 +285,8 @@ void CheckColumnNames(Names&& names) {
 }
 
 LogicalType BindStoredType(Binder& binder, LogicalType type,
-                           const sdb::catalog::Object*& session_object);
+                           const sdb::catalog::Object*& session_object,
+                           std::string_view column = {});
 sdb::catalog::Oid TablespaceFor(Binder& binder, const Identifier& written,
                                 sdb::catalog::Oid database,
                                 std::string_view refusal = {});

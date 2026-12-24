@@ -182,15 +182,15 @@ statement ok
 CREATE DATABASE trig_cat;
 
 statement ok
-CREATE TABLE trig_cat.t_base (id INTEGER);
+CREATE TABLE trig_cat.public.t_base (id INTEGER);
 
 statement ok
-CREATE TABLE trig_cat.t_audit (msg VARCHAR);
+CREATE TABLE trig_cat.public.t_audit (msg VARCHAR);
 
 # `trig_cat.t_base` is a catalog-qualified reference; it must not be misread as schema.table
 statement ok
-CREATE TRIGGER cat_qualified_trigger AFTER INSERT ON trig_cat.t_base FOR EACH STATEMENT
-    INSERT INTO trig_cat.t_audit VALUES ('fired');
+CREATE TRIGGER cat_qualified_trigger AFTER INSERT ON trig_cat.public.t_base FOR EACH STATEMENT
+    INSERT INTO trig_cat.public.t_audit VALUES ('fired');
 
 # The base table reference is preserved exactly as written
 query
@@ -200,18 +200,18 @@ cat_qualified_trigger	CREATE TRIGGER cat_qualified_trigger AFTER INSERT ON trig_
 
 # The trigger fires
 statement ok
-INSERT INTO trig_cat.t_base VALUES (1);
+INSERT INTO trig_cat.public.t_base VALUES (1);
 
 query
-SELECT msg FROM trig_cat.t_audit;
+SELECT msg FROM trig_cat.public.t_audit;
 ----
 fired
 
 statement ok
-DROP TABLE trig_cat.t_base CASCADE;
+DROP TABLE trig_cat.public.t_base CASCADE;
 
 statement ok
-DROP TABLE trig_cat.t_audit;
+DROP TABLE trig_cat.public.t_audit;
 
 statement ok
 DROP DATABASE trig_cat;

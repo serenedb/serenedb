@@ -114,6 +114,9 @@ struct Binding {
   }
   void SetNullExtended() { null_extended = true; }
   bool IsNullExtended() const { return null_extended; }
+  void Initialize();
+  void SetBoundColumnAlias(ColumnRefExpression& colref,
+                           column_t column) const;
 
   template<typename Target>
   Target& Cast() {
@@ -126,27 +129,16 @@ struct Binding {
     return static_cast<const Target&>(*this);
   }
 
- protected:
-  void Initialize();
-  void SetBoundColumnAlias(ColumnRefExpression& colref,
-                           column_t column) const;
-
   BindingType binding_type;
   bool null_extended = false;
-
- public:
   bool star_is_list = false;
   uint32_t node = 0;
   uint32_t from_item = 0;
-
- protected:
-  QualifiedName alias;
   TableIndex index;
+  QualifiedName alias;
   std::vector<LogicalType> types;
   ColumnNames names;
   identifier_map_t<column_t> name_map;
-
- public:
   std::vector<ColumnSource> sources;
   RelationChecks checks;
 };
@@ -216,10 +208,13 @@ std::unique_ptr<ParsedExpression> SharedGeneratedExpression(
   const sdb::catalog::TableDefinition& table,
   const sdb::catalog::Column& column);
 
+void CheckWritable(std::string_view verb,
+                   const sdb::catalog::Relation& relation);
+
 struct DummyBinding final : public Binding {
   static constexpr auto TYPE = BindingType::DUMMY;
-  static constexpr const char* DUMMY_NAME = "0_macro_parameters";
-  static constexpr const char* VALUES_NAME = "0_macro_values_";
+  static constexpr std::string_view DUMMY_NAME = "0_macro_parameters";
+  static constexpr std::string_view VALUES_NAME = "0_macro_values_";
 
   DummyBinding(std::vector<LogicalType> types, std::vector<Identifier> names,
                std::string_view dummy_name);

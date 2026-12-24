@@ -281,7 +281,7 @@ connection docs database=postgres
 statement error
 DELETE FROM sdb_docs.docs;
 ----
-db error: ERROR: Can only delete from base table
+db error: ERROR: cannot delete from view "docs"
 
 
 connection docs database=postgres

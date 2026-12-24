@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "catalog/builtin.h"
+#include "catalog/current_names.h"
 #include "catalog/definition.h"
 #include "catalog/kind.h"
 #include "catalog/names.h"
@@ -138,10 +139,9 @@ std::string DescribePart(const Lookup& names, const Object& object, Oid part) {
       return absl::StrCat(
         "index ", NameOfPart(names, object, NameSet::Relations, key->name));
     }
-  } else if (const auto* view = object.If<ViewDefinition>()) {
-    if (const auto* column = PartWith(view->columns, part)) {
-      return DescribeColumn(names, object, column->name);
-    }
+  } else if (const auto column = CurrentColumnName(names.View(), object, part);
+             !column.empty()) {
+    return DescribeColumn(names, object, column);
   }
   return absl::StrCat(
     "type ", NameOfPart(names, object, NameSet::Types, object.header.name));

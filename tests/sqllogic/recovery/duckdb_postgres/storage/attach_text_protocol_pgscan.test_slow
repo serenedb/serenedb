@@ -18,13 +18,13 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-DROP TABLE IF EXISTS s.text_protocol
+DROP TABLE IF EXISTS s.public.text_protocol
 
 statement ok
-CREATE TABLE s.text_protocol(i INTEGER, s VARCHAR)
+CREATE TABLE s.public.text_protocol(i INTEGER, s VARCHAR)
 
 statement ok
-INSERT INTO s.text_protocol VALUES (42, 'hello'), (NULL, NULL)
+INSERT INTO s.public.text_protocol VALUES (42, 'hello'), (NULL, NULL)
 
 statement ok
 DETACH s
@@ -36,7 +36,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL true)
 
 query
-SELECT * FROM s.text_protocol ORDER BY i
+SELECT * FROM s.public.text_protocol ORDER BY i
 ----
 42	hello
 NULL	NULL
@@ -54,7 +54,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL false)
 
 query
-SELECT * FROM s.text_protocol ORDER BY i
+SELECT * FROM s.public.text_protocol ORDER BY i
 ----
 42	hello
 NULL	NULL
@@ -72,7 +72,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL 'auto')
 
 query
-SELECT * FROM s.text_protocol ORDER BY i
+SELECT * FROM s.public.text_protocol ORDER BY i
 ----
 42	hello
 NULL	NULL
@@ -113,4 +113,4 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-DROP TABLE IF EXISTS s.text_protocol
+DROP TABLE IF EXISTS s.public.text_protocol

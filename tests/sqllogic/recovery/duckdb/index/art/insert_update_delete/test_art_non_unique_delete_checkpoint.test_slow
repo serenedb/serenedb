@@ -9,20 +9,20 @@ statement ok
 CREATE DATABASE art_delete_checkpoint;
 
 statement ok
-CREATE OR REPLACE TABLE art_delete_checkpoint.t (
+CREATE OR REPLACE TABLE art_delete_checkpoint.public.t (
 	id BIGINT,
 	f BOOLEAN
 )
 
 statement ok
-INSERT INTO art_delete_checkpoint.t
+INSERT INTO art_delete_checkpoint.public.t
 SELECT
 	i,
 	i % 2 = 0
 FROM range(0, 10000) tbl(i)
 
 statement ok
-CREATE INDEX i_f ON art_delete_checkpoint.t(f)
+CREATE INDEX i_f ON art_delete_checkpoint.public.t(f)
 
 statement ok
 CHECKPOINT art_delete_checkpoint
@@ -33,16 +33,16 @@ loop run 0 10
 
 onlyif threadid<2
 statement maybe .*
-DROP TABLE IF EXISTS art_delete_checkpoint._stage_${threadid}
+DROP TABLE IF EXISTS art_delete_checkpoint.public._stage_${threadid}
 
 onlyif threadid<2
 statement maybe .*
-CREATE TABLE art_delete_checkpoint._stage_${threadid} AS
-SELECT * FROM art_delete_checkpoint.t WHERE 1=0
+CREATE TABLE art_delete_checkpoint.public._stage_${threadid} AS
+SELECT * FROM art_delete_checkpoint.public.t WHERE 1=0
 
 onlyif threadid<2
 statement maybe .*
-INSERT INTO art_delete_checkpoint._stage_${threadid}
+INSERT INTO art_delete_checkpoint.public._stage_${threadid}
 WITH ids(id) AS (
 	SELECT 10000 - 4000 + (((${run} * 997 + x + ${threadid} * 251) % 4000)) AS id
 	FROM range(0, 500) tbl(x)
@@ -62,13 +62,13 @@ BEGIN
 
 onlyif threadid<2
 statement maybe .*
-DELETE FROM art_delete_checkpoint.t
-WHERE id IN (SELECT id FROM art_delete_checkpoint._stage_${threadid})
+DELETE FROM art_delete_checkpoint.public.t
+WHERE id IN (SELECT id FROM art_delete_checkpoint.public._stage_${threadid})
 
 onlyif threadid<2
 statement maybe .*
-INSERT INTO art_delete_checkpoint.t
-SELECT * FROM art_delete_checkpoint._stage_${threadid}
+INSERT INTO art_delete_checkpoint.public.t
+SELECT * FROM art_delete_checkpoint.public._stage_${threadid}
 
 onlyif threadid<2
 statement maybe .*
@@ -83,7 +83,7 @@ endloop
 endloop
 
 query
-SELECT COUNT(*) >= 10000 FROM art_delete_checkpoint.t
+SELECT COUNT(*) >= 10000 FROM art_delete_checkpoint.public.t
 ----
 t
 

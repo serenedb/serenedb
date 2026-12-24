@@ -19,76 +19,76 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 
 # add column
 statement ok
-CREATE OR REPLACE TABLE s1.test(i INTEGER);
+CREATE OR REPLACE TABLE s1.public.test(i INTEGER);
 
 statement ok
-INSERT INTO s1.test VALUES (42);
+INSERT INTO s1.public.test VALUES (42);
 
 statement ok
-ALTER TABLE s1.test ADD COLUMN j INTEGER;
+ALTER TABLE s1.public.test ADD COLUMN j INTEGER;
 
 query
-SELECT i, j FROM s1.test
+SELECT i, j FROM s1.public.test
 ----
 42	NULL
 
 # duplicate column in rename
 statement error already exists
-ALTER TABLE s1.test RENAME j TO i
+ALTER TABLE s1.public.test RENAME j TO i
 
 # rename column
 statement ok
-ALTER TABLE s1.test RENAME j TO k
+ALTER TABLE s1.public.test RENAME j TO k
 
 query
-SELECT i, k FROM s1.test
+SELECT i, k FROM s1.public.test
 ----
 42	NULL
 
 # drop column
 statement ok
-ALTER TABLE s1.test DROP COLUMN k
+ALTER TABLE s1.public.test DROP COLUMN k
 
 query
-SELECT * FROM s1.test
+SELECT * FROM s1.public.test
 ----
 42
 
 statement ok
-DROP TABLE IF EXISTS s1.test2
+DROP TABLE IF EXISTS s1.public.test2
 
 # rename table
 statement ok
-ALTER TABLE s1.test RENAME TO test2
+ALTER TABLE s1.public.test RENAME TO test2
 
 query
-SELECT * FROM s1.test2
+SELECT * FROM s1.public.test2
 ----
 42
 
 # non-existent table
 statement error does not exist
-ALTER TABLE s1.bla ADD COLUMN j INTEGER
+ALTER TABLE s1.public.bla ADD COLUMN j INTEGER
 
 # if exists
 statement ok
-ALTER TABLE IF EXISTS s1.bla ADD COLUMN j INTEGER
+ALTER TABLE IF EXISTS s1.public.bla ADD COLUMN j INTEGER
 
 # drop column if not exists
 statement error does not exist
-ALTER TABLE s1.test2 DROP COLUMN z
+ALTER TABLE s1.public.test2 DROP COLUMN z
 
 statement ok
-ALTER TABLE s1.test2 DROP COLUMN IF EXISTS z
+ALTER TABLE s1.public.test2 DROP COLUMN IF EXISTS z
 
 # add column if exists
 statement error already exists
-ALTER TABLE s1.test2 ADD COLUMN i INTEGER
+ALTER TABLE s1.public.test2 ADD COLUMN i INTEGER
 
 # unsupported alter table type
 statement error Unsupported ALTER TABLE type
-ALTER TABLE s1.test2 ALTER COLUMN i DROP NOT NULL
+ALTER TABLE s1.public.test2 ALTER COLUMN i DROP NOT NULL
 
 # rename column does not exist
 statement error does not exist
-ALTER TABLE s1.test2 RENAME zz TO i
+ALTER TABLE s1.public.test2 RENAME zz TO i

@@ -19,7 +19,6 @@ class LogicalOperatorDeepCopy : public LogicalOperatorVisitor {
 public:
 	explicit LogicalOperatorDeepCopy(Binder &binder);
 
-	//! Null when an operator of the plan can't be copied
 	std::unique_ptr<LogicalOperator> DeepCopy(const LogicalOperator &op);
 
 private:

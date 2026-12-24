@@ -1,6 +1,5 @@
 #include "iresearch/iceberg/storage/statistics/iceberg_variant_statistics.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/printer.hpp"

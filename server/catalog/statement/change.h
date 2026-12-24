@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstddef>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -97,5 +99,8 @@ class Change final {
   std::vector<Oid> _users;
   std::string _refusal;
 };
+
+void BindUser(const Lookup& names, const Object& user, std::string_view refusal,
+              absl::FunctionRef<void()> bind);
 
 }  // namespace sdb::catalog

@@ -46,6 +46,7 @@
 #include <utility>
 
 #include "catalog/definition.h"
+#include "catalog/transaction.h"
 #include "connector/full_scanner.h"
 #include "connector/row_checks.h"
 #include "connector/table_columns.h"
@@ -192,33 +193,45 @@ Rules BindRules(duckdb::ClientContext& context, const catalog::Object& table,
   return bound;
 }
 
-[[noreturn]] void ThrowNull(const catalog::Object& table,
+[[noreturn]] void ThrowNull(duckdb::ClientContext& context,
+                            const catalog::Object& table,
                             connector::ColumnId column, RuleCheck check) {
   const auto& name =
     connector::FindColumn(table.As<catalog::TableDefinition>(), column)->name;
+  const auto schema = SchemaNameOf(context, table);
   if (check == RuleCheck::AlteredTable) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
                     ERR_MSG("column \"", name, "\" of relation \"",
-                            table.header.name, "\" contains null values"));
+                            table.header.name, "\" contains null values"),
+                    ERR_SCHEMA(schema), ERR_TABLE(table.header.name),
+                    ERR_COLUMN(name));
   }
-  connector::ThrowNullValue(table.header.name, name);
+  connector::ThrowNullValue(table.header.name, name, {}, schema);
 }
 
-[[noreturn]] void ThrowViolated(const catalog::Object& table,
+[[noreturn]] void ThrowViolated(duckdb::ClientContext& context,
+                                const catalog::Object& table,
                                 std::string_view rule, RuleCheck check) {
+  const auto schema = SchemaNameOf(context, table);
   if (check == RuleCheck::AlteredTable) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),
                     ERR_MSG("check constraint \"", rule, "\" of relation \"",
-                            table.header.name, "\" is violated by some row"));
+                            table.header.name, "\" is violated by some row"),
+                    ERR_SCHEMA(schema), ERR_TABLE(table.header.name),
+                    ERR_CONSTRAINT(rule));
   }
-  connector::ThrowCheckFailed(table.header.name, rule);
+  connector::ThrowCheckFailed(table.header.name, rule, {}, schema);
 }
 
 class RuleExecutor {
  public:
   RuleExecutor(duckdb::ClientContext& context, const catalog::Object& table,
                const Rules& rules, RuleCheck check)
-    : _table{table}, _rules{rules}, _check{check}, _executor{context} {
+    : _context{context},
+      _table{table},
+      _rules{rules},
+      _check{check},
+      _executor{context} {
     std::vector<duckdb::LogicalType> types;
     for (const auto& rule : rules.rules) {
       if (rule.check) {
@@ -240,7 +253,7 @@ class RuleExecutor {
     for (const auto& rule : _rules.rules) {
       for (const auto slot : rule.not_null) {
         if (duckdb::VectorOperations::HasNull(rows.data[slot])) {
-          ThrowNull(_table, _rules.columns[slot], _check);
+          ThrowNull(_context, _table, _rules.columns[slot], _check);
         }
       }
       if (!rule.check) {
@@ -250,13 +263,14 @@ class RuleExecutor {
       _executor.ExecuteExpression(next++, result);
       for (const auto passed : result.Values<bool>()) {
         if (passed.IsValid() && !passed.GetValue()) {
-          ThrowViolated(_table, rule.name, _check);
+          ThrowViolated(_context, _table, rule.name, _check);
         }
       }
     }
   }
 
  private:
+  duckdb::ClientContext& _context;
   const catalog::Object& _table;
   const Rules& _rules;
   const RuleCheck _check;
@@ -265,6 +279,12 @@ class RuleExecutor {
 };
 
 }  // namespace
+
+std::string_view SchemaNameOf(duckdb::ClientContext& context,
+                              const catalog::Object& table) {
+  const auto* schema = context.Transaction().Newest(table.header.parent);
+  return schema ? std::string_view{schema->header.name} : std::string_view{};
+}
 
 std::vector<RowsToCheck> RowsSince(const StoreVersion& now,
                                    const StoreVersion& seen) {

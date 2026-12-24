@@ -44,7 +44,7 @@ db error: ERROR: SET schema: No catalog + schema named "trampoline_use_catalog.m
 
 # serened has no schema main: its default schema is public, as in PostgreSQL
 statement error
-USE "trampoline_use_catalog"."main"
+USE "trampoline_use_catalog".public
 ----
 db error: ERROR: SET schema: No catalog + schema named "trampoline_use_catalog.main" found.
 

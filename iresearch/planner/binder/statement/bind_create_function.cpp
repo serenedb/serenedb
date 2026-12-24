@@ -118,12 +118,20 @@ class FunctionMaker final {
     _definition->returns_set = parsed.returns_set;
     TakeAttributes(binder, parsed.attributes, *_definition);
     TakeParameters();
+    if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
+      if (const auto* old = ReplacedBy(change, _function)) {
+        _function.header.oid = old->header.oid;
+        _before = old->definition;
+      }
+    }
     TakeResult();
     TakeDefaults();
     TakeBody();
   }
 
-  Object Function() && { return std::move(_function); }
+  NewObject Function() && {
+    return {.object = std::move(_function), .before = std::move(_before)};
+  }
 
  private:
   LogicalType Bound(const LogicalType& type) {
@@ -187,7 +195,8 @@ class FunctionMaker final {
           StoreTree(_binder,
                     {.place = StoredPlace::ParameterDefault,
                      .holder = _function,
-                     .target = parameter.type.value_or(LogicalType::ANY)},
+                     .target = parameter.type.value_or(LogicalType::ANY),
+                     .parameter = parameter.name},
                     *value, _place.session_object)
             .tree;
       }
@@ -238,6 +247,7 @@ class FunctionMaker final {
   NewPlace& _place;
   std::shared_ptr<FunctionDefinition> _definition;
   Object _function;
+  std::shared_ptr<const sdb::catalog::Definition> _before;
 };
 
 }  // namespace
@@ -257,21 +267,18 @@ BoundStatement BindCreateFunction(Binder& binder, CreateFunctionInfo& info) {
     std::vector<NewObject> made;
     made.reserve(info.overloads.size());
     for (const auto& parsed : info.overloads) {
-      auto function =
-        FunctionMaker{binder, change, info, parsed, place}.Function();
+      auto& created = made.emplace_back(
+        FunctionMaker{binder, change, info, parsed, place}.Function());
+      created.on_conflict = info.on_conflict;
       if (!signatures
              .insert(sdb::catalog::FunctionName(
-               {}, function.As<FunctionDefinition>().parameters))
+               {}, created.object.As<FunctionDefinition>().parameters))
              .second) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
           ERR_MSG("Ambiguity in macro overloads - macro ", info.name.name,
                   "() has multiple definitions with the same parameters"));
       }
-      made.push_back({
-        .object = std::move(function),
-        .on_conflict = info.on_conflict,
-      });
     }
     return made;
   });

@@ -101,7 +101,6 @@ static constexpr ExceptionEntry EXCEPTION_MAP[] = {{ExceptionType::INVALID, "Inv
                                                    {ExceptionType::SERIALIZATION, "Serialization"},
                                                    {ExceptionType::NOT_IMPLEMENTED, "Not implemented"},
                                                    {ExceptionType::EXPRESSION, "Expression"},
-                                                   {ExceptionType::CATALOG, "Catalog"},
                                                    {ExceptionType::PARSER, "Parser"},
                                                    {ExceptionType::BINDER, "Binder"},
                                                    {ExceptionType::PLANNER, "Planner"},

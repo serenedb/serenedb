@@ -411,8 +411,8 @@ static std::unique_ptr<ParsedExpression> GetCountStarArgument(StarExpression &st
 		// nothing to resolve the relation against (e.g. when verifying a macro definition)
 		return nullptr;
 	}
-	ErrorData error;
-	auto binding = bind_context.GetBinding(star.RelationName(), error);
+	const QualifiedName relation {star.RelationName()};
+	auto binding = bind_context.GetBinding(relation);
 	if (binding) {
 		if (!binding->IsNullExtended()) {
 			return nullptr;
@@ -428,7 +428,7 @@ static std::unique_ptr<ParsedExpression> GetCountStarArgument(StarExpression &st
 	// struct.*
 	auto struct_binding = bind_context.GetMatchingBinding(star.RelationName(), star.GetQueryLocation());
 	if (!struct_binding) {
-		error.Throw();
+		bind_context.NotFound(relation).Throw();
 	}
 	if (!struct_binding->IsNullExtended()) {
 		return nullptr;

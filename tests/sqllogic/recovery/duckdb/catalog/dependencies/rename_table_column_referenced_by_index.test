@@ -7,18 +7,18 @@ statement ok
 CREATE DATABASE db;
 
 statement ok
-create table db.tbl(a varchar);
+create table db.public.tbl(a varchar);
 
 statement ok
-create index idx on db.tbl(a);
+create index idx on db.public.tbl(a);
 
 statement ok
-insert into db.tbl values ('x');
+insert into db.public.tbl values ('x');
 
 # in a DuckDB file an index over the column blocks renaming it, as in DuckDB
 # serened's database renames a column an index uses, as PostgreSQL does, and the index follows the column
 statement ok
-alter table db.tbl rename a to b;
+alter table db.public.tbl rename a to b;
 
 # serened prints the index with its schema and its method
 query
@@ -36,7 +36,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-insert into db.tbl values ('y');
+insert into db.public.tbl values ('y');
 
 # the column is b since the rename above
 query

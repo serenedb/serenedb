@@ -25,6 +25,7 @@
 
 #include "catalog/definition.h"
 #include "catalog/kind.h"
+#include "connector/relation_plan.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
@@ -77,11 +78,11 @@ sdb::catalog::Oid TableOid(const sdb::catalog::Relation& relation) {
 Binding::Binding(BindingType binding_type, QualifiedName alias,
                  std::vector<LogicalType> types, ColumnNames names,
                  TableIndex index)
-  : binding_type(binding_type),
-    alias(std::move(alias)),
-    index(index),
-    types(std::move(types)),
-    names(std::move(names)) {
+  : binding_type{binding_type},
+    index{index},
+    alias{std::move(alias)},
+    types{std::move(types)},
+    names{std::move(names)} {
   Initialize();
 }
 
@@ -206,13 +207,13 @@ ColumnSource Binding::SourceOf(column_t column) const {
 ColumnSource Binding::PassOn(idx_t column, bool with_source) const {
   auto source = with_source ? SourceOf(column) : ColumnSource{};
   source.name = GetColumnDisplayNames()[column];
-  if (IsRepeated(column)) {
-    source.key = Identifier{NameInTree(column)};
-  } else {
-    source.key = names.bound[column];
-  }
-  if (source.key == source.name) {
-    source.key.clear();
+  source.key.clear();
+  if (const auto& name = names.bound[column]; !IsRepeated(column)) {
+    if (name != source.name) {
+      source.key = name;
+    }
+  } else if (auto given = NameInTree(column); source.name != given) {
+    source.key = Identifier{std::move(given)};
   }
   return source;
 }
@@ -259,20 +260,13 @@ std::unique_ptr<ParsedExpression> SharedGeneratedExpression(
   SDB_ASSERT(column.IsGenerated());
   auto expression = column.value->Copy();
   std::vector<idx_t> uses(table.columns.size(), 0);
-  const auto position = [&](sdb::catalog::Oid oid) {
-    return static_cast<size_t>(
-      absl::c_find_if(table.columns,
-                      [&](const auto& other) { return other.oid == oid; }) -
-      table.columns.begin());
-  };
   bool shares = false;
   ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
     *expression, [&](const ColumnRefExpression& colref) {
       if (colref.column == 0) {
         return;
       }
-      const auto used = position(colref.column);
-      SDB_ASSERT(used != table.columns.size());
+      const auto used = sdb::connector::PositionOf(table, colref.column);
       if (table.columns[used].IsGenerated()) {
         shares |= ++uses[used] == 2;
       }
@@ -297,7 +291,7 @@ std::unique_ptr<ParsedExpression> SharedGeneratedExpression(
   ReplaceColumns(
     expression,
     [&](sdb::catalog::Oid oid) -> std::unique_ptr<ParsedExpression> {
-      const auto used = position(oid);
+      const auto used = sdb::connector::PositionOf(table, oid);
       return uses[used] < 2 ? nullptr
                             : std::make_unique<ColumnRefExpression>(
                                 Identifier{absl::StrCat(

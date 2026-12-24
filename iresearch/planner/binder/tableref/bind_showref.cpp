@@ -150,23 +150,6 @@ std::unique_ptr<QueryNode> ShowSetting(const Identifier& name) {
   return select;
 }
 
-std::string ShowSpecial(std::string_view what) {
-  if (what == "databases") {
-    return std::string{kShowDatabases};
-  }
-  if (what == "schemas") {
-    return std::string{kShowSchemas};
-  }
-  if (what == "tables") {
-    return ShowTablesQuery();
-  }
-  if (what == "variables") {
-    return std::string{kShowVariables};
-  }
-  SDB_ASSERT(what == "all tables");
-  return std::string{kShowAllTables};
-}
-
 std::string ShowTablesFrom(const sdb::catalog::Lookup& lookup,
                            const ShowRef& ref) {
   const sdb::catalog::Asked asked{
@@ -180,6 +163,24 @@ std::string ShowTablesFrom(const sdb::catalog::Lookup& lookup,
   return ShowTablesQuery(
     ref.name.place,
     lookup.Get(sdb::catalog::NameSet::Schemas, asked).header.name);
+}
+
+std::string ListingOf(const sdb::catalog::Lookup& lookup, const ShowRef& ref) {
+  switch (ref.show_type) {
+    case ShowType::SHOW_DATABASES:
+      return std::string{kShowDatabases};
+    case ShowType::SHOW_SCHEMAS:
+      return std::string{kShowSchemas};
+    case ShowType::SHOW_TABLES:
+      return ShowTablesQuery();
+    case ShowType::SHOW_VARIABLES:
+      return std::string{kShowVariables};
+    case ShowType::SHOW_ALL_TABLES:
+      return std::string{kShowAllTables};
+    default:
+      SDB_ASSERT(ref.show_type == ShowType::SHOW_FROM);
+      return ShowTablesFrom(lookup, ref);
+  }
 }
 
 }  // namespace
@@ -249,16 +250,11 @@ BoundStatement Binder::Bind(ShowRef& ref) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("SHOW is not allowed in a stored definition"));
   }
-  auto statement = std::make_unique<SelectStatement>();
-  statement->node = [&] -> std::unique_ptr<QueryNode> {
-    if (ref.show_type == ShowType::SHOW) {
-      return ShowSetting(ref.name.name);
-    }
-    return Parser::GetBuiltinParser().ParseSelectNode(
-      ref.show_type == ShowType::SHOW_FROM
-        ? ShowTablesFrom(scope->lookup, ref)
-        : ShowSpecial(ref.name.name.GetIdentifierName()));
-  }();
+  auto statement = std::make_unique<SelectStatement>(
+    ref.show_type == ShowType::SHOW
+      ? ShowSetting(ref.name.name)
+      : Parser::GetBuiltinParser().ParseSelectNode(
+          ListingOf(scope->lookup, ref)));
   auto names = scope->lookup.Scope();
   names.path = std::make_shared<const sdb::catalog::SearchPath>();
   names.session_objects = false;

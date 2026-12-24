@@ -94,7 +94,7 @@ class ColumnQualifier final {
   std::unique_ptr<ParsedExpression> Resolve(ColumnRefExpression& column,
                                             ErrorData& error);
   std::unique_ptr<ParsedExpression> ResolveUnqualified(
-    const ColumnRefExpression& column, ErrorData& error);
+    const ColumnRefExpression& column);
   std::unique_ptr<ParsedExpression> ResolveQualified(
     const ColumnRefExpression& column, uint32_t& used_parts, ErrorData& error);
   std::unique_ptr<ParsedExpression> ResolveInBody(

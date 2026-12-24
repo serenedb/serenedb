@@ -8,7 +8,7 @@ statement ok
 CREATE DATABASE new_database;
 
 statement ok
-CREATE TABLE new_database.integers(i INTEGER)
+CREATE TABLE new_database.public.integers(i INTEGER)
 
 # serened has no PRAGMA table_info: DESCRIBE lists the columns of a table, as its docs say
 query rowsort table_info

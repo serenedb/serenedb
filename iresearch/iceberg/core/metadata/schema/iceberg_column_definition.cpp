@@ -326,10 +326,8 @@ MultiFileColumnDefinition IcebergColumnDefinition::GetMultiFileColumnDefinition(
 }
 
 static bool ReadsNullStructAsEmpty() {
-	Value interpretation;
-	return irs::Runtime::Get().Config().TryGetCurrentSetting(IcebergUnsafeStructNullDefaultInterpSetting::Name,
-	                                                         interpretation) &&
-	       !interpretation.IsNull();
+	return !Settings::Find(irs::Runtime::Get().Config(), IcebergUnsafeStructNullDefaultInterpSetting::SettingIndex)
+	            .value.IsNull();
 }
 
 Value IcebergColumnDefinition::GetInitialDefault() const {
@@ -458,9 +456,8 @@ static bool DefaultsAreEqual(const std::unique_ptr<Value> &a, const std::unique_
 }
 
 void IcebergColumnDefinition::RemoveChild(const std::string &name) {
-	auto it = absl::c_find_if(children, [&name](const std::unique_ptr<IcebergColumnDefinition> &child) {
-		return absl::EqualsIgnoreCase(child->name, name);
-	});
+	auto it = absl::c_find_if(
+	    children, [&name](const std::unique_ptr<IcebergColumnDefinition> &child) { return child->name == name; });
 	if (it == children.end()) {
 		throw InternalException("Can't delete child by name '%s', no child by that name exists", name);
 	}
@@ -515,9 +512,8 @@ void IcebergColumnDefinition::RewriteType() {
 }
 
 optional_ptr<const IcebergColumnDefinition> IcebergColumnDefinition::GetChild(const std::string &name) const {
-	auto it = absl::c_find_if(children, [&name](const std::unique_ptr<IcebergColumnDefinition> &child) {
-		return absl::EqualsIgnoreCase(child->name, name);
-	});
+	auto it = absl::c_find_if(
+	    children, [&name](const std::unique_ptr<IcebergColumnDefinition> &child) { return child->name == name; });
 	if (it == children.end()) {
 		return nullptr;
 	}

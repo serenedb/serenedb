@@ -20,7 +20,10 @@
 
 #include "iresearch/parser/expression/window_expression.hpp"
 
+#include <memory>
+
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/parser/expression/star_expression.hpp"
 
 namespace duckdb {
 
@@ -40,6 +43,12 @@ std::unique_ptr<WindowExpression> WindowExpression::Builtin(
 }
 
 std::string WindowExpression::ToString() const {
+  if (IsBuiltin() && qualified_name.name == "count_star" && arguments.empty()) {
+    const auto written = Copy();
+    auto& window = written->Cast<WindowExpression>();
+    window.arguments.emplace_back(std::make_unique<StarExpression>());
+    return ToString<WindowExpression>(window, "count");
+  }
   return ToString<WindowExpression>(
     *this, IsBuiltin() ? SQLIdentifier::ToString(qualified_name.name)
                        : qualified_name.ToString());

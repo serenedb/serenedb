@@ -139,9 +139,13 @@ std::string FunctionExpression::ToString() const {
     }
   }
   const bool ordered = order_bys && !order_bys->orders.empty();
+  const bool counts_rows =
+    IsBuiltin() && name == "count_star" && arguments.empty();
   return absl::StrCat(
-    IsBuiltin() ? SQLIdentifier::ToString(name) : qualified_name.ToString(),
-    "(", distinct ? "DISTINCT " : "",
+    counts_rows   ? "count"
+    : IsBuiltin() ? SQLIdentifier::ToString(name)
+                  : qualified_name.ToString(),
+    "(", distinct ? "DISTINCT " : "", counts_rows ? "*" : "",
     absl::StrJoin(arguments, ", ", ToStringFormatter()),
     ordered && arguments.empty() ? ") WITHIN GROUP (" : "",
     ordered ? " ORDER BY " : "",

@@ -75,9 +75,7 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 	auto local_buffer = Allocator::DefaultAllocator().Allocate(length);
 	context.fs.Read(*file_handle, local_buffer.get(), length, offset);
 
-	Value skip_verification;
-	if (!context.context.TryGetCurrentSetting(IcebergUnsafeSkipPuffinVerificationSetting::Name, skip_verification) ||
-	    !skip_verification.GetValue<bool>()) {
+	if (!Settings::Get<IcebergUnsafeSkipPuffinVerificationSetting>(context.context)) {
 		auto verification_result = VerifyPuffinDeletionVector(context.fs, *file_handle, offset, length);
 		if (auto error = std::get_if<std::string>(&verification_result)) {
 			throw InvalidConfigurationException("%s. Older versions of DuckDB wrote deletion vector files as bare "

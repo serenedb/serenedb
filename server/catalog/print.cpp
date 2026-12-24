@@ -133,8 +133,9 @@ std::vector<Identifier> NamesIn(const CatalogView& view, const Object& relation,
   std::vector<Identifier> names;
   names.reserve(columns.size());
   for (const auto column : columns) {
-    if (const auto* name = CurrentColumnName(view, relation, column)) {
-      names.emplace_back(*name);
+    if (const auto name = CurrentColumnName(view, relation, column);
+        !name.empty()) {
+      names.emplace_back(name);
     }
   }
   return names;
@@ -470,8 +471,9 @@ std::string SequenceText(const Printer& printer, const Object& object,
   if (const auto& table = printer.View().Find(sequence.table);
       table && part == Script::Whole) {
     if (const auto* column =
-          CurrentColumnName(printer.View(), *table, sequence.column)) {
-      options.owned_by.emplace(printer.NameOf(*table), Identifier{*column});
+          ColumnOf(table->As<TableDefinition>(), sequence.column)) {
+      options.owned_by.emplace(printer.NameOf(*table),
+                               Identifier{column->name});
     }
   }
   return TextOf(info);
@@ -481,14 +483,13 @@ std::string OwnerText(const Printer& printer, const Object& sequence) {
   const auto& definition = sequence.As<SequenceDefinition>();
   const auto& table = printer.View().Find(definition.table);
   const auto* column =
-    table ? CurrentColumnName(printer.View(), *table, definition.column)
-          : nullptr;
+    table ? ColumnOf(table->As<TableDefinition>(), definition.column) : nullptr;
   if (!column) {
     return {};
   }
   duckdb::AlterSequenceInfo info;
   info.target = TargetOf(printer, sequence);
-  info.owned_by.emplace(printer.NameOf(*table), Identifier{*column});
+  info.owned_by.emplace(printer.NameOf(*table), Identifier{column->name});
   return TextOf(info);
 }
 
@@ -623,9 +624,7 @@ StoredExpression AttributeOf(const Printer& printer, const Object& index,
                              const auto& element) {
   return AttributeOf(printer, index, element, [&](Oid column) {
     const auto& view = printer.View();
-    const auto* name =
-      CurrentColumnName(view, view.Get(index.header.parent), column);
-    return name ? std::string_view{*name} : std::string_view{};
+    return CurrentColumnName(view, view.Get(index.header.parent), column);
   });
 }
 

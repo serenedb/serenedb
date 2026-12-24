@@ -689,7 +689,8 @@ PEGTransformerFactory::TransformNearestParensTableRef(PEGTransformer &transforme
 	if (!sample_clause) {
 		return table_ref;
 	}
-	auto subquery = std::make_unique<SubqueryRef>(std::make_unique<SelectStatement>(AllOf(std::move(table_ref))));
+	auto subquery =
+	    std::make_unique<SubqueryRef>(std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(table_ref))));
 	subquery->sample = std::move(*sample_clause);
 	return std::move(subquery);
 }
@@ -1268,7 +1269,7 @@ std::unique_ptr<ResultModifier> PEGTransformerFactory::TransformFetchOnlyClause(
 
 std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformTableStatement(PEGTransformer &transformer,
                                                                            std::unique_ptr<BaseTableRef> base_table_name) {
-	return std::make_unique<SelectStatement>(AllOf(std::move(base_table_name)));
+	return std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(base_table_name)));
 }
 
 std::unique_ptr<SelectStatement>
@@ -1478,7 +1479,8 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformParensTableRef(PEGTran
 	if (!table_alias_colon && !table_alias && !sample_clause) {
 		return table_ref;
 	}
-	auto subquery = std::make_unique<SubqueryRef>(std::make_unique<SelectStatement>(AllOf(std::move(table_ref))));
+	auto subquery =
+	    std::make_unique<SubqueryRef>(std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(table_ref))));
 	if (table_alias_colon) {
 		subquery->alias = *table_alias_colon;
 	}
@@ -1875,7 +1877,7 @@ PEGTransformerFactory::TransformValuesClause(PEGTransformer &transformer,
 	result->alias = "valueslist";
 	result->values = std::move(values_expressions);
 
-	return std::make_unique<SelectStatement>(AllOf(std::move(result)));
+	return std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(result)));
 }
 
 std::vector<std::unique_ptr<ParsedExpression>>

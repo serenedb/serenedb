@@ -546,9 +546,7 @@ BoundStatement Binder::BindScalarInFrom(TableFunctionRef& ref,
   auto select = std::make_unique<SelectNode>();
   select->select_list.push_back(std::move(value));
   select->from_table = std::make_unique<EmptyTableRef>();
-  auto statement = std::make_unique<SelectStatement>();
-  statement->node = std::move(select);
-  SubqueryRef row{std::move(statement), alias};
+  SubqueryRef row{std::make_unique<SelectStatement>(std::move(select)), alias};
   row.column_name_alias = ref.column_name_alias;
   row.query_location = ref.query_location;
   return Bind(row);

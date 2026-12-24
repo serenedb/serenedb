@@ -31,13 +31,13 @@ statement ok
 DROP DATABASE dep_src;
 
 statement ok
-INSERT INTO dep_dst.t VALUES (2);
+INSERT INTO dep_dst.public.t VALUES (2);
 
 statement error violates check constraint
-INSERT INTO dep_dst.t VALUES (-1);
+INSERT INTO dep_dst.public.t VALUES (-1);
 
 query
-SELECT a FROM dep_dst.t ORDER BY a;
+SELECT a FROM dep_dst.public.t ORDER BY a;
 ----
 1
 2

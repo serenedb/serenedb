@@ -22,6 +22,7 @@
 
 #include <concepts>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -35,6 +36,22 @@ namespace duckdb {
 
 class Deserializer;
 class Serializer;
+struct QualifiedName;
+
+struct QualifiedNameView {
+  QualifiedNameView(const QualifiedName& name) noexcept;
+  explicit QualifiedNameView(std::span<const Identifier> parts);
+
+  bool IsQualified() const noexcept {
+    return temporary || !schema.empty() || !place.empty();
+  }
+  std::string ToString() const;
+
+  bool temporary = false;
+  std::string_view place;
+  std::string_view schema;
+  std::string_view name;
+};
 
 struct QualifiedName {
   QualifiedName() = default;
@@ -58,9 +75,9 @@ struct QualifiedName {
   bool IsQualified() const noexcept {
     return temporary || !schema.empty() || !place.empty();
   }
-  bool EndsWith(const QualifiedName& written) const noexcept;
+  bool EndsWith(const QualifiedNameView& written) const noexcept;
   std::vector<Identifier> Parts() const;
-  std::string ToString() const;
+  std::string ToString() const { return QualifiedNameView{*this}.ToString(); }
 
   bool operator==(const QualifiedName&) const = default;
 
@@ -78,6 +95,12 @@ struct QualifiedName {
   Identifier schema;
   Identifier name;
 };
+
+inline QualifiedNameView::QualifiedNameView(const QualifiedName& name) noexcept
+  : temporary{name.temporary},
+    place{name.place},
+    schema{name.schema},
+    name{name.name} {}
 
 struct QualifiedColumnName {
   QualifiedColumnName() = default;

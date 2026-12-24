@@ -632,6 +632,64 @@ def test_constraint_errors_name_what_is_violated():
         c.close()
 
 
+def test_errors_of_existing_rows_name_what_is_violated():
+    schema = f"rfq_altered_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+            cur.execute(f'CREATE SCHEMA "{schema}"')
+            cur.execute(f'CREATE TABLE "{schema}".parent (id INT PRIMARY KEY)')
+            cur.execute(f'CREATE TABLE "{schema}".child (a INT, b INT)')
+            cur.execute(f'INSERT INTO "{schema}".child VALUES (NULL, 0), (1, 0)')
+            cases = [
+                ("ALTER COLUMN a SET NOT NULL", "23502", "a", None),
+                ("ADD CONSTRAINT b_check CHECK (b > 0)", "23514", None, "b_check"),
+                ("ADD CONSTRAINT b_key UNIQUE (b)", "23505", None, "b_key"),
+                (f'ADD CONSTRAINT a_fkey FOREIGN KEY (a) REFERENCES "{schema}".parent (id)',
+                 "23503", None, "a_fkey"),
+            ]
+            for change, code, column, constraint in cases:
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(f'ALTER TABLE "{schema}".child {change}')
+                diag = ei.value.diag
+                assert diag.sqlstate == code, f"{change}: {diag.sqlstate}"
+                assert (diag.schema_name, diag.table_name, diag.column_name,
+                        diag.constraint_name) == (schema, "child", column, constraint), change
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')
+        c.close()
+
+
+def test_an_error_does_not_name_a_table_that_the_role_cannot_see():
+    parent, child = f"rfq_shown_{os.getpid()}", f"rfq_hidden_{os.getpid()}"
+    role = f"rfq_deleter_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f'DROP TABLE IF EXISTS "{child}", "{parent}"')
+            cur.execute(f'CREATE TABLE "{parent}" (id INT PRIMARY KEY)')
+            cur.execute(f'CREATE TABLE "{child}" (p INT REFERENCES "{parent}" (id))')
+            cur.execute(f'INSERT INTO "{parent}" VALUES (1)')
+            cur.execute(f'INSERT INTO "{child}" VALUES (1)')
+            cur.execute(f'CREATE ROLE "{role}"')
+            cur.execute(f'GRANT SELECT, DELETE ON "{parent}" TO "{role}"')
+            cur.execute(f'SET ROLE "{role}"')
+            with pytest.raises(psycopg.Error) as ei:
+                cur.execute(f'DELETE FROM "{parent}"')
+            diag = ei.value.diag
+            assert diag.sqlstate == "23503", diag.sqlstate
+            assert (diag.schema_name, diag.table_name, diag.column_name,
+                    diag.constraint_name) == (None, None, None, None)
+    finally:
+        with c.cursor() as cur:
+            cur.execute("RESET ROLE")
+            cur.execute(f'DROP TABLE IF EXISTS "{child}", "{parent}"')
+            cur.execute(f'DROP ROLE IF EXISTS "{role}"')
+        c.close()
+
+
 @pytest.mark.parametrize("storage", [""])
 def test_commit_time_index_error_keeps_its_sqlstate(storage):
     table = f"rfq_commit_{os.getpid()}"

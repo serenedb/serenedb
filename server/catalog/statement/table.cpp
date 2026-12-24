@@ -31,6 +31,7 @@
 #include <iresearch/formats/column/codecs/registry.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -159,6 +160,12 @@ void RenameIn(StoredExpression& tree, Oid column, std::string_view name) {
   tree = std::move(renamed);
 }
 
+[[noreturn]] void ThrowNoColumn(const Object& relation, std::string_view name) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                  ERR_MSG("column \"", name, "\" of relation \"",
+                          relation.header.name, "\" does not exist"));
+}
+
 }  // namespace
 
 const Column* ColumnNamed(const TableDefinition& table,
@@ -171,11 +178,33 @@ const Column* ColumnNamed(const TableDefinition& table,
 const Column& RequireColumn(const Object& table, std::string_view name) {
   const auto* column = ColumnNamed(table.As<TableDefinition>(), name);
   if (!column) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("column \"", name, "\" of relation \"",
-                            table.header.name, "\" does not exist"));
+    ThrowNoColumn(table, name);
   }
   return *column;
+}
+
+Oid RequireColumnOf(duckdb::ClientContext& context, const Object& relation,
+                    std::string_view name) {
+  if (relation.header.kind == Kind::Table) {
+    return RequireColumn(relation, name).oid;
+  }
+  if (relation.header.kind != Kind::View) {
+    ThrowNoColumn(relation, name);
+  }
+  const auto columns = duckdb::Binder::ColumnsOfView(context, relation);
+  const auto it = absl::c_find_if(
+    columns, [&](const ViewColumn& column) { return column.name == name; });
+  if (it == columns.end()) {
+    ThrowNoColumn(relation, name);
+  }
+  if (it->oid == 0) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("column \"", name, "\" came after the view \"",
+              relation.header.name, "\" was created"),
+      ERR_HINT("Write the view again with CREATE OR REPLACE VIEW."));
+  }
+  return it->oid;
 }
 
 const Constraint* ConstraintNamed(const TableDefinition& table,

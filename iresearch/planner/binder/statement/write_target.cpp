@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/overload.h>
 #include <absl/strings/str_cat.h>
 
 #include <memory>
@@ -29,6 +30,7 @@
 #include <vector>
 
 #include "catalog/definition.h"
+#include "catalog/kind.h"
 #include "catalog/plan_uses.h"
 #include "catalog/references.h"
 #include "catalog/remote_plan.h"
@@ -190,7 +192,10 @@ bool WriteTarget::HasUnknownDefault(uint32_t column) const {
          !described.default_text.empty();
 }
 
-std::string WriteTarget::ColumnsLike(std::string_view column) const {
+uint32_t WriteTarget::Get(std::string_view column) const {
+  if (const auto position = Find(column)) {
+    return *position;
+  }
   std::vector<std::string> known;
   known.reserve(names.bound.size());
   for (const auto& name : names.bound) {
@@ -198,7 +203,23 @@ std::string WriteTarget::ColumnsLike(std::string_view column) const {
       known.push_back(name.GetIdentifierName());
     }
   }
-  return StringUtil::CandidatesErrorMessage(known, column, "Did you mean");
+  const auto near = StringUtil::TopNJaroWinkler(known, column, 1);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_MSG("column \"", column, "\" of relation \"", name,
+            "\" does not exist"),
+    ERR_HINT(near.empty() ? std::string{}
+                          : absl::StrCat("Perhaps you meant the column \"",
+                                         near.front(), "\".")));
+}
+
+void WriteTarget::RefuseInsert(uint32_t column) const {
+  const std::string_view generated = columns[column].name;
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_GENERATED_ALWAYS),
+    ERR_MSG("cannot insert a non-DEFAULT value into column \"", generated,
+            "\""),
+    ERR_DETAIL("Column \"", generated, "\" is a generated column."));
 }
 
 std::vector<ColumnIndex> WriteTarget::RowColumns() const {
@@ -222,22 +243,44 @@ size_t AssignedValues::Add(const WriteTarget& target, uint32_t column,
   return position;
 }
 
+void CheckWritable(std::string_view verb, const Relation& relation) {
+  using sdb::catalog::Kind;
+  const auto kind = std::visit(
+    absl::Overload{
+      [](const LocalRelation& local) {
+        return local.part == 0 ? local.object->header.kind : Kind::Index;
+      },
+      [](const RemoteRelation& remote) {
+        return remote.object->text.empty() ? Kind::Table : Kind::View;
+      },
+      [](const sdb::catalog::SystemRelation& system) {
+        return system.object->header.kind;
+      },
+    },
+    relation);
+  const auto name = sdb::connector::NameOf(relation);
+  switch (kind) {
+    case Kind::View:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                      ERR_MSG("cannot ", verb, " view \"", name, "\""));
+    case Kind::Sequence:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                      ERR_MSG("cannot change sequence \"", name, "\""));
+    case Kind::Index:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+        ERR_MSG("cannot open relation \"", name, "\""),
+        ERR_DETAIL("This operation is not supported for indexes."));
+    default:
+      return;
+  }
+}
+
 WriteTarget Binder::TargetOf(const BoundStatement& scan,
-                             const TableRef& written,
-                             std::string_view refusal) {
-  const auto* get = scan.plan->type == LogicalOperatorType::LOGICAL_GET
-                      ? &scan.plan->Cast<LogicalGet>()
-                      : nullptr;
-  if (!get || !get->relation ||
-      (std::holds_alternative<LocalRelation>(*get->relation) &&
-       !get->GetTable())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG(refusal));
-  }
-  if (get->function.verify_dml_target) {
-    get->function.verify_dml_target(context, get->bind_data.get());
-  }
-  const auto& table =
-    bind_context.GetBinding(get->table_index)->Cast<TableBinding>();
+                             const TableRef& written, std::string_view verb) {
+  const auto& binding = *bind_context.GetBinding(scan.plan->GetRootIndex());
+  CheckWritable(verb, *binding.GetRelation());
+  const auto& table = binding.Cast<TableBinding>();
   const SeenRelation nothing;
   WriteTarget target{
     *table.relation,
@@ -423,12 +466,6 @@ void Binder::BindGeneratedColumns(const WriteTarget& target,
     changes[column] = Change::Yes;
     values.emplace(column, assigned.positions[i]);
   }
-  const auto position_of = [&](sdb::catalog::Oid oid) {
-    return absl::c_find_if(
-             definition.columns,
-             [&](const Column& column) { return column.oid == oid; }) -
-           definition.columns.begin();
-  };
   const auto is_changed = [&](this const auto& self,
                               uint32_t column) -> bool {
     auto& change = changes[column];
@@ -437,10 +474,11 @@ void Binder::BindGeneratedColumns(const WriteTarget& target,
       const bool changed =
         known.IsGenerated() &&
         absl::c_any_of(sdb::catalog::UsesOf(*known.value),
-                       [&](sdb::catalog::Oid used) {
-                         const auto position = position_of(used);
-                         return position < definition.columns.size() &&
-                                self(static_cast<uint32_t>(position));
+                       [&](sdb::catalog::Oid oid) {
+                         const auto* used = ColumnOf(definition, oid);
+                         return used &&
+                                self(static_cast<uint32_t>(
+                                  used - definition.columns.data()));
                        });
       change = changed ? Change::Yes : Change::No;
     }

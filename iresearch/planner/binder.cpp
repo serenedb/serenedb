@@ -362,16 +362,6 @@ void Binder::AddCorrelatedColumn(const CorrelatedColumnInfo& info) {
   }
 }
 
-optional_ptr<Binding> Binder::GetMatchingBinding(const QualifiedName& alias,
-                                                 const Identifier& column_name,
-                                                 ErrorData& error) {
-  if (macro_binding && !alias.IsQualified() &&
-      alias.name == macro_binding->GetAlias()) {
-    return macro_binding.get();
-  }
-  return bind_context.GetBinding(alias, column_name, error);
-}
-
 sdb::catalog::Relation Binder::InScope(sdb::catalog::Relation relation) const {
   if (scope->directory) {
     if (auto* local = std::get_if<sdb::catalog::LocalRelation>(&relation)) {

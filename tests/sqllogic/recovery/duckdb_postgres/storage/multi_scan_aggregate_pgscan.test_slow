@@ -18,11 +18,11 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-CREATE OR REPLACE TABLE s.aggr_union_test_a AS
+CREATE OR REPLACE TABLE s.public.aggr_union_test_a AS
 SELECT '2020-01-01' insert_date, unnest(range(1<<14)) amount
 
 statement ok
-CREATE OR REPLACE TABLE s.aggr_union_test_b AS
+CREATE OR REPLACE TABLE s.public.aggr_union_test_b AS
 SELECT '2021-01-01' insert_date, unnest(range(1<<14)) amount
 
 # Note, 'divide()' is necessary to prevent remote-execute pushdown
@@ -54,10 +54,10 @@ GROUP BY 1
 2021-01-01	134209536
 
 statement ok
-DROP TABLE s.aggr_union_test_a
+DROP TABLE s.public.aggr_union_test_a
 
 statement ok
-DROP TABLE s.aggr_union_test_b
+DROP TABLE s.public.aggr_union_test_b
 
 statement ok
 DETACH s;

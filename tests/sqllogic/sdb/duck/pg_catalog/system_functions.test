@@ -105,7 +105,7 @@ integer
 
 # serened's current_user is in pg_catalog, as in PostgreSQL
 statement error
-SELECT temp.current_user()
+SELECT pg_temp.current_user()
 ----
 db error: ERROR: Scalar Function with name current_user does not exist!
 Did you mean "pg_catalog.current_user"?

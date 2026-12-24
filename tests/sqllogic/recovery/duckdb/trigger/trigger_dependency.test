@@ -204,7 +204,7 @@ statement ok
 CREATE TEMP TABLE log6(i INT);
 
 statement error
-CREATE TRIGGER tr6 AFTER INSERT ON t6 FOR EACH STATEMENT INSERT INTO temp.log6 VALUES (1);
+CREATE TRIGGER tr6 AFTER INSERT ON t6 FOR EACH STATEMENT INSERT INTO pg_temp.log6 VALUES (1);
 ----
 <REGEX>:.*cannot reference.*different catalog.*
 
@@ -213,7 +213,7 @@ statement ok
 DROP TABLE t6;
 
 statement ok
-DROP TABLE temp.log6;
+DROP TABLE pg_temp.log6;
 
 # --- Renaming the table a trigger is defined on is rejected ---
 statement ok

@@ -23,7 +23,6 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
@@ -37,15 +36,23 @@
 namespace duckdb {
 namespace {
 
-constexpr std::string_view kAllTables = "all tables";
-constexpr std::string_view kSpecialForms[] = {"databases", "schemas", "tables",
-                                              "variables"};
+struct Listing {
+  std::string_view name;
+  ShowType type;
+};
 
-std::unique_ptr<QueryNode> Show(ShowType type, QualifiedName name) {
+constexpr Listing kListings[] = {
+  {"databases", ShowType::SHOW_DATABASES},
+  {"schemas", ShowType::SHOW_SCHEMAS},
+  {"tables", ShowType::SHOW_TABLES},
+  {"variables", ShowType::SHOW_VARIABLES},
+};
+
+std::unique_ptr<QueryNode> Show(ShowType type, QualifiedName name = {}) {
   auto show = std::make_unique<ShowRef>();
   show->show_type = type;
   show->name = std::move(name);
-  return PEGTransformerFactory::AllOf(std::move(show));
+  return SelectNode::AllOf(std::move(show));
 }
 
 std::unique_ptr<QueryNode> Describe(ShowType type,
@@ -53,25 +60,17 @@ std::unique_ptr<QueryNode> Describe(ShowType type,
   auto show = std::make_unique<ShowRef>();
   show->show_type = type;
   show->query = std::move(query);
-  return PEGTransformerFactory::AllOf(std::move(show));
+  return SelectNode::AllOf(std::move(show));
 }
 
-std::optional<QualifiedName> SpecialForm(const Identifier& name) {
-  if (!absl::c_linear_search(kSpecialForms, name)) {
-    return std::nullopt;
-  }
-  return name;
+std::optional<ShowType> ListingOf(std::string_view name) {
+  const auto listing = absl::c_find_if(
+    kListings, [&](const Listing& known) { return known.name == name; });
+  return listing == std::end(kListings) ? std::nullopt
+                                        : std::optional{listing->type};
 }
 
 }  // namespace
-
-std::unique_ptr<SelectNode> PEGTransformerFactory::AllOf(
-  std::unique_ptr<TableRef> table) {
-  auto select = std::make_unique<SelectNode>();
-  select->select_list.push_back(std::make_unique<StarExpression>());
-  select->from_table = std::move(table);
-  return select;
-}
 
 std::unique_ptr<SelectStatement>
 PEGTransformerFactory::TransformDescribeStatement(
@@ -100,7 +99,7 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(
 
 std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAllTables(
   PEGTransformer& transformer, const ShowType& type) {
-  return Show(ShowType::SHOW_SPECIAL, Identifier{kAllTables});
+  return Show(ShowType::SHOW_ALL_TABLES);
 }
 
 std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAllSettings(
@@ -122,10 +121,10 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowByName(
   PEGTransformer& transformer, const ShowType& type,
   const std::optional<Identifier>& name) {
   if (!name) {
-    return Show(ShowType::SHOW_SPECIAL, Identifier{kAllTables});
+    return Show(ShowType::SHOW_ALL_TABLES);
   }
-  if (auto special = SpecialForm(*name)) {
-    return Show(ShowType::SHOW_SPECIAL, std::move(*special));
+  if (const auto listing = ListingOf(*name)) {
+    return Show(*listing);
   }
   return Show(type, *name);
 }
@@ -138,16 +137,16 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformDescribeByName(
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("Expected table name with SUMMARIZE"));
     }
-    return Show(ShowType::SHOW_SPECIAL, Identifier{kAllTables});
+    return Show(ShowType::SHOW_ALL_TABLES);
   }
   if ((*target)->type == TableReferenceType::BASE_TABLE) {
     const auto& name = (*target)->Cast<BaseTableRef>().GetQualifiedName();
-    if (auto special = name.IsQualified() ? std::nullopt
-                                          : SpecialForm(name.name)) {
-      return Show(ShowType::SHOW_SPECIAL, std::move(*special));
+    if (const auto listing =
+          name.IsQualified() ? std::nullopt : ListingOf(name.name)) {
+      return Show(*listing);
     }
   }
-  return Describe(type, AllOf(std::move(*target)));
+  return Describe(type, SelectNode::AllOf(std::move(*target)));
 }
 
 Identifier PEGTransformerFactory::TransformShowSettingName(

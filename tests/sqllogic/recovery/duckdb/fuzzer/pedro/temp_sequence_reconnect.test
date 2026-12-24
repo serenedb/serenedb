@@ -30,7 +30,7 @@ Did you mean "pg_tables"?
 
 
 statement ok
-DROP SEQUENCE temp.t1
+DROP SEQUENCE pg_temp.t1
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';

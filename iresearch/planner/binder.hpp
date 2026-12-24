@@ -299,11 +299,12 @@ struct WriteTarget {
   WriteTarget(WriteTarget&&) = default;
 
   std::optional<uint32_t> Find(std::string_view column) const;
+  uint32_t Get(std::string_view column) const;
   const sdb::catalog::TableDefinition* Definition() const;
   bool ServerFills() const;
   bool HasUnknownDefault(uint32_t column) const;
   bool KeepsGivenType(uint32_t column) const;
-  std::string ColumnsLike(std::string_view column) const;
+  [[noreturn]] void RefuseInsert(uint32_t column) const;
   std::vector<ColumnIndex> RowColumns() const;
   bool IsGenerated(uint32_t column) const {
     return !source && columns[column].generated;
@@ -424,10 +425,12 @@ class Binder : public std::enable_shared_from_this<Binder> {
   optional_ptr<DefinitionRecorder> GetRecorder() const {
     return global_binder_state->recorder;
   }
-  void Record(DefinitionRecorder& recorder, const sdb::catalog::Object& created) {
+  void Record(DefinitionRecorder& recorder) {
     global_binder_state->recorder = recorder;
-    global_binder_state->created = &created;
     global_binder_state->tracks_sources = true;
+  }
+  void Create(const sdb::catalog::Object& object) {
+    global_binder_state->created = &object;
   }
   bool IsCreated(const sdb::catalog::Object& object) const {
     const auto* created = global_binder_state->created;
@@ -585,9 +588,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                          optional_ptr<duckdb_re2::RE2> regex);
 
   optional_ptr<CTEBinding> GetCTEBinding(const QualifiedName& name);
-  optional_ptr<Binding> GetMatchingBinding(const QualifiedName& alias,
-                                           const Identifier& column_name,
-                                           ErrorData& error);
 
   void BeginSubqueryBind(Binder& parent, ExpressionBinder& binder);
   void FinishSubqueryBind() { active_binders.clear(); }
@@ -847,7 +847,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void NormalizeFilterStarExpressions(SelectNode& statement);
 
   WriteTarget TargetOf(const BoundStatement& scan, const TableRef& written,
-                       std::string_view refusal);
+                       std::string_view verb);
   void NoteWrite(const sdb::catalog::Relation& relation);
   void NoteWritten(const WriteTarget& target,
                    std::span<const uint32_t> columns);

@@ -340,7 +340,7 @@ idx_t ExpressionExecutor::Select(const BoundFunctionExpression &expr, Expression
 	if (expr.Function().GetLazyArguments()) {
 		state->Cast<ExecuteFunctionState>().input_sel = sel;
 		arguments.SetCardinalityUnsafe(count);
-		return expr.Function().GetSelectCallback()(arguments, *state, sel, true_sel, false_sel);
+		return expr.Function().GetCallbacks().select_function(arguments, *state, sel, true_sel, false_sel);
 	}
 	bool all_constant = true;
 	if (expr.Function().GetStability() == FunctionStability::VOLATILE) {

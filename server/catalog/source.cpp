@@ -24,6 +24,7 @@
 #include <absl/base/no_destructor.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/container/inlined_vector.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/time/clock.h>
@@ -105,12 +106,8 @@ bool IsRestricted(duckdb::ClientContext& context, const Object& server) {
   if (server.header.owner == 0 || IsSession(server.header.oid)) {
     return false;
   }
-  const auto& view = context.View();
-  const auto superuser = [&](const CatalogVersion& version) {
-    const auto* role = version.Roles().Find(server.header.owner);
-    return role && role->superuser;
-  };
-  return !superuser(view.Stored()) || !superuser(view.Newest());
+  const auto* owner = context.View().Role(server.header.owner, 0);
+  return !owner || !owner->superuser;
 }
 
 SecretsOf SecretsFor(duckdb::ClientContext& context, const Object& server) {
@@ -119,33 +116,29 @@ SecretsOf SecretsFor(duckdb::ClientContext& context, const Object& server) {
                                          : SecretsOf::InstanceOnly;
 }
 
-SecretValues::Ptr SecretFor(RemoteCall& call, const SourceKind& kind) {
-  if (kind.secret_type.empty()) {
+ObjectPtr SecretFor(RemoteCall& call, const SourceKind& kind) {
+  if (kind.secret_type.empty() || call.secrets == SecretsOf::Nobody) {
     return nullptr;
   }
   const auto& server = call.server.As<ServerDefinition>();
-  const auto secret =
-    server.secret != 0
-      ? call.session.View().Find(server.secret)
-      : FindSecretByName(call.session, call.secrets,
-                         absl::StrCat("__default_", kind.secret_type));
-  if (!secret) {
-    return nullptr;
-  }
-  if (!kind.complete &&
+  auto secret = server.secret != 0
+                  ? call.session.View().Find(server.secret)
+                  : FindSecretByName(
+                      call.session, call.secrets,
+                      absl::StrCat("__default_", kind.secret_type));
+  if (secret && !kind.complete &&
       secret->As<SecretDefinition>().type != kind.secret_type) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG("secret \"", secret->header.name, "\" is of type ",
               secret->As<SecretDefinition>().type, ", not ", kind.secret_type));
   }
-  return ValuesOf(&call.session, *secret);
+  return secret;
 }
 
-Options SettingsOf(RemoteCall& call) {
-  const auto& definition = call.server.As<ServerDefinition>();
-  const auto& kind = SourceKindOf(definition);
-  auto settings = definition.options;
+Options SettingsOf(RemoteCall& call, const SourceKind& kind,
+                   const Object* secret) {
+  auto settings = call.server.As<ServerDefinition>().options;
   settings.erase(kReadOnly);
   settings.erase(kMaxStaleness);
   if (call.secrets == SecretsOf::Nobody) {
@@ -157,13 +150,13 @@ Options SettingsOf(RemoteCall& call) {
     }
     return settings;
   }
-  const auto secret = SecretFor(call, kind);
-  if (secret && std::string_view{secret->GetType()} == kind.secret_type) {
+  const auto values = secret ? ValuesOf(&call.session, *secret) : nullptr;
+  if (values && std::string_view{values->GetType()} == kind.secret_type) {
     const bool own_login =
       absl::c_any_of(kind.options, [&](const SourceOption& option) {
         return option.login && settings.contains(option.name);
       });
-    for (const auto& [name, value] : secret->secret_map) {
+    for (const auto& [name, value] : values->secret_map) {
       const auto* option =
         value.IsNull() ? nullptr : FindSourceOption(kind, name);
       if (option && !(own_login && option->login)) {
@@ -172,7 +165,7 @@ Options SettingsOf(RemoteCall& call) {
     }
   }
   if (kind.complete) {
-    kind.complete(call, secret.get(), settings);
+    kind.complete(call, values.get(), settings);
   }
   return settings;
 }
@@ -317,9 +310,30 @@ RemoteCall CheckedCall(duckdb::ClientContext& context, const Object& server) {
 
 }  // namespace
 
+void ThrowInvalidOption(std::string_view option, std::string_view value,
+                        std::string_view hint) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("invalid value for option \"", option, "\": \"", value, "\""),
+    ERR_HINT(hint));
+}
+
+void ThrowInvalidOption(std::string_view option, std::string_view value,
+                        std::span<const std::string_view> choices) {
+  ThrowInvalidOption(
+    option, value,
+    absl::StrCat("Available values: ",
+                 absl::AsciiStrToLower(absl::StrJoin(choices, ", ")), "."));
+}
+
 bool RemoteState::Unchanged() const {
   absl::MutexLock lock{&mutex};
   return changed.empty();
+}
+
+std::unique_ptr<RemoteSink> RemoteSink::Another() {
+  SDB_ASSERT(false);
+  return nullptr;
 }
 
 void RemoteSink::Write(duckdb::DataChunk&) { SDB_ASSERT(false); }
@@ -609,12 +623,25 @@ std::shared_ptr<Source> Sources::With(const SourceKind& kind,
 std::shared_ptr<Source> RunningServer::SourceOf(duckdb::ClientContext& context,
                                                 const Object& server) {
   auto call = CheckedCall(context, server);
-  const auto source =
-    Sources::Get().With(SourceKindOf(server), SettingsOf(call),
-                        call.secrets == SecretsOf::Nobody);
+  const auto& kind = SourceKindOf(server);
+  const auto secret = SecretFor(call, kind);
+  MadeFrom from{
+    .server = server.definition,
+    .secret = secret ? secret->definition : nullptr,
+    .restricted = call.secrets == SecretsOf::Nobody,
+  };
+  if (!kind.complete) {
+    absl::MutexLock lock{&_mutex};
+    if (_source && _made_from == from) {
+      return _source;
+    }
+  }
+  const auto source = Sources::Get().With(
+    kind, SettingsOf(call, kind, secret.get()), from.restricted);
   auto last = source;
   absl::MutexLock lock{&_mutex};
   _source.swap(last);
+  std::swap(_made_from, from);
   return source;
 }
 
@@ -689,6 +716,21 @@ const SourceOption* FindSourceOption(const SourceKind& kind,
   return it == common.end() ? nullptr : &*it;
 }
 
+void SetSourceOption(const SourceKind& kind, Options& options,
+                     std::string_view name, duckdb::Value value) {
+  const auto& option = GetOption(kind, name);
+  if (option.type.id() == duckdb::LogicalTypeId::LIST &&
+      value.type().id() != duckdb::LogicalTypeId::LIST) {
+    value = duckdb::Value::LIST({value.DefaultCastAs(
+      duckdb::ListType::GetChildType(option.type))});
+  }
+  auto converted = value.DefaultTryCastAs(option.type);
+  if (!converted) {
+    ThrowInvalidOption(option.name, value.ToString());
+  }
+  options.insert_or_assign(std::string{option.name}, std::move(*converted));
+}
+
 std::shared_ptr<ServerDefinition> AttachedServer(duckdb::ClientContext& context,
                                                  std::string_view attached,
                                                  Options options) {
@@ -721,15 +763,14 @@ std::shared_ptr<ServerDefinition> AttachedServer(duckdb::ClientContext& context,
   }
   auto server = std::make_shared<ServerDefinition>();
   server->wrapper = wrapper->header.oid;
-  for (auto& [name, value] : options) {
-    SetServerOption(context, SecretsOf::Session, *server, name,
-                    std::move(value));
-  }
-  auto parsed = wrapper->As<WrapperDefinition>().source.parse(attached);
-  for (auto& [name, value] : parsed) {
-    SetServerOption(context, SecretsOf::Session, *server, name,
-                    std::move(value));
-  }
+  const auto add = [&](Options&& given) {
+    for (auto& [name, value] : given) {
+      AddServerOption(context, SecretsOf::Session, *server, name,
+                      std::move(value));
+    }
+  };
+  add(std::move(options));
+  add(wrapper->As<WrapperDefinition>().source.parse(attached));
   return server;
 }
 
@@ -739,6 +780,17 @@ bool HasServerOption(const ServerDefinition& server, std::string_view name) {
   }
   const auto* option = FindSourceOption(SourceKindOf(server), name);
   return option && server.options.contains(option->name);
+}
+
+void AddServerOption(duckdb::ClientContext& context, SecretsOf secrets,
+                     ServerDefinition& server, std::string_view name,
+                     duckdb::Value value) {
+  if (HasServerOption(server, name)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+      ERR_MSG("option \"", name, "\" provided more than once"));
+  }
+  SetServerOption(context, secrets, server, name, std::move(value));
 }
 
 void SetServerOption(duckdb::ClientContext& context, SecretsOf secrets,
@@ -754,20 +806,7 @@ void SetServerOption(duckdb::ClientContext& context, SecretsOf secrets,
       GetSecretByName(context, secrets, value.ToString())->header.oid;
     return;
   }
-  const auto& option = GetOption(kind, name);
-  if (option.type.id() == duckdb::LogicalTypeId::LIST &&
-      value.type().id() != duckdb::LogicalTypeId::LIST) {
-    value = duckdb::Value::LIST({value.DefaultCastAs(
-      duckdb::ListType::GetChildType(option.type))});
-  }
-  auto converted = value.DefaultTryCastAs(option.type);
-  if (!converted) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("invalid value for option \"", option.name,
-                            "\": \"", value.ToString(), "\""));
-  }
-  server.options.insert_or_assign(std::string{option.name},
-                                  std::move(*converted));
+  SetSourceOption(kind, server.options, name, std::move(value));
 }
 
 void DropServerOption(ServerDefinition& server, std::string_view name) {

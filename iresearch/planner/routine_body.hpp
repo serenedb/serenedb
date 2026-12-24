@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <cstddef>
 #include <memory>
 
 #include "iresearch/parser/parsed_expression.hpp"
@@ -46,6 +45,6 @@ struct RoutineBody {
   bool from_query = false;
 };
 
-size_t PositionOf(const ParameterExpression& parameter);
+[[noreturn]] void ThrowNoParameter(const ParameterExpression& parameter);
 
 }  // namespace duckdb

@@ -86,7 +86,7 @@ bool BoundAggregateExpression::Equals(const BaseExpression &other_p) const {
 }
 
 bool BoundAggregateExpression::PropagatesNullValues() const {
-	return function.GetProperties().GetNullHandling() == FunctionNullHandling::SPECIAL_HANDLING
+	return function.GetNullHandling() == FunctionNullHandling::SPECIAL_HANDLING
 	           ? false
 	           : Expression::PropagatesNullValues();
 }

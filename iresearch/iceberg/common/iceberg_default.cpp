@@ -20,8 +20,6 @@
 
 #include "iresearch/iceberg/common/iceberg_default.hpp"
 
-#include <absl/strings/match.h>
-
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/function/scalar/struct_functions.hpp>
 #include <iresearch/iceberg/core/metadata/schema/iceberg_type.hpp>
@@ -48,7 +46,7 @@ bool HoldsOnlyNull(LogicalTypeId type) noexcept {
 const duckdb::LogicalType* FindField(const duckdb::LogicalType& type,
                                      std::string_view name) {
   for (const auto& [field, child] : duckdb::StructType::GetChildTypes(type)) {
-    if (absl::EqualsIgnoreCase(std::string_view{field}, name)) {
+    if (field == name) {
       return &child;
     }
   }

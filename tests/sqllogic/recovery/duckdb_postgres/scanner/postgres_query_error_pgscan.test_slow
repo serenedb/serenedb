@@ -32,7 +32,7 @@ ferari	testarosa	red
 ford	T	black
 
 query rowsort
-SELECT * FROM s1.cars
+SELECT * FROM s1.public.cars
 ----
 aston martin	db2	blue
 bentley	mulsanne	gray

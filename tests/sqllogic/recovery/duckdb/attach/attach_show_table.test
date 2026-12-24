@@ -10,10 +10,10 @@ statement ok
 CREATE DATABASE db2;
 
 statement ok
-CREATE TABLE db1.table_in_db1(i int);
+CREATE TABLE db1.public.table_in_db1(i int);
 
 statement ok
-CREATE TABLE db2.table_in_db2(i int);
+CREATE TABLE db2.public.table_in_db2(i int);
 
 statement ok
 CREATE SCHEMA db2.test_schema;

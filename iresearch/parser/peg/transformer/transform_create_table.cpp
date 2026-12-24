@@ -145,26 +145,31 @@ uint8_t CompressionLevelOf(
   return level;
 }
 
-bool TakeSerial(LogicalType& type) {
-  const auto& expression = UnboundType::GetTypeExpression(type);
-  if (expression->GetExpressionClass() != ExpressionClass::TYPE) {
-    return false;
+std::optional<LogicalType> TypeOfSerial(const ParsedExpression& type) {
+  if (type.GetExpressionClass() != ExpressionClass::TYPE) {
+    return std::nullopt;
   }
-  const auto& written = expression->Cast<TypeExpression>();
+  const auto& written = type.Cast<TypeExpression>();
   if (written.GetQualifiedName().IsQualified()) {
-    return false;
+    return std::nullopt;
   }
   const auto& name = written.GetTypeName().GetIdentifierName();
   if (name == "serial" || name == "serial4") {
-    type = LogicalType::INTEGER;
-  } else if (name == "bigserial" || name == "serial8") {
-    type = LogicalType::BIGINT;
-  } else if (name == "smallserial" || name == "serial2") {
-    type = LogicalType::SMALLINT;
-  } else {
-    return false;
+    return LogicalType::INTEGER;
   }
-  return true;
+  if (name == "bigserial" || name == "serial8") {
+    return LogicalType::BIGINT;
+  }
+  if (name == "smallserial" || name == "serial2") {
+    return LogicalType::SMALLINT;
+  }
+  const auto& children = written.GetChildren();
+  if ((name == "list" || name == "array") && !children.empty() &&
+      TypeOfSerial(*children.front())) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("array of serial is not implemented"));
+  }
+  return std::nullopt;
 }
 
 void Take(ColumnWithClauses& result, ColumnClause clause, bool& explicit_null,
@@ -245,7 +250,13 @@ ColumnWithClauses MakeColumn(
            has_collation);
     }
   }
-  column.serial = type && TakeSerial(column.type);
+  if (type) {
+    if (auto serial =
+          TypeOfSerial(*UnboundType::GetTypeExpression(column.type))) {
+      column.type = *std::move(serial);
+      column.serial = true;
+    }
+  }
   two_defaults |= column.serial && column.value;
   const bool null_and_not_null =
     explicit_null &&

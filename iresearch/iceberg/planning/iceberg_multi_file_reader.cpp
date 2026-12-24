@@ -6,6 +6,7 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/execution/execution_context.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -361,9 +362,7 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
 	ApplyPartitionConstants(partition_constants, reader_data, scan_columns, scan_column_ids);
 
 	std::vector<bool> accelerated_files;
-	Value fast_filter_setting;
-	if (context.TryGetCurrentSetting("iceberg_equality_delete_fast_filter", fast_filter_setting) &&
-	    fast_filter_setting.GetValue<bool>()) {
+	if (Settings::Get<IcebergEqualityDeleteFastFilterSetting>(context)) {
 		std::set<int32_t> local_field_ids;
 		for (auto &entry : CreateFieldIdMap(local_columns)) {
 			local_field_ids.insert(entry.first);

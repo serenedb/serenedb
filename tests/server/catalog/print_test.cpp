@@ -30,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/current_names.h"
 #include "catalog/place_script.h"
 #include "catalog/print.h"
 #include "objects.h"
@@ -695,21 +696,62 @@ TEST_F(PrintTest, AStarMeansTheColumnsOfNow) {
 }
 
 TEST_F(PrintTest, ARenamedColumnBehindAViewWithAStar) {
-  const auto starred = ViewOver(
-    Listed(std::make_unique<duckdb::StarExpression>()), FromOrders(), true);
+  constexpr auto kStarred = Stored(500);
+  constexpr auto kOfId = Stored(510);
+  constexpr auto kOfNote = Stored(511);
+  constexpr auto kLater = Stored(70);
+  ViewDefinition definition;
+  definition.query =
+    Select(Listed(std::make_unique<duckdb::StarExpression>()),
+           TableOf(*_stored->Find(kOrders), "public",
+                   {SeenId(), {.name = "note", .column = kNote}}));
+  definition.columns = {
+    {.oid = kOfId, .source = kId, .name = "id"},
+    {.oid = kOfNote, .source = kNote, .name = "remark"},
+  };
+  definition.has_star = true;
+  const auto starred = Make(kStarred, kPublicSchemaOid, "v", definition);
   Put(starred);
   const auto over = [&](std::unique_ptr<duckdb::ParsedExpression> column) {
     ViewDefinition view;
-    view.query = Select(Listed(std::move(column)),
-                        TableOf(*starred, "public", {SeenId()}));
+    view.query =
+      Select(Listed(std::move(column)),
+             TableOf(*starred, "public", {{.name = "id", .column = kOfId}}));
     return Make(Stored(501), kPublicSchemaOid, "w", std::move(view));
   };
-  const auto marked = over(ColumnRef({"id"}, kId));
+  const auto marked = over(ColumnRef({"id"}, kOfId));
   const auto unmarked = over(ColumnRef({"id"}));
-  Put(Make(kOrders, kPublicSchemaOid, "orders", Orders("number")));
+  IndexDefinition index;
+  index.keys = {{.column = kOfId}, {.column = kOfNote}, {.column = kLater}};
+  const auto search =
+    Make(Stored(502), kStarred, "search", std::move(index), 0);
+
+  auto orders = Orders("number");
+  orders.columns.push_back(MakeColumn(kLater, "extra"));
+  Put(Make(kOrders, kPublicSchemaOid, "orders", std::move(orders)));
   EXPECT_EQ(QueryOf(marked), "SELECT number AS id FROM public.v");
   EXPECT_EQ(QueryOf(unmarked),
             "SELECT id FROM (SELECT number AS id FROM public.v) AS v");
+  EXPECT_EQ(Create(search),
+            "CREATE INDEX search ON public.v USING inverted (number, remark, "
+            "extra) WITH (reindex_interval = 0)");
+  const auto view = View();
+  const Printer printer{view, kShop};
+  EXPECT_EQ(printer.IndexAttribute(*search, 0), "number");
+  EXPECT_EQ(KnownColumns(view, definition), nullptr);
+  view.Get(kStarred).As<ViewDefinition>().now.Add({
+    .columns = std::make_shared<const std::vector<ViewColumn>>(
+      1, ViewColumn{.oid = kOfId, .source = kId, .name = "x_number"}),
+    .from = {{kOrders, view.Get(kOrders).definition}},
+  });
+  EXPECT_EQ(printer.IndexAttribute(*search, 0), "x_number");
+  EXPECT_EQ(printer.IndexAttribute(*search, 1), "remark");
+
+  definition.names = {"id"};
+  Put(Make(kStarred, kPublicSchemaOid, "v", std::move(definition)));
+  EXPECT_EQ(Create(search),
+            "CREATE INDEX search ON public.v USING inverted (id, remark, "
+            "extra) WITH (reindex_interval = 0)");
 }
 
 TEST_F(PrintTest, ALaterColumnDoesNotTakeAName) {

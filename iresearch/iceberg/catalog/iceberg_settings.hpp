@@ -22,10 +22,10 @@
 
 #include <cstdint>
 #include <iresearch/main/secret/secret.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "catalog/definition.h"
@@ -47,6 +47,21 @@ enum class IcebergLogin : uint8_t {
   None,
 };
 
+enum class IcebergDelegation : uint8_t {
+  None,
+  VendedCredentials,
+};
+
+enum class IcebergResolution : uint8_t {
+  Lazy,
+  Eager,
+};
+
+struct IcebergHeader {
+  std::string name;
+  std::string value;
+};
+
 struct IcebergCredentials {
   explicit IcebergCredentials(const catalog::Options& options);
 
@@ -64,7 +79,7 @@ struct IcebergCredentials {
   std::string private_key;
   std::string private_key_id;
   std::string token_uri;
-  std::vector<std::pair<std::string, std::string>> headers;
+  std::vector<IcebergHeader> headers;
   int64_t expires_in = 0;
   bool guessed_server_uri = false;
 };
@@ -107,3 +122,21 @@ std::string_view WithoutScheme(std::string_view uri) noexcept;
 std::string_view WithoutSlashes(std::string_view uri) noexcept;
 
 }  // namespace sdb::remote
+
+template<>
+constexpr magic_enum::customize::customize_t
+magic_enum::customize::enum_name<sdb::remote::IcebergEndpoint>(
+  sdb::remote::IcebergEndpoint endpoint) noexcept {
+  return endpoint == sdb::remote::IcebergEndpoint::S3Tables
+           ? customize_t{"s3_tables"}
+           : default_tag;
+}
+
+template<>
+constexpr magic_enum::customize::customize_t
+magic_enum::customize::enum_name<sdb::remote::IcebergDelegation>(
+  sdb::remote::IcebergDelegation delegation) noexcept {
+  return delegation == sdb::remote::IcebergDelegation::VendedCredentials
+           ? customize_t{"vended_credentials"}
+           : default_tag;
+}

@@ -204,7 +204,7 @@ PEGTransformerFactory::FinalizePivotStatementTrampoline(
   pivot->source = std::move(source);
   pivot->aggregates = std::move(aggregates);
   pivot->groups = std::move(groups);
-  return SelectResult(transformer, AllOf(std::move(pivot)));
+  return SelectResult(transformer, SelectNode::AllOf(std::move(pivot)));
 }
 
 std::vector<std::unique_ptr<ParsedExpression>>
@@ -275,7 +275,7 @@ PEGTransformerFactory::FinalizeUnpivotStatementTrampoline(
     column.entries.push_back(std::move(entry));
   }
   unpivot->pivots.push_back(std::move(column));
-  return SelectResult(transformer, AllOf(std::move(unpivot)));
+  return SelectResult(transformer, SelectNode::AllOf(std::move(unpivot)));
 }
 
 UnpivotNameValues PEGTransformerFactory::TransformIntoNameValues(

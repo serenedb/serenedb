@@ -104,14 +104,14 @@ ReplicationTarget SubscriptionState::TargetOf(
   const Current& current, const Configuration& configuration) {
   const auto& definition =
     current.object->As<catalog::SubscriptionDefinition>();
+  auto publisher = PublisherOf(*current.stored, *current.object);
   ReplicationTarget target{
     .subscription = current.object->header.oid,
     .database = current.object->header.parent,
     .owner = configuration.owner,
     .name = configuration.name,
     .owner_name = configuration.owner_name,
-    .connection =
-      irs::pg::ParseConnInfo(definition.connection, configuration.superuser),
+    .connection = std::move(publisher.connection),
     .publications = definition.publications,
     .slot_name = definition.slot,
     .origin = definition.origin,
@@ -122,12 +122,8 @@ ReplicationTarget SubscriptionState::TargetOf(
                  catalog::SubscriptionDefinition::Streaming::Off,
     .disable_on_error = definition.disable_on_error,
     .run_as_owner = definition.run_as_owner,
-    .require_password =
-      definition.password_required && !configuration.superuser,
+    .require_password = publisher.require_password,
   };
-  if (target.connection.user.empty()) {
-    target.connection.user = target.owner_name;
-  }
   target.tables.reserve(definition.tables.size());
   for (const auto& table : definition.tables) {
     const auto* known = current.progress.Find(table);

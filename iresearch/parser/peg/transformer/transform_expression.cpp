@@ -3138,7 +3138,7 @@ PEGTransformerFactory::TransformSubqueryExpression(PEGTransformer &transformer, 
 		auto &subquery_ref = subquery_reference->Cast<SubqueryRef>();
 		result->SubqueryMutable() = std::move(subquery_ref.subquery);
 	} else {
-		result->SubqueryMutable() = std::make_unique<SelectStatement>(AllOf(std::move(subquery_reference)));
+		result->SubqueryMutable() = std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(subquery_reference)));
 	}
 	if (is_not) {
 		std::vector<std::unique_ptr<ParsedExpression>> children;

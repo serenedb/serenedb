@@ -20,14 +20,14 @@ statement ok
 SET pg_use_text_protocol = ${plain}
 
 statement ok
-CREATE OR REPLACE TABLE s.blobs(b BLOB);
+CREATE OR REPLACE TABLE s.public.blobs(b BLOB);
 
 # PostgreSQL bytea takes one hex prefix for a whole value and octal escapes for NULs embedded in text.
 statement ok
 INSERT INTO s.blobs VALUES ('\x000000');
 
 statement ok
-INSERT INTO s.blobs VALUES (NULL);
+INSERT INTO s.public.blobs VALUES (NULL);
 
 statement ok
 INSERT INTO s.blobs VALUES ('thisisalongstring\000\000withnullbytes');

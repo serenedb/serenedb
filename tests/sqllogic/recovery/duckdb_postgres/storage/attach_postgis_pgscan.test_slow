@@ -20,10 +20,10 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 
 # Cleanup
 statement ok
-DROP TABLE IF EXISTS s.my_points;
+DROP TABLE IF EXISTS s.public.my_points;
 
 statement ok
-DROP TABLE if EXISTS s.t1_copy;
+DROP TABLE if EXISTS s.public.t1_copy;
 
 # make sure PostGIS is installed
 statement ok
@@ -31,15 +31,15 @@ SELECT * FROM postgres_query('s', 'SELECT PostGIS_Version()')
 
 # create a table
 statement ok
-CREATE OR REPLACE TABLE s.my_points(geom GEOMETRY);
+CREATE OR REPLACE TABLE s.public.my_points(geom GEOMETRY);
 
 # insert data
 statement ok
-INSERT INTO s.my_points VALUES ('POINT (1 1)'::GEOMETRY);
+INSERT INTO s.public.my_points VALUES ('POINT (1 1)'::GEOMETRY);
 
 # try binary copy
 query
-SELECT geom FROM s.my_points;
+SELECT geom FROM s.public.my_points;
 ----
 0101000000000000000000F03F000000000000F03F
 
@@ -48,16 +48,16 @@ statement ok
 SET pg_use_binary_copy=false;
 
 statement ok
-INSERT INTO s.my_points VALUES ('POINT (2 2)'::GEOMETRY);
+INSERT INTO s.public.my_points VALUES ('POINT (2 2)'::GEOMETRY);
 
 query rowsort
-SELECT geom::VARCHAR FROM s.my_points;
+SELECT geom::VARCHAR FROM s.public.my_points;
 ----
 POINT (1 1)
 POINT (2 2)
 
 query rowsort
-SELECT geom from s.my_points;
+SELECT geom from s.public.my_points;
 ----
 010100000000000000000000400000000000000040
 0101000000000000000000F03F000000000000F03F
@@ -66,7 +66,7 @@ statement ok
 set pg_use_text_protocol=true;
 
 query rowsort
-SELECT geom from s.my_points;
+SELECT geom from s.public.my_points;
 ----
 010100000000000000000000400000000000000040
 0101000000000000000000F03F000000000000F03F
@@ -89,17 +89,17 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
 
 query rowsort
-SELECT geom::VARCHAR FROM s.my_points;
+SELECT geom::VARCHAR FROM s.public.my_points;
 ----
 POINT (1 1)
 POINT (2 2)
 
 # update
 statement ok
-UPDATE s.my_points SET geom='LINESTRING (0 0, 1 1)'::GEOMETRY
+UPDATE s.public.my_points SET geom='LINESTRING (0 0, 1 1)'::GEOMETRY
 
 query rowsort
-SELECT geom::VARCHAR FROM s.my_points;
+SELECT geom::VARCHAR FROM s.public.my_points;
 ----
 LINESTRING (0 0, 1 1)
 LINESTRING (0 0, 1 1)
@@ -109,10 +109,10 @@ statement ok
 CREATE table t1 (g GEOMETRY);
 
 statement ok
-CREATE table s.t1_copy (g GEOMETRY);
+CREATE table s.public.t1_copy (g GEOMETRY);
 
 statement ok
-insert into t1 select geom from s.my_points;
+insert into t1 select geom from s.public.my_points;
 
 query rowsort
 select * from t1;
@@ -121,7 +121,7 @@ select * from t1;
 01020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F
 
 statement ok
-insert into s.t1_copy select g from t1;
+insert into s.public.t1_copy select g from t1;
 
 query rowsort
 SELECT * FROM postgres_query('s', 'SELECT ST_AsText(g) FROM t1_copy')
@@ -161,7 +161,7 @@ DROP TABLE s.srid_made;
 
 # Cleanup
 statement ok
-DROP TABLE IF EXISTS s.my_points;
+DROP TABLE IF EXISTS s.public.my_points;
 
 statement ok
-DROP TABLE if EXISTS s.t1_copy;
+DROP TABLE if EXISTS s.public.t1_copy;

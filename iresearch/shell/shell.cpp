@@ -130,6 +130,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/posix.hpp"
 
@@ -1686,19 +1687,6 @@ void ShellState::ResetOutput() {
 
 //! Render an error message as the JSON object the engine produces under errors_as_json
 static std::string ErrorToJSON(const std::string &message) {
-	if (!message.empty() && message[0] == '{') {
-		// already JSON - drop the candidates field, the message already lists them
-		auto fields = StringUtil::ParseJSONMap(message, true);
-		if (fields.find("candidates") == fields.end()) {
-			return message;
-		}
-		fields.erase("candidates");
-		auto type = duckdb::Exception::StringToExceptionType(fields["exception_type"]);
-		auto text = fields["exception_message"];
-		fields.erase("exception_type");
-		fields.erase("exception_message");
-		return StringUtil::ExceptionToJSONMap(type, text, fields);
-	}
 	// preserve the exception type when the message starts with e.g. "Binder Error: "
 	auto type = duckdb::ExceptionType::INVALID_INPUT;
 	auto text = message;
@@ -1716,30 +1704,43 @@ static std::string ErrorToJSON(const std::string &message) {
 	return error.Message();
 }
 
-static std::string SqlErrorToJSON(const irs::pg::SqlErrorData &error) {
+static std::string ErrorToJSON(ErrorData &error, const irs::pg::SqlErrorData &parts) {
+	auto type = error.Type();
+	auto message = parts.errmsg;
 	irs::containers::NodeHashMap<std::string, std::string> fields;
-	if (error.cursorpos > 0) {
-		fields.emplace("position", absl::StrCat(error.cursorpos - 1));
+	if (type != duckdb::ExceptionType::INVALID) {
+		error.ConvertErrorToJSON();
+		fields = StringUtil::ParseJSONMap(error.RawMessage(), true);
+		message = std::move(fields["exception_message"]);
+		for (const std::string_view known : {"exception_type", "exception_message", "candidates"}) {
+			fields.erase(known);
+		}
+	} else {
+		type = duckdb::ExceptionType::INVALID_INPUT;
+		if (parts.cursorpos > 0) {
+			fields.emplace("position", absl::StrCat(parts.cursorpos - 1));
+		}
+		if (!parts.errdetail.empty()) {
+			fields.emplace("detail", parts.errdetail);
+		}
+		if (!parts.errhint.empty()) {
+			fields.emplace("hint", parts.errhint);
+		}
 	}
-	if (!error.errdetail.empty()) {
-		fields.emplace("detail", error.errdetail);
-	}
-	if (!error.errhint.empty()) {
-		fields.emplace("hint", error.errhint);
-	}
-	return StringUtil::ExceptionToJSONMap(duckdb::ExceptionType::INVALID_INPUT, error.errmsg, fields);
+	std::string sql_state(irs::pg::kSqlStateSize, '\0');
+	irs::pg::UnpackSqlState(sql_state.data(), parts.errcode);
+	fields.emplace("sqlstate", std::move(sql_state));
+	return StringUtil::ExceptionToJSONMap(type, message, fields);
 }
 
 void ShellState::PrintDatabaseError(ErrorData error, std::string_view query) {
 	const auto parts = irs::pg::ToSqlError(error);
-	const bool has_sql_error = error.Type() == duckdb::ExceptionType::INVALID;
-	if (agent_mode_active) {
-		error.ConvertErrorToJSON();
-		PrintDatabaseError(has_sql_error ? SqlErrorToJSON(parts) : error.Message());
+	if (agent_mode_active || (conn && duckdb::Settings::Get<duckdb::ErrorsAsJSONSetting>(*conn->context))) {
+		Print(PrintOutput::STDERR, absl::StrCat(ErrorToJSON(error, parts), "\n"));
 		return;
 	}
 	std::string text;
-	if (has_sql_error) {
+	if (error.Type() == duckdb::ExceptionType::INVALID) {
 		const auto place = parts.cursorpos > 0 ? optional_idx(parts.cursorpos - 1) : optional_idx();
 		text = absl::StrCat("Error: ", duckdb::QueryErrorContext::Format(query, parts.errmsg, place));
 	} else {

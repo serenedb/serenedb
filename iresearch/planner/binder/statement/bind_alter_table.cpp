@@ -370,11 +370,7 @@ class TableAlteration final {
       change.Notice(notice);
     }
     if (!_conversions.empty()) {
-      change.BindUsersAgain(
-        now, absl::StrCat(
-               "cannot alter type of column \"",
-               ColumnOf(Definition(), _conversions.front().column)->name,
-               "\""));
+      change.BindUsersAgain(now, Refusal());
     }
     std::move(change).Apply();
     AttachChildren(scope, children);
@@ -382,6 +378,12 @@ class TableAlteration final {
 
  private:
   TableDefinition& Definition() { return _table.Definition(); }
+
+  std::string Refusal() {
+    return absl::StrCat(
+      "cannot alter type of column \"",
+      ColumnOf(Definition(), _conversions.front().column)->name, "\"");
+  }
 
   bool IsOld(Oid constraint) const {
     return absl::c_any_of(
@@ -421,10 +423,11 @@ class TableAlteration final {
     for (const auto& other : Definition().columns) {
       if (other.IsGenerated() &&
           sdb::catalog::Reads(*other.value, column.oid)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
-                        ERR_MSG("This column is referenced by the generated "
-                                "column ",
-                                other.name, ", so its type can not be changed"));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("cannot alter type of a column used by a generated column"),
+          ERR_DETAIL("Column \"", column.name,
+                     "\" is used by generated column \"", other.name, "\"."));
       }
     }
     for (const auto& key : Definition().sort) {
@@ -506,7 +509,7 @@ class TableAlteration final {
       value = std::make_unique<ColumnRefExpression>(Identifier{column.name});
     }
     auto type = set.type ? BindStoredType(_binder, *set.type,
-                                          _table.session_object)
+                                          _table.session_object, column.name)
                          : Binder::BindOfRow(_context, _before, *value,
                                              LogicalType::ANY)
                              ->GetReturnType();
@@ -564,8 +567,8 @@ class TableAlteration final {
   void AddField(const Info::AddColumn& add) {
     auto path = add.parent;
     path.push_back(add.column.name);
-    const auto type =
-      BindStoredType(_binder, add.column.type, _table.session_object);
+    const auto type = BindStoredType(
+      _binder, add.column.type, _table.session_object, add.column.name);
     ConvertField(path.front(), path,
                  AddedField{add.column.value
                               ? EvaluateOption(_binder, *add.column.value,
@@ -768,8 +771,10 @@ class TableAlteration final {
                            return reads(included.column, included.expression);
                          })) {
         auto after = std::make_shared<IndexDefinition>(definition);
-        after->form =
-          sdb::connector::MakeIndexForm(_draft, _table.Table(), *after);
+        sdb::catalog::BindUser(_draft.Names(), index, Refusal(), [&] {
+          after->form =
+            sdb::connector::MakeIndexForm(_draft, _table.Table(), *after);
+        });
         _indexes.push_back({index.header, std::move(after), index.running});
       }
     });
@@ -1141,14 +1146,18 @@ BoundStatement BindRenamePart(Binder& binder, Oid oid, const Rename& rename) {
     });
 }
 
-void RenameViewColumn(ViewDefinition& definition, const Object& view,
-                      std::span<const sdb::catalog::ViewColumn> columns,
+void RenameViewColumn(const Change& change, const Object& view,
+                      ViewDefinition& definition,
                       const Info::RenameColumn& rename) {
   const auto& name = TopLevel(rename.column, "Renaming a field of a view");
+  const auto columns = Binder::ColumnsOfView(change.Context(), view);
   definition.columns.assign(columns.begin(), columns.end());
   definition.names.clear();
   sdb::catalog::ViewColumn* renamed = nullptr;
   for (auto& column : definition.columns) {
+    if (column.oid == 0) {
+      column.oid = change.NewOid(sdb::catalog::IsSession(view.header.oid));
+    }
     if (column.name == rename.new_name) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
@@ -1178,8 +1187,8 @@ BoundStatement BindAlterView(Binder& binder, const AlterTableInfo& info,
     std::visit(
       absl::Overload{
         [&](const Info::RenameColumn& rename) {
-          RenameViewColumn(*definition, view,
-                           Binder::ColumnsOfView(binder.context, view), rename);
+          RenameViewColumn(Change{binder.context, binder.GetRunScope().get()},
+                           view, *definition, rename);
         },
         [&](const Info::SetOptions& set) {
           for (const auto& [name, value] :

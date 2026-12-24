@@ -20,7 +20,6 @@
 #include "iresearch/parser/query_node/copy_query_node.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/tableref/bound_ref_wrapper.hpp"
 #include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -775,13 +774,10 @@ BoundStatement Binder::BindCopyFrom(CopyStatement& statement,
     .types = std::move(types),
     .names = std::move(names),
   };
-  auto rows = std::make_unique<SelectNode>();
-  rows->select_list.push_back(std::make_unique<StarExpression>());
-  rows->from_table =
-    std::make_unique<BoundRefWrapper>(std::move(read), std::move(source));
+  auto rows = SelectNode::AllOf(
+    std::make_unique<BoundRefWrapper>(std::move(read), std::move(source)));
   rows->where_clause = std::move(info.where_clause);
-  insert.select_statement = std::make_unique<SelectStatement>();
-  insert.select_statement->node = std::move(rows);
+  insert.select_statement = std::make_unique<SelectStatement>(std::move(rows));
   return BindInsert(insert, std::move(target));
 }
 
@@ -955,17 +951,8 @@ BoundStatement Binder::Bind(CopyStatement& statement, CopyToType type) {
                             "reading - only for writing"));
   }
 
-  if (!info.is_from && !info.select_statement) {
-    auto rows = std::make_unique<SelectNode>();
-    rows->from_table = std::make_unique<BaseTableRef>(info.table);
-    for (const auto& column : info.select_list) {
-      rows->select_list.push_back(
-        std::make_unique<ColumnRefExpression>(column));
-    }
-    if (rows->select_list.empty()) {
-      rows->select_list.push_back(std::make_unique<StarExpression>());
-    }
-    info.select_statement = std::move(rows);
+  if (!info.is_from) {
+    info.select_statement = info.TakeSource();
   }
 
   const auto& function = FormatOf(GetLookup(), info);

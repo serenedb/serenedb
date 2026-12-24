@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 #include "catalog/definition.h"
@@ -46,18 +47,17 @@ enum class StoredPlace : uint8_t {
   StoredColumn,
   VirtualColumn,
   TableCheck,
-  SortKey,
   IndexKey,
   IndexPredicate,
   DomainDefault,
   DomainCheck,
-  DictionaryStages,
 };
 
 struct StoredIn {
   StoredPlace place;
   const sdb::catalog::Object& holder;
   LogicalType target = LogicalType::ANY;
+  std::string_view parameter = {};
 };
 
 struct StoredResult {
@@ -85,5 +85,7 @@ StoredQueryTree Store(Binder& binder, const StoredIn& in,
 
 void CheckBody(Binder& binder, const sdb::catalog::Object& function);
 void BindAgain(ClientContext& context, const sdb::catalog::Object& object);
+
+LogicalType WithoutRemoteName(const LogicalType& type);
 
 }  // namespace duckdb

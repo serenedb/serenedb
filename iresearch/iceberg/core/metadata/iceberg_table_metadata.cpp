@@ -234,12 +234,6 @@ std::string IcebergTableMetadata::GetTableVersionFromHint(const std::string &met
 	return IcebergUtils::FileToString(fs.JoinPath(meta_path, version_file), fs);
 }
 
-bool IcebergTableMetadata::UnsafeVersionGuessingEnabled(ClientContext &context) {
-	Value result;
-	(void)context.TryGetCurrentSetting(UnsafeEnableVersionGuessingSetting::Name, result);
-	return !result.IsNull() && result.GetValue<bool>();
-}
-
 std::string IcebergTableMetadata::GuessTableVersion(const std::string &meta_path, FileSystem &fs, const IcebergOptions &options) {
 	std::string selected_metadata;
 	std::string version_pattern = "*"; // TODO: Different "table_version" strings could customize this
@@ -311,7 +305,7 @@ std::string IcebergTableMetadata::GetMetaDataPath(ClientContext &context, const 
 		version_hint = GetTableVersionFromHint(meta_path, fs, DEFAULT_VERSION_HINT_FILE);
 		return GenerateMetaDataUrl(fs, meta_path, version_hint, options);
 	}
-	if (!options.version_explicitly_set && !UnsafeVersionGuessingEnabled(context)) {
+	if (!options.version_explicitly_set && !Settings::Get<UnsafeEnableVersionGuessingSetting>(context)) {
 		// Make sure we're allowed to guess versions
 		throw InvalidConfigurationException(
 		    "Failed to read iceberg table. No version was provided and no version-hint could be found, globbing the "

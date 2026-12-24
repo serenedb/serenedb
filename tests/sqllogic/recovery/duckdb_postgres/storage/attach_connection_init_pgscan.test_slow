@@ -15,7 +15,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
 
 statement ok
-CREATE OR REPLACE TABLE s.large_connection_init AS FROM range(1000000) t(i)
+CREATE OR REPLACE TABLE s.public.large_connection_init AS FROM range(1000000) t(i)
 
 statement ok
 CALL postgres_execute('s', 'ANALYZE large_connection_init')
@@ -46,7 +46,7 @@ statement ok
 CALL enable_logging('PostgresQueryLog', storage='memory')
 
 query
-SELECT COUNT(*) FROM s.large_connection_init
+SELECT COUNT(*) FROM s.public.large_connection_init
 ----
 count
 1000000

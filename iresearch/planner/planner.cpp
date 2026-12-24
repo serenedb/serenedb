@@ -26,7 +26,7 @@
 
 namespace duckdb {
 
-Planner::Planner(ClientContext &context) : binder(Binder::CreateBinder(context)), context(context) {
+Planner::Planner(ClientContext &context) : context(context), binder(Binder::CreateBinder(context)) {
 }
 
 static void RenderSQLExplain(std::unique_ptr<LogicalOperator> &op, ClientContext &context, Binder &binder) {

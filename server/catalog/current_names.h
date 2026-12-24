@@ -23,8 +23,9 @@
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/parser/query_node.hpp>
 #include <memory>
-#include <string>
+#include <string_view>
 
+#include "catalog/definition.h"
 #include "catalog/names.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
@@ -33,8 +34,10 @@
 
 namespace sdb::catalog {
 
-const std::string* CurrentColumnName(const CatalogView& view,
-                                     const Object& relation, Oid column);
+const ColumnsNow* KnownColumns(const CatalogView& view,
+                               const ViewDefinition& definition);
+std::string_view CurrentColumnName(const CatalogView& view,
+                                   const Object& relation, Oid column);
 ColumnNames CurrentColumnNames(const CatalogView& view, const Object& relation);
 
 std::unique_ptr<duckdb::ParsedExpression> WithCurrentNames(

@@ -190,7 +190,8 @@ void TableBuilder::AddColumn(const ParsedColumn& parsed, Oid oid) {
     .name = std::string{parsed.name},
     .type = parsed.type.id() == LogicalTypeId::ANY
               ? parsed.type
-              : BindStoredType(_binder, parsed.type, session_object),
+              : BindStoredType(_binder, parsed.type, session_object,
+                               parsed.name),
     .content = parsed.content,
     .compression_level = parsed.compression_level,
     .compression = parsed.compression,
@@ -270,6 +271,12 @@ void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
     add(i);
   }
   for (const auto& column : added) {
+    if (column.content == Column::Content::Virtual &&
+        column.type.ContainsDomain()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("virtual generated column \"", column.name,
+                              "\" cannot have a domain type"));
+    }
     sdb::catalog::CheckCodec(column.name, column.type, column.compression,
                              column.compression_level);
   }

@@ -15,10 +15,10 @@ statement ok
 CREATE DATABASE checkpoint_prof;
 
 statement ok
-CREATE TABLE checkpoint_prof.tbl(id INTEGER, category INTEGER);
+CREATE TABLE checkpoint_prof.public.tbl(id INTEGER, category INTEGER);
 
 statement ok
-INSERT INTO checkpoint_prof.tbl SELECT range, range % 100 FROM range(10000);
+INSERT INTO checkpoint_prof.public.tbl SELECT range, range % 100 FROM range(10000);
 
 statement ok
 CHECKPOINT checkpoint_prof;
@@ -48,7 +48,7 @@ SELECT query.total_time > 0 FROM '${__TEST_DIR__}/cp_noop.json';
 t
 
 statement ok
-INSERT INTO checkpoint_prof.tbl SELECT range + 100000, range % 100 FROM range(10000);
+INSERT INTO checkpoint_prof.public.tbl SELECT range + 100000, range % 100 FROM range(10000);
 
 statement ok
 PRAGMA enable_profiling = 'json';
@@ -79,7 +79,7 @@ Did you mean "pg_stat_replication_slots"?
 
 
 statement ok
-INSERT INTO checkpoint_prof.tbl SELECT range + 200000, range % 100 FROM range(10000);
+INSERT INTO checkpoint_prof.public.tbl SELECT range + 200000, range % 100 FROM range(10000);
 
 statement ok
 PRAGMA enable_profiling = 'json';
@@ -118,7 +118,7 @@ Did you mean "pg_stat_replication_slots"?
 
 
 statement ok
-INSERT INTO checkpoint_prof.tbl SELECT range + 1000000, range % 100 FROM range(10000);
+INSERT INTO checkpoint_prof.public.tbl SELECT range + 1000000, range % 100 FROM range(10000);
 
 concurrentloop threadid 0 10
 
@@ -126,7 +126,7 @@ loop x 0 10
 
 onlyif threadid<>0
 statement maybe .*
-INSERT INTO checkpoint_prof.tbl SELECT range + (2000000 + ${threadid} * 10000 + ${x} * 1000), range % 100 FROM range(1000);
+INSERT INTO checkpoint_prof.public.tbl SELECT range + (2000000 + ${threadid} * 10000 + ${x} * 1000), range % 100 FROM range(1000);
 
 # profiling_coverage is a session setting, and only ALL profiles serened's CHECKPOINT statement, as its docs say
 onlyif threadid=0

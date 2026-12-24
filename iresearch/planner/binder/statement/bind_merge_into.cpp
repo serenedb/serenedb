@@ -159,8 +159,7 @@ void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
   RowIndexes indexes;
   const auto columns = BindInsertColumns(target, action.insert_columns,
                                          action.default_values, indexes);
-  const bool is_star = action.expressions.empty();
-  if (is_star && !action.default_values) {
+  if (action.expressions.empty() && !action.default_values) {
     action.expressions.reserve(rows.source.size());
     for (const auto& column : rows.source) {
       action.expressions.push_back(column.expression->Copy());
@@ -182,12 +181,7 @@ void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
       expression->GetExpressionType() == ExpressionType::VALUE_DEFAULT;
     if (target.IsGenerated(column)) {
       if (!is_default && !rows.inserts_checked) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_GENERATED_ALWAYS),
-                        ERR_MSG(is_star ? "Cannot insert into a generated "
-                                          "column \""
-                                        : "Cannot insert a non-DEFAULT value "
-                                          "into generated column \"",
-                                known.name, "\""));
+        target.RefuseInsert(column);
       }
       continue;
     }
@@ -287,8 +281,8 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
   auto scan = target_binder->BindTarget(
     *node.target, TableRefUse::DML_TARGET,
     deletes ? AclMode::Delete : AclMode::NoRights);
-  const auto target = target_binder->TargetOf(
-    scan, *node.target, "Can only merge into base tables!");
+  const auto target =
+    target_binder->TargetOf(scan, *node.target, "merge into");
   if (!sdb::connector::TriggersOf(target.relation).empty() &&
       !global_binder_state->trigger_expanded_tables.contains(
         std::get<sdb::catalog::LocalRelation>(target.relation)

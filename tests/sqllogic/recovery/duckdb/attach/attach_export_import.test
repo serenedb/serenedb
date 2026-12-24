@@ -15,24 +15,24 @@ statement ok
 USE db1;
 
 statement ok
-CREATE TABLE db1.integers(i INTEGER);
+CREATE TABLE db1.public.integers(i INTEGER);
 
 statement ok
-INSERT INTO db1.integers VALUES (1), (2), (3), (NULL);
+INSERT INTO db1.public.integers VALUES (1), (2), (3), (NULL);
 
 # FIXME: when we don't use 'USE' then we have to refer to 'integers' as 'db1.integers'
 # this breaks when re-imported, because the table will be created as just 'integers', not 'db1.integers'
 
 # Create a view that references the integers table
 statement ok
-CREATE VIEW db1.integers_view AS SELECT * FROM integers;
+CREATE VIEW db1.public.integers_view AS SELECT * FROM integers;
 
 statement ok
 BEGIN TRANSACTION;
 
 # Create a table that should not be exported
 statement ok
-CREATE TABLE other.dont_export_me (i integer);
+CREATE TABLE other.public.dont_export_me (i integer);
 
 # now export the db
 statement ok
@@ -42,7 +42,7 @@ statement ok
 rollback;
 
 statement ok
-drop table db1.integers CASCADE;
+drop table db1.public.integers CASCADE;
 
 statement error does not exist
 SELECT * FROM integers
@@ -71,4 +71,4 @@ SELECT * FROM integers_view order by i NULLS LAST;
 ----
 
 statement error Table with name dont_export_me does not exist!
-SELECT * FROM other.dont_export_me;
+SELECT * FROM other.public.dont_export_me;

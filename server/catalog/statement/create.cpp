@@ -70,30 +70,6 @@ void CheckOwner(const Change& change, const Header& header, bool given) {
   RequireMayOwn(header.owner, header);
 }
 
-void CheckView(const Lookup& names, const ViewDefinition& before,
-               const ViewDefinition& after) {
-  if (after.columns.size() < before.columns.size()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
-                    ERR_MSG("cannot drop columns from view"));
-  }
-  const Printer printer{names.View(), names.Scope().place};
-  for (const auto& [old, now] : std::views::zip(before.columns, after.columns)) {
-    if (old.name != now.name) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
-        ERR_MSG("cannot change name of view column \"", old.name, "\" to \"",
-                now.name, "\""));
-    }
-    if (old.type != now.type) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
-        ERR_MSG("cannot change data type of view column \"", old.name,
-                "\" from ", printer.Type(old.type), " to ",
-                printer.Type(now.type)));
-    }
-  }
-}
-
 bool SameTypes(const FunctionDefinition& a, const FunctionDefinition& b) {
   return a.returns_set == b.returns_set &&
          absl::c_equal(a.result, b.result,
@@ -117,7 +93,7 @@ void CheckFunction(Change& change, const Object& old,
   const auto& view = change.View();
   bool used = false;
   view.ForEachReference(old.header.oid, [&](const ReferenceKey& key) {
-    used = true;
+    used |= key.object != old.header.oid;
     if (key.kind == Kind::Index) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
@@ -230,21 +206,16 @@ Object Replacement(Change& change, const Object& old, Object created) {
       created.header =
         ReplaceTable(change, old, created.As<TableDefinition>());
       break;
-    case Kind::View:
-      CheckView(change.Names(), old.As<ViewDefinition>(),
-                created.As<ViewDefinition>());
-      created.header = old.header;
-      break;
     case Kind::Function:
       CheckFunction(change, old, created.As<FunctionDefinition>());
+      [[fallthrough]];
+    case Kind::View:
+    case Kind::Server:
       created.header = old.header;
       break;
     case Kind::Secret:
       created.header = old.header;
       return created;
-    case Kind::Server:
-      created.header = old.header;
-      break;
     default:
       created.header = InPlaceOf(change, old, std::move(created.header));
       return created;
@@ -297,7 +268,8 @@ const Object* Create(Change& change, NewObject created) {
     case duckdb::OnCreateConflict::REPLACE_ON_CONFLICT: {
       const auto* old = ReplacedBy(change, object);
       const auto kind = object.header.kind;
-      if ((kind == Kind::Table || kind == Kind::View) &&
+      if ((kind == Kind::Table || kind == Kind::View ||
+           kind == Kind::Function) &&
           (old ? old->definition : nullptr) != created.before) {
         ThrowConcurrentUpdate(object.header.name);
       }

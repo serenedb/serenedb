@@ -19,7 +19,7 @@ statement error could not find a function named "plus1"
 DROP MACRO plus1;
 
 statement error Sequence with name t1 does not exist!
-DROP SEQUENCE temp.t1;
+DROP SEQUENCE pg_temp.t1;
 
 statement error could not find a function named "test_macro2"
 DROP MACRO test.test_macro2;
@@ -38,10 +38,10 @@ statement error Schema with name default does not exist!
 DROP SCHEMA my_ducklake.default;
 
 statement ok
-create table my_ducklake.foo (i bigint);
+create table my_ducklake.public.foo (i bigint);
 
 statement ok
-create index "default" on my_ducklake.foo (i);
+create index "default" on my_ducklake.public.foo (i);
 
 statement ok
 drop index my_ducklake.default;

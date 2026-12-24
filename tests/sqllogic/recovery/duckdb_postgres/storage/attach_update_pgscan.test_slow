@@ -15,17 +15,17 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
 
 statement ok
-CREATE OR REPLACE TABLE s1.test(i INTEGER);
+CREATE OR REPLACE TABLE s1.public.test(i INTEGER);
 
 statement ok
-INSERT INTO s1.test VALUES (1), (2), (3), (NULL);
+INSERT INTO s1.public.test VALUES (1), (2), (3), (NULL);
 
 # global update
 statement ok
-UPDATE s1.test SET i = i + 1;
+UPDATE s1.public.test SET i = i + 1;
 
 query rowsort
-SELECT * FROM s1.test
+SELECT * FROM s1.public.test
 ----
 i
 2
@@ -35,10 +35,10 @@ NULL
 
 # update with WHERE statement
 statement ok
-UPDATE s1.test SET i = i + 100 WHERE i = 3
+UPDATE s1.public.test SET i = i + 100 WHERE i = 3
 
 query
-SELECT * FROM s1.test ORDER BY 1
+SELECT * FROM s1.public.test ORDER BY 1
 ----
 i
 2
@@ -48,10 +48,10 @@ NULL
 
 # update with NULL value
 statement ok
-UPDATE s1.test SET i = NULL WHERE i = 2
+UPDATE s1.public.test SET i = NULL WHERE i = 2
 
 query
-SELECT * FROM s1.test ORDER BY 1
+SELECT * FROM s1.public.test ORDER BY 1
 ----
 i
 4

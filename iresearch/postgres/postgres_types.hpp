@@ -71,6 +71,7 @@ using FindPostgresType = absl::FunctionRef<const catalog::RemoteObject*(
 duckdb::LogicalType FromPostgres(const PostgresTypeRow& row, PostgresType& type,
                                  FindPostgresType find);
 duckdb::LogicalType ToPostgres(const duckdb::LogicalType& type);
+int32_t SridOf(const duckdb::LogicalType& type);
 std::string PostgresTypeName(const duckdb::LogicalType& type);
 std::string_view PostgresTypeName(std::string_view sql_name) noexcept;
 

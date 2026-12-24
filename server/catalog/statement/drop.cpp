@@ -86,7 +86,7 @@ bool GoesAlong(const Object& referring, const Dropped& subject) {
   const auto oid = subject.object->header.oid;
   switch (referring.header.kind) {
     case Kind::Index:
-      return referring.header.parent == oid;
+      return referring.header.parent == oid || subject.part != 0;
     case Kind::Trigger:
       return referring.header.parent == oid && subject.part == 0;
     case Kind::Sequence: {
@@ -106,6 +106,11 @@ bool GoesAlong(const Object& referring, const Dropped& subject) {
     default:
       return false;
   }
+}
+
+bool Refers(const Object& object, Oid to) {
+  return absl::c_any_of(
+    UsesOf(object), [&](const Use& use) { return use.referenced == to; });
 }
 
 class Closure {
@@ -175,11 +180,14 @@ class Closure {
   std::vector<Dependent> DependentsOf(const Dropped& subject) const {
     std::vector<Dependent> dependents;
     AppendOwn(dependents, subject);
-    const auto of =
-      subject.part ? subject.part : subject.object->header.oid;
+    const auto& header = subject.object->header;
+    const bool column_of_view =
+      subject.part != 0 && header.kind == Kind::View;
+    const auto of = subject.part ? subject.part : header.oid;
     _change.View().ForEachReference(of, [&](const ReferenceKey& key) {
       const auto* referring = _change.Find(key.object);
-      if (referring && key.object != subject.object->header.oid) {
+      if (referring && key.object != header.oid &&
+          (!column_of_view || Refers(*referring, header.oid))) {
         dependents.push_back(DependentOf(subject, *referring, key.part));
       }
     });
@@ -196,6 +204,9 @@ class Closure {
     if (GoesAlong(referring, subject) ||
         (!_places.empty() && _places.contains(view.PlaceOf(referring)))) {
       return {{&referring}, true};
+    }
+    if (referring.header.kind == Kind::View && part != 0) {
+      return {{&referring, part}, true};
     }
     const auto oid = subject.object->header.oid;
     if (const auto* table = referring.If<TableDefinition>();
@@ -367,7 +378,7 @@ Object Without(Object object, std::span<const Dropped> dropped) {
       return drop;
     });
     object.definition = std::move(table);
-  } else {
+  } else if (object.header.kind == Kind::Type) {
     auto type = std::make_shared<TypeDefinition>(object.As<TypeDefinition>());
     auto& domain = *type->domain;
     std::erase_if(domain.checks, [&](const DomainCheck& check) {
@@ -399,7 +410,12 @@ void Remove(Change& change, const Closure& closure) {
     }
   }
   for (const auto& [oid, dropped] : parts) {
-    change.Put(Without(*change.Find(oid), dropped));
+    const auto& before = *change.Find(oid);
+    auto after = Without(before, dropped);
+    if (after.definition != before.definition ||
+        after.header.parts.size() != before.header.parts.size()) {
+      change.Put(std::move(after));
+    }
   }
 }
 

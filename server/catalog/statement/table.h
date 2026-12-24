@@ -38,6 +38,8 @@ namespace sdb::catalog {
 const Column* ColumnNamed(const TableDefinition& table,
                           std::string_view name) noexcept;
 const Column& RequireColumn(const Object& table, std::string_view name);
+Oid RequireColumnOf(duckdb::ClientContext& context, const Object& relation,
+                    std::string_view name);
 const Constraint* ConstraintNamed(const TableDefinition& table,
                                   std::string_view name) noexcept;
 const Constraint& RequireConstraint(const Object& table, std::string_view name);

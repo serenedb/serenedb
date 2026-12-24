@@ -1881,7 +1881,7 @@ class Converter:
     def repeat_attachments(self):
         outs, own, given, depth, first = [], {}, {}, 0, None
         conditions = [] if self.needs else ["skipif duckdb"]
-        tags = {"setup", "inserted", *(["sdb-only"] if self.needs else [])}
+        tags = {"setup", "inserted", "sdb-only" if self.needs else "twin"}
 
         def repeated(conn, known, line):
             missing = {key: sql for key, sql in own.items() if known.get(key) != sql}
@@ -2317,6 +2317,7 @@ class Converter:
         if named == o.sql:
             return [o]
         self.change(line, "a name in DuckDB's `temp` catalog is in serened's `pg_temp`")
+        o.tags.add("twin")
         duck = replace(o, conditions=[*o.conditions, "onlyif duckdb"], tags=set(o.tags), meta=dict(o.meta))
         return [duck, replace(o, sql=named, conditions=[*o.conditions, "skipif duckdb"], comments=[])]
 
@@ -4035,10 +4036,23 @@ def balanced(outs, indices):
     return kept
 
 
+def own_text(outs):
+    kept, comments = [], []
+    for o in outs:
+        if "twin" not in o.tags:
+            kept.append(o)
+        elif "onlyif duckdb" in o.conditions:
+            comments = o.comments
+        else:
+            kept.append(replace(o, conditions=[c for c in o.conditions if c != "skipif duckdb"],
+                                comments=comments + o.comments))
+            comments = []
+    return render(kept, names=False, duck_values=True)[0]
+
+
 def write_part(work, dest, rel, outs):
-    text, _ = render(outs, names=False, duck_values=True)
     path = work / "placed" / DEST[dest] / rel
-    write_text(path, text)
+    write_text(path, own_text(outs))
     return {"dest": dest, "path": str(path.relative_to(work / "placed"))}
 
 
@@ -4606,7 +4620,7 @@ def part_text(args, work, rel, side, dest, outs, indices, summary):
         text, emitted = reference_text(outs, "duck")
         duck_map = by_record(run_text(args, work, "duck", base / "duck-all", rel, text), emitted)
     values = sdb_values([outs[i] for i in indices], {indices.index(k): v for k, v in duck_map.items() if k in indices})
-    return render(described(outs, indices, values), names=False, duck_values=True)[0]
+    return own_text(described(outs, indices, values))
 
 
 def merge_file(ours, base_text, theirs_text, scratch):

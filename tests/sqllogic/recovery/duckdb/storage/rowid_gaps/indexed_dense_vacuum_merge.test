@@ -5,19 +5,10 @@ statement ok
 SET compaction_interval = 0;
 
 statement ok
-CREATE TABLE rowid_gap_dense_vacuum.t(i INTEGER);
+CREATE TABLE rowid_gap_dense_vacuum.public.t(i INTEGER);
 
 statement ok
-INSERT INTO rowid_gap_dense_vacuum.t SELECT i FROM range(1000) tbl(i);
-
-statement ok
-VACUUM (FLUSH_TABLE) rowid_gap_dense_vacuum.t;
-
-statement ok
-CHECKPOINT rowid_gap_dense_vacuum;
-
-statement ok
-INSERT INTO rowid_gap_dense_vacuum.t SELECT i FROM range(1000, 2000) tbl(i);
+INSERT INTO rowid_gap_dense_vacuum.public.t SELECT i FROM range(1000) tbl(i);
 
 statement ok
 VACUUM (FLUSH_TABLE) rowid_gap_dense_vacuum.t;
@@ -26,7 +17,7 @@ statement ok
 CHECKPOINT rowid_gap_dense_vacuum;
 
 statement ok
-INSERT INTO rowid_gap_dense_vacuum.t SELECT i FROM range(2000, 3000) tbl(i);
+INSERT INTO rowid_gap_dense_vacuum.public.t SELECT i FROM range(1000, 2000) tbl(i);
 
 statement ok
 VACUUM (FLUSH_TABLE) rowid_gap_dense_vacuum.t;
@@ -35,7 +26,16 @@ statement ok
 CHECKPOINT rowid_gap_dense_vacuum;
 
 statement ok
-CREATE INDEX t_i_idx ON rowid_gap_dense_vacuum.t(i);
+INSERT INTO rowid_gap_dense_vacuum.public.t SELECT i FROM range(2000, 3000) tbl(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) rowid_gap_dense_vacuum.t;
+
+statement ok
+CHECKPOINT rowid_gap_dense_vacuum;
+
+statement ok
+CREATE INDEX t_i_idx ON rowid_gap_dense_vacuum.public.t(i);
 
 query
 SELECT count(DISTINCT rowid >> 32) AS segments FROM rowid_gap_dense_vacuum.t;
@@ -54,7 +54,7 @@ rows_total	ids	first_id	last_id
 3000	3000	0	2999
 
 query
-SELECT i, rowid FROM rowid_gap_dense_vacuum.t WHERE i IN (0, 999, 1000, 1999, 2000, 2999) ORDER BY i;
+SELECT i, rowid FROM rowid_gap_dense_vacuum.public.t WHERE i IN (0, 999, 1000, 1999, 2000, 2999) ORDER BY i;
 ----
 i	rowid
 0	0

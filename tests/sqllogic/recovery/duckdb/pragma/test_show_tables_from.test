@@ -22,7 +22,7 @@ statement ok
 CREATE DATABASE db1;
 
 statement ok
-CREATE TABLE db1.db1_table1(m INTEGER)
+CREATE TABLE db1.public.db1_table1(m INTEGER)
 
 statement ok
 CREATE SCHEMA db1.db1_schema

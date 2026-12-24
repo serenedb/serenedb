@@ -41,8 +41,6 @@ int DuckExceptionToErrcode(duckdb::ExceptionType type) {
     case duckdb::ExceptionType::PARSER:
     case duckdb::ExceptionType::EXPRESSION:
       return ERRCODE_SYNTAX_ERROR;
-    case duckdb::ExceptionType::CATALOG:
-      return ERRCODE_UNDEFINED_OBJECT;
     case duckdb::ExceptionType::BINDER:
       return ERRCODE_UNDEFINED_COLUMN;
     case duckdb::ExceptionType::CONVERSION:

@@ -35,7 +35,11 @@ enum class ShowType : uint8_t {
   DESCRIBE,
   SHOW,
   SHOW_FROM,
-  SHOW_SPECIAL,
+  SHOW_DATABASES,
+  SHOW_SCHEMAS,
+  SHOW_TABLES,
+  SHOW_VARIABLES,
+  SHOW_ALL_TABLES,
 };
 
 class ShowRef final : public TableRef {

@@ -341,19 +341,19 @@ CREATE INDEX view_idx ON view_idx_view USING inverted(b);
 statement error
 INSERT INTO view_idx_view VALUES (1, 'hello');
 ----
-db error: ERROR: view_idx_view is not an table
+db error: ERROR: cannot insert into view "view_idx_view"
 
 
 statement error
 UPDATE view_idx_view SET b = 'world' WHERE a = 1;
 ----
-db error: ERROR: Can only update base table
+db error: ERROR: cannot update view "view_idx_view"
 
 
 statement error
 DELETE FROM view_idx_view WHERE a = 1;
 ----
-db error: ERROR: Can only delete from base table
+db error: ERROR: cannot delete from view "view_idx_view"
 
 
 # The index itself has no DML surface either: only REFRESH's internal
@@ -361,13 +361,14 @@ db error: ERROR: Can only delete from base table
 statement error
 DELETE FROM view_idx WHERE b = 'hello';
 ----
-db error: ERROR: Can only delete from base table
+db error: ERROR: cannot open relation "view_idx"
+DETAIL: This operation is not supported for indexes.
 
 
 statement error
 COPY view_idx_view FROM '${__TEST_DIR__}/nonexistent.parquet' (FORMAT PARQUET);
 ----
-db error: ERROR: view_idx_view is not an table
+db error: ERROR: cannot insert into view "view_idx_view"
 
 
 statement ok

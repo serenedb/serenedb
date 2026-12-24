@@ -43,51 +43,49 @@ namespace {
 using Expressions = std::vector<std::unique_ptr<ParsedExpression>>;
 
 template<typename... Arguments>
-std::unique_ptr<ParsedExpression> Call(std::string_view name,
-                                       sdb::catalog::Kind kind,
-                                       Arguments&&... arguments) {
+std::unique_ptr<ParsedExpression> MakeCall(std::string_view name,
+                                           sdb::catalog::Kind kind,
+                                           Arguments&&... arguments) {
   Expressions list;
   list.reserve(sizeof...(arguments));
   (list.push_back(std::forward<Arguments>(arguments)), ...);
   return FunctionExpression::Builtin(Identifier{name}, std::move(list), kind);
 }
 
-std::unique_ptr<ParsedExpression> Cast(const LogicalType& type,
-                                       std::unique_ptr<ParsedExpression> value) {
+std::unique_ptr<ParsedExpression> Cast(
+  const LogicalType& type, std::unique_ptr<ParsedExpression> value) {
   return std::make_unique<CastExpression>(type, std::move(value));
 }
 
 std::unique_ptr<ParsedExpression> Aggregate(std::string_view name,
                                             const Identifier& column) {
-  return Call(name, sdb::catalog::Kind::Aggregate,
-              std::make_unique<ColumnRefExpression>(column));
+  return MakeCall(name, sdb::catalog::Kind::Aggregate,
+                  std::make_unique<ColumnRefExpression>(column));
 }
 
 std::unique_ptr<ParsedExpression> Quantile(const Identifier& column,
                                            float fraction) {
-  return Cast(
-    LogicalType::VARCHAR,
-    Call("approx_quantile", sdb::catalog::Kind::Aggregate,
-         std::make_unique<ColumnRefExpression>(column),
-         ConstantExpression::FromValue(Value::FLOAT(fraction))));
+  return Cast(LogicalType::VARCHAR,
+              MakeCall("approx_quantile", sdb::catalog::Kind::Aggregate,
+                       std::make_unique<ColumnRefExpression>(column),
+                       ConstantExpression::FromValue(Value::FLOAT(fraction))));
 }
 
 std::unique_ptr<ParsedExpression> Rows() {
-  return Call("count_star", sdb::catalog::Kind::Aggregate);
+  return MakeCall("count_star", sdb::catalog::Kind::Aggregate);
 }
 
 std::unique_ptr<ParsedExpression> NullPercentage(const Identifier& column) {
   using sdb::catalog::Kind;
-  auto filled =
-    Call("/", Kind::ScalarFunction,
-         Cast(LogicalType::DOUBLE, Aggregate("count", column)),
-         Cast(LogicalType::DOUBLE, Rows()));
+  auto filled = MakeCall("/", Kind::ScalarFunction,
+                         Cast(LogicalType::DOUBLE, Aggregate("count", column)),
+                         Cast(LogicalType::DOUBLE, Rows()));
   auto percentage =
-    Call("*", Kind::ScalarFunction,
-         Call("-", Kind::ScalarFunction,
-              ConstantExpression::FromValue(Value::DOUBLE(1)),
-              std::move(filled)),
-         ConstantExpression::FromValue(Value::DOUBLE(100)));
+    MakeCall("*", Kind::ScalarFunction,
+             MakeCall("-", Kind::ScalarFunction,
+                      ConstantExpression::FromValue(Value::DOUBLE(1)),
+                      std::move(filled)),
+             ConstantExpression::FromValue(Value::DOUBLE(100)));
 
   auto result = std::make_unique<CaseExpression>();
   result->CaseChecksMutable().push_back({
@@ -103,9 +101,8 @@ std::unique_ptr<ParsedExpression> NullPercentage(const Identifier& column) {
 }  // namespace
 
 BoundStatement Binder::BindSummarize(ShowRef& ref) {
-  auto source = std::make_unique<SelectStatement>();
-  source->node = std::move(ref.query);
-  SubqueryRef table{std::move(source), "summarize_tbl"};
+  SubqueryRef table{std::make_unique<SelectStatement>(std::move(ref.query)),
+                    "summarize_tbl"};
   auto binder = CreateBinder(context, this);
   auto plan = binder->Bind(static_cast<TableRef&>(table));
   const auto& binding = *binder->bind_context.GetBindingsList().front();
@@ -115,9 +112,9 @@ BoundStatement Binder::BindSummarize(ShowRef& ref) {
     Expressions values;
   };
   Output outputs[]{
-    {"column_name"}, {"column_type"}, {"min"}, {"max"},
-    {"approx_unique"}, {"avg"}, {"std"}, {"q25"},
-    {"q50"}, {"q75"}, {"count"}, {"null_percentage"},
+    {"column_name"},   {"column_type"}, {"min"},   {"max"},
+    {"approx_unique"}, {"avg"},         {"std"},   {"q25"},
+    {"q50"},           {"q75"},         {"count"}, {"null_percentage"},
   };
   for (idx_t i = 0; i < binding.GetColumnCount(); ++i) {
     const auto& column = binding.GetColumnNames()[i];
@@ -154,8 +151,8 @@ BoundStatement Binder::BindSummarize(ShowRef& ref) {
   select->select_list.reserve(std::size(outputs));
   for (auto& [name, values] : outputs) {
     auto unnest =
-      Call("unnest", sdb::catalog::Kind::None,
-           FunctionExpression::Builtin("list_value", std::move(values)));
+      MakeCall("unnest", sdb::catalog::Kind::None,
+               FunctionExpression::Builtin("list_value", std::move(values)));
     unnest->SetAlias(Identifier{name});
     select->select_list.push_back(std::move(unnest));
   }
@@ -163,9 +160,7 @@ BoundStatement Binder::BindSummarize(ShowRef& ref) {
   select->from_table =
     std::make_unique<BoundRefWrapper>(std::move(plan), std::move(binder));
 
-  auto statement = std::make_unique<SelectStatement>();
-  statement->node = std::move(select);
-  SubqueryRef summary{std::move(statement)};
+  SubqueryRef summary{std::make_unique<SelectStatement>(std::move(select))};
   return Bind(summary);
 }
 

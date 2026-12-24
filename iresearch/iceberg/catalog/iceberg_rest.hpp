@@ -33,6 +33,7 @@
 #include <iresearch/iceberg/rest_catalog/objects/load_table_result.hpp>
 #include <iresearch/iceberg/rest_catalog/objects/load_view_result.hpp>
 #include <iresearch/iceberg/rest_catalog/objects/struct_field.hpp>
+#include <iresearch/iceberg/rest_catalog/objects/type.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/blocking_once.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>

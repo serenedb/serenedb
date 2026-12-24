@@ -20,16 +20,11 @@
 
 #include "iresearch/postgres/postgres_source.hpp"
 
-#include <absl/algorithm/container.h>
-#include <absl/container/btree_map.h>
-#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
-#include <absl/strings/str_cat.h>
 
 #include <cstdlib>
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <iresearch/database_connector/sql_writer.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/main/builtins.hpp>
 #include <iresearch/main/setting_info.hpp>
@@ -136,28 +131,6 @@ std::span<const catalog::SourceOption> PostgresOptions() {
   return kOptions;
 }
 
-[[noreturn]] void ThrowInvalid(std::string_view option, std::string_view value,
-                               std::string_view valid) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG("invalid value for option \"", option, "\": \"", value, "\""),
-    ERR_HINT("Valid values are ", valid, "."));
-}
-
-PostgresIsolation IsolationOf(std::string_view value) {
-  if (absl::EqualsIgnoreCase(value, "read committed")) {
-    return PostgresIsolation::ReadCommitted;
-  }
-  if (absl::EqualsIgnoreCase(value, "repeatable read")) {
-    return PostgresIsolation::RepeatableRead;
-  }
-  if (absl::EqualsIgnoreCase(value, "serializable")) {
-    return PostgresIsolation::Serializable;
-  }
-  ThrowInvalid(kIsolation, value,
-               "\"read committed\", \"repeatable read\", \"serializable\"");
-}
-
 std::optional<bool> TextProtocolOf(const duckdb::Value& value) {
   const std::string_view text = duckdb::StringValue::Get(value);
   if (absl::EqualsIgnoreCase(text, "auto")) {
@@ -165,7 +138,8 @@ std::optional<bool> TextProtocolOf(const duckdb::Value& value) {
   }
   const auto flag = value.DefaultTryCastAs(duckdb::LogicalType::BOOLEAN);
   if (!flag) {
-    ThrowInvalid(kTextProtocol, text, "\"true\", \"false\", \"auto\"");
+    catalog::ThrowInvalidOption(kTextProtocol, text,
+                                "Available values: auto, true, false.");
   }
   return duckdb::BooleanValue::Get(*flag);
 }
@@ -203,7 +177,7 @@ std::optional<catalog::RemotePath> DefaultSchema(
 catalog::Options ParseAttached(std::string_view attached) {
   catalog::Options options;
   for (auto& [name, value] : irs::pg::ConnInfoValues(attached)) {
-    options.insert_or_assign(std::move(name), duckdb::Value{std::move(value)});
+    options.insert_or_assign(name, duckdb::Value{std::move(value)});
   }
   return options;
 }
@@ -217,12 +191,10 @@ std::shared_ptr<catalog::Source> MakeSource(const catalog::Options& options,
 
 PostgresSettings::PostgresSettings(const catalog::Options& options,
                                    bool restricted) {
-  absl::btree_map<std::string, std::string, std::less<>> connection;
+  std::vector<irs::pg::ConnInfoValue> connection;
   if (const auto uri = options.find(kUri); uri != options.end()) {
-    for (auto& [name, value] :
-         irs::pg::ConnInfoValues(uri->second.ToString())) {
-      connection.insert_or_assign(std::move(name), std::move(value));
-    }
+    connection =
+      irs::pg::ConnInfoValues(duckdb::StringValue::Get(uri->second));
   }
   for (const auto& option : PostgresOptions()) {
     const auto it = options.find(option.name);
@@ -235,7 +207,8 @@ PostgresSettings::PostgresSettings(const catalog::Options& options,
     } else if (option.name == kSchema) {
       schemas = SchemasOf(value);
     } else if (option.name == kIsolation) {
-      isolation = IsolationOf(value.ToString());
+      isolation = catalog::ChoiceOf<PostgresIsolation>(
+        kIsolation, duckdb::StringValue::Get(value));
     } else if (option.name == kTextProtocol) {
       text_protocol = TextProtocolOf(value);
     } else if (option.name == kBinaryCopy) {
@@ -251,16 +224,10 @@ PostgresSettings::PostgresSettings(const catalog::Options& options,
     } else if (option.name == kMaxLifetime) {
       limits.max_lifetime = DurationOf(value);
     } else if (option.name != kUri) {
-      connection.insert_or_assign(std::string{option.name}, value.ToString());
+      connection.emplace_back(option.name, duckdb::StringValue::Get(value));
     }
   }
-  std::string text;
-  for (const auto& [name, value] : connection) {
-    absl::StrAppend(&text, name, "=");
-    AppendQuoted(text, value, '\'', Escape::Backslash);
-    absl::StrAppend(&text, " ");
-  }
-  info = irs::pg::ParseConnInfo(text, !restricted);
+  info = irs::pg::ParseConnInfo(connection, !restricted);
   if (token.empty() && !restricted) {
     if (const char* environment = std::getenv("PGOAUTHTOKEN")) {
       token = environment;

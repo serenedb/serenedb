@@ -32,6 +32,7 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/pg/binary_copy_decoder.hpp>
 #include <iresearch/pg/copy_batch_builder.hpp>
@@ -77,17 +78,25 @@ void TrimPadding(duckdb::Vector& vector, const PostgresType& type,
         const auto text = strings[i].AsView();
         const auto size = text.find_last_not_of(' ') + 1;
         if (size != text.size()) {
-          strings[i] = duckdb::string_t{strings[i].GetData(),
-                                        static_cast<uint32_t>(size)};
+          strings[i] = duckdb::string_t{text.substr(0, size)};
         }
       }
       return;
     }
-    case duckdb::LogicalTypeId::LIST:
-      TrimPadding(duckdb::ListVector::GetChildMutable(vector),
-                  type.children.front(), 0,
-                  duckdb::ListVector::GetListSize(vector));
+    case duckdb::LogicalTypeId::LIST: {
+      const auto& validity = duckdb::FlatVector::Validity(vector);
+      while (begin != end && !validity.RowIsValid(begin)) {
+        ++begin;
+      }
+      if (begin != end) {
+        const auto* lists =
+          duckdb::FlatVector::GetData<duckdb::list_entry_t>(vector);
+        TrimPadding(duckdb::ListVector::GetChildMutable(vector),
+                    type.children.front(), lists[begin].offset,
+                    duckdb::ListVector::GetListSize(vector));
+      }
       return;
+    }
     case duckdb::LogicalTypeId::STRUCT: {
       auto& fields = duckdb::StructVector::GetEntries(vector);
       for (size_t i = 0; i != fields.size(); ++i) {
@@ -158,12 +167,6 @@ std::vector<duckdb::column_t> Positions(size_t count) {
   return positions;
 }
 
-bool ReadsNanAsNull(duckdb::ClientContext& context) {
-  duckdb::Value value;
-  return context.TryGetCurrentSetting("pg_numeric_nan_as_null", value) &&
-         !value.IsNull() && duckdb::BooleanValue::Get(value);
-}
-
 class CopyCursor final : public SqlCursor {
  public:
   CopyCursor(PostgresConnection& connection, const SqlRead& read)
@@ -171,7 +174,8 @@ class CopyCursor final : public SqlCursor {
       _columns{ColumnsOf(read)},
       _decoder{read.context, _columns.types, Positions(_columns.types.size())},
       _chunks{kPooledChunks} {
-    _decoder.Context().numeric_nan_as_null = ReadsNanAsNull(read.context);
+    _decoder.Context().numeric_nan_as_null =
+      duckdb::Settings::Get<duckdb::PgNumericNanAsNullSetting>(read.context);
     const auto& wire = connection.Wire();
     if (wire.Parameter("client_encoding") == "UTF8" &&
         wire.Parameter("server_encoding") != "SQL_ASCII") {
@@ -395,7 +399,8 @@ class ResultDecoder {
         irs::pg::GetDeserialization<irs::pg::ColumnSink>(type, format));
     }
     irs::pg::FillDeserializeContext(context, _context);
-    _context.numeric_nan_as_null = ReadsNanAsNull(context);
+    _context.numeric_nan_as_null =
+      duckdb::Settings::Get<duckdb::PgNumericNanAsNullSetting>(context);
   }
 
   template<typename RowOf>

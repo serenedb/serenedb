@@ -207,6 +207,7 @@ public:
 
 	static bool PushCollation(ClientContext &context, std::unique_ptr<Expression> &source, const LogicalType &sql_type,
 	                          CollationType type = CollationType::ALL_COLLATIONS);
+	static bool HasOwnOrder(const LogicalType &type);
 	static CollationType ComparisonCollationType(ExpressionType comparison_type);
 	static void TestCollation(ClientContext &context, std::string_view collation);
 

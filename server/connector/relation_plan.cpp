@@ -92,12 +92,6 @@ std::vector<const catalog::Column*> RowOf(
          std::ranges::to<std::vector>();
 }
 
-uint32_t PositionOf(const catalog::TableDefinition& table, catalog::Oid oid) {
-  const auto* column = ColumnOf(table, oid);
-  SDB_ASSERT(column);
-  return static_cast<uint32_t>(column - table.columns.data());
-}
-
 std::vector<RelationColumn> TableColumns(
   std::span<const catalog::Column> columns,
   std::span<const catalog::Constraint> constraints) {
@@ -431,6 +425,12 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
 }
 
 }  // namespace
+
+uint32_t PositionOf(const catalog::TableDefinition& table, catalog::Oid oid) {
+  const auto* column = ColumnOf(table, oid);
+  SDB_ASSERT(column);
+  return static_cast<uint32_t>(column - table.columns.data());
+}
 
 std::string_view NameOf(const catalog::Relation& relation) noexcept {
   return std::visit(

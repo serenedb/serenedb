@@ -12,6 +12,8 @@
 
 #include <absl/strings/str_join.h>
 
+#include "connector/row_checks.h"
+
 namespace duckdb {
 
 namespace {
@@ -117,8 +119,7 @@ void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, Icebe
 		//! The map's own container counts distinguish empty maps from null maps.
 		const bool is_map_leaf = stats.column_size_bytes && HasMapParent(column_names, ic_schema);
 		if (!is_map_leaf && column_info.required && stats.null_count && *stats.null_count > 0) {
-			auto normalized_col_name = absl::StrJoin(column_names, ".");
-			throw ConstraintException("NOT NULL constraint failed: %s.%s", table_name, normalized_col_name);
+			sdb::connector::ThrowNullValue(table_name, absl::StrJoin(column_names, "."));
 		}
 
 		auto metrics = GetColumnMetricsConfig(table_metadata, default_metrics, absl::StrJoin(column_names, "."));

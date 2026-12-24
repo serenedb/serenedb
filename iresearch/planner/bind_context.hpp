@@ -129,27 +129,26 @@ class BindContext {
   void AddContext(BindContext other);
   void RemoveContext(const std::vector<QualifiedName>& aliases);
 
-  optional_ptr<Binding> GetBinding(const QualifiedName& alias,
-                                   ErrorData& out_error);
-  optional_ptr<Binding> GetBinding(const QualifiedName& alias,
-                                   const Identifier& column_name,
-                                   ErrorData& out_error);
+  optional_ptr<Binding> GetBinding(const QualifiedNameView& table);
+  optional_ptr<Binding> GetBinding(const QualifiedNameView& table,
+                                   const Identifier& column);
   optional_ptr<Binding> GetBinding(TableIndex index);
+  ErrorData NotFound(const QualifiedNameView& table) const;
+  ErrorData NotFound(const QualifiedNameView& table,
+                     const Identifier& column) const;
 
   void BeginFromItem() { from_item_counter++; }
 
  private:
   optional_ptr<Binding> FindInScopes(
     absl::FunctionRef<optional_ptr<Binding>(BindContext&)> find);
-  ErrorData TableNotFound(const QualifiedName& alias) const;
-  [[noreturn]] void ThrowAmbiguous(const QualifiedName& alias) const;
+  [[noreturn]] void ThrowAmbiguous(const QualifiedNameView& table) const;
   [[noreturn]] void ThrowAmbiguous(
     const Identifier& column,
     const reference_set_t<UsingColumnSet>& sets) const;
 
   Binder& binder;
   std::vector<std::unique_ptr<Binding>> bindings_list;
-  std::vector<idx_t> binding_from_item;
   idx_t from_item_counter = 0;
   InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier>
     using_columns;

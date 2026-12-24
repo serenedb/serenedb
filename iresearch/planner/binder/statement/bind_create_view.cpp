@@ -20,9 +20,13 @@
 
 #include <algorithm>
 #include <memory>
+#include <ranges>
+#include <span>
 #include <string>
 #include <utility>
 
+#include "catalog/print.h"
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -33,6 +37,7 @@ using sdb::catalog::Change;
 using sdb::catalog::Kind;
 using sdb::catalog::NewObject;
 using sdb::catalog::Object;
+using sdb::catalog::ViewColumn;
 using sdb::catalog::ViewDefinition;
 
 namespace {
@@ -60,12 +65,51 @@ void RequireReadOnly(const QueryNode& query) {
   }
 }
 
+std::span<const ViewColumn> ColumnsBefore(ClientContext& context,
+                                          const Object& view) {
+  try {
+    return Binder::ColumnsOfView(context, view);
+  } catch (const std::exception& error) {
+    if (ErrorData{error}.Type() == ExceptionType::INTERRUPT) {
+      throw;
+    }
+    return view.As<ViewDefinition>().columns;
+  }
+}
+
+void RequireOldColumns(Binder& binder, std::span<const ViewColumn> before,
+                       std::span<const ViewColumn> after) {
+  if (after.size() < before.size()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+                    ERR_MSG("cannot drop columns from view"));
+  }
+  const sdb::catalog::Printer printer{binder.View(),
+                                      binder.GetLookup().Scope().place};
+  for (const auto& [old, now] : std::views::zip(before, after)) {
+    if (old.name != now.name) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+        ERR_MSG("cannot change name of view column \"", old.name, "\" to \"",
+                now.name, "\""));
+    }
+    if (old.type != now.type) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+        ERR_MSG("cannot change data type of view column \"", old.name,
+                "\" from ", printer.Type(old.type), " to ",
+                printer.Type(now.type)));
+    }
+  }
+}
+
 NewObject MakeView(Binder& binder, const CreateViewInfo& info,
                    NewPlace& place) {
   Change change{binder.context, binder.GetRunScope().get()};
   MakeTemporarySchema(change, place.in.schema);
   const auto new_oid = [&] { return change.NewOid(place.in.temporary); };
   auto definition = std::make_shared<ViewDefinition>();
+  definition->security_invoker = info.security_invoker;
+  definition->secure = info.secure;
   Object view{
     .header = NewHeader(change, Kind::View, new_oid(), place.in.schema,
                         std::string{info.name.name}),
@@ -91,21 +135,24 @@ NewObject MakeView(Binder& binder, const CreateViewInfo& info,
   CheckColumnNames(stored.names);
   definition->query = std::move(stored.tree);
   definition->names = IdentifiersToStrings(info.columns);
+  const auto columns_before = old ? ColumnsBefore(binder.context, *old)
+                                  : std::span<const ViewColumn>{};
   definition->columns.reserve(stored.names.size());
   for (size_t i = 0; i != stored.names.size(); ++i) {
+    const auto known =
+      i < columns_before.size() ? columns_before[i].oid : sdb::catalog::Oid{0};
     definition->columns.push_back({
-      .oid = before && i < before->columns.size() ? before->columns[i].oid
-                                                  : new_oid(),
+      .oid = known != 0 ? known : new_oid(),
+      .source = stored.sources[i],
       .name = std::string{stored.names[i]},
       .type = std::move(stored.types[i]),
     });
   }
+  RequireOldColumns(binder, columns_before, definition->columns);
   definition->rule = new_oid();
   definition->row_type = before ? before->row_type : new_oid();
   definition->array_type = before ? before->array_type : new_oid();
   definition->has_star = stored.has_star;
-  definition->security_invoker = info.security_invoker;
-  definition->secure = info.secure;
   return {
     .object = std::move(view),
     .before = old ? old->definition : nullptr,

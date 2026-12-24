@@ -18,31 +18,31 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS simple (TYPE POSTGRES)
 
 statement ok
-DROP TABLE IF EXISTS simple.test
+DROP TABLE IF EXISTS simple.public.test
 
 statement ok
-CREATE TABLE simple.test(i INTEGER);
+CREATE TABLE simple.public.test(i INTEGER);
 
 statement count 1
-INSERT INTO simple.test VALUES (42);
+INSERT INTO simple.public.test VALUES (42);
 
 query
-SELECT * FROM simple.test
+SELECT * FROM simple.public.test
 ----
 42
 
 # insert into a non-existent table
 statement error test
-INSERT INTO simple.tst VALUES (84)
+INSERT INTO simple.public.tst VALUES (84)
 
 statement error test
-INSERT INTO simple.tst VALUES (84)
+INSERT INTO simple.public.tst VALUES (84)
 
 # create table as
 statement ok
-CREATE OR REPLACE TABLE simple.test2 AS SELECT 84
+CREATE OR REPLACE TABLE simple.public.test2 AS SELECT 84
 
 query
-SELECT * FROM simple.test2
+SELECT * FROM simple.public.test2
 ----
 84

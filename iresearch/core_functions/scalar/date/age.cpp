@@ -16,8 +16,8 @@ static void AgeFunctionStandard(DataChunk &input, ExpressionState &state, Vector
 	//	Theoretically, this should be TZ-sensitive, but since we have to be able to handle
 	//	plain TZ when ICU is not loaded, we implement this in UTC (like everything else)
 	//	To get the PG behaviour, we overload these functions in ICU for TSTZ arguments.
-	auto current_date =
-	    Timestamp::FromDatetime(Timestamp::GetDate(state.GetContext().Transaction().Start()), dtime_t(0));
+	const timestamp_t now {state.GetContext().Transaction().Start()};
+	auto current_date = Timestamp::FromDatetime(Timestamp::GetDate(now), dtime_t(0));
 
 	UnaryExecutor::Execute<timestamp_t, interval_t>(input.data[0], result,
 	                                                [&](timestamp_t input) -> std::optional<interval_t> {

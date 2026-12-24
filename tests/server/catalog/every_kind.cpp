@@ -207,7 +207,12 @@ ViewDefinition View(const Object& table) {
       {{.name = "id", .column = kId, .type = duckdb::LogicalType::BIGINT}}));
   view.names = {"id", "twice"};
   view.columns = {
-    {.oid = Stored(110), .name = "id", .type = duckdb::LogicalType::BIGINT},
+    {
+      .oid = Stored(110),
+      .source = kId,
+      .name = "id",
+      .type = duckdb::LogicalType::BIGINT,
+    },
     {.oid = Stored(111), .name = "twice", .type = duckdb::LogicalType::BIGINT},
   };
   view.rule = Stored(112);

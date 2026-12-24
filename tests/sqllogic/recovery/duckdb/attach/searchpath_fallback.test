@@ -109,7 +109,7 @@ statement ok
 CREATE SCHEMA c2.s1;
 
 statement ok
-CREATE TYPE c2.my_enum AS ENUM ('y');
+CREATE TYPE c2.public.my_enum AS ENUM ('y');
 
 statement ok
 CREATE TABLE c2.s1.t(a VARCHAR);

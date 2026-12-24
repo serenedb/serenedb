@@ -1,6 +1,7 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression_util.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 
@@ -8,6 +9,13 @@ namespace duckdb {
 
 SelectNode::SelectNode()
     : QueryNode(QueryNodeType::SELECT_NODE), aggregate_handling(AggregateHandling::STANDARD_HANDLING) {
+}
+
+std::unique_ptr<SelectNode> SelectNode::AllOf(std::unique_ptr<TableRef> from) {
+  auto rows = std::make_unique<SelectNode>();
+  rows->select_list.push_back(std::make_unique<StarExpression>());
+  rows->from_table = std::move(from);
+  return rows;
 }
 
 std::string SelectNode::ToString() const {

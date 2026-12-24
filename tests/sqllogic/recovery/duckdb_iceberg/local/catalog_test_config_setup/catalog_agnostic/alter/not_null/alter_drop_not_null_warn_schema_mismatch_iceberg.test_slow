@@ -52,7 +52,7 @@ connection con2
 statement error
 INSERT INTO my_datalake.default_${__DATABASE__}.my_table VALUES (NULL);
 ----
-<slt:ignore>NOT NULL constraint failed: my_table.a<slt:ignore>
+db error: ERROR: null value in column "a" of relation "my_table" violates not-null constraint
 
 
 query

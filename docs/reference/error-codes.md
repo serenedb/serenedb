@@ -18,6 +18,9 @@ postgres=# \set VERBOSITY verbose
 postgres=# INSERT INTO accounts VALUES (1, 'alice');
 ERROR:  23505: duplicate key value violates unique constraint "accounts_pkey"
 DETAIL:  Key (id)=(1) already exists.
+SCHEMA NAME:  public
+TABLE NAME:  accounts
+CONSTRAINT NAME:  accounts_pkey
 ```
 
 `\errverbose` shows the last error again with its code, and `\set VERBOSITY sqlstate` shows the code alone. After each statement, the `psql` variable `SQLSTATE` holds its code, `00000` after a success, and `LAST_ERROR_SQLSTATE` the code of the last error, as `\echo :LAST_ERROR_SQLSTATE` prints.
@@ -26,7 +29,7 @@ DETAIL:  Key (id)=(1) already exists.
 
 Drivers report the code with the error they raise, such as psycopg in `sqlstate`, JDBC in `getSQLState()` and node-postgres in `code`.
 
-The error of a `NOT NULL` column or a `CHECK` constraint also carries the names of the schema, the table and the column or constraint. `\errverbose` shows them, and drivers have them beside the code, such as psycopg in `diag.table_name`, `diag.column_name` and `diag.constraint_name`.
+The error of a `NOT NULL` column or of a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN KEY` constraint also carries the names of the schema, the table and the column or constraint. The table is the one that has the constraint, also when a foreign key refuses to delete a row of the table it refers to; a table the role [cannot see](../operate/security/privileges.md#what-other-roles-can-see) is not named. `\errverbose` shows them, and drivers have them beside the code, such as psycopg in `diag.table_name`, `diag.column_name` and `diag.constraint_name`.
 
 `pg_input_error_info` returns the message and the code that a text would fail with when cast to a type, without raising the error. A text that casts gives `NULL`:
 
@@ -133,7 +136,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | Code | Name | Raised when |
 | --- | --- | --- |
 | `25001` | `active_sql_transaction` | A statement that cannot run in a transaction block runs in one: `DROP DATABASE cannot run inside a transaction block`. As a warning, `BEGIN` inside a transaction: `there is already a transaction in progress` |
-| `25006` | `read_only_sql_transaction` | A read-only transaction writes: `Cannot write to database "shop" - transaction is launched in read-only mode` |
+| `25006` | `read_only_sql_transaction` | A read-only transaction writes: `cannot execute INSERT in a read-only transaction` |
 | `25P01` | `no_active_sql_transaction` | `COMMIT` or `ROLLBACK` runs outside a transaction, as a warning: `there is no transaction in progress` |
 | `25P02` | `in_failed_sql_transaction` | A statement follows an error in the same transaction: `current transaction is aborted, commands ignored until end of transaction block` |
 
@@ -184,7 +187,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 
 | Code | Name | Raised when |
 | --- | --- | --- |
-| `3F000` | `invalid_schema_name` | A statement names a schema that does not exist: `Schema with name s does not exist!` |
+| `3F000` | `invalid_schema_name` | A statement names a schema that does not exist: `schema "s" does not exist` |
 
 ### Class 40: Transaction rollback
 
@@ -204,14 +207,14 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `42703` | `undefined_column` | A column does not exist: `Referenced column "x" not found in FROM clause!` |
 | `42704` | `undefined_object` | An object such as a role, a setting or a type does not exist: `role "r" does not exist`. Also an AI provider that answers with HTTP 404 |
 | `42710` | `duplicate_object` | An object such as a role or a secret exists already: `role "r" already exists` |
-| `42723` | `duplicate_function` | A function moves into a schema that has one of the same name: `function f(UNKNOWN) already exists in schema "s"` |
+| `42723` | `duplicate_function` | A function moves into a schema that has one of the same name: `function f(integer) already exists in schema "s"` |
 | `42725` | `ambiguous_function` | A function name matches several functions where it must name one, as in a `regproc` cast: `more than one function named "abs"` |
 | `42803` | `grouping_error` | A column is neither grouped nor aggregated: `column "a" must appear in the GROUP BY clause or must be part of an aggregate function.` |
 | `42804` | `datatype_mismatch` | A value has a type its place does not take: `Column 'm' has unsupported type MAP(VARCHAR, INTEGER) and can not be indexed` |
 | `42809` | `wrong_object_type` | A statement for one kind of object names another kind: `"t" is not a view` |
-| `42883` | `undefined_function` | A function does not exist: `Scalar Function with name f does not exist!` |
+| `42883` | `undefined_function` | A function does not exist: `function "f" does not exist` |
 | `42939` | `reserved_name` | A name uses a reserved prefix: `unacceptable schema name "pg_mine"` |
-| `42P01` | `undefined_table` | A table, view or sequence does not exist, or the role cannot see it: `Table with name t does not exist!` |
+| `42P01` | `undefined_table` | A table, view or sequence does not exist, or the role cannot see it: `relation "t" does not exist` |
 | `42P02` | `undefined_parameter` | An operator signature in a `regoperator` cast leaves out an argument type: `missing argument` |
 | `42P03` | `duplicate_cursor` | A client binds a portal under a name in use: `portal "p" already exists` |
 | `42P04` | `duplicate_database` | `CREATE DATABASE` names a database that exists: `database "postgres" already exists` |

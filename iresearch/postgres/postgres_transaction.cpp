@@ -26,9 +26,11 @@
 
 #include <algorithm>
 #include <iresearch/common/types/value.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <string_view>
 #include <utility>
 
@@ -37,29 +39,18 @@
 namespace sdb::remote {
 namespace {
 
-std::string_view LevelOf(PostgresIsolation isolation) noexcept {
-  switch (isolation) {
-    case PostgresIsolation::ReadCommitted:
-      return "READ COMMITTED";
-    case PostgresIsolation::RepeatableRead:
-      return "REPEATABLE READ";
-    case PostgresIsolation::Serializable:
-      return "SERIALIZABLE";
-  }
-}
-
-std::string Timeouts(duckdb::ClientContext& context) {
+std::string Timeouts(const duckdb::ClientContext& context) {
   std::string sql;
-  const auto append = [&](std::string_view setting, std::string_view name) {
-    duckdb::Value value;
-    if (context.TryGetCurrentSetting(duckdb::Identifier{setting}, value) &&
-        !value.IsNull()) {
+  const auto append = [&](uint32_t setting, std::string_view name) {
+    const auto& value = duckdb::Settings::Find(context, setting).value;
+    if (!value.IsNull()) {
       absl::StrAppend(&sql, ";\nSET ", name, "=",
                       duckdb::UIntegerValue::Get(value));
     }
   };
-  append("pg_statement_timeout_millis", "statement_timeout");
-  append("pg_idle_in_transaction_timeout_millis",
+  append(duckdb::PgStatementTimeoutMillisSetting::SettingIndex,
+         "statement_timeout");
+  append(duckdb::PgIdleInTransactionTimeoutMillisSetting::SettingIndex,
          "idle_in_transaction_session_timeout");
   return sql;
 }
@@ -78,7 +69,7 @@ PostgresConnection& PostgresTransaction::Use(duckdb::ClientContext& context,
       _state.as_of = _source.Known().Now();
     }
     _connection->Before(absl::StrCat("BEGIN TRANSACTION ISOLATION LEVEL ",
-                                     LevelOf(isolation),
+                                     magic_enum::enum_name(isolation),
                                      _read_only ? " READ ONLY" : "",
                                      Timeouts(context)));
   }

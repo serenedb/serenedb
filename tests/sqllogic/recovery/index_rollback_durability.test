@@ -172,7 +172,7 @@ connection after_crash
 statement error
 SELECT id FROM irb_rb_inv;
 ----
-db error: ERROR: Table with name irb_rb_inv does not exist!<slt:ignore>
+db error: ERROR: relation "irb_rb_inv" does not exist<slt:ignore>
 
 
 # The committed ones did, with the comment the rollback left them.

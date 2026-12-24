@@ -81,6 +81,7 @@ TEST(ReferencesTest, WhatEveryKindRefersTo) {
        {Stored(7)},
        {Stored(9)},
        {Stored(100)},
+       {Stored(100), Stored(110)},
      }},
     {"numbers", {{Stored(2)}, {Stored(6)}, {Stored(7)}, {Stored(100)}}},
     {"mood", {{Stored(2)}, {Stored(6)}, {Stored(9), Stored(120)}}},

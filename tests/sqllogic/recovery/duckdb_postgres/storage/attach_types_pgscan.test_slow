@@ -15,19 +15,19 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-DROP TABLE IF EXISTS s.types
+DROP TABLE IF EXISTS s.public.types
 
 statement ok
-CREATE TABLE s.types(i INTEGER, j BIGINT, k DOUBLE, l VARCHAR);
+CREATE TABLE s.public.types(i INTEGER, j BIGINT, k DOUBLE, l VARCHAR);
 
 statement ok
-INSERT INTO s.types VALUES (42, 84, 0.5, 'hello world this is my string');
+INSERT INTO s.public.types VALUES (42, 84, 0.5, 'hello world this is my string');
 
 statement ok
-INSERT INTO s.types VALUES (NULL, NULL, NULL, NULL);
+INSERT INTO s.public.types VALUES (NULL, NULL, NULL, NULL);
 
 statement ok
-SELECT * FROM s.types
+SELECT * FROM s.public.types
 
 # Sort the all-NULL row last to compare each name with its original column value.
 query
@@ -58,7 +58,7 @@ REPLACE(
 FROM test_all_types();
 
 statement ok
-CREATE OR REPLACE TABLE s.all_types AS FROM all_types_tbl
+CREATE OR REPLACE TABLE s.public.all_types AS FROM all_types_tbl
 
 # Compare local and attached values on both protocols. VARCHAR casts use full booleans and bracketed lists.
 foreach plain FALSE TRUE
@@ -97,7 +97,7 @@ RESET pg_use_text_protocol
 foreach column_name bool tinyint smallint int bigint utinyint usmallint uint date time timestamp timestamp_s timestamp_ms timestamp_ns time_tz timestamp_tz dec_4_1 dec_9_4 dec_18_6 dec38_10 uuid interval varchar blob bit small_enum medium_enum large_enum int_array double_array date_array timestamp_array timestamptz_array time_ns
 
 statement ok
-SET VARIABLE minimum_value=(SELECT MIN(${column_name}) min_val FROM s.all_types);
+SET VARIABLE minimum_value=(SELECT MIN(${column_name}) min_val FROM s.public.all_types);
 
 query
 SELECT ANY_VALUE(${column_name})=getvariable('minimum_value') AS matches,

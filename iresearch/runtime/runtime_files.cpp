@@ -41,10 +41,6 @@ SettingLookupResult RuntimeFileOpener::TryGetCurrentSetting(const Identifier &ke
 	return irs::Runtime::Get().Config().TryGetCurrentSetting(key, result);
 }
 
-SettingLookupResult RuntimeFileOpener::TryGetCurrentSetting(const Identifier &key, Value &result, FileOpenerInfo &) {
-	return irs::Runtime::Get().Config().TryGetCurrentSetting(key, result);
-}
-
 FileSystem &RuntimeFileSystem::GetFileSystem() const {
 	return *irs::Runtime::Get().Config().file_system;
 }

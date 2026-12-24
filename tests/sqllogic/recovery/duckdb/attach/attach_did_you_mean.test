@@ -13,7 +13,7 @@ statement ok
 CREATE TABLE hello(i INTEGER);
 
 statement ok
-CREATE TABLE db1.test(a INTEGER);
+CREATE TABLE db1.public.test(a INTEGER);
 
 # DUCKDB_ERROR: <slt:ignore>Did you mean "db1.test"<slt:ignore>
 statement error
@@ -63,7 +63,7 @@ SELECT * FROM hello;
 
 
 statement ok
-SELECT * FROM ${__DATABASE__}.hello
+SELECT * FROM ${__DATABASE__}.public.hello
 
 # what if we switch default database AND default schema?
 statement ok

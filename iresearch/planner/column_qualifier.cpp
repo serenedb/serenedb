@@ -115,14 +115,13 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ReferenceTo(
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
   const ColumnRefExpression& column) {
-  auto parts = column.ColumnNames();
+  const auto& parts = column.ColumnNames();
   if (parts.size() > kTableNameParts &&
       parts.front() != sdb::catalog::kTemporarySchema) {
     return nullptr;
   }
-  ErrorData error;
-  auto binding = _binder.bind_context.GetBinding(
-    QualifiedName::FromParts(std::move(parts)), error);
+  const auto binding =
+    _binder.bind_context.GetBinding(QualifiedNameView{parts});
   if (!binding) {
     return nullptr;
   }
@@ -159,8 +158,8 @@ std::vector<Identifier> ColumnQualifier::RowNames(
   if (!row || row->GetExpressionClass() != ExpressionClass::FUNCTION) {
     return names;
   }
-  const auto binding = _binder.bind_context.GetBinding(
-    QualifiedName::FromParts(name.ColumnNames()), error);
+  const auto binding =
+    _binder.bind_context.GetBinding(QualifiedNameView{name.ColumnNames()});
   const auto& shown = binding->GetColumnDisplayNames();
   names.reserve(shown.size());
   for (idx_t i = 0; i < shown.size(); ++i) {
@@ -172,15 +171,13 @@ std::vector<Identifier> ColumnQualifier::RowNames(
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveUnqualified(
-  const ColumnRefExpression& column, ErrorData& error) {
+  const ColumnRefExpression& column) {
   auto& scope = _binder.bind_context;
   const auto& name = column.ColumnNames().front();
   if (const auto merged = scope.GetUsingBinding(name)) {
-    ErrorData missing;
-    const auto primary =
-      merged->primary.table.empty()
-        ? nullptr
-        : scope.GetBinding(merged->primary.table, name, missing);
+    const auto primary = merged->primary.table.empty()
+                           ? nullptr
+                           : scope.GetBinding(merged->primary.table, name);
     if (primary) {
       return ReferenceTo(column, *primary, name, 0);
     }
@@ -205,10 +202,6 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveUnqualified(
   if (!parameter && _binder.macro_binding &&
       _binder.macro_binding->HasMatchingBinding(name)) {
     return ReferenceTo(column, *_binder.macro_binding, name, 0);
-  }
-  if (report_errors) {
-    error = ErrorData(
-      BinderException::ColumnNotFound(name, scope.GetSimilarBindings(name)));
   }
   return nullptr;
 }
@@ -245,22 +238,26 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveInBody(
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveQualified(
   const ColumnRefExpression& column, uint32_t& used_parts, ErrorData& error) {
-  const auto& parts = column.ColumnNames();
+  auto& scope = _binder.bind_context;
+  auto macro = _binder.macro_binding;
+  const std::span<const Identifier> parts{column.ColumnNames()};
   uint32_t prefix = 0;
   while (prefix + 2 < parts.size() &&
          parts[prefix] == sdb::catalog::kTemporarySchema) {
     ++prefix;
   }
-  const auto& bindings = _binder.bind_context.GetBindingsList();
   int best_rank = -1;
+  uint32_t best = 0;
   for (auto table_parts = std::min<uint32_t>(parts.size() - 1,
                                              prefix + kTableNameParts);
        table_parts != 0; --table_parts) {
-    const auto table = QualifiedName::FromParts(
-      {parts.begin(), parts.begin() + table_parts});
+    const QualifiedNameView table{parts.first(table_parts)};
     const auto& name = parts[table_parts];
-    ErrorData missing;
-    if (const auto binding = _binder.GetMatchingBinding(table, name, missing)) {
+    const optional_ptr<Binding> binding =
+      macro && !table.IsQualified() && macro->GetAlias() == table.name
+        ? macro.get()
+        : scope.GetBinding(table, name);
+    if (binding) {
       used_parts = table_parts + 1;
       if (column.IsMacroArgument()) {
         return column.Copy();
@@ -269,11 +266,11 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveQualified(
     }
     const int rank = [&] {
       int found = 0;
-      for (const auto& binding : bindings) {
-        if (binding->GetBindingAlias().EndsWith(table)) {
+      for (const auto& known : scope.GetBindingsList()) {
+        if (known->GetBindingAlias().EndsWith(table)) {
           return 2;
         }
-        if (binding->GetAlias() == table.name) {
+        if (known->GetAlias() == table.name) {
           found = 1;
         }
       }
@@ -281,26 +278,31 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveQualified(
     }();
     if (rank > best_rank) {
       best_rank = rank;
-      error = std::move(missing);
+      best = table_parts;
     }
   }
-  if (_binder.macro_binding) {
-    if (auto parameter = ResolveParameter(column, *_binder.macro_binding)) {
+  if (macro) {
+    if (auto parameter = ResolveParameter(column, *macro)) {
       used_parts = 2;
       return parameter;
     }
   }
-  ErrorData unused;
-  if (auto base = ResolveUnqualified(column, unused)) {
-    if (base->GetExpressionClass() != ExpressionClass::LAMBDA_REF &&
-        IsColumnOfEnclosingTable(parts)) {
-      return nullptr;
-    }
+  auto base = ResolveUnqualified(column);
+  if (base && (base->GetExpressionClass() == ExpressionClass::LAMBDA_REF ||
+               !IsColumnOfEnclosingTable(parts))) {
     used_parts = 1;
     return base;
   }
-  used_parts = parts.size();
-  return WholeRow(column);
+  if (!base) {
+    if (auto row = WholeRow(column)) {
+      used_parts = parts.size();
+      return row;
+    }
+  }
+  if (report_errors) {
+    error = scope.NotFound(QualifiedNameView{parts.first(best)}, parts[best]);
+  }
+  return nullptr;
 }
 
 bool ColumnQualifier::IsColumnOfEnclosingTable(
@@ -308,8 +310,7 @@ bool ColumnQualifier::IsColumnOfEnclosingTable(
   const auto& scopes = _binder.GetEnclosingScopes();
   const auto most = std::min<size_t>(parts.size() - 1, kTableNameParts);
   for (size_t used = 1; !scopes.empty() && used <= most; ++used) {
-    const auto table =
-      QualifiedName::FromParts({parts.begin(), parts.begin() + used});
+    const QualifiedNameView table{parts.first(used)};
     if (absl::c_any_of(scopes, [&](const auto& scope) {
           const auto& tables =
             scope.get().GetBinder().bind_context.GetBindingsList();
@@ -336,8 +337,16 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::Resolve(
         return lambda;
       }
     }
-    auto resolved = ResolveUnqualified(column, error);
-    return resolved ? std::move(resolved) : WholeRow(column);
+    auto resolved = ResolveUnqualified(column);
+    if (!resolved) {
+      resolved = WholeRow(column);
+    }
+    if (!resolved && report_errors) {
+      const auto& name = column.GetColumnName();
+      error = ErrorData(BinderException::ColumnNotFound(
+        name, _binder.bind_context.GetSimilarBindings(name)));
+    }
+    return resolved;
   }
   uint32_t used_parts = 0;
   auto resolved = body_parameters

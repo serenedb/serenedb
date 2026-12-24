@@ -21,8 +21,6 @@
 #include "iresearch/postgres/postgres_types.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
@@ -279,20 +277,25 @@ duckdb::LogicalType ToPostgres(const duckdb::LogicalType& type) {
   }
 }
 
+int32_t SridOf(const duckdb::LogicalType& type) {
+  if (type.id() != duckdb::LogicalTypeId::GEOMETRY ||
+      !duckdb::GeoType::HasCRS(type)) {
+    return 0;
+  }
+  const std::string_view id = duckdb::GeoType::GetCRS(type).GetIdentifier();
+  const auto colon = id.find(':');
+  int32_t srid = 0;
+  return colon != std::string_view::npos &&
+             absl::SimpleAtoi(id.substr(colon + 1), &srid)
+           ? std::max(srid, 0)
+           : 0;
+}
+
 std::string PostgresTypeName(const duckdb::LogicalType& type) {
   if (type.id() == duckdb::LogicalTypeId::GEOMETRY) {
-    int32_t srid = 0;
-    if (duckdb::GeoType::HasCRS(type)) {
-      const std::string_view id =
-        duckdb::GeoType::GetCRS(type).GetIdentifier();
-      const auto colon = id.find(':');
-      if (colon != std::string_view::npos &&
-          !absl::SimpleAtoi(id.substr(colon + 1), &srid)) {
-        srid = 0;
-      }
-    }
-    return srid > 0 ? absl::StrCat("geometry(Geometry, ", srid, ")")
-                    : "geometry";
+    const auto srid = SridOf(type);
+    return srid != 0 ? absl::StrCat("geometry(Geometry, ", srid, ")")
+                     : "geometry";
   }
   if (type.IsNamed()) {
     return type.Name();
@@ -323,9 +326,8 @@ std::string PostgresTypeName(const duckdb::LogicalType& type) {
 }
 
 std::string_view PostgresTypeName(std::string_view sql_name) noexcept {
-  const auto it = absl::c_find_if(kSqlNames, [&](const SqlName& known) {
-    return absl::EqualsIgnoreCase(known.sql, sql_name);
-  });
+  const auto it = absl::c_find_if(
+    kSqlNames, [&](const SqlName& known) { return known.sql == sql_name; });
   return it == std::end(kSqlNames) ? sql_name : it->name;
 }
 

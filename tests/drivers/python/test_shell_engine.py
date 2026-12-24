@@ -123,6 +123,14 @@ def test_show_prints_a_setting() -> None:
     assert _rows("SHOW integer_division;")[1:] == [["on"]]
 
 
+def test_errors_as_json() -> None:
+    result = _shell("SET errors_as_json = true;\nSELECT * FROM missing;\nSELEC 1;\n")
+    missing, syntax = map(json.loads, result.stderr.splitlines())
+    assert missing["exception_message"] == 'relation "missing" does not exist'
+    assert missing["sqlstate"] == "42P01"
+    assert "syntax error" in syntax["exception_message"]
+
+
 def test_explain_prints_the_plan() -> None:
     result = _shell("EXPLAIN SELECT 1;")
     assert result.returncode == 0, result.stderr

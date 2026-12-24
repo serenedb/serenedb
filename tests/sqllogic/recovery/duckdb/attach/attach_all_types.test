@@ -9,7 +9,7 @@ statement ok
 CREATE DATABASE db1;
 
 statement ok
-CREATE TABLE db1.all_types AS SELECT * FROM test_all_types();
+CREATE TABLE db1.public.all_types AS SELECT * FROM test_all_types();
 
 # test_all_types() has a BIGNUM column, and a BIGNUM can't be sent to a client yet
 # (https://github.com/serenedb/serenedb/issues/2960), so the records read that column as text

@@ -30,7 +30,7 @@ statement ok
 INSERT INTO enums VALUES ('ok'), ('sad'), (NULL)
 
 statement ok
-select * from db1.enums
+select * from db1.public.enums
 
 statement ok
 CREATE SEQUENCE seq;

@@ -31,6 +31,9 @@ INSERT INTO scan_stress_tbl VALUES (1)
 
 concurrentloop i 0 200
 
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
 statement maybe .*
 CALL pg_clear_cache();
 

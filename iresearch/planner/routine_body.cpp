@@ -88,20 +88,30 @@ std::unique_ptr<ParsedExpression> ParameterReference(const Identifier& name) {
     name, QualifiedName{DummyBinding::DUMMY_NAME});
 }
 
+size_t PositionOf(const ParameterExpression& parameter) {
+  const std::string_view written = parameter.Identifier();
+  size_t position = 0;
+  const auto* end = written.data() + written.size();
+  const auto [parsed, error] =
+    fast_float::from_chars(written.data(), end, position);
+  return error == std::errc{} && parsed == end ? position : 0;
+}
+
 void NameParameters(std::unique_ptr<ParsedExpression>& expression,
                     std::span<const Identifier> names) {
   if (!expression) {
     return;
   }
   if (expression->GetExpressionClass() == ExpressionClass::PARAMETER) {
-    const auto position =
-      PositionOf(expression->Cast<ParameterExpression>());
-    if (position >= 1 && position <= names.size()) {
-      auto parameter = ParameterReference(names[position - 1]);
-      parameter->SetAlias(expression->GetAlias());
-      parameter->SetQueryLocation(expression->GetQueryLocation());
-      expression = std::move(parameter);
+    const auto& written = expression->Cast<ParameterExpression>();
+    const auto position = PositionOf(written);
+    if (position == 0 || position > names.size()) {
+      ThrowNoParameter(written);
     }
+    auto parameter = ParameterReference(names[position - 1]);
+    parameter->SetAlias(expression->GetAlias());
+    parameter->SetQueryLocation(expression->GetQueryLocation());
+    expression = std::move(parameter);
     return;
   }
   const auto name = [&](std::unique_ptr<ParsedExpression>& child) {
@@ -114,17 +124,12 @@ void NameParameters(std::unique_ptr<ParsedExpression>& expression,
   ParsedExpressionIterator::EnumerateChildren(*expression, name);
 }
 
-std::unique_ptr<SelectStatement> StatementOf(std::unique_ptr<QueryNode> node) {
-  auto statement = std::make_unique<SelectStatement>();
-  statement->node = std::move(node);
-  return statement;
-}
-
 std::unique_ptr<ParsedExpression> ScalarSubquery(
   std::unique_ptr<QueryNode> node) {
   auto subquery = std::make_unique<SubqueryExpression>();
   subquery->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
-  subquery->SubqueryMutable() = StatementOf(std::move(node));
+  subquery->SubqueryMutable() =
+    std::make_unique<SelectStatement>(std::move(node));
   return subquery;
 }
 
@@ -145,7 +150,8 @@ std::unique_ptr<QueryNode> RecordOf(
   std::unique_ptr<QueryNode> body,
   std::span<const sdb::catalog::ResultColumn> columns) {
   const Identifier alias{"0_record"};
-  auto from = std::make_unique<SubqueryRef>(StatementOf(std::move(body)), alias);
+  auto from = std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(body)), alias);
   std::vector<std::unique_ptr<ParsedExpression>> fields;
   fields.reserve(columns.size());
   from->column_name_alias.reserve(columns.size());
@@ -184,8 +190,8 @@ std::unique_ptr<QueryNode> RunForNothing(std::unique_ptr<QueryNode> body,
   all_rows_read->ElseMutable() = NullOf(type);
   auto node = std::make_unique<SelectNode>();
   node->select_list.push_back(std::move(all_rows_read));
-  node->from_table =
-    std::make_unique<SubqueryRef>(StatementOf(std::move(body)), alias);
+  node->from_table = std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(body)), alias);
   return node;
 }
 
@@ -206,9 +212,8 @@ std::unique_ptr<ParsedExpression> HasNullArgument(
 
 std::unique_ptr<QueryNode> UnlessNull(std::unique_ptr<QueryNode> body,
                                       std::span<const Identifier> names) {
-  auto node = std::make_unique<SelectNode>();
-  node->select_list.push_back(std::make_unique<StarExpression>());
-  node->from_table = std::make_unique<SubqueryRef>(StatementOf(std::move(body)));
+  auto node = SelectNode::AllOf(std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(body))));
   node->where_clause = std::make_unique<OperatorExpression>(
     ExpressionType::OPERATOR_NOT, HasNullArgument(names));
   return node;
@@ -300,13 +305,11 @@ const RoutineBody& RoutineBody::Of(const sdb::catalog::Object& function) {
                : definition.prepared.Add(RoutineBody{definition});
 }
 
-size_t PositionOf(const ParameterExpression& parameter) {
-  const std::string_view written = parameter.Identifier();
-  size_t position = 0;
-  const auto* end = written.data() + written.size();
-  const auto [parsed, error] =
-    fast_float::from_chars(written.data(), end, position);
-  return error == std::errc{} && parsed == end ? position : 0;
+void ThrowNoParameter(const ParameterExpression& parameter) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
+    ERR_MSG("there is no parameter $", parameter.Identifier()),
+    CURSOR_POS(parameter.GetQueryLocation().CursorPosition()));
 }
 
 }  // namespace duckdb

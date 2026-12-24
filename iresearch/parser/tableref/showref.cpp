@@ -32,18 +32,25 @@ std::string ShowRef::ToString() const {
       case ShowType::DESCRIBE:
         return "DESCRIBE ";
       case ShowType::SHOW:
-      case ShowType::SHOW_SPECIAL:
         return "SHOW ";
       case ShowType::SHOW_FROM:
         return "SHOW TABLES FROM ";
+      case ShowType::SHOW_DATABASES:
+        return "SHOW DATABASES";
+      case ShowType::SHOW_SCHEMAS:
+        return "SHOW SCHEMAS";
+      case ShowType::SHOW_TABLES:
+        return "SHOW TABLES";
+      case ShowType::SHOW_VARIABLES:
+        return "SHOW VARIABLES";
+      case ShowType::SHOW_ALL_TABLES:
+        return "SHOW ALL TABLES";
     }
   }();
   if (query) {
     return absl::StrCat(statement, "(", query->ToString(), ")");
   }
-  return absl::StrCat(statement, show_type == ShowType::SHOW_SPECIAL
-                                   ? name.name.GetIdentifierName()
-                                   : name.ToString());
+  return absl::StrCat(statement, name.ToString());
 }
 
 bool ShowRef::Equals(const TableRef& other_ref) const {

@@ -305,9 +305,7 @@ std::unique_ptr<SelectStatement> StatementOver(std::unique_ptr<ParsedExpression>
 	auto node = std::make_unique<SelectNode>();
 	node->select_list.push_back(std::move(item));
 	node->from_table = std::move(from);
-	auto statement = std::make_unique<SelectStatement>();
-	statement->node = std::move(node);
-	return statement;
+	return std::make_unique<SelectStatement>(std::move(node));
 }
 
 std::unique_ptr<ParsedExpression> ListOfRows(std::unique_ptr<ParsedExpression> call, bool whole_row) {

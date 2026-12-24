@@ -23,19 +23,19 @@ i
 42
 
 query
-SELECT * FROM s.SameCaseName
+SELECT * FROM s.public.SameCaseName
 ----
 s
 hello world
 
 query
-SELECT * FROM s.samecasename
+SELECT * FROM s.public.samecasename
 ----
 s
 hello world
 
 query
-SELECT * FROM s.SAMECASENAME
+SELECT * FROM s.public.SAMECASENAME
 ----
 s
 hello world

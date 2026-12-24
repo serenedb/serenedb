@@ -218,9 +218,7 @@ std::unique_ptr<TableRef> ValuesTable(const Identifier &alias, const std::vector
 		values[i]->SetAlias(names[i]);
 		node->select_list.push_back(std::move(values[i]));
 	}
-	auto statement = std::make_unique<SelectStatement>();
-	statement->node = std::move(node);
-	return std::make_unique<SubqueryRef>(std::move(statement), alias);
+	return std::make_unique<SubqueryRef>(std::make_unique<SelectStatement>(std::move(node)), alias);
 }
 
 std::unique_ptr<ParsedExpression> CallOverArgumentValues(const Identifier &alias, const Object &function,
@@ -232,11 +230,9 @@ std::unique_ptr<ParsedExpression> CallOverArgumentValues(const Identifier &alias
 	auto call = std::make_unique<FunctionExpression>(Identifier(function.header.name), std::move(call_arguments));
 	call->reference.oid = function.header.oid;
 	node->select_list.push_back(std::move(call));
-	auto statement = std::make_unique<SelectStatement>();
-	statement->node = std::move(node);
 	auto subquery = std::make_unique<SubqueryExpression>();
 	subquery->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
-	subquery->SubqueryMutable() = std::move(statement);
+	subquery->SubqueryMutable() = std::make_unique<SelectStatement>(std::move(node));
 	subquery->SetPerCall();
 	return std::move(subquery);
 }

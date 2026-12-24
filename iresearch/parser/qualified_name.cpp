@@ -24,39 +24,71 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vector>
+
 #include "catalog/search_path.h"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
 
-[[noreturn]] void ThrowTooManyParts(const std::vector<Identifier>& parts) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_SYNTAX_ERROR),
-    ERR_MSG("improper qualified name (too many dotted names): ",
-            absl::StrJoin(parts, ".", SQLIdentifierFormatter{})));
-}
-
-size_t PrefixParts(const std::vector<Identifier>& parts) {
+size_t PrefixOf(std::span<const Identifier> parts, size_t most) {
+  SDB_ASSERT(!parts.empty());
   size_t prefix = 0;
   while (prefix + 1 < parts.size() &&
          parts[prefix] == sdb::catalog::kTemporarySchema) {
     ++prefix;
+  }
+  if (parts.size() - prefix > most) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("improper qualified name (too many dotted names): ",
+              absl::StrJoin(parts, ".", SQLIdentifierFormatter{})));
   }
   return prefix;
 }
 
 }  // namespace
 
-QualifiedName QualifiedName::FromParts(std::vector<Identifier> parts) {
-  SDB_ASSERT(!parts.empty());
-  const auto prefix = PrefixParts(parts);
+QualifiedNameView::QualifiedNameView(std::span<const Identifier> parts) {
+  const auto prefix = PrefixOf(parts, 3);
   const auto count = parts.size() - prefix;
-  if (count > 3) {
-    ThrowTooManyParts(parts);
+  temporary = prefix != 0;
+  name = parts.back();
+  if (count > 1) {
+    schema = parts[parts.size() - 2];
   }
+  if (count > 2) {
+    place = parts[prefix];
+  }
+}
+
+std::string QualifiedNameView::ToString() const {
+  std::string result;
+  const auto append = [&](std::string_view part) {
+    if (!part.empty()) {
+      absl::StrAppend(&result, result.empty() ? "" : ".",
+                      SQLIdentifier::ToString(part));
+    }
+  };
+  if (temporary) {
+    append(sdb::catalog::kTemporarySchema);
+  }
+  append(place);
+  append(schema);
+  append(name);
+  return result;
+}
+
+QualifiedName QualifiedName::FromParts(std::vector<Identifier> parts) {
+  const auto prefix = PrefixOf(parts, 3);
+  const auto count = parts.size() - prefix;
   QualifiedName result;
   result.temporary = prefix != 0;
   result.name = std::move(parts.back());
@@ -70,12 +102,8 @@ QualifiedName QualifiedName::FromParts(std::vector<Identifier> parts) {
 }
 
 QualifiedName QualifiedName::SchemaFromParts(std::vector<Identifier> parts) {
-  SDB_ASSERT(!parts.empty());
-  const auto prefix = PrefixParts(parts);
+  const auto prefix = PrefixOf(parts, 2);
   const auto count = parts.size() - prefix;
-  if (count > 2) {
-    ThrowTooManyParts(parts);
-  }
   QualifiedName result;
   result.temporary = prefix != 0;
   result.name = std::move(parts.back());
@@ -141,7 +169,7 @@ QualifiedName QualifiedName::Parse(std::string_view text) {
   return std::move(*result);
 }
 
-bool QualifiedName::EndsWith(const QualifiedName& written) const noexcept {
+bool QualifiedName::EndsWith(const QualifiedNameView& written) const noexcept {
   return name == written.name &&
          (written.schema.empty() || schema == written.schema) &&
          (written.place.empty() || place == written.place) &&
@@ -164,23 +192,6 @@ std::vector<Identifier> QualifiedName::Parts() const {
     parts.push_back(name);
   }
   return parts;
-}
-
-std::string QualifiedName::ToString() const {
-  std::string result;
-  const auto append = [&](std::string_view part) {
-    if (!part.empty()) {
-      absl::StrAppend(&result, result.empty() ? "" : ".",
-                      SQLIdentifier::ToString(part));
-    }
-  };
-  if (temporary) {
-    append(sdb::catalog::kTemporarySchema);
-  }
-  append(place.GetIdentifierName());
-  append(schema.GetIdentifierName());
-  append(name.GetIdentifierName());
-  return result;
 }
 
 QualifiedColumnName QualifiedColumnName::FromParts(

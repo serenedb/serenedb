@@ -13,15 +13,15 @@ CREATE DATABASE b;
 
 connection con1
 statement ok
-CREATE TABLE a.tbl(i INTEGER);
+CREATE TABLE a.public.tbl(i INTEGER);
 
 connection con1
 statement ok
-INSERT INTO a.tbl VALUES (1);
+INSERT INTO a.public.tbl VALUES (1);
 
 connection con1
 statement ok
-CREATE TABLE b.tbl(i INTEGER);
+CREATE TABLE b.public.tbl(i INTEGER);
 
 connection con1
 statement ok
@@ -29,11 +29,11 @@ BEGIN;
 
 connection con1
 statement ok
-SELECT COUNT(*) FROM a.tbl;
+SELECT COUNT(*) FROM a.public.tbl;
 
 connection con1
 statement ok
-INSERT INTO b.tbl VALUES (99);
+INSERT INTO b.public.tbl VALUES (99);
 
 onlyif duckdb
 connection con2
@@ -43,12 +43,12 @@ SET auto_checkpoint_skip_wal_threshold=9999999999;
 # serened never checkpoints at a commit: it does in the background once the WAL reaches max_wal_size (docs/reference/sql/statements/checkpoint.md)
 connection con2
 statement ok
-INSERT INTO a.tbl SELECT range FROM range(10000);
+INSERT INTO a.public.tbl SELECT range FROM range(10000);
 
 # as above, so a stays valid
 connection con2
 statement ok
-SELECT COUNT(*) FROM a.tbl;
+SELECT COUNT(*) FROM a.public.tbl;
 
 # as above
 connection con1

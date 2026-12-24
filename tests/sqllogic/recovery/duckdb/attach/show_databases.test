@@ -30,7 +30,7 @@ statement ok
 CREATE TABLE tbl AS SELECT 42 i
 
 query
-SELECT * FROM new_database.tbl
+SELECT * FROM new_database.public.tbl
 ----
 42
 

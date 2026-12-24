@@ -119,28 +119,27 @@ ParsedGrant GrantOf(std::span<const PrivilegeClause> privileges,
   grant.grantees = std::move(grantees);
   for (const auto& privilege : privileges) {
     const bool all = privilege.keyword == "ALL";
-    const auto right = RightOf(privilege.keyword, type);
     if (privilege.columns.empty()) {
       grant.all |= all;
-      grant.rights |= right;
+      grant.rights |= RightOf(privilege.keyword, type);
       continue;
     }
-    if (of_defaults) {
+    if (of_defaults || type != ObjectType::Table) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
-        ERR_MSG("default privileges cannot be set for columns"));
+        ERR_MSG(of_defaults ? "default privileges cannot be set for columns"
+                            : "column privileges are only valid for relations"));
     }
-    if (all) {
-      AddColumns(grant.columns, privilege,
-                 right & sdb::catalog::kColumnPrivileges);
-      continue;
-    }
-    if ((right & ~sdb::catalog::kColumnPrivileges) != AclMode::NoRights) {
+    const auto right =
+      sdb::catalog::ParsePrivilege(privilege.keyword, Kind::Table);
+    if (!right || (!all && (*right & ~sdb::catalog::kColumnPrivileges) !=
+                             AclMode::NoRights)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
         ERR_MSG("invalid privilege type ", privilege.keyword, " for column"));
     }
-    AddColumns(grant.columns, privilege, right);
+    AddColumns(grant.columns, privilege,
+               *right & sdb::catalog::kColumnPrivileges);
   }
   return grant;
 }

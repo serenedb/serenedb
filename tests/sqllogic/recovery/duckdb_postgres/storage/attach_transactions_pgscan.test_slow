@@ -15,33 +15,33 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-DROP TABLE IF EXISTS s.test
+DROP TABLE IF EXISTS s.public.test
 
 # roll back create table
 statement ok
 BEGIN
 
 statement ok
-CREATE TABLE s.test(i INTEGER);
+CREATE TABLE s.public.test(i INTEGER);
 
 statement ok
 ROLLBACK
 
 statement error does not exist
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 
 statement ok
-CREATE TABLE s.test(i INTEGER);
+CREATE TABLE s.public.test(i INTEGER);
 
 # roll back insert
 statement ok
 BEGIN
 
 statement ok
-INSERT INTO s.test VALUES (42)
+INSERT INTO s.public.test VALUES (42)
 
 query
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 42
@@ -50,7 +50,7 @@ statement ok
 ROLLBACK
 
 query
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 
@@ -59,13 +59,13 @@ statement ok
 BEGIN
 
 statement ok
-INSERT INTO s.test VALUES (1), (2), (3)
+INSERT INTO s.public.test VALUES (1), (2), (3)
 
 statement ok
 COMMIT
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 1
@@ -77,10 +77,10 @@ statement ok
 BEGIN
 
 statement ok
-DELETE FROM s.test WHERE i=2
+DELETE FROM s.public.test WHERE i=2
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 1
@@ -90,7 +90,7 @@ statement ok
 ROLLBACK
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 1
@@ -102,10 +102,10 @@ statement ok
 BEGIN
 
 statement ok
-UPDATE s.test SET i=i+100
+UPDATE s.public.test SET i=i+100
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 101
@@ -116,7 +116,7 @@ statement ok
 ROLLBACK
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 1
@@ -128,13 +128,13 @@ statement ok
 BEGIN
 
 statement ok
-INSERT INTO s.test SELECT 2 FROM range(10000);
+INSERT INTO s.public.test SELECT 2 FROM range(10000);
 
 statement ok
-DELETE FROM s.test WHERE i=2
+DELETE FROM s.public.test WHERE i=2
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 1
@@ -144,7 +144,7 @@ statement ok
 ROLLBACK
 
 query rowsort
-SELECT * FROM s.test
+SELECT * FROM s.public.test
 ----
 i
 1

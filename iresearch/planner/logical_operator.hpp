@@ -95,7 +95,6 @@ public:
 
 	virtual void Serialize(Serializer &serializer) const;
 
-	//! The same operator over copies of its children, null when it or one of them can't be copied
 	virtual std::unique_ptr<LogicalOperator> Copy() const;
 
 	virtual bool RequireOptimizer() const {

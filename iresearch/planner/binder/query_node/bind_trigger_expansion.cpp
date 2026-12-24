@@ -150,11 +150,7 @@ std::unique_ptr<ParsedExpression> OldValue(const WriteTarget& target,
   const auto& table = *target.Definition();
   auto value = SharedGeneratedExpression(table, table.columns[column]);
   ReplaceColumns(value, [&](Oid oid) {
-    const auto used = absl::c_find_if(
-      target.columns,
-      [&](const RelationColumn& other) { return other.oid == oid; });
-    return OldValue(target,
-                    static_cast<uint32_t>(used - target.columns.begin()));
+    return OldValue(target, sdb::connector::PositionOf(table, oid));
   });
   return value;
 }
@@ -169,7 +165,7 @@ CommonTableExpressionMap TransitionTables(const TriggerDefinition& trigger,
     return tables;
   }
   const auto names = ListedNames(trigger.seen, target.columns, {});
-  const auto add = [&](const std::string& name, bool is_old) {
+  const auto add = [&](std::string_view name, bool is_old) {
     if (name.empty() || body.cte_map.map.contains(name)) {
       return;
     }

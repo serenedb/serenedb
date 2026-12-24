@@ -34,7 +34,7 @@ statement ok
 drop table tbl;
 
 query rowsort
-select * from backup.tbl;
+select * from backup.public.tbl;
 ----
 1
 2
@@ -101,7 +101,7 @@ create sequence ${__DATABASE__}.backup.seq start 1;
 # serened reads backup.seq as schema backup of the current database, as PostgreSQL does, so nothing is ambiguous
 statement ok
 create table tbl (
-	id int default nextval('backup.seq')
+	id int default nextval('backup.public.seq')
 );
 
 statement ok

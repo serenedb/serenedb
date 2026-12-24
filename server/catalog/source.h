@@ -47,6 +47,7 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -114,6 +115,22 @@ struct SourceOption {
   bool in_secret = false;
   bool login = false;
 };
+
+[[noreturn]] void ThrowInvalidOption(std::string_view option,
+                                     std::string_view value,
+                                     std::string_view hint = {});
+[[noreturn]] void ThrowInvalidOption(std::string_view option,
+                                     std::string_view value,
+                                     std::span<const std::string_view> choices);
+
+template<typename T>
+T ChoiceOf(std::string_view option, std::string_view value) {
+  if (const auto choice =
+        magic_enum::enum_cast<T>(value, magic_enum::case_insensitive)) {
+    return *choice;
+  }
+  ThrowInvalidOption(option, value, magic_enum::enum_names<T>());
+}
 
 struct RemoteCall {
   duckdb::ClientContext& session;
@@ -206,7 +223,7 @@ class RemoteSink {
  public:
   virtual ~RemoteSink() = default;
 
-  virtual std::unique_ptr<RemoteSink> Another() { return nullptr; }
+  virtual std::unique_ptr<RemoteSink> Another();
   virtual void Write(duckdb::DataChunk& rows);
   virtual void Written(duckdb::DataChunk& files);
   virtual uint64_t Finish() = 0;
@@ -476,8 +493,17 @@ class RunningServer final : public Running {
   void Dropped() noexcept final ABSL_LOCKS_EXCLUDED(_mutex);
 
  private:
+  struct MadeFrom {
+    bool operator==(const MadeFrom&) const = default;
+
+    std::shared_ptr<const Definition> server;
+    std::shared_ptr<const Definition> secret;
+    bool restricted = false;
+  };
+
   absl::Mutex _mutex;
   std::shared_ptr<Source> _source ABSL_GUARDED_BY(_mutex);
+  MadeFrom _made_from ABSL_GUARDED_BY(_mutex);
   std::shared_ptr<const InstanceDirectory> _directory ABSL_GUARDED_BY(_mutex);
   std::shared_ptr<const Definition> _loaded_from ABSL_GUARDED_BY(_mutex);
 };
@@ -485,6 +511,8 @@ class RunningServer final : public Running {
 const SourceKind* FindSourceKind(std::string_view name);
 const SourceOption* FindSourceOption(const SourceKind& kind,
                                      std::string_view name);
+void SetSourceOption(const SourceKind& kind, Options& options,
+                     std::string_view name, duckdb::Value value);
 const SourceKind& SourceKindOf(const Object& server);
 std::optional<RemotePath> DefaultNamespaceOf(const Object& server);
 
@@ -492,6 +520,9 @@ std::shared_ptr<ServerDefinition> AttachedServer(duckdb::ClientContext& context,
                                                  std::string_view attached,
                                                  Options options);
 bool HasServerOption(const ServerDefinition& server, std::string_view name);
+void AddServerOption(duckdb::ClientContext& context, SecretsOf secrets,
+                     ServerDefinition& server, std::string_view name,
+                     duckdb::Value value);
 void SetServerOption(duckdb::ClientContext& context, SecretsOf secrets,
                      ServerDefinition& server, std::string_view name,
                      duckdb::Value value);

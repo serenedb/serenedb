@@ -30,6 +30,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "catalog/object.h"
@@ -53,6 +54,9 @@ void ScanRows(duckdb::ClientContext& context, const irs::SegmentView& segment,
               std::span<const connector::ColumnId> columns,
               const std::vector<duckdb::LogicalType>& types,
               absl::FunctionRef<void(duckdb::DataChunk& chunk)> visit);
+
+std::string_view SchemaNameOf(duckdb::ClientContext& context,
+                              const catalog::Object& table);
 
 enum class RuleCheck : uint8_t {
   WrittenRows,

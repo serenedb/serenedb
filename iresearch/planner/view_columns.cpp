@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/current_names.h"
 #include "catalog/definition.h"
 #include "catalog/plan_uses.h"
 #include "catalog/references.h"
@@ -44,23 +45,8 @@ using sdb::catalog::Kind;
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
 using sdb::catalog::RoleAccess;
-using sdb::catalog::UsedDefinition;
 using sdb::catalog::ViewColumn;
 using sdb::catalog::ViewDefinition;
-
-bool Fits(const CatalogView& catalog, const ColumnsNow& known) {
-  return absl::c_all_of(known.from, [&](const UsedDefinition& used) {
-    const auto& now = catalog.Find(used.oid);
-    return now && !now->definition.owner_before(used.definition) &&
-           !used.definition.owner_before(now->definition);
-  });
-}
-
-bool IsGone(const ColumnsNow& known) {
-  return absl::c_any_of(known.from, [](const UsedDefinition& used) {
-    return used.definition.expired();
-  });
-}
 
 void AddUsed(const CatalogView& catalog, const Object& view,
              ColumnsNow& columns) {
@@ -161,32 +147,27 @@ std::span<const ViewColumn> Binder::ColumnsOfView(ClientContext& context,
       context.uses->NoteObject(view);
     }
   }
-  for (const auto* known = definition.now.Newest(); known;
-       known = known->older) {
-    if (Fits(catalog, known->value)) {
-      if (context.uses) {
-        for (const auto& used : known->value.from) {
-          context.uses->NoteObject(catalog.Get(used.oid));
-        }
-      }
-      return *known->value.columns;
-    }
-    if (IsGone(known->value)) {
-      break;
+  const auto* known = sdb::catalog::KnownColumns(catalog, definition);
+  if (!known) {
+    return WorkOutColumns(context, view);
+  }
+  if (context.uses) {
+    for (const auto& used : known->from) {
+      context.uses->NoteObject(catalog.Get(used.oid));
     }
   }
-  return WorkOutColumns(context, view);
+  return *known->columns;
 }
 
 void Binder::RenewColumns(ClientContext& context, const Object& view,
                           std::span<const Identifier> names,
                           std::span<const LogicalType> types) {
-  const auto* known = view.As<ViewDefinition>().now.Newest();
-  if (!known || !known->value.reads_outside ||
-      !Fits(context.View(), known->value)) {
+  const auto* known =
+    sdb::catalog::KnownColumns(context.View(), view.As<ViewDefinition>());
+  if (!known || !known->reads_outside) {
     return;
   }
-  const auto& columns = *known->value.columns;
+  const auto& columns = *known->columns;
   std::vector<Identifier> unique{names.begin(), names.end()};
   QueryResult::DeduplicateColumns(unique);
   const auto same = [](const ViewColumn& column, const Identifier& name) {

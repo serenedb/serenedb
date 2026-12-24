@@ -81,7 +81,6 @@ struct FunctionData : Castable {
   virtual bool Equals(const FunctionData& other) const = 0;
   virtual bool SupportStatementCache() const { return true; }
   virtual bool ReadsParametersAtExecution() const { return false; }
-  virtual bool RegistersDataVersions() const { return false; }
   virtual bool IsPointRead() const { return false; }
 
   static bool Equals(const FunctionData* left, const FunctionData* right) {

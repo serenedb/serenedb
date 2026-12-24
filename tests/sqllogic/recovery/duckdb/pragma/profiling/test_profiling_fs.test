@@ -13,7 +13,7 @@ statement ok
 CREATE DATABASE profile_fs;
 
 statement ok
-CREATE TABLE profile_fs.tbl AS SELECT range AS id FROM range(10000);
+CREATE TABLE profile_fs.public.tbl AS SELECT range AS id FROM range(10000);
 
 statement ok
 PRAGMA enable_profiling = 'json';
@@ -49,7 +49,7 @@ FROM metrics_output;
 false
 
 statement ok
-CREATE INDEX idx ON profile_fs.tbl(id);
+CREATE INDEX idx ON profile_fs.public.tbl(id);
 
 statement ok
 PRAGMA enable_profiling = 'json';
@@ -67,7 +67,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-SELECT * FROM profile_fs.tbl;
+SELECT * FROM profile_fs.public.tbl;
 
 statement ok
 PRAGMA disable_profiling;

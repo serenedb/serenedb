@@ -39,13 +39,13 @@ bool ShellState::UseDescribeRenderMode(const duckdb::SQLStatement &statement, st
 	// DESCRIBE always uses the compact describe rendering. Note that a bareword "SHOW name" may instead resolve to a
 	// setting value at execution time; that is a regular (non-describe) result, which ExecuteStatement detects from the
 	// result shape and renders with the default mode.
-	bool is_show = showref.show_type == duckdb::ShowType::SHOW && !showref.GetTableName().empty();
+	bool is_show = showref.show_type == duckdb::ShowType::SHOW && !showref.name.empty();
 	if (showref.show_type != duckdb::ShowType::DESCRIBE && !is_show) {
 		return false;
 	}
 	describe_table_name = "Describe";
-	if (!showref.GetTableName().empty()) {
-		describe_table_name = showref.GetTableName().GetIdentifierName();
+	if (!showref.name.empty()) {
+		describe_table_name = showref.name.name.GetIdentifierName();
 	} else if (showref.query && showref.query->type == duckdb::QueryNodeType::SELECT_NODE) {
 		auto &show_select = showref.query->Cast<duckdb::SelectNode>();
 		if (show_select.from_table->type == duckdb::TableReferenceType::BASE_TABLE) {

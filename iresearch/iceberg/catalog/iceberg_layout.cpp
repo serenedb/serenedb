@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/stack_depth.hpp>
 #include <iresearch/common/types/date.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/function/builtin_function_lookup.hpp>

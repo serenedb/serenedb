@@ -217,25 +217,12 @@ Oid PartOfComment(Binder& binder, const CommentInfo& info,
   if (info.column.empty()) {
     return 0;
   }
-  if (object.header.kind == Kind::Table) {
-    return RequireColumn(object, info.column).oid;
-  }
-  if (object.header.kind != Kind::View) {
+  if (object.header.kind != Kind::Table && object.header.kind != Kind::View) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG("\"", object.header.name, "\" is not a table or view"));
   }
-  const auto columns = Binder::ColumnsOfView(binder.context, object);
-  const auto it =
-    absl::c_find_if(columns, [&](const sdb::catalog::ViewColumn& column) {
-      return column.name == info.column;
-    });
-  if (it == columns.end()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("column \"", info.column, "\" of relation \"",
-                            object.header.name, "\" does not exist"));
-  }
-  return it->oid;
+  return RequireColumnOf(binder.context, object, info.column);
 }
 
 BoundStatement BindComment(Binder& binder, CommentInfo& info) {

@@ -5,7 +5,7 @@ CREATE DATABASE db WITH (BLOCK_SIZE = 262144);
 
 # Every row has 510+10+8 characters, of which 520 are constant, and the last 8 aren't
 statement ok
-CREATE TABLE db.t AS SELECT
+CREATE TABLE db.public.t AS SELECT
 	repeat('x', 510) || 'abcdefghij' || lpad(i::VARCHAR, 8, '0') AS s
 FROM range(3500) t(i);
 

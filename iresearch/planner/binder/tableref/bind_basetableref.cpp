@@ -620,14 +620,7 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
 WriteTarget Binder::BindInsertTarget(InsertQueryNode& node) {
   auto relation =
     GetRelation(node.qualified_name, node.reference, node.seen, {});
-  const auto* local = std::get_if<LocalRelation>(&relation);
-  const auto* system = std::get_if<SystemRelation>(&relation);
-  const auto* object = local ? local->object : system ? system->object : nullptr;
-  if (object && object->header.kind != sdb::catalog::Kind::Table &&
-      object->header.kind != sdb::catalog::Kind::SystemTable) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-                    ERR_MSG(object->header.name, " is not an table"));
-  }
+  CheckWritable("insert into", relation);
   auto columns = sdb::connector::ColumnsOf(context, relation);
   auto full_name = KnownName(node.reference, node.seen, View(), relation);
   auto alias = AliasOf(node.alias, full_name, IsTemporary(relation));

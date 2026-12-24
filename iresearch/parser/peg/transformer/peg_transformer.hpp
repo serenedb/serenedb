@@ -537,7 +537,6 @@ public:
 	static void CheckConflict(std::string_view conflict, const Identifier &table);
 	static LogicalType WithCollation(const LogicalType &type, std::string_view collation);
 	static std::vector<ParsedSortKey> SortKeysOf(std::vector<OrderByNode> orders);
-	static std::unique_ptr<SelectNode> AllOf(std::unique_ptr<TableRef> table);
 	static FunctionClause Merge(std::vector<FunctionClause> clauses);
 	static void Merge(SequenceOptions &merged, const SequenceOptions &added);
 

@@ -217,8 +217,11 @@ void Visit(Is<ViewDefinition> auto& view, auto& visitor) {
   visitor.Part(view.array_type);
   for (auto& column : view.columns) {
     visitor.NumberOnly(column.oid);
+    visitor.In(column.oid);
+    visitor.Refer(column.source);
     visitor.TypeOfDay(column.type);
   }
+  visitor.In(0);
   visitor.Tree(view.query);
 }
 

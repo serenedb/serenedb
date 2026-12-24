@@ -28,7 +28,7 @@
 #include "catalog/plan_uses.h"
 #include "catalog/rights.h"
 #include "catalog/session.h"
-#include "iresearch/common/exception/catalog_exception.hpp"
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
@@ -450,16 +450,19 @@ std::optional<SettingAccess> Settings::GetAccess(std::string_view name) {
 
 void Settings::ThrowUnrecognized(ClientContext& context,
                                  std::string_view name) {
-  std::vector<Identifier> visible;
+  std::vector<std::string> visible;
   if (!IsValidCustomName(name)) {
-    for (auto& option : DBConfig::GetOptionNames()) {
+    for (const auto& option : DBConfig::GetOptionNames()) {
       if (IsVisible(context.Role(), option)) {
-        visible.push_back(std::move(option));
+        visible.emplace_back(option);
       }
     }
   }
-  throw CatalogException::MissingEntry("configuration parameter", name,
-                                       visible);
+  const auto candidates =
+    StringUtil::CandidatesErrorMessage(visible, name, "Did you mean");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                  ERR_MSG("unrecognized configuration parameter \"", name, "\"",
+                          candidates.empty() ? "" : "\n", candidates));
 }
 
 bool Settings::MayChange(const sdb::catalog::RoleAccess& role,

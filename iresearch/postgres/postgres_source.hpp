@@ -23,6 +23,7 @@
 #include <atomic>
 #include <cstdint>
 #include <iresearch/pg/conninfo.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -85,3 +86,18 @@ class PostgresSource final : public catalog::Source {
 };
 
 }  // namespace sdb::remote
+
+template<>
+constexpr magic_enum::customize::customize_t
+magic_enum::customize::enum_name<sdb::remote::PostgresIsolation>(
+  sdb::remote::PostgresIsolation isolation) noexcept {
+  switch (isolation) {
+    case sdb::remote::PostgresIsolation::ReadCommitted:
+      return "READ COMMITTED";
+    case sdb::remote::PostgresIsolation::RepeatableRead:
+      return "REPEATABLE READ";
+    case sdb::remote::PostgresIsolation::Serializable:
+      return "SERIALIZABLE";
+  }
+  return default_tag;
+}

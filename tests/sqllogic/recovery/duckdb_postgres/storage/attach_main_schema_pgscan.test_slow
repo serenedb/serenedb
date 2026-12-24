@@ -18,7 +18,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 query rowsort
-SELECT * FROM s.main.main_tbl
+SELECT * FROM s.public.main_tbl
 ----
 42
 NULL

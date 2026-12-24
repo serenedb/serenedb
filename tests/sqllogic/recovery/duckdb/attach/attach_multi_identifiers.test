@@ -80,7 +80,7 @@ SELECT db1.s1.t, db2.s1.t FROM db1.s1.t, db2.s1.t
 (42)	(84)
 
 query
-SELECT db1.t, db2.t FROM db1.s1.t, db2.s1.t
+SELECT db1.t, db2.public.t FROM db1.s1.t, db2.s1.t
 ----
 (42)	(84)
 

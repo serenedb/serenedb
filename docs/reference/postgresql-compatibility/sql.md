@@ -17,7 +17,7 @@ SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statemen
 - `SAVEPOINT`, `DECLARE ... CURSOR` and `FETCH`
 - `SELECT ... FOR UPDATE` and `FETCH FIRST ... WITH TIES`
 - `CREATE EXTENSION` and `CREATE MATERIALIZED VIEW`
-- `CREATE UNLOGGED TABLE`, `CREATE INDEX CONCURRENTLY` and identity columns
+- `CREATE UNLOGGED TABLE` and identity columns
 - `DO`
 
 SQL-language functions work. A function with `LANGUAGE plpgsql` fails with `language "plpgsql" is not supported`. `LISTEN`, `NOTIFY`, `UNLISTEN` and `CREATE PUBLICATION` parse and answer that they are not supported. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.

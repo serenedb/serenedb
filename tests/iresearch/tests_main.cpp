@@ -42,10 +42,13 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/buffer/memory_budget.hpp>
 #include <iresearch/utils/attributes.hpp>
 #include <iresearch/utils/command.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
 #include <iresearch/utils/log.hpp>
+#include <limits>
 #include <vector>
 
 #include "app/embedded.h"
@@ -231,6 +234,21 @@ int TestEnv::initialize(int argc, char* argv[],
 
   return RUN_ALL_TESTS();
 }
+
+TestBase::TestBase()
+  : _memory_limit{duckdb::BufferPool::Get().GetMaxMemory()} {}
+
+TestBase::~TestBase() { duckdb::BufferPool::Get().SetLimit(_memory_limit, ""); }
+
+void tests::EvictFor(uint64_t bytes,
+                     const duckdb::GlobalObjectCache::Handle& requester) {
+  auto& pool = duckdb::BufferPool::Get();
+  EXPECT_TRUE(pool.Reclaim(
+    [&] { return duckdb::SharedBudget::Failure{&pool.Root(), bytes}; },
+    requester));
+}
+
+void tests::EvictEverything() { EvictFor(std::numeric_limits<int64_t>::max()); }
 
 void TestBase::SetUp() {
   const auto* ti = ::testing::UnitTest::GetInstance()->current_test_info();

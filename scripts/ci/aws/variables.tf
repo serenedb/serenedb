@@ -73,25 +73,21 @@ variable "build_pools" {
     The AWS build VMs of each architecture, which take the build jobs no build box took: their labels (the
     benchmarks of the boxes also ask for lan, so they never land here), 4 GiB per vCPU, since ninja compiles nproc + 2
     sanitizer translation units at once, three types fastest first, which spot takes in this order where it has
-    capacity, since it has one of them almost always and seldom a single one, and a count above any queue of builds:
-    the account's spot vCPU quota is what limits them, and a VM it cannot hold does not start, so its job waits for a
-    box.
+    capacity, since it has one of them almost always and seldom a single one. They have no count of their own: the
+    account's spot vCPU quota limits them, and a VM it cannot hold does not start, so its job waits for a box.
   EOT
   type = map(object({
     labels         = list(string)
     instance_types = list(string)
-    maximum_count  = number
   }))
   default = {
     x64 = {
       labels         = ["linux-amd64", "build"]
       instance_types = ["m8a.24xlarge", "m7a.24xlarge", "m6a.24xlarge"]
-      maximum_count  = 20
     }
     arm64 = {
       labels         = ["linux-arm64", "build"]
       instance_types = ["m8g.24xlarge", "m8g.16xlarge", "m7g.16xlarge"]
-      maximum_count  = 10
     }
   }
 }

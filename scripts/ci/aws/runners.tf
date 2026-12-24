@@ -110,7 +110,7 @@ module "runners" {
           runner_name_prefix                   = "aws-build-"
           instance_types                       = pool.instance_types
           instance_allocation_strategy         = "capacity-optimized-prioritized"
-          runners_maximum_count                = pool.maximum_count
+          runners_maximum_count                = -1
           minimum_running_time_in_minutes      = var.build_runner_idle_minutes
           scale_down_idle_confirmation_seconds = var.build_runner_idle_minutes * 60
           delay_webhook_event                  = var.build_box_wait_seconds

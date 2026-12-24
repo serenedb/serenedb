@@ -15,13 +15,15 @@ worktree. For a worktree that git no longer finds it prints what to run.
 Nothing goes that exists only here. A submodule stays as it is, listed with
 the reason, when it has
   - a commit made here that no branch, tag or pull request of its remote has,
-    also when only a reflog or nothing at all still points at it;
-  - any other commit, or a tag, that its remote lacks;
+    also when only a reflog still points at it;
+  - a tag, or any other commit, that its remote lacks, also when nothing
+    points at it any more, as at a dropped stash;
   - staged versions of files that no commit has, once they are not staged any
     more;
-  - a stash, refs of another remote, worktrees of its own, or a rebase, merge
-    or the like in progress;
-  - where it would go: changes, untracked files or files that git ignores.
+  - a stash, refs of another remote, worktrees of its own, objects it shares
+    with another repository, or a rebase, merge or the like in progress;
+  - where it would go: changes, untracked files, files that git ignores, or
+    hooks.
 To give up commits that only a reflog has, and what nothing points at, run
   git -C <submodule> reflog expire --expire=now --all
   git -C <submodule> gc --prune=now
@@ -39,16 +41,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import check_submodule_pointers as pointers
 
 IN_PROGRESS = ("rebase-merge", "rebase-apply", "sequencer", "MERGE_HEAD", "MERGE_AUTOSTASH", "CHERRY_PICK_HEAD",
-               "REVERT_HEAD", "BISECT_LOG", "index.lock", "HEAD.lock")
+               "REVERT_HEAD", "BISECT_LOG", "index.lock", "HEAD.lock", "shallow.lock")
 NOT_MADE_HERE = re.compile(r"(clone|fetch|checkout|branch: Created from|reset)\b|.*: (Fast-forward|storing head)$",
                            re.IGNORECASE)
 REMOTE_REFS = "refs/remotes/origin/"
-UNFINISHED = "shrink-checkout-since"
 MIB = 1 << 20
 LISTED = 5 * MIB
 WORKERS = min(8, os.cpu_count() or 1)
@@ -153,9 +155,7 @@ class Repository:
         self.keep = sorted({head, *branches.values()})
         self.drop = [f"{ref} {sha}" if ref != f"{REMOTE_REFS}HEAD" else ref for ref, sha in refs.items()
                      if ref not in branches]
-        unfinished = (self.git_dir / UNFINISHED).exists()
-        if not self.goes and not unfinished and (self.succeeds("config", "remote.origin.promisor") or int(
-                self.git("rev-list", "--count", "--all", "--reflog", "HEAD")) <= len(self.keep)):
+        if not self.goes and (self.succeeds("config", "remote.origin.promisor") or not self.spare()):
             return None
 
         self.work = True
@@ -172,12 +172,15 @@ class Repository:
         for ref, sha in refs.items():
             if ref.startswith("refs/tags/") and served.get(ref) != sha:
                 return f"{url} lacks its tag {ref.removeprefix('refs/tags/')}"
-        unreachable, forgotten = self.unreachable()
-        if unfinished and not self.goes:
-            unreachable = set()
         tips = set(served.values())
-        return self.unpushed(url, refs, {*branches.values(), *unreachable}, tips, head) or \
-            forgotten or self.lacking(url, tips)
+        unreachable, forgotten = self.unreachable()
+        return self.unpushed(url, refs, set(branches.values()), tips, head) or forgotten or \
+            self.lacking(url, unreachable, tips)
+
+    def spare(self):
+        counted = dict(line.split(": ") for line in self.git("count-objects", "-v").splitlines())
+        needed = self.git("rev-list", "--objects", "--no-walk", "--indexed-objects", *self.keep).splitlines()
+        return int(counted["count"]) + int(counted["in-pack"]) > len(needed)
 
     def changed(self):
         if any(not hook.name.endswith(".sample") for hook in (self.git_dir / "hooks").glob("*")):
@@ -237,8 +240,8 @@ class Repository:
                 commits.difference_update(line.split(" ")[1:])
         return commits, others and f"it has {len(others)} objects that no commit has, such as {min(others)}"
 
-    def lacking(self, url, served):
-        commits = set(self.git("rev-list", "--no-walk", "--all", "--reflog", "HEAD").split()) - served
+    def lacking(self, url, unreachable, served):
+        commits = {*self.git("rev-list", "--no-walk", "--all", "--reflog", "HEAD").split(), *unreachable} - served
         if not commits:
             return None
         asked = self.git("merge-base", "--independent", *commits).split()
@@ -261,21 +264,17 @@ class Repository:
         return f"{commit}, which {'only its reflog' if sha in reflogs else 'nothing here'} points at"
 
     def act(self):
+        since = f"@{int(time.time()) - 1} +0000"
         try:
             if self.state() != self.planned:
                 raise GitFailed("it changed while the script looked at it")
-            self.remove() if self.goes else self.shrink()
+            self.remove() if self.goes else self.shrink(since)
         except (GitFailed, OSError) as e:
             self.reason = str(e)
             self.failed = True
 
-    def shrink(self):
-        marker = self.git_dir / UNFINISHED
-        if not marker.exists():
-            marker.touch()
-        since = f"@{int(marker.stat().st_mtime) - 1} +0000"
-        self.git("fetch", "-q", "--no-tags", "--no-recurse-submodules", "--no-auto-maintenance", "--depth", "1",
-                 "origin", *self.keep)
+    def shrink(self, since):
+        self.cut()
         if self.default:
             self.git("config", "--replace-all", "remote.origin.fetch",
                      f"+refs/heads/{self.default}:{REMOTE_REFS}{self.default}", r"^\+?refs/heads/")
@@ -285,8 +284,18 @@ class Repository:
         (info / "commit-graph").unlink(missing_ok=True)
         shutil.rmtree(info / "commit-graphs", ignore_errors=True)
         self.git("-c", "gc.rerereResolved=never", "-c", "gc.rerereUnresolved=never", "gc", "-q", f"--prune={since}")
-        marker.unlink()
         self.left = disk_usage(self.git_dir)
+
+    def cut(self):
+        shallow, lock = self.git_dir / "shallow", self.git_dir / "shallow.lock"
+        ends = set(shallow.read_text().split()) if shallow.exists() else set()
+        for line in self.git("rev-list", "--no-walk", "--parents", *self.keep).splitlines():
+            sha, *parents = line.split(" ")
+            if parents:
+                ends.add(sha)
+        with open(lock, "x") as f:
+            f.writelines(f"{sha}\n" for sha in sorted(ends))
+        lock.replace(shallow)
 
     def remove(self):
         if changed := self.changed():

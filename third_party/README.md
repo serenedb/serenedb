@@ -16,6 +16,11 @@ submodule at the remote's default branch, whatever commit it needs, so any other
 default is downloaded beside the commit we use, together with the history between
 the two. `scripts/land.sh` moves the default to a version branch it creates.
 
+Every submodule has two settings in `.gitmodules`. `shallow = true` clones it at
+depth 1. `fetchRecurseSubmodules = false` leaves it to `git submodule update`:
+otherwise `git pull` fetches the commit it moved to, with all the history before
+it when that is a newer upstream.
+
 **2. Awkward upstream builds get a `<name>-cmake` directory.** When upstream's
 build system is unusable for us, the submodule stays pristine and our CMakeLists
 lives beside it. Nothing in the submodule is patched for build reasons, so an

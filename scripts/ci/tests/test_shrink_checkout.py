@@ -43,6 +43,7 @@ def config(tmp_path, monkeypatch):
 def fork(tmp_path):
     work = tmp_path / "fork"
     git("init", "-q", str(work), cwd=tmp_path)
+    commit(work, "base")
     commit(work, "data", 400_000)
     git("switch", "-q", "-c", VERSION, cwd=work)
     for i in range(12):
@@ -81,6 +82,10 @@ def checkout(tmp_path, fork, superproject):
 
 def held(root):
     return int(git("rev-list", "--count", "--all", "--reflog", "HEAD", cwd=root / LIB))
+
+
+def packed(root):
+    return sum(path.stat().st_size for path in (root / ".git" / "modules" / LIB).rglob("*.pack"))
 
 
 def script(*args):
@@ -129,11 +134,10 @@ def test_a_submodule_keeps_its_commit_and_files_and_loses_the_history(checkout, 
     head = git("rev-parse", "HEAD", cwd=checkout / LIB)
     code = checkout / LIB / "code"
     written = code.stat().st_mtime_ns
-    git_dir = checkout / ".git" / "modules" / LIB
-    size = sum(p.stat().st_size for p in git_dir.rglob("*.pack"))
+    size = packed(checkout)
     assert shrink().returncode == 0
     assert (held(checkout), git("rev-parse", "HEAD", cwd=checkout / LIB)) == (1, head)
-    assert sum(p.stat().st_size for p in git_dir.rglob("*.pack")) < size / 100
+    assert packed(checkout) < size / 100
     assert code.stat().st_mtime_ns == written
     assert git("status", "--porcelain", cwd=checkout) == git("status", "--porcelain", cwd=checkout / LIB) == ""
     git("fsck", "--strict", cwd=checkout / LIB)
@@ -148,7 +152,7 @@ def test_a_shrunk_submodule_follows_its_next_pin_and_gets_its_history_back(check
     assert (checkout / LIB / "more").is_file()
     assert held(checkout) == 2
     git("fetch", "-q", "--unshallow", cwd=checkout / LIB)
-    assert held(checkout) == 16
+    assert held(checkout) == 17
 
 
 @pytest.mark.parametrize("split", [[], ["--split"]])
@@ -179,6 +183,7 @@ def test_changes_in_a_submodule_and_in_serenedb_survive(checkout, shrink):
     assert git("show", ":staged", cwd=checkout / LIB) == "staged"
     assert (checkout / LIB / "staged").read_text() == "staged, then edited"
     assert git("for-each-ref", cwd=checkout) == refs
+    assert "nothing to do" in script(checkout).stdout
 
 
 def back(lib):
@@ -369,44 +374,80 @@ def test_a_commit_made_while_the_script_looks_is_noticed(checkout, monkeypatch):
     assert git("cat-file", "-t", mine, cwd=checkout / LIB) == "commit" and held(checkout) == 16
 
 
-@pytest.mark.parametrize("step", ["fetch", "config", "update-ref", "reflog", "gc"])
-def test_the_next_run_finishes_an_interrupted_one(checkout, shrink, monkeypatch, step):
+def test_a_fetch_that_starts_while_it_works_is_noticed(checkout, monkeypatch):
+    repo = shrink_checkout.Checkout(checkout, checkout / ".git").repositories[0]
+    repo.plan()
+    lock = repo.git_dir / "shallow.lock"
+
+    def lock_first(*args, stdin=None, run=repo.git):
+        if "--parents" in args:
+            lock.write_text("theirs")
+        return run(*args, stdin=stdin)
+
+    monkeypatch.setattr(repo, "git", lock_first)
+    repo.act()
+    assert repo.failed and lock.read_text() == "theirs" and held(checkout) == 15
+
+
+def interrupted(checkout, monkeypatch, step):
     age(checkout)
-    head = git("rev-parse", "HEAD", cwd=checkout / LIB)
     repo = shrink_checkout.Checkout(checkout, checkout / ".git").repositories[0]
     repo.plan()
 
     def stop(*args, stdin=None, run=repo.git):
-        if step in args and (repo.git_dir / shrink_checkout.UNFINISHED).exists():
+        if step in args:
             raise KeyboardInterrupt
         return run(*args, stdin=stdin)
 
     monkeypatch.setattr(repo, "git", stop)
     with pytest.raises(KeyboardInterrupt):
         repo.act()
-    git_dir = checkout / ".git" / "modules" / LIB
-    size = sum(p.stat().st_size for p in git_dir.rglob("*.pack"))
     git("fsck", "--connectivity-only", cwd=checkout / LIB)
-    os.utime(git_dir / shrink_checkout.UNFINISHED, (time.time() - 50,) * 2)
-    loose = set(git_dir.glob("objects/??/*"))
-    (checkout / LIB / "code").write_text("stashed after the interruption")
-    git("stash", "-q", cwd=checkout / LIB)
-    stash = git("rev-parse", "stash", cwd=checkout / LIB)
-    git("stash", "drop", "-q", cwd=checkout / LIB)
-    for path in set(git_dir.glob("objects/??/*")) - loose:
-        os.utime(path, (time.time() - 30,) * 2)
-    if step != "fetch":
-        monkeypatch.delenv("GIT_COMMITTER_DATE")
-        head = commit(checkout / LIB, "made after the interruption")
-        git("push", "-q", "origin", "HEAD:refs/heads/later", cwd=checkout / LIB)
+
+
+@pytest.mark.parametrize("step", ["config", "update-ref", "reflog", "gc"])
+def test_the_next_run_finishes_an_interrupted_one(checkout, shrink, monkeypatch, step):
+    interrupted(checkout, monkeypatch, step)
+    size = packed(checkout)
+    head = commit(checkout / LIB, "made after the interruption")
+    git("push", "-q", "origin", "HEAD:refs/heads/later", cwd=checkout / LIB)
     assert "1 smaller ones" in script(checkout).stdout
-    result = script("--yes", checkout)
-    assert (result.returncode, result.stderr) == (0, "")
-    assert git("rev-parse", "HEAD", cwd=checkout / LIB) == head
-    assert git("show", f"{stash}:code", cwd=checkout / LIB) == "stashed after the interruption"
-    assert held(checkout) <= 2, result.stdout
-    assert sum(p.stat().st_size for p in git_dir.rglob("*.pack")) < size / 100
-    assert not (git_dir / shrink_checkout.UNFINISHED).exists()
+    assert shrink().returncode == 0
+    assert (held(checkout), git("rev-parse", "HEAD", cwd=checkout / LIB)) == (1, head)
+    assert packed(checkout) < size / 100
+
+
+def test_work_done_after_an_interrupted_run_stays(checkout, shrink, monkeypatch):
+    interrupted(checkout, monkeypatch, "gc")
+    a_dropped_stash(checkout / LIB, None)
+    before = objects(checkout)
+    assert "which nothing here points at" in shrink().stdout
+    assert objects(checkout) == before
+
+
+def test_a_commit_on_no_branch_loses_its_history_at_once(checkout, fork, superproject, shrink):
+    git("switch", "-q", "-c", "ahead", cwd=fork)
+    pin(superproject, commit(fork, "ahead"))
+    git("switch", "-q", VERSION, cwd=fork)
+    git("pull", "-q", cwd=checkout)
+    git("submodule", "update", "-q", cwd=checkout)
+    git("gc", "-q", cwd=checkout / LIB)
+    size = packed(checkout)
+    assert shrink().returncode == 0
+    assert held(checkout) == 1 and packed(checkout) < size / 100
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_history_that_an_update_cut_off_goes(checkout, fork, superproject, shrink, moved):
+    git("fetch", "-q", "--depth", "1", "origin", git("rev-parse", "HEAD", cwd=checkout / LIB), cwd=checkout / LIB)
+    if moved:
+        pin(superproject, commit(fork, "more"))
+        git("pull", "-q", cwd=checkout)
+        git("submodule", "update", "-q", "--depth", "1", cwd=checkout)
+    size = packed(checkout)
+    assert size > 400_000
+    assert shrink().returncode == 0
+    assert held(checkout) == 1 and packed(checkout) < size / 100
 
 
 def test_an_object_written_while_it_works_stays(checkout, monkeypatch):
@@ -474,13 +515,7 @@ def a_hook(lib, config):
     hook.write_text("mine")
 
 
-def a_dropped_stash_after_an_interrupted_run(lib, config):
-    Path(git("rev-parse", "--absolute-git-dir", cwd=lib), shrink_checkout.UNFINISHED).touch()
-    a_dropped_stash(lib, None)
-
-
 @pytest.mark.parametrize("work,reason", [
-    (a_dropped_stash_after_an_interrupted_run, "which nothing here points at"),
     (an_untracked_file, "no commit has, such as mine"), (an_untracked_file_status_does_not_show, "no commit has, such as mine"),
     (an_ignored_file, "no commit has, such as mine"), (an_edit, "no commit has, such as code"),
     (a_hidden_edit, "skip-worktree"), (a_hook, "hooks of its own"),
@@ -515,7 +550,7 @@ def test_a_submodule_that_became_a_directory_of_serenedb_keeps_its_files(without
     link = without_lib / LIB / ".git"
     text = link.read_text()
     link.unlink()
-    git("add", f"{LIB}/code", cwd=without_lib)
+    git("add", LIB, cwd=without_lib)
     git("commit", "-q", "-m", "lib is ours now", cwd=without_lib)
     link.write_text(text)
     assert shrink().returncode == 0

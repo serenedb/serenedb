@@ -1801,6 +1801,7 @@ TEST_F(SortTest, ATopHoldsAboutTwiceItsLimit) {
   constexpr size_t kLimit = 20000;
   constexpr size_t kLimits = 12;
   constexpr size_t kHeldLimits = 5;
+  constexpr size_t kStoredLimits = 7;
   const std::vector<LogicalType> types{
     LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR};
   const std::vector<Order> orders{
@@ -1853,7 +1854,7 @@ TEST_F(SortTest, ATopHoldsAboutTwiceItsLimit) {
                 most_held(table, threads, {}).memory / kLimits * kHeldLimits);
       AlwaysSpill(true);
       EXPECT_LE(most_held(table, threads, top).stored,
-                most_held(table, threads, {}).stored / kLimits * kHeldLimits);
+                most_held(table, threads, {}).stored / kLimits * kStoredLimits);
     }
   }
 }

@@ -60,6 +60,7 @@ std::unique_ptr<duckdb::FunctionData> BindEsIndexArgs(
   duckdb::TableFunctionBindInput& input);
 
 void RegisterEsKeyword(duckdb::BuiltinFunctions& loader);
+void RegisterEsAsciiFold(duckdb::BuiltinFunctions& loader);
 void RegisterEsIndexFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterEsDoc(duckdb::BuiltinFunctions& loader);
 void RegisterEsBulk(duckdb::BuiltinFunctions& loader);

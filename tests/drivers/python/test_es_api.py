@@ -3453,7 +3453,170 @@ def test_mapping_parameter_refused(conn, field, what):
     {"index.analysis.analyzer.default.type": "english"}])
 def test_default_analyzer_refused(conn, settings):
     _refused(_request(conn, "PUT", f"/{STRICT}_m", {"settings": settings}),
-             "a default analyzer is not supported yet")
+             "this default analyzer is not supported yet")
+
+
+FOLDING = {"analysis": {"analyzer": {
+    "folding": {"tokenizer": "standard", "filter": ["lowercase", "asciifolding"]}}}}
+
+
+def _finds(conn, index, field, *texts):
+    counts = []
+    for text in texts:
+        status, body = _request(conn, "POST", f"/{index}/_count", {"query": {"match": {field: text}}})
+        assert status == 200, body
+        counts.append(body["count"])
+    return counts
+
+
+@pytest.fixture()
+def analyzed(conn):
+    name = STRICT + "_a"
+    _request(conn, "DELETE", f"/{name}")
+    yield name
+    _request(conn, "DELETE", f"/{name}")
+
+
+def test_accents_count_in_new_indices(conn, analyzed):
+    assert _request(conn, "PUT", f"/{analyzed}", {"mappings": {"properties": {"t": {"type": "text"}}}})[0] == 200
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1?refresh=true", {"t": "Le Café", "late": "Über"})[0] == 201
+    assert _finds(conn, analyzed, "t", "cafe", "café", "CAFÉ") == [0, 1, 1]
+    assert _finds(conn, analyzed, "late", "uber", "über") == [0, 1]
+
+
+def test_an_index_without_the_tag_keeps_folding_accents(conn, analyzed):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"CREATE TABLE es.{analyzed} (_id TEXT PRIMARY KEY, _source TEXT)")
+    fields = {"t": {"type": "text"}, "s": {"type": "text", "analyzer": "standard"},
+              "w": {"type": "text", "analyzer": "whitespace"}}
+    assert _request(conn, "PUT", f"/{analyzed}/_mapping", {"properties": fields})[0] == 200
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1?refresh=true",
+                    {"t": "Café", "s": "Café", "w": "Café", "late": "Café"})[0] == 201
+    for field in ("t", "s", "late"):
+        assert _finds(conn, analyzed, field, "cafe", "café") == [1, 1]
+    assert _finds(conn, analyzed, "w", "cafe", "café", "Café") == [0, 0, 1]
+
+
+def test_old_and_new_indices_in_one_statement(conn, analyzed):
+    old = analyzed + "_old"
+    _request(conn, "DELETE", f"/{old}")
+    try:
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"CREATE TABLE es.{old} (_id TEXT PRIMARY KEY, _source TEXT)")
+            for index in (old, analyzed):
+                assert _request(conn, "PUT", f"/{index}/_doc/1?refresh=true", {"t": "Café"})[0] == 201
+            both = " UNION ALL ".join(
+                f"""SELECT '{index}' FROM es."{index}$text" WHERE t @@ plainto_tsquery(%(q)s)"""
+                for index in (old, analyzed))
+            assert [r[0] for r in pg.execute(both, {"q": "cafe"}).fetchall()] == [old]
+            assert sorted(r[0] for r in pg.execute(both, {"q": "café"}).fetchall()) == sorted([old, analyzed])
+    finally:
+        _request(conn, "DELETE", f"/{old}")
+
+
+@pytest.mark.parametrize("analyzer, found, missed", [
+    ("standard", ["wi", "FI", "l'été", "x_y"], ["wi_fi", "ete"]),
+    ("whitespace", ["Wi-Fi,", "L'Été"], ["wi-fi,", "Wi", "l'été"]),
+    ("simple", ["wi", "été", "Y"], ["ete", "7"]),
+    ("keyword", ["Wi-Fi, L'Été x_y 7"], ["Wi", "wi-fi, l'été x_y 7"]),
+    ("folding", ["ETE L'ete", "l'été"], ["ete"]),
+    ("letters", ["Wi", "Été"], ["wi", "7"]),
+    ("lower", ["été"], ["Ete"]),
+    ("spaces", ["wi-fi,", "L'ÉTÉ"], ["Wi", "l'ete"]),
+    ("exact_fold", ["wi-fi, l'ete X_Y 7"], ["wi"]),
+])
+def test_analyzers(conn, analyzed, analyzer, found, missed):
+    settings = {"analysis": {"analyzer": {
+        **FOLDING["analysis"]["analyzer"],
+        "letters": {"type": "custom", "tokenizer": "letter"},
+        "lower": {"tokenizer": "lowercase", "filter": []},
+        "spaces": {"tokenizer": "whitespace", "filter": "lowercase"},
+        "exact_fold": {"tokenizer": "keyword", "filter": ["asciifolding", "lowercase"]},
+    }}}
+    field = {"type": "text", "analyzer": analyzer}
+    assert _request(conn, "PUT", f"/{analyzed}", {
+        "settings": settings, "mappings": {"properties": {"a": field}}})[0] == 200
+    # An analyzer can be named by a field that comes later.
+    assert _request(conn, "PUT", f"/{analyzed}/_mapping", {"properties": {"b": field}})[0] == 200
+    text = "Wi-Fi, L'Été x_y 7"
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1?refresh=true", {"a": text, "b": text})[0] == 201
+    for name in ("a", "b"):
+        assert _finds(conn, analyzed, name, *found) == [1] * len(found)
+        assert _finds(conn, analyzed, name, *missed) == [0] * len(missed)
+    mapping = _request(conn, "GET", f"/{analyzed}/_mapping")[1][analyzed]["mappings"]
+    assert mapping["properties"] == {"a": field, "b": field}
+
+
+def test_default_analyzer_of_an_index(conn, analyzed):
+    settings = {"analysis": {"analyzer": {"default": {"tokenizer": "whitespace", "filter": ["asciifolding"]}}}}
+    assert _request(conn, "PUT", f"/{analyzed}", {
+        "settings": settings, "mappings": {"properties": {
+            "t": {"type": "text"}, "s": {"type": "text", "analyzer": "standard"}}}})[0] == 200
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1?refresh=true",
+                    {"t": "Le Café", "s": "Le Café", "late": "Le Café"})[0] == 201
+    for field in ("t", "late"):
+        assert _finds(conn, analyzed, field, "Cafe", "cafe") == [1, 0]
+    assert _finds(conn, analyzed, "s", "cafe", "café") == [0, 1]
+    mapping = _request(conn, "GET", f"/{analyzed}/_mapping")[1][analyzed]["mappings"]
+    assert mapping["properties"]["t"] == {"type": "text"}
+
+
+def test_the_analyzer_of_a_field_stays(conn, analyzed):
+    field = {"type": "text", "analyzer": "whitespace"}
+    assert _request(conn, "PUT", f"/{analyzed}", {"mappings": {"properties": {"t": field}}})[0] == 200
+    assert _request(conn, "PUT", f"/{analyzed}/_mapping", {"properties": {"t": field}})[0] == 200
+    for changed in ({"type": "text"}, {"type": "text", "analyzer": "simple"}):
+        _refused(_request(conn, "PUT", f"/{analyzed}/_mapping", {"properties": {"t": changed}}),
+                 "Mapper for [t] conflicts with existing mapper")
+
+
+@pytest.mark.parametrize("field, reason", [
+    ({"analyzer": "nope"}, "analyzer [nope] has not been configured in mappings"),
+    ({"analyzer": "english"}, "[analyzer] on field [f] is not supported yet"),
+    ({"analyzer": "stop"}, "[analyzer] on field [f] is not supported yet"),
+    ({"analyzer": "folding", "search_analyzer": "standard"}, "[search_analyzer] on field [f] is not supported yet"),
+    ({"analyzer": "stems"}, "[analyzer] on field [f] is not supported yet"),
+])
+def test_analyzers_refused(conn, field, reason):
+    name = STRICT + "_m"
+    settings = {"analysis": {"analyzer": {
+        **FOLDING["analysis"]["analyzer"], "stems": {"tokenizer": "standard", "filter": ["porter_stem"]}}}}
+    _refused(_request(conn, "PUT", f"/{name}", {
+        "settings": settings, "mappings": {"properties": {"f": {"type": "text", **field}}}}),
+        reason, kind="mapper_parsing_exception")
+    assert _request(conn, "HEAD", f"/{name}")[0] == 404
+
+
+@pytest.mark.parametrize("analyzer, reason", [
+    ({"type": "nope"}, "Unknown analyzer type [nope] for [a]"),
+    ({"tokenizer": "nope"}, "Custom Analyzer [a] failed to find tokenizer under name [nope]"),
+    ({"filter": ["lowercase"]}, "analyzer [a] must specify either an analyzer type, or a tokenizer"),
+])
+def test_analyzer_definitions_refused(conn, analyzer, reason):
+    _refused(_request(conn, "PUT", f"/{STRICT}_m", {
+        "settings": {"analysis": {"analyzer": {"a": analyzer}}}}), reason)
+
+
+def test_indices_created_at_once_share_an_analyzer(conn):
+    names = [f"{STRICT}_at_once_{i}" for i in range(8)]
+    body = {"settings": {"analysis": {"analyzer": {"a": {
+                "tokenizer": "letter", "filter": ["asciifolding", "lowercase", "asciifolding"]}}}},
+            "mappings": {"properties": {"t": {"type": "text", "analyzer": "a"}}}}
+    barrier = Barrier(len(names))
+
+    def create(name):
+        import http.client
+        own = _authorize(http.client.HTTPConnection(HOST, PORT, timeout=60))
+        _request(own, "DELETE", f"/{name}")
+        barrier.wait()
+        return _request(own, "PUT", f"/{name}", body)[0]
+
+    try:
+        with ThreadPoolExecutor(len(names)) as pool:
+            assert list(pool.map(create, names)) == [200] * len(names)
+    finally:
+        for name in names:
+            _request(conn, "DELETE", f"/{name}")
 
 
 @pytest.mark.parametrize("settings, reason", [

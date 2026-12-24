@@ -51,11 +51,16 @@ struct EsFieldMapping {
   std::string ignore_above;
   std::string format;
   std::string meta;
+  std::string analyzer;
+  // By parameter: search_analyzer and search_quote_analyzer.
+  std::map<std::string, std::string> search_analyzers;
 };
 
 struct EsTypeMapping {
   std::map<std::string, EsFieldMapping, std::less<>> properties;
   std::optional<std::string> dynamic;
+  // From the settings of a new index, by name.
+  std::map<std::string, std::string> analyzers;
   std::string meta;
 };
 
@@ -66,6 +71,7 @@ inline constexpr std::string_view kEsDisabledType = "object";
 inline constexpr std::string_view kEsFieldsTag = "es.fields.";
 inline constexpr std::string_view kEsIgnoreAboveTag = "es.ignore_above";
 inline constexpr std::string_view kEsMetaTag = "es.meta";
+inline constexpr std::string_view kEsAnalyzerTag = "es.analyzer";
 inline constexpr std::string_view kEsFormatTag = "es.format";
 
 irs::containers::FlatHashSet<std::string> EsDisabledFields(

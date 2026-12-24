@@ -66,6 +66,7 @@
 #include "connector/column_id.h"
 #include "connector/common.h"
 #include "connector/functions/es.h"
+#include "connector/functions/es_analyzer.h"
 #include "connector/functions/es_common.h"
 #include "connector/functions/es_mapping.h"
 #include "connector/functions/es_settings.h"
@@ -77,10 +78,10 @@
 namespace sdb::connector {
 namespace {
 
-// The analyzer behind every text property, mimicking ES's standard analyzer
-// (tokenize + lowercase, no stemming); frequency/position/norm make phrase
-// queries and scoring possible. Created lazily in the es schema.
-constexpr std::string_view kTextTokenizer = "standard";
+struct TextColumn {
+  std::string_view name;
+  std::string dictionary;
+};
 
 duckdb::optional_ptr<duckdb::SchemaCatalogEntry> EsSchema(
   duckdb::ClientContext& context) {
@@ -165,7 +166,8 @@ std::string_view LogicalToEsType(const duckdb::LogicalType& type,
 }
 
 duckdb::ColumnDefinition FieldColumn(std::string_view name,
-                                     const EsFieldMapping& field) {
+                                     const EsFieldMapping& field,
+                                     std::string_view analyzer) {
   duckdb::ColumnDefinition column{duckdb::Identifier{name},
                                   EsTypeToLogical(name, field.type)};
   for (const auto& [sub, ignore_above] : field.fields) {
@@ -177,6 +179,9 @@ duckdb::ColumnDefinition FieldColumn(std::string_view name,
   if (!field.meta.empty()) {
     column.TagsMutable()[std::string{kEsMetaTag}] = field.meta;
   }
+  if (!analyzer.empty()) {
+    column.TagsMutable()[std::string{kEsAnalyzerTag}] = analyzer;
+  }
   if (!field.format.empty()) {
     column.TagsMutable()[std::string{kEsFormatTag}] = field.format;
   }
@@ -186,6 +191,7 @@ duckdb::ColumnDefinition FieldColumn(std::string_view name,
 EsTypeMapping ParseCreateIndexBody(std::string_view index,
                                    std::string_view body) {
   EsTypeMapping mapping;
+  std::map<std::string, std::string> analyzers;
   if (body.empty()) {
     return mapping;
   }
@@ -213,7 +219,7 @@ EsTypeMapping ParseCreateIndexBody(std::string_view index,
         refuse("key [", key, "] must be an object");
       }
       if (key == "settings") {
-        CheckEsSettings(value);
+        analyzers = CheckEsSettings(value);
       } else if (key == "mappings") {
         mapping = ParseEsMapping(value.get_object());
       }
@@ -221,6 +227,7 @@ EsTypeMapping ParseCreateIndexBody(std::string_view index,
   } catch (const simdjson::simdjson_error& error) {
     fail(error.what());
   }
+  mapping.analyzers = std::move(analyzers);
   return mapping;
 }
 
@@ -246,25 +253,7 @@ std::unique_ptr<duckdb::FunctionData> EsAcknowledgedBind(
 // in the columns yet, since they were created in the same call.
 void IndexTextColumns(duckdb::ClientContext& context,
                       duckdb::TableCatalogEntry& table,
-                      std::span<const std::string_view> text_columns) {
-  {
-    duckdb::CreateTokenizerInfo tokenizer;
-    tokenizer.SetQualifiedName(
-      duckdb::QualifiedName{duckdb::Identifier{}, duckdb::Identifier{kEsSchema},
-                            duckdb::Identifier{kTextTokenizer}});
-    tokenizer.on_conflict = duckdb::OnCreateConflict::IGNORE_ON_CONFLICT;
-    tokenizer.definition =
-      "split_text(case := 'lower') | "
-      "normalize_tokens('en_US.UTF-8', accent := false)";
-    tokenizer.options["frequency"] = duckdb::Value::BOOLEAN(true);
-    tokenizer.options["position"] = duckdb::Value::BOOLEAN(true);
-    tokenizer.options["norm"] = duckdb::Value::BOOLEAN(true);
-    tokenizer.permissions.owner = table.permissions.owner;
-    duckdb::Catalog::GetCatalog(
-      context, duckdb::DatabaseManager::GetDefaultDatabase(context))
-      .CreateTokenizer(context, tokenizer);
-  }
-
+                      std::span<const TextColumn> text_columns) {
   const auto index_name =
     absl::StrCat(table.name.GetIdentifierName(), kEsTextIndexSuffix);
   duckdb::CreateIndexInfo info;
@@ -279,7 +268,13 @@ void IndexTextColumns(duckdb::ClientContext& context,
                                text_columns.size());
   irs::containers::ReserveMore(info.column_opclasses, text_columns.size());
   irs::containers::ReserveMore(info.parsed_expressions, text_columns.size());
-  for (const auto name : text_columns) {
+  auto& schema = table.ParentSchema(context);
+  duckdb::LogicalDependencyList dictionaries;
+  for (const auto& [name, dictionary] : text_columns) {
+    CreateEsDictionary(context, dictionary, table);
+    auto entry = ResolveOpclassTokenizer(context, schema, dictionary);
+    SDB_ASSERT(entry);
+    dictionaries.AddDependency(*entry);
     const duckdb::Identifier column{name};
     SDB_ASSERT(table.GetColumns().ColumnExists(column));
     const auto& definition = table.GetColumns().GetColumn(column);
@@ -291,14 +286,11 @@ void IndexTextColumns(duckdb::ClientContext& context,
     info.column_ids.emplace_back(definition.Physical().index);
     info.parsed_expressions.emplace_back(
       std::make_unique<duckdb::ColumnRefExpression>(column));
-    info.column_opclasses.emplace_back(kTextTokenizer);
+    info.column_opclasses.emplace_back(dictionary);
     info.column_opclass_options.emplace_back(std::nullopt);
   }
   catalog::BindInvertedIndexOptions(context, info.options, false, false);
-  auto& schema = table.ParentSchema(context);
-  auto dict = ResolveOpclassTokenizer(context, schema, kTextTokenizer);
-  SDB_ASSERT(dict);
-  info.dependencies.AddDependency(*dict);
+  info.dependencies = dictionaries;
   const auto& storage = table.Cast<catalog::SearchTableEntry>().Storage();
   storage->ClaimLayout(context, table.name.GetIdentifierName(),
                        search::TableChange::Layout);
@@ -312,8 +304,12 @@ void IndexTextColumns(duckdb::ClientContext& context,
                                       &table};
     added.SetConfig(BindInvertedIndexConfig(
       context, added, table, bound_expressions, duckdb::LogicalType::INVALID));
-    duckdb::ReplaceDefinitionInfo replace{
-      existing->Cast<catalog::InvertedIndexEntry>().InfoWithKeysOf(added)};
+    auto extended =
+      existing->Cast<catalog::InvertedIndexEntry>().InfoWithKeysOf(added);
+    for (const auto& dictionary : dictionaries.Set()) {
+      extended->dependencies.AddDependency(dictionary);
+    }
+    duckdb::ReplaceDefinitionInfo replace{std::move(extended)};
     schema.Alter(transaction, replace);
     return;
   }
@@ -459,6 +455,11 @@ void EsMappingExecute(duckdb::ClientContext& context,
     sb.AppendRaw(R"(:{"type":")");
     sb.AppendRaw(es_type);
     sb.AppendRaw('"');
+    if (const auto analyzer = EsTag(column, kEsAnalyzerTag);
+        !analyzer.empty()) {
+      sb.AppendRaw(R"(,"analyzer":)");
+      sb.AppendQuoted(analyzer);
+    }
     if (const auto format = EsTag(column, kEsFormatTag); !format.empty()) {
       sb.AppendRaw(R"(,"format":)");
       sb.AppendQuoted(format);
@@ -638,10 +639,12 @@ void CreateEsIndex(duckdb::ClientContext& context,
   options->on_conflict = duckdb::OnCreateConflict::IGNORE_ON_CONFLICT;
   options->columns.SetCaseSensitive(db_catalog.IsCaseSensitive());
   options->tags[std::string{kEsDynamicTag}] = mapping.dynamic.value_or("");
+  const EsAnalyzers analyzers{mapping.analyzers};
+  analyzers.Store(options->tags);
   if (!mapping.meta.empty()) {
     options->tags[std::string{kEsMetaTag}] = mapping.meta;
   }
-  std::vector<std::string_view> text_columns;
+  std::vector<TextColumn> text_columns;
 
   auto add_column = [&](std::string_view name, duckdb::LogicalType type) {
     options->columns.AddColumn(
@@ -658,9 +661,10 @@ void CreateEsIndex(duckdb::ClientContext& context,
       options->tags[absl::StrCat(kEsDisabledTag, options->tags.size())] = name;
       continue;
     }
-    options->columns.AddColumn(FieldColumn(name, field));
+    options->columns.AddColumn(
+      FieldColumn(name, field, analyzers.NameOf(field)));
     if (field.type == "text") {
-      text_columns.push_back(name);
+      text_columns.emplace_back(name, analyzers.DictionaryOf(name, field));
     }
   }
   add_column(kEsSourceColumn, duckdb::LogicalType::VARCHAR);
@@ -693,6 +697,7 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
 
   const auto inverted = InvertedColumns(context, *table);
   const auto disabled = EsDisabledFields(*table);
+  const EsAnalyzers analyzers{*table};
   std::unique_ptr<duckdb::CreateInfo> changed;
   const auto definition = [&]() -> duckdb::CreateTableInfo& {
     if (!changed) {
@@ -701,7 +706,7 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     return changed->Cast<duckdb::CreateTableInfo>();
   };
   std::vector<duckdb::ColumnDefinition> added;
-  std::vector<std::string_view> text_columns;
+  std::vector<TextColumn> text_columns;
   for (const auto& [name, field] : mapping.properties) {
     ValidateEsFieldName(index, name);
     const duckdb::Identifier column_name{name};
@@ -721,9 +726,9 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
       continue;
     }
     if (!mapped) {
-      added.push_back(FieldColumn(name, field));
+      added.push_back(FieldColumn(name, field, analyzers.NameOf(field)));
       if (field.type == "text") {
-        text_columns.push_back(name);
+        text_columns.emplace_back(name, analyzers.DictionaryOf(name, field));
       }
       continue;
     }
@@ -736,12 +741,20 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
         ERR_MSG("mapper [", name, "] cannot be changed from type [", type,
                 "] to [", field.type, "]"));
     }
-    if (field.type == "date" && EsTag(column, kEsFormatTag) != field.format) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("Mapper for [", name,
-                "] conflicts with existing mapper: Cannot update parameter "
-                "[format]"));
+    const auto keep = [&](std::string_view parameter, std::string_view tag,
+                          std::string_view value) {
+      if (EsTag(column, tag) != value) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Mapper for [", name,
+                  "] conflicts with existing mapper: Cannot update parameter [",
+                  parameter, "]"));
+      }
+    };
+    keep("format", kEsFormatTag, field.format);
+    if (type == "text") {
+      analyzers.DictionaryOf(name, field);
+      keep("analyzer", kEsAnalyzerTag, analyzers.NameOf(field));
     }
     const auto set = [&](std::string tag, const std::string& value) {
       const auto& tags = column.Tags();

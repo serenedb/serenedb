@@ -10,6 +10,8 @@ target_sources(
         es_bulk.cpp
         es_doc.cpp
         es_index.cpp
+        es_analyzer.cpp
+        es_ascii_folding.cpp
         es_date.cpp
         es_mapping.cpp
         es_settings.cpp

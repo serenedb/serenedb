@@ -35,11 +35,13 @@
 #include <map>
 #include <string>
 
+#include "connector/functions/es_analyzer.h"
+
 namespace sdb::connector {
 namespace {
 
 using JsonType = simdjson::ondemand::json_type;
-using Settings = std::map<std::string, std::string, std::less<>>;
+using Settings = EsSettings;
 
 // The index settings of Elasticsearch, without "index.".
 constexpr auto kKnown = std::to_array<std::string_view>({
@@ -398,7 +400,8 @@ void CheckValue(std::string_view name, std::string_view value) {
 
 }  // namespace
 
-void CheckEsSettings(simdjson::ondemand::value value) {
+std::map<std::string, std::string> CheckEsSettings(
+  simdjson::ondemand::value value) {
   Settings given;
   Flatten(value, {}, given);
   Settings settings;
@@ -418,9 +421,6 @@ void CheckEsSettings(simdjson::ondemand::value value) {
                           "installed, or check the breaking changes "
                           "documentation for removed settings"));
     }
-    if (absl::StartsWith(name, "analysis.analyzer.default.")) {
-      Refuse("a default analyzer is not supported yet");
-    }
     CheckValue(name, text);
   }
   const auto mode = settings.find("mode");
@@ -432,6 +432,7 @@ void CheckEsSettings(simdjson::ondemand::value value) {
                    "[index.number_of_shards] set to 1 or unset; provided ",
                    shards->second));
   }
+  return ReadEsAnalyzers(settings);
 }
 
 }  // namespace sdb::connector

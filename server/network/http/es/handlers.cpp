@@ -1412,7 +1412,18 @@ class CreateIndexHandler final : public HttpHandler {
     const auto sql =
       absl::StrCat("CALL es_create_index(", SqlLiteral(index), ", ",
                    SqlLiteral(FlattenBody(request.body)), ")");
-    if (co_await RunSql(ctx, sql, writer)) {
+    // Indices created at once can need the same new dictionary.
+    constexpr int kAttempts = 256;
+    auto result = co_await ctx.RunQuery(sql, false);
+    for (int attempt = 1;
+         attempt < kAttempts &&
+         connector::ResultErrcode(*result) == ERRCODE_T_R_SERIALIZATION_FAILURE;
+         ++attempt) {
+      result = co_await ctx.RunQuery(sql, false);
+    }
+    if (result->HasError()) {
+      WriteSqlError(writer, result->GetErrorObject());
+    } else {
       WriteJson(
         writer, HttpStatus::Ok,
         absl::StrCat(R"({"acknowledged":true,"shards_acknowledged":true,)"

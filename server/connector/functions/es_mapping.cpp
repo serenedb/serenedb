@@ -318,9 +318,10 @@ EsFieldMapping ParseField(std::string_view name,
     check(key, token);
     if (key == "meta") {
       field.meta = token;
-    } else if (key.ends_with("analyzer") && Unquoted(token) != "standard" &&
-               Unquoted(token) != "default") {
-      refuse(key);
+    } else if (key == "analyzer") {
+      field.analyzer = Unquoted(token);
+    } else if (key.ends_with("analyzer")) {
+      field.search_analyzers.emplace(key, Unquoted(token));
     }
   }
   if (!field.ignore_above.empty()) {

@@ -121,7 +121,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 
 | Mapping type | SQL column type | Notes |
 |---|---|---|
-| `text` | `text` | analyzed for full-text search |
+| `text` | `text` | analyzed for full-text search, see [Text analysis](#text-analysis) |
 | `keyword` | `text` | matched as an exact value |
 | `long` | `bigint` | |
 | `integer` | `integer` | |
@@ -136,9 +136,9 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 - A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type, one under a field of another type and any parameter of a subfield other than `ignore_above` fail with `400 mapper_parsing_exception`.
 - `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
 - `date_detection`, `numeric_detection`, `dynamic_templates` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
-- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, an `analyzer` or `search_analyzer` other than `standard`. The others that Elasticsearch has for the type, such as `index` or `norms`, are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
+- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, and an analyzer that is not [supported](#text-analysis). The others that Elasticsearch has for the type, such as `index` or `norms`, are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
 - `_routing` with `required`, `_source` with `enabled: false`, `includes` or `excludes`, and `runtime` fields fail with `400 mapper_parsing_exception`. `_meta` is kept and returned.
-- `settings` are accepted and ignored if they don't change what is stored, found or allowed. A setting that does, such as `index.blocks.write` or a `default` analyzer, fails with `400 illegal_argument_exception`, and so do an unknown setting and a malformed value.
+- `settings` are accepted and ignored if they don't change what is stored, found or allowed. A setting that does, such as `index.blocks.write`, fails with `400 illegal_argument_exception`, and so do an unknown setting and a malformed value.
 - A field that appears twice in a document fails the document with `400 document_parsing_exception`. Inside objects, in fields that are not mapped, and where the first value is `null`, the second one is not noticed.
 - A `PUT` without a body creates an index with no fields.
 - An index name uses lowercase letters, digits, `-`, `_`, `+` and `.`, is at most 255 characters long and cannot start with `-`, `_` or `+`.
@@ -231,12 +231,36 @@ A field that exists keeps its type: another one fails with `400 illegal_argument
 
 ### Text analysis
 
-Every `text` field is analyzed the same way: split into words, lowercased and folded to unaccented letters, with no stemming and no stop words. So `cafe` finds `Café`, while `run` does not find `running`. The analyzer is the text search dictionary `es.standard`, which you can try from SQL:
+A `text` field is split into words and lowercased, with no stemming and no stop words, as by Elasticsearch's `standard` analyzer. So `café` finds `Café`, while `cafe` does not, and `run` does not find `running`.
 
-```sql
-SELECT ts_lexize('es.standard', 'The Café RUNNING runs');
--- {the,cafe,running,runs}
+`analyzer` in the mapping of a field picks another analyzer:
+
+| Analyzer | Terms of `Wi-Fi, L'Été` |
+|---|---|
+| `standard` | `wi`, `fi`, `l'été` |
+| `simple` | `wi`, `fi`, `l`, `été` |
+| `whitespace` | `Wi-Fi,`, `L'Été` |
+| `keyword` | `Wi-Fi, L'Été` |
+
+Your own analyzer combines a tokenizer (`standard`, `letter`, `lowercase`, `whitespace` or `keyword`) with the filters `lowercase` and `asciifolding`. This one ignores accents, so `cafe` finds `Café`:
+
+```bash
+curl -s -u postgres: -X PUT http://127.0.0.1:9200/places \
+  -H 'Content-Type: application/json' -d '{
+  "settings": {"analysis": {"analyzer": {
+    "folding": {"tokenizer": "standard", "filter": ["lowercase", "asciifolding"]}
+  }}},
+  "mappings": {"properties": {"name": {"type": "text", "analyzer": "folding"}}}
+}'
 ```
+
+- An analyzer named `default` in the settings applies to every `text` field of the index that doesn't name one, including fields added later.
+- Analyzers are defined when the index is created. The analyzer of a field cannot change.
+- `search_analyzer` and `search_quote_analyzer` have to do the same as the `analyzer` of the field.
+- Other analyzers, tokenizers, filters and options, such as `english` or `stop`, are not supported. An index can define them, but a field that uses one fails with `400 mapper_parsing_exception`.
+- Emoji and scripts written without spaces, such as Thai, are split differently than in Elasticsearch, and a word longer than 255 characters stays in one piece.
+
+An index created by a version that ignored accents in every `text` field keeps doing so, also in fields added later and in fields with the `standard` analyzer. So does a table you create with SQL in the `es` schema. Create a new index and write the documents again to search with accents.
 
 ### Index endpoints
 
@@ -668,7 +692,7 @@ None of them reflects the real state of the server.
 
 - Scripted updates, `_update_by_query`, `_delete_by_query` and conditional writes.
 - Changing the type of a field.
-- Searching in objects and arrays, `nested` fields, other field types, analyzers and subfields other than `keyword`.
+- Searching in objects and arrays, `nested` fields, other field types, language analyzers and subfields other than `keyword`.
 - Searches across several indices, index patterns, aliases, index templates, `_msearch` and `_analyze`.
 - The `q` URL parameter, and query clauses or parameters beyond the ones listed above.
 - `highlight`, `search_after`, `fields`, `collapse` and other search body keys beyond the ones listed above.

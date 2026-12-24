@@ -1,3 +1,5 @@
+control comparemode duckdb
+
 control substitution on
 
 statement ok

@@ -112,7 +112,14 @@ void ZeroFill(duckdb::FileHandle& file, uint64_t from, uint64_t to) {
   }
 }
 
+void Prefetch(duckdb::FileHandle& file, uint64_t from) {
+  const auto mapped = file.file_system.MemoryMapFile(
+    file.GetPath(), duckdb::FileFlags::FILE_FLAGS_READ, {});
+  mapped->Prefetch(from, mapped->Size());
+}
+
 bool ClearTorn(duckdb::FileHandle& file, uint64_t from, uint64_t to) {
+  Prefetch(file, from);
   const std::string zeros(kIoBytes, '\0');
   std::string part;
   bool torn = false;
@@ -475,6 +482,9 @@ Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
       ThrowDamaged(
         dir, absl::StrCat("WAL file ", number, " ends before LSN ",
                           snapshot.covered, ", which the snapshot covers"));
+    }
+    if (fs.FileExists(fs.JoinPath(dir, Log::ChunkName(number + 1)))) {
+      Prefetch(*file->handle, Log::kChunkHeaderBytes + from);
     }
     file->Seek(Log::kChunkHeaderBytes + from);
     const auto base = begin + from;

@@ -8,7 +8,7 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 
 #include "iresearch/common/uhugeint.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/types/date.hpp"
@@ -33,7 +33,6 @@
 #include "iresearch/common/serializer/binary_deserializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 
@@ -603,7 +602,7 @@ bool Value::IsFinite(timestamp_tz_ns_t input) {
 }
 
 bool Value::StringIsValid(const char *str, idx_t length) {
-	return Utf8Proc::IsValid(str, length);
+	return irs::utf8_utils::IsValid(str, length);
 }
 
 Value Value::DECIMAL(int16_t value, uint8_t width, uint8_t scale) {

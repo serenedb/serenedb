@@ -1,0 +1,50 @@
+control substitution on
+
+# description: Test globbing when the incorrect S3 region is specified
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# override MinIO setup
+statement ok
+SET s3_access_key_id='';
+
+statement ok
+SET s3_secret_access_key='';
+
+statement ok
+SET s3_endpoint='s3.amazonaws.com';
+
+statement ok
+SET logging_storage='memory';
+
+statement ok
+set enable_logging=true;
+
+foreach s3_region us-east-1 us-west-2 us-west-2
+
+query
+SELECT COUNT(*) FROM (FROM glob('s3://overturemaps-us-west-2/**/*.parquet') LIMIT 10);
+----
+count
+10
+
+# the file DuckDB names is gone from the bucket
+statement ok
+SET VARIABLE sample_file = (SELECT min(file) FROM (FROM glob('s3://overturemaps-us-west-2/**/*.parquet') LIMIT 10));
+
+statement ok
+FROM parquet_scan(getvariable('sample_file')) LIMIT 1;
+
+statement ok
+SET s3_region='${s3_region}'
+
+endloop
+
+# we should have a message signaling we're using the incorrect region
+query
+SELECT COUNT(*) > 0 FROM sdb_logs WHERE 'incorrect region' IN message;
+----
+?column?
+t

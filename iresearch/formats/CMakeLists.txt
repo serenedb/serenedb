@@ -85,6 +85,7 @@ add_library_unity(
     row_lexer.cpp
     row_ranges.cpp
     row_remote.cpp
+    shapefile.cpp
     text_rows.cpp
     utf8_validation.cpp
     value_codecs.cpp
@@ -114,12 +115,18 @@ target_sources(
         ivf/clustering.cpp
         ivf/ivf_reader.cpp
         ivf/ivf_writer.cpp
+        ivf/kmeans.cpp
+        ivf/knn.cpp
         ivf/quantizer.cpp
         ivf/quantizers/bq.cpp
+        ivf/quantizers/fast_scan.cpp
         ivf/quantizers/osq.cpp
         ivf/quantizers/panorama.cpp
         ivf/quantizers/pq.cpp
+        ivf/quantizers/pq_codebook.cpp
         ivf/quantizers/rabitq.cpp
         ivf/quantizers/scalar.cpp
+        ivf/quantizers/scalar_codec.cpp
         ivf/quantizers/tq.cpp
+        ivf/random.cpp
 )

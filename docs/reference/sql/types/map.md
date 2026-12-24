@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/data_types/map
-title: Map
+title: "MAP type: key-value pairs in a column"
+sidebar_label: Map
 description: "Store key-value pairs in a MAP column, where each row can have its own keys. Build maps with MAP {...} or map_from_entries and look up values by key."
 split: headings
 sidebar_position: 8

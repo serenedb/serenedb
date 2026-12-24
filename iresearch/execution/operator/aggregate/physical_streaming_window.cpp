@@ -147,7 +147,7 @@ public:
 			}
 			const auto offset = fstate->offset;
 			if (offset < 0) {
-				lead_count = MaxValue<idx_t>(idx_t(-offset), lead_count);
+				lead_count = std::max<idx_t>(idx_t(-offset), lead_count);
 			}
 		}
 		if (lead_count) {

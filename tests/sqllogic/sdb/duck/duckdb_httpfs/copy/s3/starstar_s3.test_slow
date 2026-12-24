@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test the glob "**" in s3
@@ -38,27 +34,35 @@ CREATE TABLE mytable AS SELECT i as a, (i*2) as b, power(i,2) as c from range(0,
 statement ok
 COPY (SELECT * FROM mytable LIMIT 0) TO 's3://test-bucket/${__DATABASE__}/glob_ss' (FORMAT PARQUET, PARTITION_BY (a), OVERWRITE);
 
+statement ok
+CREATE MACRO files(pattern) AS TABLE
+SELECT replace(file, '/${__DATABASE__}/', '/') AS file FROM glob(pattern);
+
 # sanity check: the bucket is empty
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/*') ORDER BY 1;
 ----
+file
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**') ORDER BY 1;
 ----
+file
 
 # one file at the top
 statement ok
 COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/t0.csv';
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/*') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/t0.csv
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/t0.csv
 
 # and 1 file at depth 1 in dir 'a'
@@ -66,54 +70,64 @@ statement ok
 COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/a/t0.csv';
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/t0.csv');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/*/t0.csv') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/t0.csv
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/t0.csv');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**/t0.csv') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/t0.csv
 s3://test-bucket/glob_ss/t0.csv
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/*/t0.csv');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**/*/t0.csv') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/t0.csv
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/*/t0.csv');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/*/*/t0.csv') ORDER BY 1;
 ----
+file
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**') ORDER BY 1;
 ----
-s3://test-bucket/glob_ss/a/t0.csv
-s3://test-bucket/glob_ss/t0.csv
-
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/*');
-----
+file
 s3://test-bucket/glob_ss/a/t0.csv
 s3://test-bucket/glob_ss/t0.csv
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/**');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**/*') ORDER BY 1;
 ----
+file
+s3://test-bucket/glob_ss/a/t0.csv
+s3://test-bucket/glob_ss/t0.csv
+
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/*/**') ORDER BY 1;
+----
+file
 s3://test-bucket/glob_ss/a/t0.csv
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/a/**');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/a/**') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/t0.csv
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/a/t0.csv');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/*/a/t0.csv') ORDER BY 1;
 ----
+file
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/a/t0.csv');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**/a/t0.csv') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/t0.csv
 
 # add 1 file at depth 2 in dir 'a/b/'
@@ -121,65 +135,76 @@ statement ok
 COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/a/b/t0.csv';
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/t0.csv');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/*/t0.csv') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/t0.csv
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/*/t0.csv');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/*/*/t0.csv') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/b/t0.csv
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/t0.csv');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**/t0.csv') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/b/t0.csv
 s3://test-bucket/glob_ss/a/t0.csv
 s3://test-bucket/glob_ss/t0.csv
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/*/t0.csv');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**/*/t0.csv') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/b/t0.csv
 s3://test-bucket/glob_ss/a/t0.csv
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/*/*/t0.csv');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/*/*/*/t0.csv') ORDER BY 1;
 ----
+file
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/b/t0.csv
 s3://test-bucket/glob_ss/a/t0.csv
 s3://test-bucket/glob_ss/t0.csv
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/*');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**/*') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/b/t0.csv
 s3://test-bucket/glob_ss/a/t0.csv
 s3://test-bucket/glob_ss/t0.csv
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/**');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/*/**') ORDER BY 1;
 ----
-s3://test-bucket/glob_ss/a/b/t0.csv
-s3://test-bucket/glob_ss/a/t0.csv
-
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/a/**');
-----
+file
 s3://test-bucket/glob_ss/a/b/t0.csv
 s3://test-bucket/glob_ss/a/t0.csv
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/a/t0.csv');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/a/**') ORDER BY 1;
 ----
+file
+s3://test-bucket/glob_ss/a/b/t0.csv
+s3://test-bucket/glob_ss/a/t0.csv
 
 query
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/a/t0.csv');
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/*/a/t0.csv') ORDER BY 1;
 ----
+file
+
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**/a/t0.csv') ORDER BY 1;
+----
+file
 s3://test-bucket/glob_ss/a/t0.csv
 
 ### these next 3 require 'first_wildcard_pos == string::npos' to not trigger a return
@@ -204,6 +229,7 @@ s3://test-bucket/glob_ss/a/t0.csv
 query
 SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/*');
 ----
+count
 0
 
 #	partitioned mytable
@@ -213,21 +239,25 @@ COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/partitioned' (FORMAT P
 query
 SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/**');
 ----
+count
 10
 
 query
 SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/*/**');
 ----
+count
 10
 
 query
 SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/**/*');
 ----
+count
 10
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/**/*.parquet');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/**/*.parquet') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/partitioned/a=0/b=0/data_0.parquet
 s3://test-bucket/glob_ss/partitioned/a=1/b=2/data_0.parquet
 s3://test-bucket/glob_ss/partitioned/a=2/b=4/data_0.parquet
@@ -239,16 +269,18 @@ s3://test-bucket/glob_ss/partitioned/a=7/b=14/data_0.parquet
 s3://test-bucket/glob_ss/partitioned/a=8/b=16/data_0.parquet
 s3://test-bucket/glob_ss/partitioned/a=9/b=18/data_0.parquet
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/**/*2/*.parquet');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/**/*2/*.parquet') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/partitioned/a=1/b=2/data_0.parquet
 s3://test-bucket/glob_ss/partitioned/a=6/b=12/data_0.parquet
 
 #	use multiple **
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/**/*2/**/*.parquet');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/partitioned/**/*2/**/*.parquet') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/partitioned/a=1/b=2/data_0.parquet
 s3://test-bucket/glob_ss/partitioned/a=2/b=4/data_0.parquet
 s3://test-bucket/glob_ss/partitioned/a=6/b=12/data_0.parquet
@@ -269,34 +301,40 @@ COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/a/b/a/b/a/b/t0.csv';
 query
 SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/*/**');
 ----
+count
 16
 
 query
 SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/*');
 ----
+count
 17
 
 query
 SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/a/*');
 ----
+count
 3
 
 query
 SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/b/*');
 ----
+count
 3
 
 query
 SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/[a-b]/*');
 ----
+count
 6
 
 statement ok
 COPY mytable TO 's3://test-bucket/${__DATABASE__}/glob_ss/a/b/a/b/a/b/c/d/e/t0.csv';
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/b/**/*');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**/b/**/*') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/b/a/b/a/b/c/d/e/t0.csv
 s3://test-bucket/glob_ss/a/b/a/b/a/b/t0.csv
 s3://test-bucket/glob_ss/a/b/a/b/a/t0.csv
@@ -304,9 +342,10 @@ s3://test-bucket/glob_ss/a/b/a/b/t0.csv
 s3://test-bucket/glob_ss/a/b/a/t0.csv
 s3://test-bucket/glob_ss/a/b/t0.csv
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/b*/**/*');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**/b*/**/*') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/b/a/b/a/b/c/d/e/t0.csv
 s3://test-bucket/glob_ss/a/b/a/b/a/b/t0.csv
 s3://test-bucket/glob_ss/a/b/a/b/a/t0.csv
@@ -324,27 +363,30 @@ s3://test-bucket/glob_ss/partitioned/a=7/b=14/data_0.parquet
 s3://test-bucket/glob_ss/partitioned/a=8/b=16/data_0.parquet
 s3://test-bucket/glob_ss/partitioned/a=9/b=18/data_0.parquet
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/b*/*/**/*');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**/b*/*/**/*') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/b/a/b/a/b/c/d/e/t0.csv
 s3://test-bucket/glob_ss/a/b/a/b/a/b/t0.csv
 s3://test-bucket/glob_ss/a/b/a/b/a/t0.csv
 s3://test-bucket/glob_ss/a/b/a/b/t0.csv
 s3://test-bucket/glob_ss/a/b/a/t0.csv
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/a*/b*/*/**/*');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**/a*/b*/*/**/*') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/b/a/b/a/b/c/d/e/t0.csv
 s3://test-bucket/glob_ss/a/b/a/b/a/b/t0.csv
 s3://test-bucket/glob_ss/a/b/a/b/a/t0.csv
 s3://test-bucket/glob_ss/a/b/a/b/t0.csv
 s3://test-bucket/glob_ss/a/b/a/t0.csv
 
-query rowsort
-FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**/a*/b*/**/*');
+query
+FROM files('s3://test-bucket/${__DATABASE__}/glob_ss/**/a*/b*/**/*') ORDER BY 1;
 ----
+file
 s3://test-bucket/glob_ss/a/b/a/b/a/b/c/d/e/t0.csv
 s3://test-bucket/glob_ss/a/b/a/b/a/b/t0.csv
 s3://test-bucket/glob_ss/a/b/a/b/a/t0.csv
@@ -365,4 +407,5 @@ s3://test-bucket/glob_ss/partitioned/a=9/b=18/data_0.parquet
 query
 SELECT COUNT(*) FROM GLOB('s3://test-bucket/${__DATABASE__}/glob_ss/**');
 ----
+count
 18

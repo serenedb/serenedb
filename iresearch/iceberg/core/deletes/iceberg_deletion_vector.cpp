@@ -96,7 +96,7 @@ idx_t IcebergDeletionVector::Filter(row_t start_row_index, idx_t count, Selectio
 
 		const row_t next_high_boundary = ((static_cast<row_t>(high) + 1) << 32);
 		//! FIXME: How do we test this? These offsets are **huge**
-		const idx_t next_offset = MinValue<idx_t>(start_row_index + count, next_high_boundary) - start_row_index;
+		const idx_t next_offset = std::min<idx_t>(start_row_index + count, next_high_boundary) - start_row_index;
 
 		absl::MutexLock guard(lock);
 		//! Update the state

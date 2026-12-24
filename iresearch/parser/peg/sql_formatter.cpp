@@ -20,7 +20,7 @@
 #include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
 
 #include "iresearch/common/case_insensitive_map.hpp"
 
@@ -623,7 +623,7 @@ std::string SQLFormatter::FormatMultiline(const std::string &sql, const std::vec
 			continue;
 		}
 
-		if (tok.text == "." && (tok.type == TokenType::OPERATOR || tok.type == TokenType::NUMBER_LITERAL)) {
+		if (tok.type == TokenType::OPERATOR && tok.text == ".") {
 			after_clause = false;
 			prev_was_keyword = false;
 			if (!result.empty() && result.back() == ' ') {
@@ -658,6 +658,24 @@ std::string SQLFormatter::FormatMultiline(const std::string &sql, const std::vec
 			result += "::";
 			at_line_start = false;
 			i++;
+			continue;
+		}
+
+		if (tok.type == TokenType::OPERATOR && tok.text == "$" && i + 1 < tokens.size() &&
+		    (tokens[i + 1].type == TokenType::IDENTIFIER || tokens[i + 1].type == TokenType::KEYWORD ||
+		     tokens[i + 1].type == TokenType::NUMBER_LITERAL)) {
+			if (after_clause) {
+				write_newline();
+				write_indent(content_indent());
+				after_clause = false;
+			} else {
+				write_space();
+			}
+			absl::StrAppend(&result, "$", tokens[i + 1].text);
+			at_line_start = false;
+			prev_was_keyword = false;
+			prev_keyword.clear();
+			i += 2;
 			continue;
 		}
 
@@ -800,7 +818,7 @@ std::string SQLFormatter::InlineStructLiterals(const std::string &formatted) con
 				}
 				// Merge: line with '{' + space + flat content + space + '}'
 				auto merged = absl::StrCat(line, " ", flat, " }");
-				if (Utf8Proc::RenderWidth(merged) <= config.inline_threshold) {
+				if (irs::utf8_utils::RenderWidth(merged) <= config.inline_threshold) {
 					out.push_back(std::move(merged));
 					i = close_line + 1;
 					continue;
@@ -888,7 +906,7 @@ std::string SQLFormatter::MergeShortClauses(const std::string &formatted) const 
 					// Always merge when there's only one content line — splitting
 					// doesn't save space, it just adds indentation overhead.
 					bool single_content = (content_end == i + 2);
-					if (single_content || Utf8Proc::RenderWidth(merged) <= config.inline_threshold) {
+					if (single_content || irs::utf8_utils::RenderWidth(merged) <= config.inline_threshold) {
 						out.push_back(std::move(merged));
 						i = content_end;
 						continue;
@@ -987,7 +1005,7 @@ std::string SQLFormatter::CollapseFirstCondition(const std::string &formatted) c
 		}
 
 		auto merged_first = absl::StrCat(std::string(clause_ind, ' '), trimmed, " ", TrimLeft(lines[i + 1]));
-		if (Utf8Proc::RenderWidth(merged_first) > config.inline_threshold) {
+		if (irs::utf8_utils::RenderWidth(merged_first) > config.inline_threshold) {
 			out.push_back(std::move(lines[i]));
 			i++;
 			continue;
@@ -1220,19 +1238,10 @@ bool SQLFormatter::MatchKeywordAt(const std::string &s, idx_t pos, const char *k
 			return false;
 		}
 	}
-	if (pos + klen < s.size()) {
-		const char c = s[pos + klen];
-		if (isalnum((unsigned char)c) || c == '_') {
-			return false;
-		}
+	if (pos + klen < s.size() && Tokenizer::CharacterIsIdentifierPart(s[pos + klen])) {
+		return false;
 	}
-	if (pos > 0) {
-		const char c = s[pos - 1];
-		if (isalnum((unsigned char)c) || c == '_') {
-			return false;
-		}
-	}
-	return true;
+	return pos == 0 || !Tokenizer::CharacterIsIdentifierPart(s[pos - 1]);
 }
 
 //! Find the first occurrence of keyword in s starting at from_pos,
@@ -1399,7 +1408,7 @@ std::string SQLFormatter::ExpandCaseExpressions(const std::string &formatted) co
 		for (idx_t i = 0; i < lines.size(); i++) {
 			const std::string &line = lines[i];
 
-			if (Utf8Proc::RenderWidth(line) <= config.inline_threshold) {
+			if (irs::utf8_utils::RenderWidth(line) <= config.inline_threshold) {
 				out.push_back(std::move(lines[i]));
 				continue;
 			}
@@ -1538,7 +1547,7 @@ std::string SQLFormatter::ExpandLongParenLists(const std::string &formatted) con
 		out.reserve(lines.size());
 
 		for (auto &line : lines) {
-			if (Utf8Proc::RenderWidth(line) <= config.inline_threshold) {
+			if (irs::utf8_utils::RenderWidth(line) <= config.inline_threshold) {
 				out.push_back(std::move(line));
 				continue;
 			}

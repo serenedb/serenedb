@@ -13,10 +13,15 @@ Thanks for your interest in contributing! SereneDB is an early-stage project, an
 ### Clone the repository
 
 ```bash
-git clone https://github.com/serenedb/serenedb.git
+git clone --filter=blob:none https://github.com/serenedb/serenedb.git
 cd serenedb
 git submodule update --init --depth 1 --jobs=$(nproc)
 ```
+
+- `--filter=blob:none` brings the whole history without the contents of old versions, a fifth of the download. Git fetches those when a command needs them, such as `git blame` or `git log -p`; leave the option out to have everything offline.
+- After a pull that moves a submodule, run the last command again. Without `--depth 1`, git downloads a submodule's whole history when it moved to a newer upstream.
+- `scripts/shrink_checkout.py` gives an older checkout the submodules of a new one, which saves most where there are worktrees, since each has its own copy of every submodule. It prints what would go, and `--yes` does it: the history of the submodules, and the submodules that `.gitmodules` no longer has. A submodule with something that exists only on your machine, such as a commit you never pushed, a stash or a change that would go with it, stays as it is and is listed with the reason. The files of the submodules that stay are not touched, so nothing rebuilds, and neither is anything of the main repository. It also takes other checkouts: `scripts/shrink_checkout.py ~/serenedb ~/serenedb2`.
+- The data that only tests read is in `tests/resources`, which the last command leaves out. `scripts/ci/test.py` checks out the directories of it that the tests it runs read; before running such a test by hand, run `git submodule update --init --checkout --depth 1 tests/resources`.
 
 > **Using SSH?** Submodule URLs are HTTPS for easy cloning. If you prefer SSH, add this to your global git config:
 > ```bash

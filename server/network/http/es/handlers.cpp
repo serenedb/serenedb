@@ -935,7 +935,7 @@ class SearchHandler final : public HttpHandler {
     std::string sql = "SELECT \"_id\"";
     const duckdb::idx_t sort_base = 1;
     for (const auto& field : spec.sort_fields) {
-      absl::StrAppend(&sql, ", ", SqlIdentifier(field));
+      absl::StrAppend(&sql, ", ", field.column);
     }
     if (relevance) {
       absl::StrAppend(&sql, ", BM25(t.tableoid) AS \"_score\"");
@@ -947,8 +947,10 @@ class SearchHandler final : public HttpHandler {
         &sql, ", ts_explain_json(ts_explain(t.tableoid)) AS \"_explanation\"");
     }
     absl::StrAppend(&sql, " FROM ", relation, " AS t");
-    if (!spec.where.empty()) {
-      absl::StrAppend(&sql, " WHERE ", spec.where);
+    if (!spec.where.empty() || !spec.after.empty()) {
+      absl::StrAppend(&sql, " WHERE ", spec.where,
+                      spec.where.empty() || spec.after.empty() ? "" : " AND ",
+                      spec.after);
     }
     if (relevance) {
       absl::StrAppend(&sql, " ORDER BY \"_score\" DESC, \"_id\"");
@@ -979,7 +981,7 @@ class SearchHandler final : public HttpHandler {
     // The page bounds the total exactly unless it is full (or skipped past
     // the end); only then pay for the count.
     int64_t total = spec.from + static_cast<int64_t>(rows);
-    if (static_cast<int64_t>(rows) == spec.size ||
+    if (!spec.after.empty() || static_cast<int64_t>(rows) == spec.size ||
         (rows == 0 && spec.from > 0)) {
       std::string count_sql = absl::StrCat("SELECT count(*) FROM ", relation);
       if (!spec.where.empty()) {
@@ -1006,7 +1008,8 @@ class SearchHandler final : public HttpHandler {
     std::vector<ColumnTexts> sorts;
     sorts.reserve(spec.sort_fields.size());
     for (size_t i = 0; i < spec.sort_fields.size(); ++i) {
-      sorts.emplace_back(*result, sort_base + i, CellText::kEsJson);
+      sorts.emplace_back(*result, sort_base + i, CellText::kEsJson,
+                         spec.sort_fields[i].as);
     }
     SourceWriter source_writer{spec.source};
     sdb::utils::JsonBuilder sb;
@@ -1068,7 +1071,8 @@ class SearchHandler final : public HttpHandler {
           if (i > 0) {
             sb.AppendRaw(",");
           }
-          sb.AppendRaw(sorts[i][row]);
+          sb.AppendRaw(sorts[i].IsNull(row) ? spec.sort_fields[i].missing
+                                            : sorts[i][row]);
         }
         sb.AppendRaw("]");
       }
@@ -1106,6 +1110,13 @@ class SearchHandler final : public HttpHandler {
                    "scroll supports only the _doc sort order yet");
         co_return {};
       }
+    }
+    if (!spec.after.empty()) {
+      WriteError(writer, HttpStatus::BadRequest,
+                 "action_request_validation_exception",
+                 "Validation Failed: 1: [search_after] cannot be used in a "
+                 "scroll context;");
+      co_return {};
     }
     if (!spec.sort_fields.empty() || !spec.aggs.empty() || spec.from != 0 ||
         spec.explain) {

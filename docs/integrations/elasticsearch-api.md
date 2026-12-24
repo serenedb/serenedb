@@ -367,13 +367,13 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 |---|---|
 | `query` | the clauses below; without it every document matches |
 | `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000 |
-| `sort` | see [Sorting and paging](#sorting-and-paging) |
+| `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
 | `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
 | `aggs`, `aggregations` | see [Aggregations](#aggregations) |
 | `track_total_hits` | accepted and ignored, since totals are always exact |
 | `explain` | `true` or `false`; see [Explaining scores](#explaining-scores) |
 
-Any other key fails with `400 illegal_argument_exception`, for example `highlight`, `search_after`, `fields` or `collapse`.
+Any other key fails with `400 illegal_argument_exception`, for example `highlight`, `fields` or `collapse`.
 
 In the URL, `size` and `from` apply unless the body sets them, `_source`, `_source_includes` and `_source_excludes` replace the `_source` of the body, `explain=true` explains each hit unless the body sets `explain`, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. Every other URL parameter is ignored, `q` and `sort` included: `/articles/_search?q=title:wire` returns every document.
 
@@ -476,9 +476,12 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 - `sort` takes a field name (ascending), `{"<field>": "desc"}`, `{"<field>": {"order": "desc"}}` or an array of these. `_score` and `_doc` entries are accepted and skipped.
 - Documents without a value sort last in both directions.
-- Each hit carries its `sort` values, with dates as epoch milliseconds.
+- Each hit carries its `sort` values, with dates as epoch milliseconds and booleans as `1` and `0`. A missing value is `null` for a `keyword` or `text` field, and for other types the value Elasticsearch puts there: the largest or smallest number of the type, or `"Infinity"` or `"-Infinity"`.
+- Dates sort by the millisecond when another field follows them.
 - Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.
-- `from` and `size` reach at most 10000 hits deep. Use a [scroll](#scroll) to read further.
+- `from` and `size` reach at most 10000 hits deep. Use `search_after` or a [scroll](#scroll) to read further.
+- `search_after` takes the `sort` values of the last hit of a page, one per field, and returns the hits behind it. Hits with exactly these values are skipped, so end `sort` with a field that is different in every document. `hits.total` and the aggregations still cover every match.
+- `search_after` requires a `sort`, cannot be used with `from`, in a scroll or on a `text` field, and fails with `400` otherwise.
 
 ### Aggregations
 
@@ -601,7 +604,7 @@ None of them reflects the real state of the server.
 - `object` and `nested` fields, arrays, other field types, analyzers and multi-fields.
 - Searches across several indices, index patterns, aliases, index templates, `_msearch` and `_analyze`.
 - The `q` URL parameter and query clauses or parameters beyond the ones listed above.
-- `highlight`, `search_after`, `fields`, `collapse` and other search body keys beyond the ones listed above.
+- `highlight`, `fields`, `collapse` and other search body keys beyond the ones listed above.
 - Sub-aggregations and other aggregation types.
 
 ## Errors

@@ -2247,11 +2247,12 @@ def test_sort_values_render_per_type(conn, typed):
     assert status == 200, raw
     keyword = json.dumps(TYPED_KEYWORD, ensure_ascii=False)
     assert '"sort":[-5,9007199254740993,' in raw
-    assert f',0.1,true,{keyword},1577836800123]' in raw
-    assert '"sort":[null,null,null,null,null,null,null]' in raw
+    assert f',0.1,1,{keyword},1577836800123]' in raw
+    assert ('"sort":[2147483647,9223372036854775807,"Infinity","Infinity",'
+            '9223372036854775807,null,9223372036854775807]') in raw
     hits = json.loads(raw)["hits"]["hits"]
     assert [h["_id"] for h in hits] == ["1", "2"]
-    assert hits[0]["sort"][2] == _float32(0.1)
+    assert hits[0]["sort"][2] == 0.1
 
 
 def test_metric_values_render_per_type(conn, typed):
@@ -2954,3 +2955,109 @@ def test_source_filter_in_url(conn, nested_source, params, expected):
 def test_source_filter_refuses(conn, corpus, source):
     status, body = _search(conn, corpus, {"_source": source})
     assert status == 400, body
+
+
+# --- search_after ------------------------------------------------------------
+
+
+def _walk(conn, index, body):
+    hits, cursor = [], {}
+    while True:
+        status, page = _search(conn, index, {**body, **cursor})
+        assert status == 200, page
+        assert page["hits"]["total"]["value"] == 24
+        if not page["hits"]["hits"]:
+            return hits
+        hits += page["hits"]["hits"]
+        assert len(hits) <= 24
+        cursor = {"search_after": hits[-1]["sort"]}
+
+
+@pytest.fixture()
+def pages(conn, typed):
+    values = {"i": [3, -1], "l": [9007199254740993, 2], "f": [0.1, 2.5],
+              "d": [0.1, 1e300], "b": [True, False], "k": ["", "x"],
+              "t": ["2026-09-01T00:00:00.123456Z",
+                    "2026-09-01T00:00:00.123789Z"]}
+    docs = [{name: options[n % 3] for name, options in values.items()
+             if n % 3 < 2} | ({} if n % 4 else {"k": f"k{n}"})
+            for n in range(24)]
+    payload = "".join(
+        json.dumps({"index": {"_id": f"{n + 1:02}"}}) + "\n" + json.dumps(doc)
+        + "\n" for n, doc in enumerate(docs))
+    for key in ("1", "2"):
+        _request(conn, "DELETE", f"/{typed}/_doc/{key}")
+    status, body = _bulk(conn, typed, payload, refresh=True)
+    assert status == 200 and not body["errors"], body
+    return typed
+
+
+@pytest.mark.parametrize("field", ["i", "l", "f", "d", "b", "k", "t"])
+@pytest.mark.parametrize("order, last", product(("asc", "desc"), repeat=2))
+def test_search_after_visits_everything(conn, pages, field, order, last):
+    sort = [{field: order}, {"_id": last}]
+    status, body = _search(conn, pages, {"sort": sort, "size": 100})
+    assert status == 200, body
+    for size in (1, 5):
+        hits = _walk(conn, pages, {"sort": sort, "size": size})
+        assert hits == body["hits"]["hits"]
+
+
+def test_search_after_starts_behind_ties(conn, pages):
+    hits = _walk(conn, pages, {"sort": [{"b": "desc"}], "size": 1})
+    assert [hit["sort"] for hit in hits] == [[1], [0], [-(2 ** 63)]]
+
+
+@pytest.mark.parametrize("field, value, expected", [
+    ("i", 0, 3), ("i", "0", 3), ("i", 2147483647, None),
+    ("b", False, 1), ("b", "false", 1), ("b", 0, 1),
+    ("t", "2026-09-01T00:00:00.122Z", 1788220800123),
+    ("t", "2026-09-01", 1788220800123),
+    ("t", 1788220800122, 1788220800123),
+    ("f", 0.1, 2.5), ("d", "0.1", 1e300), ("d", "Infinity", None),
+    ("k", "a", "k0"), ("k", None, None),
+])
+def test_search_after_values(conn, pages, field, value, expected):
+    status, body = _search(conn, pages, {
+        "sort": [field], "search_after": [value], "size": 1})
+    assert status == 200, body
+    hits = body["hits"]["hits"]
+    assert (hits[0]["sort"][0] if hits else None) == expected
+
+
+def test_search_after_with_query_and_aggs(conn, corpus):
+    status, body = _search(conn, corpus, {
+        "query": {"match": {"title": "quick"}}, "sort": ["year"],
+        "search_after": [1900],
+        "aggs": {"n": {"value_count": {"field": "year"}}}})
+    assert status == 200, body
+    assert [hit["_id"] for hit in body["hits"]["hits"]] == ["3"]
+    assert body["hits"]["total"]["value"] == 2
+    assert body["aggregations"]["n"]["value"] == 2
+
+
+@pytest.mark.parametrize("body", [
+    {"search_after": [1]},
+    {"sort": ["year"], "search_after": []},
+    {"sort": ["year"], "search_after": 1},
+    {"sort": ["year"], "search_after": [1, 2]},
+    {"sort": ["year"], "search_after": [None]},
+    {"sort": ["year"], "search_after": [[1]]},
+    {"sort": ["year"], "search_after": [1.5]},
+    {"sort": ["year"], "search_after": ["x"]},
+    {"sort": ["published"], "search_after": ["x"]},
+    {"sort": ["year"], "search_after": [1], "from": 1},
+    {"sort": ["title"], "search_after": ["a"]},
+    {"sort": ["unmapped"], "search_after": ["a"]},
+    {"sort": ["_score"], "search_after": [1.0]},
+])
+def test_search_after_refuses(conn, corpus, body):
+    status, response = _search(conn, corpus, body)
+    assert status == 400, response
+
+
+def test_search_after_refuses_scroll(conn, corpus):
+    status, body = _search(conn, corpus, {"sort": ["year"], "search_after": [1]},
+                           "?scroll=1m")
+    assert status == 400, body
+    assert "scroll context" in body["error"]["reason"]

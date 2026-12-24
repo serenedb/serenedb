@@ -945,9 +945,18 @@ Clause TranslateQuery(JsonValue value, const Scope& scope) {
   return out;
 }
 
+struct SortKey {
+  std::string name;
+  FieldKind kind;
+  bool descending;
+
+  Field AsField() const { return {name, kind}; }
+};
+
 // "field" | {"field": "desc"} | {"field": {"order": "desc"}}; _score and
 // _doc orders are no-ops here (scores are constant).
-void TranslateSort(JsonValue value, SearchRequest& out) {
+std::vector<SortKey> ReadSort(JsonValue value, const FieldTypes& fields) {
+  std::vector<SortKey> out;
   auto add = [&](std::string_view field, std::string_view order) {
     if (field == "_score" || field == "_doc") {
       return;
@@ -955,10 +964,8 @@ void TranslateSort(JsonValue value, SearchRequest& out) {
     if (order != "asc" && order != "desc") {
       Fail(absl::StrCat("unknown sort order [", order, "]"));
     }
-    absl::StrAppend(&out.order_by, out.order_by.empty() ? "" : ", ",
-                    SqlIdentifier(field), order == "desc" ? " DESC" : " ASC",
-                    " NULLS LAST");
-    out.sort_fields.emplace_back(field);
+    out.emplace_back(std::string{field}, FindField(fields, field).kind,
+                     order == "desc");
   };
   auto add_entry = [&](JsonValue entry) {
     simdjson::ondemand::json_type type;
@@ -1012,6 +1019,153 @@ void TranslateSort(JsonValue value, SearchRequest& out) {
   } else {
     add_entry(value);
   }
+  return out;
+}
+
+struct SentinelTexts {
+  std::string_view asc;
+  std::string_view desc;
+};
+
+SentinelTexts MissingSortValues(const Field& field, const FieldTypes& fields) {
+  constexpr SentinelTexts kNull{"null", "null"};
+  const auto it = fields.find(field.name);
+  if (it == fields.end()) {
+    return kNull;
+  }
+  const std::string_view type = it->second;
+  if (type == "integer") {
+    return {"2147483647", "-2147483648"};
+  }
+  if (type == "double" || type == "float") {
+    return {R"("Infinity")", R"("-Infinity")"};
+  }
+  if (field.kind == FieldKind::Text || field.kind == FieldKind::Keyword) {
+    return kNull;
+  }
+  return {"9223372036854775807", "-9223372036854775808"};
+}
+
+// Dates sort by the millisecond, as Elasticsearch keeps them: two dates in one
+// millisecond leave the order to the next field.
+void TranslateSort(std::span<const SortKey> keys, const FieldTypes& fields,
+                   SearchRequest& out) {
+  for (const auto& key : keys) {
+    const auto field = key.AsField();
+    const auto name = SqlIdentifier(field.name);
+    const bool rounds = field.kind == FieldKind::Date && &key != &keys.back();
+    absl::StrAppend(&out.order_by, out.order_by.empty() ? "" : ", ",
+                    rounds ? "date_trunc('milliseconds', " : "", name,
+                    rounds ? ")" : "", key.descending ? " DESC" : " ASC",
+                    " NULLS LAST");
+    const auto missing = MissingSortValues(field, fields);
+    out.sort_fields.emplace_back(
+      field.kind == FieldKind::Boolean ? absl::StrCat(name, "::INTEGER") : name,
+      key.descending ? missing.desc : missing.asc,
+      field.kind == FieldKind::Number &&
+          fields.find(field.name)->second == "float"
+        ? duckdb::LogicalTypeId::FLOAT
+        : duckdb::LogicalTypeId::INVALID);
+  }
+}
+
+// The value of a cursor as SQL; nullopt = the document has no value.
+std::optional<Operand> ReadCursor(JsonValue value, const SortKey& key,
+                                  std::string_view missing, size_t position,
+                                  const FieldTypes& fields) {
+  constexpr std::string_view kWhat = "search_after";
+  const auto field = key.AsField();
+  const auto type = Type(value, kWhat);
+  if (type == simdjson::ondemand::json_type::null) {
+    if (field.kind != FieldKind::Keyword) {
+      Fail(absl::StrCat("[search_after] value at position ", position,
+                        " cannot be null for sort field [", field.name, "]"));
+    }
+    return std::nullopt;
+  }
+  const auto text = Text(value, kWhat);
+  if (field.kind == FieldKind::Keyword) {
+    return TextOperand(text, field);
+  }
+  if (text == absl::StripSuffix(absl::StripPrefix(missing, "\""), "\"")) {
+    return std::nullopt;
+  }
+  if (field.kind == FieldKind::Date &&
+      type == simdjson::ondemand::json_type::string) {
+    auto date = connector::EsDateFromText(text);
+    if (date) {
+      date->last.value = date->first.value + 999;
+    }
+    return DateOperand(date, field);
+  }
+  if (field.kind == FieldKind::Number &&
+      text.find_first_not_of("-0123456789") != std::string::npos) {
+    const std::string_view number = fields.find(field.name)->second;
+    if (number == "long" || number == "integer") {
+      Fail(absl::StrCat("Failed to parse search_after value for field [",
+                        field.name, "]."));
+    }
+  }
+  if (field.kind == FieldKind::Boolean && (text == "0" || text == "1")) {
+    return TextOperand(text == "1" ? "true" : "false", field);
+  }
+  return type == simdjson::ondemand::json_type::string
+           ? TextOperand(text, field)
+           : ReadOperand(value, field);
+}
+
+std::string TranslateSearchAfter(JsonValue value, std::span<const SortKey> keys,
+                                 std::span<const SortField> sorts,
+                                 const FieldTypes& fields) {
+  std::vector<std::optional<Operand>> cursor;
+  size_t count = 0;
+  ForEachElement(value, "search_after", [&](JsonValue item) {
+    if (count < keys.size()) {
+      cursor.push_back(
+        ReadCursor(item, keys[count], sorts[count].missing, count, fields));
+    }
+    ++count;
+  });
+  if (count == 0) {
+    Fail("Values must contains at least one value.");
+  }
+  if (keys.empty()) {
+    Fail("Sort must contain at least one field.");
+  }
+  if (count != keys.size()) {
+    Fail(absl::StrCat("search_after has ", count, " value(s) but sort has ",
+                      keys.size(), "."));
+  }
+  std::string after;
+  for (size_t i = keys.size(); i-- > 0;) {
+    const auto field = keys[i].AsField();
+    const auto name = SqlIdentifier(field.name);
+    if (field.kind == FieldKind::Text) {
+      Fail(absl::StrCat("[search_after] on the [text] field [", field.name,
+                        "] is not supported yet"));
+    }
+    if (field.kind == FieldKind::Unmapped) {
+      Fail(absl::StrCat("No mapping found for [", field.name,
+                        "] in order to sort on"),
+           "query_shard_exception");
+    }
+    const auto& at = cursor[i];
+    const auto same =
+      at ? absl::StrCat(name, " BETWEEN ", at->first, " AND ", at->last)
+         : absl::StrCat(name, " IS NULL");
+    const auto tied = after.empty()
+                        ? std::string{}
+                        : absl::StrCat("(", same, " AND ", after, ")");
+    if (!at) {
+      after = tied.empty() ? std::string{kMatchNone} : tied;
+      continue;
+    }
+    after =
+      absl::StrCat("(", name, keys[i].descending ? " < " : " > ",
+                   keys[i].descending ? at->first : at->last, " OR ", name,
+                   " IS NULL", tied.empty() ? "" : " OR ", tied, ")");
+  }
+  return after;
 }
 
 // ES calendar_interval (long and short forms) -> date_trunc unit.
@@ -1215,6 +1369,8 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
 bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
                      SearchRequest& out, HttpResponseWriter& writer) {
   const bool ok = ParseBody(body, writer, [&](JsonObject& object) {
+    std::vector<SortKey> sort;
+    std::string search_after;
     for (auto entry : object) {
       const auto key = Key(entry);
       if (key == "query") {
@@ -1244,7 +1400,13 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
       } else if (key == "from") {
         out.from = Int(Value(entry), "from");
       } else if (key == "sort") {
-        TranslateSort(Value(entry), out);
+        sort = ReadSort(Value(entry), fields);
+      } else if (key == "search_after") {
+        std::string_view raw;
+        if (Value(entry).raw_json().get(raw) != simdjson::SUCCESS) {
+          Fail("malformed [search_after]");
+        }
+        search_after = raw;
       } else if (key == "_source") {
         ReadSourceFilter(Value(entry), out.source);
       } else if (key == "track_total_hits") {
@@ -1260,6 +1422,16 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
           absl::StrCat("request parameter [", key, "] is not supported yet"));
       }
     }
+    TranslateSort(sort, fields, out);
+    if (!search_after.empty()) {
+      utils::JsonParser json;
+      JsonValue values;
+      if (json.Parse(search_after) != simdjson::SUCCESS ||
+          json.Document().get_value().get(values) != simdjson::SUCCESS) {
+        Fail("malformed [search_after]");
+      }
+      out.after = TranslateSearchAfter(values, sort, out.sort_fields, fields);
+    }
   });
   if (!ok) {
     return false;
@@ -1267,6 +1439,13 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
   if (out.size < 0 || out.from < 0) {
     WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
                "[size] and [from] must be non-negative");
+    return false;
+  }
+  if (!out.after.empty() && out.from != 0) {
+    WriteError(writer, HttpStatus::BadRequest,
+               "action_request_validation_exception",
+               "Validation Failed: 1: [from] parameter must be set to 0 when "
+               "[search_after] is used;");
     return false;
   }
   if (out.from + out.size > kMaxResultWindow) {

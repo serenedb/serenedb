@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <iresearch/common/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <string>
 #include <string_view>
@@ -60,6 +61,14 @@ struct Aggregation {
   int64_t size = 10;
 };
 
+struct SortField {
+  std::string column;  // the value to return, as SQL
+  // The value a document without the field sorts by, as JSON.
+  std::string_view missing;
+  // Elasticsearch writes a float as itself here and as a double elsewhere.
+  duckdb::LogicalTypeId as;
+};
+
 // A parsed _search/_count request body, translated to SQL fragments. The
 // query subset: match_all, match (operator and/or), match_phrase, term,
 // range, bool (must/filter/should/must_not, minimum_should_match 0/1); plus
@@ -74,12 +83,13 @@ struct Aggregation {
 struct SearchRequest {
   std::string where;     // translated query, empty = match_all
   std::string order_by;  // full ORDER BY clause, empty = none
+  std::string after;     // search_after as a predicate, empty = none
   // The raw "query" JSON, byte-exact; a scroll id carries it so every page
   // re-translates instead of round-tripping SQL through the client.
   std::string query_raw;
   // Sort columns, in order; also appended to the SELECT list so the handler
   // can emit per-hit "sort" arrays.
-  std::vector<std::string> sort_fields;
+  std::vector<SortField> sort_fields;
   std::vector<Aggregation> aggs;
   int64_t size = 10;
   int64_t from = 0;

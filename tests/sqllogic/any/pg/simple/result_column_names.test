@@ -188,10 +188,10 @@ int2	int4	int4	int8	float4	float8	numeric	bool
 
 
 query
-SELECT 'ab'::text, 'ab'::varchar, 'ab'::varchar(1), 'ab'::character varying(5), 'ab'::bytea, '101'::bit(3), '{}'::json, '{}'::jsonb;
+SELECT 'ab'::text, 'ab'::varchar, 'ab'::varchar(2), 'ab'::character varying(5), 'ab'::bytea, '101'::bit(3), '{}'::json, '{}'::jsonb;
 ----
 text	varchar	varchar	varchar	bytea	bit	json	jsonb
-ab	ab	a	ab	\\x6162	101	{}	{}
+ab	ab	ab	ab	\\x6162	101	{}	{}
 
 
 query

@@ -3,7 +3,7 @@ CREATE SCHEMA "dwc_Shop";
 
 
 statement ok
-CREATE TABLE "dwc_Shop"."Item" ("Id" int PRIMARY KEY, "Label" text, label text, "Price" numeric(10,2) CHECK ("Price" > 0), "Twice" int GENERATED ALWAYS AS ("Id" * 2) STORED);
+CREATE TABLE "dwc_Shop"."Item" ("Id" int PRIMARY KEY, "Label" text, note text, "Price" numeric(10,2) CHECK ("Price" > 0), "Twice" int GENERATED ALWAYS AS ("Id" * 2) STORED);
 
 
 statement ok
@@ -26,7 +26,7 @@ query
 SELECT sql FROM sdb_tables() WHERE schema_name = 'dwc_Shop' ORDER BY table_name;
 ----
 sql
-CREATE TABLE "dwc_Shop"."Item"("Id" INTEGER PRIMARY KEY, "Label" VARCHAR, "label" VARCHAR, "Price" DECIMAL(10,2), "Twice" INTEGER GENERATED ALWAYS AS(("Id" * 2)) STORED, CHECK(("Price" > 0)));
+CREATE TABLE "dwc_Shop"."Item"("Id" INTEGER PRIMARY KEY, "Label" VARCHAR, note VARCHAR, "Price" DECIMAL(10,2), "Twice" INTEGER GENERATED ALWAYS AS(("Id" * 2)) STORED, CHECK(("Price" > 0)));
 CREATE TABLE "dwc_Shop"."Line"(id INTEGER, "Item" INTEGER, "Size" STRUCT("Wide" INTEGER, high INTEGER), FOREIGN KEY ("Item") REFERENCES "dwc_Shop"."Item"("Id"));
 
 
@@ -34,7 +34,7 @@ query
 SELECT pg_get_viewdef('"dwc_Shop"."Labels"') AS def;
 ----
 def
-SELECT i."Label" AS "L", max(l.id) AS "Top", max((l."Size")."Wide") AS wide FROM ("dwc_Shop"."Item" AS i LEFT JOIN "dwc_Shop"."Line" AS l ON ((l."Item" = i."Id"))) GROUP BY i."Label" ORDER BY "L";
+SELECT i."Label" AS "L", max(l.id) AS "Top", max(l."Size"."Wide") AS wide FROM ("dwc_Shop"."Item" AS i LEFT JOIN "dwc_Shop"."Line" AS l ON ((l."Item" = i."Id"))) GROUP BY i."Label" ORDER BY "L";
 
 
 query

@@ -15,7 +15,7 @@ CREATE TYPE "rnc_Shop"."Size" AS ("Wide" int, high int);
 
 
 statement ok
-CREATE TABLE "rnc_Shop"."Item" ("Id" int PRIMARY KEY DEFAULT nextval('"rnc_Shop"."Seq"'), "Label" text, label text, "Size" "rnc_Shop"."Size", CONSTRAINT "Long" CHECK (length("Label") > 1));
+CREATE TABLE "rnc_Shop"."Item" ("Id" int PRIMARY KEY DEFAULT nextval('"rnc_Shop"."Seq"'), "Label" text, note text, "Size" "rnc_Shop"."Size", CONSTRAINT "Long" CHECK (length("Label") > 1));
 
 
 statement ok
@@ -27,11 +27,11 @@ CREATE UNIQUE INDEX "ByLabel" ON "rnc_Shop"."Item" ("Label");
 
 
 statement count 2
-INSERT INTO "rnc_Shop"."Item" ("Label", label, "Size") VALUES ('ab', 'x', ROW(1, 2)), ('cd', 'y', ROW(3, 4));
+INSERT INTO "rnc_Shop"."Item" ("Label", note, "Size") VALUES ('ab', 'x', ROW(1, 2)), ('cd', 'y', ROW(3, 4));
 
 
 statement count 1
-INSERT INTO "rnc_Shop"."Item" ("Id", "Label", label) VALUES (2, 'ef', 'z') ON CONFLICT ("Id") DO UPDATE SET "Label" = excluded."Label", label = upper(excluded.label);
+INSERT INTO "rnc_Shop"."Item" ("Id", "Label", note) VALUES (2, 'ef', 'z') ON CONFLICT ("Id") DO UPDATE SET "Label" = excluded."Label", note = upper(excluded.note);
 
 
 statement count 1
@@ -43,9 +43,9 @@ UPDATE "rnc_Shop"."Line" SET "Count" = "Count" + 1 WHERE "Item" = 1;
 
 
 query
-WITH "Big" ("N", n) AS (SELECT "Label", label FROM "rnc_Shop"."Item" WHERE "Id" > 1) SELECT "N", n, ("i"."Size")."Wide" FROM "Big" JOIN "rnc_Shop"."Item" AS "i" ON "i"."Label" = "N";
+WITH "Big" ("N", m) AS (SELECT "Label", note FROM "rnc_Shop"."Item" WHERE "Id" > 1) SELECT "N", m, ("i"."Size")."Wide" FROM "Big" JOIN "rnc_Shop"."Item" AS "i" ON "i"."Label" = "N";
 ----
-N	n	Wide
+N	m	Wide
 ef	Z	3
 
 

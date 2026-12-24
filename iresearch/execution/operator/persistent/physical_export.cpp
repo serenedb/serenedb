@@ -372,7 +372,7 @@ static void WriteCopyStatement(FileSystem &fs, std::string &out, CopyInfo &info,
 	//! NOTE: The catalog is explicitly not set here
 	auto table_name = exported_table.qualified_name;
 	table_name.StripCatalog();
-	absl::StrAppend(&out, "COPY ", table_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA));
+	absl::StrAppend(&out, "COPY ", table_name.ToString());
 	std::vector<std::string> columns;
 	bool has_generated = false;
 	for (auto &column : table.GetColumns().Physical()) {

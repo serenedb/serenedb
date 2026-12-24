@@ -17,7 +17,7 @@ std::unique_ptr<AlterInfo> AlterDomainInfo::Copy() const {
 }
 
 std::string AlterDomainInfo::ToString() const {
-	std::string result = "ALTER DOMAIN " + GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+	std::string result = "ALTER DOMAIN " + GetQualifiedName().ToString();
 	switch (alter_domain_type) {
 	case AlterDomainType::SET_DEFAULT:
 		result += " SET DEFAULT " + default_value->ToString();

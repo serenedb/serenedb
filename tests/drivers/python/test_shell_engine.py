@@ -142,6 +142,21 @@ def test_threads_follow_the_cpus_the_shell_may_use(
         os.sched_setaffinity(0, allowed)
 
 
+@pytest.mark.skipif(platform.system() != "Linux",
+                    reason="the allowed CPUs are read on Linux only")
+@pytest.mark.parametrize("limit", ["slurm", "affinity"])
+def test_a_shell_with_one_thread_exits(monkeypatch: pytest.MonkeyPatch, limit: str) -> None:
+    allowed = os.sched_getaffinity(0)
+    if limit == "slurm":
+        monkeypatch.setenv("SLURM_CPUS_ON_NODE", "1")
+    else:
+        os.sched_setaffinity(0, {min(allowed)})
+    try:
+        assert _rows("SELECT current_setting('threads') AS n;") == [["n"], ["1"]]
+    finally:
+        os.sched_setaffinity(0, allowed)
+
+
 def test_show_prints_a_setting() -> None:
     assert _rows("SHOW integer_division;")[1:] == [["on"]]
 

@@ -638,7 +638,6 @@ void BoundedGroups::ReadNewGroups(duckdb::GroupedAggregateHashTable& table) {
   if (_own) {
     _own->Expect(table.NewRows().size());
     VisitKeys(table, [&](size_t) { _own->Add(_gathered, _gathered); });
-    _own->Cut();
   } else {
     Count(SortNewGroups(table, BatchSorter::kQuantiles));
   }

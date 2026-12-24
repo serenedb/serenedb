@@ -82,7 +82,7 @@ void TopNRows::Add(const duckdb::DataChunk& input,
   Append(_input, added);
   _uncut += input.size();
   const bool is_full =
-    _best.size() >= _limit && (!_is_cut || _uncut > _limit / kCutsPerLimit);
+    _best.size() >= _limit && (!_is_cut || _uncut >= _limit / kCutsPerLimit);
   if (_shares && (is_full || _rows.size() - _shared >= _batch_rows)) {
     Share();
   }

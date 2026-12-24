@@ -162,7 +162,6 @@ class RowFormat {
   const duckdb::TupleDataCollection& Rows() const { return _rows; }
   const duckdb::TupleDataLayout& Layout() const { return _rows.GetLayout(); }
   size_t Width() const { return _width; }
-  size_t KeysWidth() const { return _keys_width; }
   size_t KeyArrayBytes() const { return _key_array_bytes; }
   bool RowsStay() const {
     constexpr size_t kMostCopied = 512;

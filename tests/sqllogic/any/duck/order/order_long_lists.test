@@ -1,0 +1,22 @@
+# description: Many threads merge a few rows that are longer than what they may hold ahead of the reader
+
+statement ok
+SET threads = 32;
+
+statement ok
+CREATE TABLE long_lists AS SELECT i AS k, range(60000 + i) AS l FROM range(100) t(i);
+
+query
+SELECT count(*) AS lists, sum(len(l))::BIGINT AS elements, count(*) FILTER (WHERE len(l) <> 60100 - n) AS misplaced
+FROM (SELECT l, row_number() OVER () AS n FROM (SELECT * FROM long_lists ORDER BY k DESC) q) p;
+----
+lists	elements	misplaced
+100	6004950	0
+
+query
+SELECT k, len(l) AS elements FROM long_lists ORDER BY k LIMIT 3 OFFSET 97;
+----
+k	elements
+97	60097
+98	60098
+99	60099

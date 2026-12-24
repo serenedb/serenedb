@@ -409,7 +409,7 @@ private:
 
 	void BuildBlocks(const Blocks &blocks) final {
 		ResolveIndex([&]<typename E> {
-			CopyColumn<std::make_signed_t<E>>(IndexColumn(), blocks, std::get<Ranks<E>>(ranks).rows.get());
+			CopyColumn<E>(IndexColumn(), blocks, std::get<Ranks<E>>(ranks).rows.get());
 		});
 		if constexpr (kKeepsValues) {
 			CopyColumn<T>(0, blocks, values.get());

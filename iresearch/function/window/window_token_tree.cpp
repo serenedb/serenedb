@@ -3,7 +3,6 @@
 
 #include <numeric>
 #include <span>
-#include <type_traits>
 
 namespace duckdb {
 
@@ -42,10 +41,9 @@ void WindowTokenTree::BuildBlocks(const Blocks &blocks) {
 void WindowTokenTree::FinishBlocks(const Blocks &blocks) {
 	//	Convert the deltas to tokens
 	ResolveTree([&]<typename E>(MergeSortTree<E, E> &tree) {
-		using Index = std::make_signed_t<E>;
 		const auto tokens = tree.LowestLevel().data();
 		auto token = static_cast<E>(std::accumulate(task_deltas.begin(), task_deltas.begin() + blocks.task, idx_t(0)));
-		ScanColumn<Index>(IndexColumn(), blocks, [&](const idx_t row, std::span<const Index> rows) {
+		ScanColumn<E>(IndexColumn(), blocks, [&](const idx_t row, std::span<const E> rows) {
 			const auto differs = deltas.data() + row;
 			for (idx_t i = 0; i < rows.size(); ++i) {
 				token += differs[i];

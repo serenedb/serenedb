@@ -1,13 +1,12 @@
 #include "iresearch/function/window/window_index_tree.hpp"
 
-#include <type_traits>
 #include <utility>
 
 namespace duckdb {
 
 void WindowIndexTree::BuildBlocks(const Blocks &blocks) {
 	ResolveTree([&]<typename E>(MergeSortTree<E, E> &tree) {
-		CopyColumn<std::make_signed_t<E>>(IndexColumn(), blocks, tree.LowestLevel().data());
+		CopyColumn<E>(IndexColumn(), blocks, tree.LowestLevel().data());
 	});
 }
 

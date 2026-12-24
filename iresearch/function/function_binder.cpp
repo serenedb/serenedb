@@ -28,6 +28,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <span>
 
 namespace duckdb {
 
@@ -1146,12 +1147,14 @@ static optional_ptr<const LogicalType> ElementType(const LogicalType &type) {
 	}
 }
 
-static child_list_t<LogicalType> FieldTypes(const LogicalType &type) {
+using Fields = std::span<const child_list_t<LogicalType>::value_type>;
+
+static Fields FieldsOf(const LogicalType &type) {
 	if (!type.HasParameters()) {
 		return {};
 	}
 	if (type.id() == LogicalTypeId::UNION) {
-		return UnionType::CopyMemberTypes(type);
+		return Fields(StructType::GetChildTypes(type)).subspan(1);
 	}
 	if (StructType::IsStruct(type)) {
 		return StructType::GetChildTypes(type);
@@ -1159,7 +1162,7 @@ static child_list_t<LogicalType> FieldTypes(const LogicalType &type) {
 	return {};
 }
 
-static Identifier CollationFieldName(const LogicalType &type, const child_list_t<LogicalType> &fields, idx_t index) {
+static Identifier CollationFieldName(const LogicalType &type, const Fields fields, idx_t index) {
 	return StructType::IsUnnamed(type) ? Identifier(absl::StrCat(index)) : fields[index].first;
 }
 
@@ -1185,10 +1188,9 @@ static void ExtractCollationFromType(const LogicalType &source, const LogicalTyp
 		ExtractCollationFromType(*source_element, target_element ? *target_element : *source_element, collations);
 		return;
 	}
-	const auto source_fields = FieldTypes(source);
-	const auto has_target_fields = !FieldTypes(target).empty();
-	const auto &target_type = has_target_fields ? target : source;
-	const auto target_fields = FieldTypes(target_type);
+	const auto source_fields = FieldsOf(source);
+	const auto &target_type = FieldsOf(target).empty() ? source : target;
+	const auto target_fields = FieldsOf(target_type);
 	const auto by_name = !StructType::IsUnnamed(source) && !StructType::IsUnnamed(target_type);
 	identifier_map_t<idx_t> source_positions;
 	for (idx_t i = 0; by_name && i < source_fields.size(); i++) {
@@ -1213,7 +1215,8 @@ static LogicalType ApplyCollationToType(const LogicalType &type, const FunctionC
 	if (type.HasAlias()) {
 		return type;
 	}
-	auto fields = FieldTypes(type);
+	const auto type_fields = FieldsOf(type);
+	child_list_t<LogicalType> fields(type_fields.begin(), type_fields.end());
 	for (idx_t i = 0; i < fields.size(); i++) {
 		const auto entry = collations.fields.find(CollationFieldName(type, fields, i));
 		if (entry != collations.fields.end()) {

@@ -909,21 +909,40 @@ TEST_F(SortTest, RowsMovedWithTheirTexts) {
         orders, {0, 1}, 1);
 }
 
-TEST_F(SortTest, MoreTemporaryFilesThanAreReadAtOnce) {
+TEST_F(SortTest, MoreRunsThanAreMergedAtOnce) {
   std::mt19937_64 rng{11};
+  Run("SET threads = 2");
   Run("SET memory_limit = '100MB'");
   AlwaysSpill(true);
   std::vector<LogicalType> types{LogicalType::UBIGINT, LogicalType::BIGINT};
   types.insert(types.end(), 3, LogicalType::HUGEINT);
   const auto table =
-    TableOf(types, 110 * STANDARD_VECTOR_SIZE, [&](size_t row, size_t i) {
+    TableOf(types, 220 * STANDARD_VECTOR_SIZE, [&](size_t row, size_t i) {
       return i == 1 ? Value::BIGINT(static_cast<int64_t>(rng() % 200000))
                     : Value::HUGEINT(static_cast<int64_t>(row + i));
     });
   CheckOnce(
     table,
     {{1, duckdb::OrderType::DESCENDING, duckdb::OrderByNullType::NULLS_LAST}},
-    {0, 1, 2, 3, 4}, 4);
+    {0, 1, 2, 3, 4}, 2);
+}
+
+TEST_F(SortTest, ThreadsMergeManyRunsWithLittleMemory) {
+  std::mt19937_64 rng{27};
+  Run("SET threads = 4");
+  Run("SET memory_limit = '12MB'");
+  const auto table =
+    TableOf({LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR},
+            200 * STANDARD_VECTOR_SIZE, [&](size_t, size_t i) {
+              return i == 1 ? Value::BIGINT(static_cast<int64_t>(rng()))
+                            : Value{std::string(250 + rng() % 100, 'x')};
+            });
+  const auto sorted = SortTable(
+    table,
+    {{1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}},
+    {0, 1, 2}, 4);
+  EXPECT_NE(0, StoredBytes());
+  EXPECT_LE(3, sorted.source->MaxThreads());
 }
 
 TEST_F(SortTest, ADamagedTemporaryFileIsNotRead) {
@@ -1032,7 +1051,8 @@ TEST_F(SortTest, FreedPagesGiveTheirSpaceBack) {
 
 TEST_F(SortTest, ReadRowsGiveTheirDiskSpaceBack) {
   std::mt19937_64 rng{23};
-  Run("SET memory_limit = '100MB'");
+  Run("SET threads = 4");
+  Run("SET memory_limit = '1GB'");
   _connection.context->config.verify_parallelism = true;
   AlwaysSpill(true);
   const auto table =
@@ -1048,44 +1068,50 @@ TEST_F(SortTest, ReadRowsGiveTheirDiskSpaceBack) {
   for (const duckdb::optional_idx batch_size :
        {duckdb::optional_idx{}, duckdb::optional_idx{STANDARD_VECTOR_SIZE}}) {
     SCOPED_TRACE(batch_size.IsValid());
-    const auto sorted = SortTable(table, orders, {0, 1}, 4, batch_size);
-    const size_t all = StoredBytes();
-    if (all == 0) {
-      GTEST_SKIP() << "needs fault points";
+    for (const bool has_slow_reader : {false, true}) {
+      SCOPED_TRACE(has_slow_reader);
+      const auto sorted = SortTable(table, orders, {0, 1}, 4, batch_size);
+      const size_t all = StoredBytes();
+      if (all == 0) {
+        GTEST_SKIP() << "needs fault points";
+      }
+      OnThreads(1, [&](size_t, duckdb::ExecutionContext& execution) {
+        const auto& sort = *sorted.sort;
+        duckdb::InterruptState interrupt;
+        size_t read = 0;
+        duckdb::DataChunk chunk;
+        chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
+                         {LogicalType::UBIGINT, LogicalType::BIGINT});
+        const auto next = [&](duckdb::LocalSourceState& reader) {
+          duckdb::OperatorSourceInput input{*sorted.source, reader, interrupt};
+          chunk.Reset();
+          const auto result = sort.GetData(execution, chunk, input);
+          read += chunk.size();
+          return result != duckdb::SourceResultType::FINISHED;
+        };
+        const auto slow = sort.GetLocalSourceState(execution, *sorted.source);
+        if (has_slow_reader) {
+          ASSERT_TRUE(next(*slow));
+        }
+        const auto fast = sort.GetLocalSourceState(execution, *sorted.source);
+        while (next(*fast)) {
+          if (has_slow_reader) {
+            ASSERT_EQ(all, StoredBytes()) << read;
+          } else if (read >= table.rows / 10 * 9) {
+            ASSERT_LE(StoredBytes(), all / 2) << read;
+          } else if (read >= table.rows / 2) {
+            ASSERT_LE(StoredBytes(), all - all / 5) << read;
+          }
+        }
+        if (has_slow_reader) {
+          EXPECT_EQ(all, StoredBytes());
+          while (next(*slow)) {
+          }
+        }
+        EXPECT_EQ(table.rows, read);
+      });
+      EXPECT_EQ(0, StoredBytes());
     }
-    std::atomic<size_t> read{0};
-    absl::Mutex mutex;
-    std::vector<std::pair<size_t, size_t>> stored;
-    OnThreads(2, [&](size_t, duckdb::ExecutionContext& execution) {
-      const auto& sort = *sorted.sort;
-      duckdb::InterruptState interrupt;
-      auto local = sort.GetLocalSourceState(execution, *sorted.source);
-      duckdb::OperatorSourceInput input{*sorted.source, *local, interrupt};
-      duckdb::DataChunk chunk;
-      chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
-                       {LogicalType::UBIGINT, LogicalType::BIGINT});
-      while (sort.GetData(execution, chunk, input) !=
-             duckdb::SourceResultType::FINISHED) {
-        const size_t rows = read += chunk.size();
-        const absl::MutexLock lock{&mutex};
-        stored.emplace_back(rows, StoredBytes());
-        chunk.Reset();
-      }
-    });
-    ASSERT_EQ(table.rows, read);
-    EXPECT_EQ(0, StoredBytes());
-    size_t checked = 0;
-    for (const auto& [rows, bytes] : stored) {
-      ASSERT_LE(bytes, all);
-      if (rows >= table.rows / 2) {
-        ASSERT_LE(bytes, all - all / 5) << rows;
-        ++checked;
-      }
-      if (rows >= table.rows / 10 * 9) {
-        ASSERT_LE(bytes, all / 2) << rows;
-      }
-    }
-    EXPECT_NE(0, checked);
   }
 }
 
@@ -1164,7 +1190,7 @@ TEST_F(SortTest, PagesOfFilesHoldNothingUnwrittenAndLeaveOnlyKeysInMemory) {
     for (const auto& page : writer.TakePages()) {
       const auto key = format.SortKeyOf(page.FirstRow());
       ASSERT_EQ(format.SortKeyOf(sorted[written].row), key);
-      ASSERT_LE(page.first_keys.GetSize(), format.KeysWidth() + key.size());
+      ASSERT_LE(page.first_keys.GetSize(), format.Width() + key.size());
       written += page.rows;
     }
     ASSERT_EQ(table.rows, written);

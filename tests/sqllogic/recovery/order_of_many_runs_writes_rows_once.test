@@ -1,5 +1,7 @@
 control substitution on
 
+# description: A sort that makes hundreds of runs writes each of its rows, 10 bytes long, once
+
 statement ok
 SET temp_directory = '${__TEST_DIR__}/order_of_many_runs';
 
@@ -37,7 +39,7 @@ statement ok
 RESET enable_profiling;
 
 query
-SELECT prof.system.total_bytes_spilled BETWEEN 8000000 AND 10000000 AS once FROM read_json('${__TEST_DIR__}/order_of_many_runs.json') prof;
+SELECT prof.system.total_bytes_spilled BETWEEN 4000000 AND 5000000 AS once FROM read_json('${__TEST_DIR__}/order_of_many_runs.json') prof;
 ----
 once
 t

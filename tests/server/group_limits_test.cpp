@@ -435,6 +435,22 @@ TEST(BoundedGroupsTest, GroupsWhoseRowsWereLeftOutAreBeyondTheBound) {
   }
 }
 
+TEST(BoundedGroupsTest, MoreNewGroupsThanTheLimitAreCutByTheirOwnBound) {
+  using Keys = std::vector<int64_t>;
+  irs::GroupBound bound{duckdb::Allocator::DefaultAllocator(),
+                        BoundedTable::kTypes,
+                        {},
+                        BoundedTable::FirstKeys(20)};
+  BoundedTable table{bound, 4};
+  Keys keys(30);
+  absl::c_iota(keys, int64_t{0});
+  table.Add(keys);
+  ASSERT_TRUE(bound.boundary.Key().Newest());
+  table.Finish();
+  keys.resize(20);
+  EXPECT_EQ(keys, table.Groups());
+}
+
 TEST(BoundedGroupsTest, ABoundThatComesWhileATableFinishesCutsItsGroups) {
   using Keys = std::vector<int64_t>;
   irs::GroupBound bound{duckdb::Allocator::DefaultAllocator(),

@@ -440,7 +440,6 @@ void WindowDistinctSort::BuildBlocks(const Blocks &blocks) {
 template <bool COUNTS_LINKS, typename E>
 void WindowDistinctSort::LinkRows(const idx_t block_begin, const idx_t block_end) {
 	using ZippedTuple = WindowDistinctSortTree::ZippedTuple;
-	using Index = std::make_signed_t<E>;
 	const auto links = [&] {
 		if constexpr (COUNTS_LINKS) {
 			return gdstate.previous.get();
@@ -455,7 +454,7 @@ void WindowDistinctSort::LinkRows(const idx_t block_begin, const idx_t block_end
 	if (!scanner.Scan()) {
 		return;
 	}
-	const auto scanned = FlatVector::GetData<Index>(scanner.chunk.data[0]);
+	const auto scanned = FlatVector::GetData<E>(scanner.chunk.data[0]);
 	if (block_begin) {
 		// Move to the to end of the previous block
 		// so we can record the comparison result for the first row
@@ -475,7 +474,7 @@ void WindowDistinctSort::LinkRows(const idx_t block_begin, const idx_t block_end
 		                   const auto count = std::min<idx_t>(prev.size(), curr.size());
 
 		                   // The input index has probably been sliced.
-		                   auto input_idx = curr.data.back().Values<Index>();
+		                   auto input_idx = curr.data.back().Values<E>();
 
 		                   const auto nmatch = count - ndistinct;
 		                   //	9:	if sorted[i].first == sorted[i-1].first then

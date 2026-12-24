@@ -1,3 +1,5 @@
+# description: The bound of a GROUP BY with a LIMIT too large for the memory of a thread compares every group column, so rows that tie in the ordered one don't all stay
+
 statement ok
 SET profiling_renderer_settings = {'deterministic': true};
 
@@ -11,11 +13,21 @@ statement ok
 CREATE TABLE ties AS SELECT i % 4 AS a, i AS b FROM range(1000000) t(i);
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT a, b, count(*) FROM ties GROUP BY a, b ORDER BY a LIMIT 150000;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT a, b, count(*), min(b), max(b), sum(b) FROM ties GROUP BY a, b ORDER BY a LIMIT 150000;
 ----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=150000, rows=150000, time=0.000000s) Top: 150000; Order By: a ASC
+      HASH_GROUP_BY (est=879241, rows=150000, time=0.000000s) Groups: #0, #1; Aggregates: count_star(), min(#1), max(#1), sum_no_overflow(#1); Group Limit: 150000
+        TABLE_SCAN (est=1000000, rows=525456, time=0.000000s) Table: ties; Projections: a, b
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Dynamic Column {Field: a; Check: optional: Dynamic Filter (a <= ?)}
 
 query
-SELECT count(*) AS groups, min(a) AS least, max(a) AS greatest, sum(c) AS rows FROM (SELECT a, b, count(*) AS c FROM ties GROUP BY a, b ORDER BY a LIMIT 150000) q;
+SELECT count(*) AS groups, min(a) AS least, max(a) AS greatest, sum(c) AS rows FROM (SELECT a, b, count(*) AS c, min(b), max(b), sum(b) FROM ties GROUP BY a, b ORDER BY a LIMIT 150000) q;
 ----
 groups	least	greatest	rows
 150000	0	0	150000

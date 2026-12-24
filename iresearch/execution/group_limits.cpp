@@ -766,6 +766,7 @@ void BoundedGroups::NoteKeys(const SortedBatch& batch) {
   if (_last_key < last) {
     _last_key = last;
   }
+  _knows_last_key &= batch.rows.size() == _batch.size();
 }
 
 void BoundedGroups::ForgetTable(duckdb::GroupedAggregateHashTable& table) {
@@ -795,9 +796,9 @@ std::string BoundedGroups::Finish(duckdb::GroupedAggregateHashTable& table) {
 
 std::vector<duckdb::data_ptr_t> BoundedGroups::RowsOf(
   duckdb::GroupedAggregateHashTable& table) {
-  const bool knows_last_key = !_own && table.NewRows().empty();
-  return knows_last_key && _bound.Contains(_last_key) ? table.AllRows()
-                                                      : _filter.RowsOf(table);
+  const bool are_inside = !_own && _knows_last_key && table.NewRows().empty() &&
+                          _bound.Contains(_last_key);
+  return are_inside ? table.AllRows() : _filter.RowsOf(table);
 }
 
 bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,

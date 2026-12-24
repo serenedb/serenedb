@@ -166,7 +166,11 @@ SortedRows::SortedRows(duckdb::ClientContext& context, const RowFormat& format,
        (sorter.CanSpill() && _merging.RoomFor(context, _size * sizeof(Item)) <
                                _size * sizeof(Item)))} {
   if (_in_pages) {
-    const size_t bytes = Block::BytesFor(_size, _size * _merging.row_bytes);
+    constexpr size_t kUnusedShare = 8;
+    const size_t used =
+      Block::BytesFor(_size, _size * (_merging.row_bytes + 1));
+    const size_t bytes = used + used / kUnusedShare +
+                         _parts * duckdb::TEMPORARY_BUFFER_SIZE_GRANULARITY;
     _room = _merging.RoomFor(context, bytes);
     const size_t memory = _merging.memory->GetReservation();
     _most_held = bytes <= memory ? memory : memory / 2;

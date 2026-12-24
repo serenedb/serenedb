@@ -20,6 +20,11 @@ SET profiling_renderer_settings = {'deterministic': true};
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM points JOIN spans ON a >= b AND a < b + 3;
 ----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IE_JOIN (est=20082988) Join Type: INNER; Conditions: a >= b, a < (b + 3)
+    IRESEARCH_SCAN (est=300000) Table: points; Projections: a
+    IRESEARCH_SCAN (est=300000) Table: spans; Projections: b
 
 statement ok
 SET memory_limit = '60MB';

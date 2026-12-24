@@ -1505,6 +1505,7 @@ private:
 	void Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, DataChunk &chunk);
 	void SelectRanked(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, AggregatePartition &partition);
 	void RankRows(const GroupRank &rank, TupleDataCollection &data, Vector &rows, idx_t count);
+	void NoteAmounts(GroupPruning &pruning, const data_ptr_t rows[], idx_t count);
 	void PublishFloor(GroupPruning &pruning);
 	void ScanRanked(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, AggregatePartition &partition,
 	                DataChunk &chunk);
@@ -1541,6 +1542,7 @@ private:
 	std::vector<int64_t> top_amounts;
 	std::unique_ptr<GroupRankSource> rank_source;
 	bool ranked = false;
+	bool notes_amounts = false;
 };
 
 std::unique_ptr<GlobalSourceState> RadixPartitionedHashTable::GetGlobalSourceState(ClientContext &context) const {
@@ -1849,6 +1851,7 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 		gstate.started_rows.fetch_add(partition.group_count, std::memory_order_relaxed);
 		gstate.started_partitions.fetch_add(1, std::memory_order_relaxed);
 		ranked = sink.rank && sink.rank->DropsMost(partition.group_count);
+		notes_amounts = !ranked && sink.rank && partition.group_count > sink.rank->limit && sink.Pruning();
 		if (ranked) {
 			SelectRanked(sink, gstate, partition);
 		} else {
@@ -1866,6 +1869,9 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 	auto row_locations = &scan_state.chunk_state.row_locations;
 	while (true) {
 		if (!data_collection.Scan(scan_state, partition.combined_in_place ? location_chunk : scan_chunk)) {
+			if (notes_amounts) {
+				PublishFloor(*sink.pruning);
+			}
 			EndScan(sink, gstate, partition);
 			return;
 		}
@@ -1896,6 +1902,9 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 
 	gstate.scanned_rows.fetch_add(scan_chunk.size(), std::memory_order_relaxed);
 
+	if (notes_amounts) {
+		NoteAmounts(*sink.pruning, FlatVector::GetData<data_ptr_t>(*row_locations), scan_chunk.size());
+	}
 	RowOperations::FinalizeStates(row_state, layout, *row_locations, scan_chunk, group_cols);
 
 	if (sink.scan_pin_properties == TupleDataPinProperties::DESTROY_AFTER_DONE && layout.HasDestructor()) {
@@ -1957,11 +1966,16 @@ void RadixHTLocalSourceState::RankRows(const GroupRank &rank, TupleDataCollectio
 	source.top.Add(source.chunk, source.chunk);
 }
 
+void RadixHTLocalSourceState::NoteAmounts(GroupPruning &pruning, const data_ptr_t rows[], const idx_t count) {
+	const auto noted = top_amounts.size();
+	top_amounts.resize(noted + count);
+	pruning.ReadAmounts(rows, count, top_amounts.data() + noted, NumericLimits<int64_t>::Minimum());
+	if (top_amounts.size() >= 2 * pruning.limit) {
+		PublishFloor(pruning);
+	}
+}
+
 void RadixHTLocalSourceState::PublishFloor(GroupPruning &pruning) {
-	const auto &rows = rank_source->rows;
-	const auto published = top_amounts.size();
-	top_amounts.resize(published + rows.size());
-	pruning.ReadAmounts(rows.data(), rows.size(), top_amounts.data() + published, NumericLimits<int64_t>::Minimum());
 	if (top_amounts.size() < pruning.limit) {
 		return;
 	}
@@ -1987,6 +2001,7 @@ void RadixHTLocalSourceState::SelectRanked(RadixHTGlobalSinkState &sink, RadixHT
 		if (candidate_count <= rank.limit) {
 			const auto candidate_rows = candidates->Rows();
 			source.rows.assign(candidate_rows, candidate_rows + candidate_count);
+			NoteAmounts(*sink.pruning, source.rows.data(), source.rows.size());
 			PublishFloor(*sink.pruning);
 			return;
 		}
@@ -2024,6 +2039,7 @@ void RadixHTLocalSourceState::SelectRanked(RadixHTGlobalSinkState &sink, RadixHT
 	}
 	source.rows = irs::SortedPointers(rank.keyed_rows, source.top);
 	if (auto pruning = sink.Pruning()) {
+		NoteAmounts(*pruning, source.rows.data(), source.rows.size());
 		PublishFloor(*pruning);
 	}
 }

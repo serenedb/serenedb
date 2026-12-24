@@ -53,7 +53,7 @@ void WindowIndexSort::Local::Sink(ExecutionContext &context, DataChunk &chunk, c
 WindowIndexSort::WindowIndexSort(ClientContext &client, const std::vector<BoundOrderByNode> &orders,
                                  std::vector<column_t> order_idx_p, const idx_t count, const bool unique)
     : columns(orders.size() + 1), key_columns(orders.size() + unique), order_idx(std::move(order_idx_p)),
-      narrow(count <= std::numeric_limits<int32_t>::max() && !SDB_FAILURE_ARMED("force_external")) {
+      narrow(count < std::numeric_limits<uint32_t>::max() && !SDB_FAILURE_ARMED("force_external")) {
 	std::iota(columns.begin(), columns.end(), 0);
 	std::iota(key_columns.begin(), key_columns.end(), 0);
 
@@ -64,7 +64,7 @@ WindowIndexSort::WindowIndexSort(ClientContext &client, const std::vector<BoundO
 		const auto &type = types.emplace_back(order.expression->GetReturnType());
 		keys.emplace_back(order.type, order.null_order, std::make_unique<BoundReferenceExpression>(type, keys.size()));
 	}
-	const auto &index_type = types.emplace_back(narrow ? LogicalType::INTEGER : LogicalType::BIGINT);
+	const auto &index_type = types.emplace_back(narrow ? LogicalType::UINTEGER : LogicalType::UBIGINT);
 	if (unique) {
 		keys.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST,
 		                  std::make_unique<BoundReferenceExpression>(index_type, IndexColumn()));

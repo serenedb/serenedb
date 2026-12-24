@@ -476,7 +476,6 @@ struct SortedAggregateFunction {
 		for (idx_t i = 0; i < count; ++i) {
 			groups.push_back(&state_values[i].GetValueUnsafe()->linked_list);
 		}
-		const auto most = std::min(order_bind.threshold, SortedAggregateFinalizeState::ROWS_AT_ONCE);
 		for (idx_t begin = 0; begin < count;) {
 			order_bind.context.InterruptCheck();
 			if (callbacks.HasStateCombineCallback() &&
@@ -489,7 +488,7 @@ struct SortedAggregateFunction {
 			idx_t row_count = 0;
 			do {
 				row_count += groups[end++]->total_capacity;
-			} while (end < count && row_count + groups[end]->total_capacity <= most);
+			} while (end < count && row_count + groups[end]->total_capacity <= order_bind.threshold);
 			if (row_count != 0) {
 				Update(finalize_state, inner_input, std::span(groups).subspan(begin, end - begin), pointers[begin],
 				       row_count);

@@ -314,18 +314,18 @@ void RowSorter::Finish(Local& local) {
 }
 
 void RowSorter::MakeRoomToMerge() {
-  constexpr size_t kLeastShare = 8;
+  constexpr size_t kIdleShare = 8;
   const absl::MutexLock lock{&_mutex};
   const size_t runs = _runs.size() + _jobs.size();
   if (runs == 0 || _pieces.empty()) {
     return;
   }
-  const size_t merging = MergingBytes(runs);
+  const size_t merging = MergingBytes(runs + 1);
   const size_t memory = _memory->GetReservation();
   const size_t needed = _used + CollectingBytes() + _threads * merging;
   const size_t missing =
     std::min(needed - std::min(needed, memory), BytesOf(_pieces));
-  if (missing > (_threads - 1) * merging / kLeastShare) {
+  if (missing > _threads / kIdleShare * merging) {
     StartSpill(missing);
   }
 }
@@ -615,7 +615,8 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
     .needed_bytes = _used + threads * merging_bytes,
     .chunk_rows = CachedRows(output_bytes, _threads),
     .row_bytes = RowBytes(),
-    .output_row_bytes = output_bytes + (holds_rows ? RowBytes() : 0),
+    .output_row_bytes =
+      std::max<size_t>(output_bytes + (holds_rows ? RowBytes() : 0), 1),
     .output_page_bytes = runs * page_bytes,
     .page_bytes = page_bytes,
     .threads = threads,
@@ -647,7 +648,7 @@ size_t RowSorter::Merging::SplitForOneReader(duckdb::ClientContext& context) {
     ahead =
       std::min(ahead, std::max(kLeastAhead, std::min(share, least_ahead)));
     const size_t part_rows =
-      std::max(ahead / (helpers * output_row_bytes), least_rows);
+      std::max<size_t>({ahead / (helpers * output_row_bytes), least_rows, 1});
     parts = std::max(parts, merge->Rows() / part_rows);
   }
   const size_t held = RoomFor(context, ahead) / bytes_of(parts);

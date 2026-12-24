@@ -337,6 +337,7 @@ class BoundedGroups {
   std::vector<KnownRows::Point> _points_in_ranges;
   std::string _first_key;
   std::string _last_key;
+  bool _knows_last_key = true;
 };
 
 class FirstGroups {

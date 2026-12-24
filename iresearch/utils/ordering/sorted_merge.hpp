@@ -46,10 +46,11 @@ inline constexpr size_t kLeastCachedBytes = size_t{3} << 18;
 inline size_t RoundRows(size_t inputs, size_t row_bytes, size_t cached_bytes) {
   constexpr size_t kRoundBytes = size_t{1} << 18;
   constexpr size_t kLoadedForTaken = 2;
+  constexpr size_t kLeast = 4;
   const size_t input_rows =
     cached_bytes / (kLoadedForTaken * row_bytes * std::max<size_t>(inputs, 1));
-  return std::max(kRoundBytes / row_bytes,
-                  inputs * std::clamp<size_t>(input_rows, 2, 4));
+  return std::max({kLeast, kRoundBytes / row_bytes,
+                   inputs * std::clamp<size_t>(input_rows, 2, 4)});
 }
 
 struct InputRows {

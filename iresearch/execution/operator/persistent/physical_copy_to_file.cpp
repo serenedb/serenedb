@@ -2612,7 +2612,7 @@ std::optional<PartitionedCopyTask> PartitionedCopyState::TryAssignTask() {
 			absl::MutexLock group_guard(hash_group.lock);
 			has_new_stage |= hash_group.TryPrepareNextStage();
 			task = hash_group.TryNextTask();
-			return task.has_value();
+			return static_cast<bool>(task);
 		};
 		if (absl::c_none_of(active_groups, assign)) {
 			while (!task && next_group < partition_blocks.size()) {

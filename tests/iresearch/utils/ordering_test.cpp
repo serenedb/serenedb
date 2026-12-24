@@ -1189,8 +1189,8 @@ class TextTable {
     const auto& left = _texts[lhs];
     const auto& right = _texts[rhs];
     if (!left || !right) {
-      if (left.has_value() != right.has_value()) {
-        return left.has_value() != _nulls_first;
+      if (!left != !right) {
+        return !left == _nulls_first;
       }
     } else if (const int order = left->compare(*right); order != 0) {
       return (order < 0) != _is_descending;

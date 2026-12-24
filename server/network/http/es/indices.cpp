@@ -183,16 +183,22 @@ std::string Both(std::string_view where, std::string_view filter) {
                        : absl::StrCat("(", where, ") AND (", filter, ")");
 }
 
+// The query of a statement that needs no scores.
+std::string UnscoredWhere(const SearchRequest& spec) {
+  return spec.has_min_score ? spec.where : UnboostedSql(spec.where);
+}
+
 std::string From(const SearchTarget& target) {
-  return From(target, {target.spec.where});
+  return From(target, {UnscoredWhere(target.spec)});
 }
 
 // The documents of a missing or filter aggregation.
 std::string CountedBy(const SearchTarget& target, const Aggregation& agg) {
+  const auto where = UnscoredWhere(target.spec);
   if (agg.kind == Aggregation::Kind::kMissing) {
-    return Both(target.spec.where, absl::StrCat(agg.column, " IS NULL"));
+    return Both(where, absl::StrCat(agg.column, " IS NULL"));
   }
-  return Both(target.spec.where, FilterSql(target, agg.filters.front().filter));
+  return Both(where, FilterSql(target, agg.filters.front().filter));
 }
 
 // Which of the filters each document matches.
@@ -395,6 +401,8 @@ bool ApplyFilters(SearchTarget& target, HttpResponseWriter& writer) {
     target.spec.where = kMatchNone;
     target.spec.optional.clear();
     target.spec.score_sql.clear();
+    target.spec.score_groups.clear();
+    target.spec.total.reset();
     target.spec.ranks = false;
     target.spec.uses_match = false;
   }
@@ -408,6 +416,10 @@ bool ApplyFilters(SearchTarget& target, HttpResponseWriter& writer) {
       absl::StrAppend(out, "(", FilterSql(target, filter), ")");
     });
   where = Both(where, any);
+  for (auto& group : target.spec.score_groups) {
+    group.where = Both(group.where, any);
+  }
+  target.spec.total.reset();
   return true;
 }
 
@@ -503,12 +515,23 @@ bool Explains(const std::vector<SearchTarget>& targets) {
   return targets.front().spec.explain && AnyVaries(targets);
 }
 
+bool ReadsByGroup(const std::vector<SearchTarget>& targets) {
+  return targets.size() == 1 && !targets.front().spec.score_groups.empty() &&
+         RanksByScore(targets) && !Explains(targets);
+}
+
 RankedRows RowsToRank(const std::vector<SearchTarget>& targets) {
   const auto& spec = targets.front().spec;
   if (spec.size > 0 && RanksByScore(targets)) {
     return {.limit = spec.from + spec.size, .skipped = spec.from};
   }
   return {.offset = spec.from, .limit = spec.size};
+}
+
+std::string GroupSql(const SearchTarget& target, const ScoreGroup& group,
+                     int64_t limit) {
+  return absl::StrCat("SELECT \"_id\"", From(target, {group.where}), " LIMIT ",
+                      limit);
 }
 
 // Query-then-fetch, like ES: rank by score/sort WITHOUT projecting _source
@@ -537,9 +560,9 @@ std::string RankSql(const std::vector<SearchTarget>& targets,
       absl::c_any_of(spec.sort_fields,
                      [](const SortField& field) { return field.is_score; });
     absl::StrAppend(
-      &sql,
-      From(target, {spec.where, scores ? std::string_view{spec.optional} : "",
-                    spec.after}));
+      &sql, From(target,
+                 {scores ? spec.where : UnscoredWhere(spec),
+                  scores ? std::string_view{spec.optional} : "", spec.after}));
     if (relevance) {
       absl::StrAppend(&sql, " ORDER BY \"_score\" DESC, \"_id\"");
     } else {
@@ -626,7 +649,8 @@ AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
   }
   if (targets.size() == 1) {
     return {absl::StrCat(SearchRelation(targets.front()), " AS t"),
-            targets.front().spec.where, column, TypeIn(targets.front(), field)};
+            UnscoredWhere(targets.front().spec), column,
+            TypeIn(targets.front(), field)};
   }
   const auto common = FindColumn(targets, field);
   const auto cast = kind == Aggregation::Kind::kValueCount

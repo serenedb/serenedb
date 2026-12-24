@@ -148,6 +148,11 @@ struct RankedRows {
 
 RankedRows RowsToRank(const std::vector<SearchTarget>& targets);
 
+// Whether the ranking takes a statement for each group of hits, best first,
+// until there are enough.
+bool ReadsByGroup(const std::vector<SearchTarget>& targets);
+std::string GroupSql(const SearchTarget& target, const ScoreGroup& group,
+                     int64_t limit);
 std::string RankSql(const std::vector<SearchTarget>& targets,
                     const RankedRows& rows);
 std::string CountSql(const std::vector<SearchTarget>& targets);

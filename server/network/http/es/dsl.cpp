@@ -397,16 +397,34 @@ Operand ReadOperand(JsonValue value, const Field& field) {
   }
 }
 
+// The weight of a keyword term, by its place in Lookups::terms.
+struct Rarity {
+  double boost = 1;
+  size_t term = 0;
+};
+
+// A clause that adds to the score of the hits it matches.
+struct Option {
+  std::string sql;
+  double constant = 0;
+  std::vector<Rarity> rarity;
+};
+
 // What the clauses over columns add to the score of a hit; the full-text ones
 // score in the index.
 struct Score {
   double constant = 0;
   // Differs between hits, as SQL.
   std::string varying;
-  // The rarity of the keyword terms every hit has, as SQL. Reading it takes a
-  // scan, so where it cannot change the order of the hits `flat` stands for it.
-  std::string rarity;
+  // Of the keyword terms every hit has. Counting their documents takes a scan,
+  // so where it cannot change the order of the hits `flat` stands for it.
+  std::vector<Rarity> rarity;
   double flat = 0;
+  // What varies, if that is no more than these: a hit matches exactly one of
+  // them if they are exclusive, and at least one if `any` is their OR.
+  std::vector<Option> options = {};
+  bool exclusive = false;
+  std::string any = {};
 
   bool Empty() const {
     return constant == 0 && varying.empty() && rarity.empty();
@@ -422,6 +440,8 @@ struct Clause {
   Score score = {};
   // The index scores the clause.
   bool ranks = false;
+  // The value a keyword clause compares with, empty for other clauses.
+  std::string value = {};
   // An OR whose branches an OR around it would take for its own.
   bool open_or = false;
 };
@@ -468,11 +488,18 @@ void AddScore(Score& sum, Score score) {
   sum.constant += score.constant;
   sum.flat += score.flat;
   if (!score.varying.empty()) {
+    const bool alone = sum.varying.empty();
+    sum.options = alone ? std::move(score.options) : std::vector<Option>{};
+    sum.exclusive = score.exclusive;
+    sum.any = std::move(score.any);
     AddTerm(sum.varying, score.varying);
   }
-  if (!score.rarity.empty()) {
-    AddTerm(sum.rarity, score.rarity);
-  }
+  absl::c_move(score.rarity, std::back_inserter(sum.rarity));
+}
+
+// These comments mark the places for the rarity of a term.
+std::string RarityMark(size_t term) {
+  return absl::StrCat("/*'\"rarity", term, "*/");
 }
 
 std::string ScoreSql(const Score& score) {
@@ -480,10 +507,13 @@ std::string ScoreSql(const Score& score) {
   if (score.constant != 0) {
     sum = NumberSql(score.constant);
   }
-  for (const std::string_view part : {score.varying, score.rarity}) {
-    if (!part.empty()) {
-      AddTerm(sum, part);
-    }
+  if (!score.varying.empty()) {
+    AddTerm(sum, score.varying);
+  }
+  for (const auto& [boost, term] : score.rarity) {
+    AddTerm(
+      sum, absl::StrCat(boost == 1 ? "" : absl::StrCat(NumberSql(boost), " * "),
+                        RarityMark(term)));
   }
   return sum.empty() ? "0" : sum;
 }
@@ -492,6 +522,8 @@ std::string ScoreSql(const Score& score) {
 // out of that, and it is known last: these comments mark the places. Their
 // quotes make them comments that no value and no name can contain.
 constexpr std::string_view kUnscored = "/*'\"unscored*/";
+// Of an OR whose options split the hits by score.
+constexpr std::string_view kAnyOption = "/*'\"any*/";
 // The index scores a missing field, so a null check has to stay out of it.
 constexpr std::string_view kNullCheck = "/*'\"null*/";
 
@@ -534,13 +566,17 @@ std::string EqualitySql(const Field& field, const std::string& literal) {
 }
 
 // The rows of a statement, or null in the pass that finds out it is needed.
-const LookupRows* Lookup(const Scope& scope, std::string sql) {
-  const auto it = scope.lookups->found.find(sql);
-  if (it != scope.lookups->found.end()) {
+const LookupRows* Lookup(Lookups& lookups, std::string sql) {
+  const auto it = lookups.found.find(sql);
+  if (it != lookups.found.end()) {
     return &it->second;
   }
-  scope.lookups->wanted.insert(std::move(sql));
+  lookups.wanted.insert(std::move(sql));
   return nullptr;
+}
+
+const LookupRows* Lookup(const Scope& scope, std::string sql) {
+  return Lookup(*scope.lookups, std::move(sql));
 }
 
 bool FoldsAccents(const Field& field) {
@@ -634,6 +670,12 @@ enum class TextMatch : uint8_t {
   Phrase,
 };
 
+// A string is the cheapest query of any of its words to plan, but with one of
+// these characters it could be an expression.
+bool IsPlainText(std::string_view text) {
+  return text.find_first_of("(:'[+-") == std::string_view::npos;
+}
+
 // The engine counts a word once however often the query repeats it, so the
 // repeated ones follow in queries of their own.
 std::string TextQuery(const Scope& scope, const Field& field,
@@ -642,8 +684,9 @@ std::string TextQuery(const Scope& scope, const Field& field,
                                  : match == TextMatch::All  ? "plainto_tsquery("
                                                             : "ts_tokenize(";
   auto sql = absl::StrCat(query, SqlLiteral(text), ")");
+  const bool plain = match == TextMatch::Any && IsPlainText(text);
   if (!scope.Scored() || match == TextMatch::Phrase) {
-    return sql;
+    return plain ? SqlLiteral(text) : sql;
   }
   auto words = Analyze(scope, field, text);
   absl::c_sort(words);
@@ -660,7 +703,7 @@ std::string TextQuery(const Scope& scope, const Field& field,
     }
   }
   if (repeats.empty()) {
-    return sql;
+    return plain ? SqlLiteral(text) : sql;
   }
   for (const auto& repeat : repeats) {
     absl::StrAppend(&sql, ", ", query, SqlLiteral(repeat), ")");
@@ -669,10 +712,13 @@ std::string TextQuery(const Scope& scope, const Field& field,
                       "])");
 }
 
+// Marks a boost, which a statement that needs no scores can do without.
+constexpr std::string_view kBoost = "/*'\"boost*/::boost(";
+
 std::string BoostSql(const Scope& scope) {
   return scope.Scored() || scope.negated
-           ? absl::StrCat("::boost(", NumberSql(kScoreFactor * scope.boost),
-                          ")")
+           ? absl::StrCat(scope.Scored() ? kBoost : "::boost(",
+                          NumberSql(kScoreFactor * scope.boost), ")")
            : "";
 }
 
@@ -699,11 +745,13 @@ Clause TextClause(const Scope& scope, const Field& field, std::string_view text,
   if (match == TextMatch::Phrase && Analyze(scope, field, text).empty()) {
     return {std::string{kMatchNone}};
   }
-  return FieldClause(
-    scope, field,
-    absl::StrCat("(", field.sql, " @@ ", TextQuery(scope, field, text, match),
-                 ")", BoostSql(scope)),
-    /*uses_match=*/true);
+  const auto query = TextQuery(scope, field, text, match);
+  const bool plain = query.starts_with('\'');
+  const auto boost = BoostSql(scope);
+  return FieldClause(scope, field,
+                     absl::StrCat("(", field.sql, " @@ ", query,
+                                  plain ? boost : "", ")", plain ? "" : boost),
+                     /*uses_match=*/true);
 }
 
 Clause EqualityClause(const Scope& scope, const Field& field,
@@ -717,13 +765,12 @@ Clause EqualityClause(const Scope& scope, const Field& field,
   const bool rarity = field.kind == FieldKind::Boolean ||
                       (field.kind == FieldKind::Keyword && field.name != "_id");
   if (rarity && scope.Scored()) {
-    out.score = {
-      .rarity = absl::StrCat(
-        scope.boost == 1 ? "" : absl::StrCat(NumberSql(scope.boost), " * "),
-        "(SELECT ln(1 + (count(", name, ") - count_if(", sql,
-        ") + 0.5) / (count_if(", sql, ") + 0.5)) FROM \"es\".",
-        SqlIdentifier(scope.index), ")"),
-      .flat = scope.boost};
+    auto& terms = scope.lookups->terms;
+    out.score = {.rarity = {{scope.boost, terms.size()}}, .flat = scope.boost};
+    terms.emplace_back(name, sql);
+    if (field.kind == FieldKind::Keyword) {
+      out.value = value.first;
+    }
   }
   return out;
 }
@@ -1477,6 +1524,34 @@ std::string OwnScore(const Scope& scope, const Clause& clause) {
     RankedSql(SqlWithScores(clause)), ") WHERE \"i\" = \"_id\"), 0)");
 }
 
+// Whether the condition reads the index in a statement of its own.
+bool ReadsTwice(std::string_view sql) {
+  return absl::StrContains(sql, "(SELECT ");
+}
+
+void ReadOptions(const Scope& scope, std::span<const Clause> clauses,
+                 Score& score) {
+  if (clauses.empty() || absl::c_any_of(clauses, [](const Clause& clause) {
+        return clause.uses_match || !clause.score.varying.empty() ||
+               ReadsTwice(clause.sql);
+      })) {
+    return;
+  }
+  std::vector<std::pair<std::string_view, std::string_view>> values;
+  for (const auto& clause : clauses) {
+    const auto& rarity = clause.score.rarity;
+    score.options.push_back({clause.sql, clause.score.constant, rarity});
+    if (!clause.value.empty()) {
+      values.emplace_back(scope.lookups->terms[rarity.front().term].column,
+                          clause.value);
+    }
+  }
+  absl::c_sort(values);
+  score.exclusive = values.size() == clauses.size() &&
+                    values.front().first == values.back().first &&
+                    absl::c_adjacent_find(values) == values.end();
+}
+
 // Adds what the clauses score where they match, without requiring any of them.
 void AddOptional(const Scope& scope, std::span<const Clause> clauses,
                  Clause& out) {
@@ -1494,6 +1569,7 @@ void AddOptional(const Scope& scope, std::span<const Clause> clauses,
     out.uses_match = true;
     out.ranks = true;
   }
+  ReadOptions(scope, clauses, out.score);
 }
 
 void HideScore(Clause& clause) {
@@ -1590,6 +1666,12 @@ Clause AnyOf(const Scope& scope, std::vector<Clause> clauses, int64_t min_match,
   }
   if (!best) {
     AddOptional(scope, clauses, out);
+    if (min_match > 1) {
+      out.score.options.clear();
+    } else if (out.sql != "TRUE") {
+      out.sql = absl::StrCat(kAnyOption, out.sql);
+      out.score.any = out.sql;
+    }
     return out;
   }
   out.score.varying =
@@ -3390,11 +3472,184 @@ bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
   return Guarded(writer, [&] { ReadBody(body, fill); });
 }
 
+struct CountedTerm {
+  int64_t docs = 0;
+  double rarity = 0;
+};
+
+using CountedTerms = irs::containers::FlatHashMap<size_t, CountedTerm>;
+
+// Writes the rarity of the terms into the score and, for min_score, the query.
+// Elasticsearch computes it from the number of documents with the term. nullopt
+// = they are yet to be counted.
+std::optional<CountedTerms> CountTerms(const Score& score, std::string& where,
+                                       SearchRequest& out) {
+  CountedTerms counted;
+  const auto& terms = out.lookups.terms;
+  std::vector<std::string> columns;
+  const auto column = [&](std::string sql) -> size_t {
+    const auto it = absl::c_find(columns, sql);
+    const auto at = it - columns.begin();
+    if (it == columns.end()) {
+      columns.push_back(std::move(sql));
+    }
+    return at;
+  };
+  struct Used {
+    size_t term;
+    size_t all;
+    size_t docs;
+  };
+  std::vector<Used> used;
+  for (size_t term = 0; term < terms.size(); ++term) {
+    if (absl::StrContains(out.score_sql, RarityMark(term))) {
+      used.push_back({term,
+                      column(absl::StrCat("count(", terms[term].column, ")")),
+                      column(absl::StrCat("count_if(", terms[term].sql, ")"))});
+    }
+  }
+  if (used.empty()) {
+    return counted;
+  }
+  // The documents of exclusive terms add up to the total.
+  const bool whole = !score.any.empty() && where == score.any;
+  std::optional<size_t> total;
+  if (whole && !score.exclusive) {
+    total = column(absl::StrCat("count_if(", where, ")"));
+  }
+  const auto* const rows = Lookup(
+    out.lookups, absl::StrCat("SELECT ", absl::StrJoin(columns, ", "),
+                              " FROM \"es\".", SqlIdentifier(out.index)));
+  if (rows == nullptr) {
+    return std::nullopt;
+  }
+  const auto count = [&](size_t at) {
+    int64_t docs = 0;
+    std::ignore = absl::SimpleAtoi(rows->front()[at], &docs);
+    return docs;
+  };
+  int64_t sum = 0;
+  for (const auto& [term, all, matching] : used) {
+    if (where == absl::StrCat("(", terms[term].sql, ")")) {
+      total = matching;
+    }
+    const auto docs = count(matching);
+    const auto others = count(all) - docs;
+    const auto rarity = std::log(1 + (static_cast<double>(others) + 0.5) /
+                                       (static_cast<double>(docs) + 0.5));
+    // With an exponent it is a double, not a decimal.
+    const std::pair<std::string, std::string> value{
+      RarityMark(term), absl::StrFormat("%.17e", rarity)};
+    absl::StrReplaceAll({value}, &out.score_sql);
+    absl::StrReplaceAll({value}, &where);
+    counted.emplace(term, CountedTerm{docs, rarity});
+    sum += docs;
+  }
+  if (total) {
+    out.total = count(*total);
+  } else if (whole) {
+    out.total = sum;
+  }
+  return counted;
+}
+
+// Splits the hits by the options they match. Reading them group by group takes
+// no sort, and the first group mostly fills the page.
+void GroupByScore(const Score& score, const CountedTerms& counted,
+                  std::string_view where, SearchRequest& out) {
+  static constexpr size_t kMaxGroups = 16;
+  // One statement sorts so few hits faster than several find them.
+  static constexpr int64_t kFewHits = 100;
+  const auto sum = [&](double constant, std::span<const Rarity> rarity) {
+    for (const auto& [boost, term] : rarity) {
+      constant += boost * counted.at(term).rarity;
+    }
+    return constant;
+  };
+  const auto same = sum(score.constant, score.rarity);
+  auto& groups = out.score_groups;
+  const auto add = [&](std::string_view condition, double own) {
+    const auto it = absl::c_find_if(groups, [&](const ScoreGroup& group) {
+      return static_cast<float>(group.score) == static_cast<float>(same + own);
+    });
+    if (it == groups.end()) {
+      groups.emplace_back(std::string{condition}, same + own);
+    } else {
+      absl::StrAppend(&it->where, " OR ", condition);
+    }
+  };
+  const auto misses = [](const Option& option) {
+    return absl::StrCat("(", option.sql, ") IS NOT TRUE");
+  };
+  std::vector<const Option*> options;
+  std::vector<double> scores;
+  for (const auto& option : score.options) {
+    if (absl::c_all_of(option.rarity, [&](const Rarity& rarity) {
+          return counted.at(rarity.term).docs > 0;
+        })) {
+      options.push_back(&option);
+      scores.push_back(sum(option.constant, option.rarity));
+    }
+  }
+  const bool exclusive = score.exclusive || options.size() == 1;
+  const bool whole = exclusive && !score.any.empty() && where == score.any;
+  if (options.empty() || options.size() > (whole ? kMaxGroups : 2) ||
+      ReadsTwice(where)) {
+    return;
+  }
+  std::vector<std::string> none;
+  for (size_t i = 0; i < options.size(); ++i) {
+    const auto& option = *options[i];
+    const auto& other = *options[options.size() - 1 - i];
+    add(exclusive
+          ? absl::StrCat("(", option.sql, ")")
+          : absl::StrCat("((", option.sql, ") AND ", misses(other), ")"),
+        scores[i]);
+    none.push_back(misses(option));
+  }
+  if (!exclusive) {
+    add(absl::StrCat("((", options[0]->sql, ") AND (", options[1]->sql, "))"),
+        scores[0] + scores[1]);
+  }
+  if (score.any.empty()) {
+    add(absl::StrCat("(", absl::StrJoin(none, " AND "), ")"), 0);
+  }
+  if (groups.size() == 1) {
+    out.score = groups.front().score;
+    out.score_sql.clear();
+    groups.clear();
+    return;
+  }
+  const auto best = absl::c_max_element(scores) - scores.begin();
+  if (out.total.value_or(kFewHits) < kFewHits ||
+      (whole &&
+       counted.at(options[best]->rarity.front().term).docs < kFewHits)) {
+    groups.clear();
+    return;
+  }
+  for (auto& group : groups) {
+    group.where =
+      !score.any.empty()
+        ? absl::StrReplaceAll(
+            where, {{score.any, absl::StrCat("(", group.where, ")")}})
+      : where == "TRUE" ? std::move(group.where)
+                        : absl::StrCat("(", where, ") AND (", group.where, ")");
+  }
+  absl::c_sort(groups, [](const ScoreGroup& l, const ScoreGroup& r) {
+    return l.score > r.score;
+  });
+}
+
 void FinishQuery(Clause clause, std::optional<float> min_score,
                  SearchRequest& out) {
   auto& score = clause.score;
+  // Nothing to count terms for without hits, or in a sort without the score.
+  const bool shown =
+    out.size != 0 && (out.explain || out.sort_fields.empty() ||
+                      absl::c_any_of(out.sort_fields, &SortField::is_score));
   const bool varies =
-    !score.varying.empty() || (min_score && !score.rarity.empty());
+    (shown && !score.varying.empty()) ||
+    (min_score && (!score.varying.empty() || !score.rarity.empty()));
   if (clause.ranks || (min_score && varies)) {
     clause.sql = RankedSql(clause.sql);
     clause.optional = RankedSql(clause.optional);
@@ -3414,6 +3669,10 @@ void FinishQuery(Clause clause, std::optional<float> min_score,
   if (varies) {
     out.score_sql = ScoreSql(score);
     out.score = 0;
+    const auto counted = CountTerms(score, clause.sql, out);
+    if (counted && !clause.ranks && !min_score) {
+      GroupByScore(score, *counted, clause.sql, out);
+    }
   } else {
     out.score = score.constant + score.flat;
   }
@@ -3421,6 +3680,8 @@ void FinishQuery(Clause clause, std::optional<float> min_score,
   out.optional = std::move(clause.optional);
   out.uses_match = clause.uses_match;
   out.ranks = clause.ranks;
+  out.has_min_score = min_score.has_value();
+  out.lookups.terms.clear();
 }
 
 Scope UnscoredScope(const FieldTypes& fields, SearchRequest& request) {
@@ -3631,7 +3892,6 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
         }
       } else if (key == "min_score") {
         min_score = ReadMinScore(Text(Value(entry), key));
-        out.has_min_score = true;
       } else if (key == "size") {
         out.size = Int(Value(entry), "size");
       } else if (key == "from") {
@@ -4014,6 +4274,16 @@ std::string TotalScoreSql(bool ranks, std::string_view score) {
   }
   return absl::StrCat("(", ranks ? "BM25(t.tableoid) + " : "", score,
                       ")::FLOAT");
+}
+
+std::string UnboostedSql(std::string_view where) {
+  std::string sql;
+  for (auto at = where.find(kBoost); at != where.npos;
+       at = where.find(kBoost)) {
+    absl::StrAppend(&sql, where.substr(0, at));
+    where.remove_prefix(where.find(')', at) + 1);
+  }
+  return absl::StrCat(sql, where);
 }
 
 std::string WholeScoreSql(const SearchRequest& request) {

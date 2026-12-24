@@ -145,8 +145,21 @@ using LookupRows = std::vector<std::vector<std::string>>;
 // Statements whose rows a translation needs. A parse that finds one missing
 // adds it to wanted: run them and parse again.
 struct Lookups {
+  // A keyword term that adds its rarity to the score.
+  struct Term {
+    std::string column;
+    std::string sql;
+  };
+
   irs::containers::FlatHashMap<std::string, LookupRows> found;
   irs::containers::FlatHashSet<std::string> wanted;
+  std::vector<Term> terms;
+};
+
+// The hits that share a score.
+struct ScoreGroup {
+  std::string where;
+  double score = 0;
 };
 
 // A parsed _search/_count request body, translated to SQL fragments. Full-text
@@ -162,6 +175,9 @@ struct SearchRequest {
   // The score of a hit is BM25 where ranks is set, plus score, plus the SQL.
   std::string score_sql;
   double score = 1;
+  // All hits by score, best first, where conditions can tell them apart.
+  std::vector<ScoreGroup> score_groups;
+  std::optional<int64_t> total;  // of the hits, where it is known
   bool ranks = false;
   bool has_min_score = false;
   std::string after;  // search_after as a predicate, empty = none
@@ -217,6 +233,9 @@ std::string QueryError(std::string_view query, std::string_view mappings);
 // The score of a row of the relation, called t.
 std::string TotalScoreSql(bool ranks, std::string_view score);
 std::string WholeScoreSql(const SearchRequest& request);
+
+// A query without the boosts of its full-text clauses.
+std::string UnboostedSql(std::string_view where);
 
 // Parses a _count body: only {"query": {...}} (or nothing) is legal; fills
 // where/uses_match. On failure writes the error envelope and returns false.

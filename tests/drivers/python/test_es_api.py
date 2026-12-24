@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import http.client
 import json
+import math
 import os
 import socket
 import struct
@@ -4483,6 +4484,116 @@ def test_min_score(conn, score_index, query, min_score, expected):
         conn, "POST", f"/{score_index}/_count?min_score={min_score}",
         {"query": query})
     assert (status, body["count"]) == (200, len(expected))
+
+
+@pytest.fixture(scope="module")
+def rarity_index():
+    import http.client
+
+    conn = http.client.HTTPConnection(HOST, PORT, timeout=30)
+    _authorize(conn)
+    name = "drv_es_rarity"
+    _request(conn, "DELETE", f"/{name}")
+    status, body = _request(conn, "PUT", f"/{name}", {"mappings": {
+        "properties": {"t": {"type": "text"}, "k": {"type": "keyword"},
+                       "s": {"type": "keyword"}, "n": {"type": "long"}}}})
+    assert status == 200, body
+    docs = [{"t": "it's wi-fi" if i % 2 else "a+b (c)", "n": i,
+             "k": "abbccccdddddddd--"[i % 17] if i % 17 < 15 else None,
+             "s": "xyyy"[i % 4]} for i in range(170)]
+    status, body = _bulk(conn, name, "".join(
+        json.dumps({"index": {"_id": str(i)}}) + "\n" + json.dumps(doc) + "\n"
+        for i, doc in enumerate(docs)), refresh=True)
+    assert status == 200 and not body["errors"], body
+    status, body = _request(conn, "POST", "/_aliases", {"actions": [{"add": {
+        "index": name, "alias": f"{name}_late",
+        "filter": {"range": {"n": {"gte": 60}}}}}]})
+    assert status == 200, body
+    yield name, docs
+    _request(conn, "DELETE", f"/{name}")
+
+
+def _k(value, **more):
+    return {"term": {"k": {"value": value, **more}}}
+
+
+@pytest.mark.parametrize("alias, least", [("", 0), ("_late", 60)])
+@pytest.mark.parametrize("query, options, required", [
+    ({"should": [_k("a"), _k("c")]}, "ac", None),
+    ({"should": [_k("d"), _k("b"), _k("a"), _k("nosuch")]}, "dba", None),
+    ({"should": [_k("a"), _k("b", boost=0.5)]}, "ab", None),
+    ({"should": [_k("a"), {"term": {"s": "x"}}]}, "ax", None),
+    ({"should": [_k("c"), {"term": {"s": "y"}}],
+      "must": {"term": {"s": "x"}}}, "cy", "x"),
+    ({"should": [_k("b")], "must": {"term": {"s": "y"}}}, "b", "y"),
+    ({"should": [_k("a"), _k("d")], "filter": {"range": {"n": {"lt": 100}}},
+      "minimum_should_match": 1}, "ad", 100),
+    ({"should": [_k("a"), {"match_all": {}}]}, "a", 170),
+    ({"should": [_k("a"), {"match_all": {}}],
+      "must_not": {"exists": {"field": "s"}}}, "a", 0),
+    ({"should": [_k("nosuch"), _k("a"), _k("nosuch")],
+      "minimum_should_match": 2}, "a", 0),
+    ({"should": [_k("a"), {"bool": {"should": []}}]}, "a", 170),
+])
+def test_rarity_of_keywords(
+        conn, rarity_index, query, options, required, alias, least):
+    name, docs = rarity_index
+
+    def rarity(field, value):
+        docs_in = sum(doc[field] == value for doc in docs)
+        fields = sum(doc[field] is not None for doc in docs)
+        return math.log(1 + (fields - docs_in + 0.5) / (docs_in + 0.5))
+
+    expected = {}
+    everything = any("match_all" in c or "bool" in c for c in query["should"])
+    for i, doc in enumerate(docs):
+        own = [value for value in options if value in (doc["k"], doc["s"])]
+        if i < least or (isinstance(required, int) and i >= required):
+            continue
+        if isinstance(required, str) and doc["s"] != required:
+            continue
+        if not own and not everything and not isinstance(required, str):
+            continue
+        boost = {"b": 0.5} if "boost" in str(query) else {}
+        expected[str(i)] = (
+            sum(rarity("s" if v in "xy" else "k", v) * boost.get(v, 1)
+                for v in own) + everything +
+            (rarity("s", required) if isinstance(required, str) else 0))
+
+    def search(**more):
+        status, body = _search(conn, name + alias,
+                               {"query": {"bool": query}, **more})
+        assert status == 200, body
+        assert body["hits"]["total"]["value"] == len(expected)
+        return body["hits"], [(h["_id"], h["_score"])
+                              for h in body["hits"]["hits"]]
+
+    hits, whole = search(size=200)
+    assert dict(whole) == pytest.approx(expected, rel=1e-6)
+    scores = [score for _, score in whole]
+    assert scores == sorted(scores, reverse=True)
+    paged = []
+    for at in range(0, len(whole) + 7, 7):
+        page, rows = search(size=7, **{"from": at})
+        assert page["max_score"] == hits["max_score"]
+        paged += rows
+    assert paged == whole
+    _, by_field = search(size=200, sort=[{"n": "desc"}])
+    assert [key for key, _ in by_field] == sorted(
+        expected, key=int, reverse=True)
+
+
+@pytest.mark.parametrize("text, count", [
+    ("wi-fi", 85), ("it's", 85), ("a+b", 85), ("(c)", 85), ("fi c", 170),
+    ("ts_phrase('wi fi')", 85), ("'c'", 85), ("1-2", 0), ("", 0)])
+def test_match_text_is_no_expression(conn, rarity_index, text, count):
+    name, _ = rarity_index
+    query = {"query": {"match": {"t": text}}}
+    status, body = _search(conn, name, query)
+    assert (status, body["hits"]["total"]["value"]) == (200, count)
+    status, body = _request(
+        conn, "POST", f"/{name}/_count?min_score=0.5", query)
+    assert (status, body["count"]) == (200, count)
 
 
 @pytest.mark.parametrize("query", [

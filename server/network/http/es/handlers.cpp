@@ -58,6 +58,7 @@
 
 #include "connector/functions/es.h"
 #include "connector/functions/es_bulk.h"
+#include "connector/functions/es_common.h"
 #include "connector/functions/es_mapping.h"
 #include "connector/functions/es_write.h"
 #include "network/http/common.h"
@@ -1370,8 +1371,19 @@ yaclib::Task<bool> FetchTargets(RequestContext& ctx, const IndicesRead& read,
                                 std::vector<SearchTarget>& targets,
                                 http::HttpResponseWriter& writer, Parse parse) {
   std::vector<FoundIndex> indices;
-  if (!co_await FetchIndices(ctx, read.index, read.options,
-                             /*searches=*/true, indices, writer)) {
+  try {
+    auto& context = *ctx.Connection().context;
+    context.RunFunctionInTransaction([&] {
+      duckdb::CatalogEntryRetriever retriever{context, duckdb::Role(context)};
+      for (auto& [table, filters] :
+           connector::ResolveEsIndices(retriever, read.index, read.options)) {
+        indices.emplace_back(table.name.GetIdentifierName(),
+                             connector::EsMappings(context, table, true),
+                             std::move(filters));
+      }
+    });
+  } catch (const std::exception& ex) {
+    WriteSqlError(writer, duckdb::ErrorData{ex});
     co_return false;
   }
   targets.reserve(indices.size());
@@ -1484,11 +1496,39 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   }
 
   const auto ranked = RowsToRank(targets);
-  auto result = co_await reader.Run(RankSql(targets, ranked), index);
-  if (!result) {
-    co_return {};
+  std::unique_ptr<duckdb::QueryResult> result;
+  std::vector<ColumnTexts> id_columns;
+  std::vector<std::string_view> ids;
+  const auto add_ids = [&](duckdb::QueryResult& rows) {
+    const auto& column = id_columns.emplace_back(rows, 0, CellText::kSqlText);
+    for (size_t row = 0; row < column.size(); ++row) {
+      ids.push_back(column[row]);
+    }
+  };
+  std::vector<float> scores;
+  const bool by_group = ReadsByGroup(targets);
+  if (by_group) {
+    id_columns.reserve(spec.score_groups.size());
+    for (const auto& group : spec.score_groups) {
+      const auto left = ranked.limit - static_cast<int64_t>(ids.size());
+      if (left == 0) {
+        break;
+      }
+      const auto rows =
+        co_await reader.Run(GroupSql(targets.front(), group, left), index);
+      if (!rows) {
+        co_return {};
+      }
+      add_ids(*rows);
+      scores.resize(ids.size(), static_cast<float>(group.score));
+    }
+  } else {
+    result = co_await reader.Run(RankSql(targets, ranked), index);
+    if (!result) {
+      co_return {};
+    }
+    add_ids(*result);
   }
-  const ColumnTexts ids{*result, 0, CellText::kSqlText};
   const auto returned = static_cast<int64_t>(ids.size());
   const auto ordinals =
     targets.size() == 1
@@ -1530,11 +1570,15 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   const bool past_end = returned == 0 && ranked.offset > 0 && spec.size > 0;
   if ((!spec.after.empty() || returned == ranked.limit || past_end) &&
       (past_end || total <= up_to)) {
-    auto count_result = co_await reader.Run(CountSql(targets), index);
-    if (!count_result) {
-      co_return {};
+    if (targets.size() == 1 && spec.total) {
+      total = *spec.total;
+    } else {
+      auto count_result = co_await reader.Run(CountSql(targets), index);
+      if (!count_result) {
+        co_return {};
+      }
+      total = ColumnValues<int64_t>(*count_result, 0).front();
     }
-    total = ColumnValues<int64_t>(*count_result, 0).front();
   }
 
   // Field sorts render null scores like ES.
@@ -1545,9 +1589,10 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   const duckdb::idx_t sort_base = 1;
   const duckdb::idx_t score_column = sort_base + spec.sort_fields.size();
   const duckdb::idx_t explanation_column = score_column + 1;
-  auto scores = explains || RanksByScore(targets)
-                  ? ColumnValues<float>(*result, score_column)
-                  : std::vector<float>(returned);
+  if (!by_group && (explains || RanksByScore(targets))) {
+    scores = ColumnValues<float>(*result, score_column);
+  }
+  scores.resize(returned);
   std::vector<float> constants(returned);
   std::optional<ColumnTexts> explanations;
   if (explains) {

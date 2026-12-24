@@ -500,6 +500,9 @@ void Optimizer::RunBuiltInOptimizers() {
 	RunOptimizer(OptimizerType::PARTIAL_AGGREGATE_PUSHDOWN, [&]() {
 		PartialAggregatePushdown partial_aggregate_pushdown(*this);
 		partial_aggregate_pushdown.VisitOperator(plan);
+	});
+
+	RunOptimizer(OptimizerType::DOMAIN_ELIMINATION, [&]() {
 		SubqueryJoinOptimizer subquery_joins(*this, plan);
 		subquery_joins.Optimize();
 	});

@@ -2542,6 +2542,10 @@ private:
 		return !reads_other;
 	}
 
+	bool IsExpensiveKey(const Expression &expr) const {
+		return ReadsKeys(expr) && ExpressionHeuristics::Cost(expr) >= ExpressionHeuristics::EXPENSIVE;
+	}
+
 	bool AcceptCondition(const Expression &expr) {
 		if (!ReadsKeys(expr) || ReadsOnlyKeys(expr)) {
 			return true;
@@ -2562,14 +2566,13 @@ private:
 		const bool compares_sides =
 		    (ReadsOnlyKeys(left) && !ReadsKeys(right)) || (ReadsOnlyKeys(right) && !ReadsKeys(left));
 		has_equality = has_equality || compares_sides;
-		return compares_sides;
+		return compares_sides && !IsExpensiveKey(left) && !IsExpensiveKey(right);
 	}
 
 	bool AcceptConditions(LogicalOperator &op) {
 		if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-			return absl::c_none_of(op.expressions, [&](const std::unique_ptr<Expression> &expr) {
-				return ReadsKeys(*expr) && ExpressionHeuristics::Cost(*expr) >= ExpressionHeuristics::EXPENSIVE;
-			});
+			return absl::c_none_of(op.expressions,
+			                       [&](const std::unique_ptr<Expression> &expr) { return IsExpensiveKey(*expr); });
 		}
 		if (op.type == LogicalOperatorType::LOGICAL_FILTER) {
 			return absl::c_all_of(op.expressions,
@@ -2809,7 +2812,6 @@ DependentJoinCTERewriter::RewriteResult DependentJoinCTERewriter::MaterializeDom
 	auto cte = std::make_unique<LogicalMaterializedCTE>(Identifier(absl::StrCat("__correlated_rows_", cte_index.index)),
 	                                                    cte_index, left_column_count, std::move(cte_source),
 	                                                    std::move(dedup_cte), CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
-	cte->unordered = true;
 	if (can_restrict_input) {
 		cte->filter_dependency = std::make_unique<CTEFilterDependency>(left_cte_ref_index, dedup_child_index);
 	}

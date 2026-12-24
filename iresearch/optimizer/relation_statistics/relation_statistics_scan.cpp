@@ -10,6 +10,7 @@
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
@@ -300,21 +301,56 @@ static void NarrowRange(const Expression &expr, double &lower, double &upper) {
 	}
 }
 
+static std::optional<ValueRange> GetValueRange(const BaseStatistics &statistics) {
+	ValueRange range;
+	if (!statistics.GetType().IsNumeric() || !NumericStats::HasMinMax(statistics) ||
+	    !NumericStats::TryCastRange(statistics, range.min, range.max)) {
+		return std::nullopt;
+	}
+	return range;
+}
+
+std::optional<ValueRange> RelationStatisticsHelper::FindValueRange(LogicalOperator &op, const ColumnBinding &column,
+                                                                   ClientContext &context) {
+	if (op.type == LogicalOperatorType::LOGICAL_GET) {
+		auto &get = op.Cast<LogicalGet>();
+		if (get.table_index != column.table_index) {
+			return std::nullopt;
+		}
+		const auto statistics = GetColumnStatistics(get, context, get.GetColumnIndex(column.column_index));
+		return statistics ? GetValueRange(*statistics) : std::nullopt;
+	}
+	if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
+		auto &projection = op.Cast<LogicalProjection>();
+		if (projection.table_index != column.table_index) {
+			return std::nullopt;
+		}
+		auto &value = *projection.expressions[column.column_index];
+		return value.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF
+		           ? FindValueRange(*op.children[0], value.Cast<BoundColumnRefExpression>().Binding(), context)
+		           : std::nullopt;
+	}
+	for (auto &child : op.children) {
+		if (const auto range = FindValueRange(*child, column, context)) {
+			return range;
+		}
+	}
+	return std::nullopt;
+}
+
 idx_t RelationStatisticsHelper::EstimateRowsInRange(LogicalGet &get, ClientContext &context) {
 	const auto rows = get.EstimateSourceCardinality(context);
 	double selectivity = 1;
 	for (auto &entry : get.table_filters) {
 		const auto statistics = GetColumnStatistics(get, context, get.GetColumnIndex(entry.GetIndex()));
-		double min;
-		double max;
-		if (!statistics || !statistics->GetType().IsNumeric() || !NumericStats::HasMinMax(*statistics) ||
-		    !NumericStats::TryCastRange(*statistics, min, max) || min >= max) {
+		const auto range = statistics ? GetValueRange(*statistics) : std::nullopt;
+		if (!range || range->min >= range->max) {
 			continue;
 		}
-		double lower = min;
-		double upper = max;
+		double lower = range->min;
+		double upper = range->max;
 		NarrowRange(*ExpressionFilter::GetExpressionFilter(entry.Filter(), "EstimateRowsInRange").expr, lower, upper);
-		selectivity = std::min(selectivity, std::max(upper - lower, 0.0) / (max - min));
+		selectivity = std::min(selectivity, std::max(upper - lower, 0.0) / (range->max - range->min));
 	}
 	return LossyNumericCast<idx_t>(std::ceil(static_cast<double>(rows) * selectivity));
 }

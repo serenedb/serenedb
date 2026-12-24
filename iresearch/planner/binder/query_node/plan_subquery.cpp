@@ -539,7 +539,10 @@ std::unique_ptr<Expression> PullUpValue(const BoundSubqueryExpression &expr, Log
 	    projected, [&](const BoundColumnRefExpression &colref) {
 		    frees_keys |= colref.Depth() > 0 && !outer.columns.contains(colref.Binding());
 	    });
-	frees_keys = frees_keys && outer.is_complete && !ComparesSidesExpensively(projected);
+	frees_keys = frees_keys && outer.is_complete;
+	if (frees_keys && ComparesSidesExpensively(projected)) {
+		return nullptr;
+	}
 	const bool finds_a_row = PlanReturnsExactlyOneRow(*plan.children[0]);
 	if (!frees_keys && (finds_a_row || !projected.CanThrow())) {
 		return nullptr;

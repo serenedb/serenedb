@@ -25,6 +25,11 @@ class LogicalGet;
 class LogicalProjection;
 class LogicalWindow;
 
+struct ValueRange {
+	double min;
+	double max;
+};
+
 class RelationStatisticsHelper {
 public:
 	static constexpr double DEFAULT_SELECTIVITY = 0.2;
@@ -32,6 +37,8 @@ public:
 public:
 	static idx_t InspectTableFilter(idx_t cardinality, const TableFilter &filter, BaseStatistics &base_stats);
 	static idx_t EstimateRowsInRange(LogicalGet &get, ClientContext &context);
+	static std::optional<ValueRange> FindValueRange(LogicalOperator &op, const ColumnBinding &column,
+	                                                ClientContext &context);
 	static RelationStats ExtractGetStats(LogicalGet &get, ClientContext &context);
 	static RelationStats ExtractDummyScanStats(LogicalDummyScan &dummy_scan, ClientContext &context);
 	static RelationStats ExtractExpressionGetStats(LogicalExpressionGet &expression_get, ClientContext &context);

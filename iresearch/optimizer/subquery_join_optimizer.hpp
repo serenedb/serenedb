@@ -40,22 +40,28 @@ public:
 	static bool BoundsDecideInequality(ClientContext &context, const LogicalType &type);
 
 private:
+	class JoinEstimates;
 	class OuterRows;
 
 	void VisitOperator(std::unique_ptr<LogicalOperator> &op) override;
+	void VisitChildren(LogicalOperator &op);
 	bool RestrictBelowOuterJoin(std::unique_ptr<LogicalOperator> &op);
 	bool HasUniqueKeys(LogicalComparisonJoin &join);
-	bool HasSmallerOuterSide(LogicalComparisonJoin &join);
+	bool HasSmallerOuterSide(LogicalComparisonJoin &join, JoinEstimates &estimates);
+	bool HasFewMatchingOuterRows(LogicalComparisonJoin &join, JoinEstimates &estimates);
 	bool IsNeverNull(LogicalComparisonJoin &join);
-	optional_idx CountRepeatedKeys(LogicalComparisonJoin &join, const JoinCondition &inequality);
+	optional_idx CountRepeatedKeys(LogicalComparisonJoin &join, const JoinCondition &inequality,
+	                               JoinEstimates &estimates);
 	void ReduceInnerSide(LogicalComparisonJoin &join, JoinCondition &inequality, idx_t key_count);
 	void GroupInnerSide(std::unique_ptr<LogicalOperator> &op, idx_t inequality, idx_t key_count);
-	void RestrictInnerSide(std::unique_ptr<LogicalOperator> &op);
+	void RestrictInnerSide(std::unique_ptr<LogicalOperator> &op, idx_t key_count);
 	void SearchDistinctOuterKeys(std::unique_ptr<LogicalOperator> &op);
 
 	Optimizer &optimizer;
 	std::unique_ptr<LogicalOperator> &root;
 	irs::containers::FlatHashSet<TableIndex> null_is_false;
+	bool in_recursive_step = false;
+	bool streams_outer_rows = false;
 };
 
 } // namespace duckdb

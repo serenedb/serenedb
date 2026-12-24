@@ -546,5 +546,55 @@ CTE (est=300) CTE Name: __correlated_rows_35; Table Index: 35; Execution Mode: P
 
 
 
+# Under a LIMIT, and in the step of a recursive query, the outer rows are not collected to look up their keys first:
+# the LIMIT stops them early, and the recursion builds its side of the join once.
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, (SELECT p.name FROM sj_plain p WHERE p.id = f.ref) AS name FROM sj_few f LIMIT 3;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 3
+  HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: ref IS NOT DISTINCT FROM ref
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, ref
+    IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id
+
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE r(id, name) AS (
+  SELECT 1, NULL::TEXT UNION ALL SELECT r.id + 1, (SELECT p.name FROM sj_plain p WHERE p.id = r.id) FROM r WHERE r.id < 5)
+SELECT * FROM r;
+----
+QUERY PLAN
+REC_CTE (est=1001) CTE Name: r; Table Index: 1
+  PROJECTION (est=1) Projections: 1, NULL::VARCHAR
+    DUMMY_SCAN
+  PROJECTION (est=1) Projections: (id + 1), SUBQUERY
+    HASH_JOIN (est=1) Join Type: SINGLE; Conditions: id IS NOT DISTINCT FROM id
+      PROJECTION (est=1) Projections: #0
+        FILTER (est=1) Expression: (id < 5)
+          REC_CTE_SCAN (est=1) CTE Index: 1
+      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id
+
+
+# A value of both sides that can fail and is expensive is computed once per distinct pair as well.
+
+query
+EXPLAIN (FORMAT compact) SELECT (SELECT ('2024-01-' || (length(k.name) + w.grp))::DATE FROM sj_keyed k WHERE k.id = w.id) AS day FROM sj_wide w;
+----
+QUERY PLAN
+CTE (est=300) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: id, grp
+  PROJECTION (est=300) Projections: #2
+    HASH_JOIN (est=300) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp, id IS NOT DISTINCT FROM id
+      CTE_SCAN (est=300) CTE Index: 18
+      PROJECTION (est=150) Projections: CAST(('2024-01-' || CAST((length(name) + CAST(grp AS BIGINT)) AS VARCHAR)) AS DATE), grp, id
+        HASH_JOIN (est=150) Join Type: INNER; Conditions: CAST(id AS BIGINT) = id
+          IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
+          PERFECT_HASH_GROUP_BY (est=150) Groups: #0, #1
+            PROJECTION (est=300) Projections: #[0.1], #[0.0]
+              CTE_SCAN (est=300) CTE Index: 18
+
+
+
 statement ok
 DROP TABLE sj_few, sj_keyed, sj_plain, sj_struct, sj_wide;

@@ -659,12 +659,6 @@
         "name": "materialize",
         "type": "CTEMaterialize",
         "default": "CTEMaterialize::CTE_MATERIALIZE_DEFAULT"
-      },
-      {
-        "id": 204,
-        "name": "unordered",
-        "type": "bool",
-        "default": "false"
       }
     ]
   },

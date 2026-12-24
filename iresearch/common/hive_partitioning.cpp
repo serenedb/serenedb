@@ -1,5 +1,6 @@
 #include "iresearch/common/hive_partitioning.hpp"
 
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/table_function.hpp"
@@ -155,23 +156,30 @@ Value HivePartitioning::GetValue(ClientContext &context, std::string_view key, s
 	if (str_val == DEFAULT_PARTITION_NAME) {
 		return Value(type);
 	}
-	if (type.id() == LogicalTypeId::VARCHAR) {
-		// for string values we can directly return the type
-		return Value(Unescape(str_val));
-	}
 	auto unescaped = Unescape(str_val);
-	// Handle Hive NULL markers for non-string partition types
-	if (absl::EqualsIgnoreCase(unescaped, "NULL")) {
-		return Value(type);
+	if (type == LogicalType::VARCHAR) {
+		// for string values we can directly return the type
+		return Value(std::move(unescaped));
 	}
-	if (str_val.empty()) {
-		// empty strings are NULL for non-string types
+	const bool is_null = [&] {
+		switch (type.id()) {
+		case LogicalTypeId::VARCHAR:
+			return unescaped.empty();
+		case LogicalTypeId::BLOB:
+			return IsNull(str_val);
+		default:
+			// Handle Hive NULL markers for non-string partition types
+			return unescaped.empty() || IsNull(unescaped);
+		}
+	}();
+	if (is_null) {
 		return Value(type);
 	}
 
 	// cast to the target type
 	Value value(std::move(unescaped));
-	auto cast = value.TryCastAs(context, type);
+	auto cast = TypeVisitor::Contains(type, LogicalTypeId::BLOB) ? value.DefaultTryCastAs(type)
+	                                                             : value.TryCastAs(context, type);
 	if (!cast) {
 		throw InvalidInputException("Unable to cast '%s' (from hive partition column '%s') to: '%s'", value.ToString(),
 		                            absl::AsciiStrToUpper(key), type.ToString());

@@ -356,32 +356,40 @@ SharedGroups::Answer SharedGroups::Add(duckdb::hash_t hash, bool is_open) {
 size_t SharedGroups::SelectKnown(std::span<const duckdb::hash_t> hashes,
                                  duckdb::SelectionVector& sel) const {
   SDB_ASSERT(hashes.size() <= STANDARD_VECTOR_SIZE);
-  std::array<uint8_t, STANDARD_VECTOR_SIZE> is_known;
-  std::array<uint16_t, STANDARD_VECTOR_SIZE> left;
-  const auto probe = [&](size_t count, size_t step, const auto& row_of) {
-    size_t others = 0;
-    for (size_t i = 0; i < count; ++i) {
-      const size_t row = row_of(i);
-      const auto hash = hashes[row];
-      const uint16_t held =
-        _slots[(hash + step) & _mask].load(std::memory_order_relaxed);
-      const bool is_same = held == TagOf(hash);
-      is_known[row] = is_same;
-      left[others] = static_cast<uint16_t>(row);
-      others += !is_same & IsGroup(held);
-    }
-    return others;
+  std::array<uint16_t, STANDARD_VECTOR_SIZE> rows;
+  std::array<uint16_t, STANDARD_VECTOR_SIZE> held;
+  const auto slot_at = [&](size_t i) {
+    return _slots[i & _mask].load(std::memory_order_relaxed);
   };
-  size_t others = probe(hashes.size(), 0, std::identity{});
-  for (size_t step = 1; others != 0; ++step) {
-    others = probe(others, step, [&](size_t i) { return left[i]; });
-  }
   size_t count = 0;
   for (size_t row = 0; row < hashes.size(); ++row) {
-    sel.set_index(count, row);
-    count += is_known[row];
+    const uint16_t slot = slot_at(hashes[row]);
+    rows[count] = static_cast<uint16_t>(row);
+    held[count] = slot;
+    count += IsGroup(slot);
   }
-  return count;
+  std::array<uint16_t, STANDARD_VECTOR_SIZE> others;
+  size_t left = 0;
+  for (size_t i = 0; i < count; ++i) {
+    others[left] = static_cast<uint16_t>(i);
+    left += held[i] != TagOf(hashes[rows[i]]);
+  }
+  for (size_t step = 1; left != 0; ++step) {
+    const std::span probed = std::span{others}.first(std::exchange(left, 0));
+    for (const uint16_t i : probed) {
+      const auto hash = hashes[rows[i]];
+      const uint16_t slot = slot_at(hash + step);
+      held[i] = slot;
+      others[left] = i;
+      left += IsGroup(slot) && slot != TagOf(hash);
+    }
+  }
+  size_t known = 0;
+  for (size_t i = 0; i < count; ++i) {
+    sel.set_index(known, rows[i]);
+    known += IsGroup(held[i]);
+  }
+  return known;
 }
 
 CountingRound::CountingRound(duckdb::Allocator& allocator, size_t limit,
@@ -968,13 +976,47 @@ void BoundedGroups::MovedTo(std::span<const duckdb::data_ptr_t> best_rows) {
   }
 }
 
+GrowingSteps::GrowingSteps(size_t most, size_t threads)
+  : _rows{std::clamp<size_t>(most / threads, kSharedStep,
+                             STANDARD_VECTOR_SIZE)} {}
+
+duckdb::DataChunk& ChunkPart::Of(duckdb::DataChunk& chunk, size_t begin,
+                                 size_t end) {
+  if (end - begin == chunk.size()) {
+    return chunk;
+  }
+  if (_part.ColumnCount() == 0) {
+    _part.InitializeEmpty(chunk.GetTypes());
+  }
+  _part.Slice(chunk, begin, end);
+  return _part;
+}
+
+FirstGroups::FirstGroups(SharedGroups& first, size_t threads)
+  : _first{first}, _steps{first.Most(), threads} {}
+
 bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                         duckdb::DataChunk& groups, duckdb::DataChunk& payload,
                         const std::vector<duckdb::idx_t>& filter) {
-  if (!_first.IsFinal()) {
-    AddAndShare(table, groups, payload, filter, _first);
+  const size_t count = groups.size();
+  const size_t begin = _steps.Add(
+    count, [&] { return !_first.IsFinal(); },
+    [&](size_t begin, size_t end) {
+      return AddAndShare(table, _groups.Of(groups, begin, end),
+                         _payload.Of(payload, begin, end), filter, _first);
+    });
+  if (begin == count) {
     return true;
   }
+  return AddKnown(table, _groups.Of(groups, begin, count),
+                  _payload.Of(payload, begin, count), filter) ||
+         begin != 0;
+}
+
+bool FirstGroups::AddKnown(duckdb::GroupedAggregateHashTable& table,
+                           duckdb::DataChunk& groups,
+                           duckdb::DataChunk& payload,
+                           const std::vector<duckdb::idx_t>& filter) {
   table.KeepNewRows(false);
   groups.Hash(_hashes);
   _hashes.Flatten();
@@ -995,38 +1037,20 @@ bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
 }
 
 FoundGroups::FoundGroups(CountedGroups& found, size_t threads)
-  : _found{found},
-    _step{std::clamp<size_t>(found.Most() / threads, kSharedStep,
-                             STANDARD_VECTOR_SIZE)} {}
+  : _found{found}, _steps{found.Most(), threads} {}
 
 void FoundGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                         duckdb::DataChunk& groups) {
-  const size_t count = groups.size();
-  for (size_t begin = 0; begin < count && _found.IsOpen();) {
-    const size_t end = std::min(begin + _step, count);
-    size_t added = 0;
-    if (end - begin == count) {
-      added = AddPart(table, groups);
-    } else {
-      if (_part.ColumnCount() == 0) {
-        _part.InitializeEmpty(groups.GetTypes());
+  _steps.Add(
+    groups.size(), [&] { return _found.IsOpen(); },
+    [&](size_t begin, size_t end) {
+      const size_t added = AddAndShare(table, _groups.Of(groups, begin, end),
+                                       _no_payload, _no_filter, _found);
+      if (!table.SkipsLookups() && table.Count() >= _found.Most()) {
+        _found.Close();
       }
-      _part.Slice(groups, begin, end);
-      added = AddPart(table, _part);
-    }
-    if (!table.SkipsLookups() && table.Count() >= _found.Most()) {
-      _found.Close();
-    }
-    if (4 * added < end - begin) {
-      _step = std::min<size_t>(2 * _step, STANDARD_VECTOR_SIZE);
-    }
-    begin = end;
-  }
-}
-
-size_t FoundGroups::AddPart(duckdb::GroupedAggregateHashTable& table,
-                            duckdb::DataChunk& groups) {
-  return AddAndShare(table, groups, _no_payload, _no_filter, _found);
+      return added;
+    });
 }
 
 }  // namespace irs

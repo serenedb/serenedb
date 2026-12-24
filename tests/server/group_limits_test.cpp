@@ -474,7 +474,7 @@ TEST(FirstGroupsTest, EveryRowOfAtLeastAsManyGroupsAsTheLimitIsKept) {
         tables[worker] = std::make_unique<duckdb::GroupedAggregateHashTable>(
           context, allocator, types);
         tables[worker]->SkipLookups();
-        irs::FirstGroups groups{shared};
+        irs::FirstGroups groups{shared, kThreads};
         duckdb::DataChunk chunk;
         chunk.Initialize(allocator, types);
         duckdb::DataChunk payload;

@@ -413,16 +413,53 @@ class BoundedGroups {
   bool _knows_last_key = true;
 };
 
+class GrowingSteps {
+ public:
+  GrowingSteps(size_t most, size_t threads);
+
+  template<typename IsOpen, typename AddRows>
+  size_t Add(size_t count, const IsOpen& is_open, const AddRows& add_rows) {
+    size_t begin = 0;
+    while (begin < count && is_open()) {
+      const size_t end = std::min(begin + _rows, count);
+      const size_t added = add_rows(begin, end);
+      if (4 * added < end - begin) {
+        _rows = std::min<size_t>(2 * _rows, STANDARD_VECTOR_SIZE);
+      }
+      begin = end;
+    }
+    return begin;
+  }
+
+ private:
+  size_t _rows;
+};
+
+class ChunkPart {
+ public:
+  duckdb::DataChunk& Of(duckdb::DataChunk& chunk, size_t begin, size_t end);
+
+ private:
+  duckdb::DataChunk _part;
+};
+
 class FirstGroups {
  public:
-  explicit FirstGroups(SharedGroups& first) : _first{first} {}
+  FirstGroups(SharedGroups& first, size_t threads);
 
   bool AddTo(duckdb::GroupedAggregateHashTable& table,
              duckdb::DataChunk& groups, duckdb::DataChunk& payload,
              const std::vector<duckdb::idx_t>& filter);
 
  private:
+  bool AddKnown(duckdb::GroupedAggregateHashTable& table,
+                duckdb::DataChunk& groups, duckdb::DataChunk& payload,
+                const std::vector<duckdb::idx_t>& filter);
+
   SharedGroups& _first;
+  GrowingSteps _steps;
+  ChunkPart _groups;
+  ChunkPart _payload;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};
   duckdb::SelectionVector _sel{STANDARD_VECTOR_SIZE};
   SelectedGroups _selected;
@@ -436,12 +473,9 @@ class FoundGroups {
              duckdb::DataChunk& groups);
 
  private:
-  size_t AddPart(duckdb::GroupedAggregateHashTable& table,
-                 duckdb::DataChunk& groups);
-
   CountedGroups& _found;
-  size_t _step;
-  duckdb::DataChunk _part;
+  GrowingSteps _steps;
+  ChunkPart _groups;
   duckdb::DataChunk _no_payload;
   const std::vector<duckdb::idx_t> _no_filter;
 };

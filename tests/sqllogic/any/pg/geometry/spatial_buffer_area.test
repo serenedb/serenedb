@@ -41,12 +41,22 @@ distance	area	parts	valid
 
 query
 SELECT count(*) AS pairs, count(*) FILTER (WHERE abs(ST_Area(ST_Union(a, b)) - (ST_Area(a) + ST_Area(b) - ST_Area(ST_Intersection(a, b)))) > 1e-6) AS uneven,
+       count(*) FILTER (WHERE abs(ST_Area(ST_SymDifference(a, b)) - (ST_Area(a) + ST_Area(b) - 2 * ST_Area(ST_Intersection(a, b)))) > 1e-6) AS halved,
        count(*) FILTER (WHERE ST_Area(ST_Union(a, b)) < ST_Area(a) * 1.01) AS lost, count(*) FILTER (WHERE ST_Area(ST_Difference(a, b)) < 0.1) AS emptied
 FROM (SELECT ST_Buffer(ST_GeomFromText('POINT(0 0)'), r, n) AS a, ST_Buffer(ST_GeomFromText('POINT(' || dx || ' ' || dy || ')'), r, n) AS b
       FROM (VALUES (1), (1.5), (2), (5)) radius(r), (VALUES (4), (8), (16), (32), (64)) triangles(n), generate_series(0, 4) dx, generate_series(0, 4) dy WHERE dx + dy > 0) q;
 ----
-pairs	uneven	lost	emptied
-480	0	0	0
+pairs	uneven	halved	lost	emptied
+480	0	0	0	0
+
+
+query
+SELECT round(ST_Area(ST_SymDifference(ST_Buffer('POINT(6 6)'::geometry, 5, 8), ST_Buffer('POINT(4 3)'::geometry, 5, 8)))::numeric, 3) AS moons,
+       ST_NumGeometries(ST_SymDifference('POLYGON((0 0,1 0,1 1,0 1,0 0))'::geometry, 'POLYGON((1 0,2 0,2 1,1 1,1 0))'::geometry)) AS merged,
+       ST_IsEmpty(ST_SymDifference('POLYGON((0 0,1 0,1 1,0 1,0 0))'::geometry, 'POLYGON((0 0,1 0,1 1,0 1,0 0))'::geometry)) AS same;
+----
+moons	merged	same
+70.270	1	t
 
 
 query

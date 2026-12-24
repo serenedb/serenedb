@@ -7,6 +7,7 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <numbers>
 #include <ranges>
 #include <span>
 #include <stdexcept>
@@ -652,6 +653,10 @@ BoostGeometry RunOverlay(const BoostOverlay op, const BoostSingle &lhs, const Bo
 		}
 		switch (ldim) {
 		case 2:
+			if (op == BoostOverlay::SYM_DIFFERENCE) {
+				return Overlay(BoostOverlay::UNION, Collapse(RunDifference<2>(lhs, rhs)),
+				               Collapse(RunDifference<2>(rhs, lhs)));
+			}
 			return Collapse(RunSameDim<2>(op, lhs, rhs));
 		case 1:
 			return Collapse(RunSameDim<1>(op, lhs, rhs));
@@ -767,6 +772,48 @@ BoostMultiPolygon UnionOf(std::span<BoostMultiPolygon> parts) {
 	return UnionOf(UnionOf(parts.first(half)), UnionOf(parts.subspan(half)));
 }
 
+std::vector<BoostPoint> CircleOffsets(const double radius, const size_t quad_segments) {
+	std::vector<BoostPoint> offsets(4 * quad_segments);
+	for (size_t i = 0; i < quad_segments; ++i) {
+		const auto angle = std::numbers::pi / 2 * static_cast<double>(i) / static_cast<double>(quad_segments);
+		const auto x = radius * std::cos(angle);
+		const auto y = radius * std::sin(angle);
+		offsets[i] = BoostPoint {x, -y};
+		offsets[quad_segments + i] = BoostPoint {-y, -x};
+		offsets[2 * quad_segments + i] = BoostPoint {-x, y};
+		offsets[3 * quad_segments + i] = BoostPoint {y, x};
+	}
+	return offsets;
+}
+
+BoostMultiPolygon Circle(const BoostPoint &center, std::span<const BoostPoint> offsets) {
+	BoostPolygon circle;
+	auto &ring = circle.outer();
+	ring.reserve(offsets.size() + 1);
+	absl::c_transform(offsets, std::back_inserter(ring), [&](const BoostPoint &offset) {
+		return BoostPoint {center.x() + offset.x(), center.y() + offset.y()};
+	});
+	ring.push_back(ring.front());
+	BoostMultiPolygon out;
+	if (bg::area(circle) > 0) {
+		out.push_back(std::move(circle));
+	}
+	return out;
+}
+
+BoostMultiPolygon UnionOfCircles(const BoostSingle &points, const double radius, const size_t quad_segments) {
+	BoostMultiPoint centers;
+	boost::variant2::visit(
+	    [&](const auto &g) { bg::for_each_point(g, [&](const BoostPoint &point) { centers.push_back(point); }); }, points);
+	Prune(centers);
+	const auto offsets = CircleOffsets(radius, quad_segments);
+	std::vector<BoostMultiPolygon> circles;
+	circles.reserve(centers.size());
+	absl::c_transform(centers, std::back_inserter(circles),
+	                  [&](const BoostPoint &center) { return Circle(center, offsets); });
+	return UnionOf(circles);
+}
+
 } // namespace
 
 BoostGeometry Buffer(const BoostGeometry &geom, const double distance, const int quad_segments) {
@@ -775,26 +822,24 @@ BoostGeometry Buffer(const BoostGeometry &geom, const double distance, const int
 		return Collapse(BoostMultiPolygon {});
 	}
 
-	// PostGIS counts segments per quarter circle, Boost.Geometry per full circle.
-	const auto points_per_circle = static_cast<size_t>(std::max(1, quad_segments) * 4);
-
-	const auto buffer = [&](const auto &g) {
-		BoostMultiPolygon out;
-		bg::buffer(g, out, bg::strategy::buffer::distance_symmetric<double>(distance),
-		           bg::strategy::buffer::side_straight(), bg::strategy::buffer::join_round(points_per_circle),
-		           bg::strategy::buffer::end_round(points_per_circle),
-		           bg::strategy::buffer::point_circle(points_per_circle));
-		return out;
-	};
-	if (const auto *points = boost::variant2::get_if<BoostMultiPoint>(&single)) {
-		auto distinct = *points;
-		Prune(distinct);
-		std::vector<BoostMultiPolygon> circles;
-		circles.reserve(distinct.size());
-		absl::c_transform(distinct, std::back_inserter(circles), buffer);
-		return Collapse(UnionOf(circles));
+	const auto segments_per_quarter = static_cast<size_t>(std::max(1, quad_segments));
+	if (DimOf(single) == 0) {
+		return Collapse(UnionOfCircles(single, distance, segments_per_quarter));
 	}
-	return Collapse(boost::variant2::visit(buffer, single));
+
+	// PostGIS counts segments per quarter circle, Boost.Geometry per full circle.
+	const auto points_per_circle = segments_per_quarter * 4;
+
+	BoostMultiPolygon out;
+	boost::variant2::visit(
+	    [&](const auto &g) {
+		    bg::buffer(g, out, bg::strategy::buffer::distance_symmetric<double>(distance),
+		               bg::strategy::buffer::side_straight(), bg::strategy::buffer::join_round(points_per_circle),
+		               bg::strategy::buffer::end_round(points_per_circle),
+		               bg::strategy::buffer::point_circle(points_per_circle));
+	    },
+	    single);
+	return Collapse(std::move(out));
 }
 
 BoostGeometry ConvexHull(const BoostGeometry &geom) {

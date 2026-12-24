@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Threads read the row ranges of one large record batch, which they decode once
@@ -28,33 +24,38 @@ statement ok
 SET threads = 8;
 
 statement ok
-CREATE TABLE t AS FROM read_arrow('${__TEST_DIR__}/one_batch.arrow');
+CREATE TABLE t AS SELECT *, row_number() OVER () - 1 AS scan_pos FROM read_arrow('${__TEST_DIR__}/one_batch.arrow');
 
 query
-SELECT count(*), count(*) FILTER (WHERE i != rowid), sum(i), count(s), count(*) FILTER (WHERE s != md5(i::VARCHAR)),
+SELECT count(*), count(*) FILTER (WHERE i != scan_pos), sum(i), count(s), count(*) FILTER (WHERE s != md5(i::VARCHAR)),
        sum(l[2]), count(*) FILTER (WHERE st.a != i OR st.b != i::VARCHAR)
 FROM t;
 ----
+count	count	sum	count	count	sum	count
 400000	0	79999800000	320000	0	80000200000	0
 
 query
 SELECT count(*), count(*) FILTER (WHERE file_row_number != i) FROM read_arrow('${__TEST_DIR__}/one_batch.arrow');
 ----
+count	count
 400000	0
 
 query
 SELECT count(*) FROM read_arrow('${__TEST_DIR__}/one_batch.arrow');
 ----
+count
 400000
 
 query
 SELECT count(*), sum(i) FROM read_arrow('${__TEST_DIR__}/one_batch.arrow') WHERE k = 3;
 ----
+count	sum
 57143	11428600000
 
 query
 SELECT count(*), sum(i) FROM read_arrow('${__TEST_DIR__}/one_batch.arrow') WHERE s IS NULL;
 ----
+count	sum
 80000	15999800000
 
 statement ok
@@ -63,6 +64,7 @@ COPY (FROM read_arrow('${__TEST_DIR__}/one_batch.arrow')) TO '${__TEST_DIR__}/on
 query
 SELECT count(*), sum(i), count(s) FROM read_arrow('${__TEST_DIR__}/one_batch*.arrow');
 ----
+count	sum	count
 800000	159999600000	640000
 
 # A compressed body is decoded by the thread that reads it
@@ -78,6 +80,7 @@ SET threads = 8;
 query
 SELECT count(*), count(*) FILTER (WHERE file_row_number != i), sum(i), count(s) FROM read_arrow('${__TEST_DIR__}/one_batch_zstd.arrow');
 ----
+count	count	sum	count
 400000	0	79999800000	320000
 
 # Ten thousand rows of 1 KB make eight parts of 2048 rows, the last three of them empty
@@ -93,9 +96,11 @@ SET threads = 8;
 query
 SELECT count(*), count(*) FILTER (WHERE file_row_number != i), sum(i), count(*) FILTER (WHERE s != repeat(chr((65 + i % 26)::INTEGER), 1000)) FROM read_arrow('${__TEST_DIR__}/wide_batch.arrow');
 ----
+count	count	sum	count
 10000	0	49995000	0
 
 query
 SELECT count(*) FROM read_arrow('${__TEST_DIR__}/wide_batch.arrow');
 ----
+count
 10000

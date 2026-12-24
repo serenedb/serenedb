@@ -238,8 +238,8 @@ static ArrowListOffsetData ConvertArrowListViewOffsetsTemplated(Vector &vector, 
 				highest_offset = end_offset;
 				has_non_empty_entry = true;
 			} else {
-				lowest_offset = MinValue(lowest_offset, offsets[i]);
-				highest_offset = MaxValue(highest_offset, end_offset);
+				lowest_offset = std::min(lowest_offset, offsets[i]);
+				highest_offset = std::max(highest_offset, end_offset);
 			}
 		}
 	}
@@ -711,7 +711,7 @@ static void FlattenRunEnds(Vector &result, ArrowRunEndEncodingState &run_end_enc
 			D_ASSERT(run_end > (logical_index + index));
 			auto to_scan = run_end - (logical_index + index);
 			// Cap the amount to scan so we don't go over size
-			to_scan = MinValue<idx_t>(to_scan, (count - index));
+			to_scan = std::min<idx_t>(to_scan, (count - index));
 
 			for (idx_t i = 0; i < to_scan; i++) {
 				result_data[index + i] = value;
@@ -734,7 +734,7 @@ static void FlattenRunEnds(Vector &result, ArrowRunEndEncodingState &run_end_enc
 			D_ASSERT(run_end > (logical_index + index));
 			auto to_scan = run_end - (logical_index + index);
 			// Cap the amount to scan so we don't go over size
-			to_scan = MinValue<idx_t>(to_scan, (count - index));
+			to_scan = std::min<idx_t>(to_scan, (count - index));
 
 			if (value_entry.IsValid()) {
 				auto &value = value_entry.GetValue();
@@ -1294,7 +1294,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDB(Vector &vector, ArrowArray &ar
 			// `size` is the child's own count, which for a nested child is not bounded by
 			// STANDARD_VECTOR_SIZE -- size the storage vector for it (as ArrowAppendData::AppendChild does).
 			Vector input_data(arrow_type.extension_data->GetInternalType(),
-			                  MaxValue<idx_t>(size, STANDARD_VECTOR_SIZE));
+			                  std::max<idx_t>(size, STANDARD_VECTOR_SIZE));
 			// Every caller has already established this column's top-level validity on `vector` — transfer
 			// it onto the storage vector, since the cast function is responsible for carrying it through to
 			// its result (a conversion that rebuilds the result does not preserve the pre-set validity, and

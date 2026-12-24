@@ -5,11 +5,11 @@ CREATE TABLE idk_plan AS
 SELECT * FROM iceberg_scan_plan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/moved_deletion_vector_path', allow_moved_paths = true);
 
 statement count 5
-COPY (SELECT file_path, pos FROM idk_plan, generate_series(10::bigint, 14::bigint) AS g(pos))
+COPY (SELECT original_file_path AS file_path, pos FROM idk_plan, generate_series(10::bigint, 14::bigint) AS g(pos))
 TO '${__TEST_DIR__}/idk_10_14.parquet' (FORMAT parquet, FIELD_IDS {file_path: 2147483546, pos: 2147483545});
 
 statement count 8
-COPY (SELECT file_path, pos FROM idk_plan, generate_series(12::bigint, 19::bigint) AS g(pos))
+COPY (SELECT original_file_path AS file_path, pos FROM idk_plan, generate_series(12::bigint, 19::bigint) AS g(pos))
 TO '${__TEST_DIR__}/idk_12_19.parquet' (FORMAT parquet, FIELD_IDS {file_path: 2147483546, pos: 2147483545});
 
 statement count 1
@@ -28,9 +28,7 @@ CREATE MACRO idk_positions(name) AS (
   FROM idk_plan);
 
 statement ok
-CREATE MACRO idk_vector(name) AS (
-  SELECT struct_update(delete_files[1], file_path := name, referenced_data_file := idk_plan.file_path)
-  FROM idk_plan);
+CREATE MACRO idk_vector(name) AS (SELECT struct_update(delete_files[1], file_path := name) FROM idk_plan);
 
 statement ok
 CREATE MACRO idk_task(files) AS (

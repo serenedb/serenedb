@@ -19,7 +19,7 @@ CREATE MACRO idd_puffin(vector) AS (
 statement ok
 CREATE MACRO idd_task(first, size) AS (
   SELECT list(t)
-  FROM (SELECT * REPLACE ([struct_update(delete_files[1], file_path := '${__TEST_DIR__}/idd.puffin', referenced_data_file := file_path,
+  FROM (SELECT * REPLACE ([struct_update(delete_files[1], file_path := '${__TEST_DIR__}/idd.puffin',
                                          file_size_in_bytes := first::bigint + size::bigint,
                                          content_offset := first::bigint, content_size_in_bytes := size::bigint)] AS delete_files)
         FROM idd_plan) AS t);
@@ -190,7 +190,7 @@ CREATE MACRO idd_positions() AS (
         FROM idd_plan) AS t);
 
 statement count 3
-COPY (SELECT CASE WHEN n <> 1 THEN file_path END AS file_path, n AS pos FROM idd_plan, generate_series(0::bigint, 2::bigint) AS g(n))
+COPY (SELECT CASE WHEN n <> 1 THEN original_file_path END AS file_path, n AS pos FROM idd_plan, generate_series(0::bigint, 2::bigint) AS g(n))
 TO '${__TEST_DIR__}/idd.parquet' (FORMAT parquet, FIELD_IDS {file_path: 2147483546, pos: 2147483545});
 
 statement ok
@@ -203,7 +203,7 @@ db error: ERROR: Positional delete file '<slt:ignore>/idd.parquet' is corrupt: i
 
 
 statement count 3
-COPY (SELECT file_path, CASE WHEN n <> 1 THEN n END AS pos FROM idd_plan, generate_series(0::bigint, 2::bigint) AS g(n))
+COPY (SELECT original_file_path AS file_path, CASE WHEN n <> 1 THEN n END AS pos FROM idd_plan, generate_series(0::bigint, 2::bigint) AS g(n))
 TO '${__TEST_DIR__}/idd.parquet' (FORMAT parquet, FIELD_IDS {file_path: 2147483546, pos: 2147483545});
 
 statement ok
@@ -216,7 +216,7 @@ db error: ERROR: Positional delete file '<slt:ignore>/idd.parquet' is corrupt: i
 
 
 statement count 3
-COPY (SELECT file_path, n - 2 AS pos FROM idd_plan, generate_series(0::bigint, 2::bigint) AS g(n))
+COPY (SELECT original_file_path AS file_path, n - 2 AS pos FROM idd_plan, generate_series(0::bigint, 2::bigint) AS g(n))
 TO '${__TEST_DIR__}/idd.parquet' (FORMAT parquet, FIELD_IDS {file_path: 2147483546, pos: 2147483545});
 
 statement ok

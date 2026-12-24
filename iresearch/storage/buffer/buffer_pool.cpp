@@ -182,13 +182,18 @@ BufferPool &BufferPool::Get() {
 	return *pool;
 }
 
-Allocator &BufferAllocator::Get() {
-	return BufferPool::Get().GetBufferAllocator();
+Allocator &BufferAllocator::Get(const MemoryTag tag) {
+	return BufferPool::Get().GetBufferAllocator(tag);
+}
+
+template <size_t... Tags>
+static std::array<Allocator, sizeof...(Tags)> AllocatorPerTag(SharedBudget &budget, std::index_sequence<Tags...>) {
+	return {Allocator {&budget, static_cast<MemoryTag>(Tags)}...};
 }
 
 BufferPool::BufferPool()
     : root(DBConfig::DefaultMaxMemory(*FileSystem::CreateLocal())),
-      buffer_allocator(&root),
+      buffer_allocators(AllocatorPerTag(root, std::make_index_sequence<MEMORY_TAG_COUNT>())),
       allocator_bulk_deallocation_flush_threshold(DBConfigOptions().allocator_bulk_deallocation_flush_threshold),
       external_file_cache_min_memory(DBConfigOptions().external_file_cache_min_memory),
       temporary_memory_manager(std::make_unique<TemporaryMemoryManager>()), block_allocator(BlockAllocator::Get()) {
@@ -360,7 +365,7 @@ BufferPoolReservation BufferPool::EvictBlocks(const DatabaseInstance &requester,
 	if (extra_memory > GetMaxMemory()) {
 		return {};
 	}
-	BufferPoolReservation reservation {buffer_allocator.Budget(), tag};
+	BufferPoolReservation reservation {&root, tag};
 	const auto charge = [&] {
 		return reservation.TryResize(extra_memory);
 	};

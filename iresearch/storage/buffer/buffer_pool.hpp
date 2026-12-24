@@ -77,8 +77,8 @@ public:
 	void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes, TryChargeFunction charge);
 	void Free(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept;
 	idx_t GetTagMemory(MemoryTag tag) const noexcept;
-	Allocator &GetBufferAllocator() {
-		return buffer_allocator;
+	Allocator &GetBufferAllocator(MemoryTag tag = MemoryTag::ALLOCATOR) {
+		return buffer_allocators[static_cast<uint8_t>(tag)];
 	}
 
 	class ABSL_CACHELINE_ALIGNED EvictionProgress {
@@ -175,7 +175,7 @@ private:
 	};
 	std::array<TagUsage, SharedCounter::kSlots> tag_usage;
 	SharedBudget root;
-	Allocator buffer_allocator;
+	std::array<Allocator, MEMORY_TAG_COUNT> buffer_allocators;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations
 	std::atomic<idx_t> allocator_bulk_deallocation_flush_threshold;
 	//! Freed memory is flushed once it exceeds this fraction of the memory limit

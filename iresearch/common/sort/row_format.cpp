@@ -98,7 +98,7 @@ void CopyFixed(std::span<const ordering::WordRow> rows, data_ptr_t to,
 }  // namespace
 
 RowFormat::RowFormat(duckdb::ClientContext& context, const KeyedRows& rows)
-  : _allocator{duckdb::BufferAllocator::Get(context)},
+  : _allocator{duckdb::BufferAllocator::Get(duckdb::MemoryTag::ORDER_BY)},
     _columns{rows},
     _rows{context, LayoutOf(rows), duckdb::MemoryTag::ORDER_BY},
     _width{_rows.GetLayout().GetRowWidth()},

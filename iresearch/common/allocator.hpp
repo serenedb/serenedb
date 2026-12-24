@@ -41,7 +41,7 @@ public:
 		return pointer;
 	}
 	idx_t GetSize() const {
-		return allocated_size;
+		return size.bytes;
 	}
 	bool IsSet() {
 		return pointer;
@@ -51,12 +51,17 @@ public:
 		return static_cast<bool>(budget);
 	}
 	void Reset();
-	DUCKDB_API void Reallocate(idx_t size);
+	DUCKDB_API void Reallocate(idx_t new_size);
 
 private:
+	struct TaggedSize {
+		idx_t bytes : 56 = 0;
+		idx_t tag : 8 = 0;
+	};
+
 	SharedBudget *budget = nullptr;
 	data_ptr_t pointer = nullptr;
-	idx_t allocated_size = 0;
+	TaggedSize size;
 };
 
 struct AllocatorBase {
@@ -78,13 +83,17 @@ public:
 	}
 
 	Allocator() noexcept = default;
-	explicit Allocator(SharedBudget *budget_p) noexcept : budget(budget_p) {
+	explicit Allocator(SharedBudget *budget_p, MemoryTag tag_p = MemoryTag::ALLOCATOR) noexcept
+	    : budget(budget_p), tag(tag_p) {
 	}
 	Allocator &operator=(const Allocator &) = delete;
 	Allocator(const Allocator &) noexcept = default;
 
 	SharedBudget *Budget() const noexcept {
 		return budget;
+	}
+	MemoryTag Tag() const noexcept {
+		return tag;
 	}
 
 	DUCKDB_API data_ptr_t AllocateData(idx_t size) final;
@@ -107,10 +116,11 @@ private:
 	[[noreturn]] static void ThrowAllocationSizeError(idx_t size);
 
 	SharedBudget *budget = nullptr;
+	MemoryTag tag = MemoryTag::ALLOCATOR;
 };
 
 inline Allocator AllocatedData::GetAllocator() const noexcept {
-	return Allocator {budget};
+	return Allocator {budget, static_cast<MemoryTag>(size.tag)};
 }
 
 template <class T>
@@ -132,7 +142,7 @@ void DeleteArray(T *ptr, idx_t size) {
 //! Note that there is a cost to doing so (several atomic operations will be performed on allocation/free).
 //! As such this class should be used primarily for larger allocations.
 struct BufferAllocator {
-	DUCKDB_API static Allocator &Get();
+	DUCKDB_API static Allocator &Get(MemoryTag tag = MemoryTag::ALLOCATOR);
 	DUCKDB_API static Allocator &Get(ClientContext &context);
 	DUCKDB_API static Allocator &Get(DatabaseInstance &db);
 };

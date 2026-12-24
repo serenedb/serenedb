@@ -1155,6 +1155,24 @@ TEST_F(SortTest, SortedRowsGiveTheirMemoryToOthers) {
   ASSERT_NO_FATAL_FAILURE(CheckPlaces(*rows, table, 4));
 }
 
+TEST_F(SortTest, MemoryOfASortIsCountedAsSuch) {
+  const auto table = RowsAndTheirPlaces();
+  const auto sorting = [] {
+    return duckdb::BufferPool::Get().GetTagMemory(duckdb::MemoryTag::ORDER_BY);
+  };
+  const auto before = sorting();
+  {
+    Run("SET memory_limit = '8GB'");
+    const auto sorted = SinkTable(table, kByPlace, {0, 1, 2, 3}, 4);
+    const auto collected = sorting() - before;
+    EXPECT_GE(collected, table.rows * 200);
+    const auto rows = MergeRows(sorted, 4);
+    EXPECT_GE(sorting() - before,
+              collected + table.rows * sizeof(irs::ordering::WordRow));
+  }
+  EXPECT_EQ(before, sorting());
+}
+
 TEST_F(SortTest, SortedRowsThatTakeMuchMemoryGiveItToOthers) {
   const auto table = RowsAndTheirPlaces();
   const auto files = [&] {

@@ -79,7 +79,7 @@ RowSorter::RowSorter(duckdb::ClientContext& context, const RowFormat& format,
     _format{format},
     _known{known},
     _expected_rows{std::min(expected_rows, size_t{1} << 40)},
-    _allocator{duckdb::BufferAllocator::Get(context)},
+    _allocator{duckdb::BufferAllocator::Get(duckdb::MemoryTag::ORDER_BY)},
     _threads{duckdb::TaskScheduler::QueryThreads(context)},
     _can_spill{
       duckdb::BufferManager::GetBufferManager(context).HasTemporaryDirectory()},
@@ -337,6 +337,8 @@ void RowSorter::MakeRoomToMerge() {
 void RowSorter::AddPieces(Local& local) {
   const bool may_cut = _known && local.unit;
   const size_t bytes = BytesOf(local.pieces);
+  duckdb::QueryProfiler::Get(_context).TrackTotalMemoryAllocated(
+    bytes - std::min(bytes, local.pieces_bytes));
   SortedPieces small;
   {
     const absl::MutexLock lock{&_mutex};

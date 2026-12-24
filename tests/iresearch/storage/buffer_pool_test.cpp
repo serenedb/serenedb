@@ -462,6 +462,28 @@ TEST(AllocatorTest, AnArrayWhoseSizeOverflowsIsRefused) {
                std::bad_array_new_length);
 }
 
+TEST_F(BufferPoolTest, AnAllocationKeepsItsTag) {
+  auto& pool = BufferPool::Get();
+  auto& sorting = duckdb::BufferAllocator::Get(MemoryTag::ORDER_BY);
+  const auto before = pool.GetTagMemory(MemoryTag::ORDER_BY);
+  const auto others = pool.GetTagMemory(MemoryTag::ALLOCATOR);
+  {
+    auto data = sorting.Allocate(kMiB);
+    EXPECT_EQ(kMiB, data.GetSize());
+    EXPECT_EQ(MemoryTag::ORDER_BY, data.GetAllocator().Tag());
+    data.Reallocate(3 * kMiB);
+    duckdb::AllocatedData moved{std::move(data)};
+    EXPECT_EQ(3 * kMiB, moved.GetSize());
+    EXPECT_EQ(before + 3 * kMiB, pool.GetTagMemory(MemoryTag::ORDER_BY));
+    data = duckdb::BufferAllocator::Get().Allocate(kMiB);
+    std::swap(data, moved);
+    EXPECT_EQ(MemoryTag::ALLOCATOR, moved.GetAllocator().Tag());
+    EXPECT_EQ(others + kMiB, pool.GetTagMemory(MemoryTag::ALLOCATOR));
+  }
+  EXPECT_EQ(before, pool.GetTagMemory(MemoryTag::ORDER_BY));
+  EXPECT_EQ(others, pool.GetTagMemory(MemoryTag::ALLOCATOR));
+}
+
 TEST_F(BufferPoolTest, OnlyTheBufferAllocatorIsCounted) {
   auto& pool = BufferPool::Get();
   constexpr auto kTag = MemoryTag::ALLOCATOR;

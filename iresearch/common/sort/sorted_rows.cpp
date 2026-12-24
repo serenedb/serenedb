@@ -177,7 +177,8 @@ SortedRows::SortedRows(duckdb::ClientContext& context, const RowFormat& format,
     _part_pages.resize(_parts);
   } else if (_size != 0) {
     _items =
-      duckdb::BufferAllocator::Get(context).Allocate(_size * sizeof(Item));
+      duckdb::BufferAllocator::Get(duckdb::MemoryTag::ORDER_BY)
+        .Allocate(_size * sizeof(Item));
   }
 }
 

@@ -22,7 +22,8 @@
 namespace duckdb {
 
 AllocatedData::AllocatedData(Allocator &allocator, data_ptr_t pointer, idx_t allocated_size)
-    : budget(allocator.Budget()), pointer(pointer), allocated_size(allocated_size) {
+    : budget(allocator.Budget()), pointer(pointer),
+      size {.bytes = allocated_size, .tag = static_cast<idx_t>(allocator.Tag())} {
 	SDB_ASSERT(pointer);
 }
 AllocatedData::~AllocatedData() {
@@ -31,13 +32,13 @@ AllocatedData::~AllocatedData() {
 
 AllocatedData::AllocatedData(AllocatedData &&other) noexcept
     : budget(std::exchange(other.budget, nullptr)), pointer(std::exchange(other.pointer, nullptr)),
-      allocated_size(std::exchange(other.allocated_size, 0)) {
+      size(std::exchange(other.size, {})) {
 }
 
 AllocatedData &AllocatedData::operator=(AllocatedData &&other) noexcept {
 	std::swap(budget, other.budget);
 	std::swap(pointer, other.pointer);
-	std::swap(allocated_size, other.allocated_size);
+	std::swap(size, other.size);
 	return *this;
 }
 
@@ -45,15 +46,16 @@ void AllocatedData::Reset() {
 	if (!pointer) {
 		return;
 	}
-	Allocator {std::exchange(budget, nullptr)}.FreeData(pointer, allocated_size);
-	allocated_size = 0;
+	GetAllocator().FreeData(pointer, size.bytes);
+	budget = nullptr;
+	size = {};
 	pointer = nullptr;
 }
 
-void AllocatedData::Reallocate(idx_t size) {
+void AllocatedData::Reallocate(idx_t new_size) {
 	SDB_ASSERT(pointer);
-	pointer = GetAllocator().ReallocateData(pointer, allocated_size, size);
-	allocated_size = size;
+	pointer = GetAllocator().ReallocateData(pointer, size.bytes, new_size);
+	size.bytes = new_size;
 }
 
 //===--------------------------------------------------------------------===//
@@ -114,7 +116,7 @@ void Allocator::FreeData(data_ptr_t pointer, idx_t size) {
 		return;
 	}
 	BlockAllocator::Get().FreeData(pointer, size);
-	BufferPool::Get().Free(*budget, MemoryTag::ALLOCATOR, size);
+	BufferPool::Get().Free(*budget, tag, size);
 }
 
 data_ptr_t Allocator::ReallocateData(data_ptr_t pointer, idx_t old_size, idx_t size) {
@@ -130,14 +132,14 @@ data_ptr_t Allocator::Resize(data_ptr_t pointer, idx_t old_size, idx_t size) {
 	auto &pool = BufferPool::Get();
 	if (size <= old_size) {
 		const auto result = blocks.ReallocateData(pointer, old_size, size);
-		pool.Free(*budget, MemoryTag::ALLOCATOR, old_size - size);
+		pool.Free(*budget, tag, old_size - size);
 		return result;
 	}
 	const auto growth = size - old_size;
 	pool.FlushOnBulkDeallocation();
-	pool.Charge(*budget, MemoryTag::ALLOCATOR, growth);
+	pool.Charge(*budget, tag, growth);
 	absl::Cleanup release = [&] {
-		pool.Free(*budget, MemoryTag::ALLOCATOR, growth);
+		pool.Free(*budget, tag, growth);
 	};
 	pool.FlushAfterAllocation(growth);
 	const auto result = pointer ? blocks.ReallocateData(pointer, old_size, size) : blocks.AllocateData(size);

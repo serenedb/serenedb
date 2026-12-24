@@ -16,7 +16,7 @@ void IEJoinColumn::Initialize(ClientContext &client, const idx_t count_p, const 
 		return;
 	}
 	if (fits_in_memory) {
-		data = BufferAllocator::Get(client).Allocate(BytesFor(count, largest));
+		data = BufferAllocator::Get(MemoryTag::ORDER_BY).Allocate(BytesFor(count, largest));
 		return;
 	}
 	rows_per_block = BufferManager::GetBufferManager(client).GetBlockSize() / BytesFor(1, largest);

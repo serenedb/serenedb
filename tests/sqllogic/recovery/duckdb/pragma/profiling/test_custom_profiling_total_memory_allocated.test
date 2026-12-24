@@ -99,6 +99,29 @@ CREATE OR REPLACE TABLE metrics_children AS SELECT unnest(operator, recursive :=
 statement error
 SELECT system.total_memory_allocated FROM metrics_children;
 
+statement ok
+PRAGMA enable_profiling = 'json';
+
+statement ok
+PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SET tracked_metrics = ['system.total_memory_allocated'];
+
+statement ok
+SELECT max(id) FROM (SELECT id, data FROM test ORDER BY data OFFSET 1);
+
+statement ok
+PRAGMA disable_profiling;
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
+
+query
+SELECT system.total_memory_allocated >= 100000 * 8 FROM metrics_output;
+----
+true
+
 # Test disabling the metric removes it from output
 statement ok
 PRAGMA enable_profiling = 'json';

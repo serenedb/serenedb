@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/sql/statements/create_secret
 title: CREATE SECRET
-description: "Add a secret to the Secrets Manager with CREATE SECRET and remove it with DROP SECRET. psql keeps CREATE SECRET, with its credentials, in its plain-text history."
+description: "Add a secret to the Secrets Manager with CREATE SECRET, remove it with DROP SECRET. psql keeps CREATE SECRET and its keys in its plain-text history."
 split: headings
 sidebar_position: 16
 ---

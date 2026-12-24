@@ -25,13 +25,15 @@
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/planner/logical_operator.hpp>
 #include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
+#include <vector>
 
 namespace duckdb {
 
 class ClickHouseInsert final : public PhysicalOperator {
  public:
   ClickHouseInsert(PhysicalPlan& physical_plan, LogicalOperator& op,
-                   TableCatalogEntry& table);
+                   TableCatalogEntry& table,
+                   std::vector<PhysicalIndex> columns);
   ClickHouseInsert(PhysicalPlan& physical_plan, LogicalOperator& op,
                    SchemaCatalogEntry& schema,
                    std::unique_ptr<BoundCreateTableInfo> info);
@@ -57,6 +59,7 @@ class ClickHouseInsert final : public PhysicalOperator {
   optional_ptr<TableCatalogEntry> _table;
   optional_ptr<SchemaCatalogEntry> _schema;
   std::unique_ptr<BoundCreateTableInfo> _info;
+  std::vector<PhysicalIndex> _columns;
 };
 
 }  // namespace duckdb

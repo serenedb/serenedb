@@ -69,7 +69,7 @@ void Build(Dataset& data, const std::vector<duckdb::LogicalType>& types,
     duckdb::CreateSortKeyHelpers::CreateSortKey(chunk, modifiers, keys);
     const auto* blobs = duckdb::FlatVector::GetData<duckdb::string_t>(keys);
     for (size_t i = 0; i < count; i++) {
-      data.blobs.push_back(data.heap.AddBlob(blobs[i]));
+      data.blobs.push_back(data.heap.CopyBlob(blobs[i]));
       data.max_size = std::max<size_t>(data.max_size, blobs[i].GetSize());
     }
   }
@@ -225,7 +225,7 @@ void StoreBlobs(benchmark::State& state, const Dataset& data) {
     std::vector<BlobEntry> entries;
     entries.reserve(data.blobs.size());
     for (size_t i = 0; i < data.blobs.size(); i++) {
-      entries.push_back({.key = heap.AddBlob(data.blobs[i]), .index = i});
+      entries.push_back({.key = heap.CopyBlob(data.blobs[i]), .index = i});
     }
     benchmark::DoNotOptimize(entries.data());
   }

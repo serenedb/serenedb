@@ -14,10 +14,6 @@
 
 namespace duckdb {
 
-static std::string IdentifierPathToSQL(const std::vector<Identifier> &path) {
-	return absl::StrJoin(path, ".", SQLIdentifierFormatter());
-}
-
 static std::string DottedNameToSQL(std::string_view name) {
 	if (name.empty()) {
 		return {};

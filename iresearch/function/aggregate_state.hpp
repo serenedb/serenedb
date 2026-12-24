@@ -149,7 +149,7 @@ struct AggregateFinalizeData {
 	}
 
 	inline string_t ReturnString(string_t value) {
-		return StringVector::AddStringOrBlob(result, value);
+		return StringVector::CopyBlob(result, value);
 	}
 };
 

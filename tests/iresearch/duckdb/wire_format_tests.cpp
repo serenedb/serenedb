@@ -18,12 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_join.h>
+
 #include <cstdint>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/formats/arena_span.hpp>
 #include <iresearch/formats/protobuf.hpp>
 #include <iresearch/iceberg/core/expression/iceberg_hash.hpp>
 #include <iresearch/parquet/thrift_compact_reader.hpp>
 #include <iresearch/parquet/thrift_compact_writer.hpp>
 #include <iresearch/parquet/zstd_file_system.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,6 +38,76 @@
 namespace {
 
 using namespace std::literals;
+
+TEST(WireFormatTest, ArenaSpanDefaultsAndStringPaths) {
+  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
+  EXPECT_TRUE(duckdb::ArenaSpan<int64_t>::Allocate(arena, 0).empty());
+  auto numbers = duckdb::ArenaSpan<int64_t>::Allocate(arena, 3);
+  ASSERT_EQ(numbers.size(), 3);
+  EXPECT_EQ(numbers[0], 0);
+  numbers[2] = 7;
+  EXPECT_EQ(numbers.back(), 7);
+  int64_t sum = 0;
+  for (const auto number : numbers) {
+    sum += number;
+  }
+  EXPECT_EQ(sum, 7);
+
+  // Parquet uses StrJoin in place of JoinArenaStrings for schema paths.
+  auto parts = duckdb::ArenaSpan<std::string_view>::Allocate(arena, 3);
+  parts[0] = "a";
+  parts[1] = "bc";
+  parts[2] = "d";
+  EXPECT_EQ(absl::StrJoin(parts, "."), "a.bc.d");
+  const duckdb::ArenaSpan<std::string_view> empty;
+  EXPECT_TRUE(absl::StrJoin(empty, ".").empty());
+}
+
+TEST(WireFormatTest, ArenaSpanGrowthAndReservation) {
+  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
+  duckdb::ArenaSpan<int64_t> list;
+  EXPECT_TRUE(list.empty());
+  for (int64_t i = 0; i < 100; ++i) {
+    list.Append(arena) = i;
+  }
+  ASSERT_EQ(list.size(), 100);
+  int64_t expected = 0;
+  for (const auto value : list) {
+    EXPECT_EQ(value, expected);
+    ++expected;
+  }
+
+  duckdb::ArenaSpan<int64_t> reserved;
+  reserved.Reserve(arena, 10);
+  const auto* first = &reserved.Append(arena);
+  for (int64_t i = 1; i < 10; ++i) {
+    reserved.Append(arena) = i;
+  }
+  EXPECT_EQ(&reserved[0], first);
+  EXPECT_EQ(reserved[9], 9);
+  const auto& read_only = reserved;
+  EXPECT_EQ(read_only[9], 9);
+  EXPECT_EQ(read_only.end() - read_only.begin(), 10);
+  reserved.Reserve(arena, 0);
+  EXPECT_EQ(&reserved[0], first);
+
+  auto fixed = duckdb::ArenaSpan<int64_t>::Allocate(arena, 2);
+  fixed[0] = 7;
+  fixed.push_back(arena, 8);
+  ASSERT_EQ(fixed.size(), 3);
+  EXPECT_EQ(fixed[0], 7);
+  EXPECT_EQ(fixed[1], 0);
+  EXPECT_EQ(fixed.back(), 8);
+}
+
+TEST(WireFormatTest, ArenaStringOwnsItsBytes) {
+  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
+  std::string source = "pudge";
+  const auto copy = duckdb::ArenaString(arena, source);
+  source[0] = 'x';
+  EXPECT_EQ(copy, "pudge");
+  EXPECT_TRUE(duckdb::ArenaString(arena, {}).empty());
+}
 
 TEST(WireFormatTest, IcebergBucket) {
   alignas(4) constexpr uint8_t bytes[] = {0, 34, 0, 0, 0, 0, 0, 0, 0};

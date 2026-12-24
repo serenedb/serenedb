@@ -1,0 +1,161 @@
+control substitution on
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS cpia_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('cpia_${__DATABASE__}', 'CREATE DATABASE cpi_${__DATABASE__}', use_transaction := false);
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=cpi_${__DATABASE__} user=${PGUSER}' AS cpi_pg (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA cpi_pg.shop;
+
+
+statement ok
+CALL postgres_execute('cpi_pg', 'CREATE TABLE shop.customer (id int PRIMARY KEY, email varchar(40) UNIQUE, name text, doc jsonb, during int4range, CONSTRAINT apart EXCLUDE USING gist (during WITH &&))');
+
+
+statement ok
+CALL postgres_execute('cpi_pg', 'CREATE TABLE shop."Order" (id int PRIMARY KEY, customer int REFERENCES shop.customer, "Total" int, paid boolean)');
+
+
+statement ok
+CALL postgres_execute('cpi_pg', 'INSERT INTO shop.customer VALUES (1, ''A@x'', ''alice'', ''{}'', ''[1,2)''), (2, ''b@x'', ''bob'', ''{}'', ''[3,4)'')');
+
+
+statement ok
+CALL postgres_execute('cpi_pg', 'INSERT INTO shop."Order" VALUES (1, 1, 30, true), (2, 1, 40, false)');
+
+
+statement ok
+CALL postgres_execute('cpi_pg', 'CREATE INDEX customer_name ON shop.customer (name text_pattern_ops DESC) WITH (fillfactor = 70)');
+
+
+statement ok
+CALL postgres_execute('cpi_pg', 'CREATE UNIQUE INDEX customer_email ON shop.customer (lower(email)) INCLUDE (name)');
+
+
+statement ok
+CALL postgres_execute('cpi_pg', 'CREATE INDEX order_customer ON shop."Order" USING hash (customer)');
+
+
+statement ok
+CALL postgres_execute('cpi_pg', 'CREATE INDEX "Order_Total" ON shop."Order" ("Total") WHERE paid');
+
+
+statement ok
+CALL postgres_execute('cpi_pg', 'CREATE INDEX customer_doc ON shop.customer USING gin (doc jsonb_path_ops)');
+
+
+statement ok
+CALL postgres_execute('cpi_pg', 'CREATE UNIQUE INDEX order_once ON shop."Order" (customer) WHERE paid');
+
+
+statement ok
+CALL postgres_execute('cpi_pg', 'CREATE UNIQUE INDEX order_null ON shop."Order" (customer, id) NULLS NOT DISTINCT');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+query
+SELECT index_name, is_unique, is_primary, expressions, sql FROM sdb_indexes() WHERE database_name = 'cpi_pg' ORDER BY 1;
+----
+index_name	is_unique	is_primary	expressions	sql
+Order_Total	f	f	["\"Total\""]	CREATE INDEX "Order_Total" ON shop."Order" USING btree ("Total") WHERE paid;
+Order_pkey	t	t	[id]	CREATE UNIQUE INDEX "Order_pkey" ON shop."Order" USING btree (id);
+apart	f	f	[during]	CREATE INDEX apart ON shop.customer USING gist (during);
+customer_doc	f	f	["doc jsonb_path_ops"]	CREATE INDEX customer_doc ON shop.customer USING gin (doc jsonb_path_ops);
+customer_email	t	f	["(lower(CAST(email AS text)))", "name included ()"]	CREATE UNIQUE INDEX customer_email ON shop.customer USING btree (lower((email)::text)) INCLUDE (name);
+customer_email_key	t	f	[email]	CREATE UNIQUE INDEX customer_email_key ON shop.customer USING btree (email);
+customer_name	f	f	["name text_pattern_ops DESC"]	CREATE INDEX customer_name ON shop.customer USING btree (name text_pattern_ops DESC) WITH (fillfactor='70');
+customer_pkey	t	t	[id]	CREATE UNIQUE INDEX customer_pkey ON shop.customer USING btree (id);
+order_customer	f	f	[customer]	CREATE INDEX order_customer ON shop."Order" USING hash (customer);
+order_null	t	f	[]	CREATE UNIQUE INDEX order_null ON shop."Order" USING btree (customer, id) NULLS NOT DISTINCT;
+order_once	t	f	[customer]	CREATE UNIQUE INDEX order_once ON shop."Order" USING btree (customer) WHERE paid;
+
+
+statement ok
+CREATE DATABASE cpi_copy_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE cpi_pg TO cpi_copy_${__DATABASE__};
+
+
+statement ok
+EXPORT DATABASE cpi_pg TO '${__TEST_DIR__}/cpi_export';
+
+
+statement ok
+CREATE DATABASE cpi_import_${__DATABASE__};
+
+
+statement ok
+USE cpi_import_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/cpi_export';
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+foreach copied copy import
+
+
+query
+SELECT index_name, is_unique FROM sdb_indexes() WHERE database_name = 'cpi_${copied}_${__DATABASE__}' ORDER BY 1;
+----
+index_name	is_unique
+Order_Total	f
+customer_email	t
+customer_name	f
+order_customer	f
+
+
+query
+SELECT id, "Total" FROM cpi_${copied}_${__DATABASE__}.shop."Order" WHERE paid;
+----
+id	Total
+1	30
+
+
+statement error customer_email
+INSERT INTO cpi_${copied}_${__DATABASE__}.shop.customer (id, email) VALUES (3, 'a@X');
+
+
+statement error customer_pkey
+INSERT INTO cpi_${copied}_${__DATABASE__}.shop.customer (id, email) VALUES (1, 'c@x');
+
+
+statement ok
+DROP DATABASE cpi_${copied}_${__DATABASE__};
+
+
+endloop
+
+
+statement error constraint customer_pkey
+DROP INDEX cpi_pg.shop.customer_pkey;
+
+
+statement ok
+DETACH cpi_pg;
+
+
+statement ok
+CALL postgres_execute('cpia_${__DATABASE__}', 'DROP DATABASE cpi_${__DATABASE__}', use_transaction := false);
+
+
+statement ok
+DETACH cpia_${__DATABASE__};

@@ -342,7 +342,10 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 			if (entry.get().type != CatalogType::INDEX_ENTRY) {
 				continue;
 			}
-			auto info = entry.get().GetInfo(transaction);
+			auto info = PhysicalExport::IndexCopyInfo(transaction, entry.get().Cast<IndexCatalogEntry>());
+			if (!info) {
+				continue;
+			}
 			info->SetQualifiedName(info->GetQualifiedName().WithCatalog(target));
 			auto parser = RenderedSQLParser(context);
 			parser.ParseQuery(info->ToString());

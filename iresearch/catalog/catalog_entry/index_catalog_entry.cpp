@@ -62,6 +62,10 @@ std::unique_ptr<CreateInfo> IndexCatalogEntry::GetInfo() const {
 	return std::move(result);
 }
 
+std::unique_ptr<CreateInfo> IndexCatalogEntry::GetCopyInfo(CatalogTransaction transaction) const {
+	return GetInfo(transaction);
+}
+
 optional_ptr<CatalogEntry> IndexCatalogEntry::GetRelation(CatalogTransaction transaction) const {
 	return ParentSchema(transaction).GetEntry(transaction, CatalogType::TABLE_ENTRY, GetTableName());
 }

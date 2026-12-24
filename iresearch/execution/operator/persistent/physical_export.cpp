@@ -8,6 +8,7 @@
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/formats/copy_from.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
@@ -246,6 +247,17 @@ PhysicalExport::CollectNotValidatedConstraints(const TypeCatalogEntry &type, con
 	return result;
 }
 
+std::unique_ptr<CreateInfo> PhysicalExport::IndexCopyInfo(CatalogTransaction transaction, const IndexCatalogEntry &index) {
+	auto info = index.GetCopyInfo(transaction);
+	if (!info) {
+		if (auto notices = transaction.GetContext().registered_state->Get<CopyNotices>(CopyNotices::NAME)) {
+			notices->Notice(absl::StrCat("index \"", index.name.GetIdentifierName(),
+			                             "\" is not copied, SereneDB has no such index: ", index.ToSQL()));
+		}
+	}
+	return info;
+}
+
 static void WriteOwnedBy(std::string &out, CatalogTransaction transaction, const TableCatalogEntry &table,
                          const CatalogEntry &owned) {
 	if (table.ParentCatalog().Compatibility() != SqlCompatibility::POSTGRES || owned.internal) {
@@ -288,7 +300,12 @@ static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTrans
 		if (CreatedByOwner(entry) && catalog.OwnerOf(transaction, entry)) {
 			continue;
 		}
-		auto create_info = entry.get().GetInfo(transaction);
+		auto create_info = entry.get().type == CatalogType::INDEX_ENTRY
+		                       ? PhysicalExport::IndexCopyInfo(transaction, entry.get().Cast<IndexCatalogEntry>())
+		                       : entry.get().GetInfo(transaction);
+		if (!create_info) {
+			continue;
+		}
 		if (create_info->type == CatalogType::TABLE_ENTRY) {
 			auto &columns = create_info->Cast<CreateTableInfo>().columns;
 			for (idx_t i = 0; i < columns.LogicalColumnCount(); i++) {

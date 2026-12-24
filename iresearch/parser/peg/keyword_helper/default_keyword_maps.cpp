@@ -8,29 +8,12 @@ static constexpr keyword_categories_t KEYWORD_RESERVED = keyword_categories_t::C
 static constexpr keyword_categories_t KEYWORD_TYPE_FUNC = keyword_categories_t::CreateCategory(2);
 static constexpr keyword_categories_t KEYWORD_COL_NAME = keyword_categories_t::CreateCategory(3);
 static constexpr keyword_categories_t KEYWORD_TYPE_NAME = keyword_categories_t::CreateCategory(4);
-
-LiteralInfo DefaultKeywordMaps::LookupKeyword(const std::string &text, uint16_t literal_id) const {
-	keyword_categories_t flags;
-	if (unreserved_keyword_map.count(text)) {
-		flags |= KEYWORD_UNRESERVED;
-	}
-	if (reserved_keyword_map.count(text)) {
-		flags |= KEYWORD_RESERVED;
-	}
-	if (typefunc_keyword_map.count(text)) {
-		flags |= KEYWORD_TYPE_FUNC;
-	}
-	if (colname_keyword_map.count(text)) {
-		flags |= KEYWORD_COL_NAME;
-	}
-	if (typename_keyword_map.count(text)) {
-		flags |= KEYWORD_TYPE_NAME;
-	}
-	return LiteralInfo(literal_id, flags);
-}
+static constexpr keyword_categories_t KEYWORD_BARE_LABEL = keyword_categories_t::CreateCategory(5);
 
 keyword_categories_t DefaultKeywordMaps::GetIdentifierMask(SuggestionState type) {
 	switch (type) {
+	case SuggestionState::SUGGEST_BARE_LABEL:
+		return KEYWORD_BARE_LABEL;
 	case SuggestionState::SUGGEST_TYPE_NAME:
 		return KEYWORD_UNRESERVED | KEYWORD_TYPE_NAME;
 	case SuggestionState::SUGGEST_SCALAR_FUNCTION_NAME:
@@ -71,16 +54,19 @@ std::vector<KeywordCategory> DefaultKeywordMaps::GetKeywordCategories(LiteralInf
 
 case_insensitive_map_t<LiteralInfo> DefaultKeywordMaps::ToLiteralMap() const {
 	case_insensitive_map_t<LiteralInfo> result;
-	auto add_keywords = [&](const case_insensitive_set_t &words) {
+	result.reserve(reserved_keyword_map.size() + unreserved_keyword_map.size() + colname_keyword_map.size() +
+	               typefunc_keyword_map.size() + typename_keyword_map.size());
+	auto add_keywords = [&](const case_insensitive_set_t &words, keyword_categories_t category) {
 		for (auto &word : words) {
-			result.emplace(word, LookupKeyword(word));
+			result[word].AddCategories(category);
 		}
 	};
-	add_keywords(reserved_keyword_map);
-	add_keywords(unreserved_keyword_map);
-	add_keywords(colname_keyword_map);
-	add_keywords(typefunc_keyword_map);
-	add_keywords(typename_keyword_map);
+	add_keywords(reserved_keyword_map, KEYWORD_RESERVED);
+	add_keywords(unreserved_keyword_map, KEYWORD_UNRESERVED);
+	add_keywords(colname_keyword_map, KEYWORD_COL_NAME);
+	add_keywords(typefunc_keyword_map, KEYWORD_TYPE_FUNC);
+	add_keywords(typename_keyword_map, KEYWORD_TYPE_NAME);
+	add_keywords(bare_label_keyword_map, KEYWORD_BARE_LABEL);
 	return result;
 }
 

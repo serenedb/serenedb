@@ -559,8 +559,12 @@ void ChangeEsMapping(
 }
 
 void AwaitEsMapping(duckdb::ClientContext& context, std::string_view index) {
-  const duckdb::TaskScheduler::BlockingScope blocking;
-  const absl::MutexLock guard{&MappingLock(context, index)};
+  auto& lock = MappingLock(context, index);
+  if (!lock.ReaderTryLock()) {
+    const duckdb::TaskScheduler::BlockingScope blocking;
+    lock.ReaderLock();
+  }
+  lock.ReaderUnlock();
 }
 
 bool IsEsMappingRace(int errcode) noexcept {

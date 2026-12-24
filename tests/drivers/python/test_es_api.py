@@ -1434,7 +1434,7 @@ def test_es9_subfields(client, fresh_indices, later):
             missing = ["6"] if not short else ["4", "6"]
             assert [hit["_id"] for hit in hits] == expected + missing, (field, order)
             assert [hit["sort"][0] for hit in hits] == [values[i] for i in expected] + [None] * len(missing)
-        hits = client.search(index=name, params={"sort": f"{field}:desc", "size": "1"})["hits"]["hits"]
+        hits = client.search(index=name, size=1, params={"sort": f"{field}:desc"})["hits"]["hits"]
         assert [hit["_id"] for hit in hits] == (four or ["1"])
         aggs = client.search(index=name, size=0, aggs={
             "terms": {"terms": {"field": field}}, "values": {"value_count": {"field": field}},

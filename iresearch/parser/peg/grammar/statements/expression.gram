@@ -320,7 +320,7 @@ SliceUpperBound <- MinusStepSliceBound / EndStepSliceBound
 MinusStepSliceBound <- ':' '-' StepSliceBound
 EndStepSliceBound <- EndSliceBound StepSliceBound?
 EndSliceBound <- ':' Expression?
-StepSliceBound <- ':' Expression?
+StepSliceBound <- ':' Expression
 PostfixOperator <- '!'
 
 

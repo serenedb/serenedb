@@ -2294,15 +2294,6 @@ PEGTransformerFactory::TransformEndSliceBound(PEGTransformer &transformer,
 	return OperatorExpression::EmptySliceBound();
 }
 
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformStepSliceBound(PEGTransformer &transformer,
-                                               std::optional<std::unique_ptr<ParsedExpression>> expression) {
-	if (expression) {
-		return std::move(*expression);
-	}
-	return OperatorExpression::EmptySliceBound();
-}
-
 std::unique_ptr<ColumnRefExpression> PEGTransformerFactory::TransformTableReservedColumnName(
     PEGTransformer &transformer, Identifier table_qualification, Identifier reserved_column_name) {
 	return std::make_unique<ColumnRefExpression>(std::move(reserved_column_name), std::move(table_qualification));

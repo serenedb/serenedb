@@ -51,6 +51,9 @@ public:
 
 	//! tags
 	DUCKDB_API const InsertionOrderPreservingMap<std::string> &Tags() const;
+	InsertionOrderPreservingMap<std::string> &TagsMutable() {
+		return tags;
+	}
 
 	DUCKDB_API const std::vector<AclItem> &Acl() const;
 	void SetAcl(std::vector<AclItem> new_acl);

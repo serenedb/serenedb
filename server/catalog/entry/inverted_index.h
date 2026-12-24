@@ -289,6 +289,8 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
   std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
   std::unique_ptr<duckdb::CreateInfo> GetInfo(
     duckdb::CatalogTransaction transaction) const final;
+  std::unique_ptr<duckdb::CreateInfo> InfoWithKeysOf(
+    const InvertedIndexEntry& added) const;
   std::string ToSQL() const final {
     auto info = duckdb::IndexCatalogEntry::GetInfo();
     info->StripCatalogQualification();

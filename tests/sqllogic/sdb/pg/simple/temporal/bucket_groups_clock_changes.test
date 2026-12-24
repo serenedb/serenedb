@@ -564,7 +564,7 @@ d	c	s
 2012-01-02 00:00:00+14	4	54
 2012-01-03 00:00:00+14	4	70
 
-# The offset goes from +01:00:12 to +01:00, and the text of a cast has no seconds in it.
+# The offset goes from +01:00:12 to +01:00.
 
 statement ok
 SET TimeZone = 'Africa/Ndjamena';
@@ -576,9 +576,12 @@ query
 SELECT date_trunc('second', ts)::VARCHAR AS t, count(*) AS c, sum(v) AS s FROM repeated_seconds GROUP BY 1 ORDER BY 1;
 ----
 t	c	s
-1911-12-31 23:59:48+01	2	3
-1911-12-31 23:59:52+01	2	5
-1911-12-31 23:59:56+01	2	7
+1911-12-31 23:59:48+01	1	3
+1911-12-31 23:59:48+01:00:12	1	0
+1911-12-31 23:59:52+01	1	4
+1911-12-31 23:59:52+01:00:12	1	1
+1911-12-31 23:59:56+01	1	5
+1911-12-31 23:59:56+01:00:12	1	2
 1912-01-01 00:00:00+01	1	6
 1912-01-01 00:00:04+01	1	7
 
@@ -586,6 +589,6 @@ query
 SELECT date_trunc('minute', ts)::VARCHAR AS t, count(*) AS c, sum(v) AS s FROM repeated_seconds GROUP BY 1 ORDER BY 1;
 ----
 t	c	s
-1911-12-31 23:59:00+01	3	3
-1911-12-31 23:59:12+01	3	12
+1911-12-31 23:59:00+01:00:12	3	3
+1911-12-31 23:59:12+01:00:12	3	12
 1912-01-01 00:00:00+01	2	13

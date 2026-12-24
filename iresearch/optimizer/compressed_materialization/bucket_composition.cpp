@@ -618,11 +618,8 @@ bool CastAllowed(const BoundFunctionExpression &cast, LeafInfo &info) {
 	const auto source = source_type.id();
 	const auto &target = cast.GetReturnType();
 	if (target.id() == LogicalTypeId::VARCHAR) {
-		const bool by_minute = info.kind != LeafInfo::Kind::DATE || !ZonedTyped(source_type) ||
-		                       info.granularity >= Interval::MICROS_PER_MINUTE;
-		info.crosses_clocks = info.crosses_clocks || !by_minute;
 		info.Other();
-		return by_minute || info.offsets.step % Interval::MICROS_PER_MINUTE == 0;
+		return true;
 	}
 	if (source == LogicalTypeId::DATE) {
 		switch (target.id()) {

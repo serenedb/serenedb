@@ -85,7 +85,7 @@ query
 SELECT date_part('hour', ts) AS h, date_part('minute', ts) AS mi, date_part('day', ts) AS d, strftime(ts, '%Y-%m-%d %H:%M:%S%z') AS local, ts::VARCHAR AS text FROM range_first;
 ----
 h	mi	d	local	text
-19	59	21	-290308-12-21 19:59:56-04:00:04	290309-12-21 (BC) 19:59:56-04
+19	59	21	-290308-12-21 19:59:56-04:00:04	290309-12-21 (BC) 19:59:56-04:00:04
 
 query
 SELECT strftime(date_trunc('minute', ts + INTERVAL '1 hour'), '%Y-%m-%d %H:%M:%S%z') AS minute, count(*) AS c FROM range_first GROUP BY 1;

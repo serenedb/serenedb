@@ -91,7 +91,7 @@ char *WriteLocalTimestamp(int64_t instant, int64_t offset, char *out) {
 char *WritePostgresTimestampTzFields(TimestampComponents fields, int32_t offset_secs, char *out) {
 	const auto year = std::exchange(fields.year, EraYear(fields.year));
 	out = WriteTimestampFields(fields, out);
-	out += Time::WriteUTCOffset(offset_secs, true, out);
+	out += Time::WriteUTCOffset(offset_secs, out);
 	return WriteEra(year, out);
 }
 
@@ -144,7 +144,7 @@ char *WritePostgresTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zo
 	const auto offset_secs = static_cast<int32_t>(offset / Interval::MICROS_PER_SEC);
 	if (const auto size = FormatCivilInstant<CIVIL_MICROS_PER_DAY>(out, instant.value, offset)) {
 		out += size;
-		return out + Time::WriteUTCOffset(offset_secs, true, out);
+		return out + Time::WriteUTCOffset(offset_secs, out);
 	}
 	return WritePostgresTimestampTzFields(CivilFields(instant.value, offset, CIVIL_MICROS_PER_DAY), offset_secs, out);
 }
@@ -161,11 +161,11 @@ char *WriteDuckDBTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zone
 		TimestampComponents fields;
 		const auto offset_secs = zone->LocalFields(instant, fields);
 		out = WriteTimestampFields(fields, out);
-		return out + Time::WriteUTCOffset(offset_secs, false, out);
+		return out + Time::WriteUTCOffset(offset_secs, out);
 	}
 	const auto offset = zone->Offset(instant.value);
 	out = WriteLocalTimestamp<CIVIL_MICROS_PER_DAY>(instant.value, offset, out);
-	return out + Time::WriteUTCOffset(static_cast<int32_t>(offset / Interval::MICROS_PER_SEC), false, out);
+	return out + Time::WriteUTCOffset(static_cast<int32_t>(offset / Interval::MICROS_PER_SEC), out);
 }
 
 namespace {
@@ -195,7 +195,7 @@ char *WritePostgresTimestampTz(timestamp_tz_ns_t instant, const TimestampTzZone 
 	}
 	int32_t offset_secs = 0;
 	out = WriteZonedNanos(instant, *zone, offset_secs, out);
-	return out + Time::WriteUTCOffset(offset_secs, true, out);
+	return out + Time::WriteUTCOffset(offset_secs, out);
 }
 
 char *WriteDuckDBTimestampTz(timestamp_tz_ns_t instant, const TimestampTzZone *zone, char *out) {
@@ -208,7 +208,7 @@ char *WriteDuckDBTimestampTz(timestamp_tz_ns_t instant, const TimestampTzZone *z
 	}
 	int32_t offset_secs = 0;
 	out = WriteZonedNanos(instant, *zone, offset_secs, out);
-	return out + Time::WriteUTCOffset(offset_secs, false, out);
+	return out + Time::WriteUTCOffset(offset_secs, out);
 }
 
 namespace {

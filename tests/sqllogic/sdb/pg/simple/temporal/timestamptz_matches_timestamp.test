@@ -60,8 +60,8 @@ query
 SELECT millennium::VARCHAR AS millennium, rows FROM (SELECT date_trunc('millennium', ts) AS millennium, count(*) AS rows FROM instants GROUP BY 1) t ORDER BY t.millennium;
 ----
 millennium	rows
-0001-01-01 (BC) 00:00:00+00:53	20
-1000-01-01 00:00:00+00:53	254
+0001-01-01 (BC) 00:00:00+00:53:28	20
+1000-01-01 00:00:00+00:53:28	254
 2000-01-01 00:00:00+01	256
 9000-01-01 00:00:00+01	8
 10000-01-01 00:00:00+01	2

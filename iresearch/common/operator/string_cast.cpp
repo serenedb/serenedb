@@ -287,7 +287,7 @@ duckdb::string_t StringCast::Operation(duckdb::string_t input, StringHeap &heap)
 
 idx_t TimeTzToStringCast::Write(dtime_tz_t value, char *data) {
 	const auto length = TimeToStringCast::Write(value.time(), data);
-	return length + Time::WriteUTCOffset(value.offset(), true, data + length);
+	return length + Time::WriteUTCOffset(value.offset(), data + length);
 }
 
 template <>

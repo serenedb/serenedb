@@ -52,7 +52,7 @@ INSERT INTO timestamps VALUES
 #
 # Default time zone
 #
-# read as text with strftime: over the extended protocol the runner prints a value before 1 AD itself, and serened's ::VARCHAR drops the offset's seconds (https://github.com/serenedb/serenedb/issues/1965)
+# read as text with strftime: over the extended protocol the runner prints a value before 1 AD itself
 onlyif duckdb
 query rowsort
 SELECT era(ts), year(ts), strftime(ts, '%Y-%m-%d %H:%M:%S.%f%z') FROM timestamps;

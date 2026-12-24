@@ -3,7 +3,6 @@
 #include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/function/table/read_csv.hpp"
-#include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
 #include "iresearch/main/appender.hpp"
 #include "iresearch/formats/copy_fields.hpp"
@@ -274,20 +273,17 @@ std::string CSVErrorTypeToEnum(CSVErrorType type) {
 }
 
 void CSVErrorHandler::FillRejectsTable(InternalAppender &errors_appender, const idx_t file_idx, const idx_t scan_idx,
-                                       const CSVFileScan &file, CSVRejectsTable &rejects,
-                                       const std::vector<Identifier> &column_names, const idx_t limit) {
+                                       const CSVFileScan &file, const std::vector<Identifier> &column_names,
+                                       const idx_t limit) {
 	absl::MutexLock parallel_lock(main_mutex);
-	// We first insert the file into the file scans table
+	idx_t count = 0;
 	for (auto &error : file.error_handler->errors) {
-		if (!IsCSVErrorAcceptedReject(error.type)) {
-			continue;
-		}
 		// short circuit if we already have too many rejects
-		if (limit == 0 || rejects.count < limit) {
-			if (limit != 0 && rejects.count >= limit) {
-				break;
-			}
-			rejects.count++;
+		if (limit != 0 && count == limit) {
+			break;
+		}
+		if (IsCSVErrorAcceptedReject(error.type)) {
+			count++;
 			const auto row_line = file.error_handler->GetLineInternal(error.error_info);
 			const auto col_idx = error.column_idx;
 			// Add the row to the rejects table

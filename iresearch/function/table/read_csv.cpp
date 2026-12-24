@@ -9,7 +9,6 @@
 #include "iresearch/common/multi_file/union_by_name.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
-#include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"

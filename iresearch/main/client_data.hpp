@@ -11,6 +11,7 @@
 #include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/common.hpp"
+#include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/storage/object_cache.hpp"
 
 namespace duckdb {
@@ -58,6 +59,8 @@ public:
 	std::unique_ptr<FileSystem> client_file_system;
 	//! The clients' buffer manager wrapper.
 	std::unique_ptr<BufferManager> client_buffer_manager;
+
+	CSVRejectsState csv_rejects;
 
 public:
 	DUCKDB_API static ClientData &Get(ClientContext &context);

@@ -1,4 +1,5 @@
 #include "iresearch/formats/row_input.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
@@ -11,6 +12,7 @@
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/main/appender.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/client_data.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -46,6 +48,7 @@ public:
 	optional_ptr<const PhysicalOperator> scan_op;
 	optional_ptr<const MultiFileList> files;
 	std::shared_ptr<CSVFileScan> file_scan;
+	CSVRejectsTables rejects;
 	std::unique_ptr<CsvScanGlobal> scan;
 	mutable absl::Mutex lock;
 	bool finished = false;
@@ -335,14 +338,13 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(Cli
 	auto &file_input = TableFunctionFileInitInput::Get(input);
 	auto &csv_data = input.bind_data->CastNoConst<ReadSingleCSVFileData>();
 
+	auto result = std::make_unique<ReadSingleCSVFileGlobalState>(context, csv_data, input);
+
 	// create the temporary rejects table
 	if (csv_data.options.store_rejects.GetValue()) {
-		CSVRejectsTable::GetOrCreate(context, csv_data.options.rejects_scan_name.GetValue(),
-		                             csv_data.options.rejects_table_name.GetValue())
-		    ->InitializeTable(context, csv_data);
+		result->rejects = GetOrCreateCSVRejectsTables(context, csv_data.options.rejects_scan_name.GetValue(),
+		                                              csv_data.options.rejects_table_name.GetValue());
 	}
-
-	auto result = std::make_unique<ReadSingleCSVFileGlobalState>(context, csv_data, input);
 
 	// this file was sniffed during binding, so its dialect and columns are known
 	auto options = csv_data.options;
@@ -432,27 +434,30 @@ static void FillScanErrorTable(InternalAppender &appender, idx_t scan_idx, idx_t
 }
 
 static void FillRejectsTable(ReadSingleCSVFileGlobalState &gstate, CSVFileScan &file) {
-	auto &options = gstate.csv_data.options;
-	if (!options.store_rejects.GetValue()) {
+	auto &rejects = gstate.rejects;
+	if (!rejects.errors || !file.error_handler->AnyErrors()) {
 		return;
 	}
 	auto &context = gstate.context;
-	auto rejects = CSVRejectsTable::GetOrCreate(context, options.rejects_scan_name.GetValue(),
-	                                            options.rejects_table_name.GetValue());
-	const absl::MutexLock lock(rejects->write_lock);
-	auto &errors_table = rejects->GetErrorsTable(context);
-	auto &scans_table = rejects->GetScansTable(context);
-	InternalAppender errors_appender(context, errors_table);
-	InternalAppender scans_appender(context, scans_table);
+	auto &state = ClientData::Get(context).csv_rejects;
+	const absl::MutexLock lock(state.lock);
 	const idx_t scan_idx = context.transaction.GetActiveQuery();
-	const idx_t file_count = gstate.files ? gstate.files->GetTotalFileCount() : 1;
-	const idx_t file_idx = rejects->GetFileIndexBase(scan_idx, gstate.scan_op.get(), file_count) + file.GetFileIndex();
-	file.error_handler->FillRejectsTable(errors_appender, file_idx, scan_idx, file, *rejects, gstate.csv_data.csv_names,
-	                                     options.rejects_limit);
-	if (rejects->count != 0) {
-		rejects->count = 0;
-		FillScanErrorTable(scans_appender, scan_idx, file_idx, file);
+	if (state.query_id != scan_idx) {
+		// the file indexes are unique within a query
+		state.query_id = scan_idx;
+		state.next_file_index = 0;
+		state.scan_file_index_base.clear();
 	}
+	const auto [base, new_scan] = state.scan_file_index_base.try_emplace(gstate.scan_op.get(), state.next_file_index);
+	if (new_scan) {
+		state.next_file_index += gstate.files ? gstate.files->GetTotalFileCount() : 1;
+	}
+	const idx_t file_idx = base->second + file.GetFileIndex();
+	InternalAppender errors_appender(context, *rejects.errors);
+	InternalAppender scans_appender(context, *rejects.scans);
+	file.error_handler->FillRejectsTable(errors_appender, file_idx, scan_idx, file, gstate.csv_data.csv_names,
+	                                     gstate.csv_data.options.rejects_limit);
+	FillScanErrorTable(scans_appender, scan_idx, file_idx, file);
 	errors_appender.Close();
 	scans_appender.Close();
 }
@@ -499,6 +504,7 @@ static bool ClaimNextPart(ReadSingleCSVFileGlobalState &gstate, ReadSingleCSVFil
 	if (!gstate.scan->Claim(lstate.range)) {
 		if (gstate.scan->AllFinished()) {
 			FinishFile(gstate);
+			SDB_PARK_ONCE_ON_FAILURE("pause_csv_scan_finished");
 		}
 		return false;
 	}

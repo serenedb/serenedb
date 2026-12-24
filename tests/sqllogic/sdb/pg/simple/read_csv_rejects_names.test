@@ -1,21 +1,87 @@
 control substitution on
 
-connection custom
 statement ok
-SELECT sum(num) FROM read_csv(
-    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/small1.csv',
-    columns = {'num': 'INTEGER', 'str': 'VARCHAR'}, rejects_table = 'other_errors');
+COPY (SELECT * FROM (VALUES ('1'), ('x')) t(i)) TO '${__TEST_DIR__}/rejects_names.csv' (HEADER false);
 
-connection defaults
+
+connection other
 statement ok
-SELECT sum(num) FROM read_csv(
-    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/small1.csv',
-    columns = {'num': 'INTEGER', 'str': 'VARCHAR'}, store_rejects = true);
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, rejects_table = 'other_errors');
 
-connection defaults
+
+query
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, store_rejects = true);
+----
+i
+1
+
+
 statement error
-SELECT sum(num) FROM read_csv(
-    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/small1.csv',
-    columns = {'num': 'INTEGER', 'str': 'VARCHAR'}, rejects_table = 'other_errors');
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, rejects_table = 'other_errors');
 ----
 db error: ERROR: Reject Scan Table name "reject_scans" is already in use. Either drop the used name(s), or give other name options in the CSV Reader function.
+
+
+statement error
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, rejects_scan = 'Reject_Scans');
+----
+db error: ERROR: Reject Error Table name "reject_errors" is already in use. Either drop the used name(s), or give other name options in the CSV Reader function.
+
+
+statement ok
+COMMENT ON TABLE reject_errors IS 'faulty lines';
+
+
+statement ok
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, store_rejects = true);
+
+
+query
+SELECT (SELECT count(*) FROM reject_scans) AS scans, (SELECT count(*) FROM reject_errors) AS errors;
+----
+scans	errors
+2	2
+
+
+statement ok
+DROP TABLE reject_scans;
+
+
+statement ok
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, store_rejects = true);
+
+
+query
+SELECT (SELECT count(*) FROM reject_scans) AS scans, (SELECT count(*) FROM reject_errors) AS errors;
+----
+scans	errors
+1	3
+
+
+statement ok
+DROP TABLE reject_errors;
+
+
+statement ok
+CREATE TEMPORARY TABLE reject_errors (i INTEGER);
+
+
+statement error
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, store_rejects = true);
+----
+db error: ERROR: Reject Error Table name "reject_errors" is already in use. Either drop the used name(s), or give other name options in the CSV Reader function.
+
+
+statement ok
+DROP TABLE reject_errors;
+
+
+statement ok
+SELECT i FROM read_csv('${__TEST_DIR__}/rejects_names.csv', header = false, columns = {'i': 'INTEGER'}, store_rejects = true);
+
+
+query
+SELECT (SELECT count(*) FROM reject_scans) AS scans, (SELECT count(*) FROM reject_errors) AS errors;
+----
+scans	errors
+2	1

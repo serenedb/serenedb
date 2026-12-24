@@ -1,96 +1,58 @@
-#include "iresearch/main/appender.hpp"
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/main/client_data.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
-#include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
-#include "iresearch/storage/object_cache.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
+namespace {
 
-TableCatalogEntry &CSVRejectsTable::GetErrorsTable(ClientContext &context) {
-	auto &temp_catalog = Catalog::GetCatalog(context, Identifier::TempCatalog());
-	auto &table_entry =
-	    temp_catalog.GetEntry<TableCatalogEntry>(context, *temp_catalog.GetDefaultSchema(), Identifier(errors_table));
-	return table_entry;
-}
+constexpr std::string_view kRejectsScanTag = "rejects_scan";
+constexpr std::string_view kRejectsTableTag = "rejects_table";
 
-TableCatalogEntry &CSVRejectsTable::GetScansTable(ClientContext &context) {
-	auto &temp_catalog = Catalog::GetCatalog(context, Identifier::TempCatalog());
-	auto &table_entry =
-	    temp_catalog.GetEntry<TableCatalogEntry>(context, *temp_catalog.GetDefaultSchema(), Identifier(scan_table));
-	return table_entry;
-}
+} // namespace
 
-std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &context, const std::string &rejects_scan,
-                                                         const std::string &rejects_error) {
+CSVRejectsTables GetOrCreateCSVRejectsTables(ClientContext &context, const std::string &rejects_scan,
+                                             const std::string &rejects_error) {
+	auto &catalog = Catalog::GetCatalog(context, Identifier::TempCatalog());
+	const IdentifierEquality same_name {catalog.IsCaseSensitive()};
 	// Check that these names can't be the same
-	if (rejects_scan == rejects_error) {
+	if (same_name(rejects_scan, rejects_error)) {
 		throw BinderException("The names of the rejects scan and rejects error tables can't be the same. Use different "
 		                      "names for these tables.");
 	}
-	// length-prefix the scan name so that different name pairs can't produce the same key
-	auto upper_scan = absl::AsciiStrToUpper(rejects_scan);
-	const auto key = absl::StrCat(upper_scan.size(), "_", upper_scan, "_", absl::AsciiStrToUpper(rejects_error));
-	auto &cache = GlobalObjectCache::Get();
-	const GlobalObjectCache::Handle instance {*context.db};
-	auto &catalog = Catalog::GetCatalog(context, Identifier::TempCatalog());
-	auto rejects_scan_exist =
-	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_scan),
-	                                        OnEntryNotFound::RETURN_NULL) != nullptr;
-	auto rejects_error_exist =
-	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_error),
-	                                        OnEntryNotFound::RETURN_NULL) != nullptr;
-	if (rejects_scan_exist || rejects_error_exist) {
-		if (auto existing = cache.Get<CSVRejectsTable>(instance, key)) {
-			return existing;
+	const auto schema = *catalog.GetDefaultSchema();
+	const auto find_table = [&](const std::string &name) {
+		return catalog.GetEntry<TableCatalogEntry>(NoCheck, context, schema, Identifier(name),
+		                                           OnEntryNotFound::RETURN_NULL);
+	};
+	const auto in_use = [&](optional_ptr<TableCatalogEntry> table, std::string_view tag, const std::string &partner) {
+		if (!table) {
+			return false;
 		}
+		const auto entry = table->tags.find(tag);
+		return entry == table->tags.end() || !same_name(entry->second, partner);
+	};
+
+	// every file of a scan initializes the table it reports its rejects to, and files are opened in parallel
+	const absl::MutexLock lock(ClientData::Get(context).csv_rejects.lock);
+	CSVRejectsTables tables {find_table(rejects_scan), find_table(rejects_error)};
+	const bool scan_in_use = in_use(tables.scans, kRejectsTableTag, rejects_error);
+	const bool error_in_use = in_use(tables.errors, kRejectsScanTag, rejects_scan);
+	if (scan_in_use || error_in_use) {
 		throw BinderException(absl::StrCat(
-		    rejects_scan_exist ? "Reject Scan Table name \"" : "",
-		    rejects_scan_exist ? rejects_scan : std::string_view {},
-		    rejects_scan_exist ? "\" is already in use. " : "",
-		    rejects_error_exist ? "Reject Error Table name \"" : "",
-		    rejects_error_exist ? rejects_error : std::string_view {},
-		    rejects_error_exist ? "\" is already in use. " : "",
+		    scan_in_use ? absl::StrCat("Reject Scan Table name \"", rejects_scan, "\" is already in use. ") : "",
+		    error_in_use ? absl::StrCat("Reject Error Table name \"", rejects_error, "\" is already in use. ") : "",
 		    "Either drop the used name(s), or give other name options in the CSV Reader function.\n"));
 	}
-
-	return cache.GetOrCreate<CSVRejectsTable>(instance, key, rejects_scan, rejects_error);
-}
-
-idx_t CSVRejectsTable::GetFileIndexBase(idx_t query_id, const void *scan_key, idx_t file_count) {
-	const absl::MutexLock lock(file_index_lock);
-	if (file_index_query_id != query_id) {
-		// the file indexes are unique within a query
-		file_index_query_id = query_id;
-		next_file_index = 0;
-		scan_file_index_base.clear();
+	if (tables.scans && tables.errors) {
+		return tables;
 	}
-	if (!scan_key) {
-		// we cannot tell which scan this file belongs to - give it an index of its own
-		return next_file_index++;
-	}
-	auto entry = scan_file_index_base.find(scan_key);
-	if (entry != scan_file_index_base.end()) {
-		return entry->second;
-	}
-	const idx_t base = next_file_index;
-	next_file_index += std::max<idx_t>(file_count, 1);
-	scan_file_index_base.emplace(scan_key, base);
-	return base;
-}
-
-void CSVRejectsTable::InitializeTable(ClientContext &context, const ReadCSVData &data) {
-	// every file of a scan initializes the table it reports its rejects to, and files are opened in parallel
-	const absl::MutexLock lock(write_lock);
-	// (Re)Create the temporary rejects table
-	auto &catalog = Catalog::GetCatalog(context, Identifier::TempCatalog());
 
 	// Create CSV_ERROR_TYPE ENUM
 	std::string enum_name = "CSV_ERROR_TYPE";
@@ -106,18 +68,17 @@ void CSVRejectsTable::InitializeTable(ClientContext &context, const ReadCSVData 
 
 	LogicalType enum_type = LogicalType::ENUM(order_errors, number_of_accepted_errors);
 	auto type_info = std::make_unique<CreateTypeInfo>(enum_name, enum_type);
-	type_info->SetQualifiedName(
-	    QualifiedName(Identifier::TempCatalog(), *catalog.GetDefaultSchema(), Identifier(enum_name)));
+	type_info->SetQualifiedName(QualifiedName(Identifier::TempCatalog(), schema, Identifier(enum_name)));
 	type_info->temporary = true;
 	type_info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
 	catalog.CreateType(context, *type_info);
 
 	// Create Rejects Scans Table
-	{
+	if (!tables.scans) {
 		auto info = std::make_unique<CreateTableInfo>(
-		    QualifiedName(Identifier::TempCatalog(), *catalog.GetDefaultSchema(), Identifier(scan_table)));
+		    QualifiedName(Identifier::TempCatalog(), schema, Identifier(rejects_scan)));
 		info->temporary = true;
-		info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
+		info->tags[kRejectsTableTag] = rejects_error;
 		// 0. Scan ID
 		info->columns.AddColumn(ColumnDefinition("scan_id", LogicalType::UBIGINT));
 		// 1. File ID (within the scan)
@@ -144,14 +105,14 @@ void CSVRejectsTable::InitializeTable(ClientContext &context, const ReadCSVData 
 		info->columns.AddColumn(ColumnDefinition("timestamp_format", LogicalType::VARCHAR));
 		// 12. CSV read function with all the options used
 		info->columns.AddColumn(ColumnDefinition("user_arguments", LogicalType::VARCHAR));
-		catalog.CreateTable(context, std::move(info));
+		tables.scans = &catalog.CreateTable(context, std::move(info))->Cast<TableCatalogEntry>();
 	}
-	{
+	if (!tables.errors) {
 		// Create Rejects Error Table
 		auto info = std::make_unique<CreateTableInfo>(
-		    QualifiedName(Identifier::TempCatalog(), *catalog.GetDefaultSchema(), Identifier(errors_table)));
+		    QualifiedName(Identifier::TempCatalog(), schema, Identifier(rejects_error)));
 		info->temporary = true;
-		info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
+		info->tags[kRejectsScanTag] = rejects_scan;
 		// 0. Scan ID
 		info->columns.AddColumn(ColumnDefinition("scan_id", LogicalType::UBIGINT));
 		// 1. File ID (within the scan)
@@ -172,10 +133,9 @@ void CSVRejectsTable::InitializeTable(ClientContext &context, const ReadCSVData 
 		info->columns.AddColumn(ColumnDefinition("csv_line", LogicalType::VARCHAR));
 		// 9. Full Error Message
 		info->columns.AddColumn(ColumnDefinition("error_message", LogicalType::VARCHAR));
-		catalog.CreateTable(context, std::move(info));
+		tables.errors = &catalog.CreateTable(context, std::move(info))->Cast<TableCatalogEntry>();
 	}
-
-	count = 0;
+	return tables;
 }
 
 } // namespace duckdb

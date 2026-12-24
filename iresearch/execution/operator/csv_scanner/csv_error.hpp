@@ -22,7 +22,6 @@
 namespace duckdb {
 class InternalAppender;
 class CSVFileScan;
-class CSVRejectsTable;
 struct ReadCSVData;
 struct MultiFileBindData;
 
@@ -145,7 +144,7 @@ public:
 	idx_t GetSize();
 
 	void FillRejectsTable(InternalAppender &errors_appender, idx_t file_idx, idx_t scan_idx, const CSVFileScan &file,
-	                      CSVRejectsTable &rejects, const std::vector<Identifier> &column_names, idx_t limit);
+	                      const std::vector<Identifier> &column_names, idx_t limit);
 
 private:
 	//! Private methods should always be locked by parent method.

@@ -683,6 +683,7 @@ constexpr auto kEsFixedParameters = std::to_array<std::string_view>({
   "doc_values",
   "format",
   "index",
+  "store",
 });
 
 std::string_view EsParameterValue(std::string_view parameter,

@@ -511,9 +511,9 @@ A search returns the values of single fields under `fields`, each in an array:
 
 - `"fields": ["title", "t*", {"field": "posted", "format": "epoch_millis"}]` takes names and patterns. A date comes in the `format` of the entry, or else of the field. A value that `ignore_above` leaves out of a subfield is returned under `ignored_field_values`.
 - `docvalue_fields` takes the same entries, but no `text` fields, and returns a `float` with the digits of a `double`.
-- `stored_fields` leaves the document out unless it names `_source` or the request has a `_source` of its own, since no other field is stored. `"_none_"` leaves out the `_id` as well. `_doc` and `_mget` accept it too.
+- `stored_fields` leaves the document out unless it names `_source` or the request has a `_source` of its own. It returns the values of the fields it names or matches that have `"store": true` in the mapping. An index made by an older version doesn't know which fields had it, and returns none. `"_none_"` leaves out the `_id` as well. `_doc` and `_mget` accept it too, but fail with `400` if it names a field with `"store": true`.
 
-Fields that are not in the mapping are left out. A name or pattern that reaches into an object fails with `400`. Of the metadata fields, only `_id` works, in `fields`. A scroll search cannot have `fields`, `docvalue_fields` or `"stored_fields": "_none_"`.
+Fields that are not in the mapping are left out. A name or pattern that reaches into an object fails with `400`. Of the metadata fields, only `_id` works, in `fields`. A scroll search cannot have `fields`, `docvalue_fields` `"stored_fields": "_none_"` or the value of a stored field.
 
 ## Indices in SQL
 
@@ -1006,7 +1006,7 @@ Errors use the Elasticsearch envelope:
 | 404 | `document_missing_exception` | an update for a missing document without an upsert |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |
 | 409 | `version_conflict_engine_exception` | a create-only write uses an existing ID |
-| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT`; other writers kept changing the same documents or the mapping |
+| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT`; other writers kept changing the same documents or the mapping; an SQL transaction that drops the index stayed open for 10 seconds |
 | 500 | `exception` | any other failure |
 
 A few answers have no envelope:

@@ -45,6 +45,7 @@
 #include "catalog/cluster.h"
 #include "catalog/entry/search_table.h"
 #include "catalog/transaction.h"
+#include "pg/connection_context.h"
 
 namespace sdb::catalog {
 namespace {
@@ -107,12 +108,16 @@ duckdb::CatalogEntry* Committed(duckdb::CatalogEntry& head) {
   }
 }
 
-void CheckWritable(const duckdb::SnapshotView& view,
+void CheckWritable(duckdb::CatalogTransaction& transaction,
                    const duckdb::CatalogEntry& head) {
+  const auto& view = transaction.view;
   const duckdb::transaction_t timestamp = head.timestamp;
   if (timestamp == view.transaction_id ||
       (timestamp < duckdb::TRANSACTION_ID_START && view.Sees(timestamp))) {
     return;
+  }
+  if (transaction.context) {
+    ConnectionContext::Get(*transaction.context).SetLostTo(timestamp);
   }
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
@@ -1007,7 +1012,7 @@ duckdb::CatalogEntry* EntrySet::PushNew(
     head->timestamp = 0;
     head->deleted = true;
   } else {
-    CheckWritable(transaction.view, *head);
+    CheckWritable(transaction, *head);
     if (!head->deleted) {
       return nullptr;
     }
@@ -1021,7 +1026,7 @@ bool EntrySet::PushTombstone(duckdb::CatalogTransaction transaction,
   if (it == _entries.end()) {
     return false;
   }
-  CheckWritable(transaction.view, *it->second);
+  CheckWritable(transaction, *it->second);
   if (it->second->deleted) {
     return false;
   }
@@ -1036,7 +1041,7 @@ void EntrySet::CheckNameWritable(duckdb::CatalogTransaction transaction,
                                  const duckdb::Identifier& name) {
   absl::MutexLock lock{&_mutex};
   if (const auto it = _entries.find(name); it != _entries.end()) {
-    CheckWritable(transaction.view, *it->second);
+    CheckWritable(transaction, *it->second);
   }
 }
 
@@ -1060,7 +1065,7 @@ void EntrySet::Alter(duckdb::CatalogTransaction transaction,
   absl::MutexLock lock{&_mutex};
   const auto it = _entries.find(entry->name);
   SDB_ASSERT(it != _entries.end());
-  CheckWritable(transaction.view, *it->second);
+  CheckWritable(transaction, *it->second);
   SDB_ASSERT(!it->second->deleted);
   Push(transaction, std::move(entry), ChangeKind::Alter, std::move(alter));
 }
@@ -1074,7 +1079,7 @@ bool EntrySet::Rename(duckdb::CatalogTransaction transaction,
     absl::MutexLock lock{&_mutex};
     const auto it = _entries.find(entry->name);
     if (it != _entries.end()) {
-      CheckWritable(transaction.view, *it->second);
+      CheckWritable(transaction, *it->second);
       if (!it->second->deleted) {
         return false;
       }
@@ -1101,7 +1106,7 @@ bool EntrySet::Move(duckdb::CatalogTransaction transaction,
     absl::MutexLock second{ours_first ? &target._mutex : &_mutex};
     const auto it = target._entries.find(entry->name);
     if (it != target._entries.end()) {
-      CheckWritable(transaction.view, *it->second);
+      CheckWritable(transaction, *it->second);
       if (!it->second->deleted) {
         return false;
       }

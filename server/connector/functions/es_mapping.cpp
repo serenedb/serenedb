@@ -31,6 +31,7 @@
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <absl/synchronization/mutex.h>
+#include <absl/time/time.h>
 #include <simdutf.h>
 
 #include <algorithm>
@@ -54,9 +55,12 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/entry/search_table.h"
+#include "catalog/transaction.h"
 #include "connector/functions/es_analyzer.h"
 #include "connector/functions/es_common.h"
 #include "connector/functions/es_doc.h"
+#include "pg/connection_context.h"
 #include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
@@ -171,6 +175,7 @@ constexpr auto kKeptParameters = std::to_array<FieldParameter>({
   {"ignore_above", kEsNoIgnoreAbove},
   {"index", "true"},
   {"meta", ""},
+  {"store", "false"},
 });
 
 constexpr auto kTextParameters = std::to_array<std::string_view>({
@@ -1152,9 +1157,13 @@ void PutEsMapping(duckdb::ClientContext& context, std::string_view expression,
     } catch (const std::exception& error) {
       const auto code = irs::pg::ToSqlError(duckdb::ErrorData{error}).errcode;
       if (attempt == kAttempts ||
-          (!IsEsMappingRace(code) && code != ERRCODE_UNDEFINED_TABLE)) {
+          (!IsEsMappingRace(code) && code != ERRCODE_UNDEFINED_TABLE) ||
+          !absl::c_all_of(indices, [&](const auto& index) {
+            return AwaitEsConflict(context, index);
+          })) {
         throw;
       }
+      AwaitEsCommits();
     }
   }
 }
@@ -1183,6 +1192,52 @@ void AwaitEsMapping(duckdb::ClientContext& context, std::string_view index) {
     lock.ReaderLock();
   }
   lock.ReaderUnlock();
+}
+
+void AwaitEsCommits() {
+  const duckdb::TaskScheduler::BlockingScope blocking;
+  catalog::Transactions::Get().AwaitApplied();
+}
+
+bool AwaitEsConflict(duckdb::ClientContext& context, std::string_view index) {
+  constexpr auto kTimeout = absl::Seconds(10);
+  if (const auto winner = ConnectionContext::Get(context).TakeLostTo()) {
+    std::shared_ptr<duckdb::AttachedDatabase> database;
+    context.RunFunctionInTransaction([&] {
+      database =
+        duckdb::Catalog::GetCatalog(
+          context, duckdb::DatabaseManager::GetDefaultDatabase(context))
+          .GetAttached()
+          .shared_from_this();
+    });
+    const duckdb::TaskScheduler::BlockingScope blocking;
+    if (winner >= duckdb::TRANSACTION_ID_START) {
+      return database->GetTransactionManager()
+        .Cast<catalog::TransactionManager>()
+        .AwaitEnd(winner, kTimeout);
+    }
+    catalog::Transactions::Get().AwaitPublished(winner);
+    return true;
+  }
+  std::shared_ptr<search::Store> store;
+  if (!index.empty()) {
+    context.RunFunctionInTransaction([&] {
+      duckdb::CatalogEntryRetriever retriever{context, duckdb::Role(context)};
+      if (const auto table =
+            FindEsTable(duckdb::AclMode::NoRights, retriever, index)) {
+        store = table->Cast<catalog::SearchTableEntry>().Storage();
+      }
+    });
+  }
+  if (!store) {
+    AwaitEsCommits();
+    return true;
+  }
+  if (store->ExclusiveClaim() != search::Store::Exclusive::Drop) {
+    return true;
+  }
+  const duckdb::TaskScheduler::BlockingScope blocking;
+  return store->AwaitDrop(kTimeout);
 }
 
 bool IsEsMappingRace(int errcode) noexcept {

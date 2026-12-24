@@ -972,6 +972,14 @@ void Transactions::AwaitPublished(duckdb::transaction_t commit) const {
   }
 }
 
+void Transactions::AwaitApplied() {
+  const auto applied = [&] {
+    absl::MutexLock lock{&_sequence_mutex};
+    return _reserved_commit;
+  }();
+  AwaitPublished(applied);
+}
+
 void SessionTransaction::ClaimSearchLayout(std::shared_ptr<search::Store> table,
                                            std::string_view name,
                                            search::TableChange change) {
@@ -1089,6 +1097,18 @@ void TransactionManager::Remove(duckdb::Transaction& transaction) {
   const auto it = _active.find(&transaction);
   removed = std::move(it->second);
   _active.erase(it);
+}
+
+bool TransactionManager::AwaitEnd(duckdb::transaction_t id,
+                                  absl::Duration timeout) {
+  const auto ended = [&] {
+    _mutex.AssertReaderHeld();
+    return absl::c_none_of(_active, [&](const auto& active) {
+      return active.second->Session().Id() == id;
+    });
+  };
+  absl::MutexLock lock{&_mutex};
+  return _mutex.AwaitWithTimeout(absl::Condition{&ended}, timeout);
 }
 
 duckdb::ErrorData TransactionManager::CommitTransaction(

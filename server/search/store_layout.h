@@ -94,6 +94,8 @@ class StoreLayout {
   void CommitLayout(duckdb::transaction_t owner) noexcept;
   void PublishLayout(Tick commit);
   Exclusive ExclusiveClaim() const;
+  // Until no transaction is dropping the table; false = one still is.
+  bool AwaitDrop(absl::Duration timeout) const;
 
   uint64_t SchemaEpoch() const noexcept { return _schema_epoch.load(); }
   uint64_t Version() const noexcept { return _version.load(); }

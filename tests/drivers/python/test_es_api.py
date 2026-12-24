@@ -3670,55 +3670,148 @@ def test_switched_alias_reaches_open_connections(pair):
             conn.close()
 
 
-def test_switching_an_alias_fails_no_request(conn, pair):
+def _generation(conn, name):
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {
+        "title": {"type": "text"}}}})[0] == 200
+    assert _request(conn, "PUT", f"/{name}/_doc/1", {"title": "fox"})[0] == 201
+
+
+FOX_SEARCH = {"query": FOX}
+GENERATION_REQUESTS = [
+    ("GET", "/drv_gen/_doc/1", None), ("GET", "/drv_gen/_source/1", None),
+    ("POST", "/drv_gen/_mget", {"ids": ["1"]}),
+    ("POST", "/drv_gen/_search", FOX_SEARCH), ("POST", "/drv_gen/_search?scroll=1m", FOX_SEARCH),
+    ("POST", "/_msearch", [{"index": "drv_gen"}, FOX_SEARCH]),
+    ("POST", "/drv_gen/_count", FOX_SEARCH), ("POST", "/drv_gen/_explain/1", FOX_SEARCH),
+    ("PUT", "/drv_gen/_doc/2", {"title": "dog"}), ("POST", "/drv_gen/_doc", {"title": "dog"}),
+    ("POST", "/drv_gen/_update/3", {"doc": {"title": "dog"}, "doc_as_upsert": True}),
+    ("DELETE", "/drv_gen/_doc/4", None),
+    ("POST", "/drv_gen/_delete_by_query?refresh=true", {"query": {"match": {"title": "cat"}}}),
+    ("POST", "/drv_gen/_bulk", [{"index": {}}, {"title": "dog"}, {"create": {}}, {"title": "cat"}]),
+    ("POST", "/drv_gen/_bulk", [
+        {"index": {"_id": "5"}}, {"title": "dog"}, {"delete": {"_id": "6"}},
+        {"update": {"_id": "7"}}, {"doc": {"title": "dog"}, "doc_as_upsert": True}]),
+]
+
+
+def _generation_failure(conn, method, path, body):
+    """The answer if anything in it failed. A write that finds nothing to delete didn't."""
+    if isinstance(body, list):
+        conn.request(method, path, body="".join(json.dumps(line) + "\n" for line in body),
+                     headers={"Content-Type": "application/x-ndjson"})
+        response = conn.getresponse()
+        status, answer = response.status, json.loads(response.read())
+    else:
+        status, answer = _request(conn, method, path, body)
+    if status not in (200, 201) and answer.get("result") != "not_found":
+        return method, path, status, answer
+    parts = answer.get("responses", []) + answer.get("docs", []) + [
+        result for item in answer.get("items", []) for result in item.values()]
+    return next(((method, path, part) for part in parts if "error" in part), None)
+
+
+@pytest.fixture()
+def generations(conn):
+    names = ("drv_es_gen_a", "drv_es_gen_b")
+    for name in names:
+        _request(conn, "DELETE", f"/{name}")
+    _generation(conn, names[0])
+    assert _request(conn, "PUT", f"/{names[0]}/_alias/drv_gen")[0] == 200
+    yield names
+    for name in names:
+        _request(conn, "DELETE", f"/{name}")
+
+
+def _switch(old, new):
+    return {"actions": [{"add": {"index": new, "alias": "drv_gen"}},
+                        {"remove_index": {"index": old}}]}
+
+
+def test_switching_an_alias_fails_no_request(conn, generations):
     """Readers and writers run while an alias moves between rebuilt indices and
     the old index goes away with the switch."""
-    names = ("drv_es_gen_a", "drv_es_gen_b")
     stop = threading.Event()
     failures = []
 
-    def build(name):
-        assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {
-            "title": {"type": "text"}}}})[0] == 200
-        assert _request(conn, "PUT", f"/{name}/_doc/1", {"title": "fox"})[0] == 201
-
-    def work(method, path, body):
+    def work(request):
         own = _connect()
         try:
             while not stop.is_set():
-                status, answer = _request(own, method, path, body)
-                if status not in (200, 201):
-                    failures.append((method, path, status, answer))
+                if failure := _generation_failure(own, *request):
+                    failures.append(failure)
         finally:
             own.close()
 
-    for name in names:
-        _request(conn, "DELETE", f"/{name}")
-    build(names[0])
-    assert _request(conn, "PUT", f"/{names[0]}/_alias/drv_gen")[0] == 200
-    threads = [threading.Thread(target=work, args=args) for args in [
-        ("GET", "/drv_gen/_doc/1", None),
-        ("POST", "/drv_gen/_search", {"query": {"match": {"title": "fox"}}}),
-        ("POST", "/drv_gen/_count", {"query": {"match": {"title": "fox"}}}),
-        ("PUT", "/drv_gen/_doc/2", {"title": "dog"}),
-    ]]
+    threads = [threading.Thread(target=work, args=(request,)) for request in GENERATION_REQUESTS]
     try:
         for thread in threads:
             thread.start()
-        for turn in range(12):
-            old, new = names[turn % 2], names[1 - turn % 2]
-            build(new)
-            status, body = _aliases(
-                conn, {"add": {"index": new, "alias": "drv_gen"}},
-                {"remove_index": {"index": old}})
+        for turn in range(40):
+            old, new = generations[turn % 2], generations[1 - turn % 2]
+            _generation(conn, new)
+            status, body = _request(conn, "POST", "/_aliases", _switch(old, new))
             assert status == 200, body
     finally:
         stop.set()
         for thread in threads:
             thread.join()
-        for name in names:
-            _request(conn, "DELETE", f"/{name}")
-    assert not failures, failures[:3]
+    assert not failures, (len(failures), failures[:3])
+
+
+@pytest.mark.parametrize("end", ["COMMIT", "ROLLBACK"])
+def test_requests_during_an_open_switch(conn, generations, end):
+    """The switch is a transaction that stays open while the requests come in."""
+    old, new = generations
+    _generation(conn, new)
+    failures = []
+
+    def work(request):
+        own = _connect()
+        try:
+            failures.append(_generation_failure(own, *request))
+        finally:
+            own.close()
+
+    threads = [threading.Thread(target=work, args=(request,)) for request in GENERATION_REQUESTS]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute("BEGIN")
+        pg.execute("SELECT * FROM sdb_es_update_aliases(%s::text)" % (
+            "'" + json.dumps(_switch(old, new)) + "'"))
+        for thread in threads:
+            thread.start()
+        time.sleep(1)
+        pg.execute(end)
+    for thread in threads:
+        thread.join()
+    assert failures == [None] * len(threads)
+    kept = new if end == "COMMIT" else old
+    assert _request(conn, "GET", "/drv_gen/_doc/2")[1]["_index"] == kept
+    count = _request(conn, "GET", f"/{kept}/_count")[1]["count"]
+    # The delete by query may or may not have met the one "cat".
+    assert count in (7, 8)
+    if end == "COMMIT":
+        assert _request(conn, "GET", f"/{old}")[0] == 404
+
+
+def test_first_indices_of_a_server_at_once(tmp_path):
+    with _serened(tmp_path) as server:
+        server.start()
+        barrier = threading.Barrier(12)
+        answers = []
+
+        def create(i):
+            own = _authorize(http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=600))
+            barrier.wait()
+            answers.append(_request(own, "PUT", f"/i{i}") if i % 2 else
+                           _request(own, "PUT", f"/i{i}/_doc/1", {"a": 1}))
+            own.close()
+
+        threads = [threading.Thread(target=create, args=(i,)) for i in range(12)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        assert sorted(status for status, _ in answers) == [200] * 6 + [201] * 6, answers
 
 
 def test_alias_privileges(conn, pair):
@@ -5509,6 +5602,36 @@ def test_alias_added_during_first_writes(fresh_indices):
     control.close()
 
 
+@pytest.mark.parametrize("end", ["COMMIT", "ROLLBACK"])
+def test_first_write_during_an_open_alias(fresh_indices, end):
+    """The alias is made in a transaction that stays open while the write comes in."""
+    real, name = fresh_indices("open_real"), fresh_indices("open_al")
+    control = _connect()
+    assert _request(control, "PUT", f"/{real}")[0] == 200
+    answers = []
+
+    def write():
+        own = _connect()
+        answers.append(_request(own, "PUT", f"/{name}/_doc/1", {"a": 1}))
+        own.close()
+
+    writer = threading.Thread(target=write)
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute("BEGIN")
+        pg.execute("SELECT * FROM sdb_es_update_aliases(%s::text)" % (
+            "'" + json.dumps({"actions": [{"add": {"index": real, "alias": name}}]}) + "'"))
+        writer.start()
+        time.sleep(1)
+        assert not answers
+        pg.execute(end)
+    writer.join()
+    (status, body), = answers
+    assert (status, body["_index"]) == (201, real if end == "COMMIT" else name), body
+    if end == "COMMIT":
+        assert _request(control, "DELETE", f"/{real}/_alias/{name}")[0] == 200
+    control.close()
+
+
 # --- URL parameters: applied, or refused ------------------------------------
 
 STRICT = "drv_es_strict"
@@ -6990,6 +7113,49 @@ def test_hit_fields_refuse(conn, combined, body, reason):
 def test_hit_fields_refuse_scroll(conn, combined):
     for body in ({"fields": ["n"]}, {"stored_fields": "_none_"}):
         assert _search(conn, combined[0], body, "?scroll=1m")[0] == 400
+
+
+def test_values_of_stored_fields(conn, fresh_indices):
+    index = fresh_indices("store")
+    fields = {"t": "text", "k": "keyword", "n": "long", "f": "float", "b": "boolean", "d": "date"}
+    properties = {name: {"type": kind, "store": True} for name, kind in fields.items()}
+    properties["i"] = {"type": "keyword", "ignore_above": 2, "store": True}
+    properties["s"] = {"type": "date", "format": "yyyy/MM/dd", "store": True}
+    mappings = {"properties": properties | {"u": {"type": "keyword"}}}
+    assert _request(conn, "PUT", f"/{index}", {"mappings": mappings})[0] == 200
+    assert _request(conn, "GET", f"/{index}/_mapping")[1][index]["mappings"] == mappings
+    assert _request(conn, "PUT", f"/{index}/_mapping", mappings)[0] == 200
+    for field, store in (("u", True), ("k", False)):
+        status, body = _request(conn, "PUT", f"/{index}/_mapping", {"properties": {
+            field: {"type": "keyword", "store": store}}})
+        assert status == 400 and "Cannot update parameter [store]" in body["error"]["reason"], body
+    assert _request(conn, "PUT", f"/{index}/_mapping", {"properties": {
+        "x": {"type": "keyword", "store": "maybe"}}})[0] == 400
+    doc = {"t": "A Fox", "k": "K", "n": "5", "f": 0.1, "b": "true", "d": "2024-01-02",
+           "i": "long", "s": "2024/01/02", "u": "U"}
+    assert _request(conn, "PUT", f"/{index}/_doc/1?refresh=true", doc)[0] == 201
+    values = {"t": ["A Fox"], "k": ["K"], "n": [5], "f": [0.1], "b": [True],
+              "d": ["2024-01-02T00:00:00.000Z"], "s": ["2024/01/02"]}
+
+    def hit(body, qs=""):
+        status, answer = _search(conn, index, body, qs)
+        assert status == 200, answer
+        found = answer["hits"]["hits"][0]
+        assert "ignored_field_values" not in found
+        return found.get("fields"), found.get("_source")
+
+    assert hit({"stored_fields": "*"}) == (values, None)
+    assert hit({}, "?stored_fields=t,k,i,u,zz") == ({"t": ["A Fox"], "k": ["K"]}, None)
+    assert hit({"stored_fields": ["u", "i"]}) == (None, None)
+    assert hit({"stored_fields": ["_source", "n"]}) == ({"n": [5]}, doc)
+    assert hit({"stored_fields": ["n"], "fields": ["u"]}) == ({"n": [5], "u": ["U"]}, None)
+    assert _search(conn, index, {"stored_fields": ["n"]}, "?scroll=1m")[0] == 400
+    for method, path, body in (("GET", "_doc/1?stored_fields=u,n", None),
+                               ("POST", "_mget", {"docs": [{"_id": "1", "stored_fields": ["n"]}]}),
+                               ("POST", "_mget?stored_fields=n", {"ids": ["1"]})):
+        status, answer = _request(conn, method, f"/{index}/{path}", body)
+        assert status == 400 and "[n]" in answer["error"]["reason"], answer
+    assert _request(conn, "GET", f"/{index}/_doc/1?stored_fields=u")[0] == 200
 
 
 def test_stored_fields(conn, combined):

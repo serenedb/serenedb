@@ -3341,9 +3341,22 @@ std::vector<std::string> ReadStoredFields(JsonValue value) {
   }
 }
 
-void ApplyStoredFields(SearchRequest& out) {
+void ApplyStoredFields(const FieldTypes& fields, SearchRequest& out) {
   const auto& names = *out.stored_fields;
   if (!absl::c_linear_search(names, "_none_")) {
+    for (const auto& [name, type] : fields) {
+      if (!type.store ||
+          absl::c_any_of(
+            out.hit_fields,
+            [&](const HitField& field) { return field.name == name; }) ||
+          absl::c_none_of(names, [&](const std::string& pattern) {
+            return MatchesWildcard(name, pattern);
+          })) {
+        continue;
+      }
+      AddHitField(FindField(fields, name), {}, false, fields, out);
+      out.hit_fields.back().ignoring.clear();
+    }
     if (absl::c_linear_search(names, "_source")) {
       out.source.fetch = true;
     } else {
@@ -3911,7 +3924,7 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
   });
   ApplyUrl(query, fields, out);
   if (out.stored_fields) {
-    ApplyStoredFields(out);
+    ApplyStoredFields(fields, out);
   }
   if (auto url_query = ReadUrlQuery(query); !url_query.empty()) {
     out.query_raw = std::move(url_query);
@@ -4121,6 +4134,8 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
             out[name].format = std::string_view{param.value().get_string()};
           } else if (key == "indexed") {
             out[name].indexed = bool{param.value().get_bool()};
+          } else if (key == "store") {
+            out[name].store = bool{param.value().get_bool()};
           } else if (key == "dictionary") {
             out[name].dictionary = std::string_view{param.value().get_string()};
           } else if (key == "ignore_above") {
@@ -4140,6 +4155,8 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
                     absl::StrCat(int64_t{option.value().get_int64()});
                 } else if (parameter == "indexed") {
                   alias.indexed = bool{option.value().get_bool()};
+                } else if (parameter == "store") {
+                  alias.store = bool{option.value().get_bool()};
                 }
               }
               out.insert_or_assign(path, std::move(alias));

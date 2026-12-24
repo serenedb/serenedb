@@ -1,0 +1,153 @@
+hash-threshold 200
+
+# An Elasticsearch alias is a view over its indices' tables that SQL can read
+# but that never holds an index back.
+
+statement ok
+CALL es_create_index('slt_al_a', '{"mappings":{"properties":{"title":{"type":"text"},"n":{"type":"long"}}}}');
+
+statement ok
+CALL es_create_index('slt_al_b', '{"aliases":{"slt_al_own":{}},"mappings":{"properties":{"title":{"type":"text"},"n":{"type":"keyword"}}}}');
+
+query
+SELECT * FROM sdb_es_update_aliases('{"actions":[{"add":{"indices":["slt_al_a","slt_al_b"],"alias":"slt_al"}},{"add":{"index":"slt_al_a","alias":"slt_al_w","is_write_index":true}}]}');
+----
+action	indices	aliases	found
+add	["slt_al_a","slt_al_b"]	["slt_al"]	t
+add	["slt_al_a"]	["slt_al_w"]	t
+
+query
+SELECT * FROM sdb_es_aliases('slt_al_*', NULL);
+----
+index	alias	is_write_index
+slt_al_a	slt_al	NULL
+slt_al_a	slt_al_w	t
+slt_al_b	slt_al	NULL
+slt_al_b	slt_al_own	NULL
+
+query
+SELECT index FROM sdb_es_indices('slt_al,-slt_al_x*');
+----
+index
+slt_al_a
+slt_al_b
+
+statement ok
+INSERT INTO es.slt_al_a ("_id", title, n, "_source") VALUES ('1', 'one', 1, '{"n":1}');
+
+statement ok
+INSERT INTO es.slt_al_b ("_id", title, n, "_source") VALUES ('2', 'two', '2', '{"n":"2"}');
+
+query
+SELECT id, source FROM es.slt_al ORDER BY id;
+----
+id	source
+1	{"n":1}
+2	{"n":"2"}
+
+# One name, one relation.
+statement error (?i)already exists as alias
+CALL es_create_index('slt_al', '{}');
+
+statement error (?i)already exists
+CREATE TABLE es.slt_al (a int);
+
+statement error (?i)exists with the same name as the alias
+CALL sdb_es_update_aliases('{"actions":[{"add":{"index":"slt_al_a","alias":"slt_al_b"}}]}');
+
+statement error (?i)specify the corresponding concrete indices
+CALL es_drop_index('slt_al');
+
+# Changing an index's own columns ignores its aliases.
+statement ok
+ALTER TABLE es.slt_al_a ADD COLUMN extra int;
+
+statement ok
+ALTER TABLE es.slt_al_a DROP COLUMN n;
+
+# A renamed table keeps its aliases.
+statement ok
+ALTER TABLE es.slt_al_a RENAME TO slt_al_c;
+
+query
+SELECT * FROM sdb_es_aliases('slt_al_c', NULL);
+----
+index	alias	is_write_index
+slt_al_c	slt_al	NULL
+slt_al_c	slt_al_w	t
+
+# A rolled back change leaves no trace.
+statement ok
+BEGIN;
+
+statement ok
+CALL sdb_es_update_aliases('{"actions":[{"remove_index":{"index":"slt_al_c"}},{"add":{"index":"slt_al_b","alias":"slt_al_c"}}]}');
+
+query
+SELECT alias FROM sdb_es_aliases('slt_al_b', NULL);
+----
+alias
+slt_al
+slt_al_c
+slt_al_own
+
+statement ok
+ROLLBACK;
+
+query
+SELECT index, alias FROM sdb_es_aliases('slt_al_*', NULL);
+----
+index	alias
+slt_al_b	slt_al
+slt_al_b	slt_al_own
+slt_al_c	slt_al
+slt_al_c	slt_al_w
+
+# Dropping a table takes it out of its aliases without CASCADE, and an alias
+# goes with its last index.
+statement ok
+DROP TABLE es.slt_al_c;
+
+query
+SELECT index, alias FROM sdb_es_aliases('slt_al_*', NULL);
+----
+index	alias
+slt_al_b	slt_al
+slt_al_b	slt_al_own
+
+query
+SELECT id FROM es.slt_al;
+----
+id
+2
+
+query
+SELECT count(*) AS n FROM pg_class WHERE relname = 'slt_al_w';
+----
+n
+0
+
+# Other views over the table or the alias still need CASCADE.
+statement ok
+CREATE VIEW slt_al_user AS SELECT id FROM es.slt_al;
+
+statement error (?i)other objects depend on it
+DROP TABLE es.slt_al_b;
+
+statement ok
+DROP VIEW slt_al_user;
+
+statement ok
+CALL es_create_index('slt_al_d', '{"aliases":{"slt_al":{}}}');
+
+statement ok
+DROP TABLE es.slt_al_b, es.slt_al_d;
+
+query
+SELECT count(*) AS n FROM pg_class WHERE relname LIKE 'slt\_al%';
+----
+n
+0
+
+statement error (?i)no such index \[slt\*\]
+CALL sdb_es_update_aliases('{"actions":[{"remove":{"index":"slt*","alias":"slt_al"}}]}');

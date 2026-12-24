@@ -7,6 +7,7 @@ target_sources(
         encode_key.cpp
         es.cpp
         es_actions.cpp
+        es_alias.cpp
         es_bulk.cpp
         es_doc.cpp
         es_index.cpp

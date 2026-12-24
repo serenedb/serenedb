@@ -1,0 +1,52 @@
+control substitution on
+
+# Elasticsearch aliases survive a crash: replay rebuilds them, their write
+# index and their link to the tables, also after a switch and a dropped index.
+
+statement ok
+CALL es_create_index('rec_al_a', '{"aliases":{"rec_al":{},"rec_al_gone":{}},"mappings":{"properties":{"title":{"type":"text"}}}}');
+
+statement ok
+CALL es_create_index('rec_al_b', '{"mappings":{"properties":{"title":{"type":"text"}}}}');
+
+statement ok
+INSERT INTO es.rec_al_b ("_id", title, "_source") VALUES ('1', 'fox', '{"title":"fox"}');
+
+statement ok
+CALL sdb_es_update_aliases('{"actions":[{"add":{"index":"rec_al_b","alias":"rec_al","is_write_index":true}},{"add":{"index":"rec_al_b","alias":"rec_al_two"}}]}');
+
+statement ok
+CALL sdb_es_update_aliases('{"actions":[{"remove_index":{"index":"rec_al_a"}},{"add":{"index":"rec_al_b","alias":"rec_al_a"}}]}');
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT * FROM sdb_es_aliases('*', 'rec_al*');
+----
+index	alias	is_write_index
+rec_al_b	rec_al	t
+rec_al_b	rec_al_a	NULL
+rec_al_b	rec_al_two	NULL
+
+connection after_crash
+query
+SELECT id, source FROM es.rec_al;
+----
+id	source
+1	{"title":"fox"}
+
+connection after_crash
+statement ok
+DROP TABLE es.rec_al_b;
+
+connection after_crash
+query
+SELECT count(*) AS n FROM pg_class WHERE relname LIKE 'rec\_al%';
+----
+n
+0

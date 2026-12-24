@@ -65,6 +65,7 @@
 #include "connector/column_id.h"
 #include "connector/common.h"
 #include "connector/functions/es.h"
+#include "connector/functions/es_alias.h"
 #include "connector/functions/es_common.h"
 #include "connector/inverted_index_bind.h"
 #include "pg/connection_context.h"
@@ -333,6 +334,7 @@ void EsCreateIndexExecute(duckdb::ClientContext& context,
 
   ValidateIndexName(data.index);
   auto request = ParseCreateIndexBody(data.index, data.body);
+  auto aliases = ReadEsIndexAliases(data.index, data.body);
 
   // Through the database's own catalog: CREATE SCHEMA and CREATE TABLE are
   // duckdb's operations, and serenedb's are the same ones.
@@ -382,6 +384,12 @@ void EsCreateIndexExecute(duckdb::ClientContext& context,
   binder->RequirePlacement(db_catalog, bound->Base(), nullptr);
   auto table = db_catalog.CreateTable(context, *bound);
   if (!table) {
+    duckdb::CatalogEntryRetriever retriever{context, state.role};
+    if (FindEsAlias(retriever, data.index)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+                      ERR_MSG("Invalid index name [", data.index,
+                              "], already exists as alias"));
+    }
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_TABLE),
                     ERR_MSG("index [", data.index, "] already exists"));
   }
@@ -389,6 +397,9 @@ void EsCreateIndexExecute(duckdb::ClientContext& context,
   if (!text_columns.empty()) {
     CreateTextIndex(context, table->Cast<duckdb::TableCatalogEntry>(),
                     text_columns);
+  }
+  if (!aliases.empty()) {
+    ApplyEsAliasActions(context, state.role, aliases);
   }
 
   output.SetChildCardinality(1);
@@ -420,9 +431,11 @@ void EsDropIndexExecute(duckdb::ClientContext& context,
     duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{duckdb::CatalogType::TABLE_ENTRY, qname},
     duckdb::OnEntryNotFound::RETURN_NULL);
+  if (table && catalog::ReadEsAlias(*table)) {
+    ThrowMatchesAlias(data.index);
+  }
   if (!table || table->type != duckdb::CatalogType::TABLE_ENTRY) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-                    ERR_MSG("no such index [", data.index, "]"));
+    ThrowNoSuchIndex(data.index);
   }
   duckdb::Check<duckdb::AclMode::Drop>(context, state.role, *table).Require();
   duckdb::DropInfo drop;
@@ -460,45 +473,10 @@ void EsMappingExecute(duckdb::ClientContext& context,
   duckdb::CatalogEntryRetriever retriever{context, state.role};
   auto table = FindEsTable(duckdb::AclMode::NoRights, retriever, data.index);
   if (!table) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-                    ERR_MSG("no such index [", data.index, "]"));
+    ThrowNoSuchIndex(data.index);
   }
-
-  irs::containers::FlatHashSet<ColumnId> inverted_columns;
-  VisitInvertedIndexes(
-    context, *table, [&](catalog::InvertedIndexEntry& index) {
-      for (const auto id : index.column_ids) {
-        inverted_columns.insert(
-          TableColumnId(table->GetColumn(duckdb::LogicalIndex{id})));
-      }
-    });
-
-  sdb::utils::JsonBuilder sb;
-  sb.AppendRaw(R"({"properties":{)");
-  bool first = true;
-  for (const auto& column : table->GetColumns().Logical()) {
-    const auto name = column.Name().GetIdentifierName();
-    if (name == kEsIdColumn || name == kEsSourceColumn) {
-      continue;
-    }
-    const auto es_type = LogicalToEsType(
-      column.Type(), inverted_columns.contains(TableColumnId(column)));
-    if (es_type.empty()) {
-      continue;
-    }
-    if (!first) {
-      sb.Comma();
-    }
-    first = false;
-    sb.AppendQuoted(name);
-    sb.AppendRaw(R"(:{"type":")");
-    sb.AppendRaw(es_type);
-    sb.AppendRaw(R"("})");
-  }
-  sb.AppendRaw("}}");
-
   output.SetChildCardinality(1);
-  SetString(output.data[0], 0, sb.View());
+  SetString(output.data[0], 0, EsMappings(context, *table));
 }
 
 std::unique_ptr<duckdb::FunctionData> EsCatIndicesBind(
@@ -589,8 +567,10 @@ void EsRefreshExecute(duckdb::ClientContext& context,
   duckdb::CatalogEntryRetriever retriever{context, state.role};
   if (!data.index.empty() &&
       !FindEsTable(duckdb::AclMode::Maintain, retriever, data.index)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-                    ERR_MSG("no such index [", data.index, "]"));
+    for (auto table : ResolveEsIndices(retriever, data.index, {})) {
+      duckdb::Check<duckdb::AclMode::Maintain>(context, state.role, table.get())
+        .Require();
+    }
   }
   output.SetChildCardinality(1);
   duckdb::FlatVector::GetDataMutable<bool>(output.data[0])[0] = true;
@@ -614,6 +594,42 @@ std::unique_ptr<duckdb::FunctionData> EsRefreshBind(
 }
 
 }  // namespace
+
+std::string EsMappings(duckdb::ClientContext& context,
+                       duckdb::TableCatalogEntry& table) {
+  irs::containers::FlatHashSet<ColumnId> inverted_columns;
+  VisitInvertedIndexes(context, table, [&](catalog::InvertedIndexEntry& index) {
+    for (const auto id : index.column_ids) {
+      inverted_columns.insert(
+        TableColumnId(table.GetColumn(duckdb::LogicalIndex{id})));
+    }
+  });
+
+  sdb::utils::JsonBuilder sb;
+  sb.AppendRaw(R"({"properties":{)");
+  bool first = true;
+  for (const auto& column : table.GetColumns().Logical()) {
+    const auto name = column.Name().GetIdentifierName();
+    if (name == kEsIdColumn || name == kEsSourceColumn) {
+      continue;
+    }
+    const auto es_type = LogicalToEsType(
+      column.Type(), inverted_columns.contains(TableColumnId(column)));
+    if (es_type.empty()) {
+      continue;
+    }
+    if (!first) {
+      sb.Comma();
+    }
+    first = false;
+    sb.AppendQuoted(name);
+    sb.AppendRaw(R"(:{"type":")");
+    sb.AppendRaw(es_type);
+    sb.AppendRaw(R"("})");
+  }
+  sb.AppendRaw("}}");
+  return std::string{sb.View()};
+}
 
 void RegisterEsIndexFunctions(duckdb::BuiltinFunctions& loader) {
   const auto kVarchar = duckdb::LogicalType::VARCHAR;

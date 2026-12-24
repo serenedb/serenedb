@@ -56,10 +56,14 @@ duckdb::optional_ptr<duckdb::TableCatalogEntry> FindEsTable(
   duckdb::AclMode use, duckdb::CatalogEntryRetriever& retriever,
   std::string_view index);
 
+std::string EsMappings(duckdb::ClientContext& context,
+                       duckdb::TableCatalogEntry& table);
+
 std::unique_ptr<duckdb::FunctionData> BindEsIndexArgs(
   duckdb::TableFunctionBindInput& input);
 
 void RegisterEsIndexFunctions(duckdb::BuiltinFunctions& loader);
+void RegisterEsAliases(duckdb::BuiltinFunctions& loader);
 void RegisterEsDoc(duckdb::BuiltinFunctions& loader);
 void RegisterEsBulk(duckdb::BuiltinFunctions& loader);
 void RegisterEsActions(duckdb::BuiltinFunctions& loader);

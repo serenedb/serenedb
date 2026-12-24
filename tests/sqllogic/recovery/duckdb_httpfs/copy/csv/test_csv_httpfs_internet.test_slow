@@ -37,9 +37,11 @@ column00	column01	column02	column03	column04	column05	column06	column07	column08
 8	AAAAAAAAIAAAAAAA	1215897	2471	16598	2449406	2449376	Sir	Ollie	Shipman	N	26	12	1938	KOREA, REPUBLIC OF	NULL	Ollie.Shipman@be.org	2452334
 9	AAAAAAAAJAAAAAAA	1168667	1404	49388	2452275	2452245	Sir	Karl	Gilbert	N	26	10	1966	MONTSERRAT	NULL	Karl.Gilbert@Crg5KyP2IxX9C4d6.edu	2452454
 
+include ../../../../any/duck/duckdb_httpfs/copy/csv/fixture.inc
+
 #Add test for 5924
 query rowsort
-select * from read_csv_auto('https://csvbase.com/meripaterson/stock-exchanges');
+select * from read_csv_auto(getvariable('fixture_url') || '/meripaterson/stock-exchanges');
 ----
 csvbase_row_id	Continent	Country	Name	MIC	Last changed
 1	Africa	Lesotho	HYBSE	NULL	2019-03-25
@@ -293,8 +295,6 @@ csvbase_row_id	Continent	Country	Name	MIC	Last changed
 97	Asia	India	Ahmedabad Stock Exchange	NULL	2017-08-16
 98	Asia	India	Bangalore Stock Exchange	XBAN	2017-08-16
 99	Asia	India	Bombay Stock Exchange	XBOM	2017-08-16
-
-include ../../../../any/duck/duckdb_httpfs/copy/csv/fixture.inc
 
 query rowsort
 SELECT * from read_csv_auto(getvariable('fixture_url') || '/gas');

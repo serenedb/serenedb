@@ -2,12 +2,14 @@
 # Serve the original 57 gas rows and the plain and compressed CSV over HTTP.
 # The historical price endpoint rate-limits requests. Generate 1,265 price rows
 # with a zero-length HEAD response so readers must fetch the CSV body.
+# csvbase.com can be down. Serve its table of 251 stock exchanges without a length.
 system async ok
-cd '$__TEST_DIR__' && python3 - <<'PY'
+cd '$__TEST_DIR__' && python3 - "$TEST_RESOURCES/duckdb_httpfs/data/csv/stock_exchanges.csv" <<'PY'
 from gzip import compress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from os import environ
 from pathlib import Path
+from sys import argv
 from time import monotonic
 from urllib.parse import unquote, urlsplit
 csv = b'foo,bar\nfoo,bar\n'
@@ -72,7 +74,9 @@ gas = """annee_de_reference;pays;label_en;part_du_gaz_naturel_dans_la_consommati
 """.encode()
 prices = b'Date,Open,High,Low,Close,Adj Close,Volume\n' + b''.join(
     f'2020-01-01,10,12,8,11,11,{i}\n'.encode() for i in range(1265))
-files = {'/test.csv': csv, '/test.csv.gz': compress(csv), '/gas': gas, '/v7/finance/download/^GSPC': prices}
+exchanges = Path(argv[1]).read_bytes()
+files = {'/test.csv': csv, '/test.csv.gz': compress(csv), '/gas': gas, '/v7/finance/download/^GSPC': prices,
+         '/meripaterson/stock-exchanges': exchanges}
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         data = files.get(unquote(urlsplit(self.path).path))
@@ -90,7 +94,8 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_response(200)
         length = 0 if self.command == 'HEAD' and data is prices else end - start + 1
-        self.send_header('Content-Length', str(length))
+        if data is not exchanges:
+            self.send_header('Content-Length', str(length))
         self.end_headers()
         if self.command == 'GET':
             self.wfile.write(data[start:end + 1])

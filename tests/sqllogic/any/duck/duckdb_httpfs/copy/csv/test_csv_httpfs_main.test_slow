@@ -97,14 +97,9 @@ SELECT count(*) AS count from read_csv_auto(getvariable('fixture_url') || '/v7/f
 count
 1265
 
-system ok
-rm '$__TEST_DIR__/fixture.url'
-
-wait
-
 #Add test for 5924
 query rowsort
-select * from read_csv_auto('https://csvbase.com/meripaterson/stock-exchanges');
+select * from read_csv_auto(getvariable('fixture_url') || '/meripaterson/stock-exchanges');
 ----
 csvbase_row_id	Continent	Country	Name	MIC	Last changed
 1	Africa	Lesotho	HYBSE	NULL	2019-03-25
@@ -358,3 +353,8 @@ csvbase_row_id	Continent	Country	Name	MIC	Last changed
 97	Asia	India	Ahmedabad Stock Exchange	NULL	2017-08-16
 98	Asia	India	Bangalore Stock Exchange	XBAN	2017-08-16
 99	Asia	India	Bombay Stock Exchange	XBOM	2017-08-16
+
+system ok
+rm '$__TEST_DIR__/fixture.url'
+
+wait

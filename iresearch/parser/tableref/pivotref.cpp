@@ -191,7 +191,7 @@ std::unique_ptr<TableRef> PivotRef::Copy() {
 	copy->groups = groups;
 	copy->column_name_alias = column_name_alias;
 	copy->include_nulls = include_nulls;
-	copy->alias = alias;
+	CopyProperties(*copy);
 	return std::move(copy);
 }
 

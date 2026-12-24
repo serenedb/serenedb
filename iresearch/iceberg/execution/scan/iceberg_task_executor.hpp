@@ -1,7 +1,6 @@
 #pragma once
 
 #include "iresearch/function/table_function.hpp"
-#include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
 #include "iresearch/iceberg/planning/deletes/iceberg_delete_file_scanner.hpp"
 #include "iresearch/iceberg/planning/scan_plan/iceberg_scan_task.hpp"
@@ -17,7 +16,6 @@ struct IcebergTaskExecutionContext {
 
 	const IcebergTableMetadata metadata;
 	const IcebergTableSchema &schema;
-	const IcebergOptions options;
 	IcebergDeleteExecutionState deletes;
 };
 

@@ -47,6 +47,9 @@ public:
 
 		auto token_length = optional_idx(end_offset - start_offset.GetIndex());
 		auto text = LiteralText(state, first_token, string_info);
+		if (string_info.type == SpecialStringCharacter::ESCAPE_STRING) {
+			text = state.context.allocator.Unescape(text);
+		}
 		return state.AllocateParseResult<StringLiteralParseResult>(text, string_info.type, start_offset, token_length);
 	}
 

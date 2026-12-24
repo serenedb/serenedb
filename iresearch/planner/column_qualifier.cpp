@@ -209,17 +209,20 @@ void ColumnQualifier::QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr
 		break;
 	}
 	case ExpressionType::FUNCTION: {
-		// Special-handling for lambdas, which are inside function expressions.
 		auto &function = expr->Cast<FunctionExpression>();
 		if (!ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
 			QualifyFunction(function);
 		}
-		if (function.IsLambdaFunction()) {
-			return QualifyColumnNamesInLambda(function, lambda_params);
-		}
 
 		next_within_function_expression = true;
 		break;
+	}
+	case ExpressionType::LAMBDA: {
+		auto &lambda = expr->Cast<LambdaExpression>();
+		lambda_params.push_back(lambda.ParameterNames());
+		QualifyColumnNames(lambda.RightMutable(), lambda_params, true);
+		lambda_params.pop_back();
+		return;
 	}
 	default: // fall through
 		break;
@@ -291,45 +294,6 @@ CatalogEntryLookup ColumnQualifier::QualifyFunction(FunctionExpression &function
 	function.SetQualifiedName(QualifiedName(function.GetQualifiedName().Name()));
 	found.entry = func;
 	return found;
-}
-
-void ColumnQualifier::QualifyColumnNamesInLambda(FunctionExpression &function,
-                                                 std::vector<identifier_set_t> &lambda_params) {
-	for (auto &child : function.GetArgumentsMutable()) {
-		if (child.GetExpression().GetExpressionClass() != ExpressionClass::LAMBDA) {
-			// not a lambda expression
-			QualifyColumnNames(child.GetExpressionMutable(), lambda_params, true);
-			continue;
-		}
-
-		// special-handling for LHS lambda parameters
-		// we do not qualify them, and we add them to the lambda_params vector
-		auto &lambda_expr = child.GetExpressionMutable()->Cast<LambdaExpression>();
-		std::string error_message;
-		auto column_ref_expressions = lambda_expr.ExtractColumnRefExpressions(error_message);
-
-		if (!error_message.empty()) {
-			// possibly a JSON function, qualify both LHS and RHS
-			QualifyColumnNames(lambda_expr.LeftMutable(), lambda_params, true);
-			QualifyColumnNames(lambda_expr.RightMutable(), lambda_params, true);
-			continue;
-		}
-
-		// push this level
-		lambda_params.emplace_back();
-
-		// push the lambda parameter names
-		for (const auto &column_ref_expr : column_ref_expressions) {
-			const auto &column_ref = column_ref_expr.get().Cast<ColumnRefExpression>();
-			lambda_params.back().emplace(column_ref.GetName());
-		}
-
-		// only qualify in RHS
-		QualifyColumnNames(lambda_expr.RightMutable(), lambda_params, true);
-
-		// pop this level
-		lambda_params.pop_back();
-	}
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDotsInternal(ColumnRefExpression &col_ref,

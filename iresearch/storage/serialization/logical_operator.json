@@ -785,6 +785,11 @@
       },
       {
         "id": 16604,
+        "name": "columns",
+        "type": "std::vector<PhysicalIndex>"
+      },
+      {
+        "id": 16605,
         "name": "returning_virtual_columns",
         "type": "std::vector<column_t>"
       }

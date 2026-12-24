@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test reading a specific S3 object version with the s3_version_id query parameter
@@ -54,7 +50,7 @@ statement ok
 CREATE TABLE T2 AS SELECT i*i AS i FROM range(200) tbl(i);
 
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 # Write T1 to S3 (must have versioning enabled) and capture the version header
 statement ok
@@ -77,17 +73,20 @@ SET VARIABLE v2 = (SELECT http_header(response.headers, 'x-amz-version-id') FROM
 query
 SELECT COUNT(*) FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet';
 ----
+count
 200
 
 # A read with s3_version_id returns the original version, directing the HEAD and the GETs
 query
 SELECT COUNT(*) FROM read_parquet('s3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet?s3_version_id=' || getvariable('v1'));
 ----
+count
 100
 
 query
 SELECT DISTINCT request.type FROM sdb_logs_parsed('HTTP') WHERE request.url ILIKE '%versionId=%' ORDER BY 1;
 ----
+type
 GET
 HEAD
 
@@ -100,16 +99,19 @@ loop pass 0 2
 query
 SELECT COUNT(*), SUM(i) FROM read_parquet('s3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet?s3_version_id=' || getvariable('v2'));
 ----
+count	sum
 200	2646700
 
 query
 SELECT COUNT(*), SUM(i) FROM read_parquet('s3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet?s3_version_id=' || getvariable('v1'));
 ----
+count	sum
 100	4950
 
 query
 SELECT COUNT(*), SUM(i) FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet';
 ----
+count	sum
 1	42
 
 endloop
@@ -120,6 +122,7 @@ SET s3_version_id_pinning=true;
 query
 SELECT COUNT(*) FROM read_parquet('s3://test-bucket/${__DATABASE__}/root-dir/version_id_param/test.parquet?s3_version_id=' || getvariable('v1'));
 ----
+count
 100
 
 # Writing to a specific version_id is not possible, they are generated on the server

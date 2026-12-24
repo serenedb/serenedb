@@ -23,7 +23,6 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
-#include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/memory_file_system.hpp"
@@ -64,34 +63,41 @@ DatabaseInstance::DatabaseInstance() : db_validity(*this, ValidChecker::Scope::D
 }
 
 DatabaseInstance::~DatabaseInstance() {
-	// destroy all attached databases
-	if (db_manager) {
-		db_manager->ResetDatabases();
-	}
+	Stop();
 	// destroy child elements
 	connection_manager.reset();
-	object_cache.reset();
+	object_cache.Close();
 	shared_object_cache.reset();
-	if (external_file_cache) {
-		external_file_cache->StopFetching();
-	}
 	scheduler.reset();
 	db_manager.reset();
 
-	// stop the log manager, after this point Logger calls are unsafe.
-	log_manager.reset();
-
+	result_set_manager.reset();
 	if (memory_file_system) {
 		memory_file_system->Clear();
 	}
 	external_file_cache.reset();
-	result_set_manager.reset();
+
+	// stop the log manager, after this point Logger calls are unsafe.
+	log_manager.reset();
 
 	buffer_manager.reset();
 
-	// flush allocations and disable the background thread
-	config.block_allocator->FlushAll();
-	Allocator::SetBackgroundThreads(false);
+	if (registered_with_buffer_pool) {
+		BufferPool::Get().CloseDatabase();
+	}
+}
+
+void DatabaseInstance::Stop() {
+	// destroy all attached databases
+	if (db_manager) {
+		db_manager->ResetDatabases();
+	}
+	if (external_file_cache) {
+		external_file_cache->StopFetching();
+	}
+	if (scheduler) {
+		scheduler->Join();
+	}
 }
 
 DatabaseInstance &DatabaseInstance::GetDatabase(ClientContext &context) {
@@ -191,6 +197,8 @@ std::shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(Clien
 void DatabaseInstance::InitializeEmpty(DBConfig *user_config) {
 	InitializeInstance(nullptr, user_config);
 	StartScheduler();
+	BufferPool::Get().OpenDatabase(config);
+	registered_with_buffer_pool = true;
 }
 
 void DatabaseInstance::StartScheduler() {
@@ -230,10 +238,7 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	result_set_manager = std::make_unique<ResultSetManager>(*this);
 
 	scheduler = std::make_unique<TaskScheduler>(*this);
-	object_cache =
-	    std::make_unique<ObjectCache>(ObjectCache::DefaultMaxMemory(config.options.maximum_memory), *config.buffer_pool);
-	config.buffer_pool->SetObjectCache(object_cache.get());
-	shared_object_cache = std::make_unique<SharedObjectCache>(config.buffer_pool);
+	shared_object_cache = std::make_unique<SharedObjectCache>();
 	connection_manager = std::make_unique<ConnectionManager>();
 
 	// initialize the secret manager
@@ -275,7 +280,7 @@ BufferManager &DatabaseInstance::GetBufferManager() {
 }
 
 BufferPool &DatabaseInstance::GetBufferPool() const {
-	return *config.buffer_pool;
+	return BufferPool::Get();
 }
 
 DatabaseManager &DatabaseManager::Get(DatabaseInstance &db) {
@@ -292,14 +297,6 @@ TaskScheduler &DatabaseInstance::GetScheduler() {
 
 SharedObjectCache &DatabaseInstance::GetSharedObjectCache() {
 	return *shared_object_cache;
-}
-
-ObjectCache &DatabaseInstance::GetObjectCache() {
-	return *object_cache;
-}
-
-ObjectCache &ObjectCache::GetObjectCache(ClientContext &context) {
-	return context.db->GetObjectCache();
 }
 
 FileSystem &DatabaseInstance::GetFileSystem() {
@@ -619,14 +616,6 @@ ConnectionManager &DatabaseInstance::GetConnectionManager() {
 	return *connection_manager;
 }
 
-Allocator &Allocator::Get(ClientContext &context) {
-	return Allocator::Get(*context.db);
-}
-
-Allocator &Allocator::Get(DatabaseInstance &db) {
-	return *db.config.allocator;
-}
-
 void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path) {
 	config.options = new_config.options;
 	config.user_settings = new_config.user_settings;
@@ -666,23 +655,9 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	if (new_config.secret_manager) {
 		config.secret_manager = std::move(new_config.secret_manager);
 	}
-	if (config.options.maximum_memory == DConstants::INVALID_INDEX) {
-		config.SetDefaultMaxMemory();
-	}
 	if (new_config.options.maximum_threads == DConstants::INVALID_INDEX) {
 		config.options.maximum_threads =
 		    std::min<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
-	}
-	config.allocator = std::move(new_config.allocator);
-	if (!config.allocator) {
-		config.allocator = std::make_unique<Allocator>();
-	}
-	config.block_allocator = std::move(new_config.block_allocator);
-	if (!config.block_allocator) {
-		auto default_block_size = Settings::Get<DefaultBlockSizeSetting>(config);
-		config.block_allocator = std::make_unique<BlockAllocator>(
-		    *config.allocator, default_block_size, DBConfig::GetSystemAvailableMemory(*config.file_system) * 8 / 10,
-		    config.options.block_allocator_size);
 	}
 	config.hidden_settings = std::move(new_config.hidden_settings);
 	config.credential_settings = std::move(new_config.credential_settings);
@@ -690,16 +665,6 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	config.error_manager = std::move(new_config.error_manager);
 	if (!config.error_manager) {
 		config.error_manager = std::make_unique<ErrorManager>();
-	}
-	if (!config.default_allocator) {
-		config.default_allocator = Allocator::DefaultAllocatorReference();
-	}
-	if (new_config.buffer_pool) {
-		config.buffer_pool = std::move(new_config.buffer_pool);
-	} else {
-		config.buffer_pool = std::make_shared<BufferPool>(*config.block_allocator, config.options.maximum_memory,
-		                                                 config.options.allocator_bulk_deallocation_flush_threshold,
-		                                                 config.options.external_file_cache_min_memory);
 	}
 	config.create_internal_catalog = new_config.create_internal_catalog;
 	config.create_client_context = new_config.create_client_context;

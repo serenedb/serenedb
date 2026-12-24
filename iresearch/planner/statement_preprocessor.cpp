@@ -369,10 +369,8 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 			}
 			if (!entry.get().comment.IsNull()) {
 				auto comment = std::make_unique<AlterStatement>();
-				comment->info = std::make_unique<SetCommentInfo>(CatalogType::INDEX_ENTRY, Identifier(), Identifier(),
-				                                                 entry.get().name, entry.get().comment,
-				                                                 OnEntryNotFound::THROW_EXCEPTION);
-				comment->info->SetQualifiedName(info->GetQualifiedName());
+				comment->info = std::make_unique<SetCommentInfo>(CatalogType::INDEX_ENTRY, info->GetQualifiedName(),
+				                                                 entry.get().comment, OnEntryNotFound::THROW_EXCEPTION);
 				comment->query = comment->ToString();
 				expanded.push_back(std::move(comment));
 			}

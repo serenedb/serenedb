@@ -424,6 +424,8 @@ class TermIterator : public irs::SeekTermIterator {
 
   const irs::PostingMeta& cookie() const final { return _meta; }
 
+  irs::PostingPositions positions() const final { return {}; }
+
  private:
   void Position() {
     _value.value = _prev->value;
@@ -578,11 +580,12 @@ void AssertTerm(const Field& expected_field, irs::TermIterator& expected_term,
 
   ASSERT_EQ(expected_term.cookie().docs_count, actual_term.cookie().docs_count);
 
-  AssertDocs(
-    requested_features,
-    expected_field.postings(expected_term.value(), requested_features), [&] {
-      return PostingsOf(actual_field, actual_term.cookie(), requested_features);
-    });
+  AssertDocs(requested_features,
+             expected_field.postings(expected_term.value(), requested_features),
+             [&] {
+               return PostingsOf(actual_field, actual_term.cookie(),
+                                 requested_features, actual_term.positions());
+             });
 }
 
 irs::TermIterator::ptr ExpectedTerms(const Field& expected_field,
@@ -813,17 +816,16 @@ void AssertIndex(std::span<const irs::SegmentView> actual_index,
         irs::IsSubsetOf(irs::IndexFeatures::Norm, actual_meta.index_features),
         irs::field_limits::valid(actual_meta.norm));
 
-      auto* actual_freq = irs::get<irs::FreqAttr>(*actual_terms);
       if (expected_field->second.dict.member != irs::DictMember::Strings) {
-        ASSERT_EQ(nullptr, actual_freq);
+        ASSERT_EQ(0, actual_terms->total_term_freq());
       } else if (irs::IndexFeatures::None !=
                  (expected_field->second.index_features &
                   irs::IndexFeatures::Freq)) {
-        ASSERT_NE(nullptr, actual_freq);
-        ASSERT_EQ(expected_field->second.total_freq(), actual_freq->value);
+        ASSERT_EQ(expected_field->second.total_freq(),
+                  actual_terms->total_term_freq());
       } else {
-        ASSERT_NE(nullptr, actual_freq);
-        ASSERT_EQ(expected_field->second.total_doc_freq(), actual_freq->value);
+        ASSERT_EQ(expected_field->second.total_doc_freq(),
+                  actual_terms->total_term_freq());
       }
 
       const auto field_features =

@@ -8,8 +8,6 @@
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
 #include "iresearch/parser/sql_statement.hpp"
-#include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/parsed_data/create_info.hpp"
 
 namespace duckdb {
 
@@ -34,48 +32,18 @@ bool ParseIterator::Peek() {
 	if (exhausted) {
 		return false;
 	}
-	if (!parser) {
+	if (parser) {
+		parser->SetOptions(client_context.GetParserOptions());
+	} else {
 		parser = std::make_unique<Parser>(client_context.GetParserOptions());
 	}
 	EnsureTokenized();
-	// Walk the token cursor through the cached `tokens`, calling Parser::ParseTopLevelStatement
-	// repeatedly. A nullptr return with cursor advanced means a separator-only TopLevelStatement
-	// (e.g. between statements or trailing ';'s); we loop past it. A nullptr return with cursor
-	// at end means the input is exhausted.
-	while (true) {
-		if (token_iterator->AtEnd()) {
-			exhausted = true;
-			return false;
-		}
-		auto stmt = parser->ParseTopLevelStatement(*token_iterator);
-		if (stmt) {
-			// ParseTopLevelStatement doesn't populate stmt->query (it operates on tokens, not the
-			// source string). Mirror Parser::ParseQuery's per-statement post-processing: extend from
-			// the statement's start to the next statement's start (or end of input) so the trailing
-			// `;` and inter-statement whitespace end up inside stmt->query — downstream consumers
-			// (logging, error reporting, EXPLAIN) rely on that shape.
-			idx_t stmt_loc = stmt->stmt_location.offset;
-			idx_t end_loc = sql.size();
-			if (auto current = token_iterator->Current()) {
-				if (current->type != TokenType::END_OF_INPUT) {
-					end_loc = current->offset;
-				}
-			}
-			stmt->query = sql.substr(stmt_loc, end_loc - stmt_loc);
-			stmt->stmt_location = QueryLocation(0, stmt->query.size());
-			if (stmt->type == StatementType::CREATE_STATEMENT) {
-				auto &create = stmt->Cast<CreateStatement>();
-				create.info->sql = stmt->query;
-			}
-			current_statement = std::move(stmt);
-			return true;
-		}
-		if (token_iterator->AtEnd()) {
-			exhausted = true;
-			return false;
-		}
-		// separator-only TLS in the middle of the input — loop and try the next.
+	current_statement = parser->ParseNextStatement(*token_iterator, sql, next_statement_offset);
+	exhausted = token_iterator->AtEnd();
+	if (exhausted) {
+		parser.reset();
 	}
+	return static_cast<bool>(current_statement);
 }
 
 void ParseIterator::EnsureTokenized() {

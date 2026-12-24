@@ -1737,7 +1737,7 @@ bool ScanRecordFields(std::string_view body, Emit&& emit) {
   if (body.empty()) {
     return true;
   }
-  const auto plain = duckdb::MatchAny('"', ',');
+  const auto plain = duckdb::MatchAny('"', ',', '\\');
   const auto quoted = duckdb::MatchAny('"', '\\');
   size_t i = 0;
   const size_t n = body.size();
@@ -1747,6 +1747,10 @@ bool ScanRecordFields(std::string_view body, Emit&& emit) {
       i = duckdb::FindSpecial(body, i, plain);
       if (i >= n || body[i] == ',') {
         break;
+      }
+      if (body[i] == '\\') {
+        i += i + 1 < n ? 2 : 1;
+        continue;
       }
       ++i;
       while (true) {
@@ -1988,11 +1992,13 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
     return false;
   }
   const auto count = absl::big_endian::Load<int32_t>(data.data() + 12);
-  if (count < 0) {
+  size_t offset = 12 + 8;
+  constexpr size_t kMinEntrySize = 4 + 4 + 2 * 8;
+  if (count < 0 ||
+      static_cast<size_t>(count) > (data.size() - offset) / kMinEntrySize) {
     return false;
   }
   duckdb::ListVector::Reserve(vec, cur + static_cast<duckdb::idx_t>(count));
-  size_t offset = 12 + 8;
   return FinishMap(
     vec, row, cur, static_cast<duckdb::idx_t>(count),
     [&](duckdb::idx_t, duckdb::idx_t index, duckdb::Vector& key_child,

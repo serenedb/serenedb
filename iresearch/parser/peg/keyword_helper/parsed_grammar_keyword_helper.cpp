@@ -56,6 +56,7 @@ static DefaultKeywordMaps BuildKeywordMaps(const ParsedGrammar &grammar) {
 	    {"ColumnNameKeyword", keyword_maps.colname_keyword_map},
 	    {"TypeFuncKeyword", keyword_maps.typefunc_keyword_map},
 	    {"TypeNameKeyword", keyword_maps.typename_keyword_map},
+	    {"BareLabelKeyword", keyword_maps.bare_label_keyword_map},
 	};
 	for (auto &entry : mapping) {
 		case_insensitive_set_t active_rules;

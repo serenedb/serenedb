@@ -1,18 +1,20 @@
 #include "iresearch/parquet/parquet_crypto.hpp"
 
+#include <openssl/evp.h>
+#include <openssl/rand.h>
+
 #include <string.h>
+#include <array>
 #include <memory>
+#include <span>
 #include <utility>
 
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
-#include "iresearch/common/encryption_functions.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/encryption_state.hpp"
-#include "iresearch/common/encryption_types.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
@@ -21,47 +23,44 @@
 #include "iresearch/common/types.hpp"
 #include <vector>
 #include "iresearch/function/function.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/parquet/thrift_tools.hpp"
-
-namespace duckdb {
-class ClientContext;
-} // namespace duckdb
+#include "iresearch/storage/object_cache.hpp"
 
 using duckdb_parquet::ColumnChunk;
 
 namespace duckdb {
 
-ParquetKeys &ParquetKeys::Get(ClientContext &context) {
-	auto &cache = ObjectCache::GetObjectCache(context);
-	return *cache.GetOrCreate<ParquetKeys>(ParquetKeys::ObjectType());
+std::shared_ptr<ParquetKeys> ParquetKeys::Get(ClientContext &context) {
+	return GlobalObjectCache::Get().GetOrCreate<ParquetKeys>(GlobalObjectCache::Handle {*context.db});
 }
 
 void ParquetKeys::AddKey(const std::string &key_name, const std::string &key) {
+	const absl::MutexLock guard(mutex);
 	keys[key_name] = key;
 }
 
-bool ParquetKeys::HasKey(const std::string &key_name) const {
-	return keys.find(key_name) != keys.end();
-}
-
-const std::string &ParquetKeys::GetKey(const std::string &key_name) const {
-	D_ASSERT(HasKey(key_name));
-	return keys.at(key_name);
-}
-
-std::string ParquetKeys::ObjectType() {
-	return "parquet_keys";
-}
-
-std::string ParquetKeys::GetObjectType() {
-	return ObjectType();
+std::string ParquetKeys::GetKey(const std::string &key_name) const {
+	const absl::ReaderMutexLock guard(mutex);
+	const auto it = keys.find(key_name);
+	if (it == keys.end()) {
+		throw BinderException(
+		    "No key with name \"%s\" exists. Add it with PRAGMA add_parquet_key('<key_name>','<key>');", key_name);
+	}
+	return it->second;
 }
 
 ParquetAdditionalAuthenticatedData::ParquetAdditionalAuthenticatedData(Allocator &allocator)
-    : AdditionalAuthenticatedData(allocator) {
+    : additional_authenticated_data(allocator, INITIAL_CAPACITY) {
 }
 
-ParquetAdditionalAuthenticatedData::~ParquetAdditionalAuthenticatedData() = default;
+const_data_ptr_t ParquetAdditionalAuthenticatedData::data() const {
+	return additional_authenticated_data.GetData();
+}
+
+idx_t ParquetAdditionalAuthenticatedData::size() const {
+	return additional_authenticated_data.GetPosition();
+}
 
 idx_t ParquetAdditionalAuthenticatedData::GetPrefixSize() const {
 	if (!additional_authenticated_data_prefix_size.IsValid()) {
@@ -70,8 +69,8 @@ idx_t ParquetAdditionalAuthenticatedData::GetPrefixSize() const {
 	return additional_authenticated_data_prefix_size.GetIndex();
 }
 
-void ParquetAdditionalAuthenticatedData::Rewind() const {
-	additional_authenticated_data->SetPosition(GetPrefixSize());
+void ParquetAdditionalAuthenticatedData::Rewind() {
+	additional_authenticated_data.SetPosition(GetPrefixSize());
 }
 
 void ParquetAdditionalAuthenticatedData::WriteParquetAAD(const CryptoMetaData &crypto_meta_data) {
@@ -94,8 +93,8 @@ void ParquetAdditionalAuthenticatedData::WritePrefix(const std::string &prefix) 
 	if (prefix.empty()) {
 		throw InvalidInputException("Prefix for Additional Authenticated Data is empty");
 	}
-	WriteStringData(prefix);
-	additional_authenticated_data_prefix_size = additional_authenticated_data->GetPosition();
+	additional_authenticated_data.WriteData(const_data_ptr_cast(prefix.data()), prefix.size());
+	additional_authenticated_data_prefix_size = additional_authenticated_data.GetPosition();
 }
 
 void ParquetAdditionalAuthenticatedData::WriteSuffix(const CryptoMetaData &crypto_meta_data) {
@@ -140,19 +139,12 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext &context, const V
 	}
 	const auto &child_types = StructType::GetChildTypes(arg.type());
 	auto &children = StructValue::GetChildren(arg);
-	const auto &keys = ParquetKeys::Get(context);
+	const auto keys = ParquetKeys::Get(context);
 	for (idx_t i = 0; i < StructType::GetChildCount(arg.type()); i++) {
 		auto &struct_key = child_types[i].first;
 		if (struct_key == "footer_key") {
 			const auto footer_key_name = StringValue::Get(children[i].DefaultCastAs(LogicalType::VARCHAR));
-			if (!keys.HasKey(footer_key_name)) {
-				throw BinderException(
-				    "No key with name \"%s\" exists. Add it with PRAGMA add_parquet_key('<key_name>','<key>');",
-				    footer_key_name);
-			}
-			// footer key name provided - read the key from the config
-			const auto &keys = ParquetKeys::Get(context);
-			footer_key = keys.GetKey(footer_key_name);
+			footer_key = keys->GetKey(footer_key_name);
 		} else if (struct_key == "footer_key_value") {
 			footer_key = StringValue::Get(children[i].DefaultCastAs(LogicalType::BLOB));
 		} else if (struct_key == "column_keys") {
@@ -171,146 +163,149 @@ const std::string &ParquetEncryptionConfig::GetFooterKey() const {
 	return footer_key;
 }
 
-//! Decrypts one module read from a transport: its length, its nonce, its ciphertext and its tag
-class DecryptionTransport {
+namespace {
+
+const EVP_CIPHER *AesGcmCipher(const std::string &key) {
+	switch (key.size()) {
+	case 16:
+		return EVP_aes_128_gcm();
+	case 24:
+		return EVP_aes_192_gcm();
+	case 32:
+		return EVP_aes_256_gcm();
+	default:
+		throw InvalidInputException("Invalid AES key length for GCM");
+	}
+}
+
+class AesGcm {
 public:
-	DecryptionTransport(ThriftFileTransport &trans_p, const std::string &key, const EncryptionUtil &encryption_util_p,
-	                    const CryptoMetaData &crypto_meta_data)
-	    : trans(trans_p), read_buffer_size(0), read_buffer_offset(0) {
-		auto metadata = std::make_unique<EncryptionStateMetadata>(EncryptionTypes::GCM, key.size(),
-		                                                   EncryptionTypes::EncryptionVersion::NONE);
-		aes = encryption_util_p.CreateEncryptionState(std::move(metadata));
-		Initialize(key, crypto_meta_data);
+	enum class Direction : uint8_t { Decrypt, Encrypt };
+
+	AesGcm(Direction direction, const std::string &key, const_data_ptr_t nonce, std::span<const data_t> aad)
+	    : context(EVP_CIPHER_CTX_new()), encrypt(direction == Direction::Encrypt) {
+		const auto cipher = AesGcmCipher(key);
+		if (!context ||
+		    EVP_CipherInit_ex2(context.get(), cipher, const_data_ptr_cast(key.data()), nonce, encrypt, nullptr) != 1) {
+			throw InternalException("Failed to initialize AES-GCM");
+		}
+		int size = 0;
+		if (!aad.empty() &&
+		    EVP_CipherUpdate(context.get(), nullptr, &size, aad.data(), NumericCast<int>(aad.size())) != 1) {
+			throw InternalException("Failed to authenticate the additional data of AES-GCM");
+		}
 	}
 
-	void Read(uint8_t *buf, uint32_t len) {
-		if (len > transport_remaining - ParquetCrypto::TAG_BYTES + read_buffer_size - read_buffer_offset) {
-			throw InvalidInputException("Too many bytes requested from crypto buffer");
+	void Process(const_data_ptr_t in, idx_t size, data_ptr_t out) {
+		int written = 0;
+		if (EVP_CipherUpdate(context.get(), out, &written, in, NumericCast<int>(size)) != 1 ||
+		    NumericCast<idx_t>(written) != size) {
+			throw InternalException("AES-GCM failed");
 		}
+	}
 
-		while (len != 0) {
-			if (read_buffer_offset == read_buffer_size) {
-				ReadBlock(buf);
+	void Finalize(data_ptr_t tag) {
+		const auto tag_size = NumericCast<int>(ParquetCrypto::TAG_BYTES);
+		if (!encrypt && EVP_CIPHER_CTX_ctrl(context.get(), EVP_CTRL_GCM_SET_TAG, tag_size, tag) != 1) {
+			throw InternalException("Failed to set the AES-GCM tag");
+		}
+		int written = 0;
+		if (EVP_CipherFinal_ex(context.get(), nullptr, &written) != 1) {
+			if (!encrypt) {
+				throw InvalidInputException("Computed AES tag differs from read AES tag, are you using the right key?");
 			}
-			const auto next = MinValue(read_buffer_size - read_buffer_offset, len);
-			read_buffer_offset += next;
-			buf += next;
-			len -= next;
+			throw InternalException("Failed to finalize AES-GCM");
 		}
-	}
-
-	uint32_t Finalize() {
-		if (read_buffer_offset != read_buffer_size) {
-			throw InternalException("DecryptionTransport::Finalize was called with bytes remaining in read buffer: \n"
-			                        "read buffer offset: %d, read buffer size: %d",
-			                        read_buffer_offset, read_buffer_size);
+		if (encrypt && EVP_CIPHER_CTX_ctrl(context.get(), EVP_CTRL_GCM_GET_TAG, tag_size, tag) != 1) {
+			throw InternalException("Failed to get the AES-GCM tag");
 		}
-
-		data_t computed_tag[ParquetCrypto::TAG_BYTES];
-		transport_remaining -= trans.read(computed_tag, ParquetCrypto::TAG_BYTES);
-		aes->Finalize(read_buffer, 0, computed_tag, ParquetCrypto::TAG_BYTES);
-
-		if (transport_remaining != 0) {
-			throw InvalidInputException("Encoded ciphertext length differs from actual ciphertext length");
-		}
-
-		return ParquetCrypto::LENGTH_BYTES + total_bytes;
-	}
-
-	AllocatedData ReadAll() {
-		D_ASSERT(transport_remaining == total_bytes - ParquetCrypto::NONCE_BYTES);
-		auto result = Allocator::DefaultAllocator().Allocate(transport_remaining - ParquetCrypto::TAG_BYTES);
-		Read(result.get(), transport_remaining - ParquetCrypto::TAG_BYTES);
-		Finalize();
-		return result;
 	}
 
 private:
-	void Initialize(const std::string &key, const CryptoMetaData &crypto_meta_data) {
-		data_t length_buf[ParquetCrypto::LENGTH_BYTES];
-		trans.read(length_buf, ParquetCrypto::LENGTH_BYTES);
-		total_bytes = Load<uint32_t>(length_buf);
-		transport_remaining = total_bytes;
-		transport_remaining -= trans.read(nonce.data(), nonce.total_size());
-		if (!crypto_meta_data.IsEmpty()) {
-			aes->InitializeDecryption(nonce, reinterpret_cast<const_data_ptr_t>(key.data()),
-			                          crypto_meta_data.additional_authenticated_data->data(),
-			                          crypto_meta_data.additional_authenticated_data->size());
-			crypto_meta_data.additional_authenticated_data->Rewind();
-		} else {
-			aes->InitializeDecryption(nonce, reinterpret_cast<const_data_ptr_t>(key.data()));
+	struct ContextDeleter {
+		void operator()(EVP_CIPHER_CTX *context) const noexcept {
+			EVP_CIPHER_CTX_free(context);
 		}
-	}
+	};
 
-	void ReadBlock(uint8_t *buf) {
-		read_buffer_size = MinValue(ParquetCrypto::CRYPTO_BLOCK_SIZE, transport_remaining - ParquetCrypto::TAG_BYTES);
-		transport_remaining -= trans.read(read_buffer + ParquetCrypto::BLOCK_SIZE, read_buffer_size);
-#ifdef DEBUG
-		auto size = aes->Process(read_buffer + ParquetCrypto::BLOCK_SIZE, read_buffer_size, buf,
-		                         ParquetCrypto::CRYPTO_BLOCK_SIZE + ParquetCrypto::BLOCK_SIZE);
-		D_ASSERT(size == read_buffer_size);
-#else
-		aes->Process(read_buffer + ParquetCrypto::BLOCK_SIZE, read_buffer_size, buf,
-		             ParquetCrypto::CRYPTO_BLOCK_SIZE + ParquetCrypto::BLOCK_SIZE);
-#endif
-		read_buffer_offset = 0;
-	}
-
-private:
-	ThriftFileTransport &trans;
-
-	std::shared_ptr<EncryptionState> aes;
-
-	data_t read_buffer[ParquetCrypto::CRYPTO_BLOCK_SIZE + ParquetCrypto::BLOCK_SIZE];
-	uint32_t read_buffer_size;
-	uint32_t read_buffer_offset;
-
-	uint32_t total_bytes;
-	uint32_t transport_remaining;
-	EncryptionNonce nonce;
+	std::unique_ptr<EVP_CIPHER_CTX, ContextDeleter> context;
+	bool encrypt;
 };
 
+uint32_t ReadModuleLength(ThriftFileTransport &transport) {
+	data_t length[ParquetCrypto::LENGTH_BYTES];
+	transport.read(length, ParquetCrypto::LENGTH_BYTES);
+	return Load<uint32_t>(length);
+}
+
+void DecryptModule(ThriftFileTransport &transport, data_ptr_t buffer, uint32_t buffer_size, const std::string &key,
+                   const CryptoMetaData &crypto_meta_data) {
+	std::array<data_t, ParquetCrypto::NONCE_BYTES> nonce {};
+	transport.read(nonce.data(), ParquetCrypto::NONCE_BYTES);
+	std::span<const data_t> aad;
+	if (!crypto_meta_data.IsEmpty()) {
+		const auto &additional_authenticated_data = *crypto_meta_data.additional_authenticated_data;
+		aad = {additional_authenticated_data.data(), additional_authenticated_data.size()};
+	}
+	AesGcm aes(AesGcm::Direction::Decrypt, key, nonce.data(), aad);
+	if (!crypto_meta_data.IsEmpty()) {
+		crypto_meta_data.additional_authenticated_data->Rewind();
+	}
+	transport.read(buffer, buffer_size);
+	aes.Process(buffer, buffer_size, buffer);
+	data_t tag[ParquetCrypto::TAG_BYTES];
+	transport.read(tag, ParquetCrypto::TAG_BYTES);
+	aes.Finalize(tag);
+}
+
+} // namespace
+
 AllocatedData ParquetCrypto::ReadPlain(ThriftFileTransport &transport, const std::string &key,
-                                       const EncryptionUtil &encryption_util_p,
                                        const CryptoMetaData &crypto_meta_data) {
-	DecryptionTransport decryption(transport, key, encryption_util_p, crypto_meta_data);
-	return decryption.ReadAll();
+	const auto length = ReadModuleLength(transport);
+	if (length < NONCE_BYTES + TAG_BYTES) {
+		throw InvalidInputException("Encoded ciphertext length differs from actual ciphertext length");
+	}
+	const auto plain_size = length - NONCE_BYTES - TAG_BYTES;
+	auto result = Allocator::DefaultAllocator().Allocate(plain_size);
+	DecryptModule(transport, result.get(), NumericCast<uint32_t>(plain_size), key, crypto_meta_data);
+	return result;
 }
 
 uint32_t ParquetCrypto::ReadData(ThriftFileTransport &transport, const data_ptr_t buffer, const uint32_t buffer_size,
-                                 const std::string &key, const EncryptionUtil &encryption_util_p,
-                                 const CryptoMetaData &crypto_meta_data) {
-	DecryptionTransport decryption(transport, key, encryption_util_p, crypto_meta_data);
-	decryption.Read(buffer, buffer_size);
-	return decryption.Finalize();
+                                 const std::string &key, const CryptoMetaData &crypto_meta_data) {
+	const auto length = ReadModuleLength(transport);
+	if (length != NONCE_BYTES + buffer_size + TAG_BYTES) {
+		throw InvalidInputException("Encoded ciphertext length differs from actual ciphertext length");
+	}
+	DecryptModule(transport, buffer, buffer_size, key, crypto_meta_data);
+	return LENGTH_BYTES + length;
 }
 
 uint32_t ParquetCrypto::WriteData(WriteStream &out, const const_data_ptr_t buffer, const uint32_t buffer_size,
-                                  const std::string &key, const EncryptionUtil &encryption_util_p) {
-	auto metadata =
-	    std::make_unique<EncryptionStateMetadata>(EncryptionTypes::GCM, key.size(), EncryptionTypes::EncryptionVersion::NONE);
-	auto aes = encryption_util_p.CreateEncryptionState(std::move(metadata));
-	EncryptionNonce nonce;
-	aes->GenerateRandomData(nonce.data(), nonce.size());
-	aes->InitializeEncryption(nonce, reinterpret_cast<const_data_ptr_t>(key.data()));
+                                  const std::string &key) {
+	std::array<data_t, NONCE_BYTES> nonce {};
+	if (RAND_bytes(nonce.data(), NumericCast<int>(nonce.size())) != 1) {
+		throw InternalException("Failed to generate random data from RAND_bytes");
+	}
+	AesGcm aes(AesGcm::Direction::Encrypt, key, nonce.data(), {});
 
-	const uint32_t total_length = ParquetCrypto::NONCE_BYTES + buffer_size + ParquetCrypto::TAG_BYTES;
-	out.WriteData(const_data_ptr_cast(&total_length), ParquetCrypto::LENGTH_BYTES);
-	out.WriteData(nonce.data(), ParquetCrypto::NONCE_BYTES);
+	const uint32_t total_length = NONCE_BYTES + buffer_size + TAG_BYTES;
+	out.WriteData(const_data_ptr_cast(&total_length), LENGTH_BYTES);
+	out.WriteData(nonce.data(), NONCE_BYTES);
 
-	data_t aes_buffer[ParquetCrypto::CRYPTO_BLOCK_SIZE];
-	for (idx_t pos = 0; pos < buffer_size; pos += ParquetCrypto::CRYPTO_BLOCK_SIZE) {
-		const auto next = MinValue<idx_t>(buffer_size - pos, ParquetCrypto::CRYPTO_BLOCK_SIZE);
-		const auto write_size = aes->Process(buffer + pos, next, aes_buffer, ParquetCrypto::CRYPTO_BLOCK_SIZE);
-		out.WriteData(aes_buffer, write_size);
+	data_t aes_buffer[CRYPTO_BLOCK_SIZE];
+	for (idx_t pos = 0; pos < buffer_size; pos += CRYPTO_BLOCK_SIZE) {
+		const auto next = std::min<idx_t>(buffer_size - pos, CRYPTO_BLOCK_SIZE);
+		aes.Process(buffer + pos, next, aes_buffer);
+		out.WriteData(aes_buffer, next);
 	}
 
-	data_t tag[ParquetCrypto::TAG_BYTES];
-	const auto write_size = aes->Finalize(aes_buffer, 0, tag, ParquetCrypto::TAG_BYTES);
-	out.WriteData(aes_buffer, write_size);
-	out.WriteData(tag, ParquetCrypto::TAG_BYTES);
+	data_t tag[TAG_BYTES];
+	aes.Finalize(tag);
+	out.WriteData(tag, TAG_BYTES);
 
-	return ParquetCrypto::LENGTH_BYTES + total_length;
+	return LENGTH_BYTES + total_length;
 }
 
 std::string_view ParquetCrypto::UniqueFileIdentifier(const duckdb_parquet::EncryptionAlgorithm &encryption_algorithm) {
@@ -412,9 +407,9 @@ void ParquetCrypto::AddKey(ClientContext &context, const FunctionParameters &par
 	const auto &key_name = StringValue::Get(parameters.values[0]);
 	const auto &key = StringValue::Get(parameters.values[1]);
 
-	auto &keys = ParquetKeys::Get(context);
+	auto keys = ParquetKeys::Get(context);
 	if (ValidKey(key)) {
-		keys.AddKey(key_name, key);
+		keys->AddKey(key_name, key);
 	} else {
 		std::string decoded_key;
 		try {
@@ -426,7 +421,7 @@ void ParquetCrypto::AddKey(ClientContext &context, const FunctionParameters &par
 			throw InvalidInputException(
 			    "Invalid AES key. Must have a length of 128, 192, or 256 bits (16, 24, or 32 bytes)");
 		}
-		keys.AddKey(key_name, decoded_key);
+		keys->AddKey(key_name, decoded_key);
 	}
 }
 

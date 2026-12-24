@@ -29,7 +29,6 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
-#include <openssl/md5.h>
 
 #include <array>
 #include <iresearch/cloud/gcp/credentials.hpp>
@@ -40,6 +39,7 @@
 #include <iresearch/httpfs/settings.hpp>
 #include <iresearch/main/secret/secret_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 
 namespace irs::httpfs::s3 {
 namespace {
@@ -211,6 +211,9 @@ class Reader final : public duckdb::KeyValueSecretReader {
   }
 
   bool Environment() const noexcept { return _environment; }
+  std::shared_ptr<const duckdb::SecretEntry> TakeSecret() {
+    return std::move(secret_entry);
+  }
   bool Anonymous() const noexcept { return Provider() == "none"; }
   std::string_view Provider() const noexcept {
     return secret ? std::string_view{secret->GetProvider().GetIdentifierName()}
@@ -749,12 +752,13 @@ SseKey SseKey::Create(std::string_view key) {
     throw duckdb::InvalidInputException(
       "SSE_C_KEY must be a valid base64-encoded 256-bit key");
   }
-  unsigned char digest[MD5_DIGEST_LENGTH];
-  MD5(reinterpret_cast<const unsigned char*>(decoded.data()), decoded.size(),
-      digest);
-  return {std::string{key},
-          absl::Base64Escape(
-            {reinterpret_cast<const char*>(digest), sizeof(digest)})};
+  return {std::string{key}, Md5Base64(decoded)};
+}
+
+std::string Md5Base64(std::string_view data) {
+  irs::Md5 hash;
+  hash.Update(data);
+  return absl::Base64Escape(irs::AsChars(hash.Finish()));
 }
 
 UploadPolicy Config::Policy() const {
@@ -775,7 +779,8 @@ UploadPolicy Config::Policy() const {
 }
 
 Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
-               std::string_view path, bool proactive) {
+               std::string_view path, bool proactive,
+               std::shared_ptr<const duckdb::SecretEntry>* matched) {
   Raw raw;
   raw.route = RoutedUrl(path);
   if (!opener) {
@@ -851,6 +856,9 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   }
   if (raw.chain) {
     raw.proxy = RequestOptions(opener, info).proxy;
+  }
+  if (matched) {
+    *matched = reader->TakeSecret();
   }
   return Finish(std::move(raw), path);
 }

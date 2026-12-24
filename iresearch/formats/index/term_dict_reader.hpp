@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <fsst.h>
-
 #include <cstdint>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <limits>
@@ -36,6 +34,7 @@
 #include "iresearch/formats/index/term_dict_store.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/field_meta.hpp"
+#include "iresearch/utils/fsst.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -78,20 +77,23 @@ class TermReaderImpl final : public TermReader {
   const FieldMeta& meta() const noexcept final { return _meta; }
   size_t size() const noexcept final { return _terms; }
   uint64_t docs_count() const noexcept final { return _docs; }
+  uint64_t total_term_freq() const noexcept final { return _total_term_freq; }
   bytes_view min() const noexcept final { return _index.MinTerm(); }
   bytes_view max() const noexcept final { return _index.MaxTerm(); }
   void SampleTerms(
     uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
+  void SampleKeys(uint64_t step, uint64_t offset,
+                  absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)>
+                    visit) const final;
   bool HasScoreBounds() const noexcept final { return _has_score_bounds; }
-  Attribute* GetMutable(TypeInfo::type_id type) noexcept final;
 
   const BlockStore& Store() const noexcept;
   const DictIndex& Index() const noexcept { return _index; }
   uint32_t Blocks() const noexcept { return _index.Blocks(); }
   bool OneBlock() const noexcept { return _index.OneBlock(); }
   bytes_view KeyPrefix() const noexcept { return _index.KeyPrefix(); }
-  const duckdb_fsst_decoder_t* Fsst() const noexcept { return _fsst.get(); }
+  const fsst::Decoder* Fsst() const noexcept { return _fsst.get(); }
   uint32_t FirstEntry() const noexcept { return _first_entry; }
   uint32_t FirstRecord() const noexcept { return _first_record; }
   uint32_t LastEntry() const noexcept { return _last_entry; }
@@ -115,10 +117,10 @@ class TermReaderImpl final : public TermReader {
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;
   uint32_t _last_entry = 0;
+  uint64_t _total_term_freq;
   bool _has_score_bounds;
-  FreqAttr _freq;
   std::span<const TermReaderImpl> _range_levels;
-  std::unique_ptr<duckdb_fsst_decoder_t> _fsst;
+  std::unique_ptr<fsst::Decoder> _fsst;
 };
 
 }  // namespace irs::term_dict

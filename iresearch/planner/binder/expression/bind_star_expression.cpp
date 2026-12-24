@@ -20,12 +20,11 @@
 namespace duckdb {
 
 std::string GetColumnsStringValue(ParsedExpression &expr) {
-	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-		auto &colref = expr.Cast<ColumnRefExpression>();
-		return colref.GetColumnName().GetIdentifierName();
-	} else {
-		return expr.ToString();
+	auto column_ref = Binder::GetResolvedColumnExpression(expr);
+	if (column_ref) {
+		return column_ref->Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName();
 	}
+	return expr.ToString();
 }
 
 static const std::vector<FunctionArgument> &GetFunctionArguments(const ParsedExpression &expr) {
@@ -224,14 +223,24 @@ void TryTransformStarLike(std::unique_ptr<ParsedExpression> &root) {
 		throw BinderException(*root, "Function %s cannot be applied to a star expression", function.FunctionName());
 	}
 	auto &right = function.GetArgumentsMutable()[1];
+	if (function.FunctionName() == "regexp_full_match" &&
+	    right.GetExpression().GetExpressionClass() == ExpressionClass::FUNCTION) {
+		auto &prefixed = right.GetExpressionMutable()->Cast<FunctionExpression>();
+		if (prefixed.FunctionName() == "||" && prefixed.GetArguments().size() == 2) {
+			auto pattern = std::move(prefixed.GetArgumentsMutable()[1]);
+			right = std::move(pattern);
+		}
+	}
 	// `* SIMILAR TO '[regex]'` filters column names by regex (it becomes COLUMNS('[regex]') below), so it
 	// is not the SQL SIMILAR TO predicate the parser translates through similar_to_escape. Undo that
 	// translation here to keep the pattern a regex -- and a constant.
+	bool is_similar_to = false;
 	if (right.GetExpression().GetExpressionClass() == ExpressionClass::FUNCTION) {
 		auto &pattern_function = right.GetExpressionMutable()->Cast<FunctionExpression>();
 		if (pattern_function.FunctionName() == "similar_to_escape" && pattern_function.GetArguments().size() == 1 &&
 		    pattern_function.GetArguments()[0].GetExpression().GetExpressionClass() == ExpressionClass::CONSTANT) {
 			right = std::move(pattern_function.GetArgumentsMutable()[0]);
+			is_similar_to = true;
 		}
 	}
 	if (right.GetExpression().GetExpressionClass() != ExpressionClass::CONSTANT) {
@@ -258,6 +267,9 @@ void TryTransformStarLike(std::unique_ptr<ParsedExpression> &root) {
 		named_parameters.push_back("__lambda_col");
 		function.GetArgumentsMutable()[0] = FunctionArgument(std::make_unique<ColumnRefExpression>("__lambda_col"));
 		function.GetArgumentsMutable()[1] = std::move(right);
+		if (is_similar_to) {
+			function.SetFunctionName("regexp_matches");
+		}
 
 		std::unique_ptr<ParsedExpression> lambda_body = std::move(expr);
 		if (inverse) {
@@ -461,6 +473,7 @@ void Binder::ExpandStarExpression(std::unique_ptr<ParsedExpression> expr,
 		// LIST of VARCHAR parameters <- this is a set of columns
 		TableFunctionBinder binder(*this, context);
 		auto child = star->Expression()->Copy();
+		ExpressionBinder::RejectArrowLambda(*child);
 		auto result = binder.Bind(child);
 		if (!result->IsFoldable()) {
 			// cannot resolve parameters here

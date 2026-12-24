@@ -107,7 +107,7 @@ NULL
 # Primitive values
 
 query rowsort
-SELECT variant_extract_string(float::VARIANT, '')::DOUBLE = float::DOUBLE,
+SELECT variant_extract_string(float::VARIANT, '')::FLOAT = float,
        variant_extract_string(double::VARIANT, '')::DOUBLE = double
 FROM test_all_types()
 WHERE bool IS NOT NULL;

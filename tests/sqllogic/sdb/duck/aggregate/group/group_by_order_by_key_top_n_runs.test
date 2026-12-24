@@ -1,0 +1,82 @@
+show-column-names false
+control comparemode duckdb
+
+# description: the runs of top groups a GROUP BY keeps under ORDER BY of its keys stay right when a thread compacts its table, at every key width and with states that need a destructor, when the narrowing of a chunk turns back on, and when the runs of a UNION ALL's two inputs merge with interleaved and equal keys
+
+statement ok
+SET threads = 1
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT (40960 - r)::INTEGER AS k, count(*) FROM range(40960) t(r) GROUP BY k ORDER BY k LIMIT 1024
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1024.*
+
+query
+SELECT count(*), min(k), max(k), bool_and(c = 1)
+FROM (SELECT (40960 - r)::INTEGER AS k, count(*) AS c FROM range(40960) t(r) GROUP BY k ORDER BY k LIMIT 1024)
+----
+1024	1	1024	true
+
+query
+SELECT count(*), min(k), bool_and(q = 40960 - k)
+FROM (
+	SELECT (40960 - r)::INTEGER AS k, reservoir_quantile(r, 0.5) AS q
+	FROM range(40960) t(r) GROUP BY k ORDER BY k LIMIT 1024
+)
+----
+1024	1	true
+
+query
+SELECT count(*), min(k), max(k), bool_and(c = 1)
+FROM (SELECT 40960 - r AS k, count(*) AS c FROM range(40960) t(r) GROUP BY k ORDER BY k LIMIT 1024)
+----
+1024	1	1024	true
+
+query
+SELECT count(*), min(a), max(a), bool_and(c = 1)
+FROM (SELECT 40960 - r AS a, r % 7 AS b, count(*) AS c FROM range(40960) t(r) GROUP BY a, b ORDER BY a, b LIMIT 1024)
+----
+1024	1	1024	true
+
+query
+SELECT count(*), min(s), max(s), bool_and(c = 1)
+FROM (
+	SELECT 'a key longer than twelve bytes ' || lpad((40960 - r)::VARCHAR, 5, '0') AS s, count(*) AS c
+	FROM range(40960) t(r) GROUP BY s ORDER BY s LIMIT 1024
+)
+----
+1024	a key longer than twelve bytes 00001	a key longer than twelve bytes 01024	true
+
+query
+EXPLAIN SELECT CASE WHEN r < 2048 THEN r % 5 ELSE r END AS k, count(*) AS c FROM range(10240) t(r) GROUP BY k ORDER BY k LIMIT 10
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*
+
+query
+SELECT count(*), min(k), max(k), sum(c)
+FROM (
+	SELECT CASE WHEN r < 2048 THEN r % 5 ELSE r END AS k, count(*) AS c
+	FROM range(10240) t(r) GROUP BY k ORDER BY k LIMIT 10
+)
+----
+10	0	2052	2053
+
+query
+EXPLAIN SELECT k, count(*) AS c
+FROM (SELECT (2 * r)::INTEGER AS k FROM range(6) t(r) UNION ALL SELECT k::INTEGER FROM (VALUES (1), (3), (4), (20), (21)) v(k))
+GROUP BY k ORDER BY k LIMIT 20
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 20.*UNION.*
+
+query
+SELECT count(*), min(k), max(k), sum(c)
+FROM (
+	SELECT k, count(*) AS c
+	FROM (SELECT (2 * r)::INTEGER AS k FROM range(6) t(r) UNION ALL SELECT k::INTEGER FROM (VALUES (1), (3), (4), (20), (21)) v(k))
+	GROUP BY k ORDER BY k LIMIT 20
+)
+----
+10	0	21	11

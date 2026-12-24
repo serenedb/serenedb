@@ -199,7 +199,8 @@ void CollectField(const SegmentView& segment, const FieldPlan& field,
     has_previous = true;
     ++nterms;
 
-    auto docs = ::tests::Docs(*reader, terms->cookie(), field.features);
+    auto docs = ::tests::Docs(*reader, terms->cookie(), field.features,
+                              terms->positions());
     ASSERT_TRUE(docs);
     auto* positions = docs->Positions();
     ASSERT_EQ(want_pos, positions != nullptr) << "term=" << term;
@@ -805,7 +806,7 @@ TEST(TokenizerInversion, StoredBlobsReachTheSink) {
 
     IndexUnderTest index;
     StoreCollector store;
-    doc_id_t first_doc = doc_limits::invalid();
+    doc_id_t first_doc = doc_limits::kInvalid;
     {
       auto writer = index.Open();
       auto tokenizer = Make(*spec, *conn.context);
@@ -815,7 +816,7 @@ TEST(TokenizerInversion, StoredBlobsReachTheSink) {
       WriteBlock(trx, *tokenizer, reference->Traits(), plan, keys, values,
                  error, &store);
       ASSERT_TRUE(error.empty()) << spec->name << ": " << error;
-      first_doc = doc_limits::min();
+      first_doc = doc_limits::kMin;
       index.dir().Commit(writer);
     }
 

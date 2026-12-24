@@ -3,7 +3,6 @@
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
-#include "iresearch/common/fault_points.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_schema_discovery.hpp"
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
@@ -47,7 +46,6 @@ public:
 	optional_ptr<const PhysicalOperator> scan_op;
 	optional_ptr<const MultiFileList> files;
 	std::shared_ptr<CSVFileScan> file_scan;
-	optional_ptr<CSVRejectsTable> rejects;
 	std::unique_ptr<CsvScanGlobal> scan;
 	mutable absl::Mutex lock;
 	bool finished = false;
@@ -337,19 +335,21 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(Cli
 	auto &file_input = TableFunctionFileInitInput::Get(input);
 	auto &csv_data = input.bind_data->CastNoConst<ReadSingleCSVFileData>();
 
-	auto result = std::make_unique<ReadSingleCSVFileGlobalState>(context, csv_data, input);
+	// create the temporary rejects table
 	if (csv_data.options.store_rejects.GetValue()) {
-		result->rejects = CSVRejectsTable::GetOrCreate(context, csv_data.options.rejects_scan_name.GetValue(),
-		                                              csv_data.options.rejects_table_name.GetValue());
-		result->rejects->InitializeTable(context);
+		CSVRejectsTable::GetOrCreate(context, csv_data.options.rejects_scan_name.GetValue(),
+		                             csv_data.options.rejects_table_name.GetValue())
+		    ->InitializeTable(context, csv_data);
 	}
+
+	auto result = std::make_unique<ReadSingleCSVFileGlobalState>(context, csv_data, input);
 
 	// this file was sniffed during binding, so its dialect and columns are known
 	auto options = csv_data.options;
 	options.auto_detect = false;
 	MultiFileOptions file_options;
 	CSVSchema no_schema;
-	const auto many = MaxValue<idx_t>(TaskScheduler::QueryThreads(context) * 2, 1);
+	const auto many = std::max<idx_t>(TaskScheduler::QueryThreads(context) * 2, 1);
 	const bool many_files = result->files && result->files->GetFileCount(many + 1).count > many;
 	result->file_scan = std::make_shared<CSVFileScan>(
 	    context, csv_data.file, std::move(options), file_options, csv_data.csv_names, csv_data.csv_types, no_schema,
@@ -432,12 +432,13 @@ static void FillScanErrorTable(InternalAppender &appender, idx_t scan_idx, idx_t
 }
 
 static void FillRejectsTable(ReadSingleCSVFileGlobalState &gstate, CSVFileScan &file) {
-	auto rejects = gstate.rejects;
-	if (!rejects) {
+	auto &options = gstate.csv_data.options;
+	if (!options.store_rejects.GetValue()) {
 		return;
 	}
-	auto &options = gstate.csv_data.options;
 	auto &context = gstate.context;
+	auto rejects = CSVRejectsTable::GetOrCreate(context, options.rejects_scan_name.GetValue(),
+	                                            options.rejects_table_name.GetValue());
 	const absl::MutexLock lock(rejects->write_lock);
 	auto &errors_table = rejects->GetErrorsTable(context);
 	auto &scans_table = rejects->GetScansTable(context);
@@ -498,7 +499,6 @@ static bool ClaimNextPart(ReadSingleCSVFileGlobalState &gstate, ReadSingleCSVFil
 	if (!gstate.scan->Claim(lstate.range)) {
 		if (gstate.scan->AllFinished()) {
 			FinishFile(gstate);
-			SDB_PARK_ONCE_ON_FAILURE("pause_csv_scan_finished");
 		}
 		return false;
 	}

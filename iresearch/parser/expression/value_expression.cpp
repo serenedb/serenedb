@@ -15,7 +15,6 @@
 #include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/parser/expression/collate_expression.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 
 #include <cmath>
@@ -363,7 +362,7 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &val
 	case LogicalTypeId::DECIMAL:
 		return LiteralOrCast(Literal::Number(value.ToString()), value);
 	case LogicalTypeId::BLOB: {
-		return LiteralOrCast(Literal::Hex(absl::AsciiStrToUpper(absl::BytesToHexString(StringValue::Get(value)))), value);
+		return LiteralOrCast(Literal::Hex(absl::BytesToHexString<true>(StringValue::Get(value))), value);
 	}
 	case LogicalTypeId::BIT:
 		return LiteralOrCast(Literal::Bit(value.ToString()), value);

@@ -61,7 +61,7 @@ class NGram {
   }
 
   Slots _slots;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
   std::span<const OffsAttr> _found;
   size_t _read = 0;
 };

@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Threads claim ranges of the record batches of a stream in a regular file, found from its message headers
@@ -24,26 +20,30 @@ statement ok
 SET threads = 4;
 
 statement ok
-CREATE TABLE t AS FROM read_arrow('${__TEST_DIR__}/claims.arrows');
+CREATE TABLE t AS SELECT *, row_number() OVER () - 1 AS scan_pos FROM read_arrow('${__TEST_DIR__}/claims.arrows');
 
 query
-SELECT count(*), count(*) FILTER (WHERE i != rowid), sum(i) FROM t;
+SELECT count(*), count(*) FILTER (WHERE i != scan_pos), sum(i) FROM t;
 ----
+count	count	sum
 300000	0	44999850000
 
 query
 SELECT count(*), sum(i) FROM read_arrow('${__TEST_DIR__}/claims.arrows') WHERE k = 3;
 ----
+count	sum
 42857	6428507143
 
 query
 SELECT count(*) FROM read_arrow('${__TEST_DIR__}/claims.arrows');
 ----
+count
 300000
 
 query
 SELECT count(*), count(*) FILTER (WHERE i != file_row_number) FROM read_arrow('${__TEST_DIR__}/claims.arrows');
 ----
+count	count
 300000	0
 
 statement ok
@@ -53,4 +53,5 @@ CREATE TABLE z AS FROM read_arrow('${__TEST_DIR__}/claims_zstd.arrows');
 query
 SELECT count(*) = count(DISTINCT file_row_number) AND min(file_row_number) = 0 FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/dictionary_large.arrows');
 ----
+?column?
 t

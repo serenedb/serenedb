@@ -245,9 +245,9 @@ idx_t IEJoinUnion::JoinBlocks(std::vector<idx_t> &lsel, std::vector<idx_t> &rsel
 			//	Use the Bloom filter to find candidate blocks
 			while (j < n_j) {
 				auto bloom_begin = NextValid(bloom_filter, j / BLOOM_CHUNK_BITS, bloom_count) * BLOOM_CHUNK_BITS;
-				auto bloom_end = MinValue<idx_t>(n_j, bloom_begin + BLOOM_CHUNK_BITS);
+				auto bloom_end = std::min<idx_t>(n_j, bloom_begin + BLOOM_CHUNK_BITS);
 
-				j = MaxValue<idx_t>(j, bloom_begin);
+				j = std::max<idx_t>(j, bloom_begin);
 				j = NextValid(bit_mask, j, bloom_end);
 				if (j < bloom_end) {
 					break;

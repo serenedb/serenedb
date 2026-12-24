@@ -114,9 +114,9 @@ bool HasDegenerateFrame(ClientContext &client, BoundWindowExpression &wexpr) {
 	WindowBoundsSet bounds;
 	wfunc.GetBoundsCallback()(bounds, wexpr);
 
-	//	Partition-only functions can only use case iv
-	const auto part_bounds = bounds.count(WindowBounds::PARTITION_BEGIN) + bounds.count(WindowBounds::PARTITION_END);
-	if (part_bounds == bounds.size()) {
+	//	Functions that ignore the frame can only use case iv
+	const bool uses_frame = bounds.count(WindowBounds::FRAME_BEGIN) || bounds.count(WindowBounds::FRAME_END);
+	if (!uses_frame || wfunc.window_enum == ExpressionType::WINDOW_FILL) {
 		return case_iv;
 	}
 
@@ -250,7 +250,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 
 			// Is there a common sort prefix?
 			const auto prefix = over_expr.GetSharedOrders(wexpr);
-			if (prefix != MinValue<idx_t>(over_expr.OrderBy().size(), wexpr.OrderBy().size())) {
+			if (prefix != std::min<idx_t>(over_expr.OrderBy().size(), wexpr.OrderBy().size())) {
 				unprocessed.emplace_back(expr_idx);
 				continue;
 			}
@@ -283,7 +283,14 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 
 		// Chain the new window operator on top of the plan
 		if (i >= special_count) {
-			auto &window = Make<PhysicalWindow>(types, std::move(select_list), op.estimated_cardinality);
+			auto &window = Make<PhysicalWindow>(types, std::move(select_list), op.estimated_cardinality)
+			                   .Cast<PhysicalWindow>();
+			auto &wexpr = window.select_list[window.order_idx]->Cast<BoundWindowExpression>();
+			const auto batches = OperatorPartitionInfo::BatchesInAnyOrder();
+			if ((!wexpr.Partitions().empty() || !wexpr.OrderBy().empty()) && TaskScheduler::QueryThreads(context) > 1 &&
+			    plan.get().AllSourcesSupport(batches)) {
+				window.partition_info = batches;
+			}
 			window.children.push_back(plan);
 			plan = window;
 		} else if (has_streaming) {

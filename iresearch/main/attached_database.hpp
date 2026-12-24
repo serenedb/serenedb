@@ -14,10 +14,10 @@
 #include "iresearch/catalog/catalog_entry.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/main/valid_checker.hpp"
+#include "iresearch/storage/object_cache.hpp"
 
 namespace duckdb {
 class Catalog;
-struct CSVRejectsTables;
 class DatabaseInstance;
 class DatabasePin;
 class TransactionManager;
@@ -83,6 +83,8 @@ struct AttachOptions {
 
 //! The AttachedDatabase represents an attached database instance.
 class AttachedDatabase : public CatalogEntry, public std::enable_shared_from_this<AttachedDatabase> {
+	friend class GlobalObjectCache;
+	GlobalObjectCache::Scope object_cache;
 public:
 	//! Create the built-in system database (without storage).
 	explicit AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType type = AttachedDatabaseType::SYSTEM_DATABASE);
@@ -101,7 +103,6 @@ public:
 	Catalog &ParentCatalog() override;
 	const Catalog &ParentCatalog() const override;
 	Catalog &GetCatalog();
-	CSVRejectsTables &GetCSVRejectsTables();
 	TransactionManager &GetTransactionManager();
 	DatabaseInstance &GetDatabase() {
 		return db;
@@ -184,10 +185,9 @@ private:
 	optional_idx foreign_server;
 	bool ephemeral = false;
 	bool is_initial_database = false;
-	bool closing ABSL_GUARDED_BY(pin_lock) = false;
 	absl::Mutex pin_lock;
 	idx_t pins ABSL_GUARDED_BY(pin_lock) = 0;
-	std::atomic<CSVRejectsTables *> csv_rejects = nullptr;
+	bool closing ABSL_GUARDED_BY(pin_lock) = false;
 	irs::containers::NodeHashMap<std::string, Value> attach_options;
 	std::optional<std::string> original_path;
 	//! Deleter binding (from ATTACH/CONNECT TO EXTERNAL RESOURCE): moved out via ExtractDeleter on detach.

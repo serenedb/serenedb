@@ -392,6 +392,26 @@ def test_invalid_input_sqlstate_not_internal():
         c.close()
 
 
+def test_boolean_option_sqlstate():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            with pytest.raises(psycopg.Error) as ei:
+                cur.execute("EXPLAIN (ANALYZE 'maybe') SELECT 1")
+            assert ei.value.sqlstate == "42601", ei.value.sqlstate
+            cur.execute("DROP TABLE IF EXISTS boolean_option_sqlstate")
+            cur.execute("CREATE TABLE boolean_option_sqlstate (a INT)")
+            try:
+                with pytest.raises(psycopg.Error) as ei:
+                    with cur.copy("COPY boolean_option_sqlstate FROM STDIN (FORMAT csv, FREEZE 'maybe')"):
+                        pass
+                assert ei.value.sqlstate == "42601", ei.value.sqlstate
+            finally:
+                cur.execute("DROP TABLE boolean_option_sqlstate")
+    finally:
+        c.close()
+
+
 def test_unknown_guc_sqlstate():
     """An unknown configuration parameter is undefined_object (42704), like
     PG -- not undefined_table (42P01). Applies to SET / RESET /
@@ -1019,6 +1039,23 @@ def test_standalone_commit_rollback_no_txn_warns_25p01():
             cur.execute("ROLLBACK")
         assert [s for s, _ in diags] == ["25P01", "25P01"], diags
         assert all("there is no transaction in progress" in m for _, m in diags), diags
+    finally:
+        c.close()
+
+
+def test_pragma_assignment_warns_deprecated_01p01():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    diags: list[tuple] = []
+    c.add_notice_handler(lambda d: diags.append((d.sqlstate, d.message_primary)))
+    try:
+        with c.cursor() as cur:
+            cur.execute("PRAGMA integer_division = true")
+            cur.execute("SELECT 7 / 2")
+            assert cur.fetchall() == [(3,)]
+            cur.execute("SET integer_division = false")
+        assert diags == [
+            ("01P01", "PRAGMA integer_division = ... is deprecated, use SET integer_division = ... instead")
+        ], diags
     finally:
         c.close()
 

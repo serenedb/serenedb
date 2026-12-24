@@ -77,7 +77,7 @@ TextColumn BindTextStrings(const TextStringCell &cell) {
 		const VectorRows rows(*cell.data);
 		const auto values = UnifiedVectorFormat::GetData<string_t>(*cell.data);
 		const auto null_size = static_cast<uint32_t>(cell.null_text.size());
-		auto plain = reinterpret_cast<bool *>(cell.arena->Allocate(MaxValue<idx_t>(count, 1)));
+		auto plain = reinterpret_cast<bool *>(cell.arena->Allocate(std::max<idx_t>(count, 1)));
 		for (idx_t i = 0; i < count; i++) {
 			const auto idx = rows.Index(begin + i);
 			if (!rows.Valid(idx)) {

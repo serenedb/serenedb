@@ -57,6 +57,7 @@ def _interactive(
     rows: int = 50,
     env: dict[str, str] | None = None,
     timeout: float = 30.0,
+    returncode: int = 0,
 ) -> str:
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 200, 0, 0))
@@ -86,7 +87,7 @@ def _interactive(
         elif process.poll() is not None:
             break
     os.close(master)
-    assert process.wait(timeout=timeout) == 0, output.decode(errors="replace")
+    assert process.wait(timeout=timeout) == returncode, output.decode(errors="replace")
     return output.decode(errors="replace")
 
 
@@ -165,6 +166,27 @@ def test_explain_analyze_into_a_file_writes_no_hint(tmp_path: Path) -> None:
     output = _interactive([f".output {plan}", "EXPLAIN ANALYZE SELECT 1;", ".output"])
     assert "DUMMY_SCAN" in plan.read_text(), output
     assert "in a browser" not in plan.read_text() + output, output
+
+
+def test_safe_mode_disables_a_configured_pager() -> None:
+    output = _interactive(
+        [".pager on", ".safe_mode", "SELECT 724 * 3;"],
+        env={"SDB_PAGER": "awk '{print \"paged:\", $0}'"},
+    )
+    assert "paged:" not in output, output
+    assert "2172" in output, output
+
+
+def test_safe_mode_starts_no_editor(tmp_path: Path) -> None:
+    marker = tmp_path / "editor-ran"
+    output = _interactive(
+        [".safe_mode", "SELECT 1;", ".edit", "\\e"],
+        env={"SDB_EDITOR": f"touch {marker}"},
+        returncode=1,
+    )
+    assert not marker.exists(), output
+    assert ".edit cannot be used in -safe mode" in output, output
+    assert "\\e cannot be used in -safe mode" in output, output
 
 
 @pytest.mark.parametrize("highlight", ["on", "off"])
@@ -257,6 +279,24 @@ def test_ai_functions_call_the_provider() -> None:
     finally:
         provider.shutdown()
     assert rows[-2:] == [["answer"], ["done"]]
+
+
+def test_the_oldest_database_takes_over_from_a_dropped_default() -> None:
+    create = "SELECT attached_db_type AS ran_in FROM create_external_resource('r@local');\n"
+    rows = _rows(
+        "CREATE DATABASE second;\n"
+        + "".join(f"CREATE DATABASE later_{i};\n" for i in range(6))
+        + "USE later_0;\n"
+        "CREATE MACRO second.public.made(p) AS TABLE SELECT MAP {'id': 'r'} AS handle;\n"
+        "CREATE MACRO second.public.ready(h) AS TABLE SELECT 'ready' AS state,"
+        " MAP {'uri': 'x', 'attached_db_type': current_database()} AS result;\n"
+        "CALL register_external_resource_type('r@local', kind := 'catalog',"
+        " create_function := 'second.public.made', status_function := 'second.public.ready');\n"
+        + create
+        + "CREATE JOB second.public.drop_it EVERY INTERVAL '1 day' SUSPENDED AS DROP DATABASE postgres;\n"
+        "EXECUTE JOB second.public.drop_it;\n"
+        + create)
+    assert [row for name, row in zip(rows, rows[1:]) if name == ["ran_in"]] == [["postgres"], ["second"]]
 
 
 def test_a_database_named_like_a_schema_leaves_the_schema_reachable() -> None:

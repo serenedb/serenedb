@@ -1,0 +1,65 @@
+# SereneDB retired the deprecated settings. Valid settings must still accept
+# SET and RESET with warnings promoted to errors, and bad values must fail.
+statement ok
+SET enable_logging = true;
+
+statement ok
+SET warnings_as_errors = true;
+
+# null_order was an alias. Check the surviving name through both settings APIs.
+query
+SELECT current_setting('default_null_order') AS current_value, value AS listed
+FROM sdb_settings() WHERE name = 'default_null_order';
+----
+current_value	listed
+NULLS_LAST	NULLS_LAST
+
+statement ok
+SET default_null_order = 'NULLS_FIRST';
+
+query
+SELECT current_setting('default_null_order') AS current_value, value AS listed
+FROM sdb_settings() WHERE name = 'default_null_order';
+----
+current_value	listed
+NULLS_FIRST	NULLS_FIRST
+
+statement error
+SET GLOBAL default_null_order = 'NOPE';
+----
+db error: ERROR: Unrecognized parameter for option NULL_ORDER "nope", expected either NULLS FIRST, NULLS LAST, SQLite, MySQL or Postgres
+
+
+statement error
+SET explain_output = NULL;
+----
+db error: ERROR: explain_output setting cannot be NULL
+
+
+statement ok
+RESET explain_output;
+
+statement ok
+RESET default_null_order;
+
+query
+SELECT current_setting('default_null_order') AS current_value, value AS listed
+FROM sdb_settings() WHERE name = 'default_null_order';
+----
+current_value	listed
+NULLS_LAST	NULLS_LAST
+
+statement ok
+SET integer_division = false;
+
+query
+SELECT 1 / 2 AS quotient;
+----
+quotient
+0.5
+
+statement ok
+RESET integer_division;
+
+statement ok
+SET warnings_as_errors = false;

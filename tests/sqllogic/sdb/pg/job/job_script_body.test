@@ -476,7 +476,7 @@ query
 SELECT trim(replace(body, chr(10), ' ')) AS body FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jsb_commented';
 ----
 body
-INSERT INTO jsb_log VALUES (40, 'commented'); /* the second step */ INSERT INTO jsb_log VALUES (41, 'commented');
+-- the first step INSERT INTO jsb_log VALUES (40, 'commented'); /* the second step */ INSERT INTO jsb_log VALUES (41, 'commented');
 
 
 statement ok

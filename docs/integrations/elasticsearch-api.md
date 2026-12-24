@@ -11,7 +11,7 @@ split: headings
 
 A SereneDB server can answer a subset of the Elasticsearch REST API over HTTP. Code and tools written for Elasticsearch, such as the official client libraries, ingestion jobs that post to `_bulk` and `curl` scripts, can create indices, write documents and search them without changes, as long as they stay inside the subset this page describes.
 
-Every index is an ordinary table, so the same documents are queryable with SQL, and SQL remains the full interface to them. Use this API to keep existing Elasticsearch code working and SQL for everything it does not cover. To port the queries themselves, see [Migrating from Elasticsearch](../get-started/migration/elasticsearch.md).
+Every index is an ordinary table, so the same documents are queryable with SQL, and SQL remains the full interface to them. Use this API to keep existing Elasticsearch code working and SQL for everything it does not cover. To port the queries themselves, see [Migrating from Elasticsearch](../get-started/migration/elasticsearch/index.md).
 
 ## Enabling the API
 
@@ -44,10 +44,10 @@ curl -s -u postgres: http://127.0.0.1:9200/
 ```
 
 ```json
-{"name":"serenedb","cluster_name":"serenedb","version":{"number":"8.11.0","build_flavor":"default"},"tagline":"You Know, for Search"}
+{"name":"serenedb","cluster_name":"serenedb","version":{"number":"9.6.0","build_flavor":"default"},"tagline":"You Know, for Search"}
 ```
 
-The server reports version 8.11.0. Responses from its endpoints carry the `X-Elastic-Product: Elasticsearch` header that the official clients check before they accept a server.
+The listener targets the Elasticsearch 9.6.0 REST API for the operations on this page. Responses carry the `X-Elastic-Product: Elasticsearch` header that the official clients check before they accept a server.
 
 ## Authentication
 
@@ -319,7 +319,7 @@ In the URL, `size` and `from` apply unless the body sets them, `explain=true` ex
 | `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text"}}` | on a `text` field, the terms adjacent and in order; on other fields, the exact value |
 | `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field the value is analyzed first, so `"Quick"` finds `quick` |
 | `range` | `{"<field>": {"gte": a, "lt": b}}` with any of `gt`, `gte`, `lt` and `lte` | values inside the bounds |
-| `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries) |
+| `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries), and [Elasticsearch bool query in SQL](../get-started/migration/elasticsearch/bool-query.md) for the same queries in SQL |
 
 A `match`, `match_phrase` or `term` on a `text` field is a full-text clause. The rest of this page uses that name.
 
@@ -334,10 +334,10 @@ A `match`, `match_phrase` or `term` on a `text` field is a full-text clause. The
 
 - `must` and `filter` both require all their clauses, and a full-text clause scores in either of them.
 - `must_not` excludes the documents that match any of its clauses.
-- Without `must` or `filter`, at least one `should` clause has to match.
+- Without `must` or `filter`, at least one `should` clause has to match, unless `minimum_should_match` is `0`: the `should` clauses are then ignored and every document matches.
 - With `must` or `filter`, `should` clauses are ignored: they neither filter nor add to the score. Set `minimum_should_match` to `1` to require one of them.
 - `minimum_should_match` accepts only the integers `0` and `1`.
-- A `should` group cannot mix full-text clauses with other clauses.
+- A `should` group cannot mix full-text clauses with other clauses, unless it is ignored.
 - Each group takes one clause or an array of clauses.
 
 ```bash
@@ -468,7 +468,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_count \
 
 ## Using a client library
 
-Point an Elasticsearch client at the listener and give it role credentials. This example runs with the official Python client, versions 8.19 and 9.5:
+Point an Elasticsearch client at the listener and give it role credentials. This example uses the official Python client (`pip install elasticsearch==9.6.2`):
 
 ```python
 from elasticsearch import Elasticsearch, helpers

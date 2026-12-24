@@ -128,7 +128,7 @@ public:
 
 	//! Parse a Value containing 1 or more files into a vector of files. A file is specified either as a path
 	//! (VARCHAR) or as a STRUCT/VARIANT holding the path together with the options to open the file with
-	DUCKDB_API virtual std::vector<OpenFileInfo> ParseFileList(const Value &input);
+	DUCKDB_API std::vector<OpenFileInfo> ParseFileList(const Value &input);
 	//! Parse a single entry of a file list - see ParseFileList
 	DUCKDB_API OpenFileInfo ParseFileEntry(const Value &input);
 	//! Create a MultiFileList from a vector of paths. Any globs will be expanded using the default filesystem
@@ -147,7 +147,7 @@ public:
 
 	//! Parse the named parameters of a multi-file reader
 	//! Parse an option of a COPY ... FROM that the multi-file reader handles itself
-	DUCKDB_API virtual bool ParseCopyOption(const Identifier &key, const std::vector<Value> &values,
+	DUCKDB_API bool ParseCopyOption(const Identifier &key, const std::vector<Value> &values,
 	                                        MultiFileOptions &options);
 	DUCKDB_API virtual bool ParseOption(const Identifier &key, const Value &val, MultiFileOptions &options,
 	                                    ClientContext &context);
@@ -184,14 +184,14 @@ public:
 	                                     optional_ptr<MultiFileReaderGlobalState> global_state);
 
 	//! Create all required mappings from the global types/names to the file-local types/names
-	DUCKDB_API virtual ReaderInitializeType
+	DUCKDB_API ReaderInitializeType
 	CreateMapping(ClientContext &context, MultiFileReaderData &reader_data,
 	              const std::vector<MultiFileColumnDefinition> &global_columns, const std::vector<ColumnIndex> &global_column_ids,
 	              optional_ptr<TableFilterSet> filters, MultiFileList &multi_file_list,
 	              const MultiFileReaderBindData &bind_data, const virtual_column_map_t &virtual_columns,
 	              MultiFileColumnMappingMode mapping_mode);
 
-	DUCKDB_API virtual ReaderInitializeType
+	DUCKDB_API ReaderInitializeType
 	CreateMapping(ClientContext &context, MultiFileReaderData &reader_data,
 	              const std::vector<MultiFileColumnDefinition> &global_columns, const std::vector<ColumnIndex> &global_column_ids,
 	              optional_ptr<TableFilterSet> filters, MultiFileList &multi_file_list,
@@ -252,25 +252,25 @@ public:
 	                                              const std::vector<ColumnIndex> &global_column_ids,
 	                                              optional_ptr<TableFilterSet> filters);
 
-	DUCKDB_API virtual std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
+	DUCKDB_API std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
 	                                                           BaseUnionData &union_data,
 	                                                           const MultiFileBindData &bind_data);
-	DUCKDB_API virtual std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
+	DUCKDB_API std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, GlobalTableFunctionState &gstate,
 	                                                           const OpenFileInfo &file, idx_t file_idx,
 	                                                           const MultiFileBindData &bind_data);
-	DUCKDB_API virtual std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, const OpenFileInfo &file,
+	DUCKDB_API std::shared_ptr<BaseFileReader> CreateReader(ClientContext &context, const OpenFileInfo &file,
 	                                                                TableFunctionFileReaderOptions &options,
 	                                                                const MultiFileOptions &file_options,
 	                                                                TableFunctionMultiFileWrapper &interface);
 
 	//! Get partition info
-	DUCKDB_API virtual TablePartitionInfo GetPartitionInfo(ClientContext &context,
+	DUCKDB_API TablePartitionInfo GetPartitionInfo(ClientContext &context,
 	                                                       const MultiFileReaderBindData &bind_data,
 	                                                       TableFunctionPartitionInput &input);
 
 	//! Get a constant expression for the given virtual column, if this can be handled by the MultiFileReader
 	//! This expression is constant for the entire file
-	DUCKDB_API virtual std::unique_ptr<Expression> GetConstantVirtualColumn(MultiFileReaderData &reader_data,
+	DUCKDB_API std::unique_ptr<Expression> GetConstantVirtualColumn(MultiFileReaderData &reader_data,
 	                                                                   idx_t column_id, const LogicalType &type);
 
 	//! Gets an expression to evaluate the given virtual column
@@ -281,7 +281,7 @@ public:
 
 	DUCKDB_API virtual std::unique_ptr<MultiFileReader> Copy() const;
 
-	DUCKDB_API virtual FileGlobInput GetGlobInput(TableFunctionMultiFileWrapper &interface);
+	DUCKDB_API FileGlobInput GetGlobInput(TableFunctionMultiFileWrapper &interface);
 
 protected:
 	//! Used in errors to report which function is using this MultiFileReader

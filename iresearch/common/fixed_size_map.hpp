@@ -57,8 +57,8 @@ public:
 		D_ASSERT(key < capacity);
 		if (!occupied.RowIsValidUnsafe(key)) {
 			count++;
-			min_occupied_key = MinValue(min_occupied_key, key);
-			max_occupied_key = MaxValue(max_occupied_key, key);
+			min_occupied_key = std::min(min_occupied_key, key);
+			max_occupied_key = std::max(max_occupied_key, key);
 			occupied.SetValidUnsafe(key);
 		}
 		return values[key];
@@ -69,8 +69,8 @@ public:
 		inserted = !occupied.RowIsValidUnsafe(key);
 		if (inserted) {
 			count++;
-			min_occupied_key = MinValue(min_occupied_key, key);
-			max_occupied_key = MaxValue(max_occupied_key, key);
+			min_occupied_key = std::min(min_occupied_key, key);
+			max_occupied_key = std::max(max_occupied_key, key);
 			occupied.SetValidUnsafe(key);
 		}
 		return values[key];

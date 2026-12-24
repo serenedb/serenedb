@@ -253,7 +253,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleParquetFileInitGlobal
 		result->state.row_group_order = std::make_unique<std::vector<idx_t>>(*file_input.partitions);
 	}
 	const auto row_groups = file_input.partitions ? file_input.partitions->size() : reader.NumRowGroups();
-	result->max_threads = MaxValue<idx_t>(row_groups, 1);
+	result->max_threads = std::max<idx_t>(row_groups, 1);
 	return std::move(result);
 }
 
@@ -312,15 +312,15 @@ static void LoadClaimedRowGroup(ClientContext &context, ReadSingleParquetFileGlo
 static bool ReadSingleParquetFileClaimBatch(ClientContext &context, TableFunctionInput &input) {
 	auto &gstate = input.global_state->Cast<ReadSingleParquetFileGlobalState>();
 	auto &lstate = input.local_state->Cast<ReadSingleParquetFileLocalState>();
-	lstate.state.scan_state.filter_order = input.filter_order;
 	// our caller hands out the row groups, so we must not claim the next one ourselves
 	lstate.claimed_externally = true;
 	return ClaimRowGroup(context, gstate, lstate);
 }
 
 static void ReadSingleParquetFilePrepareBatch(ClientContext &context, TableFunctionInput &input) {
-	PrepareRowGroup(context, input.global_state->Cast<ReadSingleParquetFileGlobalState>(),
-	                input.local_state->Cast<ReadSingleParquetFileLocalState>());
+	auto &lstate = input.local_state->Cast<ReadSingleParquetFileLocalState>();
+	lstate.state.scan_state.filter_order = input.filter_order;
+	PrepareRowGroup(context, input.global_state->Cast<ReadSingleParquetFileGlobalState>(), lstate);
 }
 
 //! Pre-open the handle the scan reads the file through, so that claiming a row group does not have to open the file
@@ -450,8 +450,7 @@ static std::unique_ptr<BaseStatistics>
 ReadSingleParquetFileStatistics(ClientContext &context, const FunctionData *bind_data_p, column_t column_index) {
 	auto &parquet_data = bind_data_p->Cast<ReadSingleParquetFileData>();
 	if (IsVirtualColumn(column_index)) {
-		return ParquetReader::ReadVirtualColumnStatistics(context, parquet_data.options, parquet_data.metadata,
-		                                                  column_index);
+		return ParquetReader::ReadVirtualColumnStatistics(parquet_data.options, parquet_data.metadata, column_index);
 	}
 	if (column_index >= parquet_data.parquet_names.size()) {
 		return nullptr;

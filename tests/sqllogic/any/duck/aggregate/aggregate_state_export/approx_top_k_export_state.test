@@ -85,11 +85,18 @@ query nosort grouped_topk
 SELECT g, finalize(s) FROM topk_state ORDER BY g;
 ----
 
-# combine two states
+# combine two states: b and c tie, and DuckDB puts the second state's values first
+onlyif duckdb
 query
 SELECT finalize(combine(approx_top_k(x, 2) EXPORT_STATE, (SELECT approx_top_k(y, 2) EXPORT_STATE FROM (VALUES ('a'), ('c')) s(y)))) FROM (VALUES ('a'), ('b'), ('a')) t(x);
 ----
 {a,c}
+
+skipif duckdb
+query
+SELECT finalize(combine(approx_top_k(x, 2) EXPORT_STATE, (SELECT approx_top_k(y, 2) EXPORT_STATE FROM (VALUES ('a'), ('c')) s(y)))) FROM (VALUES ('a'), ('b'), ('a')) t(x);
+----
+{a,b}
 
 # combine_aggr across groups, including a NULL state
 # b and c tie, and their order follows the order the UNION ALL's branches arrive in, which serened doesn't fix
@@ -165,3 +172,31 @@ SELECT finalize(to_aggregate_state({
 }, 'approx_top_k', ['VARCHAR', 'BIGINT']));
 ----
 {a,b}
+
+# combining states that are not full adds nothing for the values a state lacks
+statement ok
+CREATE TABLE partial AS SELECT * FROM (VALUES (0, 1), (0, 1), (0, 1), (1, 2), (1, 2), (2, 2), (2, 2), (3, 3)) t(b, v);
+
+query
+SELECT finalize(combine_aggr(s)) FROM (SELECT b, approx_top_k(v, 1) EXPORT_STATE s FROM partial GROUP BY b);
+----
+{2}
+
+# a full state keeps adding the minimum it guarantees for the values it lacks
+query
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT b, approx_top_k(v, 1) EXPORT_STATE s
+	FROM (SELECT i % 2 b, CASE WHEN i < 40 THEN 7 ELSE i END v FROM range(100) r(i)) GROUP BY b
+);
+----
+{7}
+
+# only a full state drops values into the filter, so a state with fewer values cannot have filter counts
+statement error
+SELECT finalize(to_aggregate_state({
+	'k': 2::UBIGINT,
+	'values': [{'value': 'a'::VARCHAR, 'count': 5::UBIGINT}]::STRUCT("value" VARCHAR, "count" UBIGINT)[],
+	'filter': list_transform(range(64), lambda x: 1::UBIGINT)
+}, 'approx_top_k', ['VARCHAR', 'BIGINT']));
+----
+<REGEX>:.*Invalid approx_top_k state - the filter must be empty.*

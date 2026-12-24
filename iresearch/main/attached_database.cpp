@@ -4,7 +4,6 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/external_resources_manager.hpp"
@@ -83,7 +82,8 @@ ValidChecker &ValidChecker::Get(AttachedDatabase &db) {
 AttachedDatabase::AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType type)
     : CatalogEntry(CatalogType::DATABASE_ENTRY,
                    Identifier(type == AttachedDatabaseType::SYSTEM_DATABASE ? SYSTEM_CATALOG : TEMP_CATALOG), 0),
-      db(db), validity(db, ValidChecker::Scope::DATABASE), type(type), opened_read_only(false) {
+      object_cache(nullptr), db(db), validity(db, ValidChecker::Scope::DATABASE), type(type),
+      opened_read_only(false) {
 	D_ASSERT(type == AttachedDatabaseType::TEMP_DATABASE || type == AttachedDatabaseType::SYSTEM_DATABASE);
 	internal = true;
 	auto &create_internal_catalog = DBConfig::GetConfig(db).create_internal_catalog;
@@ -146,25 +146,10 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Sto
 
 AttachedDatabase::~AttachedDatabase() {
 	Close();
-	delete csv_rejects.load(std::memory_order_relaxed);
 }
 
 bool AttachedDatabase::IsSystem() const {
 	return type.load(std::memory_order_relaxed) == AttachedDatabaseType::SYSTEM_DATABASE;
-}
-
-CSVRejectsTables &AttachedDatabase::GetCSVRejectsTables() {
-	D_ASSERT(IsTemporary());
-	auto *tables = csv_rejects.load(std::memory_order_acquire);
-	if (tables) {
-		return *tables;
-	}
-	auto created = std::make_unique<CSVRejectsTables>();
-	if (csv_rejects.compare_exchange_strong(tables, created.get(), std::memory_order_acq_rel,
-	                                        std::memory_order_acquire)) {
-		return *created.release();
-	}
-	return *tables;
 }
 
 bool AttachedDatabase::IsTemporary() const {

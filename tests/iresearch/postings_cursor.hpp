@@ -51,7 +51,7 @@ class PostingsCursor {
         _at = 0;
         if (_size == 0) {
           _freq = 0;
-          return _doc = irs::doc_limits::eof();
+          return _doc = irs::doc_limits::kEOF;
         }
       }
       _doc = _docs[_at];
@@ -141,7 +141,7 @@ class PostingsCursor {
   uint32_t _freqs[irs::doc_limits::kBlockSize];
   uint32_t _at = 0;
   uint32_t _size = 0;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
   uint32_t _freq = 0;
   bool _has_freq;
   bool _has_pos;
@@ -154,29 +154,30 @@ inline std::unique_ptr<PostingsCursor> Docs(
   return std::make_unique<PostingsCursor>(std::move(postings), features);
 }
 
-inline irs::TermPostings::ptr PostingsOf(const irs::PostingsReader& reader,
-                                         irs::IndexFeatures field_features,
-                                         irs::IndexFeatures features,
-                                         const irs::PostingMeta& meta,
-                                         bool has_score_bounds) {
-  auto cursor = irs::PostingsReader::Open(reader.Handles(), field_features,
-                                          features, has_score_bounds);
-  cursor->Reset(meta);
+inline irs::TermPostings::ptr PostingsOf(
+  const irs::PostingsReader& reader, irs::IndexFeatures field_features,
+  irs::IndexFeatures features, const irs::PostingMeta& meta,
+  const irs::PostingPositions& positions) {
+  auto cursor =
+    irs::PostingsReader::Open(reader.Handles(), field_features, features);
+  cursor->Reset(meta, positions);
   return cursor;
 }
 
 inline irs::TermPostings::ptr PostingsOf(
   const irs::TermReader& field, const irs::PostingMeta& meta,
-  irs::IndexFeatures features = irs::IndexFeatures::None) {
+  irs::IndexFeatures features = irs::IndexFeatures::None,
+  const irs::PostingPositions& positions = {}) {
   auto cursor = irs::OpenPostings(field, features);
-  cursor->Reset(meta);
+  cursor->Reset(meta, positions);
   return cursor;
 }
 
 inline std::unique_ptr<PostingsCursor> Docs(
   const irs::TermReader& field, const irs::PostingMeta& meta,
-  irs::IndexFeatures features = irs::IndexFeatures::None) {
-  return Docs(PostingsOf(field, meta, features), features);
+  irs::IndexFeatures features = irs::IndexFeatures::None,
+  const irs::PostingPositions& positions = {}) {
+  return Docs(PostingsOf(field, meta, features, positions), features);
 }
 
 }  // namespace tests

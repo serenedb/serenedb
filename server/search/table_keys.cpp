@@ -398,8 +398,7 @@ void KeyProbe::ForEach(std::string_view key,
   }
   for (const auto& hot : _hots) {
     hot.keys->ForEach(_field, key, [&](irs::doc_id_t doc) {
-      const auto row = doc - irs::doc_limits::min();
-      if (row >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
+      if (doc >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
         return true;
       }
       more = visit({.segment = hot.id, .doc = doc});
@@ -425,7 +424,8 @@ void KeyProbe::ForEachSorted(
     }
     source.field->LookupBatch(
       rest.size(), [&](size_t i) { return Bytes(keys[rest[i]]); },
-      [&](size_t i, const irs::PostingMeta& meta) {
+      [&](size_t i, const irs::PostingMeta& meta,
+          irs::TermReader::PositionsOf) {
         source.field->ReadDocs(meta, [&](irs::doc_id_t doc) {
           if (source.masks.Contains(doc)) {
             return true;
@@ -515,7 +515,7 @@ void ForEachSegmentKey(
     size_t rows = 0;
     for (const auto i : at) {
       auto& cursor = cursors[i];
-      cursor.postings->Reset(cursor.terms->cookie());
+      cursor.postings->Reset(cursor.terms->cookie(), {});
       auto gone = irs::MakeGenericDocsMask(cursor.gone);
       while (const auto n = cursor.postings->NextDocs(docs, nullptr)) {
         rows += n - gone.CountMasked(docs, n);

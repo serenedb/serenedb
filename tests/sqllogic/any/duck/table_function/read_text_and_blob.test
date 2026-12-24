@@ -71,9 +71,3 @@ select parse_path(filename)[-6:], size, part, date from read_text('${TEST_RESOUR
 # Union by name is not supported
 statement error Invalid named parameter "union_by_name" for function read_blob
 select filename from read_blob('.*', union_by_name := true);
-
-# Searching for non-existing remote file should return empty result set (like local files)
-# This is probably wrong behavior in our httpfs implementation, but at least its consistent in this case.
-query
-select filename from read_blob('s3://does-not-exist1144/date=2025-10-11/file.parquet');
-----

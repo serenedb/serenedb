@@ -98,9 +98,9 @@ variable "build_runner_disk_gb" {
 }
 
 variable "build_box_wait_seconds" {
-  description = "How long a queued build job waits for a build box before an AWS build VM starts for it, if no box took it meanwhile."
+  description = "How long a queued build job may take to reach a free build box, which GitHub gives it within seconds, before an AWS build VM starts for it."
   type        = number
-  default     = 120
+  default     = 15
 }
 
 variable "bench_runners_maximum_count" {

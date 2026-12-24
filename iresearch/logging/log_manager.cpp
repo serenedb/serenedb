@@ -110,7 +110,8 @@ RegisteredLoggingContext LogManager::RegisterLoggingContextInternal(LoggingConte
 
 void LogManager::WriteLogEntry(timestamp_t timestamp, std::string_view log_type, LogLevel log_level,
                                std::string_view log_message, const RegisteredLoggingContext &context) {
-	if (log_level == LogLevel::LOG_WARNING && Settings::Get<WarningsAsErrorsSetting>(db_instance)) {
+	if (log_level == LogLevel::LOG_WARNING && context.context.scope != LogContextScope::DATABASE &&
+	    Settings::Get<WarningsAsErrorsSetting>(db_instance)) {
 		throw InvalidInputException(log_message);
 	} else {
 		absl::MutexLock lck(lock);
@@ -240,7 +241,7 @@ void LogManager::SetEnableStructuredLoggers(std::vector<std::string> &enabled_lo
 
 		new_config.enabled_log_types.insert(lookup->name);
 
-		min_log_level = MinValue(min_log_level, lookup->level);
+		min_log_level = std::min(min_log_level, lookup->level);
 	}
 
 	new_config.level = min_log_level;

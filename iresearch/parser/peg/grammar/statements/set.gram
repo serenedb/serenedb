@@ -3,7 +3,7 @@ SetAssignmentOrTimeZone <- SetSessionCharacteristics / SetScopedSessionAuthoriza
 
 ResetStatement <- 'RESET' ResetTarget
 ResetTarget <- ResetAll / ResetAliasedSetting / SetVariableOrSetting
-SetSchema <- 'SCHEMA' StringLiteral
+SetSchema <- SettingScope? 'SCHEMA' StringLiteral
 # PG-compat: RESET ALL and RESET LOCAL ALL both reset every user-set option.
 # The LOCAL variant only differs at execution time (transaction-bound).
 ResetAll <- ('LOCAL' 'ALL') / 'ALL'
@@ -13,7 +13,7 @@ ResetAll <- ('LOCAL' 'ALL') / 'ALL'
 ResetAliasedSetting <- ('TRANSACTION' 'ISOLATION' 'LEVEL') / ('SESSION' 'AUTHORIZATION') / ('TIME' 'ZONE')
 StandardAssignment <- SetVariableOrSetting SetAssignment
 SetVariableOrSetting <- SetVariable / SetSetting
-SetTimeZone <- 'TIME' 'ZONE' ZoneValue
+SetTimeZone <- SettingScope? 'TIME' 'ZONE' ZoneValue
 SetTransactionIsolation <- 'TRANSACTION' 'ISOLATION' 'LEVEL' IsolationLevel
 SetSessionCharacteristics <- 'SESSION' 'CHARACTERISTICS' 'AS' 'TRANSACTION' 'ISOLATION' 'LEVEL' IsolationLevel
 # PG: SET ROLE / SESSION AUTHORIZATION accept NonReservedWord_or_Sconst or DEFAULT.

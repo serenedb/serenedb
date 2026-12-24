@@ -4,7 +4,7 @@ redirect_from:
 title: Vector Search over Parquet Files with SQL
 sidebar_label: Vector Search over Parquet
 sidebar_position: 3
-description: Run nearest-neighbor and hybrid BM25 + vector search over embeddings in Parquet files with plain SQL. A view, an ivf or hnsw index, and an ORDER BY on distance.
+description: "Nearest-neighbor and hybrid BM25 + vector search over embeddings in Parquet files with plain SQL: a view, an ivf or hnsw index and ORDER BY distance."
 split: page
 ---
 

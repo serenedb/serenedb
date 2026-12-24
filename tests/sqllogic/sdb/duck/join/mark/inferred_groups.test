@@ -75,10 +75,10 @@ INSERT INTO multi_candidates VALUES (1,1,NULL),(1,2,1),(1,2,3),(NULL,1,1),(NULL,
 
 foreach external false true
 
-foreach disable false true
+foreach optimizer enable_optimizer disable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable};
+PRAGMA ${optimizer};
 
 foreach comparison = <> < <= > >=
 
@@ -94,7 +94,7 @@ endloop
 endloop
 
 statement ok
-RESET debug_disable_optimizer;
+PRAGMA enable_optimizer;
 
 # Prepared reconstruction retains collated and nested grouping semantics after rebinding.
 statement ok

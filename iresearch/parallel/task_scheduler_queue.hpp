@@ -74,7 +74,7 @@ public:
 	}
 
 	idx_t GetTasksInQueue() const {
-		return NumericCast<idx_t>(MaxValue<int64_t>(queued.load(std::memory_order_relaxed), 0));
+		return NumericCast<idx_t>(std::max<int64_t>(queued.load(std::memory_order_relaxed), 0));
 	}
 
 	bool Selecting() const {

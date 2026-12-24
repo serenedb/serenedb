@@ -77,10 +77,10 @@ acknowledged
 t
 
 statement error
-DROP TEXT SEARCH DICTIONARY es.standard;
+DROP TEXT SEARCH DICTIONARY es.words_lowercase;
 ----
-db error: ERROR: cannot drop text search dictionary standard because other objects depend on it
-DETAIL: index es."idd_es$text" depends on text search dictionary standard
+db error: ERROR: cannot drop text search dictionary words_lowercase because other objects depend on it
+DETAIL: index es."idd_es$text" depends on text search dictionary words_lowercase
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 

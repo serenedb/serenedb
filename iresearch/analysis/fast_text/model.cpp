@@ -634,7 +634,7 @@ void Model::Predict(std::string_view text, int32_t k, float threshold,
   Average(scratch.ids.data(), scratch.ids.size(), scratch.hidden.data());
   auto& heap = scratch.heap;
   heap.clear();
-  heap.reserve(static_cast<size_t>(k) + 1);
+  heap.reserve(static_cast<size_t>(std::min(k, _nlabels)) + 1);
   if (_loss == Loss::kHs) {
     Dfs(k, threshold, 2 * _nlabels - 2, 0.0f, scratch.hidden.data(), heap);
   } else {
@@ -702,7 +702,7 @@ void Model::Nearest(std::string_view word, int32_t k, Scratch& scratch,
                 static_cast<size_t>(_nwords), similarities.data());
   auto& heap = scratch.heap;
   heap.clear();
-  heap.reserve(static_cast<size_t>(k) + 1);
+  heap.reserve(static_cast<size_t>(std::min(k, _nwords)) + 1);
   for (int32_t i = 0; i < _nwords; ++i) {
     if (i == id) {
       continue;

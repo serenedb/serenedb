@@ -167,7 +167,8 @@ T GetIndexOption(std::string_view index_kind, std::string_view column_name,
                  std::string_view key, const duckdb::Value& v,
                  duckdb::LogicalTypeId target_type,
                  std::string_view type_name) {
-  if (const auto value = v.DefaultTryCastAs(target_type)) {
+  if (const auto value = v.DefaultTryCastAs(target_type);
+      value && !value->IsNull()) {
     return value->GetValue<T>();
   }
   THROW_SQL_ERROR(

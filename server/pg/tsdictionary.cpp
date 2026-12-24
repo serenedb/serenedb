@@ -402,7 +402,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
     opts.replacement = opts.delimiter;
     ResolveStringInto<tokenizer_options::kPathReplacement>(opts.replacement);
     opts.reverse = Value<tokenizer_options::kReverse>();
-    opts.skip = static_cast<size_t>(Value<tokenizer_options::kSkip>());
+    opts.skip = std::max(Value<tokenizer_options::kSkip>(), 0);
     return opts;
   }
 
@@ -410,7 +410,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
     using IT = irs::analysis::NGramTokenizer::InputType;
     using NM = irs::analysis::NGramTokenizer::NGramMode;
     irs::analysis::NGramTokenizer::Options opts;
-    opts.min_gram = static_cast<size_t>(Value<tokenizer_options::kMinGram>());
+    opts.min_gram = std::max(Value<tokenizer_options::kMinGram>(), 0);
     opts.max_gram = static_cast<size_t>(Value<tokenizer_options::kMaxGram>());
     opts.preserve_original = Value<tokenizer_options::kPreserveOriginal>();
     opts.stream_bytes_type = ResolveEnum<tokenizer_options::kInputType, IT>();

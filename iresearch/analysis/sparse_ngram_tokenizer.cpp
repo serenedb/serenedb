@@ -133,11 +133,14 @@ SparseNGramTokenizer::SparseNGramTokenizer(Options options)
     _window != 2 || _options.min_cutoff_length > _options.min_ngram_length;
 }
 
-void SparseNGramTokenizer::EnsureScratch() {
-  if (!_hashes.empty()) [[likely]] {
+void SparseNGramTokenizer::EnsureScratch(size_t value_size) {
+  const size_t longest =
+    std::min(_options.max_ngram_length, std::max(value_size, kBatch));
+  const size_t depth = longest + kHeadSlack + 2;
+  if (depth <= _stack.size()) [[likely]] {
     return;
   }
-  _stack.resize(_options.max_ngram_length + kHeadSlack + 2);
+  _stack.resize(depth);
   _pending.resize(2 * (kBatch + _stack.size()));
   _hashes.resize(kBatch);
 }
@@ -350,7 +353,7 @@ bool SparseNGramTokenizer::FillSymbols(duckdb::string_t raw, TokenSink& sink) {
 
 template<TokenLayout Layout, bool KnownAscii, bool Generic>
 bool SparseNGramTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
-  EnsureScratch();
+  EnsureScratch(raw.GetSize());
   if constexpr (KnownAscii) {
     return FillBytes<Layout, false, Generic>(raw, sink);
   } else if (FillBytes<Layout, true, Generic>(raw, sink)) {

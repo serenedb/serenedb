@@ -86,6 +86,11 @@ uint16_t CheckedSlop(int64_t value) {
   return static_cast<uint16_t>(value);
 }
 
+float ClampedBoost(double factor) {
+  return static_cast<float>(
+    std::min<double>(factor, std::numeric_limits<float>::max()));
+}
+
 namespace {
 
 constexpr size_t kMaxStructuredNodes = 4096;
@@ -785,7 +790,7 @@ TSQueryParts TSQueryPartsForType(const duckdb::LogicalType& type,
   parts.text.assign(text);
   parts.tokenizer.assign(TryGetTokenizerModifier(type));
   if (const auto boost = TryGetBoostModifier(type)) {
-    parts.boost = static_cast<float>(*boost);
+    parts.boost = ClampedBoost(*boost);
   }
   if (const auto slop = TryGetSlopModifier(type)) {
     parts.slop = CheckedSlop(*slop);

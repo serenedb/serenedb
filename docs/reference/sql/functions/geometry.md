@@ -525,7 +525,7 @@ Returns the parts that belong to exactly one of the geometries. Like `ST_Union`,
 
 #### `ST_Buffer(geom, distance[, num_triangles])` {#st_buffer-function}
 
-Returns the area within `distance` of the geometry. The optional `num_triangles` sets the number of triangles used per quarter circle, which controls how round the result is.
+Returns the area within `distance` of the geometry. The optional `num_triangles` sets the number of triangles used per quarter circle, which controls how round the result is; a value above 16384 counts as 16384.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_buffer" />
 

@@ -225,10 +225,9 @@ irs::WrittenSegment RunMerge(irs::MergeWriter& merger, MergeInfo info,
     entry.Finish(MergeEnd::Failed, 0, 0, duckdb::ErrorData{e}.RawMessage());
     throw;
   }
-  SDB_ASSERT(merged);
-  const auto& segment = merged->segment;
-  entry.Finish(MergeEnd::Merged, segment ? segment->Docs() : 0,
-               segment ? segment->Bytes() : 0);
+  SDB_ASSERT(merged && merged->segment);
+  const auto& segment = *merged->segment;
+  entry.Finish(MergeEnd::Merged, segment.Docs(), segment.Bytes());
   return std::move(*merged);
 }
 
@@ -521,9 +520,10 @@ void Store::MaintainPieces() {
     const auto dirty = DirtyBytes();
     if (pieces + dirty < _segment_memory_max) {
       const auto run = MergeRun();
-      if (run.empty() || !MergePiecesLocked(run)) {
+      if (run.empty()) {
         return;
       }
+      MergePiecesLocked(run);
       continue;
     }
     if (pieces < dirty) {
@@ -587,7 +587,7 @@ void Store::RewriteDirtiest() {
                 });
 }
 
-bool Store::MergePiecesLocked(
+void Store::MergePiecesLocked(
   std::span<const std::shared_ptr<const StoreEntry>> pieces) {
   const auto field_options = CompactionOptions();
   SDB_ASSERT(field_options);
@@ -606,14 +606,10 @@ bool Store::MergePiecesLocked(
   } else {
     written = RunMerge(
       merger, DescribeMerge(id, _db_id, _id, MergeOrigin::Pieces, views));
-    if (written.segment) {
-      irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
-                            irs::SegmentFileNames(written.segment->Files()));
-    }
+    irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
+                          irs::SegmentFileNames(written.segment->Files()));
   }
-  if (!written.segment) {
-    return false;
-  }
+  SDB_ASSERT(written.segment);
   auto maps = MergeMaps(pieces, views, merger, id, /*sorted=*/false);
   std::vector<std::shared_ptr<StoreEntry>> added;
   added.push_back(
@@ -621,7 +617,6 @@ bool Store::MergePiecesLocked(
   CommitReplace(Ids(pieces), Folded(pieces), std::move(added), std::move(maps),
                 0, /*logged=*/false);
   SDB_PARK_ONCE_ON_FAILURE("pause_search_pieces_merged");
-  return true;
 }
 
 std::shared_ptr<const StoreVersion> Store::CommitReplace(
@@ -703,13 +698,10 @@ bool Store::WriteOutLocked() {
     RemoveUnpinned(_root, *_released);
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_search_write_out");
+  irs::SyncSegments({&written, 1});
+  auto maps = MergeMaps(pieces, views, merger, id, !_sort.empty());
   std::vector<std::shared_ptr<StoreEntry>> added;
-  std::vector<irs::DocMap> maps;
-  if (written.segment) {
-    irs::SyncSegments({&written, 1});
-    maps = MergeMaps(pieces, views, merger, id, !_sort.empty());
-    added.push_back(SegmentEntry(std::move(written)));
-  }
+  added.push_back(SegmentEntry(std::move(written)));
   SyncSegments();
   CommitReplace(Ids(pieces), Folded(pieces), std::move(added), std::move(maps),
                 memory.end, /*logged=*/true);

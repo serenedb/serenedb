@@ -400,7 +400,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   void RunCoalesced(std::atomic<uint64_t> Store::* requests,
                     void (*work)(Store&), std::string_view what) noexcept;
   bool WriteOutLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
-  bool MergePiecesLocked(
+  void MergePiecesLocked(
     std::span<const std::shared_ptr<const StoreEntry>> pieces)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
 

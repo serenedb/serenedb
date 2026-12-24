@@ -134,6 +134,18 @@ running
 statement ok
 DELETE FROM mrg_vacuumed WHERE id < 500;
 
+statement ok
+CREATE TABLE mrg_waits (id INTEGER) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO mrg_waits SELECT i FROM range(0, 100) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) mrg_waits;
+
+statement ok
+CREATE DATABASE mrg_other;
+
 # a VACUUM merge parked in its first part is listed while it runs
 statement ok
 SET sdb_faults = 'pause_merge_unit';
@@ -184,6 +196,44 @@ WHERE relation_id = 'mrg_held'::regclass;
 origin	state	no_id	not_started	waiting	no_inputs
 background	waiting	t	t	t	t
 
+# several tables can wait at once
+statement ok
+ALTER TABLE mrg_waits SET (compaction_interval = 10);
+
+query ok retry 40 backoff 250ms
+SELECT c.relname, m.origin, m.state
+FROM sdb_merges m JOIN pg_class c ON c.oid = m.relation_id
+WHERE m.state = 'waiting'
+ORDER BY c.relname;
+----
+relname	origin	state
+mrg_held	background	waiting
+mrg_waits	background	waiting
+
+# another database lists neither the running merge nor the waiting tables
+connection mrg_busy_conn database=mrg_other
+query
+SELECT count(*) AS merges FROM sdb_merges;
+----
+merges
+0
+
+# a table whose background compaction is turned off stops waiting
+connection default
+statement ok
+ALTER TABLE mrg_waits SET (compaction_interval = 0);
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT c.relname
+FROM sdb_merges m JOIN pg_class c ON c.oid = m.relation_id
+WHERE m.state = 'waiting'
+ORDER BY c.relname;
+----
+relname
+mrg_held
+
+connection default
 statement ok
 SET sdb_faults = 'pause_merge_unit:release';
 
@@ -327,10 +377,6 @@ FROM sdb_merges_history;
 ----
 held	others
 t	0
-
-connection default
-statement ok
-CREATE DATABASE mrg_other;
 
 connection mrg_other_conn database=mrg_other
 query

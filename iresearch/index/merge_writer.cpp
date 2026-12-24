@@ -159,9 +159,7 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   IndexFeatures index_features{IndexFeatures::None};
   const auto docs =
     PrepareInputs(_readers, fields, index_features, field_options);
-  if (docs == 0) {
-    return {};
-  }
+  SDB_ASSERT(docs != 0);
 
   const auto sources = MergeSources(_readers);
   SegmentNormsWriter norms_writer{tracker};

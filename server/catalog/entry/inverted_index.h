@@ -289,11 +289,10 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
   std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
   std::unique_ptr<duckdb::CreateInfo> GetInfo(
     duckdb::CatalogTransaction transaction) const final;
-  std::string ToSQL() const final {
-    auto info = duckdb::IndexCatalogEntry::GetInfo();
-    info->StripCatalogQualification();
-    return info->ToString();
-  }
+  std::string ToSQL() const final;
+
+  std::vector<std::string> Opclasses(
+    duckdb::CatalogTransaction transaction) const;
 
   std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;

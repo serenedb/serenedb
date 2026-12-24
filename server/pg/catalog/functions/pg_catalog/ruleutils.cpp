@@ -337,26 +337,28 @@ std::string IndexAttribute(const duckdb::CatalogEntry& relation,
 
 IndexShape ShapeOf(const Session& session,
                    const duckdb::IndexCatalogEntry& index) {
+  const auto transaction =
+    index.catalog.IsTemporaryCatalog()
+      ? index.catalog.GetCatalogTransaction(*session.context)
+      : *session.transaction;
   IndexShape shape{
     .name = index.name.GetIdentifierName(),
     .unique = index.IsUnique(),
-    .relation =
-      index
-        .GetRelation(index.catalog.IsTemporaryCatalog()
-                       ? index.catalog.GetCatalogTransaction(*session.context)
-                       : *session.transaction)
-        .get(),
+    .relation = index.GetRelation(transaction).get(),
     .method = catalog::kInvertedIndexTypeName,
     .options = Options(index.options),
   };
   if (!shape.relation) {
     return shape;
   }
+  const auto opclasses =
+    catalog::IsInvertedIndex(index)
+      ? index.Cast<catalog::InvertedIndexEntry>().Opclasses(transaction)
+      : index.column_opclasses;
   for (duckdb::idx_t i = 0; i < index.parsed_expressions.size(); ++i) {
-    const std::string_view opclass =
-      i < index.column_opclasses.size()
-        ? std::string_view{index.column_opclasses[i]}
-        : std::string_view{};
+    const std::string_view opclass = i < opclasses.size()
+                                       ? std::string_view{opclasses[i]}
+                                       : std::string_view{};
     const auto* options =
       i < index.column_opclass_options.size() && index.column_opclass_options[i]
         ? &*index.column_opclass_options[i]

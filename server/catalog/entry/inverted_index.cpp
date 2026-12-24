@@ -650,6 +650,8 @@ std::unique_ptr<duckdb::CreateInfo> InvertedIndexEntry::GetInfo() const {
 std::unique_ptr<duckdb::CreateInfo> InvertedIndexEntry::GetInfo(
   duckdb::CatalogTransaction transaction) const {
   auto info = GetInfo();
+  info->Cast<duckdb::CreateIndexInfo>().column_opclasses =
+    Opclasses(transaction);
   if (!ViewBacked()) {
     return info;
   }
@@ -663,6 +665,44 @@ std::unique_ptr<duckdb::CreateInfo> InvertedIndexEntry::GetInfo(
   info->Cast<duckdb::CreateIndexInfo>().options.insert_or_assign(
     kReindexIntervalSetting, duckdb::Value::UINTEGER(interval_ms));
   return info;
+}
+
+std::string InvertedIndexEntry::ToSQL() const {
+  auto info = duckdb::IndexCatalogEntry::GetInfo();
+  const CommittedView view;
+  info->Cast<duckdb::CreateIndexInfo>().column_opclasses =
+    Opclasses(view.Transaction(catalog.GetDatabase()));
+  info->StripCatalogQualification();
+  return info->ToString();
+}
+
+std::vector<std::string> InvertedIndexEntry::Opclasses(
+  duckdb::CatalogTransaction transaction) const {
+  auto opclasses = column_opclasses;
+  if (!_config) {
+    return opclasses;
+  }
+  for (size_t i = 0; i < opclasses.size(); ++i) {
+    if (opclasses[i].empty() || column_opclass_options[i]) {
+      continue;
+    }
+    const auto* field = _config->FindEntry(_config->keys[i].field_id);
+    if (!field || !field->HasTextDictionary()) {
+      continue;
+    }
+    const auto dictionary = catalog.Cast<BaseCatalog>().LookupOid(
+      transaction, field->text_dictionary);
+    if (!dictionary) {
+      continue;
+    }
+    auto& schema = dictionary->ParentSchema(transaction);
+    auto name = schema.oid == ParentSchema(transaction).oid
+                  ? duckdb::QualifiedName{dictionary->name}
+                  : schema.GetQualifiedName(dictionary->name);
+    name.StripCatalog();
+    opclasses[i] = name.ToString();
+  }
+  return opclasses;
 }
 
 duckdb::Identifier InvertedIndexEntry::GetTableName() const {

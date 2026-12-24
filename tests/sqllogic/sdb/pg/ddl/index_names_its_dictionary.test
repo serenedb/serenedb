@@ -1,0 +1,84 @@
+statement ok
+CREATE SCHEMA inid_app;
+
+
+statement ok
+CREATE SCHEMA inid_dicts;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY inid_dicts.words AS split_text() WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY inid_dicts."My Words" AS split_text() WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE inid_app.logs (id INT PRIMARY KEY, message TEXT, title TEXT);
+
+
+statement ok
+INSERT INTO inid_app.logs VALUES (1, 'disk full', 'a'), (2, 'network down', 'b');
+
+
+statement ok
+CREATE INDEX with_schema ON inid_app.logs USING inverted (id, message inid_dicts.words, title inid_dicts."My Words");
+
+
+statement ok
+SET search_path = inid_dicts;
+
+
+statement ok
+CREATE INDEX without_schema ON inid_app.logs USING inverted (id, message words, title) INCLUDE (message);
+
+
+statement ok
+RESET search_path;
+
+
+query
+SELECT c.relname, pg_get_indexdef(c.oid) AS def FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'inid_app' AND c.relname LIKE 'with%' ORDER BY 1;
+----
+relname	def
+with_schema	CREATE INDEX with_schema ON inid_app.logs USING inverted (id, message inid_dicts.words, title inid_dicts."My Words")
+without_schema	CREATE INDEX without_schema ON inid_app.logs USING inverted (id, message inid_dicts.words, title) INCLUDE (message)
+
+
+statement ok
+ALTER SCHEMA inid_dicts RENAME TO inid_dictionaries;
+
+
+query
+SELECT index_name, sql FROM sdb_indexes() WHERE schema_name = 'inid_app' AND index_name LIKE 'with%' ORDER BY 1;
+----
+index_name	sql
+with_schema	CREATE INDEX with_schema ON inid_app.logs USING inverted (id, message inid_dictionaries.words, title inid_dictionaries."My Words");
+without_schema	CREATE INDEX without_schema ON inid_app.logs USING inverted (id, message inid_dictionaries.words, title, message included ());
+
+
+statement ok
+ALTER TABLE inid_app.logs SET SCHEMA inid_dictionaries;
+
+
+query
+SELECT pg_get_indexdef('inid_dictionaries.with_schema'::regclass) AS def;
+----
+def
+CREATE INDEX with_schema ON inid_dictionaries.logs USING inverted (id, message words, title "My Words")
+
+
+query
+SELECT id FROM inid_dictionaries.with_schema WHERE message @@ 'disk';
+----
+id
+1
+
+
+statement ok
+DROP SCHEMA inid_dictionaries CASCADE;
+
+
+statement ok
+DROP SCHEMA inid_app;

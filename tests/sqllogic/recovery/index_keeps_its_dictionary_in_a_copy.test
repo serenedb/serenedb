@@ -1,0 +1,130 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE ikd_source;
+
+
+statement ok
+CREATE DATABASE ikd_copy;
+
+
+statement ok
+CREATE DATABASE ikd_import;
+
+
+statement ok
+USE ikd_source;
+
+
+statement ok
+CREATE SCHEMA app;
+
+
+statement ok
+CREATE SCHEMA dicts;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY app.words AS keyword();
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY dicts.words AS split_text() WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE app.logs (id INT PRIMARY KEY, message TEXT);
+
+
+statement ok
+CREATE TABLE public.notes (id INT PRIMARY KEY, message TEXT);
+
+
+statement ok
+INSERT INTO app.logs VALUES (1, 'disk'), (2, 'disk full'), (3, 'network');
+
+
+statement ok
+INSERT INTO public.notes VALUES (1, 'disk'), (2, 'disk full'), (3, 'network');
+
+
+statement ok
+SET search_path = dicts;
+
+
+statement ok
+CREATE INDEX notes_idx ON public.notes USING inverted (id, message words);
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+CREATE INDEX logs_idx ON app.logs USING inverted (id, message dicts.words);
+
+
+statement ok
+ALTER SCHEMA dicts RENAME TO dictionaries;
+
+
+statement ok
+ALTER TABLE public.notes SET SCHEMA app;
+
+
+query
+SELECT (SELECT count(*) FROM app.logs_idx WHERE message @@ 'disk') AS logs, (SELECT count(*) FROM app.notes_idx WHERE message @@ 'disk') AS notes;
+----
+logs	notes
+2	2
+
+
+statement ok
+COPY FROM DATABASE ikd_source TO ikd_copy;
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/index_keeps_its_dictionary';
+
+
+statement ok
+USE ikd_copy;
+
+
+query
+SELECT (SELECT count(*) FROM app.logs_idx WHERE message @@ 'disk') AS logs, (SELECT count(*) FROM app.notes_idx WHERE message @@ 'disk') AS notes;
+----
+logs	notes
+2	2
+
+
+statement ok
+USE ikd_import;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/index_keeps_its_dictionary';
+
+
+query
+SELECT (SELECT count(*) FROM app.logs_idx WHERE message @@ 'disk') AS logs, (SELECT count(*) FROM app.notes_idx WHERE message @@ 'disk') AS notes;
+----
+logs	notes
+2	2
+
+
+statement ok
+USE postgres;
+
+
+statement ok
+DROP DATABASE ikd_source;
+
+
+statement ok
+DROP DATABASE ikd_copy;
+
+
+statement ok
+DROP DATABASE ikd_import;

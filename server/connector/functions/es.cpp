@@ -24,8 +24,8 @@
 #include <absl/base/call_once.h>
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
 #include <simdjson.h>
 #include <simdutf.h>
 
@@ -870,10 +870,11 @@ bool ReadDocDate(std::string_view text, duckdb::timestamp_t& out) {
     return true;
   }
   const auto date = EsDateFromText(text);
-  if (date) {
-    out = date->first;
+  if (!date) {
+    return false;
   }
-  return date.has_value();
+  out = date->first;
+  return true;
 }
 
 // false = the value reduces to NULL.
@@ -1583,8 +1584,10 @@ std::optional<EsDate> EsDateFromEpochMs(int64_t ms) {
 
 std::optional<EsDate> EsDateFromText(std::string_view text) {
   constexpr std::string_view kYear = "0000";
-  if (int64_t ms = 0;
-      text.size() != kYear.size() && absl::SimpleAtoi(text, &ms)) {
+  const auto* const end = text.data() + text.size();
+  int64_t ms = 0;
+  const auto [ptr, ec] = fast_float::from_chars(text.data(), end, ms);
+  if (ec == std::errc{} && ptr == end && text.size() != kYear.size()) {
     return EsDateFromEpochMs(ms);
   }
   const auto given = DateShapeSize(text);

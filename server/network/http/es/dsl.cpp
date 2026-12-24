@@ -104,26 +104,58 @@ bool IsJsonInteger(std::string_view token) {
          absl::c_all_of(token, absl::ascii_isdigit);
 }
 
+enum class FieldKind : uint8_t {
+  Unmapped,
+  Text,
+  Keyword,
+  Number,
+  Boolean,
+  Date,
+};
+
 struct Field {
   std::string_view name;
-  std::string_view type;
-
-  bool IsMapped() const { return type.data() != nullptr; }
-  bool IsText() const { return type == "text"; }
-  bool IsString() const { return IsText() || type == "keyword"; }
-  bool IsDate() const { return type == "date"; }
-  bool IsNumber() const {
-    return type == "long" || type == "integer" || type == "double" ||
-           type == "float";
-  }
+  FieldKind kind = FieldKind::Unmapped;
 };
+
+FieldKind KindOf(std::string_view type) {
+  if (type == "text") {
+    return FieldKind::Text;
+  }
+  if (type == "keyword") {
+    return FieldKind::Keyword;
+  }
+  if (type == "boolean") {
+    return FieldKind::Boolean;
+  }
+  if (type == "date") {
+    return FieldKind::Date;
+  }
+  return FieldKind::Number;
+}
+
+Field FindField(const FieldTypes& fields, std::string_view name) {
+  if (name == "_id") {
+    return {name, FieldKind::Keyword};
+  }
+  const auto it = fields.find(name);
+  return {name, it == fields.end() ? FieldKind::Unmapped : KindOf(it->second)};
+}
 
 struct Operand {
   std::string first;
   std::string last;
 };
 
-Operand ExactOperand(std::string literal) { return {literal, literal}; }
+Operand ExactOperand(std::string literal) {
+  return {literal, std::move(literal)};
+}
+
+Operand JsonOperand(std::string_view json, const Field& field) {
+  const bool as_text =
+    field.kind == FieldKind::Text || field.kind == FieldKind::Keyword;
+  return ExactOperand(as_text ? SqlLiteral(json) : std::string{json});
+}
 
 Operand DateOperand(const std::optional<connector::EsDate>& date,
                     const Field& field) {
@@ -139,10 +171,10 @@ Operand DateOperand(const std::optional<connector::EsDate>& date,
 }
 
 Operand TextOperand(std::string_view text, const Field& field) {
-  if (field.IsDate()) {
+  if (field.kind == FieldKind::Date) {
     return DateOperand(connector::EsDateFromText(text), field);
   }
-  if (field.IsNumber()) {
+  if (field.kind == FieldKind::Number) {
     const auto number = absl::StripAsciiWhitespace(text);
     if (duckdb::TextParse::DecimalSyntax(number.data(), number.size(), '.')) {
       return ExactOperand(std::string{number});
@@ -153,7 +185,7 @@ Operand TextOperand(std::string_view text, const Field& field) {
 
 Operand NumberOperand(JsonValue value, const Field& field) {
   const auto token = absl::StripTrailingAsciiWhitespace(value.raw_json_token());
-  if (field.IsDate()) {
+  if (field.kind == FieldKind::Date) {
     int64_t ms = 0;
     if (value.get_int64().get(ms) != simdjson::SUCCESS) {
       return DateOperand(std::nullopt, field);
@@ -165,8 +197,7 @@ Operand NumberOperand(JsonValue value, const Field& field) {
     Fail(absl::StrCat("malformed number for [", field.name, "]"),
          "parsing_exception");
   }
-  return ExactOperand(field.IsString() ? SqlLiteral(token)
-                                       : std::string{token});
+  return JsonOperand(token, field);
 }
 
 Operand ReadOperand(JsonValue value, const Field& field) {
@@ -184,9 +215,7 @@ Operand ReadOperand(JsonValue value, const Field& field) {
       if (value.get_bool().get(v) != simdjson::SUCCESS) {
         Fail(absl::StrCat("malformed value for [", field.name, "]"));
       }
-      const std::string_view text = v ? "true" : "false";
-      return ExactOperand(field.IsString() ? SqlLiteral(text)
-                                           : std::string{text});
+      return JsonOperand(v ? "true" : "false", field);
     }
     default:
       Fail(absl::StrCat("[", field.name,
@@ -204,22 +233,11 @@ struct Scope {
   bool negated = false;
 };
 
-Field FindField(const FieldTypes& fields, std::string_view name) {
-  if (name == "_id") {
-    return {name, "keyword"};
-  }
-  const auto it = fields.find(name);
-  if (it == fields.end()) {
-    return {name, {}};
-  }
-  return {name, it->second};
-}
-
 constexpr std::string_view kMatchNone = "FALSE";
 
 Clause FieldClause(const Scope& scope, const Field& field, std::string sql,
                    bool uses_match) {
-  if (!field.IsMapped()) {
+  if (field.kind == FieldKind::Unmapped) {
     return {std::string{kMatchNone}, false};
   }
   if (scope.negated) {
@@ -231,7 +249,7 @@ Clause FieldClause(const Scope& scope, const Field& field, std::string sql,
 Clause EqualityClause(const Scope& scope, const Field& field,
                       const Operand& value, std::string_view ts_query) {
   const auto name = SqlIdentifier(field.name);
-  if (field.IsText()) {
+  if (field.kind == FieldKind::Text) {
     return FieldClause(
       scope, field, absl::StrCat(name, " @@ ", ts_query, "(", value.first, ")"),
       /*uses_match=*/true);

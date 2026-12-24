@@ -224,6 +224,12 @@ SELECT 1 join;
 db error: ERROR: syntax error at or near "join"
 
 
+statement error
+SELECT 1 day;
+----
+db error: ERROR: syntax error at or near "day"
+
+
 # DOCS_TEST: long_names
 
 # DOCS_TEST_BODY

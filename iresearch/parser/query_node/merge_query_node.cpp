@@ -1,4 +1,5 @@
 #include "iresearch/parser/query_node/merge_query_node.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 
 #include <absl/strings/str_cat.h>

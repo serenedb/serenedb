@@ -58,7 +58,6 @@ public:
 	std::vector<std::reference_wrapper<Matcher>> matchers;
 	optional_idx chain_core;
 	optional_ptr<const ChainEdges> chain_edges;
-	optional_ptr<const ListMatcher> nested_chain_level;
 };
 
 } // namespace duckdb

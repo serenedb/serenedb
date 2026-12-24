@@ -122,7 +122,7 @@ A reserved keyword needs double quotes to name a table, a column or any other ob
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/reserved_names" />
 
-Without `AS`, an output column name cannot be a reserved keyword:
+Without `AS`, an output column name must be an identifier or a keyword PostgreSQL allows there, a bare label. Reserved keywords are not bare labels, and neither are a few others, such as the interval units `day` and `year`, so `SELECT d + 1 day` is a syntax error rather than a column named `day`:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/bare_labels" />
 

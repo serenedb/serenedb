@@ -19,16 +19,14 @@ public:
 
 	MatcherResult MatchAtomic(MatchState &state) const override {
 		auto token = state.token_iterator.Current();
-		if (!token) {
+		if (!token || !(token->token_classes & MatcherTokenClass::OPERATOR) ||
+		    (mode == OperatorMatcherMode::GENERIC_PRECEDENCE && HasSpecialPrecedence(token->text))) {
 			return MatcherResult::Failure();
 		}
-		auto &token_text = token->text;
-		auto start_offset = optional_idx(token->offset);
-		auto token_length = optional_idx(token->text.size());
-		if (!MatchOperator(state)) {
-			return MatcherResult::Failure();
-		}
-		return state.AllocateParseResult<OperatorParseResult>(token_text, start_offset, token_length);
+		state.token_iterator.Advance();
+		state.UpdateMaxTokenIndex();
+		return state.AllocateParseResult<OperatorParseResult>(token->text, optional_idx(token->offset),
+		                                                      optional_idx(token->text.size()));
 	}
 
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {
@@ -41,26 +39,6 @@ public:
 
 	uint8_t FirstTokenClasses() const override {
 		return MatcherTokenClass::OPERATOR;
-	}
-
-private:
-	bool MatchOperator(MatchState &state) const {
-		auto token = state.token_iterator.Current();
-		if (!token) {
-			return false;
-		}
-		auto &token_text = token->text;
-		if (mode == OperatorMatcherMode::GENERIC_PRECEDENCE && HasSpecialPrecedence(token_text)) {
-			return false;
-		}
-		for (auto &c : token_text) {
-			if (c != '#' && !Tokenizer::CharacterIsOperator(c)) {
-				return false;
-			}
-		}
-		state.token_iterator.Advance();
-		state.UpdateMaxTokenIndex();
-		return true;
 	}
 
 private:

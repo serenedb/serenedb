@@ -1258,11 +1258,11 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 
 std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<CreateInfo> info) {
 	auto &schema = BindCreateSchema(*info);
-	return BindCreateTypeInfo(std::move(info), schema);
+	return BindCreateTypeInfo(std::move(info), schema, false);
 }
 
 std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<CreateInfo> info_p,
-                                                           SchemaCatalogEntry &schema) {
+                                                           SchemaCatalogEntry &schema, bool inherit_default) {
 	auto result = irs::utils::downCast<CreateTypeInfo>(std::move(info_p));
 	auto &info = *result;
 	auto &catalog = schema.ParentCatalog();
@@ -1322,7 +1322,7 @@ std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<Creat
 		                              base_domain->name.GetIdentifierName());
 	}
 	domain_info.base_domain_oid = base_domain ? base_domain->oid : 0;
-	if (!domain_info.default_value && base_domain && base_domain->domain_info->default_value) {
+	if (inherit_default && !domain_info.default_value && base_domain && base_domain->domain_info->default_value) {
 		domain_info.default_value = base_domain->domain_info->default_value->Copy();
 	}
 	BindDomainInfo(schema, info.GetTypeName(), domain_info, TypeCatalogEntry::WithoutDomain(info.type), dependencies);
@@ -1569,7 +1569,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 			result.plan->AddChild(std::move(query));
 		} else {
 			result.plan = std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TYPE,
-			                                              BindCreateTypeInfo(std::move(stmt.info), schema), &schema);
+			                                              BindCreateTypeInfo(std::move(stmt.info), schema, true), &schema);
 		}
 		break;
 	}

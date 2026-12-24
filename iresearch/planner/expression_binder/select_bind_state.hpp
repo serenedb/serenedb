@@ -16,6 +16,8 @@
 #include "iresearch/parser/group_by_node.hpp"
 
 namespace duckdb {
+class ColumnRefExpression;
+struct ResolvedNames;
 
 //! Bind state during a SelectNode
 struct SelectBindState {
@@ -30,8 +32,11 @@ struct SelectBindState {
 	identifier_map_t<ProjectionIndex> group_alias_map;
 	irs::containers::NodeHashMap<ProjectionIndex, ProjectionIndex> collated_groups;
 	irs::containers::NodeHashSet<idx_t> used_group_aliases;
+	optional_ptr<ResolvedNames> recorded_names;
 
 public:
+	optional_idx FindAlias(const ColumnRefExpression &colref);
+	void RecordOutput(const ColumnRefExpression &colref);
 	std::unique_ptr<ParsedExpression> BindAlias(idx_t index);
 	void ReferenceAlias(idx_t index);
 	bool IsExpandedColumn(idx_t index) const {

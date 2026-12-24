@@ -29,7 +29,7 @@
 #include <iresearch/catalog/dependency.hpp>
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/parsed_data/create_trigger_info.hpp>
+#include <iresearch/parser/parsed_data/create_info.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <span>
@@ -128,12 +128,10 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
                         const duckdb::Identifier& old_column,
                         const duckdb::Identifier& new_column);
 
-bool FollowTriggerColumnRename(duckdb::CatalogTransaction transaction,
-                               duckdb::CatalogEntry& trigger,
-                               duckdb::CreateTriggerInfo& info,
-                               duckdb::CatalogEntry& table,
-                               const duckdb::Identifier& old_column,
-                               const duckdb::Identifier& new_column);
+std::unique_ptr<duckdb::CreateInfo> FollowTriggerColumnRename(
+  duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& trigger,
+  duckdb::CatalogEntry& table, const duckdb::Identifier& old_column,
+  const duckdb::Identifier& new_column);
 
 void FollowReferencedColumnRename(duckdb::CatalogTransaction transaction,
                                   duckdb::TableCatalogEntry& table,

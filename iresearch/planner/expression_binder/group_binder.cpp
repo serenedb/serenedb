@@ -50,17 +50,13 @@ void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state
 	case ExpressionClass::COLUMN_REF: {
 		// root is a column - check if it refers to an alias in the select list
 		auto &colref = expr.Cast<ColumnRefExpression>();
-		if (!IsPotentialAlias(colref)) {
-			return;
-		}
-		auto &alias_name = colref.GetColumnName();
-		auto entry = bind_state.alias_map.find(alias_name);
-		if (entry == bind_state.alias_map.end()) {
+		const auto index = bind_state.FindAlias(colref);
+		if (!index.IsValid()) {
 			// no matching alias found
 			return;
 		}
-		select_list_idx = entry->second;
-		bind_state.group_alias_map[alias_name] = group_index;
+		select_list_idx = index.GetIndex();
+		bind_state.group_alias_map[colref.GetColumnName()] = group_index;
 		break;
 	}
 	case ExpressionClass::CONSTANT: {

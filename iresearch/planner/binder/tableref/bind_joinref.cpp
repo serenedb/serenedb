@@ -273,6 +273,9 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 			}
 			extra_using_columns.push_back(column_name);
 		}
+		if (auto names = entry_retriever.RecordedBindings(); names && ref.query_location.IsValid()) {
+			names->natural_joins[ref.query_location.Start()] = extra_using_columns;
+		}
 		// no matching columns: PG treats NATURAL JOIN as cross join
 		break;
 	}

@@ -561,6 +561,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	statement.select_list = std::move(new_select_list);
 
 	auto &bind_state = result.bind_state;
+	bind_state.recorded_names = entry_retriever.RecordedBindings();
 	const bool has_modifiers = !statement.modifiers.empty();
 	std::vector<bool> has_alias(statement.select_list.size(), false);
 	for (idx_t i = 0; i < statement.select_list.size(); i++) {

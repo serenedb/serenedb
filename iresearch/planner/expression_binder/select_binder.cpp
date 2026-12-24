@@ -13,22 +13,18 @@ SelectBinder::SelectBinder(Binder &binder, ClientContext &context, BoundSelectNo
 bool SelectBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t depth, bool root_expression,
                                             BindResult &result, std::unique_ptr<ParsedExpression> &expr_ptr) {
 	// must be a qualified alias.<name>
-	if (!ExpressionBinder::IsPotentialAlias(colref)) {
+	const auto found = node.bind_state.FindAlias(colref);
+	if (!found.IsValid()) {
 		return false;
 	}
 
-	const auto &alias_name = colref.ColumnNames().back();
-	auto entry = node.bind_state.alias_map.find(alias_name);
-	if (entry == node.bind_state.alias_map.end()) {
-		return false;
-	}
-
-	auto alias_index = entry->second;
+	const auto &alias_name = colref.GetColumnName();
+	const auto alias_index = found.GetIndex();
 	// Simple way to prevent circular aliasing (`SELECT alias.y as x, alias.x as y;`)
 	if (alias_index >= node.bound_column_count) {
 		throw BinderException("Column %s referenced that exists in the SELECT clause - but this column "
 		                      "cannot be referenced before it is defined",
-		                      colref.ColumnNames().back());
+		                      alias_name);
 	}
 
 	if (depth == 0 && node.lateral_aliases_by_value && !inside_window && !inside_aggregate &&

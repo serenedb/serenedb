@@ -453,17 +453,32 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(ColumnRefEx
 		}
 		return nullptr;
 	}
-	if (!having_binder || macro_parameter) {
-		return qualified_colref;
-	}
-	auto group_index = having_binder->TryBindGroup(*qualified_colref);
-	if (group_index.IsValid()) {
-		return qualified_colref;
-	}
-	if (having_binder->column_alias_binder.DoesColumnAliasExist(colref)) {
+	if (having_binder && !macro_parameter && !having_binder->TryBindGroup(*qualified_colref).IsValid() &&
+	    having_binder->column_alias_binder.DoesColumnAliasExist(colref)) {
 		return nullptr;
 	}
+	RecordRelation(colref, *qualified_colref);
 	return qualified_colref;
+}
+
+void ColumnQualifier::RecordRelation(const ColumnRefExpression &col_ref, const ParsedExpression &qualified) {
+	auto names = binder.EntryRetriever().RecordedBindings();
+	if (!names || (!from_inner_query && binder.bind_context.GetBindingsList().size() < 2)) {
+		return;
+	}
+	idx_t parts = 1;
+	optional_ptr<const ParsedExpression> column = qualified;
+	while (column->GetExpressionType() == ExpressionType::STRUCT_EXTRACT) {
+		column = *column->Cast<OperatorExpression>().GetChildren()[0];
+		parts++;
+	}
+	if (column->GetExpressionType() != ExpressionType::COLUMN_REF || parts != col_ref.ColumnNames().size()) {
+		return;
+	}
+	auto &path = column->Cast<ColumnRefExpression>().ColumnNames();
+	if (path.size() > 1) {
+		names->AddColumn(col_ref.GetQueryLocation(), {.relation = path[path.size() - 2]});
+	}
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameInternal(ColumnRefExpression &col_ref,

@@ -49,6 +49,7 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
+#include "iresearch/parser/tableref/joinref.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/bound_query_node.hpp"
@@ -74,8 +75,11 @@
 #include "iresearch/common/sql_identifier.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+
+#include <ranges>
 
 namespace duckdb {
 
@@ -418,32 +422,48 @@ NameKind KindOf(CatalogType type) {
 
 class NameQualifier {
 public:
-	explicit NameQualifier(const std::vector<NameBinding> &resolved) : resolved(resolved) {
+	explicit NameQualifier(const ResolvedNames &resolved) : resolved(resolved) {
 	}
 
 	void Visit(QueryNode &node) {
+		auto &relations = scopes.emplace_back();
+		absl::Cleanup leave = [&] { scopes.pop_back(); };
 		if (node.type == QueryNodeType::INSERT_QUERY_NODE) {
 			Qualify(node.Cast<InsertQueryNode>().qualified_name, NameKind::RELATION, QueryLocation());
+		} else if (node.type == QueryNodeType::SELECT_NODE && node.Cast<SelectNode>().from_table) {
+			idx_t unnamed_subqueries = 0;
+			AddRelations(*node.Cast<SelectNode>().from_table, relations, unnamed_subqueries);
 		}
-		ParsedExpressionIterator::EnumerateQueryNodeChildren(
-		    node, [&](std::unique_ptr<ParsedExpression> &child) { Visit(*child); },
-		    [&](TableRef &ref) {
-			    if (!ref.query_location.IsValid()) {
-				    return;
-			    }
-			    if (ref.type == TableReferenceType::BASE_TABLE) {
-				    Qualify(ref.Cast<BaseTableRef>().GetQualifiedNameMutable(), NameKind::RELATION, ref.query_location);
-			    } else if (ref.type == TableReferenceType::TABLE_FUNCTION) {
-				    auto &function = *ref.Cast<TableFunctionRef>().function;
-				    Qualify(function.Cast<FunctionExpression>().GetQualifiedNameMutable(), NameKind::FUNCTION,
-				            ref.query_location);
-			    }
-		    });
+		VisitChildren(node);
+	}
+
+	void Visit(TableRef &ref) {
+		VisitChildren(ref);
+		if (!ref.query_location.IsValid()) {
+			return;
+		}
+		switch (ref.type) {
+		case TableReferenceType::BASE_TABLE:
+			Qualify(ref.Cast<BaseTableRef>().GetQualifiedNameMutable(), NameKind::RELATION, ref.query_location);
+			break;
+		case TableReferenceType::TABLE_FUNCTION:
+			Qualify(ref.Cast<TableFunctionRef>().function->Cast<FunctionExpression>().GetQualifiedNameMutable(),
+			        NameKind::FUNCTION, ref.query_location);
+			break;
+		case TableReferenceType::JOIN:
+			ListSharedColumns(ref.Cast<JoinRef>());
+			break;
+		default:
+			break;
+		}
 	}
 
 	void Visit(ParsedExpression &expr) {
 		const auto location = expr.GetQueryLocation();
 		switch (expr.GetExpressionClass()) {
+		case ExpressionClass::COLUMN_REF:
+			QualifyColumn(expr.Cast<ColumnRefExpression>());
+			break;
 		case ExpressionClass::SUBQUERY:
 			Visit(*expr.Cast<SubqueryExpression>().SubqueryMutable()->node);
 			break;
@@ -475,12 +495,81 @@ public:
 	}
 
 private:
+	template <class T>
+	void VisitChildren(T &tree) {
+		ParsedExpressionIterator::EnumerateChildren(
+		    tree, {[&](std::unique_ptr<ParsedExpression> &child) { Visit(*child); }, [&](TableRef &child) { Visit(child); },
+		           [&](QueryNode &child) { Visit(child); }});
+	}
+
+	static void AddRelations(const TableRef &ref, std::vector<Identifier> &relations, idx_t &unnamed_subqueries) {
+		if (!ref.alias.empty()) {
+			relations.push_back(ref.alias);
+			return;
+		}
+		switch (ref.type) {
+		case TableReferenceType::JOIN: {
+			auto &join = ref.Cast<JoinRef>();
+			AddRelations(*join.left, relations, unnamed_subqueries);
+			AddRelations(*join.right, relations, unnamed_subqueries);
+			break;
+		}
+		case TableReferenceType::BASE_TABLE:
+			relations.push_back(ref.Cast<BaseTableRef>().Table());
+			break;
+		case TableReferenceType::TABLE_FUNCTION:
+			relations.push_back(ref.Cast<TableFunctionRef>().function->Cast<FunctionExpression>().FunctionName());
+			break;
+		case TableReferenceType::SUBQUERY:
+			relations.push_back(Binder::UnnamedSubqueryAlias(++unnamed_subqueries));
+			break;
+		default:
+			break;
+		}
+	}
+
+	idx_t CountRelations(const Identifier &name) const {
+		for (auto &relations : scopes | std::views::reverse) {
+			if (const auto count = absl::c_count(relations, name)) {
+				return count;
+			}
+		}
+		return 0;
+	}
+
+	void QualifyColumn(ColumnRefExpression &column) {
+		const auto found = resolved.columns.find(column.GetQueryLocation().Start());
+		if (found == resolved.columns.end()) {
+			return;
+		}
+		auto [qualifier, output] = found->second;
+		if (output) {
+			qualifier = Identifier("alias");
+		}
+		if (CountRelations(qualifier) == (output ? 0 : 1)) {
+			auto &names = column.ColumnNamesMutable();
+			names.insert(names.begin(), std::move(qualifier));
+		}
+	}
+
+	void ListSharedColumns(JoinRef &join) {
+		const auto found = resolved.natural_joins.find(join.query_location.Start());
+		if (join.ref_type != JoinRefType::NATURAL || found == resolved.natural_joins.end()) {
+			return;
+		}
+		join.ref_type = JoinRefType::REGULAR;
+		join.using_columns = found->second;
+		if (join.using_columns.empty()) {
+			join.condition = ConstantExpression::Boolean(true);
+		}
+	}
+
 	bool Qualify(QualifiedName &name, NameKind kind, QueryLocation location) {
 		if (!name.Catalog().empty() || !name.Schema().empty()) {
 			return false;
 		}
 		optional_ptr<const NameBinding> target;
-		for (auto &binding : resolved) {
+		for (auto &binding : resolved.entries) {
 			if (KindOf(binding.type) != kind || binding.name != name.Name() ||
 			    (location.IsValid() && (!binding.location.IsValid() || binding.location.Start() != location.Start()))) {
 				continue;
@@ -523,14 +612,15 @@ private:
 		}
 	}
 
-	const std::vector<NameBinding> &resolved;
+	const ResolvedNames &resolved;
+	std::vector<std::vector<Identifier>> scopes;
 };
 
 } // namespace
 
 void Binder::BindView(ClientContext &context, const RoleAccess &lookups, const SelectStatement &stmt,
                       const Identifier &catalog_name, const Identifier &schema_name,
-                      optional_ptr<LogicalDependencyList> dependencies, optional_ptr<std::vector<NameBinding>> resolved,
+                      optional_ptr<LogicalDependencyList> dependencies, optional_ptr<ResolvedNames> resolved,
                       bool as_owner, const std::vector<Identifier> &aliases, std::vector<LogicalType> &result_types,
                       std::vector<Identifier> &result_names) {
 	auto view_binder = Binder::CreateBinder(context);
@@ -598,7 +688,7 @@ void Binder::BindCreateViewInfo(CreateViewInfo &base) {
 	}
 	optional_ptr<LogicalDependencyList> dependencies = base.dependencies;
 	const bool qualify = BindsBodiesAsOwner(catalog);
-	std::vector<NameBinding> resolved;
+	ResolvedNames resolved;
 	BindView(context, CheckAs(), *base.query, base.GetQualifiedName().Catalog(), base.GetQualifiedName().Schema(),
 	         dependencies, qualify ? &resolved : nullptr, false, base.aliases, base.types, base.names);
 	if (!qualify) {
@@ -1207,7 +1297,7 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 		create_trigger_info.dependencies.AddDependency(entry, flags);
 	});
 	const bool qualify = BindsBodiesAsOwner(catalog);
-	std::vector<NameBinding> resolved;
+	ResolvedNames resolved;
 	if (qualify) {
 		validation_binder->entry_retriever.RecordBindings(catalog.GetName(), resolved);
 	}

@@ -120,9 +120,11 @@ The [`pg_views`](https://www.postgresql.org/docs/current/view-pg-views.html) sys
 
 In `psql`, `\d+ customer_totals` shows the columns and the query. The `sql` column of `sdb_views()` has the `CREATE VIEW` statement, including `SECURE`.
 
+The query says exactly what each name means, so it can differ from the text you wrote. Tables have their schema, columns have their table when the query reads more than one, a `NATURAL JOIN` lists its columns with `USING`, and `alias.spent` is the output column `spent`.
+
 ## Change the tables behind a view
 
-A view keeps reading the tables, views and functions its names referred to when it was created. The `search_path` and the temporary tables of the session that queries it change nothing.
+A view keeps reading the tables, views and functions its names referred to when it was created. The `search_path` and the temporary tables of the session that queries it change nothing. Neither does a new column in one of its tables, even if the view uses its name for something else.
 
 Renaming a table or a column doesn't break the view, and the view's own columns keep their names:
 

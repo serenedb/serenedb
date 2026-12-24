@@ -57,6 +57,7 @@
 #include <iresearch/parser/parsed_data/comment_on_column_info.hpp>
 #include <iresearch/parser/parsed_data/create_info.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_trigger_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/parser/parsed_expression_iterator.hpp>
 #include <iresearch/planner/binder.hpp>
@@ -1913,12 +1914,12 @@ void SearchTableEntry::AlterTriggers(duckdb::ClientContext& context,
     std::unique_ptr<duckdb::CatalogEntry> altered;
     if (info.alter_table_type == duckdb::AlterTableType::RENAME_COLUMN) {
       const auto& rename = info.Cast<duckdb::RenameColumnInfo>();
-      auto definition = target.get().GetInfo();
-      auto& trigger = definition->Cast<duckdb::CreateTriggerInfo>();
-      if (FollowTriggerColumnRename(transaction, target.get(), trigger, *this,
-                                    rename.old_name, rename.new_name)) {
+      const auto definition = FollowTriggerColumnRename(
+        transaction, target.get(), *this, rename.old_name, rename.new_name);
+      if (definition) {
         altered = std::make_unique<duckdb::TriggerCatalogEntry>(
-          catalog, ParentSchema(transaction), trigger);
+          catalog, ParentSchema(transaction),
+          definition->Cast<duckdb::CreateTriggerInfo>());
       }
     } else {
       altered = target.get().AlterEntry(transaction, info);

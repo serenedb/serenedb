@@ -23,6 +23,7 @@ public:
 	virtual ~ColumnQualifier() = default;
 
 	bool report_errors = true;
+	bool from_inner_query = false;
 
 	//! Returns the STRUCT_EXTRACT operator expression
 	std::unique_ptr<ParsedExpression> CreateStructExtract(std::unique_ptr<ParsedExpression> base, const Identifier &field_name);
@@ -61,6 +62,7 @@ private:
 
 	std::unique_ptr<ParsedExpression> QualifyColumnNameInternal(ColumnRefExpression &col_ref, ErrorData &error);
 	std::unique_ptr<ParsedExpression> QualifyFunctionParameter(const ColumnRefExpression &col_ref);
+	void RecordRelation(const ColumnRefExpression &col_ref, const ParsedExpression &qualified);
 };
 
 } // namespace duckdb

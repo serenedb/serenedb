@@ -1,0 +1,170 @@
+statement ok
+CREATE TABLE rcj_t (x INT, id INT, a INT);
+
+
+statement ok
+CREATE TABLE rcj_u (id INT, b INT);
+
+
+statement ok
+INSERT INTO rcj_t VALUES (7, 1, 20), (8, 2, 30);
+
+
+statement ok
+INSERT INTO rcj_u VALUES (1, 5), (3, 9);
+
+
+statement ok
+CREATE VIEW rcj_using AS SELECT id, a, b FROM rcj_t JOIN rcj_u USING (id);
+
+
+statement ok
+CREATE VIEW rcj_left AS SELECT id, b FROM rcj_t LEFT JOIN rcj_u USING (id);
+
+
+statement ok
+CREATE VIEW rcj_full AS SELECT id, a, b FROM rcj_t FULL JOIN rcj_u USING (id);
+
+
+statement ok
+CREATE VIEW rcj_natural AS SELECT id, a, b FROM rcj_t NATURAL JOIN rcj_u;
+
+
+statement ok
+CREATE VIEW rcj_alias AS SELECT o.x, id FROM rcj_t AS o JOIN rcj_u AS i USING (id) WHERE o.id > 0;
+
+
+statement ok
+CREATE VIEW rcj_columns AS SELECT first, id FROM rcj_t AS o (first) JOIN rcj_u USING (id);
+
+
+statement ok
+CREATE VIEW rcj_self AS SELECT id, l.a, r.x FROM rcj_t AS l JOIN rcj_t AS r USING (id);
+
+
+statement ok
+CREATE VIEW rcj_nested AS SELECT s.id, s.b FROM (SELECT * FROM rcj_t JOIN rcj_u USING (id)) s WHERE s.a < 25;
+
+
+statement ok
+CREATE VIEW rcj_row AS SELECT (rcj_t).a AS field, (rcj_t).id AS key FROM rcj_t;
+
+
+statement ok
+ALTER TABLE rcj_t RENAME COLUMN id TO key;
+
+
+statement ok
+ALTER TABLE rcj_t RENAME COLUMN a TO b;
+
+
+statement ok
+ALTER TABLE rcj_u RENAME COLUMN id TO x;
+
+
+query
+SELECT id, a, b FROM rcj_using;
+----
+id	a	b
+1	20	5
+
+
+query
+SELECT id, b FROM rcj_left ORDER BY id;
+----
+id	b
+1	5
+2	NULL
+
+
+query
+SELECT id, a, b FROM rcj_full ORDER BY id;
+----
+id	a	b
+1	20	5
+2	30	NULL
+3	NULL	9
+
+
+query
+SELECT id, a, b FROM rcj_natural;
+----
+id	a	b
+1	20	5
+
+
+query
+SELECT x, id FROM rcj_alias;
+----
+x	id
+7	1
+
+
+query
+SELECT first, id FROM rcj_columns;
+----
+first	id
+7	1
+
+
+query
+SELECT id, a, x FROM rcj_self ORDER BY id;
+----
+id	a	x
+1	20	7
+2	30	8
+
+
+query
+SELECT id, b FROM rcj_nested;
+----
+id	b
+1	5
+
+
+query
+SELECT field, key FROM rcj_row ORDER BY key;
+----
+field	key
+20	1
+30	2
+
+
+statement ok
+ALTER TABLE rcj_t ADD COLUMN id INT DEFAULT 1;
+
+
+query
+SELECT id, a, b FROM rcj_full ORDER BY id;
+----
+id	a	b
+1	20	5
+2	30	NULL
+3	NULL	9
+
+
+statement ok
+ALTER TABLE rcj_t RENAME TO rcj_t2;
+
+
+query
+SELECT id, a, b FROM rcj_using;
+----
+id	a	b
+1	20	5
+
+
+query
+SELECT id, a, x FROM rcj_self ORDER BY id;
+----
+id	a	x
+1	20	7
+2	30	8
+
+
+statement ok
+DROP TABLE rcj_t2 CASCADE;
+
+
+statement ok
+DROP TABLE rcj_u CASCADE;

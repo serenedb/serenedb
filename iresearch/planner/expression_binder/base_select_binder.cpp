@@ -72,6 +72,14 @@ bool BaseSelectBinder::MatchesGroup(ParsedExpression &expr) {
 	return TryBindGroup(*qualified).IsValid();
 }
 
+bool BaseSelectBinder::MayNameOutput(const ColumnRefExpression &colref) {
+	if (colref.MacroParameter().IsValid() || !IsPotentialAlias(colref)) {
+		return false;
+	}
+	ErrorData no_relation;
+	return !colref.IsQualified() || !binder.bind_context.GetBinding(colref.ColumnNames()[0], no_relation);
+}
+
 ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression &expr) {
 	if (inside_aggregate) {
 		return ProjectionIndex();
@@ -80,10 +88,11 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression &expr) {
 	auto &alias_map = node.bind_state.group_alias_map;
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &colref = expr.Cast<ColumnRefExpression>();
-		if (!colref.IsQualified() && !colref.MacroParameter().IsValid()) {
-			auto alias_entry = alias_map.find(colref.ColumnNames()[0]);
+		if (MayNameOutput(colref)) {
+			auto alias_entry = alias_map.find(colref.GetColumnName());
 			if (alias_entry != alias_map.end()) {
 				// found entry!
+				node.bind_state.RecordOutput(colref);
 				return alias_entry->second;
 			}
 		}

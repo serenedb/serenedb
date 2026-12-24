@@ -1,7 +1,29 @@
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
+
+#include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/planner/expression_binder.hpp"
 
 namespace duckdb {
+
+optional_idx SelectBindState::FindAlias(const ColumnRefExpression &colref) {
+	if (!ExpressionBinder::IsPotentialAlias(colref)) {
+		return optional_idx();
+	}
+	auto entry = alias_map.find(colref.GetColumnName());
+	if (entry == alias_map.end()) {
+		return optional_idx();
+	}
+	RecordOutput(colref);
+	return entry->second;
+}
+
+void SelectBindState::RecordOutput(const ColumnRefExpression &colref) {
+	if (recorded_names && !colref.IsQualified()) {
+		recorded_names->AddColumn(colref.GetQueryLocation(), {.output = true});
+	}
+}
 
 std::unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {
 	ReferenceAlias(index);

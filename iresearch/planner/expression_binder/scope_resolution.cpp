@@ -165,6 +165,7 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, id
 		}
 		auto qualifier = scope.CreateColumnQualifier();
 		qualifier->report_errors = report_errors;
+		qualifier->from_inner_query = depth > 0;
 		ErrorData error;
 		auto qualified = qualifier->QualifyColumnName(colref, error);
 		if (qualified) {

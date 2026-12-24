@@ -17,12 +17,22 @@
 
 namespace duckdb {
 
+void ResolvedNames::AddColumn(QueryLocation location, ColumnNameBinding binding) {
+	if (!location.IsValid()) {
+		return;
+	}
+	auto [entry, added] = columns.try_emplace(location.Start(), binding);
+	if (!added && entry->second != binding) {
+		entry->second = {};
+	}
+}
+
 void CatalogEntryRetriever::RecordBinding(const EntryLookupInfo &lookup_info, CatalogEntry &entry) {
 	auto &catalog = entry.ParentCatalog();
 	if (catalog.IsSystemCatalog() || catalog.IsTemporaryCatalog()) {
 		return;
 	}
-	recorded_bindings->push_back(NameBinding {
+	recorded_bindings->entries.push_back(NameBinding {
 	    lookup_info.GetCatalogType(), lookup_info.GetEntryIdentifier(), lookup_info.GetErrorContext().query_location,
 	    catalog.GetName() == default_catalog ? Identifier() : catalog.GetName(),
 	    GetSchemaPath(catalog.GetCatalogTransaction(context), entry)});
@@ -205,8 +215,8 @@ Identifier CatalogEntryRetriever::DefaultCatalog() const {
 	return IsInvalidCatalog(default_catalog) ? DatabaseManager::TryGetDefaultDatabase(context) : default_catalog;
 }
 
-void CatalogEntryRetriever::RecordBindings(const Identifier &database, std::vector<NameBinding> &bindings_p) {
-	recorded_bindings = &bindings_p;
+void CatalogEntryRetriever::RecordBindings(const Identifier &database, ResolvedNames &names) {
+	recorded_bindings = &names;
 	default_catalog = database;
 }
 

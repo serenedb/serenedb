@@ -41,10 +41,13 @@
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
 #include <iresearch/parser/expression/cast_expression.hpp>
+#include <iresearch/parser/expression/collate_expression.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/comparison_expression.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/expression/lambda_expression.hpp>
+#include <iresearch/parser/expression/operator_expression.hpp>
 #include <iresearch/parser/expression/star_expression.hpp>
 #include <iresearch/parser/expression/subquery_expression.hpp>
 #include <iresearch/parser/expression/type_expression.hpp>
@@ -53,6 +56,7 @@
 #include <iresearch/parser/parsed_data/create_index_info.hpp>
 #include <iresearch/parser/parsed_data/create_macro_info.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_trigger_info.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
 #include <iresearch/parser/parsed_expression_iterator.hpp>
 #include <iresearch/parser/query_node.hpp>
@@ -798,14 +802,15 @@ class ColumnRewriter {
   ColumnRewriter(duckdb::CatalogTransaction transaction,
                  duckdb::CatalogEntry& dependent, duckdb::CatalogEntry& table,
                  const duckdb::Identifier& old_column,
-                 const duckdb::Identifier& new_column)
+                 const duckdb::Identifier& new_column, bool keeps_old_name)
     : _transaction{transaction},
       _dependent{dependent},
       _table{table},
       _equals{table.ParentCatalog().IsCaseSensitive()},
       _old_column{old_column},
       _new_column{new_column},
-      _position{ColumnPosition(table, old_column)} {}
+      _position{ColumnPosition(table, old_column)},
+      _keeps_old_name{keeps_old_name} {}
 
   bool changed = false;
   bool expands_all = false;
@@ -953,6 +958,13 @@ class ColumnRewriter {
       VisitFrom(*select.from_table, scope);
     }
     Complete(scope);
+    const auto names_output = [&](const duckdb::Identifier& name) {
+      return absl::c_any_of(select.select_list, [&](const auto& item) {
+        return item->HasAlias() && _equals(item->GetAlias(), name);
+      });
+    };
+    const bool old_is_output = names_output(_old_column);
+    const bool new_is_output = names_output(_new_column);
     const bool passes = RewriteOutputs(select.select_list);
     for (auto* expr : {&select.where_clause, &select.having, &select.qualify}) {
       if (*expr) {
@@ -962,8 +974,26 @@ class ColumnRewriter {
     for (auto& group : select.groups.group_expressions) {
       Rewrite(*group);
     }
-    RewriteModifiers(select);
+    duckdb::ParsedExpressionIterator::EnumerateQueryNodeModifiers(
+      select, [&](std::unique_ptr<duckdb::ParsedExpression>& child) {
+        auto& key = SortKey(*child);
+        const bool bare =
+          key.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF &&
+          !key.Cast<duckdb::ColumnRefExpression>().IsQualified();
+        if (bare && old_is_output) {
+          return;
+        }
+        if (Rewrite(key) && bare && new_is_output) {
+          uncertain = true;
+        }
+      });
     return passes;
+  }
+
+  static duckdb::ParsedExpression& SortKey(duckdb::ParsedExpression& item) {
+    return item.GetExpressionClass() == duckdb::ExpressionClass::COLLATE
+             ? *item.Cast<duckdb::CollateExpression>().ChildMutable()
+             : item;
   }
 
   bool RewriteOutputs(
@@ -1089,7 +1119,22 @@ class ColumnRewriter {
     }
   }
 
-  void AddRef(const duckdb::BaseTableRef& ref, Scope& scope) {
+  void KeepOldName(duckdb::BaseTableRef& ref) {
+    if (ref.alias.empty()) {
+      ref.alias = ref.Table();
+    }
+    const auto& columns = _table.Cast<duckdb::TableCatalogEntry>().GetColumns();
+    SDB_ASSERT(_position < columns.LogicalColumnCount());
+    auto& names = ref.column_name_alias;
+    while (names.size() < _position) {
+      names.push_back(
+        columns.GetColumn(duckdb::LogicalIndex{names.size()}).Name());
+    }
+    names.push_back(_old_column);
+    changed = true;
+  }
+
+  void AddRef(duckdb::BaseTableRef& ref, Scope& scope) {
     const auto& name = ref.GetQualifiedName();
     const bool shown = ShownBehind(ref.column_name_alias);
     if (name.Catalog().empty() && name.Schema().empty()) {
@@ -1104,11 +1149,16 @@ class ColumnRewriter {
     }
     const auto ours = scope.qualifiers.size();
     AddBase(name, ref.alias, scope);
-    if (scope.qualifiers.size() != ours && !shown) {
-      expands_all = true;
-      scope.others.push_back(std::move(scope.qualifiers.back()));
-      scope.qualifiers.pop_back();
+    if (scope.qualifiers.size() == ours || (shown && !_keeps_old_name)) {
+      return;
     }
+    if (shown) {
+      KeepOldName(ref);
+    } else {
+      expands_all = true;
+    }
+    scope.others.push_back(std::move(scope.qualifiers.back()));
+    scope.qualifiers.pop_back();
   }
 
   void AddTarget(duckdb::QueryNode& node, Scope& scope) {
@@ -1425,9 +1475,51 @@ class ColumnRewriter {
     return false;
   }
 
+  void AddParameters(const duckdb::LambdaExpression& lambda) {
+    std::string not_a_lambda;
+    const auto parameters = lambda.ExtractColumnRefExpressions(not_a_lambda);
+    if (!not_a_lambda.empty()) {
+      return;
+    }
+    for (const duckdb::ParsedExpression& parameter : parameters) {
+      _parameters.push_back(
+        parameter.Cast<duckdb::ColumnRefExpression>().GetColumnName());
+    }
+  }
+
+  bool IsParameter(const duckdb::Identifier& name) const {
+    return absl::c_any_of(_parameters, [&](const auto& parameter) {
+      return _equals(parameter, name);
+    });
+  }
+
+  bool ReadsFieldOfRow(const duckdb::OperatorExpression& access) {
+    const auto& row = *access.GetChildren()[0];
+    const auto& field = *access.GetChildren()[1];
+    if (row.GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF ||
+        field.GetExpressionClass() != duckdb::ExpressionClass::CONSTANT ||
+        !_equals(
+          duckdb::Identifier{
+            field.Cast<duckdb::ConstantExpression>().GetLiteral().text},
+          _old_column)) {
+      return false;
+    }
+    const std::vector<duckdb::Identifier> names{
+      row.Cast<duckdb::ColumnRefExpression>().GetColumnName(), _old_column};
+    return ColumnAt(names) == 1 && Ours(names, 1);
+  }
+
   bool Rewrite(duckdb::ParsedExpression& expr) {
+    const auto outer_parameters = _parameters.size();
+    absl::Cleanup leave = [&] { _parameters.resize(outer_parameters); };
     if (expr.GetExpressionClass() == duckdb::ExpressionClass::SUBQUERY) {
       Visit(*expr.Cast<duckdb::SubqueryExpression>().SubqueryMutable()->node);
+    } else if (expr.GetExpressionClass() == duckdb::ExpressionClass::LAMBDA) {
+      AddParameters(expr.Cast<duckdb::LambdaExpression>());
+    } else if (expr.GetExpressionType() ==
+                 duckdb::ExpressionType::STRUCT_EXTRACT &&
+               ReadsFieldOfRow(expr.Cast<duckdb::OperatorExpression>())) {
+      uncertain = true;
     }
     duckdb::ParsedExpressionIterator::EnumerateChildren(
       expr, [&](duckdb::ParsedExpression& child) { Rewrite(child); });
@@ -1437,9 +1529,11 @@ class ColumnRewriter {
     auto& reference = expr.Cast<duckdb::ColumnRefExpression>();
     auto& names = reference.ColumnNamesMutable();
     const auto at = ColumnAt(names);
-    if (!_equals(names[at], _old_column) || !Ours(names, at)) {
+    if (!_equals(names[at], _old_column) ||
+        (at == 0 && IsParameter(_old_column)) || !Ours(names, at)) {
       return false;
     }
+    uncertain = uncertain || (at == 0 && IsParameter(_new_column));
     names[at] = _new_column;
     changed = true;
     return at + 1 == names.size();
@@ -1452,8 +1546,10 @@ class ColumnRewriter {
   const duckdb::Identifier& _old_column;
   const duckdb::Identifier& _new_column;
   const size_t _position;
+  const bool _keeps_old_name;
   std::vector<const Scope*> _scopes;
   std::vector<duckdb::Identifier> _transitions;
+  std::vector<duckdb::Identifier> _parameters;
   std::vector<Cte> _ctes;
 };
 
@@ -1491,6 +1587,35 @@ void ReplaceTrigger(duckdb::CatalogTransaction transaction,
                  ? pg::DescribeObject(transaction.GetContext(), dependent)
                  : std::string{"another object"},
                " refers to the column where its rename cannot be followed"));
+}
+
+std::unique_ptr<duckdb::CreateInfo> RenameInDefinition(
+  duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& dependent,
+  duckdb::CatalogEntry& table, const duckdb::Identifier& old_column,
+  const duckdb::Identifier& new_column,
+  absl::FunctionRef<void(duckdb::CreateInfo&, ColumnRewriter&)> rename) {
+  for (const bool keeps_old_name : {false, true}) {
+    ColumnRewriter rewriter{transaction, dependent,  table,
+                            old_column,  new_column, keeps_old_name};
+    auto info = dependent.GetInfo();
+    rename(*info, rewriter);
+    if (!rewriter.uncertain) {
+      return rewriter.changed ? std::move(info) : nullptr;
+    }
+  }
+  RefuseColumnRename(transaction, table, old_column, dependent);
+}
+
+bool KeepOutputNames(duckdb::CreateViewInfo& view,
+                     const duckdb::Identifier& renamed,
+                     const duckdb::IdentifierEquality& equals) {
+  if (!view.aliases.empty()) {
+    return false;
+  }
+  view.aliases = view.names;
+  return absl::c_any_of(view.names, [&](const duckdb::Identifier& name) {
+    return equals(name, renamed);
+  });
 }
 
 void Rewrite(duckdb::CatalogTransaction transaction, const Edge& edge,
@@ -2217,20 +2342,18 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
                         duckdb::CatalogEntry& table,
                         const duckdb::Identifier& old_column,
                         const duckdb::Identifier& new_column) {
+  const duckdb::IdentifierEquality equals{
+    table.ParentCatalog().IsCaseSensitive()};
   irs::containers::FlatHashSet<duckdb::idx_t> seen;
   for (const auto& edge : ColumnReaders(transaction, table)) {
     auto& dependent = *edge.dependent;
     if (!seen.insert(dependent.oid).second) {
       continue;
     }
-    ColumnRewriter rewriter{transaction, dependent, table, old_column,
-                            new_column};
     auto& schema = dependent.ParentSchema(transaction).Cast<Schema>();
     if (dependent.type == duckdb::CatalogType::INDEX_ENTRY) {
       auto info = dependent.GetInfo();
       auto& index = info->Cast<duckdb::CreateIndexInfo>();
-      const duckdb::IdentifierEquality equals{
-        table.ParentCatalog().IsCaseSensitive()};
       bool renamed = false;
       const auto rename = [&](duckdb::ParsedExpression& expression) {
         duckdb::ParsedExpressionIterator::VisitExpressionMutable<
@@ -2261,57 +2384,45 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
       if (edge.part == Part::Owned) {
         continue;
       }
-      auto info = dependent.GetInfo();
-      auto& trigger = info->Cast<duckdb::CreateTriggerInfo>();
-      rewriter.VisitTrigger(trigger, false);
-      if (rewriter.uncertain) {
-        RefuseColumnRename(transaction, table, old_column, dependent);
-      }
-      if (rewriter.changed) {
-        ReplaceTrigger(transaction, dependent, trigger);
+      const auto info = RenameInDefinition(
+        transaction, dependent, table, old_column, new_column,
+        [](duckdb::CreateInfo& definition, ColumnRewriter& rewriter) {
+          rewriter.VisitTrigger(definition.Cast<duckdb::CreateTriggerInfo>(),
+                                false);
+        });
+      if (info) {
+        ReplaceTrigger(transaction, dependent,
+                       info->Cast<duckdb::CreateTriggerInfo>());
       }
       continue;
     }
     if (!HasBody(dependent)) {
       continue;
     }
-    auto info = dependent.GetInfo();
-    VisitBody(*info, rewriter);
-    if (rewriter.uncertain) {
-      RefuseColumnRename(transaction, table, old_column, dependent);
-    }
-    bool renames_output = false;
-    if (dependent.type == duckdb::CatalogType::VIEW_ENTRY) {
-      auto& view = info->Cast<duckdb::CreateViewInfo>();
-      const duckdb::IdentifierEquality equals{
-        table.ParentCatalog().IsCaseSensitive()};
-      renames_output =
-        view.aliases.empty() &&
-        absl::c_any_of(view.names, [&](const duckdb::Identifier& name) {
-          return equals(name, old_column);
-        });
-      if (view.aliases.empty()) {
-        view.aliases = view.names;
-      }
-    }
-    if (rewriter.changed || renames_output) {
+    const auto info = RenameInDefinition(
+      transaction, dependent, table, old_column, new_column,
+      [&](duckdb::CreateInfo& definition, ColumnRewriter& rewriter) {
+        VisitBody(definition, rewriter);
+        if (dependent.type == duckdb::CatalogType::VIEW_ENTRY) {
+          rewriter.changed |= KeepOutputNames(
+            definition.Cast<duckdb::CreateViewInfo>(), old_column, equals);
+        }
+      });
+    if (info) {
       schema.Alter(transaction, *info->GetAlterInfo());
     }
   }
 }
 
-bool FollowTriggerColumnRename(duckdb::CatalogTransaction transaction,
-                               duckdb::CatalogEntry& trigger,
-                               duckdb::CreateTriggerInfo& info,
-                               duckdb::CatalogEntry& table,
-                               const duckdb::Identifier& old_column,
-                               const duckdb::Identifier& new_column) {
-  ColumnRewriter rewriter{transaction, trigger, table, old_column, new_column};
-  rewriter.VisitTrigger(info, true);
-  if (rewriter.uncertain) {
-    RefuseColumnRename(transaction, table, old_column, trigger);
-  }
-  return rewriter.changed;
+std::unique_ptr<duckdb::CreateInfo> FollowTriggerColumnRename(
+  duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& trigger,
+  duckdb::CatalogEntry& table, const duckdb::Identifier& old_column,
+  const duckdb::Identifier& new_column) {
+  return RenameInDefinition(
+    transaction, trigger, table, old_column, new_column,
+    [](duckdb::CreateInfo& definition, ColumnRewriter& rewriter) {
+      rewriter.VisitTrigger(definition.Cast<duckdb::CreateTriggerInfo>(), true);
+    });
 }
 
 void DropColumnReaders(duckdb::CatalogTransaction transaction,
@@ -2330,7 +2441,7 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
       if (!seen.insert(dependent.oid).second) {
         continue;
       }
-      ColumnRewriter reads{transaction, dependent, table, name, name};
+      ColumnRewriter reads{transaction, dependent, table, name, name, false};
       if (HasBody(dependent)) {
         auto info = dependent.GetInfo();
         VisitBody(*info, reads);

@@ -415,9 +415,10 @@ public:
 	void BindCreateViewInfo(CreateViewInfo &base);
 	static void BindView(ClientContext &context, const RoleAccess &lookups, const SelectStatement &stmt,
 	                     const Identifier &catalog_name, const Identifier &schema_name,
-	                     optional_ptr<LogicalDependencyList> dependencies, optional_ptr<std::vector<NameBinding>> resolved,
+	                     optional_ptr<LogicalDependencyList> dependencies, optional_ptr<ResolvedNames> resolved,
 	                     bool as_owner, const std::vector<Identifier> &aliases, std::vector<LogicalType> &result_types,
 	                     std::vector<Identifier> &result_names);
+	static Identifier UnnamedSubqueryAlias(idx_t index);
 
 	void SearchSchema(CreateInfo &info);
 	static QualifiedName ResolveCatalog(CatalogEntryRetriever &retriever, const QualifiedName &name,

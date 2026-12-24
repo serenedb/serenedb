@@ -20,6 +20,7 @@
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/catalog/entry_lookup_info.hpp"
 #include "iresearch/catalog/permissions.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -47,6 +48,21 @@ struct NameBinding {
 	QueryLocation location;
 	Identifier catalog;
 	std::vector<Identifier> schema_path;
+};
+
+struct ColumnNameBinding {
+	Identifier relation;
+	bool output = false;
+
+	bool operator==(const ColumnNameBinding &other) const = default;
+};
+
+struct ResolvedNames {
+	std::vector<NameBinding> entries;
+	irs::containers::FlatHashMap<idx_t, ColumnNameBinding> columns;
+	irs::containers::FlatHashMap<idx_t, std::vector<Identifier>> natural_joins;
+
+	void AddColumn(QueryLocation location, ColumnNameBinding binding);
 };
 
 // Wraps the Catalog::GetEntry method
@@ -104,7 +120,10 @@ public:
 	void ReplaceSearchPath(std::vector<CatalogSearchEntry> entries, Identifier database = Identifier());
 	void SwapSearchPath(CatalogEntryRetriever &other);
 	Identifier DefaultCatalog() const;
-	void RecordBindings(const Identifier &database, std::vector<NameBinding> &bindings);
+	void RecordBindings(const Identifier &database, ResolvedNames &names);
+	optional_ptr<ResolvedNames> RecordedBindings() const {
+		return recorded_bindings;
+	}
 
 	void SetCallback(catalog_entry_callback_t callback);
 	catalog_entry_callback_t GetCallback();
@@ -136,7 +155,7 @@ private:
 	optional_ptr<BoundAtClause> at_clause;
 	optional_ptr<const ActingRoles> acting;
 	optional_ptr<const RoleAccess> role;
-	optional_ptr<std::vector<NameBinding>> recorded_bindings;
+	optional_ptr<ResolvedNames> recorded_bindings;
 	Identifier default_catalog;
 };
 

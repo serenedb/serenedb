@@ -268,12 +268,14 @@ struct SupplementaryCodes {
   IRS_NO_INLINE char16_t Search(char32_t character) const noexcept {
     using Characters = simd::Vec<uint32_t, kBlock>;
     for (size_t at = 0; at < count; at += kBlock) {
+      const uint32_t known = (1U << std::min(kBlock, count - at)) - 1;
       const uint32_t same =
         simd::MoveMask(simd::Load<Characters>(characters.data() + at) ==
-                       static_cast<uint32_t>(character));
+                       static_cast<uint32_t>(character)) &
+        known;
       if (same != 0) {
         const size_t index = at + static_cast<size_t>(std::countr_zero(same));
-        return index < count ? static_cast<char16_t>(kFirst + index) : kUnknown;
+        return static_cast<char16_t>(kFirst + index);
       }
     }
     return kUnknown;

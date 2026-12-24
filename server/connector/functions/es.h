@@ -22,7 +22,9 @@
 
 #include <array>
 #include <cstddef>
+#include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/database.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,6 +72,14 @@ std::string_view GenerateEsDocId(std::array<char, kEsDocIdSize>& out);
 std::string GenerateEsDocId();
 
 bool EsBulkIsParallel(size_t body_size) noexcept;
+
+struct EsDate {
+  duckdb::timestamp_t first;
+  duckdb::timestamp_t last;
+};
+
+std::optional<EsDate> EsDateFromEpochMs(int64_t ms);
+std::optional<EsDate> EsDateFromText(std::string_view text);
 
 // The inverted index on an ES index's text properties is the relation
 // "<index>$text" ('$' cannot appear in a validated index name); _search

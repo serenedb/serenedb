@@ -719,6 +719,12 @@ def test_search_term_range_sort(conn, corpus):
     assert sorted(h["_id"] for h in body["hits"]["hits"]) == ["2", "3"]
 
 
+FOX = {"match": {"title": "fox"}}
+DOG = {"match": {"title": "dog"}}
+VERNE = {"term": {"author": "verne"}}
+SINCE_1950 = {"range": {"year": {"gte": 1950}}}
+
+
 def test_search_bool(conn, corpus):
     status, body = _search(conn, corpus, {"query": {"bool": {
         "must": [{"match": {"title": "quick"}}],
@@ -732,6 +738,200 @@ def test_search_bool(conn, corpus):
         "should": [{"match": {"title": "fox"}}, {"match": {"title": "dog"}}],
     }}})
     assert sorted(h["_id"] for h in body["hits"]["hits"]) == ["1", "2"]
+
+
+@pytest.mark.parametrize("groups, expected", [
+    ({"should": [FOX, DOG], "minimum_should_match": 0}, ["1", "2"]),
+    ({"should": [FOX, DOG], "minimum_should_match": 1}, ["1", "2"]),
+    ({"should": VERNE, "minimum_should_match": 0}, ["3"]),
+    ({"should": DOG, "filter": [], "minimum_should_match": 0}, ["2"]),
+    ({"should": FOX, "must_not": VERNE, "minimum_should_match": 0}, ["1"]),
+    ({"should": FOX, "must": SINCE_1950, "minimum_should_match": 0},
+     ["2", "3"]),
+    ({"should": FOX, "filter": SINCE_1950}, ["2", "3"]),
+    ({"should": DOG, "filter": SINCE_1950, "minimum_should_match": 1}, ["2"]),
+    ({"should": [], "minimum_should_match": 0}, ["1", "2", "3"]),
+])
+def test_search_bool_minimum_should_match(conn, corpus, groups, expected):
+    query = {"query": {"bool": groups}}
+    status, body = _search(conn, corpus, query)
+    assert status == 200, body
+    assert sorted(h["_id"] for h in body["hits"]["hits"]) == expected
+    status, body = _request(conn, "POST", f"/{corpus}/_count", query)
+    assert status == 200, body
+    assert body["count"] == len(expected)
+
+
+SPARSE_DOCS = (
+    '{"index":{"_id":"1"}}\n'
+    '{"title":"quick fox","author":"12","year":7,"rating":7.5,'
+    '"in_print":true,"published":"2024-01-01"}\n'
+    '{"index":{"_id":"2"}}\n'
+    '{"title":"lazy dog","author":"verne","year":8,"rating":8,'
+    '"in_print":"","published":"2024-01-01T10:00:00.123456Z"}\n'
+    '{"index":{"_id":"3"}}\n'
+    '{"author":"","published":"2024-02-01T01:00:00+05:00"}\n'
+    '{"index":{"_id":"4"}}\n'
+    '{"title":null,"year":null,"published":"2024-02"}\n'
+    '{"index":{"_id":"5"}}\n'
+    '{}\n'
+)
+
+
+@pytest.fixture()
+def sparse(conn, index):
+    status, body = _bulk(conn, index, SPARSE_DOCS, refresh=True)
+    assert status == 200 and not body["errors"], body
+    return index
+
+
+def _assert_finds(conn, index, query, expected):
+    status, body = _search(conn, index, {"query": query})
+    assert status == 200, body
+    assert sorted(h["_id"] for h in body["hits"]["hits"]) == expected
+    status, body = _request(conn, "POST", f"/{index}/_count", {"query": query})
+    assert status == 200, body
+    assert body["count"] == len(expected)
+
+
+@pytest.mark.parametrize("clause, expected", [
+    ({"match": {"title": "fox"}}, ["2", "3", "4", "5"]),
+    ({"match": {"title": {"query": "quick fox", "operator": "and"}}},
+     ["2", "3", "4", "5"]),
+    ({"match_phrase": {"title": "quick fox"}}, ["2", "3", "4", "5"]),
+    ({"term": {"title": "fox"}}, ["2", "3", "4", "5"]),
+    ({"match": {"author": "verne"}}, ["1", "3", "4", "5"]),
+    ({"term": {"author": ""}}, ["1", "2", "4", "5"]),
+    ({"term": {"year": 7}}, ["2", "3", "4", "5"]),
+    ({"range": {"year": {"gte": 8}}}, ["1", "3", "4", "5"]),
+    ({"range": {"rating": {"gt": 1, "lt": 8}}}, ["2", "3", "4", "5"]),
+    ({"term": {"in_print": True}}, ["2", "3", "4", "5"]),
+    ({"range": {"published": {"lte": "2024-01-01"}}}, ["3", "4", "5"]),
+    ({"term": {"nosuch": 1}}, ["1", "2", "3", "4", "5"]),
+    ([{"match": {"title": "fox"}}, {"term": {"year": 8}}], ["3", "4", "5"]),
+    ({"bool": {"must": [{"term": {"year": 7}}, {"term": {"author": "12"}}]}},
+     ["2", "3", "4", "5"]),
+    ({"bool": {"should": [{"match": {"title": "fox"}},
+                          {"match_phrase": {"title": "lazy dog"}}]}},
+     ["3", "4", "5"]),
+    ({"bool": {"must": [{"match": {"title": "fox"}},
+                        {"match": {"title": "dog"}}]}},
+     ["1", "2", "3", "4", "5"]),
+    ({"bool": {"must_not": {"term": {"year": 7}}}}, ["1"]),
+    ({"bool": {"must_not": {"match": {"title": "dog"}}}}, ["2"]),
+])
+def test_must_not_keeps_documents_without_the_field(conn, sparse, clause,
+                                                    expected):
+    _assert_finds(conn, sparse, {"bool": {"must_not": clause}}, expected)
+
+
+@pytest.mark.parametrize("clause, expected", [
+    ({"term": {"year": "7"}}, ["1"]),
+    ({"term": {"year": "7.0"}}, ["1"]),
+    ({"term": {"year": "+7"}}, ["1"]),
+    ({"term": {"year": "007"}}, ["1"]),
+    ({"term": {"year": "0.7e1"}}, ["1"]),
+    ({"term": {"year": "7.5"}}, []),
+    ({"term": {"year": {"value": "7.5"}}}, []),
+    ({"match": {"year": "7.5"}}, []),
+    ({"match_phrase": {"year": "6.5"}}, []),
+    ({"match": {"year": 7}}, ["1"]),
+    ({"match": {"author": 12}}, ["1"]),
+    ({"match": {"in_print": False}}, ["2"]),
+    ({"range": {"year": {"gt": "7.5"}}}, ["2"]),
+    ({"range": {"year": {"gte": "6.5", "lt": "7.5"}}}, ["1"]),
+    ({"range": {"year": {"lte": "7.5"}}}, ["1"]),
+    ({"range": {"year": {"gt": "-0.5"}}}, ["1", "2"]),
+    ({"term": {"rating": "7.5"}}, ["1"]),
+    ({"range": {"rating": {"gt": "7.5"}}}, ["2"]),
+    ({"range": {"rating": {"gte": "7.25", "lte": "8.0"}}}, ["1", "2"]),
+])
+def test_quoted_numbers_are_numbers(conn, sparse, clause, expected):
+    _assert_finds(conn, sparse, clause, expected)
+
+
+@pytest.mark.parametrize("clause, expected", [
+    ({"term": {"published": "2024"}}, ["1", "2"]),
+    ({"term": {"published": "2024-01"}}, ["1", "2"]),
+    ({"term": {"published": "2024-01-01"}}, ["1", "2"]),
+    ({"term": {"published": "2024-01-01T"}}, ["1", "2"]),
+    ({"term": {"published": "2024-01-01T10"}}, ["2"]),
+    ({"term": {"published": "2024-01-01T10:00"}}, ["2"]),
+    ({"term": {"published": "2024-01-01T10:00:00"}}, ["2"]),
+    ({"term": {"published": "2024-01-01T10:00:00.123Z"}}, ["2"]),
+    ({"term": {"published": "2024-01-01T10:00:00.124Z"}}, []),
+    ({"term": {"published": "2024-01-01T12:00+02:00"}}, ["2"]),
+    ({"term": {"published": "2024-02-01T01:00:00+05:00"}}, ["3"]),
+    ({"match": {"published": "2024-02"}}, ["4"]),
+    ({"match": {"published": {"query": "2024-02"}}}, ["4"]),
+    ({"term": {"published": 1706731200000}}, ["3"]),
+    ({"term": {"published": "1706731200000"}}, ["3"]),
+    ({"term": {"published": 2024}}, []),
+    ({"range": {"published": {"gte": "2024-01-01"}}}, ["1", "2", "3", "4"]),
+    ({"range": {"published": {"gt": "2024-01-01"}}}, ["3", "4"]),
+    ({"range": {"published": {"lte": "2024-01-01"}}}, ["1", "2"]),
+    ({"range": {"published": {"lt": "2024-01-01"}}}, []),
+    ({"range": {"published": {"gt": "2024-01"}}}, ["3", "4"]),
+    ({"range": {"published": {"lte": "2024-01"}}}, ["1", "2"]),
+    ({"range": {"published": {"gt": "2023", "lte": "2024"}}}, ["1", "2"]),
+    ({"range": {"published": {"gte": "2024-02-01T02:00:00+02:00"}}}, ["4"]),
+    ({"range": {"published": {"gt": "2024-01-01T10:00:00.123Z"}}}, ["3", "4"]),
+    ({"range": {"published": {"gte": 1704103200123, "lt": 1706731200000}}},
+     ["2"]),
+])
+def test_dates_cover_what_they_leave_open(conn, sparse, clause, expected):
+    _assert_finds(conn, sparse, clause, expected)
+
+
+@pytest.mark.parametrize("value, stored", [
+    ("2024", 1704067200000),
+    (2024, 1704067200000),
+    ("2024-03", 1709251200000),
+    ("2024-03-05T10", 1709632800000),
+    ("2024-03-05T10+02:00", 1709625600000),
+    ("2024-03-05T10:30", 1709634600000),
+    ("1704067200123", 1704067200123),
+    ("-86400000", -86400000),
+    (-86400000, -86400000),
+])
+def test_date_documents(conn, index, value, stored):
+    status, body = _request(conn, "PUT", f"/{index}/_doc/1?refresh=true",
+                            {"published": value})
+    assert status == 201, body
+    status, body = _search(conn, index, {"sort": "published"})
+    assert [h["sort"] for h in body["hits"]["hits"]] == [[stored]]
+    if isinstance(value, str):
+        _assert_finds(conn, index, {"term": {"published": value}}, ["1"])
+
+
+@pytest.mark.parametrize("field, value", [
+    ("published", "2024-1x"), ("published", "2024-01-01T1"),
+    ("published", "2024-01-01T10:"), ("published", "20240101T10"),
+    ("published", "now"), ("published", 1.5), ("published", ""),
+    ("year", "seven"), ("year", ""), ("in_print", "maybe"),
+])
+def test_unreadable_query_values_are_refused(conn, sparse, field, value):
+    for query in ({"term": {field: value}}, {"range": {field: {"lte": value}}},
+                  {"bool": {"must_not": {"match": {field: value}}}}):
+        for endpoint in ("_search", "_count"):
+            status, body = _request(conn, "POST", f"/{sparse}/{endpoint}",
+                                    {"query": query})
+            assert status == 400, body
+            assert body["status"] == 400
+
+
+@pytest.mark.parametrize("method, path", [
+    ("PUT", f"/{INDEX}/_doc/1"), ("POST", f"/{INDEX}/_doc"),
+    ("PUT", "/drv_es_invalid_utf8"), ("POST", f"/{INDEX}/_bulk"),
+    ("POST", f"/{INDEX}/_search"), ("POST", f"/{INDEX}/_mget"),
+])
+def test_invalid_utf8_in_a_body_is_refused(conn, index, method, path):
+    conn.request(method, path, body=b'{"title":"\xff"}',
+                 headers={"Content-Type": "application/json"})
+    response = conn.getresponse()
+    body = json.loads(response.read())
+    assert response.status == 400, body
+    assert body["status"] == 400
 
 
 @pytest.mark.parametrize("endpoint", ["_search", "_count"])
@@ -830,6 +1030,9 @@ def test_search_errors(conn, corpus):
         ({"query": {"bool": {"should": [{"match": {"title": "fox"}},
                                         {"term": {"author": "aesop"}}]}}},
          "illegal_argument_exception"),
+        ({"query": {"bool": {"should": [FOX, VERNE],
+                             "minimum_should_match": 0}}},
+         "illegal_argument_exception"),
         ({"size": 20000}, "illegal_argument_exception"),
         ({"highlight": {}}, "illegal_argument_exception"),
     ]
@@ -861,7 +1064,7 @@ def test_search_errors(conn, corpus):
 
 def test_bulk_coercion(conn, index):
     """ES default coercion: numeric strings parse, floats truncate for
-    integer fields, and an empty string is null for non-string fields."""
+    integer fields, and an empty string is null for numbers and dates."""
     payload = (
         '{"index":{"_id":"c1"}}\n'
         '{"year":"1992","rating":"4.5","in_print":"true"}\n'

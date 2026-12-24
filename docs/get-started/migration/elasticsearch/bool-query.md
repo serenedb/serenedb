@@ -90,7 +90,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 {...,"hits":{"total":{"value":2,"relation":"eq"},"max_score":0.11318076,"hits":[{"_index":"articles","_id":"2","_score":0.11318076},{"_index":"articles","_id":"5","_score":0.11318076}]}}
 ```
 
-In SQL, `must` is the `@@` match, `filter` is the tag condition under `::score(NULL)` and `must_not` is `NOT`. The scores are the `_score` values of the response above, rounded:
+In SQL, `must` is the `@@` match, `filter` is the tag condition under `::score(NULL)` and `must_not` is `NOT`. `NOT` leaves out the rows whose column is NULL, which `must_not` keeps: `(NOT title @@ 'hybrid' OR title IS NULL)` keeps them too. The scores are the `_score` values of the response above, rounded:
 
 <SqlLogicTest id="get-started/migration/elasticsearch/bool-query/must_filter_must_not" />
 
@@ -130,7 +130,7 @@ In SQL, the `should` group is an `OR`, and the date range is a `filter` under `:
 
 On the Elasticsearch API, `should` clauses follow these rules:
 
-- Without `must` or `filter`, at least one `should` clause has to match, unless `minimum_should_match` is `0`: the `should` clauses are then ignored and every document matches, where Elasticsearch still requires one of them.
+- Without `must` or `filter`, at least one `should` clause has to match, even when `minimum_should_match` is `0`.
 - With `must` or `filter`, `should` clauses are ignored unless `minimum_should_match` is `1`.
 - `minimum_should_match` takes the integers `0` and `1`.
 - A `should` group holds either full-text clauses or other clauses, not both, unless it is ignored.

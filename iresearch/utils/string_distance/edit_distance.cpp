@@ -1535,6 +1535,12 @@ class EditKernel {
     return shorter >= kLeastLong && LimitAt(at) < kWordBits - 1;
   }
 
+  size_t UncountedHead(uint32_t at) const noexcept {
+    const uint64_t limit = LimitAt(at);
+    return limit <= kFewEdits && _credit > 0 ? PairRun<Core>::HeadUnits(limit)
+                                             : 0;
+  }
+
   size_t NextHead(size_t shorter, size_t head, uint32_t at) const noexcept {
     const uint64_t limit = LimitAt(at);
     if (_credit <= 0 || limit > shorter / 4) {

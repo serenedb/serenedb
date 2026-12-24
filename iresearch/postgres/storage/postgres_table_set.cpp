@@ -19,6 +19,7 @@
 #include "iresearch/catalog/dependency_list.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/constraints/list.hpp"
+#include "iresearch/pg/definition_text.hpp"
 
 #include "iresearch/postgres/postgres_utils.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
@@ -356,7 +357,7 @@ std::string PostgresColumnsToSQL(const ColumnList &columns, const std::vector<st
 				extra_constraints.push_back(constraint->ToString());
 			}
 		} else {
-			extra_constraints.push_back(constraint->ToString());
+			extra_constraints.push_back(irs::pg::DefinitionText(*constraint));
 		}
 	}
 
@@ -372,10 +373,10 @@ std::string PostgresColumnsToSQL(const ColumnList &columns, const std::vector<st
 		                    not_null && !is_single_key_pk && !is_multi_key_pk ? " NOT NULL" : "",
 		                    is_single_key_pk ? " PRIMARY KEY" : "", is_unique ? " UNIQUE" : "");
 		    if (column.Generated()) {
-			    absl::StrAppend(out, " GENERATED ALWAYS AS(", column.GeneratedExpression().ToString(), ")",
+			    absl::StrAppend(out, " GENERATED ALWAYS AS(", irs::pg::DefinitionText(column.GeneratedExpression()), ")",
 			                    column.Category() == TableColumnType::GENERATED_STORED ? " STORED" : "");
 		    } else if (column.HasDefaultValue()) {
-			    absl::StrAppend(out, " DEFAULT(", column.DefaultValue().ToString(), ")");
+			    absl::StrAppend(out, " DEFAULT(", irs::pg::DefinitionText(column.DefaultValue()), ")");
 		    }
 	    });
 	// print any extra constraints that still need to be printed

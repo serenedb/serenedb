@@ -33,6 +33,7 @@
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/parsed_expression_iterator.hpp>
+#include <iresearch/pg/definition_text.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression_binder/index_binder.hpp>
 #include <ranges>
@@ -42,6 +43,8 @@
 #include "catalog/dependency.h"
 #include "catalog/entry/inverted_index.h"
 #include "pg/catalog/utils/lookup.h"
+
+using irs::pg::DefinitionText;
 
 namespace sdb::pg {
 namespace {
@@ -278,7 +281,7 @@ std::string ExpressionText(const duckdb::CatalogEntry& relation,
     auto& names = ref.ColumnNamesMutable();
     names.erase(names.begin(), names.begin() + column);
   });
-  return copy->ToString();
+  return DefinitionText(std::move(copy));
 }
 
 namespace {
@@ -311,7 +314,7 @@ void PrintValueAsKeyword(
 std::string DomainCheckText(const duckdb::ParsedExpression& expression) {
   auto copy = expression.Copy();
   PrintValueAsKeyword(copy);
-  return copy->ToString();
+  return DefinitionText(std::move(copy));
 }
 
 const duckdb::TableCatalogEntry& TriggerTable(

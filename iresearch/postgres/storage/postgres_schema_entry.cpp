@@ -19,6 +19,7 @@
 #include "iresearch/parser/parsed_data/alter_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/pg/definition_text.hpp"
 
 namespace duckdb {
 
@@ -96,7 +97,7 @@ std::string PGGetCreateViewSQL(PostgresSchemaEntry &schema, CreateViewInfo &info
 	                       ") ");
 	return absl::StrCat("CREATE VIEW ", PostgresUtils::QuotePostgresIdentifier(schema.name.GetIdentifierName()), ".",
 	                    PostgresUtils::QuotePostgresIdentifier(info.GetViewName().GetIdentifierName()), " ", aliases,
-	                    "AS ", info.query->ToString());
+	                    "AS ", irs::pg::DefinitionText(*info.query->node));
 }
 
 optional_ptr<CatalogEntry> PostgresSchemaEntry::CreateView(CatalogTransaction transaction, CreateViewInfo &info) {

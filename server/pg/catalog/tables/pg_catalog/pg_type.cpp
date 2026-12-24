@@ -21,6 +21,7 @@
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/pg/definition_text.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <type_traits>
 
@@ -31,6 +32,7 @@
 #include "pg/catalog/utils/types.h"
 
 using irs::pg::BuiltinType;
+using irs::pg::DefinitionText;
 using irs::pg::TypeArrayOid;
 
 namespace sdb::pg {
@@ -267,7 +269,7 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
       if (!domain || !domain->default_value) {
         return std::nullopt;
       }
-      return domain->default_value->ToString();
+      return DefinitionText(*domain->default_value);
     }));
 
   static constexpr auto kRowType = Shape<kSql, const duckdb::CatalogEntry>(

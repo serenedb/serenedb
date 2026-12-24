@@ -118,6 +118,10 @@ The [`pg_views`](https://www.postgresql.org/docs/current/view-pg-views.html) sys
 
 <SqlLogicTest id="reference/sql/statements/create-view/definition" />
 
+The query is printed on one line. Tables have their schema, and operators are printed the way they were written, so the text can be run again, in SereneDB or in PostgreSQL:
+
+<SqlLogicTest id="reference/sql/statements/create-view/definition_operators" />
+
 In `psql`, `\d+ customer_totals` shows the columns and the query. The `sql` column of `sdb_views()` has the `CREATE VIEW` statement, including `SECURE`.
 
 ## Change the tables behind a view

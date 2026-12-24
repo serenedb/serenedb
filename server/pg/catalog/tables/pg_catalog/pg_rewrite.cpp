@@ -19,11 +19,14 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/pg/definition_text.hpp>
 #include <iresearch/utils/static_strings.hpp>
 
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
+
+using irs::pg::DefinitionText;
 
 namespace sdb::pg {
 namespace {
@@ -72,7 +75,8 @@ class PgRewrite final : public SystemTableScan<kPgRewriteSql> {
   static constexpr auto kRule = Shape<kSql, const duckdb::ViewCatalogEntry>(
     kReturnRule, Col<"oid">(&duckdb::ViewCatalogEntry::rule_oid),
     Col<"ev_class">(&duckdb::CatalogEntry::oid),
-    Col<"ev_action">([](const auto& view) { return view.query->ToString(); }));
+    Col<"ev_action">(
+      [](const auto& view) { return DefinitionText(*view.query->node); }));
 
   static constexpr auto kNativeRule =
     Shape<kSql, const NativeView>(kReturnRule, Col<"oid">(&NativeView::rule),

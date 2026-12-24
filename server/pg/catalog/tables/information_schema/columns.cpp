@@ -24,6 +24,7 @@
 
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/pg/definition_text.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <ranges>
@@ -35,6 +36,8 @@
 #include "pg/catalog/utils/lookup.h"
 #include "pg/catalog/utils/types.h"
 #include "pg/sql_utils.h"
+
+using irs::pg::DefinitionText;
 
 namespace sdb::pg {
 namespace {
@@ -238,14 +241,14 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
       return std::string_view{row.column->Generated() ? "ALWAYS" : "NEVER"};
     }),
     Col<"generation_expression">([](const auto& row) {
-      return row.column->Generated()
-               ? std::optional{row.column->GeneratedExpression().ToString()}
-               : std::nullopt;
+      return row.column->Generated() ? std::optional{DefinitionText(
+                                         row.column->GeneratedExpression())}
+                                     : std::nullopt;
     }),
     Col<"column_default">([](const auto& row) {
       return row.column->Generated() || !HasDefault(*row.column)
                ? std::nullopt
-               : std::optional{row.column->DefaultValue().ToString()};
+               : std::optional{DefinitionText(row.column->DefaultValue())};
     }));
 
   static constexpr auto kViewColumn = Shape<kSql, const InfoColumn>(

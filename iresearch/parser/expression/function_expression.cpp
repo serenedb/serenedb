@@ -1,5 +1,6 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 
+#include <span>
 #include <utility>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception.hpp"
@@ -16,6 +17,60 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+namespace {
+
+std::string Infix(const FunctionArgument &left, std::string_view op, std::span<const FunctionArgument> right) {
+	const bool has_escape = right.size() == 2;
+	return absl::StrCat("(", left.ToString(), " ", op, " ", right[0].ToString(), has_escape ? " ESCAPE " : "",
+	                    has_escape ? right[1].ToString() : std::string(), ")");
+}
+
+optional_ptr<const FunctionExpression> SimilarToPattern(const ParsedExpression &pattern) {
+	const auto called = [](const ParsedExpression &expression, std::string_view name) {
+		return expression.GetExpressionClass() == ExpressionClass::FUNCTION &&
+		       expression.Cast<FunctionExpression>().FunctionName() == name;
+	};
+	if (!called(pattern, "||")) {
+		return nullptr;
+	}
+	auto &parts = pattern.Cast<FunctionExpression>().GetArguments();
+	if (parts.size() != 2 || !called(parts[1].GetExpression(), "similar_to_escape")) {
+		return nullptr;
+	}
+	return parts[1].GetExpression().Cast<FunctionExpression>();
+}
+
+std::string OperatorAsWritten(const FunctionExpression &call) {
+	auto &name = call.FunctionName();
+	auto &arguments = call.GetArguments();
+	if (arguments.size() < 2) {
+		return {};
+	}
+	const auto right = std::span(arguments).subspan(1);
+	if (name == "regexp_matches") {
+		return Infix(arguments[0], right.size() == 1 ? "~" : "~*", right.first(1));
+	}
+	if (name == "pg_json_extract_path") {
+		return Infix(arguments[0], "#>", right);
+	}
+	if (name == "pg_json_extract_path_text") {
+		return Infix(arguments[0], "#>>", right);
+	}
+	if (name == "like_escape") {
+		return Infix(arguments[0], "LIKE", right);
+	}
+	if (name == "ilike_escape") {
+		return Infix(arguments[0], "ILIKE", right);
+	}
+	if (name == "regexp_full_match") {
+		if (auto pattern = SimilarToPattern(right[0].GetExpression())) {
+			return Infix(arguments[0], "SIMILAR TO", pattern->GetArguments());
+		}
+	}
+	return {};
+}
+
+} // namespace
 
 FunctionExpression::FunctionExpression() : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION) {
 }
@@ -82,6 +137,11 @@ std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(const Identifier
 }
 
 std::string FunctionExpression::ToString() const {
+	if (is_operator || from_operator) {
+		if (auto written = OperatorAsWritten(*this); !written.empty()) {
+			return written;
+		}
+	}
 	if (is_operator) {
 		// built-in operator
 		D_ASSERT(!distinct);

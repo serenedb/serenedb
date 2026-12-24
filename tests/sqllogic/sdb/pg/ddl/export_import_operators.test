@@ -1,0 +1,224 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE eio_src;
+
+
+statement ok
+USE eio_src;
+
+
+statement ok
+CREATE TABLE samples (
+  id int PRIMARY KEY,
+  a text CHECK (a ~ '^[a-z_]+$'),
+  p text CHECK (p NOT LIKE '#%' ESCAPE '!'),
+  n int,
+  j jsonb,
+  half int GENERATED ALWAYS AS (n / 2) STORED,
+  key text DEFAULT ('{"a":{"b":"new"}}'::jsonb #>> '{a,b}')
+);
+
+
+statement ok
+CREATE INDEX samples_path ON samples ((j #>> '{a,b}'));
+
+
+statement ok
+CREATE FUNCTION starts_with_x(t text) RETURNS boolean AS $$ SELECT t ~* '^X' $$ LANGUAGE sql;
+
+
+statement ok
+CREATE VIEW v01 AS SELECT id, a ~ p FROM samples;
+
+
+statement ok
+CREATE VIEW v02 AS SELECT id, a !~* '^X' FROM samples;
+
+
+statement ok
+CREATE VIEW v03 AS SELECT id, a OPERATOR(pg_catalog.~) p FROM samples;
+
+
+statement ok
+CREATE VIEW v04 AS SELECT id, a LIKE 'a!_%' ESCAPE '!' FROM samples;
+
+
+statement ok
+CREATE VIEW v05 AS SELECT id, a NOT ILIKE 'A!_%' ESCAPE '!' FROM samples;
+
+
+statement ok
+CREATE VIEW v06 AS SELECT id, a SIMILAR TO '(x|a_)%' FROM samples;
+
+
+statement ok
+CREATE VIEW v07 AS SELECT id, a NOT SIMILAR TO 'a#_%' ESCAPE '#' FROM samples;
+
+
+statement ok
+CREATE VIEW v08 AS SELECT id, j #> '{a}' FROM samples;
+
+
+statement ok
+CREATE VIEW v09 AS SELECT id, j #>> '{a,b}' FROM samples;
+
+
+statement ok
+CREATE VIEW v10 AS SELECT id, n / 2 FROM samples;
+
+
+statement ok
+CREATE VIEW v11 AS SELECT count(*), max(count(*)) OVER () AS groups FROM samples GROUP BY n / 100 ORDER BY 1;
+
+
+statement ok
+CREATE VIEW v12 AS SELECT id, trim(a), trim(BOTH 'x' FROM a) AS stripped, count(*) OVER () AS rows FROM samples;
+
+
+statement ok
+CREATE VIEW v13 AS SELECT id, EXISTS (SELECT 1 FROM (SELECT p ~ '^x' AS m) q WHERE q.m) FROM samples WHERE n / 7 IN (SELECT 14 / n);
+
+
+statement ok
+CREATE VIEW reader AS SELECT id, "?column?" AS matched FROM v01;
+
+
+statement count 3
+INSERT INTO samples (id, a, p, n, j) VALUES (1, 'xylophone', '^x', 7, '{"a":{"b":"x"}}'), (2, 'a_b', 'b$', -7, '{"a":{"b":[1,2]}}'), (3, NULL, 'x', 1, NULL);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_import_operators';
+
+
+statement ok
+CREATE DATABASE eio_dst;
+
+
+statement ok
+USE eio_dst;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/export_import_operators';
+
+
+foreach db eio_src eio_dst
+
+
+statement ok
+USE ${db};
+
+
+query
+SELECT viewname, definition FROM pg_views WHERE schemaname = 'public' ORDER BY viewname;
+----
+viewname	definition
+reader	SELECT id, "?column?" AS matched FROM public.v01;
+v01	SELECT id, (a ~ p) FROM public.samples;
+v02	SELECT id, (NOT (a ~* '^X')) FROM public.samples;
+v03	SELECT id, (a ~ p) FROM public.samples;
+v04	SELECT id, (a LIKE 'a!_%' ESCAPE '!') FROM public.samples;
+v05	SELECT id, (NOT (a ILIKE 'A!_%' ESCAPE '!')) FROM public.samples;
+v06	SELECT id, (a SIMILAR TO '(x|a_)%') FROM public.samples;
+v07	SELECT id, (NOT (a SIMILAR TO 'a#_%' ESCAPE '#')) FROM public.samples;
+v08	SELECT id, (j #> '{a}') FROM public.samples;
+v09	SELECT id, (j #>> '{a,b}') FROM public.samples;
+v10	SELECT id, (n / 2) FROM public.samples;
+v11	SELECT count(*), max(count(*)) OVER () AS groups FROM public.samples GROUP BY (n / 100) ORDER BY 1;
+v12	SELECT id, btrim(a), btrim(a, 'x') AS stripped, count(*) OVER () AS rows FROM public.samples;
+v13	SELECT id, EXISTS(SELECT 1 FROM (SELECT (p ~ '^x') AS m) AS q WHERE q.m) FROM public.samples WHERE ((n / 7) = ANY(SELECT (14 / n)));
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'samples'::regclass AND contype = 'c' ORDER BY 1;
+----
+def
+CHECK (((NOT (p LIKE '#%' ESCAPE '!'))))
+CHECK (((a ~ '^[a-z_]+$')))
+
+
+query
+SELECT a.attname, pg_get_expr(d.adbin, d.adrelid) AS def FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum WHERE d.adrelid = 'samples'::regclass ORDER BY 1;
+----
+attname	def
+half	(n / 2)
+key	(CAST('{"a":{"b":"new"}}' AS jsonb) #>> '{a,b}')
+
+
+query
+SELECT string_agg(column_name, ' ' ORDER BY table_name) AS names FROM information_schema.columns WHERE table_schema = 'public' AND table_name LIKE 'v__' AND (ordinal_position = 2 OR table_name = 'v11') AND column_name <> 'groups';
+----
+names
+?column? ?column? ?column? ?column? ?column? ?column? ?column? ?column? ?column? ?column? count btrim exists
+
+
+query
+SELECT v01.id, v01."?column?" AS v01, v02."?column?" AS v02, v03."?column?" AS v03, v04."?column?" AS v04, v05."?column?" AS v05, v06."?column?" AS v06, v07."?column?" AS v07 FROM v01 JOIN v02 USING (id) JOIN v03 USING (id) JOIN v04 USING (id) JOIN v05 USING (id) JOIN v06 USING (id) JOIN v07 USING (id) ORDER BY id;
+----
+id	v01	v02	v03	v04	v05	v06	v07
+1	t	f	t	f	t	t	t
+2	t	t	t	t	f	t	f
+3	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT v08.id, v08."?column?" AS v08, v09."?column?" AS v09, v10."?column?" AS v10, btrim, stripped, rows, matched FROM v08 JOIN v09 USING (id) JOIN v10 USING (id) JOIN v12 USING (id) JOIN reader USING (id) ORDER BY id;
+----
+id	v08	v09	v10	btrim	stripped	rows	matched
+1	{"b": "x"}	x	3	xylophone	ylophone	3	t
+2	{"b": [1, 2]}	[1, 2]	-3	a_b	a_b	3	t
+3	NULL	NULL	0	NULL	NULL	3	NULL
+
+
+query
+SELECT * FROM v11;
+----
+count	groups
+3	3
+
+
+query
+SELECT * FROM v13 ORDER BY id;
+----
+id	exists
+
+
+query
+SELECT starts_with_x('Xyz') AS yes, starts_with_x('zyX') AS no;
+----
+yes	no
+t	f
+
+
+query
+SELECT id, half, key FROM samples ORDER BY id;
+----
+id	half	key
+1	3	new
+2	-3	new
+3	0	new
+
+
+statement error
+INSERT INTO samples (id, a) VALUES (4, 'A1');
+----
+db error: ERROR: new row for relation "samples" violates check constraint "samples_a_check"
+DETAIL: Failing row contains (4, A1, null, null, null, null, new).
+
+
+endloop
+
+
+statement ok
+USE postgres;
+
+
+statement ok
+DROP DATABASE eio_src;
+
+
+statement ok
+DROP DATABASE eio_dst;

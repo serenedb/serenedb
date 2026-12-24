@@ -45,6 +45,7 @@
 #include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/query_node/set_operation_node.hpp>
+#include <iresearch/pg/definition_text.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/static_strings.hpp>
@@ -65,6 +66,7 @@
 #include "pg/catalog/utils/lookup.h"
 #include "pg/sql_utils.h"
 
+using irs::pg::DefinitionText;
 using irs::pg::RegKind;
 
 namespace sdb::pg {
@@ -170,7 +172,7 @@ duckdb::ViewCatalogEntry* UserView(const Session& session, int64_t oid) {
 
 std::string ViewQuery(const Session& session, duckdb::ViewCatalogEntry& view) {
   if (view.aliases.empty()) {
-    return view.query->ToString();
+    return DefinitionText(*view.query->node);
   }
   auto query = view.query->node->Copy();
   auto* node = query.get();
@@ -187,7 +189,7 @@ std::string ViewQuery(const Session& session, duckdb::ViewCatalogEntry& view) {
         return target->GetExpressionType() == duckdb::ExpressionType::STAR;
       })) {
     return absl::StrCat(
-      "SELECT * FROM (", query->ToString(), ") AS ",
+      "SELECT * FROM (", DefinitionText(std::move(query)), ") AS ",
       QuoteIdentifier(view.name.GetIdentifierName()), "(",
       absl::StrJoin(view.aliases, ", ",
                     [](std::string* out, const duckdb::Identifier& alias) {
@@ -201,12 +203,12 @@ std::string ViewQuery(const Session& session, duckdb::ViewCatalogEntry& view) {
       targets[i]->SetAlias(view.aliases[i]);
     }
   }
-  return query->ToString();
+  return DefinitionText(std::move(query));
 }
 
 Definition ViewDefinition(const Session& session, int64_t oid) {
   if (const auto* system = FindSystemView(oid)) {
-    return absl::StrCat(system->info->query->ToString(), ";");
+    return absl::StrCat(DefinitionText(*system->info->query->node), ";");
   }
   auto* view = UserView(session, oid);
   if (!view) {
@@ -225,7 +227,7 @@ Definition RuleDefinition(const Session& session, int64_t rule_oid,
   std::string query;
   if (const auto* system = FindSystemView(oid)) {
     relation = RelationName(session, system->schema, system->name, !pretty);
-    query = system->info->query->ToString();
+    query = DefinitionText(*system->info->query->node);
   } else if (auto* view = UserView(session, oid)) {
     relation = RelationName(session, *view, !pretty);
     query = ViewQuery(session, *view);
@@ -515,7 +517,7 @@ Definition TriggerDefinition(const Session& session, int64_t oid, bool pretty) {
   absl::StrAppend(
     &definition, " FOR EACH ",
     trigger.for_each == duckdb::TriggerForEach::ROW ? "ROW" : "STATEMENT", " ",
-    trigger.trigger_action->ToString());
+    DefinitionText(*trigger.trigger_action));
   return definition;
 }
 
@@ -567,7 +569,7 @@ std::string Arguments(const Session& session,
     }
     if (const auto* value =
           defaults ? ParameterDefault(macro, name) : nullptr) {
-      parts.emplace_back(absl::StrCat("DEFAULT ", value->ToString()));
+      parts.emplace_back(absl::StrCat("DEFAULT ", DefinitionText(*value)));
     }
     arguments.emplace_back(absl::StrJoin(parts, " "));
     ++i;
@@ -720,7 +722,7 @@ Definition FunctionArgDefault(const Session& session, int64_t oid,
   if (!value) {
     return std::nullopt;
   }
-  return value->ToString();
+  return DefinitionText(*value);
 }
 
 template<typename Builder>

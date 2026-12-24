@@ -19,11 +19,14 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/pg/definition_text.hpp>
 #include <ranges>
 
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
+
+using irs::pg::DefinitionText;
 
 namespace sdb::pg {
 namespace {
@@ -52,7 +55,7 @@ class PgAttrdef final : public SystemTableScan<kPgAttrdefSql> {
     Col<"adrelid">([](const auto& row) { return row.table.oid; }),
     Col<"adnum">([](const auto& row) { return Attnum(row.column); }),
     Col<"adbin">([](const auto& row) {
-      return DefaultExpression(row.column).ToString();
+      return DefinitionText(DefaultExpression(row.column));
     }));
 
   void Row(const duckdb::TableCatalogEntry& table) {

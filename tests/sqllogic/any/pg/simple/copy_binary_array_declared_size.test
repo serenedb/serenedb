@@ -1,5 +1,3 @@
-# COPY's binary form gives back the arrays of columns declared with a size, one level deep or nested.
-
 control substitution on
 
 

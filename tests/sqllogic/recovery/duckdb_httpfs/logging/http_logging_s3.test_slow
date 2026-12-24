@@ -1,0 +1,43 @@
+control substitution on
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb/data/csv/customer.csv'))
+TO 's3://test-bucket-public/${__DATABASE__}/customer.csv' (FORMAT BLOB);
+
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+statement ok
+FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/customer.csv'
+
+query
+SELECT
+	request.type,
+	replace(request.url, 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/', ''),
+	response.status,
+	response.reason,
+FROM sdb_logs_parsed('HTTP') WHERE response.status != 'ServiceUnavailable_503' AND response.status != 'TooManyRequests_429' ORDER BY 1
+----
+type	replace	status	reason
+GET	customer.csv	PartialContent_206	Partial Content
+HEAD	customer.csv	OK_200	OK
+
+query
+SELECT request.headers['Range'], response.headers['Content-Range']
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type='GET'
+----
+headers	headers
+bytes=0-1275	bytes 0-1275/1276

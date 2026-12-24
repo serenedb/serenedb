@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/create_text_search_dictionary/union
-title: "union"
+title: "union: merge the tokens of several analyzers"
+sidebar_label: union
 description: "The union template runs several analyzers over the same value and merges their tokens, to index a column both as a keyword and as n-grams."
 split: headings
 sidebar_position: 4
@@ -9,7 +10,7 @@ sidebar_position: 4
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# union
+# union: merge the tokens of several analyzers
 
 The `union` template runs several independent sub-tokenizers over the same input and merges their tokens into one stream. Use it when a column needs to be searchable in more than one way at once — for example as a whole keyword *and* as character n-grams — without maintaining separate indexes.
 

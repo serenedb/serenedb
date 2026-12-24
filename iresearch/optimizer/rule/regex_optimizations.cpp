@@ -9,7 +9,7 @@
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/function/scalar/regexp.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include "re2/re2.h"
 #include "re2/regexp.h"
@@ -49,7 +49,7 @@ static void AddCharacter(char chr, LikeString &ret, bool contains) {
 static void AddCodepoint(int32_t codepoint, LikeString &ret, bool contains) {
 	int sz = 0;
 	char utf8_str[4];
-	if (!Utf8Proc::CodepointToUtf8(codepoint, sz, utf8_str)) {
+	if (!irs::utf8_utils::CodepointToUtf8(codepoint, sz, utf8_str)) {
 		// invalid codepoint
 		ret.exists = false;
 		return;

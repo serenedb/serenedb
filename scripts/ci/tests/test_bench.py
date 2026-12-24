@@ -960,6 +960,16 @@ def test_every_bench_machine_has_an_architecture_and_a_disk_the_runner_pools_can
     assert 'jsondecode(file("${path.module}/../bench_machines.json")).machines' in runners
 
 
+def test_the_aws_build_vms_take_builds_but_never_the_benchmarks_of_the_boxes():
+    variables = (ROOT / "scripts" / "ci" / "aws" / "variables.tf").read_text()
+    pool = re.search(r'variable "build_runner_labels" \{.*?default\s*=\s*\[([^\]]*)\]', variables, re.S)
+    pool = set(re.findall(r'"([^"]+)"', pool.group(1)))
+    assert pool == {"linux-amd64", "build"}
+    workflow = (ROOT / ".github" / "workflows" / "bench.yml").read_text()
+    asked = [set(re.findall(r"- (\S+)", block)) for block in re.findall(r"runs-on:\n((?:\s+- \S+\n)+)", workflow)]
+    assert asked and all(labels - pool for labels in asked)
+
+
 def test_case_selection_takes_the_unit_or_its_cases():
     clickbench = SimpleNamespace(name="clickbench", in_all=True)
     assert bench.selector(clickbench, [])("Q01")

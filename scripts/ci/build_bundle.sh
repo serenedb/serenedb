@@ -40,15 +40,40 @@ if [[ " ${TARGETS[*]} " == *" croaring-tests "* ]]; then
 	git submodule update --init --checkout --depth 1 third_party/cmocka
 fi
 
-remote=()
-if [[ "$ARCH" == x86_64 && -n "${SDB_STORE_HOST:-}" ]]; then
-	remote=(-e "CCACHE_REMOTE_STORAGE=$SDB_STORE_HOST/ccache|layout=bazel")
-fi
 mkdir -p "$WORKSPACE/out/logs" "$WORKSPACE/out/home" "$CARGO_HOME_CACHE" "$CARGO_TARGET_CACHE"
+
+storages=()
+network=()
+proxy=""
+if [[ "$ARCH" == x86_64 && -n "${SDB_STORE_HOST:-}" ]] &&
+	[[ "$(curl -s -o /dev/null --max-time 3 -w '%{http_code}' "$SDB_STORE_HOST/ccache/")" != 000 ]]; then
+	storages+=("$SDB_STORE_HOST/ccache|layout=bazel")
+fi
+if [[ "$ARCH" == x86_64 && -n "${SDB_STORE_S3:-}" ]]; then
+	port_file=$(mktemp)
+	python3 scripts/ci/ccache_s3.py --port-file "$port_file" &
+	proxy=$!
+	trap 'kill "$proxy" 2>/dev/null' EXIT
+	for _ in $(seq 100); do
+		[[ -s "$port_file" ]] && break
+		sleep 0.1
+	done
+	if [[ ! -s "$port_file" ]]; then
+		echo "scripts/ci/ccache_s3.py did not start in 10 seconds" >&2
+		exit 1
+	fi
+	storages+=("http://127.0.0.1:$(cat "$port_file")/ccache|layout=subdirs|operation-timeout=60000")
+	network=(--network host)
+fi
+remote=()
+if ((${#storages[@]})); then
+	remote=(-e "CCACHE_REMOTE_STORAGE=${storages[*]}")
+fi
 
 ./scripts/ci/machine.sh shared docker run --rm \
 	${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} \
 	--user "$(id -u):$(id -g)" \
+	"${network[@]}" \
 	-e HOME=/serenedb/out/home \
 	-e CCACHE_DIR=/.ccache \
 	-e CCACHE_BASEDIR=/serenedb \
@@ -60,6 +85,11 @@ mkdir -p "$WORKSPACE/out/logs" "$WORKSPACE/out/home" "$CARGO_HOME_CACHE" "$CARGO
 	-v "$WORKSPACE:/serenedb" \
 	-v "$CCACHE_HOST_DIR:/.ccache" \
 	"$BUILD_IMAGE" /serenedb/scripts/ci/build.bash "${TARGETS[@]}"
+if [[ -n "$proxy" ]]; then
+	kill "$proxy"
+	wait "$proxy" || true
+	trap - EXIT
+fi
 
 runner=()
 if [[ "$CONFIG" != bench ]]; then

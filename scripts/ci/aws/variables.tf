@@ -68,6 +68,41 @@ variable "runner_idle_minutes" {
   default     = 3
 }
 
+variable "build_runner_labels" {
+  description = "The labels of the build jobs the AWS build VMs take when no build box took them; the A/B benchmarks, which belong on the boxes, also ask for lan."
+  type        = list(string)
+  default     = ["linux-amd64", "build"]
+}
+
+variable "build_runner_instance_types" {
+  description = "96 vCPU with 4 GiB each, since ninja compiles nproc + 2 sanitizer translation units at once; three types, since spot has one of them almost always and seldom a single one."
+  type        = list(string)
+  default     = ["m8a.24xlarge", "m7a.24xlarge", "m6a.24xlarge"]
+}
+
+variable "build_runners_maximum_count" {
+  description = "Build VMs that may run at once: two fit the spot vCPU quota beside a full test pool."
+  type        = number
+  default     = 2
+}
+
+variable "build_runner_idle_minutes" {
+  description = "A build VM stays this long after a build for the next one, which then finds the build image and the compiler cache of the last one on it."
+  type        = number
+  default     = 10
+}
+
+variable "build_runner_disk_gb" {
+  type    = number
+  default = 300
+}
+
+variable "build_box_wait_seconds" {
+  description = "How long a queued build job waits for a build box before an AWS build VM starts for it, if no box took it meanwhile."
+  type        = number
+  default     = 120
+}
+
 variable "bench_runners_maximum_count" {
   description = "Benchmark VMs of one machine type of scripts/ci/bench_machines.json that may run at once."
   type        = number

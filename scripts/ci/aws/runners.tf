@@ -96,6 +96,32 @@ module "runners" {
           }]
         })
       }
+      build = {
+        matcherConfig = {
+          labelMatchers = [var.build_runner_labels]
+          exactMatch    = true
+        }
+        runner_config = merge(local.runner, {
+          runner_architecture                  = "x64"
+          ami                                  = local.ami.x64
+          runner_extra_labels                  = var.build_runner_labels
+          runner_name_prefix                   = "aws-build-"
+          instance_types                       = var.build_runner_instance_types
+          runners_maximum_count                = var.build_runners_maximum_count
+          minimum_running_time_in_minutes      = var.build_runner_idle_minutes
+          scale_down_idle_confirmation_seconds = var.build_runner_idle_minutes * 60
+          delay_webhook_event                  = var.build_box_wait_seconds
+          enable_job_queued_check              = true
+          enable_on_demand_failover_for_errors = []
+          block_device_mappings = [{
+            device_name = "/dev/sda1"
+            volume_size = var.build_runner_disk_gb
+            volume_type = "gp3"
+            iops        = 6000
+            throughput  = 500
+          }]
+        })
+      }
     },
     {
       for type, machine in local.bench_machines : "bench-${replace(type, ".", "-")}" => {

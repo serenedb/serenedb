@@ -42,6 +42,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <numeric>
 
 namespace duckdb {
 
@@ -517,8 +518,8 @@ bool ZoneMonotone(ClientContext &context, Evaluator &evaluator, const Domain &do
 		return true;
 	}
 	std::vector<int64_t> transitions;
-	if (!MonotonePredicateRule::zone_transitions(context, from - TRANSITION_MARGIN, to + TRANSITION_MARGIN,
-	                                             transitions)) {
+	if (!MonotonePredicateRule::zone_transitions(context, std::saturating_sub(from, TRANSITION_MARGIN),
+	                                             std::saturating_add(to, TRANSITION_MARGIN), transitions)) {
 		return false;
 	}
 	std::vector<int64_t> keys;

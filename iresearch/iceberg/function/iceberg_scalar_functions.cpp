@@ -15,6 +15,7 @@
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/types/hugeint.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace duckdb {
 
@@ -23,25 +24,33 @@ namespace duckdb {
 // Iceberg spec: bucket = (murmur3_hash(value) & 0x7FFFFFFF) % num_buckets
 //===--------------------------------------------------------------------===//
 
+namespace {
+
+[[noreturn]] IRS_NO_INLINE void ThrowInvalidBucketCount(int32_t num_buckets) {
+	throw InvalidInputException("iceberg_bucket: modulo must be a positive integer, got %d", num_buckets);
+}
+
 template <typename T, auto Hash>
-static void IcebergBucket(DataChunk &input, ExpressionState &state, Vector &result) {
+void IcebergBucket(DataChunk &input, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<int32_t, T, int32_t>(
 	    input.data[0], input.data[1], result, input.size(), [](int32_t num_buckets, T value) -> int32_t {
 		    if (num_buckets <= 0) {
-			    throw InvalidInputException("iceberg_bucket: modulo must be a positive integer, got %d", num_buckets);
+			    ThrowInvalidBucketCount(num_buckets);
 		    }
 		    return (Hash(value) & 0x7FFFFFFF) % num_buckets;
 	    });
 }
 
-static int32_t HashBlob(string_t value) {
+int32_t HashBlob(string_t value) {
 	return IcebergHash::Murmur3Hash32(const_data_ptr_cast(value.GetData()), value.GetSize());
 }
 
 template <typename T>
-static int32_t HashMicros(T value) {
+int32_t HashMicros(T value) {
 	return IcebergHash::HashInt64(value.value);
 }
+
+} // namespace
 
 static std::unique_ptr<FunctionData> IcebergBucketDecimalBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();

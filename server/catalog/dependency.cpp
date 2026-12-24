@@ -80,6 +80,7 @@
 
 #include "catalog/base_catalog.h"
 #include "catalog/entry/search_table.h"
+#include "catalog/es_alias.h"
 #include "catalog/schema.h"
 #include "pg/catalog/functions/pg_catalog/objectaddress.h"
 #include "pg/catalog/utils/columns.h"
@@ -317,10 +318,19 @@ class Closure {
     std::erase_if(edges, [&](const Edge& edge) {
       return edge.part != Part::Whole && _seen.contains(edge.dependent->oid);
     });
+    std::erase_if(aliases, [&](const ShrunkAlias& shrunk) {
+      return _seen.contains(shrunk.alias->oid);
+    });
   }
+
+  struct ShrunkAlias {
+    duckdb::CatalogEntry* alias;
+    std::vector<duckdb::CatalogEntry*> tables;
+  };
 
   std::vector<Edge> edges;
   std::vector<duckdb::CatalogEntry*> drops;
+  std::vector<ShrunkAlias> aliases;
 
  private:
   void Visit(duckdb::CatalogEntry& subject) {
@@ -338,15 +348,32 @@ class Closure {
         }
         continue;
       }
+      const bool alias = edge.part == Part::Whole &&
+                         subject.type == duckdb::CatalogType::TABLE_ENTRY &&
+                         ReadEsAlias(*edge.dependent);
+      if (alias && KeepsAlias(*edge.dependent, subject)) {
+        continue;
+      }
       if (!_seen.insert(edge.dependent->oid).second) {
         continue;
       }
-      if (edge.part == Part::Whole) {
+      if (edge.part == Part::Whole && !alias) {
         edges.push_back(edge);
       }
       Visit(*edge.dependent);
       drops.push_back(edge.dependent);
     }
+  }
+
+  bool KeepsAlias(duckdb::CatalogEntry& alias, duckdb::CatalogEntry& table) {
+    auto shrunk = absl::c_find_if(aliases, [&](const ShrunkAlias& known) {
+      return known.alias->oid == alias.oid;
+    });
+    if (shrunk == aliases.end()) {
+      shrunk = aliases.insert(shrunk, {&alias, {}});
+    }
+    shrunk->tables.push_back(&table);
+    return !WithoutTables(alias, shrunk->tables).empty();
   }
 
   duckdb::CatalogTransaction _transaction;
@@ -1236,7 +1263,8 @@ std::unique_ptr<duckdb::AlterInfo> DropPart(
 void DropClosure(duckdb::CatalogTransaction transaction,
                  duckdb::CatalogEntry& entry, const Closure& closure,
                  bool cascade, std::string_view subject) {
-  if (closure.edges.empty() && closure.drops.empty()) {
+  if (closure.edges.empty() && closure.drops.empty() &&
+      closure.aliases.empty()) {
     return;
   }
   auto& context = transaction.GetContext();
@@ -1297,6 +1325,9 @@ void DropClosure(duckdb::CatalogTransaction transaction,
     edge.dependent->ParentSchema(transaction)
       .Cast<Schema>()
       .Alter(transaction, *info);
+  }
+  for (const auto& [alias, tables] : closure.aliases) {
+    DropFromEsAlias(transaction, *alias, tables);
   }
   for (auto* dependent : closure.drops) {
     if (dependent->type == duckdb::CatalogType::SCHEMA_ENTRY) {

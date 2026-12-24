@@ -9,6 +9,7 @@ target_sources(
         database_directory.cpp
         dependency.cpp
         entry_set.cpp
+        es_alias.cpp
         foreign_database.cpp
         log.cpp
         pins.cpp

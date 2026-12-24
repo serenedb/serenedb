@@ -1,6 +1,8 @@
 #include "iresearch/planner/logical_operator_deep_copy.hpp"
 
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/function/aggregate/distributive_functions.hpp"
+#include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator_repeatability.hpp"
@@ -29,8 +31,48 @@ bool DependsOnlyOnRows(const Expression &expression) {
 	       });
 }
 
+bool IsPlainAggregate(const Expression &expression, const Identifier &name) {
+	auto &aggregate = expression.Cast<BoundAggregateExpression>();
+	return aggregate.Function().GetName() == name && !aggregate.GetFilter() && !aggregate.IsDistinct();
+}
+
+bool RaisesError(const Expression &expression) {
+	return (expression.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+	        ErrorFun::IsError(expression.Cast<BoundFunctionExpression>().Function())) ||
+	       ExpressionIterator::AnyChild(expression, RaisesError);
+}
+
+optional_ptr<LogicalOperator> FindSubqueryInput(LogicalOperator &op) {
+	const bool checks_one_row = op.type == LogicalOperatorType::LOGICAL_PROJECTION && op.expressions.size() == 1 &&
+	                            op.expressions[0]->GetExpressionClass() == ExpressionClass::BOUND_CASE &&
+	                            RaisesError(*op.expressions[0]);
+	auto &values = checks_one_row ? *op.children[0] : op;
+	if (values.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
+	    !values.Cast<LogicalAggregate>().groups.empty() || values.Cast<LogicalAggregate>().grouping_sets.size() > 1) {
+		return nullptr;
+	}
+	auto &input = *values.children[0];
+	if (checks_one_row) {
+		return values.expressions.size() == 2 && IsPlainAggregate(*values.expressions[0], FirstFun::Name) &&
+		               IsPlainAggregate(*values.expressions[1], CountStarFun::Name)
+		           ? &input
+		           : nullptr;
+	}
+	if (values.expressions.size() != 1 || !IsPlainAggregate(*values.expressions[0], CountStarFun::Name) ||
+	    input.type != LogicalOperatorType::LOGICAL_LIMIT) {
+		return nullptr;
+	}
+	auto &limit = input.Cast<LogicalLimit>();
+	return limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE && limit.offset_val.Type() == LimitNodeType::UNSET
+	           ? input.children[0].get()
+	           : nullptr;
+}
+
 RowsOfCopy ClassifyCopy(LogicalOperator &op) {
 	StackDepth::Check();
+	if (auto input = FindSubqueryInput(op)) {
+		return ClassifyCopy(*input) == RowsOfCopy::MayDiffer ? RowsOfCopy::MayDiffer : RowsOfCopy::Same;
+	}
 	bool no_input = !op.children.empty();
 	for (auto &child : op.children) {
 		const auto rows = ClassifyCopy(*child);

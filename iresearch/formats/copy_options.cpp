@@ -484,7 +484,7 @@ std::string DuckDBRejectsName(const Value &value, const Identifier &key, const s
 	if (table_name.empty()) {
 		throw BinderException(empty_message);
 	}
-	if (KeywordHelper::RequiresQuotes(table_name)) {
+	if (KeywordHelper::RequiresQuotes(absl::AsciiStrToLower(table_name))) {
 		throw BinderException("rejects_scan option: %s requires quotes to be used as an identifier", table_name);
 	}
 	return table_name;

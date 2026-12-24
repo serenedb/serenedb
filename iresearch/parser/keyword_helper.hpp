@@ -22,7 +22,7 @@ public:
 	static KeywordCategory KeywordCategoryType(std::string_view text);
 
 	//! Returns true if the given string needs to be quoted when written as an identifier
-	static bool RequiresQuotes(std::string_view text, bool allow_caps = true);
+	static bool RequiresQuotes(std::string_view text);
 
 	static std::string WriteQuotedAndEscaped(std::string_view text, char quote);
 	static void AppendQuotedAndEscaped(std::string *out, std::string_view text, char quote);

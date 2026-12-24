@@ -67,17 +67,6 @@ std::vector<std::unique_ptr<BoundConstraint>> Binder::BindConstraints(const std:
 	return bound_constraints;
 }
 
-std::string Binder::SequenceText(const QualifiedName &name) {
-	std::string result;
-	for (auto &component : name.Path()) {
-		if (component.empty()) {
-			continue;
-		}
-		absl::StrAppend(&result, result.empty() ? "" : ".", SQLIdentifier::ToString(component.GetIdentifierName(), false));
-	}
-	return result;
-}
-
 namespace {
 
 //! A function, a sequence or a type that a table expression names
@@ -94,7 +83,7 @@ struct NameSite {
 
 	void Rename(const QualifiedName &qualified) {
 		if (sequence_name) {
-			*sequence_name = ConstantExpression::String(Binder::SequenceText(qualified));
+			*sequence_name = ConstantExpression::String(qualified.ToString());
 		} else if (type) {
 			type->GetQualifiedNameMutable() = qualified;
 		} else {
@@ -1124,7 +1113,7 @@ static void BindSerialSequences(ClientContext &context, SchemaCatalogEntry &sche
 		auto sequence = schema.GetQualifiedName(serial.name);
 		std::vector<std::unique_ptr<ParsedExpression>> arguments;
 		arguments.push_back(ConstantExpression::String(
-		    Binder::SequenceText(schema.GetParentSchemaPath().empty() ? QualifiedName(serial.name) : sequence)));
+		    schema.GetParentSchemaPath().empty() ? SQLIdentifier::ToString(serial.name) : sequence.ToString()));
 		table.columns.GetColumnMutable(serial_column)
 		    .SetDefaultValue(std::make_unique<FunctionExpression>(Identifier("nextval"), std::move(arguments)));
 		for (auto &column : table.columns.Physical()) {

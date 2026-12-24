@@ -10,10 +10,10 @@ namespace duckdb {
 
 namespace {
 
-bool RequiresQuotesForPrinting(std::string_view text, bool allow_caps) {
+bool RequiresQuotesForPrinting(std::string_view text) {
 	// After a qualification dot, an underscore followed by a digit can begin a decimal literal.
 	const bool ambiguous_after_dot = text.size() > 1 && text[0] == '_' && absl::ascii_isdigit(text[1]);
-	return text.empty() || ambiguous_after_dot || KeywordHelper::RequiresQuotes(text, allow_caps);
+	return text.empty() || ambiguous_after_dot || KeywordHelper::RequiresQuotes(text);
 }
 
 } // namespace
@@ -26,18 +26,13 @@ KeywordCategory KeywordHelper::KeywordCategoryType(std::string_view text) {
 	return DuckDBKeywordHelper::Instance().GetKeywordCategory(text);
 }
 
-bool KeywordHelper::RequiresQuotes(std::string_view text, bool allow_caps) {
+bool KeywordHelper::RequiresQuotes(std::string_view text) {
 	for (size_t i = 0; i < text.size(); i++) {
 		if (i > 0 && (text[i] >= '0' && text[i] <= '9')) {
 			continue;
 		}
 		if (text[i] >= 'a' && text[i] <= 'z') {
 			continue;
-		}
-		if (allow_caps) {
-			if (text[i] >= 'A' && text[i] <= 'Z') {
-				continue;
-			}
 		}
 		if (text[i] == '_') {
 			continue;
@@ -66,8 +61,8 @@ std::string KeywordHelper::WriteQuotedAndEscaped(std::string_view text, char quo
 	return result;
 }
 
-std::string SQLIdentifier::ToString(std::string_view identifier, bool allow_caps) {
-	if (!RequiresQuotesForPrinting(identifier, allow_caps)) {
+std::string SQLIdentifier::ToString(std::string_view identifier) {
+	if (!RequiresQuotesForPrinting(identifier)) {
 		return std::string(identifier);
 	}
 	return SQLQuotedIdentifier::ToString(identifier);
@@ -90,7 +85,7 @@ std::string SQLString::ToString(std::string_view literal) {
 }
 
 void SQLIdentifierFormatter::operator()(std::string *out, std::string_view identifier) const {
-	if (RequiresQuotesForPrinting(identifier, true)) {
+	if (RequiresQuotesForPrinting(identifier)) {
 		KeywordHelper::AppendQuotedAndEscaped(out, identifier, '"');
 	} else {
 		out->append(identifier);

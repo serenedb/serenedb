@@ -81,6 +81,21 @@ db error: ERROR: Table with name orders does not exist!
 Did you mean "Orders"?
 
 
+# DOCS_TEST: printed_names
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW "OrderNumbers" AS
+SELECT id AS "Number" FROM "Orders";
+
+query
+SELECT pg_get_viewdef('"OrderNumbers"') AS definition;
+----
+definition
+SELECT id AS "Number" FROM public."Orders";
+
+
 # DOCS_TEST: unquoted_case
 
 # DOCS_TEST_BODY

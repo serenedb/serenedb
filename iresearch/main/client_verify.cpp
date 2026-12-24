@@ -96,9 +96,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_p
 		}
 		ReplaceStatement(statement, statement->Copy());
 	} else if (verification == DebugStatementVerification::REPARSE_STATEMENT) {
-		// ToString() writes identifiers as they were folded when the statement was first parsed, so folding
-		// them a second time would corrupt any identifier that was quoted in the original statement
-		Parser parser(*this, IdentifierCaseMode::PRESERVE_CASE);
+		Parser parser(*this, IdentifierCaseMode::LOWERCASE);
 		ErrorData error;
 		parser.ParseQuery(statement->ToString());
 		// FIXME: these properties don't round-trip in ToString(), so we overwrite them manually

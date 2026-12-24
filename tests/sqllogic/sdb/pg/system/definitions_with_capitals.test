@@ -1,0 +1,83 @@
+statement ok
+CREATE SCHEMA "dwc_Shop";
+
+
+statement ok
+CREATE TABLE "dwc_Shop"."Item" ("Id" int PRIMARY KEY, "Label" text, label text, "Price" numeric(10,2) CHECK ("Price" > 0), "Twice" int GENERATED ALWAYS AS ("Id" * 2) STORED);
+
+
+statement ok
+CREATE TABLE "dwc_Shop"."Line" (id int, "Item" int REFERENCES "dwc_Shop"."Item" ("Id"), "Size" STRUCT("Wide" int, high int));
+
+
+statement ok
+CREATE VIEW "dwc_Shop"."Labels" AS SELECT i."Label" AS "L", max(l.id) AS "Top", max(l."Size"."Wide") AS wide FROM "dwc_Shop"."Item" AS i LEFT JOIN "dwc_Shop"."Line" AS l ON l."Item" = i."Id" GROUP BY i."Label" ORDER BY "L";
+
+
+statement ok
+CREATE INDEX "ByLabel" ON "dwc_Shop"."Item" ("Label", upper("Label")) WHERE "Id" > 5;
+
+
+statement ok
+CREATE TRIGGER "Added" AFTER INSERT ON "dwc_Shop"."Line" FOR EACH STATEMENT MERGE INTO "dwc_Shop"."Item" AS t USING (SELECT 1 AS "Id") AS s USING ("Id") WHEN NOT MATCHED THEN INSERT ("Id", "Label") VALUES (s."Id", 'new');
+
+
+query
+SELECT sql FROM sdb_tables() WHERE schema_name = 'dwc_Shop' ORDER BY table_name;
+----
+sql
+CREATE TABLE "dwc_Shop"."Item"("Id" INTEGER PRIMARY KEY, "Label" VARCHAR, "label" VARCHAR, "Price" DECIMAL(10,2), "Twice" INTEGER GENERATED ALWAYS AS(("Id" * 2)) STORED, CHECK(("Price" > 0)));
+CREATE TABLE "dwc_Shop"."Line"(id INTEGER, "Item" INTEGER, "Size" STRUCT("Wide" INTEGER, high INTEGER), FOREIGN KEY ("Item") REFERENCES "dwc_Shop"."Item"("Id"));
+
+
+query
+SELECT pg_get_viewdef('"dwc_Shop"."Labels"') AS def;
+----
+def
+SELECT i."Label" AS "L", max(l.id) AS "Top", max((l."Size")."Wide") AS wide FROM ("dwc_Shop"."Item" AS i LEFT JOIN "dwc_Shop"."Line" AS l ON ((l."Item" = i."Id"))) GROUP BY i."Label" ORDER BY "L";
+
+
+query
+SELECT indexdef FROM pg_indexes WHERE schemaname = 'dwc_Shop' ORDER BY indexname;
+----
+indexdef
+CREATE INDEX "ByLabel" ON "dwc_Shop"."Item" USING inverted ("Label", upper("Label")) WHERE ("Id" > 5)
+CREATE UNIQUE INDEX "Item_pkey" ON "dwc_Shop"."Item" USING inverted ("Id")
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = '"dwc_Shop"."Item"'::regclass ORDER BY conname;
+----
+def
+NOT NULL "Id"
+CHECK (("Price" > 0))
+PRIMARY KEY ("Id")
+
+
+query
+SELECT pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgname = 'Added';
+----
+def
+CREATE TRIGGER "Added" AFTER INSERT ON "dwc_Shop"."Line" FOR EACH STATEMENT MERGE INTO "dwc_Shop"."Item" AS t USING (SELECT 1 AS "Id") AS s USING ("Id") WHEN NOT MATCHED THEN INSERT ("Id", "Label") VALUES (s."Id", 'new')
+
+
+statement count 1
+INSERT INTO "dwc_Shop"."Line" (id) VALUES (1);
+
+
+query
+SELECT "Id", "Label" FROM "dwc_Shop"."Item";
+----
+Id	Label
+1	new
+
+
+query
+SELECT typeof({'Wide': 1, 'high': 2}) AS type;
+----
+type
+STRUCT("Wide" INTEGER, high INTEGER)
+
+
+statement ok
+DROP SCHEMA "dwc_Shop" CASCADE;

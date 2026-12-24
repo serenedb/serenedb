@@ -26,10 +26,25 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
 
 namespace duckdb {
+
+static std::string AggregateColumnName(const ParsedExpression &aggregate) {
+	std::vector<std::pair<std::string, std::string>> bare_names;
+	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(aggregate, [&](const ColumnRefExpression &colref) {
+		for (auto &column_name : colref.ColumnNames()) {
+			auto &name = column_name.GetIdentifierName();
+			if (!KeywordHelper::RequiresQuotes(absl::AsciiStrToLower(name))) {
+				bare_names.emplace_back(SQLQuotedIdentifier::ToString(name), name);
+			}
+		}
+	});
+	return absl::StrReplaceAll(aggregate.ToString(), bare_names);
+}
 
 static void ConstructPivots(PivotRef &ref, std::vector<PivotValueElement> &pivot_values, idx_t pivot_idx = 0,
                             const PivotValueElement &current_value = PivotValueElement()) {
@@ -202,7 +217,7 @@ static std::unique_ptr<SelectNode> PivotFilteredAggregate(CatalogEntryRetriever 
 			// if there are multiple aggregates specified we add the name of the aggregate as well
 			auto name = ref.aggregates.size() > 1 || !aggr_name.empty()
 			                ? absl::StrCat(pivot_value.name, "_",
-			                               aggr_name.empty() ? aggregate->GetName().GetIdentifierName()
+			                               aggr_name.empty() ? AggregateColumnName(*aggregate)
 			                                                 : aggr_name.GetIdentifierName())
 			                : pivot_value.name;
 			copied_aggr->SetAlias(Identifier(std::move(name)));
@@ -252,7 +267,7 @@ static std::unique_ptr<SelectNode> PivotInitialAggregate(CatalogEntryRetriever &
 		auto aggregate_alias = absl::StrCat("__internal_pivot_aggregate", ++aggregate_count);
 		auto aggr_name = aggregate->GetAlias();
 		if (aggr_name.empty() && ref.aggregates.size() > 1) {
-			aggr_name = Identifier(aggregate->ToString());
+			aggr_name = Identifier(AggregateColumnName(*aggregate));
 		}
 		if (!aggr_name.empty()) {
 			aggr_name = Identifier(absl::StrCat("_", aggr_name.GetIdentifierName()));

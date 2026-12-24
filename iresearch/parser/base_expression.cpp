@@ -1,5 +1,6 @@
 #include "iresearch/parser/base_expression.hpp"
 
+#include "iresearch/catalog/default/default_types.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -11,12 +12,53 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
+#include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 
 #include <absl/strings/ascii.h>
 
 namespace duckdb {
+
+static std::string TypeColumnName(const TypeExpression &type) {
+	auto &children = type.GetChildren();
+	const bool is_array = type.GetTypeName() == "list" || type.GetTypeName() == "array";
+	if (is_array && !children.empty() && children[0]->GetExpressionClass() == ExpressionClass::TYPE) {
+		return TypeColumnName(children[0]->Cast<TypeExpression>());
+	}
+	auto &name = type.GetTypeName().GetIdentifierName();
+	const auto builtin = DefaultTypeGenerator::GetDefaultType(type.GetTypeName());
+	if (builtin.id() == LogicalTypeId::INVALID) {
+		return name;
+	}
+	if (!builtin.HasAlias()) {
+		switch (builtin.id()) {
+		case LogicalTypeId::BOOLEAN:
+			return "bool";
+		case LogicalTypeId::SMALLINT:
+			return "int2";
+		case LogicalTypeId::INTEGER:
+			return "int4";
+		case LogicalTypeId::BIGINT:
+			return "int8";
+		case LogicalTypeId::FLOAT:
+			return "float4";
+		case LogicalTypeId::DOUBLE:
+			return "float8";
+		case LogicalTypeId::DECIMAL:
+			return "numeric";
+		case LogicalTypeId::BLOB:
+			return "bytea";
+		case LogicalTypeId::TIME_TZ:
+			return "timetz";
+		case LogicalTypeId::TIMESTAMP_TZ:
+			return "timestamptz";
+		default:
+			break;
+		}
+	}
+	return absl::AsciiStrToLower(name);
+}
 
 // Port of PostgreSQL's FigureColnameInternal.
 // Returns: 0 = no name found, 1 = weak name (type cast), 2 = strong name.
@@ -47,30 +89,7 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 		auto &cast = expr.Cast<CastExpression>();
 		int strength = FigureColnameInternal(cast.Child(), name);
 		if (strength <= 1) {
-			name = absl::AsciiStrToLower(cast.TargetType().ToString());
-			while (name.ends_with("[]")) {
-				name = name.substr(0, name.size() - 2);
-			}
-			if (name.starts_with('"') && name.ends_with('"')) {
-				name = name.substr(1, name.size() - 2);
-			}
-			if (name == "varchar") {
-				name = "text";
-			} else if (name == "integer") {
-				name = "int4";
-			} else if (name == "bigint") {
-				name = "int8";
-			} else if (name == "float") {
-				name = "float4";
-			} else if (name == "double") {
-				name = "float8";
-			} else if (name == "boolean") {
-				name = "bool";
-			} else if (name.starts_with("decimal")) {
-				name = "numeric";
-			} else if (name == "blob") {
-				name = "bytea";
-			}
+			name = TypeColumnName(cast.TargetType());
 			return 1;
 		}
 		return strength;
@@ -147,7 +166,7 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 			    op.GetChildren()[1]->GetExpressionClass() == ExpressionClass::CONSTANT) {
 				auto &literal = op.GetChildren()[1]->Cast<ConstantExpression>().GetLiteral();
 				if (literal.kind == LiteralKind::STRING) {
-					name = absl::AsciiStrToLower(literal.text);
+					name = literal.text;
 					return 2;
 				}
 			}

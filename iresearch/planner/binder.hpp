@@ -327,7 +327,6 @@ public:
 	                                 const IdentifierEquality &equals);
 	static Identifier FreeSequenceName(CatalogTransaction transaction, SchemaCatalogEntry &schema,
 	                                   const Identifier &table, const Identifier &column);
-	static std::string SequenceText(const QualifiedName &name);
 	//! Returns the correlated-column scope name for a given event type ("new" for INSERT, "old" for DELETE).
 	static std::string RowScopeName(TriggerEventType event_type);
 

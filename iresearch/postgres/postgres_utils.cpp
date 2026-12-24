@@ -633,7 +633,7 @@ PostgresVersion PostgresUtils::ExtractPostgresVersion(const std::string &version
 }
 
 std::string PostgresUtils::QuotePostgresIdentifier(std::string_view text) {
-	if (!KeywordHelper::RequiresQuotes(text, false)) {
+	if (!KeywordHelper::RequiresQuotes(text)) {
 		return std::string(text);
 	}
 	return PostgresUtils::WriteIdentifier(text);

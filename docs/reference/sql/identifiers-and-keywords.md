@@ -55,6 +55,10 @@ A table created with a quoted name needs the quotes in every query:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/quoted_case" />
 
+SQL that SereneDB prints, such as the definition of a view, a table or an index, quotes every name with a capital letter, so it runs as printed:
+
+<SqlLogicTest id="reference/sql/identifiers-and-keywords/printed_names" />
+
 A table created without quotes is not found under a quoted name that keeps capitals:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/unquoted_case" />

@@ -1,0 +1,78 @@
+control substitution on
+
+
+statement ok
+CREATE SERVER nwc_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'postgres', user '${PGUSER}');
+
+
+statement ok
+CREATE SCHEMA nwc_${__DATABASE__}."nwc_Shop";
+
+
+statement ok
+CREATE TABLE nwc_${__DATABASE__}."nwc_Shop"."Par" ("Id" int PRIMARY KEY, id int);
+
+
+statement ok
+CREATE TABLE nwc_${__DATABASE__}."nwc_Shop"."Acc" (id int, "Mail" text, mail text, "Up" text GENERATED ALWAYS AS (upper("Mail")) STORED, "Par" int, CHECK ("Mail" <> 'none'), FOREIGN KEY ("Par") REFERENCES nwc_${__DATABASE__}."nwc_Shop"."Par" ("Id"));
+
+
+statement ok
+CREATE UNIQUE INDEX "Acc_Mail" ON nwc_${__DATABASE__}."nwc_Shop"."Acc" ("Mail");
+
+
+statement ok
+CREATE VIEW nwc_${__DATABASE__}."nwc_Shop"."Mails" AS SELECT "Mail" AS "M" FROM nwc_${__DATABASE__}."nwc_Shop"."Acc" WHERE id > 0;
+
+
+query
+SELECT replace(def, '"nwc_Shop".', '') AS def FROM postgres_query('nwc_${__DATABASE__}', 'SELECT indexname, indexdef AS def FROM pg_indexes WHERE schemaname = ''nwc_Shop''') ORDER BY indexname;
+----
+def
+CREATE UNIQUE INDEX "Acc_Mail" ON "Acc" USING btree ("Mail")
+CREATE UNIQUE INDEX "Par_pkey" ON "Par" USING btree ("Id")
+
+
+query
+SELECT replace(def, '"nwc_Shop".', '') AS def FROM postgres_query('nwc_${__DATABASE__}', 'SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = ''"nwc_Shop"."Acc"''::regclass') ORDER BY 1;
+----
+def
+CHECK (("Mail" <> 'none'::text))
+FOREIGN KEY ("Par") REFERENCES "Par"("Id")
+
+
+query
+SELECT def FROM postgres_query('nwc_${__DATABASE__}', 'SELECT pg_get_expr(adbin, adrelid) AS def FROM pg_attrdef WHERE adrelid = ''"nwc_Shop"."Acc"''::regclass');
+----
+def
+upper("Mail")
+
+
+statement count 1
+INSERT INTO nwc_${__DATABASE__}."nwc_Shop"."Par" ("Id", id) VALUES (7, 1);
+
+
+statement count 1
+INSERT INTO nwc_${__DATABASE__}."nwc_Shop"."Acc" (id, "Mail", mail, "Par") VALUES (1, 'Big', 'small', 7);
+
+
+query
+SELECT "M" FROM nwc_${__DATABASE__}."nwc_Shop"."Mails";
+----
+M
+Big
+
+
+query
+SELECT "Up" FROM nwc_${__DATABASE__}."nwc_Shop"."Acc" WHERE "Mail" = 'Big';
+----
+Up
+BIG
+
+
+statement ok
+DROP SCHEMA nwc_${__DATABASE__}."nwc_Shop" CASCADE;
+
+
+statement ok
+DROP SERVER nwc_${__DATABASE__};

@@ -55,7 +55,7 @@ statement ok
 ALTER TABLE rcsf DROP COLUMN amount CASCADE;
 
 
-statement error function rcsf_top\(\) does not exist
+statement error rcsf_top(\(\))? does not exist
 SELECT rcsf_top();
 
 

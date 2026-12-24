@@ -138,6 +138,7 @@ private:
 	static constexpr idx_t MAXIMUM_INITIAL_SINK_RADIX_BITS = 4;
 
 public:
+	static constexpr idx_t ROWS_PER_LIMITED_PARTITION = 16384;
 	//! Maximum Sink radix bits (independent of threads)
 	static constexpr idx_t MAXIMUM_FINAL_SINK_RADIX_BITS = 8;
 	static constexpr idx_t MAXIMUM_FINALIZE_SLICE_BITS = 8;
@@ -532,7 +533,6 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p, bool external
 }
 
 idx_t RadixHTConfig::InitialSinkRadixBits() const {
-	static constexpr idx_t ROWS_PER_LIMITED_PARTITION = 16384;
 	const auto bits = std::min(RadixPartitioning::RadixBitsOfPowerOfTwo(NextPowerOfTwo(sink.number_of_threads)),
 	                           MAXIMUM_INITIAL_SINK_RADIX_BITS);
 	const auto &group_limit = sink.radix_ht.op.group_limit;
@@ -1411,6 +1411,9 @@ idx_t RadixPartitionedHashTable::MaxThreads(GlobalSinkState &sink_p) const {
 		    (partition->exported_data && partition->exported_data->Count() != 0)) {
 			filled++;
 		}
+	}
+	if (op.StopsAtLimit()) {
+		filled = std::min(filled, sink.count_before_combining / RadixHTConfig::ROWS_PER_LIMITED_PARTITION + 1);
 	}
 	const auto max_threads = std::min<idx_t>(TaskScheduler::QueryThreads(sink.context), std::max<idx_t>(filled, 1));
 	sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(

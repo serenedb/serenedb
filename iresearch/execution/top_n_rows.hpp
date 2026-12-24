@@ -49,6 +49,7 @@ class TopNRows {
   TopNRows& operator=(const TopNRows&) = delete;
 
   void Expect(size_t rows);
+  void CountDropped(size_t rows) { _dropped += rows; }
   void Add(const duckdb::DataChunk& input, const duckdb::DataChunk& orders);
   void Cut();
   bool IsBetterBaseThan(const TopNRows& other) const;
@@ -65,6 +66,7 @@ class TopNRows {
   void SetKeys(KeyVectors& keys, const duckdb::DataChunk& rows) const;
   void Append(const duckdb::DataChunk& source, std::span<const WordRow> added);
   void Share();
+  void SpaceCuts(size_t added);
   void DropCutRows();
   bool IsBefore(const WordRow& row, const TopNRows& other,
                 const WordRow& other_row) const;
@@ -85,6 +87,9 @@ class TopNRows {
   KeyVectors _keys;
   ScratchVector<WordRow> _best;
   size_t _uncut = 0;
+  size_t _dropped = 0;
+  size_t _cut_after;
+  size_t _rows_at_cut = 0;
   bool _is_cut = false;
 
   BatchSorter _sorter;

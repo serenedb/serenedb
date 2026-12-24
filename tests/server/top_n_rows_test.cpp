@@ -138,6 +138,19 @@ class TopN {
     _merge.Add(std::move(top));
   }
 
+  size_t CountBounds(const Table& table, size_t dropped_beside) {
+    size_t bounds = 0;
+    irs::Published<std::string>::Reader bound;
+    irs::TopNRows top{duckdb::Allocator::DefaultAllocator(), _columns, 1,
+                      _known};
+    for (const auto& chunk : table.chunks) {
+      top.CountDropped(dropped_beside);
+      top.Add(*chunk, *OrdersOf(*chunk));
+      bounds += bound.Refresh(_boundary.Key());
+    }
+    return bounds;
+  }
+
   std::vector<uint64_t> Take() {
     const auto top = _merge.Take();
     const auto order = top->Sort();
@@ -333,19 +346,35 @@ TEST(TopNRowsTest, FewerRowsThanTheLimit) {
   }
 }
 
-TEST(TopNRowsTest, RowsInTheOrderThatReplacesEveryRowKept) {
-  Rng rng{9};
-  auto table = MakeTable(60000, 10, rng);
+Table EveryRowBetterThanAllBefore(size_t rows, Rng& rng) {
+  auto table = MakeTable(rows, 10, rng);
   for (const auto& chunk : table.chunks) {
     for (size_t row = 0; row != chunk->size(); ++row) {
       const auto id = chunk->GetValue(0, row).GetValue<int64_t>();
       chunk->data[kNumber].SetValue(row, Value::BIGINT(-id));
     }
   }
+  return table;
+}
+
+TEST(TopNRowsTest, RowsInTheOrderThatReplacesEveryRowKept) {
+  Rng rng{9};
+  const auto table = EveryRowBetterThanAllBefore(60000, rng);
   for (const size_t limit : {1, 100, 20000}) {
     CheckTopN(table, {{kNumber}}, limit, 1);
     CheckTopN(table, {{kNumber}}, limit, 3);
   }
+}
+
+TEST(TopNRowsTest, TheBoundMovesOftenOnlyWhereThatDropsRows) {
+  constexpr size_t kRows = 200000;
+  constexpr size_t kLimit = 20000;
+  Rng rng{10};
+  const auto rising = EveryRowBetterThanAllBefore(kRows, rng);
+  EXPECT_LE((TopN{{{kNumber}}, kLimit}.CountBounds(rising, 0)), 20);
+  EXPECT_GE((TopN{{{kNumber}}, kLimit}.CountBounds(rising, 500)), 40);
+  const auto any = MakeTable(kRows, 1 << 30, rng);
+  EXPECT_GE((TopN{{{kNumber}}, kLimit}.CountBounds(any, 0)), 40);
 }
 
 }  // namespace

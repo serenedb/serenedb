@@ -209,7 +209,7 @@ size_t RowMerge::CountRows(const Slices& slices) {
 std::vector<RowMerge::Sample> RowMerge::SampleRows(const Slices& slices,
                                                    size_t step) const {
   std::vector<Sample> samples;
-  for (const auto& [input, begin, end] : slices) {
+  for (const auto& [input, begin, end, reach] : slices) {
     if (input < _pieces.size()) {
       const SortedPiece& piece = _pieces[input];
       for (size_t row = begin + ordering::ScatteredRow(input, step); row < end;
@@ -285,11 +285,23 @@ RowMerge::Edge RowMerge::ExactEdge(size_t rank, const Edge* from) const {
   constexpr size_t kFewRows = size_t{1} << 14;
   constexpr size_t kFirstSamples = size_t{1} << 11;
   HeldPages pages{_context, _allocator, _format};
-  const size_t after =
-    rank - (from ? absl::c_accumulate(from->rows, size_t{0}) : 0);
   Slices around = AllRows();
+  size_t after = rank;
+  if (from) {
+    for (Slice& slice : around) {
+      slice.begin = from->rows[slice.input];
+      after -= slice.begin;
+    }
+  }
+  if (from && !HasRuns()) {
+    const double share =
+      static_cast<double>(after) / static_cast<double>(CountRows(around));
+    for (Slice& slice : around) {
+      const auto rows = static_cast<double>(slice.end - slice.begin);
+      slice.reach = 2 * static_cast<size_t>(share * rows) + 2;
+    }
+  }
   for (Slice& slice : around) {
-    slice.begin = from ? from->rows[slice.input] : 0;
     slice.end = std::min(slice.end, slice.begin + after + 1);
   }
   size_t left = CountRows(around);
@@ -328,8 +340,14 @@ RowMerge::Edge RowMerge::ExactEdge(size_t rank, const Edge* from) const {
 
 void RowMerge::NarrowTo(size_t rank, size_t wanted_samples, Slices& around,
                         HeldPages& pages) const {
-  const size_t step = std::max<size_t>(CountRows(around) / wanted_samples, 1);
-  auto samples = SampleRows(around, step);
+  Slices read = around;
+  for (Slice& slice : read) {
+    if (slice.reach != 0) {
+      slice.end = std::min(slice.end, slice.begin + slice.reach);
+    }
+  }
+  const size_t step = std::max<size_t>(CountRows(read) / wanted_samples, 1);
+  auto samples = SampleRows(read, step);
   if (samples.empty()) {
     return;
   }
@@ -338,7 +356,7 @@ void RowMerge::NarrowTo(size_t rank, size_t wanted_samples, Slices& around,
   for (const Slice& slice : around) {
     near -= slice.begin;
   }
-  const size_t error = RankError(around, step);
+  const size_t error = RankError(read, step);
   const auto rows_near = [&](size_t rows) {
     const auto after = absl::c_upper_bound(
       samples, rows,
@@ -350,20 +368,21 @@ void RowMerge::NarrowTo(size_t rank, size_t wanted_samples, Slices& around,
     if (absl::c_accumulate(begins, size_t{0}) <= rank) {
       for (Slice& slice : around) {
         slice.begin = begins[slice.input];
+        slice.reach = 4 * error / around.size() + 1;
       }
     }
   }
   const auto ends = rows_near(near + error);
-  if (absl::c_accumulate(ends, size_t{0}) > rank) {
-    for (Slice& slice : around) {
-      slice.end = ends[slice.input];
-    }
+  const bool are_behind = absl::c_accumulate(ends, size_t{0}) > rank;
+  for (Slice& slice : around) {
+    slice.end = are_behind ? ends[slice.input] : slice.end;
+    slice.reach = 0;
   }
 }
 
 size_t RowMerge::RankError(const Slices& slices, size_t step) const {
   double squares = 0;
-  for (const auto& [input, begin, end] : slices) {
+  for (const auto& [input, begin, end, reach] : slices) {
     size_t distance = std::min(end - begin, step);
     if (input >= _pieces.size() && begin != end) {
       const SpilledRun& run = _runs[input - _pieces.size()];
@@ -378,7 +397,7 @@ std::vector<RowMerge::Border> RowMerge::RowsOf(const Slices& slices,
                                                HeldPages& pages) const {
   const size_t width = _format.Width();
   std::vector<Border> rows;
-  for (const auto& [input, begin, end] : slices) {
+  for (const auto& [input, begin, end, reach] : slices) {
     if (input < _pieces.size()) {
       for (size_t row = begin; row < end; ++row) {
         const uint64_t at = _pieces[input].Row(row);
@@ -405,15 +424,14 @@ std::vector<size_t> RowMerge::RowsBefore(const Border& border,
                                          const Edge* from) const {
   Slices pieces = AllRows();
   pieces.resize(_pieces.size());
-  size_t reach = 0;
-  if (from && !pieces.empty()) {
+  if (from) {
     for (Slice& slice : pieces) {
       slice.begin = from->rows[slice.input];
+      slice.reach = 2 * (Rows() / (_parts * pieces.size()) + 1);
     }
-    reach = 2 * (Rows() / (_parts * pieces.size()) + 1);
   }
   std::vector<size_t> rows(pieces.size());
-  SearchPieces(border, pieces, reach, rows);
+  SearchPieces(border, pieces, rows);
   return rows;
 }
 
@@ -421,7 +439,7 @@ std::vector<size_t> RowMerge::RowsBefore(const Border& border,
                                          const Slices& around,
                                          HeldPages& pages) const {
   std::vector<size_t> rows(around.size());
-  SearchPieces(border, std::span{around}.first(_pieces.size()), 0, rows);
+  SearchPieces(border, std::span{around}.first(_pieces.size()), rows);
   for (size_t i = 0; i < _runs.size(); ++i) {
     const SpilledRun& run = _runs[i];
     const size_t input = _pieces.size() + i;
@@ -437,30 +455,21 @@ std::vector<size_t> RowMerge::RowsBefore(const Border& border,
 }
 
 void RowMerge::SearchPieces(const Border& border, std::span<const Slice> pieces,
-                            size_t reach, std::vector<size_t>& rows) const {
-  struct Search {
-    Slice open;
-    size_t reach;
-
-    size_t Next() const {
-      const size_t size = open.end - open.begin;
-      return open.begin + (reach != 0 && reach < size ? reach : size / 2);
-    }
+                            std::vector<size_t>& rows) const {
+  const auto next_row = [](const Slice& slice) {
+    const size_t size = slice.end - slice.begin;
+    const bool gallops = slice.reach != 0 && slice.reach < size;
+    return slice.begin + (gallops ? slice.reach : size / 2);
   };
-  std::vector<Search> searches;
-  searches.reserve(pieces.size());
-  for (const Slice& piece : pieces) {
-    searches.push_back({piece, reach});
-  }
+  Slices searches{pieces.begin(), pieces.end()};
   ScratchVector<Item> items(pieces.size());
   while (true) {
     size_t left = 0;
-    for (const Search& search : searches) {
-      const auto& [input, begin, end] = search.open;
-      if (begin == end) {
-        rows[input] = begin;
+    for (const Slice& search : searches) {
+      if (search.begin == search.end) {
+        rows[search.input] = search.begin;
       } else {
-        _pieces[input].Prefetch(search.Next());
+        _pieces[search.input].Prefetch(next_row(search));
         searches[left++] = search;
       }
     }
@@ -469,8 +478,8 @@ void RowMerge::SearchPieces(const Border& border, std::span<const Slice> pieces,
     }
     searches.resize(left);
     for (size_t i = 0; i < left; ++i) {
-      const SortedPiece& piece = _pieces[searches[i].open.input];
-      const size_t row = searches[i].Next();
+      const SortedPiece& piece = _pieces[searches[i].input];
+      const size_t row = next_row(searches[i]);
       items[i].row = piece.Row(row);
       if (_holds_words) {
         LoadHeldWords(piece, row, 1, &items[i]);
@@ -480,13 +489,13 @@ void RowMerge::SearchPieces(const Border& border, std::span<const Slice> pieces,
       _plan.SortKeys().Load(items.data(), left, 0);
     }
     for (size_t i = 0; i < left; ++i) {
-      Search& search = searches[i];
-      const size_t row = search.Next();
-      if (IsBefore({items[i], search.open.input, row}, border)) {
-        search.open.begin = row + 1;
+      Slice& search = searches[i];
+      const size_t row = next_row(search);
+      if (IsBefore({items[i], search.input, row}, border)) {
+        search.begin = row + 1;
         search.reach *= 2;
       } else {
-        search.open.end = row;
+        search.end = row;
         search.reach = 0;
       }
     }

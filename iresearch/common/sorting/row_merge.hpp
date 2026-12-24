@@ -113,6 +113,7 @@ class RowMerge {
     size_t input;
     size_t begin;
     size_t end;
+    size_t reach = 0;
   };
 
   using Slices = std::vector<Slice>;
@@ -236,7 +237,7 @@ class RowMerge {
   std::vector<size_t> RowsBefore(const Border& border, const Slices& around,
                                  HeldPages& pages) const;
   void SearchPieces(const Border& border, std::span<const Slice> pieces,
-                    size_t reach, std::vector<size_t>& rows) const;
+                    std::vector<size_t>& rows) const;
   size_t RowsBefore(size_t input, uint64_t rows, const SpilledPage& page,
                     const Border& border) const;
   size_t PagesBefore(const SpilledRun& run, size_t input,

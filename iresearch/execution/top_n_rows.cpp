@@ -20,8 +20,11 @@
 
 #include "iresearch/execution/top_n_rows.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <string>
+#include <utility>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -30,6 +33,11 @@
 #include "iresearch/utils/ordering/select.hpp"
 
 namespace irs {
+namespace {
+
+constexpr size_t kCutsPerLimit = 8;
+
+}  // namespace
 
 TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
                    size_t threads, KnownRows& known)
@@ -43,6 +51,7 @@ TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
     _input_keys{columns.KeyTypes(), columns.KeyModifiers(),
                 columns.KeyRanges()},
     _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()},
+    _cut_after{_limit / kCutsPerLimit},
     _sorter{columns, _limit} {
   SDB_ASSERT(_limit != 0);
   columns.Initialize(allocator, _input);
@@ -66,7 +75,6 @@ void TopNRows::Expect(size_t rows) {
 
 void TopNRows::Add(const duckdb::DataChunk& input,
                    const duckdb::DataChunk& orders) {
-  constexpr size_t kCutsPerLimit = 2;
   _columns.Fill(input, orders, _input);
   SetKeys(_input_keys, _input);
   std::span added{RoomFor(_added, input.size()), input.size()};
@@ -82,7 +90,7 @@ void TopNRows::Add(const duckdb::DataChunk& input,
   Append(_input, added);
   _uncut += input.size();
   const bool is_full =
-    _best.size() >= _limit && (!_is_cut || _uncut >= _limit / kCutsPerLimit);
+    _best.size() >= _limit && (!_is_cut || _uncut >= _cut_after);
   if (_shares && (is_full || _rows.size() - _shared >= _batch_rows)) {
     Share();
   }
@@ -120,7 +128,9 @@ void TopNRows::Cut() {
   }
   ordering::SelectRows(_best.data(), _best.size(), _limit - 1,
                        _keys.SortKeys());
+  const size_t added = _best.size() - (_is_cut ? _limit : 0);
   _best.resize(_limit);
+  SpaceCuts(added);
   _is_cut = true;
   _uncut = 0;
   const std::string last = _columns.SortKeyOf(_rows, _best.back().row);
@@ -128,6 +138,23 @@ void TopNRows::Cut() {
   if (_rows.size() >= 2 * _limit + STANDARD_VECTOR_SIZE) {
     DropCutRows();
   }
+  _rows_at_cut = _rows.size();
+}
+
+void TopNRows::SpaceCuts(size_t added) {
+  constexpr size_t kFewestCutsPerLimit = 2;
+  constexpr size_t kLeastAdded = STANDARD_VECTOR_SIZE / 2;
+  constexpr size_t kFewDropped = 16;
+  const size_t dropped = std::exchange(_dropped, 0);
+  if (!_is_cut || added < kLeastAdded) {
+    return;
+  }
+  const size_t kept = absl::c_count_if(
+    _best, [&](const WordRow& item) { return item.row >= _rows_at_cut; });
+  const bool gets_better = kFewDropped * (dropped + added - kept) <= added;
+  _cut_after = gets_better
+                 ? std::min(2 * _cut_after, _limit / kFewestCutsPerLimit)
+                 : _limit / kCutsPerLimit;
 }
 
 void TopNRows::DropCutRows() {
@@ -196,6 +223,9 @@ void TopNRows::Clear() {
   _rows.Destroy();
   _is_cut = false;
   _uncut = 0;
+  _dropped = 0;
+  _cut_after = _limit / kCutsPerLimit;
+  _rows_at_cut = 0;
   _shared = 0;
 }
 

@@ -661,7 +661,9 @@ void BoundedGroups::ReadNewGroups(duckdb::GroupedAggregateHashTable& table) {
   }
   const auto counting = _counting;
   if (_own) {
-    _own->Expect(table.NewRows().size());
+    const size_t rows = table.NewRows().size();
+    _own->Expect(rows);
+    _own->CountDropped(_offered - std::min(_offered, rows));
     VisitKeys(table, [&](const duckdb::Vector& rows) {
       _gathered.data.back().Reference(rows);
       _own->Add(_gathered, _gathered);

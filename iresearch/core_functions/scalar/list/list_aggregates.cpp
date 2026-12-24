@@ -522,17 +522,15 @@ std::unique_ptr<FunctionData> ListAggregatesBind(BindScalarFunctionInput &input)
 		return ListAggregatesBindFailure(bound_function);
 	}
 
-	bool is_parameter = arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN;
-	LogicalType child_type;
-	if (is_parameter) {
-		child_type = LogicalType::ANY;
-	} else if (arguments[0]->GetReturnType().id() == LogicalTypeId::LIST ||
-	           arguments[0]->GetReturnType().id() == LogicalTypeId::MAP) {
-		child_type = ListType::GetChildType(arguments[0]->GetReturnType());
-	} else {
+	if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+		throw ParameterNotResolvedException();
+	}
+	if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST &&
+	    arguments[0]->GetReturnType().id() != LogicalTypeId::MAP) {
 		// Unreachable
 		throw InvalidInputException("First argument of list aggregate must be a list, map or array");
 	}
+	auto child_type = ListType::GetChildType(arguments[0]->GetReturnType());
 
 	std::string function_name = "histogram";
 	if (IS_AGGR) { // get the name of the aggregate function
@@ -542,12 +540,6 @@ std::unique_ptr<FunctionData> ListAggregatesBind(BindScalarFunctionInput &input)
 	// look up the aggregate function in the catalog
 	auto &func = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier(function_name));
 	D_ASSERT(func.type == CatalogType::AGGREGATE_FUNCTION_ENTRY);
-
-	if (is_parameter) {
-		bound_function.GetArguments()[0] = LogicalTypeId::UNKNOWN;
-		bound_function.SetReturnType(LogicalType::SQLNULL);
-		return nullptr;
-	}
 
 	// find a matching aggregate function
 	ErrorData error;

@@ -1134,7 +1134,7 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunct
 		}
 		return ResultParameter(func.name, declared_result);
 	}
-	D_ASSERT(declared_result.IsUnknown() || result->GetReturnType().id() == declared_result.id());
+	D_ASSERT(declared_result.IsUnknown() || !MacroFunction::ResultNeedsCast(result->GetReturnType(), declared_result));
 	if (probe_nulls && keep_arguments) {
 		FoldConstantInputs(context, *result, false);
 	}
@@ -1888,7 +1888,8 @@ FunctionBinder::BindAggregateFunction(const AggregateFunctionCatalogEntry &func,
 	try {
 		auto result = BindAggregateFunction(bound_function, std::move(regular_args), std::move(keyword_args),
 		                                    std::move(filter), aggr_type);
-		D_ASSERT(declared_result.IsUnknown() || result->GetReturnType().id() == declared_result.id());
+		D_ASSERT(declared_result.IsUnknown() ||
+		         !MacroFunction::ResultNeedsCast(result->GetReturnType(), declared_result));
 		return result;
 	} catch (const ParameterNotResolvedException &) {
 		if (!TryAssumeResultType(binder)) {

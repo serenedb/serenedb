@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -120,6 +121,11 @@ class PresortedMergeState {
     size_t Inputs() const { return _cursors.size(); }
     size_t Known(size_t input) const {
       return _cursors[input].end - _cursors[input].begin;
+    }
+    size_t RoundRows() const {
+      constexpr size_t kLeast = size_t{1} << 12;
+      constexpr size_t kLeastOfInput = 4;
+      return std::max(kLeast, kLeastOfInput * _cursors.size());
     }
 
     Item At(size_t input, size_t row);

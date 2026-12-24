@@ -16,10 +16,11 @@ a	b	c
 t	t	t
 
 
-statement error
-SELECT int4range(1, 10) @> '[2,3)';
+query
+SELECT int4range(1, 10) @> '[2,3)' AS a, int4range(1, 10) @> '[2,13)' AS b;
 ----
-db error: ERROR: Could not convert string '[2,3)' to INT32<slt:ignore>
+a	b
+t	f
 
 
 query

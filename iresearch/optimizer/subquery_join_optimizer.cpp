@@ -359,7 +359,7 @@ void SubqueryJoinOptimizer::VisitOperator(std::unique_ptr<LogicalOperator> &op) 
 	case JoinType::ANTI:
 		if (const auto key_count = count_repeated_keys(!has_keys); key_count.IsValid()) {
 			auto &condition = join.conditions[inequality.GetIndex()];
-			if (has_keys && HasFewMatchingOuterRows(join, estimates)) {
+			if (has_keys && !outer_can_throw && HasFewMatchingOuterRows(join, estimates)) {
 				SearchDistinctOuterKeys(op);
 			} else if (condition.GetComparisonType() != ExpressionType::COMPARE_DISTINCT_FROM) {
 				ReduceInnerSide(join, condition, key_count.GetIndex());
@@ -371,7 +371,7 @@ void SubqueryJoinOptimizer::VisitOperator(std::unique_ptr<LogicalOperator> &op) 
 			if (!EndsInWindow(*join.children[1]) || !HasManyOuterRows(optimizer.context, join, 4)) {
 				ConvertToLeftJoin(optimizer.context, join);
 			}
-		} else if (has_keys && HasSmallerOuterSide(join, estimates)) {
+		} else if (has_keys && !outer_can_throw && HasSmallerOuterSide(join, estimates)) {
 			RestrictInnerSide(op, estimates.Keys(0));
 		}
 		break;
@@ -383,11 +383,11 @@ void SubqueryJoinOptimizer::VisitOperator(std::unique_ptr<LogicalOperator> &op) 
 		if ((!key_count.IsValid() && !has_keys) || (null_matters && !IsNeverNull(join))) {
 			break;
 		}
-		if (inequality.IsValid() && has_keys && HasFewMatchingOuterRows(join, estimates)) {
+		if (inequality.IsValid() && has_keys && !outer_can_throw && HasFewMatchingOuterRows(join, estimates)) {
 			SearchDistinctOuterKeys(op);
 		} else if (key_count.IsValid()) {
 			GroupInnerSide(op, inequality.GetIndex(), key_count.GetIndex());
-		} else if (HasSmallerOuterSide(join, estimates)) {
+		} else if (!outer_can_throw && HasSmallerOuterSide(join, estimates)) {
 			RestrictInnerSide(op, estimates.Keys(0));
 		}
 		break;

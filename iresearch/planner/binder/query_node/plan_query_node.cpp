@@ -34,13 +34,6 @@ static TableIndex RenameOutput(LogicalOperator &root, TableIndex new_index) {
 	case LogicalOperatorType::LOGICAL_EXCEPT:
 	case LogicalOperatorType::LOGICAL_INTERSECT:
 		return std::exchange(root.Cast<LogicalSetOperation>().table_index, new_index);
-	case LogicalOperatorType::LOGICAL_ORDER_BY:
-	case LogicalOperatorType::LOGICAL_LIMIT: {
-		const auto old_index = RenameOutput(*root.children[0], new_index);
-		LogicalOperatorVisitor::EnumerateExpressions(
-		    root, [&](std::unique_ptr<Expression> *expr) { ReplaceTableIndex(*expr, old_index, new_index); });
-		return old_index;
-	}
 	default:
 		throw InternalException("DISTINCT is applied to an unexpected operator");
 	}

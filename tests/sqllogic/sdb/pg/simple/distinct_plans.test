@@ -191,6 +191,13 @@ STREAMING_LIMIT (est=0) Limit: 3
 
 
 
+# With as many groups as the LIMIT asks for the scan stops early as well.
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT kind FROM ev LIMIT 7;
+----
+
+
 # An estimate of few input rows doesn't say that there are few groups, so the LIMIT still stops the scan.
 
 query

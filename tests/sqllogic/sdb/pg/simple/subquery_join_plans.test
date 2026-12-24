@@ -652,6 +652,28 @@ CTE (est=300) CTE Name: __correlated_rows_19; Table Index: 19; Execution Mode: P
                   CTE_SCAN (est=150) CTE Index: 14
 
 
+# A key of the outer row that can fail is only computed when the subquery has rows.
+
+statement ok
+CREATE TABLE sj_texts AS SELECT i AS id, CASE WHEN i = 7 THEN 'abc' ELSE i::TEXT END AS s FROM range(1000) r(i);
+
+
+statement ok
+CREATE TABLE sj_flags AS SELECT i::INT AS k, (i % 2 * 10)::INT AS flag FROM range(3000000) r(i);
+
+
+query
+SELECT o.id, coalesce(o.s::INT IN (SELECT k FROM sj_flags i WHERE i.flag = 5), false) AS found FROM sj_texts o WHERE o.id BETWEEN 6 AND 8 ORDER BY 1;
+----
+id	found
+6	f
+7	f
+8	f
+
+
+statement ok
+DROP TABLE sj_texts, sj_flags;
+
 
 statement ok
 DROP TABLE sj_few, sj_keyed, sj_plain, sj_struct, sj_wide;

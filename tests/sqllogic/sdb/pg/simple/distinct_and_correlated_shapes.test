@@ -1,0 +1,338 @@
+# DISTINCT over arrays, set operations, joins and limits, and correlated subqueries over structs, unnest, empty and small
+# inner tables.
+
+statement ok
+CREATE TABLE dcs_rows AS SELECT i, i % 1000 AS m, 'text number ' || i AS s FROM range(1000000) r(i);
+
+
+query
+SELECT count(*), sum(h) IS NOT NULL FROM (SELECT hash(a) AS h FROM (SELECT CASE WHEN i % 3 = 0 THEN NULL ELSE [i, i + 1]::INT[2] END AS a FROM range(10) r(i)) s);
+----
+count	?column?
+10	t
+
+
+query
+SELECT DISTINCT a FROM (SELECT CASE WHEN i % 3 = 0 THEN NULL ELSE [i % 2, 1]::INT[2] END AS a FROM range(100) r(i)) s ORDER BY a::TEXT;
+----
+a
+[0, 1]
+[1, 1]
+NULL
+
+
+query
+SELECT k, count(DISTINCT v), count(DISTINCT w), sum(DISTINCT v) FROM (SELECT i % 3 AS k, i % 7 AS v, i % 5 AS w FROM range(100000) r(i)) s GROUP BY k ORDER BY k;
+----
+k	count	count	sum
+0	7	5	21
+1	7	5	21
+2	7	5	21
+
+
+query
+SELECT o.i, x.* FROM range(3) o(i), LATERAL (SELECT DISTINCT v FROM (SELECT o.i + 1 AS v UNION ALL SELECT o.i + 1 ORDER BY 1 LIMIT 5) q) x ORDER BY 1, 2;
+----
+i	v
+0	1
+1	2
+2	3
+
+
+query
+SELECT DISTINCT * FROM (SELECT i % 3 AS v FROM range(9) r(i) ORDER BY i LIMIT 7) q ORDER BY v;
+----
+v
+0
+1
+2
+
+
+query
+(SELECT 1 AS a UNION ALL SELECT 1 ORDER BY a LIMIT 1) UNION SELECT 2 ORDER BY a;
+----
+a
+1
+2
+
+
+query
+SELECT DISTINCT ON (a) a, b FROM (VALUES (1, 2), (1, 1), (2, 5)) v(a, b) ORDER BY a, b LIMIT 1;
+----
+a	b
+1	1
+
+
+query
+WITH a AS MATERIALIZED (SELECT i, i % 3 AS g FROM range(9) r(i)) SELECT x.g, (SELECT count(*) FROM (SELECT DISTINCT g FROM a WHERE a.g = x.g) q) AS c FROM a x WHERE x.i < 4 ORDER BY 1, 2;
+----
+g	c
+0	1
+0	1
+1	1
+2	1
+
+
+query
+SELECT o.i, (SELECT sum(u) FROM unnest([o.i, NULL, o.i + 1]) t(u)) AS s, (SELECT count(*) FROM unnest([o.i]) t(u) WHERE u > 0) AS c FROM range(4) o(i) ORDER BY 1;
+----
+i	s	c
+0	1	0
+1	3	1
+2	5	1
+3	7	1
+
+
+query
+SELECT o.i, u FROM range(3) o(i), LATERAL (SELECT DISTINCT unnest([o.i, o.i, 5]) AS u) x ORDER BY 1, 2;
+----
+i	u
+0	0
+0	5
+1	1
+1	5
+2	2
+2	5
+
+
+query
+SELECT length(b) AS l, count(*) FROM (SELECT repeat('x', (i % 3)::INT) || 'yy' AS b FROM range(30) r(i)) s GROUP BY upper(b), length(b) ORDER BY 1;
+----
+l	count
+2	10
+3	10
+4	10
+
+
+query
+SELECT DISTINCT a.m % 3 AS x, a.i + b.i AS y FROM dcs_rows a JOIN dcs_rows b ON a.i = b.i WHERE a.i < 5 ORDER BY 1, 2;
+----
+x	y
+0	0
+0	6
+1	2
+1	8
+2	4
+
+
+query
+SELECT DISTINCT upper(a.m::TEXT) || 'x' AS x FROM dcs_rows a JOIN dcs_rows b ON a.i = b.i WHERE a.i < 100000 ORDER BY 1 LIMIT 3;
+----
+x
+0x
+100x
+101x
+
+
+query
+SELECT count(*) FROM (SELECT DISTINCT i::TEXT FROM range(1000) r(i) WHERE i > 5 AND i < 10) q;
+----
+count
+4
+
+
+query
+SELECT o.i, (SELECT count(*) FROM (SELECT m FROM dcs_rows WHERE i BETWEEN 10 AND 20 AND i = o.i LIMIT 5) q) AS c FROM range(9, 13) o(i) ORDER BY 1;
+----
+i	c
+9	0
+10	1
+11	1
+12	1
+
+
+query
+SELECT o.i, (SELECT x.n FROM (SELECT count(*) AS n FROM (SELECT 1 WHERE false) e) x WHERE x.n < o.i) AS c FROM range(3) o(i) ORDER BY 1;
+----
+i	c
+0	NULL
+1	0
+2	0
+
+
+query
+SELECT o.i, (SELECT count(*) FROM (SELECT DISTINCT 1 AS a WHERE false) e WHERE a < o.i) AS c FROM range(3) o(i) ORDER BY 1;
+----
+i	c
+0	0
+1	0
+2	0
+
+
+query
+SELECT o.i, (SELECT max(r) FROM (SELECT row_number() OVER () AS r FROM (SELECT 1 WHERE false) e) w WHERE r < o.i) AS c FROM range(3) o(i) ORDER BY 1;
+----
+i	c
+0	NULL
+1	NULL
+2	NULL
+
+
+query
+SELECT o.s, (SELECT count(*) FROM range(5) r(i) WHERE i < o.s.a) AS c, (WITH x AS (SELECT o.s.b AS b) SELECT max(b) FROM x) AS d FROM (SELECT {'a': i, 'b': i * 2} AS s FROM range(3) q(i)) o ORDER BY 1;
+----
+s	c	d
+('0', '0')	0	0
+('1', '2')	1	2
+('2', '4')	2	4
+
+
+query
+SELECT count(*) FROM (SELECT DISTINCT * FROM (SELECT m FROM dcs_rows ORDER BY i LIMIT 50) q) z;
+----
+count
+50
+
+
+query
+(SELECT m FROM dcs_rows WHERE i < 5 ORDER BY m LIMIT 3) EXCEPT ALL SELECT 1 ORDER BY 1;
+----
+m
+0
+2
+
+
+query
+(SELECT DISTINCT m FROM dcs_rows WHERE i < 5 UNION ALL SELECT 7 ORDER BY 1 LIMIT 3);
+----
+m
+0
+1
+2
+
+
+query
+SELECT o.i, l.u FROM (SELECT i FROM range(3) r(i)) o, LATERAL (SELECT q.u FROM (SELECT unnest([o.i, o.i + 1]) AS u) q JOIN dcs_rows w ON w.i = q.u WHERE w.m < 100) l ORDER BY 1, 2;
+----
+i	u
+0	0
+0	1
+1	1
+1	2
+2	2
+2	3
+
+
+query
+SELECT o.i, l.u, l.v FROM (SELECT i, i + 1 AS j FROM range(3) r(i)) o, LATERAL (SELECT u, o.i + u AS v FROM (SELECT unnest([o.i, o.j]) AS u) q) l ORDER BY 1, 2;
+----
+i	u	v
+0	0	0
+0	1	1
+1	1	2
+1	2	3
+2	2	4
+2	3	5
+
+
+query
+SELECT count(*) FROM dcs_rows a JOIN dcs_rows b USING (i) WHERE a.i > 10 AND a.i < 20 AND b.m >= 15;
+----
+count
+5
+
+
+query
+SELECT f.i, (SELECT max(w.m) FROM dcs_rows w WHERE w.i = f.i AND w.i >= 3) AS x FROM range(10) f(i) WHERE f.i > 1 AND f.i < 6 ORDER BY 1;
+----
+i	x
+2	NULL
+3	3
+4	4
+5	5
+
+
+query
+SELECT DISTINCT day FROM (SELECT (i % 5)::INT AS day, i FROM dcs_rows) e ORDER BY 1;
+----
+day
+0
+1
+2
+3
+4
+
+
+query
+SELECT length(b) AS l FROM (SELECT encode(repeat('x', (i % 3)::INT)) AS b FROM range(9) r(i)) o WHERE EXISTS (SELECT 1 FROM (SELECT encode('x') AS c, 2 AS k) p WHERE p.k = length(o.b) AND p.c <> o.b) ORDER BY 1;
+----
+l
+2
+2
+2
+
+
+query
+SELECT count(*), min(x) FROM (SELECT DISTINCT regexp_replace(a.s, '[0-9]+$', '') AS x FROM dcs_rows a JOIN dcs_rows b ON a.m = b.i WHERE b.i < 900) q;
+----
+count	min
+1	text number 
+
+
+query
+SELECT count(*), min(x) FROM (SELECT DISTINCT md5(b.s) AS x FROM dcs_rows a JOIN dcs_rows b ON a.m = b.i) q;
+----
+count	min
+1000	0012b65a92659636d1641f13a28601a5
+
+
+query
+SELECT count(*) FROM (SELECT DISTINCT a.m, b.m, c.m FROM dcs_rows a, range(2) x(p), dcs_rows b, dcs_rows c WHERE a.i = b.i AND b.i = c.i AND a.i < 3000) q;
+----
+count
+1000
+
+
+query
+SELECT x.k, x.v FROM (SELECT DISTINCT ON (m % 3) m % 3 AS k, i AS v FROM dcs_rows WHERE i < 30 ORDER BY m % 3, i DESC LIMIT 2) x ORDER BY 1;
+----
+k	v
+0	27
+1	28
+
+
+query
+SELECT DISTINCT m FROM (SELECT DISTINCT m FROM dcs_rows WHERE i < 20 ORDER BY m LIMIT 5) q ORDER BY m;
+----
+m
+0
+1
+2
+3
+4
+
+
+query
+SELECT o.a, (SELECT count(*) FROM dcs_rows w WHERE w.i > 5 AND w.i <= 10 AND w.i = o.a) AS c, EXISTS (SELECT 1 FROM dcs_rows w WHERE w.i >= 7 AND w.i < 200000 AND w.i = o.a AND w.m <> o.b) AS e FROM (SELECT i * 20 AS a, i AS b FROM range(5) r(i)) o ORDER BY 1;
+----
+a	c	e
+0	0	f
+20	0	t
+40	0	t
+60	0	t
+80	0	t
+
+
+query
+SELECT count(*) FILTER (WHERE e) FROM (SELECT EXISTS (SELECT 1 FROM dcs_rows w WHERE w.i = o.i AND w.s <> o.s) AS e FROM (SELECT i * 400 AS i, s FROM dcs_rows WHERE i < 50000) o) q;
+----
+count
+2499
+
+
+query
+SELECT count(*) FILTER (WHERE e) FROM (SELECT EXISTS (SELECT 1 FROM dcs_rows w WHERE w.m = o.m AND encode(w.s) < o.b) AS e FROM (SELECT m, encode(s) AS b FROM dcs_rows WHERE i < 5000) o) q;
+----
+count
+4996
+
+
+query
+SELECT sum(length(n)) FROM (SELECT (SELECT w.s FROM dcs_rows w WHERE w.i = o.k) AS n FROM (SELECT i % 100 AS k FROM dcs_rows WHERE i < 50000) o) q;
+----
+sum
+695000
+
+
+statement ok
+DROP TABLE dcs_rows;

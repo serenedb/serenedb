@@ -122,7 +122,7 @@ static PhysicalOperator &CreateLimitedDistinct(PhysicalPlanGenerator &generator,
 }
 
 static bool HasFewerGroups(const PhysicalOperator &aggregate, idx_t limit) {
-	return aggregate.estimated_cardinality <= limit &&
+	return aggregate.estimated_cardinality <= limit / 2 &&
 	       aggregate.children[0].get().estimated_cardinality >= STANDARD_VECTOR_SIZE;
 }
 
@@ -139,7 +139,7 @@ static PhysicalOperator *TryLimitGroups(PhysicalPlanGenerator &generator, Physic
 		auto &aggregate = plan.Cast<PhysicalPerfectHashAggregate>();
 		const auto group_bits = absl::c_accumulate(aggregate.required_bits, idx_t(0));
 		if (!aggregate.aggregates.empty() || HasFewerGroups(aggregate, limit) ||
-		    (group_bits < 64 && (idx_t(1) << group_bits) <= limit)) {
+		    (group_bits < 64 && (idx_t(1) << group_bits) < limit)) {
 			return nullptr;
 		}
 		return &CreateLimitedDistinct(generator, aggregate, aggregate.groups, limit);

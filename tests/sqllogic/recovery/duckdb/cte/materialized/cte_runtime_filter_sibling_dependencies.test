@@ -22,7 +22,7 @@ CREATE TABLE c AS SELECT i AS g FROM range(500,700) t(i);
 
 # Bound CTE execution without timing the fixture loads.
 statement ok
-SET statement_timeout=60000;
+SET max_execution_time=60000;
 
 statement ok
 PREPARE consumers AS
@@ -76,7 +76,7 @@ JOIN (SELECT p.* FROM p JOIN c USING(g)) y ON x.g=y.g-400;
 endloop
 
 statement ok
-SET debug_force_external=true;
+SET sdb_faults = 'force_external';
 
 query
 EXECUTE consumers;
@@ -84,16 +84,16 @@ EXECUTE consumers;
 3879980000	4039980000
 
 statement ok
-RESET debug_force_external;
+SET sdb_faults = '-force_external';
 
 statement ok
-SET statement_timeout=0;
+SET max_execution_time=0;
 
 statement ok
 DELETE FROM b;
 
 statement ok
-SET statement_timeout=60000;
+SET max_execution_time=60000;
 
 query
 EXECUTE consumers;
@@ -101,13 +101,13 @@ EXECUTE consumers;
 NULL	NULL
 
 statement ok
-SET statement_timeout=0;
+SET max_execution_time=0;
 
 statement ok
 INSERT INTO b SELECT i FROM range(120,140) t(i);
 
 statement ok
-SET statement_timeout=60000;
+SET max_execution_time=60000;
 
 query
 EXECUTE consumers;
@@ -122,7 +122,7 @@ statement ok
 SET disabled_optimizers='cte_filter_pusher,build_side_probe_side';
 
 statement ok
-SET statement_timeout=0;
+SET max_execution_time=0;
 
 statement ok
 CREATE OR REPLACE TABLE facts AS SELECT i%200000 AS k,i AS v FROM range(400000) t(i);
@@ -137,7 +137,7 @@ statement ok
 CREATE OR REPLACE TABLE c AS SELECT i AS g FROM range(100500,100700) t(i);
 
 statement ok
-SET statement_timeout=60000;
+SET max_execution_time=60000;
 
 # These inputs are unique. SEMI joins preserve their build orientation while keeping estimates enabled.
 query
@@ -150,13 +150,13 @@ JOIN (SELECT p.* FROM p SEMI JOIN c USING(g)) y ON x.g=y.g-400;
 analyzed_plan	<REGEX>:(?s).*"Table": "(?:[^"]*[.])?dates"(?:[^}]*"Column Filter": \[[^]]* OR [^]]*\][^}]*},\s*"intermediate_rows": (?:[4-9][0-9]{2}|[1-9][0-9]{3,4}|1[0-9]{5}),|(?:,\s*"(?:Type|Projections|Estimated Cardinality|Index Filter Prepare)":\s*(?:"[^"]*"|\[[^]]*\]))+\s*},\s*"intermediate_rows": 200000,).*
 
 statement ok
-SET statement_timeout=0;
+SET max_execution_time=0;
 
 statement ok
 INSERT INTO b SELECT 100100+i%200 FROM range(999800) t(i);
 
 statement ok
-SET statement_timeout=60000;
+SET max_execution_time=60000;
 
 # At one million rows the producer retains its sibling coordination waits.
 query

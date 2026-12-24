@@ -9,7 +9,7 @@ statement ok
 SET enable_optimizer=true;
 
 statement ok
-SET statement_timeout=10000;
+SET max_execution_time=10000;
 
 statement ok
 CREATE TABLE vertices AS SELECT i::INTEGER id FROM range(100) t(i);
@@ -340,4 +340,4 @@ SELECT count(*) FROM shape_range WHERE id=3;
 8
 
 statement ok
-RESET statement_timeout;
+RESET max_execution_time;

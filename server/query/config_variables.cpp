@@ -37,7 +37,6 @@
 #include <iresearch/common/enums/trigger_type.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/interval.hpp>
-#include <iresearch/common/types/string.hpp>
 #include <iresearch/common/types/time.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/main/builtins.hpp>
@@ -47,6 +46,7 @@
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/xml.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -360,15 +360,13 @@ void ResetStatementTimeout(duckdb::ClientContext& ctx, duckdb::SetScope scope) {
   }
 }
 
-void SetObjectCacheSize(duckdb::ClientContext& context,
-                        const duckdb::Value& value) {
-  auto& cache = duckdb::DatabaseInstance::GetDatabase(context).GetObjectCache();
+void SetObjectCacheSize(const duckdb::Value& value) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
   if (const auto bytes = value.GetValue<uint64_t>(); bytes != 0) {
     cache.SetMaxMemory(bytes);
     return;
   }
-  cache.SetAutomaticMaxMemory(
-    duckdb::DBConfig::GetConfig(context).options.maximum_memory);
+  cache.SetAutomaticMaxMemory(duckdb::BufferPool::Get().GetMaxMemory());
 }
 
 template<irs::utils::detail::FixedString Name, int64_t UnitlessMs>
@@ -866,8 +864,10 @@ constexpr std::pair<std::string_view, VariableDescription>
         kHiddenSetting,
         LogicalTypeId::VARCHAR,
         "Fault injection control. SET sdb_faults = 'name' to add a failure "
-        "point, SET sdb_faults = '-name' to remove one, RESET sdb_faults to "
-        "clear all and release parked threads. Superuser only: the "
+        "point, SET sdb_faults = 'name=value' to add one with a value in "
+        "place of its earlier value, SET sdb_faults = '-name' to remove one, "
+        "RESET sdb_faults to clear all and release parked threads. Superuser "
+        "only: the "
         "failure-point registry is "
         "process-global, so an armed point fires for every session.",
         [] { return duckdb::Value{""}; },
@@ -1380,15 +1380,16 @@ constexpr std::pair<std::string_view, VariableDescription>
       {
         kSuperuserSetting,
         LogicalTypeId::UBIGINT,
-        "Bytes the database's object cache may hold: decoded columnstore "
-        "dictionaries, idle tokenizers and other reusable objects, evicted "
-        "least recently used. 0 = an eighth of memory_limit, at least 256MB. "
-        "Default 0. Server-global; only a superuser may change it.",
+        "Bytes all databases share for cached objects such as decoded "
+        "columnstore dictionaries and idle tokenizers. Each database evicts "
+        "its least recently used objects first. The default 0 uses an eighth "
+        "of memory_limit, at least 256 MB. Only a superuser may change it.",
         [] { return duckdb::Value::UBIGINT(0); },
-        [](duckdb::ClientContext& context, duckdb::SetScope,
-           duckdb::Value& value) { SetObjectCacheSize(context, value); },
-        [](duckdb::ClientContext& context, duckdb::SetScope) {
-          SetObjectCacheSize(context, duckdb::Value::UBIGINT(0));
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
+          SetObjectCacheSize(value);
+        },
+        [](duckdb::ClientContext&, duckdb::SetScope) {
+          SetObjectCacheSize(duckdb::Value::UBIGINT(0));
         },
         duckdb::SetScope::GLOBAL,
       },

@@ -20,7 +20,7 @@ RESET memory_limit;
 
 # matching is interruptible
 statement ok
-SET statement_timeout=50;
+SET max_execution_time=50;
 
 statement error
 FROM range(15000) t(x) MATCH_RECOGNIZE (
@@ -33,7 +33,7 @@ FROM range(15000) t(x) MATCH_RECOGNIZE (
 )
 
 statement ok
-SET statement_timeout=0;
+SET max_execution_time=0;
 
 # The memberships of the rows in overlapping matches are held in blocks that count against the memory
 # limit, so a pattern that produces far more of them than there are rows fails rather than growing
@@ -104,7 +104,7 @@ statement ok
 SET match_recognize_max_states=0;
 
 statement ok
-SET statement_timeout=1000;
+SET max_execution_time=1000;
 
 statement error
 SELECT count(*) FROM (VALUES(1),(2),(3),(4),(5),(6),(7),(8),(9),(10)) t(price)
@@ -116,7 +116,7 @@ MATCH_RECOGNIZE (
 );
 
 statement ok
-SET statement_timeout=0;
+SET max_execution_time=0;
 
 statement ok
 RESET match_recognize_max_states;

@@ -155,6 +155,8 @@ SELECT * FROM create_external_resource('nonmap_handle@local');
 db error: ERROR: create_external_resource: create function "nonmap_handle_create" failed: Catalog Error: Table Function with name nonmap_handle_create does not exist!
 
 
+# The blocking poll loop stays interruptible: a never-ready resource must surface max_execution_time
+# (and, interactively, Ctrl-C) rather than hang until the internal readiness timeout.
 statement ok
 CREATE MACRO stuck_status(h) AS TABLE SELECT 'pending' AS state, MAP {'uri':'u','attached_db_type':'quack'} AS result;
 
@@ -162,7 +164,7 @@ statement ok
 CALL register_external_resource_type('stuck@local', kind := 'catalog', create_function := 'mock_create', status_function := 'stuck_status');
 
 statement ok
-SET statement_timeout = 500;
+SET max_execution_time = 500;
 
 statement error
 SELECT * FROM create_external_resource('stuck@local');
@@ -171,7 +173,7 @@ db error: ERROR: create_external_resource: create function "mock_create" failed:
 
 
 statement ok
-SET statement_timeout = 0;
+SET max_execution_time = 0;
 
 # Both are range-checked at bind time. A negative timeout would silently mean 'wait forever' and a huge one
 # would overflow the poll loop's deadline arithmetic; a poll interval below 1s would busy-spin on status.

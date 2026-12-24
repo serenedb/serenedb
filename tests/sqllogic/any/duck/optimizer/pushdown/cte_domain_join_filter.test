@@ -4,13 +4,8 @@ control substitution on
 
 # description: Join key sets restrict nested recursive CTE inputs
 
-onlyif duckdb
 statement ok
 SET max_execution_time=10000;
-
-skipif duckdb
-statement ok
-SET statement_timeout=10000;
 
 statement ok
 CREATE TABLE person(id BIGINT PRIMARY KEY, selected BOOLEAN);
@@ -189,10 +184,5 @@ SELECT recursive_rows();
 statement ok
 RESET disabled_optimizers;
 
-onlyif duckdb
 statement ok
 RESET max_execution_time;
-
-skipif duckdb
-statement ok
-RESET statement_timeout;

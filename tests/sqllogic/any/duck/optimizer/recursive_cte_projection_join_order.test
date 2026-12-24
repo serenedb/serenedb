@@ -2,13 +2,8 @@ show-column-names false
 
 # description: Preserve recursive join-order restrictions through projection wrappers
 
-onlyif duckdb
 statement ok
 SET max_execution_time=10000;
-
-skipif duckdb
-statement ok
-SET statement_timeout=10000;
 
 # Equality joins must still reorder: join the recursive input to the small range first.
 statement ok

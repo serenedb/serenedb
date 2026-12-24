@@ -91,7 +91,7 @@ inline bool ScalarDigits(const char *value, idx_t count, uint64_t &out) {
 		const auto chunk = absl::little_endian::Load64(value + pos);
 		const uint64_t found = SwarWord::MaybeZeroBytes(chunk ^ pattern);
 		if (found) {
-			return MinValue<idx_t>(pos + (std::countr_zero(found) >> 3), size);
+			return std::min<idx_t>(pos + (std::countr_zero(found) >> 3), size);
 		}
 	}
 	return size;
@@ -488,6 +488,9 @@ private:
 		while (pos < len) {
 			if (!absl::ascii_isdigit(buf[pos])) {
 				if (buf[pos] == separator) {
+					if constexpr (!EXPONENT) {
+						return false;
+					}
 					const bool number_before_period = pos > start_pos;
 					pos++;
 					const idx_t start_digit = pos;
@@ -511,6 +514,9 @@ private:
 					}
 				}
 				if (absl::ascii_isspace(buf[pos])) {
+					if (pos == start_pos) {
+						return false;
+					}
 					while (++pos < len) {
 						if (!absl::ascii_isspace(buf[pos])) {
 							return false;

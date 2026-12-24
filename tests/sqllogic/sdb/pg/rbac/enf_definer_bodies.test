@@ -531,7 +531,7 @@ CTE CTE Name: __duckdb_delim_36; Table Index: 36; Execution Mode: PIPELINE_DEPEN
           CTE_SCAN (est=2) CTE Index: 27
           SECURE_VIEW View: edb_token
   HASH_JOIN Join Type: SINGLE; Conditions: s IS NOT DISTINCT FROM s
-    CTE_SCAN (est=0) CTE Index: 36
+    CTE_SCAN (est=1) CTE Index: 36
     SECURE_VIEW View: edb_token
 
 

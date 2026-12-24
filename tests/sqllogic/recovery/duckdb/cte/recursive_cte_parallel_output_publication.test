@@ -11,7 +11,7 @@ statement ok
 SET threads=2;
 
 statement ok
-SET statement_timeout=10000;
+SET max_execution_time=10000;
 
 statement ok
 CALL enable_logging('PhysicalOperator');

@@ -9,7 +9,6 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/common/exception/transaction_exception.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/add.hpp"
@@ -362,7 +361,7 @@ idx_t IcebergTable::GetNextPartitionFieldId() {
 	// Include specs added in this transaction, which are not yet reflected in last-partition-id.
 	for (auto &entry : table_metadata.GetPartitionSpecs()) {
 		for (auto &field : entry.second.fields) {
-			next_partition_field_id = MaxValue<idx_t>(next_partition_field_id, field.partition_field_id + 1);
+			next_partition_field_id = std::max<idx_t>(next_partition_field_id, field.partition_field_id + 1);
 		}
 	}
 	return next_partition_field_id;

@@ -11,7 +11,7 @@ control comparemode duckdb
 # Counted row by row this takes half a minute, so the cap fails the test rather than merely making it
 # slow. It is three orders of magnitude above what the queries below take when the count is running.
 statement ok
-SET statement_timeout=10000;
+SET max_execution_time=10000;
 
 statement ok
 CREATE TABLE growing AS

@@ -276,6 +276,8 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 	bool has_deadline = bind_data.timeout_seconds > 0;
 	auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(bind_data.timeout_seconds);
 	while (true) {
+		// Cooperative cancellation: this blocking loop never yields back to the executor, so surface a
+		// pending Ctrl-C / max_execution_time ourselves (InterruptCheck throws InterruptException on either).
 		context.InterruptCheck();
 		auto status_sql = absl::StrCat("SELECT state, result FROM ",
 		                               QualifiedName::Parse(type->status_function).ToString(), "(",
@@ -317,6 +319,9 @@ static void CreateExternalResourceFunction(ClientContext &context, TableFunction
 		if (ready) {
 			break;
 		}
+		// Interruptible wait: sleep the poll interval in short slices, checking for cancellation between them.
+		// The slice is small so InterruptCheck() is called often enough to honor max_execution_time promptly
+		// (its deadline check is throttled to run every Nth call).
 		auto poll_until = std::chrono::steady_clock::now() + std::chrono::seconds(bind_data.poll_interval_seconds);
 		while (std::chrono::steady_clock::now() < poll_until) {
 			context.InterruptCheck();

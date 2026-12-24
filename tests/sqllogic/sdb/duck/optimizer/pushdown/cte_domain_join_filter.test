@@ -6,7 +6,7 @@ control substitution on
 # description: Join key sets restrict nested recursive CTE inputs
 
 statement ok
-SET statement_timeout=10000;
+SET max_execution_time=10000;
 
 statement ok
 CREATE TABLE person(id BIGINT PRIMARY KEY, selected BOOLEAN);

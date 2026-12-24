@@ -11,13 +11,8 @@ SET threads=1
 
 control substitution on
 
-onlyif duckdb
 statement ok
 SET max_execution_time = 5000 * ${SDB_SLOWDOWN}
-
-skipif duckdb
-statement ok
-SET statement_timeout = 5000 * ${SDB_SLOWDOWN}
 
 control substitution off
 
@@ -90,10 +85,5 @@ SELECT count(*) FROM (
 ----
 2048
 
-onlyif duckdb
 statement ok
 RESET max_execution_time
-
-skipif duckdb
-statement ok
-RESET statement_timeout

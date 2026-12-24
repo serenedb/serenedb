@@ -13,7 +13,7 @@ SET threads=2;
 # four times DuckDB's limit: with a shard's other heavy files running, the Day 18 query ran past 30 s times the slowdown on a
 # CI runner, though it takes 2 s on a dev machine
 statement ok
-SET statement_timeout = 120000 * ${SDB_SLOWDOWN};
+SET max_execution_time = 120000 * ${SDB_SLOWDOWN};
 
 # Day 9: chained rope-following recursion
 statement ok

@@ -9,7 +9,7 @@ SELECT levenshtein(repeat('ab', 300), repeat('ba', 300)), damerau_levenshtein(re
 2	2	601	3	2	2
 
 statement ok
-SET statement_timeout=200
+SET max_execution_time=200
 
 # serened words a timeout as PostgreSQL's statement_timeout does
 statement error
@@ -26,7 +26,7 @@ db error: ERROR: canceling statement due to statement timeout
 
 
 statement ok
-RESET statement_timeout
+RESET max_execution_time
 
 statement ok
 SET memory_limit='256MB'

@@ -2,13 +2,8 @@ show-column-names false
 
 # description: Preserve joins, duplicates, NULLs and shared consumers when restricting CTE inputs
 
-onlyif duckdb
 statement ok
 SET max_execution_time=10000;
-
-skipif duckdb
-statement ok
-SET statement_timeout=10000;
 
 statement ok
 SET threads=1;
@@ -132,10 +127,5 @@ SELECT count(found) FROM c WHERE found;
 statement ok
 RESET disabled_optimizers;
 
-onlyif duckdb
 statement ok
 RESET max_execution_time;
-
-skipif duckdb
-statement ok
-RESET statement_timeout;

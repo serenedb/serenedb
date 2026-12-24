@@ -310,7 +310,7 @@ def test_help_agent(shell):
     result = test.run()
     result.check_stdout("agent mode: test-agent")
     result.check_stdout("output: markdown tables; a result of up to 1000 rows and 10000 bytes is rendered whole")
-    result.check_stdout("tips: SET statement_timeout=<ms>")
+    result.check_stdout("tips: SET max_execution_time=<ms>")
     result.check_stdout("switches: -agent / -no-agent")
 
 def test_help_agent_without_agent(shell):
@@ -450,7 +450,7 @@ def test_maxcellwidth(shell):
 def test_timeout_is_a_json_error(shell):
     test = (
         agent_shell(shell)
-        .statement("SET statement_timeout=200")
+        .statement("SET max_execution_time=200")
         .statement("SELECT count(*) FROM range(3000000000) t1, range(100) t2 WHERE (t1.range * t2.range) % 7 = 3")
     )
     result = test.run()

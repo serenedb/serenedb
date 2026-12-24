@@ -369,9 +369,9 @@ std::unique_ptr<OperatorState> PhysicalPiecewiseMergeJoin::GetOperatorState(Exec
 
 static inline idx_t SortedChunkNotNull(const idx_t chunk_idx, const idx_t count, const idx_t has_null) {
 	const auto chunk_begin = chunk_idx * STANDARD_VECTOR_SIZE;
-	const auto chunk_end = MinValue(chunk_begin + STANDARD_VECTOR_SIZE, count);
+	const auto chunk_end = std::min(chunk_begin + STANDARD_VECTOR_SIZE, count);
 	const auto not_null = count - has_null;
-	return MinValue(chunk_end, MaxValue(chunk_begin, not_null)) - chunk_begin;
+	return std::min(chunk_end, std::max(chunk_begin, not_null)) - chunk_begin;
 }
 
 static bool MergeJoinStrictComparison(ExpressionType comparison) {
@@ -424,7 +424,7 @@ static idx_t TemplatedMergeJoinSimpleBlocks(PiecewiseMergeJoinState &lstate, Mer
 
 		// we only care about the BIGGEST value in the RHS
 		// because we want to figure out if the LHS values are less than [or equal] to ANY value
-		const auto r_entry_idx = MinValue<idx_t>(r_idx + STANDARD_VECTOR_SIZE, rhs_not_null) - 1;
+		const auto r_entry_idx = std::min<idx_t>(r_idx + STANDARD_VECTOR_SIZE, rhs_not_null) - 1;
 
 		// now we start from the current lpos value and check if we found a new value that is [<= OR <] the max RHS
 		// value
@@ -554,7 +554,7 @@ static idx_t TemplatedMergeJoinComplexBlocks(ChunkMergeInfo &l, ChunkMergeInfo &
 	while (true) {
 		// Phase 1: bulk-emit known matches (l.entry_idx < prev_left_index already matched current r)
 		if (l.entry_idx < prev_left_index) {
-			const idx_t batch = MinValue(prev_left_index - l.entry_idx, STANDARD_VECTOR_SIZE - result_count);
+			const idx_t batch = std::min(prev_left_index - l.entry_idx, STANDARD_VECTOR_SIZE - result_count);
 			std::iota(lhs_sel + result_count, lhs_sel + result_count + batch, NumericCast<sel_t>(l.entry_idx));
 			r.rhs.resize(r.rhs.size() + batch, r.entry_idx);
 			result_count += batch;
@@ -577,7 +577,7 @@ static idx_t TemplatedMergeJoinComplexBlocks(ChunkMergeInfo &l, ChunkMergeInfo &
 
 			const auto new_boundary = l.entry_idx + NumericCast<idx_t>(new_boundary_itr - search_begin);
 			if (new_boundary > l.entry_idx) {
-				const idx_t batch = MinValue(new_boundary - l.entry_idx, STANDARD_VECTOR_SIZE - result_count);
+				const idx_t batch = std::min(new_boundary - l.entry_idx, STANDARD_VECTOR_SIZE - result_count);
 				std::iota(lhs_sel + result_count, lhs_sel + result_count + batch, sel_t(l.entry_idx));
 				r.rhs.resize(r.rhs.size() + batch, r.entry_idx);
 				result_count += batch;

@@ -1,0 +1,28 @@
+# description: Long OR and AND chains are flat lists: 20000 terms stay within the stack limit
+
+statement ok
+CREATE TABLE data AS SELECT x FROM range(100) t(x);
+
+query
+FROM query('SELECT count(*) FROM data WHERE x < 1' || repeat(' OR x < 50', 49))
+----
+count
+50
+
+query
+FROM query('SELECT count(*) FROM data WHERE x >= 0' || repeat(' AND x < 50', 50))
+----
+count
+50
+
+query
+FROM query('SELECT count(*) FROM data WHERE x < 1' || repeat(' OR x < 50 AND x >= 0', 49))
+----
+count
+50
+
+query
+FROM query('SELECT count(*) FROM data WHERE x < 1' || repeat(' OR x < 50', 20000))
+----
+count
+50

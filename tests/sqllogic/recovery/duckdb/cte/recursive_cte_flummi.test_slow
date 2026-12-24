@@ -9,7 +9,7 @@ statement ok
 SET threads=4;
 
 statement ok
-SET statement_timeout = 30000 * ${SDB_SLOWDOWN};
+SET max_execution_time = 30000 * ${SDB_SLOWDOWN};
 
 # Counter
 statement ok
@@ -467,4 +467,4 @@ SELECT * FROM query(getvariable('flummi_sql'));
 202	12019	5d5cfdb73d7bc1caf12a5af0ce64a033
 
 statement ok
-RESET statement_timeout;
+RESET max_execution_time;

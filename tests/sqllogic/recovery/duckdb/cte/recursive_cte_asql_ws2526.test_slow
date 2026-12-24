@@ -9,7 +9,7 @@ statement ok
 SET threads=2;
 
 statement ok
-SET statement_timeout = 30000 * ${SDB_SLOWDOWN};
+SET max_execution_time = 30000 * ${SDB_SLOWDOWN};
 
 # CYK parsing with two recursive self-references
 statement ok
@@ -313,4 +313,4 @@ SELECT * FROM query(getvariable('asql_sql'));
 4	4	23348c17008a2919983afe2935dcd1df
 
 statement ok
-RESET statement_timeout;
+RESET max_execution_time;

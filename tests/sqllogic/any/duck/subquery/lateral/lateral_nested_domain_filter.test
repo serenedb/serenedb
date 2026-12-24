@@ -4,13 +4,8 @@ control substitution on
 
 # description: Nested correlation restrictions preserve independent recursive partitions
 
-onlyif duckdb
 statement ok
 SET max_execution_time=10000;
-
-skipif duckdb
-statement ok
-SET statement_timeout=10000;
 
 statement ok
 CREATE TABLE person(id BIGINT PRIMARY KEY, selected BOOLEAN);
@@ -182,10 +177,5 @@ SELECT count(*), sum(x), max(x) FROM nested_walk WHERE selected;
 ----
 6	74	53
 
-onlyif duckdb
 statement ok
 RESET max_execution_time;
-
-skipif duckdb
-statement ok
-RESET statement_timeout;

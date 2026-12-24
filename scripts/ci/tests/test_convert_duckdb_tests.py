@@ -646,6 +646,21 @@ def test_duckdbs_system_functions_are_sereneds(conv, tmp_path, duck, sdb):
     assert [o.sql for o in out.records if o.kind == "statement"] == [sdb]
 
 
+@pytest.mark.parametrize("call, source, sdb", [
+    ("CALL enable_logging('PhysicalOperator');", "duckdb_logs_parsed('PhysicalOperator')",
+     "CALL enable_logging('PhysicalOperator', storage='memory');"),
+    ("CALL enable_logging()", "duckdb_logs", "CALL enable_logging(storage='memory')"),
+    ("CALL enable_logging(level='DEBUG')", "duckdb_log_contexts()",
+     "CALL enable_logging(level='DEBUG', storage='memory')"),
+    ("CALL enable_logging(storage='stdout')", "duckdb_logs", "CALL enable_logging(storage='stdout')"),
+    ("CALL enable_logging(storage_path='a.csv')", "duckdb_logs", "CALL enable_logging(storage_path='a.csv')"),
+    ("CALL enable_logging('QueryLog')", "range(1)", "CALL enable_logging('QueryLog')"),
+])
+def test_the_log_a_file_reads_stays_in_memory(conv, tmp_path, call, source, sdb):
+    out = convert_text(conv, tmp_path, f"statement ok\n{call}\n\nquery I\nSELECT count(*) > 0 FROM {source}\n----\ntrue\n")
+    assert sql_of(conv, out)[0] == sql_of(conv, out, duck=True)[0] == sdb
+
+
 @pytest.mark.parametrize("record, header", [
     ("query I\nSELECT i FROM t\n----\n2\n1\n", "query rowsort"),
     ("query I nosort\nSELECT i FROM t\n----\n2\n1\n", "query rowsort"),
@@ -828,6 +843,73 @@ def test_after_a_restart_our_database_is_still_there(conv, tmp_path):
                                             "ATTACH '${__TEST_DIR__}/f.db' AS db1", "SELECT 1"]
 
 
+SESSION = """load __TEST_DIR__/s.db
+
+statement ok
+ATTACH '__TEST_DIR__/f.db' AS db1
+
+statement ok
+SET threads=1;
+
+statement ok
+SET VARIABLE initial_database = current_database();
+
+statement ok
+SET disabled_optimizers='join_order';
+
+statement ok
+SET threads=2;
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+SET debug_verify_blocks=true
+
+query I con1
+SELECT i FROM range(3) t(i) LIMIT 1
+----
+0
+
+statement ok con1
+SET threads=4;
+
+foreach v 1 2
+
+statement ok
+SET VARIABLE v = {v};
+
+endloop
+
+RESTART
+
+query I con1
+SELECT i FROM range(3) t(i) LIMIT 1
+----
+0
+
+query I
+SELECT getvariable('initial_database') = current_database()
+----
+true
+"""
+
+
+@pytest.mark.parametrize("restart, kept", [
+    ("restart", ["SET VARIABLE initial_database = current_database();", "SET threads=2;"]),
+    ("statement ok\nDETACH db1\n\nstatement ok\nSET VARIABLE p = 'db1';\n\nstatement ok\nATTACH '__TEST_DIR__/f.db' AS db1",
+     ["SET VARIABLE initial_database = current_database();", "SET threads=2;"]),
+    ("reconnect", []),
+])
+def test_a_restart_keeps_the_settings_and_variables_the_session_set_before_it(conv, tmp_path, restart, kept):
+    out = convert_text(conv, tmp_path, SESSION.replace("RESTART", restart))
+    retry = next(i for i, o in enumerate(out.records) if o.header.startswith("statement ok retry"))
+    assert [(o.connection, o.sql) for o in out.records[retry + 1:] if o.kind == "statement"] == [
+        (None, conv.KEEP_ORDER), *((None, sql) for sql in kept), ("con1", conv.KEEP_ORDER)]
+    duck = conv.reference_text(out.records, "duck")[0]
+    assert duck.count("SET threads=2;") == duck.count("initial_database = current_database();") == 1
+
+
 def test_duckdbs_default_catalog_and_schema_are_ours(conv, tmp_path):
     out = convert_text(conv, tmp_path, "statement ok\nATTACH ':memory:' AS db1\n\nstatement ok\nUSE db1\n\n"
                                        "statement ok\nCREATE TABLE memory.main.t(i INTEGER)\n\nstatement ok\n"
@@ -903,17 +985,6 @@ def test_a_test_of_the_fork_s_own_speed_runs_on_serened_only(conv, tmp_path):
     out = convert_text(conv, tmp_path, "statement ok\nSET max_execution_time=10000;\n\nquery I\nSELECT 1\n----\n1\n",
                        "window/test_window_filtered_count.test_slow")
     assert out.rule == "sdb" and not out.drop
-
-
-@pytest.mark.parametrize("rel, duck", [
-    ("optimizer/t.test", ["SET max_execution_time=10000;", "SELECT 1", "RESET max_execution_time"]),
-    ("window/test_window_filtered_count.test_slow", None),
-])
-def test_duckdbs_max_execution_time_is_serened_statement_timeout(conv, tmp_path, rel, duck):
-    out = convert_text(conv, tmp_path, "statement ok\nSET max_execution_time=10000;\n\nquery I\nSELECT 1\n----\n1\n\n"
-                                       "statement ok\nRESET max_execution_time\n", rel)
-    assert sql_of(conv, out) == ["SET statement_timeout=10000;", "SELECT 1", "RESET statement_timeout"]
-    assert duck is None or sql_of(conv, out, duck=True) == duck
 
 
 @pytest.mark.parametrize("sql, what", [
@@ -1029,6 +1100,18 @@ def test_a_thread_count_the_test_sets_is_kept_and_a_verification_mode_dropped(co
                                        "query I\nSELECT 1\n----\n1\n")
     assert [o.sql for o in out.records if o.kind == "statement"] == [sql]
     assert not out.isolated
+
+
+@pytest.mark.parametrize("sql,converted", [
+    ("SET debug_force_external=true", "SET sdb_faults = 'force_external'"),
+    ("PRAGMA debug_force_external='true';", "SET sdb_faults = 'force_external';"),
+    ("SET debug_force_external TO false", "RESET sdb_faults"),
+    ("RESET debug_force_external;", "RESET sdb_faults;"),
+])
+def test_a_forced_spill_arms_the_fault_point_on_a_server_of_its_own(conv, tmp_path, sql, converted):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
+    assert [o.sql for o in out.records if o.kind == "statement"] == [converted]
+    assert out.isolated
 
 
 def test_an_echoed_input_in_a_long_error_is_cut_to_its_ends(conv):

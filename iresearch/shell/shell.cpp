@@ -1128,6 +1128,7 @@ SuccessState ShellState::ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> 
 	// analyze the query result so we know how long/wide the result will be
 	auto render_state = stream ? RenderQueryResult(*renderer, *stream) : RenderQueryResult(*renderer, res);
 	if (stream && stream->HasError()) {
+		// the query failed after it started streaming rows (e.g. a division by zero, or max_execution_time)
 		PrintDatabaseError(stream->GetError());
 		return SuccessState::FAILURE;
 	}
@@ -2546,7 +2547,7 @@ LIMIT 5)");
 
 	// page width: terminal width, clamped to a readable range
 	idx_t content_width = GetMaxRenderWidth();
-	content_width = duckdb::MaxValue<idx_t>(40, duckdb::MinValue<idx_t>(content_width, 98));
+	content_width = std::max<idx_t>(40, std::min<idx_t>(content_width, 98));
 
 	// coloring is only applied on an interactive console (matching the shell's SQL highlighter);
 	// structural elements: reference markers/rules like the EXPLAIN layout (gray), section headings
@@ -3341,7 +3342,7 @@ idx_t ShellState::ReadCopyData(char *buffer, idx_t size) {
 		if (copy_in_offset == copy_in_line.size() && (copy_in_done || !ReadCopyLine())) {
 			break;
 		}
-		auto count = duckdb::MinValue<idx_t>(size - read, copy_in_line.size() - copy_in_offset);
+		auto count = std::min<idx_t>(size - read, copy_in_line.size() - copy_in_offset);
 		memcpy(buffer + read, copy_in_line.data() + copy_in_offset, count);
 		copy_in_offset += count;
 		read += count;
@@ -3817,7 +3818,7 @@ void ShellState::PrintAgentHelp(PrintOutput output, bool startup) {
 	          " chars (.maxcellwidth N); the footer has the row count and, when the whole result was read, an "
 	          "order-independent hash of it; errors are JSON on stderr; a query that reads over ",
 	          ESTIMATE_MIN_ROWS, " rows gets an estimate line and progress lines on stderr\n",
-	          "tips: SET statement_timeout=<ms> bounds a query; DESCRIBE <query> gives the result columns without "
+	          "tips: SET max_execution_time=<ms> bounds a query; DESCRIBE <query> gives the result columns without "
 	          "running it; SUMMARIZE <table>; .tables; sdb_functions() has descriptions and examples\n",
 	          "switches: -agent / -no-agent force the mode, and so does ", EnvironmentVariable("AGENT_MODE"),
 	          "=1 / 0 in the environment (the flags win); an output mode flag (-csv, -json, ...) leaves it off; "

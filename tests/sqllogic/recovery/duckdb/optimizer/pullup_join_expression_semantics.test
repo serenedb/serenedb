@@ -6,7 +6,7 @@ control substitution on
 # description: Preserve expression join semantics across projections and adjacent join boundaries
 
 statement ok
-SET statement_timeout=5000
+SET max_execution_time=5000
 
 statement ok
 CREATE TABLE facts(i BIGINT)

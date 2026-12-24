@@ -16,13 +16,8 @@ CREATE TABLE interrupt_list AS SELECT list(i) AS l FROM range(1000000) t(i)
 # Before the fix, ExecuteLambda had no InterruptCheck() calls so the interrupt flag
 # set at the deadline was never read until the entire loop finished.
 
-onlyif duckdb
 statement ok
 SET max_execution_time=50
-
-skipif duckdb
-statement ok
-SET statement_timeout=50
 
 # serened words the timeout error as PostgreSQL's statement_timeout does
 statement error
@@ -33,23 +28,13 @@ FROM interrupt_list
 
 
 # RESET runs under the limit it resets, and a busy CI runner once took longer than 50 ms for it: it is retried
-onlyif duckdb
 statement ok retry 20 backoff 50ms
 RESET max_execution_time
 
-skipif duckdb
-statement ok retry 20 backoff 50ms
-RESET statement_timeout
-
 # list_filter — same ExecuteLambda code path.
 
-onlyif duckdb
 statement ok
 SET max_execution_time=50
-
-skipif duckdb
-statement ok
-SET statement_timeout=50
 
 # as above
 statement error
@@ -60,24 +45,14 @@ FROM interrupt_list
 
 
 # as above
-onlyif duckdb
 statement ok retry 20 backoff 50ms
 RESET max_execution_time
-
-skipif duckdb
-statement ok retry 20 backoff 50ms
-RESET statement_timeout
 
 # list_reduce — separate fold-left loop in list_reduce.cpp.
 # Sequential by nature (~1s for 1M elements), reliably interrupted by 50ms deadline.
 
-onlyif duckdb
 statement ok
 SET max_execution_time=50
-
-skipif duckdb
-statement ok
-SET statement_timeout=50
 
 # as above
 statement error
@@ -88,26 +63,16 @@ FROM interrupt_list
 
 
 # as above
-onlyif duckdb
 statement ok retry 20 backoff 50ms
 RESET max_execution_time
-
-skipif duckdb
-statement ok retry 20 backoff 50ms
-RESET statement_timeout
 
 # Sanity check: a short list completes without error after reset.
 
 statement ok
 SELECT list_transform(range(100), lambda x: x * 2)
 
-onlyif duckdb
 statement ok
 SET max_execution_time=200
-
-skipif duckdb
-statement ok
-SET statement_timeout=200
 
 # as above
 statement error
@@ -119,13 +84,8 @@ SELECT sum(r) FROM (
 
 
 # as above
-onlyif duckdb
 statement ok retry 20 backoff 50ms
 RESET max_execution_time
-
-skipif duckdb
-statement ok retry 20 backoff 50ms
-RESET statement_timeout
 
 statement ok
 DROP TABLE interrupt_list

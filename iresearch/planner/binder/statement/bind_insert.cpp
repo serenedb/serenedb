@@ -278,26 +278,9 @@ void DoUpdateSetQualifyInLambda(FunctionExpression &function, const std::string 
 		// Special-handling for LHS lambda parameters.
 		// We do not qualify them, and we add them to the lambda_params vector.
 		auto &lambda_expr = child.GetExpressionMutable()->Cast<LambdaExpression>();
-		std::string error_message;
-		auto column_ref_expressions = lambda_expr.ExtractColumnRefExpressions(error_message);
-
-		if (!error_message.empty()) {
-			// Possibly a JSON function, qualify both LHS and RHS.
-			ParsedExpressionIterator::EnumerateChildren(
-			    *lambda_expr.LeftMutable(),
-			    [&](std::unique_ptr<ParsedExpression> &child) { DoUpdateSetQualify(child, table_name, lambda_params); });
-			ParsedExpressionIterator::EnumerateChildren(
-			    *lambda_expr.RightMutable(),
-			    [&](std::unique_ptr<ParsedExpression> &child) { DoUpdateSetQualify(child, table_name, lambda_params); });
-			continue;
-		}
 
 		// Push the lambda parameter names of this level.
-		lambda_params.emplace_back();
-		for (const auto &column_ref_expr : column_ref_expressions) {
-			const auto &column_ref = column_ref_expr.get().Cast<ColumnRefExpression>();
-			lambda_params.back().emplace(column_ref.GetName());
-		}
+		lambda_params.push_back(lambda_expr.ParameterNames());
 
 		// Only qualify in the RHS of the expression.
 		ParsedExpressionIterator::EnumerateChildren(

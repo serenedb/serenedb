@@ -1420,6 +1420,9 @@ static std::string_view BuiltinOperatorName(std::string_view operator_name ABSL_
 static std::unique_ptr<ParsedExpression> TransformBinaryOperator(PEGTransformer &transformer, const std::string &operator_name,
                                                             std::vector<std::unique_ptr<ParsedExpression>> children) {
 	const auto op = BuiltinOperatorName(operator_name);
+	if (op == "->") {
+		return std::make_unique<OperatorExpression>(ExpressionType::ARROW, std::move(children[0]), std::move(children[1]));
+	}
 	if (op == "#>" || op == "#>>") {
 		auto json = std::make_unique<FunctionExpression>(
 		    Identifier(op == "#>" ? "pg_json_extract_path" : "pg_json_extract_path_text"), std::move(children));
@@ -1442,18 +1445,6 @@ static std::unique_ptr<ParsedExpression> TransformBinaryOperator(PEGTransformer 
 		return std::make_unique<ComparisonExpression>(comparison, std::move(children[0]), std::move(children[1]));
 	}
 	return TransformOperatorFunction(operator_name, std::move(children));
-}
-
-static std::unique_ptr<ParsedExpression> TransformArrowChainLink(PEGTransformer &transformer,
-                                                                 std::unique_ptr<ParsedExpression> expr,
-                                                                 ArrowChainLink link) {
-	if (!link.is_double_arrow) {
-		return std::make_unique<LambdaExpression>(std::move(expr), std::move(link.expression));
-	}
-	std::vector<std::unique_ptr<ParsedExpression>> children;
-	children.push_back(std::move(expr));
-	children.push_back(std::move(link.expression));
-	return TransformBinaryOperator(transformer, "->>", std::move(children));
 }
 
 static std::unique_ptr<ParsedExpression> TransformAnyAllComparison(PEGTransformer &transformer,
@@ -1511,14 +1502,6 @@ PEGTransformerFactory::TransformInfixOtherOperatorExpression(PEGTransformer &tra
 	}
 	transformer.AddDepth(other_operator_tail->size());
 	for (auto &tail : *other_operator_tail) {
-		if (tail.is_arrow) {
-			transformer.AddDepth(tail.arrow_chain.size());
-			expr = std::make_unique<LambdaExpression>(std::move(expr), std::move(tail.expression));
-			for (auto &link : tail.arrow_chain) {
-				expr = TransformArrowChainLink(transformer, std::move(expr), std::move(link));
-			}
-			continue;
-		}
 		if (tail.op.is_any_all) {
 			expr = TransformAnyAllComparison(transformer, std::move(expr), std::move(tail));
 			continue;
@@ -1572,50 +1555,6 @@ OtherOperatorTail PEGTransformerFactory::TransformOtherOperatorExpressionTail(PE
 	OtherOperatorTail result;
 	result.op.name = other_operator;
 	result.expression = std::move(bitwise_expression);
-	return result;
-}
-
-OtherOperatorTail PEGTransformerFactory::TransformSingleArrowTail(PEGTransformer &transformer,
-                                                                  ArrowBody single_arrow_body) {
-	OtherOperatorTail result;
-	result.op.name = "->";
-	result.is_arrow = true;
-	result.expression = std::move(single_arrow_body.expression);
-	result.arrow_chain = std::move(single_arrow_body.arrow_chain);
-	return result;
-}
-
-OtherOperatorTail PEGTransformerFactory::TransformDoubleArrowTail(PEGTransformer &transformer,
-                                                                  std::unique_ptr<ParsedExpression> bitwise_expression) {
-	OtherOperatorTail result;
-	result.op.name = "->>";
-	result.expression = std::move(bitwise_expression);
-	return result;
-}
-
-ArrowBody PEGTransformerFactory::TransformArrowChainBody(PEGTransformer &transformer,
-                                                         std::unique_ptr<ParsedExpression> bitwise_expression,
-                                                         std::vector<OtherOperatorTail> arrow_chain_tail) {
-	ArrowBody result;
-	result.expression = std::move(bitwise_expression);
-	idx_t links = 0;
-	for (auto &tail : arrow_chain_tail) {
-		links += 1 + tail.arrow_chain.size();
-	}
-	result.arrow_chain.reserve(links);
-	for (auto &tail : arrow_chain_tail) {
-		result.arrow_chain.push_back({!tail.is_arrow, std::move(tail.expression)});
-		for (auto &nested_link : tail.arrow_chain) {
-			result.arrow_chain.push_back(std::move(nested_link));
-		}
-	}
-	return result;
-}
-
-ArrowBody PEGTransformerFactory::TransformArrowFullBody(PEGTransformer &transformer,
-                                                        std::unique_ptr<ParsedExpression> logical_or_expression) {
-	ArrowBody result;
-	result.expression = std::move(logical_or_expression);
 	return result;
 }
 

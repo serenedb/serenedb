@@ -47,6 +47,10 @@ Allocator &ArenaMemory(ParserOptions &options) {
 	return options.context ? BufferAllocator::Get(*options.context) : Allocator::DefaultAllocator();
 }
 
+idx_t SkipWhitespace(std::string_view query, idx_t offset) {
+	return query.size() - absl::StripLeadingAsciiWhitespace(query.substr(offset)).size();
+}
+
 } // namespace
 
 Parser::Parser(const ParserOptions &options_p) : options(options_p), parse_results(ArenaMemory(options)) {
@@ -377,8 +381,9 @@ std::unique_ptr<SQLStatement> Parser::ParseNextStatement(TokenIterator &token_it
 		idx_t height = 0;
 		auto statement = PEGTransformerFactory::TransformTopLevelStatement(token_iterator, options, compiled_grammar,
 		                                                                   parse_results, height);
-		const auto statement_offset = next_statement_offset;
-		next_statement_offset = token_iterator.AtEnd() ? query.size() : token_iterator.ConsumedEndOffset();
+		const auto statement_offset = SkipWhitespace(query, next_statement_offset);
+		next_statement_offset =
+		    token_iterator.AtEnd() ? query.size() : SkipWhitespace(query, token_iterator.ConsumedEndOffset());
 		if (!statement) {
 			continue;
 		}

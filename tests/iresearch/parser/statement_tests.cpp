@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_join.h>
+
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/parser/sql_statement.hpp>
 
@@ -32,12 +34,22 @@ TEST(StatementTest, DeprecatedPragmaParsesWithoutAClient) {
   EXPECT_EQ(parser.statements[0]->ToString(), "SET threads TO 4;");
 }
 
-TEST(StatementTest, TextOfAStatementStartsWhereThePreviousEnded) {
+std::vector<std::string> StatementTexts(std::string_view sql) {
   auto parser = duckdb::Parser::GetBuiltinParser();
-  parser.ParseQuery(";; -- one\nSELECT 1; ; /* two */ SELECT 2 -- end");
-  ASSERT_EQ(parser.statements.size(), 2);
-  EXPECT_EQ(parser.statements[0]->query, " -- one\nSELECT 1; ;");
-  EXPECT_EQ(parser.statements[1]->query, " /* two */ SELECT 2 -- end");
+  parser.ParseQuery(sql);
+  std::vector<std::string> texts;
+  for (const auto& statement : parser.statements) {
+    texts.push_back(statement->query);
+  }
+  return texts;
+}
+
+TEST(StatementTest, TextOfAStatementBeginsWithTheCommentsBeforeIt) {
+  const std::vector<std::string> script{
+    "-- one\nSELECT 1; ; ", "/* two */ SELECT 2;\n\t", "SELECT 3 -- end\n"};
+  EXPECT_EQ(StatementTexts("\n " + absl::StrJoin(script, "")), script);
+  EXPECT_EQ(StatementTexts(" ;;\t/* one */ SELECT 1"),
+            std::vector<std::string>{"/* one */ SELECT 1"});
 }
 
 }  // namespace

@@ -33,6 +33,7 @@
 #include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/parser/statement/transaction_statement.hpp>
 #include <iresearch/pg/serialize.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/transaction/transaction_context.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>

@@ -29,6 +29,7 @@ namespace duckdb {
 class LogicalOperator;
 class ClientContext;
 class SQLStatement;
+struct StatementSignature;
 
 //! The metadata of a prepared statement, as it was prepared
 struct PreparedStatementInfo {
@@ -89,6 +90,7 @@ public:
 	DUCKDB_API const identifier_map_t<idx_t> &GetNamedParameterMap() const;
 	//! Try to get the expected type of the parameter with the given identifier
 	DUCKDB_API bool TryGetParameterType(std::string_view identifier, LogicalType &result) const;
+	DUCKDB_API StatementSignature Describe(const std::vector<Value> &values) const;
 
 	//! Non-blocking. Submits the prepared statement with the given arguments and returns its handle
 	template <typename... ARGS>

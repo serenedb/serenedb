@@ -348,11 +348,17 @@ db error: ERROR: No function matches the given name and argument types 'generate
 	generate_wildcard_ngrams(base tokenizer, *, ngram_size INTEGER := 3) -> tokenizer
 
 
-statement error
-PREPARE tv_param AS SELECT ts_lexize($1::tokenizer, 'a');
-----
-db error: ERROR: ts_lexize(): the tokenizer must be a constant
+statement ok
+PREPARE tv_param AS SELECT ts_lexize($1::tokenizer, 'a b') AS tokens;
 
+query
+EXECUTE tv_param('split_text(case := ''upper'')');
+----
+tokens
+{A,B}
+
+statement ok
+DEALLOCATE tv_param;
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY tv_prepared AS (lambda x: upper(x));
@@ -396,11 +402,17 @@ SELECT ts_lexize(tv_upper_words(), 'a b') AS tokens;
 tokens
 {A,B}
 
-statement error
+statement ok
 CREATE MACRO tv_case_words(c) AS split_text(case := c);
-----
-db error: ERROR: split_text(): option "case" must be a constant
 
+query
+SELECT ts_lexize(tv_case_words('upper'), 'a b') AS tokens;
+----
+tokens
+{A,B}
+
+statement ok
+DROP MACRO tv_case_words;
 
 statement error
 SELECT ts_lexize((42::VARCHAR)::tokenizer, 'a');

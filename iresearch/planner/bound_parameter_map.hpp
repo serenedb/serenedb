@@ -42,6 +42,7 @@ public:
 
 	//! Flag to indicate that we need to rebind this prepared statement before execution
 	bool rebind = false;
+	bool assumes_result_types = false;
 
 private:
 	std::shared_ptr<BoundParameterData> CreateOrGetData(const Identifier &identifier);

@@ -3986,34 +3986,8 @@ struct ST_GeomFromText {
 	};
 
 	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
-		auto &arguments = input.GetArguments();
-		auto &context = input.GetClientContext();
-
-		if (arguments.empty()) {
-			throw InvalidInputException("ST_GeomFromText requires at least one argument");
-		}
-		const auto &input_type = arguments[0]->GetReturnType();
-		if (input_type.id() != LogicalTypeId::VARCHAR) {
-			throw InvalidInputException("ST_GeomFromText requires a string argument");
-		}
-
-		bool ignore_invalid = false;
-		for (idx_t i = 1; i < arguments.size(); i++) {
-			auto &arg = arguments[i];
-			if (arg->HasParameter()) {
-				throw InvalidInputException("Parameters are not supported in ST_GeomFromText optional arguments");
-			}
-			if (!arg->IsFoldable()) {
-				throw InvalidInputException(
-				    "Non-constant arguments are not supported in ST_GeomFromText optional arguments");
-			}
-			if (arg->GetAlias() == "ignore_invalid") {
-				if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-					throw InvalidInputException("ST_GeomFromText optional argument 'ignore_invalid' must be a boolean");
-				}
-				ignore_invalid = BooleanValue::Get(ExpressionExecutor::EvaluateScalar(context, *arg));
-			}
-		}
+		const bool ignore_invalid =
+		    input.GetArguments().size() > 1 && BooleanValue::Get(input.GetNonNullConstant(1));
 		return std::make_unique<BindData>(ignore_invalid);
 	}
 

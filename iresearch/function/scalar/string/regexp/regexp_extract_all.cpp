@@ -291,7 +291,7 @@ std::unique_ptr<FunctionData> RegexpExtractAllStruct::Bind(BindScalarFunctionInp
 	options.set_thread_safe(false);
 	options.set_valid_utf8(true);
 	std::string constant_string;
-	bool constant_pattern = TryParseConstantPattern(input.TryGetConstant(1), constant_string);
+	bool constant_pattern = TryParseConstantPattern(input.GetConstant(1), constant_string);
 	if (!constant_pattern) {
 		throw BinderException("%s with LIST requires a constant pattern", function.GetName());
 	}

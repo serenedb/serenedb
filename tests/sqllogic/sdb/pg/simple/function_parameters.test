@@ -1,0 +1,162 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY fpa_dict AS split_text(case := 'lower') WITH (frequency, position, offset, norm);
+
+
+statement ok
+PREPARE fpa_point(text) AS SELECT ST_AsText(ST_GeomFromText($1)) AS point;
+
+
+query
+EXECUTE fpa_point('POINT(1 2)');
+----
+point
+POINT (1 2)
+
+
+query
+EXECUTE fpa_point(NULL);
+----
+point
+NULL
+
+
+statement ok
+PREPARE fpa_untyped AS SELECT ST_AsText(ST_GeomFromText($1, $2)) AS point, ST_Distance(ST_GeomFromText($3), ST_Point(0, 0)) AS distance;
+
+
+query
+EXECUTE fpa_untyped('POINT(1 2)', false, 'POINT(3 4)');
+----
+point	distance
+POINT (1 2)	5
+
+
+query
+EXECUTE fpa_untyped('no point', true, 'POINT(3 4)');
+----
+point	distance
+NULL	5
+
+
+statement error
+EXECUTE fpa_untyped('no point', false, 'POINT(3 4)');
+----
+db error: ERROR: Expected geometry type at position '0' near: 'n'|<---
+
+
+statement ok
+PREPARE fpa_highlight AS SELECT ts_highlight('fpa_dict', 'A red fox and a blue fox', plainto_tsquery($1), $2) AS found, ts_offsets($3, 'A red fox', plainto_tsquery($1), $4) AS at;
+
+
+query
+EXECUTE fpa_highlight('fox', 'StartSel=<i>, StopSel=</i>', 'fpa_dict', 1);
+----
+found	at
+A red <i>fox</i> and a blue <i>fox</i>	{6,9}
+
+
+query
+EXECUTE fpa_highlight('red', 'StartSel=[, StopSel=]', 'fpa_dict', 5);
+----
+found	at
+A [red] fox and a blue fox	{2,5}
+
+
+statement ok
+PREPARE fpa_tokens AS SELECT split_text('Red Fox', case := $1) AS words, generate_ngrams('abc', min_gram := $2, max_gram := 2) AS ngrams, length(minhash(ARRAY['a', 'b', 'c'], $3)::text) > 2 AS hashed;
+
+
+query
+EXECUTE fpa_tokens('lower', 2, 2);
+----
+words	ngrams	hashed
+{red,fox}	{ab,bc}	t
+
+
+query
+EXECUTE fpa_tokens('upper', 1, 1);
+----
+words	ngrams	hashed
+{RED,FOX}	{a,ab,b,bc,c}	t
+
+
+statement ok
+PREPARE fpa_regex AS SELECT regexp_extract('a-1 b-2', $1, ARRAY['letter', 'digit']) AS first, regexp_extract_all('a-1 b-2', $1, ARRAY['letter', 'digit']) AS every;
+
+
+query
+EXECUTE fpa_regex('([a-z])-([0-9])');
+----
+first	every
+(a,1)	{"(a,1)","(b,2)"}
+
+
+statement ok
+PREPARE fpa_variant AS SELECT variant_extract({'a': 5, 'b': 'x'}::variant, $1)::text AS value, variant_exists({'a': 5}::variant, $1) AS found;
+
+
+query
+EXECUTE fpa_variant('a');
+----
+value	found
+5	t
+
+
+query
+EXECUTE fpa_variant('b');
+----
+value	found
+x	f
+
+
+statement ok
+PREPARE fpa_misc AS SELECT width_bucket(5, $1) AS bucket, cardinality($2) AS elements, json_serialize_sql($3)::text LIKE '%SELECT_NODE%' AS parsed, switch(2, MAP {1: 'one', 2: $4}) AS name;
+
+
+query
+EXECUTE fpa_misc(ARRAY[1, 4, 9], ARRAY[1, 2], 'SELECT 1', 'two');
+----
+bucket	elements	parsed	name
+2	2	t	two
+
+
+statement ok
+PREPARE fpa_max(bigint) AS SELECT max(x, $1) AS top FROM (VALUES (1), (5), (3)) v(x);
+
+
+query
+EXECUTE fpa_max(2);
+----
+top
+{5,3}
+
+
+statement ok
+PREPARE fpa_tile AS SELECT octet_length(ST_AsMVT(r, $1, $2)) > octet_length(ST_AsMVT(r)) AS named FROM (SELECT ST_Point(1, 1) AS geom, 1 AS id) r;
+
+
+query
+EXECUTE fpa_tile('a much longer name', 512);
+----
+named
+t
+
+
+statement error
+SELECT ts_highlight('A red fox', ARRAY[2, 5], o) FROM (VALUES ('StartSel=<i>')) v(o);
+----
+db error: ERROR: Argument #3 in function "ts_highlight" must be a constant expression
+
+
+statement error
+SELECT ST_GeomFromText('POINT(1 2)', b) FROM (VALUES (true)) v(b);
+----
+db error: ERROR: The "ignore_invalid" argument in function "ST_GeomFromText" must be a constant expression
+
+
+statement ok
+DEALLOCATE ALL;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY fpa_dict;

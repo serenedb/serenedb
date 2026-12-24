@@ -7,7 +7,6 @@
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate/list_aggregate.hpp"
 
 #include <cmath>
@@ -341,21 +340,7 @@ auto LTTBFinalize(Vector &vec, AggregateFinalizeInputData &data, Vector &result,
 }
 
 auto LTTBBind(BindAggregateFunctionInput &input) -> std::unique_ptr<FunctionData> {
-	auto &context = input.GetClientContext();
-	auto &arguments = input.GetArguments();
-	D_ASSERT(arguments.size() == 3);
-
-	if (arguments[2]->HasParameter()) {
-		throw ParameterNotResolvedException();
-	}
-	if (!arguments[2]->IsFoldable()) {
-		throw BinderException("lttb: the number of points (third argument) must be a constant");
-	}
-	const auto n_val = ExpressionExecutor::EvaluateScalar(context, *arguments[2]);
-	if (n_val.IsNull()) {
-		throw BinderException("lttb: the number of points must not be NULL");
-	}
-	const auto n = n_val.GetValue<int64_t>();
+	const auto n = input.GetNonNullConstant(2).GetValue<int64_t>();
 	if (n < 2) {
 		throw BinderException("lttb: the number of points must be at least 2");
 	}

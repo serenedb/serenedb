@@ -18,6 +18,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -981,6 +982,28 @@ void FunctionBinder::CastToFunctionArguments(BoundSimpleFunction &function, std:
 	}
 }
 
+static LogicalType DeclaredType(ClientContext &context, const LogicalType &type) {
+	if (type.id() == LogicalTypeId::DECIMAL) {
+		return MacroFunction::WithoutTypmod(type, context);
+	}
+	return type.IsComplete() ? type : LogicalType(LogicalTypeId::UNKNOWN);
+}
+
+static bool TryAssumeResultType(optional_ptr<Binder> binder) {
+	if (!binder || binder->GetBindingMode() != BindingMode::PREPARE || !binder->GetParameters()) {
+		return false;
+	}
+	binder->GetParameters()->assumes_result_types = true;
+	return true;
+}
+
+static std::unique_ptr<Expression> ResultParameter(const Identifier &function, const LogicalType &type) {
+	auto result = std::make_unique<BoundParameterExpression>(function);
+	result->ParameterDataMutable() = std::make_shared<BoundParameterData>(Value(), type);
+	result->SetReturnType(type);
+	return result;
+}
+
 static bool FoldConstantInputs(ClientContext &context, Expression &expr, bool foldable) {
 	bool folded = true;
 	ExpressionIterator::EnumerateChildren(expr, [&](std::unique_ptr<Expression> &input) {
@@ -1099,8 +1122,17 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunct
 			}
 		}
 	}
-	auto result = BindScalarFunction(std::move(selected_function), std::move(regular_args), std::move(keyword_args),
-	                                 is_operator, binder);
+	const auto declared_result = DeclaredType(context, bound_function.GetReturnType());
+	std::unique_ptr<Expression> result;
+	try {
+		result = BindScalarFunction(std::move(selected_function), std::move(regular_args), std::move(keyword_args),
+		                            is_operator, binder);
+	} catch (const ParameterNotResolvedException &) {
+		if (!TryAssumeResultType(this->binder)) {
+			throw;
+		}
+		return ResultParameter(func.name, declared_result);
+	}
 	if (probe_nulls && keep_arguments) {
 		FoldConstantInputs(context, *result, false);
 	}
@@ -1666,6 +1698,21 @@ static std::vector<LogicalType> CaptureLogicalArguments(const BoundSimpleFunctio
 	return result;
 }
 
+static void ApplyDeclaredTypes(ClientContext &context, const BoundSimpleFunction &function,
+                               std::vector<std::unique_ptr<Expression>> &arguments) {
+	for (idx_t i = 0; i < arguments.size(); i++) {
+		auto &argument = arguments[i];
+		if (argument->GetExpressionClass() != ExpressionClass::BOUND_PARAMETER ||
+		    !argument->GetReturnType().IsUnknown()) {
+			continue;
+		}
+		const auto declared = DeclaredType(context, function.GetArguments()[i]);
+		if (!declared.IsUnknown()) {
+			argument = BoundCastExpression::AddCastToType(context, std::move(argument), declared);
+		}
+	}
+}
+
 std::pair<BoundScalarFunction, std::unique_ptr<FunctionData>>
 FunctionBinder::ResolveFunction(std::shared_ptr<const ScalarFunction> function_p, std::vector<std::unique_ptr<Expression>> &arguments,
                                 std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> &named_arguments) {
@@ -1675,15 +1722,7 @@ FunctionBinder::ResolveFunction(std::shared_ptr<const ScalarFunction> function_p
 
 	// Reorder named args and expand the variadic arguments
 	auto argument_names = ResolveArguments(function, bound_function, arguments, named_arguments);
-	for (idx_t i = 0; i < arguments.size(); i++) {
-		auto &declared = bound_function.GetArguments()[i];
-		if (declared.id() == LogicalTypeId::DECIMAL &&
-		    arguments[i]->GetExpressionClass() == ExpressionClass::BOUND_PARAMETER &&
-		    arguments[i]->GetReturnType().IsUnknown()) {
-			arguments[i] = BoundCastExpression::AddCastToType(context, std::move(arguments[i]),
-			                                                  MacroFunction::WithoutTypmod(declared, context));
-		}
-	}
+	ApplyDeclaredTypes(context, bound_function, arguments);
 
 	// Attempt to resolve template types, before we call the "Bind" callback.
 	ResolveTemplateTypes(bound_function, arguments);
@@ -1773,6 +1812,7 @@ FunctionBinder::ResolveFunction(std::shared_ptr<const AggregateFunction> functio
 
 	// Reorder named args and expand the variadic arguments
 	auto argument_names = ResolveArguments(function, bound_function, children, named_arguments);
+	ApplyDeclaredTypes(context, bound_function, children);
 
 	ResolveTemplateTypes(bound_function, children);
 	bound_function.SetLogicalArguments(CaptureLogicalArguments(bound_function, children));
@@ -1841,8 +1881,18 @@ FunctionBinder::BindAggregateFunction(const AggregateFunctionCatalogEntry &func,
 	// now that the overload is fixed, split the arguments into their final positional/named children
 	auto [regular_args, keyword_args] = SplitArguments(std::move(arguments));
 
-	return BindAggregateFunction(std::move(bound_function), std::move(regular_args), std::move(keyword_args),
-	                             std::move(filter), aggr_type);
+	try {
+		return BindAggregateFunction(bound_function, std::move(regular_args), std::move(keyword_args),
+		                             std::move(filter), aggr_type);
+	} catch (const ParameterNotResolvedException &) {
+		if (!TryAssumeResultType(binder)) {
+			throw;
+		}
+	}
+	BoundAggregateFunction unresolved(std::move(bound_function));
+	unresolved.SetReturnType(DeclaredType(context, unresolved.GetReturnType()));
+	return std::make_unique<BoundAggregateExpression>(std::move(unresolved), std::vector<std::unique_ptr<Expression>>(),
+	                                                  nullptr, nullptr, aggr_type);
 }
 
 std::pair<BoundWindowFunction, std::unique_ptr<FunctionData>>
@@ -1855,6 +1905,7 @@ FunctionBinder::ResolveFunction(std::shared_ptr<const WindowFunction> function_p
 
 	// Reorder named args and expand the variadic arguments
 	auto argument_names = ResolveArguments(function, bound_function, children, named_arguments);
+	ApplyDeclaredTypes(context, bound_function, children);
 
 	ResolveTemplateTypes(bound_function, children);
 	auto logical_arguments = CaptureLogicalArguments(bound_function, children);

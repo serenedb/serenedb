@@ -119,10 +119,10 @@ SELECT ai_system_one('x', questions := {a: {type: 'maybe', instructions: 'q'}}, 
 statement error ai_system_one: "questions" must be a STRUCT or a JSON object
 SELECT ai_system_one('x', questions := '[1, 2]', secret_name := 'system_one_dead_${__DATABASE__}');
 
-statement error ai_system_one: "instructions" parameter must be a constant value
+statement error The "instructions" argument in function "ai_system_one" must be a constant expression
 SELECT ai_system_one('x', v, secret_name := 'system_one_dead_${__DATABASE__}') FROM (VALUES ('q')) t(v);
 
-statement error ai_classify: "categories" parameter must be a constant value
+statement error The "categories" argument in function "ai_classify" must be a constant expression
 SELECT ai_classify('x', [v], secret_name := 'ai_dead_${__DATABASE__}') FROM (VALUES ('q')) t(v);
 
 statement error ai_classify: "categories" must not be empty
@@ -424,6 +424,27 @@ SELECT ai_agg(body, 'q') IS NULL AS a, ai_summarize_agg(body) IS NULL AS s FROM 
 ----
 a	s
 t	t
+
+statement ok
+PREPARE ai_parameters AS SELECT
+  ai_rerank($1, body) IS NULL AS rr,
+  ai_score(body, $2) IS NULL AS s,
+  ai_classify(body, $3::text[]) IS NULL AS c,
+  ai_system_one(body, $2) IS NULL AS j
+FROM ai_rows
+WHERE id = $4;
+
+query
+EXECUTE ai_parameters('q', 'x', '{a,b}', 1);
+----
+rr	s	c	j
+t	t	t	t
+
+statement error ai_rerank: "query" must not be NULL
+EXECUTE ai_parameters(NULL, 'x', '{a,b}', 1);
+
+statement ok
+DEALLOCATE ai_parameters;
 
 statement error invalid value for parameter "sdb_ai_max_concurrent_requests"
 SET sdb_ai_max_concurrent_requests = 0;

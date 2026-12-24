@@ -267,29 +267,8 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 namespace {
 
-bool EvalFoldableVarchar(const duckdb::BindScalarFunctionInput& input,
-                         duckdb::idx_t index, const char* arg_name,
-                         std::string& out) {
-  if (!input.GetArguments()[index]->IsFoldable()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("ts_offsets(): ", arg_name, " must be a constant expression"));
-  }
-  auto val = input.GetConstant(index);
-  if (val.IsNull()) {
-    return false;
-  }
-  out = duckdb::StringValue::Get(val);
-  return true;
-}
-
 int64_t EvalOptionalLimit(const duckdb::BindScalarFunctionInput& input,
                           duckdb::idx_t index) {
-  if (!input.GetArguments()[index]->IsFoldable()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("ts_offsets(): limit must be a constant integer expression"));
-  }
   auto val = input.GetConstant(index);
   if (val.IsNull()) {
     return 0;
@@ -374,12 +353,10 @@ std::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   auto& arguments = input.GetArguments();
   SDB_ASSERT(arguments.size() == 3 || arguments.size() == 4);
 
-  std::string dict_name;
-  if (!EvalFoldableVarchar(input, 0, "dict", dict_name)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("ts_offsets(): dict must not be NULL"));
+  if (arguments[2]->HasParameter()) {
+    throw duckdb::ParameterNotResolvedException{};
   }
-
+  const auto dict_name = duckdb::StringValue::Get(input.GetNonNullConstant(0));
   auto dict = BindDictionary(input, dict_name);
   if (!dict) {
     THROW_SQL_ERROR(

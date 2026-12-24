@@ -127,6 +127,7 @@ public:
 
 	//! Whether this exception type can occur during execution of a query
 	DUCKDB_API static bool IsExecutionError(ExceptionType type);
+	DUCKDB_API static bool IsSystemError(ExceptionType type);
 	DUCKDB_API static std::string ToJSON(ExceptionType type, std::string_view message);
 
 	DUCKDB_API static std::string ToJSON(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, ExceptionType type,

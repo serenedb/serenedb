@@ -63,12 +63,12 @@ ChatConfig BindChat(const duckdb::BindFunctionInput& input, bool superuser,
   endpoint = {
     .fn = std::string{fn},
     .api = &kChatApi,
-    .secret_name = FoldString(input, options + 1, fn, "secret_name"),
-    .model = FoldString(input, options, fn, "model"),
+    .secret_name = FoldString(input, options + 1),
+    .model = FoldString(input, options),
     .superuser = superuser,
   };
-  const auto temperature = FoldArgument(input, options + 2, fn, "temperature");
-  const auto max_tokens = FoldArgument(input, options + 3, fn, "max_tokens");
+  const auto temperature = FoldArgument(input, options + 2);
+  const auto max_tokens = FoldArgument(input, options + 3);
   LoadEndpoint(input.GetClientContext(), endpoint);
   ChatConfig chat{
     .temperature =

@@ -66,20 +66,9 @@ class PhysicalTransaction;
 class RegisteredStateManager;
 struct TransactionInfo;
 
-//! A statement parameter: identifier ($1 -> "1"), binding index, and inferred type (UNKNOWN if not inferred).
-struct StatementParameter {
-	Identifier identifier;
-	idx_t index;
-	LogicalType type;
-};
-
-//! A bound statement's signature: result schema (names/types) and parameter schema, without a
-//! PreparedStatement. names/types are never empty; parameters are unordered (sort by index for positional use).
 struct StatementSignature {
 	std::vector<Identifier> names;
 	std::vector<LogicalType> types;
-	std::vector<StatementParameter> parameters;
-	StatementProperties properties;
 };
 
 //! Interrupt state for the client context
@@ -300,6 +289,7 @@ public:
 	DUCKDB_API std::unique_ptr<PreparedStatement>
 	PrepareCustomPlan(const std::shared_ptr<PreparedStatementEntry> &entry, std::unique_ptr<SQLStatement> statement,
 	                  optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints = nullptr);
+	DUCKDB_API StatementSignature BindStatement(std::unique_ptr<SQLStatement> statement);
 	//! Deallocate the prepared statement with the given name - does nothing if it does not exist
 	DUCKDB_API void RemovePreparedStatement(const std::string &name);
 	DUCKDB_API std::shared_ptr<PreparedStatementEntry> RegisterPreparedStatement(const Identifier &name,

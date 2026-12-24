@@ -313,18 +313,18 @@ std::unique_ptr<duckdb::FunctionData> EmbeddingBind(
   auto& context = input.GetClientContext();
   const auto fn = input.GetBoundFunction().GetName().GetIdentifierName();
   const auto options = input.GetArguments().size() - 3;
-  auto model = FoldString(input, options, fn, "model");
+  auto model = FoldString(input, options);
   if (!model) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(fn, ": \"model\" must not be NULL"));
   }
-  const auto dimensions = FoldArgument(input, options + 2, fn, "dimensions");
+  const auto dimensions = FoldArgument(input, options + 2);
 
   auto bind = std::make_unique<EmbeddingBindData>();
   bind->endpoint = {
     .fn = fn,
     .api = &kEmbeddingApi,
-    .secret_name = FoldString(input, options + 1, fn, "secret_name"),
+    .secret_name = FoldString(input, options + 1),
     .model = std::move(model),
     .superuser = input.Role().is_superuser,
   };

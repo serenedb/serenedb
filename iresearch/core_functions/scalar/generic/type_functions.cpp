@@ -88,6 +88,9 @@ static std::unique_ptr<Expression> BindMakeTypeFunctionExpression(FunctionBindEx
 	// Evaluate all arguments to constant values
 	for (auto &child : input.children) {
 		std::string name = child->GetAlias().GetIdentifierName();
+		if (child->HasParameter()) {
+			throw ParameterNotResolvedException();
+		}
 		if (!child->IsFoldable()) {
 			throw BinderException("make_type function arguments must be constant expressions");
 		}

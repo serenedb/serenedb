@@ -8,6 +8,7 @@ asyncio.
 from __future__ import annotations
 
 import asyncio
+from decimal import Decimal
 
 import asyncpg
 import pytest
@@ -212,3 +213,36 @@ async def test_fixed_size_array_parameters(conn):
 async def test_fixed_size_array_parameter_of_the_wrong_length(conn):
     with pytest.raises(asyncpg.exceptions.InvalidBinaryRepresentationError):
         await conn.fetchval("SELECT $1::FLOAT[3]", [1.0, 2.0])
+
+
+@pytest.mark.asyncio
+async def test_a_statement_that_reads_a_parameter_keeps_its_columns(conn):
+    await conn.execute(
+        "CREATE TEMP TABLE value_columns (id INT, price NUMERIC(10, 3), at TIMESTAMP)"
+    )
+    await conn.execute(
+        "INSERT INTO value_columns VALUES (1, 1.255, '2024-05-06 07:08:09'), (2, NULL, NULL)"
+    )
+    statement = await conn.prepare(
+        "SELECT id, round(price, $1) AS price, strftime(at, $2) AS year "
+        "FROM value_columns WHERE id = $3"
+    )
+    assert [(a.name, a.type.name) for a in statement.get_attributes()] == [
+        ("id", "int4"),
+        ("price", "numeric"),
+        ("year", "text"),
+    ]
+    assert [t.name for t in statement.get_parameters()] == ["int4", "text", "int4"]
+    assert [tuple(r) for r in await statement.fetch(1, "%Y", 1)] == [
+        (1, Decimal("1.3"), "2024")
+    ]
+    assert [tuple(r) for r in await statement.fetch(2, "%m", 1)] == [
+        (1, Decimal("1.26"), "05")
+    ]
+    assert [
+        tuple(r)
+        for r in await conn.fetch(
+            "SELECT count(*) AS n, quantile_cont(id, $1::FLOAT8) AS middle FROM value_columns",
+            0.5,
+        )
+    ] == [(2, 1.5)]

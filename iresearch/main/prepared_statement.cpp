@@ -82,6 +82,18 @@ bool PreparedStatement::TryGetParameterType(std::string_view identifier, Logical
 	return true;
 }
 
+static identifier_map_t<BoundParameterData> NamedValues(const std::vector<Value> &values) {
+	identifier_map_t<BoundParameterData> result;
+	for (idx_t i = 0; i < values.size(); i++) {
+		result[Identifier(absl::StrCat(i + 1))] = BoundParameterData(values[i]);
+	}
+	return result;
+}
+
+StatementSignature PreparedStatement::Describe(const std::vector<Value> &values) const {
+	return context.lock()->BindStatement(CreateExecuteStatement(NamedValues(values)));
+}
+
 std::unique_ptr<SQLStatement>
 PreparedStatement::CreateExecuteStatement(const identifier_map_t<BoundParameterData> &named_values) const {
 	auto execute = std::make_unique<ExecuteStatement>();
@@ -109,19 +121,12 @@ std::unique_ptr<QueryResult> PreparedStatement::Execute(identifier_map_t<BoundPa
 }
 
 std::unique_ptr<QueryResult> PreparedStatement::Execute(std::vector<Value> &values, const QueryParameters &query_parameters) {
-	identifier_map_t<BoundParameterData> named_values;
-	for (idx_t i = 0; i < values.size(); i++) {
-		named_values[Identifier(absl::StrCat(i + 1))] = BoundParameterData(values[i]);
-	}
+	auto named_values = NamedValues(values);
 	return Execute(named_values, query_parameters);
 }
 
 std::unique_ptr<QueryResult> PreparedStatement::Submit(std::vector<Value> &values, const QueryParameters &query_parameters) {
-	identifier_map_t<BoundParameterData> named_values;
-	for (idx_t i = 0; i < values.size(); i++) {
-		auto &val = values[i];
-		named_values[Identifier(absl::StrCat(i + 1))] = BoundParameterData(val);
-	}
+	auto named_values = NamedValues(values);
 	return Submit(named_values, query_parameters);
 }
 

@@ -206,22 +206,25 @@ void Planner::CreatePlan(SQLStatement &statement) {
 		binder->CheckPrivileges();
 		binding_timer.EndTimer();
 
-		RunPostBindPasses(context, *binder, bound_statement);
-
+		parameters_resolved = !bound_parameters.assumes_result_types;
+		if (parameters_resolved) {
+			RunPostBindPasses(context, *binder, bound_statement);
+			this->plan = std::move(bound_statement.plan);
+		}
 		this->names = bound_statement.names;
 		this->types = bound_statement.types;
-		this->plan = std::move(bound_statement.plan);
 	} catch (const std::exception &ex) {
 		ErrorData error(ex);
 		this->plan = nullptr;
-		if (error.Type() == ExceptionType::PARAMETER_NOT_RESOLVED) {
-			// parameter types could not be resolved
-			this->names = {"unknown"};
-			this->types = {LogicalTypeId::UNKNOWN};
-			parameters_resolved = false;
-		} else {
+		const bool lacks_values = error.Type() == ExceptionType::PARAMETER_NOT_RESOLVED ||
+		                          (bound_parameters.assumes_result_types && !Exception::IsSystemError(error.Type()));
+		if (!lacks_values) {
 			throw;
 		}
+		// parameter types could not be resolved
+		this->names = {"unknown"};
+		this->types = {LogicalTypeId::UNKNOWN};
+		parameters_resolved = false;
 	}
 	CheckParameterGaps(statement);
 	if (this->plan) {

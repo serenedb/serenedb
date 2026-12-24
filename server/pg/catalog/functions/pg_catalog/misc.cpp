@@ -902,8 +902,11 @@ void WidthBucketFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 std::unique_ptr<duckdb::FunctionData> WidthBucketThresholdsBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto& operand = input.GetArguments()[0]->GetReturnType();
-  const auto& element =
-    duckdb::ListType::GetChildType(input.GetArguments()[1]->GetReturnType());
+  const auto& thresholds = input.GetArguments()[1]->GetReturnType();
+  if (thresholds.IsUnknown()) {
+    throw duckdb::ParameterNotResolvedException{};
+  }
+  const auto& element = duckdb::ListType::GetChildType(thresholds);
   if (element.id() == duckdb::LogicalTypeId::LIST) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
                     ERR_MSG("thresholds must be one-dimensional array"));
@@ -914,9 +917,8 @@ std::unique_ptr<duckdb::FunctionData> WidthBucketThresholdsBind(
     const auto session = MakeSession(&input.GetClientContext());
     const auto operand_name =
       FormatTypeOut(session, CatalogTypeOid(operand), std::nullopt);
-    const auto thresholds_name = FormatTypeOut(
-      session, CatalogTypeOid(input.GetArguments()[1]->GetReturnType()),
-      std::nullopt);
+    const auto thresholds_name =
+      FormatTypeOut(session, CatalogTypeOid(thresholds), std::nullopt);
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("function width_bucket(", pg::AsView(operand_name), ", ",

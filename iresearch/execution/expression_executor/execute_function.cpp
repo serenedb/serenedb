@@ -66,17 +66,6 @@ bool ExecuteFunctionState::MayExecuteDictionaryExpression(const DataChunk &args)
 	       args.data[input_col_idx.GetIndex()].GetVectorType() == VectorType::DICTIONARY_VECTOR;
 }
 
-static bool IsSystemError(const std::exception &ex) {
-	switch (ErrorData(ex).Type()) {
-	case ExceptionType::INTERRUPT:
-	case ExceptionType::FATAL:
-	case ExceptionType::OUT_OF_MEMORY:
-		return true;
-	default:
-		return false;
-	}
-}
-
 bool ExecuteFunctionState::TryExecuteDictionaryExpression(const BoundFunctionExpression &expr, DataChunk &args,
                                                           ExpressionState &state, Vector &result) {
 	static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 200000;
@@ -142,7 +131,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(const BoundFunctionExp
 			}
 		} catch (std::exception &ex) {
 			args.SetChildCardinality(args.size());
-			if (IsSystemError(ex)) {
+			if (Exception::IsSystemError(ErrorData(ex).Type())) {
 				throw;
 			}
 			failed_input_dictionary_id = input_dictionary_id;

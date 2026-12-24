@@ -26,6 +26,7 @@
 #include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/main/query_result.hpp>
@@ -222,19 +223,17 @@ class Statement {
   // The result descriptor the client was last told (PG's
   // plansource->resultDesc). The extended protocol sends RowDescription only
   // in reply to a Describe, so this is what it will decode rows against.
-  void MarkDescribed(duckdb::PreparedStatement& plan) {
-    _described = true;
-    _described_types = plan.GetTypes();
-    _described_names = plan.GetNames();
+  void MarkDescribed(duckdb::StatementSignature shape) {
+    _described = std::move(shape);
   }
 
   // Would this plan's rows still fit the descriptor the client holds? PG's
   // fixed_result check, which a protocol-level prepared statement fails with
   // "cached plan must not change result type".
   bool DescribedShapeMatches(duckdb::PreparedStatement& plan) const {
-    return !_described ||
-           (absl::c_equal(plan.GetTypes(), _described_types, SameColumnType) &&
-            plan.GetNames() == _described_names);
+    return !_described || !plan.GetStatementProperties().bound_all_parameters ||
+           (absl::c_equal(plan.GetTypes(), _described->types, SameColumnType) &&
+            plan.GetNames() == _described->names);
   }
   // One user command the parser expanded into other statements (ALTER TABLE
   // ADD COLUMN ... DEFAULT <volatile> -> [ADD; SET DEFAULT; UPDATE]). The body
@@ -271,7 +270,7 @@ class Statement {
   }
 
   Kind _kind = Kind::Unbound;
-  bool _described = false;
+  std::optional<duckdb::StatementSignature> _described;
   PlanPtr _prepared;
   PlanPtr _resolved;
   duckdb::case_insensitive_map_t<duckdb::LogicalType> _resolved_hints;
@@ -280,8 +279,6 @@ class Statement {
   duckdb::case_insensitive_map_t<duckdb::LogicalType> _type_hints;
   std::vector<uint64_t> _param_oids;
   std::shared_ptr<duckdb::PreparedStatementEntry> _entry;
-  std::vector<duckdb::LogicalType> _described_types;
-  std::vector<duckdb::Identifier> _described_names;
   std::vector<std::unique_ptr<duckdb::SQLStatement>> _statements;
   std::string _error_text;
   sdb::pg::CommandTag _tag;

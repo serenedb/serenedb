@@ -332,8 +332,7 @@ std::unique_ptr<duckdb::FunctionData> TextBind(
 
   std::optional<duckdb::Value> second;
   if (spec.second_type != Second::None) {
-    second =
-      FoldArgument(input, spec.input_second ? 0 : 1, spec.name, spec.second);
+    second = FoldArgument(input, spec.input_second ? 0 : 1);
     if (!second) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -342,7 +341,7 @@ std::unique_ptr<duckdb::FunctionData> TextBind(
   }
   std::optional<std::string> option;
   if (!spec.option.empty()) {
-    option = FoldString(input, index++, spec.name, spec.option);
+    option = FoldString(input, index++);
   }
 
   auto bind = std::make_unique<TextBindData>();

@@ -2173,7 +2173,7 @@ void PgWireSession::DescribeStatement(Statement& stmt) {
     }
     irs::pg::CheckColumnCount(prepared.ColumnCount());
   }
-  stmt.MarkDescribed(prepared);
+  stmt.MarkDescribed({prepared.GetNames(), prepared.GetTypes()});
   const auto param_count = prepared.GetNamedParameterMap().size();
   const auto& client_oids = stmt.ParamOids();
   std::vector<uint64_t> oids;
@@ -2214,11 +2214,15 @@ void PgWireSession::DescribePortal(Portal& portal) {
   if (_txn_state->StatusByte() == 'E') {
     ThrowAbortedTransaction();
   }
+  auto shape =
+    prepared.GetStatementProperties().bound_all_parameters
+      ? duckdb::StatementSignature{prepared.GetNames(), prepared.GetTypes()}
+      : prepared.Describe(portal.bind_info.param_values);
+  WriteRowDescription(this->_send, *_connection_ctx, shape.types, shape.names,
+                      portal.bind_info.output_formats);
   // The client now knows this portal's shape, so rows from this plan are no
   // longer ones it would decode against a descriptor it never saw.
-  portal.stmt->MarkDescribed(prepared);
-  WriteRowDescription(this->_send, *_connection_ctx, prepared.GetTypes(),
-                      prepared.GetNames(), portal.bind_info.output_formats);
+  portal.stmt->MarkDescribed(std::move(shape));
 }
 
 PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,

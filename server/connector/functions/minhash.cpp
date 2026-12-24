@@ -61,17 +61,8 @@ struct MinHashLocalState final : public duckdb::FunctionLocalState {
 
 std::unique_ptr<duckdb::FunctionData> MinHashBind(
   duckdb::BindScalarFunctionInput& input) {
-  auto& args = input.GetArguments();
-  if (!args[1]->IsFoldable()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("minhash: num_hashes must be a constant"));
-  }
-  const auto value = input.GetConstant(1);
-  if (value.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("minhash: num_hashes must not be NULL"));
-  }
-  const auto num_hashes = duckdb::IntegerValue::Get(value);
+  const auto num_hashes =
+    duckdb::IntegerValue::Get(input.GetNonNullConstant(1));
   if (num_hashes < 1) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

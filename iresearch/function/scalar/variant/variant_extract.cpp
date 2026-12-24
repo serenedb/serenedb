@@ -65,6 +65,9 @@ static std::unique_ptr<FunctionData> VariantExtractBind(BindScalarFunctionInput 
 		throw BinderException("'variant_extract' expects two arguments, VARIANT column and VARCHAR path");
 	}
 	const auto &path = *arguments[1];
+	if (path.GetReturnType().IsUnknown()) {
+		throw ParameterNotResolvedException();
+	}
 	if (path.GetReturnType().id() != LogicalTypeId::VARCHAR && !path.GetReturnType().IsIntegral()) {
 		throw BinderException(
 		    "'variant_extract' expects the second argument to be of type VARCHAR or any integer type, not %s",

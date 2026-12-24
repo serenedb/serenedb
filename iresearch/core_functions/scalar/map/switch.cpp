@@ -41,6 +41,9 @@ std::unique_ptr<FunctionData> SwitchBindReturnType(BindScalarFunctionInput &inpu
 	constexpr idx_t map_index = MAP_INDEX;
 	D_ASSERT(map_index < arguments.size());
 	auto &cases = arguments[map_index];
+	if (cases->HasParameter()) {
+		throw ParameterNotResolvedException();
+	}
 	if (cases->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
 		throw BinderException("SWITCH expected a constant map for the cases");
 	}

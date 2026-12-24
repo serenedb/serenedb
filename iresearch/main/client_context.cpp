@@ -552,6 +552,21 @@ ClientContext::PrepareOf(const std::shared_ptr<PreparedStatementEntry> &entry, s
 	}
 }
 
+StatementSignature ClientContext::BindStatement(std::unique_ptr<SQLStatement> statement) {
+	auto lock = LockContext();
+	StatementSignature signature;
+	RunFunctionInTransactionInternal(
+	    *lock,
+	    [&] {
+		    Planner planner(*this);
+		    planner.CreatePlan(std::move(statement));
+		    signature.names = std::move(planner.names);
+		    signature.types = std::move(planner.types);
+	    },
+	    false);
+	return signature;
+}
+
 void ClientContext::RemovePreparedStatement(const std::string &name) {
 	auto lock = LockContext();
 	client_data->prepared_statements.erase(name);

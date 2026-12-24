@@ -607,14 +607,7 @@ void ThrowBadReply(std::string_view fn, std::string_view problem,
 }
 
 std::optional<duckdb::Value> FoldArgument(
-  const duckdb::BindFunctionInput& input, duckdb::idx_t index,
-  std::string_view fn, std::string_view arg) {
-  const auto& expr = *input.GetArguments()[index];
-  if (expr.HasParameter() || !expr.IsFoldable()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(fn, ": \"", arg, "\" parameter must be a constant value"));
-  }
+  const duckdb::BindFunctionInput& input, duckdb::idx_t index) {
   auto value = input.GetConstant(index);
   if (value.IsNull()) {
     return std::nullopt;
@@ -623,9 +616,8 @@ std::optional<duckdb::Value> FoldArgument(
 }
 
 std::optional<std::string> FoldString(const duckdb::BindFunctionInput& input,
-                                      duckdb::idx_t index, std::string_view fn,
-                                      std::string_view arg) {
-  auto value = FoldArgument(input, index, fn, arg);
+                                      duckdb::idx_t index) {
+  auto value = FoldArgument(input, index);
   if (!value) {
     return std::nullopt;
   }

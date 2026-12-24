@@ -563,6 +563,7 @@ static std::unique_ptr<FunctionData> RegexExtractBind(BindScalarFunctionInput &i
 	if (arguments.size() >= 3) {
 		Value group_or_options = input.GetConstant(2);
 		if (group_or_options.type().id() == LogicalTypeId::LIST) {
+			constant_pattern = TryParseConstantPattern(input.GetConstant(1), constant_string);
 			if (!constant_pattern) {
 				throw BinderException("%s with LIST of group names requires a constant pattern",
 				                      bound_function.GetName());

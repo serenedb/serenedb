@@ -100,7 +100,7 @@ Creates a geometry from Well-Known Text (WKT).
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromtext" />
 
-Pass `ignore_invalid := true` to get `NULL` for text that does not parse instead of an error. The argument only takes effect when it is named: a positional `true` is ignored.
+Pass `ignore_invalid := true` to get `NULL` for text that does not parse instead of an error. The argument must have the same value for every row.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromtext_ignore_invalid" />
 

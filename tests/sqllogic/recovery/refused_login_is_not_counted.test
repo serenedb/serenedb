@@ -1,0 +1,28 @@
+statement ok
+CREATE ROLE rnc_user LOGIN PASSWORD 'rnc_pw' CONNECTION LIMIT 0;
+
+
+statement ok
+SET sdb_faults = 'pause_session_end';
+
+
+connection c_refused user=rnc_user password=rnc_pw
+statement error
+SELECT 1;
+----
+db error: FATAL: too many connections for role "rnc_user"
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_session_end:parked';
+
+
+query
+SELECT count(*) AS counted FROM pg_stat_activity WHERE usename = 'rnc_user';
+----
+counted
+0
+
+
+statement ok
+SET sdb_faults = 'pause_session_end:release';

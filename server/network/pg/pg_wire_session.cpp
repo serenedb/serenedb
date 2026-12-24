@@ -2852,7 +2852,9 @@ yaclib::Task<> PgWireSession::Serve() {
   if (_connection_ctx) {
     _connection_ctx->ConsumeNotices([](const irs::pg::SqlErrorData&) {});
   }
+  _progress = {};
   co_await this->DrainSendOnTask();
+  SDB_PARK_ONCE_ON_FAILURE("pause_session_end");
   co_return {};
 }
 

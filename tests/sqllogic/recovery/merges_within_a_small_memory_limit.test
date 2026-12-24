@@ -1,5 +1,5 @@
 statement ok
-SET memory_limit = '32MB';
+SET GLOBAL memory_limit = '32MB';
 
 statement ok
 SET threads = 8;

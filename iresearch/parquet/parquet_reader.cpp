@@ -1206,8 +1206,8 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
 			const GlobalObjectCache::Handle session {context_p};
 			metadata = GlobalObjectCache::Get().Get<ParquetFileMetadataCache>(session, file.path);
 			if (!metadata || !metadata->IsValid(*file_handle)) {
-				metadata =
-				    LoadMetadata(context_p, allocator, *file_handle, parquet_options.encryption_config, footer_size);
+				metadata = LoadMetadata(context_p, BufferAllocator::Get(), *file_handle,
+				                        parquet_options.encryption_config, footer_size);
 				GlobalObjectCache::Get().Put(session, file.path, metadata);
 			}
 		}

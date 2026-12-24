@@ -11,7 +11,7 @@ CREATE TABLE integers AS FROM range(10000000) t(i);
 
 # 10M bigints is ~75MB uncompressed
 statement ok
-SET memory_limit='16MB';
+SET GLOBAL memory_limit='16MB';
 
 connection con1
 statement ok

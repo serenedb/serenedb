@@ -66,6 +66,12 @@ struct BlockCopyNameHash {
 	}
 };
 
+struct EvictionSlot {
+	EvictionQueue *queue = nullptr;
+	uint32_t stripe = 0;
+	uint32_t slot = 0;
+};
+
 class ABSL_CACHELINE_ALIGNED BlockMemory : public std::enable_shared_from_this<BlockMemory> {
 	friend class BufferPool;
 	friend struct EvictionQueue;
@@ -301,6 +307,9 @@ public:
 	void SetMemoryUsage(idx_t usage) {
 		memory_usage = usage;
 	}
+	SharedBudget &GetBudget() const {
+		return budget;
+	}
 	//! Get the memory charge while holding the block lock.
 	BufferPoolReservation &GetMemoryCharge(BlockLock &l) {
 		VerifyMutex(l);
@@ -364,11 +373,10 @@ private:
 	ABSL_CACHELINE_ALIGNED const MemoryTag tag;
 	//! A pointer to the loaded data, if any.
 	std::unique_ptr<FileBuffer> buffer;
-	//! The eviction queue the loaded block is in, its stripe and slot there, and the memory it counts there; guarded
-	//! by that stripe's lock.
-	optional_ptr<EvictionQueue> queue;
-	idx_t queue_stripe = 0;
-	idx_t queue_slot = 0;
+	//! The loaded block's places in the eviction queues of the pool and of the session that pays for it, and the
+	//! memory it counts in the pool's queue; each guarded by the lock of its stripe.
+	EvictionSlot pool_slot;
+	EvictionSlot session_slot;
 	idx_t queue_bytes = 0;
 	//! The block handle of this memory.
 	std::weak_ptr<BlockHandle> owner;
@@ -380,6 +388,7 @@ private:
 	//! The memory usage of the block when loaded.
 	//! Determines the memory to reserve when pinning/loading an unloaded block.
 	std::atomic<idx_t> memory_usage;
+	SharedBudget &budget;
 	//! The current memory reservation/usage.
 	BufferPoolReservation memory_charge;
 	//! Swizzled memory pointers.

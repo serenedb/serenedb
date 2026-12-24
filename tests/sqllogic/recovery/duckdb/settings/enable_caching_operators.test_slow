@@ -31,7 +31,7 @@ statement ok
 create table build as select range id from range(8)
 
 statement ok
-set memory_limit='300mb'
+set global memory_limit='300mb'
 
 statement ok
 set read_ahead_depth=0

@@ -63,7 +63,7 @@ DebugVerificationMode DBConfigOptions::global_verification_mode = DebugVerificat
 #define DUCKDB_LOCAL(_PARAM)                                                                                           \
 	{                                                                                                                  \
 		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, _PARAM::SetLocal, nullptr, _PARAM::ResetLocal,  \
-		    _PARAM::GetSetting, nullptr, SettingScopeTarget::INVALID, nullptr, nullptr, optional_idx(),                \
+		    _PARAM::GetSetting, _PARAM::GetLocal, SettingScopeTarget::INVALID, nullptr, nullptr, optional_idx(),       \
 		    _PARAM::IsDebug, _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                  \
 	}
 #define DUCKDB_GLOBAL_LOCAL(_PARAM)                                                                                    \

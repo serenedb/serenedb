@@ -72,11 +72,11 @@ select round(sum(nr_bytes) / 1048576) from sdb_external_file_cache();
 
 # set the memory so low that blocks should be unloaded
 statement ok
-set memory_limit='512KiB';
+set global memory_limit='512KiB';
 
 # set it back to something reasonable so we can actually do the following queries
 statement ok
-set memory_limit='500mb';
+set global memory_limit='500mb';
 
 query
 select count(*) from sdb_external_file_cache() where loaded = false;

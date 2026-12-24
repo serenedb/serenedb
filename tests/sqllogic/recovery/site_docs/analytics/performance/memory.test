@@ -16,7 +16,7 @@ SET GLOBAL allocator_background_threads = true;
 
 # DOCS_TEST_RAW
 #| SET threads = 4;
-#| SET memory_limit = '4GB';
+#| SET GLOBAL memory_limit = '4GB';
 #| SET preserve_insertion_order = false;
 
 # DOCS_TEST_BODY
@@ -26,7 +26,7 @@ SELECT 1;
 
 
 statement ok
-SET memory_limit = '4GB';
+SET GLOBAL memory_limit = '4GB';
 
 
 statement ok
@@ -40,7 +40,7 @@ statement ok
 RESET threads;
 
 statement ok
-SET memory_limit = '60%';
+SET GLOBAL memory_limit = '60%';
 
 statement ok
-RESET memory_limit;
+RESET GLOBAL memory_limit;

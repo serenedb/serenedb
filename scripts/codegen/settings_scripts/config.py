@@ -65,6 +65,7 @@ class Setting:
         context: str = "superuser",
         superuser_read: bool = False,
         no_show_all: bool = False,
+        get_local: bool = False,
     ):
         self.name = self._get_valid_name(name)
         self.description = description
@@ -104,6 +105,7 @@ class Setting:
         self.context = context.upper()
         self.superuser_read = superuser_read
         self.no_show_all = no_show_all
+        self.get_local = get_local or self.scope == "GLOBAL_LOCAL"
         if self.default_scope is not None and self.scope is not None:
             raise ValueError("Only default_scope or scope can be specified")
 

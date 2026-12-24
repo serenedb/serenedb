@@ -146,7 +146,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value, const Gl
 		return;
 	}
 	{
-		std::optional<BufferPool::EvictionProgress::Scope> scope;
+		std::optional<EvictionProgress::Scope> scope;
 		const auto charge = [&] {
 			scope.emplace(pool.GetCacheProgress());
 			const auto failure = value->TryReserve();
@@ -190,7 +190,7 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &fre
 	D_ASSERT(!target_bytes || *target_bytes > freed);
 	const auto bytes = target_bytes ? *target_bytes - freed : GlobalObjectCache::Get().Excess();
 	if (const auto evicted = lru.EvictOldest(bytes, removed, keep, static_cast<bool>(target_bytes))) {
-		BufferPool::EvictionProgress::Scope scope(BufferPool::Get().GetCacheProgress());
+		EvictionProgress::Scope scope(BufferPool::Get().GetCacheProgress());
 		scope.reclaimed = true;
 		Resize(Occupancy() - evicted);
 		freed += evicted;
@@ -205,7 +205,7 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &fre
 }
 
 void ObjectCache::Delete(KeyView key) {
-	std::optional<BufferPool::EvictionProgress::Scope> scope;
+	std::optional<EvictionProgress::Scope> scope;
 	Lru::Entries removed;
 	const absl::MutexLock lock(mutex);
 	if (const auto bytes = lru.Delete(key, removed)) {
@@ -217,7 +217,7 @@ void ObjectCache::Delete(KeyView key) {
 void ObjectCache::Clear() {
 	closed = true;
 	std::call_once(init, [] {});
-	std::optional<BufferPool::EvictionProgress::Scope> scope;
+	std::optional<EvictionProgress::Scope> scope;
 	Lru::Entries removed;
 	{
 		const absl::MutexLock lock(mutex);

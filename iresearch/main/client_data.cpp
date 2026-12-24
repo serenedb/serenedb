@@ -108,10 +108,13 @@ public:
 	}
 
 	idx_t GetUsedMemory() const override {
-		return buffer_manager.GetUsedMemory();
+		const auto *session = context.memory_limit.Memory();
+		return session ? session->budget.Used() : buffer_manager.GetUsedMemory();
 	}
 	idx_t GetMaxMemory() const override {
-		return buffer_manager.GetMaxMemory();
+		const auto *session = context.memory_limit.Memory();
+		const auto server = buffer_manager.GetMaxMemory();
+		return session ? std::min(server, session->budget.Limit()) : server;
 	}
 	idx_t GetUsedSwap() const override {
 		return buffer_manager.GetUsedSwap();
@@ -126,12 +129,12 @@ public:
 		return buffer_manager.GetBlockSize();
 	}
 	idx_t GetOperatorMemoryLimit() const override {
-		idx_t global_budget = buffer_manager.GetOperatorMemoryLimit();
+		const auto budget = std::min(buffer_manager.GetOperatorMemoryLimit(), GetMaxMemory());
 		const auto &config = ClientConfig::GetConfig(context);
 		if (!config.operator_memory_limit.IsValid()) {
-			return global_budget;
+			return budget;
 		}
-		return std::min(global_budget, config.operator_memory_limit.GetIndex());
+		return std::min(budget, config.operator_memory_limit.GetIndex());
 	}
 
 	std::shared_ptr<BlockHandle> RegisterTransientMemory(const idx_t size, BlockManager &block_manager) override {
@@ -140,18 +143,17 @@ public:
 		return result;
 	}
 	std::shared_ptr<BlockHandle> RegisterSmallMemory(const idx_t size) override {
-		auto result = buffer_manager.RegisterSmallMemory(size);
-		TrackMemoryAllocation(size);
-		return result;
+		return RegisterSmallMemory(context, MemoryTag::BASE_TABLE, size);
 	}
-	std::shared_ptr<BlockHandle> RegisterSmallMemory(MemoryTag tag, const idx_t size) override {
-		auto result = buffer_manager.RegisterSmallMemory(tag, size);
+	std::shared_ptr<BlockHandle> RegisterSmallMemory(QueryContext context, MemoryTag tag, const idx_t size) override {
+		auto result = buffer_manager.RegisterSmallMemory(context, tag, size);
 		TrackMemoryAllocation(size);
 		return result;
 	}
 
 	Allocator &GetBufferAllocator() override {
-		return buffer_manager.GetBufferAllocator();
+		auto *session = context.memory_limit.Memory();
+		return session ? session->allocator : buffer_manager.GetBufferAllocator();
 	}
 	std::vector<MemoryInformation> GetMemoryUsageInfo() const override {
 		return buffer_manager.GetMemoryUsageInfo();

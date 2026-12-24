@@ -431,7 +431,7 @@ TEST_F(MemoryFileSystemTest, ChargesCacheBeforeAndAfterCompaction) {
 TEST_F(MemoryFileSystemTest, MapsCompactedFilesAfterAllWritersClose) {
   auto db = tests::NewInstance();
   duckdb::Connection con{db};
-  ASSERT_NO_THROW(con.Query("SET memory_limit='48MB'")->ThrowIfError());
+  ASSERT_NO_THROW(con.Query("SET GLOBAL memory_limit='48MB'")->ThrowIfError());
   ASSERT_NO_THROW(con.Query(TempDirectorySetting("memory_file_compact_spill"))
                     ->ThrowIfError());
   auto& fs = FileSystem::GetFileSystem(*db.instance);
@@ -501,7 +501,7 @@ TEST_F(MemoryFileSystemTest, SpillsPastTheMemoryLimitAndReleasesSwap) {
   duckdb::Connection con{db};
   ASSERT_NO_THROW(
     con.Query(TempDirectorySetting("memory_file_spill"))->ThrowIfError());
-  ASSERT_NO_THROW(con.Query("SET memory_limit='1MB'")->ThrowIfError());
+  ASSERT_NO_THROW(con.Query("SET GLOBAL memory_limit='1MB'")->ThrowIfError());
   auto& fs = FileSystem::GetFileSystem(*db.instance);
   WriteFile(fs, "memory://spill/big.bin", 16 * kBlock + 99);
   auto& cache = ExternalFileCache::Get(*db.instance);

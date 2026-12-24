@@ -4,7 +4,6 @@
 #include "iresearch/common/types/batched_data_collection.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
 
 namespace duckdb {
 
@@ -26,14 +25,13 @@ ChunkRetainedCollection::ChunkRetainedCollection(ClientContext &context, const s
 		}
 		break;
 	case QueryResultMemoryType::BUFFER_MANAGED:
-		// The database's buffer manager, because the result can outlive the ClientContext
 		if (batch_ordered) {
 			batched =
 			    std::make_unique<BatchedDataCollection>(context, types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR,
 			                                     ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES);
 		} else {
 			collection =
-			    std::make_unique<ColumnDataCollection>(BufferManager::GetBufferManager(*context.db), types,
+			    std::make_unique<ColumnDataCollection>(context, types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR,
 			                                    ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES);
 		}
 		break;

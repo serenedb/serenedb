@@ -15,7 +15,7 @@ statement ok
 SET temp_directory = '${__TEST_DIR__}/tmp_cleanup_oom_index_retry';
 
 statement ok
-SET memory_limit = '6MB';
+SET GLOBAL memory_limit = '6MB';
 
 statement ok
 CREATE TABLE t (id INT, s VARCHAR);
@@ -51,7 +51,7 @@ SELECT count(*) FROM d;
 10
 
 statement ok
-SET memory_limit = '3.3MB';
+SET GLOBAL memory_limit = '3.3MB';
 
 statement ok
 COMMIT;
@@ -62,7 +62,7 @@ statement ok
 COMMIT;
 
 statement ok
-SET memory_limit = '10MB';
+SET GLOBAL memory_limit = '10MB';
 
 # any later commit retries the cleanup
 statement ok

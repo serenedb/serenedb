@@ -34,6 +34,7 @@ def add_all_settings_to_global_list():
         'context',
         'superuser_read',
         'no_show_all',
+        'get_local',
     ]
 
     clear_global_settings_list()
@@ -67,6 +68,7 @@ def add_all_settings_to_global_list():
             context=entry.get('context', 'superuser'),
             superuser_read=entry.get('superuser_read', False),
             no_show_all=entry.get('no_show_all', False),
+            get_local=entry.get('get_local', False),
         )
         SettingsList.append(setting)
 

@@ -11,6 +11,7 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/storage/block_copy_store.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/storage/buffer/session_memory.hpp"
 #include "iresearch/storage/in_memory_block_manager.hpp"
 #include "iresearch/storage/temporary_file_manager.hpp"
 #include "iresearch/storage/block_allocator.hpp"
@@ -137,17 +138,22 @@ idx_t StandardBufferManager::GetOperatorMemoryLimit() const {
 	return GetBufferPool().GetOperatorMemoryLimit();
 }
 
-BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext context, MemoryTag tag, idx_t memory_delta,
+BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext context, SharedBudget &budget,
+                                                                MemoryTag tag, idx_t memory_delta,
                                                                 std::unique_ptr<FileBuffer> *buffer,
                                                                 const char *error_message) {
-	auto reservation = buffer_pool.EvictBlocks(db, context, tag, memory_delta, buffer);
+	auto reservation = buffer_pool.EvictBlocks(db, context, budget, tag, memory_delta, buffer);
 	if (!reservation) {
 		throw OutOfMemoryException(error_message, StringUtil::BytesToHumanReadableString(memory_delta),
-		                           absl::StrCat(" (", StringUtil::BytesToHumanReadableString(GetUsedMemory()), "/",
-		                                        StringUtil::BytesToHumanReadableString(GetMaxMemory()), " used)",
-		                                        InMemoryWarning()));
+		                           absl::StrCat(" (", reservation.error().full->Usage(), ")", InMemoryWarning()));
 	}
-	return reservation;
+	return std::move(*reservation);
+}
+
+static SharedBudget &BudgetFor(QueryContext context, FileBufferType type) {
+	auto client = context.GetClientContext();
+	auto *session = client && type != FileBufferType::EXTERNAL_FILE ? client->memory_limit.Memory() : nullptr;
+	return session ? session->budget : BufferPool::Get().Root();
 }
 
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterTransientMemory(const idx_t size, BlockManager &block_manager) {
@@ -157,16 +163,18 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterTransientMemory(cons
 	// Otherwise, any non-default block size would register as small memory, causing problems when
 	// trying to convert that memory to consistent blocks later on.
 	if (size < block_manager.GetBlockSize()) {
-		return RegisterSmallMemory(MemoryTag::IN_MEMORY_TABLE, size);
+		return RegisterSmallMemory(QueryContext(), MemoryTag::IN_MEMORY_TABLE, size);
 	}
 
 	auto buffer_handle = Allocate(MemoryTag::IN_MEMORY_TABLE, &block_manager, false);
 	return buffer_handle.GetBlockHandle();
 }
 
-std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(MemoryTag tag, const idx_t size) {
+std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(QueryContext context, MemoryTag tag,
+                                                                        const idx_t size) {
 	D_ASSERT(size < GetBlockSize());
-	auto reservation = EvictBlocksOrThrow(QueryContext(), tag, size, nullptr, "could not allocate block of size %s%s");
+	auto reservation = EvictBlocksOrThrow(context, BudgetFor(context, FileBufferType::TINY_BUFFER), tag, size, nullptr,
+	                                      "could not allocate block of size %s%s");
 
 	auto buffer = ConstructManagedBuffer(size, DEFAULT_BLOCK_HEADER_STORAGE_SIZE, nullptr, FileBufferType::TINY_BUFFER);
 
@@ -184,14 +192,15 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(MemoryTa
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(MemoryTag tag, idx_t block_size, idx_t block_header_size,
                                                               bool can_destroy, QueryContext context) {
 	auto alloc_size = GetAllocSize(block_size + block_header_size);
+	const auto type = FileBufferTypeOf(tag);
 
 	// Evict blocks until there is enough memory to store the buffer.
 	std::unique_ptr<FileBuffer> reusable_buffer;
-	auto res = EvictBlocksOrThrow(context, tag, alloc_size, &reusable_buffer, "could not allocate block of size %s%s");
+	auto res = EvictBlocksOrThrow(context, BudgetFor(context, type), tag, alloc_size, &reusable_buffer,
+	                              "could not allocate block of size %s%s");
 
 	// Create a new buffer and a block to hold the buffer.
-	auto buffer =
-	    ConstructManagedBuffer(block_size, block_header_size, std::move(reusable_buffer), FileBufferTypeOf(tag));
+	auto buffer = ConstructManagedBuffer(block_size, block_header_size, std::move(reusable_buffer), type);
 	const auto destroy_buffer_upon = can_destroy ? DestroyBufferUpon::EVICTION : DestroyBufferUpon::BLOCK;
 	auto result = std::make_shared<BlockHandle>(*temp_block_manager, ++temporary_id, tag, std::move(buffer),
 	                                           destroy_buffer_upon, alloc_size, std::move(res));
@@ -307,7 +316,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 	// prefetching is best effort, on memory pressure the run is left for the scan to pin its blocks on demand
 	std::unique_ptr<FileBuffer> staging_reuse;
 	auto staging_result =
-	    buffer_pool.EvictBlocks(db, context, MemoryTag::BASE_TABLE, GetAllocSize(total_block_size),
+	    buffer_pool.EvictBlocks(db, context, buffer_pool.Root(), MemoryTag::BASE_TABLE, GetAllocSize(total_block_size),
 	                            &staging_reuse);
 	if (!staging_result) {
 		return;
@@ -330,7 +339,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 		idx_t required_memory = block_memory.GetMemoryUsage();
 		std::unique_ptr<FileBuffer> reusable_buffer;
 		auto block_result =
-		    buffer_pool.EvictBlocks(db, context, block_memory.GetMemoryTag(), required_memory,
+		    buffer_pool.EvictBlocks(db, context, block_memory.GetBudget(), block_memory.GetMemoryTag(), required_memory,
 		                            &reusable_buffer);
 		if (!block_result) {
 			// the remaining blocks do not fit next to what the pool holds, the scan pins them on demand
@@ -344,7 +353,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun &run) {
 				continue;
 			}
 			auto block_ptr = intermediate_buffer->InternalBuffer() + block_idx * block_alloc_size;
-			buf = handle->LoadFromBuffer(lock, block_ptr, std::move(reusable_buffer), std::move(block_result));
+			buf = handle->LoadFromBuffer(lock, block_ptr, std::move(reusable_buffer), std::move(*block_result));
 		}
 	}
 }
@@ -465,8 +474,9 @@ BufferHandle StandardBufferManager::LoadClaimed(const QueryContext &context, std
 
 	// evict blocks until we have space for the current block
 	std::unique_ptr<FileBuffer> reusable_buffer;
-	auto reservation = EvictBlocksOrThrow(context, block_memory.GetMemoryTag(), block_memory.GetMemoryUsage(),
-	                                      &reusable_buffer, "failed to pin block of size %s%s");
+	auto reservation =
+	    EvictBlocksOrThrow(context, block_memory.GetBudget(), block_memory.GetMemoryTag(),
+	                       block_memory.GetMemoryUsage(), &reusable_buffer, "failed to pin block of size %s%s");
 
 	// lock the handle again and repeat the check (in case anybody loaded in the meantime)
 	auto lock = block_memory.GetLock();
@@ -548,8 +558,9 @@ void StandardBufferManager::Unpin(BlockMemory &memory) {
 
 BlockLoad StandardBufferManager::PrepareLoad(BlockMemory &memory, idx_t block_size) {
 	std::unique_ptr<FileBuffer> reusable_buffer;
-	auto reservation = EvictBlocksOrThrow(QueryContext(), memory.GetMemoryTag(), memory.GetMemoryUsage(),
-	                                      &reusable_buffer, "failed to pin block of size %s%s");
+	auto reservation =
+	    EvictBlocksOrThrow(QueryContext(), memory.GetBudget(), memory.GetMemoryTag(), memory.GetMemoryUsage(),
+	                       &reusable_buffer, "failed to pin block of size %s%s");
 	auto buffer = ConstructManagedBuffer(block_size, 0, std::move(reusable_buffer), memory.GetBufferType());
 	D_ASSERT(buffer->AllocSize() == memory.GetMemoryUsage());
 	return {std::move(buffer), std::move(reservation)};

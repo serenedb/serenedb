@@ -39,10 +39,10 @@ std::shared_ptr<BlockHandle> BufferManager::RegisterTransientMemory(const idx_t 
 }
 
 std::shared_ptr<BlockHandle> BufferManager::RegisterSmallMemory(const idx_t size) {
-	return RegisterSmallMemory(MemoryTag::BASE_TABLE, size);
+	return RegisterSmallMemory(QueryContext(), MemoryTag::BASE_TABLE, size);
 }
 
-std::shared_ptr<BlockHandle> BufferManager::RegisterSmallMemory(MemoryTag tag, const idx_t size) {
+std::shared_ptr<BlockHandle> BufferManager::RegisterSmallMemory(QueryContext context, MemoryTag tag, const idx_t size) {
 	throw NotImplementedException("This type of BufferManager can not create 'small-memory' blocks");
 }
 

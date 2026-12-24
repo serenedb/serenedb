@@ -7,6 +7,7 @@
 #include "iresearch/storage/block_manager.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/storage/buffer/session_memory.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -67,7 +68,8 @@ BlockMemory::BlockMemory(BufferManager &buffer_manager, block_id_t block_id_p, M
                          DestroyBufferUpon destroy_buffer_upon_p)
     : buffer_manager(buffer_manager), block_id(block_id_p), state(BlockState::BLOCK_UNLOADED), readers(0),
       buffer_type(buffer_type_p), destroy_buffer_upon(destroy_buffer_upon_p), tag(tag_p), buffer(nullptr),
-      memory_usage(block_alloc_size_p), unswizzled(nullptr), eviction_queue_idx(DConstants::INVALID_INDEX) {
+      memory_usage(block_alloc_size_p), budget(BufferPool::Get().Root()), unswizzled(nullptr),
+      eviction_queue_idx(DConstants::INVALID_INDEX) {
 }
 
 namespace {
@@ -148,14 +150,21 @@ BlockMemory::BlockMemory(BufferManager &buffer_manager, block_id_t block_id_p, M
                          BufferPoolReservation &&reservation)
     : buffer_manager(buffer_manager), block_id(block_id_p), state(BlockState::BLOCK_LOADED), readers(LOADED),
       buffer_type(buffer_p->GetBufferType()), destroy_buffer_upon(destroy_buffer_upon_p), tag(tag_p),
-      buffer(std::move(buffer_p)), memory_usage(size_p), memory_charge(std::move(reservation)), unswizzled(nullptr),
-      eviction_queue_idx(DConstants::INVALID_INDEX) {
+      buffer(std::move(buffer_p)), memory_usage(size_p), budget(*reservation.Budget()),
+      memory_charge(std::move(reservation)), unswizzled(nullptr), eviction_queue_idx(DConstants::INVALID_INDEX) {
 	loaded_buffer = buffer.get();
 	loaded_data = buffer->GetDataMutable();
+	if (auto *session = budget.Session()) {
+		session->blocks.fetch_add(1, std::memory_order_relaxed);
+	}
 }
 
 BlockMemory::~BlockMemory() {
-	D_ASSERT(!queue);
+	if (auto *session = budget.Session()) {
+		session->blocks.fetch_sub(1);
+	}
+	D_ASSERT(!pool_slot.queue);
+	D_ASSERT(!session_slot.queue);
 	D_ASSERT(!buffer);
 	D_ASSERT(!has_temporary_file);
 	D_ASSERT(memory_charge.Size() == 0);
@@ -214,7 +223,7 @@ void BlockMemory::SetEvictionQueueIndex(const idx_t index) {
 	D_ASSERT(GetBufferType() == FileBufferType::MANAGED_BUFFER);
 	auto l = GetLock();
 	auto &pool = BufferPool::Get();
-	const bool queued = queue != nullptr;
+	const bool queued = pool_slot.queue != nullptr;
 	pool.RemoveBlock(*this);
 	eviction_queue_idx = index;
 	if (queued) {

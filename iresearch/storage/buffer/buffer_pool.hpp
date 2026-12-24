@@ -19,6 +19,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
+#include "iresearch/storage/buffer/eviction_progress.hpp"
 #include "iresearch/storage/buffer/memory_budget.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
 #include "iresearch/storage/object_cache.hpp"
@@ -29,6 +30,7 @@
 
 #include <array>
 #include <exception>
+#include <expected>
 #include <vector>
 
 namespace duckdb {
@@ -73,38 +75,18 @@ public:
 	[[nodiscard]] SharedBudget::Failure TryCharge(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept;
 	void Charge(SharedBudget &account, MemoryTag tag, idx_t bytes);
 	using TryChargeFunction = absl::FunctionRef<SharedBudget::Failure()>;
-	[[nodiscard]] SharedBudget::Failure Reclaim(TryChargeFunction charge, const GlobalObjectCache::Handle &requester = {});
-	void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes, TryChargeFunction charge);
+	[[nodiscard]] SharedBudget::Failure Reclaim(TryChargeFunction charge, const GlobalObjectCache::Handle &requester = {},
+	                                            idx_t bytes = 0);
+	void ReclaimOrThrow(idx_t bytes, TryChargeFunction charge);
 	void Free(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept;
 	idx_t GetTagMemory(MemoryTag tag) const noexcept;
 	Allocator &GetBufferAllocator() {
 		return buffer_allocator;
 	}
 
-	class ABSL_CACHELINE_ALIGNED EvictionProgress {
-	public:
-		class Scope {
-		public:
-			explicit Scope(EvictionProgress &progress_p) : progress(progress_p) {
-				progress.state.fetch_add(1, std::memory_order_relaxed);
-			}
-			~Scope();
-			Scope(const Scope &) = delete;
-			Scope &operator=(const Scope &) = delete;
+	SessionMemory &OpenSession();
+	void CloseSession(SessionMemory &session);
 
-			bool reclaimed = false;
-
-		private:
-			EvictionProgress &progress;
-		};
-
-		uint64_t Generation() const;
-		bool Await(uint64_t generation) const;
-
-	private:
-		static constexpr uint64_t kGeneration = uint64_t(1) << 32;
-		std::atomic<uint64_t> state {0};
-	};
 	EvictionProgress &GetCacheProgress() {
 		return cache_progress;
 	}
@@ -120,16 +102,18 @@ public:
 	std::vector<EvictionQueueInformation> GetEvictionQueueInfo() const;
 
 private:
-	[[nodiscard]] BufferPoolReservation EvictBlocks(const DatabaseInstance &requester, QueryContext context,
-	                                                MemoryTag tag, idx_t extra_memory,
-	                                                std::unique_ptr<FileBuffer> *buffer = nullptr);
+	[[nodiscard]] std::expected<BufferPoolReservation, SharedBudget::Failure>
+	EvictBlocks(const DatabaseInstance &requester, QueryContext context, SharedBudget &budget, MemoryTag tag,
+	            idx_t extra_memory, std::unique_ptr<FileBuffer> *buffer = nullptr);
 	struct EvictionGenerations {
 		uint64_t blocks;
 		uint64_t cache;
+		uint64_t session;
 	};
-	SharedBudget::Failure EvictUntil(TryChargeFunction charge,
-	                                 absl::FunctionRef<bool(idx_t missing, EvictionGenerations seen)> evict);
-	bool EvictAny(QueryContext context, idx_t bytes, EvictionGenerations seen,
+	SharedBudget::Failure
+	EvictUntil(idx_t bytes, TryChargeFunction charge,
+	           absl::FunctionRef<bool(SharedBudget::Failure failure, EvictionGenerations seen)> evict);
+	bool EvictAny(QueryContext context, SharedBudget::Failure failure, EvictionGenerations seen,
 	              const GlobalObjectCache::Handle &requester, idx_t reuse_size = 0,
 	              std::unique_ptr<FileBuffer> *buffer = nullptr);
 	struct EvictionRequest {
@@ -139,6 +123,7 @@ private:
 		std::exception_ptr spill_error;
 	};
 	idx_t EvictQueues(EvictionRequest &request, idx_t bytes);
+	idx_t EvictSession(EvictionRequest &request, SessionMemory &session, idx_t bytes);
 	idx_t EvictQueue(EvictionRequest &request, EvictionQueue &queue, idx_t bytes, idx_t keep);
 	void ChangeLimit(idx_t limit, const char *exception_postscript) ABSL_EXCLUSIVE_LOCKS_REQUIRED(limit_lock);
 
@@ -164,8 +149,6 @@ private:
 		}
 	}
 	[[noreturn, gnu::noinline]] static void ThrowEvictedDataUnderflow(idx_t size, idx_t evicted);
-	//! Gets the eviction queue for the specified type
-	EvictionQueue &GetEvictionQueueForBlockMemory(const BlockMemory &memory);
 
 	//! The lock for changing the memory limit
 	absl::Mutex limit_lock;
@@ -194,6 +177,9 @@ private:
 	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_reads_per_tag {};
 	EvictionProgress block_progress;
 	EvictionProgress cache_progress;
+	absl::Mutex sessions_lock;
+	std::vector<std::unique_ptr<SessionMemory>> sessions ABSL_GUARDED_BY(sessions_lock);
+	std::vector<SessionMemory *> closed_sessions ABSL_GUARDED_BY(sessions_lock);
 };
 
 } // namespace duckdb

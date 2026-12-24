@@ -109,7 +109,7 @@ public:
 	//! Returns a newly registered block of memory that is smaller than the block size setting.
 	virtual std::shared_ptr<BlockHandle> RegisterSmallMemory(const idx_t size);
 	//! Returns a newly registered block of memory that is smaller than the block size setting and has a memory tag.
-	virtual std::shared_ptr<BlockHandle> RegisterSmallMemory(MemoryTag tag, const idx_t size);
+	virtual std::shared_ptr<BlockHandle> RegisterSmallMemory(QueryContext context, MemoryTag tag, const idx_t size);
 
 	//! Get the buffer allocator.
 	virtual DUCKDB_API Allocator &GetBufferAllocator();

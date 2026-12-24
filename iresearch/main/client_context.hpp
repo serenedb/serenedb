@@ -26,6 +26,7 @@
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/main/table_description.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
+#include "iresearch/storage/buffer/session_memory.hpp"
 #include "iresearch/transaction/transaction_context.hpp"
 #include "iresearch/common/query_context.hpp"
 #include "iresearch/logging/logging.hpp"
@@ -103,6 +104,7 @@ public:
 
 	//! The database that this client is connected to
 	std::shared_ptr<DatabaseInstance> db;
+	SessionMemoryLimit memory_limit;
 	//! Interrupt state for the current query
 	std::atomic<ClientInterruptState> interrupt_state {ClientInterruptState::NOT_INTERRUPTED};
 	//! The deadline for the current query (TimePoint ticks)

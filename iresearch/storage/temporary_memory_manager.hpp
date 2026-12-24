@@ -12,12 +12,22 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/reference_map.hpp"
 #include <absl/base/thread_annotations.h>
+#include <absl/container/inlined_vector.h>
 #include "iresearch/storage/storage_info.hpp"
 
 namespace duckdb {
 
 class ClientContext;
 class TemporaryMemoryManager;
+class TemporaryMemoryState;
+struct SessionMemory;
+
+struct TemporaryMemoryLevel {
+	idx_t memory_limit = DConstants::INVALID_INDEX;
+	reference_set_t<TemporaryMemoryState> active_states;
+	idx_t reservation = 0;
+	idx_t remaining_size = 0;
+};
 
 //! State of the temporary memory to be managed concurrently with other states
 //! As long as this is within scope, it is active
@@ -25,7 +35,8 @@ class TemporaryMemoryState {
 	friend class TemporaryMemoryManager;
 
 private:
-	TemporaryMemoryState(TemporaryMemoryManager &temporary_memory_manager, idx_t minimum_reservation);
+	TemporaryMemoryState(TemporaryMemoryManager &temporary_memory_manager, SessionMemory *session,
+	                     idx_t minimum_reservation);
 
 public:
 	~TemporaryMemoryState();
@@ -55,6 +66,7 @@ public:
 private:
 	//! The TemporaryMemoryManager that owns this state
 	TemporaryMemoryManager &temporary_memory_manager;
+	SessionMemory *const session;
 
 	//! The remaining size needed if it could fit fully in memory
 	std::atomic<idx_t> remaining_size;
@@ -72,9 +84,6 @@ class TemporaryMemoryManager {
 	//! TemporaryMemoryState is a friend class so it can access the private methods of this class,
 	//! but it should not access the private fields!
 	friend class TemporaryMemoryState;
-
-public:
-	TemporaryMemoryManager();
 
 private:
 	//! TemporaryMemoryState is initialized with a minimum reservation guarantee, which is the minimum of
@@ -102,28 +111,31 @@ public:
 
 private:
 	//! Get the default minimum reservation
-	idx_t DefaultMinimumReservation() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	idx_t DefaultMinimumReservation(const TemporaryMemoryLevel &level) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Unregister a TemporaryMemoryState (called by the destructor of TemporaryMemoryState)
 	void Unregister(TemporaryMemoryState &temporary_memory_state);
-	//! Update memory_limit, has_temporary_directory, and num_threads (must hold the lock)
-	void UpdateConfiguration(ClientContext &context) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	//! Update the memory limits, has_temporary_directory, and num_threads (must hold the lock)
+	void UpdateConfiguration(ClientContext &context, SessionMemory *session) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	absl::InlinedVector<TemporaryMemoryLevel *, 2> Levels(SessionMemory *session) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Update the TemporaryMemoryState to the new remaining size, and updates the reservation (must hold the lock)
 	void UpdateState(ClientContext &context, TemporaryMemoryState &temporary_memory_state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Set the remaining size of a TemporaryMemoryState (must hold the lock)
 	void SetRemainingSize(TemporaryMemoryState &temporary_memory_state, idx_t new_remaining_size) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Set the reservation of a TemporaryMemoryState (must hold the lock)
 	void SetReservation(TemporaryMemoryState &temporary_memory_state, idx_t new_reservation) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	idx_t LevelReservation(const TemporaryMemoryLevel &level, const TemporaryMemoryState &temporary_memory_state) const
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Computes optimal reservation of a TemporaryMemoryState based on a cost function
-	idx_t ComputeReservation(const TemporaryMemoryState &temporary_memory_state) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	idx_t ComputeReservation(const TemporaryMemoryLevel &level, const TemporaryMemoryState &temporary_memory_state) const
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Verify internal counts (must hold the lock)
-	void Verify() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	static void Verify(const TemporaryMemoryLevel &level);
 
 private:
 	//! Lock because TemporaryMemoryManager is used concurrently
 	absl::Mutex lock;
 
-	//! Memory limit of the buffer pool
-	idx_t memory_limit ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
+	TemporaryMemoryLevel process ABSL_GUARDED_BY(lock);
 	//! Whether there is a temporary directory that we can offload blocks to
 	bool has_temporary_directory ABSL_GUARDED_BY(lock) = false;
 	//! Number of threads
@@ -132,13 +144,6 @@ private:
 	idx_t num_connections ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
 	//! Max memory per query
 	idx_t query_max_memory ABSL_GUARDED_BY(lock) = DConstants::INVALID_INDEX;
-
-	//! Currently active states
-	reference_set_t<TemporaryMemoryState> active_states ABSL_GUARDED_BY(lock);
-	//! The sum of reservations of all active states
-	idx_t reservation ABSL_GUARDED_BY(lock);
-	//! The sum of the remaining size of all active states
-	idx_t remaining_size ABSL_GUARDED_BY(lock);
 };
 
 } // namespace duckdb

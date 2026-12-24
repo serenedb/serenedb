@@ -725,10 +725,11 @@
     },
     {
         "name": "max_memory",
-        "description": "The maximum memory of the system (e.g. 1GB).",
+        "description": "The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its queries use.",
         "type": "VARCHAR",
-        "scope": "global",
+        "scope": "global_local",
         "custom_implementation": true,
+        "context": "user",
         "aliases": [
             "memory_limit"
         ]
@@ -739,7 +740,8 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "context": "user"
+        "context": "user",
+        "get_local": true
     },
     {
         "name": "max_temp_directory_size",
@@ -770,7 +772,8 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "context": "user"
+        "context": "user",
+        "get_local": true
     },
     {
         "name": "order_by_non_integer_literal",

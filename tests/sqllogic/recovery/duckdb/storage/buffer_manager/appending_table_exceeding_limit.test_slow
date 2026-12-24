@@ -7,7 +7,7 @@ control substitution on
 
 # load the DB from disk
 statement ok
-SET memory_limit = '10MB'
+SET GLOBAL memory_limit = '10MB'
 
 statement ok
 SET threads=1
@@ -42,7 +42,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-SET memory_limit = '10MB'
+SET GLOBAL memory_limit = '10MB'
 
 statement ok
 SET threads=1

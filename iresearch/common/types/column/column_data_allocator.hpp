@@ -135,6 +135,7 @@ private:
 	optional_idx partition_index;
 	//! Lifetime management for this allocator
 	ManagedResultSet managed_result_set;
+	optional_ptr<ClientContext> result_owner;
 };
 
 } // namespace duckdb

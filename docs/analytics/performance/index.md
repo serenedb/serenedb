@@ -29,7 +29,7 @@ This page starts with a checklist for a slow workload, then covers the settings 
 If a workload runs slower than you expect, go through these checks. Each links to more detail.
 
 1. Is there enough memory? SereneDB works best with [1 to 4 GB of memory per thread](./memory.md#memory).
-1. Does the system overcommit memory, so that the operating system swaps? Try _lowering_ the memory SereneDB may use from its default of 80% of the machine's memory with `SET memory_limit = '...';`. It sounds backwards, but it can make queries faster, especially when other processes take more than 20% of the machine's memory.
+1. Does the system overcommit memory, so that the operating system swaps? Try _lowering_ the memory SereneDB may use from its default of 80% of the machine's memory with `SET GLOBAL memory_limit = '...';`. It sounds backwards, but it can make queries faster, especially when other processes take more than 20% of the machine's memory.
 1. Is the disk fast? On network disks, such as cloud block storage, write-heavy workloads and [queries larger than memory](#spilling-to-disk) slow down. In the cloud, use disks attached to the instance (NVMe SSDs) for such workloads.
 1. Do the tables have keys (primary keys, unique constraints and the like) or indexes? If the data doesn't need them, [leave them out](./schema-and-indexes.md#constraints): loads and updates get faster.
 1. Do the columns have the right types? For example, [store date and time values as `TIMESTAMP`](./schema-and-indexes.md#types).

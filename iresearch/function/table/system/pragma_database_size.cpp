@@ -41,7 +41,7 @@ constexpr std::tuple DATABASE_SIZE_COLUMNS {
 };
 
 ListedRows<ListedDatabaseSize> ListDatabaseSizes(ClientContext &context, TableFunctionInitInput &) {
-	auto &buffer_manager = BufferManager::GetBufferManager(context);
+	auto &buffer_manager = BufferManager::GetBufferManager(DatabaseInstance::GetDatabase(context));
 	const auto memory_usage = StringUtil::BytesToHumanReadableString(buffer_manager.GetUsedMemory());
 	const auto max_memory = buffer_manager.GetMaxMemory();
 	const auto memory_limit =

@@ -40,6 +40,7 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/storage/block_allocator.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -96,6 +97,10 @@ static idx_t GetAvailableSystemMemory(DBConfig &config) {
 	}
 	auto local_fs = FileSystem::CreateLocal();
 	return DBConfig::GetSystemAvailableMemory(*local_fs);
+}
+
+static Value ExactSize(idx_t bytes) {
+	return Value(bytes == NumericLimits<idx_t>::Maximum() ? "none" : absl::StrCat(bytes, "B"));
 }
 
 static idx_t ParseSizeOrZero(const Value &input) {
@@ -944,10 +949,13 @@ void HTTPProxySetting::ResetGlobal(DatabaseInstance *, DBConfig &config) {
 //===----------------------------------------------------------------------===//
 // Max Memory
 //===----------------------------------------------------------------------===//
-void MaxMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+static idx_t ParseMaxMemory(DBConfig &config, const Value &input) {
 	// a percentage is relative to the system memory, since resolving it against maximum_memory would be circular
-	auto maximum_memory =
-	    ParseMemoryLimitOrPercentage(input.ToString(), [&]() { return GetAvailableSystemMemory(config); });
+	return ParseMemoryLimitOrPercentage(input.ToString(), [&]() { return GetAvailableSystemMemory(config); });
+}
+
+void MaxMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+	const auto maximum_memory = ParseMaxMemory(config, input);
 	if (db) {
 		BufferManager::GetBufferManager(*db).SetMemoryLimit(maximum_memory);
 	}
@@ -964,8 +972,31 @@ void MaxMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	config.options.maximum_memory = maximum_memory;
 }
 
-Value MaxMemorySetting::GetSetting(const ClientContext &) {
-	return Value(StringUtil::BytesToHumanReadableString(BufferPool::Get().GetMaxMemory()));
+void MaxMemorySetting::SetLocal(ClientContext &context, const Value &input) {
+	constexpr idx_t kMinimum = 64 * 1024;
+	const auto limit = ParseMaxMemory(DBConfig::GetConfig(context), input);
+	if (limit < kMinimum) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG(StringUtil::BytesToHumanReadableString(limit),
+		                        " is outside the valid range for parameter \"memory_limit\" of a session: it must be at least ",
+		                        StringUtil::BytesToHumanReadableString(kMinimum)));
+	}
+	context.memory_limit.Set(limit);
+}
+
+void MaxMemorySetting::ResetLocal(ClientContext &context) {
+	context.memory_limit.Set(SharedBudget::kUnlimited);
+}
+
+Value MaxMemorySetting::GetSetting(const ClientContext &context) {
+	const auto *session = context.memory_limit.Memory();
+	return Value(StringUtil::BytesToHumanReadableString(session ? session->budget.Limit()
+	                                                            : BufferPool::Get().GetMaxMemory()));
+}
+
+Value MaxMemorySetting::GetLocal(const ClientContext &context) {
+	const auto *session = context.memory_limit.Memory();
+	return session ? ExactSize(session->budget.Limit()) : Value();
 }
 
 //===----------------------------------------------------------------------===//
@@ -1023,10 +1054,11 @@ Value MaxTempDirectorySizeSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 void OperatorMemoryLimitSetting::SetLocal(ClientContext &context, const Value &input) {
 	auto &config = ClientConfig::GetConfig(context);
-	if (input.IsNull()) {
+	const auto limit = input.IsNull() ? NumericLimits<idx_t>::Maximum() : DBConfig::ParseMemoryLimit(input.ToString());
+	if (limit == NumericLimits<idx_t>::Maximum()) {
 		config.operator_memory_limit.SetInvalid();
 	} else {
-		config.operator_memory_limit = DBConfig::ParseMemoryLimit(input.ToString());
+		config.operator_memory_limit = limit;
 	}
 }
 
@@ -1041,6 +1073,11 @@ Value OperatorMemoryLimitSetting::GetSetting(const ClientContext &context) {
 		return Value();
 	}
 	return Value(StringUtil::BytesToHumanReadableString(config.operator_memory_limit.GetIndex()));
+}
+
+Value OperatorMemoryLimitSetting::GetLocal(const ClientContext &context) {
+	const auto limit = ClientConfig::GetConfig(context).operator_memory_limit;
+	return limit.IsValid() ? ExactSize(limit.GetIndex()) : Value();
 }
 
 //===----------------------------------------------------------------------===//
@@ -1336,6 +1373,10 @@ void MaxStreamingBufferSizeSetting::ResetLocal(ClientContext &context) {
 Value MaxStreamingBufferSizeSetting::GetSetting(const ClientContext &context) {
 	auto &config = ClientConfig::GetConfig(context);
 	return Value(StringUtil::BytesToHumanReadableString(config.max_streaming_buffer_size));
+}
+
+Value MaxStreamingBufferSizeSetting::GetLocal(const ClientContext &context) {
+	return ExactSize(ClientConfig::GetConfig(context).max_streaming_buffer_size);
 }
 
 //===----------------------------------------------------------------------===//

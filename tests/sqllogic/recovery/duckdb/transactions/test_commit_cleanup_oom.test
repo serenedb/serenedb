@@ -15,7 +15,7 @@ statement ok
 SET temp_directory = '${__TEST_DIR__}/tmp_cleanup_oom';
 
 statement ok
-SET memory_limit = '4MB';
+SET GLOBAL memory_limit = '4MB';
 
 statement ok
 CREATE TABLE t (id INT, s VARCHAR);
@@ -30,13 +30,13 @@ statement ok
 UPDATE t SET s = repeat('b', 100);
 
 statement ok
-SET memory_limit = '1.5MB';
+SET GLOBAL memory_limit = '1.5MB';
 
 statement ok
 COMMIT;
 
 statement ok
-SET memory_limit = '10MB';
+SET GLOBAL memory_limit = '10MB';
 
 query
 SELECT count(*) FROM t;

@@ -6,7 +6,7 @@ control substitution on
 # description: Test a scenario where the eviction queue becomes the last owner/reference holder of the block memory.
 
 statement ok
-PRAGMA memory_limit = '1GB';
+SET GLOBAL memory_limit = '1GB';
 
 concurrentloop x 0 10
 

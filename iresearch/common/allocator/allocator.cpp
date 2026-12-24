@@ -3,8 +3,10 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/storage/buffer/session_memory.hpp"
 #include "iresearch/utils/assert.hpp"
 
 #include <cstdint>
@@ -148,6 +150,11 @@ data_ptr_t Allocator::Resize(data_ptr_t pointer, idx_t old_size, idx_t size) {
 Allocator &Allocator::DefaultAllocator() {
 	static Allocator allocator;
 	return allocator;
+}
+
+Allocator &Allocator::Get(const ClientContext &context) {
+	auto *session = context.memory_limit.Memory();
+	return session ? session->allocator : DefaultAllocator();
 }
 
 } // namespace duckdb

@@ -76,9 +76,9 @@ db error: ERROR: parameter "compaction_threads" cannot be set locally
 
 
 statement error
-SET SESSION memory_limit = '1GB';
+SET SESSION max_temp_directory_size = '1GB';
 ----
-db error: ERROR: option "memory_limit" cannot be set locally
+db error: ERROR: option "max_temp_directory_size" cannot be set locally
 
 
 statement ok
@@ -86,9 +86,9 @@ BEGIN;
 
 
 statement error
-SET LOCAL memory_limit = '1GB';
+SET LOCAL max_temp_directory_size = '1GB';
 ----
-db error: ERROR: option "memory_limit" cannot be set locally
+db error: ERROR: option "max_temp_directory_size" cannot be set locally
 
 
 statement ok

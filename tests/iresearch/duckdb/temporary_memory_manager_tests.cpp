@@ -26,6 +26,8 @@
 #include <iresearch/storage/temporary_memory_manager.hpp>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
@@ -44,12 +46,18 @@ void Execute(duckdb::Connection& connection, std::string_view sql) {
 }  // namespace
 
 TEST_F(TemporaryMemoryManagerTest, PreservesMinimumReservations) {
-  for (const bool force_external : {false, true}) {
-    SCOPED_TRACE(force_external);
+  for (const auto& [scope, force_external] :
+       std::vector<std::pair<std::string_view, bool>>{
+         {"SESSION", false},
+         {"GLOBAL", false},
+         {"SESSION", true},
+         {"GLOBAL", true},
+       }) {
+    SCOPED_TRACE(absl::StrCat(scope, " ", force_external));
     auto db = tests::NewInstance();
     duckdb::Connection connection{db};
     auto& context = *connection.context;
-    Execute(connection, "SET memory_limit='64MiB'");
+    Execute(connection, absl::StrCat("SET ", scope, " memory_limit='64MiB'"));
     Execute(
       connection,
       absl::StrCat("SET temp_directory='",
@@ -77,6 +85,34 @@ TEST_F(TemporaryMemoryManagerTest, PreservesMinimumReservations) {
     state->SetZero();
     EXPECT_EQ(state->GetReservation(), 0);
   }
+}
+
+TEST_F(TemporaryMemoryManagerTest, ASessionLimitCapsOnlyTheStatesOfItsSession) {
+  auto db = tests::NewInstance();
+  duckdb::Connection limited{db};
+  duckdb::Connection other{db};
+  Execute(other, "SET GLOBAL memory_limit='1GiB'");
+  Execute(other, absl::StrCat(
+                   "SET temp_directory='",
+                   (test_dir() / "temporary_memory_session").string(), "'"));
+  Execute(limited, "SET memory_limit='64MiB'");
+
+  auto& manager = duckdb::TemporaryMemoryManager::Get(*limited.context);
+  auto first = manager.Register(*limited.context);
+  EXPECT_LE(first->GetMinimumReservation(), 4 * kMiB);
+  first->SetRemainingSizeAndUpdateReservation(*limited.context, 48 * kMiB);
+  EXPECT_EQ(first->GetReservation(), 48 * kMiB);
+  auto second = manager.Register(*limited.context);
+  second->SetRemainingSizeAndUpdateReservation(*limited.context, 48 * kMiB);
+  EXPECT_LT(second->GetReservation(), 16 * kMiB);
+
+  auto free = manager.Register(*other.context);
+  free->SetRemainingSizeAndUpdateReservation(*other.context, 256 * kMiB);
+  EXPECT_EQ(free->GetReservation(), 256 * kMiB);
+
+  Execute(limited, "SET memory_limit='4GiB'");
+  second->SetRemainingSizeAndUpdateReservation(*limited.context, 2048 * kMiB);
+  EXPECT_LT(second->GetReservation(), 1024 * kMiB);
 }
 
 TEST_F(TemporaryMemoryManagerTest, DoesNotLimitStatesWithoutTemporaryStorage) {

@@ -44,7 +44,7 @@ A plain `RESET` also works at the setting's own scope. A setting whose scope is 
 
 Some settings do not take every scope:
 
-- Most `GLOBAL` settings whose context is `superuser`, such as `max_memory` and `s3_url_scheme_aliases`, take a value only for the whole server.
+- Most `GLOBAL` settings whose context is `superuser`, such as `temp_directory` and `s3_url_scheme_aliases`, take a value only for the whole server.
 - Most `SESSION` settings whose context is `superuser`, such as `s3_region` and `http_timeout`, take no value for one transaction.
 - A few `SESSION` settings, such as `search_path` and `profiling_output`, take no value for the whole server.
 
@@ -123,11 +123,22 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-`max_memory`, also named `memory_limit`, caps the memory that queries reserve: 80% of the machine's memory by default. Some operations use memory beyond it, such as the data a query is working on and its results. It takes a size, such as `10GB`, or a share of the machine's memory, such as `50%`. Its scope is `GLOBAL`:
+`max_memory`, also named `memory_limit`, caps the memory that queries reserve: 80% of the machine's memory by default. Some operations use memory beyond it, such as the data a query is working on and its results. It takes a size, such as `10GB`, or a share of the machine's memory, such as `50%`. `SET GLOBAL` changes the limit of the server, which all sessions share. Only a superuser may change it:
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 
-Small allocations can put the server about 2 MiB over the limit, and concurrent requests can briefly exceed that allowance. If the server cannot free enough memory for a request, the query fails. The error tells how much memory was in use:
+A plain `SET` gives the session a limit of its own, and `SET LOCAL` gives one to the transaction. Any role may set them. The limit of a session caps the memory that its queries reserve together, and that memory also counts against the limit of the server, so the lower of the two applies. `RESET memory_limit` removes the limit of the session:
+
+<SqlLogicTest id="reference/settings/memory_limit_session" />
+
+- When a session reaches its limit, only its own queries spill to the [temporary directory](#temp-directory-for-spilling-data-to-disk) or fail. Other sessions keep their memory.
+- A limit lower than what the session already uses takes nothing away from it: the next request for memory spills or fails.
+- The limit of a session also counts the rows its queries are working on, which the limit of the server leaves out. A query that fits in a server limit can therefore need a higher session limit.
+- Memory that sessions share, such as cached data of tables, indexes and files, counts only against the limit of the server.
+- The smallest limit a session can have is 64 KiB. `-1` or `none` sets no limit for the session, and the limit of the server still applies.
+- [Defaults for roles and databases](../operate/configure.md#defaults-for-roles-and-databases) shows how to give every new session of a role or a database its limit.
+
+Small allocations can put the server about 2 MiB over the limit, and concurrent requests can briefly exceed that allowance. The same holds for the limit of a session. If the server cannot free enough memory for a request, the query fails. The error tells how much memory was in use, and says `by this session` when the limit of the session was reached:
 
 <SqlLogicTest id="reference/settings/memory_limit_exceeded" />
 
@@ -444,7 +455,7 @@ The same holds for `PRAGMA add_parquet_key`. `PRAGMA version` and the statements
 | `free_blocks` | `BIGINT` | Always `0`. |
 | `wal_size` | `VARCHAR` | Always `0 bytes`. |
 | `memory_usage` | `VARCHAR` | The memory in use that `memory_limit` caps, the same in every row. |
-| `memory_limit` | `VARCHAR` | The value of `memory_limit`, the same in every row. |
+| `memory_limit` | `VARCHAR` | The `memory_limit` of the server, the same in every row. |
 
 A database whose size cannot be read, such as an attached PostgreSQL database whose server is down, is left out with a warning, and the other databases are still listed.
 
@@ -538,9 +549,9 @@ How much memory and how many threads the server uses.
 | `allocator_flush_threshold` | When a task's peak memory use is above this, the memory allocator returns its cached free memory to the system as the task ends. | `VARCHAR` | `GLOBAL` | `superuser` | `134217728B` |
 | `async_threads` | How many asynchronous tasks, such as reads, one query runs at once. `-1` uses four times the number of CPU cores, at most 256. `0` runs them on the query's own threads. See [`SET`](./sql/statements/set.md#async-threads). | `BIGINT` | `SESSION` | `superuser` | `-1` |
 | `block_allocator_memory` | Memory set aside for the block allocator, such as `1GB`. The server never returns it to the system, and the value cannot be lowered. | `VARCHAR` | `GLOBAL` | `superuser` | `0 bytes` |
-| `max_memory` | The maximum memory of the system the server may use, such as `10GB`, or a share of the machine's memory, such as `50%`. | `VARCHAR` | `GLOBAL` | `superuser` | 80% of RAM |
+| `max_memory` | The most memory the queries of the session may use, such as `10GB`, or a share of the machine's memory, such as `50%`; with `SET LOCAL`, those of the transaction. `SET GLOBAL max_memory` sets the maximum memory of the system the server may use. See [Memory limit](#memory-limit). | `VARCHAR` | `SESSION` | `user` | 80% of RAM |
 | `max_temp_directory_size` | The most disk space the files in `temp_directory` may take, such as `100GB`. | `VARCHAR` | `GLOBAL` | `superuser` | `90% of available disk space` |
-| `memory_limit` | Alias of `max_memory`. | `VARCHAR` | `GLOBAL` | `superuser` | 80% of RAM |
+| `memory_limit` | Alias of `max_memory`. | `VARCHAR` | `SESSION` | `user` | 80% of RAM |
 | `operator_memory_limit` | The most memory the sorts and hash tables of one query in the session may use, such as `256MB`. The default, `NULL`, sets no limit. | `VARCHAR` | `SESSION` | `user` | `NULL` |
 | `threads` | The most threads the queries of the session run on; with `SET LOCAL`, of the transaction. `SET GLOBAL threads` sets the size of the server's thread pool. See [`SET`](./sql/statements/set.md#threads). | `BIGINT` | `SESSION` | `user` | the number of CPU cores |
 

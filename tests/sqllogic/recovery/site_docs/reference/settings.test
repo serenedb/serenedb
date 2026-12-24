@@ -272,7 +272,29 @@ REVOKE pg_read_all_settings FROM settings_analyst;
 # DOCS_TEST_BODY
 
 statement ok
-SET memory_limit = '10GB';
+SET GLOBAL memory_limit = '10GB';
+
+# DOCS_TEST: memory_limit_session
+
+# DOCS_TEST_BODY
+
+statement ok
+SET memory_limit = '2GiB';
+
+query
+SHOW memory_limit;
+----
+max_memory
+2.0 GiB
+
+statement ok
+RESET memory_limit;
+
+query
+SHOW memory_limit;
+----
+max_memory
+9.3 GiB
 
 # DOCS_TEST: memory_limit_exceeded
 
@@ -285,18 +307,21 @@ statement error
 SELECT length(string_agg(repeat('x', 1000), '')) AS total_length
 FROM range(300000);
 ----
-db error: ERROR: failed to allocate data of size <slt:ignore>
+db error: ERROR: failed to allocate data of size <slt:ignore> used by this session)
 
 Possible solutions:
 * Reducing the number of threads (SET threads=X)
 * Disabling insertion-order preservation (SET preserve_insertion_order=false)
-* Increasing the memory limit (SET memory_limit='...GB')
+* Increasing the memory limit (SET memory_limit='...GB' for the session, SET GLOBAL memory_limit='...GB' for the server)
 
 
 # DOCS_TEST_END
 
 statement ok
 RESET memory_limit;
+
+statement ok
+RESET GLOBAL memory_limit;
 
 # DOCS_TEST: threads_global
 

@@ -36,6 +36,9 @@ public:
 	explicit operator bool() const noexcept {
 		return static_cast<bool>(_budget);
 	}
+	SharedBudget *Budget() const noexcept {
+		return _budget;
+	}
 	idx_t Size() const noexcept {
 		return _size;
 	}

@@ -36,8 +36,8 @@ void BufferPoolReservation::Resize(idx_t size) {
 	const auto charge = [&] {
 		return TryResize(size);
 	};
-	if (const auto failure = charge()) {
-		BufferPool::Get().ReclaimOrThrow(failure, size - _size, charge);
+	if (charge()) {
+		BufferPool::Get().ReclaimOrThrow(size - _size, charge);
 	}
 }
 

@@ -58,8 +58,10 @@ static bool GetBooleanArg(ClientContext &context, const std::vector<Value> &arg)
 
 identifier_map_t<CopyOption> Binder::GetFullCopyOptionsList(const CopyFunction &function, CopyOptionMode mode) {
 	identifier_map_t<CopyOption> copy_options;
-	CopyOptionsInput input(copy_options);
-	function.copy_options(context, input);
+	if (function.copy_options) {
+		CopyOptionsInput input(copy_options);
+		function.copy_options(context, input);
+	}
 
 	// first erase all options that don't match this type
 	if (mode != CopyOptionMode::READ_WRITE) {
@@ -104,6 +106,7 @@ void Binder::AddGenericCopyOptions(identifier_map_t<CopyOption> &copy_options) {
 	copy_options["write_partition_columns"] = CopyOption(LogicalType::BOOLEAN, CopyOptionMode::WRITE_ONLY);
 	copy_options["write_empty_file"] = CopyOption(LogicalType::BOOLEAN, CopyOptionMode::WRITE_ONLY);
 	copy_options["hive_file_pattern"] = CopyOption(LogicalType::BOOLEAN, CopyOptionMode::WRITE_ONLY);
+	copy_options.emplace("compression_level", CopyOption(LogicalType::BIGINT, CopyOptionMode::WRITE_ONLY));
 }
 
 void Binder::CheckCopyOptions(const identifier_map_t<CopyOption> &copy_options, CopyInfo &info) {

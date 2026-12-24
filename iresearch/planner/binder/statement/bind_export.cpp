@@ -308,25 +308,10 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 	}
 	// for any options that are write-only, use them for writing but don't put them in the COPY statements we generate
 	// for reading
-	auto &function = copy_function.function;
-	if (function.copy_options) {
-		auto copy_options = GetFullCopyOptionsList(function, CopyOptionMode::READ_ONLY);
-		std::vector<Identifier> erased_options;
-		for (auto &entry : options) {
-			if (copy_options.find(entry.first) == copy_options.end()) {
-				erased_options.push_back(entry.first);
-			}
+	for (auto &[name, option] : GetFullCopyOptionsList(copy_function.function, CopyOptionMode::WRITE_ONLY)) {
+		if (option.mode == CopyOptionMode::WRITE_ONLY) {
+			options.erase(name);
 		}
-		for (auto &erased : erased_options) {
-			options.erase(erased);
-		}
-	} else {
-		identifier_map_t<CopyOption> write_options;
-		AddGenericCopyOptions(write_options);
-		for (auto &entry : write_options) {
-			options.erase(entry.first);
-		}
-		options.erase("compression_level");
 	}
 
 	// create the export node

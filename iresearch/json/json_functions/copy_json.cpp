@@ -260,7 +260,6 @@ static BoundStatement CopyToJSONPlanInternal(Binder &binder, CopyStatement &stmt
 	known_options["dateformat"] = CopyOption(LogicalType::VARCHAR, CopyOptionMode::WRITE_ONLY);
 	known_options["timestampformat"] = CopyOption(LogicalType::VARCHAR, CopyOptionMode::WRITE_ONLY);
 	known_options["compression"] = CopyOption(LogicalType::VARCHAR, CopyOptionMode::WRITE_ONLY);
-	known_options["compression_level"] = CopyOption(LogicalType::BIGINT, CopyOptionMode::WRITE_ONLY);
 	known_options["encoding"] = CopyOption(LogicalType::VARCHAR, CopyOptionMode::WRITE_ONLY);
 	if (is_geojson) {
 		known_options["geometry_column"] = CopyOption(LogicalType::VARCHAR, CopyOptionMode::WRITE_ONLY);

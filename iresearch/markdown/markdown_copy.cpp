@@ -51,7 +51,6 @@ void MarkdownCopyFunction::CopyOptions(ClientContext &context, CopyOptionsInput 
 	input.options["markdown_mode"] = CopyOption(LogicalType::VARCHAR);
 	input.options["null_value"] = CopyOption(LogicalType::VARCHAR);
 	input.options["compression"] = CopyOption(LogicalType::VARCHAR);
-	input.options["compression_level"] = CopyOption(LogicalType::BIGINT);
 
 	// Table mode options
 	input.options["header"] = CopyOption(LogicalType::BOOLEAN);

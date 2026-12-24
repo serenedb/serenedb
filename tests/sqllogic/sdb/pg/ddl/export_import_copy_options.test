@@ -25,10 +25,18 @@ EXPORT DATABASE '${__TEST_DIR__}/eico_csv_gz' (FORMAT csv, COMPRESSION 'gzip', C
 
 
 statement ok
-EXPORT DATABASE '${__TEST_DIR__}/eico_text_gz' (FORMAT text, COMPRESSION 'gzip', COMPRESSION_LEVEL 1);
+EXPORT DATABASE '${__TEST_DIR__}/eico_text_gz' (FORMAT text, COMPRESSION 'gzip', COMPRESSION_LEVEL 1, ROW_GROUP_SIZE 1000);
 
 
-foreach format csv csv_gz text_gz
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eico_json_gz' (FORMAT json, COMPRESSION 'gzip', COMPRESSION_LEVEL 5);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eico_parquet' (FORMAT parquet, COMPRESSION 'zstd', COMPRESSION_LEVEL 3, ROW_GROUP_SIZE 1000);
+
+
+foreach format csv csv_gz text_gz json_gz parquet
 
 statement ok
 CREATE DATABASE eico_${format};

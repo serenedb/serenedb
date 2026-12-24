@@ -285,7 +285,7 @@ Kept KeptGroups(const std::vector<int64_t>& keys, size_t limit, size_t threads,
         chunks = 0;
       }
     });
-    if (bound.Contains(groups.TakeFirstKey())) {
+    if (bound.Contains(groups.Finish())) {
       kept[worker] = GroupsOf(table, chunk);
     }
   };
@@ -472,7 +472,7 @@ TEST(BoundedGroupsTest, FirstRowsOfGroupsWithTiesInTheFirstKey) {
         chunk.SetChildCardinality(rows.size());
         bounded.AddTo(table, chunk, payload, {});
       });
-      bounded.TakeFirstKey();
+      bounded.Finish();
 
       const auto& collection = *table.GetPartitionedData().GetPartitions()[0];
       std::vector<duckdb::data_ptr_t> rows(table.Count());

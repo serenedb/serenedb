@@ -42,7 +42,6 @@ TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
     _input_keys{columns.KeyTypes(), columns.KeyModifiers(),
                 columns.KeyRanges()},
     _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()},
-    _next_cut{_limit},
     _sorter{columns, _limit} {
   SDB_ASSERT(_limit != 0);
   columns.Initialize(allocator, _input);
@@ -55,8 +54,18 @@ void TopNRows::SetKeys(KeyVectors& keys, const duckdb::DataChunk& rows) const {
   }
 }
 
+size_t TopNRows::RowsPerCut(size_t kept, size_t offered) const {
+  constexpr size_t kCutsPerLimit = 8;
+  constexpr size_t kLeastWithoutDrops = STANDARD_VECTOR_SIZE / 2;
+  if (!_is_cut) {
+    return 0;
+  }
+  const size_t rows = _limit / kCutsPerLimit + 1;
+  return 4 * kept <= 3 * offered ? rows : std::max(rows, kLeastWithoutDrops);
+}
+
 void TopNRows::Add(const duckdb::DataChunk& input,
-                   const duckdb::DataChunk& orders) {
+                   const duckdb::DataChunk& orders, size_t offered) {
   _columns.Fill(input, orders, _input);
   SetKeys(_input_keys, _input);
   std::span added{RoomFor(_added, input.size()), input.size()};
@@ -70,7 +79,9 @@ void TopNRows::Add(const duckdb::DataChunk& input,
     added = added.first(_limit);
   }
   Append(_input, added);
-  const bool is_full = _best.size() >= _next_cut;
+  _uncut += input.size();
+  const bool is_full =
+    _best.size() >= _limit && _uncut >= RowsPerCut(input.size(), offered);
   if (_shares && (is_full || _rows.size() - _shared >= _batch_rows)) {
     Share();
   }
@@ -102,13 +113,14 @@ void TopNRows::Share() {
 }
 
 void TopNRows::Cut() {
-  if (_best.size() < _limit) {
+  if (_best.size() < _limit || (_is_cut && _best.size() == _limit)) {
     return;
   }
   ordering::SelectRows(_best.data(), _best.size(), _limit - 1,
                        _keys.SortKeys());
   _best.resize(_limit);
-  _next_cut = _limit + _limit / 8 + 1;
+  _is_cut = true;
+  _uncut = 0;
   const std::string last = _columns.SortKeyOf(_rows, _best.back().row);
   _known.Boundary().Update(duckdb::string_t{last});
   if (_rows.size() >= 2 * _limit + STANDARD_VECTOR_SIZE) {
@@ -180,7 +192,8 @@ std::vector<duckdb::sel_t> TopNRows::Sort() {
 void TopNRows::Clear() {
   _best.clear();
   _rows.Destroy();
-  _next_cut = _limit;
+  _is_cut = false;
+  _uncut = 0;
   _shared = 0;
 }
 

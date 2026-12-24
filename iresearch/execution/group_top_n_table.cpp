@@ -121,7 +121,7 @@ void GroupTopNRun::MakeRoom() {
 }
 
 std::unique_ptr<KeptGroups> GroupTopNRun::Finish() {
-	auto first_key = bounded.TakeFirstKey();
+	auto first_key = bounded.Finish();
 	if (table->Count() == 0 || !bound.Contains(first_key)) {
 		return nullptr;
 	}
@@ -261,13 +261,14 @@ void GroupTopNGlobalSinkState::Sort(ClientContext &context, const GroupTopNTable
 }
 
 void GroupTopNGlobalSinkState::Split() {
+	static constexpr idx_t ROWS_PER_PART = 8 * STANDARD_VECTOR_SIZE;
 	std::erase_if(runs, [&](const auto &run) { return !bound.Contains(run->first_key); });
 	const auto version = bound.boundary.Get().version;
 	for (const auto &run : runs) {
 		row_count += run->rows.size();
 		may_exceed_bound = may_exceed_bound || run->bound_version != version;
 	}
-	parts.resize(std::clamp<idx_t>(row_count / STANDARD_VECTOR_SIZE, row_count == 0 ? 0 : 1,
+	parts.resize(std::clamp<idx_t>(row_count / ROWS_PER_PART, row_count == 0 ? 0 : 1,
 	                               RadixPartitioning::NumberOfPartitions(radix_bits)));
 }
 

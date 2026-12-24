@@ -89,8 +89,9 @@ SinkResultType PhysicalTopN::Sink(ExecutionContext &, DataChunk &chunk, Operator
 	auto &orders = lstate.orders;
 	orders.Reset();
 	lstate.executor.Execute(chunk, orders);
+	const auto offered = chunk.size();
 	if (lstate.filter.Slice(gstate.boundary, orders, chunk, lstate.sel)) {
-		lstate.top->Add(chunk, orders);
+		lstate.top->Add(chunk, orders, offered);
 	}
 	return SinkResultType::NEED_MORE_INPUT;
 }

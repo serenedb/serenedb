@@ -1952,7 +1952,7 @@ void RadixHTLocalSourceState::RankRows(const GroupRank &rank, TupleDataCollectio
 	if (kept != count) {
 		source.chunk.Slice(source.sel, kept);
 	}
-	source.top.Add(source.chunk, source.chunk);
+	source.top.Add(source.chunk, source.chunk, count);
 }
 
 void RadixHTLocalSourceState::PublishFloor(GroupPruning &pruning) {

@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -251,28 +252,31 @@ class BoundedGroups {
              duckdb::DataChunk& groups, duckdb::DataChunk& payload,
              const std::vector<duckdb::idx_t>& filter);
   void ForgetTable();
-  std::string TakeFirstKey();
+  std::string Finish();
   GroupBoundFilter& Filter() { return _filter; }
 
  private:
   enum class Counting : uint8_t {
-    Alone,
     InRanges,
     ByHash,
   };
 
+  void StartCounting(Counting counting);
   void AddSample(duckdb::GroupedAggregateHashTable& table,
                  const duckdb::DataChunk& groups, size_t count);
-  void AddToBatch(duckdb::GroupedAggregateHashTable& table, size_t created);
-  bool ShouldCount(size_t own_groups, bool is_cut) const;
+  void AddNewGroups(duckdb::GroupedAggregateHashTable& table, size_t created,
+                    size_t offered);
+  bool ShouldCount(size_t own_groups, bool drops_rows) const;
   void CountBatch();
   bool CountInRange(const SortedBatch& batch);
   void CountByHash(const SortedBatch& batch);
   void NoteKeys(const SortedBatch& batch);
 
+  duckdb::Allocator& _allocator;
   GroupBound& _bound;
-  Counting _counting;
   KnownRows _own_rows;
+  std::optional<TopNRows> _own;
+  Counting _counting = Counting::InRanges;
   size_t _groups_in_ranges = 0;
   size_t _groups_outside = 0;
   GroupCounter _counter;

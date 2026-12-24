@@ -1471,33 +1471,17 @@ T* Out(duckdb::Vector& vec) {
 // the child type's decoder; -1 length (binary) or is_null (text) -> NULL slot.
 // Nested decoding always targets a Vector child, so it routes through the
 // VectorSink decoders.
-class ChildDecoder {
- public:
-  ChildDecoder(DeserializeContext& ctx, const duckdb::LogicalType& type,
-               VarFormat format)
-    : _ctx{ctx},
-      _decode{GetDeserialization<VectorSink>(type, format)},
-      _whole_fields{std::exchange(ctx.string_t_fields, false)} {}
-  ~ChildDecoder() { _ctx.string_t_fields = _whole_fields; }
-  ChildDecoder(const ChildDecoder&) = delete;
-  ChildDecoder& operator=(const ChildDecoder&) = delete;
-
-  bool operator()(std::string_view body, duckdb::Vector& child,
-                  duckdb::idx_t index) const {
-    VectorSink sink{child, index};
-    return _decode != nullptr && _decode(_ctx, body, sink);
-  }
-
- private:
-  DeserializeContext& _ctx;
-  DeserializationFunction<VectorSink> _decode;
-  bool _whole_fields;
-};
-
 bool DecodeChild(DeserializeContext& ctx, const duckdb::LogicalType& child_type,
                  VarFormat format, std::string_view body, duckdb::Vector& child,
                  duckdb::idx_t index) {
-  return ChildDecoder{ctx, child_type, format}(body, child, index);
+  const auto fn = GetDeserialization<VectorSink>(child_type, format);
+  if (fn == nullptr) {
+    return false;
+  }
+  VectorSink sink{child, index};
+  const bool whole_fields = std::exchange(ctx.string_t_fields, false);
+  absl::Cleanup restore = [&] { ctx.string_t_fields = whole_fields; };
+  return fn(ctx, body, sink);
 }
 
 // Resolve (and cache, per type+format) the field deserializers of a record-like
@@ -1955,42 +1939,70 @@ class ArrayElements {
   size_t _base;
 };
 
-bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
-                         duckdb::Vector& vec, duckdb::idx_t row) {
-  std::string_view body = data;
-  if (!StripWrap(body, '{', '}')) {
-    return false;
-  }
-  const auto& child_type = ChildOf(vec.GetType());
-  const bool nested = IsArrayDimension(child_type);
-  const auto delim = ArrayDelimiter(ArrayElement(vec.GetType()));
-  ArrayElements elements{ctx};
-  if (!elements.Split(body, delim)) {
-    return false;
-  }
-  const auto count = static_cast<duckdb::idx_t>(elements.size());
-  const auto slots = ReserveArray(vec, row, count);
-  if (!slots) {
-    return false;
-  }
-  auto& child = slots->child;
-  const ChildDecoder decode{ctx, child_type, VarFormat::Text};
-  TextScratch scratch{ctx};
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    const auto index = slots->first + i;
-    std::string_view val = elements[i];
-    bool is_null = nested && IsNullElement(val);
-    if (!nested || val.starts_with('"')) {
-      val = ResolveArrayLeaf(val, *scratch, is_null);
+class TextArrayDecoder {
+ public:
+  TextArrayDecoder(DeserializeContext& ctx, const duckdb::LogicalType& type)
+    : _ctx{ctx}, _delim{ArrayDelimiter(ArrayElement(type))} {
+    const auto* element = &ChildOf(type);
+    for (; element->id() == duckdb::LogicalTypeId::LIST &&
+           IsArrayDimension(*element);
+         element = &ChildOf(*element)) {
+      ++_inner_lists;
     }
-    if (is_null) {
-      duckdb::FlatVector::SetNull(child, index, true);
-    } else if (!decode(val, child, index)) {
+    _element_is_array = IsArrayDimension(*element);
+    _decode = GetDeserialization<VectorSink>(*element, VarFormat::Text);
+  }
+
+  bool operator()(std::string_view text, VectorSink& sink) const {
+    return Decode(text, sink, _inner_lists);
+  }
+
+ private:
+  bool Decode(std::string_view text, VectorSink& sink,
+              size_t inner_lists) const {
+    if (!StripWrap(text, '{', '}')) {
       return false;
     }
+    ArrayElements elements{_ctx};
+    if (!elements.Split(text, _delim)) {
+      return false;
+    }
+    const auto count = static_cast<duckdb::idx_t>(elements.size());
+    const auto slots = ReserveArray(sink.vec, sink.row, count);
+    if (!slots) {
+      return false;
+    }
+    const bool nested = inner_lists != 0 || _element_is_array;
+    TextScratch scratch{_ctx};
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      VectorSink element{slots->child, slots->first + i};
+      std::string_view val = elements[i];
+      bool is_null = nested && IsNullElement(val);
+      if (!nested || val.starts_with('"')) {
+        val = ResolveArrayLeaf(val, *scratch, is_null);
+      }
+      if (is_null) {
+        duckdb::FlatVector::SetNull(element.vec, element.row, true);
+      } else if (inner_lists != 0 ? !Decode(val, element, inner_lists - 1)
+                                  : !_decode(_ctx, val, element)) {
+        return false;
+      }
+    }
+    FinishArray(sink.vec, sink.row, slots->first, count);
+    return true;
   }
-  FinishArray(vec, row, slots->first, count);
-  return true;
+
+  DeserializeContext& _ctx;
+  char _delim;
+  size_t _inner_lists = 0;
+  bool _element_is_array;
+  DeserializationFunction<VectorSink> _decode;
+};
+
+bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
+                         duckdb::Vector& vec, duckdb::idx_t row) {
+  VectorSink sink{vec, row};
+  return TextArrayDecoder{ctx, vec.GetType()}(data, sink);
 }
 
 bool DeserializeTextStruct(DeserializeContext& ctx, std::string_view data,
@@ -2470,18 +2482,34 @@ struct FixedArrayText {
   }
 };
 
+template<typename DecodeArray>
+duckdb::idx_t DecodeArrayColumn(DeserializeContext& ctx,
+                                std::span<const std::string_view> fields,
+                                duckdb::Vector& vec, duckdb::idx_t offset,
+                                uint64_t* failed, const DecodeArray& decode) {
+  const bool whole_fields = std::exchange(ctx.string_t_fields, false);
+  absl::Cleanup restore = [&] { ctx.string_t_fields = whole_fields; };
+  return DecodeRows(ctx, fields, vec, offset, failed, decode);
+}
+
 template<>
 duckdb::idx_t DecodeColumn<Nested<DeserializeBinaryList>>(
   DeserializeContext& ctx, std::span<const std::string_view> fields,
   duckdb::Vector& vec, duckdb::idx_t offset, uint64_t* failed) {
   const auto elements = ElementDecoderOf(vec.GetType());
-  const bool whole_fields = std::exchange(ctx.string_t_fields, false);
-  absl::Cleanup restore = [&] { ctx.string_t_fields = whole_fields; };
-  return DecodeRows(ctx, fields, vec, offset, failed,
-                    [&](std::string_view field, VectorSink& sink) {
-                      return DecodeBinaryArray(ctx, field, sink.vec, sink.row,
-                                               elements);
-                    });
+  return DecodeArrayColumn(ctx, fields, vec, offset, failed,
+                           [&](std::string_view field, VectorSink& sink) {
+                             return DecodeBinaryArray(ctx, field, sink.vec,
+                                                      sink.row, elements);
+                           });
+}
+
+template<>
+duckdb::idx_t DecodeColumn<Nested<DeserializeTextList>>(
+  DeserializeContext& ctx, std::span<const std::string_view> fields,
+  duckdb::Vector& vec, duckdb::idx_t offset, uint64_t* failed) {
+  return DecodeArrayColumn(ctx, fields, vec, offset, failed,
+                           TextArrayDecoder{ctx, vec.GetType()});
 }
 
 template<Geometric kKind>

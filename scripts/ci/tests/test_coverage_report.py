@@ -136,7 +136,7 @@ def test_a_using_declaration_is_not_a_coverage_target(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("path,test", [
     ("tests/server/connector/pg_progress_registry_test.cpp", True),
-    ("resources/tests/iresearch/europarl.subset.txt", True),
+    ("resources/tests/iresearch/iresearch-load/wiki_small/queries.json", True),
     ("third_party/fmt/test/format-test.cc", True),
     ("third_party/re2/re2/testing/backtrack.cc", True),
     ("server/connector/duckdb_client_state.cpp", False),

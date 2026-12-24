@@ -165,8 +165,7 @@ std::shared_ptr<const Transform::Tables> Transform::GetTables(SharedObjectCache 
 	if (options.keep_marks.empty()) {
 		return std::shared_ptr<const Tables>(std::shared_ptr<const Tables>(), &GetSlotTables());
 	}
-	const auto key = absl::StrCat(CachedTables::ObjectType(), ":", TablesIndex(options), ":",
-	                              absl::StrJoin(options.keep_marks, ","));
+	const auto key = absl::StrCat(TablesIndex(options), ":", absl::StrJoin(options.keep_marks, ","));
 	auto entry = cache.GetOrBuild<CachedTables>(key, [&] {
 		auto built = std::make_unique<CachedTables>();
 		BuildTables(built->tables, options.keep_marks);

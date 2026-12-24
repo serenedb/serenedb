@@ -141,7 +141,7 @@ struct VariantDirectConversion {
 			}
 			return false;
 		}
-		ret = StringVector::AddStringOrBlob(payload.vec, VariantUtils::DecodeStringData(value + byte_offset));
+		ret = StringVector::CopyBlob(payload.vec, VariantUtils::DecodeStringData(value + byte_offset));
 		return true;
 	}
 };

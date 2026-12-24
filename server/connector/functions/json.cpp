@@ -671,7 +671,7 @@ class JsonSetColumn {
                               json.data() + json.size())) {
         _borrowed = true;
       } else {
-        text = duckdb::StringVector::AddString(_vector, text);
+        text = duckdb::StringVector::CopyString(_vector, text);
       }
     }
     _data[row] = text;

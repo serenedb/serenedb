@@ -49,7 +49,7 @@ void string_t::VerifyCharacters() const {
 	D_ASSERT(dataptr);
 
 	// verify that the prefix contains the first four characters of the string
-	for (idx_t i = 0; i < MinValue<idx_t>(PREFIX_LENGTH, GetSize()); i++) {
+	for (idx_t i = 0; i < std::min<idx_t>(PREFIX_LENGTH, GetSize()); i++) {
 		if (GetPrefix()[i] != dataptr[i]) {
 			throw InternalException("Internal string inconsistency - string_t prefix did not match actual string "
 			                        "prefix.\nThis could mean a missing string_t::Finalize() call.");

@@ -393,7 +393,7 @@ TopNWindowElimination::CreateAggregateOperator(LogicalWindow &window, std::vecto
 	// The global statistics map cannot be used here: its entries are narrowed by operators above the window.
 	auto &partitions_stats = window_expr.PartitionsStats();
 	aggregate->group_stats.resize(aggregate->groups.size());
-	for (idx_t i = 0; i < MinValue<idx_t>(aggregate->groups.size(), partitions_stats.size()); i++) {
+	for (idx_t i = 0; i < std::min<idx_t>(aggregate->groups.size(), partitions_stats.size()); i++) {
 		if (!partitions_stats[i]) {
 			continue;
 		}
@@ -1268,9 +1268,6 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::ConstructJoin(std::uniqu
                                                                  const TopNWindowEliminationParameters &params) {
 	lhs->ResolveOperatorTypes();
 	rhs->ResolveOperatorTypes();
-
-	// NOTE: the RHS is deliberately not pruned here. Running RemoveUnusedColumns on it before the join exists
-	// leaves the operators below referencing columns it removed, which trips debug_verify_column_bindings.
 
 	const idx_t rowid_column_count =
 	    params.include_row_number ? rhs->types.size() - (aggregate_offset + 1) : rhs->types.size() - aggregate_offset;

@@ -73,7 +73,7 @@ struct ClusteredAddOp {
 		              sizeof(INPUT_TYPE) <= sizeof(int16_t)) {
 			constexpr idx_t BLOCK = 32768;
 			for (idx_t start = 0; start < count; start += BLOCK) {
-				const auto end = MinValue<idx_t>(count, start + BLOCK);
+				const auto end = std::min<idx_t>(count, start + BLOCK);
 				int32_t partial = 0;
 				for (idx_t i = start; i < end; i++) {
 					partial += input[i];

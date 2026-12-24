@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/configuration/limits
-title: "Limits: maximum columns, parameters and string sizes"
+title: "Limits: columns, parameters and string sizes"
 sidebar_label: Limits
 description: "Look up SereneDB's limits, such as 32767 columns per result, 65535 parameters per statement and 4 GB per string, and what happens past them."
 split: page
@@ -25,7 +25,7 @@ This page contains SereneDB's built-in limit values. To check the value of a set
 | Nesting depth | Stack of the thread | - | A statement whose expressions, subqueries, joins, set operations or types nest deeper than the stack of the thread running it can hold fails with `stack depth limit exceeded` (SQLSTATE `54001`), as does nesting that builds up while it runs, such as a recursive macro's expansion, a nested JSON document or a geometry nested in collections. |
 | Parameters of a statement | 65535 | - | The PostgreSQL wire protocol counts a statement's parameters in 16 bits: describing a statement with more fails with `statement exceeds maximum allowed number of parameters (65535)` (SQLSTATE `54000`), and it cannot be bound. |
 | Row sent to a client | 2147483647 bytes | - | A larger row fails with `row exceeds maximum allowed message length (2147483647 bytes)`. In text format, a `BLOB` takes about twice its size, as `bytea_output` is `hex`. |
-| Table write memory | 256 MB | [`segment_memory_max`](../search/visibility-and-maintenance.md#write-memory) | Per table, the committed rows, deletes and in-place updates it holds in memory before writing them to disk; a writing transaction adds up to `compaction_floor_segment_bytes` (2 MB) of its own rows for a serial write, `segment_memory_max` x threads for a parallel one. |
+| Table write memory | 256 MiB | [`segment_memory_max`](../search/visibility-and-maintenance.md#write-memory) | Per table, the committed rows, deletes and in-place updates it holds in memory before writing them to disk; a writing transaction adds up to `compaction_floor_segment_bytes` (2 MiB) of its own rows for a serial write, `segment_memory_max` x threads for a parallel one. |
 | String size | 4 GB | - | A function whose result would be longer fails with `Cannot create a string of size: ...` (SQLSTATE `54000`); inside `TRY` the result is `NULL`. |
 | Temporary directory size | 90% of available disk space | [`max_temp_directory_size`](./settings.md) | Unlimited when the available disk space cannot be read. |
 | Token positions in an indexed value | 2147483647 | - | For a column of an inverted index whose dictionary records `position`. A value with more tokens is not indexed: the statement fails with `the document has more than 2147483647 token positions`. A [phrase](./sql/functions/search/full-text.md#ts_phrase) spans at most as many positions. |

@@ -100,7 +100,7 @@ SELECT column_name, column_type FROM (DESCRIBE FROM test_alter_default) AS a
 col_bigint	BIGINT
 col_bool	BOOLEAN
 col_date	DATE
-col_float	DOUBLE
+col_float	FLOAT
 col_integer	INTEGER
 col_interval	INTERVAL
 col_null	VARCHAR

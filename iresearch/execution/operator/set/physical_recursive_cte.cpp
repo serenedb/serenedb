@@ -8,7 +8,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -56,7 +56,7 @@ idx_t PhysicalRecursiveCTE::NextMetricsInvocation() const {
 // Sink State
 //===--------------------------------------------------------------------===//
 RecursiveCTEState::RecursiveCTEState(ClientContext &context, const PhysicalRecursiveCTE &op)
-    : allow_executor_reuse(Settings::Get<EnableCachingOperatorsSetting>(context)), op(op), executor(context),
+    : allow_executor_reuse(!SDB_FAILURE_ARMED("disable_caching_operators")), op(op), executor(context),
       new_group_addresses(LogicalType::POINTER), new_groups(STANDARD_VECTOR_SIZE), metrics(context, op),
       scheduler(op.shared_executor_pool, allow_executor_reuse),
       intermediate_table(context, op.using_key ? op.internal_types : op.GetTypes()), context(context),
@@ -420,7 +420,7 @@ public:
 		}
 		// Keep sampling across vector boundaries, but bound the extra hashing for unique streams.
 		static constexpr idx_t MAX_SAMPLE_VECTORS = 8;
-		const auto sample_size = MaxValue<idx_t>(STANDARD_VECTOR_SIZE, 16);
+		const auto sample_size = std::max<idx_t>(STANDARD_VECTOR_SIZE, 16);
 		if (sampled_candidate_count >= sample_size * MAX_SAMPLE_VECTORS) {
 			return RecursiveCTELocalPreaggregationDecision::DIRECT;
 		}
@@ -519,7 +519,7 @@ public:
 			BufferUsingKeyOutput(chunk);
 			return;
 		}
-		const auto sample_size = MaxValue<idx_t>(STANDARD_VECTOR_SIZE, 16);
+		const auto sample_size = std::max<idx_t>(STANDARD_VECTOR_SIZE, 16);
 		const auto coalesce_small_chunks = chunk.size() < sample_size && (using_key_candidate_count >= sample_size ||
 		                                                                  gstate.CurrentInputCount() >= sample_size);
 		if (direct_using_key_output || !gstate.CanPreaggregateUsingKey()) {
@@ -1269,8 +1269,8 @@ ProgressData PhysicalRecursiveCTEStateScan::GetProgress(ClientContext &context, 
 	auto &gstate = gstate_p.Cast<RecursiveCTEStateScanGlobalState>();
 	idx_t total_groups = gstate.total_groups;
 	ProgressData progress;
-	progress.total = static_cast<double>(MaxValue<idx_t>(total_groups, 1));
-	progress.done = static_cast<double>(MinValue<idx_t>(gstate.scanned_groups, total_groups));
+	progress.total = static_cast<double>(std::max<idx_t>(total_groups, 1));
+	progress.done = static_cast<double>(std::min<idx_t>(gstate.scanned_groups, total_groups));
 	return progress;
 }
 
@@ -1634,7 +1634,7 @@ ProgressData RecursiveCTEGlobalSourceState::GetProgress() {
 			// the total number of rows is unknown - converge towards 100% as rows are emitted, logarithmically in the
 			// number of rows relative to the first iteration (50% after one anchor's worth of rows, 67% after 3, 91%
 			// after ~1000)
-			auto anchor = static_cast<double>(MaxValue<idx_t>(anchor_rows, 1));
+			auto anchor = static_cast<double>(std::max<idx_t>(anchor_rows, 1));
 			fraction = 1 - 1 / (1 + std::log2(1 + emitted / anchor));
 			// if the iterations are shrinking, extrapolate the remaining rows as a geometric series
 			if (iteration_rows < previous_iteration_rows) {
@@ -1642,15 +1642,15 @@ ProgressData RecursiveCTEGlobalSourceState::GetProgress() {
 				auto ratio = current / static_cast<double>(previous_iteration_rows);
 				auto total = static_cast<double>(iteration_start_rows) + current + current * ratio / (1 - ratio);
 				if (total > 0) {
-					fraction = MaxValue<double>(fraction, emitted / total);
+					fraction = std::max<double>(emitted / total, fraction);
 				}
 			}
 			// we are not done until the recursion finishes
-			fraction = MinValue<double>(fraction, 0.999);
+			fraction = std::min<double>(0.999, fraction);
 		}
 	}
 	// the estimate can drop when an iteration is larger than expected
-	return progress.Update(ProgressData {MinValue<double>(fraction, 1.0), 1.0, false});
+	return progress.Update(ProgressData {std::min<double>(1.0, fraction), 1.0, false});
 }
 
 ProgressData PhysicalRecursiveCTE::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {

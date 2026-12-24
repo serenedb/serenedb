@@ -1,0 +1,22 @@
+# description: SET / DROP NOT NULL in ALTER TABLE require a column
+
+statement ok
+CREATE TABLE t (a INTEGER);
+
+statement error syntax error
+ALTER TABLE t SET NOT NULL;
+
+statement error syntax error
+ALTER TABLE t DROP NOT NULL;
+
+statement ok
+ALTER TABLE t ALTER a SET NOT NULL;
+
+statement error NOT NULL constraint failed
+INSERT INTO t VALUES (NULL);
+
+statement ok
+ALTER TABLE t ALTER COLUMN a DROP NOT NULL;
+
+statement ok
+INSERT INTO t VALUES (NULL);

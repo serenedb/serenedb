@@ -121,14 +121,14 @@ SourceResultType PhysicalReset::GetDataInternal(ExecutionContext &context, DataC
 		// either, so skip it here for symmetry — the hook is config-option
 		// rollback infrastructure, not variable tracking.
 		auto &client_config = ClientConfig::GetConfig(context.client);
-		client_config.ResetUserVariable(name);
+		client_config.user_variables.erase(name.AsView());
 		return SourceResultType::FINISHED;
 	}
-	if (name.empty()) {
+	if (name.Empty()) {
 		ResetAll(context.client, scope, false);
 		return SourceResultType::FINISHED;
 	}
-	ResetVariable(context.client, Identifier(name.ToStdString()), scope);
+	ResetVariable(context.client, Identifier{name.AsView()}, scope);
 	return SourceResultType::FINISHED;
 }
 

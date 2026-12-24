@@ -67,15 +67,7 @@ private:
 	};
 
 	struct CachedTables final : ObjectCacheEntry {
-		static constexpr std::string_view ObjectType() {
-			return "text_transform_tables";
-		}
-
-		std::string GetObjectType() final {
-			return std::string(ObjectType());
-		}
-
-		optional_idx GetEstimatedCacheMemory() const final {
+		idx_t GetEstimatedCacheMemory() const final {
 			return sizeof(CachedTables);
 		}
 

@@ -282,8 +282,9 @@ std::unique_ptr<ListMatcher> MatcherFactory::CreateList() const {
 
 static std::unique_ptr<ChoiceMatcher> CreateChoiceMatcher(std::vector<std::reference_wrapper<Matcher>> &&matchers,
                                                      const GrammarLiteralTable &table) {
-	if (matchers.size() > 1) {
-		irs::containers::NodeHashMap<uint32_t, idx_t> literal_children;
+	if (matchers.size() > 1 && matchers[0].get().Type() == MatcherType::KEYWORD) {
+		irs::containers::FlatHashMap<uint32_t, idx_t> literal_children;
+		literal_children.reserve(matchers.size());
 		for (idx_t i = 0; i < matchers.size(); i++) {
 			auto &matcher = matchers[i].get();
 			if (matcher.Type() != MatcherType::KEYWORD) {

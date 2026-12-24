@@ -2,7 +2,7 @@ import json
 import math
 
 from testlib.bench import api
-from testlib.bench.compare import OURS, query, standing
+from testlib.bench.compare import OURS, query, row, rows, standing
 
 PART = "https://public-pme.s3.eu-west-3.amazonaws.com/text_bench/part_000.parquet"
 TIED = ("top_k", "recent")
@@ -10,6 +10,7 @@ REPO = "serenedb/searchbench"
 PUBLISHED_ON = "GCP n2-standard-32"
 SMOOTH = 0.01
 TIMEOUT = 60
+SYSTEM_FIELDS = ("system", "version", "date", "tags")
 
 
 def timing(entry, i, part):
@@ -32,7 +33,7 @@ def comparison(published, ours, machine):
     if len(entries) == 1:
         return None
     ids = [tag["id"] for tag in ours["query_tags"]]
-    parts, rows = [], []
+    parts, per_query = [], []
     for part in ("hot", "cold"):
         times = {e["system"]: {tag["id"]: timing(e, i, part) for i, tag in enumerate(e.get("query_tags") or [])}
                  for e in entries}
@@ -49,9 +50,20 @@ def comparison(published, ours, machine):
         for q in ids:
             best = min(((t[q], s) for s, t in done.items() if s != OURS and q in t), default=None)
             if q in done[OURS] and best is not None:
-                rows.append(query(q, part, done[OURS][q], best, SMOOTH))
+                per_query.append(query(q, part, done[OURS][q], best, SMOOTH))
     note = {} if machine == PUBLISHED_ON else {"note": f"The published results are from {PUBLISHED_ON}, not {machine}."}
-    return {"score": f"searchbench hot ({ours['dataset']})", **parts[0], "parts": parts, "queries": rows, **note}
+    return {"score": f"searchbench hot ({ours['dataset']})", **parts[0], "parts": parts, "queries": per_query, **note}
+
+
+def values(entry):
+    found = []
+    for i, tag in enumerate(entry.get("query_tags") or []):
+        for part in ("hot", "cold"):
+            t = timing(entry, i, part)
+            if t is not None:
+                found.append(row(tag["id"], part, t, "s", **({"status": "timeout"} if 0 < cap(entry, part) <= t else {})))
+    found += [row("", "load", entry.get("load_time"), "s"), row("", "size", entry.get("data_size"), "B")]
+    return [r for r in found if r["value"] is not None]
 
 
 class SearchBench(api.SqlBenchmark):
@@ -103,6 +115,11 @@ class SearchBench(api.SqlBenchmark):
 
     def compare(self, result, machine, checkout):
         repo = checkout(REPO, "/*/results/*.json")
-        published = [json.loads(p.read_text()) for p in sorted(repo.path.glob("*/results/*.json"))]
-        found = comparison(published, result, machine)
-        return found and {"source": f"{REPO}@{repo.revision}", **found}
+        files = {str(p.relative_to(repo.path)): json.loads(p.read_text())
+                 for p in sorted(repo.path.glob("*/results/*.json"))}
+        found = comparison(list(files.values()), result, machine)
+        same = {key: e for key, e in files.items() if e.get("dataset") == result["dataset"]}
+        data = {"systems": {OURS: {"system": OURS}, **{key: {k: e.get(k) for k in SYSTEM_FIELDS}
+                                                         for key, e in same.items()}},
+                "rows": rows(OURS, values(result)) + [r for key, e in same.items() for r in rows(key, values(e))]}
+        return (found and {"source": f"{REPO}@{repo.revision}", **found}), data

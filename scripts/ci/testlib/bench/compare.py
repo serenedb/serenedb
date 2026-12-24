@@ -13,3 +13,11 @@ def standing(scores, part, unit, first=None):
 def query(name, part, ours, best, add=0.0):
     return {"query": name, "part": part, "ours": ours, "best": best[0], "best_system": best[1],
             "ratio": (add + ours) / (add + best[0])}
+
+
+def row(query, part, value, unit, better="lower", **extra):
+    return {"query": query, "part": part, "value": value, "unit": unit, "better": better, **extra}
+
+
+def rows(system, values):
+    return [{"system": system, **v} for v in values]

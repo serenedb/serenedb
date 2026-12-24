@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from testlib.bench import api
-from testlib.bench.compare import OURS, query, standing
+from testlib.bench.compare import OURS, query, row, rows, standing
 
 GAME = "serenedb/search-benchmark-game"
 PUBLISHED_ON = "c7i.2xlarge"
@@ -26,7 +26,7 @@ def average(queries):
 
 
 def comparison(published, ours, machine):
-    parts, rows = [], []
+    parts, per_query = [], []
     for mode, engines in published.items():
         mine = list(ours.get(mode, {}).values())
         others = {e: average(q) for e, q in engines.items()}
@@ -38,12 +38,25 @@ def comparison(published, ours, machine):
             for q in queries:
                 if q["duration"] and (q["query"] not in best or min(q["duration"]) / 1e6 < best[q["query"]][0]):
                     best[q["query"]] = (min(q["duration"]) / 1e6, engine)
-        rows += [query(q["query"], mode, min(q["duration"]) / 1e6, best[q["query"]])
-                 for q in mine[0] if q["duration"] and q["query"] in best]
+        per_query += [query(q["query"], mode, min(q["duration"]) / 1e6, best[q["query"]])
+                      for q in mine[0] if q["duration"] and q["query"] in best]
     if not parts:
         return None
     note = {} if machine == PUBLISHED_ON else {"note": f"The published results are from {PUBLISHED_ON}."}
-    return {"score": f"average {parts[0]['part']} latency", **parts[0], "parts": parts, "queries": rows, **note}
+    return {"score": f"average {parts[0]['part']} latency", **parts[0], "parts": parts, "queries": per_query, **note}
+
+
+def values(modes):
+    return [row(q["query"], mode, min(q["duration"]) / 1e6, "s") for mode, queries in modes.items()
+            for q in queries if q["duration"]]
+
+
+def published_rows(published, ours):
+    engines = sorted({e for found in published.values() for e in found})
+    mine = {mode: next(iter(found.values())) for mode, found in ours.items() if len(found) == 1}
+    return {"systems": {OURS: {"system": OURS}, **{e: {"system": e} for e in engines}},
+            "rows": rows(OURS, values(mine)) + [r for e in engines for r in rows(e, values(
+                {mode: found[e] for mode, found in published.items() if e in found}))]}
 
 
 def corpus(env):
@@ -223,5 +236,6 @@ class SearchBenchmarkGame(api.Benchmark):
 
     def compare(self, result, machine, checkout):
         repo = checkout(GAME, "/results.json")
-        found = comparison(json.loads((repo.path / "results.json").read_text())["results"], result["results"], machine)
-        return found and {"source": f"{GAME}@{repo.revision}", **found}
+        published = json.loads((repo.path / "results.json").read_text())["results"]
+        found = comparison(published, result["results"], machine)
+        return (found and {"source": f"{GAME}@{repo.revision}", **found}), published_rows(published, result["results"])

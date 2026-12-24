@@ -13,6 +13,14 @@ store=false
 [[ "${GITHUB_ACTIONS:-false}" == true && -n "${SDB_STORE_S3:-${SDB_STORE_HOST:-}}" ]] && store=true
 day=$(date -u +%F)
 
+upload_report() {
+	local kind
+	for kind in comparison rows; do
+		[[ -f "$1/$kind.json" ]] || continue
+		python3 scripts/ci/ci.py upload "$1/$kind.json" "$2-$kind.json" || echo "warning: the $kind did not reach the store" >&2
+	done
+}
+
 case "$benchmark" in
 tpch | tpcds)
 	run="${SDB_RUN_ID:-manual}-$scale-$machine"
@@ -27,10 +35,7 @@ tpch | tpcds)
 		python3 scripts/ci/bench_report.py history --benchmark "$benchmark" --cases "$cases" --run "$run" \
 			--machine "$machine" --label "$scale" --work "$work" --out "$dir" || rc=$?
 		rm -rf "$work"
-		if ((rc == 0)); then
-			python3 scripts/ci/ci.py upload "$dir/comparison.json" "bench/cloud/$benchmark/$day/$run-comparison.json" ||
-				echo "warning: the comparison did not reach the store" >&2
-		fi
+		((rc != 0)) || upload_report "$dir" "bench/cloud/$benchmark/$day/$run"
 	fi
 	exit $rc
 	;;
@@ -66,8 +71,7 @@ if ((rc == 0)) && [[ -f "$dir/result.json" ]]; then
 		--label "$label" --work "$work" --out "$dir" || rc=$?
 	rm -rf "$work"
 	if ((rc == 0)) && $store; then
-		python3 scripts/ci/ci.py upload "$dir/comparison.json" "$name-comparison.json" ||
-			echo "warning: the comparison did not reach the store" >&2
+		upload_report "$dir" "$name"
 	fi
 fi
 exit $rc

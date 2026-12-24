@@ -2,8 +2,10 @@
 import argparse
 import json
 import math
+import os
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,10 +14,14 @@ sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "
 
 import bench_cloud  # noqa: E402
 from testlib import store  # noqa: E402
+from testlib.bench.compare import OURS as THIS_RUN, row, rows  # noqa: E402
 
 WORST = 5
 OURS = "this run"
 HISTORY_DAYS = 60
+SLOWER = 1.15
+SLOWER_ROWS = 40
+RUN = {"id": "SDB_RUN_ID", "sha": "SDB_SHA", "pr": "SDB_PR", "branch": "SDB_BRANCH"}
 
 
 @dataclass
@@ -87,26 +93,35 @@ def markdown(c):
     return "\n".join(lines) + "\n"
 
 
-def write(c, out):
+def run_info():
+    found = {key: os.environ.get(variable) for key, variable in RUN.items()}
+    return {"date": time.strftime("%Y-%m-%d", time.gmtime()), **{k: v for k, v in found.items() if v}}
+
+
+def write(c, out, data=None):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    head = {"benchmark": c["benchmark"], "label": c["label"], "machine": c["machine"], "run": run_info()}
+    c = {**head, **c}
     (out / "comparison.json").write_text(json.dumps(c, indent=1) + "\n")
     (out / "comparison.md").write_text(markdown(c))
+    if data:
+        (out / "rows.json").write_text(json.dumps({**head, **data}) + "\n")
     print(markdown(c))
 
 
 def compare(args):
     bench = bench_cloud.benchmarks()[args.benchmark]
     result = json.loads(Path(args.result).read_text())
-    found = bench.compare(result, args.machine, checkouts(args.work)) if bench.compare else None
+    found, data = bench.compare(result, args.machine, checkouts(args.work)) if bench.compare else (None, None)
     note = (f"{args.benchmark} publishes no results of other systems to compare with." if not bench.compare else
             f"No published results of other systems to compare {args.label} on {args.machine} with.")
     write({"benchmark": args.benchmark, "label": args.label, "machine": args.machine, **(found or {"note": note})},
-          args.out)
+          args.out, data)
 
 
-def times(rows):
-    return {(r["case"], r["metric"]): r["head"] for r in rows if r.get("kind") == "time" and r.get("head")}
+def times(cases):
+    return {(r["case"], r["metric"]): r["head"] for r in cases if r.get("kind") == "time" and r.get("head")}
 
 
 def previous(benchmark, label, machine, run, work):
@@ -117,15 +132,16 @@ def previous(benchmark, label, machine, run, work):
         return None, []
     key = max(keys, key=lambda k: (k.split("/")[-2], k.rsplit("/", 1)[1]))
     files = store.fetch_all([key], work)
-    rows = store.shell(f'SELECT "case", metric, kind, head, sha FROM read_parquet([{store.quoted(files)}])', work)
-    return key, rows
+    found = store.shell(f'SELECT "case", metric, kind, head, sha FROM read_parquet([{store.quoted(files)}])', work)
+    return key, found
 
 
 def history(args):
-    now = times(json.loads(line) for line in Path(args.cases).read_text().splitlines() if line.strip())
+    cases = [json.loads(line) for line in Path(args.cases).read_text().splitlines() if line.strip()]
+    now = times(cases)
     Path(args.work).mkdir(parents=True, exist_ok=True)
-    key, rows = previous(args.benchmark, args.label, args.machine, args.run, args.work)
-    before = times(rows)
+    key, earlier = previous(args.benchmark, args.label, args.machine, args.run, args.work)
+    before = times(earlier)
     common = [k for k in now if k in before]
     c = {"benchmark": args.benchmark, "label": args.label, "machine": args.machine}
     if not common:
@@ -133,11 +149,13 @@ def history(args):
     else:
         ratios = [now[k] / before[k] for k in common]
         c.update(score="of the time of the previous run of main on this machine and scale",
-                 previous=f"{(rows[0].get('sha') or '')[:10]} of {key.split('/')[-2]}", unit="x",
+                 previous=f"{(earlier[0].get('sha') or '')[:10]} of {key.split('/')[-2]}", unit="x",
                  ours=math.exp(sum(map(math.log, ratios)) / len(ratios)),
                  queries=[{"query": k[0], "part": k[1], "ours": now[k], "best": before[k], "best_system": "previous",
                            "ratio": now[k] / before[k]} for k in common])
-    write(c, args.out)
+    ours = [row(r["case"], r["metric"], r["head"], "s" if r["kind"] == "time" else "B") for r in cases
+            if r.get("kind") in ("time", "size") and r.get("head") is not None]
+    write(c, args.out, {"systems": {THIS_RUN: {"system": THIS_RUN}}, "rows": rows(THIS_RUN, ours)})
 
 
 def table(args):
@@ -155,6 +173,45 @@ def table(args):
                          f"{number(c['ours'], c['unit'])} | {best} |")
         else:
             lines.append(f"| {c['benchmark']} {c['label']} | {c['machine']} | | | {c.get('note', '')} |")
+    print("\n".join(lines))
+
+
+def headline(c):
+    if c.get("previous"):
+        return f"{number(c['ours'], 'x')} of the previous run of main"
+    rival = "next" if c["place"] == 1 else "leader"
+    return (f"{place(c)}, {number(c['ours'], c['unit'])} ({rival} {c['leader']} "
+            f"{number(c['leader_score'], c['unit'])})")
+
+
+def slower(args):
+    found = sorted((json.loads(p.read_text()) for p in Path(args.dir).rglob("comparison.json")),
+                   key=lambda c: (c["benchmark"], c["label"], c["machine"]))
+    bar = number(args.threshold, "x")
+    slow = [sorted((q for q in c.get("queries", []) if q["ratio"] >= args.threshold), key=lambda q: -q["ratio"])
+            for c in found]
+    if args.format == "text":
+        for c, worst in zip(found, slow):
+            if not (c.get("previous") or c.get("place")):
+                print(f"{c['benchmark']} {c['label']} {c['machine']}: {c.get('note', '')}")
+                continue
+            tail = (f"{len(worst)} slower than {bar}: " + ", ".join(
+                f"{q['query']} {q['part']} {number(q['ratio'], 'x')}" for q in worst[:3])) if worst else (
+                f"none slower than {bar}")
+            print(f"{c['benchmark']} {c['label']} {c['machine']}: {headline(c)}; {tail}")
+        return
+    machines = sorted({c["machine"] for c in found})
+    cells = {}
+    for c, worst in zip(found, slow):
+        for q in worst:
+            cells.setdefault((f"{c['benchmark']} {c['label']}", q["query"], q["part"]), {})[c["machine"]] = q["ratio"]
+    if not cells:
+        return
+    lines = [f"Queries slower than {bar} against the best other system or the previous run:\n",
+             "| benchmark | query | | " + " | ".join(machines) + " |", "| --- | --- | --- |" + " ---: |" * len(machines)]
+    for (bench, q, part), by in sorted(cells.items(), key=lambda kv: -max(kv[1].values()))[:SLOWER_ROWS]:
+        found = [bench, q, part, *(number(by[m], "x") if m in by else "" for m in machines)]
+        lines.append("|" + "|".join(f" {x} " if x else " " for x in found) + "|")
     print("\n".join(lines))
 
 
@@ -183,6 +240,12 @@ def main(argv=None):
     p = sub.add_parser("table", help="print a markdown table of every comparison.json under a directory")
     p.add_argument("--dir", required=True)
     p.set_defaults(func=table)
+    p = sub.add_parser("slower", help="print the queries of every comparison.json under a directory that are "
+                                      "slower than the threshold: a table of them by machine, or a line per comparison")
+    p.add_argument("--dir", required=True)
+    p.add_argument("--threshold", type=float, default=SLOWER)
+    p.add_argument("--format", choices=("markdown", "text"), default="markdown")
+    p.set_defaults(func=slower)
     args = ap.parse_args(argv)
     args.func(args)
     return 0

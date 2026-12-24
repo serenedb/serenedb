@@ -4,7 +4,7 @@ import re
 import time
 
 from testlib.bench import api
-from testlib.bench.compare import OURS, query, standing
+from testlib.bench.compare import OURS, query, row, rows, standing
 
 URL = "https://datasets.clickhouse.com/hits_compatible/athena_partitioned/hits_{}.parquet"
 TRIES = re.compile(r"^\[((?:null|[0-9.]+)(?:,(?:null|[0-9.]+))*)\],$")
@@ -18,6 +18,7 @@ MISSING_PENALTY = 2
 MISSING_TIME = 300
 SHARES = {"hot": 0.6, "cold": 0.2, "load": 0.1, "size": 0.1}
 CATEGORIES = {"elite", "production", "challenger", "retired"}
+SYSTEM_FIELDS = ("system", "date", "category", "tuned", "tags", "hardware", "proprietary", "cluster_size")
 
 
 def value(text):
@@ -133,7 +134,7 @@ def comparison(published, ours, machine):
                       "cold", "x"),
              standing([(e["system"], e["load_time"]) for e in entries if not excluded(e, "load")], "load", "s"),
              standing([(e["system"], e["data_size"]) for e in entries if not excluded(e, "size")], "size", "B")]
-    rows = []
+    per_query = []
     for part in ("hot", "cold"):
         rivals = [e for e in entries if e["system"] != OURS and (part == "hot" or not excluded(e, "cold"))]
         for q in range(queries):
@@ -141,8 +142,21 @@ def comparison(published, ours, machine):
             best = min(((timing(runs(e, q), part), e["system"]) for e in rivals
                         if timing(runs(e, q), part) is not None), default=None)
             if mine is not None and best is not None:
-                rows.append(query(f"Q{q}", part, mine, best, TIME_ADD))
-    return {**parts[0], "parts": parts[1:], "queries": rows}
+                per_query.append(query(f"Q{q}", part, mine, best, TIME_ADD))
+    return {**parts[0], "parts": parts[1:], "queries": per_query}
+
+
+def values(entry):
+    found = [row(f"Q{q}", part, timing(runs(entry, q), part), "s") for q in range(len(entry["result"]))
+             for part in ("hot", "cold")]
+    found += [row("", "load", entry.get("load_time"), "s"), row("", "size", entry.get("data_size"), "B")]
+    return [r for r in found if r["value"] is not None]
+
+
+def published_rows(published, ours, machine):
+    same = [e for e in published if e["machine"] == machine and len(e["result"]) == len(ours["result"])]
+    return {"systems": {OURS: {"system": OURS}, **{e["source"]: {k: e.get(k) for k in SYSTEM_FIELDS} for e in same}},
+            "rows": rows(OURS, values(ours)) + [r for e in same for r in rows(e["source"], values(e))]}
 
 
 class ClickBench(api.SqlBenchmark):
@@ -175,5 +189,7 @@ class ClickBench(api.SqlBenchmark):
     def compare(self, result, machine, checkout):
         repo = checkout(UPSTREAM, PUBLISHED)
         text = (repo.path / PUBLISHED).read_text()
-        found = comparison(json.loads(text[text.index("["):text.rindex("]") + 1]), result, machine)
-        return found and {"source": f"{UPSTREAM}@{repo.revision}", "score": "ClickBench combined", **found}
+        published = json.loads(text[text.index("["):text.rindex("]") + 1])
+        found = comparison(published, result, machine)
+        return (found and {"source": f"{UPSTREAM}@{repo.revision}", "score": "ClickBench combined", **found},
+                published_rows(published, result, machine))

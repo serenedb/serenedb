@@ -30,8 +30,10 @@
 #include <s2/s2polygon.h>
 #include <s2/s2polyline.h>
 
-#include <cstring>
+#include <algorithm>
+#include <limits>
 #include <memory>
+#include <numbers>
 #include <utility>
 
 #include "iresearch/common/types/geometry.hpp"
@@ -274,12 +276,6 @@ void ReadLineStringVertices(R& r, std::vector<S2LatLng>& cache) {
 // Polygon = ring count + (ring = vertex count + vertices). First ring is
 // outer; remaining rings are holes. S2Loop expects open rings (no duplicate
 // closing vertex) -- WKB always includes it, so we drop the last vertex.
-//
-// Orientation strategy mirrors iresearch/utils/geo/geo_json.cpp ParseLoopImpl
-// so WKB and GeoJSON ingest produce the same S2Polygon for equivalent
-// coordinates: the outer loop is left as-given (so polygons whose intended
-// interior covers more than half the earth survive), and subsequent loops are
-// inverted only when they aren't already contained in the outer.
 template<typename R>
 void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
   uint32_t ring_count;
@@ -304,12 +300,16 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
     auto pts =
       s2internal::MakeS2PointArrayForOverwrite(static_cast<int32_t>(vcount));
     int32_t count = 0;
+    double west = std::numeric_limits<double>::infinity();
+    double east = -west;
     S2LatLng ll;
     for (uint32_t v = 0; v < vcount; ++v) {
       if (!r.ReadLatLng(ll)) {
         THROW_SQL_ERROR(
           ERR_MSG("WKB: truncated Polygon ring-", i, " vertex ", v));
       }
+      west = std::min(west, ll.lng().radians());
+      east = std::max(east, ll.lng().radians());
       if (const auto point = ll.ToPoint();
           count == 0 || pts[count - 1] != point) {
         pts[count++] = point;
@@ -325,6 +325,10 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
     auto* current = loop.get();
     out.push_back(std::move(loop));
     if (!first) {
+      const bool less_than_half_the_globe = east - west < std::numbers::pi;
+      if (less_than_half_the_globe) {
+        current->Normalize();
+      }
       first = current;
       continue;
     }

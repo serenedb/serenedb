@@ -22,43 +22,43 @@ namespace duckdb {
 namespace {
 
 std::string TypeColumnName(const TypeExpression &type) {
-	auto &children = type.GetChildren();
-	const bool is_array = type.GetTypeName() == "list" || type.GetTypeName() == "array";
-	if (is_array && !children.empty() && children[0]->GetExpressionClass() == ExpressionClass::TYPE) {
-		return TypeColumnName(children[0]->Cast<TypeExpression>());
-	}
 	auto &name = type.GetTypeName().GetIdentifierName();
 	const auto builtin = DefaultTypeGenerator::GetDefaultType(type.GetTypeName());
-	if (builtin.id() == LogicalTypeId::INVALID) {
+	if (builtin.HasAlias()) {
+		return absl::AsciiStrToLower(name);
+	}
+	switch (builtin.id()) {
+	case LogicalTypeId::INVALID:
 		return name;
+	case LogicalTypeId::LIST:
+	case LogicalTypeId::ARRAY: {
+		auto &children = type.GetChildren();
+		const bool has_element = !children.empty() && children[0]->GetExpressionClass() == ExpressionClass::TYPE;
+		return has_element ? TypeColumnName(children[0]->Cast<TypeExpression>()) : absl::AsciiStrToLower(name);
 	}
-	if (!builtin.HasAlias()) {
-		switch (builtin.id()) {
-		case LogicalTypeId::BOOLEAN:
-			return "bool";
-		case LogicalTypeId::SMALLINT:
-			return "int2";
-		case LogicalTypeId::INTEGER:
-			return "int4";
-		case LogicalTypeId::BIGINT:
-			return "int8";
-		case LogicalTypeId::FLOAT:
-			return "float4";
-		case LogicalTypeId::DOUBLE:
-			return "float8";
-		case LogicalTypeId::DECIMAL:
-			return "numeric";
-		case LogicalTypeId::BLOB:
-			return "bytea";
-		case LogicalTypeId::TIME_TZ:
-			return "timetz";
-		case LogicalTypeId::TIMESTAMP_TZ:
-			return "timestamptz";
-		default:
-			break;
-		}
+	case LogicalTypeId::BOOLEAN:
+		return "bool";
+	case LogicalTypeId::SMALLINT:
+		return "int2";
+	case LogicalTypeId::INTEGER:
+		return "int4";
+	case LogicalTypeId::BIGINT:
+		return "int8";
+	case LogicalTypeId::FLOAT:
+		return "float4";
+	case LogicalTypeId::DOUBLE:
+		return "float8";
+	case LogicalTypeId::DECIMAL:
+		return "numeric";
+	case LogicalTypeId::BLOB:
+		return "bytea";
+	case LogicalTypeId::TIME_TZ:
+		return "timetz";
+	case LogicalTypeId::TIMESTAMP_TZ:
+		return "timestamptz";
+	default:
+		return absl::AsciiStrToLower(name);
 	}
-	return absl::AsciiStrToLower(name);
 }
 
 // Port of PostgreSQL's FigureColnameInternal.

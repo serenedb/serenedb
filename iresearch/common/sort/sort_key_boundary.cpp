@@ -16,24 +16,12 @@ SortKeyBoundary::SortKeyBoundary(const LogicalType &first_type, OrderModifiers f
 }
 
 void SortKeyBoundary::Update(string_t new_key) {
-	constexpr idx_t FREE_BYTES = idx_t(1) << 22;
-	const auto known = key.Newest();
-	if (known && !(new_key < string_t(*known))) {
-		return;
-	}
 	const absl::MutexLock guard {lock};
-	if (updates != 0 && !(new_key < string_t(tightest))) {
+	if (key.HasValue() && !(new_key < string_t(tightest))) {
 		return;
 	}
 	tightest.assign(new_key.GetData(), new_key.GetSize());
-	++updates;
-	++held_back;
-	if (kept_bytes > FREE_BYTES + updates && held_back < updates / 2) {
-		return;
-	}
-	held_back = 0;
-	kept_bytes += sizeof(std::string) + sizeof(Value) + 2 * tightest.size();
-	key.Add(tightest);
+	key.Set(tightest);
 	if (dynamic_filter) {
 		UpdateFilter();
 	}
@@ -53,9 +41,6 @@ void SortKeyBoundary::UpdateFilter() {
 void SortKeyBoundary::Reset() {
 	const absl::MutexLock guard {lock};
 	key.Reset();
-	updates = 0;
-	held_back = 0;
-	kept_bytes = 0;
 	dynamic_value = Value();
 	if (dynamic_filter) {
 		dynamic_filter->Reset();

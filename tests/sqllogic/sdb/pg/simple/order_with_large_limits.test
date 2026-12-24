@@ -22,25 +22,25 @@ QUERY PLAN
 PROJECTION (est=100000) Projections: CAST(#0 AS BIGINT), CAST(#1 AS UBIGINT), __internal_decompress_string(#2)
   ORDER_BY (est=100000) Order By: v ASC
     PROJECTION (est=100000) Projections: CAST(i AS INTEGER), CAST(v AS USMALLINT), __internal_compress_string_ubigint(s)
-      IRESEARCH_SCAN (est=100000) Table: things; Projections: i, v, s
+      IRESEARCH_SCAN (est=100000) Table: things; Projections: i, v, s; Column Filter: optional: Dynamic Filter (v < ?)
 
 query
 EXPLAIN (FORMAT compact) SELECT * FROM things ORDER BY v LIMIT 50000;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 50000
-  ORDER_BY (est=100000) Order By: v ASC
-    IRESEARCH_SCAN (est=100000) Table: things; Projections: i, v, s
+PROJECTION (est=50000) Projections: CAST(#0 AS BIGINT), #1, __internal_decompress_string(#2)
+  TOP_N (est=50000) Top: 50000; Order By: v ASC
+    PROJECTION (est=100000) Projections: CAST(i AS INTEGER), v, __internal_compress_string_ubigint(s)
+      IRESEARCH_SCAN (est=100000) Table: things; Projections: i, v, s; Column Filter: optional: Dynamic Filter (v < ?)
 
 query
 EXPLAIN (FORMAT compact) SELECT * FROM things ORDER BY v + 1, s DESC LIMIT 50000 OFFSET 10;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=50000) Limit: 50000; Offset: 10
-  PROJECTION (est=100000) Projections: CAST(#0 AS BIGINT), CAST(#1 AS UBIGINT), __internal_decompress_string(#2)
-    ORDER_BY (est=100000) Order By: #3 ASC, s DESC
-      PROJECTION (est=100000) Projections: CAST(i AS INTEGER), CAST(v AS USMALLINT), __internal_compress_string_ubigint(s), CAST((v + 1) AS USMALLINT)
-        IRESEARCH_SCAN (est=100000) Table: things; Projections: i, v, s
+PROJECTION (est=50000) Projections: CAST(#0 AS BIGINT), CAST(#1 AS UBIGINT), __internal_decompress_string(#2)
+  TOP_N (est=50000) Top: 50000; Offset: 10; Order By: #3 ASC, s DESC
+    PROJECTION (est=100000) Projections: CAST(i AS INTEGER), CAST(v AS USMALLINT), __internal_compress_string_ubigint(s), CAST((v + 1) AS USMALLINT)
+      IRESEARCH_SCAN (est=100000) Table: things; Projections: i, v, s
 
 query
 EXPLAIN (FORMAT compact) SELECT * FROM things ORDER BY v LIMIT 5000;
@@ -53,24 +53,23 @@ query
 EXPLAIN (FORMAT compact) SELECT i, max(v) AS m, count(*) FROM things GROUP BY i ORDER BY m DESC LIMIT 50000;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 50000
-  PROJECTION (est=63212) Projections: CAST(#0 AS BIGINT), CAST(#1 AS UBIGINT), #2
-    ORDER_BY (est=63212) Order By: m DESC
-      PROJECTION (est=63212) Projections: #0, CAST(m AS USMALLINT), count_star()
-        HASH_GROUP_BY (est=63212) Groups: #0; Aggregates: max(#1), count_star()
-          PROJECTION (est=100000) Projections: CAST(i AS INTEGER), v
-            IRESEARCH_SCAN (est=100000) Table: things; Projections: i, v
+PROJECTION (est=50000) Projections: CAST(#0 AS BIGINT), CAST(#1 AS UBIGINT), #2
+  TOP_N (est=50000) Top: 50000; Order By: m DESC
+    PROJECTION (est=63212) Projections: #0, CAST(m AS USMALLINT), count_star()
+      HASH_GROUP_BY (est=63212) Groups: #0; Aggregates: max(#1), count_star(); Group Limit: 50000
+        PROJECTION (est=100000) Projections: CAST(i AS INTEGER), v
+          IRESEARCH_SCAN (est=100000) Table: things; Projections: i, v
 
 query
 EXPLAIN (FORMAT compact) SELECT i, s, count(*) FROM things GROUP BY i, s ORDER BY i DESC LIMIT 50000;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 50000
-  PROJECTION (est=99999) Projections: CAST(#0 AS BIGINT), __internal_decompress_string(#1), #2
-    ORDER_BY (est=99999) Order By: i DESC
-      HASH_GROUP_BY (est=99999) Groups: #0, #1; Aggregates: count_star()
-        PROJECTION (est=100000) Projections: CAST(i AS INTEGER), __internal_compress_string_ubigint(s)
-          IRESEARCH_SCAN (est=100000) Table: things; Projections: i, s
+PROJECTION (est=50000) Projections: CAST(#0 AS BIGINT), __internal_decompress_string(#1), #2
+  TOP_N (est=50000) Top: 50000; Order By: i DESC
+    PROJECTION (est=99999) Projections: CAST(i AS INTEGER), s, count_star()
+      HASH_GROUP_BY (est=99999) Groups: #0, #1; Aggregates: count_star(); Group Limit: 50000
+        PROJECTION (est=100000) Projections: i, __internal_compress_string_ubigint(s)
+          IRESEARCH_SCAN (est=100000) Table: things; Projections: i, s; Column Filter: optional: Dynamic Filter (i >= ?)
 
 query
 SELECT count(*), sum(i), min(v), max(v), min(s), max(s) FROM (SELECT * FROM things ORDER BY v LIMIT 1000000) q;

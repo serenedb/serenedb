@@ -426,9 +426,10 @@ void CompressedMaterialization::UpdateBindingInfo(CompressedMaterializationInfo 
 }
 
 bool CompressedMaterialization::KeepsManyRows(LogicalTopN &top_n) {
+	static constexpr idx_t FEW_ROWS = 5000;
 	static constexpr idx_t LEAST_SHARE = 8;
 	const auto kept = top_n.limit + top_n.offset;
-	return kept > STANDARD_VECTOR_SIZE && kept >= top_n.children[0]->EstimateCardinality(context) / LEAST_SHARE;
+	return kept > FEW_ROWS && kept >= top_n.children[0]->EstimateCardinality(context) / LEAST_SHARE;
 }
 
 void CompressedMaterialization::Compress(std::unique_ptr<LogicalOperator> &op) {

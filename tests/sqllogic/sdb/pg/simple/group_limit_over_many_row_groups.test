@@ -21,9 +21,9 @@ EXPLAIN (FORMAT compact) SELECT k, count(*) FROM many_groups GROUP BY k;
 ----
 QUERY PLAN
 UNION
-  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star()
+  HASH_GROUP_BY (est=3932160) Groups: #0; Aggregates: count_star()
     IRESEARCH_SCAN (est=3932160) Table: many_groups; Projections: k; Column Filter: (k < 3932160027525120)
-  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star()
+  HASH_GROUP_BY (est=4067840) Groups: #0; Aggregates: count_star()
     IRESEARCH_SCAN (est=4067840) Table: many_groups; Projections: k; Column Filter: (k >= 3932160027525120)
 
 
@@ -138,6 +138,28 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           PROJECTION (est=8000000, rows=100352, time=0.000000s) Projections: CAST(mixed AS INTEGER)
             TABLE_SCAN (est=8000000, rows=100352, time=0.000000s) Table: many_groups; Projections: mixed
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+
+# Under ORDER BY and LIMIT a DISTINCT keeps only the first values, unless these are most of all
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT mixed FROM many_groups ORDER BY mixed LIMIT 200000;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=5056964) Groups: #0; Top: 200000; Order By: #0 ASC
+  IRESEARCH_SCAN (est=8000000) Table: many_groups; Projections: mixed; Column Filter: optional: Dynamic Filter (mixed <= ?)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT mixed FROM many_groups ORDER BY mixed LIMIT 7000000;
+----
+QUERY PLAN
+PROJECTION (est=7000000) Projections: CAST(#0 AS BIGINT)
+  TOP_N (est=7000000) Top: 7000000; Order By: mixed ASC
+    HASH_GROUP_BY (est=5056964) Groups: #0
+      PROJECTION (est=8000000) Projections: CAST(mixed AS INTEGER)
+        IRESEARCH_SCAN (est=8000000) Table: many_groups; Projections: mixed
 
 
 # A plain LIMIT takes the groups from the end of the key that needs fewer row groups: here small keys lie in every row group,

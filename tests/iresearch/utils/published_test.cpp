@@ -20,8 +20,8 @@
 
 #include <atomic>
 #include <iresearch/utils/published.hpp>
+#include <optional>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -36,29 +36,31 @@ TEST(PublishedTest, AReaderSeesEachNewValueOnce) {
   Texts::Reader reader;
   EXPECT_FALSE(reader.Refresh(texts));
   EXPECT_FALSE(reader);
-  texts.Add("first");
+  texts.Set("first");
   EXPECT_FALSE(reader.IsNewest(texts));
   EXPECT_TRUE(reader.Refresh(texts));
   EXPECT_EQ("first", *reader);
   EXPECT_FALSE(reader.Refresh(texts));
   EXPECT_TRUE(reader.IsNewest(texts));
-  texts.Add("second");
-  texts.Add("third");
+  texts.Set("second");
+  texts.Set("third");
   EXPECT_EQ("first", *reader);
   EXPECT_TRUE(reader.Refresh(texts));
   EXPECT_EQ("third", *reader);
-  EXPECT_EQ(texts.Newest(), &*reader);
+  EXPECT_EQ(*reader, texts.Newest());
 }
 
 TEST(PublishedTest, AReaderNoticesAReset) {
   Texts texts;
   Texts::Reader reader;
   for (int round = 0; round != 3; ++round) {
-    texts.Add("value");
+    texts.Set("value");
+    EXPECT_TRUE(texts.HasValue());
     EXPECT_TRUE(reader.Refresh(texts));
     EXPECT_TRUE(reader);
     texts.Reset();
-    EXPECT_EQ(nullptr, texts.Newest());
+    EXPECT_FALSE(texts.HasValue());
+    EXPECT_EQ(std::nullopt, texts.Newest());
     if (round != 1) {
       EXPECT_TRUE(reader.Refresh(texts));
       EXPECT_FALSE(reader);
@@ -66,10 +68,12 @@ TEST(PublishedTest, AReaderNoticesAReset) {
   }
 }
 
-TEST(PublishedTest, ValuesStayWhileThreadsReadThem) {
+TEST(PublishedTest, ThreadsReadWholeValues) {
   constexpr size_t kThreads = 4;
   constexpr size_t kValues = 20000;
-  const auto text_of = [](size_t i) { return std::string(i % 100 + 1, 'a'); };
+  const auto text_of = [](size_t i) {
+    return std::string(i % 100 + 1, static_cast<char>('a' + i % 26));
+  };
   Texts texts;
   std::atomic<bool> done{false};
   std::vector<std::thread> threads;
@@ -78,24 +82,19 @@ TEST(PublishedTest, ValuesStayWhileThreadsReadThem) {
       Texts::Reader reader;
       while (!done.load()) {
         if (reader.Refresh(texts)) {
-          ASSERT_EQ(reader->size(),
-                    std::string_view{*reader}.find_last_of('a') + 1);
+          ASSERT_EQ(std::string(reader->size(), reader->front()), *reader);
         }
       }
     });
   }
-  std::vector<const std::string*> published;
   for (size_t i = 0; i < kValues; ++i) {
-    texts.Add(text_of(i));
-    published.push_back(texts.Newest());
+    texts.Set(text_of(i));
   }
   done.store(true);
   for (auto& thread : threads) {
     thread.join();
   }
-  for (size_t i = 0; i < kValues; ++i) {
-    ASSERT_EQ(text_of(i), *published[i]);
-  }
+  EXPECT_EQ(text_of(kValues - 1), texts.Newest());
 }
 
 }  // namespace

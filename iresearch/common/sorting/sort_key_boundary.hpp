@@ -32,9 +32,6 @@ private:
 	irs::Published<std::string> key;
 	absl::Mutex lock;
 	std::string tightest ABSL_GUARDED_BY(lock);
-	idx_t updates ABSL_GUARDED_BY(lock) = 0;
-	idx_t held_back ABSL_GUARDED_BY(lock) = 0;
-	idx_t kept_bytes ABSL_GUARDED_BY(lock) = 0;
 	const std::shared_ptr<DynamicFilterData> dynamic_filter;
 	const OrderModifiers first_modifiers;
 	Vector first_value ABSL_GUARDED_BY(lock);

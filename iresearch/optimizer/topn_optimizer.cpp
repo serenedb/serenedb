@@ -5,6 +5,7 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/execution/perfect_hash_budget.hpp"
 #include "iresearch/optimizer/partitioned_execution.hpp"
+#include "iresearch/optimizer/relation_statistics/relation_statistics_extractor.hpp"
 #include "iresearch/optimizer/row_group_pruner.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
@@ -243,13 +244,28 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op) {
 			leading = NumericCast<idx_t>(target - targets.begin());
 		}
 	}
-	auto &first = op.orders[0];
+	const auto &key = op.orders[0].expression->Cast<BoundColumnRefExpression>();
+	const OrderModifiers modifiers(op.orders[0].type, op.orders[0].null_order);
+	const auto limit = op.limit + op.offset;
+	if (limit > GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS) {
+		RelationStatsExtractor extractor(context);
+		if (const auto stats = extractor.Extract(distinct)) {
+			distinct.SetEstimatedCardinality(stats->cardinality);
+		}
+		const auto groups = distinct.EstimateCardinality(context);
+		const auto rows = distinct.children[0]->EstimateCardinality(context);
+		const auto order = RowGroupPruner::EstimateGroupLimitOrder(context, distinct, key.Binding(), key.GetReturnType(),
+		                                                           modifiers, PartOfGroups(limit, groups));
+		if (!SavesReading(context, order, limit) &&
+		    !GroupedAggregateData::TopCutsGroups(context, limit, groups, rows)) {
+			return true;
+		}
+	}
 	auto &group_limit = distinct.group_limit;
 	group_limit.filter_column = leading.GetIndex();
 	group_limit.filter =
-	    PushGroupFilter(distinct, first.expression->Cast<BoundColumnRefExpression>().Binding(),
-	                    first.expression->GetReturnType(), BoundComparison(first.type),
-	                    first.null_order == OrderByNullType::NULLS_FIRST);
+	    PushGroupFilter(distinct, key.Binding(), key.GetReturnType(), BoundComparison(modifiers.order_type),
+	                    modifiers.null_type == OrderByNullType::NULLS_FIRST);
 	return true;
 }
 
@@ -279,8 +295,9 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	GroupLimitOrder order;
 	if (limit > GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS ||
 	    groups <= idx_t(1) << PerfectHashBudget::MAX_BITS) {
-		order = RowGroupPruner::EstimateGroupLimitOrder(context, *aggregate, group, modifiers,
-		                                                PartOfGroups(limit, groups));
+		const auto key = GroupReference(*aggregate, group);
+		order = RowGroupPruner::EstimateGroupLimitOrder(context, *aggregate, key.Binding(), key.GetReturnType(),
+		                                                modifiers, PartOfGroups(limit, groups));
 	}
 	if (!SavesReading(context, order, limit) &&
 	    !GroupedAggregateData::TopCutsGroups(context, limit, groups, rows)) {

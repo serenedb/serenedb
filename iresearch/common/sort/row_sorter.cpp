@@ -190,12 +190,12 @@ void RowSorter::AskForMemory() {
   }
 }
 
-const std::string* RowSorter::Bound() const {
-  return _known ? _known->Boundary().Key().Newest() : nullptr;
+std::optional<std::string> RowSorter::Bound() const {
+  return _known ? _known->Boundary().Key().Newest() : std::nullopt;
 }
 
-const std::string* RowSorter::BoundToCut() const {
-  return _known && SortedRows() / 2 >= _known->Limit() ? Bound() : nullptr;
+std::optional<std::string> RowSorter::BoundToCut() const {
+  return _known && SortedRows() / 2 >= _known->Limit() ? Bound() : std::nullopt;
 }
 
 bool RowSorter::IsInside(uint64_t row, const std::string& bound) const {
@@ -203,8 +203,8 @@ bool RowSorter::IsInside(uint64_t row, const std::string& bound) const {
 }
 
 template<typename RowOf>
-size_t RowSorter::RowsInside(const std::string* bound, size_t rows,
-                             const RowOf& row_of) const {
+size_t RowSorter::RowsInside(const std::optional<std::string>& bound,
+                             size_t rows, const RowOf& row_of) const {
   return bound
            ? PartitionIndex(
                0, rows, [&](size_t at) { return IsInside(row_of(at), *bound); })
@@ -276,7 +276,7 @@ size_t RowSorter::CountUnit(Local& local) const {
 }
 
 void RowSorter::CutPieces(Local& local) {
-  const std::string* const bound = BoundToCut();
+  const auto bound = BoundToCut();
   if (!bound) {
     return;
   }
@@ -439,7 +439,7 @@ void RowSorter::JoinRuns() {
 }
 
 void RowSorter::StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes) {
-  const std::string* const bound = Bound();
+  const auto bound = Bound();
   size_t held_rows = 0;
   size_t held_bytes = 0;
   size_t rows = 0;
@@ -559,7 +559,7 @@ void RowSorter::FinishJob(const std::shared_ptr<SpillJob>& job) {
 }
 
 void RowSorter::CutRuns(std::vector<SpilledPage>& cut) {
-  const std::string* const bound = BoundToCut();
+  const auto bound = BoundToCut();
   if (!bound) {
     return;
   }

@@ -37,3 +37,18 @@ SELECT count(*), count(*) FILTER (WHERE long > before), count(DISTINCT long)
 FROM (SELECT long, lag(long) OVER () AS before FROM (SELECT long FROM shuffled ORDER BY long DESC)) q;
 ----
 300007	0	300007
+
+# Many rows share the first key, and the rows are wide.
+statement ok
+SET memory_limit = '100MB';
+
+statement ok
+CREATE TABLE wide AS
+SELECT (hash(i % 50) >> 1)::BIGINT AS a, (hash(i) >> 1)::BIGINT AS b, i AS c, repeat('some text ', 6) || i AS s
+FROM range(200000) t(i);
+
+query
+SELECT count(*), count(*) FILTER (WHERE a < a_before OR (a = a_before AND b < b_before)), sum(c), max(length(s))
+FROM (SELECT *, lag(a) OVER () AS a_before, lag(b) OVER () AS b_before FROM (SELECT * FROM wide ORDER BY a, b)) q;
+----
+200000	0	19999900000	66

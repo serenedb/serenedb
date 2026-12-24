@@ -37,7 +37,7 @@ inline constexpr size_t kMostSpareItems = size_t{1} << 20;
 template<typename T, typename Keys>
 T* RadixSort(T* items, std::span<T> spare, size_t n, Keys keys) {
   if (n <= detail::kSmallSort) {
-    detail::SmallSort(items, n, keys.LessFrom(0));
+    SortFew(items, n, keys);
     return items;
   }
   if (n > spare.size()) {
@@ -80,7 +80,7 @@ template<typename T, typename Keys>
 void RadixSortInPlace(std::span<T> items, Keys keys) {
   const size_t n = items.size();
   if (n <= detail::kSmallSort) {
-    detail::SmallSort(items.data(), n, keys.LessFrom(0));
+    SortFew(items.data(), n, keys);
     return;
   }
   const size_t spare_size = std::min(n, kMostSpareItems);

@@ -246,29 +246,22 @@ std::string BoundKey(size_t i) {
   return absl::StrCat(absl::Dec(i, absl::kZeroPad8));
 }
 
-TEST(SortKeyBoundaryTest, ShortBoundsArePublishedAndLongOnesHeldBack) {
-  constexpr size_t kMostBytes = size_t{1} << 23;
-  for (const auto& [bounds, longer, lag] :
-       {std::tuple{kBounds, size_t{0}, kBounds / 200},
-        std::tuple{size_t{2000}, size_t{100'000}, size_t{1000}}}) {
-    SCOPED_TRACE(longer);
-    auto boundary = AscendingBoundary();
-    BoundReader newest;
-    size_t bytes = 0;
-    for (size_t i = bounds; i != 0; --i) {
-      const std::string key = BoundKey(i) + std::string(longer, 'x');
-      boundary.Update(duckdb::string_t{key});
-      bytes += newest.Refresh(boundary.Key()) ? key.size() : 0;
-    }
-    EXPECT_LT(bytes, kMostBytes);
-    EXPECT_LE(*newest, BoundKey(lag + 1));
+TEST(SortKeyBoundaryTest, EveryTighterBoundIsPublished) {
+  auto boundary = AscendingBoundary();
+  BoundReader newest;
+  for (size_t i = kBounds; i != 0; --i) {
+    const auto key = BoundKey(i);
+    boundary.Update(duckdb::string_t{key});
+    boundary.Update(duckdb::string_t{BoundKey(i + 1)});
+    ASSERT_TRUE(newest.Refresh(boundary.Key()));
+    ASSERT_EQ(key, *newest);
   }
 }
 
 TEST(SortKeyBoundaryTest, ThreadsSeeTighterBounds) {
   constexpr size_t kThreads = 4;
   auto boundary = AscendingBoundary();
-  EXPECT_EQ(nullptr, boundary.Key().Newest());
+  EXPECT_FALSE(boundary.Key().HasValue());
   OnThreads(kThreads, [&](size_t worker) {
     BoundReader newest;
     std::string last = "~";
@@ -282,7 +275,7 @@ TEST(SortKeyBoundaryTest, ThreadsSeeTighterBounds) {
   });
   EXPECT_LT(*boundary.Key().Newest(), BoundKey(kBounds / 32));
   boundary.Reset();
-  EXPECT_EQ(nullptr, boundary.Key().Newest());
+  EXPECT_FALSE(boundary.Key().HasValue());
   const auto widest = BoundKey(kBounds);
   boundary.Update(duckdb::string_t{widest});
   EXPECT_EQ(widest, *boundary.Key().Newest());

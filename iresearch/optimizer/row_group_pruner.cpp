@@ -217,7 +217,7 @@ bool RowGroupPruner::OrderScan(ClientContext &context, LogicalOperator &child, c
 
 namespace {
 
-constexpr idx_t SAMPLED_ROW_GROUPS = 256;
+constexpr idx_t SAMPLED_ROW_GROUPS = 128;
 
 class KeyStatistics {
 public:
@@ -338,16 +338,14 @@ std::vector<PartitionStatistics> RowGroupsOf(ClientContext &context, const Logic
 
 } // namespace
 
-optional_ptr<LogicalGet> RowGroupPruner::FindGroupScan(LogicalAggregate &aggregate, const idx_t group,
-                                                       StorageIndex &storage_index) {
-	const auto &type = aggregate.groups[group]->GetReturnType();
+optional_ptr<LogicalGet> RowGroupPruner::FindGroupScan(LogicalOperator &groups, const ColumnBinding &key,
+                                                       const LogicalType &type, StorageIndex &storage_index) {
 	if (!type.IsNumeric() && !type.IsTemporal() && type != LogicalType::VARCHAR) {
 		return nullptr;
 	}
 	ColumnIndex column_index;
-	const ColumnBinding key(aggregate.group_index, ProjectionIndex(group));
 	const auto scan =
-	    FindOrderedScan(JoinFilterPushdownOptimizer::GetBoundFilterTargets(aggregate, key, true), column_index);
+	    FindOrderedScan(JoinFilterPushdownOptimizer::GetBoundFilterTargets(groups, key, true), column_index);
 	if (!scan || !scan->function.get_partition_stats || !scan->TryGetStorageIndex(column_index, storage_index)) {
 		return nullptr;
 	}
@@ -365,7 +363,8 @@ GroupLimitOrder RowGroupPruner::FindGroupLimitOrder(ClientContext &context, Logi
 	};
 	for (idx_t group = 0; group < aggregate.groups.size() && reads_more_than_needed(); group++) {
 		StorageIndex storage_index;
-		const auto scan = FindGroupScan(aggregate, group, storage_index);
+		const auto scan = FindGroupScan(aggregate, ColumnBinding(aggregate.group_index, ProjectionIndex(group)),
+		                                aggregate.groups[group]->GetReturnType(), storage_index);
 		if (!scan) {
 			continue;
 		}
@@ -384,17 +383,17 @@ GroupLimitOrder RowGroupPruner::FindGroupLimitOrder(ClientContext &context, Logi
 	return best;
 }
 
-GroupLimitOrder RowGroupPruner::EstimateGroupLimitOrder(ClientContext &context, LogicalAggregate &aggregate,
-                                                        const idx_t group, const OrderModifiers &modifiers,
-                                                        const double needed_part) {
+GroupLimitOrder RowGroupPruner::EstimateGroupLimitOrder(ClientContext &context, LogicalOperator &groups,
+                                                        const ColumnBinding &key, const LogicalType &type,
+                                                        const OrderModifiers &modifiers, const double needed_part) {
+	GroupLimitOrder result {.modifiers = modifiers};
 	StorageIndex storage_index;
-	const auto scan = FindGroupScan(aggregate, group, storage_index);
-	if (!scan) {
-		return {group, modifiers};
+	if (const auto scan = FindGroupScan(groups, key, type, storage_index)) {
+		const auto row_groups = RowGroupsOf(context, *scan);
+		result.part_read = KeyStatistics(row_groups, storage_index).PartRead(modifiers, needed_part);
+		result.row_groups = row_groups.size();
 	}
-	const auto row_groups = RowGroupsOf(context, *scan);
-	const KeyStatistics statistics(row_groups, storage_index);
-	return {group, modifiers, statistics.PartRead(modifiers, needed_part), row_groups.size()};
+	return result;
 }
 
 std::unique_ptr<RowGroupOrderOptions>

@@ -31,6 +31,7 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/ordering/quick_sort.hpp"
 
 namespace irs::ordering {
@@ -43,6 +44,13 @@ class RadixSorter {
   T* Sort(T* items, std::span<T> spare, size_t n) {
     _spare_size = spare.size();
     return SortRange(items, spare.data(), n, nullptr, 0, kMostLevels);
+  }
+
+  void SortFew(T* items, size_t n) {
+    SDB_ASSERT(n <= detail::kSmallSort);
+    if (n > 1) {
+      SortRange(items, items, n, items, 0, kMostLevels);
+    }
   }
 
  private:
@@ -87,17 +95,20 @@ class RadixSorter {
 
   T* SortRange(T* items, T* spare, size_t n, T* wanted, size_t depth,
                uint32_t levels) {
-    if (n <= detail::kSmallSort || levels == 0) {
+    const bool is_small = n <= detail::kSmallSort;
+    if (levels == 0 || (is_small && !Keys::kLoadsWords)) {
       detail::SortByComparing(items, n, _keys.LessFrom(depth));
       return Deliver(items, wanted, n);
     }
-    Word varying = Varying(items, n, depth);
-    while (varying == 0 && !_keys.Last(items[0], depth)) {
-      depth = _keys.SkipShared(items, n, depth);
-      varying = Varying(items, n, depth);
-    }
+    const Word varying = Varying(items, n, depth);
     if (varying == 0) {
-      return Deliver(items, wanted, n);
+      return SortTied(items, spare, n, wanted, depth, levels);
+    }
+    if constexpr (Keys::kLoadsWords) {
+      if (is_small) {
+        SortByWord(items, spare, n, depth, levels);
+        return Deliver(items, wanted, n);
+      }
     }
     if (n > _spare_size) {
       SortBucketsInPlace(items, spare, n, depth, Bits{varying}, levels);
@@ -109,6 +120,35 @@ class RadixSorter {
     }
     return Deliver(SortDigits(items, spare, n, depth, Bits{varying}, levels),
                    wanted, n);
+  }
+
+  T* SortTied(T* items, T* spare, size_t n, T* wanted, size_t depth,
+              uint32_t levels) {
+    const T tied = items[0];
+    if (_keys.Last(tied, depth)) {
+      return Deliver(items, wanted, n);
+    }
+    const size_t next = _keys.SkipShared(items, n, depth);
+    T* const sorted = SortRange(items, spare, n, wanted, next, levels);
+    KeepFirstWords(sorted, n, tied, depth);
+    return sorted;
+  }
+
+  void SortByWord(T* items, T* spare, size_t n, size_t depth, uint32_t levels) {
+    detail::SmallSort(items, n, [&](const T& lhs, const T& rhs) {
+      return _keys.WordLess(lhs, rhs);
+    });
+    if (!_keys.LastForAll(depth)) {
+      SortGroups(items, spare, n, depth, 0, false, levels);
+    }
+  }
+
+  void KeepFirstWords(T* items, size_t n, const T& tied, size_t depth) const {
+    if constexpr (requires { _keys.SetWords(items, n, tied); }) {
+      if (depth == 0) {
+        _keys.SetWords(items, n, tied);
+      }
+    }
   }
 
   Word Varying(const T* items, size_t n, size_t depth) const {
@@ -278,20 +318,33 @@ class RadixSorter {
 
   void SortGroup(T* items, T* spare, size_t n, T* wanted, size_t depth,
                  bool same_word, uint32_t levels) {
-    if (!same_word) {
-      if (n == 1 || _keys.Last(items[0], depth)) {
-        Deliver(items, wanted, n);
-        return;
-      }
-      depth = _keys.Next(items[0], depth);
-      _keys.Load(items, n, depth);
+    if (same_word) {
+      SortRange(items, spare, n, wanted, depth, levels - 1);
+      return;
     }
-    SortRange(items, spare, n, wanted, depth, levels - 1);
+    const T tied = items[0];
+    if (n == 1 || _keys.Last(tied, depth)) {
+      Deliver(items, wanted, n);
+      return;
+    }
+    const size_t next = _keys.Next(tied, depth);
+    _keys.Load(items, n, next);
+    SortRange(items, spare, n, wanted, next, levels - 1);
+    KeepFirstWords(wanted, n, tied, depth);
   }
 
   [[no_unique_address]] Keys _keys;
   size_t _spare_size = 0;
   std::array<uint32_t, 2 * kBuckets> _counts;
 };
+
+template<typename T, typename Keys>
+void SortFew(T* items, size_t n, Keys keys) {
+  if constexpr (Keys::kLoadsWords) {
+    RadixSorter<T, Keys>{keys}.SortFew(items, n);
+  } else {
+    detail::SmallSort(items, n, keys.LessFrom(0));
+  }
+}
 
 }  // namespace irs::ordering

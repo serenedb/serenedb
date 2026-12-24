@@ -977,16 +977,12 @@ static RewrittenMappedExpression RewriteMappedValueExpression(const Expression &
 
 static std::unique_ptr<Expression> RewriteDynamicFilterExpression(const std::shared_ptr<DynamicFilterData> &filter_data,
                                                              const LogicalType &target_type) {
-	const auto constant = filter_data ? filter_data->Constant().Newest() : nullptr;
-	if (!constant) {
-		return nullptr;
-	}
-	auto new_constant = *constant;
-	if (!TryCastConstant(new_constant, target_type)) {
+	auto constant = filter_data ? filter_data->Constant().Newest() : std::nullopt;
+	if (!constant || !TryCastConstant(*constant, target_type)) {
 		return nullptr;
 	}
 	return BoundComparisonExpression::Create(filter_data->comparison_type, CreateReferenceExpression(target_type),
-	                                         std::make_unique<BoundConstantExpression>(std::move(new_constant)));
+	                                         std::make_unique<BoundConstantExpression>(std::move(*constant)));
 }
 
 static std::unique_ptr<Expression> TryCastFilterExpression(const Expression &expr, const MultiFileIndexMapping &mapping,

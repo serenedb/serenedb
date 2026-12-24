@@ -276,7 +276,6 @@ public:
 	void Reset();
 
 private:
-	absl::Mutex lock;
 	irs::Published<Value> constant;
 };
 

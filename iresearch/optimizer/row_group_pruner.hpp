@@ -41,7 +41,8 @@ public:
 	static bool OrderScan(ClientContext &context, LogicalOperator &child, const BoundColumnRefExpression &key,
 	                      OrderType order_type, OrderByNullType null_order);
 	static GroupLimitOrder FindGroupLimitOrder(ClientContext &context, LogicalAggregate &aggregate, double needed_part);
-	static GroupLimitOrder EstimateGroupLimitOrder(ClientContext &context, LogicalAggregate &aggregate, idx_t group,
+	static GroupLimitOrder EstimateGroupLimitOrder(ClientContext &context, LogicalOperator &groups,
+	                                               const ColumnBinding &key, const LogicalType &type,
 	                                               const OrderModifiers &modifiers, double needed_part);
 
 private:
@@ -52,8 +53,8 @@ private:
 	optional_ptr<LogicalOrder> FindLogicalOrder(const LogicalLimit &logical_limit) const;
 	static optional_ptr<LogicalGet> FindOrderedScan(const std::vector<PushdownFilterTarget> &scans,
 	                                                ColumnIndex &column_index);
-	static optional_ptr<LogicalGet> FindGroupScan(LogicalAggregate &aggregate, idx_t group,
-	                                              StorageIndex &storage_index);
+	static optional_ptr<LogicalGet> FindGroupScan(LogicalOperator &groups, const ColumnBinding &key,
+	                                              const LogicalType &type, StorageIndex &storage_index);
 	// row_limit, row_offset, primary_order, logical_get, logical_limit
 	std::unique_ptr<RowGroupOrderOptions>
 	CreateRowGroupReordererOptions(optional_idx row_limit, optional_idx row_offset,

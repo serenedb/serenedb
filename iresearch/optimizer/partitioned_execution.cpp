@@ -14,6 +14,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <tuple>
 
 namespace duckdb {
@@ -491,9 +492,10 @@ void PartitionedExecutionSplitPipeline(Optimizer &optimizer, std::unique_ptr<Log
 		FilterPushdown filter_pushdown(optimizer, false);
 		copy = filter_pushdown.Rewrite(std::move(copy));
 
-		// Add cardinality estimates for these GETs
+		// Add cardinality estimates for the operators of this range
 		std::reference_wrapper<LogicalOperator> get = *copy;
 		while (!get.get().children.empty()) {
+			get.get().SetEstimatedCardinality(range.count);
 			get = *get.get().children[0];
 		}
 
@@ -502,6 +504,7 @@ void PartitionedExecutionSplitPipeline(Optimizer &optimizer, std::unique_ptr<Log
 		}
 
 		get.get().SetEstimatedCardinality(range.count);
+		copy->SetEstimatedCardinality(std::min(range.count, op->estimated_cardinality));
 
 		// Add it the children for the union
 		children.emplace_back(std::move(copy));

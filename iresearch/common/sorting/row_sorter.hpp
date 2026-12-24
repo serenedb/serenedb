@@ -149,11 +149,11 @@ class RowSorter {
   void AddPieces(Local& local);
   void MakeRoomToMerge();
 
-  const std::string* Bound() const;
-  const std::string* BoundToCut() const;
+  std::optional<std::string> Bound() const;
+  std::optional<std::string> BoundToCut() const;
   bool IsInside(uint64_t row, const std::string& bound) const;
   template<typename RowOf>
-  size_t RowsInside(const std::string* bound, size_t rows,
+  size_t RowsInside(const std::optional<std::string>& bound, size_t rows,
                     const RowOf& row_of) const;
 
   void AskForMemory() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);

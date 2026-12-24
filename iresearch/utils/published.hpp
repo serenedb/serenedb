@@ -21,10 +21,12 @@
 #pragma once
 
 #include <absl/base/optimization.h>
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
 
 #include <atomic>
 #include <cstdint>
-#include <deque>
+#include <optional>
 #include <utility>
 
 namespace irs {
@@ -34,24 +36,34 @@ class ABSL_CACHELINE_ALIGNED Published {
  public:
   class Reader;
 
-  const T* Newest() const { return _newest.load(std::memory_order_acquire); }
+  bool HasValue() const {
+    return IsOfValue(_version.load(std::memory_order_acquire));
+  }
 
-  void Add(T value) {
-    _newest.store(&_values.emplace_back(std::move(value)),
-                  std::memory_order_release);
-    _version.fetch_add(1, std::memory_order_release);
+  std::optional<T> Newest() const {
+    const absl::ReaderMutexLock lock{_mutex};
+    return HasValue() ? std::optional<T>{_value} : std::nullopt;
+  }
+
+  void Set(T value) {
+    const absl::MutexLock lock{_mutex};
+    _value = std::move(value);
+    _version.store((_version.load(std::memory_order_relaxed) + 1) | 1,
+                   std::memory_order_release);
   }
 
   void Reset() {
-    _newest.store(nullptr, std::memory_order_release);
-    _version.fetch_add(1, std::memory_order_release);
-    _values.clear();
+    const absl::MutexLock lock{_mutex};
+    _version.store((_version.load(std::memory_order_relaxed) | 1) + 1,
+                   std::memory_order_release);
   }
 
  private:
+  static bool IsOfValue(uint64_t version) { return version % 2 != 0; }
+
   std::atomic<uint64_t> _version{0};
-  std::atomic<const T*> _newest{nullptr};
-  std::deque<T> _values;
+  mutable absl::Mutex _mutex;
+  T _value ABSL_GUARDED_BY(_mutex);
 };
 
 template<typename T>
@@ -62,22 +74,24 @@ class Published<T>::Reader {
   }
 
   bool Refresh(const Published& published) {
-    const auto version = published._version.load(std::memory_order_acquire);
-    if (version == _version) {
+    if (IsNewest(published)) {
       return false;
     }
-    _version = version;
-    _value = published.Newest();
+    const absl::ReaderMutexLock lock{published._mutex};
+    _version = published._version.load(std::memory_order_relaxed);
+    if (*this) {
+      _value = published._value;
+    }
     return true;
   }
 
-  explicit operator bool() const { return _value != nullptr; }
-  const T& operator*() const { return *_value; }
-  const T* operator->() const { return _value; }
+  explicit operator bool() const { return IsOfValue(_version); }
+  const T& operator*() const { return _value; }
+  const T* operator->() const { return &_value; }
 
  private:
   uint64_t _version = 0;
-  const T* _value = nullptr;
+  T _value;
 };
 
 }  // namespace irs

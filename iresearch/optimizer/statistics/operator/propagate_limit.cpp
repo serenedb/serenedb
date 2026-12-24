@@ -51,8 +51,8 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	                             BoundLimitNode::ConstantValue(NumericCast<int64_t>(top_n.limit)),
 	                             BoundLimitNode::ConstantValue(NumericCast<int64_t>(top_n.offset)))) {
 		uncompressed = &top_n;
-	} else if (top_n.offset == 0 && !top_n.unpruned_offset.IsValid() && child_stats &&
-	           child_stats->has_max_cardinality && child_stats->max_cardinality <= top_n.limit) {
+	} else if (top_n.limit > STANDARD_VECTOR_SIZE && top_n.offset == 0 && !top_n.unpruned_offset.IsValid() &&
+	           child_stats && child_stats->has_max_cardinality && child_stats->max_cardinality <= top_n.limit) {
 		DropGroupLimit(*top_n.children[0]);
 		auto order = std::make_unique<LogicalOrder>(std::move(top_n.orders));
 		order->projection_map = std::move(top_n.projection_map);

@@ -25,12 +25,10 @@ void DynamicFilterData::SetValue(Value val) {
 	if (val.IsNull()) {
 		return;
 	}
-	absl::MutexLock l(lock);
-	constant.Add(std::move(val));
+	constant.Set(std::move(val));
 }
 
 void DynamicFilterData::Reset() {
-	absl::MutexLock l(lock);
 	constant.Reset();
 }
 

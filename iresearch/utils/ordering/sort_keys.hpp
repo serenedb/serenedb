@@ -51,6 +51,7 @@ struct InlineWords {
 
 struct InlineKeys {
   static constexpr bool kOrdersTiedWords = false;
+  static constexpr bool kLoadsWords = false;
 
   template<typename T>
   void Load(T*, size_t, size_t) const {}
@@ -131,10 +132,21 @@ template<typename Rows>
 class CachedWord {
  public:
   static constexpr bool kOrdersTiedWords = false;
+  static constexpr bool kLoadsWords = true;
 
   explicit CachedWord(Rows rows) : _rows{rows} {}
 
   uint64_t Word(const WordRow& item, size_t) const { return item.word; }
+
+  bool WordLess(const WordRow& lhs, const WordRow& rhs) const {
+    return lhs.word < rhs.word;
+  }
+
+  void SetWords(WordRow* items, size_t n, const WordRow& from) const {
+    for (size_t i = 0; i < n; ++i) {
+      items[i].word = from.word;
+    }
+  }
 
   void Load(WordRow* items, size_t n, size_t depth) const {
     _rows.Load(items, n, depth);

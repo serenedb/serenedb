@@ -120,8 +120,8 @@ class SharedGroups : public LimitedGroups {
   static size_t MostGroups(size_t most, size_t threads);
   void Expect(duckdb::hash_t hash) const;
   Answer Add(duckdb::hash_t hash, bool is_open);
-  size_t Select(std::span<const duckdb::hash_t> hashes,
-                duckdb::SelectionVector& sel);
+  size_t SelectKnown(std::span<const duckdb::hash_t> hashes,
+                     duckdb::SelectionVector& sel) const;
 
  private:
   using Slot = std::atomic<uint16_t>;
@@ -133,11 +133,6 @@ class SharedGroups : public LimitedGroups {
     return static_cast<uint16_t>((hash >> 48) | 1);
   }
   static bool IsGroup(uint16_t held) { return (held & 1) != 0; }
-
-  size_t AddAndSelect(std::span<const duckdb::hash_t> hashes,
-                      duckdb::SelectionVector& sel);
-  size_t SelectKnown(std::span<const duckdb::hash_t> hashes,
-                     duckdb::SelectionVector& sel) const;
 
   ABSL_CACHELINE_ALIGNED const size_t _mask;
   duckdb::AllocatedData _data;
@@ -190,7 +185,7 @@ class GroupSample {
 class KnownRanges {
  public:
   bool Take(const std::string& first, const std::string& end,
-            const std::string* bound);
+            const std::optional<std::string>& bound);
   void Reset();
 
  private:

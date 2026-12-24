@@ -49,6 +49,7 @@ class PositionKeys : public InlineKeys {
   using Source = typename Values::Source;
 
   static constexpr bool kOrdersTiedWords = true;
+  static constexpr bool kLoadsWords = true;
 
   PositionKeys(const Values& values, std::span<const Source> sources,
                const KeyBits& bits, size_t begin, uint32_t position_bits)
@@ -73,6 +74,8 @@ class PositionKeys : public InlineKeys {
   uint64_t Word(uint64_t entry, size_t) const {
     return entry >> _position_bits;
   }
+
+  bool WordLess(uint64_t lhs, uint64_t rhs) const { return lhs < rhs; }
 
   bool LastForAll(size_t depth) const { return depth + 1 == _bits->Levels(); }
   bool Last(uint64_t, size_t depth) const { return LastForAll(depth); }

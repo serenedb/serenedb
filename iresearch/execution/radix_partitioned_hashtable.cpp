@@ -601,7 +601,7 @@ idx_t RadixHTConfig::SinkCapacity() const {
 		return capacity;
 	}
 	const auto most_groups = irs::SharedGroups::MostGroups(group_limit.limit.GetIndex(), sink.number_of_threads);
-	return std::min(capacity, GroupedAggregateHashTable::GetCapacityForCount(most_groups + 2 * STANDARD_VECTOR_SIZE));
+	return std::min(capacity, GroupedAggregateHashTable::GetCapacityForCount(most_groups + 3 * STANDARD_VECTOR_SIZE));
 }
 
 class RadixHTLocalSinkState : public LocalSinkState {
@@ -1501,6 +1501,7 @@ private:
 	irs::GroupBoundFilter &BoundFilter(RadixHTGlobalSinkState &sink);
 	idx_t DropBeyondBound(RadixHTGlobalSinkState &sink, GroupedAggregateHashTable::PartitionChunks &chunks,
 	                      ValidityMask &alive);
+	idx_t SelectFirstGroups(const irs::SharedGroups &first_groups, const Vector &row_locations, idx_t count);
 	void CombinePruned(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, AggregatePartition &partition,
 	                   idx_t radix_bits, idx_t max_slice_bits);
 	void Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, DataChunk &chunk);
@@ -1728,6 +1729,20 @@ idx_t RadixHTLocalSourceState::DropBeyondBound(RadixHTGlobalSinkState &sink,
 	return kept;
 }
 
+idx_t RadixHTLocalSourceState::SelectFirstGroups(const irs::SharedGroups &first_groups, const Vector &row_locations,
+                                                 const idx_t count) {
+	if (!first_groups.IsFinal()) {
+		return count;
+	}
+	const auto rows = FlatVector::GetData<data_ptr_t>(row_locations);
+	const auto hash_offset = layout.GetOffsets()[layout.ColumnCount() - 1];
+	std::array<hash_t, STANDARD_VECTOR_SIZE> hashes;
+	for (idx_t i = 0; i < count; i++) {
+		hashes[i] = Load<hash_t>(rows[i] + hash_offset);
+	}
+	return first_groups.SelectKnown(std::span(hashes).first(count), bound_sel);
+}
+
 void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate) {
 	D_ASSERT(task == RadixHTSourceTaskType::FINALIZE);
 	D_ASSERT(scan_status != RadixHTScanStatus::IN_PROGRESS);
@@ -1915,10 +1930,12 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 	}
 
 	sink.radix_ht.PopulateOutput(scan_chunk, chunk);
-	if (!sink.group_bound || partition.combined_in_place) {
-		return;
+	auto kept = chunk.size();
+	if (sink.first_groups) {
+		kept = SelectFirstGroups(*sink.first_groups, *row_locations, kept);
+	} else if (sink.group_bound && !partition.combined_in_place) {
+		kept = BoundFilter(sink).Select(scan_chunk, bound_sel);
 	}
-	const auto kept = BoundFilter(sink).Select(scan_chunk, bound_sel);
 	if (kept == 0) {
 		chunk.Reset();
 	} else if (kept != chunk.size()) {

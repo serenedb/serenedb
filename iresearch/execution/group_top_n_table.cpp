@@ -110,7 +110,7 @@ void GroupTopNRun::Sink(DataChunk &groups, DataChunk &payload, const std::vector
 	if (count == 0) {
 		return;
 	}
-	if (bound.boundary.Key().Newest() && table->Count() + count > table->ResizeThreshold()) {
+	if (bound.boundary.Key().HasValue() && table->Count() + count > table->ResizeThreshold()) {
 		MakeRoom();
 	}
 	bounded.AddTo(*table, groups, payload, filter, count);

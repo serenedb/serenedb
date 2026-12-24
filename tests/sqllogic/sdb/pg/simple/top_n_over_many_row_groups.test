@@ -21,11 +21,13 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=3000000, rows=3000000, time=0.000000s) Top: 3000000; Order By: k ASC
-      TABLE_SCAN (est=8000000, rows=3000320, time=0.000000s) Table: ordered_rows; Projections: k, v
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Column Filter:
-          Dynamic Column {Field: k; Check: optional: Dynamic Filter (k < ?)}
+    PROJECTION (est=3000000, rows=3000000, time=0.000000s) Projections: #0, CAST(#1 AS BIGINT)
+      TOP_N (est=3000000, rows=3000000, time=0.000000s) Top: 3000000; Order By: k ASC
+        PROJECTION (est=8000000, rows=3000320, time=0.000000s) Projections: k, CAST(v AS TINYINT)
+          TABLE_SCAN (est=8000000, rows=3000320, time=0.000000s) Table: ordered_rows; Projections: k, v
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Column Filter:
+              Dynamic Column {Field: k; Check: optional: Dynamic Filter (k < ?)}
 
 
 query
@@ -42,11 +44,13 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=3000000, rows=3000000, time=0.000000s) Top: 3000000; Order By: k DESC
-      TABLE_SCAN (est=8000000, rows=3084800, time=0.000000s) Table: ordered_rows; Projections: k, v
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Column Filter:
-          Dynamic Column {Field: k; Check: optional: Dynamic Filter (k > ?)}
+    PROJECTION (est=3000000, rows=3000000, time=0.000000s) Projections: #0, CAST(#1 AS BIGINT)
+      TOP_N (est=3000000, rows=3000000, time=0.000000s) Top: 3000000; Order By: k DESC
+        PROJECTION (est=8000000, rows=3084800, time=0.000000s) Projections: k, CAST(v AS TINYINT)
+          TABLE_SCAN (est=8000000, rows=3084800, time=0.000000s) Table: ordered_rows; Projections: k, v
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Column Filter:
+              Dynamic Column {Field: k; Check: optional: Dynamic Filter (k > ?)}
 
 
 query
@@ -63,11 +67,13 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    TOP_N (est=1000000, rows=1000000, time=0.000000s) Top: 1000000; Offset: 33920; Order By: k ASC
-      TABLE_SCAN (est=8000000, rows=1034240, time=0.000000s) Table: ordered_rows; Projections: k, v
-        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
-        Column Filter:
-          Dynamic Column {Field: k; Check: optional: Dynamic Filter (k < ?)}
+    PROJECTION (est=1000000, rows=1000000, time=0.000000s) Projections: #0, CAST(#1 AS BIGINT)
+      TOP_N (est=1000000, rows=1000000, time=0.000000s) Top: 1000000; Offset: 33920; Order By: k ASC
+        PROJECTION (est=8000000, rows=1034240, time=0.000000s) Projections: k, CAST(v AS TINYINT)
+          TABLE_SCAN (est=8000000, rows=1034240, time=0.000000s) Table: ordered_rows; Projections: k, v
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Column Filter:
+              Dynamic Column {Field: k; Check: optional: Dynamic Filter (k < ?)}
 
 
 query
@@ -75,6 +81,31 @@ SELECT count(*), min(k), max(k), bool_and(v = k / 1000000007 % 7) FROM (SELECT k
 ----
 count	min	max	bool_and
 1000000	2000000014000000	2999999020999993	t
+
+
+# A limit beyond the first range of the keys leaves the sort split into ranges
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, v FROM ordered_rows ORDER BY k LIMIT 7000000;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 7000000
+  PROJECTION (est=8000000) Projections: #0, CAST(#1 AS BIGINT)
+    UNION
+      ORDER_BY (est=3932160) Order By: k ASC
+        PROJECTION (est=3932160) Projections: k, CAST(v AS TINYINT)
+          IRESEARCH_SCAN (est=3932160) Table: ordered_rows; Projections: k, v; Column Filter: (k < 3932160027525120)
+      ORDER_BY (est=4067840) Order By: k ASC
+        PROJECTION (est=4067840) Projections: k, CAST(v AS TINYINT)
+          IRESEARCH_SCAN (est=4067840) Table: ordered_rows; Projections: k, v; Column Filter: (k >= 3932160027525120)
+
+
+query
+SELECT count(*), min(k), max(k), bool_and(v = k / 1000000007 % 7) FROM (SELECT k, v FROM ordered_rows ORDER BY k LIMIT 7000000) q;
+----
+count	min	max	bool_and
+7000000	0	6999999048999993	t
 
 
 statement ok

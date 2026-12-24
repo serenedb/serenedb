@@ -752,6 +752,29 @@ TEST(OrderingTest, PositionsOfSortedRunsWithEqualKeysAreSorted) {
   }
 }
 
+TEST(OrderingTest, SortsOfRowsReadTheWholeKeyAndKeepItsFirstWord) {
+  Rng rng{33};
+  for (size_t round = 0; round != 800; ++round) {
+    SCOPED_TRACE(round);
+    const size_t n = 1 + RandomSize(rng, round);
+    std::vector<Key> few_starts(n);
+    const std::array distinct{1 + rng() % 9, 1 + rng() % 40};
+    for (Key& key : few_starts) {
+      key = {rng() % distinct[0] * 0x9E3779B97F4A7C15,
+             rng() % distinct[1] * 0xD1B54A32D192ED03, rng()};
+    }
+    for (const KeyTable& table : {KeyTable{rng, n}, KeyTable{few_starts}}) {
+      const auto wanted = table.SortedKeys();
+      auto items = table.Items();
+      irs::ordering::RadixSortInPlace(std::span{items}, table.Keys());
+      for (size_t i = 0; i < n; ++i) {
+        ASSERT_EQ(wanted[i], table.Of(items[i].row));
+        ASSERT_EQ(table.Keys().ItemOf(items[i].row).word, items[i].word);
+      }
+    }
+  }
+}
+
 TEST(OrderingTest, SelectionSplitsAroundTheItemOfARank) {
   Rng rng{4};
   for (size_t round = 0; round != 500; ++round) {
@@ -1304,6 +1327,7 @@ void CheckTextSort(const TextTable& table, size_t shared) {
     std::vector<size_t> order;
     for (size_t i = 0; i < n; ++i) {
       order.push_back(sorted[i].row);
+      ASSERT_EQ(plan.SortKeys().ItemOf(sorted[i].row).word, sorted[i].word);
     }
     ASSERT_TRUE(absl::c_is_sorted(
       order, [&](size_t lhs, size_t rhs) { return table.Less(lhs, rhs); }));

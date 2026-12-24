@@ -106,7 +106,7 @@ class RadixSorter {
     }
     if constexpr (Keys::kLoadsWords) {
       if (is_small) {
-        SortByWord(items, spare, n, depth, levels);
+        SortByWord(items, n, depth, levels);
         return Deliver(items, wanted, n);
       }
     }
@@ -134,12 +134,12 @@ class RadixSorter {
     return sorted;
   }
 
-  void SortByWord(T* items, T* spare, size_t n, size_t depth, uint32_t levels) {
+  void SortByWord(T* items, size_t n, size_t depth, uint32_t levels) {
     detail::SmallSort(items, n, [&](const T& lhs, const T& rhs) {
       return _keys.WordLess(lhs, rhs);
     });
     if (!_keys.LastForAll(depth)) {
-      SortGroups(items, spare, n, depth, 0, false, levels);
+      SortGroups(items, items, n, depth, 0, false, levels);
     }
   }
 

@@ -40,7 +40,7 @@ FROM (SELECT long, lag(long) OVER () AS before FROM (SELECT long FROM shuffled O
 
 # Many rows share the first key, and the rows are wide.
 statement ok
-SET memory_limit = '100MB';
+SET threads = 32;
 
 statement ok
 CREATE TABLE wide AS

@@ -409,11 +409,12 @@ TEST(FirstGroupsTest, EveryRowOfAtLeastAsManyGroupsAsTheLimitIsKept) {
   Rng rng{10};
   for (const size_t distinct : {3, 700, 20000}) {
     std::vector<int64_t> keys(200000);
-    absl::c_generate(keys,
-                     [&] { return static_cast<int64_t>(rng() % distinct); });
     std::vector<size_t> sizes(distinct);
-    for (const auto key : keys) {
-      ++sizes[key];
+    size_t last = 0;
+    for (auto& key : keys) {
+      last = (last + 1 + rng() % (distinct - 1)) % distinct;
+      key = static_cast<int64_t>(last);
+      ++sizes[last];
     }
     for (const size_t limit : {1, 10, 1500, 30000}) {
       SCOPED_TRACE(absl::StrCat("groups ", distinct, ", limit ", limit));

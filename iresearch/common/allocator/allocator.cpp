@@ -153,8 +153,7 @@ Allocator &Allocator::DefaultAllocator() {
 }
 
 Allocator &Allocator::Get(const ClientContext &context) {
-	auto *session = context.memory_limit.Memory();
-	return session ? session->allocator : DefaultAllocator();
+	return context.memory->allocator;
 }
 
 } // namespace duckdb

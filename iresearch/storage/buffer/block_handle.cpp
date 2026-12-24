@@ -7,7 +7,6 @@
 #include "iresearch/storage/block_manager.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
-#include "iresearch/storage/buffer/session_memory.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -154,15 +153,9 @@ BlockMemory::BlockMemory(BufferManager &buffer_manager, block_id_t block_id_p, M
       memory_charge(std::move(reservation)), unswizzled(nullptr), eviction_queue_idx(DConstants::INVALID_INDEX) {
 	loaded_buffer = buffer.get();
 	loaded_data = buffer->GetDataMutable();
-	if (auto *session = budget.Session()) {
-		session->blocks.fetch_add(1, std::memory_order_relaxed);
-	}
 }
 
 BlockMemory::~BlockMemory() {
-	if (auto *session = budget.Session()) {
-		session->blocks.fetch_sub(1);
-	}
 	D_ASSERT(!pool_slot.queue);
 	D_ASSERT(!session_slot.queue);
 	D_ASSERT(!buffer);

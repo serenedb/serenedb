@@ -17,7 +17,7 @@
 namespace duckdb {
 
 TemporaryMemoryState::TemporaryMemoryState(TemporaryMemoryManager &temporary_memory_manager_p,
-                                           SessionMemory *session_p, idx_t minimum_reservation_p)
+                                           SessionMemory &session_p, idx_t minimum_reservation_p)
     : temporary_memory_manager(temporary_memory_manager_p), session(session_p), remaining_size(0),
       minimum_reservation(minimum_reservation_p), reservation(0), materialization_penalty(1) {
 }
@@ -74,11 +74,8 @@ idx_t TemporaryMemoryState::GetMaterializationPenalty() const {
 	return materialization_penalty;
 }
 
-absl::InlinedVector<TemporaryMemoryLevel *, 2> TemporaryMemoryManager::Levels(SessionMemory *session) {
-	if (session) {
-		return {&process, &session->temporary};
-	}
-	return {&process};
+std::array<TemporaryMemoryLevel *, 2> TemporaryMemoryManager::Levels(SessionMemory &session) {
+	return {&process, &session.temporary};
 }
 
 idx_t TemporaryMemoryManager::DefaultMinimumReservation(const TemporaryMemoryLevel &level) const {
@@ -97,16 +94,14 @@ void TemporaryMemoryManager::Unregister(TemporaryMemoryState &temporary_memory_s
 	}
 }
 
-void TemporaryMemoryManager::UpdateConfiguration(ClientContext &context, SessionMemory *session) {
+void TemporaryMemoryManager::UpdateConfiguration(ClientContext &context, SessionMemory &session) {
 	auto &buffer_manager = BufferManager::GetBufferManager(context);
 
 	const auto usable = [](idx_t limit) {
 		return LossyNumericCast<idx_t>(MAXIMUM_MEMORY_LIMIT_RATIO * static_cast<double>(limit));
 	};
 	process.memory_limit = usable(BufferPool::Get().GetMaxMemory());
-	if (session) {
-		session->temporary.memory_limit = usable(session->budget.Limit());
-	}
+	session.temporary.memory_limit = usable(session.budget.Limit());
 	has_temporary_directory = buffer_manager.HasTemporaryDirectory();
 	num_threads = TaskScheduler::QueryThreads(context);
 	num_connections = ConnectionManager::Get(context).GetConnectionCount();
@@ -119,7 +114,7 @@ TemporaryMemoryManager &TemporaryMemoryManager::Get(ClientContext &context) {
 
 std::unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(ClientContext &context) {
 	const absl::MutexLock guard(lock);
-	auto *session = context.memory_limit.Memory();
+	auto &session = *context.memory;
 	UpdateConfiguration(context, session);
 
 	const auto levels = Levels(session);
@@ -139,7 +134,7 @@ std::unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(ClientCon
 }
 
 void TemporaryMemoryManager::UpdateState(ClientContext &context, TemporaryMemoryState &temporary_memory_state) {
-	auto *session = temporary_memory_state.session;
+	auto &session = temporary_memory_state.session;
 	UpdateConfiguration(context, session);
 
 	const auto levels = Levels(session);

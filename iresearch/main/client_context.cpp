@@ -63,6 +63,7 @@
 #include "iresearch/main/result_set_manager.hpp"
 #include "iresearch/parser/statement/transaction_statement.hpp"
 #include "iresearch/main/prepared_statement.hpp"
+#include "iresearch/storage/buffer/buffer_pool.hpp"
 
 #ifdef __APPLE__
 #include <sys/sysctl.h>
@@ -138,7 +139,8 @@ struct DebugClientContextState : public ClientContextState {
 
 ClientContext::ClientContext(std::shared_ptr<DatabaseInstance> database,
                              std::shared_ptr<AttachedDatabase> shared_temporary_objects)
-    : db(std::move(database)), interrupt_state(ClientInterruptState::NOT_INTERRUPTED), transaction(*this),
+    : db(std::move(database)), memory(BufferPool::Get().OpenSession()),
+      interrupt_state(ClientInterruptState::NOT_INTERRUPTED), transaction(*this),
       connection_id(DConstants::INVALID_INDEX),
       scheduler_account(TaskScheduler::GetScheduler(*db).CreateAccount(SchedulerClass::FOREGROUND)) {
 	registered_state = std::make_unique<RegisteredStateManager>();

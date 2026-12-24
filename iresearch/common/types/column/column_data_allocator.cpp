@@ -32,13 +32,9 @@ ColumnDataAllocator::ColumnDataAllocator(ClientContext &context, ColumnDataAlloc
 	switch (type) {
 	case ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR:
 	case ColumnDataAllocatorType::HYBRID:
+		alloc.buffer_manager = &BufferManager::GetBufferManager(context);
 		if (lifetime == ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES) {
-			// The database's buffer manager, because the result can outlive the ClientContext
-			alloc.buffer_manager = &BufferManager::GetBufferManager(*context.db);
 			managed_result_set = ResultSetManager::Get(context).Add(*this);
-			result_owner = &context;
-		} else {
-			alloc.buffer_manager = &BufferManager::GetBufferManager(context);
 		}
 		break;
 	case ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR:
@@ -105,8 +101,7 @@ BufferHandle ColumnDataAllocator::AllocateBlock(idx_t size) {
 	BlockMetaData data;
 	data.size = 0;
 	data.capacity = NumericCast<uint32_t>(max_size);
-	auto pin = result_owner ? alloc.buffer_manager->Allocate(*result_owner, MemoryTag::COLUMN_DATA, max_size, false)
-	                        : alloc.buffer_manager->Allocate(MemoryTag::COLUMN_DATA, max_size, false);
+	auto pin = alloc.buffer_manager->Allocate(MemoryTag::COLUMN_DATA, max_size, false);
 	data.SetHandle(managed_result_set, pin.GetBlockHandle());
 	blocks.push_back(std::move(data));
 	if (partition_index.IsValid()) { // Set the eviction queue index logarithmically using RadixBits

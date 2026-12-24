@@ -1019,10 +1019,14 @@ TEST_F(BufferPoolTest, ASessionLimitCapsOnlyItsSession) {
   auto& context = *limited.context;
   auto& pool = BufferPool::Get();
   const auto before = pool.GetUsedMemory();
-  EXPECT_FALSE(context.memory_limit.Memory());
-  context.memory_limit.Set(3 * kMiB);
-  const auto& budget = context.memory_limit.Memory()->budget;
+  auto& budget = context.memory->budget;
   auto& buffers = duckdb::BufferManager::GetBufferManager(context);
+  EXPECT_EQ(pool.GetMaxMemory(), buffers.GetMaxMemory());
+  auto data = duckdb::Allocator::Get(context).Allocate(kMiB);
+  EXPECT_EQ(kMiB, budget.Used());
+  EXPECT_EQ(before + kMiB, buffers.GetUsedMemory());
+  data.Reset();
+  budget.SetLimit(3 * kMiB);
   EXPECT_EQ(3 * kMiB, buffers.GetMaxMemory());
   EXPECT_EQ(3 * kMiB, buffers.GetOperatorMemoryLimit());
   EXPECT_LT(
@@ -1046,8 +1050,7 @@ TEST_F(BufferPoolTest, ASessionLimitCapsOnlyItsSession) {
     8 * kMiB,
     duckdb::BufferAllocator::Get(*other.context).Allocate(8 * kMiB).GetSize());
 
-  context.memory_limit.Set(SharedBudget::kUnlimited);
-  EXPECT_FALSE(context.memory_limit.Memory());
+  budget.SetLimit(SharedBudget::kUnlimited);
   EXPECT_EQ(pool.GetMaxMemory(), buffers.GetMaxMemory());
   EXPECT_EQ(8 * kMiB,
             duckdb::BufferAllocator::Get(context).Allocate(8 * kMiB).GetSize());
@@ -1061,7 +1064,8 @@ TEST_F(BufferPoolTest, ALimitAboveTheServersLeavesTheServerLimit) {
   duckdb::Connection con{db};
   const MemoryLimit limit{4 * kMiB};
   auto& pool = BufferPool::Get();
-  con.context->memory_limit.Set(2 * pool.GetMaxMemory());
+  auto& budget = con.context->memory->budget;
+  budget.SetLimit(2 * pool.GetMaxMemory());
   EXPECT_EQ(
     pool.GetMaxMemory(),
     duckdb::BufferManager::GetBufferManager(*con.context).GetMaxMemory());
@@ -1072,16 +1076,14 @@ TEST_F(BufferPoolTest, ALimitAboveTheServersLeavesTheServerLimit) {
   } catch (const duckdb::OutOfMemoryException& e) {
     EXPECT_FALSE(absl::StrContains(e.what(), "by this session")) << e.what();
   }
-  EXPECT_EQ(0, con.context->memory_limit.Memory()->budget.Used());
+  EXPECT_EQ(0, budget.Used());
 }
 
 TEST_F(BufferPoolTest, AFullSessionEvictsOnlyItsOwnBlocks) {
   auto db = Open("db");
   duckdb::Connection con{db};
   duckdb::Connection other{db};
-  other.context->memory_limit.Set(16 * kMiB);
-  con.context->memory_limit.Set(4 * kMiB);
-  const auto& budget = con.context->memory_limit.Memory()->budget;
+  auto& budget = con.context->memory->budget;
   const auto allocate = [](duckdb::Connection& target, uint64_t bytes) {
     return duckdb::BufferManager::GetBufferManager(*target.context)
       .Allocate(MemoryTag::EXTENSION, bytes, false);
@@ -1089,6 +1091,7 @@ TEST_F(BufferPoolTest, AFullSessionEvictsOnlyItsOwnBlocks) {
   const auto shared = MakeBlock(db, kMiB, false);
   const auto foreign = allocate(other, kMiB).GetBlockHandle();
   auto first = allocate(con, 2 * kMiB).GetBlockHandle();
+  budget.SetLimit(4 * kMiB);
   const auto pinned = allocate(con, kMiB);
   const auto second = allocate(con, 2 * kMiB).GetBlockHandle();
   EXPECT_TRUE(first->GetMemory().IsUnloaded());
@@ -1111,22 +1114,20 @@ TEST_F(BufferPoolTest, AFullSessionEvictsOnlyItsOwnBlocks) {
 TEST_F(BufferPoolTest, AFullServerEvictsTheBlocksOfASession) {
   auto db = Open("db");
   duckdb::Connection con{db};
-  con.context->memory_limit.Set(kMiB * kMiB);
   const auto block = duckdb::BufferManager::GetBufferManager(*con.context)
                        .Allocate(MemoryTag::EXTENSION, kMiB, false)
                        .GetBlockHandle();
   EvictFor(kMiB);
   EXPECT_TRUE(block->GetMemory().IsUnloaded());
-  EXPECT_EQ(0, con.context->memory_limit.Memory()->budget.Used());
+  EXPECT_EQ(0, con.context->memory->budget.Used());
 }
 
 TEST_F(BufferPoolTest, ALowerSessionLimitAppliesToTheNextAllocation) {
   auto db = Open("db");
   duckdb::Connection con{db};
   auto& context = *con.context;
-  context.memory_limit.Set(8 * kMiB);
   auto held = duckdb::BufferAllocator::Get(context).Allocate(4 * kMiB);
-  context.memory_limit.Set(2 * kMiB);
+  context.memory->budget.SetLimit(2 * kMiB);
   EXPECT_THROW(duckdb::BufferAllocator::Get(context).Allocate(kMiB),
                duckdb::OutOfMemoryException);
   held.Reset();
@@ -1136,27 +1137,20 @@ TEST_F(BufferPoolTest, ALowerSessionLimitAppliesToTheNextAllocation) {
 
 TEST_F(BufferPoolTest, MemoryOfAClosedSessionKeepsItsBudgetUntilItIsFreed) {
   auto db = Open("db");
-  const auto open = [&] {
-    auto con = std::make_unique<duckdb::Connection>(db);
-    con->context->memory_limit.Set(2 * kMiB);
-    return con;
-  };
-  auto con = open();
-  const auto* memory = con->context->memory_limit.Memory();
+  auto con = std::make_unique<duckdb::Connection>(db);
+  const auto* memory = con->context->memory.get();
+  con->context->memory->budget.SetLimit(2 * kMiB);
   auto data = duckdb::BufferAllocator::Get(*con->context).Allocate(kMiB);
-  auto block = duckdb::BufferManager::GetBufferManager(*con->context)
-                 .Allocate(MemoryTag::EXTENSION, 512 * kKiB, false)
-                 .GetBlockHandle();
   con.reset();
   data.Reallocate(4 * kMiB);
-  EXPECT_LT(4 * kMiB, memory->budget.Used());
+  EXPECT_EQ(4 * kMiB, memory->budget.Used());
 
   std::vector<std::unique_ptr<duckdb::Connection>> sessions;
   const auto reused = [&] {
     sessions.clear();
     for (int i = 0; i < 64; ++i) {
-      sessions.push_back(open());
-      if (sessions.back()->context->memory_limit.Memory() == memory) {
+      sessions.push_back(std::make_unique<duckdb::Connection>(db));
+      if (sessions.back()->context->memory.get() == memory) {
         return true;
       }
     }
@@ -1164,13 +1158,8 @@ TEST_F(BufferPoolTest, MemoryOfAClosedSessionKeepsItsBudgetUntilItIsFreed) {
   };
   EXPECT_FALSE(reused());
   data.Reset();
-  EvictEverything();
-  EXPECT_TRUE(block->GetMemory().IsUnloaded());
-  EXPECT_EQ(0, memory->budget.Used());
-  EXPECT_FALSE(reused());
-  block.reset();
   EXPECT_TRUE(reused());
-  EXPECT_EQ(2 * kMiB, memory->budget.Limit());
+  EXPECT_EQ(SharedBudget::kUnlimited, memory->budget.Limit());
 }
 
 TEST_F(BufferPoolTest, AnotherDatabaseAppliesItsExplicitPoolSettings) {
@@ -1820,7 +1809,7 @@ TEST_F(BufferPoolTest, AnAllocationWaitsForTheEvictionThatRuns) {
 TEST_F(BufferPoolTest, ASessionWaitsForAnEvictionOfItsBlocks) {
   auto db = Open("db");
   duckdb::Connection con{db};
-  con.context->memory_limit.Set(6 * kMiB);
+  con.context->memory->budget.SetLimit(6 * kMiB);
   auto& allocator = duckdb::BufferAllocator::Get(*con.context);
   auto& server = duckdb::BufferAllocator::Get();
   EvictEverything();

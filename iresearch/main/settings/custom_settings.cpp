@@ -981,22 +981,22 @@ void MaxMemorySetting::SetLocal(ClientContext &context, const Value &input) {
 		                        " is outside the valid range for parameter \"memory_limit\" of a session: it must be at least ",
 		                        StringUtil::BytesToHumanReadableString(kMinimum)));
 	}
-	context.memory_limit.Set(limit);
+	context.memory->budget.SetLimit(limit);
 }
 
 void MaxMemorySetting::ResetLocal(ClientContext &context) {
-	context.memory_limit.Set(SharedBudget::kUnlimited);
+	context.memory->budget.SetLimit(SharedBudget::kUnlimited);
 }
 
 Value MaxMemorySetting::GetSetting(const ClientContext &context) {
-	const auto *session = context.memory_limit.Memory();
-	return Value(StringUtil::BytesToHumanReadableString(session ? session->budget.Limit()
-	                                                            : BufferPool::Get().GetMaxMemory()));
+	const auto limit = context.memory->budget.Limit();
+	return Value(StringUtil::BytesToHumanReadableString(
+	    limit == SharedBudget::kUnlimited ? BufferPool::Get().GetMaxMemory() : limit));
 }
 
 Value MaxMemorySetting::GetLocal(const ClientContext &context) {
-	const auto *session = context.memory_limit.Memory();
-	return session ? ExactSize(session->budget.Limit()) : Value();
+	const auto limit = context.memory->budget.Limit();
+	return limit == SharedBudget::kUnlimited ? Value() : ExactSize(limit);
 }
 
 //===----------------------------------------------------------------------===//

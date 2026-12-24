@@ -84,7 +84,7 @@ public:
 		return buffer_allocator;
 	}
 
-	SessionMemory &OpenSession();
+	SessionMemoryHandle OpenSession();
 	void CloseSession(SessionMemory &session);
 
 	EvictionProgress &GetCacheProgress() {

@@ -12,8 +12,9 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/reference_map.hpp"
 #include <absl/base/thread_annotations.h>
-#include <absl/container/inlined_vector.h>
 #include "iresearch/storage/storage_info.hpp"
+
+#include <array>
 
 namespace duckdb {
 
@@ -35,7 +36,7 @@ class TemporaryMemoryState {
 	friend class TemporaryMemoryManager;
 
 private:
-	TemporaryMemoryState(TemporaryMemoryManager &temporary_memory_manager, SessionMemory *session,
+	TemporaryMemoryState(TemporaryMemoryManager &temporary_memory_manager, SessionMemory &session,
 	                     idx_t minimum_reservation);
 
 public:
@@ -66,7 +67,7 @@ public:
 private:
 	//! The TemporaryMemoryManager that owns this state
 	TemporaryMemoryManager &temporary_memory_manager;
-	SessionMemory *const session;
+	SessionMemory &session;
 
 	//! The remaining size needed if it could fit fully in memory
 	std::atomic<idx_t> remaining_size;
@@ -115,8 +116,8 @@ private:
 	//! Unregister a TemporaryMemoryState (called by the destructor of TemporaryMemoryState)
 	void Unregister(TemporaryMemoryState &temporary_memory_state);
 	//! Update the memory limits, has_temporary_directory, and num_threads (must hold the lock)
-	void UpdateConfiguration(ClientContext &context, SessionMemory *session) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-	absl::InlinedVector<TemporaryMemoryLevel *, 2> Levels(SessionMemory *session) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void UpdateConfiguration(ClientContext &context, SessionMemory &session) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	std::array<TemporaryMemoryLevel *, 2> Levels(SessionMemory &session) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Update the TemporaryMemoryState to the new remaining size, and updates the reservation (must hold the lock)
 	void UpdateState(ClientContext &context, TemporaryMemoryState &temporary_memory_state) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Set the remaining size of a TemporaryMemoryState (must hold the lock)

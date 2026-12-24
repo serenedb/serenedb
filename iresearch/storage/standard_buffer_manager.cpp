@@ -152,8 +152,7 @@ BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext con
 
 static SharedBudget &BudgetFor(QueryContext context, FileBufferType type) {
 	auto client = context.GetClientContext();
-	auto *session = client && type != FileBufferType::EXTERNAL_FILE ? client->memory_limit.Memory() : nullptr;
-	return session ? session->budget : BufferPool::Get().Root();
+	return client && type != FileBufferType::EXTERNAL_FILE ? client->memory->budget : BufferPool::Get().Root();
 }
 
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterTransientMemory(const idx_t size, BlockManager &block_manager) {

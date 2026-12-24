@@ -218,36 +218,17 @@ SessionMemory::SessionMemory(SharedBudget &root) : budget(root, SharedBudget::kU
 
 SessionMemory::~SessionMemory() = default;
 
-SessionMemoryLimit::~SessionMemoryLimit() {
-	if (auto *memory = _memory.load()) {
-		BufferPool::Get().CloseSession(*memory);
-	}
+void SessionMemoryCloser::operator()(SessionMemory *session) const {
+	BufferPool::Get().CloseSession(*session);
 }
 
-void SessionMemoryLimit::Set(idx_t limit) {
-	auto *memory = _memory.load();
-	if (!memory) {
-		if (limit == SharedBudget::kUnlimited) {
-			return;
-		}
-		auto &pool = BufferPool::Get();
-		auto &opened = pool.OpenSession();
-		if (_memory.compare_exchange_strong(memory, &opened)) {
-			memory = &opened;
-		} else {
-			pool.CloseSession(opened);
-		}
-	}
-	memory->budget.SetLimit(limit);
-}
-
-SessionMemory &BufferPool::OpenSession() {
+SessionMemoryHandle BufferPool::OpenSession() {
 	const absl::MutexLock guard(sessions_lock);
-	const auto idle = absl::c_find_if(closed_sessions, [](const auto *session) { return session->IsIdle(); });
+	const auto idle = absl::c_find_if(closed_sessions, [](const auto *session) { return session->budget.Used() == 0; });
 	if (idle == closed_sessions.end()) {
-		return *sessions.emplace_back(std::make_unique<SessionMemory>(root));
+		return SessionMemoryHandle {sessions.emplace_back(std::make_unique<SessionMemory>(root)).get()};
 	}
-	auto &session = **idle;
+	SessionMemoryHandle session {*idle};
 	*idle = closed_sessions.back();
 	closed_sessions.pop_back();
 	return session;

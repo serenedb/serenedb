@@ -123,7 +123,7 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-`max_memory`, also named `memory_limit`, caps the memory that queries reserve: 80% of the machine's memory by default. Some operations use memory beyond it, such as the data a query is working on and its results. It takes a size, such as `10GB`, or a share of the machine's memory, such as `50%`. `SET GLOBAL` changes the limit of the server, which all sessions share. Only a superuser may change it:
+`max_memory`, also named `memory_limit`, caps the memory that queries reserve: 80% of the machine's memory by default. The rows a query is working on count too. Some operations use memory beyond it, such as the parsing and planning of a query. It takes a size, such as `10GB`, or a share of the machine's memory, such as `50%`. `SET GLOBAL` changes the limit of the server, which all sessions share. Only a superuser may change it:
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 
@@ -133,7 +133,6 @@ A plain `SET` gives the session a limit of its own, and `SET LOCAL` gives one to
 
 - When a session reaches its limit, only its own queries spill to the [temporary directory](#temp-directory-for-spilling-data-to-disk) or fail. Other sessions keep their memory.
 - A limit lower than what the session already uses takes nothing away from it: the next request for memory spills or fails.
-- The limit of a session also counts the rows its queries are working on, which the limit of the server leaves out. A query that fits in a server limit can therefore need a higher session limit.
 - Memory that sessions share, such as cached data of tables, indexes and files, counts only against the limit of the server.
 - The smallest limit a session can have is 64 KiB. `-1` or `none` sets no limit for the session, and the limit of the server still applies.
 - [Defaults for roles and databases](../operate/configure.md#defaults-for-roles-and-databases) shows how to give every new session of a role or a database its limit.

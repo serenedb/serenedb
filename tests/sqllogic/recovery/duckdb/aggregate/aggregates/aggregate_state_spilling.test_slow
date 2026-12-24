@@ -89,7 +89,7 @@ WHERE f <> repeat(md5(g::VARCHAR), 10);
 # reusable external aggregation must reset the exported collections and the spill phase
 # between iterations, with states that actually spill
 statement ok
-SET GLOBAL memory_limit='64MB';
+SET GLOBAL memory_limit='128MB';
 
 query
 WITH RECURSIVE r(iter, k, s) AS (

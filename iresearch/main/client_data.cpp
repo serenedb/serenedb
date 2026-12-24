@@ -108,13 +108,11 @@ public:
 	}
 
 	idx_t GetUsedMemory() const override {
-		const auto *session = context.memory_limit.Memory();
-		return session ? session->budget.Used() : buffer_manager.GetUsedMemory();
+		const auto &session = context.memory->budget;
+		return session.Limit() < buffer_manager.GetMaxMemory() ? session.Used() : buffer_manager.GetUsedMemory();
 	}
 	idx_t GetMaxMemory() const override {
-		const auto *session = context.memory_limit.Memory();
-		const auto server = buffer_manager.GetMaxMemory();
-		return session ? std::min(server, session->budget.Limit()) : server;
+		return std::min(buffer_manager.GetMaxMemory(), context.memory->budget.Limit());
 	}
 	idx_t GetUsedSwap() const override {
 		return buffer_manager.GetUsedSwap();
@@ -152,8 +150,7 @@ public:
 	}
 
 	Allocator &GetBufferAllocator() override {
-		auto *session = context.memory_limit.Memory();
-		return session ? session->allocator : buffer_manager.GetBufferAllocator();
+		return context.memory->allocator;
 	}
 	std::vector<MemoryInformation> GetMemoryUsageInfo() const override {
 		return buffer_manager.GetMemoryUsageInfo();

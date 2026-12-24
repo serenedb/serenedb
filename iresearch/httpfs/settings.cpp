@@ -20,11 +20,8 @@
 
 #include "iresearch/httpfs/settings.hpp"
 
-#include <absl/strings/ascii.h>
-
 #include <chrono>
 #include <cstdlib>
-#include <iresearch/common/exception.hpp>
 #include <iresearch/common/local_file_system.hpp>
 #include <iresearch/http/settings.hpp>
 #include <iresearch/httpfs/s3/config.hpp>
@@ -32,29 +29,21 @@
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/secret/secret.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <string_view>
 
 namespace irs::httpfs {
 namespace {
 
 bool Disabled(const duckdb::Value& value) {
-  return !value.IsNull() && !value.GetValue<bool>();
+  return !value.IsNull() && !duckdb::BooleanValue::Get(value);
 }
 
-void ChangeUrlParameters(duckdb::DBConfig& config, const duckdb::Value& next) {
-  duckdb::Value current;
-  if (!Disabled(next) &&
-      config.TryGetCurrentSetting(duckdb::Identifier{s3::kUrlParameters},
-                                  current) &&
-      Disabled(current)) {
-    throw duckdb::InvalidInputException(
-      "%s cannot be changed after being explicitly disabled",
-      s3::kUrlParameters);
-  }
-}
-
-void AtLeastOne(const duckdb::Value& value, const char* setting) {
-  if (value.IsNull() || value.GetValue<uint64_t>() == 0) {
-    throw duckdb::InvalidInputException("%s must be at least 1", setting);
+void AtLeastOne(const duckdb::Value& value, std::string_view setting) {
+  if (duckdb::UBigIntValue::Get(value) == 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(setting, " must be at least 1"));
   }
 }
 
@@ -64,13 +53,7 @@ void SetFromEnvironment(duckdb::DBConfig& config, const char* setting,
   if (!value) {
     return;
   }
-  const auto lower = absl::AsciiStrToLower(value);
-  if (lower == "true" || lower == "false") {
-    config.SetOption(duckdb::Identifier{setting},
-                     duckdb::Value::BOOLEAN(lower == "true"));
-  } else {
-    config.SetOption(duckdb::Identifier{setting}, duckdb::Value{value});
-  }
+  config.SetOptionByName(setting, duckdb::Value{value});
 }
 
 }  // namespace
@@ -154,18 +137,11 @@ Value ExtraHttpHeadersSetting::GetDefault() {
 }
 
 void ExtraHttpHeadersSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
-  if (parameter.IsNull()) {
-    throw InvalidInputException(
-      "NULL is not a valid option for extra_http_headers");
-  }
   irs::http::Options options;
   irs::http::MergeHeaders(parameter, options);
 }
 
 void CaCertFileSetting::OnSet(SettingCallbackInfo& info, Value& parameter) {
-  if (parameter.IsNull()) {
-    throw InvalidInputException("NULL is not a valid option for ca_cert_file");
-  }
   const auto& value = StringValue::Get(parameter);
   if (value.empty()) {
     return;
@@ -180,11 +156,6 @@ void CaCertFileSetting::OnSet(SettingCallbackInfo& info, Value& parameter) {
 }
 
 void S3UrlStyleSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
-  if (parameter.IsNull()) {
-    throw InvalidInputException(
-      "s3_url_style must be 'vhost', 'virtual', 'path' or an empty string, "
-      "not NULL");
-  }
   irs::httpfs::s3::ParseStyle(StringValue::Get(parameter));
 }
 
@@ -201,7 +172,7 @@ Value S3ListConcurrencySetting::GetDefault() {
 }
 
 void S3ListConcurrencySetting::OnSet(SettingCallbackInfo&, Value& parameter) {
-  irs::httpfs::AtLeastOne(parameter, "s3_list_concurrency");
+  irs::httpfs::AtLeastOne(parameter, Name);
 }
 
 Value S3UploaderPartsInFlightSetting::GetDefault() {
@@ -210,13 +181,17 @@ Value S3UploaderPartsInFlightSetting::GetDefault() {
 
 void S3UploaderPartsInFlightSetting::OnSet(SettingCallbackInfo&,
                                            Value& parameter) {
-  irs::httpfs::AtLeastOne(parameter, "s3_uploader_parts_in_flight");
+  irs::httpfs::AtLeastOne(parameter, Name);
 }
 
 void S3EnableDeprecatedUrlParametersSetting::OnSet(SettingCallbackInfo& info,
                                                    Value& parameter) {
-  irs::httpfs::ChangeUrlParameters(
-    info.config, info.is_reset ? Value{LogicalType::BOOLEAN} : parameter);
+  if (!irs::httpfs::Disabled(parameter) &&
+      irs::httpfs::Disabled(Settings::Find(info.config, SettingIndex).value)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+      ERR_MSG(Name, " cannot be changed after being explicitly disabled"));
+  }
 }
 
 }  // namespace duckdb

@@ -41,14 +41,6 @@
 #include "catalog/transactions.h"
 
 namespace sdb::network::pg {
-namespace {
-
-const catalog::ObjectPtr& FindRole(const catalog::CatalogVersion& stored,
-                                   std::string_view name) {
-  return stored.Find(stored.Find({0, catalog::NameSet::Roles, name}));
-}
-
-}  // namespace
 
 bool IsRoleMember(std::string_view member, std::string_view group) {
   const auto stored = catalog::Transactions::Get().Published();
@@ -56,13 +48,11 @@ bool IsRoleMember(std::string_view member, std::string_view group) {
   if (!role) {
     return false;
   }
-  const catalog::NameView name{0, catalog::NameSet::Roles, group};
-  auto other = stored->Find(name);
-  if (other == 0) {
-    other = catalog::Builtins::Get().Version().Find(name);
-  }
+  const auto& own = FindRole(*stored, group);
+  const auto& other =
+    own ? own : FindRole(catalog::Builtins::Get().Version(), group);
   const auto* access = stored->Roles().Find(role->header.oid);
-  return other != 0 && access && access->BelongsTo(other);
+  return other && access && access->BelongsTo(other->header.oid);
 }
 
 std::optional<uint32_t> PeerUid(int fd) {

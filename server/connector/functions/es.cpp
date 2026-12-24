@@ -496,10 +496,11 @@ duckdb::ListedRows<EsIndexRow> ListEsIndexes(
   const auto& data = input.bind_data->Cast<EsIndexBindData>();
   const auto lookup = catalog::RunLookup(context, data.scope.get());
   const auto place = lookup.Scope().place;
-  const auto view = pg::ViewOf(context, place);
+  const auto directory = pg::DirectoryView(context, place);
+  const auto& view = directory ? *directory : context.View();
   const auto schema = view.VersionOf(place).Find(
     {place, catalog::NameSet::Schemas, kEsSchema});
-  catalog::Observer observer{view, context.Role(input.bound_role)};
+  catalog::Observer observer{view, catalog::RunRole(context, input.scope)};
   std::vector<EsIndexRow> rows;
   view.ForEachIn(schema, catalog::NameSet::Relations,
                  [&](std::string_view name, const catalog::ObjectPtr& object) {

@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "catalog/definition.h"
+#include "catalog/plan_uses.h"
 #include "catalog/references.h"
 #include "catalog/remote_plan.h"
 #include "catalog/source.h"
@@ -258,10 +259,19 @@ WriteTarget Binder::TargetOf(const BoundStatement& scan,
 void Binder::NoteWrite(const Relation& relation) {
   auto& properties = GetStatementProperties();
   if (const auto* remote = std::get_if<RemoteRelation>(&relation)) {
+    if (!remote->object->location.empty()) {
+      AllowLocation(remote->object->location);
+    }
     properties.Writes(remote->server->header.oid);
-  } else if (const auto* local = std::get_if<LocalRelation>(&relation);
-             local && !sdb::catalog::IsSession(local->object->header.oid)) {
-    properties.Writes(0);
+  } else if (const auto* local = std::get_if<LocalRelation>(&relation)) {
+    const auto oid = local->object->header.oid;
+    if (context.uses) {
+      context.uses->NoteList(View(), oid, sdb::catalog::Kind::Trigger);
+      context.uses->NoteList(View(), oid, sdb::catalog::Kind::Index);
+    }
+    if (!sdb::catalog::IsSession(oid)) {
+      properties.Writes(0);
+    }
   }
 }
 
@@ -598,29 +608,37 @@ BoundStatement Binder::CountOf(std::unique_ptr<LogicalOperator> write) {
   };
 }
 
+TableBinding& Binder::AddRows(const Object& relation,
+                              std::vector<ColumnIndex>& read) {
+  const LocalRelation local{
+    .version = &View().VersionOf(relation.header.oid),
+    .object = &relation,
+  };
+  auto columns = sdb::connector::ColumnsOf(context, local);
+  return bind_context
+    .AddBinding(std::make_unique<TableBinding>(
+      QualifiedName{relation.header.name}, TypesOf(columns),
+      NamesOfNow(columns), GenerateTableIndex(), read, local,
+      std::move(columns), sdb::connector::VirtualColumnsOf(local),
+      std::vector<column_t>{}))
+    .Cast<TableBinding>();
+}
+
 std::unique_ptr<Expression> Binder::BindOfRow(
-  ClientContext& context, const Object& table,
+  ClientContext& context, const Object& relation,
   const ParsedExpression& expression, const LogicalType& type) {
   const auto binder = CreateBinder(context);
   binder->Scope().unchecked = true;
-  const LocalRelation relation{
-    .version = &binder->View().VersionOf(table.header.oid),
-    .object = &table,
-  };
-  auto columns = sdb::connector::ColumnsOf(context, relation);
   std::vector<ColumnIndex> read;
-  auto rows = std::make_unique<TableBinding>(
-    QualifiedName{table.header.name}, TypesOf(columns), NamesOfNow(columns),
-    binder->GenerateTableIndex(), read, relation, std::move(columns),
-    sdb::connector::VirtualColumnsOf(relation), std::vector<column_t>{});
   auto value = expression.Copy();
-  rows->PointToColumns(value);
-  binder->bind_context.AddBinding(std::move(rows));
+  binder->AddRows(relation, read).PointToColumns(value);
   RowBinder row{*binder,
                 context,
                 {.one = "check constraint", .all = "check constraints"}};
-  row.target_type = type;
-  return InBody(table, [&] { return row.BindOverRow(value); });
+  if (type.id() != LogicalTypeId::ANY) {
+    row.target_type = type;
+  }
+  return InBody(relation, [&] { return row.BindOverRow(value); });
 }
 
 }  // namespace duckdb

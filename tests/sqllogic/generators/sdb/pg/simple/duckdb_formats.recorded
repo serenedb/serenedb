@@ -1011,7 +1011,7 @@ c5317ae7dfa7286b
 	VARCHAR	VARCHAR
 84ca3290787c5aee
 	v	a
-	STRUCT("text" VARCHAR, tokenizer VARCHAR, boost DOUBLE, slop BIGINT, scorer "NULL", "merge" BIGINT, min_match BIGINT)	STRUCT("text" VARCHAR, tokenizer VARCHAR, boost DOUBLE, slop BIGINT, scorer "NULL", "merge" BIGINT, min_match BIGINT)[]
+	STRUCT(text VARCHAR, tokenizer VARCHAR, boost DOUBLE, slop BIGINT, scorer "NULL", merge BIGINT, min_match BIGINT)	STRUCT(text VARCHAR, tokenizer VARCHAR, boost DOUBLE, slop BIGINT, scorer "NULL", merge BIGINT, min_match BIGINT)[]
 c2f002e319ae4564
 	id	v	a
 	1	pg_class	[pg_class, NULL]

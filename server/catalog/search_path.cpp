@@ -37,10 +37,10 @@ namespace {
 PathEntry EntryOf(std::string_view written, std::string_view text) {
   auto parts = duckdb::QualifiedName::SplitParts(written);
   if (!parts || parts->size() > 2) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("invalid value for parameter \"search_path\": \"",
-                            text, "\""),
-                    ERR_DETAIL("List syntax is invalid."));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"search_path\": \"", text, "\""),
+      ERR_DETAIL("List syntax is invalid."));
   }
   PathEntry entry{.schema = std::string{parts->back()}};
   if (parts->size() == 2) {
@@ -53,20 +53,12 @@ PathEntry EntryOf(std::string_view written, std::string_view text) {
   return entry;
 }
 
-bool NeedsQuotes(std::string_view name) noexcept {
-  if (!name.empty() && absl::c_all_of(name, absl::ascii_isdigit)) {
-    return false;
-  }
-  const auto starts = [](char c) { return absl::ascii_islower(c) || c == '_'; };
-  return name.empty() || !starts(name.front()) ||
-         !absl::c_all_of(
-           name, [&](char c) { return starts(c) || absl::ascii_isdigit(c); });
-}
-
 void AppendName(std::string& out, std::string_view name) {
-  absl::StrAppend(
-    &out,
-    NeedsQuotes(name) ? duckdb::SQLQuotedIdentifier::ToString(name) : name);
+  if (!name.empty() && absl::c_all_of(name, absl::ascii_isdigit)) {
+    out.append(name);
+  } else {
+    duckdb::SQLIdentifierFormatter{}(&out, name);
+  }
 }
 
 }  // namespace

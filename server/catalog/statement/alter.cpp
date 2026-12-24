@@ -174,7 +174,8 @@ void SetSchema(Change& change, const Object& object, const Object& schema) {
 void CheckNewOwner(const Change& change, const Object& object,
                    const Object& owner) {
   const auto& view = change.View();
-  const auto& role = change.Role();
+  const auto& role = view.Roles().In(change.Role(), view.PlaceOf(object));
+  RequireMayOwn(owner.header.oid, object.header);
   if (object.header.kind == Kind::Server) {
     CheckServer(object, *view.Role(owner.header.oid, 0));
   }
@@ -246,12 +247,6 @@ void GiveTo(Change& change, const Object& object, Oid owner) {
       change.Put(*sequence, std::move(owned));
     }
   }
-}
-
-Part& PartOf(Header& header, Oid oid) {
-  const auto it = absl::c_find_if(
-    header.parts, [&](const Part& part) { return part.oid == oid; });
-  return it == header.parts.end() ? header.parts.emplace_back(oid) : *it;
 }
 
 Oid ConstraintNamed(const Domain& domain, std::string_view name) noexcept {

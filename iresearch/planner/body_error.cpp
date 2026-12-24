@@ -23,34 +23,16 @@
 #include <absl/strings/str_cat.h>
 
 #include <string>
-#include <string_view>
 
-#include "catalog/kind.h"
+#include "catalog/names.h"
 #include "iresearch/common/error_data.hpp"
 
 namespace duckdb {
 namespace {
 
-void AddBody(std::string& context, const sdb::catalog::Object& body) {
-  const auto kind = [&] -> std::string_view {
-    switch (body.header.kind) {
-      using enum sdb::catalog::Kind;
-      case Function:
-        return "SQL function";
-      case Trigger:
-        return "trigger";
-      case View:
-        return "view";
-      case Index:
-        return "index";
-      case Type:
-        return "domain";
-      default:
-        return "table";
-    }
-  }();
-  absl::StrAppend(&context, context.empty() ? "" : "\n", kind, " \"",
-                  body.header.name, "\"");
+void AddBody(std::string& context, const BodyName& body) {
+  absl::StrAppend(&context, context.empty() ? "" : "\n", body.noun, " \"",
+                  body.name, "\"");
 }
 
 bool IsComplete(const ErrorData& error) {
@@ -69,8 +51,10 @@ bool IsComplete(const ErrorData& error) {
 
 }  // namespace
 
-void ThrowInBody(const irs::SqlException& error,
-                 const sdb::catalog::Object& body) {
+BodyName::BodyName(const sdb::catalog::Object& body) noexcept
+  : noun{sdb::catalog::NounOf(body)}, name{body.header.name} {}
+
+void ThrowInBody(const irs::SqlException& error, BodyName body) {
   if (error.error().cursorpos > 0) {
     throw;
   }
@@ -79,7 +63,7 @@ void ThrowInBody(const irs::SqlException& error,
   throw irs::SqlException{std::move(data), error.location()};
 }
 
-void ThrowInBody(const Exception& error, const sdb::catalog::Object& body) {
+void ThrowInBody(const Exception& error, BodyName body) {
   const ErrorData data{error};
   if (IsComplete(data)) {
     throw;

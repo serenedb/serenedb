@@ -3,6 +3,8 @@
 #include "catalog/kind.h"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/function_overloads.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
@@ -41,6 +43,35 @@ namespace {
 using sdb::catalog::FunctionDefinition;
 using sdb::catalog::Kind;
 using sdb::catalog::Object;
+
+void NoteOrder(const ClientContext &context, DefinitionRecorder &recorder, const FunctionExpression &function,
+               const Object &called) {
+	static constexpr std::string_view kSorts[] = {"array_grade_up", "array_sort", "grade_up", "list_grade_up",
+	                                              "list_sort"};
+	const auto &arguments = function.GetArguments();
+	if (function.node == 0 || called.header.kind != Kind::ScalarFunction || arguments.empty() ||
+	    arguments.size() > 2 || !absl::c_linear_search(kSorts, called.header.name)) {
+		return;
+	}
+	auto order = OrderType::ORDER_DEFAULT;
+	if (arguments.size() == 2) {
+		const auto &written = arguments[1].GetExpression();
+		if (written.GetExpressionClass() != ExpressionClass::CONSTANT) {
+			return;
+		}
+		order = EnumFromString<OrderType>(
+		    absl::AsciiStrToUpper(written.Cast<ConstantExpression>().GetLiteral().text));
+	}
+	order = DBConfig::ResolveOrder(context, order);
+	const auto nulls = DBConfig::ResolveNullOrder(context, order, OrderByNullType::ORDER_DEFAULT);
+	std::vector<std::unique_ptr<ParsedExpression>> rest;
+	if (arguments.size() == 1) {
+		rest.push_back(ConstantExpression::String(order == OrderType::ASCENDING ? "ASC" : "DESC"));
+	}
+	rest.push_back(
+	    ConstantExpression::String(nulls == OrderByNullType::NULLS_FIRST ? "NULLS FIRST" : "NULLS LAST"));
+	recorder.Arguments(function.node, std::move(rest));
+}
 
 static bool TypeContainsDecimal(const LogicalType &type) {
 	switch (type.id()) {
@@ -235,14 +266,11 @@ bool TakesLambdaSource(const FunctionExpression &function, const ScalarFunctionS
 	if (absl::c_none_of(args, IsLambdaArgument)) {
 		return false;
 	}
-	std::vector<LogicalType> positional;
-	std::vector<std::pair<Identifier, LogicalType>> named;
+	const LogicalType unknown {LogicalTypeId::UNKNOWN};
+	ArgumentTypes types;
+	types.reserve(args.size());
 	for (auto &arg : args) {
-		if (arg.HasName()) {
-			named.emplace_back(arg.GetName(), LogicalType::UNKNOWN);
-		} else {
-			positional.emplace_back(LogicalType::UNKNOWN);
-		}
+		types.push_back({.name = arg.GetName(), .type = &unknown});
 	}
 	const auto source_type = FunctionSignature::LambdaSourceType();
 	bool source = false;
@@ -261,8 +289,7 @@ bool TakesLambdaSource(const FunctionExpression &function, const ScalarFunctionS
 			auto &type = signature.GetParameter(index.GetIndex()).GetType();
 			if (type == source_type) {
 				source = true;
-			} else if (type.id() == LogicalTypeId::LAMBDA &&
-			           FunctionOverloads::Cost(*overload, positional, named).IsValid()) {
+			} else if (type.id() == LogicalTypeId::LAMBDA && OverloadCost(signature, types) != kNoMatch) {
 				return false;
 			}
 		}
@@ -306,16 +333,13 @@ const ScalarFunctionSet &ScalarsOf(const Object &function) {
 	return function.As<sdb::catalog::ScalarFunctionDefinition>().functions;
 }
 
-optional_idx CheapestOverload(const Object &builtin, const std::vector<LogicalType> &types) {
+idx_t LowestCost(const Object &builtin, std::span<const ArgumentType> types) {
 	return irs::Resolve<sdb::catalog::BuiltinFunctionAxis>(builtin.header.kind, [&]<typename D> {
-		optional_idx cheapest;
+		auto lowest = kNoMatch;
 		for (const auto &overload : builtin.As<D>().functions.functions) {
-			const auto cost = FunctionOverloads::Cost(*overload, types, {});
-			if (cost.IsValid() && (!cheapest.IsValid() || cost.GetIndex() < cheapest.GetIndex())) {
-				cheapest = cost;
-			}
+			lowest = std::min(lowest, OverloadCost(overload->GetSignature(), types));
 		}
-		return cheapest;
+		return lowest;
 	});
 }
 
@@ -360,8 +384,7 @@ std::unique_ptr<Expression> ExpressionBinder::BindLambdaSource(std::unique_ptr<P
 			return nullptr;
 		}
 	}
-	FunctionBinder function_binder(binder);
-	return function_binder.BindScalarFunction("list_value", std::move(elements), false, &binder);
+	return FunctionBinder {binder}.BindScalarFunction("list_value", std::move(elements));
 }
 
 BindResult ExpressionBinder::TryBindLambdaOrJson(FunctionExpression &function, idx_t depth, const Object &func,
@@ -451,10 +474,9 @@ std::span<const Object *const> ExpressionBinder::RoutinesToCall(const FunctionEx
 	if (!routine_cost.IsValid()) {
 		return {};
 	}
-	const auto builtin_cost = CheapestOverload(*builtin, types);
-	const bool fits_better =
-	    !builtin_cost.IsValid() || routine_cost.GetIndex() < builtin_cost.GetIndex() ||
-	    (routines_first && routine_cost.GetIndex() == builtin_cost.GetIndex());
+	const auto builtin_cost = LowestCost(*builtin, ArgumentTypesOf(types));
+	const bool fits_better = routine_cost.GetIndex() < builtin_cost ||
+	                         (routines_first && routine_cost.GetIndex() == builtin_cost);
 	return fits_better ? std::span<const Object *const> {routines} : std::span<const Object *const> {};
 }
 
@@ -536,11 +558,9 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 	    (function.Distinct() || function.Filter() || !function.OrderBy()->orders.empty())) {
 		ThrowNoModifiers(func.header, function.GetQueryLocation());
 	}
-	if (!returns_set) {
-		binder.Execute(func);
-		if (auto recorder = binder.GetRecorder()) {
-			recorder->Found(function.node, func);
-		}
+	if (auto recorder = binder.GetRecorder(); recorder && !returns_set) {
+		recorder->Found(function.node, func);
+		NoteOrder(context, *recorder, function, func);
 	}
 
 	switch (kind) {
@@ -633,15 +653,10 @@ BindResult ExpressionBinder::BindCall(const Object &function,
                                       std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
                                       bool is_operator, QueryLocation location) {
 	ErrorData error;
-	FunctionBinder function_binder(binder);
-	auto result = function_binder.BindScalarFunction(function, std::move(arguments), error, is_operator, &binder);
+	auto result = FunctionBinder {binder}.BindScalarFunction(function, std::move(arguments), error, is_operator);
 	if (!result) {
 		error.AddQueryLocation(location);
 		error.Throw();
-	}
-	if (result->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-	    result->Cast<BoundFunctionExpression>().Function().GetStability() == FunctionStability::CONSISTENT_WITHIN_QUERY) {
-		binder.SetAlwaysRequireRebind();
 	}
 	return BindResult(std::move(result));
 }
@@ -845,9 +860,7 @@ BindResult ExpressionBinder::BindLambdaFunction(const FunctionExpression &functi
 		}
 	}
 
-	FunctionBinder function_binder(binder);
-	std::unique_ptr<Expression> result =
-	    function_binder.BindScalarFunction(func, std::move(children), error, function.IsOperator(), &binder);
+	auto result = FunctionBinder {binder}.BindScalarFunction(func, std::move(children), error, function.IsOperator());
 	if (!result) {
 		error.AddQueryLocation(function);
 		error.Throw();

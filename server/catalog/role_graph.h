@@ -22,8 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <deque>
 #include <iresearch/common/enums/role_capability.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <span>
 #include <vector>
@@ -42,6 +42,7 @@ struct RoleAccess {
   static const RoleAccess& Nobody();
 
   bool IsSystem() const noexcept { return this == &System(); }
+  bool IsNobody() const noexcept { return this == &Nobody(); }
   bool Is(RoleOption option) const noexcept { return Has(options, option); }
   bool Uses(Oid other) const noexcept {
     return other == role || absl::c_binary_search(closure, other);
@@ -51,8 +52,7 @@ struct RoleAccess {
   }
   bool MemberOf(Oid other) const noexcept { return superuser || Uses(other); }
   bool CanSet(Oid other) const noexcept {
-    return superuser || other == role ||
-           absl::c_binary_search(settable, other);
+    return superuser || other == role || absl::c_binary_search(settable, other);
   }
   bool AdminOf(Oid other) const noexcept {
     return absl::c_binary_search(administered, other);
@@ -62,7 +62,7 @@ struct RoleAccess {
   }
 
   Oid role = 0;
-  Oid database_owner = 0;
+  Oid database = 0;
   RoleOption options = RoleOption::None;
   duckdb::RoleCapability predefined = duckdb::RoleCapability::None;
   bool superuser = false;
@@ -82,7 +82,8 @@ struct RoleList {
 struct RoleAccesses {
   struct InDatabase {
     Oid owner = 0;
-    const RoleList* roles = nullptr;
+    RoleAccess database_owner;
+    const RoleList* members = nullptr;
   };
 
   RoleAccesses() = default;
@@ -93,10 +94,11 @@ struct RoleAccesses {
     return everywhere.Find(role);
   }
   const RoleAccess* Find(Oid role, Oid database) const noexcept;
+  const RoleAccess& In(const RoleAccess& role, Oid place) const noexcept;
 
   RoleList everywhere;
-  irs::containers::NodeHashMap<Oid, RoleList> by_owner;
-  irs::containers::FlatHashMap<Oid, InDatabase> in_databases;
+  std::deque<RoleList> members_of_owners;
+  irs::containers::NodeHashMap<Oid, InDatabase> in_databases;
 };
 
 RoleAccesses CommonOf(const RoleAccesses& one, const RoleAccesses& other);

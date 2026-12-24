@@ -1449,9 +1449,7 @@ void AddSql(std::vector<Spec>& out) {
 
 bool ModelsAvailable() { return HasModel(); }
 
-duckdb::Connection Connect() {
-  return duckdb::Connection{irs::Runtime::Get().Db()};
-}
+duckdb::Connection Connect() { return duckdb::Connection{}; }
 
 irs::analysis::Tokenizer::ptr Make(const Spec& spec,
                                    duckdb::ClientContext& ctx) {

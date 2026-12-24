@@ -163,6 +163,11 @@ IcebergScanPlanner::GetDataFile(idx_t file_id, absl::MutexLock &guard) const {
 	if (file_id < data_manifest_entries.size()) {
 		return data_manifest_entries[file_id];
 	}
+	auto &only_files = shared_state->scan_info->only_files;
+	auto pending = shared_state->scan_info->pending;
+	if (pending && !pending->ReplacesData()) {
+		pending = nullptr;
+	}
 	while (file_id >= data_manifest_entries.size()) {
 		if (!TryGetNextBatch(guard)) {
 			FinishScanTasks(guard);
@@ -183,6 +188,10 @@ IcebergScanPlanner::GetDataFile(idx_t file_id, absl::MutexLock &guard) const {
 			shared_state->data_file_partitions[data_file.file_path] = std::move(partition);
 			auto bound_entry = bound_manifest.BindEntry(manifest_entry);
 			if (manifest_entry.status == IcebergManifestEntryStatusType::DELETED) {
+				continue;
+			}
+			if ((!only_files.empty() && !only_files.contains(data_file.file_path)) ||
+			    (pending && pending->Replaces({data_file.file_path}))) {
 				continue;
 			}
 			if (table_filters.HasFilters() && !IcebergFilePruner(context, GetMetadata(), GetSchema(), table_filters)
@@ -322,7 +331,9 @@ std::unique_ptr<NodeStatistics> IcebergScanPlanner::GetCardinality() const {
 }
 
 void IcebergScanPlanner::GetStatistics(std::vector<PartitionStatistics> &result) const {
-	if (GetMetadata().iceberg_version == 1) {
+	auto &scan_info = *shared_state->scan_info;
+	if (GetMetadata().iceberg_version == 1 || !scan_info.only_files.empty() ||
+	    (scan_info.pending && scan_info.pending->ReplacesData())) {
 		return;
 	}
 	absl::MutexLock guard(shared_state->lock);

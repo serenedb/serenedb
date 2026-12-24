@@ -18,8 +18,7 @@ struct IcebergScanPlanContext {
 	const IcebergSnapshotScanInfo &snapshot;
 	const IcebergTableMetadata &metadata;
 	const IcebergTableSchema &schema;
-	const sdb::remote::IcebergChange *change;
-	size_t snapshots;
+	const sdb::remote::IcebergPending *pending;
 };
 
 } // namespace duckdb

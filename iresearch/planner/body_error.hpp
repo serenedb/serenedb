@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <string_view>
 #include <utility>
 
 #include "catalog/object.h"
@@ -29,16 +30,23 @@
 
 namespace duckdb {
 
-[[noreturn]] void ThrowInBody(const irs::SqlException& error,
-                              const sdb::catalog::Object& body);
-[[noreturn]] void ThrowInBody(const Exception& error,
-                              const sdb::catalog::Object& body);
+struct BodyName {
+  BodyName(std::string_view noun, std::string_view name) noexcept
+    : noun{noun}, name{name} {}
+  BodyName(const sdb::catalog::Object& body) noexcept;
+
+  std::string_view noun;
+  std::string_view name;
+};
+
+[[noreturn]] void ThrowInBody(const irs::SqlException& error, BodyName body);
+[[noreturn]] void ThrowInBody(const Exception& error, BodyName body);
 [[noreturn]] void ThrowAt(const irs::SqlException& error,
                           QueryLocation location);
 [[noreturn]] void ThrowAt(const Exception& error, QueryLocation location);
 
 template<typename Bind>
-decltype(auto) InBody(const sdb::catalog::Object& body, Bind&& bind) {
+decltype(auto) InBody(BodyName body, Bind&& bind) {
   try {
     return std::forward<Bind>(bind)();
   } catch (const irs::SqlException& error) {

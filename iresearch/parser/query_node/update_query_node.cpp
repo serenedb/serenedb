@@ -33,8 +33,7 @@ bool UpdateQueryNode::Equals(const QueryNode *other_p) const {
 	if (!UpdateSetInfo::Equals(set_info, other.set_info)) {
 		return false;
 	}
-	return ParsedExpression::ListEquals(returning_list, other.returning_list) &&
-	       prioritize_table_when_binding == other.prioritize_table_when_binding;
+	return ParsedExpression::ListEquals(returning_list, other.returning_list);
 }
 
 std::unique_ptr<QueryNode> UpdateQueryNode::Copy() const {
@@ -47,7 +46,6 @@ std::unique_ptr<QueryNode> UpdateQueryNode::Copy() const {
 		result->returning_list.push_back(expr->Copy());
 	}
 	result->set_info = set_info->Copy();
-	result->prioritize_table_when_binding = prioritize_table_when_binding;
 	CopyProperties(*result);
 	return std::move(result);
 }

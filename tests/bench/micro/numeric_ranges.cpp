@@ -275,8 +275,7 @@ struct WrittenIndex {
 
 WrittenIndex Write(std::string_view root, const Terms& terms, Ladder ladder,
                    bool ranges, uint32_t rows) {
-  auto& db = irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   irs::FileTracker tracker{fs, root, irs::FileName(kSegment)};
   irs::FlushState state{
     .tracker = tracker,
@@ -310,8 +309,7 @@ struct Bytes {
 };
 
 Bytes BytesOf(std::string_view root) {
-  auto& db = irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   Bytes bytes;
   fs.ListFiles(std::string{root},
                [&](duckdb::OpenFileInfo& info) {
@@ -525,16 +523,15 @@ void Prepare(Data& data, const Shape& shape,
   data.root = path.string();
   const auto written =
     Write(data.root, data.terms, data.ladder, true, data.rows);
-  auto& db = irs::Runtime::Get().Db();
-  auto& fs = duckdb::FileSystem::GetFileSystem(db);
+  auto& fs = irs::Runtime::Get().Files();
   auto meta = irs::ParseSegmentBody(
-    db, written.files,
+    written.files,
     irs::format_utils::View(
       irs::format_utils::Serialized([&](duckdb::BinarySerializer& out) {
         irs::WriteSegmentIndex(out, written.index);
       })));
   data.fields = std::make_unique<irs::SegmentReader>(
-    db, fs, data.root, written.files, std::move(meta), data.hnsw);
+    fs, data.root, written.files, std::move(meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
   data.error = Validate(data);
 }
@@ -627,7 +624,7 @@ void Build(benchmark::State& state, const Shape& shape, Ladder ladder) {
     state.SkipWithError(data.error);
     return;
   }
-  auto& fs = duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
+  auto& fs = irs::Runtime::Get().Files();
   for (auto _ : state) {
     auto root = MemoryRoot();
     Write(root, data.terms, ladder, true, data.rows);

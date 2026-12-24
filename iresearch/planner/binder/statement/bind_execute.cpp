@@ -94,9 +94,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   const auto& known = ClientData::Get(context).prepared_statements;
   const auto found = known.find(statement.name);
   if (found == known.end()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_SQL_STATEMENT_NAME),
-                    ERR_MSG("prepared statement \"", statement.name,
-                            "\" does not exist"));
+    ClientContext::ThrowPreparedMissing(statement.name);
   }
   const auto entry = found->second;
   const auto stored = entry->plan;

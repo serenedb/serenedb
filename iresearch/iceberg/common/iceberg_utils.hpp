@@ -23,7 +23,7 @@ public:
 	//! were moved without their paths updated
 	static std::string GetFullPath(std::string_view iceberg_path, std::string_view recorded_location,
 	                               std::string_view recorded_path);
-	static idx_t ParseByteSizeOptionallyFormatted(const std::string &input);
+	static int64_t ParseBytes(std::string_view name, std::string_view text);
 	static int64_t AddFileSizeChecked(int64_t total, int64_t file_size_in_bytes);
 };
 

@@ -569,6 +569,7 @@ class SystemScan {
   SystemScan& operator=(const SystemScan&) = delete;
 
   duckdb::ClientContext& Context() const noexcept { return _context; }
+  const catalog::RunScope* Scope() const noexcept { return _scope; }
   const catalog::RoleAccess& Role() const noexcept { return _role; }
   catalog::Oid Place() const noexcept { return _place; }
   const SystemArea& Area() const noexcept { return *_area; }
@@ -585,7 +586,6 @@ class SystemScan {
   }
   catalog::Oid OwnerOf(const catalog::Object& object) const noexcept;
   SystemAcl AclOf(const catalog::Object& object) const;
-  const catalog::Part* PartOf(const catalog::Object& object, catalog::Oid part);
   std::string_view SchemaName(const catalog::Object& schema) const;
   bool Sees(const catalog::Object& object) {
     return _area->observer.Sees(object);
@@ -975,6 +975,7 @@ class SystemScan {
 
   duckdb::ClientContext& _context;
   const SystemTable& _table;
+  const catalog::RunScope* _scope;
   const catalog::RoleAccess& _role;
   catalog::Oid _place;
   std::deque<catalog::CatalogView> _views;
@@ -983,8 +984,6 @@ class SystemScan {
   bool _has_other_sessions = false;
   bool _all_columns = false;
   const catalog::Object* _columns_of = nullptr;
-  const catalog::Object* _parts_of = nullptr;
-  std::vector<const catalog::Part*> _parts;
   std::vector<SystemFilter> _filters;
   std::array<uint32_t, 64> _slots{};
   std::vector<SystemConstant> _constants;

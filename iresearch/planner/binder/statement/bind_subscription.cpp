@@ -28,6 +28,8 @@
 
 #include <array>
 #include <cstdint>
+#include <iterator>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -38,13 +40,12 @@
 #include "catalog/progress.h"
 #include "catalog/rights.h"
 #include "catalog/transaction.h"
-#include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/common/postgres_bool.hpp"
 #include "iresearch/pg/client.hpp"
 #include "iresearch/pg/conninfo.hpp"
 #include "iresearch/pg/types/pg_lsn.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -84,9 +85,9 @@ struct SubscriptionOptions {
   std::optional<bool> run_as_owner;
   std::optional<bool> failover;
   std::optional<std::string> slot_name;
-  std::optional<std::string> synchronous_commit;
-  std::optional<std::string> origin;
-  std::optional<std::string> streaming;
+  std::optional<SubscriptionDefinition::SynchronousCommit> synchronous_commit;
+  std::optional<SubscriptionDefinition::Origin> origin;
+  std::optional<SubscriptionDefinition::Streaming> streaming;
   std::optional<uint64_t> lsn;
 };
 
@@ -149,60 +150,49 @@ constexpr auto kBooleanOptions = std::to_array<BooleanOption>({
   {"failover", Allowed::Failover, &SubscriptionOptions::failover},
 });
 
-std::optional<bool> BooleanOf(const Value& value) {
-  if (value.type().id() == LogicalTypeId::BOOLEAN) {
-    return value.GetValue<bool>();
-  }
-  const auto text = value.ToString();
-  bool parsed = false;
-  return TryCastStringBool(text.data(), text.size(), parsed, false)
-           ? std::optional{parsed}
-           : std::nullopt;
-}
-
-bool ParseBool(std::string_view option, const Value& value) {
-  const auto parsed = BooleanOf(value);
-  if (!parsed) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG(option, " requires a Boolean value"));
-  }
-  return *parsed;
-}
-
-std::string ParseSynchronousCommit(const Value& value) {
-  auto level = absl::AsciiStrToLower(value.ToString());
-  constexpr auto kLevels = std::to_array<std::string_view>(
-    {"off", "local", "remote_write", "remote_apply", "on"});
-  if (!absl::c_linear_search(kLevels, level)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for parameter \"synchronous_commit\": \"", level,
-              "\""));
-  }
-  return level;
-}
-
-std::string ParseOrigin(const Value& value) {
-  auto origin = absl::AsciiStrToLower(value.ToString());
-  if (origin != "any" && origin != "none") {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("unrecognized origin value: \"", value.ToString(), "\""));
-  }
-  return origin;
-}
-
-std::string ParseStreaming(const Value& value) {
-  if (absl::EqualsIgnoreCase(value.ToString(), "parallel")) {
-    return "parallel";
-  }
-  const auto on = BooleanOf(value);
-  if (!on) {
+bool ParseBool(std::string_view option, const Value& value,
+               std::string_view otherwise = {}) {
+  bool on = false;
+  if (!ParsePostgresBool(value.ToString(), on)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG("streaming requires a Boolean value or \"parallel\""));
+      ERR_MSG(option, " requires a Boolean value", otherwise));
   }
-  return *on ? "on" : "off";
+  return on;
+}
+
+SubscriptionDefinition::SynchronousCommit ParseSynchronousCommit(
+  const Value& value) {
+  const auto text = value.ToString();
+  const auto level =
+    magic_enum::enum_cast<SubscriptionDefinition::SynchronousCommit>(
+      text, magic_enum::case_insensitive);
+  if (!level) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"synchronous_commit\": \"", text,
+              "\""));
+  }
+  return *level;
+}
+
+SubscriptionDefinition::Origin ParseOrigin(const Value& value) {
+  const auto text = value.ToString();
+  const auto origin = magic_enum::enum_cast<SubscriptionDefinition::Origin>(
+    text, magic_enum::case_insensitive);
+  if (!origin) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("unrecognized origin value: \"", text, "\""));
+  }
+  return *origin;
+}
+
+SubscriptionDefinition::Streaming ParseStreaming(const Value& value) {
+  using enum SubscriptionDefinition::Streaming;
+  if (absl::EqualsIgnoreCase(value.ToString(), "parallel")) {
+    return Parallel;
+  }
+  return ParseBool("streaming", value, " or \"parallel\"") ? On : Off;
 }
 
 uint64_t ParseSkip(const Value& value) {
@@ -259,11 +249,10 @@ SubscriptionOptions ParseOptions(const sdb::catalog::Options& options,
 void SetOptions(SubscriptionDefinition& definition,
                 const SubscriptionOptions& options) {
   definition.slot = options.slot_name.value_or(std::move(definition.slot));
-  definition.synchronous_commit = options.synchronous_commit.value_or(
-    std::move(definition.synchronous_commit));
-  definition.origin = options.origin.value_or(std::move(definition.origin));
-  definition.streaming =
-    options.streaming.value_or(std::move(definition.streaming));
+  definition.synchronous_commit =
+    options.synchronous_commit.value_or(definition.synchronous_commit);
+  definition.origin = options.origin.value_or(definition.origin);
+  definition.streaming = options.streaming.value_or(definition.streaming);
   definition.binary = options.binary.value_or(definition.binary);
   definition.disable_on_error =
     options.disable_on_error.value_or(definition.disable_on_error);
@@ -348,7 +337,7 @@ void RequireConnected(const Object& subscription,
 
 std::string ListOf(const std::vector<std::string>& publications) {
   return absl::StrJoin(publications, ", ",
-                       [](std::string* out, const std::string& publication) {
+                       [](std::string* out, std::string_view publication) {
                          out->append(sdb::pg::QuoteLiteral(publication));
                        });
 }
@@ -459,34 +448,33 @@ void WarnOtherOrigins(ClientContext& context, const Object& subscription,
 
 std::vector<PublishedTable> TablesOf(ClientContext& context,
                                      const irs::pg::Result& rows) {
-  const auto lookup = sdb::catalog::SessionLookup(context);
   std::vector<PublishedTable> tables;
   if (rows.Columns() < 2) {
     return tables;
   }
   tables.reserve(rows.Rows());
-  irs::containers::NodeHashSet<QualifiedName> seen;
-  seen.reserve(rows.Rows());
   for (size_t row = 0; row != rows.Rows(); ++row) {
-    if (rows.IsNull(row, 0) || rows.IsNull(row, 1)) {
-      continue;
+    if (!rows.IsNull(row, 0) && !rows.IsNull(row, 1)) {
+      tables.push_back(
+        {std::string{rows.Value(row, 0)}, std::string{rows.Value(row, 1)}});
     }
-    const auto schema = rows.Value(row, 0);
-    const auto table = rows.Value(row, 1);
-    const auto [name, added] =
-      seen.emplace(Identifier{schema}, Identifier{table});
-    if (!added) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("cannot use different column lists for table \"", schema, ".",
-                table, "\" in different publications"));
-    }
-    if (!lookup.FindRelation(Asked{.name = *name})) {
+  }
+  absl::c_sort(tables);
+  if (const auto twice = absl::c_adjacent_find(tables);
+      twice != tables.end()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot use different column lists for table \"", twice->schema,
+              ".", twice->name, "\" in different publications"));
+  }
+  const auto lookup = sdb::catalog::SessionLookup(context);
+  for (const auto& [schema, name] : tables) {
+    const QualifiedName relation{Identifier{schema}, Identifier{name}};
+    if (!lookup.FindRelation(Asked{.name = relation})) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-        ERR_MSG("relation \"", schema, ".", table, "\" does not exist"));
+        ERR_MSG("relation \"", schema, ".", name, "\" does not exist"));
     }
-    tables.push_back({std::string{schema}, std::string{table}});
   }
   return tables;
 }
@@ -511,7 +499,8 @@ std::vector<PublishedTable> FetchTables(ClientContext& context,
         return false;
       }
       listed = true;
-      return (!copy_data || definition.origin != "none" ||
+      return (!copy_data ||
+              definition.origin != SubscriptionDefinition::Origin::None ||
               publisher.Execute(OtherOriginsQuery(definition),
                                 &other_origins)) &&
              publisher.Execute(TablesQuery(publisher.ServerVersion(), list),
@@ -646,12 +635,13 @@ void CheckCreateOptions(SubscriptionOptions& options) {
   require_false(options.create_slot, "create_slot");
 }
 
-std::vector<TableProgress> Started(const std::vector<PublishedTable>& tables,
+std::vector<TableProgress> Started(std::vector<PublishedTable> tables,
                                    bool copy_data) {
   std::vector<TableProgress> started;
   started.reserve(tables.size());
-  for (const auto& table : tables) {
-    started.push_back({.table = table, .state = copy_data ? 'i' : 'r'});
+  for (auto& table : tables) {
+    started.push_back(
+      {.table = std::move(table), .state = copy_data ? 'i' : 'r'});
   }
   return started;
 }
@@ -700,17 +690,13 @@ void Subscribe(ClientContext& context, const NewSubscription& created) {
 void Refresh(ClientContext& context, const Object& subscription,
              SubscriptionDefinition& definition, bool copy_data) {
   auto tables = FetchTables(context, subscription, copy_data);
-  const auto& known = definition.tables;
-  std::vector<TableProgress> changed;
-  for (const auto& table : tables) {
-    if (!absl::c_linear_search(known, table)) {
-      changed.push_back({.table = table, .state = copy_data ? 'i' : 'r'});
-    }
-  }
-  for (const auto& table : known) {
-    if (!absl::c_linear_search(tables, table)) {
-      changed.push_back({.table = table, .gone = true});
-    }
+  std::vector<PublishedTable> added;
+  absl::c_set_difference(tables, definition.tables, std::back_inserter(added));
+  std::vector<PublishedTable> gone;
+  absl::c_set_difference(definition.tables, tables, std::back_inserter(gone));
+  auto changed = Started(std::move(added), copy_data);
+  for (auto& table : gone) {
+    changed.push_back({.table = std::move(table), .gone = true});
   }
   context.Transaction().Advance(subscription, {.tables = std::move(changed)});
   definition.tables = std::move(tables);

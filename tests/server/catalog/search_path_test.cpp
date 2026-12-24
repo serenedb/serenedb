@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/search_path.h"
-
 #include <gtest/gtest.h>
 
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <vector>
+
+#include "catalog/search_path.h"
 
 namespace sdb::catalog {
 namespace {
@@ -39,10 +39,10 @@ TEST(SearchPathTest, ReadsEntriesLikePostgres) {
   EXPECT_EQ(entries(""), Entries{});
   EXPECT_EQ(entries("  "), Entries{});
   EXPECT_EQ(entries("a, B ,\"C d\""), (Entries{
-                                         {.schema = "a"},
-                                         {.schema = "b"},
-                                         {.schema = "C d"},
-                                       }));
+                                        {.schema = "a"},
+                                        {.schema = "b"},
+                                        {.schema = "C d"},
+                                      }));
   EXPECT_EQ(entries("\"$user\", public"),
             (Entries{
               {.schema = "$user", .type = Type::User},
@@ -76,7 +76,7 @@ TEST(SearchPathTest, PrintsWhatItReads) {
   for (const auto* text :
        {"", "public", "\"$user\", public", "pg_temp, lake.sales",
         "\"Upper\", \"with space\", \"a.b\".\"c,d\"", "42, _x9, \"9x\"",
-        "\"quote\"\"d\""}) {
+        "\"quote\"\"d\"", "\"user\", \"table\".data"}) {
     EXPECT_EQ(ToString(ParseSearchPath(text)), text);
   }
 }

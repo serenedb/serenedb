@@ -28,8 +28,10 @@
 #include <optional>
 #include <utility>
 
+#include "catalog/lookup.h"
 #include "catalog/plan_uses.h"
 #include "catalog/session.h"
+#include "catalog/source.h"
 #include "catalog/transaction.h"
 #include "catalog/view.h"
 #include "iresearch/common/file_system.hpp"
@@ -87,7 +89,7 @@ bool Covers(std::string_view granted, std::string_view path) {
       (granted.ends_with('/') || path[granted.size()] == '/')) {
     return true;
   }
-  return FileSystem::HasGlob(std::string{granted}) &&
+  return FileSystem::HasGlob(granted) &&
          Glob(path.data(), path.size(), granted.data(), granted.size());
 }
 
@@ -129,14 +131,12 @@ const sdb::catalog::CatalogView& ClientContext::View() const {
   return Transaction().View();
 }
 
-const sdb::catalog::RoleAccess& ClientContext::Role() const { return Role(0); }
-
 const sdb::catalog::RoleAccess& ClientContext::Role(
-  sdb::catalog::Oid bound) const {
-  static constexpr sdb::catalog::RoleAccess kDropped;
+  sdb::catalog::Oid bound, sdb::catalog::Oid database) const {
   const auto* access =
-    View().Role(bound ? bound : _session->CurrentRole(), _session->Place());
-  return access ? *access : kDropped;
+    View().Role(bound ? bound : _session->CurrentRole(),
+                database ? database : _session->LoggedIn().database);
+  return access ? *access : sdb::catalog::RoleAccess::Nobody();
 }
 
 void ClientContext::OnSettingChange(std::string_view name, SetScope scope,
@@ -419,9 +419,10 @@ void ClientContext::CheckFileAccess(const std::string& requested,
   const auto allowed = [&] {
     if (!access_scope) {
       const auto properties = ActiveStatementProperties();
-      return properties &&
-             (absl::c_any_of(properties->storage_locations, covers) ||
-              absl::c_any_of(properties->file_grants, granted));
+      return (properties &&
+              (absl::c_any_of(properties->storage_locations, covers) ||
+               absl::c_any_of(properties->file_grants, granted))) ||
+             sdb::catalog::MadeRemoteFile(*this, path);
     }
     if (access_scope->catalog ||
         absl::c_any_of(access_scope->storage_locations, covers)) {
@@ -526,8 +527,11 @@ SettingLookupResult ClientContext::TryGetCurrentSetting(std::string_view name,
 }
 
 SettingLookupResult ClientContext::TryGetCurrentSetting(
-  const sdb::catalog::RoleAccess& role, std::string_view name, Value& result) {
-  Settings::CheckRead(role, name);
+  const sdb::catalog::RunScope* scope, std::string_view name, Value& result) {
+  if (const auto* option = DBConfig::GetOptionByName(name)) {
+    Settings::CheckRead(sdb::catalog::RunRole(*this, scope), name);
+    return Settings::Read(*this, scope, *option, result);
+  }
   const auto found = TryGetCurrentSetting(name, result);
   if (uses && found) {
     uses->NoteSetting(name, result);
@@ -545,23 +549,22 @@ SettingLookupResult ClientContext::TryGetFileSetting(std::string_view name,
 }
 
 ParserOptions ClientContext::GetParserOptions() {
-  ParserOptions options;
-  options.integer_division = Settings::Get<IntegerDivisionSetting>(*this);
-  return options;
+  return {
+    .integer_division = Settings::Get<IntegerDivisionSetting>(*this),
+  };
 }
 
 ClientProperties ClientContext::GetClientProperties() {
-  std::string timezone = "UTC";
-  TryGetCurrentSetting("TimeZone", timezone);
   return {
-    std::move(timezone),
-    Settings::Get<ArrowLargeBufferSizeSetting>(*this)
-      ? ArrowOffsetSize::LARGE
-      : ArrowOffsetSize::REGULAR,
-    Settings::Get<ArrowOutputListViewSetting>(*this),
-    Settings::Get<ArrowLosslessConversionSetting>(*this),
-    Settings::Get<ArrowOutputVersionSetting>(*this),
-    this,
+    .time_zone = Settings::Get<"TimeZone", std::string>(*this),
+    .arrow_offset_size = Settings::Get<ArrowLargeBufferSizeSetting>(*this)
+                           ? ArrowOffsetSize::LARGE
+                           : ArrowOffsetSize::REGULAR,
+    .arrow_use_list_view = Settings::Get<ArrowOutputListViewSetting>(*this),
+    .arrow_lossless_conversion =
+      Settings::Get<ArrowLosslessConversionSetting>(*this),
+    .arrow_output_version = Settings::Get<ArrowOutputVersionSetting>(*this),
+    .client_context = this,
   };
 }
 

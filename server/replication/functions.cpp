@@ -404,11 +404,14 @@ void ResetSubscriptionStats(duckdb::DataChunk& args,
       stored.ForEach(reset);
       continue;
     }
-    if (id.GetValue() == 0) {
+    const auto oid = id.GetValue();
+    if (oid == 0) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("invalid subscription OID 0"));
     }
-    reset(stored.Find(static_cast<catalog::Oid>(id.GetValue())));
+    if (std::in_range<catalog::Oid>(oid)) {
+      reset(stored.Find(static_cast<catalog::Oid>(oid)));
+    }
   }
   ReturnVoid(result);
 }

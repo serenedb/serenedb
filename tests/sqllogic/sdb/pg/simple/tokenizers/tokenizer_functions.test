@@ -395,7 +395,7 @@ SELECT encode_geopoint('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'));
 ----
 db error: ERROR: No function matches the given name and argument types 'encode_geopoint(GEOMETRY('OGC:CRS84'))'. You might need to add explicit type casts.
 	Candidate functions:
-	encode_geopoint("value" JSON, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> BLOB[]
+	encode_geopoint(value JSON, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> BLOB[]
 	encode_geopoint(*, latitude UNION(str VARCHAR, list VARCHAR[]) := [], longitude UNION(str VARCHAR, list VARCHAR[]) := [], max_cells INTEGER := 20, min_level INTEGER := 4, max_level INTEGER := 23, level_mod INTEGER := 1, optimize_for_space BOOLEAN := false) -> tokenizer
 
 

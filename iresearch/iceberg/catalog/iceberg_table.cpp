@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -33,11 +32,9 @@
 #include <iresearch/iceberg/common/iceberg_constants.hpp>
 #include <iresearch/iceberg/common/iceberg_default.hpp>
 #include <iresearch/iceberg/core/metadata/schema/iceberg_type.hpp>
-#include <iresearch/iceberg/iceberg_logging.hpp>
 #include <iresearch/iceberg/iceberg_options.hpp>
 #include <iresearch/iceberg/planning/iceberg_multi_file_reader.hpp>
 #include <iresearch/iceberg/planning/snapshot/iceberg_snapshot_lookup.hpp>
-#include <iresearch/logging/logger.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp>
@@ -53,34 +50,6 @@ namespace {
 
 namespace api = duckdb::rest_api_objects;
 
-constexpr int32_t kLineage = 3;
-
-const duckdb::IcebergMetadataLogItem* AsOf(
-  const std::vector<duckdb::IcebergMetadataLogItem>& log, int64_t cutoff) {
-  const auto it = std::find_if(
-    log.rbegin(), log.rend(),
-    [&](const auto& item) { return item.timestamp_ms.value <= cutoff; });
-  return it == log.rend() ? nullptr : &*it;
-}
-
-std::shared_ptr<const duckdb::IcebergTableMetadata> AuthoritativeMetadata(
-  duckdb::ClientContext& context, const IcebergSettings& settings,
-  const api::LoadTableResult& loaded) {
-  if (settings.use_metadata_location && loaded.metadata_location) {
-    try {
-      return ReadMetadata(context, *loaded.metadata_location, "none");
-    } catch (const std::exception& error) {
-      DUCKDB_LOG(context, duckdb::IcebergLogType,
-                 "Could not load table metadata from metadata-location '%s': "
-                 "%s - falling back to the metadata embedded in the catalog "
-                 "response",
-                 *loaded.metadata_location, error.what());
-    }
-  }
-  return std::make_shared<const duckdb::IcebergTableMetadata>(
-    duckdb::IcebergTableMetadata::FromTableMetadata(loaded.metadata));
-}
-
 std::string DefaultText(const duckdb::IcebergColumnDefinition& column) {
   const auto value = column.GetWriteDefault();
   return value.IsNull() ? std::string{} : value.ToSQLString();
@@ -95,28 +64,6 @@ catalog::RemoteColumn DescribeColumn(
     .type = column.type,
     .not_null = column.required,
   };
-}
-
-duckdb::virtual_column_map_t VirtualColumns(bool lineage) {
-  using Files = duckdb::MultiFileReader;
-  duckdb::virtual_column_map_t columns;
-  const auto add = [&](duckdb::column_t column, std::string_view name,
-                       duckdb::LogicalType type) {
-    columns.try_emplace(column, duckdb::Identifier{name}, std::move(type));
-  };
-  add(Files::COLUMN_IDENTIFIER_FILENAME, "filename",
-      duckdb::LogicalType::VARCHAR);
-  add(Files::COLUMN_IDENTIFIER_FILE_INDEX, "file_index",
-      duckdb::LogicalType::UBIGINT);
-  add(Files::COLUMN_IDENTIFIER_FILE_ROW_NUMBER, "file_row_number",
-      duckdb::LogicalType::BIGINT);
-  if (lineage) {
-    add(duckdb::COLUMN_IDENTIFIER_ROW_ID, "_row_id",
-        duckdb::LogicalType::BIGINT);
-    add(duckdb::IcebergMultiFileReader::COLUMN_IDENTIFIER_LAST_SEQUENCE_NUMBER,
-        "_last_updated_sequence_number", duckdb::LogicalType::BIGINT);
-  }
-  return columns;
 }
 
 const api::ViewVersion* CurrentVersion(const api::ViewMetadata& view) {
@@ -170,6 +117,28 @@ const IcebergTable& TableOf(const catalog::RemoteObject& object) noexcept {
   return static_cast<const IcebergTable&>(*object.own);
 }
 
+duckdb::virtual_column_map_t IcebergVirtualColumns(int32_t format) {
+  using Files = duckdb::MultiFileReader;
+  duckdb::virtual_column_map_t columns;
+  const auto add = [&](duckdb::column_t column, std::string_view name,
+                       duckdb::LogicalType type) {
+    columns.try_emplace(column, duckdb::Identifier{name}, std::move(type));
+  };
+  add(Files::COLUMN_IDENTIFIER_FILENAME, "filename",
+      duckdb::LogicalType::VARCHAR);
+  add(Files::COLUMN_IDENTIFIER_FILE_INDEX, "file_index",
+      duckdb::LogicalType::UBIGINT);
+  add(Files::COLUMN_IDENTIFIER_FILE_ROW_NUMBER, "file_row_number",
+      duckdb::LogicalType::BIGINT);
+  if (format >= duckdb::kIcebergV3) {
+    add(duckdb::COLUMN_IDENTIFIER_ROW_ID, "_row_id",
+        duckdb::LogicalType::BIGINT);
+    add(duckdb::IcebergMultiFileReader::COLUMN_IDENTIFIER_LAST_SEQUENCE_NUMBER,
+        "_last_updated_sequence_number", duckdb::LogicalType::BIGINT);
+  }
+  return columns;
+}
+
 std::shared_ptr<const duckdb::IcebergTableMetadata> ReadMetadata(
   duckdb::ClientContext& context, const std::string& path,
   const std::string& codec) {
@@ -180,18 +149,52 @@ std::shared_ptr<const duckdb::IcebergTableMetadata> ReadMetadata(
       duckdb::IcebergTableMetadata::Parse(path, *files, codec)));
 }
 
-std::unique_ptr<IcebergTable> ReadTable(catalog::RemoteCall& call,
-                                        const IcebergSettings& settings,
-                                        api::LoadTableResult loaded) {
+const std::string* FileAtStart(duckdb::ClientContext& context,
+                               const duckdb::IcebergTableMetadata& metadata,
+                               std::string_view table) {
+  if (!duckdb::Settings::Get<duckdb::IcebergUseMetadataLogSetting>(context)) {
+    return nullptr;
+  }
+  const auto start = duckdb::Timestamp::GetEpochMs(
+    duckdb::timestamp_t{context.Transaction().Start()});
+  const auto last =
+    start +
+    duckdb::Settings::Get<duckdb::IcebergMetadataLogClockSkewMsSetting>(
+      context);
+  if (metadata.last_updated_ms.value <= last) {
+    return nullptr;
+  }
+  const auto& log = metadata.metadata_log;
+  const auto it = std::find_if(log.rbegin(), log.rend(), [&](const auto& item) {
+    return item.timestamp_ms.value <= last;
+  });
+  if (it == log.rend()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("Cannot reconstruct table '", table,
+              "' at the transaction start"),
+      ERR_DETAIL("Its metadata-log has no entry from that time or earlier."),
+      ERR_HINT("Set iceberg_use_metadata_log = false to accept the latest "
+               "state of the table."));
+  }
+  return &it->metadata_file;
+}
+
+std::unique_ptr<IcebergTable> ReadTable(api::LoadTableResult& loaded) {
   auto table = std::make_unique<IcebergTable>();
-  table->metadata = AuthoritativeMetadata(call.session, settings, loaded);
+  table->metadata = std::make_shared<const duckdb::IcebergTableMetadata>(
+    duckdb::IcebergTableMetadata::FromTableMetadata(loaded.metadata));
+  TakeLogin(*table, loaded);
+  return table;
+}
+
+void TakeLogin(IcebergTable& table, api::LoadTableResult& loaded) {
   if (loaded.config) {
-    table->config = std::move(*loaded.config);
+    table.config = std::move(*loaded.config);
   }
   if (loaded.storage_credentials) {
-    table->credentials = std::move(*loaded.storage_credentials);
+    table.credentials = std::move(*loaded.storage_credentials);
   }
-  return table;
 }
 
 std::unique_ptr<IcebergTable> CopyOf(const IcebergTable& table) {
@@ -202,36 +205,9 @@ std::unique_ptr<IcebergTable> CopyOf(const IcebergTable& table) {
   for (const auto& credential : table.credentials) {
     copy->credentials.push_back(credential.Copy());
   }
-  copy->change = table.change;
-  copy->renamed = table.renamed;
+  copy->pending = table.pending;
+  copy->changed = table.changed;
   return copy;
-}
-
-std::shared_ptr<const duckdb::IcebergTableMetadata> MetadataAtStart(
-  duckdb::ClientContext& context, const IcebergTable& table,
-  std::string_view name) {
-  const auto& metadata = *table.metadata;
-  const auto start = duckdb::Timestamp::GetEpochMs(
-    duckdb::timestamp_t{context.Transaction().Start()});
-  const auto cutoff = absl::ToUnixMillis(
-    absl::FromUnixMillis(start) +
-    absl::Milliseconds(
-      duckdb::Settings::Get<duckdb::IcebergMetadataLogClockSkewMsSetting>(
-        context)));
-  if (metadata.last_updated_ms.value <= cutoff ||
-      !duckdb::Settings::Get<duckdb::IcebergUseMetadataLogSetting>(context)) {
-    return table.metadata;
-  }
-  const auto* item = AsOf(metadata.metadata_log, cutoff);
-  if (!item) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SNAPSHOT_TOO_OLD),
-      ERR_MSG("Cannot reconstruct table '", name, "' at the transaction start"),
-      ERR_DETAIL("Its metadata-log has no entry from that time or earlier."),
-      ERR_HINT("Set iceberg_use_metadata_log = false to accept the latest "
-               "state of the table."));
-  }
-  return ReadMetadata(context, item->metadata_file, "");
 }
 
 catalog::RemoteObject DescribeTable(catalog::RemotePath path,
@@ -243,10 +219,12 @@ catalog::RemoteObject DescribeTable(catalog::RemotePath path,
   table->schema_id = metadata.snapshots.empty() || lookup.IsLatest()
                        ? metadata.GetCurrentSchemaId()
                        : metadata.GetSnapshot(lookup).schema_id;
-  const bool lineage = metadata.iceberg_version >= kLineage;
+  const bool lineage = metadata.iceberg_version >= duckdb::kIcebergV3;
   catalog::RemoteObject object{
     .path = std::move(path),
-    .virtual_columns = VirtualColumns(lineage),
+    .virtual_columns = IcebergVirtualColumns(metadata.iceberg_version),
+    .comment = std::string{metadata.GetTableProperty(kIcebergComment)},
+    .location = metadata.GetLocation(),
     .row_ids_written = lineage ? 1u : 0u,
     .row_identity = catalog::RowIdentity::Stable,
   };
@@ -264,7 +242,7 @@ catalog::RemoteObject DescribeTable(catalog::RemotePath path,
   object.row_id.push_back(duckdb::LogicalType::BIGINT);
   object.row_id_columns.push_back(Files::COLUMN_IDENTIFIER_FILE_ROW_NUMBER);
   object.version =
-    table->change
+    table->changed
       ? 0
       : absl::HashOf(metadata.table_uuid, table->schema_id,
                      metadata.current_snapshot_id.value_or(0),
@@ -279,11 +257,11 @@ catalog::RemoteObject DescribeView(catalog::RemotePath path,
                                    std::string_view server) {
   const auto* version = CurrentVersion(view.metadata);
   const auto* text = version ? OwnText(*version) : nullptr;
-  auto own = std::make_unique<IcebergView>();
-  own->refused = RefusalOf(version, text, path.front(), server);
+  auto refused = RefusalOf(version, text, path.front(), server);
   catalog::RemoteObject object{
     .path = std::move(path),
-    .text = own->refused.empty() ? text->sql : std::string{},
+    .text = refused.empty() ? text->sql : std::string{},
+    .refused = std::move(refused),
     .version = absl::HashOf(view.metadata.view_uuid,
                             view.metadata.current_version_id),
     .kind = catalog::RemoteKind::View,
@@ -300,7 +278,6 @@ catalog::RemoteObject DescribeView(catalog::RemotePath path,
       }
     }
   }
-  object.own = std::move(own);
   return object;
 }
 

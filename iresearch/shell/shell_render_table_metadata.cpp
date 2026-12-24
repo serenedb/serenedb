@@ -433,7 +433,8 @@ static void RenderTableMetadataCompact(ShellState &state, std::vector<ShellTable
 			absl::StrAppend(out, column.column_name, " ", column.column_type, column.is_primary_key ? " PK" : "");
 		});
 		state.Print(absl::StrCat(
-		    table.database_name, ".", table.schema_name, ".", table.table_name, table.is_view ? " (view" : " (table",
+		    table.database_name, table.database_name.empty() ? "" : ".", table.schema_name, ".", table.table_name,
+		    table.is_view ? " (view" : " (table",
 		    has_size ? ", ~" : "",
 		    has_size ? absl::StrCat(table.estimated_size.GetIndex()) : "",
 		    has_size ? " rows):" : "):", table.columns.empty() ? "" : " ", columns, "\n"));

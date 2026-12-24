@@ -23,13 +23,9 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <atomic>
 #include <iresearch/common/stack_depth.hpp>
 #include <iresearch/database_connector/sql_writer.hpp>
-#include <iresearch/execution/operator/order/physical_order.hpp>
-#include <iresearch/execution/operator/persistent/physical_copy_to_file.hpp>
 #include <iresearch/execution/operator/persistent/physical_merge_into.hpp>
-#include <iresearch/execution/operator/projection/physical_projection.hpp>
 #include <iresearch/execution/operator/scan/physical_table_scan.hpp>
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/execution/physical_plan_generator.hpp>
@@ -62,6 +58,10 @@ struct Creation {
 };
 
 struct WriteTarget {
+  const Object& Server(duckdb::ClientContext& context) const {
+    return context.View().Get(server);
+  }
+
   WriteRequest Request() const noexcept {
     return {
       .kind = kind,
@@ -74,37 +74,30 @@ struct WriteTarget {
   }
 
   const RemoteObject& Create(duckdb::ClientContext& context) const {
-    context.Transaction().WriteTo(context, server->header.oid);
-    ChangeRemote(context, *server, *creation->statement, creation->target);
-    const auto& made =
-      DescribeRemote(context, *server, creation->target, nullptr);
-    if (!made) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-                      ERR_MSG("relation \"",
-                              absl::StrJoin(creation->target, "."),
-                              "\" does not exist"));
-    }
-    return *made;
+    const auto& at = Server(context);
+    ChangeRemote(context, at, *creation->statement, creation->target);
+    return *GetRemote(context, at, creation->target);
   }
 
   std::unique_ptr<FileLayout> Layout(duckdb::ClientContext& context,
                                      const RemoteObject& into) const {
-    auto call = CallOf(context, *server);
-    return context.Transaction()
-      .Remote(context, *server)
-      .Layout(call, into, Request());
+    const auto& at = Server(context);
+    auto call = CallOf(context, at);
+    return context.Transaction().Remote(context, at).Layout(call, into,
+                                                            Request());
   }
 
   std::unique_ptr<RemoteSink> Open(duckdb::ClientContext& context,
                                    const RemoteObject& into) const {
-    context.Transaction().WriteTo(context, server->header.oid);
-    auto& session = context.Transaction().Remote(context, *server);
+    const auto& at = Server(context);
+    auto& session = context.Transaction().Remote(context, at);
     RequireWritable(session);
-    auto call = CallOf(context, *server);
+    auto call = CallOf(context, at);
     return session.Write(call, into, Request());
   }
 
-  const Object* server = nullptr;
+  const SourceKind* source = nullptr;
+  Oid server = 0;
   std::shared_ptr<const RemoteObject> object;
   std::optional<Creation> creation;
   std::vector<uint32_t> given;
@@ -113,16 +106,6 @@ struct WriteTarget {
   const duckdb::FunctionData* read = nullptr;
   WriteKind kind = WriteKind::Insert;
   bool in_merge = false;
-};
-
-struct SinkState final : duckdb::GlobalSinkState {
-  std::unique_ptr<RemoteSink> sink;
-  std::atomic<uint64_t> rows{0};
-};
-
-struct ThreadSinkState final : duckdb::LocalSinkState {
-  std::unique_ptr<RemoteSink> sink;
-  duckdb::DataChunk rows;
 };
 
 struct PassedState final : duckdb::GlobalOperatorState {
@@ -134,39 +117,11 @@ struct ThreadPassedState final : duckdb::OperatorState {
   duckdb::DataChunk row_ids;
 };
 
-void Pick(duckdb::DataChunk& from, const std::vector<duckdb::idx_t>& columns,
-          duckdb::DataChunk& to) {
-  if (to.ColumnCount() == 0) {
-    std::vector<duckdb::LogicalType> types;
-    types.reserve(columns.size());
-    for (const auto column : columns) {
-      types.push_back(from.data[column].GetType());
-    }
-    to.InitializeEmpty(types);
-  }
-  for (duckdb::idx_t i = 0; i != columns.size(); ++i) {
-    to.data[i].Reference(from.data[columns[i]]);
-  }
-  to.SetChildCardinality(from.size());
-}
-
-class CopyToRemoteFiles final : public duckdb::PhysicalCopyToFile {
+class CopyToRemoteFiles final : public CopyToFiles {
  public:
   CopyToRemoteFiles(duckdb::PhysicalPlan& plan, const WriteTarget& target,
                     duckdb::CopyFunction function, duckdb::idx_t rows)
-    : PhysicalCopyToFile{plan,
-                         duckdb::GetCopyFunctionReturnLogicalTypes(
-                           duckdb::CopyFunctionReturnType::
-                             WRITTEN_FILE_STATISTICS),
-                         std::move(function), nullptr, rows},
-      _target{target} {
-    use_tmp_file = false;
-    per_thread_output = false;
-    parallel = true;
-    overwrite_mode = duckdb::CopyOverwriteMode::COPY_OVERWRITE_OR_IGNORE;
-    return_type = duckdb::CopyFunctionReturnType::WRITTEN_FILE_STATISTICS;
-    filename_pattern.SetFilenamePattern("{uuidv7}");
-  }
+    : CopyToFiles{plan, std::move(function), rows}, _target{target} {}
 
   std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const final {
@@ -175,24 +130,7 @@ class CopyToRemoteFiles final : public duckdb::PhysicalCopyToFile {
       self._into = &_target.Create(context);
       self.Set(*_target.Layout(context, *_into));
     }
-    return PhysicalCopyToFile::GetGlobalSinkState(context);
-  }
-
-  void Set(FileLayout& layout) {
-    bind_data = std::move(layout.bind_data);
-    file_path = std::move(layout.directory);
-    file_extension = std::move(layout.extension);
-    names = std::move(layout.names);
-    expected_types = std::move(layout.types);
-    partition_output = !layout.partition_columns.empty();
-    partition_columns = std::move(layout.partition_columns);
-    write_empty_file = partition_output;
-    write_partition_columns = layout.writes_partition_columns;
-    hive_file_pattern = layout.partition_directories;
-    file_size_bytes = layout.file_bytes;
-    batch_size = layout.group_rows;
-    batch_size_bytes = layout.group_bytes;
-    order_columns = std::move(layout.order);
+    return CopyToFiles::GetGlobalSinkState(context);
   }
 
   const RemoteObject& Into() const noexcept { return *_into; }
@@ -265,11 +203,10 @@ class PassToRemote final : public duckdb::PhysicalOperator {
   std::vector<duckdb::idx_t> _row_ids;
 };
 
-class WriteToRemote final : public duckdb::PhysicalOperator {
+class WriteToRemote final : public WriteSink {
  public:
   WriteToRemote(duckdb::PhysicalPlan& plan, WriteTarget target)
-    : PhysicalOperator{plan, duckdb::PhysicalOperatorType::EXTENSION,
-                       {duckdb::LogicalType::BIGINT}, 1},
+    : WriteSink{plan, {duckdb::LogicalType::BIGINT}},
       target{std::move(target)} {}
 
   std::string GetName() const final {
@@ -283,8 +220,7 @@ class WriteToRemote final : public duckdb::PhysicalOperator {
           return "_DELETE";
       }
     }();
-    return absl::StrCat(
-      absl::AsciiStrToUpper(SourceKindOf(*target.server).name), verb);
+    return absl::StrCat(absl::AsciiStrToUpper(target.source->name), verb);
   }
 
   duckdb::InsertionOrderPreservingMap<std::string> ParamsToString()
@@ -294,95 +230,20 @@ class WriteToRemote final : public duckdb::PhysicalOperator {
     return result;
   }
 
-  bool IsSink() const final { return true; }
-  bool ParallelSink() const final {
-    return !files && target.kind == WriteKind::Delete &&
-           SourceKindOf(*target.server).parallel_deletes;
-  }
-
-  std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
-    duckdb::ClientContext& context) const final {
-    auto state = std::make_unique<SinkState>();
-    if (!files) {
-      state->sink = target.Open(context, target.creation
-                                           ? target.Create(context)
-                                           : *target.object);
-    }
-    return state;
-  }
-
-  std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
-    duckdb::ExecutionContext&) const final {
-    return std::make_unique<ThreadSinkState>();
-  }
-
-  duckdb::SinkResultType Sink(duckdb::ExecutionContext& context,
-                              duckdb::DataChunk& chunk,
-                              duckdb::OperatorSinkInput& input) const final {
-    auto& state = input.global_state.Cast<SinkState>();
-    if (files) {
-      Files(context.client, state).Written(chunk);
-      return duckdb::SinkResultType::NEED_MORE_INPUT;
-    }
-    auto& local = input.local_state.Cast<ThreadSinkState>();
-    if (ParallelSink() && !local.sink) {
-      local.sink = state.sink->Another();
-    }
-    auto& sink = local.sink ? *local.sink : *state.sink;
-    if (columns.empty()) {
-      sink.Write(chunk);
-    } else {
-      Pick(chunk, columns, local.rows);
-      sink.Write(local.rows);
-    }
-    return duckdb::SinkResultType::NEED_MORE_INPUT;
-  }
-
-  duckdb::SinkCombineResultType Combine(
-    duckdb::ExecutionContext&,
-    duckdb::OperatorSinkCombineInput& input) const final {
-    if (auto& sink = input.local_state.Cast<ThreadSinkState>().sink) {
-      sink->Finish();
-    }
-    return duckdb::SinkCombineResultType::FINISHED;
-  }
-
-  duckdb::SinkFinalizeType Finalize(
-    duckdb::Pipeline&, duckdb::Event&, duckdb::ClientContext& context,
-    duckdb::OperatorSinkFinalizeInput& input) const final {
-    auto& state = input.global_state.Cast<SinkState>();
-    auto& sink = files ? Files(context, state) : *state.sink;
-    state.rows.store(sink.Finish(), std::memory_order_relaxed);
-    return duckdb::SinkFinalizeType::READY;
-  }
-
-  bool IsSource() const final { return true; }
-
-  duckdb::SourceResultType GetDataInternal(
-    duckdb::ExecutionContext&, duckdb::DataChunk& chunk,
-    duckdb::OperatorSourceInput&) const final {
-    chunk.data[0].Append(
-      duckdb::Value::BIGINT(static_cast<int64_t>(sink_state->Cast<SinkState>()
-                                                   .rows.load(
-                                                     std::memory_order_relaxed))));
-    chunk.SetChildCardinality(1);
-    return duckdb::SourceResultType::FINISHED;
-  }
-
   WriteTarget target;
-  std::vector<duckdb::idx_t> columns;
   const CopyToRemoteFiles* files = nullptr;
   const PassToRemote* passed = nullptr;
 
  private:
-  RemoteSink& Files(duckdb::ClientContext& context, SinkState& state) const {
+  RemoteSink& Open(duckdb::ClientContext& context,
+                   std::unique_ptr<RemoteSink>& own) const final {
     if (passed) {
       return passed->Sink();
     }
-    if (!state.sink) {
-      state.sink = target.Open(context, files->Into());
-    }
-    return *state.sink;
+    own = target.Open(context, files             ? files->Into()
+                               : target.creation ? target.Create(context)
+                                                 : *target.object);
+    return *own;
   }
 };
 
@@ -412,6 +273,19 @@ const duckdb::FunctionData* FindRead(const duckdb::PhysicalOperator& plan,
   return nullptr;
 }
 
+WriteTarget TargetOf(const RemoteRelation& relation, WriteKind kind,
+                     const duckdb::PhysicalOperator& child) {
+  return {
+    .source = &SourceKindOf(*relation.server),
+    .server = relation.server->header.oid,
+    .object = relation.object,
+    .read = kind == WriteKind::Insert ? nullptr
+                                      : FindRead(child, *relation.object),
+    .kind = kind,
+    .in_merge = child.type == duckdb::PhysicalOperatorType::MERGE_ACTION_SOURCE,
+  };
+}
+
 std::vector<uint32_t> Positions(
   std::span<const duckdb::PhysicalIndex> columns) {
   std::vector<uint32_t> positions;
@@ -431,23 +305,6 @@ std::vector<uint32_t> AllOf(const RemoteObject& object) {
   return positions;
 }
 
-duckdb::PhysicalOperator& Project(
-  duckdb::PhysicalPlanGenerator& planner, duckdb::PhysicalOperator& child,
-  std::vector<std::unique_ptr<duckdb::Expression>> expressions) {
-  if (expressions.empty()) {
-    return child;
-  }
-  std::vector<duckdb::LogicalType> types;
-  types.reserve(expressions.size());
-  for (const auto& expression : expressions) {
-    types.push_back(expression->GetReturnType());
-  }
-  auto& projection = planner.Make<duckdb::PhysicalProjection>(
-    std::move(types), std::move(expressions), child.estimated_cardinality);
-  projection.children.push_back(child);
-  return projection;
-}
-
 duckdb::PhysicalOperator& Cast(duckdb::ClientContext& context,
                                duckdb::PhysicalPlanGenerator& planner,
                                duckdb::PhysicalOperator& child,
@@ -455,53 +312,34 @@ duckdb::PhysicalOperator& Cast(duckdb::ClientContext& context,
   const auto& types = child.GetTypes();
   std::vector<std::unique_ptr<duckdb::Expression>> expressions;
   expressions.reserve(types.size());
-  bool casts = false;
   for (duckdb::idx_t i = 0; i != types.size(); ++i) {
     std::unique_ptr<duckdb::Expression> value =
       std::make_unique<duckdb::BoundReferenceExpression>(types[i], i);
     if (const auto& type = object.columns[i].type; type != types[i]) {
       value = duckdb::BoundCastExpression::AddCastToType(
         context, std::move(value), type);
-      casts = true;
     }
     expressions.push_back(std::move(value));
   }
-  return casts ? Project(planner, child, std::move(expressions)) : child;
+  return Project(planner, child, std::move(expressions));
 }
 
-duckdb::PhysicalOperator& Order(duckdb::ClientContext& context,
-                                duckdb::PhysicalPlanGenerator& planner,
-                                duckdb::PhysicalOperator& child,
-                                std::vector<duckdb::BoundOrderByNode> keys) {
-  const auto& types = child.GetTypes();
-  std::vector<duckdb::idx_t> columns(types.size());
-  absl::c_iota(columns, duckdb::idx_t{0});
-  auto& order = planner.Make<duckdb::PhysicalOrder>(
-    context, types, types, std::move(keys), std::move(columns),
-    child.estimated_cardinality);
-  order.children.push_back(child);
-  return order;
-}
-
-duckdb::PhysicalOperator& PlanFiles(duckdb::ClientContext& context,
-                                    duckdb::PhysicalPlanGenerator& planner,
-                                    WriteToRemote& write, FileLayout& layout,
-                                    duckdb::PhysicalOperator& child) {
-  std::reference_wrapper<duckdb::PhysicalOperator> rows = child;
-  if (layout.partition_columns.empty() && !layout.order.empty()) {
-    rows = Order(context, planner, rows, std::move(layout.order));
-    layout.order.clear();
+duckdb::PhysicalOperator& Fill(duckdb::ClientContext& context,
+                               duckdb::PhysicalPlanGenerator& planner,
+                               WriteToRemote& write,
+                               duckdb::PhysicalOperator& rows) {
+  const auto layout = write.target.Layout(context, *write.target.object);
+  if (!layout) {
+    write.children.push_back(rows);
+    return write;
   }
-  rows = Project(planner, rows, std::move(layout.projection));
   auto& copy =
     planner
-      .Make<CopyToRemoteFiles>(write.target, std::move(layout.function),
-                               rows.get().estimated_cardinality)
+      .Make<CopyToRemoteFiles>(write.target, std::move(layout->function),
+                               rows.estimated_cardinality)
       .Cast<CopyToRemoteFiles>();
-  copy.Set(layout);
-  copy.children.push_back(rows);
+  PlanFiles(context, planner, write, copy, *layout, rows);
   write.files = &copy;
-  write.children.push_back(copy);
   return write;
 }
 
@@ -517,24 +355,13 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
                                      duckdb::LogicalInsert& insert,
                                      duckdb::PhysicalOperator& child) {
   RefuseReturning(insert.return_chunk, relation);
+  auto target = TargetOf(relation, WriteKind::Insert, child);
+  target.given = target.source->fill ? AllOf(*relation.object)
+                                     : Positions(insert.columns);
+  target.on_conflict = std::move(insert.on_conflict);
   auto& write =
-    planner
-      .Make<WriteToRemote>(WriteTarget{
-        .server = relation.server,
-        .object = relation.object,
-        .given = SourceKindOf(*relation.server).fill
-                   ? AllOf(*relation.object)
-                   : Positions(insert.columns),
-        .on_conflict = std::move(insert.on_conflict),
-        .in_merge =
-          child.type == duckdb::PhysicalOperatorType::MERGE_ACTION_SOURCE,
-      })
-      .Cast<WriteToRemote>();
-  if (const auto layout = write.target.Layout(context, *relation.object)) {
-    return PlanFiles(context, planner, write, *layout, child);
-  }
-  write.children.push_back(child);
-  return write;
+    planner.Make<WriteToRemote>(std::move(target)).Cast<WriteToRemote>();
+  return Fill(context, planner, write, child);
 }
 
 duckdb::PhysicalOperator& PlanUpdate(duckdb::ClientContext& context,
@@ -546,13 +373,7 @@ duckdb::PhysicalOperator& PlanUpdate(duckdb::ClientContext& context,
   const auto& object = *relation.object;
   const auto width = child.GetTypes().size();
   const auto ids = object.row_id_columns.size();
-  WriteTarget target{
-    .server = relation.server,
-    .object = relation.object,
-    .read = FindRead(child, object),
-    .kind = WriteKind::Update,
-    .in_merge = child.type == duckdb::PhysicalOperatorType::MERGE_ACTION_SOURCE,
-  };
+  auto target = TargetOf(relation, WriteKind::Update, child);
   std::vector<duckdb::idx_t> row_ids;
   row_ids.reserve(ids);
   for (auto i = width - ids; i != width; ++i) {
@@ -565,7 +386,7 @@ duckdb::PhysicalOperator& PlanUpdate(duckdb::ClientContext& context,
       ->Cast<duckdb::BoundReferenceExpression>()
       .Index();
   };
-  if (!SourceKindOf(*relation.server).update_needs_whole_row) {
+  if (!target.source->update_needs_whole_row) {
     for (size_t i = 0; i != update.columns.size(); ++i) {
       const auto column = static_cast<uint32_t>(update.columns[i].index);
       if (update.expressions[i]->GetExpressionType() ==
@@ -604,8 +425,7 @@ duckdb::PhysicalOperator& PlanUpdate(duckdb::ClientContext& context,
                    .Cast<PassToRemote>();
   passed.children.push_back(child);
   write.passed = &passed;
-  const auto layout = write.target.Layout(context, object);
-  return PlanFiles(context, planner, write, *layout, passed);
+  return Fill(context, planner, write, passed);
 }
 
 duckdb::PhysicalOperator& PlanDelete(duckdb::PhysicalPlanGenerator& planner,
@@ -614,15 +434,7 @@ duckdb::PhysicalOperator& PlanDelete(duckdb::PhysicalPlanGenerator& planner,
                                      duckdb::PhysicalOperator& child) {
   RefuseReturning(remove.return_chunk, relation);
   auto& write =
-    planner
-      .Make<WriteToRemote>(WriteTarget{
-        .server = relation.server,
-        .object = relation.object,
-        .read = FindRead(child, *relation.object),
-        .kind = WriteKind::Delete,
-        .in_merge =
-          child.type == duckdb::PhysicalOperatorType::MERGE_ACTION_SOURCE,
-      })
+    planner.Make<WriteToRemote>(TargetOf(relation, WriteKind::Delete, child))
       .Cast<WriteToRemote>();
   const auto ids = relation.object->row_id_columns.size();
   write.columns.reserve(ids);
@@ -630,6 +442,7 @@ duckdb::PhysicalOperator& PlanDelete(duckdb::PhysicalPlanGenerator& planner,
     write.columns.push_back(
       remove.expressions[i]->Cast<duckdb::BoundReferenceExpression>().Index());
   }
+  write.parallel = write.target.source->parallel_deletes;
   write.children.push_back(child);
   return write;
 }
@@ -641,7 +454,7 @@ duckdb::PhysicalOperator& WriteRemote(duckdb::ClientContext& context,
                                       const RemoteRelation& relation,
                                       duckdb::LogicalOperator& write,
                                       duckdb::PhysicalOperator& child) {
-  if (!relation.object->text.empty()) {
+  if (!relation.object->text.empty() || !relation.object->refused.empty()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG("cannot change view \"", relation.object->path.back(), "\""));
@@ -683,7 +496,8 @@ duckdb::PhysicalOperator& CreateRemote(
   auto given = AllOf(*planned);
   auto& write = planner
                   .Make<WriteToRemote>(WriteTarget{
-                    .server = &server,
+                    .source = &SourceKindOf(server),
+                    .server = server.header.oid,
                     .object = std::move(planned),
                     .creation =
                       Creation{
@@ -693,11 +507,7 @@ duckdb::PhysicalOperator& CreateRemote(
                     .given = std::move(given),
                   })
                   .Cast<WriteToRemote>();
-  if (const auto layout = write.target.Layout(context, *write.target.object)) {
-    return PlanFiles(context, planner, write, *layout, rows);
-  }
-  write.children.push_back(rows);
-  return write;
+  return Fill(context, planner, write, rows);
 }
 
 bool SendsConflict(const RemoteRelation& relation,

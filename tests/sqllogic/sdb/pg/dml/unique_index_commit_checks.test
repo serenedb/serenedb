@@ -200,7 +200,7 @@ connection b
 statement error
 COMMIT
 ----
-db error: ERROR: could not serialize access due to concurrent update
+db error: ERROR: could not serialize access due to concurrent update of "uicc_patch"
 
 
 query
@@ -234,7 +234,7 @@ connection b
 statement error
 COMMIT
 ----
-db error: ERROR: could not serialize access due to concurrent update
+db error: ERROR: could not serialize access due to concurrent update of "uicc_patch_committed"
 
 
 query

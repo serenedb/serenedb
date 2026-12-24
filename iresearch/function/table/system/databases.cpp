@@ -21,6 +21,8 @@
 #include <utility>
 
 #include "catalog/definition.h"
+#include "catalog/lookup.h"
+#include "catalog/rights.h"
 #include "catalog/source.h"
 #include "catalog/view.h"
 #include "iresearch/common/string_util.hpp"
@@ -28,7 +30,7 @@
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "search/store.h"
+#include "pg/catalog/utils/sizes.h"
 #include "search/store_options.h"
 
 namespace duckdb {
@@ -36,15 +38,14 @@ namespace {
 
 namespace catalog = sdb::catalog;
 
-using catalog::Kind;
 using catalog::NameSet;
 
 struct ListedPlace {
-  catalog::ObjectPtr object;
-
   const catalog::ServerDefinition* Server() const {
     return object->If<catalog::ServerDefinition>();
   }
+
+  const catalog::Object* object = nullptr;
 };
 
 InsertionOrderPreservingMap<std::string> OptionsOf(const ListedPlace& row) {
@@ -97,12 +98,15 @@ void ForEachPlace(const catalog::CatalogView& view, Each&& each) {
 }
 
 ListedRows<ListedPlace> ListPlaces(ClientContext& context,
-                                   TableFunctionInitInput&) {
+                                   TableFunctionInitInput& input) {
+  const auto& view = context.View();
+  catalog::Observer observer{view, catalog::RunRole(context, input.scope)};
   std::vector<ListedPlace> rows;
-  ForEachPlace(context.View(),
-               [&](std::string_view, const catalog::ObjectPtr& place) {
-                 rows.push_back({place});
-               });
+  ForEachPlace(view, [&](std::string_view, const catalog::ObjectPtr& place) {
+    if (observer.Sees(*place)) {
+      rows.push_back({place.get()});
+    }
+  });
   return rows;
 }
 
@@ -124,11 +128,11 @@ CatalogRows<ListedObject> ListSchemas(ClientContext& context,
                                       TableFunctionInitInput& input) {
   auto listed = ListCatalog(context, input);
   std::vector<ListedObject> rows;
-  rows.reserve(listed->schemas.size());
-  for (const auto& schema : listed->schemas) {
+  rows.reserve(listed.schemas.size());
+  for (const auto& schema : listed.schemas) {
     rows.push_back({
       .schema = &schema,
-      .object = schema.view ? schema.view->Find(schema.oid) : nullptr,
+      .object = schema.view ? &schema.view->Get(schema.oid) : nullptr,
     });
   }
   return {std::move(listed), std::move(rows)};
@@ -153,22 +157,6 @@ constexpr std::tuple kSizeColumns{
   Col{"memory_limit", &ListedSize::memory_limit},
 };
 
-uint64_t BytesOf(const catalog::CatalogView& view,
-                 const catalog::Object& database) {
-  uint64_t bytes = 0;
-  const auto add = [&](std::string_view, const catalog::ObjectPtr& relation) {
-    const auto kind = relation->header.kind;
-    if (kind == Kind::Table || (kind == Kind::Index && relation->running)) {
-      bytes += relation->RunningAs<sdb::search::Store>().GetStats().indexSize;
-    }
-  };
-  view.ForEachIn(database.header.oid, NameSet::Schemas,
-                 [&](std::string_view, const catalog::ObjectPtr& schema) {
-                   view.ForEachIn(schema->header.oid, NameSet::Relations, add);
-                 });
-  return bytes;
-}
-
 ListedRows<ListedSize> ListSizes(ClientContext& context,
                                  TableFunctionInitInput&) {
   auto& buffers = BufferManager::GetBufferManager(context);
@@ -187,7 +175,7 @@ ListedRows<ListedSize> ListSizes(ClientContext& context,
         .name = std::string{name},
         .memory_usage = usage,
         .memory_limit = limit,
-        .bytes = BytesOf(view, *place),
+        .bytes = sdb::pg::DatabaseBytes(view, place->header.oid),
         .block_size = sdb::search::OptionsOf(database->options).block_size,
       });
     }

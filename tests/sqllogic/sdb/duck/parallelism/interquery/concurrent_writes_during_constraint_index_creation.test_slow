@@ -75,7 +75,7 @@ ALTER TABLE primary_keys ADD PRIMARY KEY (i)
 loop x 0 2000
 
 onlyif threadid<>0
-statement maybe (Transaction conflict|was altered by a concurrent transaction|could not serialize access)
+statement maybe could not serialize access due to concurrent update
 INSERT INTO primary_keys VALUES (1_000_000 + ${threadid} * 2000 + ${x})
 
 endloop

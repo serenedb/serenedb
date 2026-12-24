@@ -34,8 +34,6 @@ public:
 	std::vector<std::unique_ptr<ParsedExpression>> returning_list;
 	//! The SET clause
 	std::unique_ptr<UpdateSetInfo> set_info;
-	//! bind the same way as ALTER TABLE expressions (table catalog preferred)
-	bool prioritize_table_when_binding = false;
 
 public:
 	std::string ToString() const override;

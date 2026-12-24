@@ -81,15 +81,6 @@ std::string Required(const duckdb::KeyValueSecret& secret, const char* key) {
   return value;
 }
 
-bool Matches(std::string_view connection, std::string_view account) {
-  const auto at = connection.find("AccountName=");
-  if (at == std::string_view::npos) {
-    throw duckdb::InvalidInputException(
-      "A invalid connection string has been provided.");
-  }
-  return connection.substr(at + 12, account.size()) == account;
-}
-
 void Proxy(http::Options& options, std::string_view proxy, std::string username,
            std::string password) {
   options.proxy = {.username = std::move(username),
@@ -134,16 +125,16 @@ void Apply(const duckdb::KeyValueSecret& secret, const Url& url,
         Text(secret, "proxy_password"));
   const std::string_view provider = secret.GetProvider();
   if (provider == "config") {
-    if (const auto connection = Text(secret, "connection_string");
-        !connection.empty()) {
-      if (url.qualified && !Matches(connection, url.account)) {
+    if (const auto text = Text(secret, "connection_string"); !text.empty()) {
+      const auto connection = ConnectionString::Parse(text);
+      if (url.qualified && connection.account != url.account) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("The provided connection string does not match the storage "
                   "account named ",
                   url.account));
       }
-      Apply(ConnectionString::Parse(connection), service, config);
+      Apply(connection, service, config);
       return;
     }
   } else {
@@ -350,10 +341,13 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
     config.base = AccountUrl(url.account, url.endpoint);
     return config;
   }
-  const auto connection = Setting(opener, "azure_storage_connection_string");
-  if (!connection.empty() && Matches(connection, url.account)) {
-    Apply(ConnectionString::Parse(connection), service, config);
-    return config;
+  if (const auto text = Setting(opener, "azure_storage_connection_string");
+      !text.empty()) {
+    const auto connection = ConnectionString::Parse(text);
+    if (url.account.empty() || connection.account == url.account) {
+      Apply(connection, service, config);
+      return config;
+    }
   }
   auto custom = url.endpoint;
   if (custom.empty()) {

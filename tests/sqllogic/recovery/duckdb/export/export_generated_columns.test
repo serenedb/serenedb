@@ -6,9 +6,6 @@ control substitution on
 # description: Test export of generated columns
 
 statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
-statement ok
 BEGIN TRANSACTION
 
 # Create a macro that the generated column uses
@@ -26,7 +23,7 @@ db error: ERROR: generation expression uses user-defined function
 DETAIL: Virtual generated columns that make use of user-defined functions are not yet supported.
 
 
-# serened ignores SYNTACTIC_ERRORS_DO_NOT_INVALIDATE, so the binder error above aborted the transaction: https://github.com/serenedb/serenedb/issues/3574
+# in serened the error above aborted the transaction, as in PostgreSQL
 statement error
 INSERT INTO tbl VALUES(5);
 ----
@@ -71,7 +68,7 @@ db error: ERROR: Cannot open file "<slt:ignore>/export_generated_columns/schema.
 query error
 SELECT * FROM tbl
 ----
-db error: ERROR: Table with name tbl does not exist!<slt:ignore>
+db error: ERROR: relation "tbl" does not exist<slt:ignore>
 
 
 # Generated columns can not be inserted into directly
@@ -79,7 +76,7 @@ db error: ERROR: Table with name tbl does not exist!<slt:ignore>
 statement error
 INSERT INTO tbl VALUES(2,3)
 ----
-db error: ERROR: Table with name tbl does not exist!<slt:ignore>
+db error: ERROR: relation "tbl" does not exist<slt:ignore>
 
 
 # the macro was rolled back
@@ -94,4 +91,4 @@ db error: ERROR: could not find a function named "my_macro"
 statement error
 ALTER TABLE tbl DROP COLUMN x;
 ----
-db error: ERROR: Table with name tbl does not exist!<slt:ignore>
+db error: ERROR: relation "tbl" does not exist<slt:ignore>

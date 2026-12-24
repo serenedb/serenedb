@@ -131,32 +131,7 @@ CREATE SCHEMA ${__DATABASE__};
 
 connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
 statement ok
-CREATE SCHEMA ednr_tdb.${__DATABASE__}.ednr_billing;
-
-
-connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
-statement ok
 GRANT USAGE ON SCHEMA ${__DATABASE__} TO PUBLIC;
-
-
-connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
-statement ok
-GRANT USAGE ON SCHEMA ednr_tdb.${__DATABASE__}.ednr_billing TO PUBLIC;
-
-
-connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
-statement ok
-CREATE TABLE ednr_tdb.${__DATABASE__}.ednr_billing.acl (who TEXT, doc INT);
-
-
-connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
-statement ok
-INSERT INTO ednr_tdb.${__DATABASE__}.ednr_billing.acl VALUES ('ednr_tenant', 1), ('ednr_tenant', 3);
-
-
-connection c_ednr_tdb user=ednr_tenant password=ednr_pw database=ednr_tdb
-statement ok
-GRANT SELECT ON ednr_tdb.${__DATABASE__}.ednr_billing.acl TO PUBLIC;
 
 
 connection c_ednr_tenant user=ednr_tenant password=ednr_pw
@@ -226,25 +201,48 @@ statement ok
 CREATE SCHEMA IF NOT EXISTS ednr_crm.sales;
 
 
+statement ok
+CREATE SCHEMA ednr_crm.leads;
+
+
 query
-SELECT nspname FROM pg_namespace WHERE nspname = 'sales';
+SELECT count(*) AS n FROM pg_namespace WHERE nspname IN ('sales', 'leads');
+----
+n
+0
+
+
+query
+SELECT nspname FROM ednr_crm.pg_catalog.pg_namespace WHERE nspname IN ('sales', 'leads') ORDER BY nspname;
 ----
 nspname
+leads
 sales
 
 
 statement error
 INSERT INTO ednr_crm.sales.orders VALUES (1);
 ----
-db error: ERROR: Ambiguous reference to catalog or schema "ednr_crm" - use a fully qualified path like '<slt:ignore>.ednr_crm'
+db error: ERROR: relation "ednr_crm.sales.orders" does not exist
 
 
 statement ok
-CREATE TABLE ${__DATABASE__}.ednr_crm.sales.orders (id INT);
+CREATE TABLE ednr_crm.sales.orders (id INT);
 
 
 statement ok
-DROP SCHEMA ednr_crm.sales CASCADE;
+CREATE TABLE ednr_crm.orders (id INT);
+
+
+statement ok
+INSERT INTO ednr_crm.sales.orders VALUES (1);
+
+
+query
+SELECT (SELECT count(*) FROM ednr_crm.sales.orders) AS in_database, (SELECT count(*) FROM ednr_crm.orders) AS in_schema;
+----
+in_database	in_schema
+1	0
 
 
 statement ok
@@ -272,38 +270,36 @@ CREATE SCHEMA ednr_vault;
 
 connection c_ednr_sc user=ednr_sc password=ednr_pw
 statement ok
-CREATE SCHEMA ${__DATABASE__}.ednr_vault.public;
-
-
-connection c_ednr_sc user=ednr_sc password=ednr_pw
-statement ok
 GRANT USAGE ON SCHEMA ednr_vault TO PUBLIC;
 
 
 connection c_ednr_sc user=ednr_sc password=ednr_pw
 statement ok
-GRANT USAGE ON SCHEMA ${__DATABASE__}.ednr_vault.public TO PUBLIC;
+CREATE TABLE ednr_vault.keys (k TEXT);
 
 
 connection c_ednr_sc user=ednr_sc password=ednr_pw
 statement ok
-CREATE TABLE ${__DATABASE__}.ednr_vault.public.keys (k TEXT);
+INSERT INTO ednr_vault.keys VALUES ('SC-PLANTED');
 
 
 connection c_ednr_sc user=ednr_sc password=ednr_pw
 statement ok
-INSERT INTO ${__DATABASE__}.ednr_vault.public.keys VALUES ('SC-PLANTED');
+GRANT SELECT ON ednr_vault.keys TO PUBLIC;
 
 
-connection c_ednr_sc user=ednr_sc password=ednr_pw
-statement ok
-GRANT SELECT ON ${__DATABASE__}.ednr_vault.public.keys TO PUBLIC;
-
-
-statement error
+query
 SELECT k FROM ednr_vault.public.keys;
 ----
-db error: ERROR: Ambiguous reference to catalog or schema "ednr_vault" - use a fully qualified path like '<slt:ignore>.ednr_vault'
+k
+VAULT-KEY
+
+
+query
+SELECT k FROM ednr_vault.keys;
+----
+k
+SC-PLANTED
 
 
 connection c_ednr_vault database=ednr_vault
@@ -376,8 +372,16 @@ CREATE TABLE ednr_hid.public.t (x INT);
 
 
 connection c_ednr_att user=ednr_att password=ednr_pw
-query
+statement error
 SELECT count(*) AS n FROM ednr_hid.t;
+----
+db error: ERROR: relation "ednr_hid.t" does not exist
+HINT: "ednr_hid" is a database. Write the schema too: ednr_hid.public.t.
+
+
+connection c_ednr_att user=ednr_att password=ednr_pw
+query
+SELECT count(*) AS n FROM ednr_hid.public.t;
 ----
 n
 0

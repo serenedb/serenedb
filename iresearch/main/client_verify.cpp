@@ -84,12 +84,7 @@ std::unique_ptr<SQLStatement> Reparsed(ClientContext& context,
                                        SQLStatement& statement) {
   Parser parser{context};
   parser.ParseQuery(statement.ToString());
-  auto reparsed = std::move(parser.statements[0]);
-  if (statement.type == StatementType::UPDATE_STATEMENT) {
-    reparsed->Cast<UpdateStatement>().node->prioritize_table_when_binding =
-      statement.Cast<UpdateStatement>().node->prioritize_table_when_binding;
-  }
-  return reparsed;
+  return std::move(parser.statements[0]);
 }
 
 template<typename Statement, typename Node>
@@ -133,8 +128,8 @@ bool TakesArguments(const SQLStatement& statement,
 std::unique_ptr<SQLStatement> ClientContext::VerifyPrepared(
   ClientContextLock& lock, SQLStatement& statement) {
   Constants constants;
-  auto select = std::make_unique<SelectStatement>();
-  select->node = statement.Cast<SelectStatement>().node->Copy();
+  auto select = std::make_unique<SelectStatement>(
+    statement.Cast<SelectStatement>().node->Copy());
   ParsedExpressionIterator::EnumerateQueryNodeChildren(
     *select->node, [&](std::unique_ptr<ParsedExpression>& child) {
       TakeConstants(child, constants);

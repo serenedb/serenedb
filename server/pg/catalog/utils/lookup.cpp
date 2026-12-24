@@ -54,19 +54,16 @@ std::optional<catalog::CatalogView> DirectoryView(
     return std::nullopt;
   }
   const auto& version =
-    context.Transaction().Directory(context, *object).Version();
+    context.Transaction().Directory(context, *object)->Version();
   return catalog::CatalogView{version, version, version};
 }
 
 const Object* FindRole(const catalog::CatalogView& view,
                        std::string_view name) {
-  const NameView key{0, NameSet::Roles, name};
-  const auto& stored = view.Stored();
-  if (const auto oid = stored.Find(key)) {
-    return stored.Find(oid).get();
-  }
-  const auto& builtin = catalog::Builtins::Get().Version();
-  return builtin.Find(builtin.Find(key)).get();
+  const auto& stored = catalog::FindRole(view.Stored(), name);
+  return stored
+           ? stored.get()
+           : catalog::FindRole(catalog::Builtins::Get().Version(), name).get();
 }
 
 std::string_view RoleName(const catalog::CatalogView& view, uint64_t role) {

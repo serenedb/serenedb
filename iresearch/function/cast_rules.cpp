@@ -430,18 +430,14 @@ int64_t CastRules::ImplicitCastOfInteger(const Value &literal, const LogicalType
 	if (to.IsDomain()) {
 		return ImplicitCastOfInteger(literal, to.WithoutDomain());
 	}
-	// the integer literal has an underlying type - this type always matches
 	if (literal.type().id() == to.id()) {
 		return 0;
 	}
-	// integer literals can be cast to any other integer type for a low cost, but only if the literal fits
 	if (Fits(literal, to)) {
-		// to avoid ties we prefer BIGINT, INT, ...
 		const auto target_cost = TargetTypeCost(to);
-		D_ASSERT(target_cost >= 100);
+		SDB_ASSERT(target_cost >= 100);
 		return target_cost - 90;
 	}
-	// in any other case we use the casting rules of the preferred type of the literal
 	return ImplicitCast(literal.type(), to);
 }
 

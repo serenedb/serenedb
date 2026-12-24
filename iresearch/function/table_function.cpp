@@ -34,10 +34,6 @@ std::unique_ptr<FunctionData> BindSuccess(ClientContext&,
   return nullptr;
 }
 
-sdb::catalog::Oid TableFunctionBindInput::BoundRole() const {
-  return binder ? binder->BoundRole() : 0;
-}
-
 TableFunctionInitInput::TableFunctionInitInput(
   optional_ptr<const FunctionData> bind_data, std::vector<column_t> column_ids,
   const std::vector<idx_t>& projection_ids,

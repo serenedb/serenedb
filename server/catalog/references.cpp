@@ -483,9 +483,8 @@ std::vector<Use> UsesOf(const Object& object) {
   UseReader reader{uses};
   reader.own.push_back(object.header.oid);
   VisitHeader(object.header, reader);
-  irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
-    Visit(object.As<D>(), reader);
-  });
+  irs::Resolve<StoredDefinition>(
+    object.header.kind, [&]<typename D> { Visit(object.As<D>(), reader); });
   absl::c_sort(reader.own);
   std::erase_if(uses, [&](const Use& use) {
     return absl::c_binary_search(reader.own, use.referenced);

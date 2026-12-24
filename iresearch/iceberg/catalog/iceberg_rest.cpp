@@ -31,6 +31,7 @@
 #include <absl/time/clock.h>
 
 #include <algorithm>
+#include <array>
 #include <iresearch/cloud/command.hpp>
 #include <iresearch/cloud/gcp/credentials.hpp>
 #include <iresearch/common/enums/http_status_code.hpp>
@@ -164,11 +165,6 @@ std::string ReasonOf(const irs::http::Response& response) {
   return response.body;
 }
 
-irs::http::Options OptionsOf(duckdb::ClientContext& context) {
-  duckdb::ClientContextFileOpener opener{context};
-  return irs::http::ReadOptions(&opener);
-}
-
 struct Signer {
   std::string_view service;
   std::string_view region;
@@ -279,7 +275,13 @@ class OAuthTokens final : public irs::cloud::TokenSource {
 
 }  // namespace
 
-void CheckIcebergLogin(const IcebergCredentials& credentials) {
+irs::http::Options HttpOptionsOf(duckdb::ClientContext& context) {
+  duckdb::ClientContextFileOpener opener{context};
+  return irs::http::ReadOptions(&opener);
+}
+
+void CheckIcebergLogin(duckdb::ClientContext& context,
+                       const IcebergCredentials& credentials) {
   const bool has_client =
     !credentials.client_id.empty() && !credentials.client_secret.empty();
   if (!credentials.token.empty()) {
@@ -303,6 +305,11 @@ void CheckIcebergLogin(const IcebergCredentials& credentials) {
       ERR_MSG("Missing required parameter '",
               credentials.client_id.empty() ? "client_id" : "client_secret",
               "' for authorization_type 'oauth2'"));
+  }
+  if (credentials.guessed_server_uri) {
+    DUCKDB_LOG(context, duckdb::IcebergLogType,
+               "'oauth2_server_uri' is not set, defaulting to deprecated "
+               "'{uri}/v1/oauth/tokens' oauth2_server_uri");
   }
 }
 
@@ -435,17 +442,17 @@ void Pause(duckdb::ClientContext& context, absl::Duration duration) {
 void IcebergRest::Connect(RemoteCall& call) {
   _connected.Call([&] {
     const auto& credentials = _settings.credentials;
+    if (!_settings.uri_secret.empty()) {
+      DUCKDB_LOG(call.session, duckdb::IcebergLogType,
+                 "'uri' is inferred from the ICEBERG secret '%s'",
+                 _settings.uri_secret);
+    }
     if (_settings.login == IcebergLogin::OAuth2) {
-      CheckIcebergLogin(credentials);
-      if (credentials.token.empty() && credentials.guessed_server_uri) {
-        DUCKDB_LOG(call.session, duckdb::IcebergLogType,
-                   "'oauth2_server_uri' is not set, defaulting to deprecated "
-                   "'{uri}/v1/oauth/tokens' oauth2_server_uri");
-      }
+      CheckIcebergLogin(call.session, credentials);
       _tokens = std::make_shared<OAuthTokens>(
-        credentials, irs::cloud::TokenOptions(OptionsOf(call.session)));
+        credentials, irs::cloud::TokenOptions(HttpOptionsOf(call.session)));
     } else if (_settings.login == IcebergLogin::Google) {
-      _tokens = GoogleTokens(credentials, OptionsOf(call.session));
+      _tokens = GoogleTokens(credentials, HttpOptionsOf(call.session));
     }
     _base = absl::StrCat(_settings.uri, "/v1");
     IcebergRequest request{.path = "/config"};
@@ -539,13 +546,14 @@ irs::http::Response IcebergRest::Attempt(RemoteCall& call,
   std::string authorization;
   irs::aws::Credentials keys;
   irs::aws::Signature signature;
-  const auto hash = irs::aws::PayloadHash(body);
+  std::array<char, 2 * irs::Sha256::kDigestSize> hash;
   if (_settings.login == IcebergLogin::SigV4) {
     keys = SigningKeysOf(
       *catalog::ValuesOf(&call.session, *SigningSecret(call)));
     const auto rest = WithoutScheme(url);
     const auto host = rest.substr(0, rest.find('/'));
     const auto signer = SignerOf(_settings, host);
+    hash = irs::aws::PayloadHash(body);
     const std::string_view payload_hash{hash.data(), hash.size()};
     std::string path;
     irs::aws::AppendUriEncoded(
@@ -595,7 +603,7 @@ irs::http::Response IcebergRest::Send(RemoteCall& call,
   if (request.method == Method::Post) {
     LogBody(call.session, url, request.body);
   }
-  const auto options = OptionsOf(call.session);
+  const auto options = HttpOptionsOf(call.session);
   auto token = _tokens ? _tokens->Current() : nullptr;
   if (token &&
       duckdb::Settings::Get<duckdb::IcebergTestForceTokenExpirySetting>(
@@ -754,8 +762,8 @@ bool IcebergRest::HasSchema(RemoteCall& call, std::string_view schema) {
   return response.Success();
 }
 
-duckdb::case_insensitive_map_t<std::string> IcebergRest::PropertiesOf(
-  RemoteCall& call, std::string_view schema) {
+irs::containers::NodeHashMap<std::string, std::string>
+IcebergRest::PropertiesOf(RemoteCall& call, std::string_view schema) {
   if (!Can(IcebergCan::GetSchema)) {
     catalog::ThrowRemoteCannot(call.server, "read properties of schemas");
   }
@@ -769,7 +777,8 @@ duckdb::case_insensitive_map_t<std::string> IcebergRest::PropertiesOf(
   }
   return api::GetNamespaceResponse::FromJSON(
            Parse(call, request, response)->GetRoot())
-    .properties.value_or(duckdb::case_insensitive_map_t<std::string>{});
+    .properties.value_or(
+      irs::containers::NodeHashMap<std::string, std::string>{});
 }
 
 template<typename T>

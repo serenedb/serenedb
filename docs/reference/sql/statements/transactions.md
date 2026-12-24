@@ -51,7 +51,7 @@ A statement that fails inside a transaction aborts the whole transaction: every 
 
 ## Multi-Statement Transactions
 
-When multiple SQL statements are submitted together (e.g., separated by semicolons), they are executed within a single implicit transaction. If any statement fails, all preceding statements in the batch are rolled back. This also applies to `PRAGMA` commands that decompose into multiple internal operations, such as `COPY FROM DATABASE`.
+When multiple SQL statements are submitted together (e.g., separated by semicolons), they are executed within a single implicit transaction. If any statement fails, all preceding statements in the batch are rolled back. This also applies to a single statement that does the work of many, such as `COPY FROM DATABASE` or `IMPORT DATABASE`.
 
 The whole batch is parsed before its first statement runs, so a syntax error anywhere in it runs none of them. Each statement is then analyzed only after the previous ones ran: `CREATE TABLE t (v INTEGER); ALTER TABLE t ADD COLUMN id SERIAL;` adds the serial column to the table the first statement created.
 
@@ -59,7 +59,7 @@ The whole batch is parsed before its first statement runs, so a syntax error any
 
 A transaction can write to several databases of the same server, including DDL in each of them and cluster-wide objects such as roles and databases (`CREATE ROLE`, `CREATE DATABASE`, `GRANT`). The commit is atomic across all of them: after a crash, either every database has the transaction's changes or none has.
 
-A database attached with `ATTACH` keeps its own file and commits on its own, so a transaction that writes to it cannot write to any other database.
+A transaction that writes to a foreign server, made with [`CREATE SERVER`](./create-server.md) or attached with [`ATTACH`](./attach.md), can't write to anything else: neither to the databases of this server nor to a second foreign server. The statement that tries it fails with `cannot write to two servers in one transaction`. Temporary objects of the session don't count, and a transaction can read from all of them.
 
 ## Isolation Level
 

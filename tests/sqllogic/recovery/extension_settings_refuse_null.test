@@ -10,8 +10,26 @@ SET iceberg_default_format_version = NULL;
 db error: ERROR: iceberg_default_format_version setting cannot be NULL
 
 
-query
-SELECT current_setting('s3_url_style') AS url_style, current_setting('iceberg_default_format_version') AS iceberg;
+statement error
+SET s3_list_concurrency = NULL;
 ----
-url_style	iceberg
-vhost	2
+db error: ERROR: s3_list_concurrency setting cannot be NULL
+
+
+statement error
+SET s3_list_concurrency = 0;
+----
+db error: ERROR: s3_list_concurrency must be at least 1
+
+
+statement error
+SET json_geometry_format = NULL;
+----
+db error: ERROR: json_geometry_format setting cannot be NULL
+
+
+query
+SELECT current_setting('s3_url_style') AS url_style, current_setting('iceberg_default_format_version') AS iceberg, current_setting('json_geometry_format') AS geometry;
+----
+url_style	iceberg	geometry
+vhost	2	wkt

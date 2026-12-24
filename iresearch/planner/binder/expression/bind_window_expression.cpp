@@ -154,7 +154,6 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 		                CURSOR_POS(window.GetQueryLocation().CursorPosition()));
 	}
 	const auto &func = *found.function;
-	binder.Execute(func);
 	if (auto recorder = binder.GetRecorder()) {
 		recorder->Found(window.node, func);
 	}

@@ -65,6 +65,10 @@ struct Header {
   bool operator==(const Header&) const = default;
 };
 
+inline bool IsOfInstance(const Header& header) noexcept {
+  return header.parent == 0 && !IsSession(header.oid);
+}
+
 struct PartLess {
   bool operator()(const Part& a, const Part& b) const noexcept {
     return a.oid < b.oid;

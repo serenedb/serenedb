@@ -32,8 +32,8 @@
 #include <string>
 #include <string_view>
 
-#include "catalog/builtin.h"
-#include "catalog/privileges.h"
+#include "catalog/names.h"
+#include "catalog/statement/describe.h"
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/builtin_functions.h"
 #include "pg/catalog/functions/functions.h"
@@ -76,7 +76,7 @@ std::string_view NounOf(const Relation& relation) {
     case Kind::Type:
       return "composite type";
     default:
-      return catalog::RightsOf(object.header.kind).noun;
+      return catalog::NounOf(object.header.kind);
   }
 }
 
@@ -189,13 +189,11 @@ ObjectIdentity IdentifyConstraint(const Session& session, uint64_t oid) {
   if (!name) {
     return Missing("constraint");
   }
-  const bool domain = owner->header.kind == Kind::Type;
   return {
-    .type = domain ? "domain constraint" : "table constraint",
+    .type = owner->header.kind == Kind::Type ? "domain constraint"
+                                             : "table constraint",
     .description =
-      domain ? absl::StrCat("constraint ", *name)
-             : absl::StrCat("constraint ", *name, " on ",
-                            RelationText(session, {.object = owner})),
+      catalog::Describe(session.lookup, *owner, static_cast<Oid>(oid)),
     .schema = SchemaNameOf(session, *owner),
     .identity = absl::StrCat(QuoteIdentifier(*name), " on ",
                              QualifiedNameOf(session, *owner)),
@@ -207,14 +205,13 @@ ObjectIdentity IdentifyDefault(const Session& session, uint64_t oid) {
   if (!table) {
     return Missing("default value");
   }
-  const auto& column = *absl::c_find_if(
-    table->As<catalog::TableDefinition>().columns,
-    [&](const catalog::Column& each) { return each.oid == oid; });
+  const auto& column = *catalog::ColumnOf(
+    table->As<catalog::TableDefinition>(), static_cast<Oid>(oid));
   return {
     .type = "default value",
     .description =
-      absl::StrCat("default value for column ", column.name, " of ",
-                   RelationText(session, {.object = table})),
+      absl::StrCat("default value for ",
+                   catalog::Describe(session.lookup, *table, column.oid)),
     .identity = absl::StrCat("for ", QualifiedNameOf(session, *table), ".",
                              QuoteIdentifier(column.name)),
   };
@@ -243,8 +240,7 @@ ObjectIdentity IdentifyTrigger(const Session& session, uint64_t oid) {
   const auto& table = session.View().Get(header.parent);
   return {
     .type = "trigger",
-    .description = absl::StrCat("trigger ", header.name, " on ",
-                                RelationText(session, {.object = &table})),
+    .description = catalog::Describe(session.lookup, *trigger),
     .identity = absl::StrCat(QuoteIdentifier(header.name), " on ",
                              QualifiedNameOf(session, table)),
   };
@@ -267,56 +263,26 @@ ObjectIdentity IdentifyCollation(uint64_t oid) {
 }
 
 ObjectIdentity IdentifyDictionary(const Session& session, uint64_t oid) {
-  constexpr std::string_view kNoun = "text search dictionary";
+  auto identity = Missing(catalog::NounOf(Kind::Dictionary));
   const auto* dictionary = FindShown(session, oid, Kind::Dictionary);
   if (!dictionary) {
-    return Missing(kNoun);
+    return identity;
   }
-  return {
-    .type = std::string{kNoun},
-    .description = absl::StrCat(kNoun, " ",
-                                RegOut(session, RegKind::Dictionary, oid)),
-    .schema = SchemaNameOf(session, *dictionary),
-    .name = dictionary->header.name,
-    .identity = QualifiedNameOf(session, *dictionary),
-  };
-}
-
-std::string_view RoleNameOf(const Session& session, Oid role) {
-  return session.View().Get(role).header.name;
+  identity.description = catalog::Describe(session.lookup, *dictionary);
+  identity.schema = SchemaNameOf(session, *dictionary);
+  identity.name = dictionary->header.name;
+  identity.identity = QualifiedNameOf(session, *dictionary);
+  return identity;
 }
 
 ObjectIdentity IdentifyMembership(const Session& session, uint64_t oid) {
-  const auto* object = FindShown(session, oid, Kind::Membership);
-  if (!object) {
+  const auto* membership = FindShown(session, oid, Kind::Membership);
+  if (!membership) {
     return Missing("role membership");
   }
-  const auto& membership = object->As<catalog::MembershipDefinition>();
-  auto text =
-    absl::StrCat("membership of role ", RoleNameOf(session, membership.member),
-                 " in role ", RoleNameOf(session, membership.role));
+  auto text = catalog::Describe(session.lookup, *membership);
   return {
     .type = "role membership", .description = text, .identity = std::move(text)};
-}
-
-struct DefaultPrivilegesNoun {
-  std::string_view described;
-  std::string_view identified;
-};
-
-constexpr DefaultPrivilegesNoun NounOf(Kind objects) {
-  switch (objects) {
-    case Kind::Sequence:
-      return {"sequences", "sequences"};
-    case Kind::Function:
-      return {"functions", "functions"};
-    case Kind::Type:
-      return {"types", "types"};
-    case Kind::Schema:
-      return {"schemas", "schemas"};
-    default:
-      return {"relations", "tables"};
-  }
 }
 
 ObjectIdentity IdentifyDefaultAcl(const Session& session, uint64_t oid) {
@@ -330,53 +296,42 @@ ObjectIdentity IdentifyDefaultAcl(const Session& session, uint64_t oid) {
   if (privileges.schema != 0 && !schema) {
     return identity;
   }
-  const auto role = RoleNameOf(session, privileges.role);
-  const auto noun = NounOf(privileges.objects);
-  auto described = absl::StrCat("default privileges on new ", noun.described,
-                                " belonging to role ", role);
-  auto identified = absl::StrCat("for role ", QuoteIdentifier(role));
+  auto& text = identity.identity.emplace(absl::StrCat(
+    "for role ",
+    QuoteIdentifier(session.View().Get(privileges.role).header.name)));
   if (schema) {
-    const std::string_view name = schema->header.name;
-    absl::StrAppend(&described, " in schema ", name);
-    absl::StrAppend(&identified, " in schema ", QuoteIdentifier(name));
+    absl::StrAppend(&text, " in schema ", QuoteIdentifier(schema->header.name));
   }
-  absl::StrAppend(&identified, " on ", noun.identified);
-  identity.description = std::move(described);
-  identity.identity = std::move(identified);
+  absl::StrAppend(&text, " on ", catalog::NounOf(privileges.objects), "s");
+  identity.description = catalog::Describe(session.lookup, *object);
   return identity;
 }
 
 struct NamedClass {
   uint64_t classid;
   Kind kind;
-  std::string_view noun;
 };
 
 constexpr NamedClass kNamedClasses[] = {
-  {kPgAmTable, Kind::AccessMethod, "access method"},
-  {kPgAuthidTable, Kind::Role, "role"},
-  {kPgDatabaseTable, Kind::Database, "database"},
-  {kPgForeignDataWrapperTable, Kind::Wrapper, "foreign-data wrapper"},
-  {kPgForeignServerTable, Kind::Server, "server"},
-  {kPgLanguageTable, Kind::Language, "language"},
-  {kPgNamespaceTable, Kind::Schema, "schema"},
-  {kPgSubscriptionTable, Kind::Subscription, "subscription"},
-  {kPgTablespaceTable, Kind::Tablespace, "tablespace"},
+  {kPgAmTable, Kind::AccessMethod},
+  {kPgAuthidTable, Kind::Role},
+  {kPgDatabaseTable, Kind::Database},
+  {kPgForeignDataWrapperTable, Kind::Wrapper},
+  {kPgForeignServerTable, Kind::Server},
+  {kPgLanguageTable, Kind::Language},
+  {kPgNamespaceTable, Kind::Schema},
+  {kPgSubscriptionTable, Kind::Subscription},
+  {kPgTablespaceTable, Kind::Tablespace},
 };
 
-ObjectIdentity IdentifyNamed(const Session& session, const NamedClass& named,
-                             uint64_t oid) {
-  const auto* object = FindShown(session, oid, named.kind);
-  if (!object) {
-    return Missing(named.noun);
+ObjectIdentity IdentifyNamed(const Session& session, Kind kind, uint64_t oid) {
+  auto identity = Missing(catalog::NounOf(kind));
+  if (const auto* object = FindShown(session, oid, kind)) {
+    identity.description = catalog::Describe(session.lookup, *object);
+    identity.name = object->header.name;
+    identity.identity = QuoteIdentifier(object->header.name);
   }
-  const std::string_view name = object->header.name;
-  return {
-    .type = std::string{named.noun},
-    .description = absl::StrCat(named.noun, " ", name),
-    .name = std::string{name},
-    .identity = QuoteIdentifier(name),
-  };
+  return identity;
 }
 
 std::optional<ObjectIdentity> IdentifyObject(const Session& session,
@@ -415,7 +370,7 @@ std::optional<ObjectIdentity> IdentifyObject(const Session& session,
     [&](const NamedClass& each) { return each.classid == classid; });
   return named == std::end(kNamedClasses)
            ? std::nullopt
-           : std::optional{IdentifyNamed(session, *named, objid)};
+           : std::optional{IdentifyNamed(session, named->kind, objid)};
 }
 
 std::optional<std::string> DescribeObject(const Session& session,

@@ -20,6 +20,7 @@
 
 #include "iresearch/function/type_constructor.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -32,7 +33,6 @@
 #include "catalog/definition.h"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/function/function_overloads.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -135,42 +135,46 @@ std::vector<TypeArgument> Arrange(const FunctionSignature& signature,
                                   std::string_view type_name,
                                   QueryLocation location) {
   const auto places = signature.GetPositionalParameterCount();
+  const auto positional = static_cast<uint32_t>(
+    absl::c_find_if(arguments,
+                    [](const auto& argument) { return argument.HasName(); }) -
+    arguments.begin());
   std::vector<const TypeArgument*> placed(places);
   std::vector<uint32_t> rest;
-  irs::containers::FlatHashSet<std::string_view> names;
-  for (uint32_t i = 0; i < arguments.size(); ++i) {
+  for (uint32_t i = 0; i < positional; ++i) {
+    if (i < places) {
+      placed[i] = &arguments[i];
+    } else {
+      rest.push_back(i);
+    }
+  }
+  NamedPlaces named{signature, positional, arguments.size() - positional};
+  for (auto i = positional; i < arguments.size(); ++i) {
     const auto& argument = arguments[i];
     const auto& name = argument.GetName();
-    if (name.empty()) {
-      if (i < places) {
-        placed[i] = &argument;
-      } else {
-        rest.push_back(i);
-      }
-      continue;
+    const auto place = named.Take(name);
+    switch (place.conflict) {
+      case NameConflict::None:
+        break;
+      case NameConflict::GivenTwice:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("Duplicate type parameter ", name, " for type ",
+                  SQLQuotedIdentifier::ToString(type_name)),
+          CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+      case NameConflict::GivenByPosition:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("Type parameter ", SQLQuotedIdentifier::ToString(name),
+                  " for type ", SQLQuotedIdentifier::ToString(type_name),
+                  " was provided both by position and by name"),
+          CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
     }
-    if (!names.insert(name).second) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("Duplicate type parameter ", name, " for type ",
-                SQLQuotedIdentifier::ToString(type_name)),
-        CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
-    }
-    const auto index = signature.GetParameterIndexByName(name);
-    if (!index.IsValid()) {
+    if (place.parameter.IsValid()) {
+      placed[place.parameter.GetIndex()] = &argument;
+    } else {
       rest.push_back(i);
-      continue;
     }
-    auto& place = placed[index.GetIndex()];
-    if (place) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("Type parameter ", SQLQuotedIdentifier::ToString(name),
-                " for type ", SQLQuotedIdentifier::ToString(type_name),
-                " was provided both by position and by name"),
-        CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
-    }
-    place = &argument;
   }
 
   std::vector<TypeArgument> result;

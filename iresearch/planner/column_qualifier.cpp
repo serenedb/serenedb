@@ -447,39 +447,59 @@ void ColumnQualifier::QualifyColumnNamesInLambda(
   }
 }
 
-FoundFunctions ColumnQualifier::QualifyFunction(FunctionExpression& function) {
-  SDB_ASSERT(!ExpressionBinder::IsUnnestFunction(function.FunctionName()));
-  const auto& written = function.GetQualifiedName();
-  auto found = _binder.FindFunctions(function);
-  if (found || function.reference || written.temporary ||
+FoundCall FindCall(Binder& binder, const FunctionExpression& call) {
+  FoundCall result{binder.FindFunctions(call)};
+  const auto& written = call.GetQualifiedName();
+  if (result.functions || call.reference || written.temporary ||
       written.schema.empty()) {
-    return found;
+    return result;
   }
-  found = _binder.FindFunctions(written.name, function.reference,
-                                WrittenArguments{function.GetArguments(), 1},
-                                function.GetQueryLocation());
-  if (!found) {
-    return found;
-  }
+  result.functions = binder.FindFunctions(
+    written.name, call.reference, WrittenArguments{call.GetArguments(), 1},
+    call.GetQueryLocation());
+  result.takes_qualifier = !!result.functions;
+  return result;
+}
+
+std::unique_ptr<ColumnRefExpression> QualifierOf(const FunctionExpression& call,
+                                                 uint32_t node) {
+  const auto& written = call.GetQualifiedName();
   auto column = written.place.empty()
                   ? std::make_unique<ColumnRefExpression>(written.schema)
                   : std::make_unique<ColumnRefExpression>(
                       std::vector{written.place, written.schema});
-  column->SetQueryLocation(function.GetQueryLocation());
-  if (auto recorder = _binder.GetRecorder()) {
-    column->node = recorder->DotCall(function.node);
+  column->SetQueryLocation(call.GetQueryLocation());
+  column->node = node;
+  return column;
+}
+
+std::unique_ptr<ColumnRefExpression> QualifierOf(
+  Binder& binder, const FunctionExpression& call) {
+  auto recorder = binder.GetRecorder();
+  return QualifierOf(call, recorder ? recorder->DotCall(call.node) : 0);
+}
+
+void TakeQualifier(FunctionExpression& call,
+                   std::unique_ptr<ParsedExpression> qualifier) {
+  auto& arguments = call.GetArgumentsMutable();
+  arguments.emplace(arguments.begin(), std::move(qualifier));
+  call.SetQualifiedName(Identifier{call.FunctionName()});
+}
+
+FoundFunctions ColumnQualifier::QualifyFunction(FunctionExpression& function) {
+  SDB_ASSERT(!ExpressionBinder::IsUnnestFunction(function.FunctionName()));
+  auto found = FindCall(_binder, function);
+  if (found.takes_qualifier) {
+    auto column = QualifierOf(_binder, function);
+    ErrorData error;
+    auto argument = QualifyColumnName(*column, error);
+    if (!argument) {
+      argument = std::move(column);
+    }
+    argument->ClearAlias();
+    TakeQualifier(function, std::move(argument));
   }
-  ErrorData error;
-  std::unique_ptr<ParsedExpression> argument =
-    QualifyColumnName(*column, error);
-  if (!argument) {
-    argument = std::move(column);
-  }
-  argument->ClearAlias();
-  auto& arguments = function.GetArgumentsMutable();
-  arguments.insert(arguments.begin(), std::move(argument));
-  function.SetQualifiedName(Identifier{function.FunctionName()});
-  return found;
+  return std::move(found.functions);
 }
 
 }  // namespace duckdb

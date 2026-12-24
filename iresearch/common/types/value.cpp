@@ -1718,7 +1718,8 @@ std::string Value::ToSQLString() const {
 	case LogicalTypeId::GEOMETRY:
 		return absl::StrCat("'", ToString(), "'::", type_.ToString());
 	case LogicalTypeId::VARCHAR:
-	case LogicalTypeId::ENUM: {
+	case LogicalTypeId::ENUM:
+	case LogicalTypeId::TYPE: {
 		auto str_val = ToString();
 		if (str_val.size() == 1 && str_val[0] == '\0') {
 			return "chr(0)";

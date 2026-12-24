@@ -27,6 +27,8 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -574,28 +576,29 @@ static void BindPivotInList(std::unique_ptr<ParsedExpression> &expr, std::vector
 	}
 }
 
-void Binder::AddEnumValues(PivotRef &ref, idx_t pivot_idx) {
-	auto &pivot = ref.pivots[pivot_idx];
-	const auto type = TypeOf(GetObject(sdb::catalog::NameSet::Types, pivot.pivot_enum, {}, ref.query_location));
+std::vector<PivotColumnEntry> Binder::ValuesOfEnum(const PivotRef &ref, idx_t pivot) {
+	const auto &name = ref.pivots[pivot].pivot_enum;
+	const auto type = TypeOf(GetObject(sdb::catalog::NameSet::Types, name, {}, ref.query_location));
 	if (type.id() != LogicalTypeId::ENUM) {
-		throw BinderException(ref, "Pivot must reference an ENUM type: %s is of type \"%s\"", pivot.pivot_enum,
-		                      type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("Pivot must reference an ENUM type: \"", name, "\" is of type \"", type.ToString(), "\""),
+		                CURSOR_POS(ref.query_location.CursorPosition()));
 	}
-	const auto count = EnumType::GetSize(type);
-	pivot.entries.reserve(count);
-	for (idx_t i = 0; i < count; i++) {
-		auto &entry = pivot.entries.emplace_back();
-		entry.alias = Identifier(EnumType::GetString(type, i).AsView());
-		entry.values.emplace_back(entry.alias.GetIdentifierName());
-	}
-	if (auto recorder = GetRecorder(); recorder && ref.node != 0) {
+	const auto list = [&] {
 		std::vector<PivotColumnEntry> entries;
+		const auto count = EnumType::GetSize(type);
 		entries.reserve(count);
-		for (const auto &entry : pivot.entries) {
-			entries.push_back(entry.Copy());
+		for (idx_t i = 0; i < count; ++i) {
+			auto &entry = entries.emplace_back();
+			entry.alias = Identifier {EnumType::GetString(type, i).AsView()};
+			entry.values.emplace_back(entry.alias.GetIdentifierName());
 		}
-		recorder->EnumValues(ref.node, pivot_idx, std::move(entries));
+		return entries;
+	};
+	if (auto recorder = GetRecorder(); recorder && ref.node != 0) {
+		recorder->EnumValues(ref.node, pivot, list());
 	}
+	return list();
 }
 
 void Binder::AddValuesInData(PivotColumn &pivot) {
@@ -689,7 +692,7 @@ std::unique_ptr<SelectNode> Binder::BindPivot(PivotRef &ref, std::vector<std::un
 	for (idx_t pivot_idx = 0; pivot_idx < ref.pivots.size(); pivot_idx++) {
 		auto &pivot = ref.pivots[pivot_idx];
 		if (!pivot.pivot_enum.empty()) {
-			AddEnumValues(ref, pivot_idx);
+			pivot.entries = ValuesOfEnum(ref, pivot_idx);
 		} else if (pivot.subquery) {
 			AddValuesInData(pivot);
 		}

@@ -175,7 +175,7 @@ Rules BindRules(duckdb::ClientContext& context, const catalog::Object& table,
     auto& rule = bound.rules.emplace_back(Rule{.name = constraint.name});
     if (constraint.type != catalog::Constraint::Type::Check) {
       for (const auto oid : constraint.columns) {
-        const auto& column = *connector::ColumnOf(definition, oid);
+        const auto& column = *catalog::ColumnOf(definition, oid);
         rule.not_null.push_back(bound.Slot(column.storage, column.type));
       }
       continue;

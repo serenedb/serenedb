@@ -57,4 +57,4 @@ INSERT INTO uniq VALUES (1, 101)
 statement error
 INSERT INTO uniq VALUES (NULL, 100)
 ----
-<REGEX>:.*NOT NULL constraint failed: uniq.i.*
+<REGEX>:.*(NOT NULL constraint failed: uniq\.i|null value in column "i" of relation "uniq" violates not-null constraint).*

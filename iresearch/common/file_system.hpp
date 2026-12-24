@@ -514,7 +514,7 @@ public:
 	DUCKDB_API static std::string GetEnvVariable(const std::string &name);
 
 	//! Whether there is a glob in the string
-	DUCKDB_API static bool HasGlob(const std::string &str);
+	static bool HasGlob(std::string_view path);
 	//! Runs a glob on the file system, returning a list of matching files
 	DUCKDB_API virtual std::vector<OpenFileInfo> Glob(const std::string &path, FileOpener *opener = nullptr);
 	DUCKDB_API std::unique_ptr<MultiFileList> Glob(const std::string &path, const FileGlobInput &input,

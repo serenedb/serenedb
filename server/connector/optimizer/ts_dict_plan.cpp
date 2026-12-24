@@ -1512,7 +1512,7 @@ std::unique_ptr<duckdb::LogicalOperator> CopyTsDictSourceChain(
     irs::containers::ReserveMore(copy->expressions, filter.expressions.size());
     for (const auto& e : filter.expressions) {
       auto expr = e->Copy();
-      duckdb::TableBindingReplacer{index_map, nullptr}.VisitExpression(&expr);
+      duckdb::TableBindingReplacer{index_map}.VisitExpression(&expr);
       copy->expressions.push_back(std::move(expr));
     }
     copy->children.push_back(std::move(child));
@@ -1524,7 +1524,7 @@ std::unique_ptr<duckdb::LogicalOperator> CopyTsDictSourceChain(
     exprs.reserve(proj.expressions.size());
     for (const auto& e : proj.expressions) {
       auto expr = e->Copy();
-      duckdb::TableBindingReplacer{index_map, nullptr}.VisitExpression(&expr);
+      duckdb::TableBindingReplacer{index_map}.VisitExpression(&expr);
       exprs.push_back(std::move(expr));
     }
     auto copy = std::make_unique<duckdb::LogicalProjection>(
@@ -1578,7 +1578,7 @@ bool TrySplitMixedTsDictAggregates(
     } else {
       slot_of[i] = doc_exprs.size();
       auto expr = std::move(aggr.expressions[i]);
-      duckdb::TableBindingReplacer{index_map, nullptr}.VisitExpression(&expr);
+      duckdb::TableBindingReplacer{index_map}.VisitExpression(&expr);
       doc_exprs.push_back(std::move(expr));
     }
   }

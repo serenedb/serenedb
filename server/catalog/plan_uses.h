@@ -49,8 +49,8 @@ namespace sdb::catalog {
 struct UsedData {
   Oid relation = 0;
   duckdb::TableIndex scan;
-  std::optional<Tick> rows;
-  std::optional<Tick> segments;
+  std::optional<Tick> written;
+  std::optional<Tick> arranged;
 };
 
 class PlanUses final {
@@ -76,7 +76,7 @@ class PlanUses final {
 
   std::span<const UsedData> Data() const noexcept { return _data; }
   void ReadsPointsOnly() noexcept { _points_only = true; }
-  void DependsOnSegments(duckdb::ClientContext& context);
+  void DependsOnSegments() noexcept { _depends_on_segments = true; }
 
   void Finish(duckdb::ClientContext& context);
   bool Holds(duckdb::ClientContext& context);
@@ -132,6 +132,7 @@ class PlanUses final {
     auto operator<=>(const UsedRight&) const = default;
 
     Oid role = 0;
+    Oid role_database = 0;
     Oid object = 0;
     AclMode use = AclMode::NoRights;
     bool of_columns = false;

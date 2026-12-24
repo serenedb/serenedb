@@ -105,18 +105,18 @@ VACUUM (FLUSH_TABLE) pin_search;
 # position, and the PRIMARY KEY pin_search declares is only an index there.
 
 query
-SELECT row_group_id, column_name, column_id, column_path, segment_type, start, count, persistent, block_id FROM pragma_storage_info('pin_search') ORDER BY column_id, column_path;
+SELECT row_group_id, column_name, column_id, column_path, segment_type, start, count, persistent FROM pragma_storage_info('pin_search') ORDER BY column_id, column_path;
 ----
-row_group_id	column_name	column_id	column_path	segment_type	start	count	persistent	block_id
-0	i	0	[0]	INTEGER	0	2000	t	-1
-0	s	1	[1]	VARCHAR	0	2000	t	-1
-0	tags	2	[2, 1]	VARCHAR	0	2	t	-1
-0	tags	2	[2, 2]	UBIGINT	0	1	t	-1
-0	tags	2	[2]	VARCHAR[]	0	2000	t	-1
-0	info	3	[3, 1]	INTEGER	0	2000	t	-1
-0	info	3	[3, 2]	VARCHAR	0	2000	t	-1
-0	maybe	4	[4, 0]	VALIDITY	0	2000	t	-1
-0	maybe	4	[4]	INTEGER	0	2000	t	-1
+row_group_id	column_name	column_id	column_path	segment_type	start	count	persistent
+0	i	0	[0]	INTEGER	0	2000	t
+0	s	1	[1]	VARCHAR	0	2000	t
+0	tags	2	[2, 1]	VARCHAR	0	2	t
+0	tags	2	[2, 2]	UBIGINT	0	1	t
+0	tags	2	[2]	VARCHAR[]	0	2000	t
+0	info	3	[3, 1]	INTEGER	0	2000	t
+0	info	3	[3, 2]	VARCHAR	0	2000	t
+0	maybe	4	[4, 0]	VALIDITY	0	2000	t
+0	maybe	4	[4]	INTEGER	0	2000	t
 
 
 # Stats and block offsets are populated for synthesized rows.

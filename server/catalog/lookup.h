@@ -28,6 +28,7 @@
 #include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/parser/reference.hpp>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -39,8 +40,9 @@
 #include "catalog/oid.h"
 #include "catalog/privileges.h"
 #include "catalog/relation.h"
+#include "catalog/rights.h"
 #include "catalog/role_graph.h"
-#include "catalog/search_path.h"
+#include "catalog/scope.h"
 #include "catalog/view.h"
 
 namespace duckdb {
@@ -59,19 +61,6 @@ struct Acting {
   const RoleAccess* lookups = nullptr;
   const RoleAccess* privileges = nullptr;
   const RoleAccess* current_user = nullptr;
-  bool security_definer = false;
-};
-
-struct NameScope {
-  Oid place = 0;
-  SearchPathPtr path;
-  Oid user_schema_role = 0;
-  bool session_objects = true;
-};
-
-struct RunScope {
-  NameScope names;
-  Oid role = 0;
   bool security_definer = false;
 };
 
@@ -99,6 +88,24 @@ struct CreateTarget {
 
 using Functions = absl::InlinedVector<const Object*, 4>;
 
+struct SchemaPlace {
+  const CatalogVersion* version = nullptr;
+  const Object* schema = nullptr;
+  const Object* server = nullptr;
+  const std::shared_ptr<const InstanceDirectory>* directory = nullptr;
+  std::string_view name;
+  Oid place = 0;
+
+  bool IsRemote() const noexcept { return !version; }
+};
+
+using PathSchemas = absl::InlinedVector<std::optional<SchemaPlace>, 3>;
+
+struct SchemaOnPath {
+  Oid place = 0;
+  std::string name;
+};
+
 class Lookup final {
  public:
   Lookup(duckdb::ClientContext& context, const CatalogView& view,
@@ -123,7 +130,7 @@ class Lookup final {
   Functions GetFunctions(const Asked& asked,
                          const ArgumentNames& arguments) const;
 
-  std::vector<std::string> SchemasOnPath(bool implicit) const;
+  std::vector<SchemaOnPath> SchemasOnPath(bool implicit) const;
 
   CreateTarget WhereToCreate(const Asked& asked, bool temporary) const;
 
@@ -137,9 +144,13 @@ class Lookup final {
   const CatalogView& _view;
   NameScope _scope;
   Acting _acting;
+  mutable Observer _observer;
+  mutable PathSchemas _on_path;
 };
 
 Lookup SessionLookup(duckdb::ClientContext& context);
 Lookup RunLookup(duckdb::ClientContext& context, const RunScope* scope);
+const RoleAccess& RunRole(const duckdb::ClientContext& context,
+                          const RunScope* scope);
 
 }  // namespace sdb::catalog

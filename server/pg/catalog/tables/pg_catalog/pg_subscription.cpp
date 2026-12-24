@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <magic_enum/magic_enum.hpp>
 #include <string_view>
 
 #include "pg/catalog/tables/tables.h"
@@ -34,11 +35,16 @@ constexpr SystemIndex kSubscriptionIndexes[] = {
   {kPgSubscriptionSql["subname"], SystemLookup::Object},
 };
 
-char Substream(std::string_view streaming) {
-  if (streaming == "parallel") {
-    return 'p';
+char Substream(SubscriptionDefinition::Streaming streaming) {
+  switch (streaming) {
+    using enum SubscriptionDefinition::Streaming;
+    case Off:
+      return 'f';
+    case On:
+      return 't';
+    case Parallel:
+      return 'p';
   }
-  return streaming == "on" ? 't' : 'f';
 }
 
 struct Subscription {
@@ -55,6 +61,11 @@ constexpr auto kOfObject = [](const Subscription& row) {
 template<auto Field>
 constexpr auto kField = [](const Subscription& row) -> const auto& {
   return row.definition.*Field;
+};
+
+template<auto Field>
+constexpr auto kNameOf = [](const Subscription& row) {
+  return magic_enum::enum_name(row.definition.*Field);
 };
 
 class PgSubscription final : public SystemTableScan<kPgSubscriptionSql> {
@@ -94,9 +105,9 @@ class PgSubscription final : public SystemTableScan<kPgSubscriptionSql> {
     Col<"subslotname">([](const auto& row) {
       return NonEmpty<std::string_view>(row.definition.slot);
     }),
-    Col<"subsynccommit">(kField<&SubscriptionDefinition::synchronous_commit>),
+    Col<"subsynccommit">(kNameOf<&SubscriptionDefinition::synchronous_commit>),
     Col<"subpublications">(kField<&SubscriptionDefinition::publications>),
-    Col<"suborigin">(kField<&SubscriptionDefinition::origin>));
+    Col<"suborigin">(kNameOf<&SubscriptionDefinition::origin>));
 
   void Row(const Object& object, const SubscriptionDefinition& definition) {
     Emit<kSubscription>({object, definition, ProgressOf(Context(), object)});

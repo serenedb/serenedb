@@ -99,7 +99,7 @@ void TakeParameters(ParsedFunction& function,
 
 Type TypeOf(std::string_view keyword, const ParsedFunction& function,
             bool of_language) {
-  if (absl::EqualsIgnoreCase(keyword, "PROCEDURE")) {
+  if (keyword == "procedure") {
     return Type::Procedure;
   }
   if (of_language) {
@@ -313,8 +313,7 @@ FunctionClause PEGTransformerFactory::TransformLanguageClause(
 
 FunctionClause PEGTransformerFactory::TransformSecurityClause(
   PEGTransformer& transformer, const bool& external, std::string_view role) {
-  return {.attributes = {.security_definer =
-                           absl::EqualsIgnoreCase(role, "DEFINER")}};
+  return {.attributes = {.security_definer = role == "definer"}};
 }
 
 FunctionClause PEGTransformerFactory::TransformIgnoredClause(

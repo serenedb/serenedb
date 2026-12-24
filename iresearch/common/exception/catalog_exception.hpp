@@ -37,8 +37,6 @@ public:
 	static CatalogException MissingEntry(std::string_view type, const Identifier &name,
 	                                     const std::vector<Identifier> &suggestions,
 	                                     QueryErrorContext context = QueryErrorContext());
-	static CatalogException MissingPreparedStatement(const Identifier &name);
-	static CatalogException DuplicatePreparedStatement(const Identifier &name);
 };
 
 } // namespace duckdb

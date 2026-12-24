@@ -24,7 +24,14 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
+#include <utility>
+
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/parser/query_node/select_node.hpp"
+#include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
@@ -105,6 +112,22 @@ std::string CopyInfo::TableToString() const {
     table.ToString(), select_list.empty() ? "" : " (",
     absl::StrJoin(select_list, ", ", SQLIdentifierFormatter{}),
     select_list.empty() ? "" : ")");
+}
+
+std::unique_ptr<QueryNode> CopyInfo::TakeSource() {
+  if (select_statement) {
+    return std::move(select_statement);
+  }
+  auto rows = std::make_unique<SelectNode>();
+  rows->from_table = std::make_unique<BaseTableRef>(table);
+  rows->select_list.reserve(std::max<size_t>(select_list.size(), 1));
+  for (const auto& column : select_list) {
+    rows->select_list.push_back(std::make_unique<ColumnRefExpression>(column));
+  }
+  if (rows->select_list.empty()) {
+    rows->select_list.push_back(std::make_unique<StarExpression>());
+  }
+  return rows;
 }
 
 std::string CopyInfo::ToString() const {

@@ -213,10 +213,9 @@ void AppendReferences(std::vector<ReferenceKey>& to, const Object& object,
 void ThrowConcurrentUpdate(std::string_view changed) {
   constexpr std::string_view kText =
     "could not serialize access due to concurrent update";
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
-    ERR_MSG(kText, changed.empty() ? "" : " of \"", changed,
-            changed.empty() ? "" : "\""));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+                  ERR_MSG(kText, changed.empty() ? "" : " of \"", changed,
+                          changed.empty() ? "" : "\""));
 }
 
 CatalogVersion::CatalogVersion()
@@ -336,9 +335,8 @@ std::vector<CatalogVersion::Change> CatalogVersion::LastOf(
       changes.emplace_back(drop->oid);
     }
   }
-  absl::c_stable_sort(changes, [](const Change& a, const Change& b) {
-    return a.oid < b.oid;
-  });
+  absl::c_stable_sort(
+    changes, [](const Change& a, const Change& b) { return a.oid < b.oid; });
   std::vector<Change> last;
   last.reserve(changes.size());
   for (auto& change : changes) {
@@ -373,10 +371,9 @@ std::shared_ptr<const CatalogVersion> CatalogVersion::Changed(
   std::vector<PartOwner> old_parts;
   std::vector<PartOwner> new_parts;
   const auto is_changed = [&](Oid oid) {
-    return absl::c_binary_search(changes, Change{.oid = oid},
-                                 [](const Change& a, const Change& b) {
-                                   return a.oid < b.oid;
-                                 });
+    return absl::c_binary_search(
+      changes, Change{.oid = oid},
+      [](const Change& a, const Change& b) { return a.oid < b.oid; });
   };
   for (const auto& change : changes) {
     const auto& before = Find(change.oid);

@@ -247,13 +247,11 @@ std::optional<std::span<const Grant>> GrantsOf(const catalog::Object& object) {
 
 std::optional<std::span<const Grant>> GrantsOf(const catalog::Object& object,
                                                Oid part) {
-  const auto& parts = object.header.parts;
-  const auto it = absl::c_find_if(
-    parts, [&](const catalog::Part& each) { return each.oid == part; });
-  if (it == parts.end() || it->grants.empty()) {
+  const auto* found = catalog::FindPart(object.header, part);
+  if (!found || found->grants.empty()) {
     return std::nullopt;
   }
-  return it->grants;
+  return found->grants;
 }
 
 }  // namespace sdb::pg

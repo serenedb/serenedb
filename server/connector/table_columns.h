@@ -47,14 +47,6 @@ inline const catalog::Column* FindColumn(const catalog::TableDefinition& table,
   return it == table.columns.end() ? nullptr : &*it;
 }
 
-inline const catalog::Column* ColumnOf(const catalog::TableDefinition& table,
-                                       catalog::Oid oid) noexcept {
-  const auto it = absl::c_find_if(
-    table.columns,
-    [&](const catalog::Column& column) { return column.oid == oid; });
-  return it == table.columns.end() ? nullptr : &*it;
-}
-
 inline const catalog::Constraint* PrimaryKeyOf(
   const catalog::TableDefinition& table) noexcept {
   const auto it = absl::c_find_if(

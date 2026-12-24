@@ -26,9 +26,13 @@
 #include <absl/strings/str_join.h>
 
 #include "catalog/builtin.h"
+#include "catalog/lookup.h"
+#include "catalog/rights.h"
 #include "catalog/search_path.h"
 #include "catalog/session.h"
+#include "catalog/transaction.h"
 #include "iresearch/common/error_data.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -82,39 +86,42 @@ std::string Quoted(const ListedSchema& schema) {
                       SQLQuotedIdentifier::ToString(schema.name));
 }
 
-void AddSchemas(const catalog::CatalogView& view, const catalog::Object& place,
+void AddSchemas(const catalog::CatalogView& view, const catalog::Object* place,
                 ListedCatalog& listed) {
-  const auto& header = place.header;
-  view.ForEachIn(header.oid, catalog::NameSet::Schemas,
-                 [&](std::string_view, const catalog::ObjectPtr& schema) {
-                   listed.schemas.push_back({
-                     .database = header.name,
-                     .name = schema->header.name,
-                     .database_oid = header.oid,
-                     .oid = schema->header.oid,
-                     .view = &view,
-                     .temporary = catalog::IsSession(header.oid),
-                   });
+  catalog::Observer observer{view, *listed.role};
+  const auto oid = place ? place->header.oid : 0;
+  view.ForEachIn(oid, catalog::NameSet::Schemas,
+                 [&](std::string_view name, const catalog::ObjectPtr& schema) {
+                   if (observer.Sees(*schema)) {
+                     listed.schemas.push_back({
+                       .database = place ? place->header.name
+                                         : std::string_view{},
+                       .name = std::string{name},
+                       .database_oid = oid,
+                       .oid = schema->header.oid,
+                       .view = &view,
+                       .temporary = catalog::IsSession(oid),
+                     });
+                   }
                  });
 }
 
-void AddServer(ClientContext& context, const catalog::ObjectPtr& server,
+void AddServer(ClientContext& context, const catalog::Object& server,
                ListedCatalog& listed) {
-  if (!catalog::SourceKindOf(*server).make) {
-    const auto& directory = server->RunningAs<catalog::RunningServer>()
-                              .DirectoryOf(context, *server)
-                              ->Version();
-    AddSchemas(listed.views.emplace_back(directory, directory, directory),
-               *server, listed);
+  if (!catalog::SourceKindOf(server).make) {
+    const auto& directory =
+      context.Transaction().Directory(context, server)->Version();
+    AddSchemas(listed.directories.emplace_back(directory, directory, directory),
+               &server, listed);
     return;
   }
-  const auto& header = server->header;
+  const auto& header = server.header;
   catalog::ListRemote(context, server, {}, [&](catalog::RemoteObject found) {
     listed.schemas.push_back({
       .database = header.name,
       .name = std::move(found.path.back()),
       .database_oid = header.oid,
-      .server = server,
+      .server = &server,
       .temporary = catalog::IsSession(header.oid),
     });
   });
@@ -122,30 +129,38 @@ void AddServer(ClientContext& context, const catalog::ObjectPtr& server,
 
 void AddRemoteObjects(ClientContext& context, const ListedSchema& schema,
                       catalog::NameSet set,
-                      std::initializer_list<catalog::RemoteKind> kinds,
+                      std::span<const catalog::RemoteKind> kinds,
                       std::vector<ListedObject>& rows) {
-  std::vector<catalog::RemotePath> paths;
+  std::vector<catalog::RemoteObject> found;
   TryToList(
     context, [&] { return absl::StrCat("schema ", Quoted(schema)); },
     [&] {
-      catalog::ListRemote(context, schema.server, {schema.name},
-                          [&](catalog::RemoteObject found) {
-                            if (absl::c_linear_search(kinds, found.kind)) {
-                              paths.push_back(std::move(found.path));
+      catalog::ListRemote(context, *schema.server, {schema.name},
+                          [&](catalog::RemoteObject object) {
+                            if (absl::c_linear_search(kinds, object.kind)) {
+                              found.push_back(std::move(object));
                             }
                           });
     });
-  for (const auto& path : paths) {
+  for (auto& object : found) {
+    if (!object.number) {
+      rows.push_back({
+        .schema = &schema,
+        .remote =
+          std::make_shared<const catalog::RemoteObject>(std::move(object)),
+      });
+      continue;
+    }
     TryToList(
       context,
       [&] {
         return absl::StrCat("entry ", Quoted(schema), ".",
-                            SQLQuotedIdentifier::ToString(path.back()));
+                            SQLQuotedIdentifier::ToString(object.path.back()));
       },
       [&] {
-        if (auto found = catalog::DescribeRemote(context, schema.server, path,
-                                                 nullptr, set)) {
-          rows.push_back({.schema = &schema, .remote = std::move(found)});
+        if (const auto& described = catalog::DescribeRemote(
+              context, *schema.server, object.path, nullptr, set)) {
+          rows.push_back({.schema = &schema, .remote = described});
         }
       });
   }
@@ -162,6 +177,9 @@ std::optional<std::string> CreateRemoteText(
              : std::optional{absl::StrCat("CREATE VIEW ", name, " AS ",
                                           object.text, ";")};
   }
+  if (object.columns.empty()) {
+    return std::nullopt;
+  }
   std::vector<std::string> elements;
   elements.reserve(object.columns.size() + object.keys.size());
   for (const auto& column : object.columns) {
@@ -171,7 +189,8 @@ std::optional<std::string> CreateRemoteText(
   }
   for (const auto& key : object.keys) {
     elements.push_back(absl::StrCat(
-      &key == &object.keys.front() ? "PRIMARY KEY(" : "UNIQUE(",
+      object.primary_key && &key == &object.keys.front() ? "PRIMARY KEY("
+                                                         : "UNIQUE(",
       absl::StrJoin(key, ", ",
                     [&](std::string* out, uint32_t column) {
                       absl::StrAppend(out, SQLIdentifier::ToString(
@@ -247,33 +266,28 @@ bool CatalogListingBindData::Names(ClientContext& context,
          !Reads(context, "");
 }
 
-std::shared_ptr<const ListedCatalog> ListCatalog(
-  ClientContext& context, const TableFunctionInitInput& input) {
+ListedCatalog ListCatalog(ClientContext& context,
+                          const TableFunctionInitInput& input) {
   const auto& filter = input.bind_data->Cast<CatalogListingBindData>();
-  auto listed = std::make_shared<ListedCatalog>();
-  const auto& view = listed->views.emplace_back(context.View());
-  const auto current = context.Session().Place();
+  const auto& view = context.View();
+  ListedCatalog listed{.role = &catalog::RunRole(context, input.scope)};
 
+  const auto current = context.Session().Place();
   const auto* const current_place = current ? view.Find(current).get() : nullptr;
-  const auto current_name =
-    current_place ? current_place->header.name : std::string{};
+  const std::string_view current_name =
+    current_place ? current_place->header.name : std::string_view{};
   if (filter.Reads(context, current_name)) {
-    view.ForEachIn(0, catalog::NameSet::Schemas,
-                   [&](std::string_view, const catalog::ObjectPtr& schema) {
-                     listed->schemas.push_back({
-                       .database = current_name,
-                       .name = schema->header.name,
-                       .database_oid = current,
-                       .oid = schema->header.oid,
-                       .view = &view,
-                     });
-                   });
+    AddSchemas(view, nullptr, listed);
+    for (auto& schema : listed.schemas) {
+      schema.database = current_name;
+      schema.database_oid = current;
+    }
   }
 
   const auto temporary = view.TemporarySchema();
   if (temporary && filter.Reads(context, catalog::kTemporarySchema)) {
-    listed->schemas.push_back({
-      .database = std::string{catalog::kTemporarySchema},
+    listed.schemas.push_back({
+      .database = catalog::kTemporarySchema,
       .name = std::string{catalog::kTemporarySchema},
       .database_oid = temporary,
       .oid = temporary,
@@ -282,43 +296,47 @@ std::shared_ptr<const ListedCatalog> ListCatalog(
     });
   }
 
+  catalog::Observer observer{view, *listed.role};
   const auto add_place = [&](std::string_view name,
                              const catalog::ObjectPtr& place) {
-    if (!filter.Reads(context, name)) {
+    if (!observer.Sees(*place) || !filter.Reads(context, name)) {
       return;
     }
     if (place->header.kind == catalog::Kind::Database) {
-      AddSchemas(view, *place, *listed);
+      AddSchemas(view, place.get(), listed);
     } else if (place->header.oid == current || filter.Names(context, name)) {
       TryToList(
         context,
         [&] {
           return absl::StrCat("server ", SQLQuotedIdentifier::ToString(name));
         },
-        [&] { AddServer(context, place, *listed); });
+        [&] { AddServer(context, *place, listed); });
     }
   };
   view.Stored().ForEachIn(0, catalog::NameSet::Places, add_place);
   view.Session().ForEachIn(0, catalog::NameSet::Places, add_place);
+  SDB_PARK_ONCE_ON_FAILURE("catalog_all_schemas_listed");
   return listed;
 }
 
 std::vector<ListedObject> ListObjects(
   ClientContext& context, const ListedCatalog& listed, catalog::NameSet set,
-  std::initializer_list<catalog::Kind> kinds,
-  std::initializer_list<catalog::RemoteKind> remote_kinds) {
+  std::span<const catalog::Kind> kinds,
+  std::span<const catalog::RemoteKind> remote_kinds) {
   std::vector<ListedObject> rows;
   for (const auto& schema : listed.schemas) {
     if (!schema.view) {
-      if (remote_kinds.size() != 0) {
+      if (!remote_kinds.empty()) {
         AddRemoteObjects(context, schema, set, remote_kinds, rows);
       }
       continue;
     }
+    catalog::Observer observer{*schema.view, *listed.role};
     schema.view->ForEachIn(
       schema.oid, set, [&](std::string_view, const catalog::ObjectPtr& object) {
-        if (absl::c_linear_search(kinds, object->header.kind)) {
-          rows.push_back({.schema = &schema, .object = object});
+        if (absl::c_linear_search(kinds, object->header.kind) &&
+            observer.Sees(*object)) {
+          rows.push_back({.schema = &schema, .object = object.get()});
         }
       });
   }
@@ -336,6 +354,11 @@ catalog::Relation RelationOf(const ListedObject& row) {
     &row.schema->view->VersionOf(row.object->header.oid), row.object};
 }
 
+catalog::Printer PrinterOf(const ListedSchema& schema,
+                           const catalog::Object& object) {
+  return {*schema.view, schema.view->PlaceOf(object)};
+}
+
 std::optional<std::string> CreateText(const ListedObject& row) {
   if (row.remote) {
     return CreateRemoteText(*row.schema, *row.remote);
@@ -343,17 +366,14 @@ std::optional<std::string> CreateText(const ListedObject& row) {
   if (row.object->header.kind == catalog::Kind::SystemTable) {
     return std::nullopt;
   }
-  const auto& view = *row.schema->view;
-  const catalog::Printer printer{view, view.PlaceOf(*row.object)};
-  return absl::StrCat(printer.Create(*row.object), ";");
+  return absl::StrCat(PrinterOf(*row.schema, *row.object).Create(*row.object),
+                      ";");
 }
 
 const std::string* CommentOfPart(const catalog::Object& object,
                                  catalog::Oid part) {
-  const auto& parts = object.header.parts;
-  const auto it = absl::c_find_if(
-    parts, [&](const catalog::Part& each) { return each.oid == part; });
-  return it == parts.end() ? nullptr : NonEmptyText(it->comment);
+  const auto* found = catalog::FindPart(object.header, part);
+  return found ? NonEmptyText(found->comment) : nullptr;
 }
 
 }  // namespace duckdb

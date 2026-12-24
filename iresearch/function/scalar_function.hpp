@@ -216,9 +216,6 @@ class BaseScalarFunction : public WithProperties<FunctionProperties>,
   auto& GetCallbacks(this Self& self) noexcept {
     return self.callbacks;
   }
-  void SetCallbacks(ScalarFunctionCallbacks value) {
-    callbacks = std::move(value);
-  }
 
   bool RequiresOrderedExecution() const noexcept {
     return properties.requires_ordered_execution;
@@ -297,9 +294,6 @@ class BaseScalarFunction : public WithProperties<FunctionProperties>,
     callbacks.statistics = callback;
   }
 
-  bool HasSerializationCallbacks() const noexcept {
-    return callbacks.serialize && callbacks.deserialize;
-  }
   function_serialize_t GetSerializeCallback() const noexcept {
     return callbacks.serialize;
   }
@@ -475,13 +469,6 @@ class ScalarFunction : public BaseScalarFunction, public SimpleFunction {
     SDB_ASSERT(input.ColumnCount() == 2);
     BinaryExecutor::ExecuteStandard<A, B, R, Op>(input.data[0], input.data[1],
                                                  result);
-  }
-  template<typename A, typename B, typename C, typename R, typename Op>
-  static void TernaryFunction(DataChunk& input, ExpressionState&,
-                              Vector& result) {
-    SDB_ASSERT(input.ColumnCount() == 3);
-    TernaryExecutor::ExecuteStandard<A, B, C, R, Op>(
-      input.data[0], input.data[1], input.data[2], result);
   }
 
   template<typename Op>

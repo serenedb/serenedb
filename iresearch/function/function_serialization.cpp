@@ -86,7 +86,7 @@ ResolvedFunction<Function> Read(Deserializer& deserializer,
     given[positional + i].name = names[i];
   }
   auto& context = deserializer.Get<ClientContext&>();
-  const auto& functions = object->As<Definition>().functions;
+  const auto& functions = object->template As<Definition>().functions;
   ErrorData error;
   const auto chosen = ChooseOverload(context, name, functions, given, error);
   if (!chosen.IsValid()) {

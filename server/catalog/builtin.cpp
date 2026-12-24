@@ -126,34 +126,27 @@ void Builtins::Close() {
   _version = CatalogVersion{}.With(std::exchange(_added, {}));
 }
 
-const Object* Builtins::Find(NameSet set, std::string_view name) const noexcept {
+const Object* Builtins::Find(Kind kind, std::string_view name) const noexcept {
+  return Find(SetOf(kind), kind, name);
+}
+
+const Object* Builtins::Find(NameSet set, Kind kind,
+                             std::string_view name) const noexcept {
   const auto& version = Version();
   const auto scope = ScopeOf(set);
+  const auto fits = [&](const ObjectPtr& object) {
+    return object && (kind == Kind::None || object->header.kind == kind);
+  };
   if (set != NameSet::Functions) {
-    return version.Find(version.Find(NameView{scope, set, name})).get();
+    const auto& object = version.Find(version.Find(NameView{scope, set, name}));
+    return fits(object) ? object.get() : nullptr;
   }
   const Object* found = nullptr;
   version.ForEachFunction(scope, name, [&](const ObjectPtr& function) {
-    if (!found) {
+    if (!found && fits(function)) {
       found = function.get();
     }
   });
-  return found;
-}
-
-const Object* Builtins::Find(Kind kind, std::string_view name) const noexcept {
-  const auto set = SetOf(kind);
-  if (set != NameSet::Functions) {
-    const auto* object = Find(set, name);
-    return object && object->header.kind == kind ? object : nullptr;
-  }
-  const Object* found = nullptr;
-  Version().ForEachFunction(ScopeOf(set), name,
-                            [&](const ObjectPtr& function) {
-                              if (!found && function->header.kind == kind) {
-                                found = function.get();
-                              }
-                            });
   return found;
 }
 

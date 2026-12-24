@@ -26,6 +26,7 @@
 #include "iresearch/parser/common_table_expression_info.hpp"
 #include "iresearch/parser/query_node/list.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/body_error.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/table_binding.hpp"
@@ -138,7 +139,8 @@ void CTEBindState::Bind(CTEBinding& binding) {
 
   auto& properties = parent_binder.GetStatementProperties();
   const auto return_type = properties.return_type;
-  query = query_binder->Bind(*cte.query_node);
+  const auto bind = [&] { return query_binder->Bind(*cte.query_node); };
+  query = cte.trigger ? InBody(*cte.trigger, bind) : bind();
   properties.return_type = return_type;
   parent_binder.RestoreScopes(scopes);
 

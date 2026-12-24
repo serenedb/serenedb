@@ -16,6 +16,7 @@
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -212,19 +213,19 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression> &root, option
 		// COLUMNS(*) has different semantics
 		return;
 	}
-	static const case_insensitive_set_view_t supported_ops {"~~",
-	                                                        "!~~",
-	                                                        "~~~",
-	                                                        "!~~~",
-	                                                        "~~*",
-	                                                        "!~~*",
-	                                                        "regexp_full_match",
-	                                                        "regexp_matches",
-	                                                        "not_like_escape",
-	                                                        "ilike_escape",
-	                                                        "not_ilike_escape",
-	                                                        "like_escape"};
-	if (supported_ops.count(function.FunctionName().GetIdentifierName()) == 0) {
+	static constexpr std::string_view kSupported[] {"~~",
+	                                                "!~~",
+	                                                "~~~",
+	                                                "!~~~",
+	                                                "~~*",
+	                                                "!~~*",
+	                                                "regexp_full_match",
+	                                                "regexp_matches",
+	                                                "not_like_escape",
+	                                                "ilike_escape",
+	                                                "not_ilike_escape",
+	                                                "like_escape"};
+	if (!absl::c_linear_search(kSupported, std::string_view {function.FunctionName()})) {
 		// unsupported op for * expression
 		throw BinderException(*root, "Function %s cannot be applied to a star expression", function.FunctionName());
 	}

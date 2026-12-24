@@ -534,8 +534,7 @@ AggregateFunction GetFallbackModeFunction(const LogicalType &type) {
 	AggregateFunction aggr({type}, type, AggregateFunction::StateSize<STATE>,
 	                       AggregateFunction::StateInitialize<STATE, OP, AggregateDestructorType::LEGACY>,
 	                       AggregateSortKeyHelpers::UnaryUpdate<STATE, OP>, AggregateFunction::StateCombine<STATE, OP>,
-	                       AggregateFunction::StateVoidFinalize<STATE, OP>, FunctionNullHandling::DEFAULT_NULL_HANDLING,
-	                       AggregateFunction::NoClusterUpdate());
+	                       AggregateFunction::StateVoidFinalize<STATE, OP>);
 	aggr.SetStateDestructorCallback(AggregateFunction::StateDestroy<STATE, OP>);
 	aggr.SetIsHolistic(true);
 	return aggr;
@@ -602,8 +601,7 @@ std::unique_ptr<FunctionData> BindModeAggregate(BindAggregateFunctionInput &inpu
 AggregateFunctionSet ModeFun::GetFunctions() {
 	AggregateFunctionSet mode("mode");
 	AggregateFunction fun({}, LogicalTypeId::ANY, nullptr, nullptr, nullptr, nullptr, nullptr,
-	                      FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate(),
-	                      BindModeAggregate);
+	                      FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, BindModeAggregate);
 	fun.GetSignature().AddParameter("x", LogicalTypeId::ANY);
 	mode.AddFunction(fun);
 	return mode;
@@ -699,9 +697,8 @@ AggregateFunction GetFallbackEntropyFunction(const LogicalType &type) {
 	                       AggregateFunction::StateInitialize<STATE, OP, AggregateDestructorType::LEGACY>,
 	                       AggregateSortKeyHelpers::UnaryUpdate<STATE, OP>, AggregateFunction::StateCombine<STATE, OP>,
 	                       AggregateFunction::StateFinalize<STATE, double, OP>,
-	                       FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate());
+	                       FunctionNullHandling::SPECIAL_HANDLING);
 	func.SetStateDestructorCallback(AggregateFunction::StateDestroy<STATE, OP>);
-	func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	func.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 	return func;
 }
@@ -745,8 +742,7 @@ std::unique_ptr<FunctionData> BindEntropyAggregate(BindAggregateFunctionInput &i
 AggregateFunctionSet EntropyFun::GetFunctions() {
 	AggregateFunctionSet entropy("entropy");
 	AggregateFunction fun({}, LogicalType::DOUBLE, nullptr, nullptr, nullptr, nullptr, nullptr,
-	                      FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate(),
-	                      BindEntropyAggregate);
+	                      FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, BindEntropyAggregate);
 	fun.GetSignature().AddParameter("x", LogicalTypeId::ANY);
 	entropy.AddFunction(fun);
 	return entropy;

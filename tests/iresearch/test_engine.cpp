@@ -19,10 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <optional>
 
-#include "app/embedded.h"
 #include "test_resources.hpp"
 
 namespace {
@@ -33,15 +31,9 @@ std::optional<duckdb::Connection> gEngineConnection;
 
 duckdb::ClientContext& tests::EngineContext() {
   if (!gEngineConnection) {
-    gEngineConnection.emplace(irs::Runtime::Get().Db());
+    gEngineConnection.emplace();
   }
   return *gEngineConnection->context;
 }
 
 void tests::CloseEngineContext() { gEngineConnection.reset(); }
-
-duckdb::DuckDB tests::NewInstance(duckdb::DBConfig& config) {
-  return sdb::app::NewInstance(config);
-}
-
-duckdb::DuckDB tests::NewInstance() { return sdb::app::NewInstance(); }

@@ -46,7 +46,7 @@ Move a type to another schema:
 
 <SqlLogicTest id="reference/sql/statements/create-type/example_006" />
 
-`ALTER TYPE ... SET SCHEMA` needs the `CREATE` privilege on the target schema, which must not already hold a type, table or view of that name. Moving a type into the schema it is already in changes nothing. A type that a column or another object uses can't be moved.
+`ALTER TYPE ... SET SCHEMA` needs the `CREATE` privilege on the target schema, which must not already hold a type, table or view of that name. Moving a type into the schema it is already in changes nothing. `ALTER TYPE name RENAME TO new_name` renames a type and `ALTER TYPE name OWNER TO new_owner` gives it to another role. Columns, functions and views that use the type follow it.
 
 ## Syntax
 
@@ -54,7 +54,7 @@ Move a type to another schema:
 
 The `CREATE TYPE` clause defines a new data type available to this SereneDB instance. These new types can then be inspected in the [`sdb_types` table](../../system-catalogs/sdb-functions.md#sdb_types).
 
-`CREATE TEMPORARY TYPE` (or `CREATE TEMP TYPE`) creates the type in the session's temporary database, `temp`, as `CREATE TEMPORARY TABLE` creates a table there: only the session sees it, a schema name cannot be given, and it is dropped when the session ends.
+`CREATE TEMPORARY TYPE` (or `CREATE TEMP TYPE`) creates the type in `pg_temp`, the schema of the session's temporary objects, as `CREATE TEMPORARY TABLE` creates a table there: only the session sees it, no other schema can be given, and it is dropped when the session ends.
 
 Every table and view also has a row type with its own name, as in PostgreSQL, so a type cannot take the name of a table or view in the same schema, and a table or view cannot take the name of a type there; renaming into such a name fails the same way. Indexes and sequences have no row type, so their names never clash with a type's.
 
@@ -62,4 +62,4 @@ Every table and view also has a row type with its own name, as in PostgreSQL, so
 
 -   Extending types to support custom operators (such as the PostgreSQL `&&` operator) is not possible via plain SQL.
 
--   `CREATE OR REPLACE TYPE` replaces only a type that no other object uses. While a table or another object uses the type, the statement fails with `cannot drop type <name> because other objects depend on it`.
+-   `CREATE OR REPLACE TYPE` replaces only a type that no other object uses. While a table or another object uses the type, the statement fails with `cannot replace type <name> because other objects depend on it`.

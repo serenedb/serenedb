@@ -34,6 +34,10 @@
 #define ERR_HINT(...) sdb_sql_error_data.errhint = absl::StrCat(__VA_ARGS__)
 #define ERR_DETAIL(...) sdb_sql_error_data.errdetail = absl::StrCat(__VA_ARGS__)
 #define ERR_CONTEXT(...) sdb_sql_error_data.context = absl::StrCat(__VA_ARGS__)
+#define ERR_SCHEMA(name) sdb_sql_error_data.schema = std::string{name}
+#define ERR_TABLE(name) sdb_sql_error_data.table = std::string{name}
+#define ERR_COLUMN(name) sdb_sql_error_data.column = std::string{name}
+#define ERR_CONSTRAINT(name) sdb_sql_error_data.constraint = std::string{name}
 
 #define SQL_ERROR_DATA(...)                   \
   [&] {                                       \

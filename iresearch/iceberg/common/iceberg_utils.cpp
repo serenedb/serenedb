@@ -4,13 +4,16 @@
 #include "iresearch/common/gzip_file_system.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/strip.h>
-#include <fast_float/fast_float.h>
 
 #include <algorithm>
+#include <limits>
 
 namespace duckdb {
 
@@ -26,22 +29,17 @@ int64_t IcebergUtils::AddFileSizeChecked(int64_t total, int64_t file_size_in_byt
 	return updated;
 }
 
-idx_t IcebergUtils::ParseByteSizeOptionallyFormatted(const std::string &input) {
-	idx_t result;
-	auto error = StringUtil::TryParseFormattedBytes(input, result);
-	if (error.empty()) {
-		return result;
+int64_t IcebergUtils::ParseBytes(std::string_view name, std::string_view text) {
+	uint64_t bytes = 0;
+	if (!absl::SimpleAtoi(text, &bytes)) {
+		if (const auto error = StringUtil::TryParseFormattedBytes(std::string {text}, bytes); !error.empty()) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("invalid '", name, "': ", error));
+		}
 	}
-
-	int64_t parsed = 0;
-	if (fast_float::from_chars_advanced(input.data(), input.data() + input.size(), parsed,
-	                                    fast_float::parse_options {fast_float::chars_format::allow_leading_plus |
-	                                                               fast_float::chars_format::skip_white_space})
-	        .ec != std::errc {}) {
-		throw InvalidConfigurationException("Invalid format for 'write.target-file-size-bytes' (%s), error: %s", input,
-		                                    error);
+	if (bytes > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("'", name, "' is too large"));
 	}
-	return parsed;
+	return static_cast<int64_t>(bytes);
 }
 
 std::string IcebergUtils::FileToString(const std::string &path, FileSystem &fs) {

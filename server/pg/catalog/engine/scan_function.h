@@ -54,8 +54,6 @@ struct SystemTableBindData final : duckdb::FunctionData {
     return &info == &data.info && place == data.place;
   }
 
-  bool RegistersDataVersions() const final { return true; }
-
   const SystemTableInfo& info;
   catalog::Oid place;
 };

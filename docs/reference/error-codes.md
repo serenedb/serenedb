@@ -26,6 +26,8 @@ DETAIL:  Key (id)=(1) already exists.
 
 Drivers report the code with the error they raise, such as psycopg in `sqlstate`, JDBC in `getSQLState()` and node-postgres in `code`.
 
+The error of a `NOT NULL` column or a `CHECK` constraint also carries the names of the schema, the table and the column or constraint. `\errverbose` shows them, and drivers have them beside the code, such as psycopg in `diag.table_name`, `diag.column_name` and `diag.constraint_name`.
+
 `pg_input_error_info` returns the message and the code that a text would fail with when cast to a type, without raising the error. A text that casts gives `NULL`:
 
 <SqlLogicTest id="reference/error-codes/input_error_info" />

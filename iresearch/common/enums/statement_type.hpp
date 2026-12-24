@@ -77,8 +77,6 @@ struct FileGrant {
 
 //! A struct containing various properties of a SQL statement
 struct StatementProperties {
-	//! What the statement writes: nothing, our tables (0), or tables of this server. Session objects and sequences do
-	//! not count
 	std::optional<sdb::catalog::Oid> writes;
 	//! FORCED for a statement whose side effects cannot wait for a consumer: it runs to completion
 	//! before the call that returns its result does, and its result is never streamed
@@ -92,13 +90,11 @@ struct StatementProperties {
 	bool executes_prepared_statement = false;
 	bool parallel_unsafe = false;
 	bool hide_secrets = false;
-	//! The number of prepared statement parameters
 	idx_t parameter_count = 0;
 	std::vector<FileGrant> file_grants;
 	std::vector<std::string> storage_locations;
 
-	//! The statement writes tables of a server, or ours (0)
-	DUCKDB_API void Writes(sdb::catalog::Oid server);
+	void Writes(sdb::catalog::Oid server);
 };
 
 } // namespace duckdb

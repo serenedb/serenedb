@@ -22,7 +22,6 @@
 
 #include "connector/duckdb_pg_binary_copy.h"
 #include "connector/duckdb_pg_text_copy.h"
-#include "connector/duckdb_reindex_function.h"
 #include "connector/functions/ai/ai.h"
 #include "connector/functions/array.h"
 #include "connector/functions/backup.h"
@@ -39,6 +38,7 @@
 #include "connector/functions/search.h"
 #include "connector/functions/stack_trace.h"
 #include "connector/functions/string.h"
+#include "connector/reindex.h"
 #include "connector/scan/scan_function.h"
 
 namespace sdb::connector {

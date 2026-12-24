@@ -220,7 +220,6 @@ private:
 	bool TryFlushCachingOperators(ExecutionBudget &chunk_budget);
 
 	static bool CanCacheType(const LogicalType &type);
-	void CacheChunk(DataChunk &input, idx_t operator_idx);
 
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
 	//! Blocks until the target count is reached, spawning a thread that fires the interrupt callback shortly after

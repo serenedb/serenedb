@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/shared_map.h"
-
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
@@ -28,6 +26,8 @@
 #include <random>
 #include <string>
 #include <vector>
+
+#include "catalog/shared_map.h"
 
 namespace sdb::catalog {
 namespace {

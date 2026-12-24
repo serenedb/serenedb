@@ -6,19 +6,11 @@
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/expression_util.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/utils/copy_of.hpp"
 
 namespace duckdb {
 
 MatchRecognizeRef::MatchRecognizeRef() : TableRef(TableReferenceType::MATCH_RECOGNIZE) {
-}
-
-static std::vector<std::unique_ptr<ParsedExpression>> CopyExpressions(const std::vector<std::unique_ptr<ParsedExpression>> &expressions) {
-	std::vector<std::unique_ptr<ParsedExpression>> result;
-	result.reserve(expressions.size());
-	for (auto &expression : expressions) {
-		result.push_back(expression->Copy());
-	}
-	return result;
 }
 
 //===--------------------------------------------------------------------===//
@@ -26,12 +18,12 @@ static std::vector<std::unique_ptr<ParsedExpression>> CopyExpressions(const std:
 //===--------------------------------------------------------------------===//
 std::unique_ptr<MatchRecognizeConfig> MatchRecognizeConfig::Copy() const {
 	auto result = std::make_unique<MatchRecognizeConfig>();
-	result->partition_expressions = CopyExpressions(partition_expressions);
+	result->partition_expressions = irs::utils::CopyOf(partition_expressions);
 	for (auto &order : order_by_expressions) {
 		result->order_by_expressions.emplace_back(order.type, order.null_order, order.expression->Copy());
 	}
-	result->measures_expression_list = CopyExpressions(measures_expression_list);
-	result->defines_expression_list = CopyExpressions(defines_expression_list);
+	result->measures_expression_list = irs::utils::CopyOf(measures_expression_list);
+	result->defines_expression_list = irs::utils::CopyOf(defines_expression_list);
 	result->rows_per_match = rows_per_match;
 	result->after_match = after_match;
 	result->after_match_variable = after_match_variable;

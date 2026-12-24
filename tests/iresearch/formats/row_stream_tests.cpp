@@ -147,7 +147,7 @@ class RowStreamTest : public TestBase {
   }
 
   duckdb::LocalFileSystem _fs;
-  duckdb::Connection _connection{tests::Database()};
+  duckdb::Connection _connection;
 };
 
 TEST_F(RowStreamTest, ParallelCsvReadsALiveStreamAsItArrives) {

@@ -116,7 +116,7 @@ idx_t HeldCsvBytes(duckdb::ClientContext& context) {
 }
 
 TEST_F(RowInputTest, SingleThreadedScanReleasesConsumedBuffers) {
-  duckdb::Connection con{tests::Database()};
+  duckdb::Connection con;
   const auto path = (test_dir() / "release_buffers.csv.gz").string();
   WriteCsv(con, path, 1000000);
   con.Query("SET threads = 1")->ThrowIfError();
@@ -137,7 +137,7 @@ TEST_F(RowInputTest, SingleThreadedScanReleasesConsumedBuffers) {
 }
 
 TEST_F(RowInputTest, StreamViewsReadAheadAndRestartAfterBackwardSeek) {
-  duckdb::Connection con{tests::Database()};
+  duckdb::Connection con;
   con.Query("SET threads = 1")->ThrowIfError();
   const auto path = (test_dir() / "stream_row_source.csv.gz").string();
   con
@@ -193,7 +193,7 @@ TEST_F(RowInputTest, StreamViewsReadAheadAndRestartAfterBackwardSeek) {
 }
 
 TEST_F(RowInputTest, SequentialBuffersReleaseAfterEarlierBuffersReturn) {
-  duckdb::Connection con{tests::Database()};
+  duckdb::Connection con;
   const auto path = (test_dir() / "release_out_of_order.csv.gz").string();
   WriteCsv(con, path, 1000000);
   CSVReaderOptions options;
@@ -235,23 +235,21 @@ class FailingReadFileSystem final : public duckdb::LocalFileSystem {
 
 TEST_F(RowInputTest, NextPinRetriesFailedCsvBufferLoad) {
   const auto path = (test_dir() / "load_failure.csv").string();
-  // COPY needs the test catalog. Keep the failing filesystem private to the
-  // reader so it cannot intercept other tests' queries.
-  {
-    duckdb::Connection writer{tests::Database()};
-    WriteCsv(writer, path, 50000);
-  }
+  duckdb::Connection con;
+  WriteCsv(con, path, 50000);
   auto local = FileSystem::CreateLocal();
   auto file = local->OpenFile(path, FileFlags::FILE_FLAGS_READ);
   const auto size = file->GetFileSize();
   ASSERT_GT(size, 262144);
   auto content = std::make_unique_for_overwrite<char[]>(size);
   file->Read(content.get(), size, 0);
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
   auto failing = std::make_unique<FailingReadFileSystem>(path);
   auto& source = *failing;
-  db.instance->GetFileSystem().RegisterSubSystem(std::move(failing));
+  auto& files = irs::Runtime::Get().Files();
+  files.RegisterSubSystem(std::move(failing));
+  const absl::Cleanup unregister = [&] {
+    files.UnregisterSubSystem(source.GetName());
+  };
   CSVReaderOptions options;
   options.buffer_size_option.Set(262144);
   auto manager = CSVBufferManager::Open(*con.context, options,
@@ -389,7 +387,7 @@ void CheckCursor(duckdb::RowSourceCursor& cursor, std::span<char> step,
 }
 
 TEST_F(RowInputTest, RemoteCursorReadsSequentiallyAndPastExpectedSpans) {
-  duckdb::Connection con{tests::Database()};
+  duckdb::Connection con;
   auto& context = *con.context;
   auto& fs = FileSystem::GetFileSystem(context);
   const auto path = (test_dir() / "remote_cursor.bin").string();
@@ -571,7 +569,7 @@ struct RecordingMapping final : TestMapping {
 };
 
 TEST_F(RowInputTest, ReadArbitrarySpansOfCompressedPieces) {
-  duckdb::Connection con{tests::Database()};
+  duckdb::Connection con;
   auto compressed =
     FileSystem::GetFileSystem(*con.context)
       .GetCompressedFileSystem(FileCompressionType::ZSTD, "pieces.zst");
@@ -719,7 +717,7 @@ TEST_F(RowInputTest, MappedSourcePrefetchesOnlyMissingBytes) {
 }
 
 TEST_F(RowInputTest, SmallRemovedAndGrownFilesAreNotMapped) {
-  duckdb::Connection con{tests::Database()};
+  duckdb::Connection con;
   auto& context = *con.context;
   auto& fs = FileSystem::GetFileSystem(context);
   CSVReaderOptions options;
@@ -768,7 +766,7 @@ TEST_F(RowInputTest, SmallRemovedAndGrownFilesAreNotMapped) {
 }
 
 TEST_F(RowInputTest, WholeFileHolderKeepsReadAndMappedBytesAlive) {
-  duckdb::Connection con{tests::Database()};
+  duckdb::Connection con;
   auto& context = *con.context;
   auto& fs = FileSystem::GetFileSystem(context);
   constexpr idx_t kSizes[]{0, 100, MAPPED_FILE_MIN_BYTES - 1,
@@ -811,7 +809,7 @@ TEST_F(RowInputTest, WholeFileHolderKeepsReadAndMappedBytesAlive) {
 }
 
 TEST_F(RowInputTest, DecompressedWholeFileHasLexerPadding) {
-  duckdb::Connection con{tests::Database()};
+  duckdb::Connection con;
   auto& context = *con.context;
   auto& fs = FileSystem::GetFileSystem(context);
   const auto path = (test_dir() / "whole_file_compressed.csv.gz").string();

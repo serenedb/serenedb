@@ -190,8 +190,9 @@ def param_status(msgs):
     return out
 
 
-def row_description(msgs):
-    """RowDescription ('T') columns as (name, type_oid, type_modifier) tuples."""
+def described_columns(msgs):
+    """RowDescription ('T') columns as (name, table_oid, attnum, type_oid,
+    type_len, type_modifier, format) tuples."""
     for t, p in msgs:
         if t == "T":
             (ncols,) = struct.unpack("!H", p[:2])
@@ -200,13 +201,16 @@ def row_description(msgs):
                 e = p.index(b"\0", off)
                 name = p[off:e].decode()
                 off = e + 1
-                _toid, _attnum, typoid, _typlen, typmod, _fmt = struct.unpack(
-                    "!IhIhih", p[off : off + 18]
-                )
+                cols.append((name, *struct.unpack("!IhIhih", p[off : off + 18])))
                 off += 18
-                cols.append((name, typoid, typmod))
             return cols
     return None
+
+
+def row_description(msgs):
+    """RowDescription ('T') columns as (name, type_oid, type_modifier) tuples."""
+    cols = described_columns(msgs)
+    return cols and [(name, oid, typmod) for name, _, _, oid, _, typmod, _ in cols]
 
 
 def await_copied(poller, table, count, at_least=False):
@@ -854,6 +858,33 @@ def test_terminate_closes_a_client_that_is_not_reading(conn):
         victim.sock.settimeout(10)
         while victim.sock.recv(1 << 20):
             pass
+    finally:
+        victim.sock.close()
+
+
+@pytest.mark.parametrize("query", ["", "select pg_sleep(30)"])
+def test_terminated_session_learns_why(conn, query):
+    # As PostgreSQL: the last message of a session that an administrator ends is
+    # a FATAL 57P01, whether it waited for a command or was running one.
+    victim = WireConn()
+    try:
+        pid = int(first_field(victim.run("select pg_backend_pid()")))
+        if query:
+            victim.send("Q", _cstr(query))
+            running = f"select 1 from pg_stat_activity where pid = {pid} and state = 'active'"
+            deadline = time.time() + 10
+            while not rows(conn.run(running)):
+                assert time.time() < deadline, "the query never started"
+                time.sleep(0.05)
+        conn.run_ok(f"select pg_terminate_backend({pid})")
+        victim.sock.settimeout(10)
+        received = [victim.read_msg()]
+        while received[-1][0] != "E":
+            received.append(victim.read_msg())
+        [error] = errors(received)
+        assert (error["S"], error["C"]) == ("FATAL", "57P01"), error
+        assert error["M"] == "terminating connection due to administrator command"
+        assert victim.sock.recv(1) == b""
     finally:
         victim.sock.close()
 
@@ -5184,7 +5215,7 @@ def test_pg_prepared_statements_counts_protocol_plans(conn):
     assert {name: plans[:2] for name, plans in after_write.items()} == {
         "pc_point": (3, 0),
         "pc_scan": (3, 1),
-        "pc_sql": (3, 1),
+        "pc_sql": (4, 0),
     }, after_write
 
     assert not errors(_simple(conn, "INSERT INTO pc_wire VALUES (12, 12)"))
@@ -5202,7 +5233,7 @@ def test_pg_prepared_statements_counts_protocol_plans(conn):
     assert not errors(m), errors(m)
     assert rows(m) and rows(m)[0].endswith(b"4"), rows(m)
     after_ddl = _plans(conn, "pc_point")
-    assert after_ddl["pc_point"][:2] == (5, 1), after_ddl
+    assert after_ddl["pc_point"][:2] == (6, 0), after_ddl
     assert after_ddl["pc_point"][2] == before["pc_point"][2], (before, after_ddl)
 
 
@@ -5396,7 +5427,7 @@ def test_missing_object_is_undefined_object(conn, query):
 def test_deallocate_all_releases_protocol_statements(conn):
     handles = (
         "SELECT count(*) FROM sdb_prepared_statements()"
-        " WHERE name LIKE 'duckdb_prepare_internal_%'"
+        " WHERE name LIKE 'sdb_prepared_%'"
     )
     _parse_ok(conn, "ns_release_a", "select 1")
     _parse_ok(conn, "ns_release_b", "select 2")
@@ -5672,3 +5703,40 @@ def test_domain_parameter_error_aborts_the_transaction(conn, domain_table):
     m = conn.run("select 1")
     assert sqlstates(m) == ["25P02"]
     conn.run_ok("rollback")
+
+
+def _origins(conn, query):
+    conn.parse("", query)
+    conn.describe("S")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), (query, errors(m))
+    return [column[:3] for column in described_columns(m)]
+
+
+def test_columns_name_the_relation_they_come_from(conn):
+    conn.run_ok("DROP TABLE IF EXISTS rd_origin CASCADE")
+    conn.run_ok("CREATE TABLE rd_origin (id int4 PRIMARY KEY, n text)")
+    conn.run_ok("CREATE VIEW rd_origin_view AS SELECT n, id FROM rd_origin")
+    table = int(first_field(conn.run_ok("SELECT 'rd_origin'::regclass::oid")))
+    view = int(first_field(conn.run_ok("SELECT 'rd_origin_view'::regclass::oid")))
+    assert _origins(conn, "SELECT n, id AS key, id + 1 AS next FROM rd_origin") == [
+        ("n", table, 2),
+        ("key", table, 1),
+        ("next", 0, 0),
+    ]
+    assert _origins(
+        conn,
+        "SELECT s.id, count(*) AS c"
+        " FROM (SELECT * FROM rd_origin ORDER BY n) s GROUP BY s.id",
+    ) == [("id", table, 1), ("c", 0, 0)]
+    assert _origins(conn, "SELECT * FROM rd_origin_view") == [
+        ("n", view, 1),
+        ("id", view, 2),
+    ]
+    assert _origins(
+        conn, "INSERT INTO rd_origin VALUES (1, 'a') RETURNING n, id"
+    ) == [("n", table, 2), ("id", table, 1)]
+    assert _origins(conn, "SELECT ctid FROM rd_origin") == [("ctid", table, -1)]
+    assert _origins(conn, "SELECT relname FROM pg_class") == [("relname", 1259, 2)]
+    conn.run_ok("DROP TABLE rd_origin CASCADE")

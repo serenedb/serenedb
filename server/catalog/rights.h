@@ -105,6 +105,8 @@ PrivilegeCheck Check(const CatalogView& view, const RoleAccess& role,
 PrivilegeCheck Check(const RoleAccess& role, StatementRule rule);
 PrivilegeCheck Check(const RoleAccess& role, duckdb::RoleCapability capability);
 
+void RequireMayOwn(Oid owner, const Header& header);
+
 bool Sees(const CatalogView& view, const RoleAccess& role,
           const Object& object);
 bool SeesActivityOf(const CatalogView& view, const RoleAccess& observer,
@@ -112,9 +114,9 @@ bool SeesActivityOf(const CatalogView& view, const RoleAccess& observer,
 
 class RightsInVersion final {
  public:
-  RightsInVersion(const CatalogView& view, const CatalogVersion& stored,
+  RightsInVersion(const CatalogView& view, const CatalogVersion& version,
                   const RoleAccess& role) noexcept
-    : _view{view}, _stored{stored}, _role{role} {}
+    : _view{view}, _version{version}, _role{role} {}
 
   PrivilegeCheck Check(const Object& object, AclMode use);
   PrivilegeCheck Check(const Object& relation, std::span<const Oid> columns,
@@ -138,7 +140,7 @@ class RightsInVersion final {
   bool SeesByGrants(const RoleAccess& role, const Object& object) const;
 
   const CatalogView& _view;
-  const CatalogVersion& _stored;
+  const CatalogVersion& _version;
   const RoleAccess& _role;
   const RoleAccess* _in_schema = nullptr;
   Oid _schema = 0;

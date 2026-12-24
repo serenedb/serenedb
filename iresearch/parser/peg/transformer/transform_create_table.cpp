@@ -25,9 +25,9 @@
 #include <absl/strings/str_join.h>
 
 #include <iterator>
-#include <magic_enum/magic_enum.hpp>
 #include <span>
 
+#include "catalog/names.h"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -79,13 +79,10 @@ bool CanBeTemporary(Kind kind) noexcept {
   }
 }
 
-std::string NounOf(Kind kind) {
-  return absl::AsciiStrToLower(magic_enum::enum_name(kind));
-}
-
 [[noreturn]] void ThrowCannotCreate(std::string_view how, Kind kind) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                  ERR_MSG(how, " is not supported for a ", NounOf(kind)));
+                  ERR_MSG(how, " is not supported for a ",
+                          sdb::catalog::NounOf(kind)));
 }
 
 ParsedConstraint KeyOf(ConstraintType type,
@@ -266,6 +263,20 @@ ColumnWithClauses MakeColumn(
   return result;
 }
 
+std::unique_ptr<CreateTableInfo> NewTable(
+  std::optional<PartitionAndSort> partition_and_sort,
+  std::optional<ParsedOptions> options) {
+  auto info = std::make_unique<CreateTableInfo>();
+  if (partition_and_sort) {
+    info->partition = std::move(partition_and_sort->partition);
+    info->sort = std::move(partition_and_sort->sort);
+  }
+  if (options) {
+    info->options = std::move(*options);
+  }
+  return info;
+}
+
 }  // namespace
 
 void PEGTransformerFactory::CheckConflict(std::string_view conflict,
@@ -366,19 +377,12 @@ TableClause PEGTransformerFactory::TransformCreateTableAs(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("CREATE TABLE AS requires a SELECT clause"));
   }
-  auto info = std::make_unique<CreateTableInfo>();
+  auto info = NewTable(std::move(partition_and_sort), std::move(options));
   if (columns) {
     info->columns.reserve(columns->size());
     for (const auto& column : *columns) {
       info->columns.push_back({.name = column, .type = LogicalType::ANY});
     }
-  }
-  if (partition_and_sort) {
-    info->partition = std::move(partition_and_sort->partition);
-    info->sort = std::move(partition_and_sort->sort);
-  }
-  if (options) {
-    info->options = std::move(*options);
   }
   if (tablespace) {
     info->tablespace = *tablespace;
@@ -405,7 +409,9 @@ TableClause PEGTransformerFactory::TransformCreateColumnList(
   PEGTransformer& transformer, std::optional<std::vector<TableElement>> elements,
   std::optional<PartitionAndSort> partition_and_sort,
   std::optional<ParsedOptions> options) {
-  TableClause result{.info = std::make_unique<CreateTableInfo>()};
+  TableClause result{
+    .info = NewTable(std::move(partition_and_sort), std::move(options)),
+  };
   auto& info = result.info;
   if (elements) {
     for (auto& element : *elements) {
@@ -424,13 +430,6 @@ TableClause PEGTransformerFactory::TransformCreateColumnList(
                  },
                  element);
     }
-  }
-  if (partition_and_sort) {
-    info->partition = std::move(partition_and_sort->partition);
-    info->sort = std::move(partition_and_sort->sort);
-  }
-  if (options) {
-    info->options = std::move(*options);
   }
   return result;
 }

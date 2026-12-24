@@ -26,6 +26,8 @@
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/storage/table_storage_info.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -43,31 +45,27 @@ struct ListedSegment {
   const std::string* column = nullptr;
 };
 
-struct ListedSegments {
-  const ListedSegment* Next(ClientContext&) {
-    return next < rows.size() ? &rows[next++] : nullptr;
-  }
-  double Progress() const {
-    return rows.empty() ? 100.0
-                        : 100.0 * static_cast<double>(next) /
-                            static_cast<double>(rows.size());
-  }
+class ListedSegments : public ListedRows<ListedSegment> {
+ public:
+  ListedSegments(std::vector<std::string> names,
+                 std::vector<ListedSegment> rows)
+    : ListedRows{std::move(rows)}, _names{std::move(names)} {}
 
-  std::vector<std::string> names;
-  std::vector<ListedSegment> rows;
-  size_t next = 0;
+ private:
+  std::vector<std::string> _names;
 };
 
 std::unique_ptr<FunctionData> BindStorage(ClientContext&,
                                           TableFunctionBindInput& input) {
-  auto result = std::make_unique<StorageBindData>(
-    input.binder->GetNamedRelation(StringValue::Get(input.inputs[0]),
-                                   AclMode::NoRights));
+  auto result =
+    std::make_unique<StorageBindData>(input.binder->GetNamedRelation(
+      StringValue::Get(input.inputs[0]), sdb::catalog::AclMode::NoRights));
   const auto it = input.named_parameters.find("include_segment_info");
   if (it != input.named_parameters.end()) {
     if (it->second.IsNull()) {
-      throw InvalidInputException(
-        "Cannot use NULL as argument for include_segment_info");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG("Cannot use NULL as argument for include_segment_info"));
     }
     result->details = BooleanValue::Get(it->second);
   }
@@ -96,11 +94,6 @@ constexpr std::tuple kStorageColumns{
       &LogicalType::VARIANT},
   Col{"has_updates", [](const auto& row) { return row.info.has_updates; }},
   Col{"persistent", [](const auto& row) { return row.info.persistent; }},
-  Col{"block_id",
-      [](const auto& row) {
-        return row.info.persistent ? std::optional{row.info.block_id}
-                                   : std::nullopt;
-      }},
   Col{"block_offset",
       [](const auto& row) {
         return row.info.persistent ? std::optional{row.info.block_offset}
@@ -108,36 +101,31 @@ constexpr std::tuple kStorageColumns{
       }},
   Col{"segment_info",
       [](const auto& row) { return NonEmptyText(row.info.segment_info); }},
-  Col{"additional_block_ids",
-      [](const auto& row) {
-        return row.info.persistent ? std::optional{row.info.additional_blocks}
-                                   : std::nullopt;
-      }},
 };
 
 ListedSegments ListSegments(ClientContext& context,
                             TableFunctionInitInput& input) {
   const auto& data = input.bind_data->Cast<StorageBindData>();
-  ListedSegments result;
+  std::vector<std::string> names;
   for (const auto& column :
        sdb::connector::ColumnsOf(context, data.relation)) {
     if (column.in_row != sdb::connector::RelationColumn::kNotInRow) {
-      if (column.in_row >= result.names.size()) {
-        result.names.resize(column.in_row + 1);
+      if (column.in_row >= names.size()) {
+        names.resize(column.in_row + 1);
       }
-      result.names[column.in_row] = column.name;
+      names[column.in_row] = column.name;
     }
   }
   auto segments =
     sdb::connector::SegmentsOf(context, data.relation, data.details);
-  result.rows.reserve(segments.size());
+  std::vector<ListedSegment> rows;
+  rows.reserve(segments.size());
   for (auto& segment : segments) {
-    const auto* name = segment.column_id < result.names.size()
-                         ? &result.names[segment.column_id]
-                         : nullptr;
-    result.rows.push_back({std::move(segment), name});
+    const auto* name =
+      segment.column_id < names.size() ? &names[segment.column_id] : nullptr;
+    rows.push_back({std::move(segment), name});
   }
-  return result;
+  return {std::move(names), std::move(rows)};
 }
 
 }  // namespace

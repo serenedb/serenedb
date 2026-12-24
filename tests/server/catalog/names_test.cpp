@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/names.h"
-
 #include <gtest/gtest.h>
 
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -30,6 +28,7 @@
 #include <tuple>
 #include <vector>
 
+#include "catalog/names.h"
 #include "every_kind.h"
 #include "objects.h"
 
@@ -113,8 +112,8 @@ TEST(NamesTest, FunctionsDifferByTheirInputs) {
     return named({{.name = "x", .type = std::move(type)}});
   };
   const auto mood = [](Oid oid, std::string name) {
-    return LogicalType{duckdb::LogicalTypeId::VARCHAR}.WithOid(
-      oid, std::move(name));
+    return LogicalType{duckdb::LogicalTypeId::VARCHAR}.WithOid(oid,
+                                                               std::move(name));
   };
   EXPECT_EQ(of(LogicalType::INTEGER),
             named({

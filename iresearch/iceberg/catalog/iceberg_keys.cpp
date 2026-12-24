@@ -26,14 +26,13 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <array>
 #include <cstdint>
-#include <iresearch/cloud/command.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
-#include <optional>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -42,7 +41,6 @@
 namespace sdb::remote {
 namespace {
 
-using Config = duckdb::case_insensitive_map_t<std::string>;
 using Values = decltype(duckdb::KeyValueSecret::secret_map);
 
 enum class Storage : uint8_t {
@@ -103,50 +101,54 @@ Storage StorageOf(std::string_view location) {
                                                                : Storage::S3;
 }
 
-const std::string* Find(const Config& config, const char* name) {
+const std::string* Find(const IcebergProperties& config,
+                        std::string_view name) {
   const auto it = config.find(name);
   return it == config.end() || it->second.empty() ? nullptr : &it->second;
 }
 
-std::vector<std::string> OwnPaths(
+bool IsIn(std::string_view directory, std::string_view file) noexcept {
+  return !directory.empty() && file.starts_with(directory) &&
+         (directory.ends_with('/') ||
+          file.substr(directory.size()).starts_with('/'));
+}
+
+std::array<std::string_view, 3> OwnPaths(
   const duckdb::IcebergTableMetadata& metadata) {
-  std::vector<std::string> paths;
-  const auto add = [&](std::string_view path) {
-    if (path.empty() || absl::c_any_of(paths, [&](std::string_view known) {
-          return path.starts_with(known);
+  return {metadata.GetLocation(), metadata.GetTableProperty("write.data.path"),
+          metadata.GetTableProperty("write.metadata.path")};
+}
+
+std::vector<std::string> OwnScope(
+  const duckdb::IcebergTableMetadata& metadata) {
+  std::vector<std::string> scope;
+  for (const auto path : OwnPaths(metadata)) {
+    auto directory = absl::StrCat(path, path.ends_with('/') ? "" : "/");
+    if (!path.empty() && absl::c_none_of(scope, [&](const auto& known) {
+          return directory.starts_with(known);
         })) {
-      return;
-    }
-    paths.push_back(absl::StrCat(path, path.ends_with('/') ? "" : "/"));
-  };
-  add(metadata.GetLocation());
-  for (const char* property : {"write.data.path", "write.metadata.path"}) {
-    if (const auto* path = Find(metadata.GetTableProperties(), property)) {
-      add(*path);
+      scope.push_back(std::move(directory));
     }
   }
-  return paths;
+  return scope;
 }
 
-std::string KnownRegion() {
-  for (const auto* name : {"AWS_REGION", "AWS_DEFAULT_REGION"}) {
-    if (auto region = irs::cloud::Env(name); !region.empty()) {
-      return region;
-    }
+duckdb::Value KnownRegion(const duckdb::ClientContext& context) {
+  const auto& region =
+    duckdb::Settings::Find(context, duckdb::S3RegionSetting::SettingIndex)
+      .value;
+  if (region.IsNull() || duckdb::StringValue::Get(region).empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
+      ERR_MSG("No region was provided via the vended credentials"),
+      ERR_HINT("Set the option default_region of the server, s3_region, or the "
+               "environment variable AWS_REGION."));
   }
-  duckdb::Value region;
-  if (irs::Runtime::Get().Config().TryGetCurrentSetting("s3_region", region) &&
-      !region.IsNull()) {
-    return region.ToString();
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
-    ERR_MSG("No region was provided via the vended credentials, and no region "
-            "could be found via environment variables. Please provide a "
-            "default_region for the Iceberg Catalog when attaching"));
+  return region;
 }
 
-void AddExpiration(const Config& config, const char* name, Values& values) {
+void AddExpiration(const IcebergProperties& config, std::string_view name,
+                   Values& values) {
   int64_t expires = 0;
   if (const auto* text = Find(config, name);
       text && absl::SimpleAtoi(*text, &expires)) {
@@ -155,8 +157,13 @@ void AddExpiration(const Config& config, const char* name, Values& values) {
   }
 }
 
-void AddS3(const Config& config, Values& values) {
-  constexpr std::pair<const char*, const char*> kNames[] = {
+void AddS3(const duckdb::ClientContext& context,
+           const IcebergProperties& config, Values& values) {
+  struct Renamed {
+    std::string_view property;
+    std::string_view name;
+  };
+  constexpr Renamed kNames[] = {
     {"region", "region"},
     {"client.region", "region"},
     {"s3.region", "region"},
@@ -187,11 +194,11 @@ void AddS3(const Config& config, Values& values) {
     }
   }
   if (!config.empty() && !values.contains("region")) {
-    values.emplace(duckdb::Identifier{"region"}, duckdb::Value{KnownRegion()});
+    values.emplace(duckdb::Identifier{"region"}, KnownRegion(context));
   }
 }
 
-void AddGcs(const Config& config, Values& values) {
+void AddGcs(const IcebergProperties& config, Values& values) {
   if (const auto* token = Find(config, "gcs.oauth2.token")) {
     values.insert_or_assign(duckdb::Identifier{"bearer_token"},
                             duckdb::Value{*token});
@@ -199,10 +206,10 @@ void AddGcs(const Config& config, Values& values) {
   }
 }
 
-void AddAzure(const Config& config, Values& values) {
+void AddAzure(const IcebergProperties& config, Values& values) {
   constexpr std::string_view kToken = "adls.sas-token.";
   for (const auto& [name, token] : config) {
-    if (!absl::StartsWithIgnoreCase(name, kToken) || token.empty()) {
+    if (!name.starts_with(kToken) || token.empty()) {
       continue;
     }
     const auto host = std::string_view{name}.substr(kToken.size());
@@ -226,10 +233,11 @@ void AddAzure(const Config& config, Values& values) {
   }
 }
 
-void Add(Storage storage, const Config& config, Values& values) {
+void Add(const duckdb::ClientContext& context, Storage storage,
+         const IcebergProperties& config, Values& values) {
   switch (storage) {
     case Storage::S3:
-      return AddS3(config, values);
+      return AddS3(context, config, values);
     case Storage::Gcs:
       return AddGcs(config, values);
     case Storage::Azure:
@@ -306,22 +314,20 @@ void CompleteUnnamed(catalog::RemoteCall& call,
 }  // namespace
 
 bool HoldsFile(const IcebergTable& table, std::string_view file) {
-  const auto within = [&](std::string_view path) {
-    return !path.empty() && file.starts_with(path);
-  };
-  const auto& metadata = *table.metadata;
-  return within(metadata.GetLocation()) ||
-         absl::c_any_of(OwnPaths(metadata), within) ||
-         absl::c_any_of(table.credentials, [&](const auto& credential) {
-           return within(credential.prefix);
-         });
+  const auto& credentials = table.credentials;
+  return absl::c_any_of(
+           OwnPaths(*table.metadata),
+           [&](std::string_view path) { return IsIn(path, file); }) ||
+         (credentials.size() > 1 &&
+          absl::c_any_of(credentials, [&](const auto& credential) {
+            return file.starts_with(credential.prefix);
+          }));
 }
 
-std::vector<catalog::RemoteKeys> KeysOf(
-  catalog::RemoteCall& call, const IcebergRest& rest,
-  const catalog::RemotePath& path, const IcebergTable& table,
-  std::span<const duckdb::rest_api_objects::StorageCredential> credentials) {
-  const auto& settings = rest.Settings();
+std::vector<catalog::RemoteKeys> KeysOf(catalog::RemoteCall& call,
+                                        const IcebergSettings& settings,
+                                        const catalog::RemotePath& path,
+                                        const IcebergTable& table) {
   const auto& location = table.metadata->GetLocation();
   const auto storage = StorageOf(location);
   const auto& kind = KindOf(storage);
@@ -330,7 +336,7 @@ std::vector<catalog::RemoteKeys> KeysOf(
       ? catalog::ValuesOf(&call.session, *SigningSecret(call))
       : nullptr;
   auto shared = DefaultsOf(settings, signer.get());
-  Add(storage, table.config, shared);
+  Add(call.session, storage, table.config, shared);
   std::vector<catalog::RemoteKeys> keys;
   const auto add = [&](std::vector<std::string> scope, Values values) {
     AddHttp(call, settings, signer.get(), values);
@@ -343,14 +349,14 @@ std::vector<catalog::RemoteKeys> KeysOf(
                            "connection_string", "http_proxy_password"};
     keys.push_back(std::move(secret));
   };
-  for (const auto& credential : credentials) {
-    const bool only = credentials.size() == 1;
+  const bool only = table.credentials.size() == 1;
+  for (const auto& credential : table.credentials) {
     if (!only && !Serves(credential.prefix, storage)) {
       continue;
     }
     auto scope = [&] {
       if (only) {
-        return OwnPaths(*table.metadata);
+        return OwnScope(*table.metadata);
       }
       std::vector<std::string> prefixes{
         absl::StrContains(credential.prefix, "://")
@@ -362,7 +368,7 @@ std::vector<catalog::RemoteKeys> KeysOf(
       return prefixes;
     }();
     auto values = shared;
-    Add(storage, credential.config, values);
+    Add(call.session, storage, credential.config, values);
     add(std::move(scope), std::move(values));
   }
   if (!keys.empty()) {
@@ -370,7 +376,7 @@ std::vector<catalog::RemoteKeys> KeysOf(
   }
   CompleteUnnamed(call, settings, storage, location, shared);
   if (!shared.empty()) {
-    add(OwnPaths(*table.metadata), std::move(shared));
+    add(OwnScope(*table.metadata), std::move(shared));
   }
   return keys;
 }

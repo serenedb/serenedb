@@ -41,6 +41,7 @@
 #include <yaclib/async/future.hpp>
 #include <yaclib/async/wait.hpp>
 
+#include "catalog/definition.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/progress.h"
@@ -60,7 +61,8 @@ struct ReplicationTarget {
   irs::pg::ConnInfo connection;
   std::vector<std::string> publications;
   std::string slot_name;
-  std::string origin;
+  catalog::SubscriptionDefinition::Origin origin =
+    catalog::SubscriptionDefinition::Origin::Any;
   uint64_t start_lsn = 0;
   uint64_t skip_lsn = 0;
   std::vector<catalog::TableProgress> tables;

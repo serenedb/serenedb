@@ -145,7 +145,7 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 	}
 	case TableReferenceType::BASE_TABLE:
 		if (auto &at_clause = ref.Cast<BaseTableRef>().at_clause) {
-			expr_callback(at_clause->ExpressionMutable());
+			expr_callback(at_clause->GetExpression());
 		}
 		break;
 	case TableReferenceType::EMPTY_FROM:

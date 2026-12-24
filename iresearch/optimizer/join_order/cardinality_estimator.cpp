@@ -1,4 +1,3 @@
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/optional_idx.hpp"

@@ -37,6 +37,9 @@
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "iresearch/planner/column_qualifier.hpp"
+#include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/planner/stored_definition.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -213,6 +216,17 @@ void DefinitionRecorder::ReadAll(uint32_t node) {
   read.assign(read.size(), true);
 }
 
+void DefinitionRecorder::ReadNames(
+  uint32_t node,
+  const irs::containers::FlatHashSet<std::string_view>& names) {
+  auto& answer = _answers[node];
+  for (size_t i = 0; i < answer.read.size(); ++i) {
+    if (names.contains(answer.seen.columns[i].name)) {
+      answer.read[i] = true;
+    }
+  }
+}
+
 void DefinitionRecorder::Star(uint32_t node) {
   if (node == 0) {
     return;
@@ -288,7 +302,8 @@ SeenRelation DefinitionRecorder::SeenOf(uint32_t node) const {
   };
   for (size_t i = 0; i < answer.read.size(); ++i) {
     if (answer.read[i]) {
-      seen.columns.push_back(answer.seen.columns[i]);
+      auto& column = seen.columns.emplace_back(answer.seen.columns[i]);
+      column.type = WithoutRemoteName(column.type);
     }
   }
   absl::c_copy(answer.virtual_columns, std::back_inserter(seen.columns));
@@ -337,21 +352,15 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
       auto& function = node.Cast<FunctionExpression>();
       if (answer.reference) {
         function.reference = std::move(answer.reference);
-      } else if (!function.reference && !answer.in_tree) {
+      } else if (!function.reference && !answer.in_tree &&
+                 !ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
         ThrowUnknown(function.FunctionName());
       }
       auto& arguments = function.GetArgumentsMutable();
       if (answer.dot_call != 0) {
-        const auto& name = function.GetQualifiedName();
-        auto column = name.place.empty()
-                        ? std::make_unique<ColumnRefExpression>(name.schema)
-                        : std::make_unique<ColumnRefExpression>(
-                            std::vector{name.place, name.schema});
-        column->node = answer.dot_call;
+        auto column = QualifierOf(function, answer.dot_call);
         WriteNode(*column);
-        arguments.emplace(arguments.begin(),
-                          std::unique_ptr<ParsedExpression>{std::move(column)});
-        function.SetQualifiedName(Identifier{function.FunctionName()});
+        TakeQualifier(function, std::move(column));
       }
       absl::c_move(answer.arguments, std::back_inserter(arguments));
       if (auto& order_bys = function.OrderByMutable()) {

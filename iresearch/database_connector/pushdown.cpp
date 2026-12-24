@@ -66,7 +66,7 @@ std::optional<FoundScan> FindScan(duckdb::ClientContext& context,
     return std::nullopt;
   }
   auto& data = get.bind_data->Cast<catalog::RemoteScanData>();
-  const auto& dialect = *catalog::SourceKindOf(*data.server).dialect;
+  const auto& dialect = *data.kind->dialect;
   if (data.limit || data.offset != 0 || !data.order.empty() ||
       data.object->columns.empty() || (data.query && data.query->plain) ||
       !dialect.pushes_order(context)) {

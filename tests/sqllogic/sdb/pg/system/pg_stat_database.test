@@ -1,3 +1,6 @@
+control substitution on
+
+
 statement ok
 DROP TABLE IF EXISTS rubick_stat_gone_oid;
 
@@ -160,7 +163,15 @@ CREATE TABLE rubick_stat_gone_oid AS SELECT oid FROM pg_database WHERE datname =
 
 
 statement ok
-CREATE JOB rubick_stat_gone.public.rubick_stat_job AFTER 1 HOUR AS SELECT 1;
+USE rubick_stat_gone;
+
+
+statement ok
+CREATE JOB rubick_stat_job AFTER 1 HOUR AS SELECT 1;
+
+
+statement ok
+USE ${__DATABASE__};
 
 
 statement ok

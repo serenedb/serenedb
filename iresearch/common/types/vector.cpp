@@ -331,7 +331,6 @@ Value Vector::GetValueInternal(const Vector &v_p, idx_t index_p) {
 
 Value Vector::GetValue(const Vector &v_p, idx_t index_p) {
 	auto value = GetValueInternal(v_p, index_p);
-	// the value's type is reconstructed from the data - restore the source type so that its oid survives
 	if (v_p.GetType().IsNamed() || v_p.GetType().HasExtensionInfo()) {
 		value = value.WithType(v_p.GetType());
 	}

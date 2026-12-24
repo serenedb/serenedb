@@ -278,7 +278,7 @@ statement ok
 CREATE TABLE xsai_s.t_bob2 (id int);
 
 
-# ---- (5) The owner's pending alter holds the schema against the superuser too.
+# ---- (5) Of the owner's change and the superuser's the first commit wins.
 connection c_owner user=xsai_owner password=xsai_owner_pw
 statement ok
 BEGIN;
@@ -290,20 +290,20 @@ REVOKE CREATE ON SCHEMA xsai_s FROM xsai_bob;
 
 
 connection default
-statement error
+statement ok
 GRANT USAGE ON SCHEMA xsai_s TO xsai_bob;
+
+
+connection c_owner user=xsai_owner password=xsai_owner_pw
+statement error
+COMMIT;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "xsai_s"
 
 
 connection c_owner user=xsai_owner password=xsai_owner_pw
 statement ok
-COMMIT;
-
-
-connection default
-statement ok
-GRANT USAGE ON SCHEMA xsai_s TO xsai_bob;
+REVOKE CREATE ON SCHEMA xsai_s FROM xsai_bob;
 
 
 connection default

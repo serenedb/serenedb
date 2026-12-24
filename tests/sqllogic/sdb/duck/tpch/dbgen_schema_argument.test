@@ -1,0 +1,151 @@
+control substitution on
+
+statement ok
+CREATE SCHEMA dbgen_sa
+
+
+statement ok
+CREATE SCHEMA "dbgen_sa.inner_s"
+
+
+statement ok
+CALL dbgen(sf=0, schema='"dbgen_sa.inner_s"')
+
+
+query
+SELECT count(*) AS n FROM "dbgen_sa.inner_s".region
+----
+n
+0
+
+
+statement ok
+CREATE SCHEMA "dbgen_a""b"""
+
+
+statement ok
+CALL dbgen(sf=0, schema='"dbgen_a""b"""')
+
+
+query
+SELECT count(*) AS n FROM "dbgen_a""b""".region
+----
+n
+0
+
+
+statement error
+CALL dbgen(sf=0, schema='dbgen_a"b"')
+----
+db error: ERROR: invalid name syntax
+
+
+statement error
+CALL dbgen(sf=0, schema='dbgen_sa.')
+----
+db error: ERROR: invalid name syntax
+
+
+statement error
+CALL dbgen(sf=0, schema='dbgen_sa.inner_s')
+----
+db error: ERROR: schema "dbgen_sa.inner_s" does not exist
+DETAIL: There is no database or server "dbgen_sa" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+statement ok
+CALL dbgen(sf=0.01, schema='dbgen_sa', suffix='_data')
+
+
+query
+SELECT count(*) AS n FROM dbgen_sa.nation_data
+----
+n
+25
+
+
+statement ok
+CREATE TABLE region AS SELECT 42 AS sentinel
+
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads}
+
+
+statement ok
+CALL dbgen(sf=0.01, schema='dbgen_sa')
+
+
+query
+SELECT count(*) > 0 AS filled FROM dbgen_sa.nation
+----
+filled
+t
+
+
+query
+SELECT sentinel FROM region
+----
+sentinel
+42
+
+endloop
+
+
+query
+SELECT count(*) AS n FROM dbgen_sa.nation
+----
+n
+50
+
+
+statement ok
+RESET threads
+
+
+statement ok
+CREATE DATABASE dbgen_sa_other
+
+
+statement ok
+CREATE SCHEMA dbgen_sa_other.s
+
+
+statement ok
+CALL dbgen(sf=0, schema='s', catalog='dbgen_sa_other')
+
+
+query
+SELECT count(*) AS n FROM dbgen_sa_other.s.nation
+----
+n
+0
+
+
+statement ok
+CALL dbgen(sf=0, catalog='dbgen_sa_other', schema='s', suffix='_reverse')
+
+
+query
+SELECT count(*) AS n FROM dbgen_sa_other.s.nation_reverse
+----
+n
+0
+
+
+statement ok
+CALL dbgen(sf=0, schema='dbgen_sa_other.s', suffix='_one_name')
+
+
+query
+SELECT count(*) AS n FROM dbgen_sa_other.s.nation_one_name
+----
+n
+0
+
+
+statement ok
+DROP DATABASE dbgen_sa_other

@@ -76,9 +76,7 @@ std::unique_ptr<SelectNode> PEGTransformerFactory::AllOf(
 std::unique_ptr<SelectStatement>
 PEGTransformerFactory::TransformDescribeStatement(
   PEGTransformer& transformer, std::unique_ptr<QueryNode> query) {
-  auto statement = std::make_unique<SelectStatement>();
-  statement->node = std::move(query);
-  return statement;
+  return std::make_unique<SelectStatement>(std::move(query));
 }
 
 std::unique_ptr<QueryNode> PEGTransformerFactory::TransformDescribeSelect(

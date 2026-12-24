@@ -4,6 +4,8 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -58,7 +60,8 @@ bool HasNamedChildren(const LogicalType &type) {
 
 void CheckReservedName(const Identifier &name) {
 	if (name == FieldID::DUCKDB_FIELD_ID || name == FieldID::DUCKDB_NULLABLE) {
-		throw BinderException("Cannot have a column named \"%s\" when writing FIELD_IDS", name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+		                ERR_MSG("Cannot have a column named \"", name, "\" when writing FIELD_IDS"));
 	}
 }
 

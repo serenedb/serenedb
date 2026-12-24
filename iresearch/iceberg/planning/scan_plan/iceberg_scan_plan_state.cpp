@@ -33,8 +33,7 @@ IcebergScanPlanProvider &IcebergScanPlanState::GetScanPlanProvider(const Iceberg
 		                                     scan_info->snapshot_info,
 		                                     scan_info->metadata,
 		                                     scan_info->schema,
-		                                     scan_info->change,
-		                                     scan_info->snapshots};
+		                                     scan_info->pending};
 		scan_plan_provider = IcebergScanPlanProvider::Create(*this, std::move(plan_context), filters, scan_order);
 	}
 	return *scan_plan_provider;

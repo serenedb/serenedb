@@ -423,30 +423,24 @@ The same holds for `PRAGMA add_parquet_key`. `PRAGMA version` and the statements
 | `stats` | `VARIANT` | The statistics of the segment, such as its minimum, its maximum and whether it holds `NULL` values. |
 | `has_updates` | `BOOLEAN` | Whether rows of the segment were updated after it was written. |
 | `persistent` | `BOOLEAN` | Always true. |
-| `block_id` | `BIGINT` | Always `-1`. |
 | `block_offset` | `BIGINT` | Where the segment starts in its file. |
-| `additional_block_ids` | `BIGINT[]` | Always empty. |
 | `segment_info` | `VARCHAR` | Details of the compressed segment, only with `include_segment_info := true`. |
 
 ### Database size
 
-`PRAGMA database_size` returns one row per database, with its size on disk and the server's memory use:
+`PRAGMA database_size` returns one row per database of this server, with its size on disk and the server's memory use:
 
 <SqlLogicTest id="reference/settings/pragma_database_size" hideResult />
 
 | Column | Type | Description |
 | --- | --- | --- |
 | `database_name` | `VARCHAR` | The name of the database. |
-| `database_size` | `VARCHAR` | The size on disk of the database's tables and inverted indexes. For an attached PostgreSQL or ClickHouse database, the size that server reports, and `0 bytes` for an Iceberg catalog. |
-| `block_size` | `BIGINT` | The block size of tables created in the database without one of their own: its `BLOCK_SIZE`, or else `default_block_size`. `0` for an attached database. |
-| `total_blocks` | `BIGINT` | Always `0`. |
-| `used_blocks` | `BIGINT` | Always `0`. |
-| `free_blocks` | `BIGINT` | Always `0`. |
-| `wal_size` | `VARCHAR` | Always `0 bytes`. |
+| `database_size` | `VARCHAR` | The size on disk of the database's tables and inverted indexes. |
+| `block_size` | `BIGINT` | The block size of tables created in the database without one of their own: its `BLOCK_SIZE`, or else `default_block_size`. |
 | `memory_usage` | `VARCHAR` | The memory in use that `memory_limit` caps, the same in every row. |
 | `memory_limit` | `VARCHAR` | The value of `memory_limit`, the same in every row. |
 
-A database whose size cannot be read, such as an attached PostgreSQL database whose server is down, is left out with a warning, and the other databases are still listed.
+Databases of other servers, attached or made with [`CREATE SERVER`](./sql/statements/create-server.md), are not listed.
 
 <a id="information-on-serenedb"></a>
 <a id="platform"></a>

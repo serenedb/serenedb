@@ -335,10 +335,6 @@ class SimpleFunction : public Function {
 };
 
 struct FunctionProperties {
-  FunctionNullHandling GetNullHandling() const noexcept {
-    return null_handling;
-  }
-  void SetErrorMode(FunctionErrors value) noexcept { errors = value; }
   bool GetCaptureArgumentAliases() const noexcept {
     return capture_argument_aliases;
   }

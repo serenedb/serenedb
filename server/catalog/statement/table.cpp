@@ -45,7 +45,6 @@
 #include "catalog/statement/describe.h"
 #include "catalog/statement/drop.h"
 #include "catalog/tree.h"
-#include "connector/table_columns.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
 #include "search/scorer_options.h"
@@ -70,16 +69,21 @@ constexpr auto kTableOptions = std::to_array<TableOption>({
   {.name = kOptimizeTopKSetting},
 });
 
-const TableOption& RequireOption(std::string_view name) {
+const TableOption* FindOption(std::string_view name) noexcept {
   const auto it =
     absl::c_find_if(kTableOptions, [&](const TableOption& option) {
       return option.name == name;
     });
-  if (it == kTableOptions.end()) {
+  return it == kTableOptions.end() ? nullptr : &*it;
+}
+
+const TableOption& RequireOption(std::string_view name) {
+  const auto* option = FindOption(name);
+  if (!option) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("unrecognized parameter \"", name, "\""));
   }
-  return *it;
+  return *option;
 }
 
 void RequireAlterable(const TableOption& option) {
@@ -346,7 +350,7 @@ void RefuseUsedRowType(const Change& change, const Object& table) {
       const auto* user = change.Find(key.object);
       const auto* definition = user ? user->If<TableDefinition>() : nullptr;
       const auto* column =
-        definition ? connector::ColumnOf(*definition, key.part) : nullptr;
+        definition ? ColumnOf(*definition, key.part) : nullptr;
       if (column && column->content != Column::Content::Virtual &&
           Uses(view, column->type, table.header.oid)) {
         THROW_SQL_ERROR(
@@ -379,18 +383,31 @@ void RefuseOptionOfTable(std::string_view name) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG(name, " does not apply to an index on a table"));
   }
-  const auto it =
-    absl::c_find_if(kTableOptions, [&](const TableOption& option) {
-      return option.name == name;
-    });
-  if (it != kTableOptions.end()) {
+  if (const auto* option = FindOption(name)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(name, " is a table option"),
-      ERR_HINT(it->alterable ? "Change it with ALTER TABLE ... SET ("
-                             : "Set it in CREATE TABLE ... WITH (",
+      ERR_HINT(option->alterable ? "Change it with ALTER TABLE ... SET ("
+                                 : "Set it in CREATE TABLE ... WITH (",
                name, " = ...)."));
   }
+}
+
+void ThrowCannotTruncate(const Object& table, const Object* referencing) {
+  const auto& name = table.header.name;
+  if (!referencing) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot truncate a table referenced in a foreign key constraint"),
+      ERR_DETAIL("Another table references \"", name, "\"."));
+  }
+  const auto& other = referencing->header.name;
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("cannot truncate a table referenced in a foreign key constraint"),
+    ERR_DETAIL("Table \"", other, "\" references \"", name, "\"."),
+    ERR_HINT("Truncate table \"", other,
+             "\" at the same time, or use TRUNCATE ... CASCADE."));
 }
 
 Options NewDatabaseOptions(duckdb::ClientContext& context,

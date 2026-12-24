@@ -25,6 +25,7 @@
 #include <exception>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/planner/stored_definition.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <ranges>
@@ -118,13 +119,6 @@ const Object& Change::Put(const Object& before,
 
 void Change::Drop(Oid oid) { Set(oid, catalog::Drop{oid}); }
 
-void Change::Send(Oid server,
-                  std::shared_ptr<const duckdb::SQLStatement> statement,
-                  std::vector<std::string> target) {
-  _operations.emplace_back(
-    RemoteChange{server, std::move(statement), std::move(target)});
-}
-
 void Change::Set(Oid oid, Operation operation) {
   const auto [it, added] =
     _changes.try_emplace(oid, View().Find(oid).get(), _operations.size());
@@ -135,22 +129,25 @@ void Change::Set(Oid oid, Operation operation) {
   }
 }
 
-void Change::Notice(std::string message, std::string detail) {
+void Change::Notice(std::string_view message, std::string_view detail,
+                    std::string_view hint) {
   _notices.push_back(SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
-                                    ERR_MSG(message), ERR_DETAIL(detail)));
+                                    ERR_MSG(message), ERR_DETAIL(detail),
+                                    ERR_HINT(hint)));
 }
 
-void Change::Warn(int code, std::string message) {
+void Change::Warn(int code, std::string_view message) {
   _notices.push_back(SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(message)));
 }
 
 void Change::BindUsersAgain(const Object& changed, std::string refusal) {
   _refusal = std::move(refusal);
+  irs::containers::FlatHashSet<Oid> seen{_users.begin(), _users.end()};
   const auto add_users = [&](Oid of) {
     View().ForEachReference(of, [&](const ReferenceKey& key) {
       if ((key.kind == Kind::View || key.kind == Kind::Function ||
            key.kind == Kind::Trigger) &&
-          !absl::c_linear_search(_users, key.object)) {
+          seen.insert(key.object).second) {
         _users.push_back(key.object);
       }
     });

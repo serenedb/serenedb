@@ -43,12 +43,27 @@ template<NameSet kSet, Kind... kKinds>
 CatalogRows<ListedObject> ListLocal(ClientContext& context,
                                     TableFunctionInitInput& input) {
   auto listed = ListCatalog(context, input);
-  auto rows = ListObjects(context, *listed, kSet, {kKinds...});
+  auto rows = ListObjects(context, listed, kSet, {kKinds...});
   return {std::move(listed), std::move(rows)};
 }
 
 const catalog::TableDefinition* TableOf(const ListedObject& row) {
   return row.object ? row.object->If<catalog::TableDefinition>() : nullptr;
+}
+
+std::optional<size_t> CountRemoteColumns(const ListedObject& row) {
+  const auto count = row.remote->columns.size();
+  return count ? std::optional{count} : std::nullopt;
+}
+
+std::optional<size_t> CountColumns(const ListedObject& row) {
+  if (row.remote) {
+    return CountRemoteColumns(row);
+  }
+  const auto* table = TableOf(row);
+  return table
+           ? table->columns.size()
+           : row.object->As<catalog::SystemTableDefinition>().columns.size();
 }
 
 size_t CountConstraints(const ListedObject& row, auto matches) {
@@ -63,10 +78,8 @@ size_t CountIndexes(const ListedObject& row) {
   auto count = CountConstraints(
     row, [](const catalog::Constraint& each) { return each.IsKey(); });
   const auto oid = row.object->header.oid;
-  row.schema->view->VersionOf(oid).ForEachReference(
-    oid, [&](const catalog::ReferenceKey& key) {
-      count += key.kind == Kind::Index && key.part == 0;
-    });
+  row.schema->view->VersionOf(oid).ForEachIndex(
+    oid, [&](const catalog::Object&) { ++count; });
   return count;
 }
 
@@ -83,7 +96,7 @@ constexpr std::tuple kTableColumns{
   Col{"has_primary_key",
       [](const auto& row) {
         return row.remote
-                 ? !row.remote->keys.empty()
+                 ? row.remote->primary_key
                  : CountConstraints(row, [](const auto& each) {
                      return each.type == catalog::Constraint::Type::Primary;
                    }) != 0;
@@ -92,10 +105,7 @@ constexpr std::tuple kTableColumns{
       [](ClientContext& context, const auto& row) {
         return sdb::connector::RowsOf(context, RelationOf(row));
       }},
-  Col{"column_count",
-      [](ClientContext& context, const auto& row) {
-        return sdb::connector::ColumnsOf(context, RelationOf(row)).size();
-      }},
+  Col{"column_count", CountColumns},
   Col{"index_count", CountIndexes},
   Col{"check_constraint_count",
       [](const auto& row) {
@@ -110,21 +120,31 @@ CatalogRows<ListedObject> ListTables(ClientContext& context,
                                      TableFunctionInitInput& input) {
   auto listed = ListCatalog(context, input);
   auto rows =
-    ListObjects(context, *listed, NameSet::Relations,
+    ListObjects(context, listed, NameSet::Relations,
                 {Kind::Table, Kind::SystemTable}, {RemoteKind::Table});
   return {std::move(listed), std::move(rows)};
 }
 
-std::optional<std::vector<sdb::connector::RelationColumn>> ColumnsIfBound(
-  ClientContext& context, const ListedObject& row) {
-  try {
-    return sdb::connector::ColumnsOf(context, RelationOf(row));
-  } catch (const InterruptException&) {
-    throw;
-  } catch (const std::exception&) {
-    return std::nullopt;
+struct ListedView : ListedObject {
+  std::optional<size_t> CountColumns(ClientContext& context) {
+    if (remote) {
+      return CountRemoteColumns(*this);
+    }
+    if (!bound) {
+      bound = true;
+      try {
+        columns = sdb::connector::ColumnsOf(context, RelationOf(*this)).size();
+      } catch (const InterruptException&) {
+        throw;
+      } catch (const std::exception&) {
+      }
+    }
+    return columns;
   }
-}
+
+  std::optional<size_t> columns;
+  bool bound = false;
+};
 
 constexpr std::tuple kViewColumns{
   Col{"database_name", listed::kDatabaseName},
@@ -137,22 +157,24 @@ constexpr std::tuple kViewColumns{
   Col{"internal", listed::kInternal},
   Col{"temporary", listed::kTemporary},
   Col{"column_count",
-      [](ClientContext& context, const auto& row) {
-        const auto columns = ColumnsIfBound(context, row);
-        return columns ? std::optional{columns->size()} : std::nullopt;
+      [](ClientContext& context, auto& row) {
+        return row.CountColumns(context);
       }},
   Col{"sql", listed::kSql},
   Col{"is_bound",
-      [](ClientContext& context, const auto& row) {
-        return ColumnsIfBound(context, row).has_value();
+      [](ClientContext& context, auto& row) {
+        return static_cast<bool>(row.CountColumns(context));
       }},
 };
 
-CatalogRows<ListedObject> ListViews(ClientContext& context,
-                                    TableFunctionInitInput& input) {
+CatalogRows<ListedView> ListViews(ClientContext& context,
+                                  TableFunctionInitInput& input) {
   auto listed = ListCatalog(context, input);
-  auto rows = ListObjects(context, *listed, NameSet::Relations, {Kind::View},
-                          {RemoteKind::View});
+  std::vector<ListedView> rows;
+  for (auto& view : ListObjects(context, listed, NameSet::Relations,
+                                {Kind::View}, {RemoteKind::View})) {
+    rows.push_back({std::move(view)});
+  }
   return {std::move(listed), std::move(rows)};
 }
 
@@ -192,8 +214,7 @@ std::optional<std::string> ExpressionsOf(const ListedIndex& row) {
   if (!row.object) {
     return std::nullopt;
   }
-  const auto& view = *row.schema->view;
-  const catalog::Printer printer{view, view.PlaceOf(*row.object)};
+  const auto printer = PrinterOf(*row.schema, *row.object);
   const auto& keys = row.object->As<catalog::IndexDefinition>().keys;
   std::vector<Value> expressions;
   expressions.reserve(keys.size());
@@ -228,7 +249,7 @@ CatalogRows<ListedIndex> ListIndexes(ClientContext& context,
                                      TableFunctionInitInput& input) {
   auto listed = ListCatalog(context, input);
   std::vector<ListedIndex> rows;
-  for (auto& index : ListObjects(context, *listed, NameSet::Relations,
+  for (auto& index : ListObjects(context, listed, NameSet::Relations,
                                  {Kind::Index}, {RemoteKind::Index})) {
     ListedIndex row{std::move(index)};
     if (row.object) {
@@ -254,12 +275,10 @@ const catalog::TriggerDefinition& TriggerOf(const ListedTrigger& row) {
 
 std::vector<std::string_view> TriggerColumnsOf(const ListedTrigger& row) {
   std::vector<std::string_view> names;
-  const auto& columns = row.table->As<catalog::TableDefinition>().columns;
+  const auto& table = row.table->As<catalog::TableDefinition>();
   for (const auto oid : TriggerOf(row).columns) {
-    const auto it = absl::c_find_if(
-      columns, [&](const catalog::Column& column) { return column.oid == oid; });
-    if (it != columns.end()) {
-      names.push_back(it->name);
+    if (const auto* column = catalog::ColumnOf(table, oid)) {
+      names.push_back(column->name);
     }
   }
   return names;
@@ -295,15 +314,15 @@ CatalogRows<ListedTrigger> ListTriggers(ClientContext& context,
   auto listed = ListCatalog(context, input);
   std::vector<ListedTrigger> rows;
   for (const auto& table :
-       ListObjects(context, *listed, NameSet::Relations, {Kind::Table})) {
+       ListObjects(context, listed, NameSet::Relations, {Kind::Table})) {
     table.schema->view->ForEachIn(
       table.object->header.oid, NameSet::Triggers,
       [&](std::string_view, const catalog::ObjectPtr& trigger) {
         for (const auto event :
              trigger->As<catalog::TriggerDefinition>().events) {
-          rows.push_back(
-            {{.schema = table.schema, .object = trigger}, table.object.get(),
-             event});
+          rows.push_back({{.schema = table.schema, .object = trigger.get()},
+                          table.object,
+                          event});
         }
       });
   }

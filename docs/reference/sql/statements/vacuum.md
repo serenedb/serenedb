@@ -38,7 +38,9 @@ Targeting a specific table, optionally with a column list, is also accepted and 
 
 <SqlLogicTest id="reference/sql/statements/vacuum/example_005" />
 
-`VACUUM` and `ANALYZE` of a table need the `MAINTAIN` privilege on it or ownership of it. For a table the role may not maintain, they emit the warning `permission denied to vacuum "<table>", skipping it` (or `analyze`) and change nothing.
+`VACUUM` and `ANALYZE` of a table need the `MAINTAIN` privilege on it or ownership of it. For a table the role may not maintain, they emit the warning `permission denied to vacuum "<table>", skipping it` (or `analyze`) and change nothing. For a view or an index the warning is `skipping "<name>" --- cannot vacuum non-tables or special system tables`.
+
+`VACUUM`, with or without the options below, cannot run inside a transaction block. `ANALYZE` can.
 
 ## Table and Index Maintenance
 

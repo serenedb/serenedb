@@ -14,10 +14,7 @@ check_peg_parser
 clickhouse_execute
 clickhouse_query
 clickhouse_scan
-create_external_resource
 dbgen
-deregister_external_resource
-destroy_external_resource
 disable_logging
 disable_profiling
 docs
@@ -134,8 +131,6 @@ read_single_markdown_sections_file
 read_single_parquet_file
 read_single_text_file
 read_text
-register_external_resource
-register_external_resource_type
 remove_iceberg_schema_properties
 remove_iceberg_table_properties
 repeat
@@ -151,8 +146,6 @@ sdb_databases
 sdb_dependencies
 sdb_eviction_queues
 sdb_external_file_cache
-sdb_external_resource_types
-sdb_external_resources
 sdb_functions
 sdb_indexes
 sdb_job_runs

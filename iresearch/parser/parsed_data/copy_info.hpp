@@ -38,6 +38,7 @@ struct CopyInfo {
   std::string ToString() const;
   std::string OptionsToString() const;
   std::string TableToString() const;
+  std::unique_ptr<QueryNode> TakeSource();
 
   QualifiedName table;
   std::vector<Identifier> select_list;

@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/definition_io.h"
-
 #include <absl/algorithm/container.h>
 #include <gtest/gtest.h>
 
@@ -29,6 +27,7 @@
 #include <set>
 #include <string>
 
+#include "catalog/definition_io.h"
 #include "catalog/references.h"
 #include "every_kind.h"
 #include "objects.h"
@@ -45,8 +44,8 @@ std::string BytesOf(const Object& object) {
 }
 
 std::shared_ptr<Object> ObjectOf(std::string bytes) {
-  duckdb::MemoryStream stream{reinterpret_cast<duckdb::data_ptr_t>(bytes.data()),
-                              bytes.size()};
+  duckdb::MemoryStream stream{
+    reinterpret_cast<duckdb::data_ptr_t>(bytes.data()), bytes.size()};
   duckdb::BinaryDeserializer source{stream};
   return ReadObject(source);
 }

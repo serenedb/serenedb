@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
@@ -30,8 +31,11 @@
 #include "catalog/builtin.h"
 #include "catalog/names.h"
 #include "catalog/plan_uses.h"
+#include "catalog/secret.h"
+#include "connector/relation_plan.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/list.hpp"
@@ -43,6 +47,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
 #include "iresearch/planner/table_binding.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -109,11 +114,11 @@ Binder::Binder(ClientContext& context, std::shared_ptr<Binder> parent_binder,
     return;
   }
   scope = parent->scope;
-  macro_binding = parent->macro_binding;
   at_clause = parent->at_clause;
   inside_subquery = parent->inside_subquery;
   cte_barrier = parent->binds_function_body;
   if (binder_type != BinderType::VIEW_BINDER) {
+    macro_binding = parent->macro_binding;
     active_binders = parent->active_binders;
     from_level = parent->from_level;
   }
@@ -367,21 +372,38 @@ optional_ptr<Binding> Binder::GetMatchingBinding(const QualifiedName& alias,
   return bind_context.GetBinding(alias, column_name, error);
 }
 
-sdb::catalog::Relation Binder::GetRelation(const QualifiedName& name,
-                                           const Reference& reference,
-                                           const SeenRelation& seen,
-                                           QueryLocation location,
-                                           const BoundAtClause* at) {
-  auto relation =
-    reference ? scope->lookup.GetRelation(reference, seen, location, at)
-              : scope->lookup.GetRelation(
-                  {.name = name, .location = location, .at = at});
+sdb::catalog::Relation Binder::InScope(sdb::catalog::Relation relation) const {
   if (scope->directory) {
     if (auto* local = std::get_if<sdb::catalog::LocalRelation>(&relation)) {
       local->directory = scope->directory;
     }
   }
+  if (scope->server) {
+    const auto* remote = std::get_if<sdb::catalog::RemoteRelation>(&relation);
+    if (!remote || remote->server->header.oid != scope->server->header.oid) {
+      RefuseInRemoteView(absl::StrCat(
+        "read relation \"", sdb::connector::NameOf(relation), "\""));
+    }
+  }
   return relation;
+}
+
+std::optional<sdb::catalog::Relation> Binder::FindRelation(
+  const sdb::catalog::Asked& asked) const {
+  auto relation = scope->lookup.FindRelation(asked);
+  return relation ? std::optional{InScope(std::move(*relation))}
+                  : std::nullopt;
+}
+
+sdb::catalog::Relation Binder::GetRelation(const QualifiedName& name,
+                                           const Reference& reference,
+                                           const SeenRelation& seen,
+                                           QueryLocation location,
+                                           const BoundAtClause* at) const {
+  return InScope(
+    reference ? scope->lookup.GetRelation(reference, seen, location, at)
+              : scope->lookup.GetRelation(
+                  {.name = name, .location = location, .at = at}));
 }
 
 FoundFunctions Binder::FindFunctions(
@@ -519,8 +541,11 @@ const Object* Binder::FindNamed(NameSet set, std::string_view text,
     }
     return &object;
   }
-  const auto* object = scope->lookup.Find(
-    set, {.name = QualifiedName::Parse(text), .use = use});
+  const auto* object =
+    set == NameSet::Secrets
+      ? sdb::catalog::FindSecretByName(context, scope->secrets, text).get()
+      : scope->lookup.Find(set,
+                           {.name = QualifiedName::Parse(text), .use = use});
   if (auto recorder = GetRecorder(); object && recorder && constant) {
     recorder->Mark(constant->node, *object, object->header.oid);
   }
@@ -532,12 +557,14 @@ const Object& Binder::GetNamed(NameSet set, std::string_view text,
   if (const auto* object = FindNamed(set, text, use)) {
     return *object;
   }
-  return scope->lookup.Get(set,
-                           {.name = QualifiedName::Parse(text), .use = use});
+  return set == NameSet::Secrets
+           ? *sdb::catalog::GetSecretByName(context, scope->secrets, text)
+           : scope->lookup.Get(
+               set, {.name = QualifiedName::Parse(text), .use = use});
 }
 
-sdb::catalog::Relation Binder::GetNamedRelation(std::string_view text,
-                                                sdb::catalog::AclMode use) {
+std::optional<sdb::catalog::Relation> Binder::FindNamedRelation(
+  std::string_view text, sdb::catalog::AclMode use) {
   const auto* constant = KnownText(text);
   if (constant && constant->reference) {
     const auto& [oid, builtin] = constant->reference;
@@ -557,21 +584,41 @@ sdb::catalog::Relation Binder::GetNamedRelation(std::string_view text,
     }
     return relation;
   }
-  auto relation = scope->lookup.GetRelation(
-    {.name = QualifiedName::Parse(text), .use = use});
-  if (auto recorder = GetRecorder(); recorder && constant) {
+  auto relation =
+    FindRelation({.name = QualifiedName::Parse(text), .use = use});
+  if (auto recorder = GetRecorder(); relation && recorder && constant) {
     const auto mark = [&](const Object& object) {
       recorder->Mark(constant->node, object, object.header.oid);
     };
     if (const auto* local =
-          std::get_if<sdb::catalog::LocalRelation>(&relation)) {
+          std::get_if<sdb::catalog::LocalRelation>(&*relation)) {
       mark(*local->object);
     } else if (const auto* system =
-                 std::get_if<sdb::catalog::SystemRelation>(&relation)) {
+                 std::get_if<sdb::catalog::SystemRelation>(&*relation)) {
       mark(*system->object);
     }
   }
   return relation;
+}
+
+sdb::catalog::Relation Binder::GetNamedRelation(std::string_view text,
+                                                sdb::catalog::AclMode use) {
+  auto relation = FindNamedRelation(text, use);
+  return relation ? std::move(*relation)
+                  : scope->lookup.GetRelation(
+                      {.name = QualifiedName::Parse(text), .use = use});
+}
+
+void Binder::AllowLocation(std::string_view location) {
+  auto allowed =
+    irs::Runtime::Get().Config().SanitizeAllowedPath(std::string{location});
+  if (context.access_scope) {
+    context.access_scope->storage_locations.push_back(allowed);
+  }
+  auto& locations = GetStatementProperties().storage_locations;
+  if (!absl::c_linear_search(locations, allowed)) {
+    locations.push_back(std::move(allowed));
+  }
 }
 
 std::unique_ptr<Expression> Binder::BindName(std::string_view text,
@@ -592,10 +639,11 @@ std::unique_ptr<Expression> Binder::BindName(std::string_view text,
       Value::BIGINT(oid).WithType(cast->GetReturnType()));
   }
   if (constant->reference.builtin != Kind::None) {
+    auto run = scope->run ? *scope->run : sdb::catalog::RunScope{};
+    run.names = {.path = std::make_shared<const sdb::catalog::SearchPath>(),
+                 .session_objects = false};
     cast->Cast<BoundFunctionExpression>().SetScope(
-      std::make_shared<const sdb::catalog::RunScope>(
-        sdb::catalog::RunScope{.names = {.session_objects = false},
-                               .role = BoundRole()}));
+      std::make_shared<const sdb::catalog::RunScope>(std::move(run)));
     return cast;
   }
   if (auto recorder = GetRecorder()) {

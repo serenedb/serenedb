@@ -393,4 +393,28 @@ void ThrowUnknownParameter(const Identifier& name,
     CURSOR_POS(location.CursorPosition()));
 }
 
+NamedPlaces::NamedPlaces(const FunctionSignature& signature, idx_t positional,
+                         idx_t named)
+  : _signature{signature},
+    _positional{
+      std::min(positional, signature.GetPositionalParameterCount())} {
+  _names.reserve(named);
+}
+
+NamedPlace NamedPlaces::Take(std::string_view name) {
+  NamedPlace place{.parameter = _signature.GetParameterIndexByName(name)};
+  if (const auto* options = _signature.GetTypedKwargs();
+      options && !place.parameter.IsValid()) {
+    place.option = options->Find(name);
+  }
+  if (!_names.insert(place.option ? std::string_view{place.option->name} : name)
+         .second) {
+    place.conflict = NameConflict::GivenTwice;
+  } else if (place.parameter.IsValid() &&
+             place.parameter.GetIndex() < _positional) {
+    place.conflict = NameConflict::GivenByPosition;
+  }
+  return place;
+}
+
 }  // namespace duckdb

@@ -33,7 +33,6 @@
 #include <utility>
 
 #include "catalog/references.h"
-#include "connector/table_columns.h"
 
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
@@ -200,7 +199,7 @@ std::vector<std::string> KeyAttributeNames(const Object& table,
   std::vector<std::string> names;
   names.reserve(key.columns.size());
   for (const auto column : key.columns) {
-    names.push_back(connector::ColumnOf(definition, column)->name);
+    names.push_back(catalog::ColumnOf(definition, column)->name);
   }
   return names;
 }

@@ -107,15 +107,14 @@ std::unique_ptr<TableRef> ReplaceLogs(ClientContext&,
   if (auto all = logs.ReadFile(LogTable::All)) {
     return all;
   }
-  static constexpr std::string_view kJoined =
+  static const auto kJoined = Parser::GetBuiltinParser().ParseSelectNode(
     "SELECT l.context_id, scope, connection_id, transaction_id, query_id, "
     "thread_id, timestamp, type, log_level, message "
     "FROM (SELECT row_number() OVER () AS rowid, * FROM pg_catalog.sdb_logs()) "
     "AS l JOIN pg_catalog.sdb_log_contexts() AS c "
-    "ON l.context_id = c.context_id ORDER BY timestamp, l.rowid";
-  auto select = std::make_unique<SelectStatement>();
-  select->node = Parser::GetBuiltinParser().ParseSelectNode(kJoined);
-  return std::make_unique<SubqueryRef>(std::move(select));
+    "ON l.context_id = c.context_id ORDER BY timestamp, l.rowid");
+  return std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(kJoined->Copy()));
 }
 
 std::unique_ptr<TableRef> ReplaceLogContexts(ClientContext&,
@@ -206,7 +205,7 @@ std::unique_ptr<FunctionData> BindEnableLogging(
     }
   }
   if (!has_storage && absl::c_any_of(options, [](const Option& option) {
-        return absl::EqualsIgnoreCase(option.name, "path");
+        return option.name == "path";
       })) {
     config.storage = LogConfig::FILE_STORAGE_NAME;
   }

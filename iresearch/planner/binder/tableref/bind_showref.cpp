@@ -31,6 +31,7 @@
 #include "catalog/lookup.h"
 #include "catalog/print.h"
 #include "catalog/relation.h"
+#include "catalog/search_path.h"
 #include "connector/relation_plan.hpp"
 #include "iresearch/function/pragma/show_queries.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -258,6 +259,15 @@ BoundStatement Binder::Bind(ShowRef& ref) {
         ? ShowTablesFrom(scope->lookup, ref)
         : ShowSpecial(ref.name.name.GetIdentifierName()));
   }();
+  auto names = scope->lookup.Scope();
+  names.path = std::make_shared<const sdb::catalog::SearchPath>();
+  names.session_objects = false;
+  auto& own = NewScope(
+    {context, View(), std::move(names), scope->lookup.ActsAs()});
+  own.run = scope->run;
+  own.unchecked = true;
+  own.trusted = true;
+  const auto inside = Inside(own);
   SubqueryRef subquery{std::move(statement)};
   return Bind(subquery);
 }

@@ -123,7 +123,7 @@ SELECT schema_name, function_name, function_type, description, return_type, para
  ( function_name = 'sgreek' or  function_name = 'xt') order by function_name;
 ----
 public	sgreek	table_macro	NULL	NULL	{a,b,c}	{NULL,NULL,NULL}	NULL	SELECT a, b FROM greek_tbl WHERE (id >= c)
-public	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id, "name" FROM test_tbl WHERE (id <= imax)
+public	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id, name FROM test_tbl WHERE (id <= imax)
 
 statement ok
 CREATE DATABASE table_macro2;
@@ -140,6 +140,6 @@ SELECT database_name, schema_name, function_name, function_type, description, re
  ( function_name = 'sgreek' or  function_name = 'xt') order by database_name, function_name;
 ----
 table_macro2	public	sgreek	table_macro	NULL	NULL	{a,b,c}	{NULL,NULL,NULL}	NULL	SELECT a, b FROM greek_tbl WHERE (id >= c)
-table_macro2	public	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id, "name" FROM test_tbl WHERE (id <= imax)
+table_macro2	public	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id, name FROM test_tbl WHERE (id <= imax)
 <slt:ignore>	public	sgreek	table_macro	NULL	NULL	{a,b,c}	{NULL,NULL,NULL}	NULL	SELECT a, b FROM greek_tbl WHERE (id >= c)
-<slt:ignore>	public	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id, "name" FROM test_tbl WHERE (id <= imax)
+<slt:ignore>	public	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id, name FROM test_tbl WHERE (id <= imax)

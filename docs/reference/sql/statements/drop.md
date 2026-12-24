@@ -79,7 +79,8 @@ The following dependencies are tracked and thus will raise an error if the user 
 
 | Dropped object | What depends on it | What `CASCADE` drops with it |
 | --- | --- | --- |
-| `SCHEMA` | Every object in the schema, nested schemas included | The objects |
+| `SCHEMA` | Every object in the schema | The objects |
+| `SERVER` | A view, macro or trigger that reads through it | The view, macro or trigger |
 | Any other object | A view, function or macro that uses it | The view, function or macro |
 | `TABLE` | A foreign key that references it | The foreign key |
 | `TABLE` | A trigger on another table that uses it | The trigger |
@@ -90,11 +91,15 @@ The following dependencies are tracked and thus will raise an error if the user 
 | `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | A generated column that uses it | The column |
 | `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | An index that uses it | The index |
 
+Temporary objects of the session count too: a table can't be dropped while a temporary view reads it. Those of other sessions don't, they fail once the object is gone.
+
 These uses are not tracked. The object is dropped, and what uses it fails afterwards:
 
-- A view or function that reads through a [foreign server](./create-server.md).
+- A function or procedure whose body is a string that names the object.
 - A [job](./create-job.md) that names the object in its body.
-- An index on a [temporary table](./create-table.md#temporary-tables) that uses the text search dictionary.
+- A view, macro or trigger that reads a table of a [foreign server](./create-server.md), when the table goes on that server.
+
+A [secret](./create-secret.md) that a server uses can't be dropped, with `CASCADE` neither: give the server another one with `ALTER SERVER`, or replace the secret.
 
 ### Dependencies on Views
 

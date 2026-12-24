@@ -41,6 +41,8 @@ namespace {
 
 namespace catalog = sdb::catalog;
 
+using catalog::AclMode;
+
 struct SequenceBindData final : FunctionData {
   explicit SequenceBindData(catalog::ObjectPtr sequence)
     : sequence{std::move(sequence)} {}
@@ -87,6 +89,7 @@ struct Set {
   static constexpr bool kWrites = true;
 };
 
+template<typename Op>
 catalog::ObjectPtr FindSequence(BindScalarFunctionInput& input,
                                 const Value& name) {
   auto& binder = input.GetBinder();
@@ -102,15 +105,25 @@ catalog::ObjectPtr FindSequence(BindScalarFunctionInput& input,
   const auto relation =
     binder.GetNamedRelation(StringValue::Get(name), AclMode::NoRights);
   const auto* local = std::get_if<catalog::LocalRelation>(&relation);
-  return local ? local->object : nullptr;
+  if (!local) {
+    return nullptr;
+  }
+  const auto& header = local->object->header;
+  if (Op::kWrites && local->directory) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+                    ERR_MSG("cannot execute ", Op::kName, "() on \"",
+                            header.name, "\" of another instance"));
+  }
+  return local->version->Find(header.oid);
 }
 
+template<typename Op>
 std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input) {
   const auto name = input.GetConstant(0);
   if (name.IsNull()) {
     return nullptr;
   }
-  auto sequence = FindSequence(input, name);
+  auto sequence = FindSequence<Op>(input, name);
   if (!sequence || sequence->header.kind != catalog::Kind::Sequence) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
@@ -129,8 +142,7 @@ std::unique_ptr<FunctionLocalState> Init(ExpressionState& state,
   }
   auto& context = state.GetContext();
   const auto& sequence = *bind_data->Cast<SequenceBindData>().sequence;
-  const auto& scope = call.Scope();
-  catalog::Check(context.View(), context.Role(scope ? scope->role : 0),
+  catalog::Check(context.View(), catalog::RunRole(context, call.Scope().get()),
                  sequence, Op::kRights)
     .Require();
   if (Op::kWrites && context.Transaction().ReadOnly() &&
@@ -171,10 +183,10 @@ void ExecuteNext(DataChunk& args, ExpressionState& state, Vector& result) {
   catalog::SequenceRuns runs;
   sequence->cache.Next(sequence->context, sequence->sequence, count, runs);
   for (uint32_t run = 0; run < runs.size; ++run) {
-    auto value = runs.runs[run].first;
+    auto value = static_cast<uint64_t>(runs.runs[run].first);
     for (uint64_t i = 0; i < runs.runs[run].count; ++i) {
-      writer.WriteValue(value);
-      value += definition.increment;
+      writer.WriteValue(static_cast<int64_t>(value));
+      value += static_cast<uint64_t>(definition.increment);
     }
   }
 }
@@ -237,7 +249,8 @@ ScalarFunctionSet MakeFunctions(scalar_function_t execute) {
   ScalarFunctionSet functions{Op::kName};
   const LogicalType names[] = {LogicalType::VARCHAR, irs::pg::REGCLASS()};
   for (const auto& name : names) {
-    ScalarFunction function{Op::kName, {}, LogicalType::BIGINT, execute, Bind};
+    ScalarFunction function{
+      Op::kName, {}, LogicalType::BIGINT, execute, Bind<Op>};
     function.GetSignature().AddParameter("sequence_name", name);
     function.SetSerializeCallback(Serialize);
     function.SetDeserializeCallback(Deserialize);

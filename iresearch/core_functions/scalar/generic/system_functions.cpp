@@ -21,13 +21,12 @@
 #include <absl/algorithm/container.h>
 
 #include <memory>
-#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "catalog/lookup.h"
 #include "catalog/search_path.h"
-#include "catalog/session.h"
 #include "catalog/transaction.h"
 #include "catalog/view.h"
 #include "iresearch/common/vector/constant_vector.hpp"
@@ -37,7 +36,7 @@
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/pg/catalog/oids.hpp"
+#include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
 namespace duckdb {
@@ -50,9 +49,8 @@ catalog::Lookup LookupOf(ClientContext& context, const Expression& call) {
     context, call.Cast<BoundFunctionExpression>().Scope().get());
 }
 
-const std::string* CurrentPlaceName(ClientContext& context) {
-  const auto oid = context.Session().Place();
-  return oid ? &context.View().Get(oid).header.name : nullptr;
+Value NameValue(std::string_view name) {
+  return Value{name}.WithType(irs::pg::NAME());
 }
 
 void CurrentQuery(DataChunk& input, ExpressionState& state, Vector& result) {
@@ -61,16 +59,18 @@ void CurrentQuery(DataChunk& input, ExpressionState& state, Vector& result) {
 }
 
 void CurrentDatabase(DataChunk& input, ExpressionState& state, Vector& result) {
-  const auto* name = CurrentPlaceName(state.GetContext());
-  result.Reference(name ? Value{*name} : Value{LogicalType::VARCHAR},
+  const auto lookup = LookupOf(state.GetContext(), state.expr);
+  const auto place = lookup.Scope().place;
+  result.Reference(place ? NameValue(lookup.View().Get(place).header.name)
+                         : Value{irs::pg::NAME()},
                    count_t(input.size()));
 }
 
 void CurrentSchema(DataChunk& input, ExpressionState& state, Vector& result) {
-  auto schemas =
+  const auto schemas =
     LookupOf(state.GetContext(), state.expr).SchemasOnPath(false);
-  result.Reference(schemas.empty() ? Value{LogicalType::VARCHAR}
-                                   : Value{std::move(schemas.front())},
+  result.Reference(schemas.empty() ? Value{irs::pg::NAME()}
+                                   : NameValue(schemas.front().name),
                    count_t(input.size()));
 }
 
@@ -79,14 +79,13 @@ struct SchemaLists final : FunctionLocalState {
   static constexpr idx_t kCount = 3;
 
   explicit SchemaLists(const catalog::Lookup& lookup)
-    : lists{LogicalType::LIST(LogicalType::VARCHAR), kCount} {
+    : lists{LogicalType::LIST(irs::pg::NAME()), kCount} {
     for (const bool implicit : {false, true}) {
       std::vector<Value> names;
-      for (auto& name : lookup.SchemasOnPath(implicit)) {
-        names.emplace_back(std::move(name));
+      for (const auto& schema : lookup.SchemasOnPath(implicit)) {
+        names.push_back(NameValue(schema.name));
       }
-      lists.SetValue(implicit,
-                     Value::LIST(LogicalType::VARCHAR, std::move(names)));
+      lists.SetValue(implicit, Value::LIST(irs::pg::NAME(), std::move(names)));
     }
     lists.SetValue(kNull, Value{lists.GetType()});
     FlatVector::SetSize(lists, count_t(kCount));
@@ -123,45 +122,26 @@ void CurrentSchemas(DataChunk& input, ExpressionState& state, Vector& result) {
 }
 
 struct SchemasOnPath final : FunctionLocalState {
-  struct Schema {
-    std::string place;
-    std::string name;
-  };
+  explicit SchemasOnPath(const catalog::Lookup& lookup)
+    : view{lookup.View()}, schemas{lookup.SchemasOnPath(true)} {}
 
-  SchemasOnPath(ClientContext& context, const catalog::Lookup& lookup) {
-    const auto* current = CurrentPlaceName(context);
-    const auto place = current ? *current : std::string{};
-    schemas.push_back({std::string{catalog::kTemporarySchema},
-                       std::string{catalog::kTemporarySchema}});
-    schemas.push_back(
-      {place, std::string{irs::StaticStrings::kPgCatalogSchema}});
-    const auto& scope = lookup.Scope();
-    if (!scope.path) {
-      return;
-    }
-    for (const auto& entry : scope.path->entries) {
-      auto& schema = schemas.emplace_back(
-        entry.place.empty() ? place : entry.place, entry.schema);
-      if (entry.type == catalog::PathEntry::Type::User) {
-        const auto& role = lookup.View().Find(scope.user_schema_role);
-        schema.name = role ? role->header.name : std::string{};
-      }
-    }
+  std::string_view PlaceOf(const catalog::SchemaOnPath& schema) const {
+    return schema.place ? view.Get(schema.place).header.name
+                        : catalog::kTemporarySchema;
   }
-
   bool Contains(std::string_view place, std::string_view name) const {
-    return absl::c_any_of(schemas, [&](const Schema& schema) {
-      return schema.name == name && schema.place == place;
+    return absl::c_any_of(schemas, [&](const catalog::SchemaOnPath& schema) {
+      return schema.name == name && PlaceOf(schema) == place;
     });
   }
 
-  std::vector<Schema> schemas;
+  const catalog::CatalogView& view;
+  const std::vector<catalog::SchemaOnPath> schemas;
 };
 
 std::unique_ptr<FunctionLocalState> InitSchemasOnPath(
   ExpressionState& state, const BoundFunctionExpression& call, FunctionData*) {
-  auto& context = state.GetContext();
-  return std::make_unique<SchemasOnPath>(context, LookupOf(context, call));
+  return std::make_unique<SchemasOnPath>(LookupOf(state.GetContext(), call));
 }
 
 void InSearchPath(DataChunk& input, ExpressionState& state, Vector& result) {
@@ -193,16 +173,16 @@ ScalarFunction CurrentQueryFun::GetFunction() {
 }
 
 ScalarFunction CurrentSchemaFun::GetFunction() {
-  return WithinQuery({{}, LogicalType::VARCHAR, CurrentSchema});
+  return WithinQuery({{}, irs::pg::NAME(), CurrentSchema});
 }
 
 ScalarFunction CurrentDatabaseFun::GetFunction() {
-  return WithinQuery({{}, LogicalType::VARCHAR, CurrentDatabase});
+  return WithinQuery({{}, irs::pg::NAME(), CurrentDatabase});
 }
 
 ScalarFunction CurrentSchemasFun::GetFunction() {
   auto function = WithinQuery({{},
-                               LogicalType::LIST(LogicalType::VARCHAR),
+                               LogicalType::LIST(irs::pg::NAME()),
                                CurrentSchemas,
                                nullptr,
                                nullptr,
@@ -225,7 +205,7 @@ ScalarFunction InSearchPathFun::GetFunction() {
   return function;
 }
 
-ScalarFunction CurrentTransactionIdFun::GetFunction() {
+ScalarFunction TxidCurrentFun::GetFunction() {
   return WithinQuery({{}, LogicalType::UBIGINT, CurrentTransactionId});
 }
 

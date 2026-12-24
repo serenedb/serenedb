@@ -2,12 +2,13 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/core_functions/scalar/struct_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -34,32 +35,33 @@ static std::unique_ptr<FunctionData> StructInsertBind(BindScalarFunctionInput &i
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (LogicalTypeId::STRUCT != arguments[0]->GetReturnType().id()) {
-		throw InvalidInputException("The first argument to struct_insert must be a STRUCT");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("The first argument to struct_insert must be a STRUCT"));
 	}
 	if (arguments.size() < 2) {
-		throw InvalidInputException("Can't insert nothing into a STRUCT");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Can't insert nothing into a STRUCT"));
 	}
 
-	identifier_set_t name_collision_set;
+	const auto &existing_children = StructType::GetChildTypes(arguments[0]->GetReturnType());
+	irs::containers::FlatHashSet<std::string_view> name_collision_set;
 	child_list_t<LogicalType> new_children;
-	auto &existing_children = StructType::GetChildTypes(arguments[0]->GetReturnType());
-
-	for (idx_t i = 0; i < existing_children.size(); i++) {
-		auto &child = existing_children[i];
+	new_children.reserve(existing_children.size() + arguments.size() - 1);
+	for (const auto &child : existing_children) {
 		name_collision_set.insert(child.first);
-		new_children.push_back(std::make_pair(child.first, child.second));
+		new_children.push_back(child);
 	}
 
 	// Loop through the fields that are inserted
 	for (idx_t i = 1; i < arguments.size(); i++) {
-		Identifier name(input.GetArgumentName(i));
+		const auto name = input.GetArgumentName(i);
 		if (!name_collision_set.insert(name).second) {
-			throw BinderException("Duplicate struct entry name \"%s\"", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG("Duplicate struct entry name \"", name, "\""));
 		}
-		new_children.emplace_back(std::move(name), arguments[i]->GetReturnType());
+		new_children.emplace_back(name, arguments[i]->GetReturnType());
 	}
 
-	bound_function.SetReturnType(LogicalType::STRUCT(new_children));
+	bound_function.SetReturnType(LogicalType::STRUCT(std::move(new_children)));
 	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 

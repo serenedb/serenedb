@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
-
 #include <magic_enum/magic_enum.hpp>
 #include <span>
 
@@ -41,17 +39,16 @@ using catalog::RemoteKind;
 
 struct ListedColumn {
   const ListedSchema* schema = nullptr;
-  const catalog::ObjectPtr& object;
-  const std::shared_ptr<const catalog::RemoteObject>& remote;
+  const catalog::Object* object = nullptr;
+  const catalog::RemoteObject* remote = nullptr;
   const catalog::Column* definition = nullptr;
-  const sdb::connector::RelationColumn& column;
+  const sdb::connector::RelationColumn* column = nullptr;
   uint32_t index = 0;
 };
 
 class ListedColumns {
  public:
-  ListedColumns(std::shared_ptr<const ListedCatalog> catalog,
-                std::vector<ListedObject> relations)
+  ListedColumns(ListedCatalog catalog, std::vector<ListedObject> relations)
     : _catalog{std::move(catalog)}, _relations{std::move(relations)} {}
 
   const ListedColumn* Next(ClientContext& context) {
@@ -62,10 +59,15 @@ class ListedColumns {
       }
       if (_column < _columns.size()) {
         const auto index = _column++;
-        return &_row.emplace(relation.schema, relation.object, relation.remote,
-                             _definitions.empty() ? nullptr
-                                                  : &_definitions[index],
-                             _columns[index], index);
+        _row = {
+          .schema = relation.schema,
+          .object = relation.object,
+          .remote = relation.remote.get(),
+          .definition = _definitions.empty() ? nullptr : &_definitions[index],
+          .column = &_columns[index],
+          .index = index,
+        };
+        return &_row;
       }
     }
     return nullptr;
@@ -96,11 +98,11 @@ class ListedColumns {
     }
   }
 
-  std::shared_ptr<const ListedCatalog> _catalog;
+  ListedCatalog _catalog;
   std::vector<ListedObject> _relations;
   std::vector<sdb::connector::RelationColumn> _columns;
   std::span<const catalog::Column> _definitions;
-  std::optional<ListedColumn> _row;
+  ListedColumn _row;
   size_t _relation = 0;
   uint32_t _column = 0;
 };
@@ -146,9 +148,8 @@ std::optional<std::string> TextOfValue(const ListedColumn& row,
       row.definition->IsGenerated() != generated) {
     return std::nullopt;
   }
-  const auto& view = *row.schema->view;
-  return catalog::Printer{view, view.PlaceOf(*row.object)}.Expression(
-    *row.definition->value);
+  return PrinterOf(*row.schema, *row.object)
+    .Expression(*row.definition->value);
 }
 
 constexpr std::tuple kColumnColumns{
@@ -158,35 +159,40 @@ constexpr std::tuple kColumnColumns{
   Col{"schema_oid", listed::kSchemaOid},
   Col{"table_name", listed::kName},
   Col{"table_oid", listed::kOid},
-  Col{"column_name", [](const auto& row) { return row.column.name; }},
+  Col{"column_name", [](const auto& row) { return row.column->name; }},
   Col{"column_index",
       [](const auto& row) { return static_cast<int32_t>(row.index + 1); }},
   Col{"comment",
       [](const auto& row) {
         return row.remote
                  ? NonEmptyText(row.remote->columns[row.index].comment)
-                 : CommentOfPart(*row.object, row.column.oid);
+                 : CommentOfPart(*row.object, row.column->oid);
       }},
   Col{"internal", listed::kInternal},
   Col{"column_default",
       [](const auto& row) { return TextOfValue(row, false); }},
-  Col{"is_nullable", [](const auto& row) { return !row.column.not_null; }},
-  Col{"data_type", [](const auto& row) { return row.column.type->ToString(); }},
+  Col{"is_nullable", [](const auto& row) { return !row.column->not_null; }},
+  Col{"data_type",
+      [](const auto& row) { return row.column->type->ToString(); }},
   Col{"data_type_id",
       [](const auto& row) {
-        return static_cast<int64_t>(row.column.type->id());
+        return static_cast<int64_t>(row.column->type->id());
       }},
   Col{"character_maximum_length",
       [](const auto&) { return std::optional<int32_t>{}; }},
   Col{"numeric_precision",
       [](const auto& row) {
-        return NumericDetailsOf(*row.column.type).precision;
+        return NumericDetailsOf(*row.column->type).precision;
       }},
   Col{"numeric_precision_radix",
-      [](const auto& row) { return NumericDetailsOf(*row.column.type).radix; }},
+      [](const auto& row) {
+        return NumericDetailsOf(*row.column->type).radix;
+      }},
   Col{"numeric_scale",
-      [](const auto& row) { return NumericDetailsOf(*row.column.type).scale; }},
-  Col{"is_generated", [](const auto& row) { return row.column.generated; }},
+      [](const auto& row) {
+        return NumericDetailsOf(*row.column->type).scale;
+      }},
+  Col{"is_generated", [](const auto& row) { return row.column->generated; }},
   Col{"generation_expression",
       [](const auto& row) { return TextOfValue(row, true); }},
 };
@@ -194,7 +200,7 @@ constexpr std::tuple kColumnColumns{
 ListedColumns ListColumns(ClientContext& context,
                           TableFunctionInitInput& input) {
   auto listed = ListCatalog(context, input);
-  auto relations = ListObjects(context, *listed, NameSet::Relations,
+  auto relations = ListObjects(context, listed, NameSet::Relations,
                                {Kind::Table, Kind::View, Kind::SystemTable},
                                {RemoteKind::Table, RemoteKind::View});
   return {std::move(listed), std::move(relations)};
@@ -209,28 +215,22 @@ using ConstraintType = catalog::Constraint::Type;
 
 std::vector<std::string_view> NamesOfColumns(const catalog::Object& table,
                                              std::span<const catalog::Oid> oids) {
-  const auto& columns = table.As<catalog::TableDefinition>().columns;
+  const auto& definition = table.As<catalog::TableDefinition>();
   std::vector<std::string_view> names;
   names.reserve(oids.size());
   for (const auto oid : oids) {
-    names.push_back(
-      absl::c_find_if(columns, [&](const catalog::Column& column) {
-        return column.oid == oid;
-      })->name);
+    names.push_back(catalog::ColumnOf(definition, oid)->name);
   }
   return names;
 }
 
 std::vector<uint64_t> PlacesOfColumns(const ListedConstraint& row) {
-  const auto& columns = row.object->As<catalog::TableDefinition>().columns;
+  const auto& definition = row.object->As<catalog::TableDefinition>();
   std::vector<uint64_t> places;
   places.reserve(row.constraint->columns.size());
   for (const auto oid : row.constraint->columns) {
-    places.push_back(
-      absl::c_find_if(columns, [&](const catalog::Column& column) {
-        return column.oid == oid;
-      }) -
-      columns.begin());
+    places.push_back(catalog::ColumnOf(definition, oid) -
+                     definition.columns.data());
   }
   return places;
 }
@@ -265,16 +265,13 @@ constexpr std::tuple kConstraintColumns{
       }},
   Col{"constraint_text",
       [](const auto& row) {
-        const auto& view = *row.schema->view;
-        return catalog::Printer{view, view.PlaceOf(*row.object)}.ConstraintOf(
-          *row.object, *row.constraint);
+        return PrinterOf(*row.schema, *row.object)
+          .ConstraintOf(*row.object, *row.constraint);
       }},
   Col{"expression",
       [](const auto& row) {
-        const auto& view = *row.schema->view;
         return row.constraint->check
-                 ? std::optional{catalog::Printer{view,
-                                                  view.PlaceOf(*row.object)}
+                 ? std::optional{PrinterOf(*row.schema, *row.object)
                                    .Expression(*row.constraint->check)}
                  : std::nullopt;
       }},
@@ -309,7 +306,7 @@ CatalogRows<ListedConstraint> ListConstraints(ClientContext& context,
   auto listed = ListCatalog(context, input);
   std::vector<ListedConstraint> rows;
   for (const auto& table :
-       ListObjects(context, *listed, NameSet::Relations, {Kind::Table})) {
+       ListObjects(context, listed, NameSet::Relations, {Kind::Table})) {
     for (const auto& constraint :
          table.object->As<catalog::TableDefinition>().constraints) {
       rows.push_back({table, &constraint, rows.size()});

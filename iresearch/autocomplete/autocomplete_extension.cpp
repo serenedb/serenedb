@@ -36,6 +36,7 @@
 
 #include "catalog/builtin.h"
 #include "catalog/definition.h"
+#include "catalog/lookup.h"
 #include "catalog/rights.h"
 #include "catalog/session.h"
 #include "catalog/view.h"
@@ -291,7 +292,6 @@ class SessionCatalogProvider final : public AutoCompleteCatalogProvider {
 struct StatementBindData final : TableFunctionData {
   std::string sql;
   AutoCompleteParameters parameters;
-  catalog::Oid role = 0;
 };
 
 const std::string& SqlArgument(const TableFunctionBindInput& input) {
@@ -309,37 +309,35 @@ std::unique_ptr<StatementBindData> BindStatement(
   ClientContext&, TableFunctionBindInput& input) {
   auto data = std::make_unique<StatementBindData>();
   data->sql = SqlArgument(input);
-  data->role = input.BoundRole();
   return data;
 }
 
 std::unique_ptr<FunctionData> BindCompletion(ClientContext& context,
                                              TableFunctionBindInput& input) {
   auto data = BindStatement(context, input);
-  auto& parameters = data->parameters;
-  const std::pair<std::string_view, idx_t*> limits[] = {
-    {"max_suggestion_count", &parameters.max_suggestion_count},
-    {"max_file_suggestion_count", &parameters.max_file_suggestion_count},
-    {"max_exact_suggestion_count", &parameters.max_exact_suggestion_count},
-  };
-  for (const auto& [name, limit] : limits) {
+  const auto read = [&](std::string_view name, idx_t& limit) {
     const auto it = input.named_parameters.find(name);
     if (it == input.named_parameters.end()) {
-      continue;
+      return;
     }
     if (it->second.IsNull()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("sql_auto_complete ", name, " cannot be NULL"));
     }
-    *limit = UBigIntValue::Get(it->second);
-  }
+    limit = UBigIntValue::Get(it->second);
+  };
+  auto& parameters = data->parameters;
+  read("max_suggestion_count", parameters.max_suggestion_count);
+  read("max_file_suggestion_count", parameters.max_file_suggestion_count);
+  read("max_exact_suggestion_count", parameters.max_exact_suggestion_count);
   return data;
 }
 
 ListedRows<AutoCompleteSuggestion> ListSuggestions(
   ClientContext& context, TableFunctionInitInput& input) {
   const auto& data = input.bind_data->Cast<StatementBindData>();
-  SessionCatalogProvider provider{context, context.Role(data.role)};
+  SessionCatalogProvider provider{context,
+                                  catalog::RunRole(context, input.scope)};
   auto parameters = data.parameters;
   return GenerateAutoCompleteSuggestions(provider, data.sql, parameters);
 }

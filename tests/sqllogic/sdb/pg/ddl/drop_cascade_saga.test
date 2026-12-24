@@ -431,7 +431,8 @@ INSERT INTO vedernikoff_iceberg_audit.runs VALUES (1, 42);
 statement error
 INSERT INTO vedernikoff_iceberg_audit.runs VALUES (2, -5);
 ----
-db error: ERROR: CHECK constraint failed on table "runs" with expression CHECK(vedernikoff_ml_paper.is_positive(score))
+db error: ERROR: new row for relation "runs" violates check constraint "score_must_be_positive"
+DETAIL: Failing row contains (2, -5).
 
 
 # Plain DROP fails: the CHECK constraint depends on the function.
@@ -1139,19 +1140,22 @@ CREATE TABLE vedernikoff_iceberg_t_gamma (
 statement error
 INSERT INTO vedernikoff_iceberg_t_alpha VALUES (500);
 ----
-db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_alpha" with expression CHECK(vedernikoff_iceberg_threshold(v))
+db error: ERROR: new row for relation "vedernikoff_iceberg_t_alpha" violates check constraint "ck_a"
+DETAIL: Failing row contains (500).
 
 
 statement error
 INSERT INTO vedernikoff_iceberg_t_beta VALUES (-1);
 ----
-db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_beta" with expression CHECK(vedernikoff_iceberg_threshold(v))
+db error: ERROR: new row for relation "vedernikoff_iceberg_t_beta" violates check constraint "ck_b"
+DETAIL: Failing row contains (-1).
 
 
 statement error
 INSERT INTO vedernikoff_iceberg_t_gamma VALUES (10000);
 ----
-db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_gamma" with expression CHECK(vedernikoff_iceberg_threshold(v))
+db error: ERROR: new row for relation "vedernikoff_iceberg_t_gamma" violates check constraint "ck_g"
+DETAIL: Failing row contains (10000).
 
 
 # RESTRICT refuses.

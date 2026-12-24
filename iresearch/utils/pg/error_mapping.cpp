@@ -42,7 +42,7 @@ int DuckExceptionToErrcode(duckdb::ExceptionType type) {
     case duckdb::ExceptionType::EXPRESSION:
       return ERRCODE_SYNTAX_ERROR;
     case duckdb::ExceptionType::CATALOG:
-      return ERRCODE_UNDEFINED_TABLE;
+      return ERRCODE_UNDEFINED_OBJECT;
     case duckdb::ExceptionType::BINDER:
       return ERRCODE_UNDEFINED_COLUMN;
     case duckdb::ExceptionType::CONVERSION:
@@ -66,12 +66,8 @@ int DuckExceptionToErrcode(duckdb::ExceptionType type) {
       return ERRCODE_DIVISION_BY_ZERO;
     case duckdb::ExceptionType::CONSTRAINT:
       return ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION;
-    case duckdb::ExceptionType::DEPENDENCY:
-      return ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST;
     case duckdb::ExceptionType::PERMISSION:
       return ERRCODE_INSUFFICIENT_PRIVILEGE;
-    case duckdb::ExceptionType::TRANSACTION:
-      return ERRCODE_T_R_SERIALIZATION_FAILURE;
     case duckdb::ExceptionType::OUT_OF_MEMORY:
       return ERRCODE_OUT_OF_MEMORY;
     case duckdb::ExceptionType::NOT_IMPLEMENTED:
@@ -94,11 +90,6 @@ int DuckExceptionToErrcode(duckdb::ExceptionType type) {
   }
 }
 
-// Refine the SQLSTATE from the structured extra_info DuckDB attaches to
-// catalog/binder and I/O errors: the bare ExceptionType collapses
-// undefined_table / undefined_column / undefined_function / undefined_schema
-// (and the duplicate_* counterparts) into one code each, which PG
-// distinguishes, and every file error into io_error.
 int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   const auto& extra = error.ExtraInfo();
   if (const auto sqlstate = extra.find("sqlstate");
@@ -136,21 +127,6 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   if (subtype == "FEATURE_NOT_SUPPORTED") {
     return ERRCODE_FEATURE_NOT_SUPPORTED;
   }
-  if (subtype == "CANT_CHANGE_RUNTIME_PARAM") {
-    return ERRCODE_CANT_CHANGE_RUNTIME_PARAM;
-  }
-  if (subtype == "RESERVED_NAME") {
-    return ERRCODE_RESERVED_NAME;
-  }
-  if (subtype == "INVALID_NAME") {
-    return ERRCODE_INVALID_NAME;
-  }
-  if (subtype == "INVALID_GRANT_OPERATION") {
-    return ERRCODE_INVALID_GRANT_OPERATION;
-  }
-  if (subtype == "OBJECT_IN_USE") {
-    return ERRCODE_OBJECT_IN_USE;
-  }
   if (subtype == "AMBIGUOUS_FUNCTION") {
     return ERRCODE_AMBIGUOUS_FUNCTION;
   }
@@ -160,55 +136,9 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
   if (subtype == "CARDINALITY_VIOLATION") {
     return ERRCODE_CARDINALITY_VIOLATION;
   }
-  if (error.Type() == duckdb::ExceptionType::CATALOG) {
-    if (subtype == "WRONG_OBJECT_TYPE") {
-      return ERRCODE_WRONG_OBJECT_TYPE;
-    }
-    if (subtype == "UNSUPPORTED") {
-      return ERRCODE_FEATURE_NOT_SUPPORTED;
-    }
-    const auto kind_it = extra.find("type");
-    const std::string_view kind =
-      kind_it != extra.end() ? kind_it->second : std::string_view{};
-    const bool dup = subtype == "ENTRY_ALREADY_EXISTS";
-    if (kind == "Schema") {
-      return dup ? ERRCODE_DUPLICATE_SCHEMA : ERRCODE_UNDEFINED_SCHEMA;
-    }
-    if (kind == "Database") {
-      return dup ? ERRCODE_DUPLICATE_DATABASE : ERRCODE_UNDEFINED_DATABASE;
-    }
-    if (kind == "Column") {
-      return dup ? ERRCODE_DUPLICATE_COLUMN : ERRCODE_UNDEFINED_COLUMN;
-    }
-    // "Scalar Function", "Aggregate Function", "Table Function", ...
-    if (kind.find("Function") != std::string_view::npos) {
-      return dup ? ERRCODE_DUPLICATE_FUNCTION : ERRCODE_UNDEFINED_FUNCTION;
-    }
-    if (kind == "Type" || kind == "Constraint" || kind == "Role" ||
-        kind == "Foreign Data Wrapper" || kind == "Foreign Server" ||
-        kind == "Subscription" || kind == "Tokenizer" || kind == "Tablespace") {
-      return dup ? ERRCODE_DUPLICATE_OBJECT : ERRCODE_UNDEFINED_OBJECT;
-    }
-    if (kind == "prepared statement") {
-      return dup ? ERRCODE_DUPLICATE_PSTATEMENT
-                 : ERRCODE_INVALID_SQL_STATEMENT_NAME;
-    }
-    if (kind == "configuration parameter") {
-      // Unknown GUC -- DuckDB throws CatalogException::MissingEntry(
-      // "configuration parameter", ...) for SET / RESET / current_setting. PG
-      // reports undefined_object (42704), not undefined_table.
-      return ERRCODE_UNDEFINED_OBJECT;
-    }
-    // Table / View / Sequence / Index and the untyped fallback: a relation.
-    return dup ? ERRCODE_DUPLICATE_TABLE : ERRCODE_UNDEFINED_TABLE;
-  }
   if (error.Type() == duckdb::ExceptionType::BINDER) {
     if (subtype == "NO_MATCHING_FUNCTION") {
       return ERRCODE_UNDEFINED_FUNCTION;
-    }
-    if (const auto kind_it = extra.find("type");
-        kind_it != extra.end() && kind_it->second == "prepared statement") {
-      return ERRCODE_INVALID_SQL_STATEMENT_NAME;
     }
     if (subtype == "UNSUPPORTED") {
       return ERRCODE_FEATURE_NOT_SUPPORTED;
@@ -221,80 +151,16 @@ int DuckExceptionToErrcode(const duckdb::ErrorData& error) {
                                     "must appear in the GROUP BY")) {
       return ERRCODE_GROUPING_ERROR;
     }
-    if (absl::StrContainsIgnoreCase(binder_msg,
-                                    "as conflict target are not referenced")) {
-      return ERRCODE_INVALID_COLUMN_REFERENCE;
-    }
     return ERRCODE_UNDEFINED_COLUMN;
   }
-  if (error.Type() == duckdb::ExceptionType::CONSTRAINT) {
-    const std::string_view msg = error.RawMessage();
-    if (absl::StrContainsIgnoreCase(msg, "not null")) {
-      return ERRCODE_NOT_NULL_VIOLATION;
-    }
-    if (absl::StrContainsIgnoreCase(msg, "foreign key")) {
-      return ERRCODE_FOREIGN_KEY_VIOLATION;
-    }
-    if (absl::StrContainsIgnoreCase(msg, "check constraint")) {
-      return ERRCODE_CHECK_VIOLATION;
-    }
-    if (absl::StrContainsIgnoreCase(msg, "unique") ||
-        absl::StrContainsIgnoreCase(msg, "primary key") ||
-        absl::StrContainsIgnoreCase(msg, "duplicate")) {
-      return ERRCODE_UNIQUE_VIOLATION;
-    }
-    return ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION;
-  }
-  if (error.Type() == duckdb::ExceptionType::SEQUENCE) {
-    if (subtype == "NOT_YET_DEFINED") {
-      return ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE;
-    }
-    if (subtype == "LIMIT_REACHED") {
-      return ERRCODE_SEQUENCE_GENERATOR_LIMIT_EXCEEDED;
-    }
-    if (subtype == "OUT_OF_BOUNDS") {
-      return ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE;
-    }
+  if (error.Type() == duckdb::ExceptionType::CONSTRAINT &&
+      error.RawMessage().starts_with("NOT NULL")) {
+    return ERRCODE_NOT_NULL_VIOLATION;
   }
   return DuckExceptionToErrcode(error.Type());
 }
 
 SqlErrorData DuckErrorToSqlData(const duckdb::ErrorData& error) {
-  // DuckDB reports running a statement in an aborted explicit transaction as a
-  // generic TransactionException (40001 by type); postgres flags it 25P02. The
-  // message is the stable ErrorManager::INVALIDATED_TRANSACTION text.
-  if (error.Type() == duckdb::ExceptionType::TRANSACTION &&
-      error.RawMessage().starts_with("current transaction is aborted")) {
-    return SqlErrorData{
-      .errcode = ERRCODE_IN_FAILED_SQL_TRANSACTION,
-      .errmsg = error.RawMessage(),
-    };
-  }
-  if (error.Type() == duckdb::ExceptionType::TRANSACTION) {
-    const auto& extra = error.ExtraInfo();
-    const auto subtype_it = extra.find("error_subtype");
-    const std::string_view subtype =
-      subtype_it != extra.end() ? subtype_it->second : std::string_view{};
-    if (subtype == "CROSS_DATABASE_WRITE") {
-      return SqlErrorData{
-        .errcode = ERRCODE_FEATURE_NOT_SUPPORTED,
-        .errmsg = error.RawMessage(),
-      };
-    }
-    if (subtype == "READ_ONLY") {
-      return SqlErrorData{
-        .errcode = ERRCODE_READ_ONLY_SQL_TRANSACTION,
-        .errmsg = error.RawMessage(),
-      };
-    }
-    if (subtype == "TRANSACTION_LOCAL_CHANGES") {
-      return SqlErrorData{
-        .errcode = ERRCODE_ACTIVE_SQL_TRANSACTION,
-        .errmsg = error.RawMessage(),
-      };
-    }
-  }
-  // An interrupted query is DuckDB "Interrupted!"; report postgres's wording.
   const bool interrupted = error.Type() == duckdb::ExceptionType::INTERRUPT;
   SqlErrorData data{
     .errcode = DuckExceptionToErrcode(error),

@@ -28,36 +28,31 @@
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "iresearch/database_connector/query/query_writer.hpp"
-#include "iresearch/database_connector/table_scan/filter_pushdown.hpp"
+#include "iresearch/database_connector/sql_writer.hpp"
+#include "iresearch/postgres/postgres_dialect.hpp"
 
 namespace sdb::connector {
 namespace {
 
-using dbconnector::table_scan::FilterPushdown;
 using enum duckdb::ExpressionType;
 
-FilterPushdown::Config PostgresConfig() {
-  return FilterPushdown::CreateConfig(
-    '"', '\'', dbconnector::query::QuoteEscapeStyle::DOUBLE_QUOTE,
-    dbconnector::query::Dialect::Postgres, "'\\x", "'::BYTEA", "C");
-}
-
-std::string Rendered(std::unique_ptr<duckdb::Expression> expr) {
-  const duckdb::ExpressionFilter filter{std::move(expr)};
-  return FilterPushdown::TransformFilter(PostgresConfig(), "name", filter, 0);
+std::string Rendered(const duckdb::Expression& filter) {
+  std::string sql;
+  EXPECT_TRUE(remote::AppendFilter(remote::kPostgresDialect, sql, R"("name")",
+                                   filter));
+  return sql;
 }
 
 std::string Compared(duckdb::ExpressionType type, duckdb::Value constant) {
   const auto column_type = constant.type();
-  return Rendered(duckdb::BoundComparisonExpression::Create(
+  return Rendered(*duckdb::BoundComparisonExpression::Create(
     type, std::make_unique<duckdb::BoundReferenceExpression>(column_type, 0),
     std::make_unique<duckdb::BoundConstantExpression>(std::move(constant))));
 }
 
 std::string In(std::vector<duckdb::Value> constants) {
   const auto column_type = constants.front().type();
-  return Rendered(duckdb::ExpressionFilter::CreateInExpression(
+  return Rendered(*duckdb::ExpressionFilter::CreateInExpression(
     std::make_unique<duckdb::BoundReferenceExpression>(column_type, 0),
     std::vector<duckdb::Value>{constants.begin(), constants.end()}));
 }

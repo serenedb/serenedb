@@ -52,7 +52,6 @@ BoundStatement Binder::Bind(PrepareStatement& statement) {
   }
 
   auto& properties = GetStatementProperties();
-  properties.requires_valid_transaction = false;
   properties.result_eagerness = ResultEagerness::FORCED;
   properties.bound_all_parameters = true;
   properties.parameter_count = 0;

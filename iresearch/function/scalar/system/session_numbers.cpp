@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/transaction.h"
 #include "iresearch/function/scalar/system_functions.hpp"
 #include "iresearch/main/client_context.hpp"
 
@@ -43,12 +42,6 @@ ScalarFunction MakeSessionNumber() {
 ScalarFunction CurrentConnectionId::GetFunction() {
   return MakeSessionNumber<[](ClientContext& context) {
     return context.GetConnectionId();
-  }>();
-}
-
-ScalarFunction CurrentTransactionId::GetFunction() {
-  return MakeSessionNumber<[](ClientContext& context) {
-    return context.Transaction().Id();
   }>();
 }
 

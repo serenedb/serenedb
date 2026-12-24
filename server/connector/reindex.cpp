@@ -288,9 +288,6 @@ class Refresh final {
       source.bind->Cast<duckdb::MultiFileBindData>().file_list.get();
     source.iceberg_list =
       dynamic_cast<duckdb::IcebergMultiFileList*>(source.list);
-    if (source.iceberg_list) {
-      source.iceberg_list->GetScanPlanner().DisableServerSidePlanning();
-    }
     source.version = SnapshotOf(*source.list);
     return source;
   }
@@ -460,13 +457,13 @@ constexpr std::tuple kReindexRunColumns{
 duckdb::ListedRows<ReindexRun> ListReindexRuns(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   const auto& view = context.View();
-  catalog::Observer observer{view, context.Role(input.bound_role)};
+  const auto& role = catalog::RunRole(context, input.scope);
+  catalog::Observer observer{view, role};
   std::vector<ReindexRun> rows;
   for (auto& run : History().Get(HistorySize())) {
     const auto& index = view.Find(run.index_oid);
     const auto& shown = index ? index : view.Find(run.place_oid);
-    if (shown && observer.Sees(*shown) &&
-        (index || context.Role(input.bound_role).superuser)) {
+    if (shown && observer.Sees(*shown) && (index || role.superuser)) {
       rows.push_back(std::move(run));
     }
   }

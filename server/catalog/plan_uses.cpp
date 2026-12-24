@@ -61,8 +61,8 @@ void Deduplicate(std::vector<T>& values) {
   Deduplicate(values, [](const T& value) -> const T& { return value; });
 }
 
-std::vector<Oid> Functions(const CatalogVersion& version, Oid schema,
-                           std::string_view name) {
+std::vector<Oid> OverloadsOf(const CatalogVersion& version, Oid schema,
+                             std::string_view name) {
   std::vector<Oid> found;
   version.ForEachFunction(schema, name, [&](const ObjectPtr& function) {
     found.push_back(function->header.oid);
@@ -80,10 +80,6 @@ std::vector<Oid> Referring(const CatalogView& view, Oid referenced, Kind kind) {
   view.Stored().ForEachReference(referenced, kind, add);
   view.Session().ForEachReference(referenced, kind, add);
   return found;
-}
-
-search::Store& StoreOf(const CatalogView& view, Oid relation) {
-  return view.Get(relation).RunningAs<search::Store>();
 }
 
 }  // namespace
@@ -128,7 +124,7 @@ void PlanUses::NoteFunctions(const CatalogVersion& version, Oid schema,
                              std::string_view name) {
   if (&version == _stored || &version == _session) {
     _functions.emplace_back(schema, std::string{name},
-                            Functions(version, schema, name));
+                            OverloadsOf(version, schema, name));
   }
 }
 
@@ -141,14 +137,15 @@ void PlanUses::NoteList(const CatalogView& view, Oid referenced, Kind kind) {
 void PlanUses::NoteRight(const RoleAccess& role, const Object& object,
                          AclMode use) {
   if (!role.IsSystem()) {
-    _rights.emplace_back(role.role, object.header.oid, use);
+    _rights.emplace_back(role.role, role.database, object.header.oid, use);
   }
 }
 
 void PlanUses::NoteRight(const RoleAccess& role, const Object& relation,
                          std::span<const Oid> columns, AclMode use) {
   if (!role.IsSystem()) {
-    _rights.emplace_back(role.role, relation.header.oid, use, true,
+    _rights.emplace_back(role.role, role.database, relation.header.oid, use,
+                         true,
                          std::vector<Oid>{columns.begin(), columns.end()});
   }
 }
@@ -166,9 +163,15 @@ void PlanUses::NoteWrittenInPlace(
 
 void PlanUses::NoteData(duckdb::ClientContext& context, const Object& relation,
                         duckdb::TableIndex scan) {
-  _data.emplace_back(relation.header.oid, scan,
-                     context.Transaction().Writes().DataTick(
-                       relation.RunningAs<search::Store>()));
+  const auto& holder = relation.running
+                         ? relation
+                         : context.View().Get(relation.header.parent);
+  auto& used = _data.emplace_back(holder.header.oid, scan);
+  if (const auto* version = context.Transaction().Writes().CommittedVersion(
+        holder.RunningAs<search::Store>())) {
+    used.written = version->written;
+    used.arranged = version->arranged;
+  }
 }
 
 void PlanUses::NoteSetting(uint32_t index) noexcept {
@@ -181,15 +184,6 @@ void PlanUses::NoteSetting(uint32_t index) noexcept {
 
 void PlanUses::NoteSetting(std::string_view name, const duckdb::Value& value) {
   _named_settings.emplace_back(std::string{name}, value);
-}
-
-void PlanUses::DependsOnSegments(duckdb::ClientContext& context) {
-  _depends_on_segments = true;
-  auto& writes = context.Transaction().Writes();
-  for (auto& data : _data) {
-    data.segments =
-      writes.SegmentsTick(StoreOf(context.View(), data.relation));
-  }
 }
 
 void PlanUses::Finish(duckdb::ClientContext& context) {
@@ -252,8 +246,8 @@ bool PlanUses::SameNames(const CatalogView& view) const {
                         }) &&
          absl::c_all_of(_functions,
                         [&](const UsedFunctions& used) {
-                          return Functions(view.VersionOf(used.schema),
-                                           used.schema, used.name) ==
+                          return OverloadsOf(view.VersionOf(used.schema),
+                                             used.schema, used.name) ==
                                  used.found;
                         }) &&
          absl::c_all_of(_lists, [&](const UsedList& used) {
@@ -281,7 +275,7 @@ bool PlanUses::HasRights(const CatalogView& view) const {
     if (!object) {
       return false;
     }
-    const auto* role = view.Role(used.role, view.PlaceOf(*object));
+    const auto* role = view.Role(used.role, used.role_database);
     return role &&
            (used.of_columns ? Check(view, *role, *object, used.columns, used.use)
                             : Check(view, *role, *object, used.use));
@@ -298,17 +292,14 @@ bool PlanUses::SameRemotes(duckdb::ClientContext& context) const {
 bool PlanUses::SameData(duckdb::ClientContext& context) const {
   const auto& view = context.View();
   auto& writes = context.Transaction().Writes();
-  const auto same = [](std::optional<Tick> used, std::optional<Tick> now) {
-    return used && used == now;
+  const auto same = [&](const UsedData& used) {
+    const auto* now = writes.CommittedVersion(
+      view.Get(used.relation).RunningAs<search::Store>());
+    return now && (_points_only || used.written == now->written) &&
+           (!_depends_on_segments || used.arranged == now->arranged);
   };
-  return absl::c_all_of(
-           _data,
-           [&](const UsedData& used) {
-             const auto& store = StoreOf(view, used.relation);
-             return (_points_only || same(used.rows, writes.DataTick(store))) &&
-                    (!_depends_on_segments ||
-                     same(used.segments, writes.SegmentsTick(store)));
-           }) &&
+  return ((_points_only && !_depends_on_segments) ||
+          absl::c_all_of(_data, same)) &&
          absl::c_all_of(_written_in_place, [&](const WrittenInPlace& used) {
            const LocalRelation table{
              .version = &view.VersionOf(used.table),

@@ -9,11 +9,7 @@
 #include "iresearch/parser/token_iterator.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/statement/delete_statement.hpp"
-#include "iresearch/parser/statement/merge_into_statement.hpp"
+#include "iresearch/parser/statement/visit_query.hpp"
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/parser/statement/prepare_statement.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
@@ -24,14 +20,12 @@
 #include "iresearch/parser/parsed_data/create_function_info.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/parser/parsed_data/create_index_info.hpp"
-#include "iresearch/parser/query_node/insert_query_node.hpp"
-#include "iresearch/parser/query_node/delete_query_node.hpp"
-#include "iresearch/parser/query_node/merge_query_node.hpp"
-#include "iresearch/parser/query_node/update_query_node.hpp"
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
 #include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/functional/overload.h>
@@ -321,22 +315,8 @@ static void VerifyStatementDepth(SQLStatement &statement, ExpressionDepthCheck &
 			check.Verify(*tree);
 		}
 	};
+	VisitQuery(statement, verify);
 	switch (statement.type) {
-	case StatementType::SELECT_STATEMENT:
-		verify(statement.Cast<SelectStatement>().node);
-		break;
-	case StatementType::INSERT_STATEMENT:
-		verify(statement.Cast<InsertStatement>().node);
-		break;
-	case StatementType::UPDATE_STATEMENT:
-		verify(statement.Cast<UpdateStatement>().node);
-		break;
-	case StatementType::DELETE_STATEMENT:
-		verify(statement.Cast<DeleteStatement>().node);
-		break;
-	case StatementType::MERGE_INTO_STATEMENT:
-		verify(statement.Cast<MergeIntoStatement>().node);
-		break;
 	case StatementType::EXPLAIN_STATEMENT:
 		VerifyStatementDepth(*statement.Cast<ExplainStatement>().stmt, check);
 		break;
@@ -627,84 +607,67 @@ std::vector<ParserKeyword> Parser::KeywordList() {
 	return keyword_helper.KeywordList();
 }
 
+[[noreturn]] static void ThrowSyntaxError(std::string_view why) {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(why));
+}
+
 std::unique_ptr<QueryNode> Parser::ParseSelectNode(std::string_view query) {
 	Parser parser(options);
 	parser.ParseQuery(query);
 	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
-		throw InternalException("Expected a single select statement");
+		ThrowSyntaxError("Expected a single SELECT statement");
 	}
 	return std::move(parser.statements[0]->Cast<SelectStatement>().node);
 }
 
 std::vector<std::unique_ptr<ParsedExpression>> Parser::ParseExpressionList(std::string_view select_list) {
-	// construct a mock query prefixed with SELECT
-	std::string mock_query = absl::StrCat("SELECT ", select_list);
-	// parse the query
-	Parser parser(options);
-	parser.ParseQuery(mock_query);
-	// check the statements
-	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
-		throw ParserException("Expected a single SELECT statement");
+	const auto query = ParseSelectNode(absl::StrCat("SELECT ", select_list));
+	if (query->type != QueryNodeType::SELECT_NODE) {
+		ThrowSyntaxError("Expected a single SELECT node");
 	}
-	auto &select = parser.statements[0]->Cast<SelectStatement>();
-	if (select.node->type != QueryNodeType::SELECT_NODE) {
-		throw ParserException("Expected a single SELECT node");
+	auto &select = query->Cast<SelectNode>();
+	if (!select.modifiers.empty()) {
+		ThrowSyntaxError("Cannot have any modifiers in the expression list");
 	}
-	auto &select_node = select.node->Cast<SelectNode>();
-	if (!select_node.modifiers.empty()) {
-		throw ParserException("Cannot have any modifiers in the expression list");
+	if (select.where_clause) {
+		ThrowSyntaxError("Cannot have a WHERE clause in the expression list");
 	}
-	if (select_node.where_clause) {
-		throw ParserException("Cannot have a WHERE clause in the expression list");
+	if (!select.groups.group_expressions.empty()) {
+		ThrowSyntaxError("Cannot have a GROUP BY clause in the expression list");
 	}
-	if (!select_node.groups.group_expressions.empty()) {
-		throw ParserException("Cannot have a GROUP BY clause in the expression list");
+	if (select.having) {
+		ThrowSyntaxError("Cannot have a HAVING clause in the expression list");
 	}
-	if (select_node.having) {
-		throw ParserException("Cannot have a HAVING clause in the expression list");
+	if (select.qualify) {
+		ThrowSyntaxError("Cannot have a QUALIFY clause in the expression list");
 	}
-	if (select_node.qualify) {
-		throw ParserException("Cannot have a QUALIFY clause in the expression list");
+	if (select.sample) {
+		ThrowSyntaxError("Cannot have a SAMPLE clause in the expression list");
 	}
-	if (select_node.sample) {
-		throw ParserException("Cannot have a SAMPLE clause in the expression list");
-	}
-	return std::move(select_node.select_list);
+	return std::move(select.select_list);
 }
 
 std::unique_ptr<ParsedExpression> Parser::ParseSingleExpression(std::string_view expression) {
 	auto expressions = ParseExpressionList(expression);
 	if (expressions.size() != 1) {
-		throw InternalException("Expected a single expression");
+		ThrowSyntaxError("Expected a single expression");
 	}
 	return std::move(expressions[0]);
 }
 
 std::vector<OrderByNode> Parser::ParseOrderList(std::string_view select_list) {
-	// construct a mock query
-	std::string mock_query = absl::StrCat("SELECT * FROM tbl ORDER BY ", select_list);
-	// parse the query
-	Parser parser(options);
-	parser.ParseQuery(mock_query);
-	// check the statements
-	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT) {
-		throw ParserException("Expected a single SELECT statement");
+	const auto query = ParseSelectNode(absl::StrCat("SELECT * FROM tbl ORDER BY ", select_list));
+	auto &modifiers = query->modifiers;
+	if (modifiers.size() != 1 || modifiers[0]->type != ResultModifierType::ORDER_MODIFIER) {
+		ThrowSyntaxError("Expected a single ORDER clause");
 	}
-	auto &select = parser.statements[0]->Cast<SelectStatement>();
-	D_ASSERT(select.node->type == QueryNodeType::SELECT_NODE);
-	auto &select_node = select.node->Cast<SelectNode>();
-	if (select_node.modifiers.empty() || select_node.modifiers[0]->type != ResultModifierType::ORDER_MODIFIER ||
-	    select_node.modifiers.size() != 1) {
-		throw ParserException("Expected a single ORDER clause");
-	}
-	auto &order = select_node.modifiers[0]->Cast<OrderModifier>();
-	return std::move(order.orders);
+	return std::move(modifiers[0]->Cast<OrderModifier>().orders);
 }
 
 LogicalType Parser::ParseType(std::string_view type) {
 	const auto expressions = ParseExpressionList(absl::StrCat("CAST(NULL AS ", type, ")"));
 	if (expressions.size() != 1 || expressions[0]->GetExpressionClass() != ExpressionClass::CAST) {
-		throw ParserException("Expected a single type");
+		ThrowSyntaxError("Expected a single type");
 	}
 	return LogicalType::UNBOUND(expressions[0]->Cast<CastExpression>().TargetType().Copy());
 }

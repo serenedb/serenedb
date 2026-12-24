@@ -29,8 +29,6 @@
 namespace duckdb_shell {
 using duckdb::QueryResult;
 using duckdb::StringUtil;
-struct ColumnarResult;
-struct RowResult;
 class ShellRenderer;
 using duckdb::ErrorData;
 using duckdb::KeywordHelper;
@@ -369,7 +367,6 @@ public:
 	void Initialize();
 	void PushOutputMode();
 	void PopOutputMode();
-	void OutputCSV(const char *z, int bSep);
 	std::string EscapeCString(std::string_view z);
 	bool SetOutputMode(const std::string &mode, const char *tbl_name);
 	bool ImportData(const std::vector<std::string> &args);
@@ -392,7 +389,6 @@ public:
 	void SetTextMode();
 	static idx_t StringLength(const char *z);
 	void SetTableName(const char *zName);
-	static void StaticPrint(PrintOutput output, const char *str, idx_t len);
 	void Print(PrintOutput output, const char *str, idx_t len);
 	void Print(PrintOutput output, const char *str);
 	void Print(PrintOutput output, const std::string &str);
@@ -402,7 +398,7 @@ public:
 	bool ColumnTypeIsInteger(const char *type);
 	std::unique_ptr<ShellRenderer> GetRenderer();
 	std::unique_ptr<ShellRenderer> GetRenderer(RenderMode mode);
-	SuccessState ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> statement);
+	SuccessState ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> statement, std::string_view text);
 	std::optional<SuccessState> ForwardInstanceDdl(const duckdb::SQLStatement &statement, std::string_view sql);
 	static bool UseDescribeRenderMode(const duckdb::SQLStatement &stmt, std::string &describe_table_name);
 	//! Route EXPLAIN ANALYZE output through the shell's direct-printing renderer when on an interactive console
@@ -410,8 +406,7 @@ public:
 	void RenderTableMetadata(std::vector<ShellTableInfo> &result);
 
 	void PrintDatabaseError(const std::string &zErr);
-	//! Print an error, either with its location in the query (default) or as JSON (agent mode)
-	void PrintDatabaseError(ErrorData error, const std::string &query = {});
+	void PrintDatabaseError(ErrorData error, std::string_view query = {});
 	int RunInitialCommand(const char *sql, bool bail);
 
 	SuccessState ExecuteSQL(const std::string &zSql);

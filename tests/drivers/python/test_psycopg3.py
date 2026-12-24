@@ -597,6 +597,41 @@ def test_function_overload_error_sqlstates():
         c.close()
 
 
+def test_constraint_errors_name_what_is_violated():
+    """Like PG, an error about a constraint names the schema, the table and the
+    column or constraint in fields of their own, which ORMs read.
+    """
+    parent, child = f"rfq_named_p_{os.getpid()}", f"rfq_named_c_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f'DROP TABLE IF EXISTS "{child}", "{parent}"')
+            cur.execute(f'CREATE TABLE "{parent}" (id INT CONSTRAINT p_key PRIMARY KEY)')
+            cur.execute(
+                f'CREATE TABLE "{child}" (a INT NOT NULL, b INT CONSTRAINT b_check CHECK (b > 0),'
+                f' p INT CONSTRAINT c_fkey REFERENCES "{parent}" (id))')
+            cur.execute(f'INSERT INTO "{parent}" VALUES (1)')
+            cur.execute(f'INSERT INTO "{child}" VALUES (1, 1, 1)')
+            cases = [
+                (f'INSERT INTO "{child}" VALUES (NULL, 1, 1)', "23502", child, "a", None),
+                (f'INSERT INTO "{child}" VALUES (1, 0, 1)', "23514", child, None, "b_check"),
+                (f'INSERT INTO "{child}" VALUES (1, 1, 2)', "23503", child, None, "c_fkey"),
+                (f'DELETE FROM "{parent}"', "23503", child, None, "c_fkey"),
+                (f'INSERT INTO "{parent}" VALUES (1)', "23505", parent, None, "p_key"),
+            ]
+            for sql, code, table, column, constraint in cases:
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(sql)
+                diag = ei.value.diag
+                assert diag.sqlstate == code, f"{sql}: {diag.sqlstate}"
+                assert (diag.schema_name, diag.table_name, diag.column_name,
+                        diag.constraint_name) == ("public", table, column, constraint), sql
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f'DROP TABLE IF EXISTS "{child}", "{parent}"')
+        c.close()
+
+
 @pytest.mark.parametrize("storage", [""])
 def test_commit_time_index_error_keeps_its_sqlstate(storage):
     table = f"rfq_commit_{os.getpid()}"
@@ -624,7 +659,7 @@ def test_job_error_sqlstates():
     try:
         with c.cursor() as cur:
             cases = [
-                (f'EXECUTE JOB "{job}_missing"', "42P01"),
+                (f'EXECUTE JOB "{job}_missing"', "42704"),
                 (f'CREATE JOB "{job}" EVERY 1 HOUR OFFSET 2 HOURS AS SELECT 1', "22023"),
             ]
             for sql, code in cases:

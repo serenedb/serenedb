@@ -58,11 +58,4 @@ BinderException BinderException::Unsupported(ParsedExpression &expr, const std::
 	return BinderException(extra_info, message);
 }
 
-BinderException BinderException::MissingPreparedStatement(const Identifier &name) {
-	auto extra_info = Exception::InitializeExtraInfo("MISSING_ENTRY", QueryLocation());
-	extra_info["name"] = name.GetIdentifierName();
-	extra_info["type"] = "prepared statement";
-	return BinderException(extra_info,
-	                       absl::StrCat("prepared statement \"", name.GetIdentifierName(), "\" does not exist"));
-}
 } // namespace duckdb

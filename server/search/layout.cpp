@@ -67,7 +67,7 @@ std::vector<irs::field_id> PrimaryColumns(
   if (const auto* key = connector::PrimaryKeyOf(table)) {
     columns.reserve(key->columns.size());
     for (const auto column : key->columns) {
-      columns.push_back(connector::ColumnOf(table, column)->storage);
+      columns.push_back(catalog::ColumnOf(table, column)->storage);
     }
   }
   return columns;
@@ -104,8 +104,8 @@ KeySpec ReferenceOf(const catalog::CatalogVersion& version,
   for (const auto referenced : key->columns) {
     const auto at = absl::c_find(constraint.referenced_columns, referenced) -
                     constraint.referenced_columns.begin();
-    const auto& own = *connector::ColumnOf(table, constraint.columns[at]);
-    const auto& type = connector::ColumnOf(parent, referenced)->type;
+    const auto& own = *catalog::ColumnOf(table, constraint.columns[at]);
+    const auto& type = catalog::ColumnOf(parent, referenced)->type;
     AddColumn(spec, own, type);
     same = same && own.type == type &&
            (type.id() != duckdb::LogicalTypeId::VARCHAR ||
@@ -223,7 +223,7 @@ std::vector<irs::SortKey> SortOf(const catalog::TableDefinition& table) {
   for (const auto& key : table.sort) {
     const auto column =
       key.expression->Cast<duckdb::ColumnRefExpression>().column;
-    sort.emplace_back(connector::ColumnOf(table, column)->storage, key.order,
+    sort.emplace_back(catalog::ColumnOf(table, column)->storage, key.order,
                       key.nulls);
   }
   return sort;
@@ -446,7 +446,7 @@ std::vector<KeySpec> KeysOf(const catalog::CatalogVersion& version,
         .constraint = constraint.name,
       });
       for (const auto column : constraint.columns) {
-        const auto& own = *connector::ColumnOf(table, column);
+        const auto& own = *catalog::ColumnOf(table, column);
         AddColumn(spec, own, own.type);
       }
     } else if (constraint.type == catalog::Constraint::Type::Foreign) {

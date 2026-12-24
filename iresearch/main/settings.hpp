@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "catalog/role_graph.h"
+#include "catalog/scope.h"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/enums/arrow_format_version.hpp"
 #include "iresearch/common/enums/cache_validation_mode.hpp"
@@ -79,6 +80,10 @@ struct Settings {
   static const StoredSetting& Find(const ClientContext& context,
                                    uint32_t index);
   static SettingLookupResult Read(const ClientContext& context,
+                                  const ConfigurationOption& option,
+                                  Value& result);
+  static SettingLookupResult Read(const ClientContext& context,
+                                  const sdb::catalog::RunScope* scope,
                                   const ConfigurationOption& option,
                                   Value& result);
   static Value StartValue(const ClientContext& context,

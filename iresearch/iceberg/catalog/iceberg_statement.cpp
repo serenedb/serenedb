@@ -21,14 +21,15 @@
 #include "iresearch/iceberg/catalog/iceberg_statement.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/functional/overload.h>
-#include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
+#include <iresearch/common/enums/role_capability.hpp>
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/database_connector/sql_statement.hpp>
@@ -63,18 +64,9 @@ using duckdb::IcebergTableMetadata;
 using duckdb::IcebergTableSchema;
 using duckdb::LogicalTypeId;
 using Info = duckdb::AlterTableInfo;
-using Properties = duckdb::case_insensitive_map_t<std::string>;
 
 constexpr const char* kFormat = "format-version";
-constexpr const char* kLocation = "location";
-constexpr int32_t kFirstPartitionField = 1000;
-constexpr int32_t kEvolving = 2;
-constexpr int32_t kFullTypes = 3;
-
-struct Options {
-  std::optional<int32_t> format;
-  Properties properties;
-};
+constexpr int32_t kFirstPartitionField = duckdb::kNoPartitionField + 1;
 
 class FieldIds final {
  public:
@@ -89,47 +81,16 @@ class FieldIds final {
   uint64_t _last;
 };
 
-Options OptionsOf(duckdb::ClientContext& context,
-                  const duckdb::ParsedOptions& given) {
-  const auto binder = duckdb::Binder::CreateBinder(context);
-  Options options;
-  for (const auto& [name, value] :
-       duckdb::EvaluateOptions(*binder, given, "WITH")) {
-    if (value.IsNull()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-        ERR_MSG("NULL is not supported as a valid option for '", name, "'"));
-    }
-    if (!absl::EqualsIgnoreCase(name, kFormat)) {
-      options.properties.insert_or_assign(name, value.ToString());
-      continue;
-    }
-    const auto format =
-      value.DefaultTryCastAs(duckdb::LogicalType::INTEGER, nullptr, true);
-    if (!format) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("Can't cast '", kFormat, "' property (",
-                              value.ToString(), ") to INTEGER"));
-    }
-    options.format = duckdb::IntegerValue::Get(*format);
+std::optional<int32_t> TakeFormat(IcebergProperties& properties) {
+  const auto given = properties.extract(kFormat);
+  if (!given) {
+    return std::nullopt;
   }
-  return options;
-}
-
-int32_t FormatOf(duckdb::ClientContext& context, const Options& options) {
-  const auto format =
-    options.format.value_or(static_cast<int32_t>(
-      duckdb::Settings::Get<duckdb::IcebergDefaultFormatVersionSetting>(
-        context)));
-  if (format < 1) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("The lowest supported iceberg version is 1!"));
-  }
-  if (format > duckdb::MAX_ICEBERG_FORMAT_VERSION) {
+  int32_t format = 0;
+  if (!absl::SimpleAtoi(given.mapped(), &format)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("The highest supported iceberg version is ",
-                            duckdb::MAX_ICEBERG_FORMAT_VERSION, "!"));
+                    ERR_MSG("Can't cast '", kFormat, "' property (",
+                            given.mapped(), ") to INTEGER"));
   }
   return format;
 }
@@ -173,7 +134,7 @@ std::unique_ptr<IcebergColumnDefinition> NewColumn(
   }
   const auto value =
     EvaluateDefault(context, column.value.get(), column.type);
-  if (format < kFullTypes && !value.IsNull()) {
+  if (format < duckdb::kIcebergV3 && !value.IsNull()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("non-null DEFAULT values are not supported for <V3 tables"));
@@ -342,7 +303,7 @@ std::optional<std::string> WhyNoChange(
           field->GetPartitionSpecFieldName(),
           ", partition_field_id: ", field->partition_field_id, "))");
       }
-      if (metadata.iceberg_version < kFullTypes) {
+      if (metadata.iceberg_version < duckdb::kIcebergV3) {
         return absl::StrCat(" (DATE to ",
                             type.id() == LogicalTypeId::TIMESTAMP
                               ? "TIMESTAMP"
@@ -536,7 +497,7 @@ class Alteration final {
   }
 
   void Do(const Info::SetPartition& set) {
-    if (_metadata.iceberg_version < kEvolving) {
+    if (_metadata.iceberg_version < duckdb::kIcebergV2) {
       Refuse(ERRCODE_FEATURE_NOT_SUPPORTED, "Partition evolution on Iceberg V",
              _metadata.iceberg_version, " tables");
     }
@@ -546,23 +507,23 @@ class Alteration final {
   }
 
   void Do(const Info::SetOptions& set) {
-    auto options = OptionsOf(_context, set.options);
-    if (options.format) {
-      if (*options.format < _metadata.iceberg_version) {
+    auto properties = PropertiesFrom(_context, set.options);
+    if (const auto format = TakeFormat(properties)) {
+      if (*format < _metadata.iceberg_version) {
         Refuse(ERRCODE_INVALID_PARAMETER_VALUE,
                "Cannot downgrade format-version from ",
-               _metadata.iceberg_version, " to ", *options.format);
+               _metadata.iceberg_version, " to ", *format);
       }
-      if (*options.format > duckdb::MAX_ICEBERG_FORMAT_VERSION) {
+      if (*format > duckdb::MAX_ICEBERG_FORMAT_VERSION) {
         Refuse(ERRCODE_INVALID_PARAMETER_VALUE,
-               "Cannot upgrade format-version to ", *options.format,
+               "Cannot upgrade format-version to ", *format,
                ", the highest supported version is ",
                duckdb::MAX_ICEBERG_FORMAT_VERSION);
       }
-      _change.SetFormat(*options.format);
+      _change.SetFormat(*format);
     }
-    if (!options.properties.empty()) {
-      _change.SetProperties(std::move(options.properties));
+    if (!properties.empty()) {
+      _change.SetProperties(std::move(properties));
     }
   }
 
@@ -667,14 +628,48 @@ class Alteration final {
 
 }  // namespace
 
-void ThrowNoReplace() {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG("CREATE OR REPLACE is not supported in Iceberg catalogs. Please "
-            "use separate Drop and Create Statements"));
+IcebergProperties PropertiesFrom(duckdb::ClientContext& context,
+                                 const duckdb::ParsedOptions& given) {
+  const auto binder = duckdb::Binder::CreateBinder(context);
+  IcebergProperties properties;
+  for (const auto& [name, value] :
+       duckdb::EvaluateOptions(*binder, given, "WITH")) {
+    if (value.IsNull()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG("NULL is not supported as a valid option for '", name, "'"));
+    }
+    auto text = value.ToString();
+    if (name == kIcebergLocation) {
+      context.CheckFileAccess(text, duckdb::RoleCapability::WriteServerFiles);
+    }
+    properties.insert_or_assign(name, std::move(text));
+  }
+  return properties;
 }
 
-std::shared_ptr<IcebergTableMetadata> NewTable(
+int32_t TakeNewFormat(duckdb::ClientContext& context,
+                      IcebergProperties& properties) {
+  const auto given = TakeFormat(properties);
+  const auto format =
+    given ? *given
+          : static_cast<int32_t>(
+              duckdb::Settings::Get<duckdb::IcebergDefaultFormatVersionSetting>(
+                context));
+  if (format < 1) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("The lowest supported iceberg version is 1!"));
+  }
+  if (format > duckdb::MAX_ICEBERG_FORMAT_VERSION) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("The highest supported iceberg version is ",
+                            duckdb::MAX_ICEBERG_FORMAT_VERSION, "!"));
+  }
+  return format;
+}
+
+std::shared_ptr<IcebergTableMetadata> DraftTable(
   duckdb::ClientContext& context, const duckdb::CreateTableInfo& table) {
   if (absl::c_any_of(table.constraints, [](const auto& constraint) {
         return constraint.type != catalog::Constraint::Type::NotNull;
@@ -686,14 +681,22 @@ std::shared_ptr<IcebergTableMetadata> NewTable(
   if (!table.tablespace.empty()) {
     ThrowNotForTables("Tablespaces are");
   }
-  auto options = OptionsOf(context, table.options);
+  auto properties = PropertiesFrom(context, table.options);
+  const auto format = TakeNewFormat(context, properties);
+  auto location = properties.extract(kIcebergLocation);
+  return DraftTable(context, table, format,
+                    location ? std::move(location.mapped()) : std::string{},
+                    std::move(properties));
+}
+
+std::shared_ptr<IcebergTableMetadata> DraftTable(
+  duckdb::ClientContext& context, const duckdb::CreateTableInfo& table,
+  int32_t format, std::string location, IcebergProperties properties) {
   auto metadata = std::make_shared<IcebergTableMetadata>(
     duckdb::IcebergTableMetadataSchemas{});
-  metadata->iceberg_version = FormatOf(context, options);
-  if (auto location = options.properties.extract(kLocation)) {
-    metadata->location = std::move(location.mapped());
-  }
-  metadata->table_properties = std::move(options.properties);
+  metadata->iceberg_version = format;
+  metadata->location = std::move(location);
+  metadata->table_properties = std::move(properties);
 
   auto schema = std::make_shared<IcebergTableSchema>();
   schema->schema_id = 0;
@@ -704,8 +707,8 @@ std::shared_ptr<IcebergTableMetadata> NewTable(
       absl::c_any_of(table.constraints, [&](const auto& constraint) {
         return absl::c_linear_search(constraint.columns, column.name);
       });
-    schema->columns.push_back(NewColumn(context, column, required,
-                                        metadata->iceberg_version, ids));
+    schema->columns.push_back(
+      NewColumn(context, column, required, format, ids));
   }
   metadata->last_column_id = ids.Last();
   metadata->partition_specs.emplace(0, PartitionOf(table.partition, *schema));
@@ -733,42 +736,52 @@ std::string CreateTableBody(const IcebergTableMetadata& metadata,
   return ToJson(request);
 }
 
-std::string CreateViewBody(const catalog::RemoteCall& call,
-                           const duckdb::CreateViewInfo& view,
-                           const catalog::RemotePath& target) {
+catalog::RemoteObject DraftView(const catalog::RemoteCall& call,
+                                const duckdb::CreateViewInfo& view,
+                                const catalog::RemotePath& target) {
   if (view.secure) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Secure views are not supported in Iceberg catalogs"));
   }
-  catalog::RemoteObject drafted{
+  catalog::RemoteObject draft{
     .path = target,
     .text = QueryText(call, *view.query),
     .kind = catalog::RemoteKind::View,
   };
   const auto binder = duckdb::Binder::CreateBinder(call.session);
-  const auto bound = binder->BindRemoteView(call.server, drafted);
-  if (view.columns.size() > bound.names.size()) {
+  auto bound = binder->BindRemoteView(call.server, draft);
+  auto& names = bound.names;
+  if (view.columns.size() > names.size()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("CREATE VIEW specifies more column names than columns"));
   }
-  auto names = bound.names;
   absl::c_copy(view.columns, names.begin());
   duckdb::QueryResult::DeduplicateColumns(names);
+  draft.columns.reserve(names.size());
+  for (size_t i = 0; i != names.size(); ++i) {
+    draft.columns.push_back({
+      .name = names[i].GetIdentifierName(),
+      .type = std::move(bound.types[i]),
+    });
+  }
+  return draft;
+}
 
+std::string CreateViewBody(const catalog::RemoteObject& view) {
   api::CreateViewRequest request;
-  request.name = target.back();
+  request.name = view.path.back();
   request.schema.struct_type.type = "struct";
   request.schema.object_1.schema_id = 0;
   auto& fields = request.schema.struct_type.fields;
-  fields.reserve(names.size());
+  fields.reserve(view.columns.size());
   FieldIds ids{0};
-  for (size_t i = 0; i != names.size(); ++i) {
+  for (const auto& column : view.columns) {
     fields.push_back(std::make_unique<api::StructField>(
       duckdb::IcebergTypeHelper::CreateIcebergRestType(
-        names[i].GetIdentifierName(), bound.types[i], false, "",
-        duckdb::Value{}, ids.Next(), kEvolving)));
+        column.name, column.type, false, "", duckdb::Value{}, ids.Next(),
+        duckdb::kIcebergV2)));
   }
   auto& version = request.view_version;
   version.version_id = 1;
@@ -776,17 +789,17 @@ std::string CreateViewBody(const catalog::RemoteCall& call,
   version.timestamp_ms =
     duckdb::Timestamp::GetEpochMs(duckdb::Timestamp::GetCurrentTimestamp());
   version.summary.emplace("engine-name", "SereneDB");
-  version.default_namespace.value = absl::StrSplit(target.front(), '.');
+  version.default_namespace.value = absl::StrSplit(view.path.front(), '.');
   auto& text =
     version.representations.emplace_back().sqlview_representation.emplace();
   text.type = duckdb::IcebergConstants::ViewSQLRepresentationType;
   text.dialect = duckdb::IcebergConstants::ViewDuckDBDialect;
-  text.sql = std::move(drafted.text);
+  text.sql = view.text;
   return ToJson(request);
 }
 
-void ChangeTable(duckdb::ClientContext& context, IcebergChange& change,
-                 const duckdb::AlterTableInfo& info) {
+void AlterTable(duckdb::ClientContext& context, IcebergChange& change,
+                const duckdb::AlterTableInfo& info) {
   for (const auto& action : info.actions) {
     std::visit(
       [&](const auto& what) { Alteration{context, change}.Do(what); }, action);

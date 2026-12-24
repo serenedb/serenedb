@@ -145,7 +145,8 @@ std::vector<std::shared_ptr<JobState>> JobsIn(
   return jobs;
 }
 
-void RequireConnect(const catalog::VersionPtr& stored, catalog::Oid role,
+void RequireConnect(const catalog::VersionPtr& stored,
+                    const catalog::RoleAccess& role,
                     const catalog::Object& database) {
   const auto& name = database.header.name;
   if (!database.As<catalog::DatabaseDefinition>().allow_connections) {
@@ -154,8 +155,7 @@ void RequireConnect(const catalog::VersionPtr& stored, catalog::Oid role,
                             "\" is not currently accepting connections"));
   }
   const catalog::CatalogView view{stored, stored, stored};
-  if (!Check(view, *stored->Roles().Find(role, database.header.oid), database,
-             catalog::AclMode::Connect)) {
+  if (!Check(view, role, database, catalog::AclMode::Connect)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     ERR_MSG("permission denied for database \"", name, "\""));
   }
@@ -433,22 +433,27 @@ void JobState::RunWork(const Work& work, duckdb::ClientContext* caller,
     .path = std::make_shared<const catalog::SearchPath>(
       catalog::ParseSearchPath(definition.search_path)),
   };
+  const auto& place = stored->Find(definition.place);
+  const bool in_database =
+    place && place->header.kind == catalog::Kind::Database;
   if (catalog::IsSession(_job)) {
     login.objects = _session.lock();
     if (!login.objects) {
       throw duckdb::InterruptException();
     }
+    if (in_database && definition.place != _login) {
+      RequireConnect(stored, *stored->Roles().Find(work.owner, _login),
+                     *place);
+    }
   } else {
-    const auto& place = stored->Find(definition.place);
     const auto& database =
-      place && place->header.kind == catalog::Kind::Database
-        ? place
-        : stored->Find(work.run.place_oid);
+      in_database ? place : stored->Find(work.run.place_oid);
     if (!database) {
       throw duckdb::InterruptException();
     }
-    RequireConnect(stored, work.owner, *database);
     login.database = database->header.oid;
+    RequireConnect(stored, *stored->Roles().Find(work.owner, login.database),
+                   *database);
   }
   SystemConnection connection{{.login = login},
                               {.what = "job", .name = work.run.name}};

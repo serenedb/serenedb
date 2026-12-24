@@ -1,3 +1,25 @@
-These JSON files define the serialization schema of several components of the system. 
+These JSON files define what the nodes of parsed trees, bound expressions, logical plans and types write and read.
 
-The build generates the serialization code from them with `scripts/codegen/generate_serialization.py`.
+The build generates `Serialize`, `Deserialize` and the `Copy` of logical operators from them with `scripts/codegen/generate_serialization.py`, and `Equals`, `Hash`, `Children` and `Copy` of parsed expressions with `scripts/codegen/generate_util.py`.
+
+A class:
+
+- `class`, `includes`: its name and the headers that declare it.
+- `pointer_type`: `none` for a class that is read as a value, `std::unique_ptr` otherwise.
+- `members`, `constructor`: what it holds, and which of the members its constructor takes.
+- `class_type`: makes it a base class. The member of this name tells its children apart.
+- `base`, `enum`: the base class of a child and the values that stand for it.
+- `set_parameters`: members of a base class that the constructors of its children take.
+- `custom_implementation`: `Serialize` and `Deserialize` are written by hand.
+- `custom_switch_code`: how a base class reads the child, when it isn't by the child's `Deserialize`.
+- `write_only`: nothing reads it back. The children of a base class inherit it.
+- `copied`: the children of the base class get a `Copy`.
+
+A member:
+
+- `id`, `name`, `type`: a `*` in the type stands for `std::unique_ptr`. The `id` stays with the member forever.
+- `default`: isn't written, and is taken when the member is missing.
+- `property`: where the class keeps it, when that isn't `name`. `serialize_property`: only for writing.
+- `base`: reads it as its base class.
+- `serialize_skip`: isn't written, takes part only in the other generated functions.
+- `equals_skip`, `hash_skip`, `accessor`, `accessor_mut`, `nullable`: for parsed expressions.

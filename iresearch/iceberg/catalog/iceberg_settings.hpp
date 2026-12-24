@@ -73,6 +73,7 @@ struct IcebergSettings {
   explicit IcebergSettings(const catalog::Options& options);
 
   std::string uri;
+  std::string uri_secret;
   std::string warehouse;
   std::string default_region;
   std::string signing_service;

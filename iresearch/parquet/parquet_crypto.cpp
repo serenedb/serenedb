@@ -128,9 +128,6 @@ void ParquetAdditionalAuthenticatedData::WriteSuffix(const CryptoMetaData &crypt
 	WriteData<int16_t>(crypto_meta_data.page_ordinal);
 }
 
-ParquetEncryptionConfig::ParquetEncryptionConfig() {
-}
-
 ParquetEncryptionConfig::ParquetEncryptionConfig(std::string footer_key_p) : footer_key(std::move(footer_key_p)) {
 }
 

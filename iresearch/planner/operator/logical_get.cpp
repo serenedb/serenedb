@@ -5,9 +5,10 @@
 #include "iresearch/function/function_serialization.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/copy_of.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -16,9 +17,6 @@
 #include <span>
 
 namespace duckdb {
-
-LogicalGet::LogicalGet() : LogicalOperator(LogicalOperatorType::LOGICAL_GET) {
-}
 
 static bool OnlyColumnReferences(const LogicalOperator &op) {
 	for (auto &expr : op.expressions) {
@@ -339,17 +337,14 @@ void LogicalGet::SetPartitionsToScan(std::vector<idx_t> partition_indices) {
 }
 
 void LogicalGet::Serialize(Serializer &serializer) const {
-	if (bind_info) {
-		throw NotImplementedException("Cannot serialize a table function with process-local bind input");
-	}
+	SDB_ASSERT(SupportSerialization());
 	LogicalOperator::Serialize(serializer);
 	serializer.WriteProperty(200, "table_index", table_index);
 	serializer.WriteProperty(201, "returned_types", returned_types);
 	serializer.WriteProperty(202, "names", names);
-	/* [Deleted] (vector<column_t>) "column_ids" */
 	serializer.WriteProperty(204, "projection_ids", projection_ids);
 	serializer.WriteProperty(205, "table_filters", table_filters);
-	FunctionSerializer::Serialize(serializer, function, bind_data.get());
+	WriteFunction(serializer, function, bind_data.get());
 	serializer.WriteProperty(206, "parameters", parameters);
 	serializer.WriteProperty(207, "named_parameters", named_parameters);
 	serializer.WriteProperty(208, "input_table_types", input_table_types);
@@ -365,96 +360,43 @@ void LogicalGet::Serialize(Serializer &serializer) const {
 	                                    OrdinalityType::WITHOUT_ORDINALITY);
 	serializer.WritePropertyWithDefault(218, "has_pushed_projection", has_pushed_projection, false);
 	serializer.WritePropertyWithDefault(219, "at_clause", at_clause);
-	serializer.WritePropertyWithDefault(220, "bound_role", bound_role, sdb::catalog::Oid {0});
+	if (scope && scope->role != 0) {
+		serializer.WriteProperty(220, "scope_role", scope->role);
+		serializer.WriteProperty(221, "scope_role_database", scope->role_database);
+	}
 }
 
-std::unique_ptr<LogicalOperator> LogicalGet::Deserialize(Deserializer &deserializer) {
-	auto result = std::unique_ptr<LogicalGet>(new LogicalGet());
-	deserializer.ReadProperty(200, "table_index", result->table_index);
-	deserializer.ReadProperty(201, "returned_types", result->returned_types);
-	deserializer.ReadProperty(202, "names", result->names);
-	deserializer.ReadProperty(204, "projection_ids", result->projection_ids);
-	deserializer.ReadProperty(205, "table_filters", result->table_filters);
-	auto entry = FunctionSerializer::DeserializeTableFunction(deserializer);
-	result->function = entry.first;
-	auto &function = result->function;
-	auto has_serialize = entry.second;
-	std::unique_ptr<FunctionData> bind_data;
-	if (has_serialize) {
-		bind_data = FunctionSerializer::FunctionDeserialize(deserializer, function);
+std::unique_ptr<LogicalOperator> LogicalGet::Copy() const {
+	if (bind_info) {
+		return nullptr;
 	}
-	deserializer.ReadPropertyWithDefault(206, "parameters", result->parameters);
-	deserializer.ReadPropertyWithDefault(207, "named_parameters", result->named_parameters);
-	deserializer.ReadPropertyWithDefault(208, "input_table_types", result->input_table_types);
-	deserializer.ReadPropertyWithDefault(209, "input_table_names", result->input_table_names);
-	deserializer.ReadProperty(210, "projected_input", result->projected_input);
-	deserializer.ReadPropertyWithDefault(211, "column_indexes", result->column_ids);
-	result->extra_info = deserializer.ReadPropertyWithExplicitDefault<ExtraOperatorInfo>(212, "extra_info", {});
-	deserializer.ReadPropertyWithDefault<optional_idx>(213, "ordinality_idx", result->ordinality_idx);
-	auto row_group_order_options =
-	    deserializer.ReadPropertyWithDefault<std::unique_ptr<RowGroupOrderOptions>>(214, "row_group_order_options");
-	auto scan_partition_indices =
-	    deserializer.ReadPropertyWithExplicitDefault<std::vector<idx_t>>(215, "scan_partition_indices", std::vector<idx_t>());
-	result->source_ordinality = deserializer.ReadPropertyWithExplicitDefault<OrdinalityType>(
-	    216, "source_ordinality", OrdinalityType::WITHOUT_ORDINALITY);
-	result->has_pushed_projection =
-	    deserializer.ReadPropertyWithExplicitDefault<bool>(218, "has_pushed_projection", false);
-	result->at_clause = deserializer.ReadPropertyWithDefault<std::unique_ptr<BoundAtClause>>(219, "at_clause");
-	result->bound_role =
-	    deserializer.ReadPropertyWithExplicitDefault<sdb::catalog::Oid>(220, "bound_role", sdb::catalog::Oid {0});
-	auto &context = deserializer.Get<ClientContext &>();
-	virtual_column_map_t virtual_columns;
-	if (!has_serialize) {
-		TableFunctionRef empty_ref;
-		TableFunctionBindInput input(result->parameters, result->named_parameters, result->input_table_types,
-		                             result->input_table_names, function.function_info.get(), nullptr, result->function,
-		                             empty_ref, nullptr);
-
-		std::vector<LogicalType> bind_return_types;
-		std::vector<Identifier> bind_names;
-		if (!function.bind) {
-			throw InternalException("Table function %s has neither bind nor (de)serialize", function.GetName());
-		}
-		bind_data = function.bind(context, input, bind_return_types, bind_names);
-		if (result->ordinality_idx.IsValid()) {
-			auto ordinality_pos = bind_return_types.begin() + NumericCast<int64_t>(result->ordinality_idx.GetIndex());
-			bind_return_types.emplace(ordinality_pos, LogicalType::BIGINT);
-		}
-		if (function.get_virtual_columns) {
-			virtual_columns = function.get_virtual_columns(context, bind_data.get());
-		}
-		for (auto &col_id : result->column_ids) {
-			if (col_id.IsVirtualColumn()) {
-				auto idx = col_id.GetPrimaryIndex();
-				auto ventry = virtual_columns.find(idx);
-				if (ventry == virtual_columns.end()) {
-					throw SerializationException(
-					    "Table function deserialization failure - could not find virtual column with id %d", idx);
-				}
-			} else {
-				auto idx = col_id.GetPrimaryIndex();
-				auto &ret_type = result->returned_types[idx];
-				auto &col_name = result->names[idx];
-				if (bind_return_types[idx] != ret_type) {
-					throw SerializationException("Table function deserialization failure in function %s - column with "
-					                             "name %s was serialized with type %s, but now has type %s",
-					                             function.GetName(), col_name, ret_type, bind_return_types[idx]);
-				}
-			}
-		}
-		result->returned_types = std::move(bind_return_types);
-	} else if (function.get_virtual_columns) {
-		virtual_columns = function.get_virtual_columns(context, bind_data.get());
+	auto data = irs::utils::CopyOf(bind_data);
+	if (bind_data && !data) {
+		return nullptr;
 	}
-	result->virtual_columns = std::move(virtual_columns);
-	result->bind_data = std::move(bind_data);
+	auto copy = std::make_unique<LogicalGet>(table_index, function, std::move(data), returned_types, names, virtual_columns);
+	copy->relation = relation;
+	copy->projection_ids = projection_ids;
+	copy->table_filters = std::move(*table_filters.Copy());
+	copy->parameters = parameters;
+	copy->named_parameters = named_parameters;
+	copy->source_ordinality = source_ordinality;
+	copy->input_table_types = input_table_types;
+	copy->input_table_names = input_table_names;
+	copy->projected_input = projected_input;
+	copy->extra_info = extra_info.Copy();
+	copy->has_pushed_projection = has_pushed_projection;
+	if (at_clause) {
+		copy->at_clause = std::make_unique<BoundAtClause>(*at_clause);
+	}
+	copy->scope = scope;
+	copy->ordinality_idx = ordinality_idx;
 	if (row_group_order_options) {
-		result->SetScanOrder(context, std::move(row_group_order_options));
+		copy->row_group_order_options = std::make_unique<RowGroupOrderOptions>(*row_group_order_options);
 	}
-	if (!scan_partition_indices.empty()) {
-		result->SetPartitionsToScan(std::move(scan_partition_indices));
-	}
-	return std::move(result);
+	copy->scan_partition_indices = scan_partition_indices;
+	copy->column_ids = column_ids;
+	return WithChildren(std::move(copy));
 }
 
 std::vector<TableIndex> LogicalGet::GetTableIndex() const {

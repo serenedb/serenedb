@@ -90,13 +90,12 @@ std::unique_ptr<IcebergScanPlanProvider> TryPlanOnServer(const IcebergScanInfo &
                                                          const IcebergTableFilters &table_filters,
                                                          const IcebergScanOrder &scan_order) {
 	try {
-		auto &server = context.context.View().Get(scan_info.server);
-		auto &session = sdb::remote::SessionOf(context.context, server);
-		if (!session.Rest().Can(sdb::remote::IcebergCan::PlanScan)) {
+		sdb::remote::IcebergCall iceberg {context.context, scan_info.server};
+		auto &rest = iceberg.session.Rest();
+		if (!rest.Can(sdb::remote::IcebergCan::PlanScan)) {
 			return nullptr;
 		}
-		auto call = sdb::catalog::CallOf(context.context, server);
-		auto plan = PlanOnServer(call, session.Rest(), scan_info.table->path, context.metadata,
+		auto plan = PlanOnServer(iceberg.call, rest, scan_info.table->path, context.metadata,
 		                         BuildRequest(context, table_filters, scan_order));
 		if (!plan) {
 			return nullptr;
@@ -105,7 +104,7 @@ std::unique_ptr<IcebergScanPlanProvider> TryPlanOnServer(const IcebergScanInfo &
 			RequireRowIds(*plan);
 		}
 		if (!plan->storage_credentials.empty()) {
-			session.TakeKeys(call, *scan_info.table, plan->storage_credentials);
+			iceberg.session.TakeKeys(iceberg.call, *scan_info.table, std::move(plan->storage_credentials));
 		}
 		return std::make_unique<ServerSideScanPlanProvider>(std::move(*plan));
 	} catch (const std::exception &error) {
@@ -134,7 +133,7 @@ std::unique_ptr<IcebergScanPlanProvider> IcebergScanPlanProvider::Create(Iceberg
 	if (mode == ScanPlanningMode::CLIENT_SIDE_ONLY) {
 		return std::make_unique<ClientSideScanPlanProvider>(shared_state, context);
 	}
-	if (shared_state.ServerMayPlan() && !scan_info.change && !sdb::remote::TableOf(*scan_info.table).renamed) {
+	if (shared_state.ServerMayPlan() && !sdb::remote::TableOf(*scan_info.table).changed) {
 		if (auto provider =
 		        TryPlanOnServer(scan_info, context, shared_state.RowIdsRequired(), table_filters, scan_order)) {
 			return provider;

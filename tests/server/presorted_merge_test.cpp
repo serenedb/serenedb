@@ -36,7 +36,7 @@
 #include <utility>
 #include <vector>
 
-#include "app/embedded.h"
+#include "query/server_engine.h"
 
 namespace {
 
@@ -172,14 +172,15 @@ void RowsInScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   output.SetCardinalityUnsafe(count);
 }
 
+void RegisterRowsIn(duckdb::BuiltinFunctions& loader) {
+  loader.AddFunction(
+    duckdb::TableFunction("rows_in", {}, RowsInScan, RowsInBind, RowsInInit));
+}
+
+SDB_SQL_FUNCTIONS kRowsIn{"rows in", &RegisterRowsIn};
+
 class PresortedMergeTest : public ::testing::Test {
  protected:
-  PresortedMergeTest() {
-    duckdb::BuiltinFunctions builtins{*_db.instance};
-    builtins.AddFunction(
-      duckdb::TableFunction("rows_in", {}, RowsInScan, RowsInBind, RowsInInit));
-  }
-
   std::string Ordering(const std::vector<Key>& keys) const {
     std::string sql;
     for (size_t k = 0; k != keys.size(); ++k) {
@@ -285,8 +286,7 @@ class PresortedMergeTest : public ::testing::Test {
     EXPECT_EQ(Expected(keys, inputs), Expand(MergeAll(*merge)));
   }
 
-  duckdb::DuckDB _db = sdb::app::NewInstance();
-  duckdb::Connection _con{_db};
+  duckdb::Connection _con;
 };
 
 duckdb::Value RandomValue(const duckdb::LogicalType& type, std::mt19937_64& rng,

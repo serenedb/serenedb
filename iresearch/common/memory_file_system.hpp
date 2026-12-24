@@ -34,7 +34,6 @@ class MemoryFileSystem : public FileSystem {
 public:
 	static constexpr const char *PREFIX = "memory://";
 
-	//! Files on the heap, or in blocks of the external file cache
 	explicit MemoryFileSystem(MemoryFileBacking backing = MemoryFileBacking::HEAP);
 	~MemoryFileSystem() override;
 

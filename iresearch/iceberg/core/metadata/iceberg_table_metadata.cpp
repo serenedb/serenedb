@@ -538,15 +538,13 @@ IcebergTableMetadata IcebergTableMetadata::Copy() const {
 	res.snapshots = snapshots;
 	res.snapshot_log = snapshot_log;
 	res.mappings = mappings;
-	res.write_data_path = write_data_path;
-	res.write_metadata_path = write_metadata_path;
 	res.table_properties = table_properties;
 	res.metadata_log = metadata_log;
 	res.current_schema_id = current_schema_id;
 	return res;
 }
 
-const case_insensitive_map_t<std::string> &IcebergTableMetadata::GetTableProperties() const {
+const irs::containers::NodeHashMap<std::string, std::string> &IcebergTableMetadata::GetTableProperties() const {
 	return table_properties;
 }
 
@@ -573,16 +571,13 @@ const std::string IcebergTableMetadata::GetMetadataPath(FileSystem &fs) const {
 	return fs.JoinPath(location, "metadata");
 }
 
-std::string IcebergTableMetadata::GetTableProperty(std::string property_string) const {
-	auto prop = table_properties.find(property_string);
-	if (prop != table_properties.end()) {
-		return prop->second;
-	}
-	return "";
+std::string_view IcebergTableMetadata::GetTableProperty(std::string_view name) const {
+	const auto it = table_properties.find(name);
+	return it == table_properties.end() ? std::string_view {} : it->second;
 }
 
-bool IcebergTableMetadata::AllowsMergeOnRead(const std::string &write_mode_property) const {
-	auto mode = GetTableProperty(write_mode_property);
+bool IcebergTableMetadata::AllowsMergeOnRead(std::string_view write_mode_property) const {
+	const auto mode = GetTableProperty(write_mode_property);
 	// if unset or merge-on-read, it supports positional deletes
 	return mode == "merge-on-read" || mode.empty();
 }

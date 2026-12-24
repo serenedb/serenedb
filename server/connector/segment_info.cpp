@@ -61,7 +61,6 @@ struct ColumnWalk {
       info.segment_stats = meta.statistics.ToStruct();
       info.has_updates = false;
       info.persistent = true;
-      info.block_id = INVALID_BLOCK;
       info.block_offset = meta.file_offset;
       info.segment_info = absl::StrCat("byte_size: ", meta.byte_size);
       if (meta.shared_size != 0) {

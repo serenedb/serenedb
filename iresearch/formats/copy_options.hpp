@@ -211,7 +211,6 @@ bool IsCopyFormatOption(const Identifier &key);
 
 CopyLogVerbosity ParseCopyLogVerbosity(const std::vector<Value> &values);
 
-//! The column an option names among [columns], whose names [name_of] gives
 template <class COLUMNS, class NAME_OF>
 optional_idx FindCopyColumn(const COLUMNS &columns, const std::string &name, NAME_OF &&name_of) {
 	for (idx_t i = 0; i < columns.size(); i++) {

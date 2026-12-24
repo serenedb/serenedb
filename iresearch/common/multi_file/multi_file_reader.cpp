@@ -25,6 +25,8 @@
 #include <absl/strings/str_cat.h>
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -312,7 +314,7 @@ static MultiFileColumnDefinition ParseSchemaDefinition(ClientContext &context, c
 	const auto &children = StructValue::GetChildren(column_def);
 	auto type = TypeOfOption(context, children[1]);
 	if (!type) {
-		throw BinderException("'schema' 'type' cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("'schema' 'type' cannot be NULL"));
 	}
 	MultiFileColumnDefinition result(StringValue::Get(children[0]), *type);
 	result.identifier = map_entry[0];
@@ -437,8 +439,9 @@ bool MultiFileReader::ParseOption(const Identifier &key, const Value &val, Multi
 			auto &name = StructType::GetChildName(val.type(), i);
 			auto type = TypeOfOption(context, children[i]);
 			if (!type) {
-				throw InvalidInputException("hive_types: %s must be a VARCHAR, instead: '%s' was provided", name,
-				                            children[i].type().ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("hive_types: ", name, " must be a VARCHAR, instead: '",
+				                        children[i].type().ToString(), "' was provided"));
 			}
 			options.hive_types_schema[name] = std::move(*type);
 		}

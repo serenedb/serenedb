@@ -21,8 +21,7 @@
 namespace duckdb {
 
 static LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
-ExportPivotDefault(ClientContext &context, const BoundAggregateExpression &aggregate,
-                   const LogicalPlanVerificationPath &path) {
+ExportPivotDefault(const BoundAggregateExpression &aggregate, const LogicalPlanVerificationPath &path) {
 	if (aggregate.Function().GetStability() == FunctionStability::VOLATILE ||
 	    aggregate.Function().GetErrorMode() == FunctionErrors::CAN_THROW_RUNTIME_ERROR) {
 		return LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>::Failure(
@@ -55,7 +54,7 @@ ExportPivotDefault(ClientContext &context, const BoundAggregateExpression &aggre
 		        path, "pivot_empty_aggregate", "The PIVOT default contains an unresolved outer reference")});
 	}
 	auto result = BoundExpressionSQLExporter::ExportAggregateCallAtPath(
-	    copy->Cast<BoundAggregateExpression>(), LogicalPlanSQLExportHelpers::CreateBindingContext(context, {}), path);
+	    copy->Cast<BoundAggregateExpression>(), LogicalPlanSQLExportHelpers::CreateBindingContext({}), path);
 	if (result.HasError()) {
 		return LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>::Failure(result);
 	}
@@ -123,8 +122,8 @@ LogicalPlanSQLExportResult LogicalPivot::ToSQL(LogicalPlanSQLExportContext &expo
 	for (idx_t aggregate_idx = 0; aggregate_idx < aggregate_count; aggregate_idx++) {
 		auto &expression = info.aggregates[aggregate_idx];
 		auto &aggregate = expression->Cast<BoundAggregateExpression>();
-		auto value = ExportPivotDefault(export_context.GetClientContext(), aggregate,
-		                                LogicalPlanSQLExportHelpers::PlanExpressionPath(path, aggregate_idx));
+		auto value =
+		    ExportPivotDefault(aggregate, LogicalPlanSQLExportHelpers::PlanExpressionPath(path, aggregate_idx));
 		if (value.HasError()) {
 			return LogicalPlanSQLExportResult::Failure(value);
 		}
@@ -142,7 +141,7 @@ LogicalPlanSQLExportResult LogicalPivot::ToSQL(LogicalPlanSQLExportContext &expo
 		if (second) {
 			arguments.push_back(std::move(second));
 		}
-		return SQLExportHelpers::SystemFunction(name, std::move(arguments));
+		return FunctionExpression::Builtin(name, std::move(arguments));
 	};
 	auto key_name = export_context.NextRelationAlias();
 	auto encoded_keys =
@@ -192,8 +191,7 @@ LogicalPlanSQLExportResult LogicalPivot::ToSQL(LogicalPlanSQLExportContext &expo
 			select->select_list.push_back(std::move(expression));
 		}
 	}
-	auto source = std::make_unique<BaseTableRef>();
-	source->SetTable(defaults_name);
+	auto source = std::make_unique<BaseTableRef>(defaults_name);
 	source->alias = defaults_name;
 	auto join = std::make_unique<JoinRef>(JoinRefType::CROSS);
 	join->left = LogicalPlanSQLExportHelpers::CreateSubquery(std::move(child.GetValue()));
@@ -207,7 +205,7 @@ LogicalPlanSQLExportResult LogicalPivot::ToSQL(LogicalPlanSQLExportContext &expo
 	for (idx_t i = 0; i < select->select_list.size(); i++) {
 		row.emplace_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i), std::move(select->select_list[i]));
 	}
-	auto packed_row = SQLExportHelpers::SystemFunction("struct_pack", std::move(row));
+	auto packed_row = FunctionExpression::Builtin("struct_pack", std::move(row));
 	select->select_list.clear();
 	return export_context.ExportRow(std::move(select), std::move(packed_row), std::move(fields.GetValue()));
 }

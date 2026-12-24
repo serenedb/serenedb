@@ -27,13 +27,13 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/names.h"
 #include "catalog/rights.h"
 #include "catalog/role_option.h"
 #include "catalog/search_path.h"
 #include "catalog/session.h"
 #include "catalog/source.h"
 #include "catalog/start.h"
-#include "catalog/statement/describe.h"
 #include "catalog/statement/drop.h"
 #include "catalog/statement/table.h"
 #include "catalog/transaction.h"

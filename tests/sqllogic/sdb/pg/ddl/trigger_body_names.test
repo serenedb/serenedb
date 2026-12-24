@@ -81,5 +81,5 @@ query
 SELECT trigger_name, sql FROM sdb_triggers() WHERE trigger_name IN ('tbn_del', 'tbn_merge') ORDER BY trigger_name;
 ----
 trigger_name	sql
-tbn_del	CREATE TRIGGER tbn_del AFTER INSERT ON tbn_ev FOR EACH ROW DELETE FROM tbn_s.tbn_log WHERE (id = "new".id);
+tbn_del	CREATE TRIGGER tbn_del AFTER INSERT ON tbn_ev FOR EACH ROW DELETE FROM tbn_s.tbn_log WHERE (id = new.id);
 tbn_merge	CREATE TRIGGER tbn_merge AFTER INSERT ON tbn_mev REFERENCING NEW TABLE AS tbn_new FOR EACH STATEMENT MERGE INTO tbn_s.tbn_sum USING tbn_new AS src ON (tbn_sum.id = src.id) WHEN MATCHED THEN UPDATE SET n = (tbn_sum.n + 1) WHEN NOT MATCHED THEN INSERT VALUES (src.id, 1);

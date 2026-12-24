@@ -21,12 +21,14 @@
 #include "iresearch/parser/parsed_data/create_info.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/common/logical_type_info.hpp"
+#include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -48,6 +50,8 @@
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -262,6 +266,26 @@ std::string CreateTableInfo::ToString() const {
                     with_data ? "" : " WITH NO DATA");
   }
   return absl::StrCat(sql, ";");
+}
+
+void RequireViewOption(std::string_view name) {
+  if (name != "security_invoker") {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("unrecognized parameter \"", name, "\""));
+  }
+}
+
+bool ParseViewOption(std::string_view name, const Value& value) {
+  RequireViewOption(name);
+  const auto text = value.IsNull() ? std::string{"null"} : value.ToString();
+  bool on = false;
+  if (absl::StripAsciiWhitespace(text) != text ||
+      !TryCastStringBool(text.data(), text.size(), on, false)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for boolean option \"", name, "\": ", text));
+  }
+  return on;
 }
 
 std::string CreateViewInfo::ToString() const {

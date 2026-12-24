@@ -36,6 +36,7 @@
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/function_set_base.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -84,6 +85,31 @@ inline bool TakesName(const FunctionSignature& signature,
   return signature.GetKwargs() ||
          signature.GetParameterIndexByName(name).IsValid();
 }
+
+enum class NameConflict : uint8_t {
+  None,
+  GivenTwice,
+  GivenByPosition,
+};
+
+struct NamedPlace {
+  optional_idx parameter;
+  const TypedKwarg* option = nullptr;
+  NameConflict conflict = NameConflict::None;
+};
+
+class NamedPlaces {
+ public:
+  NamedPlaces(const FunctionSignature& signature, idx_t positional,
+              idx_t named);
+
+  NamedPlace Take(std::string_view name);
+
+ private:
+  const FunctionSignature& _signature;
+  idx_t _positional;
+  irs::containers::FlatHashSet<std::string_view> _names;
+};
 
 template<typename T>
 std::vector<const SimpleFunction*> FunctionsOf(const FunctionSet<T>& set) {

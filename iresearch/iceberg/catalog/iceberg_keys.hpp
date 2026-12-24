@@ -20,10 +20,8 @@
 
 #pragma once
 
-#include <iresearch/iceberg/catalog/iceberg_rest.hpp>
+#include <iresearch/iceberg/catalog/iceberg_settings.hpp>
 #include <iresearch/iceberg/catalog/iceberg_table.hpp>
-#include <iresearch/iceberg/rest_catalog/objects/storage_credential.hpp>
-#include <span>
 #include <string_view>
 #include <vector>
 
@@ -32,9 +30,9 @@
 namespace sdb::remote {
 
 bool HoldsFile(const IcebergTable& table, std::string_view file);
-std::vector<catalog::RemoteKeys> KeysOf(
-  catalog::RemoteCall& call, const IcebergRest& rest,
-  const catalog::RemotePath& path, const IcebergTable& table,
-  std::span<const duckdb::rest_api_objects::StorageCredential> credentials);
+std::vector<catalog::RemoteKeys> KeysOf(catalog::RemoteCall& call,
+                                        const IcebergSettings& settings,
+                                        const catalog::RemotePath& path,
+                                        const IcebergTable& table);
 
 }  // namespace sdb::remote

@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/version.h"
-
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
@@ -35,6 +33,7 @@
 
 #include "catalog/names.h"
 #include "catalog/references.h"
+#include "catalog/version.h"
 #include "catalog/view.h"
 #include "objects.h"
 
@@ -160,7 +159,8 @@ class Model {
   }
 
   ObjectPtr Any(Kind kind) {
-    return Any([&](const Object& object) { return object.header.kind == kind; });
+    return Any(
+      [&](const Object& object) { return object.header.kind == kind; });
   }
 
   void Put(ObjectPtr object) {
@@ -178,9 +178,8 @@ class Model {
 
   template<typename F>
   void Change(F&& change) {
-    const auto object = Any([](const Object& any) {
-      return any.header.kind != Kind::Database;
-    });
+    const auto object =
+      Any([](const Object& any) { return any.header.kind != Kind::Database; });
     if (object) {
       auto changed = std::make_shared<Object>(*object);
       change(*changed);
@@ -483,8 +482,8 @@ TEST_F(ConcurrentVersionTest, HeaderAndDefinitionOfTwoCommitsMeet) {
     header.parts = {{.oid = kColumn, .comment = "kept"},
                     {.oid = kDropped, .comment = "goes with its column"}};
   });
-  const auto alter = WithDefinition(
-    [](TableDefinition& table) { table.columns.pop_back(); });
+  const auto alter =
+    WithDefinition([](TableDefinition& table) { table.columns.pop_back(); });
   for (const auto& [first, second] :
        {std::pair{&rename, &alter}, std::pair{&alter, &rename}}) {
     const auto version = _base->With(*first)->With(*second, *_base);
@@ -523,8 +522,8 @@ TEST_F(ConcurrentVersionTest, TheSameHalfOrObjectIsRefused) {
   const auto rename = [&](std::string name) {
     return WithHeader([&](Header& header) { header.name = std::move(name); });
   };
-  const auto alter = WithDefinition(
-    [](TableDefinition& table) { table.columns.pop_back(); });
+  const auto alter =
+    WithDefinition([](TableDefinition& table) { table.columns.pop_back(); });
   ExpectConcurrent(rename("x"), rename("y"), "t");
   ExpectConcurrent(alter, WithDefinition([](TableDefinition& table) {
                      table.columns.front().name = "c";
@@ -535,7 +534,8 @@ TEST_F(ConcurrentVersionTest, TheSameHalfOrObjectIsRefused) {
 }
 
 TEST_F(ConcurrentVersionTest, ANameThatIsTakenMeanwhileIsRefused) {
-  const Operations first{Put{Make<SequenceDefinition>(Stored(20), kSchema, "s")}};
+  const Operations first{
+    Put{Make<SequenceDefinition>(Stored(20), kSchema, "s")}};
   const Operations second{Put{Make(Stored(21), kSchema, "s", TwoColumns())}};
   ExpectConcurrent(first, second, "s");
 }

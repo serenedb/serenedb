@@ -758,15 +758,6 @@ void ScanSerialize(duckdb::Serializer& serializer,
   serializer.WriteProperty(100, "oid", bind.relation.scanned);
 }
 
-std::unique_ptr<duckdb::FunctionData> ScanDeserialize(
-  duckdb::Deserializer& deserializer, duckdb::BoundTableFunction&) {
-  auto& context = deserializer.Get<duckdb::ClientContext&>();
-  const auto& view = context.View();
-  const auto oid = deserializer.ReadProperty<catalog::Oid>(100, "oid");
-  return BindScan(
-    context, {.version = &view.VersionOf(oid), .object = &view.Get(oid)});
-}
-
 }  // namespace
 
 duckdb::virtual_column_map_t ScanVirtualColumns(const ScanBindData& bind) {
@@ -829,7 +820,6 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.supports_pushdown_filter = &IResearchSupportsPushdownFilter;
   func.statistics_extended = &IResearchScanStatistics;
   func.serialize = ScanSerialize;
-  func.deserialize = ScanDeserialize;
   func.projection_pushdown = true;
   func.filter_pushdown = true;
   func.filter_prune = true;

@@ -52,4 +52,4 @@ SELECT suggestion, suggestion_start FROM sql_auto_complete('CALL glo') LIMIT 1;
 query
 SELECT suggestion, suggestion_start FROM sql_auto_complete('from ran') LIMIT 1;
 ----
-"range"	5
+range	5

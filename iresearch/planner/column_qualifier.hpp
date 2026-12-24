@@ -52,6 +52,19 @@ void ReplaceColumns(
 void QualifyParameters(Binder& binder, const DummyBinding& parameters,
                        std::unique_ptr<ParsedExpression>& body);
 
+struct FoundCall {
+  FoundFunctions functions;
+  bool takes_qualifier = false;
+};
+
+FoundCall FindCall(Binder& binder, const FunctionExpression& call);
+std::unique_ptr<ColumnRefExpression> QualifierOf(const FunctionExpression& call,
+                                                 uint32_t node);
+std::unique_ptr<ColumnRefExpression> QualifierOf(
+  Binder& binder, const FunctionExpression& call);
+void TakeQualifier(FunctionExpression& call,
+                   std::unique_ptr<ParsedExpression> qualifier);
+
 class ColumnQualifier final {
  public:
   explicit ColumnQualifier(

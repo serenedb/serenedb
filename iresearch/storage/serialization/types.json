@@ -160,12 +160,6 @@
     "custom_implementation": true
   },
   {
-    "class": "InvalidTypeInfo",
-    "base": "LogicalTypeInfo",
-    "enum": "INVALID_TYPE_INFO",
-    "custom_switch_code": "return nullptr;"
-  },
-  {
     "class": "GenericTypeInfo",
     "base": "LogicalTypeInfo",
     "enum": "GENERIC_TYPE_INFO",

@@ -43,6 +43,11 @@ struct ObjectName {
 NameSet SetOf(Kind kind) noexcept;
 std::vector<ObjectName> NamesOf(const Object& object, Oid schema);
 
+std::string_view NounOf(Kind kind) noexcept;
+std::string_view NounOf(NameSet set) noexcept;
+std::string_view NounOf(const Object& object) noexcept;
+int MissingCodeOf(NameSet set) noexcept;
+
 std::string FunctionName(std::string_view name,
                          std::span<const Parameter> parameters);
 std::string FunctionName(std::string_view name,
@@ -60,5 +65,6 @@ std::string DefaultConstraintName(const Header& header,
                                   const Constraint& constraint);
 
 void CheckNewNames(const CatalogView& view, const Object& object);
+void CheckNewNames(const CatalogView& view, const Object& object, Oid schema);
 
 }  // namespace sdb::catalog

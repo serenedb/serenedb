@@ -22,11 +22,12 @@
 
 #include <cstddef>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "catalog/definition.h"
@@ -65,11 +66,11 @@ class Change final {
                     std::shared_ptr<const Definition> definition);
   void Drop(Oid oid);
   void ReplaceRows(Oid table) { _emptied.push_back(table); }
-  void Send(Oid server, std::shared_ptr<const duckdb::SQLStatement> statement,
-            std::vector<std::string> target);
+  void Send(RemoteChange change) { _operations.push_back(std::move(change)); }
 
-  void Notice(std::string message, std::string detail = {});
-  void Warn(int code, std::string message);
+  void Notice(std::string_view message, std::string_view detail = {},
+              std::string_view hint = {});
+  void Warn(int code, std::string_view message);
   void BindUsersAgain(const Object& changed, std::string refusal);
 
   void Apply() &&;

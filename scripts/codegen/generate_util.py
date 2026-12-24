@@ -375,7 +375,6 @@ def generate_subclass_copy(entry):
             'std::unique_ptr<ParsedExpression> ConstantExpression::Copy() const {',
             '\tStackDepth::Check();',
             '\tauto copy = std::make_unique<ConstantExpression>(std::in_place, [&] { return literal; });',
-            '\tcopy->reference = reference;',
             '\tcopy->CopyBase(*this);',
             '\treturn std::move(copy);',
             '}',

@@ -329,8 +329,8 @@ SELECT split_text_csv(delimiter := ',', delimiter := ';');
 ----
 db error: ERROR: No function matches the given name and argument types 'split_text_csv("delimiter" := STRING_LITERAL, "delimiter" := STRING_LITERAL)'. You might need to add explicit type casts.
 	Candidate functions:
-	split_text_csv("value" ANY, "delimiter" VARCHAR) -> VARCHAR[]
-	split_text_csv("delimiter" VARCHAR) -> tokenizer
+	split_text_csv(value ANY, delimiter VARCHAR) -> VARCHAR[]
+	split_text_csv(delimiter VARCHAR) -> tokenizer
 
 
 statement error
@@ -344,7 +344,7 @@ SELECT generate_wildcard_ngrams(split_text(), [1]);
 ----
 db error: ERROR: No function matches the given name and argument types 'generate_wildcard_ngrams(tokenizer, INTEGER[])'. You might need to add explicit type casts.
 	Candidate functions:
-	generate_wildcard_ngrams("value" ANY, ngram_size INTEGER := 3) -> VARCHAR[]
+	generate_wildcard_ngrams(value ANY, ngram_size INTEGER := 3) -> VARCHAR[]
 	generate_wildcard_ngrams(base tokenizer, *, ngram_size INTEGER := 3) -> tokenizer
 
 

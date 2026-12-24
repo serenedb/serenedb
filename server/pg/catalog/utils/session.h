@@ -51,6 +51,7 @@ inline constexpr size_t kRegOutLimit = 4096;
 struct Session {
   Session(duckdb::ClientContext& context, const catalog::RunScope* scope)
     : context{&context},
+      scope{scope},
       lookup{catalog::RunLookup(context, scope)},
       observer{lookup.View(), *lookup.ActsAs().lookups} {}
 
@@ -63,6 +64,7 @@ struct Session {
   }
 
   duckdb::ClientContext* context;
+  const catalog::RunScope* scope;
   catalog::Lookup lookup;
   mutable catalog::Observer observer;
   mutable irs::containers::FlatHashMap<std::pair<uint8_t, uint64_t>,

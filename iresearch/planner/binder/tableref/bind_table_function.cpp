@@ -281,12 +281,17 @@ BoundStatement Binder::BindCall(
   }
   SDB_ASSERT(function.bind);
   if (GetRecorder() && ref.node != 0) {
-    const auto rejects = named_parameters.find("store_rejects");
-    if (rejects != named_parameters.end() && !rejects->second.IsNull() &&
-        rejects->second.GetValue<bool>()) {
+    for (const std::string_view option :
+         {"store_rejects", "rejects_table", "rejects_scan"}) {
+      const auto given = named_parameters.find(option);
+      if (given == named_parameters.end() || given->second.IsNull() ||
+          (given->second.type().id() == LogicalTypeId::BOOLEAN &&
+           !given->second.GetValue<bool>())) {
+        continue;
+      }
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("store_rejects is not allowed in a stored definition"),
+        ERR_MSG(option, " is not allowed in a stored definition"),
         ERR_DETAIL("It creates tables in pg_temp."),
         CURSOR_POS(ref.query_location.CursorPosition()));
     }
@@ -324,7 +329,7 @@ BoundStatement Binder::BindCall(
     index, std::move(function), std::move(bind_data), result.types,
     names.shown.empty() ? names.bound : names.shown, virtual_columns);
   get->bind_info = ref.bind_info;
-  get->bound_role = BoundRole();
+  get->scope = GetRunScope();
   get->parameters = std::move(parameters);
   get->named_parameters = std::move(named_parameters);
   get->source_ordinality = ref.with_ordinality;
@@ -466,7 +471,7 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
   ErrorData error;
   const auto chosen =
     arguments.in_out
-      ? binder.BindTableInOutFunction(name, functions, input.types, error)
+      ? binder.BindFunction(name, functions, input.types, error)
       : binder.BindFunction(name, functions, arguments.positional,
                             arguments.named, parameters, named_parameters,
                             error);

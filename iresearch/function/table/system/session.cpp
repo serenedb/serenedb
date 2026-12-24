@@ -25,6 +25,7 @@
 
 #include "catalog/builtin.h"
 #include "catalog/definition.h"
+#include "catalog/lookup.h"
 #include "catalog/secret.h"
 #include "catalog/view.h"
 #include "iresearch/execution/physical_plan_generator.hpp"
@@ -36,20 +37,23 @@
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/secret/secret.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
 
 namespace catalog = sdb::catalog;
 
-bool FlagOf(const TableFunctionBindInput& input, const char* name,
+bool FlagOf(const TableFunctionBindInput& input, std::string_view name,
             bool otherwise = false) {
   const auto it = input.named_parameters.find(name);
   if (it == input.named_parameters.end()) {
     return otherwise;
   }
   if (it->second.IsNull()) {
-    throw InvalidInputException("Cannot use NULL as argument for %s", name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("Cannot use NULL as argument for ", name));
   }
   return BooleanValue::Get(it->second);
 }
@@ -63,7 +67,8 @@ std::unique_ptr<FunctionData> BindSecrets(ClientContext& context,
   auto result = std::make_unique<SecretsBindData>();
   if (!FlagOf(input, "redact", true)) {
     if (!Settings::Get<AllowUnredactedSecretsSetting>(context)) {
-      throw InvalidInputException("Displaying unredacted secrets is disabled");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                      ERR_MSG("Displaying unredacted secrets is disabled"));
     }
     result->display = SecretDisplayType::UNREDACTED;
   }
@@ -75,26 +80,9 @@ struct ListedSecret {
     return object->As<catalog::SecretDefinition>();
   }
 
-  catalog::ObjectPtr object;
+  const catalog::Object* object = nullptr;
   SecretDisplayType display = SecretDisplayType::REDACTED;
 };
-
-std::string TextOfSecret(const ListedSecret& row) {
-  if (const auto values =
-        row.object->RunningAs<catalog::SecretValues>().Known()) {
-    return values->ToString(row.display);
-  }
-  const auto& definition = row.Definition();
-  KeyValueSecret secret{definition.scope, definition.type, definition.provider,
-                        row.object->header.name};
-  for (const auto& [name, value] : definition.options) {
-    secret.secret_map.emplace(name, value);
-  }
-  for (const auto& name : definition.redacted) {
-    secret.redact_keys.emplace(name);
-  }
-  return secret.ToString(row.display);
-}
 
 constexpr std::tuple kSecretColumns{
   Col{"name",
@@ -109,7 +97,10 @@ constexpr std::tuple kSecretColumns{
       }},
   Col{"scope",
       [](const auto& row) -> const auto& { return row.Definition().scope; }},
-  Col{"secret_string", TextOfSecret},
+  Col{"secret_string",
+      [](const auto& row) {
+        return catalog::ListedValuesOf(*row.object)->ToString(row.display);
+      }},
 };
 
 ListedRows<ListedSecret> ListSecrets(ClientContext& context,
@@ -117,7 +108,7 @@ ListedRows<ListedSecret> ListSecrets(ClientContext& context,
   const auto display = input.bind_data->Cast<SecretsBindData>().display;
   std::vector<ListedSecret> rows;
   const auto add = [&](std::string_view, const catalog::ObjectPtr& secret) {
-    rows.push_back({secret, display});
+    rows.push_back({secret.get(), display});
   };
   const auto& view = context.View();
   view.Session().ForEachIn(0, catalog::NameSet::Secrets, add);
@@ -225,8 +216,8 @@ ListedRows<ListedSecretParameter> ListSecretParameters(
 }
 
 struct ListedStatement {
-  Identifier name;
-  std::shared_ptr<PreparedStatementData> plan;
+  const std::string* name = nullptr;
+  const PreparedStatementData* plan = nullptr;
 };
 
 std::optional<std::vector<std::string>> ParametersOf(
@@ -268,7 +259,7 @@ ListedRows<ListedStatement> ListStatements(ClientContext& context,
   std::vector<ListedStatement> rows;
   for (const auto& [name, statement] :
        context.client_data->prepared_statements) {
-    rows.push_back({name, statement->plan});
+    rows.push_back({&name, statement->plan.get()});
   }
   return rows;
 }
@@ -289,9 +280,8 @@ std::unique_ptr<FunctionData> BindSettings(ClientContext&,
 struct ListedSetting {
   std::string_view name;
   Value value;
-  std::string_view description;
-  std::string_view input_type;
-  std::string_view scope;
+  const ConfigurationOption* option = nullptr;
+  SettingScope scope = SettingScope::GLOBAL;
   std::vector<std::string_view> aliases;
 };
 
@@ -302,9 +292,10 @@ constexpr std::tuple kSettingColumns{
         return Settings::FormatDisplayValue(context, row.value);
       },
       [] { return LogicalType(LogicalType::VARCHAR); }},
-  Col{"description", &ListedSetting::description},
-  Col{"input_type", &ListedSetting::input_type},
-  Col{"scope", &ListedSetting::scope},
+  Col{"description", [](const auto& row) { return row.option->description; }},
+  Col{"input_type",
+      [](const auto& row) { return row.option->type.ToString(); }},
+  Col{"scope", [](const auto& row) { return magic_enum::enum_name(row.scope); }},
   Col{"aliases", &ListedSetting::aliases},
   Col{"typed_value",
       [](ClientContext& context, const auto& row) {
@@ -316,44 +307,36 @@ constexpr std::tuple kSettingColumns{
 ListedRows<ListedSetting> ListSettings(ClientContext& context,
                                        TableFunctionInitInput& input) {
   const auto& data = input.bind_data->Cast<SettingsBindData>();
+  const auto& role = catalog::RunRole(context, input.scope);
   irs::containers::FlatHashMap<std::string_view, std::vector<std::string_view>>
     aliases;
-  for (idx_t i = 0; i < DBConfig::GetAliasCount(); ++i) {
-    const auto alias = DBConfig::GetAliasByIndex(i);
-    aliases[alias->setting_name].emplace_back(alias->alias);
+  for (const auto& [alias, name] : DBConfig::GetAliases()) {
+    aliases[name].push_back(alias);
   }
-  const auto& role = context.Role(input.bound_role);
-  const auto visible = [&](std::string_view name) {
-    return Settings::IsVisible(context, role, name);
-  };
   std::vector<ListedSetting> rows;
-  for (idx_t i = 0; i < DBConfig::GetOptionCount(); ++i) {
-    const auto option = DBConfig::GetOptionByIndex(i);
-    if (data.debug != option->is_debug ||
-        data.deprecated != option->is_deprecated || !visible(option->name)) {
+  for (const auto& option : DBConfig::GetOptions()) {
+    if (data.debug != option.is_debug ||
+        data.deprecated != option.is_deprecated ||
+        !Settings::IsVisible(role, option.name)) {
       continue;
     }
     ListedSetting row{
-      .name = option->name,
-      .value = Value{},
-      .description = option->description,
-      .input_type = option->parameter_type,
+      .name = option.name,
+      .value = Value{option.type},
+      .option = &option,
+      .scope = option.scope == SettingScopeTarget::LOCAL_ONLY
+                 ? SettingScope::LOCAL
+                 : SettingScope::GLOBAL,
+      .aliases = {},
     };
-    auto scope =
-      option->set_global ? SettingScope::GLOBAL : SettingScope::LOCAL;
-    if (option->get_setting) {
-      row.value = option->get_setting(context);
-    } else if (const auto lookup =
-                 context.TryGetCurrentSetting(row.name, row.value)) {
-      scope = lookup.GetScope();
+    if (const auto found =
+          Settings::Read(context, input.scope, option, row.value)) {
+      row.scope = found.GetScope();
     }
-    row.scope = magic_enum::enum_name(scope);
-    if (const auto it = aliases.find(option->name); it != aliases.end()) {
+    if (const auto it = aliases.find(option.name); it != aliases.end()) {
       for (const auto alias : it->second) {
-        if (visible(alias)) {
-          rows.push_back(row);
-          rows.back().name = alias;
-        }
+        rows.push_back(row);
+        rows.back().name = alias;
       }
       row.aliases = std::move(it->second);
     }

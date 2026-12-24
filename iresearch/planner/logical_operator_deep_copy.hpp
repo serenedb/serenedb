@@ -1,11 +1,3 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/logical_operator_deep_copy.hpp
-//
-//
-//===----------------------------------------------------------------------===//
-
 #pragma once
 
 #include "iresearch/common/common.hpp"
@@ -14,7 +6,6 @@
 
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/bound_parameter_map.hpp"
 
 namespace duckdb {
 
@@ -26,9 +17,10 @@ namespace duckdb {
 //! which we use in the TableBindingReplacer to correct all column accesses.
 class LogicalOperatorDeepCopy : public LogicalOperatorVisitor {
 public:
-	LogicalOperatorDeepCopy(Binder &binder, optional_ptr<bound_parameter_map_t> parameter_data);
+	explicit LogicalOperatorDeepCopy(Binder &binder);
 
-	std::unique_ptr<LogicalOperator> DeepCopy(std::unique_ptr<LogicalOperator> &op);
+	//! Null when an operator of the plan can't be copied
+	std::unique_ptr<LogicalOperator> DeepCopy(const LogicalOperator &op);
 
 private:
 	void VisitOperator(LogicalOperator &op) override;
@@ -44,14 +36,12 @@ private:
 private:
 	Binder &binder;
 	irs::containers::NodeHashMap<TableIndex, TableIndex> table_idx_replacements;
-	optional_ptr<bound_parameter_map_t> parameter_data;
 };
 
 //! The TableBindingReplacer updates table bindings, utility for optimizers
 class TableBindingReplacer : LogicalOperatorVisitor {
 public:
-	TableBindingReplacer(irs::containers::NodeHashMap<TableIndex, TableIndex> &table_idx_replacements,
-	                     optional_ptr<bound_parameter_map_t> parameter_data);
+	explicit TableBindingReplacer(irs::containers::NodeHashMap<TableIndex, TableIndex> &table_idx_replacements);
 
 public:
 	//! Update each operator of the plan
@@ -62,6 +52,5 @@ public:
 public:
 	//! Contains all bindings that need to be updated
 	const irs::containers::NodeHashMap<TableIndex, TableIndex> &table_idx_replacements;
-	optional_ptr<bound_parameter_map_t> parameter_data;
 };
 } // namespace duckdb

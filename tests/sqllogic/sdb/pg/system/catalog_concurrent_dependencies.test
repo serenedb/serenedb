@@ -21,7 +21,7 @@ connection s1
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "cdi_src" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "cdi_src"
 
 
 connection s2
@@ -43,7 +43,7 @@ connection s2
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cdi_src" has been deleted
+db error: ERROR: could not serialize access due to concurrent update of "cdi_src"
 
 
 statement ok
@@ -77,7 +77,7 @@ connection s1
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "cdi_src" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "cdi_src"
 
 
 query
@@ -100,6 +100,8 @@ statement ok
 INSERT INTO cdi_c VALUES (1, 2)
 
 
+# a rename never gets in the way of a view that is created meanwhile
+
 connection s2
 statement ok
 BEGIN
@@ -116,10 +118,8 @@ ALTER TABLE cdi_c RENAME COLUMN a TO b
 
 
 connection s2
-statement error
+statement ok
 COMMIT
-----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, columns of "cdi_c" were changed by another transaction
 
 
 connection s1
@@ -138,11 +138,11 @@ CREATE VIEW cdi_cv2 AS SELECT b FROM cdi_c
 
 
 connection s1
-statement error
+statement ok
 COMMIT
-----
-db error: ERROR: Failed to commit: Could not commit ALTER of "cdi_c" because a dependency was created after the transaction started
 
+
+# a column that is gone does, one that is new doesn't
 
 connection s2
 statement ok
@@ -163,7 +163,7 @@ connection s2
 statement error
 COMMIT
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, columns of "cdi_c" were changed by another transaction
+db error: ERROR: could not serialize access due to concurrent update of "cdi_c"
 
 
 connection s2
@@ -173,7 +173,7 @@ BEGIN
 
 connection s2
 statement ok
-CREATE VIEW cdi_cv4 AS SELECT b FROM cdi_c
+CREATE VIEW cdi_cv4 AS SELECT c FROM cdi_c
 
 
 connection s1
@@ -197,7 +197,7 @@ BEGIN
 
 connection s2
 statement ok
-CREATE TRIGGER cdi_trg AFTER INSERT ON cdi_c FOR EACH ROW INSERT INTO cdi_log VALUES (NEW.b)
+CREATE TRIGGER cdi_trg AFTER INSERT ON cdi_c FOR EACH ROW INSERT INTO cdi_log VALUES (NEW.c)
 
 
 connection s1
@@ -206,10 +206,8 @@ ALTER TABLE cdi_c RENAME COLUMN y TO w
 
 
 connection s2
-statement error
+statement ok
 COMMIT
-----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, columns of "cdi_c" were changed by another transaction
 
 
 statement ok
@@ -236,10 +234,8 @@ ALTER TABLE cdi_r RENAME TO cdi_r2
 
 
 connection s2
-statement error
+statement ok
 COMMIT
-----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, a subject was renamed to "cdi_r2" by another transaction
 
 
 connection s1
@@ -258,10 +254,8 @@ CREATE VIEW cdi_rv2 AS SELECT a FROM cdi_r2
 
 
 connection s1
-statement error
+statement ok
 COMMIT
-----
-db error: ERROR: Failed to commit: Could not commit ALTER of "cdi_r2" because a dependency was created after the transaction started
 
 
 query
@@ -269,32 +263,55 @@ SELECT relname FROM pg_class WHERE relname LIKE 'cdi%' ORDER BY relname
 ----
 relname
 cdi_c
+cdi_cv1
 cdi_cv2
 cdi_cv4
 cdi_log
-cdi_r2
+cdi_r3
+cdi_rv1
 cdi_rv2
 
 
+statement ok
+INSERT INTO cdi_c (c) VALUES (5)
+
+
 query
-SELECT b FROM cdi_cv2
+SELECT x FROM cdi_log
 ----
-b
-1
+x
+5
 
 
 query
-SELECT b FROM cdi_cv4
-----
-b
-1
-
-
-query
-SELECT a FROM cdi_rv2
+SELECT a FROM cdi_cv1 ORDER BY a
 ----
 a
-3
+1
+5
+
+
+query
+SELECT b FROM cdi_cv2 ORDER BY b
+----
+b
+1
+5
+
+
+query
+SELECT c FROM cdi_cv4 ORDER BY c
+----
+c
+1
+5
+
+
+query
+SELECT (SELECT a FROM cdi_rv1) AS rv1, (SELECT a FROM cdi_rv2) AS rv2
+----
+rv1	rv2
+3	3
 
 
 statement ok
@@ -302,7 +319,7 @@ DROP TABLE cdi_c CASCADE
 
 
 statement ok
-DROP TABLE cdi_r2 CASCADE
+DROP TABLE cdi_r3 CASCADE
 
 
 statement ok

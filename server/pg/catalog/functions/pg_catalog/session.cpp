@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <atomic>
@@ -43,7 +42,6 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/search_path.h"
 #include "network/cancel_registry.h"
 #include "network/pg/login.h"
 #include "network/tls_context.h"
@@ -152,7 +150,7 @@ bool Signal(const Session& session, int32_t pid) {
   }
   const auto& caller = session.Role();
   const auto role = token->role.load(std::memory_order_relaxed);
-  const auto* target = session.View().Stored().Roles().Find(role);
+  const auto* target = session.View().Newest().Roles().Find(role);
   if (role == 0 || (target && target->superuser)) {
     if (!caller.superuser) {
       ThrowSignalDenied<Terminate>(
@@ -195,12 +193,9 @@ bool SignalBackend(const Session& session, int32_t pid) {
 std::optional<std::string> CurrentSetting(const Session& session,
                                           std::string_view name,
                                           bool missing_ok) {
-  if (absl::EqualsIgnoreCase(name, duckdb::SearchPathSetting::Name)) {
-    return catalog::ToString(*session.lookup.Scope().path);
-  }
   auto& context = *session.context;
   duckdb::Value value;
-  if (!context.TryGetCurrentSetting(session.Role(), name, value)) {
+  if (!context.TryGetCurrentSetting(session.scope, name, value)) {
     if (missing_ok) {
       return std::nullopt;
     }

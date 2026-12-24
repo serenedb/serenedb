@@ -37,7 +37,8 @@
 namespace duckdb {
 
 template<typename T>
-concept Tree = std::is_same_v<T, ParsedExpression> || std::is_same_v<T, QueryNode>;
+concept Tree =
+  std::is_same_v<T, ParsedExpression> || std::is_same_v<T, QueryNode>;
 
 template<typename Context, Tree T>
 void SerdeWrite(Context ctx, const std::shared_ptr<const T>& tree) {

@@ -41,9 +41,16 @@ struct TreeReader {
   absl::FunctionRef<void(const duckdb::QueryNode&)> query;
 };
 
+struct ScopedTreeReader : TreeReader {
+  absl::FunctionRef<void(const duckdb::QueryNode&)> enter;
+};
+
 void VisitTree(duckdb::ParsedExpression& tree, const TreeVisitor& visitor);
 void VisitTree(duckdb::QueryNode& tree, const TreeVisitor& visitor);
 void VisitTree(const duckdb::ParsedExpression& tree, const TreeReader& reader);
 void VisitTree(const duckdb::QueryNode& tree, const TreeReader& reader);
+void VisitTree(const duckdb::ParsedExpression& tree,
+               const ScopedTreeReader& reader);
+void VisitTree(const duckdb::QueryNode& tree, const ScopedTreeReader& reader);
 
 }  // namespace sdb::catalog

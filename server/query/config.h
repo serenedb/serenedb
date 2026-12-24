@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <cstdint>
 #include <iresearch/common/enums/set_scope.hpp>
 #include <iresearch/common/enums/trigger_type.hpp>
@@ -74,21 +72,6 @@ namespace connector {
 duckdb::Value ValidateSetting(duckdb::ClientContext& context,
                               std::string_view name,
                               const duckdb::Value& value);
-
-template<typename Options>
-std::vector<std::string_view> SortedOptionNames(const Options& options) {
-  std::vector<std::string_view> names;
-  names.reserve(options.size());
-  for (const auto& option : options) {
-    if constexpr (requires { option.GetIdentifierName(); }) {
-      names.push_back(option.GetIdentifierName());
-    } else {
-      names.push_back(option.first);
-    }
-  }
-  absl::c_sort(names);
-  return names;
-}
 
 }  // namespace connector
 }  // namespace sdb

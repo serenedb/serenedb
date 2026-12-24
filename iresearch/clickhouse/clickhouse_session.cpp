@@ -496,11 +496,9 @@ class ClickHouseSession final : public SqlSession {
                 absl::StrCat("SELECT name FROM system.tables WHERE database = ",
                              QuotedText(kClickHouseDialect, target.front()),
                              " LIMIT 1"))) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
-        ERR_MSG("cannot drop schema \"", target.front(),
-                "\" because other objects depend on it"),
-        ERR_HINT("Use DROP ... CASCADE to drop the dependent objects too."));
+      catalog::ThrowNotEmpty(
+        target.front(),
+        "Use DROP ... CASCADE to drop the dependent objects too.");
     }
     const auto sql = StatementText(kClickHouseDialect, call, statement, target);
     ClickHouseExecute(Channel(call.session), {

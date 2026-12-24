@@ -39,7 +39,7 @@ connection con1
 statement error
 COMMIT
 ----
-<REGEX>:.*(has been altered by a different transaction|was altered by a concurrent transaction).*
+<REGEX>:.*(has been altered by a different transaction|could not serialize access due to concurrent update of "t2").*
 
 
 statement ok

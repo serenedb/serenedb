@@ -22,11 +22,12 @@
 
 #include <algorithm>
 #include <deque>
-#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -35,6 +36,7 @@
 #include "catalog/oid.h"
 #include "catalog/print.h"
 #include "catalog/relation.h"
+#include "catalog/role_graph.h"
 #include "catalog/source.h"
 #include "catalog/view.h"
 #include "iresearch/function/table/listing_function.hpp"
@@ -61,45 +63,47 @@ struct CatalogListingBindData final : TableFunctionData {
 };
 
 struct ListedSchema {
-  std::string database;
+  std::string_view database;
   std::string name;
   sdb::catalog::Oid database_oid = 0;
   sdb::catalog::Oid oid = 0;
   const sdb::catalog::CatalogView* view = nullptr;
-  sdb::catalog::ObjectPtr server;
+  const sdb::catalog::Object* server = nullptr;
   bool temporary = false;
 };
 
 struct ListedCatalog {
-  std::deque<sdb::catalog::CatalogView> views;
+  const sdb::catalog::RoleAccess* role = nullptr;
+  std::deque<sdb::catalog::CatalogView> directories;
   std::vector<ListedSchema> schemas;
 };
 
 struct ListedObject {
   const ListedSchema* schema = nullptr;
-  sdb::catalog::ObjectPtr object;
+  const sdb::catalog::Object* object = nullptr;
   std::shared_ptr<const sdb::catalog::RemoteObject> remote;
 };
 
 template<typename Row>
 class CatalogRows : public ListedRows<Row> {
  public:
-  CatalogRows(std::shared_ptr<const ListedCatalog> catalog,
-              std::vector<Row> rows)
+  CatalogRows(ListedCatalog catalog, std::vector<Row> rows)
     : ListedRows<Row>{std::move(rows)}, _catalog{std::move(catalog)} {}
 
  private:
-  std::shared_ptr<const ListedCatalog> _catalog;
+  ListedCatalog _catalog;
 };
 
-std::shared_ptr<const ListedCatalog> ListCatalog(
-  ClientContext& context, const TableFunctionInitInput& input);
+ListedCatalog ListCatalog(ClientContext& context,
+                          const TableFunctionInitInput& input);
 std::vector<ListedObject> ListObjects(
   ClientContext& context, const ListedCatalog& catalog,
-  sdb::catalog::NameSet set, std::initializer_list<sdb::catalog::Kind> kinds,
-  std::initializer_list<sdb::catalog::RemoteKind> remote_kinds = {});
+  sdb::catalog::NameSet set, std::span<const sdb::catalog::Kind> kinds,
+  std::span<const sdb::catalog::RemoteKind> remote_kinds = {});
 
 sdb::catalog::Relation RelationOf(const ListedObject& row);
+sdb::catalog::Printer PrinterOf(const ListedSchema& schema,
+                                const sdb::catalog::Object& object);
 std::optional<std::string> CreateText(const ListedObject& row);
 const std::string* CommentOfPart(const sdb::catalog::Object& object,
                                  sdb::catalog::Oid part);
@@ -111,7 +115,8 @@ inline std::optional<sdb::catalog::Oid> KnownOid(sdb::catalog::Oid oid) {
 }
 
 inline constexpr auto kDatabaseName = [](const auto& row) {
-  return NonEmptyText(row.schema->database);
+  const auto name = row.schema->database;
+  return name.empty() ? std::nullopt : std::optional{name};
 };
 inline constexpr auto kDatabaseOid = [](const auto& row) {
   return KnownOid(row.schema->database_oid);

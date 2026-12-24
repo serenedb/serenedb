@@ -29,7 +29,6 @@ struct SpatialPredicate {
 	std::string_view inverse;
 };
 
-// All of these imply bounding box intersection
 static constexpr SpatialPredicate SPATIAL_PREDICATES[] = {
     {"&&", "&&"},
     {"st_intersects_extent", "st_intersects_extent"},

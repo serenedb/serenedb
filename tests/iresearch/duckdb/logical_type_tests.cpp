@@ -39,28 +39,45 @@ using duckdb::DBConfig;
 using duckdb::LogicalType;
 using duckdb::LogicalTypeId;
 
-TEST(logical_type_test, alias_preserves_shared_list_and_its_child) {
+constexpr sdb::catalog::Oid kOid = 70001;
+constexpr sdb::catalog::Oid kOtherOid = 70002;
+
+TEST(logical_type_test, naming_preserves_shared_list_and_its_child) {
   const auto base = LogicalType::LIST(LogicalType::INTEGER);
   const auto shared = base;
   ASSERT_EQ(&base.GetTypeInfo(), &shared.GetTypeInfo());
 
-  const auto aliased = base.WithAlias("MY_LIST");
-  EXPECT_FALSE(base.HasAlias());
-  EXPECT_FALSE(shared.HasAlias());
-  EXPECT_EQ("MY_LIST", aliased.GetAlias());
-  EXPECT_EQ(base.InternalType(), aliased.InternalType());
+  const auto named = base.WithOid(kOid, "my_list");
+  EXPECT_FALSE(base.IsNamed());
+  EXPECT_FALSE(shared.IsNamed());
+  EXPECT_EQ(kOid, named.Oid());
+  EXPECT_EQ("my_list", named.Name());
+  EXPECT_EQ(base.InternalType(), named.InternalType());
   EXPECT_EQ(LogicalType{LogicalType::INTEGER},
-            duckdb::ListType::GetChildType(aliased));
+            duckdb::ListType::GetChildType(named));
 }
 
-TEST(logical_type_test, replacing_an_alias_keeps_the_original) {
-  const auto first = LogicalType::LIST(LogicalType::INTEGER).WithAlias("FIRST");
-  const auto second = first.WithAlias("SECOND");
-  EXPECT_EQ("FIRST", first.GetAlias());
-  EXPECT_EQ("SECOND", second.GetAlias());
+TEST(logical_type_test, renaming_keeps_the_original) {
+  const auto first =
+    LogicalType::LIST(LogicalType::INTEGER).WithOid(kOid, "first");
+  const auto second = first.WithOid(kOid, "second");
+  EXPECT_EQ("first", first.Name());
+  EXPECT_EQ("second", second.Name());
 }
 
-TEST(logical_type_test, aliased_enum_keeps_its_dictionary) {
+TEST(logical_type_test, named_types_are_equal_by_oid) {
+  const auto list = LogicalType::LIST(LogicalType::INTEGER);
+  const auto named = list.WithOid(kOid, "a");
+  EXPECT_EQ(named, list.WithOid(kOid, "renamed"));
+  EXPECT_NE(named, list.WithOid(kOtherOid, "a"));
+  EXPECT_NE(named, list);
+  EXPECT_NE(list, named);
+  EXPECT_EQ(LogicalType::LIST(named),
+            LogicalType::LIST(list.WithOid(kOid, "renamed")));
+  EXPECT_NE(LogicalType::LIST(named), LogicalType::LIST(list));
+}
+
+TEST(logical_type_test, named_enum_keeps_its_dictionary) {
   duckdb::Vector values{LogicalType::VARCHAR, 2};
   auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(values);
   data[0] = duckdb::StringVector::AddString(values, "a");
@@ -68,21 +85,21 @@ TEST(logical_type_test, aliased_enum_keeps_its_dictionary) {
   const auto base = LogicalType::ENUM(values, 2);
   const auto shared = base;
 
-  const auto aliased = base.WithAlias("MOOD");
-  EXPECT_FALSE(base.HasAlias());
-  EXPECT_FALSE(shared.HasAlias());
-  EXPECT_EQ("MOOD", aliased.GetAlias());
-  EXPECT_EQ(2U, duckdb::EnumType::GetSize(aliased));
-  EXPECT_EQ(1, duckdb::EnumType::GetPos(aliased, "b"));
-  EXPECT_EQ(-1, duckdb::EnumType::GetPos(aliased, "c"));
+  const auto named = base.WithOid(kOid, "mood");
+  EXPECT_FALSE(base.IsNamed());
+  EXPECT_FALSE(shared.IsNamed());
+  EXPECT_EQ("mood", named.Name());
+  EXPECT_EQ(2U, duckdb::EnumType::GetSize(named));
+  EXPECT_EQ(1, duckdb::EnumType::GetPos(named, "b"));
+  EXPECT_EQ(-1, duckdb::EnumType::GetPos(named, "c"));
 }
 
-TEST(logical_type_test, empty_alias_preserves_the_unaliased_type) {
+TEST(logical_type_test, without_a_name_the_type_is_the_one_before) {
   const LogicalType integer{LogicalTypeId::INTEGER};
-  const auto unchanged = integer.WithAlias("");
+  const auto unchanged = integer.WithoutName();
   EXPECT_EQ(&integer.GetTypeInfo(), &unchanged.GetTypeInfo());
   EXPECT_EQ(integer, unchanged);
-  EXPECT_EQ(integer, integer.WithAlias("x").WithAlias(""));
+  EXPECT_EQ(integer, integer.WithOid(kOid, "x").WithoutName());
 }
 
 TEST(logical_type_test, extension_modifiers_leave_shared_types_unchanged) {
@@ -126,7 +143,7 @@ TEST(logical_type_test, move_construction_leaves_the_id_without_parameters) {
   EXPECT_FALSE(list.HasParameters());
 }
 
-TEST(logical_type_test, aliases_do_not_supply_type_parameters) {
+TEST(logical_type_test, names_do_not_supply_type_parameters) {
   const LogicalType list{LogicalTypeId::LIST};
   const LogicalType decimal{LogicalTypeId::DECIMAL};
   EXPECT_FALSE(list.HasParameters());
@@ -136,11 +153,11 @@ TEST(logical_type_test, aliases_do_not_supply_type_parameters) {
   EXPECT_TRUE(LogicalType::DECIMAL(4, 1).HasParameters());
   EXPECT_FALSE(LogicalType{LogicalType::INTEGER}.HasParameters());
 
-  const auto aliased = list.WithAlias("L");
-  EXPECT_FALSE(aliased.HasParameters());
-  EXPECT_EQ("L", aliased.ToString());
+  const auto named = list.WithOid(kOid, "l");
+  EXPECT_FALSE(named.HasParameters());
+  EXPECT_EQ("l", named.ToString());
   EXPECT_EQ(duckdb::PhysicalType::INVALID,
-            decimal.WithAlias("D").InternalType());
+            decimal.WithOid(kOid, "d").InternalType());
 }
 
 TEST(logical_type_test, equality_is_symmetric_across_type_info_kinds) {

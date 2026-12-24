@@ -21,13 +21,13 @@
 #include "iresearch/function/default_types.hpp"
 
 #include <absl/base/no_destructor.h>
+#include <absl/strings/ascii.h>
 
 #include <iterator>
 #include <utility>
 #include <vector>
 
 #include "catalog/oid.h"
-#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -40,6 +40,8 @@
 #include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -48,6 +50,12 @@ using sdb::catalog::BuiltinTypeDefinition;
 using sdb::catalog::Oid;
 
 using Constructors = void (*)(TypeConstructorSet& constructors);
+
+[[noreturn]] void ThrowInvalidModifier(QueryLocation location,
+                                       const auto&... message) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG(message...), CURSOR_POS(location.CursorPosition()));
+}
 
 FunctionSignature Modifier(const char* name, const LogicalType& type) {
   auto signature = TypeConstructor::Signature();
@@ -61,6 +69,15 @@ int64_t IntegerOf(const BindLogicalTypeInput& input, idx_t modifier) {
 
 LogicalType BaseType(BindLogicalTypeInput& input) { return input.base_type; }
 
+LogicalType BindLength(BindLogicalTypeInput& input) {
+  if (IntegerOf(input, 0) < 1) {
+    ThrowInvalidModifier(input.GetLocation(0), "length for type ",
+                         absl::AsciiStrToLower(input.base_type.ToString()),
+                         " must be at least 1");
+  }
+  return input.base_type;
+}
+
 void AddFloat(TypeConstructorSet& constructors) {
   constructors.AddFunction(TypeConstructor::Identity(constructors.name));
   constructors.AddFunction(TypeConstructor{
@@ -68,12 +85,11 @@ void AddFloat(TypeConstructorSet& constructors) {
     [](BindLogicalTypeInput& input) -> LogicalType {
       const auto precision = IntegerOf(input, 0);
       if (precision < 1) {
-        throw BinderException(
-          input.GetLocation(0),
-          "precision for type float must be at least 1 bit");
+        ThrowInvalidModifier(input.GetLocation(0),
+                             "precision for type float must be at least 1 bit");
       }
       if (precision > 53) {
-        throw BinderException(
+        ThrowInvalidModifier(
           input.GetLocation(0),
           "precision for type float must be less than 54 bits");
       }
@@ -90,14 +106,13 @@ void AddDecimal(TypeConstructorSet& constructors) {
       const auto width = IntegerOf(input, 0);
       const auto scale = IntegerOf(input, 1);
       if (width < 1 || width > Decimal::MAX_WIDTH_DECIMAL) {
-        throw BinderException(input.GetLocation(0),
-                              "DECIMAL type width must be between 1 and %d",
-                              Decimal::MAX_WIDTH_DECIMAL);
+        ThrowInvalidModifier(input.GetLocation(0),
+                             "DECIMAL type width must be between 1 and ",
+                             uint32_t{Decimal::MAX_WIDTH_DECIMAL});
       }
       if (scale > width) {
-        throw BinderException(
-          input.GetLocation(1),
-          "DECIMAL type scale cannot be greater than width");
+        ThrowInvalidModifier(input.GetLocation(1),
+                             "DECIMAL type scale cannot be greater than width");
       }
       return LogicalType::DECIMAL(static_cast<uint8_t>(width),
                                   static_cast<uint8_t>(scale));
@@ -107,7 +122,7 @@ void AddDecimal(TypeConstructorSet& constructors) {
 int64_t TimestampPrecision(const BindLogicalTypeInput& input) {
   const auto precision = IntegerOf(input, 0);
   if (precision > 9) {
-    throw BinderException(
+    ThrowInvalidModifier(
       input.GetLocation(0),
       "TIMESTAMP only supports until nano-second precision (9)");
   }
@@ -139,15 +154,8 @@ void AddTimestampTz(TypeConstructorSet& constructors) {
 
 void AddVarchar(TypeConstructorSet& constructors) {
   constructors.AddFunction(TypeConstructor::Identity(constructors.name));
-  constructors.AddFunction(TypeConstructor{
-    Modifier("length", LogicalType::BIGINT),
-    [](BindLogicalTypeInput& input) -> LogicalType {
-      if (IntegerOf(input, 0) < 1) {
-        throw BinderException(input.GetLocation(0),
-                              "length for type varchar must be at least 1");
-      }
-      return LogicalType::VARCHAR;
-    }});
+  constructors.AddFunction(
+    TypeConstructor{Modifier("length", LogicalType::BIGINT), BindLength});
   constructors.AddFunction(TypeConstructor{
     Modifier("collation", LogicalType::VARCHAR),
     [](BindLogicalTypeInput& input) -> LogicalType {
@@ -161,15 +169,8 @@ void AddVarchar(TypeConstructorSet& constructors) {
 
 void AddBit(TypeConstructorSet& constructors) {
   constructors.AddFunction(TypeConstructor::Identity(constructors.name));
-  constructors.AddFunction(TypeConstructor{
-    Modifier("length", LogicalType::BIGINT),
-    [](BindLogicalTypeInput& input) -> LogicalType {
-      if (IntegerOf(input, 0) < 1) {
-        throw BinderException(input.GetLocation(0),
-                              "length for type bit must be at least 1");
-      }
-      return LogicalType::BIT;
-    }});
+  constructors.AddFunction(
+    TypeConstructor{Modifier("length", LogicalType::BIGINT), BindLength});
 }
 
 void AddInterval(TypeConstructorSet& constructors) {
@@ -185,8 +186,8 @@ void AddEnum(TypeConstructorSet& constructors) {
     std::move(signature), [](BindLogicalTypeInput& input) -> LogicalType {
       const auto& labels = input.modifiers;
       if (labels.empty()) {
-        throw BinderException(input.query_location,
-                              "ENUM type requires at least one argument");
+        ThrowInvalidModifier(input.query_location,
+                             "ENUM type requires at least one argument");
       }
       Vector values{LogicalType::VARCHAR, labels.size()};
       auto writer = FlatVector::Writer<string_t>(values, labels.size());
@@ -212,13 +213,13 @@ void AddArray(TypeConstructorSet& constructors) {
     std::move(signature), [](BindLogicalTypeInput& input) -> LogicalType {
       const auto size = IntegerOf(input, 1);
       if (size < 1) {
-        throw BinderException(input.GetLocation(1),
-                              "ARRAY type size must be at least 1");
+        ThrowInvalidModifier(input.GetLocation(1),
+                             "ARRAY type size must be at least 1");
       }
       if (size > static_cast<int64_t>(ArrayType::MAX_ARRAY_SIZE)) {
-        throw BinderException(input.GetLocation(1),
-                              "ARRAY type size must be at most %d",
-                              ArrayType::MAX_ARRAY_SIZE);
+        ThrowInvalidModifier(input.GetLocation(1),
+                             "ARRAY type size must be at most ",
+                             ArrayType::MAX_ARRAY_SIZE);
       }
       return LogicalType::ARRAY(input.modifiers[0].GetTypeArgument(),
                                 static_cast<idx_t>(size));
@@ -274,14 +275,13 @@ void AddUnion(TypeConstructorSet& constructors) {
     std::move(signature), [](BindLogicalTypeInput& input) -> LogicalType {
       const auto members = input.modifiers.size();
       if (members == 0) {
-        throw BinderException(
-          input.query_location,
-          "UNION type requires at least one type modifier");
+        ThrowInvalidModifier(input.query_location,
+                             "UNION type requires at least one type modifier");
       }
       if (members > UnionType::MAX_UNION_MEMBERS) {
-        throw BinderException(input.query_location,
-                              "UNION type supports at most %d type modifiers",
-                              UnionType::MAX_UNION_MEMBERS);
+        ThrowInvalidModifier(input.query_location,
+                             "UNION type supports at most ",
+                             UnionType::MAX_UNION_MEMBERS, " type modifiers");
       }
       return LogicalType::UNION(FieldsOf(input));
     }});
@@ -296,18 +296,16 @@ LogicalType BindGeometry(BindLogicalTypeInput& input) {
       Settings::Get<IgnoreUnknownCrsSetting>(*input.context)) {
     return LogicalType::GEOMETRY();
   }
-  throw BinderException(
-    input.GetLocation(0),
-    "Encountered unrecognized coordinate system '%s' when trying to create "
-    "GEOMETRY type\n"
+  ThrowInvalidModifier(
+    input.GetLocation(0), "Encountered unrecognized coordinate system '", text,
+    "' when trying to create GEOMETRY type\n"
     "The coordinate system definition may be incomplete or invalid. Your "
     "options are as follows:\n"
     "* Provide a full coordinate system definition in e.g. \"PROJJSON\" or "
     "\"WKT2\" format\n"
     "* Set the 'ignore_unknown_crs' configuration option to drop the "
     "coordinate system from the resulting geometry type and make this error "
-    "go away",
-    text);
+    "go away");
 }
 
 void AddGeometry(TypeConstructorSet& constructors) {

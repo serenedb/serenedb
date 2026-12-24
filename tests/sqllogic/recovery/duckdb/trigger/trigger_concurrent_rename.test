@@ -3,6 +3,9 @@ control comparemode duckdb
 
 # description: Concurrent trigger creation and column rename must not produce an inconsistent catalog
 
+# serened's trigger refers to the column itself and not to its name, so a rename never gets in its way: where DuckDB
+# reports a conflict, both transactions commit
+
 statement ok
 CREATE TABLE t(i INTEGER, j INTEGER);
 
@@ -11,8 +14,7 @@ CREATE TABLE audit(x INTEGER);
 
 # ---------------------------------------------------------------------------
 # Scenario A: con2 holds an uncommitted trigger referencing j while con1
-# renames j.  The rename scan detects the conflict and con1's ALTER fails.
-# After con2 commits, con1 retries and the trigger is updated to [k].
+# renames j.
 # ---------------------------------------------------------------------------
 connection con2
 statement ok
@@ -22,35 +24,26 @@ connection con2
 statement ok
 CREATE TRIGGER tr AFTER UPDATE OF j ON t INSERT INTO audit VALUES (1);
 
-# con1 cannot rename j while con2 has an uncommitted trigger referencing it
-# serened checks catalog conflicts when a transaction commits and the first to commit wins, so the rename succeeds
 connection con1
 statement ok
 ALTER TABLE t RENAME COLUMN j TO k;
 
-# the rename committed first, so con2's trigger can't commit
 connection con2
-statement error
+statement ok
 COMMIT;
-----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, columns of "t" were changed by another transaction
 
-
-# After con2's trigger is committed, con1's rename succeeds and updates the trigger
 # j is already k
 connection con1
 statement error
 ALTER TABLE t RENAME COLUMN j TO k;
 ----
-db error: ERROR: Table "t" does not have a column with name "j"
-
-Did you mean: "i", "k"
+db error: ERROR: column "j" of relation "t" does not exist
 
 
-# con2's trigger was never created
 query
 SELECT trigger_name, columns FROM sdb_triggers() WHERE trigger_name = 'tr';
 ----
+tr	{k}
 
 # The trigger still fires correctly under the new column name
 statement ok
@@ -59,23 +52,17 @@ INSERT INTO t VALUES (0, 0);
 statement ok
 UPDATE t SET k = 1;
 
-# con2's trigger was never created
 query
 SELECT count(*) FROM audit;
 ----
-0
+1
 
-# con2's trigger was never created
-statement error
+statement ok
 DROP TRIGGER tr ON t;
-----
-db error: ERROR: Trigger with name "tr" does not exist on table "t"
-
 
 # ---------------------------------------------------------------------------
-# Scenario B: con1 begins a rename (scan done, not yet committed), con2
-# creates and commits a trigger referencing the old column j.  The
-# commit-time check on con2's trigger detects the pending rename and fails.
+# Scenario B: con1 begins a rename (not yet committed), con2 creates and
+# commits a trigger referencing the old column j.
 # ---------------------------------------------------------------------------
 statement ok
 ALTER TABLE t RENAME COLUMN k TO j;
@@ -88,35 +75,28 @@ connection con1
 statement ok
 ALTER TABLE t RENAME COLUMN j TO k;
 
-# con2 tries to create a trigger while con1's rename is uncommitted.
-# The commit-time check sees con1's pending alter and rejects con2's commit.
-# serened checks catalog conflicts when a transaction commits and the first to commit wins, so con2's trigger commits
 connection con2
 statement ok
 CREATE TRIGGER tr AFTER UPDATE OF j ON t INSERT INTO audit VALUES (1);
 
-# con2's trigger committed first, so con1's rename can't commit
 connection con1
-statement error
+statement ok
 COMMIT;
-----
-db error: ERROR: Failed to commit: Could not commit ALTER of "t" because a dependency was created after the transaction started
 
+query
+SELECT trigger_name, columns FROM sdb_triggers() WHERE trigger_name = 'tr';
+----
+tr	{k}
+
+statement ok
+DROP TRIGGER tr ON t;
 
 # ---------------------------------------------------------------------------
 # Scenario C: con1 renames j→k AND adds a new column j (both uncommitted).
-# A naive ColumnExists check would pass because the new j exists in the head
-# entry.  The version-comparison check catches this: any structural change to
-# the table while an UPDATE OF trigger is being created must conflict.
+# The trigger that con2 creates meanwhile stays on the old column j.
 # ---------------------------------------------------------------------------
-# con1's rename in scenario B did not commit, so the column is still j
-statement error
+statement ok
 ALTER TABLE t RENAME COLUMN k TO j;
-----
-db error: ERROR: Table "t" does not have a column with name "k"
-
-Did you mean: "i", "j"
-
 
 connection con1
 statement ok
@@ -130,23 +110,25 @@ connection con1
 statement ok
 ALTER TABLE t ADD COLUMN j INTEGER;
 
-# tr exists since scenario B, and con1's uncommitted rename has changed it
 connection con2
-statement error
+statement ok
 CREATE TRIGGER tr AFTER UPDATE OF j ON t INSERT INTO audit VALUES (1);
-----
-db error: ERROR: could not serialize access due to concurrent update of "tr"
-
 
 connection con1
 statement ok
 ROLLBACK;
 
+query
+SELECT trigger_name, columns FROM sdb_triggers() WHERE trigger_name = 'tr';
+----
+tr	{j}
+
+statement ok
+DROP TRIGGER tr ON t;
+
 # ---------------------------------------------------------------------------
 # Scenario D: RENAME and CREATE TRIGGER in the same transaction.
 # The trigger is bound after the rename, so it references the new column name.
-# The bind_txn must see changes already committed by this same transaction
-# (stamped with commit_id) — otherwise a false conflict fires.
 # After Scenario C's ROLLBACK the table is back to (i, j).
 # ---------------------------------------------------------------------------
 statement ok
@@ -155,12 +137,8 @@ BEGIN;
 statement ok
 ALTER TABLE t RENAME COLUMN j TO k;
 
-# tr exists since scenario B
-statement error
+statement ok
 CREATE TRIGGER tr AFTER UPDATE OF k ON t INSERT INTO audit VALUES (1);
-----
-db error: ERROR: trigger "tr" for relation "t" already exists
-
 
 statement ok
 COMMIT;
@@ -168,20 +146,13 @@ COMMIT;
 statement ok
 DELETE FROM audit;
 
-# the failed CREATE TRIGGER aborted the transaction, so its COMMIT rolled the rename back
-statement error
+statement ok
 UPDATE t SET k = 3;
-----
-db error: ERROR: Referenced update column k not found in table!
 
-Did you mean: "i", "j"
-
-
-# the UPDATE failed
 query
 SELECT count(*) FROM audit;
 ----
-0
+1
 
 statement ok
 DROP TRIGGER tr ON t;

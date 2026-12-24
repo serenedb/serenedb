@@ -17,11 +17,11 @@ The [data types overview](./index.md#nested--composite-types) compares both with
 
 ## Structs {#structs}
 
-A `STRUCT` value is a set of named fields in a fixed order. This page calls the field names keys. The keys and their types belong to the type of the column, so every row of a `STRUCT` column has the same keys, in the same order, with the same types. Upper and lower case don't matter in keys.
+A `STRUCT` value is a set of named fields in a fixed order. This page calls the field names keys. The keys and their types belong to the type of the column, so every row of a `STRUCT` column has the same keys, in the same order, with the same types. Keys follow the [rules for names](../identifiers-and-keywords.md#case-sensitivity-of-keys-in-nested-data-structures): without quotes they fold to lowercase.
 
 A struct groups several columns into one. A field can be of any type, including another `STRUCT` or a `LIST`.
 
-`STRUCT`s are like PostgreSQL's row types, and a PostgreSQL row type is a `STRUCT` in SereneDB: after `CREATE TYPE planet AS (name TEXT, moons INTEGER)`, the type of `ROW('mars', 2)::planet` is `STRUCT("name" VARCHAR, moons INTEGER)`. The difference is that every row of a `STRUCT` column has the same keys. That makes queries on struct columns fast, and it keeps each key's values of one type.
+`STRUCT`s are like PostgreSQL's row types, and a PostgreSQL row type is a `STRUCT` in SereneDB: after `CREATE TYPE planet AS (name TEXT, moons INTEGER)`, the type of `ROW('mars', 2)::planet` is `STRUCT(name VARCHAR, moons INTEGER)`. The difference is that every row of a `STRUCT` column has the same keys. That makes queries on struct columns fast, and it keeps each key's values of one type.
 
 `ROW(a INTEGER, b VARCHAR)` as a type is another way to write `STRUCT(a INTEGER, b VARCHAR)`. The function `row(...)` returns a [`TUPLE`](#tuples), a struct without field names, which can fill a struct column. [Struct functions](../functions/struct.md) lists the functions for structs.
 

@@ -311,7 +311,6 @@ void MarkdownExtractionFunctions::Register(BuiltinFunctions &loader) {
 	add(ScalarFunction("md_extract_images", {MarkdownTypes::MarkdownType()}, LogicalType::LIST(image_struct_type),
 	                   ImageExtractionFunction),
 	    "Extract images from Markdown content.", "md_extract_images('![Logo](logo.png)')");
-	// Obsidian / wiki-style links + embeds
 	add(ScalarFunction("md_extract_wikilinks", {MarkdownTypes::MarkdownType()},
 	                   LogicalType::LIST(wikilink_struct_type), WikilinkExtractionFunction),
 	    "Extract wiki-style links and embeds from Markdown content.", "md_extract_wikilinks('[[Page Name]]')");

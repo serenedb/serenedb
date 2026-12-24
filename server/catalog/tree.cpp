@@ -40,35 +40,60 @@
 #include <iresearch/parser/tableref/list.hpp>
 #include <iresearch/parser/tableref/match_recognize_ref.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <type_traits>
 #include <vector>
 
 namespace sdb::catalog {
 namespace {
 
+template<typename Visitor>
 class Walk {
- public:
-  explicit Walk(const TreeVisitor& visitor) : _visitor{visitor} {}
+  static constexpr bool kReads = std::is_base_of_v<TreeReader, Visitor>;
 
-  void Expression(duckdb::ParsedExpression& node) {
+  template<typename T>
+  using Seen = std::conditional_t<kReads, const T, T>;
+  template<typename T>
+  using Owned = Seen<std::unique_ptr<T>>;
+
+ public:
+  explicit Walk(const Visitor& visitor) : _visitor{visitor} {}
+
+  void Expression(Seen<duckdb::ParsedExpression>& node) {
     duckdb::StackDepth::Check();
-    for (auto& child : node.ChildrenMutable()) {
-      Expression(*child);
+    if constexpr (kReads) {
+      for (const auto& child : node.Children()) {
+        Expression(child);
+      }
+    } else {
+      for (auto& child : node.ChildrenMutable()) {
+        Expression(*child);
+      }
     }
     switch (node.GetExpressionClass()) {
       case duckdb::ExpressionClass::CAST:
-        Expression(node.Cast<duckdb::CastExpression>().TargetTypeMutable());
+        Expression(
+          *node.template Cast<duckdb::CastExpression>().GetTargetType());
         break;
-      case duckdb::ExpressionClass::SUBQUERY:
-        Query(*node.Cast<duckdb::SubqueryExpression>().SubqueryMutable()->node);
+      case duckdb::ExpressionClass::SUBQUERY: {
+        auto& subquery = node.template Cast<duckdb::SubqueryExpression>();
+        if constexpr (kReads) {
+          Query(subquery.Subquery());
+        } else {
+          Query(subquery.SubqueryMutable());
+        }
         break;
+      }
       default:
         break;
     }
     _visitor.expression(node);
   }
 
-  void Query(duckdb::QueryNode& node) {
+  void Query(Seen<duckdb::QueryNode>& node) {
     duckdb::StackDepth::Check();
+    if constexpr (std::is_same_v<Visitor, ScopedTreeReader>) {
+      _visitor.enter(node);
+    }
     for (auto& entry : node.cte_map.map) {
       auto& cte = *entry.second;
       Query(cte.query_node);
@@ -83,69 +108,73 @@ class Walk {
   }
 
  private:
-  void Expression(std::unique_ptr<duckdb::ParsedExpression>& node) {
+  void Expression(Owned<duckdb::ParsedExpression>& node) {
     if (node) {
       Expression(*node);
     }
   }
 
   void Expressions(
-    std::vector<std::unique_ptr<duckdb::ParsedExpression>>& nodes) {
+    Seen<std::vector<std::unique_ptr<duckdb::ParsedExpression>>>& nodes) {
     for (auto& node : nodes) {
       Expression(node);
     }
   }
 
-  void Orders(std::vector<duckdb::OrderByNode>& orders) {
+  void Orders(Seen<std::vector<duckdb::OrderByNode>>& orders) {
     for (auto& order : orders) {
       Expression(order.expression);
     }
   }
 
-  void Query(std::unique_ptr<duckdb::QueryNode>& node) {
+  void Query(Owned<duckdb::QueryNode>& node) {
     if (node) {
       Query(*node);
     }
   }
 
-  void Query(std::unique_ptr<duckdb::SelectStatement>& statement) {
+  void Query(Owned<duckdb::SelectStatement>& statement) {
     if (statement) {
       Query(*statement->node);
     }
   }
 
-  void Relations(std::vector<std::unique_ptr<duckdb::TableRef>>& nodes) {
+  void Relations(Seen<std::vector<std::unique_ptr<duckdb::TableRef>>>& nodes) {
     for (auto& node : nodes) {
       Relation(node);
     }
   }
 
-  void Set(std::unique_ptr<duckdb::UpdateSetInfo>& set) {
+  void Set(Owned<duckdb::UpdateSetInfo>& set) {
     if (set) {
       Expressions(set->expressions);
       Expression(set->condition);
     }
   }
 
-  void Relation(std::unique_ptr<duckdb::TableRef>& node) {
+  void Relation(Owned<duckdb::TableRef>& node) {
     if (!node) {
       return;
     }
     duckdb::StackDepth::Check();
     Children(*node);
-    _visitor.relation(node);
+    if constexpr (kReads) {
+      _visitor.relation(*node);
+    } else {
+      _visitor.relation(node);
+    }
   }
 
-  void Children(duckdb::TableRef& node) {
+  void Children(Seen<duckdb::TableRef>& node) {
     switch (node.type) {
       using enum duckdb::TableReferenceType;
       case BASE_TABLE:
-        if (auto& at = node.Cast<duckdb::BaseTableRef>().at_clause) {
-          Expression(at->ExpressionMutable());
+        if (auto& at = node.template Cast<duckdb::BaseTableRef>().at_clause) {
+          Expression(at->GetExpression());
         }
         return;
       case JOIN: {
-        auto& join = node.Cast<duckdb::JoinRef>();
+        auto& join = node.template Cast<duckdb::JoinRef>();
         Relation(join.left);
         Relation(join.right);
         Expression(join.condition);
@@ -154,21 +183,22 @@ class Walk {
         return;
       }
       case SUBQUERY:
-        Query(node.Cast<duckdb::SubqueryRef>().subquery);
+        Query(node.template Cast<duckdb::SubqueryRef>().subquery);
         return;
       case TABLE_FUNCTION: {
-        auto& function = node.Cast<duckdb::TableFunctionRef>();
+        auto& function = node.template Cast<duckdb::TableFunctionRef>();
         Expression(function.function);
         Query(function.subquery);
         return;
       }
       case EXPRESSION_LIST:
-        for (auto& row : node.Cast<duckdb::ExpressionListRef>().values) {
+        for (auto& row :
+             node.template Cast<duckdb::ExpressionListRef>().values) {
           Expressions(row);
         }
         return;
       case PIVOT: {
-        auto& pivot = node.Cast<duckdb::PivotRef>();
+        auto& pivot = node.template Cast<duckdb::PivotRef>();
         Relation(pivot.source);
         Expressions(pivot.aggregates);
         for (auto& column : pivot.pivots) {
@@ -181,10 +211,10 @@ class Walk {
         return;
       }
       case SHOW_REF:
-        Query(node.Cast<duckdb::ShowRef>().query);
+        Query(node.template Cast<duckdb::ShowRef>().query);
         return;
       case MATCH_RECOGNIZE: {
-        auto& match = node.Cast<duckdb::MatchRecognizeRef>();
+        auto& match = node.template Cast<duckdb::MatchRecognizeRef>();
         Relation(match.input);
         Expressions(match.config->partition_expressions);
         Orders(match.config->order_by_expressions);
@@ -204,11 +234,11 @@ class Walk {
     SDB_ASSERT(false);
   }
 
-  void Children(duckdb::QueryNode& node) {
+  void Children(Seen<duckdb::QueryNode>& node) {
     switch (node.type) {
       using enum duckdb::QueryNodeType;
       case SELECT_NODE: {
-        auto& select = node.Cast<duckdb::SelectNode>();
+        auto& select = node.template Cast<duckdb::SelectNode>();
         Relation(select.from_table);
         Expressions(select.select_list);
         Expression(select.where_clause);
@@ -218,19 +248,20 @@ class Walk {
         return;
       }
       case SET_OPERATION_NODE:
-        for (auto& child : node.Cast<duckdb::SetOperationNode>().children) {
+        for (auto& child :
+             node.template Cast<duckdb::SetOperationNode>().children) {
           Query(child);
         }
         return;
       case RECURSIVE_CTE_NODE: {
-        auto& recursive = node.Cast<duckdb::RecursiveCTENode>();
+        auto& recursive = node.template Cast<duckdb::RecursiveCTENode>();
         Query(recursive.left);
         Query(recursive.right);
         Expressions(recursive.key_targets);
         return;
       }
       case UPDATE_QUERY_NODE: {
-        auto& update = node.Cast<duckdb::UpdateQueryNode>();
+        auto& update = node.template Cast<duckdb::UpdateQueryNode>();
         Relation(update.table);
         Relation(update.from_table);
         Set(update.set_info);
@@ -238,7 +269,7 @@ class Walk {
         return;
       }
       case DELETE_QUERY_NODE: {
-        auto& deletion = node.Cast<duckdb::DeleteQueryNode>();
+        auto& deletion = node.template Cast<duckdb::DeleteQueryNode>();
         Relation(deletion.table);
         Relations(deletion.using_clauses);
         Expression(deletion.condition);
@@ -246,7 +277,7 @@ class Walk {
         return;
       }
       case INSERT_QUERY_NODE: {
-        auto& insert = node.Cast<duckdb::InsertQueryNode>();
+        auto& insert = node.template Cast<duckdb::InsertQueryNode>();
         Query(insert.select_statement);
         if (insert.on_conflict_info) {
           Set(insert.on_conflict_info->set_info);
@@ -256,7 +287,7 @@ class Walk {
         return;
       }
       case MERGE_QUERY_NODE: {
-        auto& merge = node.Cast<duckdb::MergeQueryNode>();
+        auto& merge = node.template Cast<duckdb::MergeQueryNode>();
         Relation(merge.target);
         Relation(merge.source);
         Expression(merge.join_condition);
@@ -271,7 +302,7 @@ class Walk {
         return;
       }
       case COPY_QUERY_NODE: {
-        auto& copy = *node.Cast<duckdb::CopyQueryNode>().info;
+        auto& copy = *node.template Cast<duckdb::CopyQueryNode>().info;
         Query(copy.select_statement);
         Expression(copy.file_path_expression);
         Expression(copy.where_clause);
@@ -286,41 +317,28 @@ class Walk {
     SDB_ASSERT(false);
   }
 
-  void Modifier(duckdb::ResultModifier& modifier) {
+  void Modifier(Seen<duckdb::ResultModifier>& modifier) {
     switch (modifier.type) {
       using enum duckdb::ResultModifierType;
       case LIMIT_MODIFIER: {
-        auto& limit = modifier.Cast<duckdb::LimitModifier>();
+        auto& limit = modifier.template Cast<duckdb::LimitModifier>();
         Expression(limit.limit);
         Expression(limit.offset);
         return;
       }
       case ORDER_MODIFIER:
-        Orders(modifier.Cast<duckdb::OrderModifier>().orders);
+        Orders(modifier.template Cast<duckdb::OrderModifier>().orders);
         return;
       case DISTINCT_MODIFIER:
-        Expressions(
-          modifier.Cast<duckdb::DistinctModifier>().distinct_on_targets);
+        Expressions(modifier.template Cast<duckdb::DistinctModifier>()
+                      .distinct_on_targets);
         return;
     }
     SDB_ASSERT(false);
   }
 
-  const TreeVisitor& _visitor;
+  const Visitor& _visitor;
 };
-
-template<typename Tree>
-void Read(const Tree& tree, const TreeReader& reader) {
-  VisitTree(const_cast<Tree&>(tree),
-            TreeVisitor{
-              .expression = reader.expression,
-              .relation =
-                [&](std::unique_ptr<duckdb::TableRef>& node) {
-                  reader.relation(*node);
-                },
-              .query = reader.query,
-            });
-}
 
 }  // namespace
 
@@ -333,11 +351,20 @@ void VisitTree(duckdb::QueryNode& tree, const TreeVisitor& visitor) {
 }
 
 void VisitTree(const duckdb::ParsedExpression& tree, const TreeReader& reader) {
-  Read(tree, reader);
+  Walk{reader}.Expression(tree);
 }
 
 void VisitTree(const duckdb::QueryNode& tree, const TreeReader& reader) {
-  Read(tree, reader);
+  Walk{reader}.Query(tree);
+}
+
+void VisitTree(const duckdb::ParsedExpression& tree,
+               const ScopedTreeReader& reader) {
+  Walk{reader}.Expression(tree);
+}
+
+void VisitTree(const duckdb::QueryNode& tree, const ScopedTreeReader& reader) {
+  Walk{reader}.Query(tree);
 }
 
 }  // namespace sdb::catalog

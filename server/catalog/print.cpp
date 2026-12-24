@@ -26,6 +26,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
 #include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/type_visitor.hpp>
@@ -63,6 +64,7 @@
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
 #include <string_view>
@@ -75,6 +77,7 @@
 #include "catalog/role_option.h"
 #include "catalog/secret.h"
 #include "catalog/source.h"
+#include "query/config_variable_names.h"
 #include "search/search_analyzer_impl.h"
 
 namespace sdb::catalog {
@@ -161,10 +164,9 @@ duckdb::LogicalType WithSqlNames(const Printer& printer,
     return duckdb::LogicalType::LIST(
       WithSqlNames(printer, duckdb::ListType::GetChildType(type)));
   }
-  const auto* builtin =
-    IsBuiltin(type.Oid())
-      ? irs::pg::FindBaseType(irs::pg::CatalogTypeOid(type))
-      : nullptr;
+  const auto* builtin = IsBuiltin(type.Oid())
+                          ? irs::pg::FindBaseType(irs::pg::CatalogTypeOid(type))
+                          : nullptr;
   if (!builtin || builtin->oid >= static_cast<int64_t>(irs::pg::kMinSystem) ||
       irs::pg::BuiltinLogicalType(*builtin) != type) {
     return WithNames(printer, type);
@@ -250,9 +252,8 @@ std::vector<duckdb::LogicalType> ArgumentsOf(const Printer& printer,
     types.reserve(definition->parameters.size());
     for (const auto& parameter : definition->parameters) {
       if (parameter.IsInput()) {
-        types.push_back(parameter.type
-                          ? WithSqlNames(printer, *parameter.type)
-                          : duckdb::LogicalType::UNKNOWN);
+        types.push_back(parameter.type ? WithSqlNames(printer, *parameter.type)
+                                       : duckdb::LogicalType::UNKNOWN);
       }
     }
   }
@@ -479,9 +480,9 @@ std::string SequenceText(const Printer& printer, const Object& object,
 std::string OwnerText(const Printer& printer, const Object& sequence) {
   const auto& definition = sequence.As<SequenceDefinition>();
   const auto& table = printer.View().Find(definition.table);
-  const auto* column = table ? CurrentColumnName(printer.View(), *table,
-                                                 definition.column)
-                             : nullptr;
+  const auto* column =
+    table ? CurrentColumnName(printer.View(), *table, definition.column)
+          : nullptr;
   if (!column) {
     return {};
   }
@@ -501,6 +502,13 @@ std::string TypeText(const Printer& printer, const Object& object) {
   info.type = WithNames(printer, type.type);
   auto& domain = info.domain.emplace();
   domain.default_value = Current(printer, type.domain->default_value);
+  if (!domain.default_value && type.type.IsDomain() &&
+      printer.View()
+        .Get(type.type.Oid())
+        .As<TypeDefinition>()
+        .domain->default_value) {
+    domain.default_value = duckdb::ConstantExpression::Null();
+  }
   if (type.domain->not_null) {
     domain.constraints.emplace_back();
   }
@@ -527,8 +535,7 @@ duckdb::ParsedFunction Signed(const Printer& printer,
     if (parameter.mode == Mode::Table) {
       continue;
     }
-    has_outputs |=
-      parameter.mode == Mode::Out || parameter.mode == Mode::InOut;
+    has_outputs |= parameter.mode == Mode::Out || parameter.mode == Mode::InOut;
     parsed.parameters.push_back({
       .name = parameter.name,
       .type = parameter.type.transform(named),
@@ -646,8 +653,9 @@ duckdb::ParsedIndexKey Parsed(const Printer&, const IncludedColumn& column,
   duckdb::ParsedIndexKey parsed{.expression = std::move(attribute)};
   Options options;
   if (column.compression != duckdb::CompressionType::COMPRESSION_AUTO) {
-    options.emplace("compression", std::string{duckdb::CompressionTypeToString(
-                                     column.compression)});
+    options.emplace(
+      "compression",
+      std::string{duckdb::CompressionTypeToString(column.compression)});
   }
   if (column.compression_level != 0) {
     options.emplace("compression_level",
@@ -674,6 +682,19 @@ std::string AtPosition(const IndexDefinition& index, size_t position,
                                           : std::string{};
 }
 
+uint32_t RefreshInterval(const CatalogView& view, Oid index) {
+  uint32_t milliseconds = 0;
+  const auto& version = view.VersionOf(index);
+  version.ForEachReference(index, Kind::Job, [&](const ReferenceKey& key) {
+    const auto& schedule =
+      version.Find(key.object)->As<JobDefinition>().schedule;
+    milliseconds = static_cast<uint32_t>(
+      std::clamp<int64_t>(duckdb::Interval::GetMilli(schedule.interval), 1,
+                          std::numeric_limits<uint32_t>::max()));
+  });
+  return milliseconds;
+}
+
 std::string IndexText(const Printer& printer, const Object& object) {
   const auto& index = object.As<IndexDefinition>();
   const auto& view = printer.View();
@@ -681,7 +702,7 @@ std::string IndexText(const Printer& printer, const Object& object) {
   duckdb::CreateIndexInfo info;
   info.name = duckdb::QualifiedName{Identifier{object.header.name}};
   info.relation = printer.NameOf(relation);
-  info.method = index.method;
+  info.method = kInvertedIndexTypeName;
   const auto names = CurrentColumnNames(view, relation);
   const auto parsed = [&](const auto& element) {
     return Parsed(printer, element,
@@ -699,6 +720,11 @@ std::string IndexText(const Printer& printer, const Object& object) {
   }
   info.predicate = Current(printer, index.predicate, &object);
   info.options = index.options;
+  if (relation.header.kind == Kind::View) {
+    info.options.emplace(
+      kReindexIntervalSetting,
+      duckdb::Value::UINTEGER(RefreshInterval(view, object.header.oid)));
+  }
   info.tablespace = TablespaceOf(view, index.tablespace);
   info.unique = index.unique;
   return TextOf(info);
@@ -799,8 +825,8 @@ std::string ServerText(const Printer& printer, const Object& object) {
   duckdb::AttachInfo info;
   info.name = object.header.name;
   info.path = duckdb::ConstantExpression::String({});
-  info.options.emplace("type", duckdb::ConstantExpression::String(std::string{
-                                 SourceKindOf(object).name}));
+  info.options.emplace("type", duckdb::ConstantExpression::String(
+                                 std::string{SourceKindOf(object).name}));
   for (auto& option : options) {
     info.options.emplace(
       std::move(option.name),
@@ -823,8 +849,8 @@ std::string SecretText(const Object& object) {
   }
   if (!secret.scope.empty()) {
     std::vector<duckdb::Value> scope{secret.scope.begin(), secret.scope.end()};
-    info.scope = duckdb::ConstantExpression::FromValue(duckdb::Value::LIST(
-      duckdb::LogicalType::VARCHAR, std::move(scope)));
+    info.scope = duckdb::ConstantExpression::FromValue(
+      duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, std::move(scope)));
   }
   for (const auto& [name, value] : secret.options) {
     if (!absl::c_linear_search(secret.redacted, name)) {
@@ -842,10 +868,9 @@ std::string SubscriptionText(const Printer& printer, const Object& object) {
   info.publications = subscription.publications;
   auto& options = info.options;
   const SubscriptionDefinition standard;
-  const auto add = [&](std::string_view name, const auto& value,
-                       const auto& otherwise) {
+  const auto add = [&](std::string_view name, auto value, auto otherwise) {
     if (value != otherwise) {
-      options.emplace(name, duckdb::Value{value});
+      options.emplace(name, duckdb::Value{magic_enum::enum_name(value)});
     }
   };
   options.emplace("connect", duckdb::Value::BOOLEAN(false));
@@ -1179,8 +1204,8 @@ std::string Printer::Comments(const Object& object) const {
     if (const auto column = columns.find(part.oid); column != columns.end()) {
       on_part.column = column->second;
     } else if (table) {
-      const auto it = absl::c_find_if(
-        table->constraints, [&](const Constraint& constraint) {
+      const auto it =
+        absl::c_find_if(table->constraints, [&](const Constraint& constraint) {
           return constraint.oid == part.oid || constraint.index == part.oid;
         });
       if (it == table->constraints.end()) {
@@ -1194,10 +1219,9 @@ std::string Printer::Comments(const Object& object) const {
       }
     } else if (type && type->domain) {
       const auto& domain = *type->domain;
-      const auto it =
-        absl::c_find_if(domain.checks, [&](const DomainCheck& check) {
-          return check.oid == part.oid;
-        });
+      const auto it = absl::c_find_if(
+        domain.checks,
+        [&](const DomainCheck& check) { return check.oid == part.oid; });
       if (it != domain.checks.end()) {
         on_part.constraint = it->name;
       } else if (part.oid == domain.not_null_oid) {
@@ -1289,13 +1313,13 @@ std::string Printer::IndexElement(const Object& index, size_t position) const {
 
 std::string Printer::IndexAttribute(const Object& index,
                                     size_t position) const {
-  return AtPosition(
-    index.As<IndexDefinition>(), position, [&](const auto& element) {
-      return duckdb::ParsedIndexKey{
-        .expression = AttributeOf(*this, index, element),
-      }
-        .ToString();
-    });
+  return AtPosition(index.As<IndexDefinition>(), position,
+                    [&](const auto& element) {
+                      return duckdb::ParsedIndexKey{
+                        .expression = AttributeOf(*this, index, element),
+                      }
+                        .ToString();
+                    });
 }
 
 std::string Printer::Arguments(const Object& function, bool defaults) const {

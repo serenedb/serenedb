@@ -52,9 +52,10 @@ static bool GetBooleanArg(ClientContext &context, const std::vector<Value> &arg)
 	return arg.empty() || arg[0].CastAs(context, LogicalType::BOOLEAN).GetValue<bool>();
 }
 
-case_insensitive_map_t<CopyOption> Binder::GetFullCopyOptionsList(
-  const CopyFunction& function, CopyOptionMode mode) {
-  case_insensitive_map_t<CopyOption> options;
+irs::containers::FlatHashMap<std::string, CopyOption>
+Binder::GetFullCopyOptionsList(const CopyFunction& function,
+                               CopyOptionMode mode) {
+  irs::containers::FlatHashMap<std::string, CopyOption> options;
   CopyOptionsInput input{options};
   function.copy_options(context, input);
   if (mode != CopyOptionMode::READ_WRITE) {
@@ -70,7 +71,7 @@ case_insensitive_map_t<CopyOption> Binder::GetFullCopyOptionsList(
 }
 
 void Binder::AddGenericCopyOptions(
-  case_insensitive_map_t<CopyOption>& options) {
+  irs::containers::FlatHashMap<std::string, CopyOption>& options) {
   static constexpr std::pair<std::string_view, LogicalTypeId> kOptions[] = {
     {"use_tmp_file", LogicalTypeId::BOOLEAN},
     {"overwrite_or_ignore", LogicalTypeId::BOOLEAN},
@@ -97,8 +98,9 @@ void Binder::AddGenericCopyOptions(
   }
 }
 
-void Binder::CheckCopyOptions(const case_insensitive_map_t<CopyOption>& known,
-                              CopyInfo& info) {
+void Binder::CheckCopyOptions(
+  const irs::containers::FlatHashMap<std::string, CopyOption>& known,
+  CopyInfo& info) {
   const auto mode =
     info.is_from ? CopyOptionMode::READ_ONLY : CopyOptionMode::WRITE_ONLY;
   for (auto& [name, values] : info.options) {
@@ -636,13 +638,22 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 
 	ValidateCopyToOutputColumns(resolved_options, select_node.names.size());
 
-	auto names_to_write = LogicalCopyToFile::GetNamesWithoutPartitions(
-	    unique_column_names, resolved_options.partition_cols, resolved_options.write_partition_columns);
-	auto types_to_write = LogicalCopyToFile::GetTypesWithoutPartitions(
-	    select_node.types, resolved_options.partition_cols, resolved_options.write_partition_columns);
-	bind_input.query_names = LogicalCopyToFile::GetNamesWithoutPartitions(
-	    select_node.names, resolved_options.partition_cols, resolved_options.write_partition_columns);
-	auto function_data = function.copy_to_bind(context, bind_input, names_to_write, types_to_write);
+	const auto written = [&]<typename T>(const std::vector<T> &columns) {
+		if (resolved_options.write_partition_columns || resolved_options.partition_cols.empty()) {
+			return columns;
+		}
+		std::vector<T> kept;
+		kept.reserve(columns.size());
+		for (idx_t i = 0; i < columns.size(); i++) {
+			if (!absl::c_linear_search(resolved_options.partition_cols, i)) {
+				kept.push_back(columns[i]);
+			}
+		}
+		return kept;
+	};
+	bind_input.query_names = written(select_node.names);
+	auto function_data =
+	    function.copy_to_bind(context, bind_input, written(unique_column_names), written(select_node.types));
 
 	std::unique_ptr<Expression> partition_path_expression;
 	if (resolved_options.partition_path) {

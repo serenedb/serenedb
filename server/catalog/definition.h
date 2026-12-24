@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/container/btree_map.h>
 
 #include <cstddef>
@@ -38,8 +39,10 @@
 #include <iresearch/parser/query_node.hpp>
 #include <iresearch/parser/reference.hpp>
 #include <iresearch/planner/routine_body.hpp>
+#include <iresearch/utils/derived.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/system_compiler.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -158,13 +161,30 @@ struct PublishedTable {
 struct SubscriptionDefinition : Definition {
   static constexpr auto kKind = Kind::Subscription;
 
+  enum class Origin : uint8_t {
+    Any,
+    None,
+  };
+  enum class Streaming : uint8_t {
+    Off,
+    On,
+    Parallel,
+  };
+  enum class SynchronousCommit : uint8_t {
+    Off,
+    Local,
+    RemoteWrite,
+    RemoteApply,
+    On,
+  };
+
   std::string connection;
   std::vector<std::string> publications;
   std::vector<PublishedTable> tables;
   std::string slot;
-  std::string origin = "any";
-  std::string streaming = "parallel";
-  std::string synchronous_commit = "off";
+  Origin origin = Origin::Any;
+  Streaming streaming = Streaming::Parallel;
+  SynchronousCommit synchronous_commit = SynchronousCommit::Off;
   bool binary = false;
   bool disable_on_error = false;
   bool password_required = true;
@@ -242,10 +262,30 @@ struct TableDefinition : Definition {
   Oid array_type = 0;
 };
 
+inline const Column* ColumnOf(const TableDefinition& table, Oid oid) noexcept {
+  const auto it = absl::c_find_if(
+    table.columns, [&](const Column& column) { return column.oid == oid; });
+  return it == table.columns.end() ? nullptr : &*it;
+}
+
 struct ViewColumn {
+  bool operator==(const ViewColumn&) const = default;
+
   Oid oid = 0;
+  Oid source = 0;
   std::string name;
   duckdb::LogicalType type;
+};
+
+struct UsedDefinition {
+  Oid oid = 0;
+  std::weak_ptr<const Definition> definition;
+};
+
+struct ColumnsNow {
+  std::shared_ptr<const std::vector<ViewColumn>> columns;
+  std::vector<UsedDefinition> from;
+  bool reads_outside = false;
 };
 
 struct ViewDefinition : Definition {
@@ -260,6 +300,7 @@ struct ViewDefinition : Definition {
   bool has_star = false;
   bool security_invoker = false;
   bool secure = false;
+  irs::Derived<ColumnsNow> now;
 };
 
 inline constexpr std::string_view kInvertedIndexTypeName = "inverted";
@@ -290,7 +331,6 @@ struct IncludedColumn {
 struct IndexDefinition : Definition {
   static constexpr auto kKind = Kind::Index;
 
-  std::string method;
   std::vector<IndexKey> keys;
   std::vector<IncludedColumn> included;
   StoredExpression predicate;
@@ -388,7 +428,7 @@ struct FunctionDefinition : Definition {
   bool returns_set = false;
   bool strict = false;
   bool security_definer = false;
-  duckdb::RoutineSlot prepared;
+  irs::Derived<duckdb::RoutineBody> prepared;
 };
 
 struct DictionaryDefinition : Definition {
@@ -449,14 +489,62 @@ struct DefinitionAxis : irs::Axis<D::kKind...> {
   }
 };
 
-using StoredDefinition =
-  DefinitionAxis<RoleDefinition, MembershipDefinition, SettingDefinition,
-                 DefaultPrivilegesDefinition, TablespaceDefinition,
-                 SecretDefinition, DatabaseDefinition, ServerDefinition,
-                 WrapperGrantsDefinition, OriginDefinition, SchemaDefinition,
-                 SubscriptionDefinition, TableDefinition, ViewDefinition,
-                 SequenceDefinition, TypeDefinition, FunctionDefinition,
-                 DictionaryDefinition, JobDefinition, IndexDefinition,
-                 TriggerDefinition>;
+using StoredDefinition = DefinitionAxis<
+  RoleDefinition, MembershipDefinition, SettingDefinition,
+  DefaultPrivilegesDefinition, TablespaceDefinition, SecretDefinition,
+  DatabaseDefinition, ServerDefinition, WrapperGrantsDefinition,
+  OriginDefinition, SchemaDefinition, SubscriptionDefinition, TableDefinition,
+  ViewDefinition, SequenceDefinition, TypeDefinition, FunctionDefinition,
+  DictionaryDefinition, JobDefinition, IndexDefinition, TriggerDefinition>;
 
 }  // namespace sdb::catalog
+
+template<>
+constexpr magic_enum::customize::customize_t
+magic_enum::customize::enum_name<sdb::catalog::SubscriptionDefinition::Origin>(
+  sdb::catalog::SubscriptionDefinition::Origin value) noexcept {
+  switch (value) {
+    using enum sdb::catalog::SubscriptionDefinition::Origin;
+    case Any:
+      return "any";
+    case None:
+      return "none";
+  }
+  return invalid_tag;
+}
+
+template<>
+constexpr magic_enum::customize::customize_t magic_enum::customize::enum_name<
+  sdb::catalog::SubscriptionDefinition::Streaming>(
+  sdb::catalog::SubscriptionDefinition::Streaming value) noexcept {
+  switch (value) {
+    using enum sdb::catalog::SubscriptionDefinition::Streaming;
+    case Off:
+      return "off";
+    case On:
+      return "on";
+    case Parallel:
+      return "parallel";
+  }
+  return invalid_tag;
+}
+
+template<>
+constexpr magic_enum::customize::customize_t magic_enum::customize::enum_name<
+  sdb::catalog::SubscriptionDefinition::SynchronousCommit>(
+  sdb::catalog::SubscriptionDefinition::SynchronousCommit value) noexcept {
+  switch (value) {
+    using enum sdb::catalog::SubscriptionDefinition::SynchronousCommit;
+    case Off:
+      return "off";
+    case Local:
+      return "local";
+    case RemoteWrite:
+      return "remote_write";
+    case RemoteApply:
+      return "remote_apply";
+    case On:
+      return "on";
+  }
+  return invalid_tag;
+}

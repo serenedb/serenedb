@@ -147,18 +147,17 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
     int32_t attnum = 0;
     for (const auto& column : columns) {
       ++attnum;
-      if (const auto* part = PartOf(relation, column.oid);
-          part && !part->comment.empty()) {
+      if (const auto comment = CommentOf(relation, column.oid);
+          !comment.empty()) {
         Emit<kDescription>(
-          {relation.header.oid, kPgClassTable, attnum, part->comment});
+          {relation.header.oid, kPgClassTable, attnum, comment});
       }
     }
   }
 
   void OfPart(const Object& owner, Oid oid, duckdb::idx_t classoid) {
-    if (const auto* part = PartOf(owner, oid);
-        part && !part->comment.empty()) {
-      Emit<kDescription>({oid, classoid, 0, part->comment});
+    if (const auto comment = CommentOf(owner, oid); !comment.empty()) {
+      Emit<kDescription>({oid, classoid, 0, comment});
     }
   }
 };

@@ -18,16 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/match.h>
-
 #include <memory>
-#include <string>
+#include <string_view>
 #include <utility>
 
-#include "catalog/lookup.h"
-#include "catalog/role_graph.h"
-#include "catalog/search_path.h"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "catalog/scope.h"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
@@ -36,6 +31,8 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -54,14 +51,9 @@ struct SettingValue final : FunctionData {
 };
 
 Value ReadSetting(ClientContext& context, const sdb::catalog::RunScope* scope,
-                  const sdb::catalog::RoleAccess& role,
-                  const Identifier& name) {
-  if (scope && scope->names.path &&
-      absl::EqualsIgnoreCase(name.GetIdentifierName(), "search_path")) {
-    return Value{sdb::catalog::ToString(*scope->names.path)};
-  }
+                  std::string_view name) {
   Value value;
-  if (!context.TryGetCurrentSetting(role, name, value)) {
+  if (!context.TryGetCurrentSetting(scope, name, value)) {
     Settings::ThrowUnrecognized(context, name);
   }
   return Settings::FormatDisplayValue(context, value);
@@ -76,15 +68,13 @@ void BoundSetting(DataChunk& args, ExpressionState& state, Vector& result) {
 void SettingOfRow(DataChunk& args, ExpressionState& state, Vector& result) {
   auto& context = state.GetContext();
   const auto* scope = state.expr.Cast<BoundFunctionExpression>().Scope().get();
-  const auto& role = context.Role(scope ? scope->role : 0);
   auto writer = FlatVector::Writer<string_t>(result, args.size());
   for (const auto name : args.data[0].Values<string_t>()) {
     if (!name.IsValid()) {
       writer.WriteNull();
       continue;
     }
-    const auto value =
-      ReadSetting(context, scope, role, name.GetValue().AsView());
+    const auto value = ReadSetting(context, scope, name.GetValue().AsView());
     if (value.IsNull()) {
       writer.WriteNull();
       continue;
@@ -109,12 +99,13 @@ std::unique_ptr<FunctionData> BindSetting(BindScalarFunctionInput& input) {
   }
   const auto& text = StringValue::Get(name);
   if (text.empty()) {
-    throw ParserException("Key name for current_setting must not be empty");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Key name for current_setting must not be empty"));
   }
   auto value = ReadSetting(
     input.GetClientContext(),
-    input.HasBinder() ? input.GetBinder().GetRunScope().get() : nullptr,
-    input.Role(), text);
+    input.HasBinder() ? input.GetBinder().GetRunScope().get() : nullptr, text);
   function.SetReturnType(value.type());
   return std::make_unique<SettingValue>(std::move(value));
 }

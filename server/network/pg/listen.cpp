@@ -27,6 +27,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
 
@@ -40,27 +41,7 @@ ABSL_FLAG(uint64_t, pg_max_message_bytes, sdb::network::kDefaultMaxMessageBytes,
 namespace sdb::network {
 namespace {
 
-SslMode ParseSslMode(std::string_view value, std::string_view url) {
-  if (value == "disable") {
-    return SslMode::Disable;
-  }
-  if (value == "allow") {
-    return SslMode::Allow;
-  }
-  if (value == "prefer") {
-    return SslMode::Prefer;
-  }
-  if (value == "require") {
-    return SslMode::Require;
-  }
-  if (value == "verify-ca") {
-    return SslMode::VerifyCa;
-  }
-  if (value == "verify-full") {
-    return SslMode::VerifyFull;
-  }
-  SDB_FATAL(GENERAL, "invalid sslmode in endpoint '", url, "': '", value, "'");
-}
+using irs::pg::SslMode;
 
 std::shared_ptr<const ListenOptions> ParsePg(
   const ListenSpec& spec, std::span<const ListenParam> params) {
@@ -72,7 +53,12 @@ std::shared_ptr<const ListenOptions> ParsePg(
         SDB_FATAL(GENERAL, "'sslmode' is not valid on a unix endpoint '",
                   spec.url, "' (unix sockets never use TLS)");
       }
-      options->sslmode = ParseSslMode(value, spec.url);
+      const auto mode = magic_enum::enum_cast<SslMode>(value);
+      if (!mode) {
+        SDB_FATAL(GENERAL, "invalid sslmode in endpoint '", spec.url, "': '",
+                  value, "'");
+      }
+      options->sslmode = *mode;
     } else if (key == "port") {
       if (!is_unix) {
         SDB_FATAL(GENERAL,

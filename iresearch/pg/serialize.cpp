@@ -33,6 +33,7 @@
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/formats/byte_escaper.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/char.hpp>
 #include <iresearch/pg/types/geometric.hpp>
@@ -51,7 +52,6 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <limits>
 #include <span>
@@ -2267,9 +2267,9 @@ char* ByteaOutEscape(char* out, std::string_view value, ByteaEscape form) {
 OutputSettings ReadOutputSettings(duckdb::ClientContext& client) {
   return {
     .tz_zone = duckdb::TimestampTzZone::ForContext(client),
-    .extra_float_digits = static_cast<int8_t>(
-      irs::GetSignedIntSetting(client, "extra_float_digits")),
-    .bytea_output = irs::GetEnumSetting<ByteaOutput>(client, "bytea_output"),
+    .extra_float_digits =
+      duckdb::Settings::Get<"extra_float_digits", int8_t>(client),
+    .bytea_output = duckdb::Settings::Get<"bytea_output", ByteaOutput>(client),
   };
 }
 

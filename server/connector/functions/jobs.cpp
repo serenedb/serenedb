@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "catalog/definition.h"
+#include "catalog/lookup.h"
 #include "catalog/print.h"
 #include "catalog/rights.h"
 #include "catalog/view.h"
@@ -149,10 +150,10 @@ constexpr std::tuple kJobColumns{
 duckdb::CatalogRows<JobRow> ListJobs(duckdb::ClientContext& context,
                                      duckdb::TableFunctionInitInput& input) {
   auto catalog = duckdb::ListCatalog(context, input);
-  catalog::Observer observer{context.View(), context.Role(input.bound_role)};
+  catalog::Observer observer{context.View(), *catalog.role};
   std::vector<JobRow> rows;
   for (auto& found : duckdb::ListObjects(
-         context, *catalog, catalog::NameSet::Jobs, {catalog::Kind::Job})) {
+         context, catalog, catalog::NameSet::Jobs, {catalog::Kind::Job})) {
     const auto* job = found.object->running.get();
     if (!job || !observer.Sees(*found.object)) {
       continue;
@@ -193,7 +194,7 @@ duckdb::ListedRows<JobRunRecord> ListRuns(
     return rows;
   }
   const auto& view = context.View();
-  const auto& role = context.Role(input.bound_role);
+  const auto& role = catalog::RunRole(context, input.scope);
   catalog::Observer observer{view, role};
   for (auto& run : scheduler->GetHistory()) {
     const auto& place = view.Find(run.place_oid);

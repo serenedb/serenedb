@@ -31,14 +31,9 @@
 #include "catalog/source.h"
 #include "catalog/tree.h"
 #include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/query_node/insert_query_node.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/statement/delete_statement.hpp"
 #include "iresearch/parser/statement/execute_job_statement.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/statement/merge_into_statement.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
+#include "iresearch/parser/statement/visit_query.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -83,25 +78,14 @@ JobSchedule BindSchedule(Binder& binder, const ParsedSchedule& written) {
 }
 
 const QueryNode* QueryOf(const SQLStatement& statement) {
-  switch (statement.type) {
-    case StatementType::SELECT_STATEMENT:
-      return statement.Cast<SelectStatement>().node.get();
-    case StatementType::INSERT_STATEMENT:
-      return statement.Cast<InsertStatement>().node.get();
-    case StatementType::UPDATE_STATEMENT:
-      return statement.Cast<UpdateStatement>().node.get();
-    case StatementType::DELETE_STATEMENT:
-      return statement.Cast<DeleteStatement>().node.get();
-    case StatementType::MERGE_INTO_STATEMENT:
-      return statement.Cast<MergeIntoStatement>().node.get();
-    case StatementType::CREATE_STATEMENT: {
-      const auto& info = *statement.Cast<CreateStatement>().info;
-      return info.kind == Kind::Table ? info.Cast<CreateTableInfo>().query.get()
-                                      : nullptr;
-    }
-    default:
-      return nullptr;
+  if (statement.type == StatementType::CREATE_STATEMENT) {
+    const auto& info = *statement.Cast<CreateStatement>().info;
+    return info.kind == Kind::Table ? info.Cast<CreateTableInfo>().query.get()
+                                    : nullptr;
   }
+  const QueryNode* query = nullptr;
+  VisitQuery(statement, [&](const auto& node) { query = node.get(); });
+  return query;
 }
 
 std::string UnseenTables(Binder& binder, std::string_view script) {

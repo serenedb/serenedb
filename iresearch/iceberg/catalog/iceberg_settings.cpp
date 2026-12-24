@@ -41,6 +41,7 @@ namespace {
 
 constexpr std::string_view kSigner = "signing secret";
 constexpr std::string_view kSignerRegion = "signing secret region";
+constexpr std::string_view kUriSecret = "secret of uri";
 constexpr std::string_view kStorageTypes[] = {"s3", "aws"};
 constexpr size_t kAccountDigits = 12;
 
@@ -208,6 +209,7 @@ IcebergSettings::IcebergSettings(const catalog::Options& options)
   signing_service = reader.Text("sigv4_service");
   signing_region = reader.Text("sigv4_region");
   uri = WithoutSlashes(reader.Text("uri"));
+  uri_secret = reader.Text(kUriSecret);
   endpoint =
     reader.Chosen("endpoint_type", kEndpoints, IcebergEndpoint::Rest);
   const bool aws = endpoint != IcebergEndpoint::Rest;
@@ -443,6 +445,11 @@ void CompleteIceberg(catalog::RemoteCall& call,
       ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
       ERR_MSG("No 'uri' was given to attach, and no 'uri' could be retrieved "
               "from the ICEBERG secret!"));
+  }
+  if (secret && !server.options.contains("uri")) {
+    settings.insert_or_assign(
+      std::string{kUriSecret},
+      duckdb::Value{secret->GetName().GetIdentifierName()});
   }
 }
 

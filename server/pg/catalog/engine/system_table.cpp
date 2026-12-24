@@ -30,6 +30,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 
+#include "catalog/lookup.h"
 #include "catalog/session.h"
 #include "connector/column_id.h"
 #include "pg/catalog/builtin/builtin.h"
@@ -98,7 +99,8 @@ SystemScan::SystemScan(duckdb::ClientContext& context,
                        const duckdb::TableFunctionInitInput& input)
   : _context{context},
     _table{input.bind_data->Cast<SystemTableBindData>().info.table},
-    _role{context.Role(input.bound_role)},
+    _scope{input.scope},
+    _role{catalog::RunRole(context, input.scope)},
     _place{input.bind_data->Cast<SystemTableBindData>().place} {
   if (_place == 0) {
     _place = context.Session().Place();
@@ -155,30 +157,6 @@ catalog::Oid SystemScan::OwnerOf(const catalog::Object& object) const noexcept {
 
 SystemAcl SystemScan::AclOf(const catalog::Object& object) const {
   return _area->owner != 0 ? std::nullopt : GrantsOf(object);
-}
-
-const catalog::Part* SystemScan::PartOf(const catalog::Object& object,
-                                        catalog::Oid part) {
-  const auto& parts = object.header.parts;
-  if (parts.empty()) {
-    return nullptr;
-  }
-  if (&object != _parts_of) {
-    _parts_of = &object;
-    _parts.clear();
-    irs::containers::ReserveMore(_parts, parts.size());
-    for (const auto& each : parts) {
-      _parts.push_back(&each);
-    }
-    absl::c_sort(_parts, [](const auto* a, const auto* b) {
-      return a->oid < b->oid;
-    });
-  }
-  const auto it = absl::c_lower_bound(
-    _parts, part, [](const auto* each, catalog::Oid oid) {
-      return each->oid < oid;
-    });
-  return it != _parts.end() && (*it)->oid == part ? *it : nullptr;
 }
 
 std::string_view SystemScan::SchemaName(const catalog::Object& schema) const {

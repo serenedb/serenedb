@@ -382,9 +382,13 @@ Without `ENCODING`, `COPY ... FROM` reads UTF-8 and fails at a byte sequence tha
 
 ## `COPY FROM DATABASE ... TO`
 
-The `COPY FROM DATABASE ... TO` statement copies the entire content from one database to another. This includes the schema, including constraints, indexes, sequences, macros and the data itself. [Jobs](./create-job.md) are not copied.
+The `COPY FROM DATABASE ... TO` statement copies the entire content from one database to another. This includes the schema, including constraints, indexes, triggers, sequences, functions, macros and the data itself. It needs a superuser. The target uses the schemas that it has already; every other name has to be free there. [Jobs](./create-job.md) and [subscriptions](./create-subscription.md) are not copied, except for the job that [refreshes an index over a view](../../../search/views.md#automatic-refresh).
 
 Copied objects keep their owners, and a sequence owned by a column, such as the one behind a `SERIAL` column, stays owned by that column in the copy.
+
+The copy uses its own objects: a view, macro, default or domain that used a table, function or sequence of the source uses the copied one, however its name was written. A function whose body is a string is copied as it was written, so a name with a database in it still means that database. An object that uses a third database keeps using it. The statement fails, and copies nothing, when the target can't use what an object needs, such as an attached database of the session.
+
+The source can also be a [foreign server](./create-server.md) or an [attached database](./attach.md). From another system come the schemas, the types and the tables with their primary and unique keys and their rows, but no views, defaults or foreign keys. The target is always a database of the server or a temporary one.
 
 <SqlLogicTest id="sql/statements/copy/copy_database_full/example_037" />
 

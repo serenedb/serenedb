@@ -20,6 +20,9 @@
 
 #include "catalog/role_graph.h"
 
+#include <absl/container/btree_map.h>
+
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iterator>
 #include <limits>
@@ -45,6 +48,13 @@ struct Member {
 
   Oid role = 0;
   Oid member = 0;
+};
+
+struct Owners {
+  auto operator<=>(const Owners&) const = default;
+
+  Oid one = 0;
+  Oid other = 0;
 };
 
 class ListBuilder {
@@ -142,7 +152,6 @@ RoleList ListOf(std::span<const Oid> roles, const RoleOptions& options,
     const auto own = options.at(role);
     builder.Add({
       .role = role,
-      .database_owner = role == kDatabaseOwner ? owner : 0,
       .options = own,
       .superuser = Has(own, RoleOption::Superuser),
     });
@@ -163,7 +172,8 @@ RoleList ListOf(std::span<const Oid> roles, const RoleOptions& options,
   auto list = std::move(builder).Finish();
   for (auto& access : list.roles) {
     for (const auto capability : duckdb::PREDEFINED_ROLES) {
-      if (access.Uses(static_cast<Oid>(duckdb::PredefinedRoleOid(capability)))) {
+      if (access.Uses(
+            static_cast<Oid>(duckdb::PredefinedRoleOid(capability)))) {
         access.predefined |= capability;
       }
     }
@@ -179,7 +189,6 @@ RoleList CommonOf(const RoleList& list, Find&& find) {
     const auto& other = found ? *found : RoleAccess::Nobody();
     builder.Add({
       .role = access.role,
-      .database_owner = access.database_owner,
       .options = access.options & other.options,
       .predefined = access.predefined & other.predefined,
       .superuser = access.superuser && other.superuser,
@@ -189,6 +198,21 @@ RoleList CommonOf(const RoleList& list, Find&& find) {
     }
   }
   return std::move(builder).Finish();
+}
+
+RoleAccess OwnerOf(Oid database, const RoleAccesses& roles) {
+  auto access = *roles.Find(kDatabaseOwner);
+  access.database = database;
+  return access;
+}
+
+const RoleAccess* FindIn(const RoleAccesses::InDatabase& in,
+                         const RoleAccesses& roles, Oid role) noexcept {
+  if (role == kDatabaseOwner) {
+    return &in.database_owner;
+  }
+  const auto* access = in.members->Find(role);
+  return access ? access : roles.Find(role);
 }
 
 }  // namespace
@@ -214,36 +238,44 @@ const RoleAccess* RoleList::Find(Oid role) const noexcept {
 }
 
 const RoleAccess* RoleAccesses::Find(Oid role, Oid database) const noexcept {
-  if (const auto it = in_databases.find(database); it != in_databases.end()) {
-    if (const auto* access = it->second.roles->Find(role)) {
-      return access;
-    }
+  const auto it = in_databases.find(database);
+  return it == in_databases.end() ? Find(role)
+                                  : FindIn(it->second, *this, role);
+}
+
+const RoleAccess& RoleAccesses::In(const RoleAccess& role,
+                                   Oid place) const noexcept {
+  if (role.IsSystem()) {
+    return role;
   }
-  return Find(role);
+  const auto it = in_databases.find(place);
+  if (it == in_databases.end()) {
+    return role;
+  }
+  const auto* access = FindIn(it->second, *this, role.role);
+  return access && access->database == role.database ? *access
+                                                     : RoleAccess::Nobody();
 }
 
 RoleAccesses CommonOf(const RoleAccesses& one, const RoleAccesses& other) {
   RoleAccesses common;
   common.everywhere =
     CommonOf(one.everywhere, [&](Oid role) { return other.Find(role); });
-  for (const auto& [owner, list] : one.by_owner) {
-    const auto it = other.by_owner.find(owner);
-    if (it == other.by_owner.end()) {
-      continue;
-    }
-    common.by_owner.emplace(
-      owner, CommonOf(list, [&, &others = it->second](Oid role) {
-        const auto* access = others.Find(role);
-        return access ? access : other.Find(role);
-      }));
-  }
+  absl::btree_map<Owners, const RoleList*> by_owners;
   for (const auto& [database, in] : one.in_databases) {
     const auto it = other.in_databases.find(database);
-    if (it != other.in_databases.end() && it->second.owner == in.owner) {
-      common.in_databases.emplace(
-        database, RoleAccesses::InDatabase{
-                    in.owner, &common.by_owner.find(in.owner)->second});
+    const auto owner = it == other.in_databases.end() ? 0 : it->second.owner;
+    auto& members = by_owners[Owners{.one = in.owner, .other = owner}];
+    if (!members) {
+      members = &common.members_of_owners.emplace_back(CommonOf(
+        *in.members, [&](Oid role) { return other.Find(role, database); }));
     }
+    common.in_databases.emplace(database,
+                                RoleAccesses::InDatabase{
+                                  .owner = in.owner,
+                                  .database_owner = OwnerOf(database, common),
+                                  .members = members,
+                                });
   }
   return common;
 }
@@ -282,27 +314,31 @@ RoleGraph::RoleGraph(std::span<const Object* const> roles,
     members.emplace_back(edge.role, edge.member);
   }
   absl::c_sort(members);
+  irs::containers::FlatHashMap<Oid, const RoleList*> by_owner;
   Walk walk;
   for (const auto* database : databases) {
     const auto owner = database->header.owner;
-    if (!options.contains(owner)) {
-      continue;
-    }
-    const auto [it, is_new] = by_owner.try_emplace(owner);
-    if (is_new) {
-      listed.assign_range(walk.From(owner, [&](Oid role, const auto& reach) {
-        for (auto member = absl::c_lower_bound(members, Member{.role = role});
-             member != members.end() && member->role == role; ++member) {
-          reach(member->member);
-        }
-      }));
-      if (owner != kDatabaseOwner) {
-        listed.push_back(kDatabaseOwner);
+    auto& of_owner = by_owner[owner];
+    if (!of_owner) {
+      listed.clear();
+      if (options.contains(owner)) {
+        listed.assign_range(walk.From(owner, [&](Oid role, const auto& reach) {
+          for (auto member = absl::c_lower_bound(members, Member{.role = role});
+               member != members.end() && member->role == role; ++member) {
+            reach(member->member);
+          }
+        }));
+        absl::c_sort(listed);
       }
-      absl::c_sort(listed);
-      it->second = ListOf(listed, options, _edges, owner);
+      of_owner =
+        &members_of_owners.emplace_back(ListOf(listed, options, _edges, owner));
     }
-    in_databases.emplace(database->header.oid, InDatabase{owner, &it->second});
+    in_databases.emplace(database->header.oid, InDatabase{
+                                                 .owner = owner,
+                                                 .database_owner = OwnerOf(
+                                                   database->header.oid, *this),
+                                                 .members = of_owner,
+                                               });
   }
 }
 

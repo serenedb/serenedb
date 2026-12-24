@@ -137,9 +137,11 @@ def test_explain_in_a_terminal_prints_the_plan_and_one_analyze_hint() -> None:
 
 
 def test_the_prompt_names_the_schema_the_search_path_resolves_to() -> None:
-    output = _interactive(["CREATE SCHEMA s;", "SET search_path = s;", "SELECT 1;"])
-    assert "postgres.public" in output, output
-    assert "postgres.s" in output, output
+    output = _interactive(
+        ["CREATE DATABASE shop;", "USE shop;", "CREATE SCHEMA s;", "SET search_path = s;", "SELECT 1;"])
+    assert "pg_temp" in output, output
+    assert "shop.public" in output, output
+    assert "shop.s" in output, output
     assert "$user" not in output, output
 
 
@@ -284,6 +286,7 @@ def test_ai_functions_call_the_provider() -> None:
 def test_a_database_named_like_a_schema_leaves_the_schema_reachable() -> None:
     assert _rows(
         "CREATE DATABASE pg_catalog; CREATE DATABASE information_schema; CREATE DATABASE public;\n"
+        "USE public;\n"
         "CREATE TABLE public.t (a INT);\n"
         "SELECT (SELECT count(*) FROM pg_catalog.pg_class WHERE relname = 't') AS cat,"
         " (SELECT count(*) FROM information_schema.tables WHERE table_name = 't') AS inf,"

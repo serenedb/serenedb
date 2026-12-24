@@ -45,16 +45,21 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
+#include <limits>
+#include <magic_enum/magic_enum.hpp>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 
 #include "catalog/definition.h"
 #include "catalog/kind.h"
+#include "catalog/relation.h"
 #include "catalog/session.h"
 #include "catalog/statement/table.h"
 #include "catalog/transaction.h"
 #include "catalog/view.h"
+#include "connector/relation_plan.hpp"
 #include "pg/connection_context.h"
 #include "pg/sql_utils.h"
 #include "replication/repl_source.h"
@@ -71,6 +76,7 @@ constexpr size_t kGroupTxns = 10000;
 constexpr size_t kOutboxBytes = 1 << 20;
 constexpr size_t kOutboxMessages = 4096;
 constexpr size_t kMaxStatements = 1024;
+constexpr size_t kNotSent = std::numeric_limits<size_t>::max();
 constexpr int64_t kGroupMicros = 100000;
 
 int64_t SteadyMicros() {
@@ -97,63 +103,20 @@ bool FiresForReplica(duckdb::TriggerFiring firing) {
          firing == duckdb::TriggerFiring::ALWAYS;
 }
 
-void AddUniqueKey(RelInfo& relation, const std::vector<std::string_view>& key) {
-  std::vector<size_t> positions;
-  positions.reserve(key.size());
-  for (const auto name : key) {
-    const auto it =
-      absl::c_find_if(relation.columns, [&](const RelColumn& column) {
-        return column.name == name;
-      });
-    if (it == relation.columns.end()) {
-      return;
+std::vector<std::vector<size_t>> SentKeys(const catalog::LocalRelation& table,
+                                          std::span<const size_t> sent) {
+  std::vector<std::vector<size_t>> keys;
+  for (const auto& key : connector::KeysOf(table)) {
+    std::vector<size_t> positions;
+    positions.reserve(key.columns.size());
+    for (const auto column : key.columns) {
+      positions.push_back(sent[column]);
     }
-    positions.push_back(it - relation.columns.begin());
-  }
-  if (!positions.empty()) {
-    relation.unique_keys.push_back(std::move(positions));
-  }
-}
-
-void AddUniqueKeys(RelInfo& relation, const catalog::CatalogView& view,
-                   const catalog::Object& table) {
-  const auto& definition = table.As<catalog::TableDefinition>();
-  const auto name_of = [&](catalog::Oid column) -> std::string_view {
-    return absl::c_find_if(definition.columns,
-                           [&](const catalog::Column& candidate) {
-                             return candidate.oid == column;
-                           })
-      ->name;
-  };
-  for (const auto& constraint : definition.constraints) {
-    if (!constraint.IsKey()) {
-      continue;
+    if (!absl::c_linear_search(positions, kNotSent)) {
+      keys.push_back(std::move(positions));
     }
-    std::vector<std::string_view> key;
-    key.reserve(constraint.columns.size());
-    for (const auto column : constraint.columns) {
-      key.push_back(name_of(column));
-    }
-    AddUniqueKey(relation, key);
   }
-  view.Stored().ForEachReference(
-    table.header.oid, catalog::Kind::Index,
-    [&](const catalog::ReferenceKey& reference) {
-      const auto& index = view.Get(reference.object);
-      const auto& form = index.As<catalog::IndexDefinition>();
-      if (!form.unique || index.header.parent != table.header.oid ||
-          absl::c_any_of(form.keys, [](const catalog::IndexKey& key) {
-            return key.column == 0;
-          })) {
-        return;
-      }
-      std::vector<std::string_view> key;
-      key.reserve(form.keys.size());
-      for (const auto& part : form.keys) {
-        key.push_back(name_of(part.column));
-      }
-      AddUniqueKey(relation, key);
-    });
+  return keys;
 }
 
 }  // namespace
@@ -505,7 +468,8 @@ bool PgReplicationClient::StartReplication() {
     command.append(", streaming 'on'");
   }
   if (version >= 16) {
-    absl::StrAppend(&command, ", origin ", pg::QuoteLiteral(_target.origin));
+    absl::StrAppend(&command, ", origin ",
+                    pg::QuoteLiteral(magic_enum::enum_name(_target.origin)));
   }
   command.append(")");
   if (!_publisher.StartCopyBoth(command)) {
@@ -969,7 +933,9 @@ void PgReplicationClient::OnRelation(const RelationMessage& message) {
           FiresForReplica(trigger->As<catalog::TriggerDefinition>().firing);
       });
     info.columns.reserve(message.columns.size());
+    std::vector<size_t> sent(definition.columns.size(), kNotSent);
     for (const auto& remote : message.columns) {
+      const auto position = info.columns.size();
       auto& column = info.columns.emplace_back(
         RelColumn{.name = std::string{remote.name}, .is_key = remote.is_key});
       const auto* local = catalog::ColumnNamed(definition, remote.name);
@@ -978,10 +944,12 @@ void PgReplicationClient::OnRelation(const RelationMessage& message) {
       } else if (local->IsGenerated()) {
         info.generated_columns.push_back(column.name);
       } else {
+        sent[local - definition.columns.data()] = position;
         column.type = local->type;
       }
     }
-    AddUniqueKeys(info, view, *table);
+    info.unique_keys =
+      SentKeys({.version = &view.Stored(), .object = table.get()}, sent);
   });
   _stmts.EraseIf(
     [&](const StmtKey& key) { return key.relid == message.relation_id; });

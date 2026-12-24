@@ -53,8 +53,7 @@ class RecordedNotices final : public CopyNotices {
 
 class CopyFromTest : public TestBase {
  protected:
-  // Only the embedded server has both a database and the PostgreSQL COPY
-  // handlers. A private schema keeps the original unqualified SQL isolated.
+  // A private schema keeps the original unqualified SQL isolated.
   void SetUp() final {
     TestBase::SetUp();
     ASSERT_NO_FATAL_FAILURE(Execute("CREATE SCHEMA copy_from_test"));
@@ -72,7 +71,7 @@ class CopyFromTest : public TestBase {
   std::string WriteInput(std::string_view name, std::string_view bytes) const {
     const auto path = (test_dir() / name).string();
     duckdb::BufferedFileWriter out{
-      duckdb::FileSystem::GetLocal(tests::Database()), path,
+      irs::Runtime::Get().LocalFiles(), path,
       FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE_NEW};
     out.WriteData(duckdb::const_data_ptr_cast(bytes.data()), bytes.size());
     out.Close();
@@ -123,7 +122,7 @@ class CopyFromTest : public TestBase {
     }
   }
 
-  duckdb::Connection _connection{tests::Database()};
+  duckdb::Connection _connection;
 
  private:
   bool _created = false;

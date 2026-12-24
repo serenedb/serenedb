@@ -61,8 +61,8 @@ constexpr uint64_t kFileBytes = 512ULL << 20;
 constexpr uint64_t kGroupBytes = 128ULL << 20;
 
 struct WriterProperty {
-  const char* property;
-  const char* option;
+  std::string_view property;
+  std::string_view option;
 };
 
 constexpr WriterProperty kWriterProperties[] = {
@@ -77,25 +77,34 @@ bool IsWritten(const LogicalType& type) noexcept {
   return type.id() != LogicalTypeId::SQLNULL;
 }
 
-[[noreturn]] void ThrowNotWritten(std::string_view path,
+struct Place {
+  std::string ToString() const {
+    return in ? absl::StrCat(in->ToString(), ".", name) : std::string{name};
+  }
+
+  std::string_view name;
+  const Place* in = nullptr;
+};
+
+[[noreturn]] void ThrowNotWritten(const Place& place,
                                   std::string_view reason) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("Cannot write \"", path, "\": ", reason,
+                  ERR_MSG("Cannot write \"", place.ToString(), "\": ", reason,
                           " has no data file representation"));
 }
 
-LogicalType WrittenType(const LogicalType& type, const std::string& path) {
+LogicalType WrittenType(const LogicalType& type, const Place& place) {
+  duckdb::StackDepth::Check();
   switch (type.id()) {
     case LogicalTypeId::STRUCT: {
       duckdb::child_list_t<LogicalType> fields;
       for (const auto& [name, field] : duckdb::StructType::GetChildTypes(type)) {
         if (IsWritten(field)) {
-          fields.emplace_back(name,
-                              WrittenType(field, absl::StrCat(path, ".", name)));
+          fields.emplace_back(name, WrittenType(field, {name, &place}));
         }
       }
       if (fields.empty()) {
-        ThrowNotWritten(path,
+        ThrowNotWritten(place,
                         "a struct whose fields are all of type unknown");
       }
       return LogicalType::STRUCT(std::move(fields));
@@ -103,19 +112,18 @@ LogicalType WrittenType(const LogicalType& type, const std::string& path) {
     case LogicalTypeId::LIST: {
       const auto& element = duckdb::ListType::GetChildType(type);
       if (!IsWritten(element)) {
-        ThrowNotWritten(path, "a list element of type unknown");
+        ThrowNotWritten(place, "a list element of type unknown");
       }
-      return LogicalType::LIST(
-        WrittenType(element, absl::StrCat(path, ".element")));
+      return LogicalType::LIST(WrittenType(element, {"element", &place}));
     }
     case LogicalTypeId::MAP: {
       const auto& key = duckdb::MapType::KeyType(type);
       const auto& value = duckdb::MapType::ValueType(type);
       if (!IsWritten(key) || !IsWritten(value)) {
-        ThrowNotWritten(path, "a map key or value of type unknown");
+        ThrowNotWritten(place, "a map key or value of type unknown");
       }
-      return LogicalType::MAP(WrittenType(key, absl::StrCat(path, ".key")),
-                              WrittenType(value, absl::StrCat(path, ".value")));
+      return LogicalType::MAP(WrittenType(key, {"key", &place}),
+                              WrittenType(value, {"value", &place}));
     }
     default:
       return type;
@@ -184,33 +192,19 @@ class Builder final {
     const auto written = _layout->names.size();
     Partitions();
     Order();
-    if (_as_given && _layout->names.size() == _given) {
-      _layout->projection.clear();
-    }
     Bind(written);
     return std::move(_layout);
   }
 
  private:
-  const std::string* Property(const char* name) const {
-    const auto& properties = _metadata.GetTableProperties();
-    const auto it = properties.find(name);
-    return it == properties.end() ? nullptr : &it->second;
-  }
-
-  uint64_t BytesOf(const char* property, uint64_t otherwise) const {
-    const auto* value = Property(property);
-    return value
-             ? duckdb::IcebergUtils::ParseByteSizeOptionallyFormatted(*value)
-             : otherwise;
+  uint64_t BytesOf(std::string_view property, uint64_t otherwise) const {
+    const auto value = _metadata.GetTableProperty(property);
+    return value.empty() ? otherwise
+                         : duckdb::IcebergUtils::ParseBytes(property, value);
   }
 
   void Add(std::string name, LogicalType type,
            std::unique_ptr<Expression> value) {
-    _as_given &= value->GetExpressionType() ==
-                   duckdb::ExpressionType::BOUND_REF &&
-                 value->Cast<duckdb::BoundReferenceExpression>().Index() ==
-                   _layout->names.size();
     _layout->names.emplace_back(std::move(name));
     _layout->types.push_back(std::move(type));
     _layout->projection.push_back(std::move(value));
@@ -220,12 +214,12 @@ class Builder final {
     _places.reserve(_schema.columns.size());
     for (const auto& definition : _schema.columns) {
       const auto& column = *definition;
-      const auto index = _given++;
+      const auto index = _places.size();
       _places.push_back(_layout->names.size());
       if (!IsWritten(column.type)) {
         continue;
       }
-      auto type = WrittenType(column.type, column.name);
+      auto type = WrittenType(column.type, {column.name});
       std::unique_ptr<Expression> value =
         std::make_unique<duckdb::BoundReferenceExpression>(column.type, index);
       if (type != column.type) {
@@ -247,7 +241,7 @@ class Builder final {
                               Value::BIGINT(Files::ROW_ID_FIELD_ID));
       Add("_row_id", LogicalType::BIGINT,
           std::make_unique<duckdb::BoundReferenceExpression>(
-            LogicalType::BIGINT, _given++));
+            LogicalType::BIGINT, _places.size()));
     }
   }
 
@@ -270,10 +264,11 @@ class Builder final {
           std::move(value));
     }
     _layout->writes_partition_columns = by_columns;
-    if (const auto* directories =
-          Property("write.object-storage.partitioned-paths")) {
+    if (const auto directories = _metadata.GetTableProperty(
+          "write.object-storage.partitioned-paths");
+        !directories.empty()) {
       _layout->partition_directories = duckdb::BooleanValue::Get(
-        Value{*directories}.DefaultCastAs(LogicalType::BOOLEAN));
+        Value{std::string{directories}}.DefaultCastAs(LogicalType::BOOLEAN));
     }
   }
 
@@ -383,9 +378,6 @@ class Builder final {
     }
     auto& files = duckdb::FileSystem::GetFileSystem(_context);
     auto directory = _metadata.GetDataPath(files);
-    if (!files.IsRemoteFile(directory)) {
-      files.CreateDirectoriesRecursive(directory);
-    }
     if (directory.ends_with(files.PathSeparator(directory))) {
       directory.pop_back();
     }
@@ -399,21 +391,23 @@ class Builder final {
     info.options["field_ids"].push_back(Value::STRUCT(std::move(_field_ids)));
     info.options["geoparquet_version"].emplace_back("NONE");
     for (const auto& [property, option] : kWriterProperties) {
-      if (const auto* value = Property(property)) {
-        info.options[option].emplace_back(*value);
+      if (const auto value = _metadata.GetTableProperty(property);
+          !value.empty()) {
+        info.options[option].emplace_back(std::string{value});
       }
     }
     _layout->file_bytes = BytesOf("write.target-file-size-bytes", kFileBytes);
     _layout->group_bytes =
       std::min(BytesOf("write.parquet.row-group-size-bytes", kGroupBytes),
                _layout->file_bytes.GetIndex());
-    if (const auto* rows = Property("write.parquet.row-group-size")) {
+    if (const auto rows =
+          _metadata.GetTableProperty("write.parquet.row-group-size");
+        !rows.empty()) {
       uint64_t number;
-      if (!absl::SimpleAtoi(*rows, &number)) {
+      if (!absl::SimpleAtoi(rows, &number)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("Invalid format for "
-                                "'write.parquet.row-group-size' (",
-                                *rows, ")"));
+                        ERR_MSG("invalid 'write.parquet.row-group-size': \"",
+                                rows, "\" is not a number of rows"));
       }
       _layout->group_rows = number;
     }
@@ -438,8 +432,6 @@ class Builder final {
     });
   duckdb::child_list_t<Value> _field_ids;
   std::vector<duckdb::idx_t> _places;
-  duckdb::idx_t _given = 0;
-  bool _as_given = true;
 };
 
 }  // namespace

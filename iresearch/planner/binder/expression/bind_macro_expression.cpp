@@ -161,7 +161,9 @@ optional_idx ParameterPosition(const ColumnRefExpression &column_ref, DummyBindi
 	if (names.size() == 2 && names[0].StartsWith(DummyBinding::DUMMY_NAME) && parameters.HasMatchingBinding(names[1])) {
 		return 1;
 	}
-	if (names.size() > 1 && names[0] == parameters.dummy_name && parameters.HasMatchingBinding(names[1])) {
+	const bool of_function = names[0] == parameters.dummy_name ||
+	                         (column_ref.column != 0 && column_ref.column == parameters.function);
+	if (names.size() > 1 && of_function && parameters.HasMatchingBinding(names[1])) {
 		return 1;
 	}
 	if (parameters.HasMatchingBinding(names[0])) {
@@ -531,10 +533,10 @@ const MacroBodyUse &ExpressionBinder::GetMacroBodyUse(const Object &function) {
 			return nullptr;
 		}
 	}();
-	if (!body) {
+	if (!body || !body->expression) {
 		return use;
 	}
-	const auto analyze = [&](const ParsedExpression &expression, bool query_body) {
+	const auto analyze =[&](const ParsedExpression &expression, bool query_body) {
 		MacroBodyUse result;
 		result.names = use.names;
 		result.query_body = query_body;
@@ -723,24 +725,11 @@ void ExpressionBinder::ReplaceMacroParametersInLambda(FunctionExpression &functi
 }
 
 void ExpressionBinder::UnfoldParameterDotCall(FunctionExpression &function, DummyBinding &parameters) {
-	auto &name = function.GetQualifiedName();
-	if (function.reference || name.temporary || name.schema.empty() || !parameters.HasMatchingBinding(name.schema) ||
-	    (!name.place.empty() && name.place != parameters.dummy_name) || binder.FindFunctions(function)) {
-		return;
+	const auto &name = function.GetQualifiedName();
+	if (!name.schema.empty() && parameters.HasMatchingBinding(name.schema) &&
+	    (name.place.empty() || name.place == parameters.dummy_name) && FindCall(binder, function).takes_qualifier) {
+		TakeQualifier(function, QualifierOf(binder, function));
 	}
-	const QualifiedName unqualified {name.name};
-	if (!binder.FindFunctions(unqualified, function.reference, WrittenArguments {function.GetArguments(), 1},
-	                          function.GetQueryLocation())) {
-		return;
-	}
-	std::vector<Identifier> column;
-	if (!name.place.empty()) {
-		column.push_back(name.place);
-	}
-	column.push_back(name.schema);
-	auto &arguments = function.GetArgumentsMutable();
-	arguments.emplace(arguments.begin(), std::make_unique<ColumnRefExpression>(std::move(column)));
-	function.SetQualifiedName(unqualified);
 }
 
 idx_t ExpressionBinder::MacroParameterReferenceFor(MacroCall &call, const ColumnRefExpression &colref, idx_t names) {
@@ -795,6 +784,9 @@ void ExpressionBinder::ReplaceMacroParameters(std::unique_ptr<ParsedExpression> 
 		if (call && in_query) {
 			auto position = ParameterPosition(col_ref, *macro_binding);
 			if (position.IsValid()) {
+				if (auto recorder = binder.GetRecorder(); recorder && position.GetIndex() == 1) {
+					recorder->Column(col_ref.node, macro_binding->function, 1);
+				}
 				col_ref.SetMacroParameter(MacroParameterReferenceFor(*call, col_ref, position.GetIndex() + 1));
 			}
 			return;
@@ -1509,10 +1501,7 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(FunctionExpression &func
 		                ERR_HINT("To call a procedure, use CALL."),
 		                CURSOR_POS(function.GetQueryLocation().CursorPosition()));
 	}
-	binder.Execute(routine);
-	if (auto recorder = binder.GetRecorder()) {
-		recorder->Found(function.node, routine);
-	}
+	binder.Call(routine, function.node);
 	auto &scope = binder.ScopeOf(routine);
 	UnfoldedRoutine result {.function = &routine, .scope = scope};
 	if (binder.global_binder_state->macro_type_probing && !is_window && IsExactType(ResultTypeOf(definition))) {

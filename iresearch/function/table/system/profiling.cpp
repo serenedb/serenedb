@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/oid.h"
+#include "catalog/lookup.h"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/function/table/system_functions.hpp"
@@ -47,9 +47,9 @@ struct ProfilingOptions final : TableFunctionData {
 };
 
 struct ProfilingState final : GlobalTableFunctionState {
-  explicit ProfilingState(sdb::catalog::Oid role) : role{role} {}
+  explicit ProfilingState(const sdb::catalog::RoleAccess& role) : role{role} {}
 
-  sdb::catalog::Oid role;
+  const sdb::catalog::RoleAccess& role;
 };
 
 std::unique_ptr<FunctionData> BindEnableProfiling(
@@ -77,15 +77,15 @@ std::unique_ptr<FunctionData> BindEnableProfiling(
 }
 
 std::unique_ptr<GlobalTableFunctionState> InitEnableProfiling(
-  ClientContext&, TableFunctionInitInput& input) {
-  return std::make_unique<ProfilingState>(input.bound_role);
+  ClientContext& context, TableFunctionInitInput& input) {
+  return std::make_unique<ProfilingState>(
+    sdb::catalog::RunRole(context, input.scope));
 }
 
 void EnableProfiling(ClientContext& context, TableFunctionInput& data,
                      DataChunk&) {
   const auto& options = data.bind_data->Cast<ProfilingOptions>();
-  const auto& role =
-    context.Role(data.global_state->Cast<ProfilingState>().role);
+  const auto& role = data.global_state->Cast<ProfilingState>().role;
   ClientConfig::GetConfig(context).enable_profiler = true;
 
   if (!options.format.IsNull() && !options.save_location.IsNull()) {

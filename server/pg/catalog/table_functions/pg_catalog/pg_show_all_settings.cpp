@@ -71,22 +71,23 @@ constexpr ArrayKey<duckdb::Identifier> kKeys[] = {
 
 struct Setting {
   duckdb::ClientContext& context;
+  const catalog::RunScope* scope;
   const duckdb::Identifier& name;
   const duckdb::ConfigurationOption& option;
   mutable std::optional<duckdb::Value> current;
-  mutable duckdb::SettingScope scope = duckdb::SettingScope::INVALID;
+  mutable duckdb::SettingScope found_in = duckdb::SettingScope::INVALID;
 
   const duckdb::Value& Current() const {
     if (!current) {
-      scope =
-        duckdb::Settings::Read(context, option, current.emplace()).scope;
+      found_in =
+        duckdb::Settings::Read(context, scope, option, current.emplace()).scope;
     }
     return *current;
   }
 
   bool IsOfSession() const {
     const auto& value = Current();
-    return scope == duckdb::SettingScope::LOCAL &&
+    return found_in == duckdb::SettingScope::LOCAL &&
            (option.IsGeneric() ||
             !duckdb::Value::NotDistinctFrom(
               value, duckdb::Settings::ResetValue(context, option)));
@@ -142,7 +143,12 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
         !duckdb::Settings::IsVisible(Role(), name)) {
       return;
     }
-    Emit<kSetting>({.context = Context(), .name = name, .option = *option});
+    Emit<kSetting>({
+      .context = Context(),
+      .scope = Scope(),
+      .name = name,
+      .option = *option,
+    });
   }
 };
 

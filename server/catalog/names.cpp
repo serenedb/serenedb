@@ -30,6 +30,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <utility>
 
 #include "catalog/builtin.h"
@@ -78,25 +79,6 @@ bool IsComposite(const TypeDefinition& type) {
   return !type.domain && type.type.id() == duckdb::LogicalTypeId::STRUCT;
 }
 
-std::string_view NounOf(Kind kind) {
-  switch (kind) {
-    case Kind::Server:
-      return "server";
-    case Kind::Role:
-      return "role";
-    case Kind::Job:
-      return "job";
-    case Kind::Secret:
-      return "secret";
-    case Kind::Origin:
-      return "replication origin";
-    case Kind::Trigger:
-      return "trigger";
-    default:
-      return RightsOf(kind).noun;
-  }
-}
-
 [[noreturn]] void ThrowNameTaken(const CatalogView& view, const Object& object,
                                  const ObjectName& name, Oid holder) {
   const auto& header = object.header;
@@ -134,9 +116,8 @@ std::string_view NounOf(Kind kind) {
         ERR_MSG("trigger \"", header.name, "\" for relation \"",
                 view.Get(header.parent).header.name, "\" already exists"));
     case NameSet::Schemas:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DUPLICATE_SCHEMA),
-        ERR_MSG("schema \"", header.name, "\" already exists"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_SCHEMA),
+                      ERR_MSG("schema \"", header.name, "\" already exists"));
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
                       ERR_MSG(NounOf(view.Get(holder).header.kind), " \"",
@@ -268,6 +249,84 @@ NameSet SetOf(Kind kind) noexcept {
   return NameSet::Relations;
 }
 
+std::string_view NounOf(Kind kind) noexcept {
+  switch (kind) {
+    case Kind::Server:
+      return "server";
+    case Kind::Role:
+      return "role";
+    case Kind::Membership:
+      return "membership";
+    case Kind::Setting:
+      return "setting";
+    case Kind::DefaultPrivileges:
+      return "default privileges";
+    case Kind::Secret:
+      return "secret";
+    case Kind::Origin:
+      return "replication origin";
+    case Kind::Job:
+      return "job";
+    case Kind::Trigger:
+      return "trigger";
+    case Kind::PragmaFunction:
+      return "pragma";
+    case Kind::CopyFormat:
+      return "COPY format";
+    case Kind::Collation:
+      return "collation";
+    case Kind::CoordinateSystem:
+      return "coordinate system";
+    case Kind::SecretType:
+      return "secret type";
+    case Kind::SecretProvider:
+      return "secret provider";
+    case Kind::Language:
+      return "language";
+    case Kind::AccessMethod:
+      return "access method";
+    case Kind::SystemTable:
+      return "table";
+    default:
+      return RightsOf(kind).noun;
+  }
+}
+
+std::string_view NounOf(NameSet set) noexcept {
+  if (set == NameSet::Relations) {
+    return "relation";
+  }
+  for (const auto kind : magic_enum::enum_values<Kind>()) {
+    if (kind != Kind::None && SetOf(kind) == set) {
+      return NounOf(kind);
+    }
+  }
+  SDB_ASSERT(false);
+  return "object";
+}
+
+std::string_view NounOf(const Object& object) noexcept {
+  const auto* function = object.If<FunctionDefinition>();
+  return function && function->type == FunctionDefinition::Type::Procedure
+           ? "procedure"
+           : NounOf(object.header.kind);
+}
+
+int MissingCodeOf(NameSet set) noexcept {
+  switch (set) {
+    case NameSet::Relations:
+      return ERRCODE_UNDEFINED_TABLE;
+    case NameSet::Functions:
+      return ERRCODE_UNDEFINED_FUNCTION;
+    case NameSet::Schemas:
+      return ERRCODE_UNDEFINED_SCHEMA;
+    case NameSet::Places:
+      return ERRCODE_UNDEFINED_DATABASE;
+    default:
+      return ERRCODE_UNDEFINED_OBJECT;
+  }
+}
+
 std::string FunctionName(std::string_view name,
                          std::span<const Parameter> parameters) {
   const duckdb::LogicalType untyped{duckdb::LogicalTypeId::UNKNOWN};
@@ -330,10 +389,9 @@ std::string DefaultConstraintName(const Header& header,
                                   const ColumnNames& names,
                                   const Constraint& constraint) {
   const auto columns = [&] {
-    return absl::StrJoin(constraint.columns, "_",
-                         [&](std::string* out, Oid column) {
-                           out->append(names.at(column));
-                         });
+    return absl::StrJoin(
+      constraint.columns, "_",
+      [&](std::string* out, Oid column) { out->append(names.at(column)); });
   };
   switch (constraint.type) {
     using enum Constraint::Type;
@@ -372,10 +430,10 @@ std::vector<ObjectName> NamesOf(const Object& object, Oid schema) {
   switch (header.kind) {
     case Kind::Membership: {
       const auto& definition = object.As<MembershipDefinition>();
-      add(0, set,
-          MembershipName(definition.role, definition.member,
-                         definition.grantor),
-          header.oid);
+      add(
+        0, set,
+        MembershipName(definition.role, definition.member, definition.grantor),
+        header.oid);
       break;
     }
     case Kind::Setting: {
@@ -398,8 +456,7 @@ std::vector<ObjectName> NamesOf(const Object& object, Oid schema) {
       break;
     case Kind::Function:
       add(header.parent, set,
-          FunctionName(header.name,
-                       object.As<FunctionDefinition>().parameters),
+          FunctionName(header.name, object.As<FunctionDefinition>().parameters),
           header.oid);
       break;
     case Kind::ScalarFunction:
@@ -448,13 +505,17 @@ std::vector<ObjectName> NamesOf(const Object& object, Oid schema) {
 }
 
 void CheckNewNames(const CatalogView& view, const Object& object) {
+  CheckNewNames(view, object, view.SchemaOf(object));
+}
+
+void CheckNewNames(const CatalogView& view, const Object& object, Oid schema) {
   const auto& header = object.header;
   const auto& before = view.Find(header.oid);
   if (!before || before->header.name != header.name) {
     CheckReserved(header);
   }
   const auto& version = view.VersionOf(header.oid);
-  for (const auto& name : NamesOf(object, view.SchemaOf(object))) {
+  for (const auto& name : NamesOf(object, schema)) {
     const auto holder = version.Find(name.key);
     if (holder != 0 && holder != name.oid) {
       ThrowNameTaken(view, object, name, holder);

@@ -24,7 +24,11 @@
 
 #include <iresearch/iceberg/catalog/iceberg_change.hpp>
 #include <iresearch/iceberg/catalog/iceberg_rest.hpp>
+#include <iresearch/iceberg/catalog/iceberg_table.hpp>
+#include <iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp>
+#include <iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,14 +38,22 @@
 
 namespace sdb::remote {
 
-bool CanCommitTogether(const IcebergRest& rest,
-                       std::span<IcebergChange* const> changes);
+bool CommitsMany(const IcebergRest& rest);
 IcebergOutcome CommitTables(
   catalog::RemoteCall& call, IcebergRest& rest,
   std::span<IcebergChange* const> changes,
-  absl::FunctionRef<void(IcebergChange&)> load_again);
-void RemoveIcebergFiles(duckdb::ClientContext& context,
-                        const std::vector<std::string>& files,
-                        std::string_view what) noexcept;
+  absl::FunctionRef<std::unique_ptr<IcebergTable>(const catalog::RemotePath&)>
+    load);
+void WriteFirstSnapshot(
+  duckdb::ClientContext& context,
+  const std::shared_ptr<duckdb::IcebergTableMetadata>& metadata,
+  std::vector<duckdb::IcebergManifestEntry> files,
+  std::vector<std::string>& written);
+
+void RemoveFiles(
+  duckdb::ClientContext& context, std::string_view what,
+  absl::FunctionRef<void(std::vector<std::string>&)> collect) noexcept;
+void RemoveFilesOf(duckdb::ClientContext& context,
+                   const IcebergChange& change) noexcept;
 
 }  // namespace sdb::remote

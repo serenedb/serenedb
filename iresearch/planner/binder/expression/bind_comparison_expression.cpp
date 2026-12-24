@@ -1,4 +1,5 @@
 #include "iresearch/common/types/decimal.hpp"
+#include "iresearch/function/function_overloads.hpp"
 #include "iresearch/function/scalar/row_comparison.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -125,18 +126,7 @@ LogicalType BoundComparisonExpression::BindComparison(ClientContext &context, co
 }
 
 LogicalType ExpressionBinder::GetExpressionReturnType(const Expression &expr) {
-	if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-		if (expr.GetReturnType() == LogicalTypeId::VARCHAR && StringType::GetCollation(expr.GetReturnType()).empty()) {
-			return LogicalTypeId::STRING_LITERAL;
-		}
-		if (expr.GetReturnType().IsIntegral()) {
-			auto &constant = expr.Cast<BoundConstantExpression>();
-			if (!constant.GetValue().IsNull()) {
-				return LogicalType::INTEGER_LITERAL(constant.GetValue());
-			}
-		}
-	}
-	return expr.GetReturnType();
+	return ToLogicalType(ArgumentTypeOf({}, expr));
 }
 
 bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type, std::unique_ptr<Expression> &left,

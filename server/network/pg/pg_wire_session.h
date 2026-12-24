@@ -39,13 +39,6 @@
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/network/io_executor.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/expression/star_expression.hpp>
-#include <iresearch/parser/parsed_data/copy_info.hpp>
-#include <iresearch/parser/query_node/select_node.hpp>
-#include <iresearch/parser/statement/copy_statement.hpp>
-#include <iresearch/parser/statement/select_statement.hpp>
-#include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/pg/copy_in_batches.hpp>
 #include <iresearch/pg/deserialize.hpp>
 #include <iresearch/pg/frame_reader.hpp>

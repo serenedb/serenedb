@@ -65,8 +65,6 @@ constexpr irs::field_id kField = 0;
 constexpr std::string_view kSeg = "bench_seg";
 constexpr std::string_view kRoot = "memory://bench";
 
-duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
-
 struct Layout {
   const char* name;
   uint32_t nulls_per_million;
@@ -125,7 +123,7 @@ void Check(const std::unique_ptr<duckdb::QueryResult>& r) {
 }
 
 void SetArm(Arm arm) {
-  duckdb::Connection con{CsDb()};
+  duckdb::Connection con;
   Check(con.Query(arm == Arm::Plain
                     ? "SET GLOBAL disabled_compression_methods = 'roaring'"
                     : "RESET GLOBAL disabled_compression_methods"));
@@ -169,7 +167,7 @@ const std::vector<duckdb::Vector>& Batches(size_t layout) {
 Built Build(irs::FileTracker& tracker, size_t layout,
             irs::SegmentMeta* meta = nullptr) {
   const auto& batches = Batches(layout);
-  irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+  irs::ColWriter w{tracker, irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(kField, duckdb::LogicalType::INTEGER,
                           {.compression = COMPRESSION_UNCOMPRESSED});
   uint64_t pos = 0;
@@ -194,7 +192,7 @@ Built Build(irs::FileTracker& tracker, size_t layout,
   }
   if (meta) {
     *meta =
-      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
+      irs::ParseSegmentBody(tracker.Written(0),
                             irs::format_utils::View(irs::WriteSegment(
                               tracker, [&](duckdb::BinarySerializer& out) {
                                 irs::WriteSegmentColumns(out, *reader);
@@ -214,7 +212,7 @@ const Seg& GetSeg(size_t layout, Arm arm) {
   auto& slot = cache[{layout, arm}];
   if (!slot) {
     slot = std::make_unique<Seg>();
-    auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
+    auto& fs = irs::Runtime::Get().Files();
     const auto root = SegRoot() / (std::string{kLayouts[layout].name} + "_" +
                                    kArmNames[static_cast<size_t>(arm)]);
     std::filesystem::remove_all(root);
@@ -225,7 +223,6 @@ const Seg& GetSeg(size_t layout, Arm arm) {
     slot->built = Build(tracker, layout, &meta);
     SetArm(Arm::Auto);
     slot->reader = std::make_unique<irs::SegmentReader>(
-      CsDb(),
       irs::format_utils::OpenInput(fs, root.string(),
                                    irs::FileName(kSeg, irs::kColFile),
                                    tracker.Written(0).Size(irs::kColFile), {},

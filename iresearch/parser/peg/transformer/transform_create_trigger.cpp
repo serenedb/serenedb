@@ -20,32 +20,12 @@
 
 #include "iresearch/parser/parsed_data/create_trigger_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/query_node/delete_query_node.hpp"
-#include "iresearch/parser/query_node/insert_query_node.hpp"
-#include "iresearch/parser/query_node/merge_query_node.hpp"
-#include "iresearch/parser/query_node/update_query_node.hpp"
-#include "iresearch/parser/statement/delete_statement.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/statement/merge_into_statement.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
+#include "iresearch/parser/statement/visit_query.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
-
-std::unique_ptr<QueryNode> BodyOf(SQLStatement& statement) {
-  switch (statement.type) {
-    case StatementType::INSERT_STATEMENT:
-      return std::move(statement.Cast<InsertStatement>().node);
-    case StatementType::UPDATE_STATEMENT:
-      return std::move(statement.Cast<UpdateStatement>().node);
-    case StatementType::DELETE_STATEMENT:
-      return std::move(statement.Cast<DeleteStatement>().node);
-    default:
-      return std::move(statement.Cast<MergeIntoStatement>().node);
-  }
-}
 
 void Take(Identifier& table, const Identifier& given, std::string_view what) {
   if (given.empty()) {
@@ -82,7 +62,7 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTriggerStmt(
     info->old_table = transition_tables->old_table;
   }
   info->for_each = for_each.value_or(TriggerForEach::STATEMENT);
-  info->body = BodyOf(*body);
+  VisitQuery(*body, [&](auto& node) { info->body = std::move(node); });
   return info;
 }
 

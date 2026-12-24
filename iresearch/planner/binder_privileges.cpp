@@ -19,9 +19,11 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <memory>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -31,12 +33,15 @@
 #include "catalog/plan_uses.h"
 #include "catalog/references.h"
 #include "catalog/search_path.h"
+#include "catalog/session.h"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -84,6 +89,34 @@ bool IsForEverybody(const Object& function) {
            });
 }
 
+bool OnlyComputes(const Object& function) {
+  if (!sdb::catalog::IsBuiltinFunction(function.header.kind)) {
+    return sdb::catalog::IsBuiltin(function.header.oid);
+  }
+  return irs::Resolve<sdb::catalog::BuiltinFunctionAxis>(
+    function.header.kind, [&]<typename D> {
+      const auto& definition = function.As<D>();
+      if (definition.required != RoleCapability::None) {
+        return false;
+      }
+      const auto& overloads = definition.functions.functions;
+      if constexpr (D::kKind == Kind::TableFunction) {
+        return absl::c_any_of(overloads, [](const auto& overload) {
+          return !!overload->in_out_function;
+        });
+      } else if constexpr (D::kKind == Kind::ScalarFunction) {
+        return absl::c_all_of(overloads, [](const auto& overload) {
+          const auto stability = overload->GetStability();
+          return stability == FunctionStability::CONSISTENT ||
+                 (stability == FunctionStability::CONSISTENT_WITHIN_QUERY &&
+                  overload->GetSignature().GetParameterCount() == 0);
+        });
+      } else {
+        return D::kKind != Kind::PragmaFunction;
+      }
+    });
+}
+
 sdb::catalog::SearchPathPtr PathIn(const sdb::catalog::CatalogView& view,
                                    const sdb::catalog::SearchPath& caller,
                                    Oid database) {
@@ -112,14 +145,14 @@ const RoleAccess& Binder::Role() const {
   return *scope->lookup.ActsAs().current_user;
 }
 
-Oid Binder::BoundRole() const { return scope->run ? scope->run->role : 0; }
-
 const RoleAccess& Binder::OwnerOf(const Object& object) {
   if (context.uses) {
     context.uses->NoteOwner(View(), object);
   }
-  const auto* role =
-    View().Role(View().OwnerOf(object), View().PlaceOf(object));
+  const auto database = sdb::catalog::IsSession(object.header.oid)
+                          ? context.Session().LoggedIn().database
+                          : View().PlaceOf(object);
+  const auto* role = View().Role(View().OwnerOf(object), database);
   SDB_ASSERT(role);
   return *role;
 }
@@ -130,12 +163,14 @@ BodyScope& Binder::NewScope(sdb::catalog::Lookup lookup) {
   auto run = std::make_shared<const sdb::catalog::RunScope>(
     lookup.Scope(),
     &role == &context.Role() || role.IsSystem() ? Oid{0} : role.role,
-    acting.security_definer);
+    role.database, acting.security_definer);
   auto& created = global_binder_state->scopes.emplace_back(std::move(lookup));
   created.run = std::move(run);
   created.directory = scope->directory;
+  created.server = scope->server;
   created.secrets = scope->secrets;
   created.unchecked = scope->unchecked;
+  created.trusted = scope->trusted;
   created.restricted = scope->restricted;
   created.trigger_body = scope->trigger_body;
   return created;
@@ -234,19 +269,21 @@ BodyScope& Binder::ScopeOf(const Object& body, Oid place,
     names.session_objects = false;
   }
   auto& created = NewScope({context, View(), std::move(names), acting});
-  if (acting.privileges != acting.current_user &&
-      !sdb::catalog::IsSession(body.header.oid)) {
+  const auto* view = body.If<sdb::catalog::ViewDefinition>();
+  if (!sdb::catalog::IsSession(body.header.oid) &&
+      (view ? !view->security_invoker
+            : acting.privileges != acting.current_user)) {
     created.secrets = sdb::catalog::SecretsOf::InstanceOnly;
   }
   return created;
 }
 
 void Binder::EnterTrigger(const Object& trigger) {
-  auto& body =
-    ScopeOf(trigger, View().PlaceOf(trigger), scope->lookup.ActsAs());
-  body.trigger_body = true;
   cte_barrier = true;
-  Enter(body);
+  if (!IsCreated(trigger)) {
+    Enter(ScopeOf(trigger, View().PlaceOf(trigger), scope->lookup.ActsAs()));
+  }
+  scope->trigger_body = true;
 }
 
 void Binder::EnterDirectory(
@@ -280,12 +317,35 @@ PrivilegeCheck Binder::CheckRight(const RoleAccess& role,
   return check;
 }
 
+void Binder::RefuseInRemoteView(std::string_view what) const {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+    ERR_MSG("a view of server \"", scope->server->header.name, "\" cannot ",
+            what),
+    ERR_DETAIL("Its text may read relations of its server and call builtin "
+               "functions that read and change nothing."));
+}
+
 void Binder::Execute(const Object& function) {
-  if (IsForEverybody(function) ||
+  if (scope->server && !OnlyComputes(function)) {
+    RefuseInRemoteView(
+      absl::StrCat("call function \"", function.header.name, "\""));
+  }
+  if (scope->trusted || IsForEverybody(function) ||
       (scope->unchecked && !sdb::catalog::IsBuiltin(function.header.oid))) {
     return;
   }
   CheckRight(Role(), function, AclMode::Execute).Require();
+}
+
+void Binder::Call(const Object& routine, uint32_t node) {
+  Execute(routine);
+  if (auto recorder = GetRecorder()) {
+    recorder->Found(node, routine);
+  }
+  if (IsCreated(routine)) {
+    throw ParameterNotResolvedException{};
+  }
 }
 
 RelationChecks Binder::NewRelationChecks() {

@@ -16,7 +16,6 @@ reference/sql/statements/copy.md copied
 reference/sql/statements/insert.md copied
 reference/sql/statements/pivot.md copied
 reference/sql/statements/set-variable.md copied
-reference/sql/statements/transactions.md copied
 reference/sql/statements/unpivot.md copied
 reference/sql/statements/update.md copied
 reference/sql/types/map.md copied

@@ -166,9 +166,14 @@ class FunctionBinder {
     BoundWindowExpression& window,
     const std::vector<LogicalType>& input_types) const;
 
+  ResolvedFunction<BoundScalarFunction> ResolveFunction(
+    std::shared_ptr<const ScalarFunction> function,
+    std::vector<std::unique_ptr<Expression>>& arguments,
+    std::span<const Identifier> names = {}) const;
   ResolvedFunction<BoundAggregateFunction> ResolveFunction(
     std::shared_ptr<const AggregateFunction> function,
-    std::vector<std::unique_ptr<Expression>>& children) const;
+    std::vector<std::unique_ptr<Expression>>& arguments,
+    std::span<const Identifier> names = {}) const;
 
   static void BindSortedAggregate(
     ClientContext& context, BoundAggregateExpression& expr,

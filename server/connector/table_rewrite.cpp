@@ -38,6 +38,7 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/storage_versions.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/expression/bound_case_expression.hpp>
@@ -50,7 +51,6 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iterator>
 #include <optional>
@@ -1082,8 +1082,7 @@ void RewriteTable(duckdb::ClientContext& context, const catalog::Object& table,
       });
   }
   const auto group_bytes =
-    irs::GetSetting(context, kSearchBackfillGroupBytesSetting)
-      .GetValue<uint64_t>();
+    duckdb::Settings::Get<"search_backfill_group_bytes", uint64_t>(context);
   bool counted = false;
   while (const auto stale = store.ClaimStale(context, group_bytes)) {
     if (progress && !counted) {

@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/lookup.h"
-
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <gtest/gtest.h>
@@ -31,6 +29,7 @@
 #include <vector>
 
 #include "../engine_context.h"
+#include "catalog/lookup.h"
 #include "catalog/print.h"
 #include "objects.h"
 
@@ -204,10 +203,9 @@ class LookupTest : public ::testing::Test {
   }
 
   static duckdb::QualifiedName Written(NameSet set, std::string_view text) {
-    return set == NameSet::Schemas
-             ? duckdb::QualifiedName::SchemaFromParts(
-                 *duckdb::QualifiedName::SplitParts(text))
-             : duckdb::QualifiedName::Parse(text);
+    return set == NameSet::Schemas ? duckdb::QualifiedName::SchemaFromParts(
+                                       *duckdb::QualifiedName::SplitParts(text))
+                                   : duckdb::QualifiedName::Parse(text);
   }
 
   std::string Any(const Lookup& names, NameSet set,
@@ -220,11 +218,11 @@ class LookupTest : public ::testing::Test {
                         const ArgumentNames& arguments) const {
     const auto name = duckdb::QualifiedName::Parse(text);
     return Answer([&] {
-      return absl::StrJoin(
-        names.FindFunctions({.name = name}, arguments), " ",
-        [&](std::string* out, const Object* function) {
-          absl::StrAppend(out, Printer{_view, kShop}.Signature(*function));
-        });
+      return absl::StrJoin(names.FindFunctions({.name = name}, arguments), " ",
+                           [&](std::string* out, const Object* function) {
+                             absl::StrAppend(
+                               out, Printer{_view, kShop}.Signature(*function));
+                           });
     });
   }
 
@@ -310,6 +308,28 @@ TEST_F(LookupTest, WithoutACurrentPlace) {
             "choose it with USE.");
 }
 
+TEST_F(LookupTest, AnotherCurrentPlaceNeedsConnect) {
+  EXPECT_EQ(Relation(With("public", kOther), "orders"), "other.public.orders");
+  const auto names = With("nowhere, public", kLocked);
+  EXPECT_EQ(Relation(names, "orders"), "-");
+  EXPECT_EQ(Relation(names, "public.orders"), "-");
+  EXPECT_EQ(Relation(names, "items"), "pg_temp.items");
+  EXPECT_EQ(Relation(names, "shop.public.orders"), "shop.public.orders");
+  constexpr std::string_view kDenied =
+    "permission denied for database locked||";
+  EXPECT_EQ(Error(names, NameSet::Relations, "orders"), kDenied);
+  EXPECT_EQ(Error(names, NameSet::Relations, "public.orders"), kDenied);
+  EXPECT_EQ(Error(names, NameSet::Schemas, "public"), kDenied);
+  EXPECT_EQ(Error(names, NameSet::Roles, "bob"),
+            "role \"bob\" does not exist||");
+  EXPECT_EQ(
+    Error(names, NameSet::Relations, "pg_temp.orders"),
+    "relation \"pg_temp.orders\" does not exist||Did you mean \"items\"?");
+  EXPECT_EQ(Target(names, "t"), kDenied);
+  EXPECT_EQ(Target(names, "public.t"), kDenied);
+  EXPECT_EQ(Target(names, "t", true), "pg_temp");
+}
+
 TEST_F(LookupTest, OtherSets) {
   const auto names = With("public, sales");
   EXPECT_EQ(Any(names, NameSet::Types, "mood"), "shop.public.mood");
@@ -326,8 +346,7 @@ TEST_F(LookupTest, OtherSets) {
   EXPECT_EQ(Any(With("public, pg_temp"), NameSet::Places, "other"), "other");
   EXPECT_EQ(Any(names, NameSet::Places, "locked"), "-");
   EXPECT_EQ(Any(names, NameSet::Roles, "alice"), "alice");
-  EXPECT_EQ(Any(names, NameSet::Roles, "pg_read_all_data"),
-            "pg_read_all_data");
+  EXPECT_EQ(Any(names, NameSet::Roles, "pg_read_all_data"), "pg_read_all_data");
   EXPECT_EQ(Any(names, NameSet::Tablespaces, "pg_default"), "pg_default");
 }
 
@@ -388,9 +407,9 @@ TEST_F(LookupTest, WhereANewObjectGoes) {
   EXPECT_EQ(Target(With("public"), "pg_catalog.t"),
             "permission denied to create \"pg_catalog.t\"|System catalog "
             "modifications are currently disallowed.|");
-  EXPECT_EQ(Target(With("public"), "nowhere.t"),
-            absl::StrCat("schema \"nowhere\" does not exist||",
-                         kAttachmentHint));
+  EXPECT_EQ(
+    Target(With("public"), "nowhere.t"),
+    absl::StrCat("schema \"nowhere\" does not exist||", kAttachmentHint));
   EXPECT_EQ(Target(With("public"), "\"SALES\".closed"),
             "schema \"SALES\" does not exist||Did you mean \"sales\"?");
   EXPECT_EQ(Target(With("public"), "other.nowhere.t"),
@@ -400,8 +419,18 @@ TEST_F(LookupTest, WhereANewObjectGoes) {
 
 TEST_F(LookupTest, TheSchemasThatThePathLeadsTo) {
   const auto schemas = [](const Lookup& names, bool implicit) {
-    return absl::StrJoin(names.SchemasOnPath(implicit), " ");
+    return absl::StrJoin(names.SchemasOnPath(implicit), " ",
+                         [](std::string* out, const SchemaOnPath& schema) {
+                           out->append(schema.name);
+                         });
   };
+  const auto places = With("other.public, sales").SchemasOnPath(true);
+  ASSERT_EQ(places.size(), 4u);
+  EXPECT_EQ(places[0].place, 0u);
+  EXPECT_EQ(places[1].place, kShop);
+  EXPECT_EQ(places[2].place, kMine);
+  EXPECT_EQ(places[3].place, kShop);
+  EXPECT_EQ(schemas(With("public", kLocked), false), "");
   EXPECT_EQ(schemas(With("nowhere, sales, public, sales"), false),
             "sales public");
   EXPECT_EQ(schemas(With("sales, public"), true),
@@ -413,9 +442,8 @@ TEST_F(LookupTest, TheSchemasThatThePathLeadsTo) {
   EXPECT_EQ(schemas(With("", kShop, false), true), "pg_catalog");
   EXPECT_EQ(schemas(With("nowhere"), false), "");
 
-  const CatalogView fresh{StoredObjects(),
-                          std::make_shared<const CatalogVersion>(),
-                          StoredObjects()};
+  const CatalogView fresh{
+    StoredObjects(), std::make_shared<const CatalogVersion>(), StoredObjects()};
   EXPECT_EQ(schemas(In(fresh, "public, pg_temp"), true), "pg_catalog public");
   EXPECT_EQ(schemas(In(fresh, "nowhere, pg_temp, public"), false),
             "pg_temp public");
@@ -425,9 +453,8 @@ TEST_F(LookupTest, ErrorsSayWhatIsMissing) {
   const auto names = With("public");
   EXPECT_EQ(Error(names, NameSet::Relations, "order"),
             "relation \"order\" does not exist||Did you mean \"orders\"?");
-  EXPECT_EQ(
-    Error(names, NameSet::Relations, "diary"),
-    "relation \"diary\" does not exist||Did you mean \"alice.diary\"?");
+  EXPECT_EQ(Error(names, NameSet::Relations, "diary"),
+            "relation \"diary\" does not exist||Did you mean \"alice.diary\"?");
   EXPECT_EQ(
     Error(names, NameSet::Relations, "nowhere.diary"),
     "relation \"nowhere.diary\" does not exist|There is no schema, server or "
@@ -444,9 +471,9 @@ TEST_F(LookupTest, ErrorsSayWhatIsMissing) {
             "Write the schema too: other.public.notes.");
   EXPECT_EQ(Error(names, NameSet::Types, "moods"),
             "type \"moods\" does not exist||Did you mean \"mood\"?");
-  EXPECT_EQ(Error(names, NameSet::Places, "nowhere"),
-            absl::StrCat("database \"nowhere\" does not exist||",
-                         kAttachmentHint));
+  EXPECT_EQ(
+    Error(names, NameSet::Places, "nowhere"),
+    absl::StrCat("database \"nowhere\" does not exist||", kAttachmentHint));
   EXPECT_EQ(Error(names, NameSet::Roles, "bob"),
             "role \"bob\" does not exist||");
   EXPECT_EQ(Error(names, NameSet::Schemas, "nowhere"),
@@ -469,11 +496,10 @@ TEST_F(LookupTest, TheShortestNameThatLeadsBack) {
   EXPECT_EQ(name_of("public", Stored(21)), "other.public");
   EXPECT_EQ(name_of("public", Stored(48)), "mood");
   EXPECT_EQ(name_of("sales", Stored(48)), "public.mood");
-  EXPECT_EQ(With("public").NameFor(Stored(11), NameSet::Relations,
-                                   "keyed_pkey"),
-            "keyed_pkey");
-  EXPECT_EQ(With("sales").NameFor(Stored(11), NameSet::Relations,
-                                  "keyed_pkey"),
+  EXPECT_EQ(
+    With("public").NameFor(Stored(11), NameSet::Relations, "keyed_pkey"),
+    "keyed_pkey");
+  EXPECT_EQ(With("sales").NameFor(Stored(11), NameSet::Relations, "keyed_pkey"),
             "public.keyed_pkey");
 }
 
@@ -481,8 +507,8 @@ TEST_F(LookupTest, StoredReferencesDoNotLookAtNames) {
   duckdb::SeenRelation seen{.place = "shop", .schema = "old", .name = "gone"};
   const auto get = [&](Oid oid) {
     return Answer([&] {
-      const auto relation = With("").GetRelation(
-        duckdb::Reference{.oid = oid}, seen, {}, nullptr);
+      const auto relation =
+        With("").GetRelation(duckdb::Reference{.oid = oid}, seen, {}, nullptr);
       return NameOf(std::get<LocalRelation>(relation).object);
     });
   };

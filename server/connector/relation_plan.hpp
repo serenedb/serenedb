@@ -29,7 +29,6 @@
 #include <iresearch/planner/logical_operator.hpp>
 #include <iresearch/planner/operator/logical_merge_into.hpp>
 #include <iresearch/planner/tableref/bound_at_clause.hpp>
-#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/table_storage_info.hpp>
 #include <iresearch/utils/containers/node_hash_set.hpp>
 #include <memory>
@@ -75,15 +74,10 @@ duckdb::virtual_column_map_t TableVirtualColumns();
 duckdb::virtual_column_map_t VirtualColumnsOf(
   const catalog::Relation& relation);
 std::vector<duckdb::column_t> RowIdOf(const catalog::Relation& relation);
-std::unique_ptr<duckdb::BaseStatistics> StatisticsOf(
-  duckdb::ClientContext& context, const catalog::Relation& relation,
-  uint32_t column);
 std::optional<uint64_t> RowsOf(duckdb::ClientContext& context,
                                const catalog::Relation& relation);
 std::vector<RelationKey> KeysOf(const catalog::Relation& relation);
 std::vector<const catalog::Object*> TriggersOf(
-  const catalog::Relation& relation);
-std::vector<const catalog::Object*> ReferencingOf(
   const catalog::Relation& relation);
 std::vector<duckdb::ColumnSegmentInfo> SegmentsOf(
   duckdb::ClientContext& context, const catalog::Relation& relation,

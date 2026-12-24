@@ -85,7 +85,7 @@
     {
         "name": "current_schema",
         "parameters": "",
-        "description": "Returns the name of the currently active schema. Default is main",
+        "description": "Returns the name of the first schema on the search path, which is where new objects go",
         "example": "current_schema()",
         "type": "scalar_function"
     },
@@ -107,16 +107,16 @@
         "name": "in_search_path",
         "parameters": "database_name,schema_name",
         "description": "Returns whether or not the database/schema are in the search path",
-        "example": "in_search_path('memory', 'main')",
+        "example": "in_search_path('postgres', 'public')",
         "type": "scalar_function"
     },
     {
         "name": "txid_current",
         "parameters": "",
-        "description": "Returns the current transaction’s ID (a BIGINT). It will assign a new one if the current transaction does not have one already",
+        "description": "Returns the number of the current transaction",
         "example": "txid_current()",
-        "struct": "CurrentTransactionIdFun",
-        "type": "scalar_function"
+        "type": "scalar_function",
+        "aliases": ["current_transaction_id"]
     },
     {
         "name": "equi_width_bins",

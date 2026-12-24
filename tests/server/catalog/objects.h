@@ -68,12 +68,13 @@ Object MakeObject(Oid oid, Oid parent, std::string name, D definition = {},
 template<typename D>
 ObjectPtr Make(Oid oid, Oid parent, std::string name, D definition = {},
                Oid owner = kBootstrapRole) {
-  return std::make_shared<const Object>(MakeObject<D>(
-    oid, parent, std::move(name), std::move(definition), owner));
+  return std::make_shared<const Object>(
+    MakeObject<D>(oid, parent, std::move(name), std::move(definition), owner));
 }
 
-inline Column MakeColumn(Oid oid, std::string name,
-                         duckdb::LogicalType type = duckdb::LogicalType::INTEGER) {
+inline Column MakeColumn(
+  Oid oid, std::string name,
+  duckdb::LogicalType type = duckdb::LogicalType::INTEGER) {
   return {
     .oid = oid,
     .storage = oid,

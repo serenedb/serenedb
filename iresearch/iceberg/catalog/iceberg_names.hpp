@@ -26,20 +26,23 @@
 #include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <string>
+#include <string_view>
 
-#include "catalog/object.h"
+#include "catalog/oid.h"
 #include "catalog/relation.h"
 #include "catalog/source.h"
 
 namespace sdb::remote {
 
 inline constexpr std::string_view kIceberg = "iceberg";
+inline constexpr std::string_view kIcebergScan = "iceberg_scan";
 
 struct IcebergSchemaName {
-  const catalog::Object& server;
+  catalog::Oid server = 0;
   std::string schema;
 };
 
+const std::string& NameIn(const duckdb::TableFunctionBindInput& call);
 catalog::RemoteRelation NamedIceberg(duckdb::TableFunctionBindInput& call,
                                      catalog::RemoteKind kind);
 IcebergSchemaName NamedIcebergSchema(duckdb::TableFunctionBindInput& call);

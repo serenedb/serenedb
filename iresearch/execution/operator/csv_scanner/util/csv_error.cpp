@@ -238,111 +238,46 @@ idx_t CSVErrorHandler::GetSize() {
 	return errors.size();
 }
 
-bool IsCSVErrorAcceptedReject(CSVErrorType type) {
-	switch (type) {
-	case CSVErrorType::INVALID_STATE:
-	case CSVErrorType::CAST_ERROR:
-	case CSVErrorType::TOO_MANY_COLUMNS:
-	case CSVErrorType::TOO_FEW_COLUMNS:
-	case CSVErrorType::MAXIMUM_LINE_SIZE:
-	case CSVErrorType::UNTERMINATED_QUOTES:
-	case CSVErrorType::INVALID_ENCODING:
-		return true;
-	default:
-		return false;
-	}
-}
-std::string CSVErrorTypeToEnum(CSVErrorType type) {
-	switch (type) {
-	case CSVErrorType::CAST_ERROR:
-		return "CAST";
-	case CSVErrorType::TOO_FEW_COLUMNS:
-		return "MISSING COLUMNS";
-	case CSVErrorType::TOO_MANY_COLUMNS:
-		return "TOO MANY COLUMNS";
-	case CSVErrorType::MAXIMUM_LINE_SIZE:
-		return "LINE SIZE OVER MAXIMUM";
-	case CSVErrorType::UNTERMINATED_QUOTES:
-		return "UNQUOTED VALUE";
-	case CSVErrorType::INVALID_ENCODING:
-		return "INVALID ENCODING";
-	case CSVErrorType::INVALID_STATE:
-		return "INVALID STATE";
-	default:
-		throw InternalException("CSV Error is not valid to be stored in a Rejects Table");
-	}
-}
-
-void CSVErrorHandler::FillRejectsTable(InternalAppender &errors_appender, const idx_t file_idx, const idx_t scan_idx,
-                                       const CSVFileScan &file, CSVRejectsTable &rejects,
-                                       const std::vector<Identifier> &column_names, const idx_t limit) {
-	absl::MutexLock parallel_lock(main_mutex);
-	// We first insert the file into the file scans table
-	for (auto &error : file.error_handler->errors) {
-		if (!IsCSVErrorAcceptedReject(error.type)) {
+uint64_t CSVErrorHandler::AppendRejected(InternalAppender &appender, uint64_t scan, uint64_t file,
+                                         std::span<const Identifier> names, uint64_t limit) {
+	absl::MutexLock lock {&main_mutex};
+	uint64_t count = 0;
+	const auto append_number = [&](bool known, uint64_t number) {
+		if (known) {
+			appender.Append(number);
+		} else {
+			appender.Append(Value {});
+		}
+	};
+	for (const auto &error : errors) {
+		const auto type = RejectedErrorName(error.type);
+		if (type.empty()) {
 			continue;
 		}
-		// short circuit if we already have too many rejects
-		if (limit == 0 || rejects.count < limit) {
-			if (limit != 0 && rejects.count >= limit) {
-				break;
-			}
-			rejects.count++;
-			const auto row_line = file.error_handler->GetLineInternal(error.error_info);
-			const auto col_idx = error.column_idx;
-			// Add the row to the rejects table
-			errors_appender.BeginRow();
-			// 1. Scan ID
-			errors_appender.Append(scan_idx);
-			// 2. File ID
-			errors_appender.Append(file_idx);
-			// 3. Row Line
-			errors_appender.Append(row_line);
-			// 4. Byte Position of the row error
-			errors_appender.Append(error.row_byte_position + 1);
-			// 5. Byte Position where error occurred
-			if (!error.byte_position.IsValid()) {
-				// This means this error comes from a flush, and we don't support this yet, so we give it
-				// a null
-				errors_appender.Append(Value());
-			} else {
-				errors_appender.Append(error.byte_position.GetIndex() + 1);
-			}
-			// 6. Column Index
-			if (error.type == CSVErrorType::MAXIMUM_LINE_SIZE) {
-				errors_appender.Append(Value());
-			} else {
-				errors_appender.Append(col_idx + 1);
-			}
-			// 7. Column Name (If Applicable)
-			switch (error.type) {
-			case CSVErrorType::TOO_MANY_COLUMNS:
-			case CSVErrorType::MAXIMUM_LINE_SIZE:
-				errors_appender.Append(Value());
-				break;
-			case CSVErrorType::TOO_FEW_COLUMNS:
-				if (col_idx + 1 < column_names.size()) {
-					errors_appender.Append(string_t(column_names[col_idx + 1].GetIdentifierName()));
-				} else {
-					errors_appender.Append(Value());
-				}
-				break;
-			default:
-				if (col_idx < column_names.size()) {
-					errors_appender.Append(string_t(column_names[col_idx].GetIdentifierName()));
-				} else {
-					errors_appender.Append(Value());
-				}
-			}
-			// 8. Error Type
-			errors_appender.Append(string_t(CSVErrorTypeToEnum(error.type)));
-			// 9. Original CSV Line
-			errors_appender.Append(string_t(error.csv_row));
-			// 10. Full Error Message
-			errors_appender.Append(string_t(error.error_message));
-			errors_appender.EndRow();
+		if (limit != 0 && count == limit) {
+			break;
 		}
+		++count;
+		const bool of_line = error.type == CSVErrorType::MAXIMUM_LINE_SIZE;
+		const auto column = error.column_idx + (error.type == CSVErrorType::TOO_FEW_COLUMNS ? 1 : 0);
+		appender.Append(scan);
+		appender.Append(file);
+		appender.Append(GetLineInternal(error.error_info));
+		appender.Append(error.row_byte_position + 1);
+		const bool known = error.byte_position.IsValid();
+		append_number(known, known ? error.byte_position.GetIndex() + 1 : 0);
+		append_number(!of_line, error.column_idx + 1);
+		if (!of_line && error.type != CSVErrorType::TOO_MANY_COLUMNS && column < names.size()) {
+			appender.Append(string_t {names[column]});
+		} else {
+			appender.Append(Value {});
+		}
+		appender.Append(string_t {type});
+		appender.Append(string_t {error.csv_row});
+		appender.Append(string_t {error.error_message});
+		appender.EndRow();
 	}
+	return count;
 }
 
 void CSVErrorHandler::SetIgnoreErrors(bool ignore_errors_p) {

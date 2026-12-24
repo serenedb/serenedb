@@ -25,10 +25,6 @@ LogicalType BoundParameterMap::GetReturnType(const Identifier &identifier) {
 	return LogicalTypeId::UNKNOWN;
 }
 
-bound_parameter_map_t *BoundParameterMap::GetParametersPtr() {
-	return &parameters;
-}
-
 const bound_parameter_map_t &BoundParameterMap::GetParameters() {
 	return parameters;
 }

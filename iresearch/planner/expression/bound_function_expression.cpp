@@ -160,7 +160,7 @@ void BoundFunctionExpression::Serialize(Serializer &serializer) const {
 	Expression::Serialize(serializer);
 	serializer.WriteProperty(200, "return_type", return_type);
 	serializer.WriteProperty(201, "children", children);
-	FunctionSerializer::Serialize(serializer, function, bind_info.get());
+	WriteFunction(serializer, function, bind_info.get());
 	serializer.WriteProperty(202, "is_operator", is_operator);
 	serializer.WritePropertyWithDefault<bool>(203, "has_scope", scope != nullptr, false);
 	if (scope) {
@@ -170,6 +170,7 @@ void BoundFunctionExpression::Serialize(Serializer &serializer) const {
 		serializer.WriteProperty(207, "scope_path", sdb::catalog::ToString(*scope->names.path));
 		serializer.WriteProperty(208, "scope_user_schema_role", scope->names.user_schema_role);
 		serializer.WriteProperty(209, "scope_session_objects", scope->names.session_objects);
+		serializer.WriteProperty(210, "scope_role_database", scope->role_database);
 	}
 }
 
@@ -177,8 +178,7 @@ std::unique_ptr<Expression> BoundFunctionExpression::Deserialize(Deserializer &d
 	auto return_type = deserializer.ReadProperty<LogicalType>(200, "return_type");
 	auto children = deserializer.ReadProperty<std::vector<std::unique_ptr<Expression>>>(201, "children");
 
-	auto entry = FunctionSerializer::Deserialize<BoundScalarFunction, sdb::catalog::ScalarFunctionDefinition>(
-	    deserializer, children, return_type);
+	auto [function, bind_data] = ReadScalarFunction(deserializer, children, return_type);
 
 	auto is_operator = deserializer.ReadProperty<bool>(202, "is_operator");
 	std::shared_ptr<sdb::catalog::RunScope> scope;
@@ -191,14 +191,15 @@ std::unique_ptr<Expression> BoundFunctionExpression::Deserialize(Deserializer &d
 		    sdb::catalog::ParseSearchPath(deserializer.ReadProperty<std::string>(207, "scope_path")));
 		deserializer.ReadProperty(208, "scope_user_schema_role", scope->names.user_schema_role);
 		deserializer.ReadProperty(209, "scope_session_objects", scope->names.session_objects);
+		deserializer.ReadProperty(210, "scope_role_database", scope->role_database);
 	}
 
-	if (entry.first.HasBindExpressionCallback()) {
+	if (function.HasBindExpressionCallback()) {
 		// bind the function expression
 		auto &context = deserializer.Get<ClientContext &>();
-		auto bind_input = FunctionBindExpressionInput(context, entry.first, entry.second, children);
+		auto bind_input = FunctionBindExpressionInput(context, function, bind_data, children);
 		// replace the function expression with the bound expression
-		auto bound_expression = entry.first.GetBindExpressionCallback()(bind_input);
+		auto bound_expression = function.GetBindExpressionCallback()(bind_input);
 		if (bound_expression) {
 			if (bound_expression->GetReturnType() != return_type) {
 				return BoundCastExpression::AddCastToType(context, std::move(bound_expression), return_type);
@@ -208,7 +209,7 @@ std::unique_ptr<Expression> BoundFunctionExpression::Deserialize(Deserializer &d
 		// Otherwise, fall through and continue on normally
 	}
 	auto result =
-	    std::make_unique<BoundFunctionExpression>(std::move(entry.first), std::move(children), std::move(entry.second));
+	    std::make_unique<BoundFunctionExpression>(std::move(function), std::move(children), std::move(bind_data));
 	result->is_operator = is_operator;
 	result->scope = std::move(scope);
 	if (result->return_type != return_type) {

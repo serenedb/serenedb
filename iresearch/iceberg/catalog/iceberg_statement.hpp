@@ -20,7 +20,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <iresearch/iceberg/catalog/iceberg_change.hpp>
+#include <iresearch/iceberg/catalog/iceberg_table.hpp>
 #include <iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/parsed_data/alter_info.hpp>
@@ -35,19 +37,23 @@
 
 namespace sdb::remote {
 
-inline constexpr const char* kIcebergComment = "comment";
-
-[[noreturn]] void ThrowNoReplace();
-
-std::shared_ptr<duckdb::IcebergTableMetadata> NewTable(
+IcebergProperties PropertiesFrom(duckdb::ClientContext& context,
+                                 const duckdb::ParsedOptions& given);
+int32_t TakeNewFormat(duckdb::ClientContext& context,
+                      IcebergProperties& properties);
+std::shared_ptr<duckdb::IcebergTableMetadata> DraftTable(
   duckdb::ClientContext& context, const duckdb::CreateTableInfo& table);
+std::shared_ptr<duckdb::IcebergTableMetadata> DraftTable(
+  duckdb::ClientContext& context, const duckdb::CreateTableInfo& table,
+  int32_t format, std::string location, IcebergProperties properties);
+catalog::RemoteObject DraftView(const catalog::RemoteCall& call,
+                                const duckdb::CreateViewInfo& view,
+                                const catalog::RemotePath& target);
 std::string CreateTableBody(const duckdb::IcebergTableMetadata& metadata,
                             std::string_view name, bool stage);
-std::string CreateViewBody(const catalog::RemoteCall& call,
-                           const duckdb::CreateViewInfo& view,
-                           const catalog::RemotePath& target);
-void ChangeTable(duckdb::ClientContext& context, IcebergChange& change,
-                 const duckdb::AlterTableInfo& info);
+std::string CreateViewBody(const catalog::RemoteObject& view);
+void AlterTable(duckdb::ClientContext& context, IcebergChange& change,
+                const duckdb::AlterTableInfo& info);
 void CommentOn(IcebergChange& change, const duckdb::CommentInfo& comment);
 
 }  // namespace sdb::remote

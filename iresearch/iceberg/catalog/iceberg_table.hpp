@@ -21,8 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <iresearch/common/case_insensitive_map.hpp>
-#include <iresearch/iceberg/catalog/iceberg_settings.hpp>
+#include <iresearch/iceberg/catalog/iceberg_manifests.hpp>
 #include <iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp>
 #include <iresearch/iceberg/rest_catalog/objects/load_table_result.hpp>
 #include <iresearch/iceberg/rest_catalog/objects/load_view_result.hpp>
@@ -30,6 +29,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/planner/tableref/bound_at_clause.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -39,7 +39,11 @@
 
 namespace sdb::remote {
 
-class IcebergChange;
+using IcebergProperties =
+  irs::containers::NodeHashMap<std::string, std::string>;
+
+inline constexpr const char* kIcebergComment = "comment";
+inline constexpr const char* kIcebergLocation = "location";
 
 struct IcebergTable final : catalog::RemoteOwn {
   const duckdb::IcebergTableSchema& Schema() const {
@@ -47,29 +51,27 @@ struct IcebergTable final : catalog::RemoteOwn {
   }
 
   std::shared_ptr<const duckdb::IcebergTableMetadata> metadata;
-  duckdb::case_insensitive_map_t<std::string> config;
+  std::shared_ptr<const IcebergPending> pending;
+  IcebergProperties config;
   std::vector<duckdb::rest_api_objects::StorageCredential> credentials;
-  IcebergChange* change = nullptr;
   int32_t schema_id = 0;
-  bool renamed = false;
-};
-
-struct IcebergView final : catalog::RemoteOwn {
-  std::string refused;
+  bool changed = false;
 };
 
 const IcebergTable& TableOf(const catalog::RemoteObject& object) noexcept;
+duckdb::virtual_column_map_t IcebergVirtualColumns(int32_t format);
 
 std::shared_ptr<const duckdb::IcebergTableMetadata> ReadMetadata(
   duckdb::ClientContext& context, const std::string& path,
   const std::string& codec);
+const std::string* FileAtStart(duckdb::ClientContext& context,
+                               const duckdb::IcebergTableMetadata& metadata,
+                               std::string_view table);
 std::unique_ptr<IcebergTable> ReadTable(
-  catalog::RemoteCall& call, const IcebergSettings& settings,
-  duckdb::rest_api_objects::LoadTableResult loaded);
+  duckdb::rest_api_objects::LoadTableResult& loaded);
+void TakeLogin(IcebergTable& table,
+               duckdb::rest_api_objects::LoadTableResult& loaded);
 std::unique_ptr<IcebergTable> CopyOf(const IcebergTable& table);
-std::shared_ptr<const duckdb::IcebergTableMetadata> MetadataAtStart(
-  duckdb::ClientContext& context, const IcebergTable& table,
-  std::string_view name);
 catalog::RemoteObject DescribeTable(catalog::RemotePath path,
                                     std::unique_ptr<IcebergTable> table,
                                     const duckdb::BoundAtClause* at);

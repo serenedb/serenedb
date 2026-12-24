@@ -29,7 +29,7 @@
 #include <iresearch/common/vector/variant_vector.hpp>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/function/cast/variant/to_variant.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/main/connection.hpp>
 #include <limits>
 #include <vector>
 
@@ -83,13 +83,13 @@ TEST(VariantCast, BlobBoundary) {
   // The full cast from blob_offset_overflow.test_slow holds both the input
   // and a 4 GiB result. Reserve that allocation for --long-tests.
   const auto scale = std::getenv("SDB_LONG_TESTS") ? 1 : 1000;
-  auto con = irs::Runtime::Get().CreateConnection();
-  auto result = con->Query(
+  Connection con;
+  auto result = con.Query(
     "CREATE TEMP TABLE boundary AS SELECT repeat('a', ?) a, repeat('b', ?) b, "
     "repeat('c', ?) c",
     kBoundary[0] / scale, kBoundary[1] / scale, kBoundary[2] / scale);
   ASSERT_FALSE(result->HasError()) << result->GetError();
-  result = con->Query(
+  result = con.Query(
     "SELECT CAST(ROW(a, b, c) AS VARIANT) IS NOT NULL FROM boundary");
   ASSERT_FALSE(result->HasError()) << result->GetError();
   EXPECT_TRUE(result->Collection().GetValue(0, 0).GetValue<bool>());

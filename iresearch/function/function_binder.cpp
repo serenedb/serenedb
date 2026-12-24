@@ -42,7 +42,6 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/routine.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -67,6 +66,17 @@ struct Call {
     });
     named.assign(std::make_move_iterator(first_named),
                  std::make_move_iterator(arguments.end()));
+  }
+  Call(std::vector<std::unique_ptr<Expression>> arguments,
+       std::span<const Identifier> names)
+    : positional{std::move(arguments)} {
+    SDB_ASSERT(names.size() <= positional.size());
+    const auto first_named = positional.size() - names.size();
+    named.reserve(names.size());
+    for (size_t i = 0; i < names.size(); ++i) {
+      named.emplace_back(names[i], std::move(positional[first_named + i]));
+    }
+    positional.resize(first_named);
   }
 
   std::vector<std::unique_ptr<Expression>> positional;
@@ -255,13 +265,11 @@ Value PlaceOption(ClientContext& context, const Expression& argument,
   return *std::move(cast);
 }
 
-const TypedKwarg& FindOption(const SimpleFunction& function,
-                             const TypedKwargs& options,
-                             const Identifier& name, QueryLocation location) {
+[[noreturn]] void ThrowUnknownOption(const SimpleFunction& function,
+                                     const TypedKwargs& options,
+                                     const Identifier& name,
+                                     QueryLocation location) {
   static constexpr double kSimilar = 0.8;
-  if (const auto* option = options.Find(name)) {
-    return *option;
-  }
   const auto lower = absl::AsciiStrToLower(name.GetIdentifierName());
   std::vector<std::pair<std::string, double>> scores;
   for (const auto option : options.GetNames()) {
@@ -280,29 +288,33 @@ const TypedKwarg& FindOption(const SimpleFunction& function,
     CURSOR_POS(location.CursorPosition()));
 }
 
-[[noreturn]] void ThrowGivenTwice(const SimpleFunction& function,
-                                  const Identifier& name,
-                                  QueryLocation location) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_SYNTAX_ERROR),
-    ERR_MSG("Duplicate named argument ", SQLQuotedIdentifier::ToString(name),
-            " in function call to ",
-            SQLQuotedIdentifier::ToString(function.GetName())),
-    CURSOR_POS(location.CursorPosition()));
-}
-
-[[noreturn]] void ThrowAlreadyPlaced(const SimpleFunction& function,
-                                     const Identifier& name,
-                                     const Expression& argument) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_SYNTAX_ERROR),
-    ERR_MSG("Named argument '", argument.ToString(),
-            "' cannot be used for parameter ",
-            SQLQuotedIdentifier::ToString(name),
-            " because it has already been provided as a positional argument in "
-            "function call to ",
-            SQLQuotedIdentifier::ToString(function.GetName())),
-    CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+NamedPlace PlaceNamed(const SimpleFunction& function, NamedPlaces& places,
+                      const Identifier& name, const Expression& argument) {
+  const auto place = places.Take(name);
+  switch (place.conflict) {
+    case NameConflict::None:
+      break;
+    case NameConflict::GivenTwice:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Duplicate named argument ",
+                SQLQuotedIdentifier::ToString(place.option ? place.option->name
+                                                           : name),
+                " in function call to ",
+                SQLQuotedIdentifier::ToString(function.GetName())),
+        CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+    case NameConflict::GivenByPosition:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Named argument '", argument.ToString(),
+                "' cannot be used for parameter ",
+                SQLQuotedIdentifier::ToString(name),
+                " because it has already been provided as a positional argument "
+                "in function call to ",
+                SQLQuotedIdentifier::ToString(function.GetName())),
+        CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+  }
+  return place;
 }
 
 std::unique_ptr<Expression> DefaultOf(const SimpleFunction& function,
@@ -334,22 +346,15 @@ void Arrange(const SimpleFunction& function, BoundSimpleFunction& bound,
   }
 
   std::vector<std::unique_ptr<Expression>> by_name(parameters.size());
-  irs::containers::FlatHashSet<std::string_view> names;
-  names.reserve(call.named.size());
+  NamedPlaces named{signature, passed, call.named.size()};
   for (auto& [name, argument] : call.named) {
-    if (!names.insert(name).second) {
-      ThrowGivenTwice(function, name, argument->GetQueryLocation());
-    }
-    const auto index = signature.GetParameterIndexByName(name);
-    if (!index.IsValid()) {
+    const auto place = PlaceNamed(function, named, name, *argument);
+    if (place.parameter.IsValid()) {
+      by_name[place.parameter.GetIndex()] = std::move(argument);
+    } else {
       SDB_ENSURE(signature.GetKwargs(), "function ", function.GetName(),
                  " has no parameter ", name);
-      continue;
     }
-    if (index.GetIndex() < std::min(places, passed)) {
-      ThrowAlreadyPlaced(function, name, *argument);
-    }
-    by_name[index.GetIndex()] = std::move(argument);
   }
 
   std::vector<std::unique_ptr<Expression>> arranged;
@@ -990,6 +995,17 @@ std::unique_ptr<BoundAggregateExpression> BindAggregate(
     std::move(resolved.bind_data), type);
 }
 
+template<typename Function>
+auto ResolveCall(ClientContext& context, optional_ptr<Binder> binder,
+                 std::shared_ptr<const Function> function,
+                 std::vector<std::unique_ptr<Expression>>& arguments,
+                 std::span<const Identifier> names) {
+  Call call{std::move(arguments), names};
+  auto resolved = Resolve(context, binder, std::move(function), call);
+  arguments = std::move(call.positional);
+  return resolved;
+}
+
 }  // namespace
 
 FunctionBinder::FunctionBinder(Binder& binder) noexcept
@@ -1009,42 +1025,32 @@ void FunctionBinder::PlaceConstants(
   const auto& signature = function.GetSignature();
   const auto places = signature.GetPositionalParameterCount();
   std::vector<const Expression*> by_name(named.empty() ? 0 : places);
+  NamedPlaces named_places{signature, positional.size(), named.size()};
   for (const auto& [name, argument] : named) {
-    const auto location = argument->GetQueryLocation();
-    const auto index = signature.GetParameterIndexByName(name);
-    if (!index.IsValid()) {
-      const auto* options = signature.GetTypedKwargs();
-      const auto* option =
-        options ? &FindOption(function, *options, name, location) : nullptr;
-      auto value =
-        option ? PlaceOption(_context, *argument, *option)
-               : PlaceArgument(_context, *argument,
-                               signature.GetKwargs()->GetType());
-      if (!named_parameters
-             .insert(option ? option->name : name, std::move(value))
-             .second) {
-        ThrowGivenTwice(function, option ? option->name : name, location);
-      }
+    const auto place = PlaceNamed(function, named_places, name, *argument);
+    if (place.option) {
+      named_parameters.insert(place.option->name,
+                              PlaceOption(_context, *argument, *place.option));
       continue;
     }
-    const auto& parameter = signature.GetParameter(index.GetIndex());
-    if (!parameter.AcceptsPosition()) {
-      if (!named_parameters
-             .insert(name,
-                     PlaceArgument(_context, *argument, parameter.GetType()))
-             .second) {
-        ThrowGivenTwice(function, name, location);
+    if (!place.parameter.IsValid()) {
+      if (const auto* options = signature.GetTypedKwargs()) {
+        ThrowUnknownOption(function, *options, name,
+                           argument->GetQueryLocation());
       }
+      named_parameters.insert(
+        name, PlaceArgument(_context, *argument,
+                            signature.GetKwargs()->GetType()));
       continue;
     }
-    if (index.GetIndex() < positional.size()) {
-      ThrowAlreadyPlaced(function, name, *argument);
+    const auto index = place.parameter.GetIndex();
+    if (index < places) {
+      by_name[index] = argument.get();
+    } else {
+      named_parameters.insert(
+        name, PlaceArgument(_context, *argument,
+                            signature.GetParameter(index).GetType()));
     }
-    auto& slot = by_name[index.GetIndex()];
-    if (slot) {
-      ThrowGivenTwice(function, name, location);
-    }
-    slot = argument.get();
   }
 
   parameters.reserve(std::max<size_t>(places, positional.size()));
@@ -1211,13 +1217,18 @@ std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(
                     argument_order_types);
 }
 
+ResolvedFunction<BoundScalarFunction> FunctionBinder::ResolveFunction(
+  std::shared_ptr<const ScalarFunction> function,
+  std::vector<std::unique_ptr<Expression>>& arguments,
+  std::span<const Identifier> names) const {
+  return ResolveCall(_context, _binder, std::move(function), arguments, names);
+}
+
 ResolvedFunction<BoundAggregateFunction> FunctionBinder::ResolveFunction(
   std::shared_ptr<const AggregateFunction> function,
-  std::vector<std::unique_ptr<Expression>>& children) const {
-  Call call{std::move(children)};
-  auto resolved = Resolve(_context, _binder, std::move(function), call);
-  children = std::move(call.positional);
-  return resolved;
+  std::vector<std::unique_ptr<Expression>>& arguments,
+  std::span<const Identifier> names) const {
+  return ResolveCall(_context, _binder, std::move(function), arguments, names);
 }
 
 }  // namespace duckdb

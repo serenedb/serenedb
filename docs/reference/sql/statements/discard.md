@@ -17,7 +17,7 @@ The `DISCARD` statement releases state the current session has built up, so a co
 | Statement | Effect |
 |---|---|
 | `DISCARD ALL` | Everything below, plus `SET SESSION AUTHORIZATION DEFAULT`, `RESET ALL` and `DEALLOCATE ALL`: every prepared statement of the session is dropped, the session authorization returns to the role that logged in and the role to `none`, and every other setting the session changed returns to the value the session started with. |
-| `DISCARD TEMP` | Drops the temporary tables, views, sequences, functions and types of the session. `DISCARD TEMPORARY` is the same statement. |
+| `DISCARD TEMP` | Drops the temporary objects of the session: tables, views, sequences, functions, types, text search dictionaries and jobs, the databases and servers that it attached with [`ATTACH`](./attach.md), and its temporary [secrets](../../../data/object-storage/credentials.md#persistent-secrets). `DISCARD TEMPORARY` is the same statement. |
 | `DISCARD SEQUENCES` | Forgets the session's sequence state: `currval` fails for every sequence until the next `nextval` on it. |
 | `DISCARD PLANS` | Accepted and has no effect: prepared statements stay prepared. |
 

@@ -47,6 +47,7 @@ using sdb::catalog::Change;
 using sdb::catalog::Check;
 using sdb::catalog::Kind;
 using sdb::catalog::NameSet;
+using sdb::catalog::NameView;
 using sdb::catalog::Object;
 
 namespace {
@@ -103,7 +104,9 @@ BoundStatement BindCreateSchema(Binder& binder, CreateSchemaInfo& info) {
   const auto oid = place.header.oid;
   Check(view, binder.CheckAs(), place, AclMode::Create).Require();
   if (owner) {
-    Check(view, binder.CheckAs(), *owner, AclMode::SetRole).Require();
+    Check(view, view.Roles().In(binder.CheckAs(), oid), *owner,
+          AclMode::SetRole)
+      .Require();
   }
   if (!info.options.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -130,11 +133,8 @@ BoundStatement BindCreateSchema(Binder& binder, CreateSchemaInfo& info) {
 BoundStatement BindCreateSequence(Binder& binder, CreateSequenceInfo& info) {
   constexpr std::string_view kCommand = "CREATE_SEQUENCE";
   const auto place = WhereToCreate(binder, info);
-  if (place.in.server) {
-    return SendCreate(binder, kCommand, info, place);
-  }
-  if (auto skipped = SkipExisting(binder, kCommand, info, place.in.schema)) {
-    return *std::move(skipped);
+  if (auto done = SendOrSkip(binder, kCommand, info, place)) {
+    return *std::move(done);
   }
   auto& options = info.options;
   if (options.type) {
@@ -250,7 +250,8 @@ BoundStatement BindCreateSecret(Binder& binder, CreateSecretInfo& info) {
                     "Use CREATE SECRET to create one for this session.");
   }
   Check(binder.CheckAs(), sdb::catalog::StatementRule::CreateSecret).Require();
-  if (auto skipped = SkipExisting(binder, kCommand, info, 0)) {
+  if (auto skipped =
+        SkipExisting(binder, kCommand, info, 0, !info.persistent)) {
     return *std::move(skipped);
   }
   const auto evaluate = [&](const auto& expression) {
@@ -272,12 +273,25 @@ BoundStatement BindCreateSecret(Binder& binder, CreateSecretInfo& info) {
     binder, kCommand,
     [header = std::move(header), definition = std::move(definition),
      on_conflict = info.on_conflict](Change& change) {
-      LogStatement(change.Context(), kCreateSecret, header.name);
-      Create(change, {
-                       .object = *MakeSecret(change.Context(), header,
-                                             definition),
-                       .on_conflict = on_conflict,
-                     });
+      const auto& name = header.name;
+      LogStatement(change.Context(), kCreateSecret, name);
+      const auto* made = Create(
+        change,
+        {
+          .object = *MakeSecret(change.Context(), header, definition),
+          .on_conflict = on_conflict,
+        });
+      if (made && sdb::catalog::IsSession(header.oid) &&
+          change.View().Stored().Find(NameView{0, NameSet::Secrets, name}) !=
+            0) {
+        change.Notice(
+          absl::StrCat("secret \"", name,
+                       "\" of this session hides the persistent secret \"",
+                       name, "\""),
+          {},
+          "Use CREATE OR REPLACE PERSISTENT SECRET to change it for all "
+          "sessions.");
+      }
     });
 }
 

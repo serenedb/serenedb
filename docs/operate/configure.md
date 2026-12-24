@@ -86,7 +86,7 @@ A restart keeps:
 - The rules that `SET hba` and `SET sdb_ident` set, which the server keeps in `pg_hba.conf` and `pg_ident.conf` in the server directory. [Client authentication](./security/client-authentication.md#the-hba-ruleset) describes them.
 - Persistent secrets.
 
-A restart drops the values that `SET GLOBAL` set: each setting returns to its default, or to the value its flag gives it. It also drops the values that sessions set, and temporary secrets.
+A restart drops the values that `SET GLOBAL` set: each setting returns to its default, or to the value its flag gives it. It also ends all sessions, with the values that they set and their temporary secrets.
 
 Here a superuser sets a value for the whole server:
 

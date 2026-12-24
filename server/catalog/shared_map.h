@@ -135,8 +135,7 @@ class SharedMap final {
   }
 
   static const Key& Smallest(const Node& node) noexcept {
-    return node.children.empty() ? node.entries.front().key
-                                 : node.keys.front();
+    return node.children.empty() ? node.entries.front().key : node.keys.front();
   }
 
   static void Own(NodePtr& node) {

@@ -658,8 +658,12 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
       return IdentifiersToStrings(binding->GetColumnDisplayNames());
     });
   }
-  const auto& type =
-    binding->GetColumnTypes()[binding->GetBindingIndex(relation.name)];
+  const auto position = binding->GetBindingIndex(relation.name);
+  binder.NoteRead(*binding, position);
+  if (auto recorder = binder.GetRecorder()) {
+    recorder->Star(star.node);
+  }
+  const auto& type = binding->GetColumnTypes()[position];
   if (type.id() != LogicalTypeId::STRUCT) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG("Cannot extract field from expression \"",

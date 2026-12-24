@@ -7,7 +7,6 @@
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 

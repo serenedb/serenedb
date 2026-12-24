@@ -83,6 +83,7 @@ Targets TargetsOf(Binder& binder, std::string_view command,
                       .name = target.object,
                       .use = use,
                       .if_exists = target.if_exists,
+                      .named_as_written = info.type == AlterType::Comment,
                     },
                     &missing)) {
     targets.objects.push_back(routine->header.oid);

@@ -426,14 +426,14 @@ SELECT currval('"a"."seq"'), currval('"b".seq');
 statement error
 SELECT nextval('"a"."seq');
 ----
-<REGEX>:.*Unterminated quote.*
+<REGEX>:.*(Unterminated quote|invalid name syntax).*
 
 
-# a deeper qualification is read as a nested schema path
+# DuckDB reads a deeper qualification as a nested schema path, serened has no schemas in schemas, as PostgreSQL has none
 statement error
 SELECT nextval('a.b.c.d');
 ----
-<REGEX>:.*does not exist.*
+<REGEX>:.*(does not exist|too many dotted names\): a\.b\.c\.d).*
 
 
 # start exceeds max value

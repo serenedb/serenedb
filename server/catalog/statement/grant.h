@@ -61,4 +61,6 @@ struct DefaultGrantRequest {
 void ChangeDefaultGrants(Change& change, const DefaultGrantRequest& of,
                          const GrantRequest& request);
 
+void RevokeAll(Change& change, const Object& object, Oid role);
+
 }  // namespace sdb::catalog

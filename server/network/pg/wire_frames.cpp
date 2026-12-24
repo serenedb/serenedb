@@ -288,15 +288,18 @@ void WriteDiagnostic(message::Buffer& out, char type, std::string_view severity,
     WriteNoticeField(w, 'V', severity);
     WriteNoticeField(w, 'C', {sql_state, irs::pg::kSqlStateSize});
     WriteNoticeField(w, 'M', data.errmsg);
-    if (!data.errdetail.empty()) {
-      WriteNoticeField(w, 'D', data.errdetail);
-    }
-    if (!data.errhint.empty()) {
-      WriteNoticeField(w, 'H', data.errhint);
-    }
-    if (!data.context.empty()) {
-      WriteNoticeField(w, 'W', data.context);
-    }
+    const auto write_given = [&](char tag, std::string_view value) {
+      if (!value.empty()) {
+        WriteNoticeField(w, tag, value);
+      }
+    };
+    write_given('D', data.errdetail);
+    write_given('H', data.errhint);
+    write_given('W', data.context);
+    write_given('s', data.schema);
+    write_given('t', data.table);
+    write_given('c', data.column);
+    write_given('n', data.constraint);
     if (data.cursorpos > 0) {
       WriteNoticeField(w, 'P', absl::StrCat(data.cursorpos));
     }

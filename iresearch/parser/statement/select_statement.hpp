@@ -22,6 +22,7 @@
 
 #include <memory>
 #include <string>
+#include <utility>
 
 #include "iresearch/parser/query_node.hpp"
 #include "iresearch/parser/statement/statement_of.hpp"
@@ -36,6 +37,8 @@ class SelectStatement final
   : public StatementOf<SelectStatement, StatementType::SELECT_STATEMENT> {
  public:
   SelectStatement() = default;
+  explicit SelectStatement(std::unique_ptr<QueryNode> node)
+    : node{std::move(node)} {}
   SelectStatement(const SelectStatement& other)
     : StatementOf{other}, node{other.node->Copy()} {}
 

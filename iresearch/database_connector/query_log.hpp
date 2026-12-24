@@ -24,8 +24,8 @@
 #include <absl/time/time.h>
 
 #include <cstdint>
+#include <iresearch/common/types.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <iresearch/logging/log_type.hpp>
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/logging/logging.hpp>
 #include <iresearch/main/client_context.hpp>
@@ -40,19 +40,17 @@ enum class QueryLogName : uint8_t {
 };
 
 template<QueryLogName Name>
-class QueryLog final : public duckdb::LogType {
- public:
-  static constexpr const char* NAME = Name == QueryLogName::Postgres
-                                        ? "PostgresQueryLog"
-                                        : "ClickHouseQueryLog";
+struct QueryLog {
+  static constexpr std::string_view NAME = Name == QueryLogName::Postgres
+                                             ? "PostgresQueryLog"
+                                             : "ClickHouseQueryLog";
   static constexpr auto LEVEL = duckdb::LogLevel::LOG_DEBUG;
 
-  QueryLog()
-    : LogType{NAME, LEVEL,
-              duckdb::LogicalType::STRUCT(
-                {{"query", duckdb::LogicalType::VARCHAR},
-                 {"duration_ms", duckdb::LogicalType::BIGINT}})} {}
-
+  static duckdb::LogicalType GetLogType() {
+    return duckdb::LogicalType::STRUCT(
+      {{"query", duckdb::LogicalType::VARCHAR},
+       {"duration_ms", duckdb::LogicalType::BIGINT}});
+  }
   static std::string ConstructLogMessage(std::string_view query,
                                          absl::Time start) {
     return duckdb::Value::STRUCT(
@@ -69,7 +67,6 @@ using ClickHouseQueryLog = QueryLog<QueryLogName::ClickHouse>;
 template<typename Log>
 void LogQuery(duckdb::ClientContext& context, std::string_view query,
               absl::Time start) {
-  using duckdb::Logger;
   DUCKDB_LOG(context, Log, query, start);
 }
 

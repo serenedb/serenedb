@@ -139,6 +139,11 @@ void ClientContext::ThrowPreparedExists(std::string_view name) {
                   ERR_MSG("prepared statement \"", name, "\" already exists"));
 }
 
+void ClientContext::ThrowPreparedMissing(std::string_view name) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_SQL_STATEMENT_NAME),
+                  ERR_MSG("prepared statement \"", name, "\" does not exist"));
+}
+
 const SQLStatement& ClientContext::ExecutedBy(
   const SQLStatement& statement) const {
   if (statement.type != StatementType::EXECUTE_STATEMENT) {

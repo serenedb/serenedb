@@ -145,7 +145,37 @@ Identifier NameByAlias(const FunctionDefinition& function,
            : ref.alias;
 }
 
+void PlaceArguments(ExpressionBinder& binder, QueryNode& body,
+                    optional_ptr<const ExpressionBinder> caller) {
+  std::vector<identifier_set_t> lambda_params;
+  MacroCall references{caller, {}};
+  ParsedExpressionIterator::EnumerateQueryNodeChildren(
+    body, [&](std::unique_ptr<ParsedExpression>& child) {
+      binder.ReplaceMacroParameters(child, lambda_params, references, true);
+    });
+}
+
 }  // namespace
+
+BoundStatement Binder::BindBody(const Object& function, RoutineBody body) {
+  std::vector<std::unique_ptr<ParsedExpression>> references;
+  const auto parameters = BindParameters(function, references);
+  references.reserve(parameters->GetColumnCount());
+  for (const auto& name : parameters->GetColumnNames()) {
+    references.push_back(std::make_unique<ColumnRefExpression>(
+      name, parameters->GetBindingAlias()));
+  }
+  auto node = body.query
+                ? std::move(body.query)
+                : SelectFrom(std::move(body.expression),
+                             std::make_unique<EmptyTableRef>());
+  const auto child = CreateBinder(context, this);
+  child->macro_binding = parameters.get();
+  ExpressionBinder binder{*child, context};
+  binder.macro_binding = parameters.get();
+  PlaceArguments(binder, *node, nullptr);
+  return child->BindNode(*node);
+}
 
 UnfoldedQuery Binder::UnfoldRoutine(
   FunctionExpression& call, std::span<const Object* const> overloads) {
@@ -172,10 +202,7 @@ UnfoldedQuery Binder::UnfoldRoutine(
                     ERR_HINT("To call a function, use SELECT."),
                     CURSOR_POS(location));
   }
-  Execute(function);
-  if (auto recorder = GetRecorder()) {
-    recorder->Found(call.node, function);
-  }
+  Call(function, call.node);
 
   auto& body_scope = ScopeOf(function);
   const bool own_scope = &body_scope != scope;
@@ -244,12 +271,7 @@ UnfoldedQuery Binder::UnfoldRoutine(
       return result;
     }
   }
-  std::vector<identifier_set_t> lambda_params;
-  MacroCall references{caller, {}};
-  ParsedExpressionIterator::EnumerateQueryNodeChildren(
-    *node, [&](std::unique_ptr<ParsedExpression>& child) {
-      binder.ReplaceMacroParameters(child, lambda_params, references, true);
-    });
+  PlaceArguments(binder, *node, caller);
   if (values) {
     const Identifier rows{"0_macro_body"};
     node = RowsBeside(std::move(values), TableOf(std::move(node), rows), rows);

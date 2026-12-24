@@ -58,12 +58,12 @@ using sdb::catalog::AclMode;
 using sdb::catalog::Asked;
 using sdb::catalog::Column;
 using sdb::catalog::ColumnNamed;
+using sdb::catalog::ColumnOf;
 using sdb::catalog::Constraint;
 using sdb::catalog::Kind;
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
 using sdb::catalog::TableDefinition;
-using sdb::connector::ColumnOf;
 
 namespace {
 

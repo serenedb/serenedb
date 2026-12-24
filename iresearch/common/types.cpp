@@ -24,6 +24,8 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <cmath>
 #include "iresearch/common/types/geometry.hpp"
@@ -639,14 +641,15 @@ LogicalType ParseTypeName(std::string_view str) {
 	}
 	try {
 		return Parser::GetBuiltinParser().ParseType(str);
-	} catch (const std::runtime_error &) {
+	} catch (const std::exception &) {
 		const std::vector<std::string> candidates {std::begin(SUGGESTED_TYPES), std::end(SUGGESTED_TYPES)};
-		throw InvalidInputException(
-		    absl::StrCat("Value \"", str, "\" can not be converted to a valid type.\nPossible examples as suggestions: \n",
-		                 absl::StrJoin(StringUtil::TopNJaroWinkler(candidates, str), "",
-		                               [](std::string *out, const std::string &suggestion) {
-			                               absl::StrAppend(out, "* ", suggestion, "\n");
-		                               })));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		    ERR_MSG("Value \"", str, "\" can not be converted to a valid type.\nPossible examples as suggestions: \n",
+		            absl::StrJoin(StringUtil::TopNJaroWinkler(candidates, str), "",
+		                          [](std::string *out, const std::string &suggestion) {
+			                          absl::StrAppend(out, "* ", suggestion, "\n");
+		                          })));
 	}
 }
 

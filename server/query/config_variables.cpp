@@ -60,6 +60,7 @@
 #include "catalog/lookup.h"
 #include "catalog/object.h"
 #include "catalog/rights.h"
+#include "catalog/secret.h"
 #include "catalog/session.h"
 #include "catalog/transactions.h"
 #include "iresearch/icu/icu-helpers.hpp"
@@ -572,6 +573,14 @@ void CheckApplicationName(duckdb::ClientContext&, duckdb::SetScope,
   }
 }
 
+void CheckDefaultSecret(duckdb::ClientContext& context, duckdb::SetScope scope,
+                        duckdb::Value& value) {
+  const auto& name = duckdb::StringValue::Get(value);
+  if (scope == duckdb::SetScope::GLOBAL && !name.empty()) {
+    catalog::GetSecretByName(context, catalog::SecretsOf::InstanceOnly, name);
+  }
+}
+
 constexpr duckdb::SettingAccess kUserSetting{duckdb::SettingContext::USER};
 constexpr duckdb::SettingAccess kSuperuserSetting{
   duckdb::SettingContext::SUPERUSER};
@@ -599,7 +608,7 @@ constexpr NamedVariable kSettings[] = {
         "ai_score, ai_rerank, ai_agg and ai_summarize_agg when the call does "
         "not pass secret_name. Default: '' (no default).",
         [] { return duckdb::Value{""}; },
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
+        CheckDefaultSecret,
       },
     },
     {
@@ -610,7 +619,7 @@ constexpr NamedVariable kSettings[] = {
         "Name of the openai secret used by ai_embed and ai_similarity when "
         "the call does not pass secret_name. Default: '' (no default).",
         [] { return duckdb::Value{""}; },
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
+        CheckDefaultSecret,
       },
     },
     {
@@ -621,7 +630,7 @@ constexpr NamedVariable kSettings[] = {
         "Name of the typesafe secret used by ai_system_one when the call does "
         "not pass secret_name. Default: '' (no default).",
         [] { return duckdb::Value{""}; },
-        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
+        CheckDefaultSecret,
       },
     },
     {

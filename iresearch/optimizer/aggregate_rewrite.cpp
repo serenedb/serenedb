@@ -84,8 +84,7 @@ static std::unique_ptr<Expression> CreateAggregateSortKey(ClientContext &context
 		sort_children.push_back(order.expression->Copy());
 		sort_children.push_back(std::make_unique<BoundConstantExpression>(Value(order.GetOrderModifier())));
 	}
-	FunctionBinder function_binder(context);
-	return function_binder.BindScalarFunction(Identifier::DefaultSchema(), "create_sort_key", std::move(sort_children));
+	return BindBuiltinScalarExpression(context, "create_sort_key", std::move(sort_children));
 }
 
 std::unique_ptr<AggregateRewritePlan> FrequencyAggregateRewrite::Create(AggregateRewriteInput &input, bool ignore_nulls,

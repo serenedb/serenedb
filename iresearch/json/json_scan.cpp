@@ -5,8 +5,6 @@
 #include "iresearch/main/query_result.hpp"
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/json/json_structure.hpp"
 #include "iresearch/json/json_transform.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
@@ -67,10 +65,6 @@ void JSONScan::Serialize(Serializer &serializer, const optional_ptr<FunctionData
 	throw NotImplementedException("JSONScan Serialize not implemented");
 }
 
-std::unique_ptr<FunctionData> JSONScan::Deserialize(Deserializer &deserializer, BoundTableFunction &) {
-	throw NotImplementedException("JSONScan Deserialize not implemented");
-}
-
 void JSONScan::TableFunctionDefaults(TableFunction &table_function) {
 	table_function.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
 		options.Add("maximum_object_size", LogicalType::UINTEGER)
@@ -83,7 +77,6 @@ void JSONScan::TableFunctionDefaults(TableFunction &table_function) {
 	});
 
 	table_function.serialize = Serialize;
-	table_function.deserialize = Deserialize;
 
 	table_function.projection_pushdown = true;
 	table_function.filter_pushdown = true;

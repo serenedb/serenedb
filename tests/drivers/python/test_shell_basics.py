@@ -36,7 +36,6 @@ def test_import(shell, generated_file):
     result.check_stdout("col_1,col_2\r\n1,2\r\n10,20")
 
 
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
 @pytest.mark.parametrize('generated_file', ["42\n84"], indirect=True)
 def test_import_sum(shell, generated_file):
     test = (
@@ -490,7 +489,6 @@ def test_volatile_commands(shell, cmd):
     "tes*",
     ""
 ])
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
 def test_schema(shell, pattern):
     # .schema pretty-prints the statements using the SQL formatter by default
     test = (
@@ -502,7 +500,6 @@ def test_schema(shell, pattern):
     result = test.run()
     result.check_stdout("CREATE TABLE test(\n    a INTEGER,\n    b VARCHAR\n);")
 
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
 def test_schema_indent(shell):
     test = (
         ShellTest(shell)
@@ -512,7 +509,6 @@ def test_schema_indent(shell):
     result = test.run()
     result.check_stdout("CREATE TABLE test(\n")
 
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
 @pytest.mark.parametrize("option", ["--no-indent", "--no-format"])
 def test_schema_no_indent(shell, option):
     # --no-indent / --no-format prints the statements as they are stored (single line)
@@ -562,6 +558,8 @@ def test_tables_pattern(shell):
 def test_tables_schema_disambiguation(shell):
     test = (
         ShellTest(shell)
+        .statement("CREATE DATABASE shop;")
+        .statement("USE shop;")
         .statement("CREATE SCHEMA a;")
         .statement("CREATE SCHEMA b;")
         .statement("CREATE TABLE a.foobar(name VARCHAR);")
@@ -574,6 +572,8 @@ def test_tables_schema_disambiguation(shell):
 def test_tables_schema_filtering(shell):
     test = (
         ShellTest(shell)
+        .statement("CREATE DATABASE shop;")
+        .statement("USE shop;")
         .statement("CREATE SCHEMA a;")
         .statement("CREATE SCHEMA b;")
         .statement("CREATE TABLE a.foobar(name VARCHAR);")
@@ -600,6 +600,8 @@ def test_tables_backward_compatibility(shell):
 def test_tables_with_views(shell):
     test = (
         ShellTest(shell)
+        .statement("CREATE DATABASE shop;")
+        .statement("USE shop;")
         .statement("CREATE SCHEMA a;")
         .statement("CREATE SCHEMA b;")
         .statement("CREATE TABLE a.foobar(name VARCHAR);")
@@ -634,7 +636,6 @@ def test_schema_pattern_no_result(shell):
     result = test.run()
     result.check_not_exist("CREATE TABLE")
 
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
 def test_schema_pattern(shell):
     test = (
         ShellTest(shell)
@@ -645,7 +646,6 @@ def test_schema_pattern(shell):
     result = test.run()
     result.check_stdout("CREATE TABLE duckdb_p(\n    a INTEGER,\n    b VARCHAR,\n    c BIT\n);")
 
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
 @pytest.mark.skipif(os.name == 'nt', reason="Windows treats newlines in a problematic manner")
 def test_schema_pattern_extended(shell):
     test = (
@@ -1093,10 +1093,51 @@ def test_databases(shell):
         .statement(".databases")
     )
     result = test.run()
-    result.check_stdout('postgres')
     result.check_stdout('xx')
 
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
+def test_a_schema_needs_a_database(shell):
+    for statement in ("CREATE SCHEMA s;", "CREATE TABLE public.t(i INTEGER);"):
+        result = ShellTest(shell).statement(statement).run()
+        assert result.status_code == 1
+        result.check_stderr("CREATE DATABASE")
+
+@pytest.mark.parametrize("statement, hint", [
+    ("CREATE ROLE r;", "HINT: This session has one role"),
+    ("CREATE TABLESPACE ts LOCATION '/ts';", "HINT: Set temp_directory"),
+    ("CREATE SUBSCRIPTION s CONNECTION 'host=localhost' PUBLICATION p;", "HINT: Use ATTACH"),
+    ("CREATE SERVER s FOREIGN DATA WRAPPER postgres_fdw;", "HINT: Use ATTACH"),
+    ("CREATE PERSISTENT SECRET s (TYPE s3);", "HINT: Use CREATE SECRET"),
+])
+def test_what_belongs_to_an_instance_needs_a_server(shell, statement, hint):
+    result = ShellTest(shell).statement(statement).run()
+    assert result.status_code == 1
+    result.check_stderr("needs a server")
+    result.check_stderr(hint)
+
+def test_an_error_shows_its_place_and_its_hint(shell):
+    result = (
+        ShellTest(shell)
+        .statement("CREATE TABLE events(i INTEGER);")
+        .statement("SELECT * FROM event;")
+    ).run()
+    assert result.status_code == 1
+    result.check_stderr('Error: relation "event" does not exist')
+    result.check_stderr("LINE 1: SELECT * FROM event;")
+    result.check_stderr("^")
+    result.check_stderr('HINT: Did you mean "events"?')
+
+def test_what_the_shell_creates_is_temporary(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".mode csv")
+        .statement("CREATE TABLE t(i INTEGER);")
+        .statement("CREATE FUNCTION twice(x INTEGER) RETURNS INTEGER RETURN x * 2;")
+        .statement("INSERT INTO pg_temp.t VALUES (21);")
+        .statement("SELECT twice(i) AS n FROM t;")
+    )
+    result = test.run()
+    result.check_stdout("42")
+
 def test_invalid_csv(shell, tmp_path):
     # import ignores errors
     file = tmp_path / 'nonsencsv.csv'

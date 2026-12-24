@@ -318,7 +318,7 @@ static AggregateFunction GetMinMaxFunction(const LogicalType &type) {
 	    {type}, LogicalType::BLOB, AggregateFunction::StateSize<STATE>, AggregateFunction::StateInitialize<STATE, OP>,
 	    AggregateSortKeyHelpers::UnaryUpdate<STATE, OP, OP::ORDER_TYPE, false>,
 	    AggregateFunction::StateCombine<STATE, OP>, AggregateFunction::StateVoidFinalize<STATE, OP>,
-	    FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate(), OP::Bind, nullptr);
+	    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, OP::Bind);
 	AggregateFunction::WireStructStateType<STATE>(result);
 	return result;
 }
@@ -360,7 +360,7 @@ std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput &input) {
 		// to make sure the result's correctness.
 		std::vector<LogicalType> types {arguments[0]->GetReturnType(), collated_arg->GetReturnType()};
 		function.ReplaceImplementation(
-		    *GetBuiltinAggregateFunction(context, function.GetName() == "min" ? "arg_min" : "arg_max", types));
+		    *GetBuiltinAggregateFunction(context, absl::StrCat("arg_", function.GetName()), types));
 		function.SetSingleValueIdentity(true);
 
 		// Bind function like arg_min/arg_max.
@@ -581,7 +581,8 @@ std::unique_ptr<FunctionData> MinMaxNBind(BindAggregateFunctionInput &input) {
 	if (ExpressionBinder::PushCollation(context, collation_probe, arg_type)) {
 		std::vector<LogicalType> types {arguments[0]->GetReturnType(), arguments[0]->GetReturnType(),
 		                           arguments[1]->GetReturnType()};
-		auto collated_function = GetCollatedMinMaxFunction(context, function.GetName(), types);
+		auto collated_function =
+		    GetBuiltinAggregateFunction(context, absl::StrCat("arg_", function.GetName()), types);
 
 		std::vector<std::unique_ptr<Expression>> collated_arguments;
 		collated_arguments.reserve(3);

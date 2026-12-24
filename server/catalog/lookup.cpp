@@ -21,7 +21,6 @@
 #include "catalog/lookup.h"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/btree_set.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -46,23 +45,13 @@
 #include "catalog/plan_uses.h"
 #include "catalog/print.h"
 #include "catalog/rights.h"
+#include "catalog/search_path.h"
 #include "catalog/session.h"
 #include "catalog/source.h"
 #include "catalog/transaction.h"
 
 namespace sdb::catalog {
 namespace {
-
-struct SchemaPlace {
-  const CatalogVersion* version = nullptr;
-  const Object* schema = nullptr;
-  const Object* server = nullptr;
-  const std::shared_ptr<const InstanceDirectory>* directory = nullptr;
-  std::string_view name;
-  Oid place = 0;
-
-  bool IsRemote() const noexcept { return !version; }
-};
 
 struct Similar {
   double score = 0;
@@ -73,66 +62,6 @@ struct Reason {
   std::string detail;
   std::string hint;
 };
-
-struct MissingText {
-  std::string_view noun;
-  int code = ERRCODE_UNDEFINED_OBJECT;
-};
-
-constexpr MissingText TextOf(NameSet set) noexcept {
-  switch (set) {
-    using enum NameSet;
-    case Relations:
-      return {"relation", ERRCODE_UNDEFINED_TABLE};
-    case Types:
-      return {"type"};
-    case Functions:
-      return {"function", ERRCODE_UNDEFINED_FUNCTION};
-    case Dictionaries:
-      return {"text search dictionary"};
-    case Jobs:
-      return {"job"};
-    case Triggers:
-      return {"trigger"};
-    case Schemas:
-      return {"schema", ERRCODE_UNDEFINED_SCHEMA};
-    case Subscriptions:
-      return {"subscription"};
-    case Places:
-      return {"database", ERRCODE_UNDEFINED_DATABASE};
-    case Roles:
-      return {"role"};
-    case Tablespaces:
-      return {"tablespace"};
-    case Secrets:
-      return {"secret"};
-    case Origins:
-      return {"replication origin"};
-    case Memberships:
-      return {"membership"};
-    case Settings:
-      return {"setting"};
-    case DefaultPrivileges:
-      return {"default privileges"};
-    case WrapperGrants:
-    case Wrappers:
-      return {"foreign-data wrapper"};
-    case Collations:
-      return {"collation"};
-    case CopyFormats:
-      return {"COPY format"};
-    case Pragmas:
-      return {"pragma"};
-    case CoordinateSystems:
-      return {"coordinate system"};
-    case SecretTypes:
-      return {"secret type"};
-    case Languages:
-      return {"language"};
-    case AccessMethods:
-      return {"access method"};
-  }
-}
 
 std::span<const PathEntry> EntriesOf(const NameScope& scope) noexcept {
   if (!scope.path) {
@@ -150,20 +79,13 @@ bool IsTemporaryEntry(const PathEntry& entry) noexcept {
   return entry.type == PathEntry::Type::Temporary;
 }
 
+AclMode RightToEnter(const Object& place) noexcept {
+  return place.header.kind == Kind::Server ? AclMode::Usage : AclMode::Connect;
+}
+
 bool IsOnlyOurs(const Object& type) noexcept {
   const auto oid = type.header.oid;
   return IsBuiltin(oid) && oid >= static_cast<Oid>(irs::pg::kMinSystem);
-}
-
-std::string_view PlaceNoun(const Object& place) noexcept {
-  return place.header.kind == Kind::Server ? "server" : "database";
-}
-
-std::string Joined(const duckdb::QualifiedName& name) {
-  return absl::StrJoin(name.Parts(), ".",
-                       [](std::string* out, std::string_view part) {
-                         out->append(part);
-                       });
 }
 
 bool Takes(const FunctionDefinition& function, const ArgumentNames& arguments) {
@@ -173,15 +95,13 @@ bool Takes(const FunctionDefinition& function, const ArgumentNames& arguments) {
     if (!parameter.IsInput()) {
       continue;
     }
-    const bool by_name =
-      absl::c_linear_search(arguments.names, parameter.name);
+    const bool by_name = absl::c_linear_search(arguments.names, parameter.name);
     if (positional != 0) {
       if (by_name) {
         return false;
       }
-      positional = parameter.mode == Parameter::Mode::Variadic
-                     ? 0
-                     : positional - 1;
+      positional =
+        parameter.mode == Parameter::Mode::Variadic ? 0 : positional - 1;
     } else if (by_name) {
       ++named;
     } else if (!parameter.default_value &&
@@ -195,9 +115,8 @@ bool Takes(const FunctionDefinition& function, const ArgumentNames& arguments) {
 bool Takes(const duckdb::FunctionSignature& signature,
            const ArgumentNames& arguments) {
   return signature.GetRequiredParameterCount() <= arguments.count &&
-         (signature.GetArgs() ||
-          arguments.count - arguments.names.size() <=
-            signature.GetPositionalParameterCount()) &&
+         (signature.GetArgs() || arguments.count - arguments.names.size() <=
+                                   signature.GetPositionalParameterCount()) &&
          (signature.GetKwargs() ||
           absl::c_all_of(arguments.names, [&](std::string_view name) {
             return signature.GetParameterIndexByName(name).IsValid();
@@ -222,10 +141,9 @@ template<typename Fits>
 bool AnyOverload(const Object& builtin, Fits&& fits) {
   return irs::Resolve<BuiltinFunctionAxis>(
     builtin.header.kind, [&]<typename D> {
-      return absl::c_any_of(builtin.As<D>().functions.functions,
-                            [&](const auto& overload) {
-                              return fits(overload->GetSignature());
-                            });
+      return absl::c_any_of(
+        builtin.As<D>().functions.functions,
+        [&](const auto& overload) { return fits(overload->GetSignature()); });
     });
 }
 
@@ -244,11 +162,12 @@ bool Takes(const Object& function, const ArgumentNames& arguments) {
 class Search final {
  public:
   Search(duckdb::ClientContext& context, const Lookup& names,
-         const Asked& asked) noexcept
+         PathSchemas& on_path, const Asked& asked) noexcept
     : _context{context},
       _names{names},
       _view{names.View()},
       _scope{names.Scope()},
+      _on_path{on_path},
       _asked{asked},
       _name{asked.name} {}
 
@@ -256,7 +175,7 @@ class Search final {
   Relation GetRelation(const duckdb::Reference& reference);
   const Object* Find(NameSet set);
   Functions FindFunctions(const ArgumentNames& arguments);
-  std::vector<std::string> SchemasOnPath(bool implicit);
+  std::vector<SchemaOnPath> SchemasOnPath(bool implicit);
   CreateTarget WhereToCreate(bool temporary);
   bool LeadsTo(Oid schema, NameSet set, std::string_view key);
   bool LeadsTo(const Object& place);
@@ -280,13 +199,18 @@ class Search final {
   const Object* Probe(const CatalogVersion& version, const NameView& name,
                       Oid* part = nullptr);
   const Object* PlaceNamed(std::string_view name, bool temporary);
+  const Object* CurrentPlace() const;
+  void Entered(const Object& place) const;
+  void RequireCurrentPlace() const;
   std::optional<SchemaPlace> Temporary();
+  SchemaPlace PgCatalog() const;
   std::optional<SchemaPlace> Builtin(std::string_view name, Oid place) const;
   std::optional<SchemaPlace> SchemaIn(const Object& place,
                                       std::string_view name,
                                       bool may_be_builtin = true);
   std::optional<SchemaPlace> InCurrentPlace(std::string_view name);
   std::optional<SchemaPlace> OfEntry(const PathEntry& entry);
+  std::optional<SchemaPlace> OnPath(size_t index);
   std::optional<SchemaPlace> Named(std::string_view schema);
   std::optional<SchemaPlace> Written();
   PrivilegeCheck Usable(const SchemaPlace& in) const;
@@ -325,6 +249,7 @@ class Search final {
   const Lookup& _names;
   const CatalogView& _view;
   const NameScope& _scope;
+  PathSchemas& _on_path;
   const Asked& _asked;
   const duckdb::QualifiedName& _name;
   Missing _missing = Missing::Object;
@@ -372,19 +297,50 @@ const Object* Search::Probe(const CatalogVersion& version, const NameView& name,
 
 const Object* Search::PlaceNamed(std::string_view name, bool temporary) {
   const NameView key{0, NameSet::Places, name};
-  if (temporary) {
-    return Probe(_view.Session(), key);
+  const auto* found = [&] {
+    if (temporary) {
+      return Probe(_view.Session(), key);
+    }
+    if (!_scope.session_objects) {
+      return Probe(_view.Stored(), key);
+    }
+    const auto* first = &_view.Session();
+    const auto* second = &_view.Stored();
+    if (_scope.path && !SessionObjectsFirst(*_scope.path)) {
+      std::swap(first, second);
+    }
+    const auto* in_first = Probe(*first, key);
+    return in_first ? in_first : Probe(*second, key);
+  }();
+  if (found) {
+    Entered(*found);
   }
-  if (!_scope.session_objects) {
-    return Probe(_view.Stored(), key);
+  return found;
+}
+
+const Object* Search::CurrentPlace() const {
+  const auto& place = _view.Find(_scope.place);
+  if (!place || !_names.Sees(*place)) {
+    return nullptr;
   }
-  const auto* first = &_view.Session();
-  const auto* second = &_view.Stored();
-  if (_scope.path && !SessionObjectsFirst(*_scope.path)) {
-    std::swap(first, second);
+  Entered(*place);
+  return place.get();
+}
+
+void Search::Entered(const Object& place) const {
+  if (_context.uses &&
+      place.header.oid != _context.Session().LoggedIn().database) {
+    _context.uses->NoteRight(Lookups(), place, RightToEnter(place));
   }
-  const auto* found = Probe(*first, key);
-  return found ? found : Probe(*second, key);
+}
+
+void Search::RequireCurrentPlace() const {
+  if (!_name.place.empty() || _name.temporary || CurrentPlace()) {
+    return;
+  }
+  if (const auto& place = _view.Find(_scope.place)) {
+    Check(_view, Lookups(), *place, RightToEnter(*place)).Require();
+  }
 }
 
 std::optional<SchemaPlace> Search::Temporary() {
@@ -401,6 +357,16 @@ std::optional<SchemaPlace> Search::Temporary() {
     .version = &session,
     .schema = session.Find(oid).get(),
     .name = kTemporarySchema,
+  };
+}
+
+SchemaPlace Search::PgCatalog() const {
+  const auto& version = Builtins::Get().Version();
+  return {
+    .version = &version,
+    .schema = version.Find(static_cast<Oid>(irs::pg::kPgCatalogSchema)).get(),
+    .name = irs::StaticStrings::kPgCatalogSchema,
+    .place = _scope.place,
   };
 }
 
@@ -454,7 +420,7 @@ std::optional<SchemaPlace> Search::InCurrentPlace(std::string_view name) {
   if (auto builtin = Builtin(name, _scope.place)) {
     return builtin;
   }
-  const auto& place = _view.Find(_scope.place);
+  const auto* place = CurrentPlace();
   return place ? SchemaIn(*place, name, false) : std::nullopt;
 }
 
@@ -494,6 +460,15 @@ std::optional<SchemaPlace> Search::OfEntry(const PathEntry& entry) {
                             {found->place, NameSet::Schemas, schema}, 0);
   }
   return std::nullopt;
+}
+
+std::optional<SchemaPlace> Search::OnPath(size_t index) {
+  const auto entries = EntriesOf(_scope);
+  while (_on_path.size() <= index) {
+    const auto& entry = entries[_on_path.size()];
+    _on_path.push_back(IsTemporaryEntry(entry) ? std::nullopt : OfEntry(entry));
+  }
+  return _on_path[index];
 }
 
 std::optional<SchemaPlace> Search::Named(std::string_view schema) {
@@ -546,16 +521,15 @@ void Search::ForEachSchema(NameSet set, Visit&& visit) {
       temporary()) {
     return;
   }
-  if (absl::c_none_of(entries, IsBuiltinEntry) &&
-      visit(*Builtin(irs::StaticStrings::kPgCatalogSchema, _scope.place))) {
+  if (absl::c_none_of(entries, IsBuiltinEntry) && visit(PgCatalog())) {
     return;
   }
-  for (const auto& entry : entries) {
-    if (IsTemporaryEntry(entry)) {
+  for (size_t i = 0; i != entries.size(); ++i) {
+    if (IsTemporaryEntry(entries[i])) {
       if (!temporary_last && temporary()) {
         return;
       }
-    } else if (const auto found = OfEntry(entry); found && visit(*found)) {
+    } else if (const auto found = OnPath(i); found && visit(*found)) {
       return;
     }
   }
@@ -566,10 +540,10 @@ void Search::ForEachSchema(NameSet set, Visit&& visit) {
 
 void Search::RefuseTimeTravel() const {
   if (_asked.at) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("relation \"", Joined(_name), "\" does not support time travel"),
-      CURSOR_POS(_asked.location.CursorPosition()));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("relation \"", absl::StrJoin(_name.Parts(), "."),
+                            "\" does not support time travel"),
+                    CURSOR_POS(_asked.location.CursorPosition()));
   }
 }
 
@@ -647,6 +621,9 @@ std::optional<Relation> Search::FindRelation() {
     found = RelationIn(in);
     return static_cast<bool>(found);
   });
+  if (found && std::holds_alternative<SystemRelation>(*found)) {
+    RequireCurrentPlace();
+  }
   return found;
 }
 
@@ -675,7 +652,7 @@ Relation Search::GetRelation(const duckdb::Reference& reference) {
     };
   }();
   if (!found) {
-    Throw(NameSet::Relations, Joined(_name), {});
+    Throw(NameSet::Relations, absl::StrJoin(_name.Parts(), "."), {});
   }
   return *found;
 }
@@ -689,9 +666,10 @@ const Object* Search::FindRelationObject() {
     }
     const auto* system = std::get_if<SystemRelation>(&*relation);
     if (in.server && !system) {
-      ThrowRemoteCannot(*in.server, absl::StrCat("use relation \"",
-                                                 Joined(_name),
-                                                 "\" this way"));
+      ThrowRemoteCannot(
+        *in.server,
+        absl::StrCat("use relation \"", absl::StrJoin(_name.Parts(), "."),
+                     "\" this way"));
     }
     found = system ? system->object : std::get<LocalRelation>(*relation).object;
     return true;
@@ -728,8 +706,8 @@ const Object* Search::Find(NameSet set) {
       });
       return found;
     case Subscriptions:
-      found = Probe(_view.VersionOf(_scope.place),
-                    {_scope.place, set, _name.name});
+      found =
+        Probe(_view.VersionOf(_scope.place), {_scope.place, set, _name.name});
       break;
     case Secrets:
       if (_scope.session_objects || _name.temporary) {
@@ -848,36 +826,36 @@ const Object* Search::FindPlace() {
   return found;
 }
 
-std::vector<std::string> Search::SchemasOnPath(bool implicit) {
+std::vector<SchemaOnPath> Search::SchemasOnPath(bool implicit) {
   const auto entries = EntriesOf(_scope);
   const bool has_temporary = _scope.session_objects && Temporary();
-  std::vector<std::string> names;
-  absl::btree_set<NameView> listed;
+  std::vector<SchemaOnPath> schemas;
   const auto list = [&](Oid place, std::string_view name) {
-    if (listed.insert({place, NameSet::Schemas, name}).second) {
-      names.emplace_back(name);
+    if (absl::c_none_of(schemas, [&](const SchemaOnPath& listed) {
+          return listed.place == place && listed.name == name;
+        })) {
+      schemas.emplace_back(place, std::string{name});
     }
   };
-  if (implicit && has_temporary &&
-      absl::c_none_of(entries, IsTemporaryEntry)) {
+  if (implicit && has_temporary && absl::c_none_of(entries, IsTemporaryEntry)) {
     list(0, kTemporarySchema);
   }
   if (implicit && absl::c_none_of(entries, IsBuiltinEntry)) {
     list(_scope.place, irs::StaticStrings::kPgCatalogSchema);
   }
   bool is_target = _scope.session_objects;
-  for (const auto& entry : entries) {
-    if (IsTemporaryEntry(entry)) {
+  for (size_t i = 0; i != entries.size(); ++i) {
+    if (IsTemporaryEntry(entries[i])) {
       if (has_temporary || is_target) {
         list(0, kTemporarySchema);
       }
       is_target = false;
-    } else if (const auto found = OfEntry(entry)) {
+    } else if (const auto found = OnPath(i)) {
       list(found->place, found->name);
       is_target = false;
     }
   }
-  return names;
+  return schemas;
 }
 
 CreateTarget Search::CreateIn(const SchemaPlace& in) const {
@@ -915,6 +893,7 @@ CreateTarget Search::WhereToCreate(bool temporary) {
     }
     const auto found = Named(_name.schema);
     if (!found) {
+      RequireCurrentPlace();
       auto reason = WhyMissing(NameSet::Schemas, _name.schema);
       if (reason.hint.empty() && _name.place.empty()) {
         reason.hint = kAttachmentHint;
@@ -935,14 +914,16 @@ CreateTarget Search::WhereToCreate(bool temporary) {
   if (temporary) {
     return CreateInTemporary();
   }
-  for (const auto& entry : EntriesOf(_scope)) {
-    if (IsTemporaryEntry(entry)) {
+  const auto entries = EntriesOf(_scope);
+  for (size_t i = 0; i != entries.size(); ++i) {
+    if (IsTemporaryEntry(entries[i])) {
       return CreateInTemporary();
     }
-    if (const auto found = OfEntry(entry)) {
+    if (const auto found = OnPath(i)) {
       return CreateIn(*found);
     }
   }
+  RequireCurrentPlace();
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
                   ERR_MSG("no schema has been selected to create in"));
 }
@@ -1002,6 +983,8 @@ std::string Search::Suggestions(NameSet set, std::string_view written,
   static constexpr double kSame = 1.0;
   static constexpr double kPenaltyOffPath = 0.2;
   const auto lowered = absl::AsciiStrToLower(written);
+  const auto* current = CurrentPlace();
+  auto place = current ? current->header.oid : 0;
   Similar near;
   Similar far;
   switch (set) {
@@ -1011,7 +994,7 @@ std::string Search::Suggestions(NameSet set, std::string_view written,
       Compare(_view.Stored(), 0, set, lowered, near);
       break;
     case Schemas:
-      Compare(_view.VersionOf(_scope.place), _scope.place, set, lowered, near);
+      Compare(_view.VersionOf(place), place, set, lowered, near);
       break;
     case Relations:
     case Types:
@@ -1019,7 +1002,6 @@ std::string Search::Suggestions(NameSet set, std::string_view written,
     case Dictionaries:
     case Jobs: {
       irs::containers::FlatHashSet<Oid> searched;
-      auto place = _scope.place;
       ForEachSchema(set, [&](const SchemaPlace& in) {
         if (in.version && !in.directory) {
           const auto schema = in.schema->header.oid;
@@ -1031,6 +1013,9 @@ std::string Search::Suggestions(NameSet set, std::string_view written,
         }
         return false;
       });
+      if (place == 0) {
+        break;
+      }
       auto left =
         duckdb::Settings::Get<duckdb::CatalogErrorMaxSchemasSetting>(_context);
       const auto& version = _view.VersionOf(place);
@@ -1047,9 +1032,8 @@ std::string Search::Suggestions(NameSet set, std::string_view written,
     default:
       return {};
   }
-  auto& best = far.score == kSame || far.score - kPenaltyOffPath > near.score
-                 ? far
-                 : near;
+  auto& best =
+    far.score == kSame || far.score - kPenaltyOffPath > near.score ? far : near;
   if (best.objects.empty() || (only_same && best.score != kSame)) {
     return {};
   }
@@ -1078,9 +1062,9 @@ Reason Search::WhyMissing(NameSet set, std::string_view schema) {
   }
   if (!_name.place.empty()) {
     const auto* place = PlaceNamed(_name.place, _name.temporary);
-    return {.detail = absl::StrCat("There is no schema \"", schema, "\" in ",
-                                   PlaceNoun(*place), " \"",
-                                   place->header.name, "\".")};
+    return {.detail =
+              absl::StrCat("There is no schema \"", schema, "\" in ",
+                           NounOf(*place), " \"", place->header.name, "\".")};
   }
   if (const auto* place = PlaceNamed(schema, _name.temporary)) {
     std::string inside{kPublicSchema};
@@ -1091,7 +1075,7 @@ Reason Search::WhyMissing(NameSet set, std::string_view schema) {
                  : "schema";
     }
     return {.hint = absl::StrCat(
-              "\"", schema, "\" is a ", PlaceNoun(*place),
+              "\"", schema, "\" is a ", NounOf(*place),
               ". Write the schema too: ", _name.temporary ? "pg_temp." : "",
               duckdb::SQLIdentifier::ToString(schema), ".", inside,
               set == NameSet::Schemas
@@ -1119,10 +1103,9 @@ Reason Search::WhyMissing(NameSet set, std::string_view schema) {
 
 void Search::Throw(NameSet set, std::string_view written,
                    const Reason& reason) const {
-  const auto text = TextOf(set);
   THROW_SQL_ERROR(
-    ERR_CODE(text.code),
-    ERR_MSG(text.noun, " \"", written, "\"",
+    ERR_CODE(MissingCodeOf(set)),
+    ERR_MSG(NounOf(set), " \"", written, "\"",
             set == NameSet::Collations ? " for encoding \"UTF8\"" : "",
             " does not exist"),
     ERR_DETAIL(reason.detail), ERR_HINT(reason.hint),
@@ -1130,10 +1113,13 @@ void Search::Throw(NameSet set, std::string_view written,
 }
 
 void Search::ThrowMissing(NameSet set) {
+  if (set <= NameSet::Subscriptions) {
+    RequireCurrentPlace();
+  }
   Reason reason;
   if (_missing != Missing::Object) {
-    reason = WhyMissing(set, set == NameSet::Schemas ? _name.name
-                                                     : _name.schema);
+    reason =
+      WhyMissing(set, set == NameSet::Schemas ? _name.name : _name.schema);
   } else if (const auto& place = _view.Find(_scope.place);
              place && place->header.kind == Kind::Server &&
              !_name.IsQualified() && EntriesOf(_scope).empty()) {
@@ -1148,7 +1134,20 @@ void Search::ThrowMissing(NameSet set) {
   } else {
     reason.hint = Suggestions(set, _name.name.GetIdentifierName(), false);
   }
-  Throw(set, Joined(_name), reason);
+  Throw(set, absl::StrJoin(_name.Parts(), "."), reason);
+}
+
+Acting Complete(Acting acting, const duckdb::ClientContext& context) {
+  if (!acting.current_user) {
+    acting.current_user = &context.Role();
+  }
+  if (!acting.lookups) {
+    acting.lookups = acting.current_user;
+  }
+  if (!acting.privileges) {
+    acting.privileges = acting.current_user;
+  }
+  return acting;
 }
 
 }  // namespace
@@ -1158,24 +1157,15 @@ Lookup::Lookup(duckdb::ClientContext& context, const CatalogView& view,
   : _context{context},
     _view{view},
     _scope{std::move(scope)},
-    _acting{acting} {
-  if (!_acting.current_user) {
-    _acting.current_user = &context.Role();
-  }
-  if (!_acting.lookups) {
-    _acting.lookups = _acting.current_user;
-  }
-  if (!_acting.privileges) {
-    _acting.privileges = _acting.current_user;
-  }
-}
+    _acting{Complete(acting, context)},
+    _observer{view, *_acting.lookups} {}
 
 std::optional<Relation> Lookup::FindRelation(const Asked& asked) const {
-  return Search{_context, *this, asked}.FindRelation();
+  return Search{_context, *this, _on_path, asked}.FindRelation();
 }
 
 Relation Lookup::GetRelation(const Asked& asked) const {
-  Search search{_context, *this, asked};
+  Search search{_context, *this, _on_path, asked};
   if (auto found = search.FindRelation()) {
     return std::move(*found);
   }
@@ -1188,15 +1178,15 @@ Relation Lookup::GetRelation(const duckdb::Reference& reference,
                              const duckdb::BoundAtClause* at) const {
   const duckdb::QualifiedName name{seen.place, seen.schema, seen.name};
   const Asked asked{.name = name, .location = location, .at = at};
-  return Search{_context, *this, asked}.GetRelation(reference);
+  return Search{_context, *this, _on_path, asked}.GetRelation(reference);
 }
 
 const Object* Lookup::Find(NameSet set, const Asked& asked) const {
-  return Search{_context, *this, asked}.Find(set);
+  return Search{_context, *this, _on_path, asked}.Find(set);
 }
 
 const Object& Lookup::Get(NameSet set, const Asked& asked) const {
-  Search search{_context, *this, asked};
+  Search search{_context, *this, _on_path, asked};
   if (const auto* found = search.Find(set)) {
     return *found;
   }
@@ -1205,35 +1195,37 @@ const Object& Lookup::Get(NameSet set, const Asked& asked) const {
 
 Functions Lookup::FindFunctions(const Asked& asked,
                                 const ArgumentNames& arguments) const {
-  return Search{_context, *this, asked}.FindFunctions(arguments);
+  return Search{_context, *this, _on_path, asked}.FindFunctions(arguments);
 }
 
 Functions Lookup::GetFunctions(const Asked& asked,
                                const ArgumentNames& arguments) const {
-  Search search{_context, *this, asked};
+  Search search{_context, *this, _on_path, asked};
   if (auto found = search.FindFunctions(arguments); !found.empty()) {
     return found;
   }
   search.ThrowMissing(NameSet::Functions);
 }
 
-std::vector<std::string> Lookup::SchemasOnPath(bool implicit) const {
+std::vector<SchemaOnPath> Lookup::SchemasOnPath(bool implicit) const {
   const duckdb::QualifiedName name;
-  return Search{_context, *this, {.name = name}}.SchemasOnPath(implicit);
+  return Search{_context, *this, _on_path, {.name = name}}.SchemasOnPath(
+    implicit);
 }
 
 CreateTarget Lookup::WhereToCreate(const Asked& asked, bool temporary) const {
-  return Search{_context, *this, asked}.WhereToCreate(temporary);
+  return Search{_context, *this, _on_path, asked}.WhereToCreate(temporary);
 }
 
 bool Lookup::Sees(const Object& object) const {
-  return (_scope.place != 0 && object.header.oid == _scope.place) ||
-         catalog::Sees(_view, *_acting.lookups, object);
+  return object.header.oid == _context.Session().LoggedIn().database ||
+         _observer.Sees(object);
 }
 
 bool Lookup::LeadsTo(Oid schema, NameSet set, std::string_view key) const {
   const duckdb::QualifiedName name;
-  return Search{_context, *this, {.name = name}}.LeadsTo(schema, set, key);
+  return Search{_context, *this, _on_path, {.name = name}}.LeadsTo(schema, set,
+                                                                   key);
 }
 
 std::string Lookup::NameFor(const Object& object) const {
@@ -1251,7 +1243,8 @@ std::string Lookup::NameFor(const Object& object) const {
         return LeadsTo(header.parent, set, NamesOf(object, 0).front().key.name);
       case Places: {
         const duckdb::QualifiedName name;
-        return Search{_context, *this, {.name = name}}.LeadsTo(object);
+        return Search{_context, *this, _on_path, {.name = name}}.LeadsTo(
+          object);
       }
       default:
         return false;
@@ -1266,9 +1259,8 @@ std::string Lookup::NameFor(Oid schema, NameSet set,
   auto quoted = duckdb::SQLIdentifier::ToString(name);
   return LeadsTo(schema, set, name)
            ? quoted
-           : absl::StrCat(
-               Printer{_view, _scope.place}.Name(_view.Get(schema)), ".",
-               quoted);
+           : absl::StrCat(Printer{_view, _scope.place}.Name(_view.Get(schema)),
+                          ".", quoted);
 }
 
 Lookup SessionLookup(duckdb::ClientContext& context) {
@@ -1285,11 +1277,17 @@ Lookup SessionLookup(duckdb::ClientContext& context) {
   };
 }
 
+const RoleAccess& RunRole(const duckdb::ClientContext& context,
+                          const RunScope* scope) {
+  return scope ? context.Role(scope->role, scope->role_database)
+               : context.Role();
+}
+
 Lookup RunLookup(duckdb::ClientContext& context, const RunScope* scope) {
   if (!scope) {
     return SessionLookup(context);
   }
-  const auto& role = context.Role(scope->role);
+  const auto& role = RunRole(context, scope);
   return {
     context,
     context.View(),

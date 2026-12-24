@@ -47,14 +47,8 @@
 #include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/query_node/delete_query_node.hpp"
-#include "iresearch/parser/query_node/insert_query_node.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
-#include "iresearch/parser/query_node/update_query_node.hpp"
-#include "iresearch/parser/statement/delete_statement.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
+#include "iresearch/parser/statement/visit_query.hpp"
 #include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
@@ -76,24 +70,15 @@ std::unique_ptr<QueryNode> ParseBody(std::string_view text) {
       ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
       ERR_MSG("Function body must contain exactly one statement"));
   }
-  auto& statement = *parser.statements.front();
-  auto body = [&] -> std::unique_ptr<QueryNode> {
-    switch (statement.type) {
-      case StatementType::SELECT_STATEMENT:
-        return std::move(statement.Cast<SelectStatement>().node);
-      case StatementType::INSERT_STATEMENT:
-        return std::move(statement.Cast<InsertStatement>().node);
-      case StatementType::UPDATE_STATEMENT:
-        return std::move(statement.Cast<UpdateStatement>().node);
-      case StatementType::DELETE_STATEMENT:
-        return std::move(statement.Cast<DeleteStatement>().node);
-      default:
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("Unsupported statement type in SQL function/procedure body: ",
-                  text));
-    }
-  }();
+  std::unique_ptr<QueryNode> body;
+  VisitQuery(*parser.statements.front(),
+             [&](auto& node) { body = std::move(node); });
+  if (!body) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Unsupported statement type in SQL function/procedure body: ",
+              text));
+  }
   ForgetText(*body);
   return body;
 }
@@ -109,14 +94,9 @@ void NameParameters(std::unique_ptr<ParsedExpression>& expression,
     return;
   }
   if (expression->GetExpressionClass() == ExpressionClass::PARAMETER) {
-    const std::string_view written =
-      expression->Cast<ParameterExpression>().Identifier();
-    size_t position = 0;
-    const auto* end = written.data() + written.size();
-    const auto [parsed, error] =
-      fast_float::from_chars(written.data(), end, position);
-    if (error == std::errc{} && parsed == end && position >= 1 &&
-        position <= names.size()) {
+    const auto position =
+      PositionOf(expression->Cast<ParameterExpression>());
+    if (position >= 1 && position <= names.size()) {
       auto parameter = ParameterReference(names[position - 1]);
       parameter->SetAlias(expression->GetAlias());
       parameter->SetQueryLocation(expression->GetQueryLocation());
@@ -315,33 +295,18 @@ RoutineBody::RoutineBody(const FunctionDefinition& definition) {
 
 const RoutineBody& RoutineBody::Of(const sdb::catalog::Object& function) {
   const auto& definition = function.As<FunctionDefinition>();
-  return definition.prepared.Of(definition);
+  const auto* known = definition.prepared.Newest();
+  return known ? known->value
+               : definition.prepared.Add(RoutineBody{definition});
 }
 
-RoutineSlot& RoutineSlot::operator=(const RoutineSlot& other) {
-  if (this != &other) {
-    std::default_delete<const RoutineBody>{}(
-      _body.exchange(nullptr, std::memory_order_relaxed));
-  }
-  return *this;
-}
-
-RoutineSlot::~RoutineSlot() {
-  std::default_delete<const RoutineBody>{}(
-    _body.load(std::memory_order_relaxed));
-}
-
-const RoutineBody& RoutineSlot::Of(const FunctionDefinition& definition) const {
-  const auto* body = _body.load(std::memory_order_acquire);
-  if (!body) {
-    auto made = std::make_unique<const RoutineBody>(definition);
-    if (_body.compare_exchange_strong(body, made.get(),
-                                      std::memory_order_acq_rel,
-                                      std::memory_order_acquire)) {
-      body = made.release();
-    }
-  }
-  return *body;
+size_t PositionOf(const ParameterExpression& parameter) {
+  const std::string_view written = parameter.Identifier();
+  size_t position = 0;
+  const auto* end = written.data() + written.size();
+  const auto [parsed, error] =
+    fast_float::from_chars(written.data(), end, position);
+  return error == std::errc{} && parsed == end ? position : 0;
 }
 
 }  // namespace duckdb

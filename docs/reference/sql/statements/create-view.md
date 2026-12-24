@@ -54,7 +54,7 @@ The columns of a view have the names of the query's columns. To choose other nam
 
 <SqlLogicTest id="reference/sql/statements/create-view/columns" />
 
-With fewer names than columns, the remaining columns keep the names from the query.
+With fewer names than columns, the remaining columns keep the names from the query. Two columns of a view can't have the same name: name one of them, or the statement fails with `column "..." specified more than once`.
 
 ## Replace a view
 
@@ -98,11 +98,13 @@ A query on a secure view can be slower than the same query on a plain view, beca
 
 ## Temporary views
 
-A temporary view belongs to the session that creates it and disappears when the session ends. Only a temporary view can read temporary tables.
+A temporary view belongs to the session that creates it and disappears when the session ends.
 
 <SqlLogicTest id="reference/sql/statements/create-view/temporary" />
 
-The name of a temporary view takes no schema. While it exists, it hides a table or view of the same name from the session's queries. Put the schema in front to reach the other one, as in `public.large_orders`.
+The name of a temporary view takes no schema other than `pg_temp`. While the view exists, it hides a table or view of the same name from the session's queries. Put the schema in front to reach the other one, as in `public.large_orders`.
+
+Only a temporary view can read what belongs to the session: temporary tables, macros and types, and [attached databases](./attach.md). `CREATE VIEW` makes such a view temporary by itself, with the notice `view "..." will be a temporary view`. When the name of the view has a schema, the statement fails.
 
 ## Recursive views
 
@@ -128,7 +130,7 @@ Renaming a table or a column doesn't break the view, and the view's own columns 
 
 <SqlLogicTest id="reference/sql/statements/create-view/rename_column" />
 
-A column or table that a view uses can't be dropped:
+A column or table that a view uses, a temporary view of the session included, can't be dropped:
 
 <SqlLogicTest id="reference/sql/statements/create-view/drop_column" />
 
@@ -142,7 +144,7 @@ List the columns in the view's query if the applications that read it expect a f
 
 ## Rename or drop a view
 
-[`ALTER VIEW`](./alter-view.md) renames a view or moves it to another schema, and [`DROP VIEW`](./drop.md) removes it:
+[`ALTER VIEW`](./alter-view.md) renames a view or its columns, moves it to another schema and changes its options, and [`DROP VIEW`](./drop.md) removes it:
 
 <SqlLogicTest id="reference/sql/statements/create-view/change_and_drop" />
 

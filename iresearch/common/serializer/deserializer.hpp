@@ -8,24 +8,29 @@
 
 #pragma once
 
+#include <functional>
+#include <memory>
+#include <type_traits>
+#include <vector>
+
 #include "iresearch/common/enum_util.hpp"
-#include "iresearch/common/serializer/serialization_data.hpp"
 #include "iresearch/common/serializer/serialization_traits.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/role_spec.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
 class Deserializer {
 protected:
 	bool deserialize_enum_from_string = false;
-	SerializationData data;
 
 public:
 	virtual ~Deserializer() {
@@ -148,18 +153,6 @@ public:
 		self.OnOptionalPropertyEnd(true);
 	}
 
-	template <typename T>
-	inline void ReadPropertyWithExplicitDefault(this auto &self, const field_id_t field_id, const char *tag,
-	                                            CSVOption<T> &ret, T default_value) {
-		if (!self.OnOptionalPropertyBegin(field_id, tag)) {
-			ret = std::forward<T>(default_value);
-			self.OnOptionalPropertyEnd(false);
-			return;
-		}
-		ret = self.template Read<T>();
-		self.OnOptionalPropertyEnd(true);
-	}
-
 	// Special case:
 	// Read into an existing data_ptr_t
 	inline void ReadProperty(this auto &self, const field_id_t field_id, const char *tag, data_ptr_t ret, idx_t count) {
@@ -179,48 +172,24 @@ public:
 		return true;
 	}
 
-	// Try to read a property, if it is not present, continue, otherwise read and discard the value
-	template <typename T>
-	inline void ReadDeletedProperty(this auto &self, const field_id_t field_id, const char *tag) {
-		// Try to read the property. If not present, great!
-		if (!self.OnOptionalPropertyBegin(field_id, tag)) {
-			self.OnOptionalPropertyEnd(false);
-			return;
-		}
-		// Otherwise read and discard the value
-		(void)self.template Read<T>();
-		self.OnOptionalPropertyEnd(true);
-	}
-
 	//! Set a serialization property
 	template <class T>
 	void Set(T entry) {
-		return data.Set<T>(entry);
+		Given<T>().push_back(entry);
 	}
 
 	//! Retrieve the last set serialization property of this type
 	template <class T>
 	T Get() {
-		return data.Get<T>();
-	}
-
-	template <class T>
-	optional_ptr<T> TryGet() {
-		return data.TryGet<T>();
+		const auto &given = Given<T>();
+		SDB_ENSURE(!given.empty(), "what is read needs a value from outside that isn't there");
+		return given.back();
 	}
 
 	//! Unset a serialization property
 	template <class T>
 	void Unset() {
-		return data.Unset<T>();
-	}
-
-	SerializationData &GetSerializationData() {
-		return data;
-	}
-
-	void SetSerializationData(const SerializationData &other) {
-		data = other;
+		Given<T>().pop_back();
 	}
 
 	template <class SELF, class FUNC>
@@ -550,11 +519,6 @@ private:
 		return Identifier(self.ReadString());
 	}
 
-	template <typename T = void>
-	inline typename std::enable_if<std::is_same<T, RoleSpec>::value, T>::type Read(this auto &self) {
-		return RoleSpec(Identifier(self.ReadString()));
-	}
-
 	// Deserialize a Enum
 	template <typename T = void>
 	inline typename std::enable_if<std::is_enum<T>::value, T>::type Read(this auto &self) {
@@ -641,6 +605,29 @@ public:
 	virtual double ReadDouble() = 0;
 	virtual std::string ReadString() = 0;
 	virtual void ReadDataPtr(data_ptr_t &ptr, idx_t count) = 0;
+
+private:
+	using Arguments = std::vector<std::unique_ptr<Expression>>;
+
+	template <class T>
+	auto &Given() noexcept {
+		using Kind = std::remove_cvref_t<T>;
+		if constexpr (std::is_same_v<Kind, ClientContext>) {
+			return contexts;
+		} else if constexpr (std::is_same_v<Kind, LogicalType>) {
+			return types;
+		} else if constexpr (std::is_same_v<Kind, Arguments>) {
+			return function_arguments;
+		} else {
+			static_assert(std::is_same_v<Kind, ExpressionType>);
+			return expression_types;
+		}
+	}
+
+	std::vector<std::reference_wrapper<ClientContext>> contexts;
+	std::vector<std::reference_wrapper<const LogicalType>> types;
+	std::vector<std::reference_wrapper<const Arguments>> function_arguments;
+	std::vector<ExpressionType> expression_types;
 };
 
 template <class FUNC>

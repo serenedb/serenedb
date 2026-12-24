@@ -37,6 +37,7 @@
 #include "catalog/statement/alter.h"
 #include "catalog/statement/describe.h"
 #include "catalog/statement/drop.h"
+#include "catalog/statement/grant.h"
 
 namespace sdb::catalog {
 namespace {
@@ -148,14 +149,14 @@ class RevokePlanner {
 
 void NoticeMembership(Change& change, const MembershipChange& membership,
                       std::string_view what, bool warn) {
-  auto message = absl::StrCat(
+  const auto message = absl::StrCat(
     "role \"", membership.member.header.name, "\" ", what,
     " membership in role \"", membership.role.header.name, "\" by role \"",
     change.View().Get(membership.grantor).header.name, "\"");
   if (warn) {
-    change.Warn(ERRCODE_WARNING, std::move(message));
+    change.Warn(ERRCODE_WARNING, message);
   } else {
-    change.Notice(std::move(message));
+    change.Notice(message);
   }
 }
 
@@ -314,16 +315,32 @@ class RoleUses {
       return;
     }
     const auto place = _change.View().PlaceOf(object);
-    if (place != 0 && place != _place && !IsPlace(header.kind)) {
-      ++_elsewhere[place];
+    const bool elsewhere =
+      place != 0 && place != _place && !IsPlace(header.kind);
+    const auto add = [&](std::string_view how, Oid part) {
+      if (elsewhere) {
+        ++_elsewhere[place];
+        return;
+      }
+      _lines.push_back(absl::StrCat(
+        how, catalog::Describe(_change.Names(), object, part)));
+    };
+    const auto* privileges = object.If<DefaultPrivilegesDefinition>();
+    if (header.owner == _role || (privileges && privileges->role == _role)) {
+      add("owner of ", 0);
       return;
     }
-    const auto* privileges = object.If<DefaultPrivilegesDefinition>();
-    const bool owns =
-      header.owner == _role || (privileges && privileges->role == _role);
-    _lines.push_back(
-      absl::StrCat(owns ? "owner of " : "privileges for ",
-                   catalog::Describe(_change.Names(), object)));
+    const auto is_named = [&](const Grant& grant) {
+      return grant.role == _role || grant.grantor == _role;
+    };
+    if (absl::c_any_of(header.grants, is_named)) {
+      add("privileges for ", 0);
+    }
+    for (const auto& part : header.parts) {
+      if (absl::c_any_of(part.grants, is_named)) {
+        add("privileges for ", part.oid);
+      }
+    }
   }
 
   const Change& _change;
@@ -364,44 +381,6 @@ void ForEachOwned(const Change& change, std::span<const Oid> roles, Oid place,
         each(role, *object);
       }
     }
-  }
-}
-
-constexpr bool IsOfInstance(Kind kind) noexcept {
-  return kind == Kind::Database || kind == Kind::Server ||
-         kind == Kind::Tablespace || kind == Kind::Secret;
-}
-
-void RevokeAllFrom(Change& change, const Object& object, Oid role,
-                   Oid database) {
-  auto header = object.header;
-  const auto owner = change.View().OwnerOf(object);
-  const auto& roles = change.View().Stored().Roles();
-  const auto revoke = [&](std::vector<Grant>& grants) {
-    for (;;) {
-      const auto it = absl::c_find_if(
-        grants, [&](const Grant& grant) { return grant.role == role; });
-      if (it == grants.end()) {
-        return;
-      }
-      ApplyGrant(grants,
-                 {
-                   .grantee = role,
-                   .grantor = it->grantor,
-                   .rights = it->rights | it->options,
-                   .revoke = true,
-                   .cascade = true,
-                 },
-                 owner, roles, database);
-    }
-  };
-  revoke(header.grants);
-  for (auto& part : header.parts) {
-    revoke(part.grants);
-  }
-  DropEmptyParts(header);
-  if (header != object.header) {
-    change.Put(object, std::move(header));
   }
 }
 
@@ -722,19 +701,24 @@ void ReassignOwned(Change& change, std::span<const Oid> roles,
   const auto& view = change.View();
   RequireNotSystemRole(roles, view, "reassign ownership of objects");
   const auto to = new_owner.header.oid;
-  ForEachOwned(change, roles, database, [&](Oid role, const Object& object) {
+  const auto needs_check = [&](const Object& object) {
     const auto kind = object.header.kind;
-    if (object.header.owner != role || role == to) {
-      return;
-    }
     const auto* schema = change.Find(view.SchemaOf(object));
-    if (kind == Kind::Subscription || IsOfInstance(kind) ||
-        (schema && schema->header.owner != to && !IsRelation(kind) &&
-         kind != Kind::Type)) {
-      CheckNewOwner(change, object, new_owner);
-    }
-    GiveTo(change, object, to);
-  });
+    return !schema || (schema->header.owner != to && !IsRelation(kind) &&
+                       kind != Kind::Type);
+  };
+  for (const bool schemas : {true, false}) {
+    ForEachOwned(change, roles, database, [&](Oid role, const Object& object) {
+      if (object.header.owner != role || role == to ||
+          (object.header.kind == Kind::Schema) != schemas) {
+        return;
+      }
+      if (needs_check(object)) {
+        CheckNewOwner(change, object, new_owner);
+      }
+      GiveTo(change, object, to);
+    });
+  }
 }
 
 void DropOwned(Change& change, std::span<const Oid> roles, Oid database,
@@ -742,12 +726,11 @@ void DropOwned(Change& change, std::span<const Oid> roles, Oid database,
   RequireNotSystemRole(roles, change.View(), "drop objects");
   std::vector<Dropped> targets;
   ForEachOwned(change, roles, database, [&](Oid role, const Object& object) {
-    const auto kind = object.header.kind;
     const auto* privileges = object.If<DefaultPrivilegesDefinition>();
     if (privileges ? privileges->role == role
                    : object.header.owner == role &&
-                       kind != Kind::Subscription &&
-                       kind != Kind::WrapperGrants && !IsOfInstance(kind)) {
+                       object.header.parent != 0 &&
+                       object.header.kind != Kind::Subscription) {
       targets.emplace_back(&object);
     }
   });
@@ -755,9 +738,17 @@ void DropOwned(Change& change, std::span<const Oid> roles, Oid database,
     Drop(change, targets, cascade);
   }
   ForEachOwned(change, roles, database, [&](Oid role, const Object& object) {
-    if (object.header.kind != Kind::Membership &&
-        object.header.kind != Kind::Setting) {
-      RevokeAllFrom(change, object, role, database);
+    const auto* membership = object.If<MembershipDefinition>();
+    if (membership && membership->grantor == role) {
+      ChangeMembership(change, {
+                                 .role = change.Get(membership->role),
+                                 .member = change.Get(membership->member),
+                                 .grantor = role,
+                                 .revoke = true,
+                                 .cascade = true,
+                               });
+    } else if (object.header.owner != role) {
+      RevokeAll(change, object, role);
     }
   });
 }

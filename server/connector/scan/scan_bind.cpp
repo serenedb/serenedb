@@ -405,17 +405,19 @@ std::unique_ptr<ScanBindData> BindScan(duckdb::ClientContext& context,
     spec.config = spec.layout->CommittedConfig(index);
     spec.row_group_size = spec.layout->Options().row_group_size;
   };
-  if (relation.header.kind == catalog::Kind::Table) {
-    if (context.uses && !local.directory) {
-      context.uses->NoteList(context.View(), relation.header.oid,
-                             catalog::Kind::Index);
-    }
+  const bool table = relation.header.kind == catalog::Kind::Table;
+  const auto& host =
+    table ? relation : *local.version->Find(relation.header.parent);
+  if (context.uses && !local.directory) {
+    context.uses->NoteList(context.View(), host.header.oid,
+                           catalog::Kind::Index);
+  }
+  if (table) {
     set_store(relation, 0);
     SetTable(*data, relation, ScanKind::Table);
     return data;
   }
   spec.index = &relation.As<catalog::IndexDefinition>();
-  const auto& host = *local.version->Find(relation.header.parent);
   if (host.header.kind == catalog::Kind::View) {
     set_store(relation, 0);
     SetView(context, *data, host, relation);

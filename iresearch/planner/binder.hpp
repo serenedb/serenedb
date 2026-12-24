@@ -261,8 +261,10 @@ struct BodyScope {
   sdb::catalog::Lookup lookup;
   std::shared_ptr<const sdb::catalog::RunScope> run;
   std::shared_ptr<const sdb::catalog::InstanceDirectory> directory;
+  const sdb::catalog::Object* server = nullptr;
   sdb::catalog::SecretsOf secrets = sdb::catalog::SecretsOf::Session;
   bool unchecked = false;
+  bool trusted = false;
   bool restricted = false;
   bool trigger_body = false;
   irs::containers::NodeHashMap<const sdb::catalog::Definition*, MacroBodyUse>
@@ -359,7 +361,7 @@ struct GlobalBinderState {
   optional_ptr<BoundParameterMap> parameters;
   irs::containers::FlatHashSet<sdb::catalog::Oid> trigger_expanded_tables;
   irs::containers::FlatHashMap<const QueryNode*, TriggerBase> trigger_bases;
-  const sdb::catalog::Object* created_trigger = nullptr;
+  const sdb::catalog::Object* created = nullptr;
   irs::containers::FlatHashMap<TableIndex, const sdb::catalog::Object*>
     bound_views;
   std::deque<sdb::catalog::CatalogView> views;
@@ -368,6 +370,9 @@ struct GlobalBinderState {
   std::vector<NamedText> named_texts;
   bool tracks_sources = false;
 };
+
+SeenRelation FullNameOf(const sdb::catalog::CatalogView& view,
+                        const sdb::catalog::Relation& relation);
 
 class Binder : public std::enable_shared_from_this<Binder> {
   friend class ColumnQualifier;
@@ -401,7 +406,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
   const sdb::catalog::RoleAccess& CheckAs() const;
   const sdb::catalog::RoleAccess& ActsAs() const;
   const sdb::catalog::RoleAccess& Role() const;
-  sdb::catalog::Oid BoundRole() const;
 
   BodyScope& NewScope(sdb::catalog::Lookup lookup);
   BodyScope& ScopeAs(const sdb::catalog::RoleAccess& role);
@@ -415,18 +419,26 @@ class Binder : public std::enable_shared_from_this<Binder> {
       [this, outer = std::exchange(scope, &body)] { scope = outer; }};
   }
   void EnterTrigger(const sdb::catalog::Object& trigger);
+  void AddBoundView(const sdb::catalog::Object& view);
 
   optional_ptr<DefinitionRecorder> GetRecorder() const {
     return global_binder_state->recorder;
   }
-  void Record(DefinitionRecorder& recorder) {
+  void Record(DefinitionRecorder& recorder, const sdb::catalog::Object& created) {
     global_binder_state->recorder = recorder;
+    global_binder_state->created = &created;
     global_binder_state->tracks_sources = true;
+  }
+  bool IsCreated(const sdb::catalog::Object& object) const {
+    const auto* created = global_binder_state->created;
+    return created && created->header.oid == object.header.oid;
   }
   void TrackSources() { global_binder_state->tracks_sources = true; }
   bool TracksSources() const { return global_binder_state->tracks_sources; }
 
+  [[noreturn]] void RefuseInRemoteView(std::string_view what) const;
   void Execute(const sdb::catalog::Object& function);
+  void Call(const sdb::catalog::Object& routine, uint32_t node);
   RelationChecks NewRelationChecks();
   RelationChecks ReadChecks(const sdb::catalog::Relation& relation,
                             RelationChecks checks);
@@ -447,14 +459,22 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void NotePositions(std::span<const ColumnSource> sources, idx_t count);
   void NoteNames(std::span<const Identifier> names);
   void NoteStar(const Binding& binding);
+  void RecordRelation(
+    uint32_t node, const sdb::catalog::Relation& relation, SeenRelation name,
+    std::span<const sdb::connector::RelationColumn> columns);
+  static void ListColumns(
+    SeenRelation& seen,
+    std::span<const sdb::connector::RelationColumn> columns);
   SortOrder ResolveOrder(const OrderByNode& order) const;
   void CheckPrivileges();
 
+  std::optional<sdb::catalog::Relation> FindRelation(
+    const sdb::catalog::Asked& asked) const;
   sdb::catalog::Relation GetRelation(const QualifiedName& name,
                                      const Reference& reference,
                                      const SeenRelation& seen,
                                      QueryLocation location,
-                                     const BoundAtClause* at = nullptr);
+                                     const BoundAtClause* at = nullptr) const;
   FoundFunctions FindFunctions(const QualifiedName& name,
                                const Reference& reference,
                                const sdb::catalog::ArgumentNames& arguments,
@@ -501,10 +521,19 @@ class Binder : public std::enable_shared_from_this<Binder> {
   static std::span<const sdb::catalog::ViewColumn> ColumnsOfView(
     ClientContext& context, const sdb::catalog::Object& view);
   BoundStatement BindRemoteView(const sdb::catalog::Object& server,
-                                const sdb::catalog::RemoteObject& view);
+                                const sdb::catalog::RemoteObject& view,
+                                const BoundAtClause* at = nullptr);
   const sdb::catalog::Object* ViewAt(TableIndex index) const;
+  BoundStatement BindBody(const sdb::catalog::Object& function,
+                          RoutineBody body);
+  void BindTrigger(const sdb::catalog::Object& trigger, QueryNode& body,
+                   const SeenRelation& rows, uint32_t node);
+  std::unique_ptr<TableRef> ReaderFor(const FileRef& file);
+  std::vector<PivotColumnEntry> ValuesOfEnum(const PivotRef& ref, idx_t pivot);
+  TableBinding& AddRows(const sdb::catalog::Object& relation,
+                        std::vector<ColumnIndex>& read);
   static std::unique_ptr<Expression> BindOfRow(
-    ClientContext& context, const sdb::catalog::Object& table,
+    ClientContext& context, const sdb::catalog::Object& relation,
     const ParsedExpression& expression, const LogicalType& type);
   std::unique_ptr<Expression> BindDefault(
     const sdb::catalog::Relation& relation, uint32_t column);
@@ -529,14 +558,16 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void SetInsideSubquery() { inside_subquery = true; }
   bool IsInsideSubquery() const { return inside_subquery; }
 
+  BoundStatement Bind(CopyStatement& stmt, CopyToType copy_to_type);
   BoundStatement BindCopyTo(CopyStatement& stmt, const CopyFunction& function,
                             CopyToType copy_to_type);
   void BindCopyOptions(CopyInfo& info);
   static void AddGenericCopyOptions(
-    case_insensitive_map_t<CopyOption>& copy_options);
-  void CheckCopyOptions(const case_insensitive_map_t<CopyOption>& copy_options,
-                        CopyInfo& info);
-  case_insensitive_map_t<CopyOption> GetFullCopyOptionsList(
+    irs::containers::FlatHashMap<std::string, CopyOption>& options);
+  void CheckCopyOptions(
+    const irs::containers::FlatHashMap<std::string, CopyOption>& known,
+    CopyInfo& info);
+  irs::containers::FlatHashMap<std::string, CopyOption> GetFullCopyOptionsList(
     const CopyFunction& function, CopyOptionMode mode);
 
   static bool IsQualifiedCountStar(const ParsedExpression& expr);
@@ -552,9 +583,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
   static std::string ReplaceColumnsAlias(std::string_view alias,
                                          std::string_view column_name,
                                          optional_ptr<duckdb_re2::RE2> regex);
-  std::unique_ptr<LogicalOperator> UnionOperators(
-    std::vector<std::unique_ptr<LogicalOperator>> nodes, idx_t column_count = 1,
-    TableIndex table_index = TableIndex());
 
   optional_ptr<CTEBinding> GetCTEBinding(const QualifiedName& name);
   optional_ptr<Binding> GetMatchingBinding(const QualifiedName& alias,
@@ -596,6 +624,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   Binder(ClientContext& context, std::shared_ptr<Binder> parent,
          BinderType binder_type);
 
+  sdb::catalog::Relation InScope(sdb::catalog::Relation relation) const;
   const NamedText* KnownText(std::string_view text,
                              bool inside_of_constant = false) const;
   sdb::catalog::PrivilegeCheck CheckRight(const sdb::catalog::RoleAccess& role,
@@ -605,12 +634,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
     const sdb::catalog::RoleAccess& role, const sdb::catalog::Object& relation,
     std::span<const sdb::catalog::Oid> columns, sdb::catalog::AclMode use);
 
-  void AddBoundView(const sdb::catalog::Object& view);
   void TakeTables(Binder& planned);
 
   BoundStatement Bind(SelectStatement& stmt);
   BoundStatement Bind(InsertStatement& stmt);
-  BoundStatement Bind(CopyStatement& stmt, CopyToType copy_to_type);
   BoundStatement Bind(DeleteStatement& stmt);
   BoundStatement Bind(UpdateStatement& stmt);
   BoundStatement Bind(MergeIntoStatement& stmt);
@@ -654,8 +681,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement BindNode(CopyQueryNode& node);
   BoundStatement BindSelectNode(SelectNode& statement,
                                 BoundStatement from_table);
-  BoundStatement BindCTE(const Identifier& ctename,
-                         CommonTableExpressionInfo& info);
   BoundCTEData PrepareCTE(const Identifier& ctename,
                           CommonTableExpressionInfo& statement,
                           bool continues_chain);
@@ -719,15 +744,18 @@ class Binder : public std::enable_shared_from_this<Binder> {
                           const BoundAtClause* at);
   BoundStatement BindBody(const sdb::catalog::Object& view, BodyScope& body,
                           const BoundAtClause* at);
-  ViewOutput OutputOf(const sdb::catalog::Object& view,
-                      const BoundStatement& body) const;
-  SeenRelation FullNameOf(const sdb::catalog::Relation& relation) const;
-  void RecordRelation(
-    uint32_t node, const sdb::catalog::Relation& relation, SeenRelation name,
-    std::span<const sdb::connector::RelationColumn> columns);
-  static void ListColumns(
-    SeenRelation& seen,
-    std::span<const sdb::connector::RelationColumn> columns);
+  static ViewOutput OutputOf(const sdb::catalog::ViewDefinition& view,
+                             const BoundStatement& body);
+  static const std::vector<sdb::catalog::ViewColumn>& WorkOutColumns(
+    ClientContext& context, const sdb::catalog::Object& view);
+  static void RenewColumns(ClientContext& context,
+                           const sdb::catalog::Object& view,
+                           std::span<const Identifier> names,
+                           std::span<const LogicalType> types);
+  BoundStatement AddViewBinding(BaseTableRef& ref,
+                                sdb::catalog::Relation relation,
+                                ViewOutput output, RelationChecks checks,
+                                BoundStatement body);
   void EnterDirectory(
     std::shared_ptr<const sdb::catalog::InstanceDirectory> directory);
   BoundStatement Bind(FileRef& ref);
@@ -749,7 +777,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
     Binder& child_binder, PivotRef& expr,
     std::vector<std::unique_ptr<ParsedExpression>> all_columns);
   BoundStatement BindBoundPivot(PivotRef& expr);
-  void AddEnumValues(PivotRef& ref, idx_t pivot);
   void AddValuesInData(PivotColumn& pivot);
   void ExtractUnpivotEntries(Binder& child_binder, PivotColumnEntry& entry,
                              std::vector<UnpivotEntry>& unpivot_entries);

@@ -22,17 +22,12 @@
 #include "iresearch/parser/tableref/at_clause.hpp"
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 #include "iresearch/parser/tableref/pivotref.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
-#include "iresearch/parser/statement/delete_statement.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
+#include "iresearch/parser/statement/visit_query.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/tableref/file_ref.hpp"
-#include "iresearch/parser/query_node/insert_query_node.hpp"
-#include "iresearch/parser/query_node/update_query_node.hpp"
-#include "iresearch/parser/query_node/delete_query_node.hpp"
 #include "iresearch/parser/query_node/copy_query_node.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -42,19 +37,28 @@
 
 namespace duckdb {
 
-static bool IsDMLCTEQueryNode(QueryNodeType type) {
-	return type == QueryNodeType::INSERT_QUERY_NODE || type == QueryNodeType::UPDATE_QUERY_NODE ||
-	       type == QueryNodeType::DELETE_QUERY_NODE;
+namespace {
+
+void ValidateRecursiveCTEQueryNode(const QueryNode& query_node) {
+  switch (query_node.type) {
+    using enum QueryNodeType;
+    case COPY_QUERY_NODE:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Recursive CTEs with COPY statements are not supported"));
+    case INSERT_QUERY_NODE:
+    case UPDATE_QUERY_NODE:
+    case DELETE_QUERY_NODE:
+    case MERGE_QUERY_NODE:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Recursive CTEs with DML statements are not supported"));
+    default:
+      break;
+  }
 }
 
-static void ValidateRecursiveCTEQueryNode(const QueryNode &query_node) {
-	if (query_node.type == QueryNodeType::COPY_QUERY_NODE) {
-		throw ParserException("Recursive CTEs with COPY statements are not supported");
-	}
-	if (IsDMLCTEQueryNode(query_node.type)) {
-		throw ParserException("Recursive CTEs with DML statements are not supported");
-	}
-}
+}  // namespace
 
 std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformSelectStatement(PEGTransformer &transformer,
@@ -322,11 +326,10 @@ PEGTransformerFactory::FinalizeSimpleSelectTrampoline(PEGTransformer &transforme
 	if (process.child_results[6]) {
 		select_node->sample = process.TakeResult<std::unique_ptr<SampleOptions>>(6);
 	}
-	auto select_statement = std::make_unique<SelectStatement>();
-	select_statement->node = std::move(select_node);
 	D_ASSERT(!transformer.window_clauses.empty());
 	transformer.window_clauses.pop_back();
-	return transformer.MakeResult<std::unique_ptr<SelectStatement>>(std::move(select_statement));
+	return transformer.MakeResult<std::unique_ptr<SelectStatement>>(
+	    std::make_unique<SelectStatement>(std::move(select_node)));
 }
 
 FunctionArgument PEGTransformerFactory::TransformNamedFunctionArgument(PEGTransformer &transformer,
@@ -686,12 +689,7 @@ PEGTransformerFactory::TransformNearestParensTableRef(PEGTransformer &transforme
 	if (!sample_clause) {
 		return table_ref;
 	}
-	auto select_statement = std::make_unique<SelectStatement>();
-	auto select_node = std::make_unique<SelectNode>();
-	select_node->select_list.push_back(std::make_unique<StarExpression>());
-	select_node->from_table = std::move(table_ref);
-	select_statement->node = std::move(select_node);
-	auto subquery = std::make_unique<SubqueryRef>(std::move(select_statement));
+	auto subquery = std::make_unique<SubqueryRef>(std::make_unique<SelectStatement>(AllOf(std::move(table_ref))));
 	subquery->sample = std::move(*sample_clause);
 	return std::move(subquery);
 }
@@ -1105,33 +1103,25 @@ PEGTransformerFactory::TransformCTESelectBody(PEGTransformer &transformer,
 	return std::make_unique<SubqueryRef>(std::move(select_statement_internal));
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformCTEDMLBody(PEGTransformer &transformer,
-                                                                std::unique_ptr<SQLStatement> statement) {
-	std::unique_ptr<QueryNode> query_node;
-	switch (statement->type) {
-	case StatementType::INSERT_STATEMENT:
-		query_node = irs::utils::downCast<QueryNode>(std::move(statement->Cast<InsertStatement>().node));
-		break;
-	case StatementType::UPDATE_STATEMENT:
-		query_node = irs::utils::downCast<QueryNode>(std::move(statement->Cast<UpdateStatement>().node));
-		break;
-	case StatementType::DELETE_STATEMENT:
-		query_node = irs::utils::downCast<QueryNode>(std::move(statement->Cast<DeleteStatement>().node));
-		break;
-	case StatementType::COPY_STATEMENT: {
-		auto &copy = statement->Cast<CopyStatement>();
-		if (copy.info->is_from) {
-			throw ParserException("COPY FROM cannot be used as a CTE body");
-		}
-		query_node = std::make_unique<CopyQueryNode>(std::move(copy.info));
-		break;
-	}
-	default:
-		throw ParserException("A CTE body must be a SELECT, INSERT, UPDATE, DELETE, or COPY TO statement");
-	}
-	auto select_statement = std::make_unique<SelectStatement>();
-	select_statement->node = std::move(query_node);
-	return std::make_unique<SubqueryRef>(std::move(select_statement));
+std::unique_ptr<TableRef> PEGTransformerFactory::TransformCTEDMLBody(
+  PEGTransformer&, std::unique_ptr<SQLStatement> statement) {
+  auto body = std::make_unique<SelectStatement>();
+  if (statement->type == StatementType::COPY_STATEMENT) {
+    auto& info = statement->Cast<CopyStatement>().info;
+    if (info->is_from) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("COPY FROM cannot be used as a CTE body"));
+    }
+    body->node = std::make_unique<CopyQueryNode>(std::move(info));
+  } else {
+    VisitQuery(*statement, [&](auto& node) { body->node = std::move(node); });
+  }
+  if (!body->node) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("A CTE body must be a SELECT, INSERT, UPDATE, "
+                            "DELETE, MERGE, or COPY TO statement"));
+  }
+  return std::make_unique<SubqueryRef>(std::move(body));
 }
 
 bool PEGTransformerFactory::TransformMaterialized(PEGTransformer &transformer, const bool &has_result) {
@@ -1278,12 +1268,7 @@ std::unique_ptr<ResultModifier> PEGTransformerFactory::TransformFetchOnlyClause(
 
 std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformTableStatement(PEGTransformer &transformer,
                                                                            std::unique_ptr<BaseTableRef> base_table_name) {
-	auto result = std::make_unique<SelectStatement>();
-	auto node = std::make_unique<SelectNode>();
-	node->select_list.push_back(std::make_unique<StarExpression>());
-	node->from_table = std::move(base_table_name);
-	result->node = std::move(node);
-	return result;
+	return std::make_unique<SelectStatement>(AllOf(std::move(base_table_name)));
 }
 
 std::unique_ptr<SelectStatement>
@@ -1493,12 +1478,7 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformParensTableRef(PEGTran
 	if (!table_alias_colon && !table_alias && !sample_clause) {
 		return table_ref;
 	}
-	auto select_statement = std::make_unique<SelectStatement>();
-	auto select_node = std::make_unique<SelectNode>();
-	select_node->select_list.push_back(std::make_unique<StarExpression>());
-	select_node->from_table = std::move(table_ref);
-	select_statement->node = std::move(select_node);
-	auto subquery = std::make_unique<SubqueryRef>(std::move(select_statement));
+	auto subquery = std::make_unique<SubqueryRef>(std::make_unique<SelectStatement>(AllOf(std::move(table_ref))));
 	if (table_alias_colon) {
 		subquery->alias = *table_alias_colon;
 	}
@@ -1895,12 +1875,7 @@ PEGTransformerFactory::TransformValuesClause(PEGTransformer &transformer,
 	result->alias = "valueslist";
 	result->values = std::move(values_expressions);
 
-	auto select_node = std::make_unique<SelectNode>();
-	select_node->from_table = std::move(result);
-	select_node->select_list.push_back(std::make_unique<StarExpression>());
-	auto select_statement = std::make_unique<SelectStatement>();
-	select_statement->node = std::move(select_node);
-	return select_statement;
+	return std::make_unique<SelectStatement>(AllOf(std::move(result)));
 }
 
 std::vector<std::unique_ptr<ParsedExpression>>

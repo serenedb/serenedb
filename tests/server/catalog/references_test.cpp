@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/references.h"
-
 #include <gtest/gtest.h>
 
 #include <iresearch/parser/expression/cast_expression.hpp>
@@ -31,6 +29,7 @@
 #include <string>
 #include <vector>
 
+#include "catalog/references.h"
 #include "every_kind.h"
 #include "objects.h"
 
@@ -125,10 +124,10 @@ TEST(ReferencesTest, PartsAreEverythingWithAnOidButColumns) {
 TEST(ReferencesTest, NothingInATreeIsLeftOut) {
   const auto table = Make<TableDefinition>(Stored(1), Stored(2), "t");
   auto inner = std::make_unique<duckdb::SelectStatement>();
-  inner->node = test::Select(
-                  test::Listed(test::Call("f", Stored(3), {})),
-                  test::TableOf(*table, "s", {{.column = Stored(4)}}))
-                  ->Copy();
+  inner->node =
+    test::Select(test::Listed(test::Call("f", Stored(3), {})),
+                 test::TableOf(*table, "s", {{.column = Stored(4)}}))
+      ->Copy();
   auto subquery = std::make_unique<duckdb::SubqueryExpression>();
   subquery->SubqueryMutable() = std::move(inner);
   auto type = std::make_unique<duckdb::TypeExpression>(

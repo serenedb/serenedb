@@ -127,7 +127,9 @@ Each call names its secret with `secret_name`. When it doesn't, the function use
 
 <SqlLogicTest id="reference/sql/functions/ai_ollama/default_secret" hideResult />
 
-A role that is not a superuser can use only the secret that the setting names: it leaves out `secret_name` or names that secret, and another secret fails with `permission denied for secret`. Only a superuser can change these settings, and a value that `ALTER ROLE ... SET` gives such a role is skipped at its login with a warning. A superuser sets the default for every role with `SET GLOBAL`, which a restart [resets](../../settings.md#change-a-setting): create the secret with `CREATE PERSISTENT SECRET` and set the default again after each start.
+A role that is not a superuser can use only the secret that the setting names: it leaves out `secret_name` or names that secret, and another secret fails with `permission denied for secret`. Only a superuser can change these settings, and a value that `ALTER ROLE ... SET` gives such a role is skipped at its login with a warning. A superuser sets the default for every role with `SET GLOBAL`, which takes only the name of a [persistent secret](../../../data/object-storage/credentials.md#persistent-secrets). A restart [resets](../../settings.md#change-a-setting) it, so set the default again after each start.
+
+A view, a generated column and everything else that is stored can name only a persistent secret as well.
 
 ## Common parameters {#parameters}
 

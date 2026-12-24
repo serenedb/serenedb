@@ -51,6 +51,7 @@
 #include "catalog/privileges.h"
 #include "catalog/relation.h"
 #include "catalog/rights.h"
+#include "catalog/session.h"
 #include "pg/catalog/engine/builtin_functions.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
@@ -422,26 +423,6 @@ std::optional<Target> OfSequence(const Session& session, const Given& given,
   return OfRelation(*found);
 }
 
-struct KindName {
-  std::string_view noun;
-  int code = ERRCODE_UNDEFINED_OBJECT;
-};
-
-constexpr KindName NameOf(Kind kind) {
-  switch (kind) {
-    case Kind::Schema:
-      return {"schema", ERRCODE_UNDEFINED_SCHEMA};
-    case Kind::Database:
-      return {"database", ERRCODE_UNDEFINED_DATABASE};
-    case Kind::Server:
-      return {"server"};
-    case Kind::Language:
-      return {"language"};
-    default:
-      return {catalog::RightsOf(kind).noun};
-  }
-}
-
 const Object* FindObject(const Session& session, Kind kind,
                          const Given& given) {
   if (const auto* oid = std::get_if<uint64_t>(&given)) {
@@ -449,16 +430,16 @@ const Object* FindObject(const Session& session, Kind kind,
   }
   const auto text = std::get<std::string_view>(given);
   const duckdb::QualifiedName name{duckdb::Identifier{text}};
-  const auto* found =
-    session.lookup.Find(catalog::SetOf(kind), {.name = name});
+  const auto set = catalog::SetOf(kind);
+  const auto* found = session.lookup.Find(set, {.name = name});
   if (found && found->header.kind == kind) {
     return found->header.oid == 0 ? &session.View().Get(found->header.parent)
                                   : found;
   }
-  const auto missing = NameOf(kind);
   THROW_SQL_ERROR(
-    ERR_CODE(missing.code),
-    ERR_MSG(missing.noun, " \"", text, "\" does not exist"));
+    ERR_CODE(kind == Kind::Server ? ERRCODE_UNDEFINED_OBJECT
+                                  : catalog::MissingCodeOf(set)),
+    ERR_MSG(catalog::NounOf(kind), " \"", text, "\" does not exist"));
 }
 
 template<Kind K>
@@ -783,20 +764,24 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
           !arguments.column->validity.RowIsValid(column)))) {
       return std::nullopt;
     }
-    const auto& access = arguments.role
-                           ? AccessOf(RoleOf(*arguments.role, role))
-                           : _session.Role();
+    const auto given = arguments.role ? RoleOf(*arguments.role, role) : 0;
+    const auto access =
+      [&](const Object* object) -> const catalog::RoleAccess& {
+      return arguments.role ? AccessOf(given, object) : _session.Role();
+    };
     const auto& text = NameAt(arguments.privileges, privileges);
     if (!_kind.find) {
-      return DecideRole(access, text, RoleOf(arguments.object, object));
+      return DecideRole(access(nullptr), text,
+                        RoleOf(arguments.object, object));
     }
     std::optional<AttributeKey> asked;
     if (arguments.column) {
       asked = ColumnAt(*arguments.column, column);
     }
-    return Decide(access, text,
-                  _kind.find(_session, GivenAt(arguments.object, object),
-                             asked ? &*asked : nullptr));
+    const auto target =
+      _kind.find(_session, GivenAt(arguments.object, object),
+                 asked ? &*asked : nullptr);
+    return Decide(access(target ? target->object : nullptr), text, target);
   }
 
   IRS_FORCE_INLINE uint64_t RoleOf(const duckdb::UnifiedVectorFormat& role,
@@ -823,12 +808,19 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
     return role->header.oid;
   }
 
-  IRS_FORCE_INLINE const catalog::RoleAccess& AccessOf(uint64_t role) {
-    if (!_access || _access_of != role) {
+  IRS_FORCE_INLINE const catalog::RoleAccess& AccessOf(uint64_t role,
+                                                       const Object* object) {
+    const auto place = role == catalog::kDatabaseOwner && object
+                         ? _view.PlaceOf(*object)
+                         : Oid{0};
+    const auto database =
+      place != 0 ? place : _session.context->Session().LoggedIn().database;
+    if (!_access || _access_of != role || _access_in != database) {
       _access_of = role;
+      _access_in = database;
       _unknown.role = std::in_range<Oid>(role) ? static_cast<Oid>(role)
                                                : std::numeric_limits<Oid>::max();
-      _access = _view.Role(_unknown.role, _session.lookup.Scope().place);
+      _access = _view.Role(_unknown.role, database);
       if (!_access) {
         _access = &_unknown;
       }
@@ -883,6 +875,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
   const catalog::CatalogView& _view;
   const PrivilegeKind& _kind;
   uint64_t _access_of = 0;
+  Oid _access_in = 0;
   const catalog::RoleAccess* _access = nullptr;
   catalog::RoleAccess _unknown;
   std::optional<RoleName> _role_name;

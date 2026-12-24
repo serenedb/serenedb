@@ -24,6 +24,7 @@
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
+#include <iresearch/iceberg/iceberg_options.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -36,8 +37,6 @@ using duckdb::IcebergManifestContentType;
 using duckdb::IcebergManifestMetadata;
 using duckdb::IcebergSnapshotOperationType;
 using duckdb::IcebergTableMetadata;
-
-constexpr int32_t kNoPartitionField = 999;
 
 int32_t LastSchemaOf(const IcebergTableMetadata& metadata) {
   int32_t last = 0;
@@ -75,6 +74,11 @@ bool IsAncestor(const IcebergTableMetadata& metadata, int64_t wanted,
   return false;
 }
 
+const IcebergRows* RowsIn(const IcebergChange::Step& step) {
+  const auto* rows = std::get_if<std::shared_ptr<const IcebergRows>>(&step);
+  return rows ? rows->get() : nullptr;
+}
+
 }  // namespace
 
 duckdb::rest_api_objects::TableUpdate PointMainTo(int64_t snapshot) {
@@ -101,11 +105,7 @@ IcebergChange::IcebergChange(catalog::RemotePath path,
     _table{std::move(table)},
     _identity{Metadata()},
     _main{Metadata().current_snapshot_id} {
-  _table->change = this;
-}
-
-std::unique_ptr<IcebergTable> IcebergChange::Described() {
-  return CopyOf(*_table);
+  _table->changed = true;
 }
 
 template<typename Edit>
@@ -126,18 +126,16 @@ T& IcebergChange::Add(std::optional<T> Update::*kind, std::string_view action) {
 
 bool IcebergChange::Deletes() const noexcept {
   return absl::c_any_of(_steps, [](const Step& step) {
-    const auto* snapshot = std::get_if<Snapshot>(&step);
-    return snapshot &&
-           snapshot->operation == IcebergSnapshotOperationType::DELETE;
+    const auto* rows = RowsIn(step);
+    return rows && rows->operation == IcebergSnapshotOperationType::DELETE;
   });
 }
 
 bool IcebergChange::CanRepeat() const noexcept {
   return absl::c_all_of(_steps, [](const Step& step) {
-    const auto* snapshot = std::get_if<Snapshot>(&step);
-    return snapshot &&
-           (snapshot->operation == IcebergSnapshotOperationType::APPEND ||
-            snapshot->operation == IcebergSnapshotOperationType::DELETE);
+    const auto* rows = RowsIn(step);
+    return rows && (rows->operation == IcebergSnapshotOperationType::APPEND ||
+                    rows->operation == IcebergSnapshotOperationType::DELETE);
   });
 }
 
@@ -237,7 +235,7 @@ void IcebergChange::SetPartition(duckdb::IcebergPartitionSpec spec) {
   _keeps_schema = true;
   _last_partition = Metadata().HasLastPartitionId()
                       ? Metadata().GetLastPartitionFieldId()
-                      : kNoPartitionField;
+                      : duckdb::kNoPartitionField;
   Change([&](IcebergTableMetadata& metadata) {
     if (const auto same = FindSame(metadata.partition_specs, spec)) {
       metadata.default_spec_id = *same;
@@ -281,8 +279,7 @@ void IcebergChange::SetFormat(int32_t version) {
     .format_version = version;
 }
 
-void IcebergChange::SetProperties(
-  duckdb::case_insensitive_map_t<std::string> properties) {
+void IcebergChange::SetProperties(IcebergProperties properties) {
   Change([&](IcebergTableMetadata& metadata) {
     for (const auto& [name, value] : properties) {
       metadata.table_properties[name] = value;
@@ -320,7 +317,7 @@ void IcebergChange::RollBackTo(int64_t snapshot) {
               "state: ",
               snapshot));
   }
-  if (_snapshots != 0) {
+  if (Pending()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Cannot roll back table \"", absl::StrJoin(_path, "."),
@@ -333,54 +330,109 @@ void IcebergChange::RollBackTo(int64_t snapshot) {
   _steps.emplace_back(PointMainTo(snapshot));
 }
 
+std::shared_ptr<IcebergPending> IcebergChange::NextPending(
+  duckdb::ClientContext& context) {
+  if (const auto* pending = Pending()) {
+    return std::make_shared<IcebergPending>(*pending);
+  }
+  _scanned = Metadata().current_snapshot_id;
+  auto pending = std::make_shared<IcebergPending>();
+  pending->base = std::make_shared<const IcebergManifests>(
+    LoadManifests(context, Metadata()));
+  return pending;
+}
+
+void IcebergChange::Truncate(duckdb::ClientContext& context) {
+  auto pending = NextPending(context);
+  auto base = pending->base->entries;
+  std::vector<duckdb::IcebergManifestListEntry*> manifests;
+  manifests.reserve(base.size());
+  for (auto& manifest : base) {
+    manifests.push_back(&manifest);
+  }
+  LoadEntries(context, Metadata(), manifests);
+  IcebergFiles files;
+  const auto replace = [&](const auto& entries) {
+    for (const auto& entry : entries) {
+      const auto& file = entry.data_file;
+      duckdb::IcebergFileIdentity identity{file.file_path, file.content_offset};
+      if (entry.status != duckdb::IcebergManifestEntryStatusType::DELETED &&
+          !pending->Replaces(identity)) {
+        files.replaced.push_back(std::move(identity));
+      }
+    }
+  };
+  for (const auto& manifest : base) {
+    replace(manifest.GetManifestEntries());
+  }
+  for (const auto& rows : pending->rows) {
+    for (const auto& manifest : rows->manifests) {
+      replace(manifest.GetEntries());
+    }
+  }
+  if (!files.replaced.empty()) {
+    AddRows(std::move(pending), IcebergSnapshotOperationType::DELETE,
+            std::move(files));
+    _vectors.clear();
+  }
+}
+
 void IcebergChange::AddRows(duckdb::ClientContext& context,
                             IcebergSnapshotOperationType operation,
                             IcebergFiles files) {
+  AddRows(NextPending(context), operation, std::move(files));
+}
+
+void IcebergChange::AddRows(std::shared_ptr<IcebergPending> pending,
+                            IcebergSnapshotOperationType operation,
+                            IcebergFiles files) {
   const auto& metadata = Metadata();
-  if (_snapshots == 0) {
-    _base = LoadManifests(context, metadata);
-    _scanned = metadata.current_snapshot_id;
-  }
   _moves_main = true;
   _keeps_schema |= bool{metadata.current_snapshot_id};
-  Snapshot snapshot{
-    .operation = operation,
-    .schema_id = metadata.GetCurrentSchemaId(),
-  };
-  snapshot.manifests.reserve(files.deletes.size() + 1);
+  auto rows =
+    std::make_shared<IcebergRows>(operation, metadata.GetCurrentSchemaId());
+  rows->manifests.reserve(files.deletes.size() + 1);
   for (auto& [spec, entries] : files.deletes) {
-    snapshot.manifests.emplace_back(
+    rows->manifests.emplace_back(
       IcebergManifestMetadata::FromTableMetadata(
         metadata, IcebergManifestContentType::DELETE, spec),
       std::move(entries));
   }
   if (!files.data.empty()) {
-    snapshot.manifests.emplace_back(
+    rows->manifests.emplace_back(
       IcebergManifestMetadata::FromTableMetadata(
         metadata, IcebergManifestContentType::DATA),
       std::move(files.data));
   }
-  SDB_ASSERT(!snapshot.manifests.empty());
+  SDB_ASSERT(!rows->manifests.empty() || !files.replaced.empty());
   for (auto& file : files.replaced) {
-    auto& kind = file.content_offset ? snapshot.replaces_vectors
-                                     : snapshot.replaces_data;
-    kind |= _replaced.try_emplace(std::move(file), _snapshots).second;
+    if (!pending->Replaces(file)) {
+      (file.content_offset ? rows->replaces_vectors : rows->replaces_data) =
+        true;
+      rows->replaced.insert(std::move(file));
+    }
   }
-  ++_snapshots;
-  _steps.emplace_back(std::move(snapshot));
+  pending->rows.push_back(rows);
+  _steps.emplace_back(std::move(rows));
+  _table->pending = std::move(pending);
 }
 
 void IcebergChange::Reload(duckdb::ClientContext& context,
                            std::unique_ptr<IcebergTable> table) {
-  if (Identity{*table->metadata} != _identity) {
+  if (!table || Identity{*table->metadata} != _identity) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
                     ERR_MSG("Table ", absl::StrJoin(_path, "."),
                             " changed incompatibly while retrying commit"));
   }
+  if (const auto* before = Pending()) {
+    auto pending = std::make_shared<IcebergPending>(*before);
+    pending->base = std::make_shared<const IcebergManifests>(
+      LoadManifests(context, *table->metadata));
+    table->pending = std::move(pending);
+  }
   _table = std::move(table);
-  _table->change = this;
+  _table->changed = true;
   _main = Metadata().current_snapshot_id;
-  _base = LoadManifests(context, Metadata());
 }
 
 }  // namespace sdb::remote

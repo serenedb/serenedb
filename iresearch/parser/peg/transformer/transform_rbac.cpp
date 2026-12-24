@@ -168,9 +168,9 @@ std::vector<RoleSpec> RolesOf(const std::vector<Identifier>& names) {
 }
 
 std::optional<bool>& OptionOf(MembershipInfo& info, std::string_view name) {
-  return absl::EqualsIgnoreCase(name, "ADMIN")     ? info.admin_option
-         : absl::EqualsIgnoreCase(name, "INHERIT") ? info.inherit_option
-                                                   : info.set_option;
+  return name == "admin"     ? info.admin_option
+         : name == "inherit" ? info.inherit_option
+                             : info.set_option;
 }
 
 [[noreturn]] void ThrowNoRowSecurity() {
@@ -195,7 +195,7 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateRoleStmt(
   }
   auto& attributes = info->attributes;
   auto defaults = RoleOption::Inherit;
-  if (absl::EqualsIgnoreCase(kind, "USER")) {
+  if (kind == "user") {
     defaults = defaults | RoleOption::Login;
   }
   attributes.set = attributes.set | (defaults & ~attributes.clear);
@@ -268,7 +268,7 @@ RoleAttributes PEGTransformerFactory::TransformPasswordNullOption(
 RoleAttributes PEGTransformerFactory::TransformPasswordOption(
   PEGTransformer& transformer, const std::optional<std::string>& encryption,
   std::string password) {
-  if (encryption && absl::EqualsIgnoreCase(*encryption, "UNENCRYPTED")) {
+  if (encryption && *encryption == "unencrypted") {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("UNENCRYPTED PASSWORD is no longer supported"),
@@ -360,7 +360,7 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterGroupStmt(
   const std::vector<RoleSpec>& members) {
   auto info = std::make_unique<MembershipInfo>();
   info->group = true;
-  info->revoke = absl::EqualsIgnoreCase(action, "DROP");
+  info->revoke = action == "drop";
   info->roles.push_back(group);
   info->members = members;
   return info;

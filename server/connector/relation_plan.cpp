@@ -563,31 +563,6 @@ std::vector<duckdb::column_t> RowIdOf(const catalog::Relation& relation) {
     relation);
 }
 
-std::unique_ptr<duckdb::BaseStatistics> StatisticsOf(
-  duckdb::ClientContext& context, const catalog::Relation& relation,
-  uint32_t column) {
-  using Statistics = std::unique_ptr<duckdb::BaseStatistics>;
-  return std::visit(
-    absl::Overload{
-      [&](const LocalRelation& local) -> Statistics {
-        const auto* table = TableOf(local);
-        if (!table ||
-            table->columns[column].content ==
-              catalog::Column::Content::Virtual) {
-          return nullptr;
-        }
-        const auto* statistics = context.Transaction()
-                                   .Writes()
-                                   .Read(context, StoreOf(local))
-                                   .version->ColumnStats(
-                                     table->columns[column].storage);
-        return statistics ? statistics->ToUnique() : nullptr;
-      },
-      [](const auto&) -> Statistics { return nullptr; },
-    },
-    relation);
-}
-
 std::optional<uint64_t> RowsOf(duckdb::ClientContext& context,
                                const catalog::Relation& relation) {
   using Rows = std::optional<uint64_t>;
@@ -636,34 +611,6 @@ std::vector<const catalog::Object*> TriggersOf(
         result.push_back(trigger.get());
       });
   }
-  return result;
-}
-
-std::vector<const catalog::Object*> ReferencingOf(
-  const catalog::Relation& relation) {
-  std::vector<const catalog::Object*> result;
-  const auto* local = std::get_if<LocalRelation>(&relation);
-  if (!local) {
-    return result;
-  }
-  const auto table = local->object->header.oid;
-  local->version->ForEachReference(
-    table, [&](const catalog::ReferenceKey& reference) {
-      if (reference.kind != Kind::Table || reference.object == table ||
-          (!result.empty() &&
-           result.back()->header.oid == reference.object)) {
-        return;
-      }
-      const auto& referencing = local->version->Find(reference.object);
-      if (absl::c_any_of(
-            referencing->As<catalog::TableDefinition>().constraints,
-            [&](const catalog::Constraint& constraint) {
-              return constraint.type == catalog::Constraint::Type::Foreign &&
-                     constraint.referenced_table == table;
-            })) {
-        result.push_back(referencing.get());
-      }
-    });
   return result;
 }
 

@@ -82,4 +82,4 @@ SELECT schema_name, function_name, function_type, description, return_type, para
  ( function_name = 'sgreek' or  function_name = 'xt') order by function_name;
 ----
 public	sgreek	table_macro	NULL	NULL	{a,b,c}	{NULL,NULL,NULL}	NULL	SELECT a, b FROM greek_tbl WHERE (id >= c)
-public	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id, "name" FROM test_tbl WHERE (id <= imax)
+public	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id, name FROM test_tbl WHERE (id <= imax)

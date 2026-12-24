@@ -21,7 +21,6 @@
 #pragma once
 
 #include <string>
-#include <string_view>
 
 #include "catalog/lookup.h"
 #include "catalog/object.h"
@@ -29,7 +28,6 @@
 
 namespace sdb::catalog {
 
-std::string_view NounOf(const Object& object) noexcept;
 std::string Describe(const Lookup& names, const Object& object, Oid part = 0);
 
 }  // namespace sdb::catalog

@@ -196,6 +196,18 @@ CommonTableExpressionMap TransitionTables(const TriggerDefinition& trigger,
   return tables;
 }
 
+std::unique_ptr<Binding> RowOf(const TriggerDefinition& trigger,
+                               std::span<const RelationColumn> columns,
+                               const SeenRelation& rows, TableIndex index) {
+  const std::string_view name =
+    trigger.events.front() == TriggerEventType::DELETE_EVENT ? "old" : "new";
+  auto row = std::make_unique<Binding>(BindingType::BASE, Identifier{name},
+                                       TypesOf(columns),
+                                       ListedNames(rows, columns, {}), index);
+  row->star_is_list = true;
+  return row;
+}
+
 bool AnyOperator(const LogicalOperator& op,
                  absl::FunctionRef<bool(const LogicalOperator&)> matches) {
   StackDepth::Check();
@@ -253,16 +265,16 @@ std::optional<BoundStatement> Binder::TryExpandTriggers(
     return std::nullopt;
   }
   const auto table = local->object->header.oid;
+  if (const auto* created = global_binder_state->created;
+      created && created->header.parent == table) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Recursive trigger chains are not yet supported (trigger cycle "
+              "detected through trigger \"",
+              created->header.name, "\" on table \"", target.name, "\")"));
+  }
   auto& expanded = global_binder_state->trigger_expanded_tables;
   if (expanded.contains(table)) {
-    const auto* created = global_binder_state->created_trigger;
-    if (created && created->header.parent == table) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("Recursive trigger chains are not yet supported (trigger cycle "
-                "detected through trigger \"",
-                created->header.name, "\" on table \"", target.name, "\")"));
-    }
     return std::nullopt;
   }
   const auto triggers = FiringTriggers(node, target, event);
@@ -432,11 +444,50 @@ BoundStatement Binder::BindRowTrigger(const Object& trigger, QueryNode& body,
   return result;
 }
 
+void Binder::BindTrigger(const Object& trigger, QueryNode& body,
+                         const SeenRelation& rows, uint32_t node) {
+  const auto& definition = trigger.As<TriggerDefinition>();
+  const auto& table = View().Get(trigger.header.parent);
+  if (definition.for_each == TriggerForEach::ROW) {
+    const auto columns = sdb::connector::ColumnsOf(
+      context, LocalRelation{
+                 .version = &View().VersionOf(table.header.oid),
+                 .object = &table,
+               });
+    auto row = RowOf(definition, columns, rows, GenerateTableIndex());
+    row->node = node;
+    row->sources.reserve(columns.size());
+    for (uint32_t i = 0; i < columns.size(); ++i) {
+      row->sources.push_back(
+        {.column = columns[i].oid, .node = node, .position = i});
+    }
+    CorrelatedColumns correlated;
+    BindRowTrigger(trigger, body, std::move(row), correlated);
+    return;
+  }
+  CommonTableExpressionMap tables;
+  for (const auto* name : {&definition.new_table, &definition.old_table}) {
+    if (name->empty() || body.cte_map.map.contains(*name)) {
+      continue;
+    }
+    auto select = SelectFrom(Identifier{table.header.name});
+    select->select_list.push_back(std::make_unique<StarExpression>());
+    auto& from = select->from_table->Cast<BaseTableRef>();
+    from.reference.oid = table.header.oid;
+    from.seen = rows;
+    auto transition = std::make_unique<CommonTableExpressionInfo>();
+    transition->query_node = std::move(select);
+    transition->rows_of = node;
+    tables.map.try_emplace(Identifier{*name}, std::move(transition));
+  }
+  body.cte_map.PutFirst(std::move(tables));
+  EnterTrigger(trigger);
+  Bind(body);
+}
+
 BoundStatement Binder::ExpandRowTriggers(
   QueryNode& node, const WriteTarget& target,
   std::span<const Object* const> triggers) {
-  const std::string_view row =
-    node.type == QueryNodeType::DELETE_QUERY_NODE ? "old" : "new";
   const Identifier written{
     absl::StrCat("sdb_trigger_rows_", GenerateTableIndex().index)};
   auto rows = std::make_unique<CommonTableExpressionInfo>();
@@ -459,13 +510,11 @@ BoundStatement Binder::ExpandRowTriggers(
   plan->ResolveOperatorTypes();
   for (const auto* trigger : triggers) {
     const auto& definition = trigger->As<TriggerDefinition>();
-    auto seen = std::make_unique<Binding>(
-      BindingType::BASE, Identifier{row}, types,
-      ListedNames(definition.seen, target.columns, {}), index);
-    seen->star_is_list = true;
     CorrelatedColumns correlated;
     const auto body = definition.body->Copy();
-    auto fired = BindRowTrigger(*trigger, *body, std::move(seen), correlated);
+    auto fired = BindRowTrigger(
+      *trigger, *body,
+      RowOf(definition, target.columns, definition.seen, index), correlated);
     auto firing = std::make_unique<LogicalTrigger>(std::move(correlated));
     firing->AddChild(std::move(plan));
     firing->AddChild(std::move(fired.plan));

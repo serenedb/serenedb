@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/match.h>
-
 #include "iresearch/parser/parsed_data/alter_object_info.hpp"
 #include "iresearch/parser/parsed_data/create_subscription_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
@@ -97,10 +95,9 @@ PEGTransformerFactory::TransformSubscriptionPublication(
   PEGTransformer& transformer, std::string_view change,
   const std::vector<Identifier>& publications,
   const std::optional<ParsedOptions>& options) {
-  auto info =
-    Alter(absl::EqualsIgnoreCase(change, "SET")   ? Action::SetPublication
-          : absl::EqualsIgnoreCase(change, "ADD") ? Action::AddPublication
-                                                  : Action::DropPublication);
+  auto info = Alter(change == "set"   ? Action::SetPublication
+                    : change == "add" ? Action::AddPublication
+                                      : Action::DropPublication);
   info->publications = IdentifiersToStrings(publications);
   info->options = OptionsOf(options);
   return info;

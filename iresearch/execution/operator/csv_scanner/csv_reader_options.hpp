@@ -41,9 +41,6 @@ struct DialectOptions {
 };
 
 struct CSVReaderOptions {
-	CSVReaderOptions() {
-	}
-	CSVReaderOptions(CSVOption<char> single_byte_delimiter, const CSVOption<std::string> &multi_byte_delimiter);
 	//===--------------------------------------------------------------------===//
 	// CommonCSVOptions
 	//===--------------------------------------------------------------------===//
@@ -177,9 +174,6 @@ struct CSVReaderOptions {
 	idx_t RejectTolerance() const;
 
 	void SetRFC4180(bool rfc4180);
-
-	CSVOption<char> GetSingleByteDelimiter() const;
-	CSVOption<std::string> GetMultiByteDelimiter() const;
 
 	void ApplyOption(const CsvOptionValue &option, const Identifier &key, const std::vector<Identifier> &expected_names,
 	                 bool write);

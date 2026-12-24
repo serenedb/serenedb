@@ -27,6 +27,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -81,9 +82,10 @@ class Granting {
     if (_database == 0) {
       _database = change.Names().Scope().place;
     }
-    if (!Check(change.View(), grantor, object, AclMode::Own)) {
-      _roles = change.View().Stored().Roles().Inherited(grantor.role,
-                                                        _database);
+    const auto& view = change.View();
+    if (!Check(view, grantor, object, AclMode::Own)) {
+      _roles = view.Stored().Roles().Inherited(
+        view.Roles().In(grantor, _database).role, _database);
     }
   }
 
@@ -181,7 +183,7 @@ void ChangeGrants(Change& change, const Object& object,
                   const GrantRequest& request, const RoleAccess& grantor) {
   RefusePublicOption(request);
   const auto owner = change.View().OwnerOf(object);
-  if (IsBuiltin(object.header.oid) || (owner == 0 && !grantor.superuser)) {
+  if (IsBuiltin(object.header.oid) || owner == 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     ERR_MSG("permission denied for ", NounOf(object), " ",
                             object.header.name));
@@ -236,7 +238,7 @@ const Object& GrantsOfWrapper(Change& change, const Object& wrapper) {
   definition->wrapper = wrapper.header.oid;
   return change.Put({
     .header = {.oid = change.NewOid(false),
-               .owner = wrapper.header.owner,
+               .owner = kBootstrapRole,
                .kind = Kind::WrapperGrants,
                .name = wrapper.header.name},
     .definition = std::move(definition),
@@ -287,6 +289,48 @@ void ChangeDefaultGrants(Change& change, const DefaultGrantRequest& of,
   } else if (existing != 0) {
     change.Drop(existing);
   }
+}
+
+void RevokeAll(Change& change, const Object& object, Oid role) {
+  GrantRequest request{
+    .grantees = {role},
+    .all = true,
+    .revoke = true,
+    .cascade = true,
+  };
+  if (const auto* privileges = object.If<DefaultPrivilegesDefinition>()) {
+    request.rights = RightsOf(privileges->objects).privileges;
+    ChangeDefaultGrants(change,
+                        {
+                          .database = object.header.parent,
+                          .role = privileges->role,
+                          .schema = privileges->schema,
+                          .objects = privileges->objects,
+                        },
+                        request);
+    return;
+  }
+  const auto is_grantee = [&](std::span<const Grant> grants) {
+    return absl::c_any_of(
+      grants, [&](const Grant& grant) { return grant.role == role; });
+  };
+  const auto& header = object.header;
+  if (is_grantee(header.grants)) {
+    request.rights = RightsOf(header.kind).privileges;
+  } else {
+    for (const auto& column : ColumnNamesOf(object)) {
+      if (absl::c_any_of(header.parts, [&](const Part& part) {
+            return part.oid == column.oid && is_grantee(part.grants);
+          })) {
+        request.columns.emplace_back(std::string{column.name},
+                                     kColumnPrivileges);
+      }
+    }
+    if (request.columns.empty()) {
+      return;
+    }
+  }
+  ChangeGrants(change, object, request, change.Role());
 }
 
 }  // namespace sdb::catalog

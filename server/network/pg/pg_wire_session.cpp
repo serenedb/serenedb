@@ -47,14 +47,15 @@
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/statement/copy_statement.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/parser/statement/select_statement.hpp>
 #include <iresearch/pg/copy_batch_builder.hpp>
 #include <iresearch/pg/copy_in_stream.hpp>
 #include <iresearch/pg/input_error.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -354,33 +355,6 @@ inline bool IsBinaryWireFormat(CopyFormat format) {
   return format == CopyFormat::Binary || format == CopyFormat::Parquet ||
          format == CopyFormat::Arrow || format == CopyFormat::Arrows ||
          format == CopyFormat::Avro;
-}
-
-// The runnable inner query for a COPY ... TO. `select_statement` is the parsed
-// source SELECT for `COPY (query) TO`; for `COPY table TO` it is null until
-// bind, so synthesize `SELECT [cols|*] FROM [catalog.][schema.]table` exactly
-// as Binder::Bind(CopyStatement) does. Consumes the CopyStatement's nodes.
-inline std::unique_ptr<duckdb::SQLStatement> ExtractCopyToQuery(
-  duckdb::CopyStatement& copy) {
-  auto select = std::make_unique<duckdb::SelectStatement>();
-  if (copy.info->select_statement) {
-    select->node = std::move(copy.info->select_statement);
-    return std::move(select);
-  }
-  auto node = std::make_unique<duckdb::SelectNode>();
-  node->from_table = std::make_unique<duckdb::BaseTableRef>(copy.info->table);
-  if (copy.info->select_list.empty()) {
-    node->select_list.push_back(std::make_unique<duckdb::StarExpression>());
-  } else {
-    irs::containers::ReserveMore(node->select_list,
-                                 copy.info->select_list.size());
-    for (auto& name : copy.info->select_list) {
-      node->select_list.push_back(
-        std::make_unique<duckdb::ColumnRefExpression>(name));
-    }
-  }
-  select->node = std::move(node);
-  return std::move(select);
 }
 
 // The GUCs reported to the client via ParameterStatus: once at startup
@@ -1367,13 +1341,14 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
 yaclib::Task<> PgWireSession::RunCopyToStdout(
   std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
   const bool binary = format == CopyFormat::Binary;
-  auto& copy = statement->Cast<duckdb::CopyStatement>();
+  auto& info = *statement->Cast<duckdb::CopyStatement>().info;
   const auto bound_info =
-    sdb::connector::BindCopyOptions(*_connection_ctx, *copy.info);
+    sdb::connector::BindCopyOptions(*_connection_ctx, info);
   const auto options = duckdb::ParseCopyFormatOptions(
     NativeCopyFormat(format), false, bound_info->options);
   duckdb::CheckCopyFormatOptions(options, false);
-  auto prepared = PrepareInternal(ExtractCopyToQuery(copy));
+  auto prepared = PrepareInternal(
+    std::make_unique<duckdb::SelectStatement>(info.TakeSource()));
   StagePendingCopyProgress(*_connection_ctx, *statement);
 
   std::vector<irs::pg::VarFormat> formats{irs::pg::VarFormat::Binary};
@@ -1416,8 +1391,8 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format) {
   auto probe = statement->Copy();
   auto prepared = PrepareInternal(std::move(statement));
-  const auto query =
-    PrepareInternal(ExtractCopyToQuery(probe->Cast<duckdb::CopyStatement>()));
+  const auto query = PrepareInternal(std::make_unique<duckdb::SelectStatement>(
+    probe->Cast<duckdb::CopyStatement>().info->TakeSource()));
 
   WriteCopyOutResponse(this->_send, IsBinaryWireFormat(format),
                        query->ColumnCount());
@@ -1820,8 +1795,14 @@ BindInfo PgWireSession::ParseBindVars(std::string_view cursor,
 }
 
 void PgWireSession::RevalidatePlan(Statement& stmt) {
-  if (stmt.GetKind() != Statement::Kind::Prepared ||
-      (stmt.Plan() && stmt.Plan()->IsCurrent())) {
+  if (stmt.GetKind() != Statement::Kind::Prepared) {
+    return;
+  }
+  const auto& entry = stmt.Entry();
+  if (entry && stmt.Plan() && stmt.Plan()->Plan() != entry->plan.get()) {
+    stmt.SetPrepared(_conn->context->HandleOf(entry));
+  }
+  if (stmt.Plan() && stmt.Plan()->IsCurrent()) {
     return;
   }
   const auto& source = stmt.Source();
@@ -1829,9 +1810,8 @@ void PgWireSession::RevalidatePlan(Statement& stmt) {
   auto prepared = [&] {
     const auto internal = _connection_ctx->InternalStatements();
     const auto* hints = stmt.TypeHints().empty() ? nullptr : &stmt.TypeHints();
-    return stmt.Entry()
-             ? _conn->context->Replan(stmt.Entry(), source.Copy(), hints)
-             : _conn->Prepare(source.Copy(), hints);
+    return entry ? _conn->context->Replan(entry, source.Copy(), hints)
+                 : _conn->Prepare(source.Copy(), hints);
   }();
   ThrowIfError(*prepared);
   stmt.SetPrepared(std::move(prepared));

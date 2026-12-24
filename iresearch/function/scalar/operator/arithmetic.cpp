@@ -431,7 +431,7 @@ bool IntegerOverflowWraps(ClientContext &context) {
 void BindWrappingArithmetic(BoundScalarFunction &bound_function, scalar_function_t function) {
 	bound_function.SetFunctionCallback(std::move(function));
 	bound_function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
-	bound_function.SetArgProperties({});
+	bound_function.DropArgProperties();
 }
 
 template <class CHECKED_OP>

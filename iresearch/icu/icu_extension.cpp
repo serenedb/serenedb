@@ -396,10 +396,7 @@ static void ICUCalendarFunction(ClientContext &context, TableFunctionInput &data
 	}
 }
 
-void CalendarSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
-	if (parameter.IsNull()) {
-		throw InvalidInputException("Calendar setting cannot be NULL");
-	}
+void CalendarSetting::OnSet(SettingCallbackInfo &, Value &parameter) {
 	const auto name = parameter.Value::GetValueUnsafe<std::string>();
 	//	Try to be friendlier: look for a case insensitive match, and if we don't find one,
 	//	make a suggestion

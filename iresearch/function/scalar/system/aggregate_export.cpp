@@ -578,8 +578,6 @@ std::string OrderModifierToString(OrderType order_type, OrderByNullType null_ord
 }
 
 // constructs the AGGREGATE_STATE type for the given bound aggregate function
-// the state layout (a struct) is named AGGREGATE_STATE, with the function name and signature stored in the
-// extension type info so that the aggregate can be re-bound later (e.g. by FINALIZE/COMBINE)
 LogicalType CreateAggregateStateType(const BoundAggregateFunction &bound_function,
                                      optional_ptr<FunctionData> bind_data) {
 	auto layout = bound_function.GetStateType(bind_data);

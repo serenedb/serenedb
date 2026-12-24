@@ -12,6 +12,7 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/parser/tableref/pivotref.hpp"
 #include "iresearch/function/aggregate_function.hpp"
+#include "iresearch/utils/copy_of.hpp"
 
 namespace duckdb {
 
@@ -25,8 +26,11 @@ struct BoundPivotInfo {
 	//! The set of aggregate functions that is being executed
 	std::vector<std::unique_ptr<Expression>> aggregates;
 
+	BoundPivotInfo Copy() const {
+		return {group_count, types, pivot_values, irs::utils::CopyOf(aggregates)};
+	}
+
 	void Serialize(Serializer &serializer) const;
-	static BoundPivotInfo Deserialize(Deserializer &deserializer);
 };
 
 class BoundPivotRef {

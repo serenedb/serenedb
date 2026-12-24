@@ -10,7 +10,7 @@ namespace iceberg_avro_codec {
 
 namespace {
 
-bool Compresses(const std::string &property_value) {
+bool Compresses(std::string_view property_value) {
 	if (property_value.empty() || absl::EqualsIgnoreCase(property_value, "gzip") ||
 	    absl::EqualsIgnoreCase(property_value, "deflate")) {
 		return true;

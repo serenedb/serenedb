@@ -31,16 +31,17 @@
 #include "catalog/print.h"
 #include "catalog/search_path.h"
 #include "catalog/source.h"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/settings.hpp"
 
 namespace duckdb {
 
+using sdb::catalog::AclMode;
 using sdb::catalog::Change;
 using sdb::catalog::FunctionDefinition;
 using sdb::catalog::Kind;
@@ -76,6 +77,22 @@ std::vector<ResultColumn> OutputsOf(const FunctionDefinition& function) {
   return outputs;
 }
 
+void TakeAttributes(Binder& binder, const FunctionAttributes& given,
+                    FunctionDefinition& definition) {
+  definition.volatility = given.volatility.value_or(definition.volatility);
+  definition.strict = given.strict.value_or(definition.strict);
+  definition.security_definer =
+    given.security_definer.value_or(definition.security_definer);
+  if (given.reset_search_path) {
+    definition.search_path.reset();
+  } else if (given.current_search_path) {
+    definition.search_path = ToString(*binder.GetLookup().Scope().path);
+  } else if (given.search_path) {
+    definition.search_path =
+      ToString(sdb::catalog::ParseSearchPath(*given.search_path));
+  }
+}
+
 [[noreturn]] void ThrowResultMustBe(std::string_view type) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
                   ERR_MSG("function result type must be ", type,
@@ -98,7 +115,8 @@ class FunctionMaker final {
         .definition = _definition,
       } {
     _definition->type = info.type;
-    TakeAttributes();
+    _definition->returns_set = parsed.returns_set;
+    TakeAttributes(binder, parsed.attributes, *_definition);
     TakeParameters();
     TakeResult();
     TakeDefaults();
@@ -110,22 +128,6 @@ class FunctionMaker final {
  private:
   LogicalType Bound(const LogicalType& type) {
     return BindStoredType(_binder, type, _place.session_object);
-  }
-
-  void TakeAttributes() {
-    const auto& given = _parsed.attributes;
-    _definition->returns_set = _parsed.returns_set;
-    _definition->volatility =
-      given.volatility.value_or(FunctionDefinition::Volatility::Volatile);
-    _definition->strict = given.strict.value_or(false);
-    _definition->security_definer = given.security_definer.value_or(false);
-    if (given.current_search_path) {
-      _definition->search_path =
-        ToString(*_binder.GetLookup().Scope().path);
-    } else if (given.search_path) {
-      _definition->search_path =
-        ToString(sdb::catalog::ParseSearchPath(*given.search_path));
-    }
   }
 
   void TakeParameters() {
@@ -204,8 +206,8 @@ class FunctionMaker final {
   void TakeBody() {
     const bool text = std::visit(
       absl::Overload{
-        [&](const std::string& body) {
-          _definition->body = body;
+        [&](std::string_view body) {
+          _definition->body = std::string{body};
           return true;
         },
         [&](const std::shared_ptr<const ParsedExpression>& body) {
@@ -226,7 +228,7 @@ class FunctionMaker final {
       _parsed.body);
     if (!IsMacro(*_definition) &&
         (!text ||
-         irs::GetBoolSetting(_binder.context, "check_function_bodies"))) {
+         Settings::Get<"check_function_bodies", bool>(_binder.context))) {
       CheckBody(_binder, _function);
     }
   }
@@ -281,6 +283,23 @@ BoundStatement BindCreateFunction(Binder& binder, CreateFunctionInfo& info) {
                         Create(change, function);
                       }
                     });
+}
+
+BoundStatement BindAlterFunction(Binder& binder, AlterFunctionInfo& info) {
+  constexpr std::string_view kCommand = "ALTER_FUNCTION";
+  auto found = FindTarget(binder, info.target, AclMode::Own);
+  if (auto elsewhere = AlterElsewhere(binder, kCommand, found, info)) {
+    return *std::move(elsewhere);
+  }
+  auto definition = std::make_shared<FunctionDefinition>(
+    found.object->As<FunctionDefinition>());
+  if (definition->type == FunctionDefinition::Type::Procedure &&
+      (info.attributes.volatility || info.attributes.strict)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+                    ERR_MSG("invalid attribute in procedure definition"));
+  }
+  TakeAttributes(binder, info.attributes, *definition);
+  return BindRedefine(binder, kCommand, *found.object, std::move(definition));
 }
 
 }  // namespace duckdb

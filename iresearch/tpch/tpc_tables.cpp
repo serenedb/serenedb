@@ -74,7 +74,7 @@ QualifiedName WrittenPlace(const catalog::Lookup& lookup, const Value* database,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
                       ERR_MSG("no schema has been selected to create in"));
     }
-    written.schema = std::move(path.front());
+    written.schema = std::move(path.front().name);
   }
   return written;
 }

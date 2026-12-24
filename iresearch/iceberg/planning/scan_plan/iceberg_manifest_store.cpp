@@ -94,8 +94,8 @@ void IcebergManifestStore::LoadManifestList() {
 		auto &metadata = context.metadata;
 
 		std::vector<IcebergManifestListEntry> manifest_list_entries;
-		if (context.snapshots != 0) {
-			manifest_list_entries = context.change->Base().entries;
+		if (context.pending) {
+			manifest_list_entries = context.pending->base->entries;
 		} else {
 			if (!snapshot.manifests.empty()) {
 				IcebergManifestList::LoadManifestFiles(snapshot_info, metadata, context.context, manifest_list_entries);
@@ -160,19 +160,11 @@ void IcebergManifestStore::LoadManifestList() {
 		}
 	}
 
-	if (context.snapshots != 0) {
+	if (context.pending) {
 		auto sequence_number = context.metadata.last_sequence_number + 1;
-		auto next_row_id = context.change->Base().next_row_id;
-		auto seen = context.snapshots;
-		for (const auto &step : context.change->Steps()) {
-			const auto *snapshot = std::get_if<sdb::remote::IcebergChange::Snapshot>(&step);
-			if (!snapshot) {
-				continue;
-			}
-			if (seen-- == 0) {
-				break;
-			}
-			for (const auto &pending_manifest : snapshot->manifests) {
+		auto next_row_id = context.pending->base->next_row_id;
+		for (const auto &rows : context.pending->rows) {
+			for (const auto &pending_manifest : rows->manifests) {
 				auto manifest_list_entry =
 				    pending_manifest.CreateScanEntry(context.metadata, sequence_number, next_row_id);
 				switch (manifest_list_entry.file.content) {
@@ -379,8 +371,7 @@ std::vector<IcebergDeleteFileReference> IcebergManifestStore::GetDeleteFiles(con
 				continue;
 			}
 			auto &file = manifest_entry.data_file;
-			if (context.snapshots != 0 &&
-			    context.change->IsReplaced({file.file_path, file.content_offset}, context.snapshots)) {
+			if (context.pending && context.pending->Replaces({file.file_path, file.content_offset})) {
 				continue;
 			}
 			result.push_back({manifest_idx, entry_idx});

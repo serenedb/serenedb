@@ -60,13 +60,14 @@ select * from base;
 statement error
 create view base as select 99 as i;
 ----
-<REGEX>:.*Table with name "base" already exists.*
+db error: ERROR: relation "base" already exists
 
 
 statement error
 drop view if exists base;
 ----
-<REGEX>:.*trying to drop type View.*
+db error: ERROR: "base" is not a view
+HINT: Use DROP TABLE to remove a table.
 
 
 statement ok
@@ -75,7 +76,8 @@ create view duplicate_names as select i as a, i + 1 as a from base;
 statement error
 drop table if exists duplicate_names;
 ----
-<REGEX>:.*trying to drop type Table.*
+db error: ERROR: "duplicate_names" is not a table
+HINT: Use DROP VIEW to remove a view.
 
 
 statement ok
@@ -143,7 +145,8 @@ select * from dotted_table_view;
 statement error
 alter view dotted_table_view rename to renamed_view;
 ----
-<REGEX>:.*ALTER VIEW is not supported.*
+db error: ERROR: cannot change views on server "my_datalake"
+DETAIL: Foreign-data wrapper iceberg_fdw does not support this.
 
 
 statement ok

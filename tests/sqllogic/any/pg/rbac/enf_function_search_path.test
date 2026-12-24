@@ -224,6 +224,17 @@ ab
 
 
 statement ok
+CREATE FUNCTION efsp_a.efsp_settings() RETURNS TABLE (a text, b text, c text) LANGUAGE SQL SET search_path = efsp_a AS $$SELECT current_setting('search_path'), setting, source FROM pg_catalog.pg_settings WHERE name = 'search_path'$$;
+
+
+query
+SELECT a, b, c, current_setting('search_path') AS outside FROM efsp_a.efsp_settings();
+----
+a	b	c	outside
+efsp_a	efsp_a	session	efsp_b, public
+
+
+statement ok
 RESET search_path;
 
 

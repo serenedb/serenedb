@@ -40,9 +40,6 @@ public:
 	StandardBufferManager(std::string temp_directory);
 	~StandardBufferManager() override;
 
-public:
-	static std::unique_ptr<StandardBufferManager> CreateBufferManager(std::string temp_directory);
-
 	//! Registers a transient memory buffer.
 	std::shared_ptr<BlockHandle> RegisterTransientMemory(const idx_t size, BlockManager &block_manager) final;
 	//! Registers an in-memory buffer that cannot be unloaded until it is destroyed.

@@ -29,11 +29,6 @@ PhysicalTableScan::PhysicalTableScan(PhysicalPlan &physical_plan, std::vector<Lo
       virtual_columns(std::move(virtual_columns_p)) {
 }
 
-static idx_t NextTableFunctionStateId() {
-	static std::atomic<idx_t> next_id {0};
-	return ++next_id;
-}
-
 class TableScanGlobalSourceState : public GlobalSourceState {
 public:
 	TableScanGlobalSourceState(ClientContext &context, const PhysicalTableScan &op_p,
@@ -63,7 +58,6 @@ public:
 	std::unique_ptr<TableFilterSet> table_filters;
 	std::unique_ptr<TableFunctionInitInput> local_input;
 	std::unique_ptr<GlobalTableFunctionState> global_state;
-	idx_t function_state_id = 0;
 	PhysicalTableScanExecutionStrategy physical_table_scan_execution_strategy;
 	bool in_out_final = false;
 	DataChunk input_chunk;
@@ -80,10 +74,7 @@ public:
 	}
 
 	void Reset(ClientContext &context) override {
-		const auto dynamic_filters = table_filters || (op.dynamic_filters && op.dynamic_filters->HasFilters());
-		if (dynamic_filters || !global_state || !global_state->ResetForReuse(context)) {
-			InitializeFunction(context);
-		}
+		InitializeFunction(context);
 		in_out_final = false;
 		GlobalSourceState::Reset(context);
 	}
@@ -93,14 +84,13 @@ private:
 		global_state.reset();
 		local_input.reset();
 		table_filters.reset();
-		function_state_id = NextTableFunctionStateId();
 		if (op.dynamic_filters && op.dynamic_filters->HasFilters()) {
 			table_filters = op.dynamic_filters->GetFinalTableFilters(op, op.table_filters.get());
 		}
 		if (op.function.init_local) {
 			local_input = std::make_unique<TableFunctionInitInput>(op.bind_data.get(), op.column_ids, op.projection_ids,
 			                                                GetTableFilters(), op.extra_info.sample_options, &op);
-			local_input->bound_role = op.bound_role;
+			local_input->scope = op.scope.get();
 		}
 		if (!op.function.init_global) {
 			max_threads = 1;
@@ -109,7 +99,7 @@ private:
 		TableFunctionInitInput input(op.bind_data.get(), op.column_ids, op.projection_ids, GetTableFilters(),
 		                             op.extra_info.sample_options, &op);
 		input.partition_info = &partition_info;
-		input.bound_role = op.bound_role;
+		input.scope = op.scope.get();
 		input.row_limit = op.row_limit;
 		global_state = op.function.init_global(context, input);
 		max_threads = global_state ? global_state->MaxThreads() : 0;
@@ -126,25 +116,18 @@ public:
 
 	const PhysicalTableScan &op;
 	std::unique_ptr<LocalTableFunctionState> local_state;
-	idx_t function_state_id = 0;
 
 	bool SupportsReuse() const override {
 		return true;
 	}
 
-	void Reset(ExecutionContext &context, GlobalSourceState &gstate_p) override {
-		auto &gstate = gstate_p.Cast<TableScanGlobalSourceState>();
-		if (local_state && gstate.global_state && function_state_id == gstate.function_state_id &&
-		    gstate.global_state->ResetLocalStateForReuse(context, *local_state)) {
-			return;
-		}
-		Initialize(context, gstate);
+	void Reset(ExecutionContext &context, GlobalSourceState &gstate) override {
+		Initialize(context, gstate.Cast<TableScanGlobalSourceState>());
 	}
 
 private:
 	void Initialize(ExecutionContext &context, TableScanGlobalSourceState &gstate) {
 		local_state.reset();
-		function_state_id = gstate.function_state_id;
 		if (op.function.init_local) {
 			local_state = op.function.init_local(context, *gstate.local_input, gstate.global_state.get());
 		}
@@ -330,10 +313,7 @@ OperatorPartitionData PhysicalTableScan::GetPartitionData(ExecutionContext &cont
 }
 
 std::string PhysicalTableScan::GetName() const {
-	auto &extra_info = function.GetExtraInfo();
-	auto name = absl::StrCat(function.GetName().GetIdentifierName(), extra_info.empty() ? "" : " ", extra_info);
-	absl::AsciiStrToUpper(&name);
-	return name;
+	return absl::AsciiStrToUpper(function.GetName().GetIdentifierName());
 }
 
 void AddProjectionNames(const ColumnIndex &index, const std::string &name, const LogicalType &type, std::string &result) {

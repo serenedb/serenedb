@@ -56,10 +56,8 @@ std::unique_ptr<QueryNode> ValuesInData(PEGTransformer& transformer,
 
 arena_ptr<TransformResultValue> SelectResult(
   PEGTransformer& transformer, std::unique_ptr<SelectNode> select) {
-  auto statement = std::make_unique<SelectStatement>();
-  statement->node = std::move(select);
   return transformer.MakeResult<std::unique_ptr<SelectStatement>>(
-    std::move(statement));
+    std::make_unique<SelectStatement>(std::move(select)));
 }
 
 }  // namespace

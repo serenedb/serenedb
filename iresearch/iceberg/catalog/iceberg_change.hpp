@@ -20,9 +20,7 @@
 
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
-#include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/optional_idx.hpp>
 #include <iresearch/iceberg/catalog/iceberg_manifests.hpp>
 #include <iresearch/iceberg/catalog/iceberg_table.hpp>
@@ -30,7 +28,6 @@
 #include <iresearch/iceberg/core/metadata/iceberg_file_identity.hpp>
 #include <iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp>
 #include <iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp>
-#include <iresearch/iceberg/core/metadata/manifest/iceberg_pending_manifest.hpp>
 #include <iresearch/iceberg/core/metadata/partition/iceberg_partition_spec.hpp>
 #include <iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp>
 #include <iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp>
@@ -66,15 +63,7 @@ class IcebergChange final {
  public:
   using Update = duckdb::rest_api_objects::TableUpdate;
   using Requirement = duckdb::rest_api_objects::TableRequirement;
-
-  struct Snapshot {
-    duckdb::IcebergSnapshotOperationType operation;
-    int32_t schema_id;
-    std::vector<duckdb::IcebergPendingManifest> manifests;
-    bool replaces_data = false;
-    bool replaces_vectors = false;
-  };
-  using Step = std::variant<Update, Snapshot>;
+  using Step = std::variant<Update, std::shared_ptr<const IcebergRows>>;
 
   IcebergChange(catalog::RemotePath path, std::unique_ptr<IcebergTable> table);
 
@@ -83,13 +72,14 @@ class IcebergChange final {
   const duckdb::IcebergTableMetadata& Metadata() const noexcept {
     return *_table->metadata;
   }
-  std::unique_ptr<IcebergTable> Described();
+  const IcebergPending* Pending() const noexcept {
+    return _table->pending.get();
+  }
 
   bool IsStaged() const noexcept { return _staged; }
   bool Deletes() const noexcept;
   bool CanRepeat() const noexcept;
   std::span<const Step> Steps() const noexcept { return _steps; }
-  size_t Snapshots() const noexcept { return _snapshots; }
   std::vector<Requirement> Requirements() const;
 
   void Create(bool staged, bool repeats_metadata);
@@ -98,26 +88,15 @@ class IcebergChange final {
   void SetPartition(duckdb::IcebergPartitionSpec spec);
   void SetSort(duckdb::IcebergSortOrder order);
   void SetFormat(int32_t version);
-  void SetProperties(duckdb::case_insensitive_map_t<std::string> properties);
+  void SetProperties(IcebergProperties properties);
   void RemoveProperties(std::vector<std::string> names);
   void RollBackTo(int64_t snapshot);
+  void Truncate(duckdb::ClientContext& context);
   void AddRows(duckdb::ClientContext& context,
                duckdb::IcebergSnapshotOperationType operation,
                IcebergFiles files);
 
-  IcebergManifests& Base() noexcept { return _base; }
-  const IcebergManifests& Base() const noexcept { return _base; }
   std::optional<int64_t> Scanned() const noexcept { return _scanned; }
-  bool IsReplaced(const duckdb::IcebergFileIdentity& file,
-                  size_t snapshots) const {
-    const auto it = _replaced.find(file);
-    return it != _replaced.end() && it->second < snapshots;
-  }
-  bool IsReplacedBy(const duckdb::IcebergFileIdentity& file,
-                    size_t snapshot) const {
-    const auto it = _replaced.find(file);
-    return it != _replaced.end() && it->second == snapshot;
-  }
   irs::containers::NodeHashMap<std::string, IcebergVector>& Vectors() noexcept {
     return _vectors;
   }
@@ -141,6 +120,10 @@ class IcebergChange final {
   void Change(Edit&& edit);
   template<typename T>
   T& Add(std::optional<T> Update::*kind, std::string_view action);
+  std::shared_ptr<IcebergPending> NextPending(duckdb::ClientContext& context);
+  void AddRows(std::shared_ptr<IcebergPending> pending,
+               duckdb::IcebergSnapshotOperationType operation,
+               IcebergFiles files);
 
   const catalog::RemotePath _path;
   std::unique_ptr<IcebergTable> _table;
@@ -149,9 +132,6 @@ class IcebergChange final {
   std::optional<int64_t> _scanned;
   std::optional<int32_t> _last_partition;
   std::vector<Step> _steps;
-  size_t _snapshots = 0;
-  IcebergManifests _base;
-  irs::containers::NodeHashMap<duckdb::IcebergFileIdentity, size_t> _replaced;
   irs::containers::NodeHashMap<std::string, IcebergVector> _vectors;
   bool _staged = false;
   bool _keeps_schema = false;

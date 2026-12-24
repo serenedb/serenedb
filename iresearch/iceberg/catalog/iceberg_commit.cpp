@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/functional/overload.h>
 #include <absl/random/random.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -46,6 +47,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <variant>
 
@@ -58,12 +60,10 @@ using duckdb::IcebergManifestContentType;
 using duckdb::IcebergManifestListEntry;
 using duckdb::IcebergSnapshotOperationType;
 
-constexpr int32_t kLineage = 3;
-
 struct Retry {
   static Retry Of(duckdb::ClientContext& context,
                   const duckdb::IcebergTableMetadata& metadata) {
-    const auto wait = [&](const char* property, int64_t otherwise) {
+    const auto wait = [&](std::string_view property, int64_t otherwise) {
       return absl::Milliseconds(
         NumberOf(context, metadata, property, otherwise, 1));
     };
@@ -157,7 +157,7 @@ void CheckDeletes(const IcebergChange& change) {
 
 class Stage final {
  public:
-  Stage(duckdb::ClientContext& context, IcebergChange& change,
+  Stage(duckdb::ClientContext& context, const IcebergChange& change,
         std::vector<std::string>& written)
     : _change{change},
       _metadata{change.Metadata()},
@@ -172,26 +172,36 @@ class Stage final {
     identifier._namespace.value =
       absl::StrSplit(_change.Path().front(), '.');
     identifier.name = _change.Path().back();
-    if (_change.Snapshots() != 0) {
+    if (const auto* pending = _change.Pending()) {
       CheckDeletes(_change);
-      auto& base = _change.Base();
-      _manifests = std::move(base.entries);
-      _next_row_id = base.next_row_id;
+      _manifests = pending->base->entries;
+      _next_row_id = pending->base->next_row_id;
       MergeManifests(_writer, _manifests);
     }
-    size_t snapshots = 0;
     for (const auto& step : _change.Steps()) {
-      if (const auto* rows = std::get_if<IcebergChange::Snapshot>(&step)) {
-        Add(*rows, snapshots++);
-      } else {
-        _request.updates.push_back(
-          std::get<IcebergChange::Update>(step).Copy());
-      }
+      std::visit(absl::Overload{
+                   [&](const std::shared_ptr<const IcebergRows>& rows) {
+                     Add(*rows);
+                   },
+                   [&](const IcebergChange::Update& update) {
+                     _request.updates.push_back(update.Copy());
+                   },
+                 },
+                 step);
     }
     if (_latest) {
       _request.updates.push_back(PointMainTo(*_latest->snapshot_id));
     }
     return std::move(_request);
+  }
+
+  void PointTo(duckdb::IcebergTableMetadata& metadata) {
+    metadata.current_snapshot_id = _latest->snapshot_id;
+    metadata.last_sequence_number = *_latest->sequence_number;
+    if (metadata.iceberg_version >= duckdb::kIcebergV3) {
+      metadata.next_row_id = _next_row_id;
+    }
+    metadata.snapshots.emplace(*_latest->snapshot_id, std::move(*_latest));
   }
 
  private:
@@ -214,8 +224,7 @@ class Stage final {
     return bytes;
   }
 
-  void Carry(const IcebergChange::Snapshot& rows, size_t index,
-             duckdb::IcebergManifestList& list,
+  void Carry(const IcebergRows& rows, duckdb::IcebergManifestList& list,
              duckdb::IcebergSnapshotMetrics& metrics) {
     const auto changes = [&](const IcebergManifestListEntry& manifest) {
       return rows.replaces_data ||
@@ -234,7 +243,7 @@ class Stage final {
         if (auto rewritten = WithoutFiles(
               _writer, manifest,
               [&](const duckdb::IcebergFileIdentity& file) {
-                return _change.IsReplacedBy(file, index);
+                return rows.replaced.contains(file);
               },
               metrics)) {
           list.AddNewManifestFile(std::move(*rewritten));
@@ -249,7 +258,7 @@ class Stage final {
     }
   }
 
-  void Add(const IcebergChange::Snapshot& rows, size_t index) {
+  void Add(const IcebergRows& rows) {
     const auto* parent = _latest ? &*_latest : _parent;
     const auto id = duckdb::IcebergSnapshot::NewSnapshotId();
     const auto sequence_number = _next_sequence_number++;
@@ -273,8 +282,8 @@ class Stage final {
       }
     }
     duckdb::IcebergManifestList list{id, sequence_number, path};
-    Carry(rows, index, list, snapshot.metrics);
-    const bool lineage = _metadata.iceberg_version >= kLineage;
+    Carry(rows, list, snapshot.metrics);
+    const bool lineage = _metadata.iceberg_version >= duckdb::kIcebergV3;
     if (lineage) {
       snapshot.first_row_id = _next_row_id;
       snapshot.added_rows = 0;
@@ -302,7 +311,7 @@ class Stage final {
     _latest = std::move(snapshot);
   }
 
-  IcebergChange& _change;
+  const IcebergChange& _change;
   const duckdb::IcebergTableMetadata& _metadata;
   duckdb::FileSystem& _files;
   const IcebergWriter _writer;
@@ -316,21 +325,57 @@ class Stage final {
 
 }  // namespace
 
-bool CanCommitTogether(const IcebergRest& rest,
-                       std::span<IcebergChange* const> changes) {
-  return rest.Can(IcebergCan::CommitMany) &&
-         rest.Settings().multi_table_commit &&
-         absl::c_none_of(changes, [](const IcebergChange* change) {
-           return change->IsStaged();
-         });
+void RemoveFiles(
+  duckdb::ClientContext& context, std::string_view what,
+  absl::FunctionRef<void(std::vector<std::string>&)> collect) noexcept {
+  std::vector<std::string> files;
+  try {
+    collect(files);
+    if (files.empty()) {
+      return;
+    }
+    SDB_IF_FAILURE("iceberg_cleanup_delete_fails") {
+      throw duckdb::IOException("intentional debug error");
+    }
+    duckdb::FileSystem::GetFileSystem(context).RemoveFiles(files);
+    DUCKDB_LOG(context, duckdb::IcebergLogType,
+               "Iceberg Transaction Cleanup, deleted %llu %s(s)", files.size(),
+               what);
+  } catch (const std::exception& error) {
+    DUCKDB_LOG_WARNING(
+      context,
+      "Iceberg Transaction Cleanup, failed to delete one or more of %llu "
+      "%s(s): %s",
+      files.size(), what, duckdb::ErrorData{error}.Message());
+  }
+}
+
+void WriteFirstSnapshot(
+  duckdb::ClientContext& context,
+  const std::shared_ptr<duckdb::IcebergTableMetadata>& metadata,
+  std::vector<duckdb::IcebergManifestEntry> files,
+  std::vector<std::string>& written) {
+  auto table = std::make_unique<IcebergTable>();
+  table->metadata = metadata;
+  IcebergChange change{{metadata->location}, std::move(table)};
+  change.AddRows(context, IcebergSnapshotOperationType::APPEND,
+                 {.data = std::move(files)});
+  Stage stage{context, change, written};
+  std::ignore = stage.Request();
+  stage.PointTo(*metadata);
+}
+
+bool CommitsMany(const IcebergRest& rest) {
+  return rest.Can(IcebergCan::CommitMany) && rest.Settings().multi_table_commit;
 }
 
 IcebergOutcome CommitTables(
   catalog::RemoteCall& call, IcebergRest& rest,
   std::span<IcebergChange* const> changes,
-  absl::FunctionRef<void(IcebergChange&)> load_again) {
+  absl::FunctionRef<std::unique_ptr<IcebergTable>(const catalog::RemotePath&)>
+    load) {
   auto& context = call.session;
-  const bool together = CanCommitTogether(rest, changes);
+  const bool together = CommitsMany(rest) && !changes.front()->IsStaged();
   SDB_ASSERT(together || changes.size() == 1);
   const bool repeats = absl::c_all_of(
     changes, [](const IcebergChange* change) { return change->CanRepeat(); });
@@ -343,12 +388,13 @@ IcebergOutcome CommitTables(
     std::vector<std::string> written;
     absl::Cleanup remove = [&] {
       if (rest.Settings().remove_files_on_delete) {
-        RemoveIcebergFiles(context, written, "metadata file");
+        RemoveFiles(context, "metadata file",
+                    [&](auto& files) { files.swap(written); });
       }
     };
     api::CommitTransactionRequest request;
     request.table_changes.reserve(changes.size());
-    for (auto* change : changes) {
+    for (const auto* change : changes) {
       request.table_changes.push_back(
         Stage{context, *change, written}.Request());
     }
@@ -377,32 +423,26 @@ IcebergOutcome CommitTables(
                               conflict));
     }
     for (auto* change : changes) {
-      load_again(*change);
+      change->Reload(context, load(change->Path()));
     }
   }
 }
 
-void RemoveIcebergFiles(duckdb::ClientContext& context,
-                        const std::vector<std::string>& files,
-                        std::string_view what) noexcept {
-  if (files.empty()) {
-    return;
-  }
-  try {
-    SDB_IF_FAILURE("iceberg_cleanup_delete_fails") {
-      throw duckdb::IOException("intentional debug error");
+void RemoveFilesOf(duckdb::ClientContext& context,
+                   const IcebergChange& change) noexcept {
+  RemoveFiles(context, "data_file", [&](std::vector<std::string>& files) {
+    const auto* pending = change.Pending();
+    if (!pending) {
+      return;
     }
-    duckdb::FileSystem::GetFileSystem(context).RemoveFiles(files);
-    DUCKDB_LOG(context, duckdb::IcebergLogType,
-               "Iceberg Transaction Cleanup, deleted %llu %s(s)", files.size(),
-               what);
-  } catch (const std::exception& error) {
-    DUCKDB_LOG_WARNING(
-      context,
-      "Iceberg Transaction Cleanup, failed to delete one or more of %llu "
-      "%s(s): %s",
-      files.size(), what, duckdb::ErrorData{error}.Message());
-  }
+    for (const auto& rows : pending->rows) {
+      for (const auto& manifest : rows->manifests) {
+        for (const auto& entry : manifest.GetEntries()) {
+          files.push_back(entry.data_file.file_path);
+        }
+      }
+    }
+  });
 }
 
 }  // namespace sdb::remote

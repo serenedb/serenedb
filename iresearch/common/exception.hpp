@@ -60,7 +60,6 @@ enum class ExceptionType : uint8_t {
 	OBJECT_SIZE = 7,      // object size exceeded
 	INVALID_TYPE = 8,     // incompatible for operation
 	SERIALIZATION = 9,    // serialization
-	TRANSACTION = 10,     // transaction management
 	NOT_IMPLEMENTED = 11, // method not implemented
 	EXPRESSION = 12,      // expression parsing
 	CATALOG = 13,         // catalog related
@@ -87,13 +86,10 @@ enum class ExceptionType : uint8_t {
 	PERMISSION = 34,      // insufficient permissions
 	PARAMETER_NOT_RESOLVED = 35, // parameter types could not be resolved
 	PARAMETER_NOT_ALLOWED = 36,  // parameter types not allowed
-	DEPENDENCY = 37,             // dependency
 	HTTP = 38,
-	SEQUENCE = 41,
 	INVALID_CONFIGURATION =
 	    42, // An invalid configuration was detected (e.g. a Secret param was missing, or a required setting not found)
-	DATA_CORRUPTION = 43, // Data corruption was detected in persistent storage
-	RESOURCE_IN_USE = 44  // A resource is already in use
+	DATA_CORRUPTION = 43 // Data corruption was detected in persistent storage
 };
 
 class Exception : public std::runtime_error {
@@ -131,9 +127,6 @@ public:
 
 	DUCKDB_API static std::string ToJSON(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, ExceptionType type,
 	                                std::string_view message);
-
-	DUCKDB_API static bool InvalidatesTransaction(ExceptionType exception_type);
-	DUCKDB_API static bool InvalidatesDatabase(ExceptionType exception_type);
 
 	DUCKDB_API static std::string ConstructMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values);
 
@@ -241,16 +234,6 @@ public:
 	}
 };
 
-class DependencyException : public Exception {
-public:
-	DUCKDB_API explicit DependencyException(std::string_view msg);
-
-	template <typename... ARGS>
-	explicit DependencyException(std::string_view msg, ARGS &&...params)
-	    : DependencyException(ConstructMessage(msg, std::forward<ARGS>(params)...)) {
-	}
-};
-
 class IOException : public Exception {
 public:
 	DUCKDB_API explicit IOException(std::string_view msg);
@@ -304,21 +287,6 @@ public:
 	explicit SerializationException(std::string_view msg, ARGS &&...params)
 	    : SerializationException(ConstructMessage(msg, std::forward<ARGS>(params)...)) {
 	}
-};
-
-class SequenceException : public Exception {
-public:
-	DUCKDB_API SequenceException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, std::string_view msg);
-
-	template <typename... ARGS>
-	explicit SequenceException(std::string_view msg, ARGS &&...params)
-	    : SequenceException(ConstructMessage(msg, std::forward<ARGS>(params)...)) {
-	}
-
-	DUCKDB_API static SequenceException NotYetDefined();
-	DUCKDB_API static SequenceException LimitReached(const Identifier &sequence, bool maximum, int64_t limit);
-	DUCKDB_API static SequenceException OutOfBounds(const Identifier &sequence, int64_t value, int64_t min_value,
-	                                                int64_t max_value);
 };
 
 class InterruptException : public Exception {

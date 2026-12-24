@@ -31,6 +31,10 @@ struct SqlErrorData {
   std::string errdetail;
   std::string errhint;
   std::string context;
+  std::string schema;
+  std::string table;
+  std::string column;
+  std::string constraint;
 };
 
 }  // namespace irs::pg

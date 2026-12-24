@@ -370,21 +370,13 @@ ALTER TABLE sac_tx DROP COLUMN v;
 
 
 connection s2
-statement error
+statement ok
 INSERT INTO sac_tx VALUES (5, 'five', 7);
-----
-db error: ERROR: table "sac_tx" was altered by a concurrent transaction
-HINT: Retry the transaction.
 
 
 connection s1
 statement ok
 COMMIT;
-
-
-connection s2
-statement ok
-INSERT INTO sac_tx VALUES (5, 7);
 
 
 connection s2
@@ -465,8 +457,7 @@ connection s2
 statement error
 COMMIT;
 ----
-db error: ERROR: table "sac_iso" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: could not serialize access due to concurrent update of "sac_iso"
 
 
 connection s1

@@ -21,10 +21,8 @@
 #include "iresearch/iceberg/iceberg_options.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_split.h>
 
-#include <string_view>
 #include <vector>
 
 #include "iresearch/common/types/value.hpp"
@@ -41,8 +39,19 @@ constexpr std::string_view kVersionNames = "version_name_format";
 constexpr std::string_view kSnapshotId = "snapshot_from_id";
 constexpr std::string_view kSnapshotTime = "snapshot_from_timestamp";
 
-constexpr std::string_view kNames[] = {
-  kMovedPaths, kCompression, kVersion, kVersionNames, kSnapshotId, kSnapshotTime,
+struct Option {
+  std::string_view name;
+  LogicalTypeId type;
+  bool of_snapshot = false;
+};
+
+constexpr Option kOptions[] = {
+  {kMovedPaths, LogicalTypeId::BOOLEAN},
+  {kCompression, LogicalTypeId::VARCHAR},
+  {kVersion, LogicalTypeId::ANY},
+  {kVersionNames, LogicalTypeId::VARCHAR},
+  {kSnapshotTime, LogicalTypeId::ANY, true},
+  {kSnapshotId, LogicalTypeId::UBIGINT, true},
 };
 
 std::string VersionNames(const Value& value) {
@@ -59,10 +68,17 @@ std::string VersionNames(const Value& value) {
 
 }  // namespace
 
-bool IcebergOptions::Takes(const Identifier& name) {
-  return absl::c_any_of(kNames, [&](std::string_view known) {
-    return absl::EqualsIgnoreCase(name, known);
-  });
+void IcebergOptions::AddTo(TypedKwargs& parameters, bool snapshots) {
+  for (const auto& option : kOptions) {
+    if (snapshots || !option.of_snapshot) {
+      parameters.Add(Identifier{option.name}, LogicalType{option.type});
+    }
+  }
+}
+
+bool IcebergOptions::Takes(std::string_view name) {
+  return absl::c_any_of(
+    kOptions, [&](const Option& option) { return option.name == name; });
 }
 
 IcebergOptions::IcebergOptions(const named_argument_map_t& given) {
@@ -74,20 +90,20 @@ IcebergOptions::IcebergOptions(const named_argument_map_t& given) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("option '", name, "' cannot be NULL"));
     }
-    if (absl::EqualsIgnoreCase(name, kMovedPaths)) {
+    if (name == kMovedPaths) {
       allow_moved_paths = BooleanValue::Get(value);
-    } else if (absl::EqualsIgnoreCase(name, kCompression)) {
+    } else if (name == kCompression) {
       metadata_compression_codec = StringValue::Get(value);
-    } else if (absl::EqualsIgnoreCase(name, kVersion)) {
+    } else if (name == kVersion) {
       table_version = value.ToString();
       version_explicitly_set = true;
-    } else if (absl::EqualsIgnoreCase(name, kVersionNames)) {
+    } else if (name == kVersionNames) {
       version_name_format = VersionNames(value);
     } else if (!snapshot_lookup.IsLatest()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("Can't use 'snapshot_from_id' in combination "
                               "with 'snapshot_from_timestamp'"));
-    } else if (absl::EqualsIgnoreCase(name, kSnapshotId)) {
+    } else if (name == kSnapshotId) {
       snapshot_lookup =
         IcebergSnapshotLookup::FromSnapshotId(value.GetValue<uint64_t>());
     } else {

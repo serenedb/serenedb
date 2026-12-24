@@ -20,6 +20,7 @@
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/main/result_unit.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -121,12 +122,15 @@ public:
 	template <class NAME_OF, class RENAME, class CAN_RENAME>
 	static void DeduplicateNames(idx_t count, NAME_OF &&name_of, RENAME &&rename, CAN_RENAME &&can_rename,
 	                             const std::string &separator) {
-		case_insensitive_set_t taken;
+		irs::containers::FlatHashSet<std::string> taken;
 		taken.reserve(count);
 		for (idx_t i = 0; i < count; i++) {
 			taken.insert(name_of(i));
 		}
-		case_insensitive_set_t seen;
+		if (taken.size() == count) {
+			return;
+		}
+		irs::containers::FlatHashSet<std::string> seen;
 		seen.reserve(count);
 		for (idx_t i = 0; i < count; i++) {
 			const std::string &name = name_of(i);

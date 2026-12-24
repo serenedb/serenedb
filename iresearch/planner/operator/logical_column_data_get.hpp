@@ -27,7 +27,6 @@ public:
 public:
 	LogicalColumnDataGet(TableIndex table_index, std::vector<LogicalType> types,
 	                     std::unique_ptr<ColumnDataCollection> collection);
-	LogicalColumnDataGet(TableIndex table_index, std::vector<LogicalType> types, ColumnDataCollection &to_scan);
 	LogicalColumnDataGet(TableIndex table_index, std::vector<LogicalType> types,
 	                     optionally_owned_ptr<ColumnDataCollection> to_scan);
 
@@ -46,7 +45,7 @@ public:
 	std::vector<ColumnBinding> GetColumnBindings() override;
 
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	std::unique_ptr<LogicalOperator> Copy() const final;
 
 	std::vector<TableIndex> GetTableIndex() const override;
 	std::string GetName() const override;

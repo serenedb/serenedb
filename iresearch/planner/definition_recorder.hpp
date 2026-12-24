@@ -38,6 +38,7 @@
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/tableref.hpp"
 #include "iresearch/parser/tableref/pivotref.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -66,6 +67,8 @@ class DefinitionRecorder final {
   void ReadVirtual(uint32_t node, std::string_view name,
                    const LogicalType& type);
   void ReadAll(uint32_t node);
+  void ReadNames(uint32_t node,
+                 const irs::containers::FlatHashSet<std::string_view>& names);
   void Star(uint32_t node);
   void Column(uint32_t node, sdb::catalog::Oid column, uint32_t part);
 
@@ -82,6 +85,9 @@ class DefinitionRecorder final {
   void Write(ParsedExpression& tree);
   void Write(QueryNode& tree);
 
+  bool IsAnswered(uint32_t node) const {
+    return _answers[node].reference || _answers[node].in_tree;
+  }
   bool HasStar() const noexcept { return _has_star; }
   SeenRelation SeenOf(uint32_t node) const;
   const std::vector<sdb::catalog::Oid>& Used() const noexcept { return _used; }

@@ -89,14 +89,14 @@ connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
 statement error
 SELECT x FROM ecdr_victim_db.public.ecdr_owned;
 ----
-db error: ERROR: Table with name ecdr_owned does not exist!<slt:ignore>
+db error: ERROR: relation "ecdr_victim_db.public.ecdr_owned" does not exist<slt:ignore>
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
 statement error
 DROP TABLE ${__DATABASE__}.public.ecdr_boss;
 ----
-db error: ERROR: Table with name ecdr_boss does not exist!<slt:ignore>
+db error: ERROR: relation "<slt:ignore>.public.ecdr_boss" does not exist<slt:ignore>
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
@@ -113,7 +113,7 @@ connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
 statement error
 DROP TABLE ecdr_boss;
 ----
-db error: ERROR: Table with name ecdr_boss does not exist!<slt:ignore>
+db error: ERROR: table "ecdr_boss" does not exist<slt:ignore>
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
@@ -192,6 +192,7 @@ statement error
 DROP DATABASE ecdr_project_db;
 ----
 db error: ERROR: cannot drop the currently open database
+HINT: Choose another place with USE first.
 
 
 statement ok
@@ -223,21 +224,29 @@ connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
 statement error
 SELECT n FROM public.ecdr_count('${__DATABASE__}.public.ecdr_boss');
 ----
-db error: ERROR: Table with name ecdr_boss does not exist!<slt:ignore>
+db error: ERROR: relation "<slt:ignore>.public.ecdr_boss" does not exist<slt:ignore>
 
 
 connection c_ecdr_tenant user=ecdr_tenant password=ecdr_pw
 statement error
 SELECT n FROM ecdr_tenant_db.public.ecdr_count('${__DATABASE__}.public.ecdr_boss');
 ----
-db error: ERROR: permission denied for function ecdr_count
+db error: ERROR: <slt:ignore>ecdr_boss" does not exist<slt:ignore>
 
 
 connection c_ecdr_tenant user=ecdr_tenant password=ecdr_pw
-statement error
+query
 SELECT x FROM ecdr_tenant_db.public.ecdr_view;
 ----
-db error: ERROR: permission denied for view ecdr_view
+x
+1
+
+
+query
+SELECT has_table_privilege('pg_database_owner', 'ecdr_tenant_db.public.ecdr_view', 'SELECT') AS owner_reads;
+----
+owner_reads
+t
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
@@ -297,6 +306,19 @@ CREATE TEMP TABLE ecdr_job_out (db TEXT);
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
 statement ok
+CREATE TEMP VIEW ecdr_temp_view AS SELECT x FROM ecdr_tenant_db.public.ecdr_view;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+query
+SELECT x FROM ecdr_temp_view;
+----
+x
+1
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
 CREATE TEMP JOB ecdr_where AFTER 1 HOUR AS INSERT INTO ecdr_job_out SELECT current_database();
 
 
@@ -322,7 +344,7 @@ connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
 statement error
 EXECUTE JOB ecdr_drop_boss;
 ----
-db error: ERROR: Table with name ecdr_boss does not exist!<slt:ignore>
+db error: ERROR: <slt:ignore>ecdr_boss" does not exist<slt:ignore>
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
@@ -374,7 +396,7 @@ connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
 statement error
 EXECUTE JOB ecdr_read_memo;
 ----
-db error: ERROR: Catalog "ecdr_victim_db" does not exist!
+db error: ERROR: permission denied for database "ecdr_victim_db"
 
 
 statement ok
@@ -439,8 +461,37 @@ USE ecdr_tenant_db;
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement error
+CREATE SERVER ecdr_pdo_server FOREIGN DATA WRAPPER postgres_fdw
+OPTIONS (host '127.0.0.1', port '1', dbname 'ecdr_nowhere', user 'ecdr_tenant', password 'ecdr_pw');
+----
+db error: ERROR: role "pg_database_owner" cannot own a server
+DETAIL: The role stands for the owner of one database, so it can own only what is in a database.
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement error
+CREATE TABLE ecdr_project_db.public.ecdr_neighbour (x INT);
+----
+db error: ERROR: permission denied for schema public
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
 statement ok
 RESET ROLE;
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement ok
+CREATE TABLE ecdr_project_db.public.ecdr_neighbour (x INT);
+
+
+connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
+statement error
+ALTER DATABASE ecdr_project_db OWNER TO pg_database_owner;
+----
+db error: ERROR: role "pg_database_owner" cannot own a database
+DETAIL: The role stands for the owner of one database, so it can own only what is in a database.
 
 
 statement ok
@@ -506,14 +557,18 @@ connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
 statement error
 CREATE TABLE ecdr_closed_db.public.ecdr_closed_table (x INT);
 ----
-db error: ERROR: Schema with name ecdr_closed_db does not exist!
+db error: ERROR: schema "ecdr_closed_db.public" does not exist
+DETAIL: There is no database or server "ecdr_closed_db" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
 statement error
 SELECT x FROM ecdr_closed_db.public.ecdr_open_table;
 ----
-db error: ERROR: Table with name "ecdr_closed_db.public.ecdr_open_table" does not exist because schema "ecdr_closed_db.public" does not exist.
+db error: ERROR: relation "ecdr_closed_db.public.ecdr_open_table" does not exist
+DETAIL: There is no database or server "ecdr_closed_db" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 statement ok

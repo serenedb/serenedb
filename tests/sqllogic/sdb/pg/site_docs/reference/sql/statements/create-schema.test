@@ -74,9 +74,8 @@ CREATE TABLE staging.orders (id INTEGER);
 statement error
 CREATE OR REPLACE SCHEMA staging;
 ----
-db error: ERROR: cannot drop schema staging because other objects depend on it
+db error: ERROR: cannot replace schema staging because other objects depend on it
 DETAIL: table staging.orders depends on schema staging
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # DOCS_TEST: search_path
@@ -125,7 +124,7 @@ SET ROLE sales_reporting;
 statement error
 SELECT * FROM catalog.products;
 ----
-db error: ERROR: Table with name "catalog.products" does not exist because schema "catalog" does not exist.
+db error: ERROR: permission denied for schema catalog
 
 
 statement ok
@@ -154,39 +153,6 @@ ORDER BY schema_name;
 schema_name	schema_owner
 reports	sales_reporting
 sales_reporting	sales_reporting
-
-# DOCS_TEST: nested
-
-# DOCS_TEST_BODY
-
-statement ok
-CREATE SCHEMA warehouse;
-
-statement ok
-CREATE SCHEMA warehouse.europe;
-
-statement ok
-CREATE TABLE warehouse.europe.stock (product_id INTEGER, quantity INTEGER);
-
-statement ok
-INSERT INTO warehouse.europe.stock VALUES (1, 250);
-
-query
-SELECT product_id, quantity
-FROM warehouse.europe.stock;
-----
-product_id	quantity
-1	250
-
-# DOCS_TEST: nested_search_path
-
-# DOCS_TEST_BODY
-
-statement error
-SET search_path = warehouse.europe;
-----
-db error: ERROR: SET search_path: "warehouse.europe" is a nested schema - nested schemas cannot be used in the search path
-
 
 # DOCS_TEST: alter
 
@@ -232,11 +198,14 @@ CREATE OR REPLACE SCHEMA IF NOT EXISTS sales;
 db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement
 
 
-statement error
+statement ok
 COMMENT ON SCHEMA sales IS 'Orders';
-----
-db error: ERROR: Adding comments to schemas is not implemented
 
+query
+SELECT obj_description('sales'::regnamespace, 'pg_namespace') AS comment;
+----
+comment
+Orders
 
 statement ok
 BEGIN;

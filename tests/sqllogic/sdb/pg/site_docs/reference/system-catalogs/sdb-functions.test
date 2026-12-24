@@ -111,13 +111,12 @@ OGC:CRS84	OGC
 # DOCS_TEST_BODY
 
 query
-SELECT database_name, internal
+SELECT database_name, type, readonly
 FROM sdb_databases()
-WHERE internal
-ORDER BY database_name;
+WHERE database_name = 'postgres';
 ----
-database_name	internal
-temp	t
+database_name	type	readonly
+postgres	serenedb	f
 
 # DOCS_TEST: example_011
 

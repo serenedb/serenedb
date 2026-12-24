@@ -102,10 +102,8 @@ std::string_view CommentOf(const catalog::Object& object) noexcept {
 
 std::string_view CommentOf(const catalog::Object& object,
                            catalog::Oid part) noexcept {
-  const auto& parts = object.header.parts;
-  const auto it = absl::c_find_if(
-    parts, [&](const catalog::Part& each) { return each.oid == part; });
-  return part == 0 || it == parts.end() ? std::string_view{} : it->comment;
+  const auto* found = catalog::FindPart(object.header, part);
+  return found ? std::string_view{found->comment} : std::string_view{};
 }
 
 }  // namespace sdb::pg

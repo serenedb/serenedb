@@ -3513,7 +3513,8 @@ INSERT INTO coro_mchk_t VALUES (1);
 statement error
 INSERT INTO coro_mchk_t VALUES (-1);
 ----
-db error: ERROR: CHECK constraint failed on table "coro_mchk_t" with expression CHECK(coro_mchk(a))
+db error: ERROR: new row for relation "coro_mchk_t" violates check constraint "coro_mchk_t_a_check"
+DETAIL: Failing row contains (-1).
 
 
 statement ok
@@ -3527,7 +3528,8 @@ INSERT INTO coro_mchk_t VALUES (-1);
 statement error
 INSERT INTO coro_mchk_t VALUES (-10);
 ----
-db error: ERROR: CHECK constraint failed on table "coro_mchk_t" with expression CHECK(coro_mchk(a))
+db error: ERROR: new row for relation "coro_mchk_t" violates check constraint "coro_mchk_t_a_check"
+DETAIL: Failing row contains (-10).
 
 
 query
@@ -4556,8 +4558,16 @@ name	type	committed_key
 coro_sec	gcs	t
 
 
-# Another connection keeps the committed secret until the COMMIT, and cannot
-# replace it behind the open one.
+statement ok
+DROP SECRET coro_sec;
+
+
+# Another connection keeps the committed persistent secret until the COMMIT, and
+# cannot replace it behind the open one.
+statement ok
+CREATE PERSISTENT SECRET coro_sec (TYPE gcs, KEY_ID 'coro_k3', SECRET 'coro_s3', SCOPE 'gcs://coro-objects-bucket');
+
+
 connection s1
 statement ok
 BEGIN;
@@ -4565,7 +4575,7 @@ BEGIN;
 
 connection s1
 statement ok
-CREATE OR REPLACE SECRET coro_sec (TYPE s3, KEY_ID 'coro_k6', SECRET 'coro_s6', SCOPE 's3://coro-objects-bucket');
+CREATE OR REPLACE PERSISTENT SECRET coro_sec (TYPE s3, KEY_ID 'coro_k6', SECRET 'coro_s6', SCOPE 's3://coro-objects-bucket');
 
 
 connection s2
@@ -4578,7 +4588,7 @@ gcs
 
 connection s2
 statement error
-CREATE OR REPLACE SECRET coro_sec (TYPE s3, KEY_ID 'coro_k7', SECRET 'coro_s7', SCOPE 's3://coro-objects-bucket');
+CREATE OR REPLACE PERSISTENT SECRET coro_sec (TYPE s3, KEY_ID 'coro_k7', SECRET 'coro_s7', SCOPE 's3://coro-objects-bucket');
 ----
 db error: ERROR: could not serialize access due to concurrent update of "coro_sec"
 

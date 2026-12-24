@@ -35,6 +35,7 @@
 #include <iresearch/formats/value_text.hpp>
 #include <iresearch/function/cast/cast_function_set.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/pg/types/cast.hpp>
 #include <iresearch/pg/types/float.hpp>
 #include <iresearch/pg/types/function.hpp>
@@ -44,7 +45,6 @@
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <limits>
 #include <numbers>
 #include <span>
@@ -2467,9 +2467,10 @@ template<Geometric K>
 duckdb::BoundCastInfo BindGeometricToText(duckdb::BindCastInput& input,
                                           const duckdb::LogicalType&,
                                           const duckdb::LogicalType&) {
-  return {GeometricToText, std::make_unique<TextCastData>(GeometricTextOf(
-                             K, static_cast<int8_t>(irs::GetSignedIntSetting(
-                                  *input.context, "extra_float_digits"))))};
+  const auto digits =
+    duckdb::Settings::Get<"extra_float_digits", int8_t>(*input.context);
+  return {GeometricToText,
+          std::make_unique<TextCastData>(GeometricTextOf(K, digits))};
 }
 
 bool HasNullField(const duckdb::RecursiveUnifiedVectorFormat& value,

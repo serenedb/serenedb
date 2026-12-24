@@ -34,19 +34,14 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/query_parameters.hpp"
 #include "iresearch/main/query_result.hpp"
+#include "iresearch/parser/sql_statement.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
+#include "pg/column_origin.h"
 
-namespace sdb::pg {
-
-struct ColumnOrigin;
-
-}  // namespace sdb::pg
 namespace duckdb {
-
-class PreparedStatementData;
-class SQLStatement;
 
 class PreparedStatement final {
  public:
@@ -64,6 +59,7 @@ class PreparedStatement final {
   ErrorData& GetErrorObject() { return _error; }
 
   bool IsCurrent() const;
+  const PreparedStatementData* Plan() const { return _plan.get(); }
 
   std::string_view GetName() const { return _name; }
   std::string_view GetQuery() const { return GetStatement().query; }

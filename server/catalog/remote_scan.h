@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "catalog/object.h"
+#include "catalog/oid.h"
 #include "catalog/source.h"
 
 namespace sdb::catalog {
@@ -38,7 +39,8 @@ struct RemoteScanData final : duckdb::FunctionData {
   std::unique_ptr<duckdb::FunctionData> Copy() const final;
   bool Equals(const duckdb::FunctionData& other) const final;
 
-  const Object* server = nullptr;
+  const SourceKind* kind = nullptr;
+  Oid server = 0;
   ObjectPtr unnamed;
   std::shared_ptr<const RemoteObject> object;
   std::optional<RemoteQuery> query;
@@ -49,7 +51,6 @@ struct RemoteScanData final : duckdb::FunctionData {
 };
 
 bool IsRemoteScan(const duckdb::BaseTableFunction& function) noexcept;
-duckdb::TableFunction RemoteScanFunction(const SourceKind& kind);
 void RegisterRemoteFunctions(duckdb::BuiltinFunctions& loader,
                              const SourceKind& kind);
 

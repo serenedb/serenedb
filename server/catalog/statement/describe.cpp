@@ -149,36 +149,6 @@ std::string DescribePart(const Lookup& names, const Object& object, Oid part) {
 
 }  // namespace
 
-std::string_view NounOf(const Object& object) noexcept {
-  switch (object.header.kind) {
-    case Kind::Function:
-      return object.As<FunctionDefinition>().type ==
-                 FunctionDefinition::Type::Procedure
-               ? "procedure"
-               : "function";
-    case Kind::Server:
-      return "server";
-    case Kind::Role:
-      return "role";
-    case Kind::Job:
-      return "job";
-    case Kind::Trigger:
-      return "trigger";
-    case Kind::Secret:
-      return "secret";
-    case Kind::Setting:
-      return "setting";
-    case Kind::Membership:
-      return "membership";
-    case Kind::DefaultPrivileges:
-      return "default privileges";
-    case Kind::Origin:
-      return "replication origin";
-    default:
-      return RightsOf(object.header.kind).noun;
-  }
-}
-
 std::string Describe(const Lookup& names, const Object& object, Oid part) {
   if (part != 0) {
     return DescribePart(names, object, part);

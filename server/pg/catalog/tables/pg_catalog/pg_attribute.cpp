@@ -29,6 +29,7 @@
 #include "connector/table_columns.h"
 #include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/tables/tables.h"
+#include "pg/catalog/utils/acl.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
 #include "pg/catalog/utils/types.h"
@@ -110,11 +111,9 @@ constexpr std::tuple kAttribute{
 
 constexpr auto kText = Col<"attname">(&AttributeRow::name);
 
-SystemAcl ColumnAcl(const Object& relation, Oid column, SystemScan& scan) {
-  const auto* part =
-    scan.Area().owner != 0 ? nullptr : scan.PartOf(relation, column);
-  return part && !part->grants.empty() ? SystemAcl{part->grants}
-                                       : std::nullopt;
+SystemAcl ColumnAcl(const Object& relation, Oid column,
+                    const SystemScan& scan) {
+  return scan.Area().owner != 0 ? std::nullopt : GrantsOf(relation, column);
 }
 
 class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
@@ -199,7 +198,7 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
       }
       int16_t attnum = 0;
       for (const auto key : constraint.columns) {
-        const auto& column = *connector::ColumnOf(table, key);
+        const auto& column = *catalog::ColumnOf(table, key);
         Emit<kColumn>({constraint.index, column.name, ++attnum, column.type});
       }
     }
@@ -277,10 +276,12 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
                                          size_t position) {
     if (const auto* table = relation.If<catalog::TableDefinition>();
         table && element.column != 0) {
-      return connector::ColumnOf(*table, element.column)->type;
+      return catalog::ColumnOf(*table, element.column)->type;
     }
     SDB_ASSERT(index.form);
-    return index.form->keys[position].type;
+    const auto& key = index.form->keys[position];
+    return key.expression.empty() ? index.seen.columns[key.column].type
+                                  : key.type;
   }
 
   connector::NotNullColumns _required;

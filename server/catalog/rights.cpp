@@ -26,7 +26,6 @@
 
 #include <bit>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -50,9 +49,8 @@ constexpr bool Any(AclMode use, AclMode modes) noexcept {
 }
 
 constexpr const KindRights& RightsFor(Kind kind) noexcept {
-  return RightsOf(kind == Kind::SystemTable || kind == Kind::Index
-                    ? Kind::Table
-                    : kind);
+  return RightsOf(kind == Kind::SystemTable || kind == Kind::Index ? Kind::Table
+                                                                   : kind);
 }
 
 constexpr bool Fits(AclMode use, Kind kind) noexcept {
@@ -121,8 +119,7 @@ AclMode PublicRightsOfUnowned(const Object& object) {
 }
 
 bool HoldsRole(const RoleAccess& role, Oid other, AclMode use) {
-  const auto wanted =
-    use & (AclMode::Usage | AclMode::Member | AclMode::Admin);
+  const auto wanted = use & (AclMode::Usage | AclMode::Member | AclMode::Admin);
   auto held = AclMode::NoRights;
   if (role.MemberOf(other)) {
     held |= AclMode::Usage;
@@ -185,8 +182,9 @@ constexpr StatementRequirement RequirementOf(StatementRule rule) {
       return {
         .capability = duckdb::RoleCapability::CreateSubscription,
         .message = "permission denied to create subscription",
-        .detail = "Only roles with privileges of the "
-                  "\"pg_create_subscription\" role may create subscriptions.",
+        .detail =
+          "Only roles with privileges of the "
+          "\"pg_create_subscription\" role may create subscriptions.",
       };
     case CreateRole:
       return {
@@ -198,43 +196,49 @@ constexpr StatementRequirement RequirementOf(StatementRule rule) {
       return {
         .option = RoleOption::Superuser,
         .message = "permission denied to create role",
-        .detail = "Only roles with the SUPERUSER attribute may create roles "
-                  "with the SUPERUSER attribute.",
+        .detail =
+          "Only roles with the SUPERUSER attribute may create roles "
+          "with the SUPERUSER attribute.",
       };
     case CreateCreateDbRole:
       return {
         .option = RoleOption::CreateDb,
         .message = "permission denied to create role",
-        .detail = "Only roles with the CREATEDB attribute may create roles "
-                  "with the CREATEDB attribute.",
+        .detail =
+          "Only roles with the CREATEDB attribute may create roles "
+          "with the CREATEDB attribute.",
       };
     case CreateReplicationRole:
       return {
         .option = RoleOption::Replication,
         .message = "permission denied to create role",
-        .detail = "Only roles with the REPLICATION attribute may create roles "
-                  "with the REPLICATION attribute.",
+        .detail =
+          "Only roles with the REPLICATION attribute may create roles "
+          "with the REPLICATION attribute.",
       };
     case CreateBypassRlsRole:
       return {
         .option = RoleOption::BypassRls,
         .message = "permission denied to create role",
-        .detail = "Only roles with the BYPASSRLS attribute may create roles "
-                  "with the BYPASSRLS attribute.",
+        .detail =
+          "Only roles with the BYPASSRLS attribute may create roles "
+          "with the BYPASSRLS attribute.",
       };
     case DropRole:
       return {
         .option = RoleOption::CreateRole,
         .message = "permission denied to drop role",
-        .detail = "Only roles with the CREATEROLE attribute and the ADMIN "
-                  "option on the target roles may drop roles.",
+        .detail =
+          "Only roles with the CREATEROLE attribute and the ADMIN "
+          "option on the target roles may drop roles.",
       };
     case Checkpoint:
       return {
         .capability = duckdb::RoleCapability::Checkpoint,
         .message = "permission denied to execute CHECKPOINT command",
-        .detail = "Only roles with privileges of the \"pg_checkpoint\" role "
-                  "may execute this command.",
+        .detail =
+          "Only roles with privileges of the \"pg_checkpoint\" role "
+          "may execute this command.",
       };
     case SetSessionAuthorization:
       return {
@@ -243,25 +247,9 @@ constexpr StatementRequirement RequirementOf(StatementRule rule) {
   }
 }
 
-std::string_view NounOf(const Object& object) {
-  if (const auto* function = object.If<FunctionDefinition>();
-      function && function->type == FunctionDefinition::Type::Procedure) {
-    return "procedure";
-  }
-  switch (object.header.kind) {
-    case Kind::Role:
-      return "role";
-    case Kind::Job:
-      return "job";
-    case Kind::Secret:
-      return "secret";
-    case Kind::Trigger:
-      return "trigger";
-    case Kind::SystemTable:
-      return "table";
-    default:
-      return RightsOf(object.header.kind).noun;
-  }
+std::string_view DeniedNoun(const Object& object) {
+  const auto kind = object.header.kind;
+  return kind == Kind::Server ? RightsOf(kind).noun : NounOf(object);
 }
 
 AclMode OptionsOf(std::span<const Grant> grants, Oid role) {
@@ -407,29 +395,28 @@ class GrantChain {
   Oid _database;
 };
 
+const Object& NewestOf(const CatalogView& view, const Object& object) {
+  const auto oid = object.header.oid;
+  if (IsBuiltin(oid) || IsSession(oid)) {
+    return object;
+  }
+  const auto& newest = view.Newest().Find(oid);
+  return newest ? *newest : object;
+}
+
 template<typename F>
 PrivilegeCheck InBoth(const CatalogView& view, const RoleAccess& role,
-                      const Object& object, AclMode use, F&& check) {
-  if (role.IsSystem()) {
+                      const Object& object, F&& check) {
+  if (role.superuser) {
     return {};
   }
   const auto& stored = view.Stored();
   const auto& newest = view.Newest();
-  const bool same_roles = &stored.Roles() == &newest.Roles();
-  if (role.superuser && same_roles) {
-    return {};
+  if (auto result = check(RightsInVersion{view, stored, role}, object);
+      !result || &stored == &newest) {
+    return result;
   }
-  if (auto denied = check(RightsInVersion{view, stored, role}, object);
-      !denied || &stored == &newest) {
-    return denied;
-  }
-  const auto oid = object.header.oid;
-  const auto* now = IsBuiltin(oid) || IsSession(oid) ? &object
-                                                     : newest.Find(oid).get();
-  if (same_roles && now == &object && !Any(use, kRules)) {
-    return {};
-  }
-  return check(RightsInVersion{view, newest, role}, now ? *now : object);
+  return check(RightsInVersion{view, newest, role}, NewestOf(view, object));
 }
 
 }  // namespace
@@ -449,12 +436,12 @@ void PrivilegeCheck::Throw(std::string_view name) const {
     case Denial::Privilege:
     case Denial::ParentPrivilege:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-                      ERR_MSG("permission denied for ", NounOf(*_object), " ",
-                              header.name));
+                      ERR_MSG("permission denied for ", DeniedNoun(*_object),
+                              " ", header.name));
     case Denial::NotOwner:
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-        ERR_MSG("must be owner of ", NounOf(*_object), " ", header.name));
+        ERR_MSG("must be owner of ", DeniedNoun(*_object), " ", header.name));
     case Denial::NoSetRole:
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
@@ -493,9 +480,14 @@ void PrivilegeCheck::Throw(std::string_view name) const {
 }
 
 const CatalogVersion& RightsInVersion::VersionOf(Oid oid) const noexcept {
-  return IsBuiltin(oid)   ? Builtins::Get().Version()
-         : IsSession(oid) ? _view.Session()
-                          : _stored;
+  if (IsBuiltin(oid)) {
+    return Builtins::Get().Version();
+  }
+  if (IsSession(oid)) {
+    return _view.Session();
+  }
+  const auto& stored = _view.Stored();
+  return &_version == &stored || !_version.Find(oid) ? stored : _version;
 }
 
 const Object* RightsInVersion::Find(Oid oid) const noexcept {
@@ -507,15 +499,7 @@ Oid RightsInVersion::PlaceOf(const Object& object) const noexcept {
 }
 
 const RoleAccess& RightsInVersion::RoleIn(Oid place) const noexcept {
-  if (_role.IsSystem()) {
-    return _role;
-  }
-  const auto* access = _stored.Roles().Find(_role.role, place);
-  if (!access || (access->role == kDatabaseOwner &&
-                  access->database_owner != _role.database_owner)) {
-    return RoleAccess::Nobody();
-  }
-  return *access;
+  return _version.Roles().In(_role, place);
 }
 
 AclMode RightsInVersion::Held(const RoleAccess& role, const Object& object,
@@ -530,7 +514,7 @@ AclMode RightsInVersion::Held(const RoleAccess& role, const Object& object,
   std::span<const Grant> grants = header.grants;
   if (header.kind == Kind::Wrapper) {
     owner = kBootstrapRole;
-    if (const auto* own = Find(_stored.Find(NameView{
+    if (const auto* own = Find(_version.Find(NameView{
           0, NameSet::WrapperGrants, WrapperGrantsName(header.oid)}))) {
       given = own->header.grants_given;
       grants = own->header.grants;
@@ -600,8 +584,7 @@ PrivilegeCheck RightsInVersion::Owns(const RoleAccess& role,
 PrivilegeCheck RightsInVersion::CreatesIn(const RoleAccess& role,
                                           const Object& container,
                                           Denial denial) const {
-  if (IsTemporarySchema(container) ||
-      Holds(role, container, AclMode::Create)) {
+  if (IsTemporarySchema(container) || Holds(role, container, AclMode::Create)) {
     return {};
   }
   return {denial, &container};
@@ -626,8 +609,7 @@ PrivilegeCheck RightsInVersion::Rules(const RoleAccess& role,
   const auto* schema = Find(schema_oid);
   if (Any(use, AclMode::Rename)) {
     if (const auto* parent = schema ? schema : Find(header.parent)) {
-      if (const auto check =
-            CreatesIn(role, *parent, Denial::ParentPrivilege);
+      if (const auto check = CreatesIn(role, *parent, Denial::ParentPrivilege);
           !check) {
         return check;
       }
@@ -688,18 +670,16 @@ PrivilegeCheck RightsInVersion::Check(const Object& relation,
   const auto modes = use & kGrantable;
   const auto field = grant_option ? &Grant::options : &Grant::rights;
   const auto on_relation = Held(role, *object, grant_option);
-  irs::containers::FlatHashSet<Oid> granted;
-  for (const auto& part : object->header.parts) {
+  const auto is_granted = [&](const Part& part) {
     const auto held = (on_relation | Granted(role, part.grants, field)) & modes;
-    if (Any(use, AclMode::Any) ? held != AclMode::NoRights : held == modes) {
-      granted.insert(part.oid);
-    }
-  }
-  if (columns.empty()
-        ? !granted.empty()
-        : absl::c_all_of(columns, [&](Oid column) {
-            return granted.contains(column);
-          })) {
+    return Any(use, AclMode::Any) ? held != AclMode::NoRights : held == modes;
+  };
+  const auto& header = object->header;
+  if (columns.empty() ? absl::c_any_of(header.parts, is_granted)
+                      : absl::c_all_of(columns, [&](Oid column) {
+                          const auto* part = FindPart(header, column);
+                          return part && is_granted(*part);
+                        })) {
     return {};
   }
   return {Denial::Privilege, object};
@@ -731,10 +711,10 @@ bool RightsInVersion::SeesByGrants(const RoleAccess& role,
       return Any(grant.rights, rights) && Reaches(role, grant);
     });
   };
-  return role.Uses(owner) || Any(PredefinedRights(role, kind), kind.privileges) ||
-         (header.grants_given
-            ? reached(header.grants, kind.privileges)
-            : Any(kind.public_privileges, kind.privileges)) ||
+  return role.Uses(owner) ||
+         Any(PredefinedRights(role, kind), kind.privileges) ||
+         (header.grants_given ? reached(header.grants, kind.privileges)
+                              : Any(kind.public_privileges, kind.privileges)) ||
          absl::c_any_of(header.parts, [&](const Part& part) {
            return reached(part.grants, kColumnPrivileges);
          });
@@ -778,32 +758,19 @@ Observer::Observer(const CatalogView& view, const RoleAccess& role) noexcept
   : _view{view},
     _stored{view, view.Stored(), role},
     _newest{view, view.Newest(), role},
-    _sees_all{role.IsSystem() || [&] {
-      const auto* now = view.Newest().Roles().Find(role.role);
-      return role.superuser && now && now->superuser;
-    }()} {}
+    _sees_all{role.superuser} {}
 
 bool Observer::Sees(const Object& object) {
   if (_sees_all) {
     return true;
   }
-  if (!_stored.Sees(object)) {
-    return false;
-  }
-  if (&_view.Stored() == &_view.Newest()) {
-    return true;
-  }
-  const auto oid = object.header.oid;
-  if (IsBuiltin(oid) || IsSession(oid)) {
-    return _newest.Sees(object);
-  }
-  const auto& now = _view.Newest().Find(oid);
-  return _newest.Sees(now ? *now : object);
+  return _stored.Sees(object) && (&_view.Stored() == &_view.Newest() ||
+                                  _newest.Sees(NewestOf(_view, object)));
 }
 
 PrivilegeCheck Check(const CatalogView& view, const RoleAccess& role,
                      const Object& object, AclMode use) {
-  return InBoth(view, role, object, use,
+  return InBoth(view, role, object,
                 [&](RightsInVersion rights, const Object& in_version) {
                   return rights.Check(in_version, use);
                 });
@@ -812,7 +779,7 @@ PrivilegeCheck Check(const CatalogView& view, const RoleAccess& role,
 PrivilegeCheck Check(const CatalogView& view, const RoleAccess& role,
                      const Object& relation, std::span<const Oid> columns,
                      AclMode use) {
-  return InBoth(view, role, relation, use,
+  return InBoth(view, role, relation,
                 [&](RightsInVersion rights, const Object& in_version) {
                   return rights.Check(in_version, columns, use);
                 });
@@ -840,6 +807,16 @@ PrivilegeCheck Check(const RoleAccess& role,
             .get()};
 }
 
+void RequireMayOwn(Oid owner, const Header& header) {
+  if (owner == kDatabaseOwner && IsOfInstance(header)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+      ERR_MSG("role \"pg_database_owner\" cannot own a ", NounOf(header.kind)),
+      ERR_DETAIL("The role stands for the owner of one database, so it can "
+                 "own only what is in a database."));
+  }
+}
+
 bool Sees(const CatalogView& view, const RoleAccess& role,
           const Object& object) {
   return Observer{view, role}.Sees(object);
@@ -847,10 +824,9 @@ bool Sees(const CatalogView& view, const RoleAccess& role,
 
 bool SeesActivityOf(const CatalogView& view, const RoleAccess& observer,
                     Oid role, Oid database) {
-  const auto& roles = view.Stored().Roles();
-  const auto* found = roles.Find(observer.role, database);
-  const auto& access = found ? *found : observer;
-  if (const auto* shown = roles.Find(role); shown && shown->superuser) {
+  const auto& access = view.Roles().In(observer, database);
+  if (const auto* shown = view.Newest().Roles().Find(role);
+      shown && shown->superuser) {
     return access.superuser;
   }
   return access.MemberOf(role) ||
@@ -927,8 +903,7 @@ std::optional<std::vector<Grant>> DefaultGrants(const CatalogView& view,
   const auto find = [&](Oid schema) {
     const auto name = DefaultPrivilegesName(owner, schema, objects);
     return version
-      .Find(version.Find(
-        NameView{database, NameSet::DefaultPrivileges, name}))
+      .Find(version.Find(NameView{database, NameSet::DefaultPrivileges, name}))
       .get();
   };
   const auto* global = find(0);

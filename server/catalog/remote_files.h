@@ -20,15 +20,23 @@
 
 #pragma once
 
+#include <cstdint>
 #include <iresearch/common/identifier.hpp>
 #include <iresearch/common/optional_idx.hpp>
 #include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/execution/operator/persistent/physical_copy_to_file.hpp>
+#include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/execution/physical_plan_generator.hpp>
 #include <iresearch/function/copy_function.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/planner/bound_result_modifier.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <memory>
 #include <string>
 #include <vector>
+
+#include "catalog/source.h"
 
 namespace sdb::catalog {
 
@@ -48,5 +56,64 @@ struct FileLayout {
   bool writes_partition_columns = true;
   bool partition_directories = true;
 };
+
+class CopyToFiles : public duckdb::PhysicalCopyToFile {
+ public:
+  CopyToFiles(duckdb::PhysicalPlan& plan, duckdb::CopyFunction function,
+              duckdb::idx_t rows);
+
+  std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
+    duckdb::ClientContext& context) const override;
+
+  void Set(FileLayout& layout);
+};
+
+class WriteSink : public duckdb::PhysicalOperator {
+ public:
+  WriteSink(duckdb::PhysicalPlan& plan, std::vector<duckdb::LogicalType> types)
+    : PhysicalOperator{plan, duckdb::PhysicalOperatorType::EXTENSION,
+                       std::move(types), 1} {}
+
+  bool IsSink() const final { return !children.empty(); }
+  bool ParallelSink() const final { return parallel; }
+  bool IsSource() const final { return true; }
+
+  std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
+    duckdb::ClientContext& context) const final;
+  std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
+    duckdb::ExecutionContext& context) const final;
+  duckdb::SinkResultType Sink(duckdb::ExecutionContext& context,
+                              duckdb::DataChunk& chunk,
+                              duckdb::OperatorSinkInput& input) const final;
+  duckdb::SinkCombineResultType Combine(
+    duckdb::ExecutionContext& context,
+    duckdb::OperatorSinkCombineInput& input) const final;
+  duckdb::SinkFinalizeType Finalize(
+    duckdb::Pipeline& pipeline, duckdb::Event& event,
+    duckdb::ClientContext& context,
+    duckdb::OperatorSinkFinalizeInput& input) const final;
+  duckdb::SourceResultType GetDataInternal(
+    duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
+    duckdb::OperatorSourceInput& input) const final;
+
+  std::vector<duckdb::idx_t> columns;
+  bool takes_files = false;
+  bool parallel = false;
+
+ private:
+  virtual RemoteSink& Open(duckdb::ClientContext& context,
+                           std::unique_ptr<RemoteSink>& own) const = 0;
+  virtual void Answer(duckdb::DataChunk& chunk, uint64_t done) const;
+};
+
+void Pick(duckdb::DataChunk& from, const std::vector<duckdb::idx_t>& columns,
+          duckdb::DataChunk& to);
+duckdb::PhysicalOperator& Project(
+  duckdb::PhysicalPlanGenerator& planner, duckdb::PhysicalOperator& child,
+  std::vector<std::unique_ptr<duckdb::Expression>> expressions);
+void PlanFiles(duckdb::ClientContext& context,
+               duckdb::PhysicalPlanGenerator& planner, WriteSink& sink,
+               CopyToFiles& copy, FileLayout& layout,
+               duckdb::PhysicalOperator& child);
 
 }  // namespace sdb::catalog

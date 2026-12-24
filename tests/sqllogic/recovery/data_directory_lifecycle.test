@@ -180,7 +180,7 @@ connection racer
 statement error
 COMMIT;
 ----
-db error: ERROR: database "dlc_db" was dropped by another transaction
+db error: ERROR: could not serialize access due to concurrent update of "tv_inv"
 
 
 connection dropper

@@ -74,8 +74,11 @@ class CatalogView final {
   }
   Oid TemporarySchema() const noexcept;
 
+  const RoleAccesses& Roles() const noexcept {
+    return _common ? *_common : _stored->Roles();
+  }
   const RoleAccess* Role(Oid role, Oid place) const noexcept {
-    return (_common ? *_common : _stored->Roles()).Find(role, place);
+    return Roles().Find(role, place);
   }
 
   template<typename Each>

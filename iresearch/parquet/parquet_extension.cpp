@@ -23,8 +23,6 @@
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/parquet/parquet_codecs.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/pragma_function.hpp"
@@ -35,7 +33,6 @@
 #include "iresearch/parquet/parquet_multi_file_info.hpp"
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/enums/copy_option_mode.hpp"
 #include "iresearch/common/exception.hpp"
@@ -412,116 +409,6 @@ static std::unique_ptr<LocalFunctionData> ParquetWriteInitializeLocal(ExecutionC
 	return std::make_unique<ParquetWriteLocalState>(context.client, bind_data.sql_types);
 }
 
-// LCOV_EXCL_START
-
-static optional_idx SerializeCompressionLevel(const int64_t compression_level) {
-	return compression_level < 0 ? NumericLimits<idx_t>::Maximum() - NumericCast<idx_t>(std::abs(compression_level))
-	                             : NumericCast<idx_t>(compression_level);
-}
-
-static int64_t DeserializeCompressionLevel(const optional_idx compression_level) {
-	// Was originally an optional_idx, now int64_t, so we still serialize as such
-	if (!compression_level.IsValid()) {
-		return ZStdFileSystem::DefaultCompressionLevel();
-	}
-	if (compression_level.GetIndex() > NumericCast<idx_t>(ZStdFileSystem::MaximumCompressionLevel())) {
-		// restore the negative compression level
-		return -NumericCast<int64_t>(NumericLimits<idx_t>::Maximum() - compression_level.GetIndex());
-	}
-	return NumericCast<int64_t>(compression_level.GetIndex());
-}
-
-static void ParquetCopySerialize(Serializer &serializer, const FunctionData &bind_data_p,
-                                 const CopyFunction &function) {
-	auto &bind_data = bind_data_p.Cast<ParquetWriteBindData>();
-	serializer.WriteProperty(100, "sql_types", bind_data.sql_types);
-	serializer.WriteProperty(101, "column_names", bind_data.column_names);
-	serializer.WriteProperty(102, "codec", bind_data.codec);
-
-	// 103 was row_group_size, but was deleted
-	// 104 was row_group_size_bytes, but was deleted
-
-	serializer.WriteProperty(105, "kv_metadata", bind_data.kv_metadata);
-	serializer.WriteProperty(106, "field_ids", bind_data.field_ids);
-	serializer.WritePropertyWithDefault<std::shared_ptr<ParquetEncryptionConfig>>(107, "encryption_config",
-	                                                                         bind_data.encryption_config, nullptr);
-
-	// 108 was dictionary_compression_ratio_threshold, but was deleted
-
-	// To avoid doubly defining the default values in both ParquetWriteBindData and here,
-	// and possibly making a mistake, we just get the values from ParquetWriteBindData.
-	// We have to std::move them, otherwise MSVC will complain that it's not a "const T &&"
-	const auto compression_level = SerializeCompressionLevel(bind_data.compression_level);
-	D_ASSERT(DeserializeCompressionLevel(compression_level) == bind_data.compression_level);
-	ParquetWriteBindData default_value;
-	serializer.WritePropertyWithDefault(109, "compression_level", compression_level);
-
-	// 110 was row_groups_per_file, but was deleted
-
-	serializer.WritePropertyWithDefault(112, "dictionary_size_limit", bind_data.dictionary_size_limit,
-	                                    default_value.dictionary_size_limit);
-	serializer.WritePropertyWithDefault(113, "bloom_filter_false_positive_ratio",
-	                                    bind_data.bloom_filter_false_positive_ratio,
-	                                    default_value.bloom_filter_false_positive_ratio);
-	serializer.WritePropertyWithDefault(114, "parquet_version", bind_data.parquet_version,
-	                                    default_value.parquet_version);
-	serializer.WritePropertyWithDefault(115, "string_dictionary_page_size_limit",
-	                                    bind_data.string_dictionary_page_size_limit,
-	                                    default_value.string_dictionary_page_size_limit);
-	serializer.WritePropertyWithDefault(116, "geoparquet_version", bind_data.geoparquet_version,
-	                                    default_value.geoparquet_version);
-	serializer.WritePropertyWithDefault<ShreddingType>(117, "shredding_types", bind_data.shredding_types,
-	                                                   default_value.shredding_types);
-	serializer.WritePropertyWithDefault(118, "timestamp_is_adjusted_to_utc", bind_data.timestamp_is_adjusted_to_utc,
-	                                    default_value.timestamp_is_adjusted_to_utc);
-	serializer.WritePropertyWithDefault(119, "write_timestamp_as_int96", bind_data.write_timestamp_as_int96,
-	                                    default_value.write_timestamp_as_int96);
-	serializer.WritePropertyWithDefault<std::vector<bool>>(120, "not_null_columns", bind_data.not_null_columns,
-	                                                  default_value.not_null_columns);
-	serializer.WritePropertyWithDefault(121, "data_page_size_limit", bind_data.data_page_size_limit,
-	                                    default_value.data_page_size_limit);
-}
-
-static std::unique_ptr<FunctionData> ParquetCopyDeserialize(Deserializer &deserializer, CopyFunction &function) {
-	auto data = std::make_unique<ParquetWriteBindData>();
-	data->sql_types = deserializer.ReadProperty<std::vector<LogicalType>>(100, "sql_types");
-	data->column_names = deserializer.ReadProperty<std::vector<std::string>>(101, "column_names");
-	data->codec = deserializer.ReadProperty<duckdb_parquet::CompressionCodec::type>(102, "codec");
-	data->kv_metadata = deserializer.ReadProperty<std::vector<std::pair<std::string, std::string>>>(105, "kv_metadata");
-	data->field_ids = deserializer.ReadProperty<ChildFieldIDs>(106, "field_ids");
-	deserializer.ReadPropertyWithExplicitDefault<std::shared_ptr<ParquetEncryptionConfig>>(
-	    107, "encryption_config", data->encryption_config, std::move(ParquetWriteBindData().encryption_config));
-
-	optional_idx compression_level;
-	deserializer.ReadPropertyWithDefault<optional_idx>(109, "compression_level", compression_level);
-	data->compression_level = DeserializeCompressionLevel(compression_level);
-	D_ASSERT(SerializeCompressionLevel(data->compression_level) == compression_level);
-	ParquetWriteBindData default_value;
-	data->dictionary_size_limit =
-	    deserializer.ReadPropertyWithExplicitDefault<optional_idx>(112, "dictionary_size_limit", optional_idx());
-	data->bloom_filter_false_positive_ratio = deserializer.ReadPropertyWithExplicitDefault<double>(
-	    113, "bloom_filter_false_positive_ratio", default_value.bloom_filter_false_positive_ratio);
-	data->parquet_version =
-	    deserializer.ReadPropertyWithExplicitDefault(114, "parquet_version", default_value.parquet_version);
-	data->string_dictionary_page_size_limit = deserializer.ReadPropertyWithExplicitDefault(
-	    115, "string_dictionary_page_size_limit", default_value.string_dictionary_page_size_limit);
-	data->geoparquet_version =
-	    deserializer.ReadPropertyWithExplicitDefault(116, "geoparquet_version", default_value.geoparquet_version);
-	data->shredding_types =
-	    deserializer.ReadPropertyWithExplicitDefault<ShreddingType>(117, "shredding_types", ShreddingType());
-	data->timestamp_is_adjusted_to_utc = deserializer.ReadPropertyWithExplicitDefault(
-	    118, "timestamp_is_adjusted_to_utc", default_value.timestamp_is_adjusted_to_utc);
-	data->write_timestamp_as_int96 = deserializer.ReadPropertyWithExplicitDefault(
-	    119, "write_timestamp_as_int96", default_value.write_timestamp_as_int96);
-	data->not_null_columns =
-	    deserializer.ReadPropertyWithExplicitDefault<std::vector<bool>>(120, "not_null_columns", std::vector<bool>());
-	data->data_page_size_limit =
-	    deserializer.ReadPropertyWithExplicitDefault(121, "data_page_size_limit", default_value.data_page_size_limit);
-
-	return std::move(data);
-}
-// LCOV_EXCL_STOP
-
 //===--------------------------------------------------------------------===//
 // Initialize Logger
 //===--------------------------------------------------------------------===//
@@ -747,9 +634,6 @@ void RegisterParquet(BuiltinFunctions &loader) {
 	SetCopyFileCallbacks(function);
 
 	function.desired_batch_size = ParquetWriteDesiredBatchSize;
-
-	function.serialize = ParquetCopySerialize;
-	function.deserialize = ParquetCopyDeserialize;
 
 	function.extension = "parquet";
 	loader.AddFunction(function);

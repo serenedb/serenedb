@@ -24,12 +24,13 @@
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/database_connector/query_log.hpp>
+#include <iresearch/function/table_function.hpp>
 #include <iresearch/iceberg/iceberg_logging.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 
 #include "catalog/builtin.h"
@@ -50,11 +51,10 @@ struct ClearState final : duckdb::GlobalTableFunctionState {
 };
 
 std::unique_ptr<duckdb::FunctionData> BindClear(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
+  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
   std::vector<duckdb::LogicalType>& types,
   std::vector<duckdb::Identifier>& names) {
-  types.push_back(duckdb::LogicalType::BOOLEAN);
-  names.emplace_back("success");
+  std::ignore = duckdb::BindSuccess(context, input, types, names);
   auto data = std::make_unique<ClearedServer>();
   if (!input.inputs.empty() && !input.inputs.front().IsNull()) {
     data->name = duckdb::StringValue::Get(input.inputs.front());
@@ -96,22 +96,6 @@ void Clear(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
   }
   output.data[0].Append(duckdb::Value::BOOLEAN(true));
   output.SetChildCardinality(1);
-}
-
-std::unique_ptr<duckdb::KeyValueSecret> CreateSourceSecret(
-  duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
-  const auto& kind = *FindSourceKind(input.type);
-  auto secret = std::make_unique<duckdb::KeyValueSecret>(
-    input.scope, input.type, input.provider, input.name);
-  for (const auto& [name, value] : input.options) {
-    const auto& option = *FindSourceOption(kind, name);
-    const duckdb::Identifier known{option.name};
-    secret->secret_map[known] = value;
-    if (option.password) {
-      secret->redact_keys.insert(known);
-    }
-  }
-  return secret;
 }
 
 void AddSourceSecret(duckdb::BuiltinFunctions& loader, const SourceKind& kind) {
@@ -157,6 +141,22 @@ std::span<const SourceOption> OptionsOfDirectory() {
 
 }  // namespace
 
+std::unique_ptr<duckdb::KeyValueSecret> CreateSourceSecret(
+  duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
+  const auto& kind = *FindSourceKind(input.type);
+  auto secret = std::make_unique<duckdb::KeyValueSecret>(
+    input.scope, input.type, input.provider, input.name);
+  for (const auto& [name, value] : input.options) {
+    const auto& option = *FindSourceOption(kind, name);
+    const duckdb::Identifier known{option.name};
+    secret->secret_map[known] = value;
+    if (option.password) {
+      secret->redact_keys.insert(known);
+    }
+  }
+  return secret;
+}
+
 void AddSource(duckdb::BuiltinFunctions& loader, SourceKind kind) {
   const auto name = absl::StrCat(kind.name, "_fdw");
   const auto wrapper =
@@ -188,9 +188,9 @@ void RegisterSources(duckdb::BuiltinFunctions& loader) {
 }
 
 void RegisterSourceLogs(duckdb::LogManager& logs) {
-  logs.RegisterLogType(std::make_unique<remote::PostgresQueryLog>());
-  logs.RegisterLogType(std::make_unique<remote::ClickHouseQueryLog>());
-  logs.RegisterLogType(std::make_unique<duckdb::IcebergLogType>());
+  logs.RegisterLogType<remote::PostgresQueryLog>();
+  logs.RegisterLogType<remote::ClickHouseQueryLog>();
+  logs.RegisterLogType<duckdb::IcebergLogType>();
 }
 
 }  // namespace sdb::catalog

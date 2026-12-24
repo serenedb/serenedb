@@ -1,3 +1,4 @@
+#include "catalog/view.h"
 #include "iresearch/formats/row_input.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -22,6 +23,7 @@ namespace duckdb {
 //! Bind data of read_single_csv_file - the regular CSV read data plus the single file that is read
 struct ReadSingleCSVFileData : public ReadCSVData {
 	OpenFileInfo file;
+	RejectsTables rejects;
 	//! The names/types this file is read with
 	std::vector<Identifier> csv_names;
 	std::vector<LogicalType> csv_types;
@@ -184,6 +186,12 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(ClientContext &contex
 	// lenient about a file whose columns do not line up with them exactly
 	options.multi_file_reader = file_input.multi_file_scan;
 	options.Verify(file_options);
+	if (schema_source) {
+		result->rejects = schema_source->rejects;
+	} else if (options.store_rejects.GetValue()) {
+		result->rejects = RejectedFiles::Of(context).Tables(context, options.rejects_scan_name.GetValue(),
+		                                                    options.rejects_table_name.GetValue());
+	}
 
 	// when the schema of the scan is known upfront the options are verified against it before this file is
 	// sniffed, so that an option that does not match it is reported before any error in the file itself
@@ -274,6 +282,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(ClientContex
 		VerifyColumnOptions(first.options, names);
 		auto result = std::make_unique<ReadSingleCSVFileData>();
 		result->options = first.options;
+		result->rejects = first.rejects;
 		result->buffer_manager = first.buffer_manager;
 		result->csv_names = names;
 		result->csv_types = return_types;
@@ -319,6 +328,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(ClientContex
 	// the options that were sniffed on the first file are the starting point for every file of the scan. The
 	// columns are not set on them - they are carried by the CSV schema, which each file is reconciled with
 	result->options = first_file->options;
+	result->rejects = first_file->rejects;
 	result->options.dialect_options.num_cols = names.size();
 	// the buffer manager of the first file is kept, like the multi-file sniffer does - it tells the scan whether
 	// the files can be read ahead, and the first file does not need to be opened again
@@ -334,13 +344,6 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleCSVFileInitGlobal(Cli
                                                                         TableFunctionInitInput &input) {
 	auto &file_input = TableFunctionFileInitInput::Get(input);
 	auto &csv_data = input.bind_data->CastNoConst<ReadSingleCSVFileData>();
-
-	// create the temporary rejects table
-	if (csv_data.options.store_rejects.GetValue()) {
-		CSVRejectsTable::GetOrCreate(context, csv_data.options.rejects_scan_name.GetValue(),
-		                             csv_data.options.rejects_table_name.GetValue())
-		    ->InitializeTable(context, csv_data);
-	}
 
 	auto result = std::make_unique<ReadSingleCSVFileGlobalState>(context, csv_data, input);
 
@@ -396,12 +399,11 @@ static std::unique_ptr<LocalTableFunctionState> ReadSingleCSVFileInitLocal(Execu
 	return std::move(result);
 }
 
-static void FillScanErrorTable(InternalAppender &appender, idx_t scan_idx, idx_t file_idx, CSVFileScan &file) {
+static void AppendScan(InternalAppender &appender, uint64_t scan, uint64_t number, CSVFileScan &file) {
 	auto &options = file.options;
 	auto &dialect = options.dialect_options;
-	appender.BeginRow();
-	appender.Append(scan_idx);
-	appender.Append(file_idx);
+	appender.Append(scan);
+	appender.Append(number);
 	appender.Append(string_t(file.GetFileName()));
 	appender.Append(string_t(dialect.state_machine_options.delimiter.FormatValue()));
 	appender.Append(string_t(dialect.state_machine_options.quote.FormatValue()));
@@ -431,30 +433,25 @@ static void FillScanErrorTable(InternalAppender &appender, idx_t scan_idx, idx_t
 	appender.EndRow();
 }
 
-static void FillRejectsTable(ReadSingleCSVFileGlobalState &gstate, CSVFileScan &file) {
-	auto &options = gstate.csv_data.options;
-	if (!options.store_rejects.GetValue()) {
+static void StoreRejected(ReadSingleCSVFileGlobalState &gstate, CSVFileScan &file) {
+	const auto &data = gstate.csv_data;
+	if (!data.options.store_rejects.GetValue()) {
 		return;
 	}
 	auto &context = gstate.context;
-	auto rejects = CSVRejectsTable::GetOrCreate(context, options.rejects_scan_name.GetValue(),
-	                                            options.rejects_table_name.GetValue());
-	const absl::MutexLock lock(rejects->write_lock);
-	auto &errors_table = rejects->GetErrorsTable(context);
-	auto &scans_table = rejects->GetScansTable(context);
-	InternalAppender errors_appender(context, errors_table);
-	InternalAppender scans_appender(context, scans_table);
-	const idx_t scan_idx = context.transaction.GetActiveQuery();
-	const idx_t file_count = gstate.files ? gstate.files->GetTotalFileCount() : 1;
-	const idx_t file_idx = rejects->GetFileIndexBase(scan_idx, gstate.scan_op.get(), file_count) + file.GetFileIndex();
-	file.error_handler->FillRejectsTable(errors_appender, file_idx, scan_idx, file, *rejects, gstate.csv_data.csv_names,
-	                                     options.rejects_limit);
-	if (rejects->count != 0) {
-		rejects->count = 0;
-		FillScanErrorTable(scans_appender, scan_idx, file_idx, file);
+	const auto scan = context.CurrentQueryNumber();
+	const auto files = gstate.files ? gstate.files->GetTotalFileCount() : 1;
+	const auto number =
+	    RejectedFiles::Of(context).FirstNumber(scan, gstate.scan_op.get(), files) + file.GetFileIndex();
+	const auto &view = context.View();
+	InternalAppender errors {context, view.Get(data.rejects.errors)};
+	if (file.error_handler->AppendRejected(errors, scan, number, data.csv_names, data.options.rejects_limit) == 0) {
+		return;
 	}
-	errors_appender.Close();
-	scans_appender.Close();
+	errors.Flush();
+	InternalAppender scans {context, view.Get(data.rejects.scans)};
+	AppendScan(scans, scan, number, file);
+	scans.Flush();
 }
 
 static void NoticeSkippedRows(ClientContext &context, const CSVReaderOptions &options, CSVErrorHandler &handler) {
@@ -489,7 +486,7 @@ static void FinishFile(ReadSingleCSVFileGlobalState &gstate) {
 	file.Finish();
 	file.error_handler->ErrorIfAny();
 	NoticeSkippedRows(gstate.context, gstate.csv_data.options, *file.error_handler);
-	FillRejectsTable(gstate, file);
+	StoreRejected(gstate, file);
 }
 
 static bool ClaimNextPart(ReadSingleCSVFileGlobalState &gstate, ReadSingleCSVFileLocalState &lstate) {

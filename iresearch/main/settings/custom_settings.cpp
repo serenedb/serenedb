@@ -803,7 +803,7 @@ Value SchemaSetting::GetLocal(const ClientContext& context) {
   const auto schemas =
     sdb::catalog::SessionLookup(const_cast<ClientContext&>(context))
       .SchemasOnPath(false);
-  return Value{schemas.empty() ? std::string{} : schemas.front()};
+  return Value{schemas.empty() ? std::string{} : schemas.front().name};
 }
 
 void SchemaSetting::SetLocal(ClientContext& context, const Value& input,

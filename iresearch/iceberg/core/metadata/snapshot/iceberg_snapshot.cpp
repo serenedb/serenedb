@@ -19,7 +19,7 @@ int64_t IcebergSnapshot::NewSnapshotId() {
 	return random_number;
 }
 
-static std::string OperationTypeToString(IcebergSnapshotOperationType type) {
+std::string_view IcebergOperationName(IcebergSnapshotOperationType type) {
 	switch (type) {
 	case IcebergSnapshotOperationType::APPEND:
 		return "append";
@@ -29,8 +29,6 @@ static std::string OperationTypeToString(IcebergSnapshotOperationType type) {
 		return "overwrite";
 	case IcebergSnapshotOperationType::DELETE:
 		return "delete";
-	default:
-		throw InvalidConfigurationException("Operation type not implemented: %d", static_cast<uint8_t>(type));
 	}
 }
 
@@ -47,7 +45,7 @@ rest_api_objects::Snapshot IcebergSnapshot::ToRESTObject() const {
 	}
 	res.manifest_list = manifest_list;
 
-	res.summary.operation = OperationTypeToString(operation);
+	res.summary.operation = IcebergOperationName(operation);
 	res.summary.additional_properties = metrics.ToString();
 
 	if (parent_snapshot_id) {

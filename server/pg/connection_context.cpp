@@ -60,8 +60,7 @@ namespace sdb::pg {
 
 LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname) {
   const auto stored = catalog::Transactions::Get().Published();
-  const auto& role =
-    stored->Find(stored->Find({0, catalog::NameSet::Roles, user}));
+  const auto& role = FindRole(*stored, user);
   if (!role || catalog::IsBuiltin(role->header.oid)) {
     return {.error = SQL_ERROR_DATA(
               ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),

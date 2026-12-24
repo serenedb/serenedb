@@ -22,14 +22,18 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
-#include "iresearch/common/identifier.hpp"
 #include "iresearch/common/named_parameter_map.hpp"
+#include "iresearch/function/function.hpp"
 #include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_lookup.hpp"
 
 namespace duckdb {
 
-inline constexpr int32_t MAX_ICEBERG_FORMAT_VERSION = 3;
+inline constexpr int32_t kIcebergV2 = 2;
+inline constexpr int32_t kIcebergV3 = 3;
+inline constexpr int32_t kNoPartitionField = 999;
+inline constexpr int32_t MAX_ICEBERG_FORMAT_VERSION = kIcebergV3;
 inline constexpr const char* UNKNOWN_TABLE_VERSION = "?";
 inline constexpr const char* DEFAULT_VERSION_HINT_FILE = "version-hint.text";
 
@@ -37,7 +41,8 @@ struct IcebergOptions {
   IcebergOptions() = default;
   explicit IcebergOptions(const named_argument_map_t& given);
 
-  static bool Takes(const Identifier& name);
+  static void AddTo(TypedKwargs& parameters, bool snapshots);
+  static bool Takes(std::string_view name);
 
   std::string metadata_compression_codec = "none";
   std::string table_version = UNKNOWN_TABLE_VERSION;

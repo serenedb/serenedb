@@ -34,20 +34,4 @@ CatalogException CatalogException::MissingEntry(std::string_view type, const Ide
 	                                 : std::string()));
 }
 
-CatalogException CatalogException::MissingPreparedStatement(const Identifier &name) {
-	auto extra_info = Exception::InitializeExtraInfo("MISSING_ENTRY", QueryLocation());
-	extra_info["name"] = name.GetIdentifierName();
-	extra_info["type"] = "prepared statement";
-	return CatalogException(extra_info,
-	                        absl::StrCat("prepared statement \"", name.GetIdentifierName(), "\" does not exist"));
-}
-
-CatalogException CatalogException::DuplicatePreparedStatement(const Identifier &name) {
-	auto extra_info = Exception::InitializeExtraInfo("ENTRY_ALREADY_EXISTS", QueryLocation());
-	extra_info["name"] = name.GetIdentifierName();
-	extra_info["type"] = "prepared statement";
-	return CatalogException(extra_info,
-	                        absl::StrCat("prepared statement \"", name.GetIdentifierName(), "\" already exists"));
-}
-
 } // namespace duckdb

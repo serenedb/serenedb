@@ -11,6 +11,7 @@
 #include "iresearch/common/types/vector_cache.hpp"
 #include <vector>
 #include "iresearch/common/enums/debug_verification_mode.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/execution_context.hpp"
 

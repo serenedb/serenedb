@@ -118,11 +118,8 @@ NewObject MakeView(Binder& binder, const CreateViewInfo& info,
 BoundStatement BindCreateView(Binder& binder, CreateViewInfo& info) {
   constexpr std::string_view kCommand = "CREATE_VIEW";
   auto place = WhereToCreate(binder, info);
-  if (place.in.server) {
-    return SendCreate(binder, kCommand, info, place);
-  }
-  if (auto skipped = SkipExisting(binder, kCommand, info, place.in.schema)) {
-    return *std::move(skipped);
+  if (auto done = SendOrSkip(binder, kCommand, info, place)) {
+    return *std::move(done);
   }
   RequireReadOnly(*info.query);
   auto created = MakeIn(binder, place, "view", info.name.name,

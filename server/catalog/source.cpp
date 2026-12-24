@@ -24,9 +24,8 @@
 #include <absl/base/no_destructor.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/container/inlined_vector.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/time/clock.h>
 
 #include <iresearch/common/string_util.hpp>
@@ -35,15 +34,19 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <tuple>
 #include <utility>
 
 #include "catalog/builtin.h"
+#include "catalog/instance_directory.h"
+#include "catalog/names.h"
 #include "catalog/plan_uses.h"
 #include "catalog/remote_files.h"
 #include "catalog/secret.h"
 #include "catalog/session.h"
 #include "catalog/transaction.h"
 #include "catalog/view.h"
+#include "pg/connection_context.h"
 
 namespace sdb::catalog {
 namespace {
@@ -70,8 +73,7 @@ std::span<const SourceOption> CommonOptions() {
 }
 
 const Object* FindWrapper(std::string_view source) {
-  return Builtins::Get().Find(
-    Kind::Wrapper, absl::StrCat(absl::AsciiStrToLower(source), "_fdw"));
+  return Builtins::Get().Find(Kind::Wrapper, absl::StrCat(source, "_fdw"));
 }
 
 const SourceKind& SourceKindOf(const ServerDefinition& server) {
@@ -299,12 +301,28 @@ std::unique_ptr<const Object> AsObject(const Object& server,
   return object;
 }
 
+RemoteCall CheckedCall(duckdb::ClientContext& context, const Object& server) {
+  if (!duckdb::Settings::Get<duckdb::EnableExternalAccessSetting>(context)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG("cannot connect to server \"", server.header.name, "\""),
+      ERR_DETAIL("The setting enable_external_access is off."));
+  }
+  auto call = CallOf(context, server);
+  if (call.secrets == SecretsOf::Nobody) {
+    CheckServer(server, RoleAccess::Nobody());
+  }
+  return call;
+}
+
 }  // namespace
 
 bool RemoteState::Unchanged() const {
   absl::MutexLock lock{&mutex};
   return changed.empty();
 }
+
+void RemoteSink::Write(duckdb::DataChunk&) { SDB_ASSERT(false); }
 
 void RemoteSink::Written(duckdb::DataChunk&) { SDB_ASSERT(false); }
 
@@ -590,13 +608,7 @@ std::shared_ptr<Source> Sources::With(const SourceKind& kind,
 
 std::shared_ptr<Source> RunningServer::SourceOf(duckdb::ClientContext& context,
                                                 const Object& server) {
-  if (!duckdb::Settings::Get<duckdb::EnableExternalAccessSetting>(context)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-      ERR_MSG("cannot connect to server \"", server.header.name, "\""),
-      ERR_DETAIL("The setting enable_external_access is off."));
-  }
-  auto call = CallOf(context, server);
+  auto call = CheckedCall(context, server);
   const auto source =
     Sources::Get().With(SourceKindOf(server), SettingsOf(call),
                         call.secrets == SecretsOf::Nobody);
@@ -608,6 +620,7 @@ std::shared_ptr<Source> RunningServer::SourceOf(duckdb::ClientContext& context,
 
 std::shared_ptr<const InstanceDirectory> RunningServer::DirectoryOf(
   duckdb::ClientContext& context, const Object& server) {
+  std::ignore = CheckedCall(context, server);
   absl::MutexLock lock{&_mutex};
   if (!_directory || _loaded_from != server.definition) {
     _directory.reset();
@@ -631,7 +644,9 @@ std::shared_ptr<const InstanceDirectory> RunningServer::DirectoryOf(
 }
 
 void RunningServer::Forget() {
+  std::shared_ptr<const InstanceDirectory> directory;
   absl::MutexLock lock{&_mutex};
+  directory.swap(_directory);
   if (_source) {
     _source->Known().Forget({});
   }
@@ -662,9 +677,8 @@ const SourceKind* FindSourceKind(std::string_view name) {
 const SourceOption* FindSourceOption(const SourceKind& kind,
                                      std::string_view name) {
   const auto named = [&](const SourceOption& option) {
-    return absl::EqualsIgnoreCase(option.name, name) ||
-           (!option.alias.empty() &&
-            absl::EqualsIgnoreCase(option.alias, name));
+    return option.name == name ||
+           (!option.alias.empty() && option.alias == name);
   };
   if (const auto it = absl::c_find_if(kind.options, named);
       it != kind.options.end()) {
@@ -678,20 +692,24 @@ const SourceOption* FindSourceOption(const SourceKind& kind,
 std::shared_ptr<ServerDefinition> AttachedServer(duckdb::ClientContext& context,
                                                  std::string_view attached,
                                                  Options options) {
-  std::string type;
+  const Object* wrapper = nullptr;
   if (const auto it = options.find("type"); it != options.end()) {
-    type = it->second.ToString();
+    const auto type = it->second.ToString();
+    wrapper = FindWrapper(type);
+    if (!wrapper) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                      ERR_MSG("foreign-data wrapper \"", type,
+                              "_fdw\" does not exist"));
+    }
     options.erase(it);
-  }
-  if (const auto colon = attached.find(':');
-      type.empty() && colon != std::string_view::npos &&
-      FindWrapper(attached.substr(0, colon))) {
-    type = attached.substr(0, colon);
-    if (!attached.substr(colon + 1).starts_with("//")) {
+  } else if (const auto colon = attached.find(':');
+             colon != std::string_view::npos) {
+    wrapper = FindWrapper(attached.substr(0, colon));
+    if (wrapper && !attached.substr(colon + 1).starts_with("//")) {
       attached.remove_prefix(colon + 1);
     }
   }
-  if (type.empty()) {
+  if (!wrapper) {
     if (attached.empty() || attached == ":memory:") {
       return nullptr;
     }
@@ -700,13 +718,6 @@ std::shared_ptr<ServerDefinition> AttachedServer(duckdb::ClientContext& context,
       ERR_MSG("cannot tell what \"", attached, "\" is"),
       ERR_HINT("Add its type, for example (TYPE postgres) or (TYPE serenedb) "
                "for the directory of another instance."));
-  }
-  const auto* wrapper = FindWrapper(type);
-  if (!wrapper) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                    ERR_MSG("foreign-data wrapper \"",
-                            absl::AsciiStrToLower(type),
-                            "_fdw\" does not exist"));
   }
   auto server = std::make_shared<ServerDefinition>();
   server->wrapper = wrapper->header.oid;
@@ -723,7 +734,7 @@ std::shared_ptr<ServerDefinition> AttachedServer(duckdb::ClientContext& context,
 }
 
 bool HasServerOption(const ServerDefinition& server, std::string_view name) {
-  if (absl::EqualsIgnoreCase(name, kSecret)) {
+  if (name == kSecret) {
     return server.secret != 0;
   }
   const auto* option = FindSourceOption(SourceKindOf(server), name);
@@ -738,7 +749,7 @@ void SetServerOption(duckdb::ClientContext& context, SecretsOf secrets,
                     ERR_MSG("option \"", name, "\" must not be null"));
   }
   const auto& kind = SourceKindOf(server);
-  if (absl::EqualsIgnoreCase(name, kSecret) && !kind.secret_type.empty()) {
+  if (name == kSecret && !kind.secret_type.empty()) {
     server.secret =
       GetSecretByName(context, secrets, value.ToString())->header.oid;
     return;
@@ -760,7 +771,7 @@ void SetServerOption(duckdb::ClientContext& context, SecretsOf secrets,
 }
 
 void DropServerOption(ServerDefinition& server, std::string_view name) {
-  if (absl::EqualsIgnoreCase(name, kSecret)) {
+  if (name == kSecret) {
     server.secret = 0;
     return;
   }
@@ -900,6 +911,17 @@ const std::shared_ptr<const RemoteObject>& DescribeRemote(
   return found ? found->object : *kNone;
 }
 
+const std::shared_ptr<const RemoteObject>& GetRemote(
+  duckdb::ClientContext& context, const Object& server,
+  const RemotePath& path) {
+  const auto& object = DescribeRemote(context, server, path, nullptr);
+  if (!object) {
+    THROW_SQL_ERROR_FROM_DATA(
+      NameMissing(NameSet::Relations, absl::StrJoin(path, ".")));
+  }
+  return object;
+}
+
 const Object* FindRemoteObject(duckdb::ClientContext& context,
                                const Object& server, const RemotePath& path,
                                NameSet set) {
@@ -1020,6 +1042,54 @@ RemoteKeys RenewRemoteKeys(duckdb::ClientContext& context, Oid server,
   }
   auto call = CallOf(context, *holder->State().server);
   return holder->RenewKeys(call, seen);
+}
+
+irs::pg::SqlErrorData NameExists(NameSet set, std::string_view name) {
+  const auto code = [&] {
+    switch (set) {
+      case NameSet::Relations:
+        return ERRCODE_DUPLICATE_TABLE;
+      case NameSet::Schemas:
+        return ERRCODE_DUPLICATE_SCHEMA;
+      default:
+        return ERRCODE_DUPLICATE_OBJECT;
+    }
+  }();
+  return SQL_ERROR_DATA(
+    ERR_CODE(code), ERR_MSG(NounOf(set), " \"", name, "\" already exists"));
+}
+
+irs::pg::SqlErrorData NameMissing(NameSet set, std::string_view name) {
+  return SQL_ERROR_DATA(
+    ERR_CODE(MissingCodeOf(set)),
+    ERR_MSG(NounOf(set), " \"", name, "\" does not exist"));
+}
+
+void SkipOrThrow(duckdb::ClientContext& context, bool skips,
+                 irs::pg::SqlErrorData problem) {
+  if (!skips) {
+    THROW_SQL_ERROR_FROM_DATA(std::move(problem));
+  }
+  problem.errmsg += ", skipping";
+  ConnectionContext::Get(context).AddNotice(std::move(problem));
+}
+
+void ThrowNotEmpty(std::string_view schema, std::string_view hint) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+                  ERR_MSG("cannot drop schema ", schema,
+                          " because other objects depend on it"),
+                  ERR_HINT(hint));
+}
+
+bool MadeRemoteFile(duckdb::ClientContext& context, std::string_view path) {
+  if (!Sources::Get().Any() || !context.Session().HasTransaction()) {
+    return false;
+  }
+  bool made = false;
+  context.Transaction().ForEachRemote([&](const RemoteSession& session) {
+    made = made || session.MadeFile(path);
+  });
+  return made;
 }
 
 void ThrowCannotConnect(const Object& server, std::string_view reason) {

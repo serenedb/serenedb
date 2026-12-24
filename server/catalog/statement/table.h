@@ -57,6 +57,8 @@ void RenameColumn(Change& change, const Object& table, const Column& column,
 void RenameConstraint(Change& change, const Object& table,
                       const Constraint& constraint, std::string new_name);
 void RefuseUsedRowType(const Change& change, const Object& table);
+[[noreturn]] void ThrowCannotTruncate(const Object& table,
+                                      const Object* referencing);
 
 void TakeSessionValue(duckdb::ClientContext& context, Options& options,
                       std::string_view name);

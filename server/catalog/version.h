@@ -207,6 +207,11 @@ inline Oid FindDatabase(const CatalogVersion& stored,
   return place && place->header.kind == Kind::Database ? place->header.oid : 0;
 }
 
+inline const ObjectPtr& FindRole(const CatalogVersion& version,
+                                 std::string_view name) noexcept {
+  return version.Find(version.Find({0, NameSet::Roles, name}));
+}
+
 [[noreturn]] void ThrowConcurrentUpdate(std::string_view changed = {});
 
 }  // namespace sdb::catalog

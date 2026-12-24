@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "catalog/object.h"
+#include "catalog/scope.h"
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/enums/operator_result_type.hpp"
 #include "iresearch/common/enums/order_preservation_type.hpp"
@@ -51,7 +52,6 @@ class AdaptiveFilter;
 class BaseStatistics;
 class Binder;
 class BoundTableFunction;
-class Deserializer;
 class LogicalGet;
 class LogicalOperator;
 class SampleOptions;
@@ -110,16 +110,9 @@ struct GlobalTableFunctionState : Castable {
   virtual ~GlobalTableFunctionState() = default;
 
   virtual idx_t MaxThreads() const { return 1; }
-
-  bool ResetForReuse(ClientContext&) { return false; }
-  bool ResetLocalStateForReuse(ExecutionContext&, LocalTableFunctionState&) {
-    return false;
-  }
 };
 
 struct TableFunctionBindInput {
-  sdb::catalog::Oid BoundRole() const;
-
   std::vector<Value>& inputs;
   named_argument_map_t& named_parameters;
   std::vector<LogicalType>& input_table_types;
@@ -159,7 +152,7 @@ struct TableFunctionInitInput {
   optional_ptr<const PhysicalOperator> op;
   optional_ptr<const TableFunctionFileInitInput> multi_file_input;
   optional_ptr<const OperatorPartitionInfo> partition_info;
-  sdb::catalog::Oid bound_role = 0;
+  const sdb::catalog::RunScope* scope = nullptr;
   optional_idx row_limit;
 };
 
@@ -310,8 +303,6 @@ using table_function_to_sql_t =
 using table_function_serialize_t =
   void (*)(Serializer& serializer, const optional_ptr<FunctionData> bind_data,
            const BoundTableFunction& function);
-using table_function_deserialize_t = std::unique_ptr<FunctionData> (*)(
-  Deserializer& deserializer, BoundTableFunction& function);
 using table_function_projection_expression_pushdown_t =
   bool (*)(ClientContext& context,
            const TableFunctionProjectionExpressionInput& input);
@@ -357,10 +348,6 @@ class BaseTableFunction {
 
   bool operator==(const BaseTableFunction&) const = default;
 
-  bool HasSerializationCallbacks() const noexcept {
-    return serialize && deserialize;
-  }
-
   table_function_bind_t bind = nullptr;
   table_function_bind_replace_t bind_replace = nullptr;
   table_function_bind_operator_t bind_operator = nullptr;
@@ -402,7 +389,6 @@ class BaseTableFunction {
   table_function_get_lookup_function_t get_lookup_function = nullptr;
   table_function_get_lookup_source_t get_lookup_source = nullptr;
   table_function_serialize_t serialize = nullptr;
-  table_function_deserialize_t deserialize = nullptr;
   std::shared_ptr<TableFunctionInfo> function_info;
 
   bool verify_serialization = true;

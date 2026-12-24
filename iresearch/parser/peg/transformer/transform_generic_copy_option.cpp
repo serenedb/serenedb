@@ -6,8 +6,6 @@
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
-#include <absl/strings/ascii.h>
-
 namespace duckdb {
 
 std::vector<GenericCopyOption>
@@ -15,10 +13,9 @@ PEGTransformerFactory::TransformGenericCopyOptionList(PEGTransformer &transforme
                                                       const std::vector<GenericCopyOption> &generic_copy_option) {
 	identifier_set_t option_names;
 	for (const auto &option : generic_copy_option) {
-		if (option_names.find(option.name) != option_names.end()) {
+		if (!option_names.insert(option.name).second) {
 			throw ParserException("Unexpected duplicate option %s", option.name);
 		}
-		option_names.insert(option.name);
 	}
 	return generic_copy_option;
 }
@@ -97,7 +94,7 @@ static std::unique_ptr<ParsedExpression> CreateExpressionRowFunction(std::vector
 static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_option_name,
                                                 std::optional<GenericCopyOptionValue> generic_copy_option_value) {
 	GenericCopyOption copy_option;
-	copy_option.name = Identifier(absl::AsciiStrToLower(generic_copy_option_name.GetIdentifierName()));
+	copy_option.name = generic_copy_option_name;
 	const bool has_value = generic_copy_option_value && generic_copy_option_value->has_value;
 	if (!has_value && copy_option.name == "partition_path") {
 		throw ParserException("PARTITION_PATH expects an expression");

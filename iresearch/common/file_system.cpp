@@ -831,18 +831,8 @@ void FileSystem::AbortFileWrite(FileHandle &handle) {
 	handle.Close();
 }
 
-bool FileSystem::HasGlob(const std::string &str) {
-	for (idx_t i = 0; i < str.size(); i++) {
-		switch (str[i]) {
-		case '*':
-		case '?':
-		case '[':
-			return true;
-		default:
-			break;
-		}
-	}
-	return false;
+bool FileSystem::HasGlob(std::string_view path) {
+	return path.find_first_of("*?[") != std::string_view::npos;
 }
 
 std::vector<OpenFileInfo> FileSystem::Glob(const std::string &path, FileOpener *opener) {

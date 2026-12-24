@@ -44,7 +44,7 @@ namespace sdb::catalog {
 namespace {
 
 constexpr NameSet kInSchema[] = {
-  NameSet::Types, NameSet::Relations, NameSet::Functions,
+  NameSet::Types,        NameSet::Relations, NameSet::Functions,
   NameSet::Dictionaries, NameSet::Jobs,
 };
 
@@ -94,11 +94,11 @@ bool IsMadeLater(const Object& object, Oid used) {
     return used == sequence->table;
   }
   const auto* table = object.If<TableDefinition>();
-  return table && absl::c_any_of(
-                    table->constraints, [&](const Constraint& constraint) {
-                      return constraint.type == Constraint::Type::Foreign &&
-                             constraint.referenced_table == used;
-                    });
+  return table &&
+         absl::c_any_of(table->constraints, [&](const Constraint& constraint) {
+           return constraint.type == Constraint::Type::Foreign &&
+                  constraint.referenced_table == used;
+         });
 }
 
 std::vector<const Object*> InOrderOfUse(const CatalogView& view,
@@ -177,6 +177,20 @@ std::vector<const Object*> NeededBy(const CatalogView& view,
   return needed;
 }
 
+bool NeedsRows(const CatalogView& view, const Object& object,
+               const irs::containers::FlatHashSet<Oid>& late) {
+  const auto& header = object.header;
+  if (header.kind == Kind::Index &&
+      view.Get(header.parent).header.kind == Kind::View) {
+    return true;
+  }
+  return !late.empty() && header.kind != Kind::Table &&
+         absl::c_any_of(UsesOf(object), [&](const Use& use) {
+           const auto& used = view.Holding(use.referenced);
+           return used && late.contains(used->header.oid);
+         });
+}
+
 }  // namespace
 
 PlaceScript ScriptOf(const CatalogView& view, Oid place,
@@ -187,9 +201,10 @@ PlaceScript ScriptOf(const CatalogView& view, Oid place,
   for (const auto* object : NeededBy(view, objects)) {
     absl::StrAppend(
       &script.before_rows, script.before_rows.empty() ? "-- Needs:\n" : "",
-      "-- ",
-      absl::StrReplaceAll(printer.Create(*object), {{"\n", "\n-- "}}), ";\n");
+      "-- ", absl::StrReplaceAll(printer.Create(*object), {{"\n", "\n-- "}}),
+      ";\n");
   }
+  irs::containers::FlatHashSet<Oid> late;
   for (const auto* object : objects) {
     const auto& header = object->header;
     if (header.kind == Kind::Schema) {
@@ -199,7 +214,12 @@ PlaceScript ScriptOf(const CatalogView& view, Oid place,
       }
     } else if (const auto text = printer.Create(*object, Script::BeforeRows);
                !text.empty()) {
-      absl::StrAppend(&script.before_rows, text, ";\n");
+      const bool is_late = NeedsRows(view, *object, late);
+      if (is_late) {
+        late.insert(header.oid);
+      }
+      absl::StrAppend(is_late ? &script.after_rows : &script.before_rows, text,
+                      ";\n");
     }
     if (header.oid != place) {
       absl::StrAppend(&script.after_rows, printer.AfterRows(*object),
@@ -207,12 +227,13 @@ PlaceScript ScriptOf(const CatalogView& view, Oid place,
     }
     if (header.kind == Kind::Table) {
       script.tables.push_back(object);
-    } else if (header.kind == Kind::Sequence) {
+    } else if (const auto* sequence = object->If<SequenceDefinition>()) {
       const auto value = object->RunningAs<Counter>().Value();
-      if (value.called) {
+      if (value.called || value.last != sequence->start) {
         absl::StrAppend(&script.after_rows, "SELECT setval(",
                         duckdb::SQLString::ToString(printer.Name(*object)),
-                        ", ", value.last, ");\n");
+                        ", ", value.last, value.called ? ", true" : ", false",
+                        ");\n");
       }
     }
   }

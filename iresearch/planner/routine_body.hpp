@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <atomic>
+#include <cstddef>
 #include <memory>
 
 #include "iresearch/parser/parsed_expression.hpp"
@@ -34,8 +34,7 @@ struct Object;
 }  // namespace sdb::catalog
 namespace duckdb {
 
-class Deserializer;
-class Serializer;
+class ParameterExpression;
 
 struct RoutineBody {
   explicit RoutineBody(const sdb::catalog::FunctionDefinition& definition);
@@ -47,22 +46,6 @@ struct RoutineBody {
   bool from_query = false;
 };
 
-class RoutineSlot final {
- public:
-  RoutineSlot() = default;
-  RoutineSlot(const RoutineSlot&) noexcept {}
-  RoutineSlot& operator=(const RoutineSlot& other);
-  ~RoutineSlot();
-
-  const RoutineBody& Of(
-    const sdb::catalog::FunctionDefinition& definition) const;
-
-  bool operator==(const RoutineSlot&) const noexcept { return true; }
-  void Serialize(Serializer&) const {}
-  static RoutineSlot Deserialize(Deserializer&) { return {}; }
-
- private:
-  mutable std::atomic<const RoutineBody*> _body{nullptr};
-};
+size_t PositionOf(const ParameterExpression& parameter);
 
 }  // namespace duckdb

@@ -20,7 +20,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
@@ -198,9 +197,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformReindexStatement(
   PEGTransformer& transformer, std::string_view kind,
   const std::optional<std::string>& concurrently,
   std::unique_ptr<BaseTableRef> relation) {
-  return std::make_unique<ReindexStatement>(
-    relation->GetQualifiedName(), !!concurrently,
-    absl::EqualsIgnoreCase(kind, "TABLE"));
+  return std::make_unique<ReindexStatement>(relation->GetQualifiedName(),
+                                            !!concurrently, kind == "table");
 }
 
 }  // namespace duckdb

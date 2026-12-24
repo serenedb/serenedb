@@ -26,7 +26,6 @@
 #include <vector>
 
 #include "catalog/print.h"
-#include "connector/table_columns.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
 
@@ -107,7 +106,7 @@ int64_t EqualityOf(const duckdb::LogicalType& left,
 
 const duckdb::LogicalType& TypeOf(const catalog::TableDefinition& table,
                                   Oid column) {
-  return connector::ColumnOf(table, column)->type;
+  return catalog::ColumnOf(table, column)->type;
 }
 
 constexpr std::tuple kConstraint{

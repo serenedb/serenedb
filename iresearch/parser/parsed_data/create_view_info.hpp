@@ -22,13 +22,18 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/common/identifier.hpp"
+#include "iresearch/common/types/value.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/query_node.hpp"
 
 namespace duckdb {
+
+void RequireViewOption(std::string_view name);
+bool ParseViewOption(std::string_view name, const Value& value);
 
 struct CreateViewInfo final
   : CreateInfoOf<CreateViewInfo, sdb::catalog::Kind::View> {

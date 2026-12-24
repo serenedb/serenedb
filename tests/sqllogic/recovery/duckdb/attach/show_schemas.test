@@ -142,7 +142,8 @@ postgres	sdb_docs	f
 statement error
 DETACH ${__DATABASE__};
 ----
-db error: ERROR: cannot detach database "<slt:ignore>", use DROP DATABASE
+db error: ERROR: "<slt:ignore>" is not attached to this session
+HINT: It is a database of the instance, use DROP DATABASE.
 
 
 # as above, so the file's own database stays

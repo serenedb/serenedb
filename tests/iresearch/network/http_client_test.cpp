@@ -40,7 +40,7 @@
 #include <iresearch/http/settings.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -515,7 +515,7 @@ TEST(HttpClientTest, ReadsOptionsFromSettings) {
     "http_proxy_username = 'user'",
     "http_proxy_password = 'secret'",
     "extra_http_headers = MAP {'X-One': '1'}"};
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   for (auto setting : kSettings) {
     auto result = connection->Query(absl::StrCat("SET ", setting));
     ASSERT_FALSE(result->HasError()) << result->GetError();

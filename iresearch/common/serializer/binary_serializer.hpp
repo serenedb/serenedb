@@ -10,7 +10,6 @@
 
 #include <utility>
 #include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/common/serializer/serialization_data.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"
 
@@ -112,9 +111,6 @@ public:
 private:
 	std::vector<DebugState> debug_stack;
 	WriteStream &stream;
-
-protected:
-	duckdb::SerializationData data;
 };
 
 } // namespace duckdb

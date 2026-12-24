@@ -34,6 +34,7 @@
 #include "catalog/login.h"
 #include "catalog/oid.h"
 #include "catalog/role_graph.h"
+#include "catalog/scope.h"
 #include "catalog/secrets_of.h"
 #include "iresearch/common/enums/query_result_state.hpp"
 #include "iresearch/common/enums/role_capability.hpp"
@@ -110,8 +111,8 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   sdb::catalog::Session& Session() const noexcept { return *_session; }
   sdb::catalog::Transaction& Transaction() const;
   const sdb::catalog::CatalogView& View() const;
-  const sdb::catalog::RoleAccess& Role() const;
-  const sdb::catalog::RoleAccess& Role(sdb::catalog::Oid bound) const;
+  const sdb::catalog::RoleAccess& Role(sdb::catalog::Oid bound = 0,
+                                       sdb::catalog::Oid database = 0) const;
 
   static sdb::catalog::Isolation SupportedIsolation(
     TransactionIsolationLevel level);
@@ -176,6 +177,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   [[noreturn]] static void ThrowAborted();
   [[noreturn]] static void ThrowSeveralStatements();
   [[noreturn]] static void ThrowPreparedExists(std::string_view name);
+  [[noreturn]] static void ThrowPreparedMissing(std::string_view name);
 
   void InterruptFromSignal();
   void Interrupt();
@@ -240,7 +242,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   bool IsCurrent(std::string_view handle,
                  const std::shared_ptr<PreparedStatementData>& plan);
 
-  SettingLookupResult TryGetCurrentSetting(const sdb::catalog::RoleAccess& role,
+  SettingLookupResult TryGetCurrentSetting(const sdb::catalog::RunScope* scope,
                                            std::string_view name,
                                            Value& result);
   SettingLookupResult TryGetCurrentSetting(std::string_view name,

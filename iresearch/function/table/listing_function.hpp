@@ -233,7 +233,7 @@ public:
 	ListedRows(std::vector<Row> rows) : rows(std::move(rows)) {
 	}
 
-	const Row *Next(ClientContext &) {
+	Row *Next(ClientContext &) {
 		return next < rows.size() ? &rows[next++] : nullptr;
 	}
 	double Progress() const {

@@ -47,19 +47,21 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 ### Table Modification (ALTER TABLE)
 | Feature            | Support State | Details                                                      |
 |--------------------|---------------|--------------------------------------------------------------|
-| ADD COLUMN         | Yes           | A serial column can't declare `PRIMARY KEY` or `UNIQUE` on a table that already has rows |
+| Several actions    | Yes           | `ALTER TABLE t ADD COLUMN ..., DROP COLUMN ...` changes the table once |
+| ADD COLUMN         | Yes           |  |
 | DROP COLUMN        | Yes           |  |
 | ADD CHECK          | Yes           |                                                              |
-| ADD CONSTRAINT     | Yes           | `CHECK`, `UNIQUE`, `PRIMARY KEY` and `FOREIGN KEY` constraints |
+| ADD CONSTRAINT     | Yes           | `CHECK`, `UNIQUE`, `PRIMARY KEY` and `FOREIGN KEY` constraints; `NOT VALID` for `CHECK` and `FOREIGN KEY` |
 | ADD FOREIGN KEY    | Yes           |  |
+| VALIDATE CONSTRAINT | Yes          |  |
 | DROP CONSTRAINT    | Yes           |                                                              |
-| ALTER COLUMN       | Yes           | `TYPE`, `SET`/`DROP DEFAULT` and `SET NOT NULL` |
+| ALTER COLUMN       | Yes           | `TYPE`, `SET`/`DROP DEFAULT` and `SET`/`DROP NOT NULL` |
 | SET DEFAULT        | Yes           |                                                              |
 | DROP DEFAULT       | Yes           |                                                              |
-| COLUMN TYPE        | Yes           | Not on a column that has a `CHECK` constraint |
+| COLUMN TYPE        | Yes           | Not on a generated column, a column that a generated column reads or a column of `SORTED BY` |
 | RENAME COLUMN      | Yes           |  |
 | RENAME TO          | Yes           |  |
-| SET SCHEMA         | Partial       | Moves a table with its indexes and owned sequences, and with `ALTER VIEW`, `ALTER SEQUENCE`, `ALTER TYPE`, `ALTER FUNCTION` and `ALTER TEXT SEARCH DICTIONARY` a view, sequence, type, function or dictionary; not an entry that another object depends on |
+| SET SCHEMA         | Yes           | Moves a table with its indexes and owned sequences, and with `ALTER VIEW`, `ALTER SEQUENCE`, `ALTER TYPE`, `ALTER FUNCTION` and `ALTER TEXT SEARCH DICTIONARY` a view, sequence, type, function or dictionary; what uses the entry follows it |
 
 ### Privileges
 | Feature               | Support State | Details                                                      |
@@ -92,7 +94,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 ### Misc
 | Feature                    | Support State | Details                                         |
 |----------------------------|---------------|-------------------------------------------------|
-| CREATE SCHEMA              | Partial       | [`CREATE SCHEMA`](../sql/statements/create-schema.md) takes no `CREATE` or `GRANT` statements after the name; it adds `OR REPLACE` and nested schemas |
+| CREATE SCHEMA              | Partial       | [`CREATE SCHEMA`](../sql/statements/create-schema.md) takes no `CREATE` or `GRANT` statements after the name; it adds `OR REPLACE` |
 | DROP SCHEMA                | Yes           |      |
 | search_path                | Yes           |              |
 | Table Inheritance          | No            |                                                                |
@@ -113,7 +115,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | INSERT       | Yes           |    |
 | UPDATE       | Yes           |    |
 | DELETE       | Yes           |    |
-| MERGE        | Partial       | [`MERGE INTO`](../sql/statements/merge-into.md): `RETURNING` returns the columns of the target, and the action is the column `merge_action` instead of the function `merge_action()`; a `WITH` query cannot contain `MERGE` |
+| MERGE        | Partial       | [`MERGE INTO`](../sql/statements/merge-into.md): `RETURNING` returns the columns of the target, and the action is the column `merge_action` instead of the function `merge_action()` |
 | TRUNCATE     | Yes          |  |
 | RETURNING    | Yes           |  |
 | COPY FROM    | Yes           |      |

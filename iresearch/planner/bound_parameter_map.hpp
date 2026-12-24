@@ -31,8 +31,6 @@ public:
 public:
 	LogicalType GetReturnType(const Identifier &identifier);
 
-	bound_parameter_map_t *GetParametersPtr();
-
 	const bound_parameter_map_t &GetParameters();
 
 	const identifier_map_t<BoundParameterData> &GetParameterData();

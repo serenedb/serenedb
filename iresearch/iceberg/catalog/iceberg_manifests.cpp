@@ -46,14 +46,20 @@ using duckdb::IcebergManifestContentType;
 using duckdb::IcebergManifestEntryStatusType;
 using duckdb::IcebergManifestListEntry;
 
-constexpr const char* kMerge = "commit.manifest-merge.enabled";
-constexpr const char* kLeast = "commit.manifest.min-count-to-merge";
-constexpr const char* kTarget = "commit.manifest.target-size-bytes";
+constexpr std::string_view kMerge = "commit.manifest-merge.enabled";
+constexpr std::string_view kLeast = "commit.manifest.min-count-to-merge";
+constexpr std::string_view kTarget = "commit.manifest.target-size-bytes";
 constexpr int64_t kLeastDefault = 100;
 constexpr int64_t kTargetDefault = 8 << 20;
-constexpr int32_t kLineage = 3;
 
 using Bin = std::vector<IcebergManifestListEntry*>;
+
+struct BinKey {
+  auto operator<=>(const BinKey&) const = default;
+
+  IcebergManifestContentType content;
+  int32_t partition_spec;
+};
 
 duckdb::IcebergSnapshotScanInfo CurrentSnapshot(
   const duckdb::IcebergTableMetadata& metadata) {
@@ -71,24 +77,21 @@ int64_t RowsOf(const duckdb::IcebergManifestFile& manifest) {
 bool Merges(duckdb::ClientContext& context,
             const duckdb::IcebergTableMetadata& metadata) {
   const auto value = metadata.GetTableProperty(kMerge);
-  bool merges = true;
-  if (value.empty() || absl::EqualsIgnoreCase(value, "true")) {
-    return merges;
+  if (absl::EqualsIgnoreCase(value, "false")) {
+    return false;
   }
-  if (!absl::EqualsIgnoreCase(value, "false")) {
+  if (!value.empty() && !absl::EqualsIgnoreCase(value, "true")) {
     DUCKDB_LOG_WARNING(context,
                        "Invalid value '%s' for Iceberg table property '%s'; "
                        "expected true or false, using default value 'true'.",
                        value, kMerge);
-    return merges;
   }
-  return false;
+  return true;
 }
 
 std::vector<Bin> BinsOf(std::vector<IcebergManifestListEntry>& manifests,
                         size_t least, int64_t target) {
-  using Key = std::pair<IcebergManifestContentType, int32_t>;
-  absl::btree_map<Key, Bin> groups;
+  absl::btree_map<BinKey, Bin> groups;
   for (auto& manifest : manifests) {
     groups[{manifest.file.content, manifest.file.partition_spec_id}].push_back(
       &manifest);
@@ -177,7 +180,7 @@ IcebergManifestListEntry MergeBin(const IcebergWriter& writer, const Bin& bin) {
 
 int64_t NumberOf(duckdb::ClientContext& context,
                  const duckdb::IcebergTableMetadata& metadata,
-                 const char* property, int64_t otherwise, int64_t least) {
+                 std::string_view property, int64_t otherwise, int64_t least) {
   const auto value = metadata.GetTableProperty(property);
   int64_t number = 0;
   if (value.empty()) {
@@ -233,7 +236,7 @@ IcebergManifests LoadManifests(duckdb::ClientContext& context,
     }
   }
   LoadEntries(context, metadata, without_counts);
-  if (metadata.iceberg_version < kLineage) {
+  if (metadata.iceberg_version < duckdb::kIcebergV3) {
     return manifests;
   }
   for (auto& manifest : manifests.entries) {
@@ -293,7 +296,7 @@ void MergeManifests(const IcebergWriter& writer,
   if (manifests.size() < 2 || !Merges(writer.context, writer.metadata)) {
     return;
   }
-  const auto number = [&](const char* property, int64_t otherwise) {
+  const auto number = [&](std::string_view property, int64_t otherwise) {
     return NumberOf(writer.context, writer.metadata, property, otherwise, 1);
   };
   const auto least =

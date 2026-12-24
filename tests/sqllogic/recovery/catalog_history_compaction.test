@@ -197,7 +197,7 @@ DROP DATABASE chc_db;
 
 
 statement ok
-CREATE SECRET chc_secret (TYPE s3, KEY_ID 'k', SECRET 's');
+CREATE PERSISTENT SECRET chc_secret (TYPE s3, KEY_ID 'k', SECRET 's');
 
 
 statement ok

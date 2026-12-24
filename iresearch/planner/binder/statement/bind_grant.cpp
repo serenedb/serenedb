@@ -32,6 +32,7 @@
 #include "catalog/statement/grant.h"
 #include "iresearch/parser/parsed_data/grant_info.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -50,6 +51,11 @@ using sdb::catalog::Oid;
 using sdb::catalog::RightsOf;
 
 namespace {
+
+void DropRepeated(std::vector<Oid>& oids) {
+  irs::containers::FlatHashSet<Oid> known;
+  std::erase_if(oids, [&](Oid oid) { return !known.insert(oid).second; });
+}
 
 GrantRequest RequestOf(Binder& binder, const ParsedGrant& grant) {
   GrantRequest request{
@@ -127,6 +133,7 @@ std::vector<Oid> ObjectsOf(Binder& binder, const GrantInfo& info) {
   std::vector<Oid> objects;
   if (info.all_in_schema) {
     AddAllIn(binder, info, objects);
+    DropRepeated(objects);
     return objects;
   }
   objects.reserve(info.objects.size());
@@ -147,6 +154,7 @@ std::vector<Oid> ObjectsOf(Binder& binder, const GrantInfo& info) {
     }
     objects.push_back(found.object->header.oid);
   }
+  DropRepeated(objects);
   return objects;
 }
 
@@ -178,7 +186,7 @@ BoundStatement BindGrant(Binder& binder, GrantInfo& info) {
     [objects, request = RequestOf(binder, info.grant),
      granted_by = GrantorOf(binder, info.granted_by)](Change& change) {
       const auto& grantor =
-        granted_by == 0 ? change.Role() : *change.View().Role(granted_by, 0);
+        granted_by == 0 ? change.Role() : change.Context().Role(granted_by);
       for (const auto oid : objects) {
         const auto& named = change.Get(oid);
         const auto& object = named.header.kind == Kind::Wrapper
@@ -207,17 +215,20 @@ BoundStatement BindDefaultPrivileges(Binder& binder,
   if (info.roles.empty()) {
     info.roles.emplace_back(RoleSpecType::CURRENT_ROLE);
   }
+  const auto& view = binder.View();
+  const auto& caller = view.Roles().In(binder.CheckAs(), database);
   std::vector<Oid> roles;
   roles.reserve(info.roles.size());
   for (const auto& spec : info.roles) {
     const auto& role = *FindRole(binder, spec);
-    if (!Check(binder.View(), binder.CheckAs(), role, AclMode::Usage)) {
+    if (!Check(view, caller, role, AclMode::Usage)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                       ERR_MSG("permission denied to change default "
                               "privileges"));
     }
     roles.push_back(role.header.oid);
   }
+  DropRepeated(roles);
   std::vector<Oid> schemas;
   schemas.reserve(info.schemas.size());
   for (const auto& schema : info.schemas) {
@@ -225,6 +236,7 @@ BoundStatement BindDefaultPrivileges(Binder& binder,
                         .Get(NameSet::Schemas, Asked{.name = schema})
                         .header.oid);
   }
+  DropRepeated(schemas);
   if (schemas.empty()) {
     schemas.push_back(0);
   }

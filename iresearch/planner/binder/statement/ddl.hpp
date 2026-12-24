@@ -31,6 +31,7 @@
 #include "catalog/lookup.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
+#include "catalog/operation.h"
 #include "catalog/privileges.h"
 #include "catalog/statement/change.h"
 #include "catalog/statement/create.h"
@@ -149,6 +150,7 @@ std::shared_ptr<Binder> BinderToRun(ClientContext& context,
                                     const sdb::catalog::RunScope* scope);
 void RunStatement(ClientContext& context, const sdb::catalog::RunScope* scope,
                   SQLStatement&& statement);
+void RunTogether(Binder& binder, std::vector<BoundStatement> statements);
 
 BoundStatement BindNotice(Binder& binder, std::string_view name,
                           std::string message);
@@ -176,6 +178,7 @@ struct SoughtTarget {
   bool if_exists = false;
   bool any_relation = false;
   bool dropped = false;
+  bool named_as_written = false;
 };
 
 FoundTarget FindTarget(Binder& binder, const SoughtTarget& sought);
@@ -209,6 +212,10 @@ std::vector<sdb::catalog::Oid> GranteesOf(Binder& binder,
                                           const std::vector<RoleSpec>& roles);
 
 void Writes(Binder& binder, sdb::catalog::Oid object);
+sdb::catalog::RemoteChange ForServer(Binder& binder,
+                                     const sdb::catalog::Object& server,
+                                     std::vector<std::string> path,
+                                     std::unique_ptr<SQLStatement> statement);
 BoundStatement SendToServer(Binder& binder, std::string_view name,
                             const sdb::catalog::Object& server,
                             std::vector<std::string> path,
@@ -237,9 +244,12 @@ void BecomeTemporary(Binder& binder, NewPlace& place, std::string_view noun,
 std::optional<BoundStatement> SkipExisting(Binder& binder,
                                            std::string_view command,
                                            const CreateInfo& info,
-                                           sdb::catalog::Oid scope);
-BoundStatement SendCreate(Binder& binder, std::string_view command,
-                          const CreateInfo& info, const NewPlace& place);
+                                           sdb::catalog::Oid scope,
+                                           bool session = false);
+std::optional<BoundStatement> SendOrSkip(Binder& binder,
+                                         std::string_view command,
+                                         const CreateInfo& info,
+                                         const NewPlace& place);
 
 template<typename Tree>
 auto StoreTree(Binder& binder, const StoredIn& in, const Tree& parsed,

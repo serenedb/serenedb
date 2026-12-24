@@ -4,7 +4,7 @@ redirect_from:
     - /docs/sql/statements/create_index/inverted
     - /docs/sql/indexes/art
 title: CREATE INDEX
-description: "Build, replace and drop indexes with CREATE INDEX, CREATE OR REPLACE INDEX and DROP INDEX, and pick dictionaries, INCLUDE columns and options."
+description: "Build, replace, rebuild and drop indexes with CREATE INDEX, CREATE OR REPLACE INDEX, REINDEX and DROP INDEX, and pick dictionaries and options."
 sidebar_position: 11
 split: headings
 ---
@@ -73,7 +73,7 @@ An `include_spec` is a stored-only column with an optional compression codec:
 | `name`       | The name of the new index. |
 | `table`      | The table the index is built on. |
 | `column`     | A column of the table to index. |
-| `expression` | An expression over one or more columns of the table, as in the example above; see [Column specification](#column-specification). It cannot call a temporary function. |
+| `expression` | An expression over one or more columns of the table, as in the example above; see [Column specification](#column-specification). It cannot use a temporary function, type or dictionary, unless the table or view is temporary too. |
 | `predicate` | A `WHERE` condition that keeps only the matching rows in the index, see [Partial indexes](#partial-indexes). A constant predicate is evaluated when the index is created: one that holds leaves the index without a predicate, any other is stored as `false` or `NULL`. A `UNIQUE` index on a table can't have one: it fails with `partial unique indexes are not supported on a table`. Optional. |
 | `index type` | `inverted` or `btree`, which both build an inverted index, see [Indexes](../../../search/inverted-index.md). Any other name fails with `access method "<name>" does not exist`. Optional. |
 | `option`     | An index option, written `name = value`; see [Index options](#index-options). A name that is not an index option fails with `unrecognized parameter "<name>"`. Optional. |
@@ -151,7 +151,7 @@ A constant predicate, one that reads no column and calls no function whose resul
 
 ## Indexing tables and views
 
-An inverted index can be built over a base table, a [temporary table](create-table.md#temporary-tables), whose index is kept in memory, or a view (including a view over `read_parquet`/`read_csv` on local disk or S3); a temporary view takes no inverted index. The index derives each row's identity automatically from the view's source; there is no `pk` option, and only attached external databases accept an explicit key through `key_columns` (see [Row identity](../../../search/views.md#row-identity)). The postings are a snapshot of the source, refreshed by `REINDEX INDEX` or the `reindex_interval` option (see [Refreshing the index](../../../search/views.md#refreshing-the-index)). See also [Indexing a table vs. a view](../../../search/index.md#indexing-a-table-or-a-view).
+An inverted index can be built over a base table, a [temporary table](create-table.md#temporary-tables), whose index is kept in memory, or a view (including a view over `read_parquet`/`read_csv` on local disk or S3 and a temporary view). The rows of a view are read with the privileges of the view's owner, also by the `CREATE INDEX` itself. The index derives each row's identity automatically from the view's source; there is no `pk` option, and only attached external databases accept an explicit key through `key_columns` (see [Row identity](../../../search/views.md#row-identity)). The postings are a snapshot of the source, refreshed by `REINDEX INDEX` or the `reindex_interval` option (see [Refreshing the index](../../../search/views.md#refreshing-the-index)). See also [Indexing a table vs. a view](../../../search/index.md#indexing-a-table-or-a-view).
 
 ## Several indexes on a table column
 
@@ -171,7 +171,7 @@ Use it to give a column another dictionary, to give a vector column another quan
 
 <SqlLogicTest id="reference/sql/statements/create-index/inverted_001" />
 
-The replacement can be on another table than the index it replaces; it requires ownership of both tables. The name must belong to an index: if it belongs to a table, view or sequence, the statement fails with `Existing object "name" is of type Table, trying to replace with type Index`. `OR REPLACE` and `IF NOT EXISTS` cannot be combined.
+The replacement can be on another table than the index it replaces; it requires ownership of both tables. The name must belong to an index: if it belongs to a table, view or sequence, the statement fails with `"name" is not an index`. `OR REPLACE` and `IF NOT EXISTS` cannot be combined.
 
 ## Concurrent changes
 
@@ -189,6 +189,18 @@ The transaction that creates an index of a table can query with it as soon as `C
 
 An inverted index on a view has storage of its own, so transactions can create, replace or drop different indexes of the same view at the same time.
 
+## `REINDEX`
+
+```sql
+REINDEX { INDEX | TABLE } [ CONCURRENTLY ] name
+```
+
+`REINDEX INDEX` builds an index again, and `REINDEX TABLE` every index of a table. An index over a view takes what the view returns at that moment, see [Refreshing the index](../../../search/views.md#refreshing-the-index).
+
+The indexes of a table always match its rows, so there the statement changes no result, and it is accepted for tools and scripts that run it. It reads and writes the segments of the table like a `CREATE INDEX` and takes the table [in the same way](#concurrent-changes). The index of a `PRIMARY KEY` or `UNIQUE` constraint needs no work, and for a table without any index the notice says `table "<name>" has no indexes to reindex`.
+
+`REINDEX` needs the `MAINTAIN` privilege on the table or view, or its ownership. It can run in a transaction block, except with `CONCURRENTLY`.
+
 <a id="examples-1"></a>
 <a id="parameters-1"></a>
 <a id="syntax-1"></a>
@@ -203,7 +215,7 @@ Drop the index `title_idx`:
 
 | Name        | Description |
 | :---------- | :---------- |
-| `IF EXISTS` | Returns without an error when no index has the name. Without it, a missing index fails with `Index with name <name> does not exist!`. |
+| `IF EXISTS` | Returns without an error when no index has the name. Without it, a missing index fails with `index "<name>" does not exist`. |
 | `name`      | The name of the index to drop. |
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram2" />

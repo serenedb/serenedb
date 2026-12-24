@@ -54,15 +54,9 @@ namespace {
 
 constexpr std::string_view kDrop = "DROP";
 
-struct RemoteDrop {
-  Oid server = 0;
-  std::shared_ptr<const SQLStatement> statement;
-  std::vector<std::string> path;
-};
-
 struct DropPlan {
   std::vector<Oid> objects;
-  std::vector<RemoteDrop> remote;
+  std::vector<sdb::catalog::RemoteChange> remote;
   std::vector<std::string> missing;
   bool cascade = false;
   bool force = false;
@@ -125,20 +119,14 @@ FoundTarget FindSecret(Binder& binder, const DropInfo& info,
 void Add(Binder& binder, const DropInfo& info, const ObjectName& name,
          FoundTarget found, DropPlan& plan) {
   if (found.server) {
-    Check(binder.View(), binder.CheckAs(), *found.server, AclMode::Usage)
-      .Require();
-    const auto server = found.server->header.oid;
-    binder.GetStatementProperties().Writes(server);
-    plan.remote.push_back({
-      .server = server,
-      .statement = std::make_shared<const DropStatement>(DropInfo{
-        .type = info.type,
-        .objects = {name},
-        .if_exists = info.if_exists,
-        .cascade = info.cascade,
-      }),
-      .path = std::move(found.path),
-    });
+    plan.remote.push_back(
+      ForServer(binder, *found.server, std::move(found.path),
+                std::make_unique<DropStatement>(DropInfo{
+                  .type = info.type,
+                  .objects = {name},
+                  .if_exists = info.if_exists,
+                  .cascade = info.cascade,
+                })));
   } else if (found.object) {
     RefuseRequired(binder, found);
     const auto oid = found.object->header.oid;
@@ -166,6 +154,7 @@ DropPlan PlanDrop(Binder& binder, const DropInfo& info) {
       .use = info.type == ObjectType::Role ? AclMode::NoRights : AclMode::Drop,
       .if_exists = info.if_exists,
       .dropped = true,
+      .named_as_written = true,
     };
     switch (info.type) {
       case ObjectType::Secret:
@@ -212,7 +201,7 @@ void DropAll(Change& change, const DropPlan& plan) {
   }
   Drop(change, targets, plan.cascade);
   for (const auto& remote : plan.remote) {
-    change.Send(remote.server, remote.statement, remote.path);
+    change.Send(remote);
   }
   for (const auto& missing : plan.missing) {
     change.Notice(missing);

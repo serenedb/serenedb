@@ -218,6 +218,22 @@ SettingLookupResult Settings::Read(const ClientContext& context,
   return {SettingScope::GLOBAL};
 }
 
+SettingLookupResult Settings::Read(const ClientContext& context,
+                                   const sdb::catalog::RunScope* scope,
+                                   const ConfigurationOption& option,
+                                   Value& result) {
+  static const auto kSearchPath = IndexOf(SearchPathSetting::Name);
+  if (option.index == kSearchPath && scope && scope->names.path) {
+    result = Value{sdb::catalog::ToString(*scope->names.path)};
+    return {SettingScope::LOCAL};
+  }
+  const auto found = Read(context, option, result);
+  if (found && context.uses) {
+    context.uses->NoteSetting(option.name, result);
+  }
+  return found;
+}
+
 Value Settings::StartValue(const ClientContext& context,
                            const ConfigurationOption& option) {
   if (option.to_shown) {

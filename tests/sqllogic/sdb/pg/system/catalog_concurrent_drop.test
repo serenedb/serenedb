@@ -1,20 +1,7 @@
-# A catalog mutation and a concurrent DROP of its target.
+# A change of an object and a concurrent DROP of it.
 #
-# The entry a statement writes goes into its CatalogSet on that statement's own
-# transaction, so whichever session writes the object first holds it, and the
-# other one is refused there and then with 40001. We do not take PostgreSQL's
-# ACCESS EXCLUSIVE lock, so the two cannot be ordered after the fact; 40001 is
-# the class PG 18 raises when a snapshot-isolated transaction's target moved
-# under it, and the class a client already knows to retry.
-#
-# Both directions are here. In the first family the open transaction mutates
-# first and the DROP is what loses. In the second the DROP commits first,
-# against a transaction whose read view was pinned before it, and the mutation
-# is what loses -- which is the direction that used to reach the install past
-# the point of no return.
-#
-# Either way the server stays up, the loser's transaction aborts, and the
-# connection takes new work straight after.
+# The first commit wins, and the other transaction gets 40001: at its COMMIT, or
+# at the statement when both change what the rows of a table hold.
 
 # --- ALTER TABLE ... RENAME ---
 
@@ -33,37 +20,25 @@ ALTER TABLE ccd_rename RENAME TO ccd_rename_x;
 
 
 connection s2
-statement error
-DROP TABLE ccd_rename;
-----
-db error: ERROR: table <slt:ignore>
-
-
-# The refused drop left its connection usable.
-connection s2
-query
-SELECT 1 AS ok;
-----
-ok
-1
-
-
-connection s1
 statement ok
-COMMIT;
+DROP TABLE ccd_rename;
 
 
 connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccd_rename"
+
+
+# The refused commit left its connection usable.
+connection s1
 query
-SELECT relname FROM pg_class
+SELECT count(*) AS n FROM pg_class
 WHERE relname IN ('ccd_rename', 'ccd_rename_x');
 ----
-relname
-ccd_rename_x
-
-
-statement ok
-DROP TABLE ccd_rename_x;
+n
+0
 
 
 # --- COMMENT ON TABLE ---
@@ -79,33 +54,22 @@ BEGIN;
 
 connection s1
 statement ok
-COMMENT ON TABLE ccd_comment IS 'kept';
+COMMENT ON TABLE ccd_comment IS 'lost';
 
 
 connection s2
-statement error
+statement ok
 DROP TABLE ccd_comment;
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s1
-statement ok
+statement error
 COMMIT;
-
-
-query
-SELECT comment FROM sdb_tables() WHERE table_name = 'ccd_comment';
 ----
-comment
-kept
+db error: ERROR: could not serialize access due to concurrent update of "ccd_comment"
 
 
-statement ok
-DROP TABLE ccd_comment;
-
-
-# --- COMMENT ON COLUMN ---
+# --- COMMENT ON COLUMN, rolled back ---
 
 statement ok
 CREATE TABLE ccd_colcomment(a INTEGER, b TEXT);
@@ -118,14 +82,12 @@ BEGIN;
 
 connection s1
 statement ok
-COMMENT ON COLUMN ccd_colcomment.a IS 'kept';
+COMMENT ON COLUMN ccd_colcomment.a IS 'lost';
 
 
 connection s2
-statement error
+statement ok
 DROP TABLE ccd_colcomment;
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s1
@@ -133,17 +95,7 @@ statement ok
 ROLLBACK;
 
 
-# The holder rolled back, so the object is free and the drop now succeeds.
-connection s2
-statement ok
-DROP TABLE ccd_colcomment;
-
-
 # --- ALTER TABLE ... RENAME COLUMN ---
-#
-# The table entry owns its rows, so reshaping them is a write of that entry and
-# not of anything underneath it. The concurrent DROP is refused where every
-# other second writer is.
 
 statement ok
 CREATE TABLE ccd_renamecol(a INTEGER, b TEXT);
@@ -160,10 +112,49 @@ ALTER TABLE ccd_renamecol RENAME COLUMN b TO b2;
 
 
 connection s2
-statement error
+statement ok
 DROP TABLE ccd_renamecol;
+
+
+connection s1
+statement error
+COMMIT;
 ----
-db error: ERROR: table <slt:ignore>
+db error: ERROR: could not serialize access due to concurrent update of "ccd_renamecol"
+
+
+# --- ALTER TABLE ... ADD COLUMN ---
+
+statement ok
+CREATE TABLE ccd_addcol(a INTEGER, b TEXT);
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+ALTER TABLE ccd_addcol ADD COLUMN c INTEGER;
+
+
+connection s2
+statement error
+DROP TABLE ccd_addcol;
+----
+db error: ERROR: table "ccd_addcol" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
+HINT: Retry once that transaction commits or rolls back.
+
+
+# The refused drop left its connection usable.
+connection s2
+query
+SELECT 1 AS ok;
+----
+ok
+1
 
 
 connection s1
@@ -171,11 +162,19 @@ statement ok
 COMMIT;
 
 
+connection s2
+query
+SELECT count(c) AS n FROM ccd_addcol;
+----
+n
+0
+
+
 statement ok
-DROP TABLE ccd_renamecol;
+DROP TABLE ccd_addcol;
 
 
-# --- CREATE INDEX: the new index holds the relation it hangs off ---
+# --- CREATE INDEX ---
 
 statement ok
 CREATE TABLE ccd_index(a INTEGER, b TEXT);
@@ -195,7 +194,9 @@ connection s2
 statement error
 DROP TABLE ccd_index;
 ----
-db error: ERROR: table <slt:ignore>
+db error: ERROR: table "ccd_index" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
+HINT: Retry once that transaction commits or rolls back.
 
 
 connection s1
@@ -217,8 +218,7 @@ statement ok
 DROP TABLE ccd_index;
 
 
-
-# --- ALTER INDEX ... SET ---
+# --- ALTER INDEX ... RENAME ---
 
 statement ok
 CREATE TABLE ccd_altidx(a INTEGER, b TEXT);
@@ -239,19 +239,15 @@ ALTER INDEX ccd_altidx_i RENAME TO ccd_altidx_j;
 
 
 connection s2
-statement error
-DROP TABLE ccd_altidx CASCADE;
-----
-db error: ERROR: could not serialize access due to concurrent update of "ccd_altidx_i"
+statement ok
+DROP TABLE ccd_altidx;
 
 
 connection s1
-statement ok
+statement error
 COMMIT;
-
-
-statement ok
-DROP TABLE ccd_altidx CASCADE;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccd_altidx_i"
 
 
 # --- GRANT ---
@@ -275,27 +271,15 @@ GRANT SELECT ON ccd_grant TO ccd_grantee;
 
 
 connection s2
-statement error
+statement ok
 DROP TABLE ccd_grant;
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s1
-statement ok
+statement error
 COMMIT;
-
-
-query
-SELECT array_to_string(relacl, '|') AS acl
-FROM pg_class WHERE relname = 'ccd_grant';
 ----
-acl
-postgres=arwdDxtm/postgres|ccd_grantee=r/postgres
-
-
-statement ok
-DROP TABLE ccd_grant;
+db error: ERROR: could not serialize access due to concurrent update of "ccd_grant"
 
 
 # --- ALTER TABLE ... OWNER TO ---
@@ -315,19 +299,15 @@ ALTER TABLE ccd_owner OWNER TO ccd_grantee;
 
 
 connection s2
-statement error
+statement ok
 DROP TABLE ccd_owner;
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s1
-statement ok
+statement error
 COMMIT;
-
-
-statement ok
-DROP TABLE ccd_owner;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccd_owner"
 
 
 # --- ALTER ROLE ---
@@ -343,30 +323,22 @@ BEGIN;
 
 connection s1
 statement ok
-ALTER ROLE ccd_victim NOSUPERUSER;
+ALTER ROLE ccd_victim CREATEDB;
 
 
 connection s2
-statement error
+statement ok
 DROP ROLE ccd_victim;
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s1
-statement ok
+statement error
 COMMIT;
-
-
-statement ok
-DROP ROLE ccd_victim;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccd_victim"
 
 
 # --- DROP VIEW against the same view's cascade: both wanted it gone ---
-#
-# Wanting the same outcome is no excuse: the first drop holds the entry and the
-# cascade that would have removed it a second time is refused like any other
-# second writer.
 
 statement ok
 CREATE TABLE ccd_dropview(a INTEGER, b TEXT);
@@ -387,20 +359,15 @@ DROP VIEW ccd_dropview_v;
 
 
 connection s2
-statement error
+statement ok
 DROP TABLE ccd_dropview CASCADE;
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s1
-statement ok
+statement error
 COMMIT;
-
-
-connection s2
-statement ok
-DROP TABLE ccd_dropview CASCADE;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccd_dropview_v"
 
 
 query
@@ -411,11 +378,10 @@ n
 0
 
 
-# --- the other direction: the drop commits first ---
+# --- the other direction: the drop commits before the change is made ---
 #
-# A transaction pins its catalog read view at its first write. A drop that
-# commits after that point is invisible to it, so it resolves the target
-# happily and the entry write is what discovers the loss.
+# The transaction reads the snapshot of its first statement to its end, so it
+# still finds what was dropped meanwhile.
 
 statement ok
 CREATE TABLE ccd_pin(a INTEGER);
@@ -432,7 +398,7 @@ BEGIN;
 
 connection s3
 statement ok
-COMMENT ON TABLE ccd_pin IS 'pins the read view';
+COMMENT ON TABLE ccd_pin IS 'lost';
 
 
 connection s4
@@ -441,25 +407,17 @@ DROP TABLE ccd_late;
 
 
 connection s3
-statement error
-COMMENT ON TABLE ccd_late IS 'doomed';
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
-
-
-connection s3
-statement error
-SELECT 1;
-----
-db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
-
-
-connection s3
 statement ok
-ROLLBACK;
+COMMENT ON TABLE ccd_late IS 'doomed';
 
 
-# The rollback leaves the connection usable and the drop is the only outcome.
+connection s3
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccd_late"
+
+
 connection s3
 query
 SELECT count(*) AS n FROM pg_class
@@ -467,6 +425,13 @@ WHERE relname IN ('ccd_late', 'ccd_pin');
 ----
 n
 1
+
+
+query
+SELECT obj_description('ccd_pin'::regclass) IS NULL AS lost;
+----
+lost
+t
 
 
 statement ok
@@ -490,7 +455,7 @@ BEGIN;
 
 connection s5
 statement ok
-COMMENT ON TABLE ccd_rolepin IS 'pins the read view';
+COMMENT ON TABLE ccd_rolepin IS 'lost';
 
 
 connection s5
@@ -507,15 +472,15 @@ DROP ROLE ccd_gone;
 
 
 connection s5
-statement error
-ALTER ROLE ccd_gone NOSUPERUSER;
-----
-db error: ERROR: could not serialize access due to concurrent update of "ccd_gone"
+statement ok
+ALTER ROLE ccd_gone CREATEDB;
 
 
 connection s5
-statement ok
-ROLLBACK;
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccd_gone"
 
 
 connection s5
@@ -526,10 +491,7 @@ n
 0
 
 
-# --- the same direction for an index build ---
-#
-# The build reaches the rows before the entry does, so the refusal is duckdb's
-# own, from the operator that built the index. Same direction, same retry.
+# --- the same direction for an index build, which fails at the statement ---
 
 statement ok
 CREATE TABLE ccd_idxlate(a INTEGER, b TEXT);
@@ -542,7 +504,7 @@ BEGIN;
 
 connection s7
 statement ok
-COMMENT ON TABLE ccd_rolepin IS 'pins the read view again';
+COMMENT ON TABLE ccd_rolepin IS 'lost again';
 
 
 connection s8
@@ -558,6 +520,13 @@ db error: ERROR: could not serialize access due to concurrent update of "ccd_idx
 
 
 connection s7
+statement error
+SELECT 1;
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+
+
+connection s7
 statement ok
 ROLLBACK;
 
@@ -566,12 +535,7 @@ statement ok
 DROP TABLE ccd_rolepin;
 
 
-# --- a drop that is already committed when the statement resolves ---
-#
-# The transaction still sees the table it read, so the binder resolves it; the
-# rename re-resolves the name against what is committed and finds nothing.
-# Renaming a version nothing holds any more would resurrect it, so the answer
-# is the one the statement asked about: the name is gone.
+# --- a snapshot that only reads took ---
 
 statement ok
 CREATE TABLE ccd_plain(a INTEGER);
@@ -596,10 +560,44 @@ DROP TABLE ccd_plain;
 
 
 connection s9
-statement error
+statement ok
 ALTER TABLE ccd_plain RENAME TO ccd_plain_x;
+
+
+connection s9
+statement error
+COMMIT;
 ----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
+db error: ERROR: could not serialize access due to concurrent update of "ccd_plain"
+
+
+# --- under READ COMMITTED each statement sees what was committed before it ---
+
+statement ok
+CREATE TABLE ccd_committed(a INTEGER);
+
+
+connection s9
+statement ok
+BEGIN ISOLATION LEVEL READ COMMITTED;
+
+
+connection s9
+query
+SELECT count(*) AS n FROM ccd_committed;
+----
+n
+0
+
+
+connection s10
+statement ok
+DROP TABLE ccd_committed;
+
+
+connection s9
+statement error relation "ccd_committed" does not exist
+ALTER TABLE ccd_committed RENAME TO ccd_committed_x;
 
 
 connection s9
@@ -650,10 +648,11 @@ COMMIT;
 
 connection s1
 query
-SELECT count(*) AS n FROM pg_class WHERE relname = 'ccd_control_x';
+SELECT obj_description('ccd_control_x'::regclass) AS comment,
+       has_table_privilege('ccd_grantee', 'ccd_control_x', 'SELECT') AS granted;
 ----
-n
-1
+comment	granted
+kept	t
 
 
 statement ok
@@ -663,6 +662,8 @@ DROP TABLE ccd_control_x;
 statement ok
 DROP ROLE ccd_grantee;
 
+
+# --- a role that is dropped while something is granted to it ---
 
 statement ok
 CREATE ROLE ccd_role_race;
@@ -691,17 +692,7 @@ connection s1
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "ccd_role_race" has been deleted
-
-
-connection s1
-statement ok
-CREATE ROLE ccd_role_race;
-
-
-connection s1
-statement ok
-DROP ROLE ccd_role_race;
+db error: ERROR: could not serialize access due to concurrent update of "ccd_role_race"
 
 
 connection s1
@@ -728,7 +719,7 @@ connection s2
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "ccd_role_race" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "ccd_role_race"
 
 
 connection s1
@@ -787,7 +778,7 @@ connection s2
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "ccd_role_late" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "ccd_role_late"
 
 
 connection s1
@@ -832,7 +823,7 @@ connection s2
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "ccd_role_connect" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "ccd_role_connect"
 
 
 connection s1
@@ -857,10 +848,6 @@ statement ok
 CREATE ROLE ccd_role_schema;
 
 
-statement ok
-CREATE SCHEMA ccd_outer;
-
-
 connection s2
 statement ok
 BEGIN;
@@ -880,44 +867,12 @@ connection s2
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "ccd_role_schema" because a dependency was created after the transaction started
-
-
-connection s2
-statement ok
-BEGIN;
-
-
-connection s2
-statement ok
-DROP SCHEMA ccd_owned;
-
-
-connection s2
-statement ok
-DROP ROLE ccd_role_schema;
-
-
-connection s1
-statement ok
-CREATE SCHEMA ccd_outer.ccd_owned_nested AUTHORIZATION ccd_role_schema;
-
-
-connection s2
-statement error
-COMMIT;
-----
-db error: ERROR: Failed to commit: Could not commit DROP of "ccd_role_schema" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "ccd_role_schema"
 
 
 connection s1
 statement ok
 DROP SCHEMA ccd_owned;
-
-
-connection s1
-statement ok
-DROP SCHEMA ccd_outer CASCADE;
 
 
 connection s1

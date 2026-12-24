@@ -83,7 +83,7 @@ std::vector<irs::field_id> ConflictArbiters(
     if (!target.empty()) {
       columns.clear();
       for (const auto column : constraint.columns) {
-        columns.push_back(connector::ColumnOf(definition, column)->storage);
+        columns.push_back(catalog::ColumnOf(definition, column)->storage);
       }
       if (!is_target(columns)) {
         continue;

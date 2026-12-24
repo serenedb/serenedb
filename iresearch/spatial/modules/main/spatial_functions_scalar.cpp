@@ -3708,10 +3708,8 @@ struct ST_GeometryType {
 	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
 		// Create an enum type for all geometry types
 		// Ensure that these are in the same order as the LegacyGeometryType enum
-		static constexpr std::string_view KINDS[] = {"POINT", "LINESTRING", "POLYGON", "MULTIPOINT", "MULTILINESTRING",
-		                                             "MULTIPOLYGON", "GEOMETRYCOLLECTION",
-		                                             // or...
-		                                             "UNKNOWN"};
+		static constexpr std::string_view KINDS[] = {
+		    "POINT", "LINESTRING", "POLYGON", "MULTIPOINT", "MULTILINESTRING", "MULTIPOLYGON", "GEOMETRYCOLLECTION", "UNKNOWN"};
 		static const auto type = GeoTypes::ENUM(irs::pg::kSdbGeometryKind, "GEOMETRY_TYPE", KINDS);
 		input.GetBoundFunction().SetReturnType(type);
 		return nullptr;

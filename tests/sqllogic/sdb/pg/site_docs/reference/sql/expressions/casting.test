@@ -921,11 +921,12 @@ db error: ERROR: STRUCT to STRUCT cast must have at least one matching member, i
 
 query
 SELECT
-    {'ID': 7, 'Name': 'Ann'}::STRUCT(name TEXT, id BIGINT)::TEXT AS any_case,
-    typeof({'ID': 7, 'Name': 'Ann'}::STRUCT(name TEXT, id BIGINT)) AS any_case_type;
+    {'id': 7, 'name': 'Ann'}::STRUCT(Name TEXT, ID BIGINT)::TEXT AS folded,
+    typeof({'id': 7, 'name': 'Ann'}::STRUCT(Name TEXT, ID BIGINT)) AS folded_type,
+    {'ID': 7, 'name': 'Ann'}::STRUCT(name TEXT, id BIGINT)::TEXT AS other_name;
 ----
-any_case	any_case_type
-{'name': Ann, 'id': 7}	STRUCT("name" VARCHAR, id BIGINT)
+folded	folded_type	other_name
+{'name': Ann, 'id': 7}	STRUCT(name VARCHAR, id BIGINT)	{'name': Ann, 'id': NULL}
 
 # DOCS_TEST: object_names
 
@@ -979,10 +980,10 @@ SELECT year('2024-03-15') AS y;
 ----
 db error: ERROR: Could not choose a best candidate function for the function call "year(STRING_LITERAL)". In order to select one, please add explicit type casts.
 	Candidate functions:
-	"year"(ts TIMESTAMP) -> BIGINT
-	"year"(ts INTERVAL) -> BIGINT
-	"year"(ts TIMESTAMP WITH TIME ZONE) -> BIGINT
-	"year"(ts DATE) -> BIGINT
+	year(ts TIMESTAMP) -> BIGINT
+	year(ts INTERVAL) -> BIGINT
+	year(ts TIMESTAMP WITH TIME ZONE) -> BIGINT
+	year(ts DATE) -> BIGINT
 
 
 query
@@ -1358,8 +1359,8 @@ FROM (
 ORDER BY person;
 ----
 person	person_type
-(1,)	STRUCT(id INTEGER, "name" VARCHAR)
-(,Ann)	STRUCT(id INTEGER, "name" VARCHAR)
+(1,)	STRUCT(id INTEGER, name VARCHAR)
+(,Ann)	STRUCT(id INTEGER, name VARCHAR)
 
 # DOCS_TEST: combine_nested_structs
 
@@ -1377,7 +1378,7 @@ query
 SELECT typeof([{'person': {'id': 1}}, {'person': {'name': 'Ann'}, 'role': 'admin'}]) AS members_type;
 ----
 members_type
-STRUCT(person STRUCT(id INTEGER, "name" VARCHAR), "role" VARCHAR)[]
+STRUCT(person STRUCT(id INTEGER, name VARCHAR), role VARCHAR)[]
 
 query
 SELECT

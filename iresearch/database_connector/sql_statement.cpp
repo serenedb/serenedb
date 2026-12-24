@@ -373,10 +373,15 @@ class StatementWriter final {
     }
   }
 
-  bool Exists(const duckdb::CreateInfo& info, catalog::NameSet set) const {
-    return info.on_conflict == duckdb::OnCreateConflict::IGNORE_ON_CONFLICT &&
-           catalog::DescribeRemote(_call.session, _call.server, _target,
-                                   nullptr, set);
+  bool Skips(const duckdb::CreateInfo& info, catalog::NameSet set) const {
+    if (info.on_conflict != duckdb::OnCreateConflict::IGNORE_ON_CONFLICT ||
+        !catalog::DescribeRemote(_call.session, _call.server, _target, nullptr,
+                                 set)) {
+      return false;
+    }
+    catalog::SkipOrThrow(_call.session, true,
+                         catalog::NameExists(set, _target.back()));
+    return true;
   }
 
   void Head(const duckdb::CreateInfo& info, ObjectType type, Abilities can) {
@@ -413,7 +418,7 @@ class StatementWriter final {
         return;
       case Kind::View:
         if (_syntax.conditional_views ||
-            !Exists(info, catalog::NameSet::Relations)) {
+            !Skips(info, catalog::NameSet::Relations)) {
           View(info.Cast<duckdb::CreateViewInfo>());
         }
         return;
@@ -421,7 +426,7 @@ class StatementWriter final {
         Index(info.Cast<duckdb::CreateIndexInfo>());
         return;
       case Kind::Type:
-        if (!Exists(info, catalog::NameSet::Types)) {
+        if (!Skips(info, catalog::NameSet::Types)) {
           Type(info.Cast<duckdb::CreateTypeInfo>());
         }
         return;

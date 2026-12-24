@@ -28,10 +28,13 @@
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/value_text.hpp"
 #include "iresearch/json/json_geojson.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
 namespace duckdb {
@@ -61,33 +64,23 @@ struct JSONCopyFormatOptions {
 	optional_ptr<const Expression> timestamptz_ns_format_expression;
 };
 
-static JSONGeometryFormat ParseGeometryFormat(const Value &value) {
-	if (value.IsNull()) {
-		return JSONGeometryFormat::WKT;
+static JSONGeometryFormat ParseGeometryFormat(std::string_view value) {
+	const auto format = magic_enum::enum_cast<JSONGeometryFormat>(value, magic_enum::case_insensitive);
+	if (!format) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Invalid value \"", value, "\" for json_geometry_format, expected 'wkt' or 'geojson'"));
 	}
-	const auto format = absl::AsciiStrToLower(StringValue::Get(value));
-	if (format == "wkt") {
-		return JSONGeometryFormat::WKT;
-	}
-	if (format == "geojson") {
-		return JSONGeometryFormat::GEOJSON;
-	}
-	throw InvalidInputException("Invalid value \"%s\" for json_geometry_format, expected 'wkt' or 'geojson'",
-	                            StringValue::Get(value));
+	return *format;
 }
 
 void JsonGeometryFormatSetting::OnSet(SettingCallbackInfo &, Value &parameter) {
-	ParseGeometryFormat(parameter);
+	ParseGeometryFormat(StringValue::Get(parameter));
 }
 
 //! GEOMETRY is written as WKT unless the json_geometry_format setting says otherwise. COPY ... TO ...
 //! (FORMAT GEOJSON) writes GeoJSON regardless, by overriding this afterwards.
 static JSONGeometryFormat ClientGeometryFormat(ClientContext &context) {
-	Value value;
-	if (!context.TryGetCurrentSetting("json_geometry_format", value)) {
-		return JSONGeometryFormat::WKT;
-	}
-	return ParseGeometryFormat(value);
+	return ParseGeometryFormat(Settings::Get<JsonGeometryFormatSetting>(context));
 }
 
 static JSONCopyFormatOptions ClientFormatOptions(ClientContext &context) {

@@ -5,10 +5,6 @@
 #include "iresearch/storage/versions/storage_version_names.hpp"
 
 namespace duckdb {
-constexpr idx_t Storage::MAX_ROW_GROUP_SIZE;
-constexpr idx_t Storage::MAX_BLOCK_ALLOC_SIZE;
-constexpr idx_t Storage::MIN_BLOCK_ALLOC_SIZE;
-constexpr idx_t Storage::DEFAULT_BLOCK_HEADER_SIZE;
 
 static_assert(SDB_VERSION_LOWER <= SDB_VERSION_UPPER);
 

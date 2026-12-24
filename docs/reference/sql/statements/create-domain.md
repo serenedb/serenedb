@@ -60,7 +60,6 @@ A column or a value of a domain over a built-in type is described by the base ty
 ## Limitations
 
 - `ALTER DOMAIN ... ADD CONSTRAINT` without `NOT VALID`, `ALTER DOMAIN ... ADD CONSTRAINT ... NOT NULL`, `ALTER DOMAIN ... SET NOT NULL` and `ALTER DOMAIN ... VALIDATE CONSTRAINT` are not supported.
-- `ALTER DOMAIN ... RENAME TO` and `ALTER DOMAIN ... SET SCHEMA` fail while a column uses the domain.
 - A domain cannot be defined over a domain of another database.
 - A type alias (`CREATE TYPE name AS type`) cannot be defined over a domain.
 - `information_schema.column_domain_usage` does not list a column of a domain over a built-in type.

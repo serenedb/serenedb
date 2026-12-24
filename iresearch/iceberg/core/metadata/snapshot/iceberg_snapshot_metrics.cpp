@@ -109,7 +109,8 @@ IcebergSnapshotMetrics::IcebergSnapshotMetrics(const IcebergSnapshot &parent_sna
 	InheritMetric(parent_snapshot.metrics, IcebergSnapshotMetricType::TOTAL_EQUALITY_DELETES);
 }
 
-IcebergSnapshotMetrics::IcebergSnapshotMetrics(const case_insensitive_map_t<std::string> &snapshot_summary) {
+IcebergSnapshotMetrics::IcebergSnapshotMetrics(
+    const irs::containers::NodeHashMap<std::string, std::string> &snapshot_summary) {
 	bool file_size_metrics_are_valid = true;
 	for (idx_t i = 0; i < SNAPSHOT_METRIC_KEYS_SIZE; i++) {
 		auto &item = SNAPSHOT_METRIC_KEYS[i];
@@ -303,8 +304,8 @@ void IcebergSnapshotMetrics::SetTotalFilesSize(int64_t total_files_size) {
 	metrics[IcebergSnapshotMetricType::TOTAL_FILES_SIZE] = total_files_size;
 }
 
-case_insensitive_map_t<std::string> IcebergSnapshotMetrics::ToString() const {
-	case_insensitive_map_t<std::string> result;
+irs::containers::NodeHashMap<std::string, std::string> IcebergSnapshotMetrics::ToString() const {
+	irs::containers::NodeHashMap<std::string, std::string> result;
 	for (auto &entry : metrics) {
 		result[MetricsTypeToString(entry.first)] = absl::StrCat(entry.second);
 	}

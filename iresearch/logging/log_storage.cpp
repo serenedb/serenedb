@@ -200,7 +200,7 @@ void SetLogStorageOption(LogStorageOptions& options, std::string_view storage,
     absl::EqualsIgnoreCase(storage, LogConfig::STDOUT_STORAGE_NAME);
   const bool to_memory =
     absl::EqualsIgnoreCase(storage, LogConfig::IN_MEMORY_STORAGE_NAME);
-  if (to_file && absl::EqualsIgnoreCase(name, "path")) {
+  if (to_file && name == "path") {
     options.path = value.IsNull() ? std::string{} : value.ToString();
     return;
   }
@@ -212,9 +212,9 @@ void SetLogStorageOption(LogStorageOptions& options, std::string_view storage,
     }
     return value;
   };
-  if (to_file && absl::EqualsIgnoreCase(name, "normalize")) {
+  if (to_file && name == "normalize") {
     options.normalize = given().GetValue<bool>();
-  } else if ((to_file || to_stdout) && absl::EqualsIgnoreCase(name, "delim")) {
+  } else if ((to_file || to_stdout) && name == "delim") {
     const auto delimiter = given().ToString();
     if (delimiter.size() != 1) {
       THROW_SQL_ERROR(
@@ -223,11 +223,10 @@ void SetLogStorageOption(LogStorageOptions& options, std::string_view storage,
                 "character"));
     }
     options.delim = delimiter.front();
-  } else if ((to_file || to_stdout || to_memory) &&
-             absl::EqualsIgnoreCase(name, "buffer_size")) {
+  } else if ((to_file || to_stdout || to_memory) && name == "buffer_size") {
     options.buffer_size = given().GetValue<uint64_t>();
   } else if ((to_file || to_stdout || to_memory) &&
-             absl::EqualsIgnoreCase(name, "only_flush_on_full_buffer")) {
+             name == "only_flush_on_full_buffer") {
     options.only_flush_on_full_buffer = given().GetValue<bool>();
   } else {
     THROW_SQL_ERROR(
@@ -472,9 +471,8 @@ std::unique_ptr<TableRef> CsvLogStorage::Read(LogTable table) const {
   if (output.table != table && table == LogTable::Contexts) {
     node->modifiers.push_back(std::make_unique<DistinctModifier>());
   }
-  auto select = std::make_unique<SelectStatement>();
-  select->node = std::move(node);
-  return std::make_unique<SubqueryRef>(std::move(select));
+  return std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(node)));
 }
 
 }  // namespace duckdb

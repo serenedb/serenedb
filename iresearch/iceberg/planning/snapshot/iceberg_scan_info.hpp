@@ -6,11 +6,12 @@
 #include "catalog/oid.h"
 #include "catalog/source.h"
 #include "iresearch/function/table_function.hpp"
-#include "iresearch/iceberg/catalog/iceberg_change.hpp"
+#include "iresearch/iceberg/catalog/iceberg_manifests.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_scan_info.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -33,8 +34,8 @@ public:
 
 	std::shared_ptr<const sdb::catalog::RemoteObject> table;
 	sdb::catalog::Oid server = 0;
-	const sdb::remote::IcebergChange *change = nullptr;
-	size_t snapshots = 0;
+	const sdb::remote::IcebergPending *pending = nullptr;
+	irs::containers::FlatHashSet<std::string> only_files;
 };
 
 } // namespace duckdb

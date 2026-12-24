@@ -55,7 +55,7 @@ SELECT
   typeof(ai_system_one(NULL, 'q', score := ['low', 'high'], secret_name := 'system_one_dead_${__DATABASE__}')) AS score;
 ----
 noul	choice	score
-DOUBLE	STRUCT(choice VARCHAR, probabilities STRUCT("value" VARCHAR, probability DOUBLE)[], confidence DOUBLE)	STRUCT(score DOUBLE, probabilities STRUCT("index" INTEGER, "value" VARCHAR, probability DOUBLE)[], confidence DOUBLE)
+DOUBLE	STRUCT(choice VARCHAR, probabilities STRUCT(value VARCHAR, probability DOUBLE)[], confidence DOUBLE)	STRUCT(score DOUBLE, probabilities STRUCT(index INTEGER, value VARCHAR, probability DOUBLE)[], confidence DOUBLE)
 
 query
 SELECT typeof(ai_system_one(
@@ -68,7 +68,7 @@ SELECT typeof(ai_system_one(
 )) AS t;
 ----
 t
-STRUCT(refund DOUBLE, category STRUCT(choice VARCHAR, probabilities STRUCT("value" VARCHAR, probability DOUBLE)[], confidence DOUBLE))
+STRUCT(refund DOUBLE, category STRUCT(choice VARCHAR, probabilities STRUCT(value VARCHAR, probability DOUBLE)[], confidence DOUBLE))
 
 query
 SELECT typeof(ai_system_one(
@@ -78,7 +78,7 @@ SELECT typeof(ai_system_one(
 )) AS t;
 ----
 t
-STRUCT(urgency STRUCT(score DOUBLE, probabilities STRUCT("index" INTEGER, "value" VARCHAR, probability DOUBLE)[], confidence DOUBLE))
+STRUCT(urgency STRUCT(score DOUBLE, probabilities STRUCT(index INTEGER, value VARCHAR, probability DOUBLE)[], confidence DOUBLE))
 
 statement error ai_system_one: requires instructions
 SELECT ai_system_one('x', secret_name := 'system_one_dead_${__DATABASE__}');

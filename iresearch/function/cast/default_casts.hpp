@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "catalog/scope.h"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/helper.hpp"
@@ -16,11 +17,6 @@
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/function/scalar_function.hpp"
 
-namespace sdb::catalog {
-
-struct RunScope;
-
-} // namespace sdb::catalog
 namespace duckdb {
 
 class CastFunctionSet;
@@ -113,7 +109,6 @@ struct CastLocalStateParameters {
 	optional_ptr<ClientContext> context;
 	//! The bound cast data (if any)
 	optional_ptr<BoundCastData> cast_data;
-	//! Whose names and rights count when the cast runs, null for those of the session
 	const sdb::catalog::RunScope *scope = nullptr;
 };
 

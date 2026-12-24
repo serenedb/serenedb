@@ -21,8 +21,8 @@
 #include "iresearch/function/file_readers.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/strip.h>
+#include <absl/container/inlined_vector.h>
+#include <absl/strings/match.h>
 
 #include <utility>
 #include <vector>
@@ -58,45 +58,62 @@ constexpr FileReader kReaders[] = {
   {"read_markdown", kMarkdownExtensions}, {"read_arrow", kArrow},
 };
 
-bool EndsWithExtension(std::string_view name,
-                       std::span<const std::string_view> extensions) {
-  if (!absl::ConsumeSuffix(
-        &name, CompressionExtensionFromType(FileCompressionType::GZIP))) {
-    absl::ConsumeSuffix(
-      &name, CompressionExtensionFromType(FileCompressionType::ZSTD));
+bool ConsumeSuffixIgnoreCase(std::string_view& name, std::string_view suffix) {
+  if (!absl::EndsWithIgnoreCase(name, suffix)) {
+    return false;
   }
-  return absl::c_any_of(extensions, [&](std::string_view extension) {
-    auto rest = name;
-    return absl::ConsumeSuffix(&rest, extension) && rest.ends_with('.');
-  });
+  name.remove_suffix(suffix.size());
+  return true;
 }
+
+struct PossibleNames {
+  explicit PossibleNames(std::string_view path) {
+    Add(path);
+    auto query = path.find_first_of("?#");
+    const auto file = path.substr(0, query);
+    for (; query != std::string_view::npos;
+         query = path.find_first_of("?#", query + 1)) {
+      Add(path.substr(0, query));
+    }
+    const auto revision = file.rfind('@');
+    if (revision != std::string_view::npos &&
+        file.find_first_of("/\\", revision) == std::string_view::npos) {
+      Add(file.substr(0, revision));
+    }
+  }
+
+  void Add(std::string_view name) {
+    if (!ConsumeSuffixIgnoreCase(
+          name, CompressionExtensionFromType(FileCompressionType::GZIP))) {
+      ConsumeSuffixIgnoreCase(
+        name, CompressionExtensionFromType(FileCompressionType::ZSTD));
+    }
+    names.push_back(name);
+  }
+  bool Have(std::span<const std::string_view> extensions) const {
+    return absl::c_any_of(names, [&](std::string_view name) {
+      return absl::c_any_of(extensions, [&](std::string_view extension) {
+        auto rest = name;
+        return ConsumeSuffixIgnoreCase(rest, extension) && rest.ends_with('.');
+      });
+    });
+  }
+
+  absl::InlinedVector<std::string_view, 4> names;
+};
 
 }  // namespace
 
 bool HasExtension(std::string_view path,
                   std::span<const std::string_view> extensions) {
-  const auto lower = absl::AsciiStrToLower(path);
-  const std::string_view name{lower};
-  if (EndsWithExtension(name, extensions)) {
-    return true;
-  }
-  for (auto query = name.find_first_of("?#"); query != std::string_view::npos;
-       query = name.find_first_of("?#", query + 1)) {
-    if (EndsWithExtension(name.substr(0, query), extensions)) {
-      return true;
-    }
-  }
-  const auto file = name.substr(0, name.find_first_of("?#"));
-  const auto revision = file.rfind('@');
-  return revision != std::string_view::npos &&
-         file.find_first_of("/\\", revision) == std::string_view::npos &&
-         EndsWithExtension(file.substr(0, revision), extensions);
+  return PossibleNames{path}.Have(extensions);
 }
 
 std::unique_ptr<TableFunctionRef> ReaderOf(ClientContext& context,
                                            const std::string& path) {
+  const PossibleNames names{path};
   const auto* reader = absl::c_find_if(kReaders, [&](const FileReader& each) {
-    return HasExtension(path, each.extensions);
+    return names.Have(each.extensions);
   });
   if (reader == std::end(kReaders) ||
       !sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::TableFunction,

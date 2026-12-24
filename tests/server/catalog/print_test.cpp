@@ -18,17 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/print.h"
-
 #include <gtest/gtest.h>
 
+#include <iresearch/common/types/interval.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/parser/expression/star_expression.hpp>
+#include <iresearch/parser/query_node/insert_query_node.hpp>
+#include <iresearch/parser/statement/select_statement.hpp>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "catalog/place_script.h"
+#include "catalog/print.h"
 #include "objects.h"
 
 namespace sdb::catalog {
@@ -225,11 +228,9 @@ TEST_F(PrintTest, ATableWithEverything) {
   EXPECT_EQ(Create(object, Script::BeforeRows), before + after);
   const auto view = View();
   const Printer printer{view, kShop};
-  EXPECT_EQ(
-    printer.AfterRows(*object),
-    "ALTER TABLE public.orders ADD " + foreign + ", " + check + ";\n");
-  EXPECT_EQ(printer.ConstraintDefinition(*object, Stored(31)),
-            "NOT NULL note");
+  EXPECT_EQ(printer.AfterRows(*object),
+            "ALTER TABLE public.orders ADD " + foreign + ", " + check + ";\n");
+  EXPECT_EQ(printer.ConstraintDefinition(*object, Stored(31)), "NOT NULL note");
   EXPECT_EQ(printer.ConstraintDefinition(*object, Stored(14)),
             "PRIMARY KEY (id)");
   const auto& key = object->As<TableDefinition>().constraints[1];
@@ -313,6 +314,34 @@ TEST_F(PrintTest, SequencesTypesAndSchemas) {
             "CREATE SCHEMA extra");
 }
 
+TEST_F(PrintTest, ADomainSaysThatItDoesNotTakeTheDefaultOfItsBase) {
+  const auto domain = [](LogicalType type, bool has_default) {
+    TypeDefinition domain;
+    domain.type = std::move(type);
+    domain.domain.emplace();
+    if (has_default) {
+      domain.domain->default_value = duckdb::ConstantExpression::Integer(1);
+    }
+    return domain;
+  };
+  const auto over = [](Oid oid, std::string name) {
+    return LogicalType{LogicalType::INTEGER}.AsDomain(oid, std::move(name), 0);
+  };
+  Put(Make(Stored(40), kPublicSchemaOid, "one",
+           domain(LogicalType::INTEGER, true)));
+  Put(Make(Stored(41), kPublicSchemaOid, "plain",
+           domain(LogicalType::INTEGER, false)));
+  EXPECT_EQ(Create(Make(Stored(42), kPublicSchemaOid, "a",
+                        domain(over(Stored(40), "one"), false))),
+            "CREATE DOMAIN public.a AS public.one DEFAULT NULL");
+  EXPECT_EQ(Create(Make(Stored(43), kPublicSchemaOid, "b",
+                        domain(over(Stored(40), "one"), true))),
+            "CREATE DOMAIN public.b AS public.one DEFAULT 1");
+  EXPECT_EQ(Create(Make(Stored(44), kPublicSchemaOid, "c",
+                        domain(over(Stored(41), "plain"), false))),
+            "CREATE DOMAIN public.c AS public.plain");
+}
+
 TEST_F(PrintTest, FunctionsAndMacros) {
   auto function = Rate();
   function.volatility = FunctionDefinition::Volatility::Immutable;
@@ -353,9 +382,8 @@ TEST_F(PrintTest, FunctionsAndMacros) {
   EXPECT_EQ(printer.Result(*rows), "TABLE(i integer, s text)");
   EXPECT_EQ(printer.Arguments(*rows, true), "x bigint");
   table.parameters.push_back({.name = "i", .mode = Parameter::Mode::Out});
-  EXPECT_EQ(
-    printer.Result(*Make(Stored(54), kPublicSchemaOid, "outs", table)),
-    "SETOF record");
+  EXPECT_EQ(printer.Result(*Make(Stored(54), kPublicSchemaOid, "outs", table)),
+            "SETOF record");
 
   FunctionDefinition macro;
   macro.type = FunctionDefinition::Type::ScalarMacro;
@@ -370,7 +398,6 @@ TEST_F(PrintTest, FunctionsAndMacros) {
 
 TEST_F(PrintTest, IndexesFollowTheirRelation) {
   IndexDefinition index;
-  index.method = kInvertedIndexTypeName;
   index.unique = true;
   index.keys = {
     {.column = kNote, .dictionary = kWords},
@@ -389,13 +416,122 @@ TEST_F(PrintTest, IndexesFollowTheirRelation) {
   };
   index.seen.name = "orders";
   index.seen.columns = {SeenId()};
-  index.options = {{"reindex_interval", duckdb::Value::INTEGER(5)}};
+  index.options = {{"row_group_size", duckdb::Value::INTEGER(5)}};
   Put(Make(kOrders, kSales, "invoices", Orders("number")));
   EXPECT_EQ(Create(Make(Stored(60), kOrders, "search", std::move(index))),
             "CREATE UNIQUE INDEX search ON \"Sales\".invoices USING inverted "
             "(note \"Sales\".words, public.rate(number), note hnsw (m = 32, "
             "metric = 'cosine'), number plain ()) INCLUDE (number, note "
-            "included (distinct = 'exact')) WITH (reindex_interval = 5)");
+            "included (distinct = 'exact')) WITH (row_group_size = 5)");
+}
+
+TEST_F(PrintTest, AnIndexOverAViewSaysHowOftenItIsRefreshed) {
+  constexpr auto kFiles = Stored(500);
+  constexpr auto kSearch = Stored(60);
+  constexpr auto kPath = Stored(503);
+  ViewDefinition files;
+  files.query = Select(Listed(ColumnRef({"id"})), FromOrders());
+  files.columns = {{.oid = kPath, .name = "id"}};
+  Put(Make(kFiles, kPublicSchemaOid, "files", std::move(files)));
+  IndexDefinition index;
+  index.keys = {{.column = kPath}};
+  const auto search = Make(kSearch, kFiles, "search", std::move(index));
+  const std::string text =
+    "CREATE INDEX search ON public.files USING inverted (id) WITH "
+    "(reindex_interval = ";
+  EXPECT_EQ(Create(search), text + "0)");
+
+  JobDefinition refresh;
+  refresh.schedule.interval = {0, 0, 30 * duckdb::Interval::MICROS_PER_MINUTE};
+  refresh.work = kSearch;
+  const auto job = Make(Stored(61), kPublicSchemaOid, "search", refresh, 0);
+  EXPECT_EQ(Create(job),
+            "ALTER JOB public.search SET SCHEDULE EVERY INTERVAL '00:30:00'");
+  EXPECT_EQ(Create(search), text + "1800000)");
+  refresh.schedule.interval = {1, 0, 0};
+  refresh.schedule.kind = duckdb::JobScheduleKind::AFTER;
+  refresh.suspended = true;
+  EXPECT_EQ(Create(Make(Stored(61), kPublicSchemaOid, "monthly", refresh, 0)),
+            "ALTER JOB public.search RENAME TO monthly;\n"
+            "ALTER JOB public.monthly SET SCHEDULE AFTER INTERVAL '1 mon';\n"
+            "ALTER JOB public.monthly SUSPEND");
+  EXPECT_EQ(Create(search), text + "2592000000)");
+}
+
+TEST_F(PrintTest, AScriptFillsAnIndexOverAViewFromTheRows) {
+  constexpr auto kFiles = Stored(500);
+  constexpr auto kSearch = Stored(501);
+  constexpr auto kFound = Stored(502);
+  constexpr auto kPath = Stored(503);
+  const auto reads = [](Oid column, std::unique_ptr<duckdb::TableRef> from) {
+    ViewDefinition view;
+    view.query = Select(Listed(ColumnRef({"id"}, column)), std::move(from));
+    view.columns = {{.oid = column + 10, .name = "id"}};
+    return view;
+  };
+  auto files = reads(kId, FromOrders());
+  files.columns.front().oid = kPath;
+  Put(Make(kFiles, kPublicSchemaOid, "files", std::move(files)));
+  IndexDefinition index;
+  index.keys = {{.column = kPath}};
+  const auto search = Make(kSearch, kFiles, "search", std::move(index), 0);
+  Put(search);
+  Put(Make(kFound, kPublicSchemaOid, "found",
+           reads(kPath, TableOf(*search, "public",
+                                {{.name = "id", .column = kPath}}))));
+  const auto view = View();
+  const auto script = ScriptOf(view, kShop, [](const Object& object) {
+    return object.header.oid >= kFiles;
+  });
+  EXPECT_EQ(script.before_rows,
+            "CREATE VIEW public.files AS SELECT id FROM public.orders;\n");
+  EXPECT_EQ(script.after_rows,
+            "CREATE INDEX search ON public.files USING inverted (id) WITH "
+            "(reindex_interval = 0);\n"
+            "CREATE VIEW public.found AS SELECT id FROM public.search;\n");
+}
+
+TEST_F(PrintTest, ASubscriptionComesWithoutItsPassword) {
+  SubscriptionDefinition subscription;
+  subscription.connection =
+    "host=a password='it\\'s' dbname='my db' sslpassword=x";
+  subscription.publications = {"orders", "Others"};
+  subscription.slot = "feed";
+  EXPECT_EQ(Create(Make(Stored(62), kShop, "feed", subscription)),
+            "CREATE SUBSCRIPTION feed CONNECTION 'dbname=''my db'' host=a' "
+            "PUBLICATION orders, \"Others\" WITH (connect = false, slot_name = "
+            "'feed')");
+  subscription.connection = "postgres://a/shop";
+  EXPECT_EQ(Create(Make(Stored(62), kShop, "feed", std::move(subscription))),
+            "CREATE SUBSCRIPTION feed CONNECTION 'postgres://a/shop' "
+            "PUBLICATION orders, \"Others\" WITH (connect = false, slot_name = "
+            "'feed')");
+}
+
+TEST_F(PrintTest, AnInsertIntoARenamedTableKeepsItsName) {
+  const auto text = [&](std::vector<duckdb::Identifier> returned) {
+    auto insert = std::make_unique<duckdb::InsertQueryNode>();
+    insert->qualified_name = {"public", "orders"};
+    insert->reference.oid = kOrders;
+    insert->seen.schema = "public";
+    insert->seen.name = "orders";
+    insert->seen.columns = {SeenId()};
+    insert->columns = {"id"};
+    insert->select_statement = std::make_unique<duckdb::SelectStatement>();
+    insert->select_statement->node =
+      Select(Listed(duckdb::ConstantExpression::Integer(1)), nullptr)->Copy();
+    const auto part = static_cast<uint32_t>(returned.size() - 1);
+    insert->returning_list = Listed(ColumnRef(std::move(returned), kId, part));
+    const auto view = View();
+    return Printer{view, kShop}.Query(*insert);
+  };
+  Put(Make(kOrders, kSales, "invoices", Orders("number")));
+  EXPECT_EQ(text({"id"}),
+            "INSERT INTO \"Sales\".invoices (number) SELECT 1 RETURNING number "
+            "AS id");
+  EXPECT_EQ(text({"orders", "id"}),
+            "INSERT INTO \"Sales\".invoices AS orders (number) SELECT 1 "
+            "RETURNING orders.number AS id");
 }
 
 TEST_F(PrintTest, ADictionaryIsAChainOfStages) {
@@ -408,8 +544,8 @@ TEST_F(PrintTest, ADictionaryIsAChainOfStages) {
   DictionaryDefinition dictionary;
   dictionary.stages = pipe(pipe(Call("a", 0, {}), Call("b", 0, {})),
                            pipe(Call("c", 0, {}), Call("d", 0, {})));
-  dictionary.features = std::to_underlying(irs::IndexFeatures::Freq |
-                                           irs::IndexFeatures::Pos);
+  dictionary.features =
+    std::to_underlying(irs::IndexFeatures::Freq | irs::IndexFeatures::Pos);
   EXPECT_EQ(Create(Make(Stored(62), kSales, "chain", std::move(dictionary))),
             "CREATE TEXT SEARCH DICTIONARY \"Sales\".chain AS a() | b() | "
             "(c() | d()) WITH (frequency, position)");
@@ -431,25 +567,24 @@ TEST_F(PrintTest, RolesAndTheirRights) {
   constexpr auto kBob = Stored(81);
   Put(Make<RoleDefinition>(kAlice, 0, "alice"));
   Put(Make<RoleDefinition>(kBob, 0, "Bob"));
-  EXPECT_EQ(Create(Make<MembershipDefinition>(
-              Stored(82), 0, "",
-              {.role = kAlice, .member = kBob, .grantor = kAlice})),
-            "GRANT alice TO \"Bob\" WITH ADMIN FALSE, INHERIT TRUE, SET TRUE "
-            "GRANTED BY alice");
+  EXPECT_EQ(
+    Create(Make<MembershipDefinition>(
+      Stored(82), 0, "", {.role = kAlice, .member = kBob, .grantor = kAlice})),
+    "GRANT alice TO \"Bob\" WITH ADMIN FALSE, INHERIT TRUE, SET TRUE "
+    "GRANTED BY alice");
+  EXPECT_EQ(Create(Make<SettingDefinition>(
+              Stored(83), 0, "",
+              {
+                .database = kShop,
+                .role = kAlice,
+                .values = {{"search_path", "a, \"b c\""}, {"threads", "4"}},
+              })),
+            "ALTER ROLE alice IN DATABASE shop SET search_path TO 'a', 'b c';\n"
+            "ALTER ROLE alice IN DATABASE shop SET threads TO '4'");
   EXPECT_EQ(
     Create(Make<SettingDefinition>(
-      Stored(83), 0, "",
-      {
-        .database = kShop,
-        .role = kAlice,
-        .values = {{"search_path", "a, \"b c\""}, {"threads", "4"}},
-      })),
-    "ALTER ROLE alice IN DATABASE shop SET search_path TO 'a', 'b c';\n"
-    "ALTER ROLE alice IN DATABASE shop SET threads TO '4'");
-  EXPECT_EQ(Create(Make<SettingDefinition>(
-              Stored(84), 0, "",
-              {.database = kShop, .values = {{"search_path", ""}}})),
-            "ALTER DATABASE shop SET search_path TO ''");
+      Stored(84), 0, "", {.database = kShop, .values = {{"search_path", ""}}})),
+    "ALTER DATABASE shop SET search_path TO ''");
   auto defaults = MakeObject<DefaultPrivilegesDefinition>(
     Stored(85), 0, "",
     {.role = kAlice, .schema = kSales, .objects = Kind::Table});
@@ -565,8 +700,8 @@ TEST_F(PrintTest, ARenamedColumnBehindAViewWithAStar) {
   Put(starred);
   const auto over = [&](std::unique_ptr<duckdb::ParsedExpression> column) {
     ViewDefinition view;
-    view.query =
-      Select(Listed(std::move(column)), TableOf(*starred, "public", {SeenId()}));
+    view.query = Select(Listed(std::move(column)),
+                        TableOf(*starred, "public", {SeenId()}));
     return Make(Stored(501), kPublicSchemaOid, "w", std::move(view));
   };
   const auto marked = over(ColumnRef({"id"}, kId));
@@ -609,13 +744,13 @@ TEST_F(PrintTest, StringsThatNameAnObject) {
     constant->GetLiteralMutable().named_oid = oid;
     return constant;
   };
-  const auto view = ViewOver(
-    Listed(Call("a", 0, Listed(named("orders", kOrders))),
-           Call("a", 0, Listed(named("rate(bigint)", kRate))),
-           Call("a", 0, Listed(named("mood[]", kMood))),
-           Call("a", 0, Listed(named("orders_pkey", Stored(15)))),
-           Call("a", 0, Listed(named("other text", 0)))),
-    nullptr);
+  const auto view =
+    ViewOver(Listed(Call("a", 0, Listed(named("orders", kOrders))),
+                    Call("a", 0, Listed(named("rate(bigint)", kRate))),
+                    Call("a", 0, Listed(named("mood[]", kMood))),
+                    Call("a", 0, Listed(named("orders_pkey", Stored(15)))),
+                    Call("a", 0, Listed(named("other text", 0)))),
+             nullptr);
   Put(Make(kOrders, kSales, "orders", Orders()));
   EXPECT_EQ(QueryOf(view),
             "SELECT a('\"Sales\".orders'), a('public.rate(bigint)'), "

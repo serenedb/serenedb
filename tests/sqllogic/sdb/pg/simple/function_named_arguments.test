@@ -21,4 +21,4 @@ SELECT concat('a', bogus := 'b');
 ----
 db error: ERROR: No function matches the given name and argument types 'concat(STRING_LITERAL, "bogus" := STRING_LITERAL)'. You might need to add explicit type casts.
 	Candidate functions:
-	concat("value" ANY, *args ANY) -> ANY
+	concat(value ANY, *args ANY) -> ANY

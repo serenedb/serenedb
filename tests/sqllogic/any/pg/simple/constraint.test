@@ -242,3 +242,29 @@ ORDER BY 1, 2, 3, 4, 5;
 id	name	weight	age	grade
 9	deadinside	140	993	127
 10	zhme	NULL	40	NULL
+
+
+statement ok
+CREATE TABLE androed_vedernikoff_3
+(
+  twice INTEGER GENERATED ALWAYS AS (weight * 2) VIRTUAL,
+  weight INTEGER NOT NULL,
+  heavy BOOLEAN GENERATED ALWAYS AS (weight > 100) STORED,
+  total INTEGER GENERATED ALWAYS AS (weight + age) VIRTUAL,
+  age INTEGER CHECK (age > 0),
+  half INTEGER GENERATED ALWAYS AS (age / 2) VIRTUAL
+);
+
+
+statement error
+INSERT INTO androed_vedernikoff_3 (weight, age) VALUES (140, -1);
+----
+db error: ERROR: new row for relation "androed_vedernikoff_3" violates check constraint "androed_vedernikoff_3_age_check"
+DETAIL: Failing row contains (virtual, 140, t, virtual, -1, virtual).
+
+
+statement error
+INSERT INTO androed_vedernikoff_3 (age) VALUES (30);
+----
+db error: ERROR: null value in column "weight" of relation "androed_vedernikoff_3" violates not-null constraint
+DETAIL: Failing row contains (virtual, null, null, virtual, 30, virtual).

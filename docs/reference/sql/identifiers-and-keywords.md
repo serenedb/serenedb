@@ -143,11 +143,4 @@ A query result can have several columns with the same name, such as the two `id`
 
 ## Database names {#database-names}
 
-- Database names follow the rules for identifiers: `CREATE DATABASE Sales` creates `sales`.
-- `temp` is the name of the database that holds temporary objects, and no other database can take it.
-
-<SqlLogicTest id="reference/sql/identifiers-and-keywords/temp_name" />
-
-[`sdb_databases()`](../system-catalogs/sdb-functions.md#sdb_databases) lists the databases, `temp` among them:
-
-<SqlLogicTest id="reference/sql/identifiers-and-keywords/temp_database" />
+Database names follow the rules for identifiers: `CREATE DATABASE Sales` creates `sales`. Databases and [foreign servers](./statements/create-server.md#server-names) share one set of names, so a database cannot have the name of a server.

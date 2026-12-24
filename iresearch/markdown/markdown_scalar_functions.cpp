@@ -31,7 +31,6 @@ void MarkdownFunctions::Register(BuiltinFunctions &loader) {
 
 void MarkdownFunctions::RegisterValidationFunction(BuiltinFunctions &loader) {
 	// md_valid function - validates markdown content
-	// Only register VARCHAR version since the md type is a VARCHAR and will auto-cast
 	ScalarFunction md_valid_fun("md_valid", {LogicalType::VARCHAR}, LogicalType::BOOLEAN,
 	                            [](DataChunk &args, ExpressionState &state, Vector &result) {
 		                            auto &input_vector = args.data[0];

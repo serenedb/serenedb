@@ -74,14 +74,17 @@ def test_safe_mode_database_basic(shell):
     result = test.run()
     result.check_stdout("6")
 
-@pytest.mark.parametrize("sql", ["COPY (SELECT 42) TO 'test.csv'", "ATTACH 'file.db' AS file"])
-def test_safe_mode_query(shell, sql):
+@pytest.mark.parametrize("sql, refusal", [
+    ("COPY (SELECT 42) TO 'test.csv'", 'disabled'),
+    ("ATTACH '' AS remote (TYPE postgres)", 'enable_external_access is off'),
+])
+def test_safe_mode_query(shell, sql, refusal):
     test = (
         ShellTest(shell, ['-safe'])
         .statement(sql)
     )
     result = test.run()
-    result.check_stderr('disabled')
+    result.check_stderr(refusal)
 
 
 def test_lock_config(shell):

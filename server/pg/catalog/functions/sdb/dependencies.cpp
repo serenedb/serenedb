@@ -32,9 +32,8 @@
 #include <vector>
 
 #include "catalog/builtin.h"
+#include "catalog/names.h"
 #include "catalog/session.h"
-#include "catalog/statement/describe.h"
-#include "connector/table_columns.h"
 #include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/oids.h"
@@ -92,7 +91,7 @@ std::optional<std::string> PartName(const Session& session, const Side& side) {
   if (!table) {
     return std::nullopt;
   }
-  if (const auto* column = connector::ColumnOf(*table, side.part)) {
+  if (const auto* column = catalog::ColumnOf(*table, side.part)) {
     return column->name;
   }
   const auto* constraint = FindConstraint(*table, side.part);
@@ -164,10 +163,10 @@ class Dependencies final {
  public:
   Dependencies(duckdb::ClientContext& context,
                const duckdb::TableFunctionInitInput& input)
-    : _session{context, nullptr}, _role{input.bound_role} {
+    : _session{context, nullptr}, _scope{input.scope} {
     const auto temporary = context.View().TemporarySchema();
     irs::containers::FlatHashSet<Oid> places;
-    for (const auto& schema : duckdb::ListCatalog(context, input)->schemas) {
+    for (const auto& schema : duckdb::ListCatalog(context, input).schemas) {
       const auto place = schema.temporary && schema.oid == temporary
                            ? context.Session().Place()
                            : schema.database_oid;
@@ -231,7 +230,7 @@ class Dependencies final {
         std::ranges::to<std::vector>(),
       {},
       nullptr};
-    input.bound_role = _role;
+    input.scope = _scope;
     _state = _scan.function.init_global(context, input);
     if (_chunk.ColumnCount() == 0) {
       _chunk.Initialize(
@@ -261,7 +260,7 @@ class Dependencies final {
   }
 
   Session _session;
-  Oid _role;
+  const catalog::RunScope* _scope;
   std::vector<Oid> _places;
   size_t _next = 0;
   std::optional<catalog::CatalogView> _directory;

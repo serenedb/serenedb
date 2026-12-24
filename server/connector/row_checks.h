@@ -44,11 +44,13 @@ struct RowRules {
   struct Computed {
     std::unique_ptr<duckdb::Expression> value;
     std::string name;
+    uint32_t next_stored = 0;
   };
 
   RowRules(duckdb::ClientContext& context, const catalog::Object& table,
            std::span<const duckdb::PhysicalIndex> assigned = {});
 
+  std::string schema;
   std::string table;
   std::vector<std::unique_ptr<duckdb::Expression>> domains;
   std::vector<NotNull> not_null;
@@ -59,10 +61,12 @@ struct RowRules {
 
 [[noreturn]] void ThrowNullValue(std::string_view table,
                                  std::string_view column,
-                                 std::string_view detail = {});
+                                 std::string_view detail = {},
+                                 std::string_view schema = {});
 [[noreturn]] void ThrowCheckFailed(std::string_view table,
                                    std::string_view check,
-                                   std::string_view detail = {});
+                                   std::string_view detail = {},
+                                   std::string_view schema = {});
 
 class RowChecker final {
  public:

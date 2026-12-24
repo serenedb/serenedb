@@ -118,7 +118,8 @@ ReplicationTarget SubscriptionState::TargetOf(
     .start_lsn = current.progress.position,
     .skip_lsn = configuration.skip,
     .binary = definition.binary,
-    .streaming = definition.streaming != "off",
+    .streaming = definition.streaming !=
+                 catalog::SubscriptionDefinition::Streaming::Off,
     .disable_on_error = definition.disable_on_error,
     .run_as_owner = definition.run_as_owner,
     .require_password =

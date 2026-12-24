@@ -130,6 +130,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/posix.hpp"
 
 #include <tuple>
@@ -652,7 +653,7 @@ void ShellState::ReadCurrentPlace() {
 		const auto &place = context.View().Find(context.Session().Place());
 		current_database = place ? place->header.name : std::string();
 		const auto schemas = sdb::catalog::SessionLookup(context).SchemasOnPath(false);
-		current_schema = schemas.empty() ? std::string() : schemas.front();
+		current_schema = schemas.empty() ? std::string() : schemas.front().name;
 	});
 }
 
@@ -976,7 +977,7 @@ SuccessState ShellState::RenderQuery(ShellRenderer &renderer, const std::string 
 	auto &con = *conn;
 	auto result = con.Query(query);
 	if (result->HasError()) {
-		PrintDatabaseError(result->GetError());
+		PrintDatabaseError(result->GetErrorObject(), query);
 		return SuccessState::FAILURE;
 	}
 	return RenderQueryResult(renderer, *result, pager_overwrite);
@@ -1039,7 +1040,7 @@ static bool ResultIsDescribeShaped(const duckdb::QueryResult &result) {
 	return names.size() == 6 && names[0] == "column_name" && names[1] == "column_type";
 }
 
-SuccessState ShellState::ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> statement) {
+SuccessState ShellState::ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> statement, std::string_view text) {
 	if (statement->has_anonymous_parameters) {
 		PrintDatabaseError("Prepared statement parameters cannot be used directly\nTo use prepared "
 		                   "statement parameters, use PREPARE to prepare a statement, followed by EXECUTE");
@@ -1058,7 +1059,7 @@ SuccessState ShellState::ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> 
 	}
 	auto &res = *result;
 	if (res.HasError()) {
-		PrintDatabaseError(res.GetError());
+		PrintDatabaseError(res.GetErrorObject(), text);
 		return SuccessState::FAILURE;
 	}
 	auto &properties = res.GetStatementProperties();
@@ -1070,7 +1071,7 @@ SuccessState ShellState::ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> 
 		// the statement is not rendered row by row, but its side effects must still happen
 		res.Complete();
 		if (res.HasError()) {
-			PrintDatabaseError(res.GetError());
+			PrintDatabaseError(res.GetErrorObject(), text);
 			return SuccessState::FAILURE;
 		}
 	}
@@ -1108,7 +1109,7 @@ SuccessState ShellState::ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> 
 	auto render_state = stream ? RenderQueryResult(*renderer, *stream) : RenderQueryResult(*renderer, res);
 	if (stream && stream->HasError()) {
 		// the query failed after it started streaming rows (e.g. a division by zero, or max_execution_time)
-		PrintDatabaseError(stream->GetError());
+		PrintDatabaseError(stream->GetErrorObject(), text);
 		return SuccessState::FAILURE;
 	}
 	return render_state;
@@ -1287,7 +1288,7 @@ SuccessState ShellState::ExecuteSQL(const std::string &zSql) {
 				continue;
 			}
 			CopyStreamScope copy_streams(*this, *statement);
-			auto rc = ExecuteStatement(std::move(statement));
+			auto rc = ExecuteStatement(std::move(statement), zSql);
 			if (agent_mode_active) {
 				// keep stdout in step with the stderr progress/estimate lines when both go to the same pipe
 				fflush(out);
@@ -1715,13 +1716,43 @@ static std::string ErrorToJSON(const std::string &message) {
 	return error.Message();
 }
 
-void ShellState::PrintDatabaseError(ErrorData error, const std::string &query) {
+static std::string SqlErrorToJSON(const irs::pg::SqlErrorData &error) {
+	irs::containers::NodeHashMap<std::string, std::string> fields;
+	if (error.cursorpos > 0) {
+		fields.emplace("position", absl::StrCat(error.cursorpos - 1));
+	}
+	if (!error.errdetail.empty()) {
+		fields.emplace("detail", error.errdetail);
+	}
+	if (!error.errhint.empty()) {
+		fields.emplace("hint", error.errhint);
+	}
+	return StringUtil::ExceptionToJSONMap(duckdb::ExceptionType::INVALID_INPUT, error.errmsg, fields);
+}
+
+void ShellState::PrintDatabaseError(ErrorData error, std::string_view query) {
+	const auto parts = irs::pg::ToSqlError(error);
+	const bool has_sql_error = error.Type() == duckdb::ExceptionType::INVALID;
 	if (agent_mode_active) {
 		error.ConvertErrorToJSON();
+		PrintDatabaseError(has_sql_error ? SqlErrorToJSON(parts) : error.Message());
+		return;
+	}
+	std::string text;
+	if (has_sql_error) {
+		const auto place = parts.cursorpos > 0 ? optional_idx(parts.cursorpos - 1) : optional_idx();
+		text = absl::StrCat("Error: ", duckdb::QueryErrorContext::Format(query, parts.errmsg, place));
 	} else {
 		error.AddErrorLocation(query);
+		text = error.Message();
 	}
-	PrintDatabaseError(error.Message());
+	if (!parts.errdetail.empty()) {
+		absl::StrAppend(&text, "\nDETAIL: ", parts.errdetail);
+	}
+	if (!parts.errhint.empty()) {
+		absl::StrAppend(&text, "\nHINT: ", parts.errhint);
+	}
+	PrintDatabaseError(text);
 }
 
 void ShellState::PrintDatabaseError(const std::string &zErr) {
@@ -1986,7 +2017,7 @@ bool ShellState::ImportData(const std::vector<std::string> &args) {
 	auto result = con.Query(import_query);
 	if (result->HasError()) {
 		PrintDatabaseError(absl::StrCat("Failed To Import Error: Failed to import from file '", file_name, "'\n"));
-		PrintDatabaseError(result->GetError());
+		PrintDatabaseError(result->GetErrorObject());
 		return false;
 	}
 	if (own_block) {
@@ -2229,7 +2260,7 @@ MetadataResult ShellState::DisplayTables(const std::vector<std::string> &args) {
 	                                               matches("table_name", parts->back()))
 	                                : matches("table_name", pattern);
 	auto query = absl::StrCat(R"(
-SELECT columns.database_name, columns.schema_name, columns.table_name, list(
+SELECT coalesce(nullif(columns.database_name, 'pg_temp'), ''), columns.schema_name, columns.table_name, list(
 	struct_pack(column_name, data_type, is_primary_key := c.column_index IS NOT NULL) order by column_index),
 	t.estimated_size AS estimated_size, t.table_name AS is_table
 FROM sdb_columns() columns
@@ -2244,7 +2275,7 @@ WHERE NOT columns.internal)",
 
 	auto query_result = conn->Query(query);
 	if (query_result->HasError()) {
-		PrintDatabaseError(query_result->GetError());
+		PrintDatabaseError(query_result->GetErrorObject());
 		return MetadataResult::FAIL;
 	}
 	std::vector<ShellTableInfo> result;
@@ -2323,7 +2354,7 @@ WHERE coalesce(database_name, '') ILIKE $1 AND schema_name ILIKE $2 AND function
 ORDER BY function_name, function_type, database_name, schema_name, length(parameter_types), parameter_types)",
 	                              database_pattern, schema_pattern, name_pattern);
 	if (query_result->HasError()) {
-		PrintDatabaseError(query_result->GetError());
+		PrintDatabaseError(query_result->GetErrorObject());
 		return MetadataResult::FAIL;
 	}
 
@@ -2421,7 +2452,7 @@ MetadataResult ShellState::DisplayIndexes(const std::vector<std::string> &args) 
 	auto query_result = conn->Query("SELECT index_name FROM sdb_indexes WHERE table_name LIKE $1 ORDER BY index_name",
 	                                duckdb::Value(args.size() > 1 ? args[1] : "%"));
 	if (query_result->HasError()) {
-		PrintDatabaseError(query_result->GetError());
+		PrintDatabaseError(query_result->GetErrorObject());
 		return MetadataResult::FAIL;
 	}
 	std::vector<std::string> result;
@@ -2472,7 +2503,7 @@ SuccessState ShellState::ChangeDirectory(const std::string &path) {
 SuccessState ShellState::ShowDatabases() {
 	auto query_result = conn->Query("SELECT database_name, type FROM sdb_databases() ORDER BY database_name");
 	if (query_result->HasError()) {
-		PrintDatabaseError(query_result->GetError());
+		PrintDatabaseError(query_result->GetErrorObject());
 		return SuccessState::FAILURE;
 	}
 	ShellTableInfo result;

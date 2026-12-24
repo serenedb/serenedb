@@ -35,7 +35,7 @@ LambdaRefExpression::FindMatchingBinding(optional_ptr<std::vector<DummyBinding>>
 	if (lambda_bindings) {
 		for (idx_t i = lambda_bindings->size(); i > 0; i--) {
 			if ((*lambda_bindings)[i - 1].HasMatchingBinding(column_name)) {
-				D_ASSERT((*lambda_bindings)[i - 1].GetBindingAlias().IsSet());
+				D_ASSERT(!(*lambda_bindings)[i - 1].GetBindingAlias().empty());
 				return std::make_unique<LambdaRefExpression>(i - 1, column_name);
 			}
 		}

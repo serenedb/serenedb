@@ -569,7 +569,8 @@ connection after_crash
 statement error
 INSERT INTO dm.pk VALUES (9, 'much too long');
 ----
-db error: ERROR: CHECK constraint failed on table "pk" with expression CHECK((length(v) < 10))
+db error: ERROR: new row for relation "pk" violates check constraint "pk_v_short"
+DETAIL: Failing row contains (9, much too long).
 
 
 connection after_crash
@@ -592,7 +593,8 @@ connection after_crash
 statement error
 INSERT INTO dm.plain2 (b2) VALUES ('no a');
 ----
-db error: ERROR: NOT NULL constraint failed: plain2.a
+db error: ERROR: null value in column "a" of relation "plain2" violates not-null constraint
+DETAIL: Failing row contains (null, no a, 7).
 
 
 connection after_crash

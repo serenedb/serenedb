@@ -6,6 +6,7 @@ target_sources(
         current_names.cpp
         definition_io.cpp
         directory.cpp
+        instance_directory.cpp
         log.cpp
         lookup.cpp
         names.cpp
@@ -17,6 +18,7 @@ target_sources(
         record.cpp
         references.cpp
         register_sources.cpp
+        remote_files.cpp
         remote_scan.cpp
         remote_write.cpp
         rights.cpp
@@ -34,6 +36,7 @@ target_sources(
         statement/describe.cpp
         statement/drop.cpp
         statement/grant.cpp
+        statement/index.cpp
         statement/role.cpp
         statement/sequence.cpp
         statement/table.cpp

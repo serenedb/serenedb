@@ -40,10 +40,35 @@
 #include "catalog/statement/describe.h"
 #include "catalog/statement/drop.h"
 #include "catalog/statement/table.h"
-#include "connector/table_columns.h"
 
 namespace sdb::catalog {
 namespace {
+
+const Object* PlaceOver(const Change& change, Oid parent) {
+  const auto* holder = change.Find(parent);
+  while (holder && !IsPlace(holder->header.kind)) {
+    holder = change.Find(holder->header.parent);
+  }
+  return holder;
+}
+
+void CheckOwner(const Change& change, const Header& header, bool given) {
+  if (!given) {
+    const auto& role = change.Role();
+    if (role.IsNobody()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                      ERR_MSG("the current role does not exist"),
+                      ERR_DETAIL("It seems to have just been dropped."));
+    }
+    const auto* place = PlaceOver(
+      change,
+      IsOfInstance(header) ? change.Names().Scope().place : header.parent);
+    if (place && change.View().Roles().In(role, place->header.oid).IsNobody()) {
+      PrivilegeCheck{PrivilegeCheck::Denial::Privilege, place}.Require();
+    }
+  }
+  RequireMayOwn(header.owner, header);
+}
 
 void CheckView(const Lookup& names, const ViewDefinition& before,
                const ViewDefinition& after) {
@@ -143,7 +168,7 @@ void DropFormerParts(Change& change, const Object& old,
   const auto oid = old.header.oid;
   std::vector<Dropped> targets;
   for (const auto& column : before.columns) {
-    if (!connector::ColumnOf(after, column.oid)) {
+    if (!ColumnOf(after, column.oid)) {
       targets.emplace_back(&old, column.oid);
     }
   }
@@ -169,7 +194,7 @@ Header ReplaceTable(Change& change, const Object& old,
   auto header = old.header;
   header.comment.clear();
   std::erase_if(header.parts, [&](const Part& part) {
-    return part.grants.empty() || !connector::ColumnOf(after, part.oid);
+    return part.grants.empty() || !ColumnOf(after, part.oid);
   });
   for (auto& part : header.parts) {
     part.comment.clear();
@@ -290,7 +315,7 @@ const Object* Create(Change& change, NewObject created) {
     change.PutNamed(std::move(together));
   }
   if (!created.notice.empty()) {
-    change.Notice(std::move(created.notice));
+    change.Notice(created.notice);
   }
   return &put;
 }
@@ -325,6 +350,7 @@ Header NewHeader(const Change& change, Kind kind, Oid oid, Oid parent,
     header.owner = 0;
     return header;
   }
+  CheckOwner(change, header, owner != 0);
   if (auto grants =
         DefaultGrants(change.View(), kind, header.owner, parent)) {
     header.grants = *std::move(grants);

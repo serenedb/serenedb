@@ -32,12 +32,17 @@
 #include <optional>
 
 #include "catalog/builtin.h"
+#include "catalog/plan_uses.h"
 #include "catalog/transactions.h"
 #include "catalog/view.h"
 #include "pg/connection_context.h"
 
 namespace sdb::catalog {
 namespace {
+
+constexpr std::string_view kPersistentHint =
+  "A secret belongs to its session unless it was created with CREATE "
+  "PERSISTENT SECRET.";
 
 const SecretProvider& ProviderOf(std::string_view type,
                                  std::string_view provider) {
@@ -204,14 +209,23 @@ ObjectPtr FindSecretByName(duckdb::ClientContext& context, SecretsOf whose,
     return nullptr;
   }
   const NameView key{.set = NameSet::Secrets, .name = name};
+  const auto find = [&](const CatalogVersion& version) {
+    const auto& secret = version.Find(version.Find(key));
+    if (context.uses) {
+      context.uses->NoteName(version, key, secret ? secret->header.oid : 0);
+      if (secret) {
+        context.uses->NoteObject(*secret);
+      }
+    }
+    return secret;
+  };
   const auto& view = context.View();
   if (whose == SecretsOf::Session) {
-    if (const auto oid = view.Session().Find(key)) {
-      return view.Session().Find(oid);
+    if (auto secret = find(view.Session())) {
+      return secret;
     }
   }
-  const auto oid = view.Stored().Find(key);
-  return oid ? view.Stored().Find(oid) : nullptr;
+  return find(view.Stored());
 }
 
 ObjectPtr GetSecretByName(duckdb::ClientContext& context, SecretsOf whose,
@@ -223,11 +237,25 @@ ObjectPtr GetSecretByName(duckdb::ClientContext& context, SecretsOf whose,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                     ERR_MSG("secret \"", name, "\" does not exist"));
   }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-    ERR_MSG("persistent secret \"", name, "\" does not exist"),
-    ERR_HINT("A secret belongs to its session unless it was created with "
-             "CREATE PERSISTENT SECRET."));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                  ERR_MSG("persistent secret \"", name, "\" does not exist"),
+                  ERR_HINT(kPersistentHint));
+}
+
+std::string WhySecretIsUnused(duckdb::ClientContext& context,
+                              std::span<const char* const> types,
+                              std::string_view path) {
+  if (context.SecretsFor(path) != SecretsOf::InstanceOnly) {
+    return {};
+  }
+  const bool has_own = absl::c_any_of(types, [&](std::string_view type) {
+    const auto secret = FindSecret(&context, SecretsOf::Session, type, path);
+    return secret && IsSession(secret->header.oid);
+  });
+  return has_own ? absl::StrCat("What runs with the rights of its owner, such "
+                                "as a view, uses only persistent secrets. ",
+                                kPersistentHint)
+                 : std::string{};
 }
 
 SecretValues::Ptr ValuesOf(duckdb::ClientContext* context,

@@ -96,8 +96,7 @@ bool LogicalPlanVerificationFunctionIdentity::IsValid() const {
 }
 
 bool LogicalPlanVerificationFunctionIdentity::operator==(const LogicalPlanVerificationFunctionIdentity &other) const {
-	return catalog == other.catalog && schema == other.schema && name == other.name && arguments == other.arguments &&
-	       return_type == other.return_type;
+	return name == other.name && arguments == other.arguments && return_type == other.return_type;
 }
 
 bool LogicalPlanVerificationTypeMismatch::IsValid() const {
@@ -228,12 +227,6 @@ static bool SerializedEquals(const T &left, const T &right) {
 
 static bool FunctionIdentityLess(const LogicalPlanVerificationFunctionIdentity &left,
                                  const LogicalPlanVerificationFunctionIdentity &right) {
-	if (left.catalog != right.catalog) {
-		return left.catalog < right.catalog;
-	}
-	if (left.schema != right.schema) {
-		return left.schema < right.schema;
-	}
 	if (left.name != right.name) {
 		return left.name < right.name;
 	}

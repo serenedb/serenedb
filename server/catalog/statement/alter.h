@@ -38,7 +38,6 @@ void GiveTo(Change& change, const Object& object, Oid owner);
 void SetComment(Change& change, const Object& object, Oid part,
                 std::string comment);
 
-Part& PartOf(Header& header, Oid oid);
 void DropEmptyParts(Header& header);
 
 Oid ConstraintNamed(const Domain& domain, std::string_view name) noexcept;

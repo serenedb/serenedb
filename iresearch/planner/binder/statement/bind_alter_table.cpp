@@ -31,8 +31,8 @@
 #include <variant>
 #include <vector>
 
+#include "catalog/names.h"
 #include "catalog/print.h"
-#include "catalog/statement/describe.h"
 #include "catalog/statement/drop.h"
 #include "catalog/statement/table.h"
 #include "catalog/transaction.h"
@@ -69,6 +69,7 @@ using sdb::catalog::AclMode;
 using sdb::catalog::Change;
 using sdb::catalog::Column;
 using sdb::catalog::ColumnNamed;
+using sdb::catalog::ColumnOf;
 using sdb::catalog::Constraint;
 using sdb::catalog::Dropped;
 using sdb::catalog::IndexDefinition;
@@ -81,7 +82,6 @@ using sdb::catalog::TableDefinition;
 using sdb::catalog::TriggerDefinition;
 using sdb::catalog::TypeDefinition;
 using sdb::catalog::ViewDefinition;
-using sdb::connector::ColumnOf;
 
 namespace {
 
@@ -366,8 +366,8 @@ class TableAlteration final {
     for (auto& [trigger, definition] : _triggers) {
       change.Put(change.Get(trigger), std::move(definition));
     }
-    for (auto& notice : _notices) {
-      change.Notice(std::move(notice));
+    for (const auto& notice : _notices) {
+      change.Notice(notice);
     }
     if (!_conversions.empty()) {
       change.BindUsersAgain(
@@ -740,6 +740,7 @@ class TableAlteration final {
         part.oid = it->second;
       }
     }
+    absl::c_sort(header.parts, sdb::catalog::PartLess{});
   }
 
   void ConvertIndexes() {
@@ -768,7 +769,7 @@ class TableAlteration final {
                          })) {
         auto after = std::make_shared<IndexDefinition>(definition);
         after->form =
-          sdb::connector::MakeIndexForm(_context, _table.Table(), *after);
+          sdb::connector::MakeIndexForm(_draft, _table.Table(), *after);
         _indexes.push_back({index.header, std::move(after), index.running});
       }
     });
@@ -833,7 +834,6 @@ class TableAlteration final {
       }
       sdb::connector::RewriteTable(_context, before, {.table = definition});
       VerifyKeys(after, attached);
-      std::move(after.header.parts);
       change.Put(std::move(after));
       std::move(change).Apply();
     }
@@ -1147,7 +1147,7 @@ void RenameViewColumn(ViewDefinition& definition, const Object& view,
   const auto& name = TopLevel(rename.column, "Renaming a field of a view");
   definition.columns.assign(columns.begin(), columns.end());
   definition.names.clear();
-  auto* renamed = static_cast<sdb::catalog::ViewColumn*>(nullptr);
+  sdb::catalog::ViewColumn* renamed = nullptr;
   for (auto& column : definition.columns) {
     if (column.name == rename.new_name) {
       THROW_SQL_ERROR(
@@ -1170,14 +1170,6 @@ void RenameViewColumn(ViewDefinition& definition, const Object& view,
   }
 }
 
-bool& ViewOption(ViewDefinition& definition, std::string_view name) {
-  if (name != "security_invoker") {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("unrecognized parameter \"", name, "\""));
-  }
-  return definition.security_invoker;
-}
-
 BoundStatement BindAlterView(Binder& binder, const AlterTableInfo& info,
                              const Object& view) {
   auto definition =
@@ -1192,20 +1184,12 @@ BoundStatement BindAlterView(Binder& binder, const AlterTableInfo& info,
         [&](const Info::SetOptions& set) {
           for (const auto& [name, value] :
                EvaluateOptions(binder, set.options, "view option")) {
-            const auto on = value.DefaultTryCastAs(LogicalType::BOOLEAN);
-            if (!on || on->IsNull()) {
-              THROW_SQL_ERROR(
-                ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                ERR_MSG("invalid value for boolean option \"", name,
-                        "\": ", value.ToString()));
-            }
-            ViewOption(*definition, name) = on->GetValue<bool>();
+            definition->security_invoker = ParseViewOption(name, value);
           }
         },
         [&](const Info::ResetOptions& reset) {
-          for (const auto& name : reset.names) {
-            ViewOption(*definition, name) = false;
-          }
+          absl::c_for_each(reset.names, RequireViewOption);
+          definition->security_invoker = false;
         },
         [&](const auto&) { ThrowCannot(action, view); },
       },

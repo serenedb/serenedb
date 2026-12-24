@@ -137,7 +137,7 @@ ORDER BY r.oid;
 ----
 view	rule
 pg_roles	12458
-information_schema."columns"	12551
+information_schema.columns	12551
 pg_stat_progress_create_table_as	16790
 
 
@@ -157,7 +157,7 @@ SELECT (SELECT ev_class::regclass::text FROM pg_rewrite WHERE oid = 12458) AS sq
        pg_get_ruledef(12458) LIKE 'CREATE RULE "_RETURN" AS%ON SELECT TO pg_catalog.pg_roles DO INSTEAD%' AS ruledef;
 ----
 sql_view	native_view	sdb_view	native_rule	ruledef
-pg_roles	information_schema."columns"	pg_stat_progress_create_table_as	rule _RETURN on view information_schema."columns"	t
+pg_roles	information_schema.columns	pg_stat_progress_create_table_as	rule _RETURN on view information_schema.columns	t
 
 
 query

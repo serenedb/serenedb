@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-
 #pragma once
 
 #include <iresearch/common/enums/role_capability.hpp>
@@ -140,7 +139,9 @@ class Builtins final {
     return *_version;
   }
 
-  const Object* Find(NameSet set, std::string_view name) const noexcept;
+  const Object* Find(NameSet set, std::string_view name) const noexcept {
+    return Find(set, Kind::None, name);
+  }
   const Object* Find(Kind kind, std::string_view name) const noexcept;
 
   duckdb::CastFunctionSet& Casts() noexcept { return _casts; }
@@ -153,6 +154,9 @@ class Builtins final {
   }
 
  private:
+  const Object* Find(NameSet set, Kind kind,
+                     std::string_view name) const noexcept;
+
   Operations _added;
   VersionPtr _version;
   duckdb::CastFunctionSet _casts;

@@ -529,7 +529,6 @@ public:
 	static QualifiedName JoinParts(const std::optional<Identifier> &place, std::span<const Identifier> schemas,
 	                               const Identifier &name);
 	static std::string ConstantText(const ParsedExpression &expression);
-	static bool BooleanOption(std::string_view name, const SharedExpression &value);
 	static int64_t IntegerOf(const ParsedExpression &expression);
 	static sdb::catalog::Options ValuesOf(const ParsedOptions &options);
 	static ObjectName NameOf(ObjectType type, const QualifiedName &name);

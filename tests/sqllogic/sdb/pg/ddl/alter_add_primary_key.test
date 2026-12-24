@@ -29,7 +29,8 @@ DETAIL: Key (i)=(1) already exists.
 statement error
 INSERT INTO pk1 VALUES (NULL, 30);
 ----
-db error: ERROR: NOT NULL constraint failed: pk1.i
+db error: ERROR: null value in column "i" of relation "pk1" violates not-null constraint
+DETAIL: Failing row contains (null, 30).
 
 
 # Non-conflicting rows still insert, and earlier data is intact.

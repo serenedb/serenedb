@@ -25,8 +25,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/function/table/range.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
@@ -39,6 +37,8 @@
 #include "iresearch/parser/tableref/file_ref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -56,12 +56,20 @@ std::unique_ptr<TableRef> ReplaceQuery(ClientContext& context,
   if (statements.size() > 1 &&
       statements.front()->type == StatementType::CREATE_STATEMENT &&
       statements.back()->type == StatementType::SELECT_STATEMENT) {
-    throw ParserException(
-      "PIVOT statements without explicit IN clauses are not supported in "
-      "query() function. Please specify the pivot values explicitly, e.g.: "
-      "PIVOT ... ON col IN (val1, val2, ...)");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(
+        "PIVOT statements without explicit IN clauses are not supported in "
+        "query() function. Please specify the pivot values explicitly, e.g.: "
+        "PIVOT ... ON col IN (val1, val2, ...)"));
   }
-  throw ParserException("Expected a single SELECT statement");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                  ERR_MSG("Expected a single SELECT statement"));
+}
+
+[[noreturn]] void ThrowNullArgument() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                  ERR_MSG("Cannot use NULL as function argument"));
 }
 
 bool IsFilePath(std::string_view text) {
@@ -85,38 +93,39 @@ std::unique_ptr<QueryNode> SelectAll(const Value& relation) {
   return select;
 }
 
-std::unique_ptr<TableRef> ReplaceTables(ClientContext&,
-                                        TableFunctionBindInput& input) {
-  if (absl::c_any_of(input.inputs,
-                     [](const Value& value) { return value.IsNull(); })) {
-    throw BinderException("Cannot use NULL as function argument");
-  }
-  const auto& relations = input.inputs[0];
-  auto select = std::make_unique<SelectStatement>();
-  if (relations.type().id() == LogicalTypeId::VARCHAR) {
-    select->node = SelectAll(relations);
-    return std::make_unique<SubqueryRef>(std::move(select));
-  }
+std::unique_ptr<QueryNode> UnionAll(const Value& relations, bool by_name) {
   std::vector<std::unique_ptr<QueryNode>> children;
   for (const auto& relation : ListValue::GetChildren(relations)) {
     if (relation.IsNull()) {
-      throw BinderException("Cannot use NULL as function argument");
+      ThrowNullArgument();
     }
     children.push_back(SelectAll(relation));
   }
   if (children.empty()) {
-    throw InvalidInputException("Input list is empty");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Input list is empty"));
   }
-  const bool by_name =
-    input.inputs.size() == 2 && input.inputs[1].GetValue<bool>();
-  select->node =
-    children.size() == 1
-      ? std::move(children.front())
-      : std::make_unique<SetOperationNode>(by_name
-                                             ? SetOperationType::UNION_BY_NAME
-                                             : SetOperationType::UNION,
-                                           std::move(children), true);
-  return std::make_unique<SubqueryRef>(std::move(select));
+  if (children.size() == 1) {
+    return std::move(children.front());
+  }
+  return std::make_unique<SetOperationNode>(
+    by_name ? SetOperationType::UNION_BY_NAME : SetOperationType::UNION,
+    std::move(children), true);
+}
+
+std::unique_ptr<TableRef> ReplaceTables(ClientContext&,
+                                        TableFunctionBindInput& input) {
+  if (absl::c_any_of(input.inputs,
+                     [](const Value& value) { return value.IsNull(); })) {
+    ThrowNullArgument();
+  }
+  const auto& relations = input.inputs[0];
+  auto node = relations.type().id() == LogicalTypeId::VARCHAR
+                ? SelectAll(relations)
+                : UnionAll(relations, input.inputs.size() == 2 &&
+                                        BooleanValue::Get(input.inputs[1]));
+  return std::make_unique<SubqueryRef>(
+    std::make_unique<SelectStatement>(std::move(node)));
 }
 
 TableFunction Tables(FunctionSignature signature) {

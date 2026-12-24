@@ -34,7 +34,6 @@ namespace duckdb {
 
 class BoundWindowExpression;
 class BoundWindowFunction;
-class Deserializer;
 class GlobalSinkState;
 class LocalSinkState;
 class Serializer;
@@ -133,8 +132,6 @@ using window_stream_function_t = void (*)(ExecutionContext& context,
 using window_serialize_t = void (*)(Serializer& serializer,
                                     const optional_ptr<FunctionData> bind_data,
                                     const BoundWindowFunction& function);
-using window_deserialize_t = std::unique_ptr<FunctionData> (*)(
-  Deserializer& deserializer, BoundWindowFunction& function);
 
 class WindowFunctionCallbacks {
  public:
@@ -146,91 +143,33 @@ class WindowFunctionCallbacks {
 
   bool HasBoundsCallback() const noexcept { return bounds; }
   window_bounds_function_t GetBoundsCallback() const noexcept { return bounds; }
-  void SetBoundsCallback(window_bounds_function_t callback) noexcept {
-    bounds = callback;
-  }
-
   bool HasSharingCallback() const noexcept { return sharing; }
-  window_sharing_function_t GetSharingCallback() const noexcept {
-    return sharing;
-  }
-  void SetSharingCallback(window_sharing_function_t callback) noexcept {
-    sharing = callback;
-  }
-
   bool HasGlobalCallback() const noexcept { return global; }
-  window_global_function_t GetGlobalCallback() const noexcept { return global; }
-  void SetGlobalCallback(window_global_function_t callback) noexcept {
-    global = callback;
-  }
-
   bool HasLocalCallback() const noexcept { return local; }
-  window_local_function_t GetLocalCallback() const noexcept { return local; }
-  void SetLocalCallback(window_local_function_t callback) noexcept {
-    local = callback;
-  }
-
   bool HasSinkCallback() const noexcept { return sink; }
-  window_sink_function_t GetSinkCallback() const noexcept { return sink; }
-  void SetSinkCallback(window_sink_function_t callback) noexcept {
-    sink = callback;
-  }
-
   bool HasFinalizeCallback() const noexcept { return finalize; }
-  window_finalize_function_t GetFinalizeCallback() const noexcept {
-    return finalize;
-  }
-  void SetFinalizeCallback(window_finalize_function_t callback) noexcept {
-    finalize = callback;
-  }
-
   bool HasEvaluateCallback() const noexcept { return evaluate; }
-  window_evaluate_function_t GetEvaluateCallback() const noexcept {
-    return evaluate;
-  }
-  void SetEvaluateCallback(window_evaluate_function_t callback) noexcept {
-    evaluate = callback;
-  }
 
   bool HasCanStreamCallback() const noexcept { return can_stream; }
-  window_canstream_function_t GetCanStreamCallback() const noexcept {
-    return can_stream;
-  }
   void SetCanStreamCallback(window_canstream_function_t callback) noexcept {
     can_stream = callback;
   }
-
   bool HasStreamingStateCallback() const noexcept { return streaming_state; }
-  window_streaming_state_function_t GetStreamingStateCallback() const noexcept {
-    return streaming_state;
-  }
   void SetStreamingStateCallback(
     window_streaming_state_function_t callback) noexcept {
     streaming_state = callback;
   }
-
   bool HasStreamingDataCallback() const noexcept { return stream; }
-  window_stream_function_t GetStreamingDataCallback() const noexcept {
-    return stream;
-  }
   void SetStreamingDataCallback(window_stream_function_t callback) noexcept {
     stream = callback;
   }
 
-  bool HasSerializationCallbacks() const noexcept {
-    return serialize && deserialize;
-  }
   window_serialize_t GetSerializeCallback() const noexcept { return serialize; }
   void SetSerializeCallback(window_serialize_t callback) noexcept {
     serialize = callback;
   }
-  window_deserialize_t GetDeserializeCallback() const noexcept {
-    return deserialize;
-  }
-  void SetDeserializeCallback(window_deserialize_t callback) noexcept {
-    deserialize = callback;
-  }
 
+ protected:
   window_bind_function_t bind = nullptr;
   window_bounds_function_t bounds = nullptr;
   window_sharing_function_t sharing = nullptr;
@@ -243,7 +182,6 @@ class WindowFunctionCallbacks {
   window_streaming_state_function_t streaming_state = nullptr;
   window_stream_function_t stream = nullptr;
   window_serialize_t serialize = nullptr;
-  window_deserialize_t deserialize = nullptr;
 };
 
 struct WindowFunctionProperties : FunctionProperties {
@@ -263,8 +201,6 @@ class BaseWindowFunction : public WithProperties<WindowFunctionProperties>,
   bool CanExclude() const noexcept { return properties.can_exclude; }
   bool CanIgnoreNulls() const noexcept { return properties.can_ignore_nulls; }
 
-  void SetCanDistinct(bool value) noexcept { properties.can_distinct = value; }
-  void SetCanFilter(bool value) noexcept { properties.can_filter = value; }
   void SetCanOrderBy(bool value) noexcept { properties.can_order_by = value; }
   void SetCanExclude(bool value) noexcept { properties.can_exclude = value; }
   void SetCanIgnoreNulls(bool value) noexcept {

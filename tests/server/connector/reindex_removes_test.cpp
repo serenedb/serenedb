@@ -48,7 +48,6 @@ namespace {
 
 using namespace sdb;
 using namespace sdb::connector;
-using test::EngineDb;
 using test::IndexOf;
 
 using Row = std::pair<uint64_t, int64_t>;
@@ -97,7 +96,7 @@ class ReindexRemovesTest : public ::testing::Test {
       values.emplace_back(rows[i].second);
     }
     auto session = _dir.Session(_options);
-    test::WriteValues(session, values, &key, catalog::PkColumnKind::Has);
+    test::WriteValues(session, values, &key, search::PkColumnKind::Has);
     _dir.Commit(session);
     for (const auto segment : Segments()) {
       if (!before.contains(segment)) {
@@ -176,7 +175,7 @@ class ReindexRemovesTest : public ::testing::Test {
 
   static irs::doc_id_t DocAt(size_t index) { return index; }
 
-  ::tests::IndexDir _dir{EngineDb(), test::MemoryRoot("reindex_removes")};
+  ::tests::IndexDir _dir{test::MemoryRoot("reindex_removes")};
   ::tests::IndexOptions _options{
     .fields = ::tests::FieldOptions(
       [](irs::field_id) { return irs::ColumnOptions{}; }, kRowGroupSize),

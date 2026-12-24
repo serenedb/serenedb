@@ -70,11 +70,6 @@ idx_t LogicalExplain::EstimateCardinality(ClientContext &context) {
 	return 3;
 }
 
-bool LogicalExplain::SupportSerialization() const {
-	//! Skips the serialization check in VerifyPlan
-	return false;
-}
-
 void LogicalExplain::ResolveTypes() {
 	if (output_shape == ExplainFormatShape::SERVER) {
 		types = {LogicalType::VARCHAR};

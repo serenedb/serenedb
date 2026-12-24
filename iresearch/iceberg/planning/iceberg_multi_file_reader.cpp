@@ -247,7 +247,7 @@ std::vector<IcebergEqualityDeleteReadColumn> IcebergMultiFileReader::AddEquality
 }
 
 static void ApplyFieldMapping(MultiFileColumnDefinition &col, const std::vector<IcebergFieldMapping> &mappings,
-                              const case_insensitive_map_t<idx_t> &fields, ClientContext &context,
+                              const irs::containers::NodeHashMap<std::string, idx_t> &fields, ClientContext &context,
                               optional_ptr<MultiFileColumnDefinition> parent = nullptr) {
 	if (!col.identifier.IsNull()) {
 		return;

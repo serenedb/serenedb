@@ -61,9 +61,6 @@ using duckdb::IcebergTableMetadata;
 using duckdb::Value;
 using Files = duckdb::MultiFileReader;
 
-constexpr int32_t kEvolving = 2;
-constexpr int32_t kVectors = 3;
-
 struct IteratorFree {
   void operator()(roaring::api::roaring64_iterator_t* iterator) const noexcept {
     roaring::api::roaring64_iterator_free(iterator);
@@ -309,7 +306,8 @@ class IcebergSink final : public catalog::RemoteSink {
 
   void Delete(IcebergChange& change, const std::string& file,
               IcebergRowSet rows) {
-    const bool vectors = change.Metadata().iceberg_version >= kVectors;
+    const bool vectors =
+      change.Metadata().iceberg_version >= duckdb::kIcebergV3;
     if (vectors) {
       AddKnownDeletes(change, file, *rows);
     }
@@ -362,7 +360,7 @@ std::string PartitionNameOf(const duckdb::IcebergPartitionSpecField& field,
 void CheckWrite(const catalog::RemoteObject& table,
                 const catalog::WriteRequest& request) {
   const auto& metadata = *TableOf(table).metadata;
-  if (metadata.iceberg_version < kEvolving) {
+  if (metadata.iceberg_version < duckdb::kIcebergV2) {
     const auto verb = [&] -> std::string_view {
       switch (request.kind) {
         case WriteKind::Insert:
@@ -452,7 +450,6 @@ uint64_t AddWrittenFiles(duckdb::ClientContext& context,
 std::unique_ptr<catalog::RemoteSink> WriteIceberg(
   duckdb::ClientContext& context, IcebergSession& session,
   const catalog::RemoteObject& table, const catalog::WriteRequest& request) {
-  CheckWrite(table, request);
   return std::make_unique<IcebergSink>(context, session, table, request);
 }
 

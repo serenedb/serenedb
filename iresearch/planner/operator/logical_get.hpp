@@ -78,7 +78,7 @@ public:
 	bool has_pushed_projection = false;
 	//! The effective AT clause the table was looked up with, retained for SQL reconstruction
 	std::unique_ptr<BoundAtClause> at_clause;
-	sdb::catalog::Oid bound_role = 0;
+	std::shared_ptr<const sdb::catalog::RunScope> scope;
 	//! Contains a reference to dynamically generated table filters (through e.g. a join up in the tree)
 	std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
 	//! Information for WITH ORDINALITY
@@ -120,19 +120,12 @@ public:
 	void SetPartitionsToScan(std::vector<idx_t> partition_indices);
 
 	std::vector<TableIndex> GetTableIndex() const override;
-	//! Skips the serialization check in VerifyPlan
-	bool SupportSerialization() const override {
-		if (!function.verify_serialization) {
-			return false;
-		}
-		if (function.HasSerializationCallbacks()) {
-			return true;
-		}
-		return function.bind && (!bind_data || bind_data->SupportStatementCache());
+	bool SupportSerialization() const final {
+		return function.verify_serialization && !bind_info;
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	std::unique_ptr<LogicalOperator> Copy() const final;
 
 	const ColumnIndex &GetColumnIndex(ColumnBinding binding) const;
 	const ColumnIndex &GetColumnIndex(ProjectionIndex proj_index) const;
@@ -148,7 +141,6 @@ private:
 	LogicalPlanVerificationResult<LogicalPlanSQLExportRelation>
 	ExportSQLSource(LogicalPlanSQLExportContext &context, const LogicalPlanVerificationPath &path,
 	                optional_ptr<const LogicalPlanSQLExportField> ordinality = nullptr);
-	LogicalGet();
 
 private:
 	//! Bound column IDs

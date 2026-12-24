@@ -46,6 +46,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/pg/sql_error.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -147,6 +148,8 @@ struct RemoteObject {
   std::optional<uint64_t> rows;
   std::string text;
   std::string comment;
+  std::string refused;
+  std::string location;
   std::unique_ptr<const RemoteOwn> own;
   uint64_t number = 0;
   uint64_t version = 0;
@@ -204,7 +207,7 @@ class RemoteSink {
   virtual ~RemoteSink() = default;
 
   virtual std::unique_ptr<RemoteSink> Another() { return nullptr; }
-  virtual void Write(duckdb::DataChunk& in) = 0;
+  virtual void Write(duckdb::DataChunk& rows);
   virtual void Written(duckdb::DataChunk& files);
   virtual uint64_t Finish() = 0;
 };
@@ -319,6 +322,7 @@ class RemoteSession {
                              std::string_view path);
   virtual RemoteKeys RenewKeys(RemoteCall& call,
                                const duckdb::KeyValueSecret& seen);
+  virtual bool MadeFile(std::string_view) const { return false; }
 
   virtual CommitResult Commit(RemoteCall&) { return CommitResult::Done; }
   virtual void Rollback() noexcept {}
@@ -512,6 +516,8 @@ const std::shared_ptr<const RemoteObject>& DescribeRemote(
   duckdb::ClientContext& context, const Object& server, const RemotePath& path,
   const duckdb::BoundAtClause* at, NameSet set = NameSet::Relations,
   bool fresh = false);
+const std::shared_ptr<const RemoteObject>& GetRemote(
+  duckdb::ClientContext& context, const Object& server, const RemotePath& path);
 const Object* FindRemoteObject(duckdb::ClientContext& context,
                                const Object& server, const RemotePath& path,
                                NameSet set);
@@ -524,6 +530,15 @@ void ListRemote(duckdb::ClientContext& context, const Object& server,
 bool HoldsRemote(duckdb::ClientContext& context, const Object& server,
                  uint64_t number);
 bool AskRemoteAgain(RemoteSession& session);
+
+irs::pg::SqlErrorData NameExists(NameSet set, std::string_view name);
+irs::pg::SqlErrorData NameMissing(NameSet set, std::string_view name);
+void SkipOrThrow(duckdb::ClientContext& context, bool skips,
+                 irs::pg::SqlErrorData problem);
+[[noreturn]] void ThrowNotEmpty(std::string_view schema,
+                                std::string_view hint);
+
+bool MadeRemoteFile(duckdb::ClientContext& context, std::string_view path);
 
 struct FoundKeys {
   Oid server = 0;

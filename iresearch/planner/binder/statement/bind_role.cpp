@@ -39,7 +39,6 @@
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/settings.hpp"
 #include "network/credentials.h"
 #include "query/config.h"
 
@@ -79,9 +78,8 @@ std::string StoredPassword(Change& change, std::string_view role,
       sdb::network::IsMd5Verifier(password)) {
     return password;
   }
-  if (irs::GetEnumSetting<sdb::PasswordEncryption>(change.Context(),
-                                                   "password_encryption") ==
-      sdb::PasswordEncryption::Md5) {
+  if (Settings::Get<"password_encryption", sdb::PasswordEncryption>(
+        change.Context()) == sdb::PasswordEncryption::Md5) {
     return irs::pg::BuildMd5Verifier(role, password);
   }
   auto verifier = sdb::network::BuildScramVerifierString(password);
@@ -152,9 +150,10 @@ std::string CheckedName(ClientContext& context, const RoleAccess& role,
 }
 
 void CheckValue(ClientContext& context, std::string_view name,
-                const std::string& value) {
+                std::string_view value) {
   if (const auto* option = DBConfig::GetOptionByName(name)) {
-    static_cast<void>(Value{value}.CastAs(context, option->type));
+    static_cast<void>(
+      Value{std::string{value}}.CastAs(context, option->type));
   }
 }
 
@@ -360,7 +359,8 @@ BoundStatement BindAlterOwned(Binder& binder, AlterOwnedInfo& info) {
   RequireInstance(binder, info.new_owner ? "REASSIGN OWNED" : "DROP OWNED",
                   kOneRole);
   const auto& view = binder.View();
-  const auto& caller = binder.CheckAs();
+  const auto database = CurrentPlace(binder).header.oid;
+  const auto& caller = view.Roles().In(binder.CheckAs(), database);
   const std::string_view action = info.new_owner ? "reassign" : "drop";
   std::vector<Oid> roles;
   roles.reserve(info.roles.size());
@@ -375,7 +375,6 @@ BoundStatement BindAlterOwned(Binder& binder, AlterOwnedInfo& info) {
     }
     roles.push_back(role.header.oid);
   }
-  const auto database = CurrentPlace(binder).header.oid;
   Writes(binder, sdb::catalog::kBootstrapRole);
   if (!info.new_owner) {
     return BindChange(binder, "DROP_OWNED",

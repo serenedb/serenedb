@@ -263,28 +263,6 @@ FROM pairs;
 id	id_1
 1	2
 
-# DOCS_TEST: temp_name
-
-# DOCS_TEST_BODY
-
-statement error
-CREATE DATABASE temp;
-----
-db error: ERROR: Attached database name "temp" cannot be used because it is a reserved name
-
-
-# DOCS_TEST: temp_database
-
-# DOCS_TEST_BODY
-
-query
-SELECT database_name
-FROM sdb_databases()
-WHERE database_name = 'temp';
-----
-database_name
-temp
-
 # DOCS_TEST: map_keys
 
 # DOCS_TEST_BODY

@@ -355,7 +355,8 @@ INSERT INTO clickclack_chk VALUES (11, 12);
 statement error
 INSERT INTO clickclack_chk VALUES (5, 12);
 ----
-db error: ERROR: CHECK constraint failed on table "clickclack_chk" with expression CHECK(babsky_pos(a))
+db error: ERROR: new row for relation "clickclack_chk" violates check constraint "clickclack_chk_a_check"
+DETAIL: Failing row contains (5, 12).
 
 
 query

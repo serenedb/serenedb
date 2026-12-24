@@ -48,8 +48,6 @@ struct MultiFileOptions {
 	static constexpr const char *DEFAULT_FILENAME_COLUMN = "filename";
 	std::string filename_column = DEFAULT_FILENAME_COLUMN;
 
-	DUCKDB_API void Serialize(Serializer &serializer) const;
-	DUCKDB_API static MultiFileOptions Deserialize(Deserializer &source);
 	DUCKDB_API void AutoDetectHivePartitioning(MultiFileList &files, ClientContext &context);
 	DUCKDB_API static bool AutoDetectHivePartitioningInternal(MultiFileList &files, ClientContext &context);
 	DUCKDB_API void AutoDetectHiveTypesInternal(MultiFileList &files, ClientContext &context);

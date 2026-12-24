@@ -192,7 +192,6 @@ class AggregateFunctionCallbacks {
     state_size = callback;
   }
 
-  bool HasStateInitCallback() const noexcept { return initialize; }
   aggregate_initialize_t GetStateInitCallback() const noexcept {
     return initialize;
   }
@@ -208,13 +207,8 @@ class AggregateFunctionCallbacks {
     frame_kernels = nullptr;
   }
 
-  bool HasStateClusterUpdateCallback() const noexcept { return cluster_update; }
   aggregate_cluster_update_t GetStateClusterUpdateCallback() const noexcept {
     return cluster_update;
-  }
-  void SetStateClusterUpdateCallback(
-    aggregate_cluster_update_t callback) noexcept {
-    cluster_update = callback;
   }
 
   bool HasStateCombineCallback() const noexcept { return combine; }
@@ -289,9 +283,6 @@ class AggregateFunctionCallbacks {
     statistics = callback;
   }
 
-  bool HasSerializationCallbacks() const noexcept {
-    return serialize && deserialize;
-  }
   aggregate_serialize_t GetSerializeCallback() const noexcept {
     return serialize;
   }
@@ -368,6 +359,7 @@ class AggregateFunctionCallbacks {
   bool CanAggregate() const noexcept { return update || combine || finalize; }
   bool CanWindow() const noexcept { return window || window_batch; }
 
+ protected:
   aggregate_size_t state_size = nullptr;
   aggregate_initialize_t initialize = nullptr;
   aggregate_update_t update = nullptr;
@@ -439,11 +431,6 @@ class BaseAggregateFunction
 
 class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
  public:
-  static constexpr aggregate_cluster_update_t NoClusterUpdate() {
-    return nullptr;
-  }
-  static constexpr bind_aggregate_function_t NoBind() { return nullptr; }
-
   AggregateFunction(Identifier name, std::vector<LogicalType> arguments,
                     LogicalType return_type, aggregate_size_t state_size,
                     aggregate_initialize_t initialize,

@@ -130,7 +130,9 @@ SubscriptionDefinition Subscription() {
   subscription.publications = {"p1", "p2"};
   subscription.tables = {{"public", "orders"}};
   subscription.slot = "slot";
-  subscription.origin = "none";
+  subscription.origin = SubscriptionDefinition::Origin::None;
+  subscription.synchronous_commit =
+    SubscriptionDefinition::SynchronousCommit::RemoteApply;
   subscription.binary = true;
   subscription.failover = true;
   return subscription;
@@ -200,10 +202,9 @@ ViewDefinition View(const Object& table) {
   view.query = Select(
     Listed(ColumnRef({"orders", "id"}),
            Call("double", kFunction, Listed(ColumnRef({"id"})))),
-    TableOf(table, "public",
-            {{.name = "id",
-              .column = kId,
-              .type = duckdb::LogicalType::BIGINT}}));
+    TableOf(
+      table, "public",
+      {{.name = "id", .column = kId, .type = duckdb::LogicalType::BIGINT}}));
   view.names = {"id", "twice"};
   view.columns = {
     {.oid = Stored(110), .name = "id", .type = duckdb::LogicalType::BIGINT},
@@ -239,8 +240,7 @@ TypeDefinition Type() {
   type.domain->checks = {{
     .oid = Stored(120),
     .name = "mood_check",
-    .expression =
-      Call("is_positive", kFunction, Listed(ColumnRef({"value"}))),
+    .expression = Call("is_positive", kFunction, Listed(ColumnRef({"value"}))),
     .validated = false,
   }};
   type.domain->not_null = true;
@@ -292,7 +292,6 @@ JobDefinition Job() {
 
 IndexDefinition Index() {
   IndexDefinition index;
-  index.method = kInvertedIndexTypeName;
   index.keys = {
     {
       .column = kBody,
@@ -300,8 +299,7 @@ IndexDefinition Index() {
       .options = {{"weight", duckdb::Value::INTEGER(2)}},
     },
     {
-      .expression =
-        Call("double", kFunction, Listed(ColumnRef({"id"}, kId))),
+      .expression = Call("double", kFunction, Listed(ColumnRef({"id"}, kId))),
       .order = duckdb::OrderType::DESCENDING,
     },
   };
@@ -331,9 +329,9 @@ TriggerDefinition Trigger(const Object& table) {
   trigger.columns = {kBody};
   trigger.old_table = "before";
   trigger.new_table = "after";
-  trigger.body = Select(
-    Listed(ColumnRef({"new", "id"}, kId, 1)),
-    TableOf(table, "public", {{.name = "id", .column = kId}}));
+  trigger.body =
+    Select(Listed(ColumnRef({"new", "id"}, kId, 1)),
+           TableOf(table, "public", {{.name = "id", .column = kId}}));
   trigger.seen.name = "orders";
   trigger.seen.columns = {{.name = "id", .column = kId}};
   trigger.timing = duckdb::TriggerTiming::BEFORE;

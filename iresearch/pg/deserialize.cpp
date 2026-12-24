@@ -61,6 +61,7 @@
 #include <iresearch/icu/icu-zone-lut.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/pg/deserialize.hpp>
 #include <iresearch/pg/input_error.hpp>
 #include <iresearch/pg/types/char.hpp>
@@ -988,7 +989,7 @@ duckdb::Calendar* DeserializeContext::CalendarFor(std::string_view tz_name) {
 
 XmlOption DeserializeContext::SessionXmlOption() {
   if (!xml_option) {
-    xml_option = CurrentXmlOption(*client);
+    xml_option = duckdb::Settings::Get<"xmloption", XmlOption>(*client);
   }
   return *xml_option;
 }

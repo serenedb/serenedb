@@ -244,12 +244,8 @@ std::unique_ptr<LogicalOperator> PlanLabels(Binder& binder,
 
 BoundStatement BindCreateType(Binder& binder, CreateTypeInfo& info) {
   auto place = WhereToCreate(binder, info);
-  if (place.in.server) {
-    return SendCreate(binder, kCreateType, info, place);
-  }
-  if (auto skipped =
-        SkipExisting(binder, kCreateType, info, place.in.schema)) {
-    return *std::move(skipped);
+  if (auto done = SendOrSkip(binder, kCreateType, info, place)) {
+    return *std::move(done);
   }
   const auto type =
     info.values ? LogicalType::VARCHAR

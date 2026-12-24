@@ -128,7 +128,6 @@ std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformExpressionStatement(PEGTransformer &transformer,
                                                     std::vector<std::unique_ptr<ParsedExpression>> expression_alias) {
 	auto expressions = std::move(expression_alias);
-	auto select_statement = std::make_unique<SelectStatement>();
 	auto select_node = std::make_unique<SelectNode>();
 
 	bool any_column_ref = false;
@@ -155,8 +154,7 @@ PEGTransformerFactory::TransformExpressionStatement(PEGTransformer &transformer,
 		select_node->from_table = std::make_unique<EmptyTableRef>();
 	}
 
-	select_statement->node = std::move(select_node);
-	return std::move(select_statement);
+	return std::make_unique<SelectStatement>(std::move(select_node));
 }
 
 std::unique_ptr<ParsedExpression>
@@ -650,9 +648,7 @@ PEGTransformerFactory::TransformArrayParensSelect(PEGTransformer &transformer,
 	auto child_subquery = std::make_unique<SubqueryRef>(std::move(subquery_expr->SubqueryMutable()));
 	select_node->from_table = std::move(child_subquery);
 
-	auto new_subquery = std::make_unique<SelectStatement>();
-	new_subquery->node = std::move(select_node);
-	subquery_expr->SubqueryMutable() = std::move(new_subquery);
+	subquery_expr->SubqueryMutable() = std::make_unique<SelectStatement>(std::move(select_node));
 
 	subquery_expr->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
 	subquery_expr->SetAlias("array");
@@ -1596,9 +1592,8 @@ PEGTransformerFactory::TransformInfixOtherOperatorExpression(PEGTransformer &tra
 					auto unnest_inner_select = std::make_unique<SelectNode>();
 					unnest_inner_select->select_list.push_back(std::move(unnest_call));
 					unnest_inner_select->from_table = std::make_unique<EmptyTableRef>();
-					auto unnest_stmt = std::make_unique<SelectStatement>();
-					unnest_stmt->node = std::move(unnest_inner_select);
-					auto subq_ref = std::make_unique<SubqueryRef>(std::move(unnest_stmt), Identifier("t"));
+					auto subq_ref = std::make_unique<SubqueryRef>(
+					    std::make_unique<SelectStatement>(std::move(unnest_inner_select)), Identifier("t"));
 					subq_ref->column_name_alias.push_back(Identifier("v"));
 					new_select->from_table = std::move(subq_ref);
 
@@ -1619,10 +1614,8 @@ PEGTransformerFactory::TransformInfixOtherOperatorExpression(PEGTransformer &tra
 					}
 					new_select->where_clause = std::move(where_cond);
 
-					auto new_stmt = std::make_unique<SelectStatement>();
-					new_stmt->node = std::move(new_select);
 					auto exists_expr = std::make_unique<SubqueryExpression>();
-					exists_expr->SubqueryMutable() = std::move(new_stmt);
+					exists_expr->SubqueryMutable() = std::make_unique<SelectStatement>(std::move(new_select));
 					exists_expr->GetSubqueryTypeMutable() = SubqueryType::EXISTS;
 					transformer.AddDepth(3);
 					if (!is_any) {
@@ -1669,15 +1662,13 @@ PEGTransformerFactory::TransformInfixOtherOperatorExpression(PEGTransformer &tra
 						right_expr = std::make_unique<CastExpression>(std::move(list_type), std::move(right_expr));
 					}
 				}
-				auto select_statement = std::make_unique<SelectStatement>();
 				auto select_node = std::make_unique<SelectNode>();
 				std::vector<std::unique_ptr<ParsedExpression>> children;
 				children.push_back(std::move(right_expr));
 
 				select_node->select_list.push_back(std::make_unique<FunctionExpression>("unnest", std::move(children)));
 				select_node->from_table = std::make_unique<EmptyTableRef>();
-				select_statement->node = std::move(select_node);
-				subquery_expr->SubqueryMutable() = std::move(select_statement);
+				subquery_expr->SubqueryMutable() = std::make_unique<SelectStatement>(std::move(select_node));
 				subquery_expr->GetSubqueryTypeMutable() = SubqueryType::ANY;
 				subquery_expr->GetChildMutable() = std::move(expr);
 				subquery_expr->GetComparisonTypeMutable() = expression_type;
@@ -2513,8 +2504,7 @@ PEGTransformerFactory::TransformWindowFrameNameContents(PEGTransformer &transfor
 		return window_frame_contents;
 	}
 	const auto &window_name = base_window_name->GetIdentifierName();
-	auto lower_name = absl::AsciiStrToLower(window_name);
-	if (lower_name == "partition" || lower_name == "range" || lower_name == "rows" || lower_name == "groups") {
+	if (window_name == "partition" || window_name == "range" || window_name == "rows" || window_name == "groups") {
 		throw ParserException("Invalid window name \"%s\"", window_name);
 	}
 	auto copied_window = transformer.GetWindowClause(*base_window_name);
@@ -3148,12 +3138,7 @@ PEGTransformerFactory::TransformSubqueryExpression(PEGTransformer &transformer, 
 		auto &subquery_ref = subquery_reference->Cast<SubqueryRef>();
 		result->SubqueryMutable() = std::move(subquery_ref.subquery);
 	} else {
-		auto select_statement = std::make_unique<SelectStatement>();
-		auto select_node = std::make_unique<SelectNode>();
-		select_node->select_list.push_back(std::make_unique<StarExpression>());
-		select_node->from_table = std::move(subquery_reference);
-		select_statement->node = std::move(select_node);
-		result->SubqueryMutable() = std::move(select_statement);
+		result->SubqueryMutable() = std::make_unique<SelectStatement>(AllOf(std::move(subquery_reference)));
 	}
 	if (is_not) {
 		std::vector<std::unique_ptr<ParsedExpression>> children;

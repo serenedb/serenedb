@@ -21,7 +21,6 @@
 #include "pg/catalog/engine/scan_function.h"
 
 #include <algorithm>
-#include <iresearch/common/serializer/deserializer.hpp>
 #include <iresearch/common/serializer/serializer.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
@@ -123,21 +122,6 @@ void Serialize(duckdb::Serializer& serializer,
   serializer.WriteProperty(101, "place", bind.place);
 }
 
-std::unique_ptr<duckdb::FunctionData> Deserialize(
-  duckdb::Deserializer& deserializer, duckdb::BoundTableFunction& function) {
-  const auto oid = deserializer.ReadProperty<catalog::Oid>(100, "table");
-  const auto place = deserializer.ReadProperty<catalog::Oid>(101, "place");
-  const auto& scan = catalog::Builtins::Get()
-                       .Version()
-                       .Find(oid)
-                       ->As<catalog::SystemTableDefinition>()
-                       .scan;
-  function.init_global = scan.init_global;
-  function.function = scan.function;
-  return std::make_unique<SystemTableBindData>(
-    scan.function_info->Cast<SystemTableInfo>(), place);
-}
-
 std::unique_ptr<duckdb::FunctionData> BindFunction(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
   std::vector<duckdb::LogicalType>& types,
@@ -190,7 +174,6 @@ duckdb::TableFunction MakeTableScan(const SystemTable& table) {
   auto scan = MakeScan("system_table_scan", table, nullptr);
   scan.get_virtual_columns = VirtualColumns;
   scan.serialize = Serialize;
-  scan.deserialize = Deserialize;
   return scan;
 }
 

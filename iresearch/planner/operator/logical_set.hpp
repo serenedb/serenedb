@@ -8,11 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
 #include "iresearch/common/enums/set_scope.hpp"
-#include "iresearch/parser/parsed_data/copy_info.hpp"
+#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/types/value.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/function/copy_function.hpp"
 
 namespace duckdb {
 
@@ -31,8 +30,7 @@ public:
 	SetScope scope;
 
 public:
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	bool SupportSerialization() const final { return false; }
 
 	idx_t EstimateCardinality(ClientContext &context) override;
 

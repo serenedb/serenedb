@@ -85,7 +85,7 @@ struct CopyOption {
 };
 
 struct CopyOptionsInput {
-  case_insensitive_map_t<CopyOption>& options;
+  irs::containers::FlatHashMap<std::string, CopyOption>& options;
 };
 
 struct CopyToPropagateStatsInput {
@@ -144,11 +144,6 @@ using copy_to_combine_t = void (*)(ExecutionContext& context,
 using copy_to_finalize_t = void (*)(ClientContext& context,
                                     FunctionData& bind_data,
                                     GlobalFunctionData& gstate);
-using copy_to_serialize_t = void (*)(Serializer& serializer,
-                                     const FunctionData& bind_data,
-                                     const CopyFunction& function);
-using copy_to_deserialize_t = std::unique_ptr<FunctionData> (*)(
-  Deserializer& deserializer, CopyFunction& function);
 using copy_from_bind_t = std::unique_ptr<FunctionData> (*)(
   ClientContext& context, CopyFromFunctionBindInput& info,
   std::vector<Identifier>& expected_names,
@@ -230,8 +225,6 @@ class CopyFunction : public Function {
   copy_flush_batch_t flush_batch = nullptr;
   copy_file_size_bytes_t file_size_bytes = nullptr;
   copy_desired_batch_size_t desired_batch_size = nullptr;
-  copy_to_serialize_t serialize = nullptr;
-  copy_to_deserialize_t deserialize = nullptr;
   copy_from_bind_t copy_from_bind = nullptr;
   TableFunction copy_from_function;
   std::string extension;

@@ -22,11 +22,16 @@
 
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/logging/log_manager.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/secret/secret.hpp>
+#include <memory>
 
 #include "catalog/source.h"
 
 namespace sdb::catalog {
 
+std::unique_ptr<duckdb::KeyValueSecret> CreateSourceSecret(
+  duckdb::ClientContext& context, duckdb::CreateSecretInput& input);
 void AddSource(duckdb::BuiltinFunctions& loader, SourceKind kind);
 void RegisterSources(duckdb::BuiltinFunctions& loader);
 void RegisterSourceLogs(duckdb::LogManager& logs);

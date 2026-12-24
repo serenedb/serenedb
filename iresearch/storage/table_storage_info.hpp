@@ -21,10 +21,8 @@
 #pragma once
 
 #include <string>
-#include <vector>
 
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/storage/storage_info.hpp"
 
 namespace duckdb {
 
@@ -38,11 +36,8 @@ struct ColumnSegmentInfo {
   std::string segment_type;
   idx_t segment_start = 0;
   idx_t segment_count = 0;
-  idx_t segment_size = 0;
   std::string compression_type;
   Value segment_stats;
-  block_id_t block_id = 0;
-  std::vector<block_id_t> additional_blocks;
   idx_t block_offset = 0;
   std::string segment_info;
 };

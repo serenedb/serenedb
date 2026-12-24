@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
 #include <absl/functional/overload.h>
 #include <absl/strings/str_join.h>
 
@@ -153,11 +152,12 @@ CatalogRows<ListedType> ListTypes(ClientContext& context,
                                   TableFunctionInitInput& input) {
   auto listed = ListCatalog(context, input);
   std::vector<ListedType> rows;
-  for (auto& type : ListObjects(context, *listed, NameSet::Types, {Kind::Type},
+  for (auto& type : ListObjects(context, listed, NameSet::Types, {Kind::Type},
                                 {catalog::RemoteKind::Type})) {
     if (type.remote) {
-      const auto& column = type.remote->columns.front();
-      rows.push_back({type, nullptr, column.type});
+      const auto& columns = type.remote->columns;
+      rows.push_back({type, nullptr,
+                      columns.empty() ? LogicalType{} : columns.front().type});
       continue;
     }
     if (!catalog::IsBuiltin(type.object->header.oid)) {
@@ -201,7 +201,7 @@ constexpr std::tuple kCoordinateSystemColumns{
 CatalogRows<ListedObject> ListCoordinateSystems(ClientContext& context,
                                                 TableFunctionInitInput& input) {
   auto listed = ListCatalog(context, input);
-  auto rows = ListObjects(context, *listed, NameSet::CoordinateSystems,
+  auto rows = ListObjects(context, listed, NameSet::CoordinateSystems,
                           {Kind::CoordinateSystem});
   return {std::move(listed), std::move(rows)};
 }
@@ -211,6 +211,7 @@ struct ListedFunction : ListedObject {
   std::span<const catalog::FunctionDescription> descriptions;
   std::string_view alias_of;
   std::optional<FunctionStability> stability;
+  const catalog::FunctionDescription* description = nullptr;
 };
 
 const FunctionDefinition* SqlFunctionOf(const ListedFunction& row) {
@@ -257,7 +258,8 @@ optional_idx DistanceOf(const catalog::FunctionDescription& description,
   return distance;
 }
 
-const catalog::FunctionDescription& DescriptionOf(const ListedFunction& row) {
+const catalog::FunctionDescription& ChooseDescription(
+  const ListedFunction& row) {
   static const catalog::FunctionDescription kNone;
   if (row.descriptions.empty()) {
     return kNone;
@@ -283,6 +285,13 @@ const catalog::FunctionDescription& DescriptionOf(const ListedFunction& row) {
     }
   }
   return *best;
+}
+
+const catalog::FunctionDescription& DescriptionOf(ListedFunction& row) {
+  if (!row.description) {
+    row.description = &ChooseDescription(row);
+  }
+  return *row.description;
 }
 
 std::span<const TypedKwarg> OptionsOf(const ListedFunction& row) {
@@ -348,8 +357,7 @@ std::optional<std::string> BodyOf(const ListedFunction& row) {
   if (!function) {
     return std::nullopt;
   }
-  const auto& view = *row.schema->view;
-  const catalog::Printer printer{view, view.PlaceOf(*row.object)};
+  const auto printer = PrinterOf(*row.schema, *row.object);
   return std::visit(
     absl::Overload{
       [](const std::string& text) { return text; },
@@ -405,9 +413,7 @@ constexpr std::tuple kFunctionColumns{
       }},
   Col{"function_type", TypeOfFunction},
   Col{"description",
-      [](const auto& row) {
-        return NonEmptyText(DescriptionOf(row).description);
-      }},
+      [](auto& row) { return NonEmptyText(DescriptionOf(row).description); }},
   Col{"comment", listed::kComment},
   Col{"return_type",
       [](const auto& row) -> std::optional<std::string> {
@@ -434,9 +440,7 @@ constexpr std::tuple kFunctionColumns{
   Col{"temporary", listed::kTemporary},
   Col{"function_oid", listed::kOid},
   Col{"examples",
-      [](const auto& row) -> const auto& {
-        return DescriptionOf(row).examples;
-      }},
+      [](auto& row) -> const auto& { return DescriptionOf(row).examples; }},
   Col{"stability",
       [](const auto& row) {
         return row.stability
@@ -444,48 +448,34 @@ constexpr std::tuple kFunctionColumns{
                  : std::nullopt;
       }},
   Col{"categories",
-      [](const auto& row) -> const auto& {
-        return DescriptionOf(row).categories;
-      }},
+      [](auto& row) -> const auto& { return DescriptionOf(row).categories; }},
 };
 
-template<typename D>
-void AddOverloads(const ListedObject& object, std::vector<ListedFunction>& rows,
-                  auto stability) {
-  const auto& definition = object.object->As<D>();
-  for (const auto& function : definition.functions.functions) {
-    rows.push_back({object, function.get(), definition.descriptions,
-                    definition.alias_of, stability(*function)});
+template<Kind K>
+std::optional<FunctionStability> StabilityOf(const auto& function) {
+  if constexpr (K == Kind::ScalarFunction || K == Kind::Aggregate) {
+    return function.GetStability();
+  } else if constexpr (K == Kind::WindowFunction) {
+    return FunctionStability::CONSISTENT;
+  } else {
+    return std::nullopt;
   }
 }
 
 void AddFunction(const ListedObject& object, std::vector<ListedFunction>& rows) {
-  const auto declared = [](const auto& function) {
-    return std::optional{function.GetStability()};
-  };
-  const auto none = [](const auto&) {
-    return std::optional<FunctionStability>{};
-  };
-  switch (object.object->header.kind) {
-    case Kind::ScalarFunction:
-      return AddOverloads<catalog::ScalarFunctionDefinition>(object, rows,
-                                                             declared);
-    case Kind::Aggregate:
-      return AddOverloads<catalog::AggregateDefinition>(object, rows, declared);
-    case Kind::WindowFunction:
-      return AddOverloads<catalog::WindowFunctionDefinition>(
-        object, rows,
-        [](const auto&) { return std::optional{FunctionStability::CONSISTENT}; });
-    case Kind::TableFunction:
-      return AddOverloads<catalog::TableFunctionDefinition>(object, rows, none);
-    case Kind::PragmaFunction:
-      return AddOverloads<catalog::PragmaFunctionDefinition>(object, rows,
-                                                             none);
-    default:
-      break;
+  const auto& header = object.object->header;
+  if (catalog::IsBuiltinFunction(header.kind)) {
+    irs::Resolve<catalog::BuiltinFunctionAxis>(header.kind, [&]<typename D> {
+      const auto& definition = object.object->As<D>();
+      for (const auto& function : definition.functions.functions) {
+        rows.push_back({object, function.get(), definition.descriptions,
+                        definition.alias_of, StabilityOf<D::kKind>(*function)});
+      }
+    });
+    return;
   }
   std::span<const catalog::FunctionDescription> description;
-  if (catalog::IsBuiltin(object.object->header.oid)) {
+  if (catalog::IsBuiltin(header.oid)) {
     description = {&static_cast<const catalog::BuiltinMacroDefinition&>(
                       *object.object->definition)
                       .description,
@@ -499,12 +489,12 @@ CatalogRows<ListedFunction> ListFunctions(ClientContext& context,
   auto listed = ListCatalog(context, input);
   std::vector<ListedFunction> rows;
   for (const auto& function :
-       ListObjects(context, *listed, NameSet::Functions,
+       ListObjects(context, listed, NameSet::Functions,
                    {Kind::ScalarFunction, Kind::Aggregate, Kind::WindowFunction,
                     Kind::TableFunction, Kind::Function})) {
     AddFunction(function, rows);
   }
-  for (const auto& pragma : ListObjects(context, *listed, NameSet::Pragmas,
+  for (const auto& pragma : ListObjects(context, listed, NameSet::Pragmas,
                                         {Kind::PragmaFunction})) {
     AddFunction(pragma, rows);
   }

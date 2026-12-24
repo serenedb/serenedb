@@ -30,10 +30,7 @@ public:
 	bool replaces_plan = false;
 
 public:
-	//! Skips the serialization check in VerifyPlan
-	bool SupportSerialization() const override {
-		return false;
-	}
+	bool SupportSerialization() const final { return false; }
 
 	bool RequireOptimizer() const override {
 		return !children.empty() && children[0]->RequireOptimizer();

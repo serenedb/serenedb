@@ -186,7 +186,7 @@ SELECT id
 FROM orders
 WHERE total < 15;
 ----
-db error: ERROR: Schema with name public does not exist!
+db error: ERROR: cannot create temporary relation in non-temporary schema
 
 
 # DOCS_TEST: recursive
@@ -266,6 +266,7 @@ ALTER TABLE orders DROP COLUMN total;
 db error: ERROR: cannot drop column total of table orders because other objects depend on it
 DETAIL: view open_orders depends on column total of table orders
 view customer_totals depends on column total of table orders
+view pg_temp.large_orders depends on column total of table orders
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 

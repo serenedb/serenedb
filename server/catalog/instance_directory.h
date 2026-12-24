@@ -24,7 +24,6 @@
 
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -38,27 +37,33 @@ namespace sdb::catalog {
 
 using NewOids = irs::containers::FlatHashMap<Oid, Oid>;
 
-std::vector<ObjectPtr> WithNewOids(std::span<const ObjectPtr> objects,
-                                   NewOids& numbers,
-                                   absl::FunctionRef<Oid()> next);
+void AddNewOids(const Object& object, NewOids& numbers,
+                absl::FunctionRef<Oid()> next);
 
 class InstanceDirectory final {
  public:
   InstanceDirectory(duckdb::ClientContext& context, const std::string& path,
                     std::string_view database, Oid place);
-  ~InstanceDirectory();
-
-  InstanceDirectory(const InstanceDirectory&) = delete;
-  InstanceDirectory& operator=(const InstanceDirectory&) = delete;
 
   const VersionPtr& Version() const noexcept { return _version; }
 
  private:
-  Oid NextOid();
+  class Oids final {
+   public:
+    Oids() = default;
+    ~Oids();
+    Oids(const Oids&) = delete;
+    Oids& operator=(const Oids&) = delete;
+
+    Oid Next();
+
+   private:
+    std::vector<Oid> _blocks;
+    Oid _next = 0;
+  };
 
   FileLock _lock;
-  std::vector<Oid> _oid_blocks;
-  Oid _next_oid = 0;
+  Oids _oids;
   VersionPtr _version;
 };
 

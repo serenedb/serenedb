@@ -21,11 +21,13 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/static_strings.hpp>
 #include <memory>
 #include <thread>
+#include <utility>
 
+#include "catalog/transactions.h"
+#include "catalog/version.h"
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"
 
@@ -238,12 +240,13 @@ TEST(ProgressRegistryTest, DetachedSourceReportsNoDuckDBProgress) {
 
 TEST(ProgressRegistryTest,
      ClosedRegistrationDetachesBeforeTheConnectionIsDestroyed) {
+  auto login = LoginAs(
+    catalog::kBootstrapRole,
+    catalog::FindDatabase(*catalog::Transactions::Get().Published(),
+                          irs::StaticStrings::kDefaultDatabase));
+  login.process = 1006;
   auto conn =
-    std::make_unique<duckdb::Connection>(std::make_shared<ConnectionContext>(
-      irs::Runtime::Get().Db(), SessionIdentity{.user = "postgres",
-                                                .database = "postgres",
-                                                .backend_pid = 1006,
-                                                .client_backend = true}));
+    MakeConnection({.login = std::move(login), .client_backend = true});
   auto& state = ConnectionContext::Get(*conn->context);
   ProgressRegistration registration{state.ProgressSource()};
   state.ProgressSource()->BeginQuery("SELECT 1", 8000, false);

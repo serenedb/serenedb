@@ -6,8 +6,14 @@
 #include "iresearch/pg/catalog/builtin_types.hpp"
 
 namespace duckdb {
+namespace {
 
-static constexpr std::pair<std::string_view, std::string_view> JSON_MACROS[] = {
+struct Macro {
+	std::string_view name;
+	std::string_view definition;
+};
+
+constexpr Macro JSON_MACROS[] = {
     {"json_group_array",
      "(x) AS CAST('[' || string_agg(CASE WHEN x IS NULL THEN 'null'::JSON ELSE to_json(x) END, ',') || ']' AS JSON)"},
     {"json_group_object",
@@ -25,6 +31,8 @@ static constexpr std::pair<std::string_view, std::string_view> JSON_MACROS[] = {
      "(x TIMESTAMPTZ, format) AS strftime(x, format), "
      "(x TIMESTAMPTZ_NS, format) AS strftime(x, format)"},
 };
+
+} // namespace
 
 void RegisterJson(BuiltinFunctions &loader) {
 	loader.AddType("json", LogicalType::JSON(), irs::pg::kJson);
@@ -59,8 +67,8 @@ void RegisterJson(BuiltinFunctions &loader) {
 	add_copy(JSONFunctions::GetJSONCopyFunction(), {"json", "ndjson", "jsonl"});
 	add_copy(JSONFunctions::GetGeoJSONCopyFunction(), {"geojson", "geojsonl"});
 
-	for (const auto &[name, definition] : JSON_MACROS) {
-		loader.AddMacro(name, definition);
+	for (const auto &macro : JSON_MACROS) {
+		loader.AddMacro(macro.name, macro.definition);
 	}
 }
 

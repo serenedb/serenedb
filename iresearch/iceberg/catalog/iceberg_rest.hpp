@@ -26,7 +26,6 @@
 #include <cstdint>
 #include <iresearch/cloud/aws/sigv4.hpp>
 #include <iresearch/cloud/token.hpp>
-#include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/json_document.hpp>
 #include <iresearch/http/client.hpp>
 #include <iresearch/iceberg/catalog/iceberg_settings.hpp>
@@ -36,6 +35,7 @@
 #include <iresearch/iceberg/rest_catalog/objects/struct_field.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/blocking_once.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -80,7 +80,9 @@ struct IcebergToken {
   int32_t expires_in = 0;
 };
 
-void CheckIcebergLogin(const IcebergCredentials& credentials);
+irs::http::Options HttpOptionsOf(duckdb::ClientContext& context);
+void CheckIcebergLogin(duckdb::ClientContext& context,
+                       const IcebergCredentials& credentials);
 IcebergToken FetchIcebergToken(const IcebergCredentials& credentials,
                                const irs::http::Options& options);
 std::shared_ptr<irs::cloud::TokenSource> GoogleTokens(
@@ -124,7 +126,7 @@ class IcebergRest final {
   bool Names(catalog::RemoteCall& call, std::string_view schema,
              std::string_view kind, absl::FunctionRef<void(std::string)> found);
   bool HasSchema(catalog::RemoteCall& call, std::string_view schema);
-  duckdb::case_insensitive_map_t<std::string> PropertiesOf(
+  irs::containers::NodeHashMap<std::string, std::string> PropertiesOf(
     catalog::RemoteCall& call, std::string_view schema);
   std::optional<duckdb::rest_api_objects::LoadTableResult> Table(
     catalog::RemoteCall& call, const catalog::RemotePath& table);

@@ -499,12 +499,11 @@ void RemoteFileSystem::Configure(
   handle.validate_etag = !Setting(opener, "unsafe_disable_etag_checks", false);
   handle.pin_versions =
     handle.pin_versions && Setting(opener, "s3_version_id_pinning", false);
-  duckdb::Value external;
   handle.ignore_freshness =
     context &&
-    context->TryGetCurrentUserSetting(
-      duckdb::EnableExternalFileCacheSetting::SettingIndex, external) &&
-    external.GetValue<bool>();
+    duckdb::DBConfig::GetConfig(*context).user_settings.IsSet(
+      duckdb::EnableExternalFileCacheSetting::SettingIndex) &&
+    duckdb::Settings::Get<duckdb::EnableExternalFileCacheSetting>(*context);
   if (opener) {
     duckdb::OpenFileInfo info{handle.path};
     info.extended_info = handle.extended;

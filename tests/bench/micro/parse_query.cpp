@@ -38,10 +38,8 @@
 //      blowup (memoize/packrat or fix the offending rule). This is the decisive
 //      grammar-blowup-vs-fixed-cost test.
 //
-// Prepare mirrors the server's path (pg_wire_session RunSimpleQuery /
-// pg_comm_task) on a plain in-memory DuckDB connection -- parsing SELECT-style
-// literals needs no SereneDB catalog state, and the patched grammar is compiled
-// into the linked duckdb.
+// Prepare mirrors the server's path (pg_wire_session RunSimpleQuery) on a
+// connection of the embedded engine.
 //
 // Flat profile of a single case, e.g.:
 //   perf record -g --call-graph fp -- \
@@ -68,20 +66,9 @@
 #include <string_view>
 #include <vector>
 
-#include "test_resources.hpp"
-
 namespace {
 
 using Queries = std::vector<std::string>;
-
-constinit std::unique_ptr<duckdb::DuckDB> gDb;
-
-duckdb::DuckDB& Db() {
-  if (!gDb) {
-    gDb = std::make_unique<duckdb::DuckDB>(tests::NewInstance());
-  }
-  return *gDb;
-}
 
 // "SELECT 1, 1, ... " with n projection items -- a token count that grows
 // linearly in n while keeping the grammar shape trivial, so parse-time growth
@@ -266,7 +253,7 @@ void GrammarConstruction(benchmark::State& state) {
 // Parse + bind + plan (ExtractStatements + Prepare) -- the full per-statement
 // cost the simple/extended path pays before execution.
 void Prepare(benchmark::State& state, std::string sql) {
-  duckdb::Connection con{Db()};
+  duckdb::Connection con;
   for (auto _ : state) {
     auto prepared = con.Prepare(sql);
     benchmark::DoNotOptimize(prepared.get());
@@ -274,7 +261,7 @@ void Prepare(benchmark::State& state, std::string sql) {
 }
 
 void BindLiterals(benchmark::State& state, std::string sql) {
-  duckdb::Connection con{Db()};
+  duckdb::Connection con;
   auto stmts = con.ExtractStatements(sql);
   const auto& select_list = stmts[0]
                               ->Cast<duckdb::SelectStatement>()
@@ -363,7 +350,6 @@ BENCHMARK_CAPTURE(BindLiterals, bind_huge_n64,
 static int Main(int argc, char** argv) {
   sdb::bench::InitEngine();
   const int rc = sdb::bench::RunBenchmarks(argc, argv);
-  gDb.reset();
   sdb::bench::StopEngine();
   return rc;
 }

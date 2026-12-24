@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+
 #include <string_view>
 
 #include "iresearch/function/built_in_functions.hpp"
@@ -74,37 +76,6 @@ constexpr Macro kMacros[] = {
    "SUM(CASE WHEN value IS NOT NULL THEN weight ELSE 0 END)"},
   {"wavg", "(value, weight) AS weighted_avg(value, weight)"},
   {"variant_group_array", "(x) AS list(x)::VARIANT"},
-
-  {"list_avg", "(l) AS list_aggr(l, 'avg')"},
-  {"list_var_samp", "(l) AS list_aggr(l, 'var_samp')"},
-  {"list_var_pop", "(l) AS list_aggr(l, 'var_pop')"},
-  {"list_stddev_pop", "(l) AS list_aggr(l, 'stddev_pop')"},
-  {"list_stddev_samp", "(l) AS list_aggr(l, 'stddev_samp')"},
-  {"list_sem", "(l) AS list_aggr(l, 'sem')"},
-  {"list_approx_count_distinct",
-   "(l) AS list_aggr(l, 'approx_count_distinct')"},
-  {"list_bit_xor", "(l) AS list_aggr(l, 'bit_xor')"},
-  {"list_bit_or", "(l) AS list_aggr(l, 'bit_or')"},
-  {"list_bit_and", "(l) AS list_aggr(l, 'bit_and')"},
-  {"list_bool_and", "(l) AS list_aggr(l, 'bool_and')"},
-  {"list_bool_or", "(l) AS list_aggr(l, 'bool_or')"},
-  {"list_count", "(l) AS list_aggr(l, 'count')"},
-  {"list_entropy", "(l) AS list_aggr(l, 'entropy')"},
-  {"list_last", "(l) AS list_aggr(l, 'last')"},
-  {"list_first", "(l) AS list_aggr(l, 'first')"},
-  {"list_any_value", "(l) AS list_aggr(l, 'any_value')"},
-  {"list_kurtosis", "(l) AS list_aggr(l, 'kurtosis')"},
-  {"list_kurtosis_pop", "(l) AS list_aggr(l, 'kurtosis_pop')"},
-  {"list_min", "(l) AS list_aggr(l, 'min')"},
-  {"list_max", "(l) AS list_aggr(l, 'max')"},
-  {"list_product", "(l) AS list_aggr(l, 'product')"},
-  {"list_skewness", "(l) AS list_aggr(l, 'skewness')"},
-  {"list_sum", "(l) AS list_aggr(l, 'sum')"},
-  {"list_string_agg", "(l) AS list_aggr(l, 'string_agg')"},
-  {"list_mode", "(l) AS list_aggr(l, 'mode')"},
-  {"list_median", "(l) AS list_aggr(l, 'median')"},
-  {"list_mad", "(l) AS list_aggr(l, 'mad')"},
-  {"list_histogram", "(l) AS list_aggr(l, 'histogram')"},
 
   {"map_contains_entry",
    "(map, key, value) AS contains(map_entries(map), "
@@ -191,11 +162,33 @@ FROM histogram_values(source, col_name, bin_count := bin_count,
    "'profiling_output', 'profiling_mode', 'tracked_metrics')"},
 };
 
+constexpr std::string_view kListAggregates[] = {
+  "any_value",   "approx_count_distinct",
+  "avg",         "bit_and",
+  "bit_or",      "bit_xor",
+  "bool_and",    "bool_or",
+  "count",       "entropy",
+  "first",       "histogram",
+  "kurtosis",    "kurtosis_pop",
+  "last",        "mad",
+  "max",         "median",
+  "min",         "mode",
+  "product",     "sem",
+  "skewness",    "stddev_pop",
+  "stddev_samp", "string_agg",
+  "sum",         "var_pop",
+  "var_samp",
+};
+
 }  // namespace
 
 void RegisterDefaultMacros(BuiltinFunctions& builtins) {
   for (const auto& macro : kMacros) {
     builtins.AddMacro(macro.name, macro.definition);
+  }
+  for (const auto aggregate : kListAggregates) {
+    builtins.AddMacro(absl::StrCat("list_", aggregate),
+                      absl::StrCat("(l) AS list_aggr(l, '", aggregate, "')"));
   }
 }
 

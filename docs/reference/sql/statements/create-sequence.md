@@ -117,7 +117,7 @@ A sequence that a table owns, such as the sequence of a `SERIAL` column, moves o
 
 `CREATE SEQUENCE` creates a sequence number generator.
 
-With a schema name, the sequence goes into that schema, and without one into the current schema. A temporary sequence is created in a schema of its own, so it takes no schema name. The name of the sequence must be free in its schema: no table, view or index there may have it, and neither may another sequence.
+With a schema name, the sequence goes into that schema, and without one into the current schema. A temporary sequence goes into `pg_temp`, so it takes no other schema name. The name of the sequence must be free in its schema: no table, view or index there may have it, and neither may another sequence.
 
 Once the sequence exists, the function `nextval` draws numbers from it.
 

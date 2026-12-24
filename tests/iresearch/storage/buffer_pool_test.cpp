@@ -36,15 +36,15 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/heap.hpp>
 #include <iresearch/common/owning_string_map.hpp>
-#include <iresearch/common/types/column/column_data_allocator.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
 #include <iresearch/storage/buffer/memory_budget.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/standard_buffer_manager.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -67,31 +67,13 @@ using duckdb::BufferPool;
 using duckdb::LocalBudget;
 using duckdb::MemoryTag;
 using duckdb::SharedBudget;
+using duckdb::StandardBufferManager;
+using tests::EvictEverything;
+using tests::EvictFor;
+using tests::MemoryLimit;
 
 constexpr uint64_t kKiB = uint64_t{1} << 10;
 constexpr uint64_t kMiB = uint64_t{1} << 20;
-
-void EvictFor(uint64_t bytes,
-              const duckdb::GlobalObjectCache::Handle& requester = {}) {
-  auto& pool = BufferPool::Get();
-  EXPECT_TRUE(pool.Reclaim(
-    [&] { return SharedBudget::Failure{&pool.Root(), bytes}; }, requester));
-}
-
-void EvictEverything() { EvictFor(std::numeric_limits<int64_t>::max()); }
-
-class MemoryLimit {
- public:
-  explicit MemoryLimit(uint64_t spare) {
-    EvictEverything();
-    _pool.SetLimit(_pool.GetUsedMemory() + spare, "");
-  }
-  ~MemoryLimit() { _pool.SetLimit(_before, ""); }
-
- private:
-  BufferPool& _pool = BufferPool::Get();
-  uint64_t _before = _pool.GetMaxMemory();
-};
 
 struct CachedObject final : duckdb::ObjectCacheEntry {
   explicit CachedObject(uint64_t bytes) : bytes{bytes} {}
@@ -102,26 +84,14 @@ struct CachedObject final : duckdb::ObjectCacheEntry {
   uint64_t bytes;
 };
 
-duckdb::BufferManager& Buffers(duckdb::DuckDB& db) {
-  return duckdb::BufferManager::GetBufferManager(*db.instance);
-}
-
-std::shared_ptr<duckdb::BlockHandle> MakeBlock(duckdb::DuckDB& db,
-                                               uint64_t bytes,
-                                               bool can_destroy) {
-  return Buffers(db)
-    .Allocate(MemoryTag::EXTENSION, bytes, can_destroy)
+std::shared_ptr<duckdb::BlockHandle> MakeBlock(
+  uint64_t bytes, bool can_destroy,
+  duckdb::BufferManager& buffers = irs::Runtime::Get().Buffers()) {
+  return buffers.Allocate(MemoryTag::EXTENSION, bytes, can_destroy)
     .GetBlockHandle();
 }
 
-class BufferPoolTest : public TestBase {
- protected:
-  duckdb::DuckDB Open(std::string_view name) {
-    duckdb::DBConfig config;
-    config.options.temporary_directory = (test_dir() / name).string();
-    return tests::NewInstance(config);
-  }
-};
+class BufferPoolTest : public TestBase {};
 
 TEST(SharedBudgetTest, ChildChargesItsParent) {
   SharedBudget parent{kMiB};
@@ -537,21 +507,19 @@ TEST_F(BufferPoolTest, AFailedMallocGivesBackItsCharge) {
 }
 #endif
 
-TEST_F(BufferPoolTest, DatabasesShareOneLimit) {
-  auto first = Open("first");
-  auto second = Open("second");
+TEST_F(BufferPoolTest, BlocksAndCachedObjectsShareOneLimit) {
   const MemoryLimit limit{16 * kMiB};
   auto& pool = BufferPool::Get();
+  auto& buffers = irs::Runtime::Get().Buffers();
   auto& allocator = pool.GetBufferAllocator();
   EXPECT_EQ(&allocator, &duckdb::BufferAllocator::Get());
-  EXPECT_EQ(allocator.Budget(), Buffers(first).GetBufferAllocator().Budget());
-  EXPECT_EQ(allocator.Budget(), Buffers(second).GetBufferAllocator().Budget());
+  EXPECT_EQ(allocator.Budget(), buffers.GetBufferAllocator().Budget());
   std::vector<std::shared_ptr<duckdb::BlockHandle>> blocks;
   for (int i = 0; i != 8; ++i) {
-    blocks.push_back(MakeBlock(first, kMiB, i % 2 == 0));
+    blocks.push_back(MakeBlock(kMiB, i % 2 == 0));
   }
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const duckdb::GlobalObjectCache::Handle cached{*first.instance};
+  const auto& cached = irs::Runtime::Get().Objects();
   cache.Put(cached, "cached", std::make_shared<CachedObject>(4 * kMiB));
   const auto evicted = [&] {
     return absl::c_count_if(blocks, [](const auto& block) {
@@ -560,7 +528,7 @@ TEST_F(BufferPoolTest, DatabasesShareOneLimit) {
   };
   ASSERT_EQ(0, evicted());
 
-  const auto pin = Buffers(second).Allocate(MemoryTag::EXTENSION, 6 * kMiB);
+  const auto pin = buffers.Allocate(MemoryTag::EXTENSION, 6 * kMiB);
   EXPECT_LT(0, evicted());
   EXPECT_LE(pool.GetUsedMemory(), pool.GetMaxMemory());
   EXPECT_NE(nullptr, cache.Get<CachedObject>(cached, "cached"));
@@ -572,12 +540,11 @@ TEST_F(BufferPoolTest, DatabasesShareOneLimit) {
 }
 
 TEST_F(BufferPoolTest, LoweringTheLimitReclaimsBeforeRetrying) {
-  auto db = Open("db");
   const MemoryLimit limit{8 * kMiB};
   auto& pool = BufferPool::Get();
   const auto pinned = pool.GetBufferAllocator().Allocate(2 * kMiB);
   const auto target = pool.GetUsedMemory();
-  auto block = MakeBlock(db, kMiB, true);
+  auto block = MakeBlock(kMiB, true);
   ASSERT_FALSE(block->GetMemory().IsUnloaded());
   pool.SetLimit(target, "");
   EXPECT_TRUE(block->GetMemory().IsUnloaded());
@@ -586,84 +553,25 @@ TEST_F(BufferPoolTest, LoweringTheLimitReclaimsBeforeRetrying) {
   EXPECT_EQ(target, pool.GetMaxMemory());
 }
 
-TEST_F(BufferPoolTest, AnOpenedDatabaseKeepsTheLimitItDoesNotSet) {
+TEST_F(BufferPoolTest, AnAutomaticCacheSizeFollowsTheMemoryLimit) {
   auto& pool = BufferPool::Get();
-  auto first = Open("first");
-  const auto before = pool.GetMaxMemory();
-  absl::Cleanup restore = [&] { pool.SetLimit(before, ""); };
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const absl::Cleanup restore_cache =
-    [&cache, old = cache.ExplicitMaxMemory()] { cache.SetMaxMemory(old); };
-  cache.SetAutomaticMaxMemory(before);
-
-  duckdb::DBConfig config;
-  config.options.maximum_memory = pool.GetUsedMemory() + 4096 * kMiB;
-  const auto limit = config.options.maximum_memory;
-  {
-    auto second = tests::NewInstance(config);
-    EXPECT_EQ(limit, pool.GetMaxMemory());
-    EXPECT_EQ(duckdb::GlobalObjectCache::DefaultMaxMemory(limit),
-              cache.GetMaxMemory());
-  }
-  auto third = Open("third");
+  const absl::Cleanup restore = [&cache, old = cache.ExplicitMaxMemory()] {
+    cache.SetMaxMemory(old);
+  };
+  cache.SetAutomaticMaxMemory(pool.GetMaxMemory());
+  const auto limit = pool.GetUsedMemory() + 4096 * kMiB;
+  pool.SetLimit(limit, "");
   EXPECT_EQ(limit, pool.GetMaxMemory());
-  EXPECT_EQ(
-    limit, duckdb::DBConfig::GetConfig(*third.instance).options.maximum_memory);
   EXPECT_EQ(duckdb::GlobalObjectCache::DefaultMaxMemory(limit),
             cache.GetMaxMemory());
-
-  duckdb::DBConfig refused;
-  refused.options.maximum_memory = 1;
-  const auto pinned = duckdb::BufferAllocator::Get().Allocate(kMiB);
-  EXPECT_THROW(tests::NewInstance(refused), duckdb::OutOfMemoryException);
-  EXPECT_EQ(limit, pool.GetMaxMemory());
 }
 
-TEST_F(BufferPoolTest, FailedOpenDoesNotPublishPoolSettings) {
-  auto db = Open("existing");
+TEST_F(BufferPoolTest, AllocatorSettingsChangeThePool) {
   auto& pool = BufferPool::Get();
-  const auto memory = pool.GetMaxMemory();
-  const auto flush = pool.GetAllocatorBulkDeallocationFlushThreshold();
-  const auto external = pool.GetExternalFileCacheMinMemory();
-  duckdb::DBConfig config;
-  config.options.maximum_memory = pool.GetUsedMemory() + 1024 * kMiB;
-  config.options.allocator_bulk_deallocation_flush_threshold = 17;
-  config.options.external_file_cache_min_memory = 23;
-  config.options.block_allocator_size = std::numeric_limits<uint64_t>::max();
-  EXPECT_THROW(tests::NewInstance(config), duckdb::InvalidInputException);
-  EXPECT_EQ(memory, pool.GetMaxMemory());
-  EXPECT_EQ(flush, pool.GetAllocatorBulkDeallocationFlushThreshold());
-  EXPECT_EQ(external, pool.GetExternalFileCacheMinMemory());
-}
-
-TEST_F(BufferPoolTest, OnlyLiveAllocatorSettingsChangeThePool) {
-  auto db = Open("live");
-  const MemoryLimit limit{64 * kMiB};
-  auto& pool = BufferPool::Get();
-  const auto maximum = pool.GetMaxMemory();
   const auto threshold = pool.GetAllocatorBulkDeallocationFlushThreshold();
   const auto cache_min = pool.GetExternalFileCacheMinMemory();
-  duckdb::DBConfig config;
-  config.SetOptionByName("block_allocator_memory", duckdb::Value{"50%"});
-  EXPECT_EQ(maximum / 2, config.options.block_allocator_size);
-  config.SetOptionByName("memory_limit", duckdb::Value{"16MiB"});
-  config.SetOptionByName("block_allocator_memory", duckdb::Value{"25%"});
-  EXPECT_EQ(4 * kMiB, config.options.block_allocator_size);
-  config.SetOptionByName("allocator_bulk_deallocation_flush_threshold",
-                         duckdb::Value{"1MiB"});
-  config.SetOptionByName("external_file_cache_min_memory",
-                         duckdb::Value{"2MiB"});
-  EXPECT_EQ(kMiB, config.options.allocator_bulk_deallocation_flush_threshold);
-  EXPECT_EQ(2 * kMiB, config.options.external_file_cache_min_memory);
-  config.ResetOption(nullptr,
-                     *duckdb::DBConfig::GetOptionByName("memory_limit"));
-  EXPECT_EQ(duckdb::DBConfigOptions().maximum_memory,
-            config.options.maximum_memory);
-  EXPECT_EQ(maximum, pool.GetMaxMemory());
-  EXPECT_EQ(threshold, pool.GetAllocatorBulkDeallocationFlushThreshold());
-  EXPECT_EQ(cache_min, pool.GetExternalFileCacheMinMemory());
-
-  duckdb::Connection live{db};
+  duckdb::Connection live;
   ASSERT_FALSE(
     live
       .Query("SET GLOBAL allocator_bulk_deallocation_flush_threshold = '1MiB'")
@@ -681,18 +589,18 @@ TEST_F(BufferPoolTest, OnlyLiveAllocatorSettingsChangeThePool) {
   EXPECT_EQ(cache_min, pool.GetExternalFileCacheMinMemory());
 }
 
-TEST_F(BufferPoolTest, AClosedDatabaseLeavesNothingInTheObjectCache) {
+TEST_F(BufferPoolTest, AClosedScopeLeavesNothingInTheObjectCache) {
   EvictEverything();
   auto& cache = duckdb::GlobalObjectCache::Get();
   const auto used = BufferPool::Get().GetUsedMemory();
   const auto cached = cache.GetCurrentMemory();
-  auto kept = Open("kept");
-  const duckdb::GlobalObjectCache::Handle first{*kept.instance};
+  const duckdb::GlobalObjectCache::Scope kept;
+  const duckdb::GlobalObjectCache::Handle first{kept};
   cache.Put(first, "same", std::make_shared<CachedObject>(kMiB));
   std::weak_ptr<CachedObject> dropped;
   {
-    auto closed = Open("closed");
-    const duckdb::GlobalObjectCache::Handle second{*closed.instance};
+    const duckdb::GlobalObjectCache::Scope closed;
+    const duckdb::GlobalObjectCache::Handle second{closed};
     auto object = std::make_shared<CachedObject>(2 * kMiB);
     dropped = object;
     cache.Put(second, "same", std::move(object));
@@ -716,41 +624,40 @@ TEST_F(BufferPoolTest, CacheKeysAreScopedByObjectType) {
     duckdb::idx_t GetEstimatedCacheMemory() const final { return kKiB; }
   };
 
-  auto db = Open("db");
-  const duckdb::GlobalObjectCache::Handle instance{*db.instance};
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle target{scope};
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const auto entries = cache.GetEntryCount(instance);
   const auto bytes = cache.GetCurrentMemory();
   const auto other = std::make_shared<Other>();
-  cache.Put(instance, "same", other);
-  EXPECT_FALSE(cache.Get<CachedObject>(instance, "same"));
-  cache.Put(instance, "same", std::make_shared<CachedObject>(kKiB));
+  cache.Put(target, "same", other);
+  EXPECT_FALSE(cache.Get<CachedObject>(target, "same"));
+  cache.Put(target, "same", std::make_shared<CachedObject>(kKiB));
   const auto replacement = std::make_shared<CachedObject>(2 * kKiB);
-  cache.Put(instance, "same", replacement);
-  EXPECT_EQ(replacement, cache.Get<CachedObject>(instance, "same"));
-  EXPECT_EQ(other, cache.Get<Other>(instance, "same"));
-  EXPECT_EQ(entries + 2, cache.GetEntryCount(instance));
+  cache.Put(target, "same", replacement);
+  EXPECT_EQ(replacement, cache.Get<CachedObject>(target, "same"));
+  EXPECT_EQ(other, cache.Get<Other>(target, "same"));
+  EXPECT_EQ(2, cache.GetEntryCount(target));
   EXPECT_EQ(bytes + 3 * kKiB, cache.GetCurrentMemory());
 
-  cache.Delete<CachedObject>(instance, "same");
-  EXPECT_FALSE(cache.Get<CachedObject>(instance, "same"));
-  EXPECT_EQ(other, cache.Get<Other>(instance, "same"));
-  EXPECT_EQ(entries + 1, cache.GetEntryCount(instance));
+  cache.Delete<CachedObject>(target, "same");
+  EXPECT_FALSE(cache.Get<CachedObject>(target, "same"));
+  EXPECT_EQ(other, cache.Get<Other>(target, "same"));
+  EXPECT_EQ(1, cache.GetEntryCount(target));
   EXPECT_EQ(bytes + kKiB, cache.GetCurrentMemory());
 }
 
 TEST_F(BufferPoolTest, CacheAdmissionUsesTheRoomLeftInTheTargetCache) {
-  auto db = Open("db");
-  auto other = Open("other");
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Scope other;
   EvictEverything();
   auto& cache = duckdb::GlobalObjectCache::Get();
   const absl::Cleanup restore = [&cache, old = cache.ExplicitMaxMemory()] {
     cache.SetMaxMemory(old);
   };
   cache.SetMaxMemory(4 * kKiB);
-  const duckdb::GlobalObjectCache::Handle target{*db.instance};
+  const duckdb::GlobalObjectCache::Handle target{scope};
   cache.Put(target, "cached", std::make_shared<CachedObject>(kKiB));
-  cache.Put(duckdb::GlobalObjectCache::Handle{*other.instance}, "other",
+  cache.Put(duckdb::GlobalObjectCache::Handle{other}, "other",
             std::make_shared<CachedObject>(2 * kKiB));
   EXPECT_TRUE(cache.CanAdmit(target, kKiB, true));
   EXPECT_FALSE(cache.CanAdmit(target, kKiB + 1, true));
@@ -765,13 +672,13 @@ TEST_F(BufferPoolTest, CacheAdmissionUsesTheRoomLeftInTheTargetCache) {
 }
 
 TEST_F(BufferPoolTest, EvictionReleasesOnlyTheCachesOwnership) {
-  auto db = Open("db");
   auto& cache = duckdb::GlobalObjectCache::Get();
   const MemoryLimit limit{kMiB};
   auto& root = BufferPool::Get().Root();
   const auto before = root.Used();
   auto held = std::make_shared<CachedObject>(kMiB);
-  const duckdb::GlobalObjectCache::Handle target{*db.instance};
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle target{scope};
   cache.Put(target, "held", held);
   EXPECT_EQ(before + kMiB, root.Used());
   cache.Delete<CachedObject>(target, "held");
@@ -786,17 +693,17 @@ TEST_F(BufferPoolTest, EvictionReleasesOnlyTheCachesOwnership) {
 }
 
 TEST_F(BufferPoolTest, CacheInsertEvictsTheLocalLruFirst) {
-  auto first = Open("first");
-  auto second = Open("second");
-  auto third = Open("third");
+  const duckdb::GlobalObjectCache::Scope first;
+  const duckdb::GlobalObjectCache::Scope second;
+  const duckdb::GlobalObjectCache::Scope third;
   EvictEverything();
   auto& cache = duckdb::GlobalObjectCache::Get();
   const absl::Cleanup restore = [&cache, old = cache.ExplicitMaxMemory()] {
     cache.SetMaxMemory(old);
   };
   cache.SetMaxMemory(3 * kMiB);
-  const duckdb::GlobalObjectCache::Handle other{*first.instance};
-  const duckdb::GlobalObjectCache::Handle local{*second.instance};
+  const duckdb::GlobalObjectCache::Handle other{first};
+  const duckdb::GlobalObjectCache::Handle local{second};
   cache.Put(other, "oldest", std::make_shared<CachedObject>(kMiB));
   cache.Put(local, "a", std::make_shared<CachedObject>(kMiB));
   cache.Put(local, "b", std::make_shared<CachedObject>(kMiB));
@@ -816,7 +723,7 @@ TEST_F(BufferPoolTest, CacheInsertEvictsTheLocalLruFirst) {
   cache.Delete<CachedObject>(local, "c");
   EXPECT_EQ(kMiB, cache.GetCurrentMemory());
 
-  const duckdb::GlobalObjectCache::Handle empty{*third.instance};
+  const duckdb::GlobalObjectCache::Handle empty{third};
   cache.Put(empty, "new", std::make_shared<CachedObject>(3 * kMiB));
   EXPECT_FALSE(cache.Get<CachedObject>(other, "oldest"));
   EXPECT_TRUE(cache.Get<CachedObject>(empty, "new"));
@@ -828,18 +735,18 @@ TEST_F(BufferPoolTest, CacheInsertEvictsTheLocalLruFirst) {
 }
 
 TEST_F(BufferPoolTest, CacheInsertTakesRoomFromTheFullestCache) {
-  auto first = Open("first");
-  auto second = Open("second");
-  auto third = Open("third");
+  const duckdb::GlobalObjectCache::Scope first;
+  const duckdb::GlobalObjectCache::Scope second;
+  const duckdb::GlobalObjectCache::Scope third;
   EvictEverything();
   auto& cache = duckdb::GlobalObjectCache::Get();
   const absl::Cleanup restore = [&cache, old = cache.ExplicitMaxMemory()] {
     cache.SetMaxMemory(old);
   };
   cache.SetMaxMemory(7 * kMiB);
-  const duckdb::GlobalObjectCache::Handle small{*first.instance};
-  const duckdb::GlobalObjectCache::Handle full{*second.instance};
-  const duckdb::GlobalObjectCache::Handle growing{*third.instance};
+  const duckdb::GlobalObjectCache::Handle small{first};
+  const duckdb::GlobalObjectCache::Handle full{second};
+  const duckdb::GlobalObjectCache::Handle growing{third};
   cache.Put(small, "small", std::make_shared<CachedObject>(kMiB));
   for (int i = 0; i != 6; ++i) {
     cache.Put(full, absl::StrCat(i), std::make_shared<CachedObject>(kMiB));
@@ -858,14 +765,14 @@ TEST_F(BufferPoolTest, CacheInsertTakesRoomFromTheFullestCache) {
 }
 
 TEST_F(BufferPoolTest, CacheAdmissionEvictsUnpinnedBlocks) {
-  auto db = Open("db");
   const MemoryLimit limit{4 * kMiB};
   std::vector<std::shared_ptr<duckdb::BlockHandle>> blocks;
   for (int i = 0; i != 3; ++i) {
-    blocks.push_back(MakeBlock(db, kMiB, true));
+    blocks.push_back(MakeBlock(kMiB, true));
   }
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const duckdb::GlobalObjectCache::Handle target{*db.instance};
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle target{scope};
   cache.Put(target, "cached", std::make_shared<CachedObject>(2 * kMiB));
   EXPECT_TRUE(cache.Get<CachedObject>(target, "cached"));
   EXPECT_TRUE(absl::c_any_of(
@@ -873,12 +780,12 @@ TEST_F(BufferPoolTest, CacheAdmissionEvictsUnpinnedBlocks) {
 }
 
 TEST_F(BufferPoolTest, MemoryPressureKeepsCachedObjectsInUse) {
-  auto first = Open("first");
-  auto second = Open("second");
+  const duckdb::GlobalObjectCache::Scope first;
+  const duckdb::GlobalObjectCache::Scope second;
   auto& cache = duckdb::GlobalObjectCache::Get();
   const MemoryLimit limit{4 * kMiB};
-  const duckdb::GlobalObjectCache::Handle local{*first.instance};
-  const duckdb::GlobalObjectCache::Handle other{*second.instance};
+  const duckdb::GlobalObjectCache::Handle local{first};
+  const duckdb::GlobalObjectCache::Handle other{second};
   cache.Put(local, "held", std::make_shared<CachedObject>(2 * kMiB));
   const auto held = cache.Get<CachedObject>(local, "held");
   cache.Put(other, "idle", std::make_shared<CachedObject>(kMiB));
@@ -898,9 +805,9 @@ TEST_F(BufferPoolTest, TheCacheTakesOnlyObjectsThePoolCanHold) {
     uint64_t bytes;
   };
 
-  auto db = Open("db");
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const duckdb::GlobalObjectCache::Handle target{*db.instance};
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle target{scope};
   EXPECT_FALSE(cache.CanAdmit(target, 0));
   cache.Put(target, "null", std::shared_ptr<CachedObject>{});
   cache.Put(target, "empty", std::make_shared<CachedObject>(0));
@@ -911,12 +818,12 @@ TEST_F(BufferPoolTest, TheCacheTakesOnlyObjectsThePoolCanHold) {
 }
 
 TEST_F(BufferPoolTest, AnObjectCachedUnderTwoKeysIsChargedOnce) {
-  auto db = Open("db");
   auto& cache = duckdb::GlobalObjectCache::Get();
   auto& pool = BufferPool::Get();
   const auto before = pool.GetTagMemory(MemoryTag::OBJECT_CACHE);
   const auto object = std::make_shared<CachedObject>(kMiB);
-  const duckdb::GlobalObjectCache::Handle target{*db.instance};
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle target{scope};
   cache.Put(target, "first", object);
   cache.Put(target, "second", object);
   EXPECT_EQ(object, cache.Get<CachedObject>(target, "first"));
@@ -924,12 +831,12 @@ TEST_F(BufferPoolTest, AnObjectCachedUnderTwoKeysIsChargedOnce) {
   EXPECT_EQ(before + kMiB, pool.GetTagMemory(MemoryTag::OBJECT_CACHE));
 }
 
-TEST_F(BufferPoolTest, AHandleOutlivingItsDatabaseFindsAndKeepsNothing) {
+TEST_F(BufferPoolTest, AHandleOutlivingItsScopeFindsAndKeepsNothing) {
   auto& cache = duckdb::GlobalObjectCache::Get();
   duckdb::GlobalObjectCache::Handle handle;
   {
-    auto db = Open("db");
-    handle = duckdb::GlobalObjectCache::Handle{*db.instance};
+    const duckdb::GlobalObjectCache::Scope scope;
+    handle = duckdb::GlobalObjectCache::Handle{scope};
   }
   EXPECT_FALSE(cache.Get<std::string>(handle));
   EXPECT_THROW(cache.GetOrCreate<std::string>(handle),
@@ -939,7 +846,6 @@ TEST_F(BufferPoolTest, AHandleOutlivingItsDatabaseFindsAndKeepsNothing) {
 }
 
 TEST_F(BufferPoolTest, AnExplicitCacheSizeOutlastsMemoryLimitChanges) {
-  auto db = Open("db");
   auto& cache = duckdb::GlobalObjectCache::Get();
   const absl::Cleanup restore = [&cache, old = cache.ExplicitMaxMemory()] {
     cache.SetMaxMemory(old);
@@ -955,13 +861,13 @@ TEST_F(BufferPoolTest, AnExplicitCacheSizeOutlastsMemoryLimitChanges) {
 }
 
 TEST_F(BufferPoolTest, AnObjectThatCannotMakeRoomIsNotCached) {
-  auto db = Open("db");
-  EvictEverything();
-  Buffers(db).SetSwapLimit(0);
+  StandardBufferManager buffers{(test_dir() / "full").string()};
+  buffers.SetSwapLimit(0);
   const MemoryLimit limit{2 * kMiB};
-  auto block = MakeBlock(db, 3 * kMiB / 2, false);
+  auto block = MakeBlock(3 * kMiB / 2, false, buffers);
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const duckdb::GlobalObjectCache::Handle target{*db.instance};
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle target{scope};
   cache.Put(target, "dropped", std::make_shared<CachedObject>(kMiB));
   EXPECT_FALSE(cache.Get<CachedObject>(target, "dropped"));
   EXPECT_FALSE(block->GetMemory().IsUnloaded());
@@ -970,11 +876,9 @@ TEST_F(BufferPoolTest, AnObjectThatCannotMakeRoomIsNotCached) {
 TEST_F(BufferPoolTest, ATemporaryFileErrorFailsTheReclaim) {
   const auto file = test_dir() / "file";
   std::ofstream{file} << "not a directory";
-  duckdb::DBConfig config;
-  config.options.temporary_directory = (file / "tmp").string();
-  auto db = tests::NewInstance(config);
+  StandardBufferManager buffers{(file / "tmp").string()};
   EvictEverything();
-  auto block = MakeBlock(db, kMiB, false);
+  auto block = MakeBlock(kMiB, false, buffers);
   try {
     EvictFor(kMiB);
     ADD_FAILURE() << "the reclaim succeeded";
@@ -985,32 +889,30 @@ TEST_F(BufferPoolTest, ATemporaryFileErrorFailsTheReclaim) {
 }
 
 TEST_F(BufferPoolTest, ABufferLargerThanTheLimitIsRefusedAndASmallOneEvicts) {
-  auto db = Open("db");
   auto& pool = BufferPool::Get();
-  EXPECT_THROW(MakeBlock(db, pool.GetMaxMemory() + 1, true),
+  EXPECT_THROW(MakeBlock(pool.GetMaxMemory() + 1, true),
                duckdb::OutOfMemoryException);
   const MemoryLimit limit{2 * kMiB};
   std::vector<std::shared_ptr<duckdb::BlockHandle>> blocks;
   while (pool.GetMaxMemory() - pool.GetUsedMemory() > 128 * kKiB) {
-    blocks.push_back(MakeBlock(db, 64 * kKiB, true));
+    blocks.push_back(MakeBlock(64 * kKiB, true));
   }
   const auto room = pool.GetMaxMemory() - pool.GetUsedMemory();
-  const auto small =
-    Buffers(db).RegisterSmallMemory(MemoryTag::EXTENSION, room + 64 * kKiB);
+  const auto small = irs::Runtime::Get().Buffers().RegisterSmallMemory(
+    MemoryTag::EXTENSION, room + 64 * kKiB);
   EXPECT_TRUE(absl::c_any_of(
     blocks, [](const auto& block) { return block->GetMemory().IsUnloaded(); }));
 }
 
-TEST_F(BufferPoolTest, ASessionAllocationEvictsItsDatabaseCacheFirst) {
+TEST_F(BufferPoolTest, ASessionAllocationEvictsTheRuntimesCacheFirst) {
   auto& cache = duckdb::GlobalObjectCache::Get();
-  auto first = Open("first");
-  auto second = Open("second");
-  duckdb::Connection con{second};
+  const duckdb::GlobalObjectCache::Scope scope;
+  duckdb::Connection con;
   auto& session = duckdb::BufferManager::GetBufferManager(*con.context);
-  auto& blocks = Buffers(second).GetTemporaryBlockManager();
+  auto& blocks = irs::Runtime::Get().Buffers().GetTemporaryBlockManager();
   const MemoryLimit limit{4 * kMiB};
-  const duckdb::GlobalObjectCache::Handle other{*first.instance};
-  const duckdb::GlobalObjectCache::Handle local{*second.instance};
+  const duckdb::GlobalObjectCache::Handle other{scope};
+  const auto& local = irs::Runtime::Get().Objects();
   cache.Put(other, "other", std::make_shared<CachedObject>(2 * kMiB));
   cache.Put(local, "local", std::make_shared<CachedObject>(2 * kMiB));
   const auto pin = session.Allocate(MemoryTag::EXTENSION, &blocks);
@@ -1018,55 +920,35 @@ TEST_F(BufferPoolTest, ASessionAllocationEvictsItsDatabaseCacheFirst) {
   EXPECT_TRUE(cache.Get<CachedObject>(other, "other"));
 }
 
-TEST_F(BufferPoolTest, AnotherDatabaseAppliesItsExplicitPoolSettings) {
-  auto first = Open("first");
-  auto& pool = BufferPool::Get();
-  const absl::Cleanup restore =
-    [&pool, flush = pool.GetAllocatorBulkDeallocationFlushThreshold()] {
-      pool.SetAllocatorBulkDeallocationFlushThreshold(flush);
-      pool.SetExternalFileCacheMinMemory(
-        duckdb::DBConfigOptions().external_file_cache_min_memory);
-    };
-  duckdb::DBConfig config;
-  config.options.allocator_bulk_deallocation_flush_threshold = 17 * kMiB;
-  config.options.external_file_cache_min_memory = 23 * kMiB;
-  auto second = tests::NewInstance(config);
-  EXPECT_EQ(17 * kMiB, pool.GetAllocatorBulkDeallocationFlushThreshold());
-  EXPECT_EQ(23 * kMiB, pool.GetExternalFileCacheMinMemory());
-}
-
-TEST_F(BufferPoolTest, ADatabaseWithoutTemporaryDirectoryListsNoFiles) {
-  duckdb::DBConfig config;
-  config.options.use_temporary_directory = false;
-  auto db = tests::NewInstance(config);
-  EXPECT_TRUE(Buffers(db).GetTemporaryFiles().empty());
+TEST_F(BufferPoolTest, ABufferManagerWithoutTemporaryDirectoryListsNoFiles) {
+  EXPECT_TRUE(StandardBufferManager{""}.GetTemporaryFiles().empty());
 }
 
 TEST_F(BufferPoolTest, RemovedObjectsCanAccessTheCacheDuringDestruction) {
   struct Observed final : duckdb::ObjectCacheEntry {
-    Observed(duckdb::DatabaseInstance& db, std::vector<size_t>& counts)
-      : db{db}, counts{counts} {}
+    Observed(const duckdb::GlobalObjectCache::Scope& scope,
+             std::vector<size_t>& counts)
+      : scope{scope}, counts{counts} {}
 
     ~Observed() final {
       counts.push_back(duckdb::GlobalObjectCache::Get().GetEntryCount(
-        duckdb::GlobalObjectCache::Handle{db}));
+        duckdb::GlobalObjectCache::Handle{scope}));
     }
 
     duckdb::idx_t GetEstimatedCacheMemory() const final { return kKiB; }
 
-    duckdb::DatabaseInstance& db;
+    const duckdb::GlobalObjectCache::Scope& scope;
     std::vector<size_t>& counts;
   };
 
   std::vector<size_t> counts;
   {
-    auto db = Open("db");
+    const duckdb::GlobalObjectCache::Scope scope;
     EvictEverything();
     auto& cache = duckdb::GlobalObjectCache::Get();
-    const duckdb::GlobalObjectCache::Handle target{*db.instance};
+    const duckdb::GlobalObjectCache::Handle target{scope};
     const auto put = [&] {
-      cache.Put(target, "key",
-                std::make_shared<Observed>(*db.instance, counts));
+      cache.Put(target, "key", std::make_shared<Observed>(scope, counts));
     };
     put();
     put();
@@ -1079,24 +961,22 @@ TEST_F(BufferPoolTest, RemovedObjectsCanAccessTheCacheDuringDestruction) {
   EXPECT_EQ((std::vector<size_t>{1, 0, 0, 0}), counts);
 }
 
-TEST_F(BufferPoolTest, MemoryPressureStartsWithTheRequestingDatabase) {
+TEST_F(BufferPoolTest, MemoryPressureStartsWithTheRuntimesCache) {
   auto& cache = duckdb::GlobalObjectCache::Get();
-  auto first = Open("first");
-  auto second = Open("second");
-  const duckdb::GlobalObjectCache::Handle other{*first.instance};
-  const duckdb::GlobalObjectCache::Handle local{*second.instance};
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle other{scope};
+  const auto& local = irs::Runtime::Get().Objects();
   const MemoryLimit limit{5 * kMiB};
   cache.Put(other, "other", std::make_shared<CachedObject>(2 * kMiB));
   cache.Put(local, "local", std::make_shared<CachedObject>(2 * kMiB));
   {
-    const auto pin = Buffers(second).Allocate(MemoryTag::EXTENSION, 2 * kMiB);
+    const auto pin = irs::Runtime::Get().Buffers().Allocate(
+      MemoryTag::EXTENSION, 2 * kMiB);
     EXPECT_FALSE(cache.Get<CachedObject>(local, "local"));
     EXPECT_TRUE(cache.Get<CachedObject>(other, "other"));
   }
   cache.Put(local, "local", std::make_shared<CachedObject>(2 * kMiB));
-  auto& allocator = duckdb::BufferAllocator::Get(*second.instance);
-  EXPECT_EQ(&duckdb::BufferAllocator::Get(), &allocator);
-  auto data = allocator.Allocate(2 * kMiB);
+  auto data = duckdb::BufferAllocator::Get().Allocate(2 * kMiB);
   EXPECT_EQ(2 * kMiB, cache.GetCurrentMemory());
   data.Reallocate(kMiB / 2);
   cache.Put(local, "local", std::make_shared<CachedObject>(2 * kMiB));
@@ -1127,12 +1007,11 @@ TEST_F(BufferPoolTest, AllocatedDataRetainsItsBudgetWithoutTheAllocator) {
   EXPECT_EQ(before, root.Used());
 }
 
-TEST_F(BufferPoolTest, AllocatedDataCanOutliveItsRequestingDatabase) {
+TEST_F(BufferPoolTest, AllocatedDataCanOutliveItsRequestingSession) {
   duckdb::AllocatedData plain;
   duckdb::AllocatedData pooled;
   {
-    auto db = Open("db");
-    duckdb::Connection connection{db};
+    duckdb::Connection connection;
     auto& context = *connection.context;
     plain = duckdb::Allocator::Get(std::as_const(context)).Allocate(kKiB);
     pooled = duckdb::BufferAllocator::Get(context).Allocate(kMiB);
@@ -1150,11 +1029,11 @@ TEST_F(BufferPoolTest, ConcurrentCreatorsReturnTheSamePersistentObject) {
     explicit Entry(std::atomic<int>& built) { ++built; }
   };
 
-  auto db = Open("db");
   auto& cache = duckdb::GlobalObjectCache::Get();
   std::barrier<> ready{2};
   std::atomic<int> built{0};
-  const duckdb::GlobalObjectCache::Handle target{*db.instance};
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle target{scope};
   const auto create = [&] {
     ready.arrive_and_wait();
     return cache.GetOrCreate<Entry>(target, {}, built);
@@ -1168,65 +1047,46 @@ TEST_F(BufferPoolTest, ConcurrentCreatorsReturnTheSamePersistentObject) {
   EXPECT_EQ(entry, cache.GetOrCreate<Entry>(target));
 }
 
-TEST_F(BufferPoolTest, PersistentObjectsSurviveEvictionUntilDatabaseClose) {
+TEST_F(BufferPoolTest, PersistentObjectsSurviveEvictionUntilTheirScopeCloses) {
   auto& cache = duckdb::GlobalObjectCache::Get();
-  auto other = Open("other");
+  const duckdb::GlobalObjectCache::Scope other;
   std::weak_ptr<std::string> object;
   {
-    auto db = Open("db");
-    const duckdb::GlobalObjectCache::Handle instance{*db.instance};
+    const duckdb::GlobalObjectCache::Scope scope;
+    const duckdb::GlobalObjectCache::Handle target{scope};
     EvictEverything();
     const auto bytes = cache.GetCurrentMemory();
-    const auto entries = cache.GetEntryCount(instance);
-    object = cache.GetOrCreate<std::string>(instance, "same", "value");
+    object = cache.GetOrCreate<std::string>(target, "same", "value");
     EXPECT_FALSE(cache.Get<std::string>(
-      duckdb::GlobalObjectCache::Handle{*other.instance}, "same"));
-    EXPECT_FALSE(cache.Get<std::string>(instance, "different"));
-    EXPECT_FALSE(cache.Get<int>(instance, "same"));
-    const auto number = cache.GetOrCreate<int>(instance, "same", 42);
+      duckdb::GlobalObjectCache::Handle{other}, "same"));
+    EXPECT_FALSE(cache.Get<std::string>(target, "different"));
+    EXPECT_FALSE(cache.Get<int>(target, "same"));
+    const auto number = cache.GetOrCreate<int>(target, "same", 42);
     ASSERT_NE(nullptr, number);
     EXPECT_EQ(42, *number);
     EXPECT_EQ(bytes, cache.GetCurrentMemory());
-    EXPECT_EQ(entries, cache.GetEntryCount(instance));
+    EXPECT_EQ(0, cache.GetEntryCount(target));
 
-    cache.Put(instance, "same", std::make_shared<CachedObject>(kKiB));
-    EXPECT_EQ(kKiB, cache.EvictToReduceMemory(kKiB, instance));
-    EXPECT_FALSE(cache.Get<CachedObject>(instance, "same"));
+    cache.Put(target, "same", std::make_shared<CachedObject>(kKiB));
+    EXPECT_EQ(kKiB, cache.EvictToReduceMemory(kKiB, target));
+    EXPECT_FALSE(cache.Get<CachedObject>(target, "same"));
     ASSERT_FALSE(object.expired());
-    EXPECT_EQ(object.lock(), cache.Get<std::string>(instance, "same"));
-    EXPECT_EQ("value",
-              *cache.GetOrCreate<std::string>(instance, "same", "new"));
-    EXPECT_EQ(number, cache.Get<int>(instance, "same"));
+    EXPECT_EQ(object.lock(), cache.Get<std::string>(target, "same"));
+    EXPECT_EQ("value", *cache.GetOrCreate<std::string>(target, "same", "new"));
+    EXPECT_EQ(number, cache.Get<int>(target, "same"));
   }
   EXPECT_TRUE(object.expired());
 }
 
-TEST_F(BufferPoolTest, DatabasesDoNotShareParquetKeysOrMetadata) {
-  auto first = Open("first");
-  std::optional<duckdb::DuckDB> second = Open("second");
-  duckdb::Connection one{first};
-  std::optional<duckdb::Connection> two{std::in_place, *second};
+TEST_F(BufferPoolTest, SessionsShareTheParquetMetadataOfAFile) {
+  duckdb::Connection one;
+  duckdb::Connection two;
   const auto run = [](duckdb::Connection& connection, const std::string& sql) {
     auto result = connection.Query(sql);
     return result->HasError() ? result->GetError()
                               : result->Collection().GetValue(0, 0).ToString();
   };
-  const auto encrypted = (test_dir() / "encrypted.parquet").string();
-  const auto read_encrypted =
-    absl::StrCat("SELECT i FROM read_parquet('", encrypted,
-                 "', encryption_config = {footer_key: 'shared_name'})");
-  ASSERT_FALSE(
-    one.Query("PRAGMA add_parquet_key('shared_name', '0123456789112345')")
-      ->HasError());
-  ASSERT_EQ("1",
-            run(one, absl::StrCat(
-                       "COPY (SELECT 42 AS i) TO '", encrypted,
-                       "' (ENCRYPTION_CONFIG {footer_key: 'shared_name'})")));
-  EXPECT_EQ("42", run(one, read_encrypted));
-  EXPECT_TRUE(absl::StrContains(run(*two, read_encrypted),
-                                "No key with name \"shared_name\" exists"));
-
-  for (auto* connection : {&one, &*two}) {
+  for (auto* connection : {&one, &two}) {
     ASSERT_FALSE(
       connection->Query("SET parquet_metadata_cache = true")->HasError());
   }
@@ -1236,20 +1096,12 @@ TEST_F(BufferPoolTest, DatabasesDoNotShareParquetKeysOrMetadata) {
   ASSERT_EQ("3",
             run(one, absl::StrCat("COPY (FROM range(3)) TO '", path, "'")));
   const auto& cache = duckdb::GlobalObjectCache::Get();
-  const duckdb::GlobalObjectCache::Handle one_cache{*first.instance};
-  const auto entries = cache.GetEntryCount(one_cache);
-  const auto others =
-    cache.GetEntryCount(duckdb::GlobalObjectCache::Handle{*second->instance});
+  const auto& objects = irs::Runtime::Get().Objects();
+  const auto entries = cache.GetEntryCount(objects);
   EXPECT_EQ("3", run(one, count));
-  EXPECT_EQ(entries + 1, cache.GetEntryCount(one_cache));
-  EXPECT_EQ("3", run(*two, count));
-  EXPECT_EQ(
-    others + 1,
-    cache.GetEntryCount(duckdb::GlobalObjectCache::Handle{*second->instance}));
-  two.reset();
-  second.reset();
-  EXPECT_EQ(entries + 1, cache.GetEntryCount(one_cache));
-  EXPECT_EQ("3", run(one, count));
+  EXPECT_EQ(entries + 1, cache.GetEntryCount(objects));
+  EXPECT_EQ("3", run(two, count));
+  EXPECT_EQ(entries + 1, cache.GetEntryCount(objects));
 }
 
 TEST_F(BufferPoolTest, ReservationFollowsItsBudgetAcrossMovesAndThreads) {
@@ -1288,8 +1140,7 @@ TEST_F(BufferPoolTest, ReservationFollowsItsBudgetAcrossMovesAndThreads) {
 }
 
 TEST_F(BufferPoolTest, AbandoningAPreparedLoadReturnsItsReservation) {
-  auto db = Open("db");
-  auto& buffers = Buffers(db);
+  auto& buffers = irs::Runtime::Get().Buffers();
   auto handle =
     buffers.RegisterUnloadedMemory(kMiB, duckdb::DestroyBufferUpon::EVICTION);
   auto& memory = handle->GetMemory();
@@ -1310,8 +1161,8 @@ TEST_F(BufferPoolTest, ABlockGivesUpItsContentsWithItsHandle) {
   std::shared_ptr<duckdb::BlockMemory> spilled;
   std::shared_ptr<duckdb::BlockMemory> orphan;
   {
-    auto db = Open("db");
-    auto block = MakeBlock(db, kMiB, true);
+    StandardBufferManager buffers{(test_dir() / "spilled").string()};
+    auto block = MakeBlock(kMiB, true, buffers);
     loaded = block->GetMemory().shared_from_this();
     EXPECT_LT(used, pool.GetUsedMemory());
     block.reset();
@@ -1319,21 +1170,21 @@ TEST_F(BufferPoolTest, ABlockGivesUpItsContentsWithItsHandle) {
     EXPECT_EQ(nullptr, loaded->GetBuffer());
     EXPECT_EQ(used, pool.GetUsedMemory());
 
-    block = MakeBlock(db, kMiB, false);
+    block = MakeBlock(kMiB, false, buffers);
     spilled = block->GetMemory().shared_from_this();
     {
       auto lock = spilled->GetLock();
       spilled->Unload(lock);
     }
     EXPECT_TRUE(spilled->HasTemporaryFile());
-    EXPECT_EQ(1, Buffers(db).GetTemporaryFiles().size());
+    EXPECT_EQ(1, buffers.GetTemporaryFiles().size());
     block.reset();
     EXPECT_FALSE(spilled->HasTemporaryFile());
-    EXPECT_EQ(0, Buffers(db).GetTemporaryFiles().size());
+    EXPECT_EQ(0, buffers.GetTemporaryFiles().size());
 
-    block = MakeBlock(db, kMiB, false);
+    block = MakeBlock(kMiB, false, buffers);
     orphan = block->GetMemory().shared_from_this();
-    auto pin = Buffers(db).Pin(block);
+    auto pin = buffers.Pin(block);
     block.reset();
     EXPECT_FALSE(orphan->IsUnloaded());
     EXPECT_FALSE(orphan->IsUnpinnedAndLoaded());
@@ -1348,47 +1199,43 @@ TEST_F(BufferPoolTest, ABlockGivesUpItsContentsWithItsHandle) {
   }
 }
 
-TEST_F(BufferPoolTest, MemoryAndSpillStatisticsCoverTheSameDatabases) {
-  auto first = Open("first");
-  auto second = Open("second");
+TEST_F(BufferPoolTest, SpillStatisticsFollowASpilledBlock) {
   EvictEverything();
+  auto& buffers = irs::Runtime::Get().Buffers();
   const auto tag = static_cast<size_t>(MemoryTag::EXTENSION);
-  const auto before = Buffers(second).GetMemoryUsageInfo()[tag];
-  auto block = MakeBlock(first, kMiB, false);
+  const auto before = buffers.GetMemoryUsageInfo()[tag];
+  auto block = MakeBlock(kMiB, false);
   {
     auto& memory = block->GetMemory();
     auto lock = memory.GetLock();
     memory.Unload(lock);
   }
-  const auto local = Buffers(first).GetMemoryUsageInfo()[tag];
-  const auto remote = Buffers(second).GetMemoryUsageInfo()[tag];
-  EXPECT_GT(remote.evicted_data, before.evicted_data);
-  EXPECT_EQ(local.evicted_data, remote.evicted_data);
-  EXPECT_EQ(local.temporary_writes, remote.temporary_writes);
-  EXPECT_EQ(local.size, remote.size);
+  const auto spilled = buffers.GetMemoryUsageInfo()[tag];
+  EXPECT_GT(spilled.evicted_data, before.evicted_data);
+  EXPECT_EQ(before.temporary_writes + 1, spilled.temporary_writes);
+  EXPECT_EQ(before.size, spilled.size);
   block.reset();
   EXPECT_EQ(before.evicted_data,
-            Buffers(second).GetMemoryUsageInfo()[tag].evicted_data);
+            buffers.GetMemoryUsageInfo()[tag].evicted_data);
 }
 
-TEST_F(BufferPoolTest, SpillFailureFallsBackToAnotherDatabaseCache) {
-  auto full = Open("full");
-  auto other = Open("other");
+TEST_F(BufferPoolTest, SpillFailureFallsBackToTheObjectCache) {
+  StandardBufferManager buffers{(test_dir() / "full").string()};
+  buffers.SetSwapLimit(0);
   EvictEverything();
-  Buffers(full).SetSwapLimit(0);
-  auto block = MakeBlock(full, kMiB, false);
+  auto block = MakeBlock(kMiB, false, buffers);
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const duckdb::GlobalObjectCache::Handle target{*other.instance};
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle target{scope};
   cache.Put(target, "other", std::make_shared<CachedObject>(kMiB));
   EXPECT_THROW(EvictFor(kMiB, target), duckdb::OutOfMemoryException);
   EXPECT_FALSE(cache.Get<CachedObject>(target, "other"));
   EXPECT_FALSE(block->GetMemory().IsUnloaded());
 }
 
-TEST_F(BufferPoolTest, DatabasesCloseWhileAnotherEvictsTheirBlocks) {
+TEST_F(BufferPoolTest, BlocksAndCachesCloseWhileOthersEvictThem) {
   constexpr int kRounds = 40;
   constexpr int kEvictors = 4;
-  auto evicting = Open("evicting");
   const MemoryLimit limit{32 * kMiB};
   std::atomic_bool stop = false;
   std::atomic_uint64_t allocated = 0;
@@ -1399,8 +1246,8 @@ TEST_F(BufferPoolTest, DatabasesCloseWhileAnotherEvictsTheirBlocks) {
         try {
           const auto data =
             duckdb::BufferAllocator::Get().Allocate(4 * kMiB + 1);
-          const auto pin =
-            Buffers(evicting).Allocate(MemoryTag::EXTENSION, 2 * kMiB);
+          const auto pin = irs::Runtime::Get().Buffers().Allocate(
+            MemoryTag::EXTENSION, 2 * kMiB);
           ++allocated;
         } catch (const duckdb::OutOfMemoryException&) {
         }
@@ -1409,13 +1256,14 @@ TEST_F(BufferPoolTest, DatabasesCloseWhileAnotherEvictsTheirBlocks) {
   }
   absl::Cleanup finish = [&] { stop = true; };
   for (int round = 0; round != kRounds; ++round) {
-    auto db = Open(absl::StrCat("closing", round));
-    auto& buffers = Buffers(db);
+    StandardBufferManager buffers{
+      (test_dir() / absl::StrCat("closing", round)).string()};
+    const duckdb::GlobalObjectCache::Scope scope;
     std::vector<std::shared_ptr<duckdb::BlockHandle>> blocks;
     for (int i = 0; i != 24; ++i) {
       try {
         if (i % 3 != 2) {
-          blocks.push_back(MakeBlock(db, kMiB / 2, i % 3 == 0));
+          blocks.push_back(MakeBlock(kMiB / 2, i % 3 == 0, buffers));
           continue;
         }
         auto block = buffers.RegisterUnloadedMemory(
@@ -1427,8 +1275,8 @@ TEST_F(BufferPoolTest, DatabasesCloseWhileAnotherEvictsTheirBlocks) {
       } catch (const duckdb::OutOfMemoryException&) {
       }
       duckdb::GlobalObjectCache::Get().Put(
-        duckdb::GlobalObjectCache::Handle{*db.instance},
-        absl::StrCat("closing", i), std::make_shared<CachedObject>(kMiB / 4));
+        duckdb::GlobalObjectCache::Handle{scope}, absl::StrCat("closing", i),
+        std::make_shared<CachedObject>(kMiB / 4));
     }
   }
   std::move(finish).Invoke();
@@ -1476,9 +1324,9 @@ TEST_F(BufferPoolTest, MemoryOfACachedObjectServesAllThreads) {
   constexpr size_t kThreads = 4;
   constexpr size_t kRounds = 5000;
   constexpr uint64_t kObject = 255 * kMiB;
-  auto db = Open("db");
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const duckdb::GlobalObjectCache::Handle target{*db.instance};
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle target{scope};
   const MemoryLimit limit{kObject + kMiB};
   std::atomic_uint64_t refused = 0;
   {
@@ -1502,9 +1350,9 @@ TEST_F(BufferPoolTest, MemoryOfACachedObjectServesAllThreads) {
 TEST_F(BufferPoolTest, ParallelAllocationsThatCannotFitFail) {
   constexpr size_t kThreads = 4;
   constexpr size_t kRounds = 100;
-  auto db = Open("db");
   const MemoryLimit limit{24 * kMiB};
-  const auto pin = Buffers(db).Allocate(MemoryTag::EXTENSION, 16 * kMiB, false);
+  const auto pin = irs::Runtime::Get().Buffers().Allocate(
+    MemoryTag::EXTENSION, 16 * kMiB, false);
   std::atomic_uint64_t refused = 0;
   {
     std::vector<std::jthread> threads;
@@ -1576,44 +1424,33 @@ TEST(SharedBudgetTest, AConcurrentLimitReductionIncludesPendingCharges) {
   budget.Free(kKiB);
 }
 
-TEST_F(BufferPoolTest, DatabaseCloseWaitsForEvictedParquetMetadata) {
+TEST_F(BufferPoolTest, AScopeCloseWaitsForItsEvictedObject) {
   constexpr std::string_view point = "object_cache_before_destroy";
-  std::optional<duckdb::DuckDB> db = Open("closing");
+  EvictEverything();
+  std::optional<duckdb::GlobalObjectCache::Scope> scope{std::in_place};
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const duckdb::GlobalObjectCache::Handle target{*db->instance};
-  const auto path = (test_dir() / "evicted.parquet").string();
-  {
-    duckdb::Connection connection{*db};
-    ASSERT_FALSE(
-      connection.Query("SET parquet_metadata_cache = true")->HasError());
-    ASSERT_FALSE(
-      connection.Query(absl::StrCat("COPY (FROM range(3)) TO '", path, "'"))
-        ->HasError());
-    ASSERT_FALSE(
-      connection
-        .Query(absl::StrCat("SELECT * FROM read_parquet('", path, "')"))
-        ->HasError());
-  }
-  ASSERT_GT(cache.GetEntryCount(target), 0);
+  const duckdb::GlobalObjectCache::Handle target{*scope};
+  cache.Put(target, "object", std::make_shared<CachedObject>(kMiB));
+  ASSERT_EQ(1, cache.GetEntryCount(target));
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
   ASSERT_TRUE(duckdb::FaultPoints::Arm(point));
   auto eviction = std::async(std::launch::async, [&] {
     return cache.EvictToReduceMemory(kMiB, target);
   });
   AwaitParked(point);
-  auto close = std::async(std::launch::async, [&] { db.reset(); });
+  auto close = std::async(std::launch::async, [&] { scope.reset(); });
   EXPECT_TRUE(Waits(close));
   ReleaseParked(point);
   close.get();
-  EXPECT_GT(eviction.get(), 0);
+  EXPECT_EQ(kMiB, eviction.get());
 }
 
 TEST_F(BufferPoolTest, EvictionSkipsBusyCachesAndRetriesThemIfNeeded) {
-  auto first = Open("first");
-  auto second = Open("second");
+  const duckdb::GlobalObjectCache::Scope first;
+  const duckdb::GlobalObjectCache::Scope second;
   EvictEverything();
-  const duckdb::GlobalObjectCache::Handle busy{*first.instance};
-  const duckdb::GlobalObjectCache::Handle other{*second.instance};
+  const duckdb::GlobalObjectCache::Handle busy{first};
+  const duckdb::GlobalObjectCache::Handle other{second};
   auto& cache = duckdb::GlobalObjectCache::Get();
   cache.Put(busy, "busy", std::make_shared<CachedObject>(kMiB));
   cache.Put(busy, "read", std::make_shared<CachedObject>(kMiB));
@@ -1642,10 +1479,9 @@ TEST_F(BufferPoolTest, EvictionSkipsBusyCachesAndRetriesThemIfNeeded) {
 }
 
 TEST_F(BufferPoolTest, AnAllocationWaitsForTheEvictionThatRuns) {
-  auto db = Open("db");
   const MemoryLimit limit{6 * kMiB};
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-  auto block = MakeBlock(db, 4 * kMiB, false);
+  auto block = MakeBlock(4 * kMiB, false);
   const auto allocate = [](uint64_t bytes) {
     return std::async(std::launch::async, [bytes] {
       return duckdb::BufferAllocator::Get().Allocate(bytes);
@@ -1663,12 +1499,12 @@ TEST_F(BufferPoolTest, AnAllocationWaitsForTheEvictionThatRuns) {
 }
 
 TEST_F(BufferPoolTest, ARunningEvictionSparesCachedObjects) {
-  auto db = Open("db");
   const MemoryLimit limit{6 * kMiB};
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const duckdb::GlobalObjectCache::Handle target{*db.instance};
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle target{scope};
   cache.Put(target, "object", std::make_shared<CachedObject>(kMiB));
-  auto block = MakeBlock(db, 4 * kMiB, false);
+  auto block = MakeBlock(4 * kMiB, false);
   const auto allocate = [](uint64_t bytes) {
     return std::async(std::launch::async, [bytes] {
       return duckdb::BufferAllocator::Get().Allocate(bytes);
@@ -1689,10 +1525,10 @@ TEST_F(BufferPoolTest, ARunningEvictionSparesCachedObjects) {
 
 TEST_F(BufferPoolTest, AnAllocationWaitsForACachedObjectThatGoes) {
   constexpr std::string_view kPoint = "object_cache_before_destroy";
-  auto db = Open("db");
   const MemoryLimit limit{6 * kMiB};
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const duckdb::GlobalObjectCache::Handle target{*db.instance};
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle target{scope};
   cache.Put(target, "object", std::make_shared<CachedObject>(4 * kMiB));
   const auto allocate = [](uint64_t bytes) {
     return std::async(std::launch::async, [bytes] {
@@ -1744,10 +1580,10 @@ TEST_F(BufferPoolTest, AnAllocationWaitsForACachedObjectBeingDestroyed) {
 
 TEST_F(BufferPoolTest, AnAllocationWaitsForAnObjectThatEntersTheCache) {
   constexpr std::string_view kPoint = "object_cache_before_insert";
-  auto db = Open("db");
   const MemoryLimit limit{6 * kMiB};
   auto& cache = duckdb::GlobalObjectCache::Get();
-  const duckdb::GlobalObjectCache::Handle target{*db.instance};
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle target{scope};
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
   ASSERT_TRUE(duckdb::FaultPoints::Arm(kPoint));
   auto put = std::async(std::launch::async, [&] {
@@ -1779,42 +1615,6 @@ TEST_F(BufferPoolTest, AnAllocationTakesMemoryFreedBeforeItLooked) {
   EXPECT_NO_THROW(EXPECT_EQ(3 * kMiB, allocated.get().GetSize()));
 }
 
-TEST_F(BufferPoolTest, DatabaseCloseWaitsForItsSpillingResultBlock) {
-  std::optional<duckdb::DuckDB> db = Open("db");
-  const MemoryLimit limit{6 * kMiB};
-  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-  duckdb::ColumnDataAllocator result{
-    Buffers(*db),
-    duckdb::ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES};
-  std::weak_ptr<duckdb::BlockHandle> block;
-  {
-    duckdb::ChunkManagementState state;
-    uint32_t id, offset;
-    result.AllocateData(4 * kMiB, id, offset, &state);
-    std::memset(result.GetDataPointer(state, id, offset), 0, 4 * kMiB);
-    block = state.handles.at(id).GetBlockHandle();
-  }
-  ASSERT_FALSE(block.expired());
-  ASSERT_TRUE(duckdb::FaultPoints::Arm(kBeforeWrite));
-  auto evictor = std::async(std::launch::async, [] {
-    return duckdb::BufferAllocator::Get().Allocate(3 * kMiB);
-  });
-  AwaitParked();
-  auto close = std::async(std::launch::async, [&] { db.reset(); });
-  const auto deadline =
-    std::chrono::steady_clock::now() + std::chrono::seconds(10);
-  while (!block.expired() && std::chrono::steady_clock::now() < deadline) {
-    if (close.wait_for(std::chrono::milliseconds(1)) ==
-        std::future_status::ready) {
-      break;
-    }
-  }
-  EXPECT_TRUE(block.expired());
-  EXPECT_TRUE(Waits(close));
-  ReleaseParked();
-  close.get();
-  EXPECT_EQ(3 * kMiB, evictor.get().GetSize());
-}
 #endif
 
 class ArenaAllocatorTest : public ::testing::Test {

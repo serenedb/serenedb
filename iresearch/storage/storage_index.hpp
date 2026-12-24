@@ -52,7 +52,6 @@ public:
 	void SetIndex(idx_t new_index);
 
 	void Serialize(Serializer &serializer) const;
-	static StorageIndex Deserialize(Deserializer &deserializer);
 
 private:
 	bool has_index = true;

@@ -50,16 +50,6 @@ namespace {
 
 using catalog::AclMode;
 
-const std::string& NameIn(const duckdb::TableFunctionBindInput& call) {
-  const auto& name = call.inputs.front();
-  if (name.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                    ERR_MSG(call.table_function.GetName(),
-                            ": the name must not be null"));
-  }
-  return duckdb::StringValue::Get(name);
-}
-
 const catalog::RemoteRelation* OfIceberg(const catalog::Relation& relation) {
   const auto* remote = std::get_if<catalog::RemoteRelation>(&relation);
   return remote && catalog::SourceKindOf(*remote->server).name == kIceberg
@@ -75,10 +65,6 @@ void RequireKind(const catalog::RemoteObject& object, catalog::RemoteKind kind,
       ERR_MSG("\"", name, "\" is not a ",
               kind == catalog::RemoteKind::View ? "view" : "table"));
   }
-}
-
-void AllowFiles(duckdb::Binder& binder, const catalog::RemoteObject& table) {
-  binder.AllowLocation(TableOf(table).metadata->GetLocation());
 }
 
 [[noreturn]] void ThrowNotIceberg(const duckdb::TableFunctionBindInput& call,
@@ -102,7 +88,7 @@ std::string ScannedBy(const catalog::Object& view, const std::string& name) {
           const auto& call = relation.Cast<duckdb::TableFunctionRef>()
                                .function->Cast<duckdb::FunctionExpression>();
           const auto& arguments = call.GetArguments();
-          if (call.GetName() != "iceberg_scan" || arguments.empty()) {
+          if (call.GetName() != kIcebergScan || arguments.empty()) {
             return;
           }
           const auto& argument = arguments.front().GetExpression();
@@ -149,17 +135,28 @@ std::string RootOf(const std::string& metadata_file,
 
 }  // namespace
 
+const std::string& NameIn(const duckdb::TableFunctionBindInput& call) {
+  const auto& name = call.inputs.front();
+  if (name.IsNull()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG(call.table_function.GetName(),
+                            ": the name must not be null"));
+  }
+  return duckdb::StringValue::Get(name);
+}
+
 catalog::RemoteRelation NamedIceberg(duckdb::TableFunctionBindInput& call,
                                      catalog::RemoteKind kind) {
   const auto& name = NameIn(call);
   const auto relation = call.binder->GetNamedRelation(name, AclMode::Select);
   const auto* found = OfIceberg(relation);
   if (!found) {
-    ThrowNotIceberg(call, "table");
+    ThrowNotIceberg(call,
+                    kind == catalog::RemoteKind::View ? "view" : "table");
   }
   RequireKind(*found->object, kind, name);
-  if (kind == catalog::RemoteKind::Table) {
-    AllowFiles(*call.binder, *found->object);
+  if (!found->object->location.empty()) {
+    call.binder->AllowLocation(found->object->location);
   }
   return *found;
 }
@@ -184,7 +181,7 @@ IcebergSchemaName NamedIcebergSchema(duckdb::TableFunctionBindInput& call) {
       catalog::SourceKindOf(*place).name != kIceberg) {
     ThrowNotIceberg(call, "schema");
   }
-  return {.server = *place, .schema = schema.header.name};
+  return {.server = place->header.oid, .schema = schema.header.name};
 }
 
 std::shared_ptr<duckdb::IcebergScanInfo> ScanInfoOf(
@@ -195,9 +192,8 @@ std::shared_ptr<duckdb::IcebergScanInfo> ScanInfoOf(
     table.metadata->GetLocation(), table.metadata, options);
   info->table = relation.object;
   info->server = relation.server->header.oid;
-  if (table.change && options.snapshot_lookup.IsLatest()) {
-    info->change = table.change;
-    info->snapshots = table.change->Snapshots();
+  if (options.snapshot_lookup.IsLatest()) {
+    info->pending = table.pending.get();
   }
   return info;
 }
@@ -212,7 +208,7 @@ std::shared_ptr<duckdb::IcebergScanInfo> NamedScan(
           call.binder->FindNamedRelation(name, AclMode::Select)) {
       if (const auto* found = OfIceberg(*relation)) {
         RequireKind(*found->object, catalog::RemoteKind::Table, name);
-        AllowFiles(*call.binder, *found->object);
+        call.binder->AllowLocation(found->object->location);
         return ScanInfoOf(*found, options);
       }
       const auto* local = std::get_if<catalog::LocalRelation>(&*relation);

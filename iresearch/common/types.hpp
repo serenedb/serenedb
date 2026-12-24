@@ -461,7 +461,7 @@ struct LogicalType {
 		return type_info_.get().name;
 	}
 	bool IsDomain() const {
-		return type_info_.get().domain_base != nullptr;
+		return static_cast<bool>(type_info_.get().domain_base);
 	}
 	bool HasSameName(const LogicalType &other) const {
 		auto &info = type_info_.get();
@@ -723,7 +723,7 @@ struct GeoType {
 
 DUCKDB_API LogicalTypeId TransformStringToLogicalTypeId(std::string_view str);
 
-DUCKDB_API LogicalType ParseTypeName(std::string_view str);
+LogicalType ParseTypeName(std::string_view str);
 DUCKDB_API LogicalType TransformStringToLogicalType(std::string_view str, ClientContext &context);
 
 //! The PhysicalType used by the row identifiers column

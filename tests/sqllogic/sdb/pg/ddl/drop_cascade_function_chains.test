@@ -371,19 +371,22 @@ CREATE TABLE vedernikoff_iceberg_t_charlie (
 statement error
 INSERT INTO vedernikoff_iceberg_t_alpha VALUES (500);
 ----
-db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_alpha" with expression CHECK(vedernikoff_iceberg_threshold(v))
+db error: ERROR: new row for relation "vedernikoff_iceberg_t_alpha" violates check constraint "ck_a"
+DETAIL: Failing row contains (500).
 
 
 statement error
 INSERT INTO vedernikoff_iceberg_t_bravo VALUES (-1);
 ----
-db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_bravo" with expression CHECK(vedernikoff_iceberg_threshold(v))
+db error: ERROR: new row for relation "vedernikoff_iceberg_t_bravo" violates check constraint "ck_b"
+DETAIL: Failing row contains (-1).
 
 
 statement error
 INSERT INTO vedernikoff_iceberg_t_charlie VALUES (10000);
 ----
-db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_charlie" with expression CHECK(vedernikoff_iceberg_threshold(v))
+db error: ERROR: new row for relation "vedernikoff_iceberg_t_charlie" violates check constraint "ck_c"
+DETAIL: Failing row contains (10000).
 
 
 statement error

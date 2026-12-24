@@ -37,26 +37,6 @@ public:
 	DUCKDB_API static optional_ptr<ClientContext> TryGetClientContext(optional_ptr<FileOpener> opener);
 	DUCKDB_API static SettingLookupResult TryGetCurrentSetting(optional_ptr<FileOpener> opener, const Identifier &key,
 	                                                           Value &result);
-	DUCKDB_API static SettingLookupResult TryGetCurrentSetting(optional_ptr<FileOpener> opener, const Identifier &key,
-	                                                           Value &result, FileOpenerInfo &info);
-
-	template <class TYPE>
-	static SettingLookupResult TryGetCurrentSetting(optional_ptr<FileOpener> opener, const Identifier &key,
-	                                                TYPE &result, optional_ptr<FileOpenerInfo> info) {
-		Value output;
-		SettingLookupResult lookup_result;
-
-		if (info) {
-			lookup_result = TryGetCurrentSetting(opener, key, output, *info);
-		} else {
-			lookup_result = TryGetCurrentSetting(opener, key, output);
-		}
-
-		if (lookup_result) {
-			result = output.GetValue<TYPE>();
-		}
-		return lookup_result;
-	}
 };
 
 } // namespace duckdb

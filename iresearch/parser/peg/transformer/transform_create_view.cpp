@@ -18,9 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/ascii.h>
-
-#include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
@@ -53,23 +50,6 @@ std::unique_ptr<QueryNode> AsRecursiveQuery(
 }
 
 }  // namespace
-
-bool PEGTransformerFactory::BooleanOption(std::string_view name,
-                                          const SharedExpression& value) {
-  bool result = true;
-  if (!value) {
-    return result;
-  }
-  const auto text = ConstantText(*value);
-  if (text.empty() || absl::StripAsciiWhitespace(text) != text ||
-      !TryCastStringBool(text.data(), text.size(), result, false)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for boolean option \"", name, "\": ",
-              text.empty() ? absl::AsciiStrToLower(value->ToString()) : text));
-  }
-  return result;
-}
 
 std::unique_ptr<QueryNode> PEGTransformerFactory::ToRecursiveCTE(
   std::unique_ptr<QueryNode> node, const Identifier& name,
@@ -129,12 +109,8 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateViewStmt(
     info->columns = StringsToIdentifiers(*columns);
   }
   if (options) {
-    for (const auto& [option, value] : *options) {
-      if (option != "security_invoker") {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("unrecognized parameter \"", option, "\""));
-      }
-      info->security_invoker = BooleanOption(option, value);
+    for (const auto& [option, value] : ValuesOf(*options)) {
+      info->security_invoker = ParseViewOption(option, value);
     }
   }
   info->query = recursive ? AsRecursiveQuery(std::move(query->node), name.name,

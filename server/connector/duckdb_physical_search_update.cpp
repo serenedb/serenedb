@@ -166,7 +166,7 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
   if (_patch) {
     for (const auto& rule : _patched_not_null) {
       if (duckdb::VectorOperations::HasNull(chunk.data[rule.column])) {
-        ThrowNullValue(_rules.table, rule.name);
+        ThrowNullValue(_rules.table, rule.name, {}, _rules.schema);
       }
     }
     const auto positions = chunk.data[_row_id].Values<int64_t>();

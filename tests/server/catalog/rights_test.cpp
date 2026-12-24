@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/rights.h"
-
 #include <gtest/gtest.h>
 
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -27,6 +25,7 @@
 #include <string>
 #include <vector>
 
+#include "catalog/rights.h"
 #include "objects.h"
 
 namespace sdb::catalog {
@@ -52,6 +51,8 @@ constexpr auto kNote = Stored(21);
 constexpr auto kPrice = Stored(22);
 constexpr auto kIndex = Stored(23);
 constexpr auto kSecretTable = Stored(24);
+constexpr auto kAllStats = static_cast<Oid>(
+  duckdb::PredefinedRoleOid(duckdb::RoleCapability::ReadAllStats));
 
 ObjectPtr Role(Oid oid, std::string name, RoleOption options) {
   RoleDefinition role;
@@ -107,11 +108,11 @@ std::vector<ObjectPtr> Everything() {
     Make<DatabaseDefinition>(kShop, 0, "shop", {}, kAlice),
     WithGrants(MakeObject<DatabaseDefinition>(kOther, 0, "other", {}, kCarol),
                {}),
-    WithGrants(MakeObject<SchemaDefinition>(kPublicSchemaOid, kShop, "public",
-                                            {}, kDatabaseOwner),
-               {{.role = kPublic, .rights = AclMode::Usage},
-                {.role = kDatabaseOwner,
-                 .rights = AclMode::Usage | AclMode::Create}}),
+    WithGrants(
+      MakeObject<SchemaDefinition>(kPublicSchemaOid, kShop, "public", {},
+                                   kDatabaseOwner),
+      {{.role = kPublic, .rights = AclMode::Usage},
+       {.role = kDatabaseOwner, .rights = AclMode::Usage | AclMode::Create}}),
     Make<SchemaDefinition>(kClosed, kShop, "closed", {}, kCarol),
     Orders(),
     Make<IndexDefinition>(kIndex, kOrders, "orders_note", {}, 0),
@@ -186,9 +187,109 @@ TEST_F(RightsTest, AGrantToTheOwnerRoleReachesTheOwnerOfTheDatabase) {
   EXPECT_FALSE(connects(kAlice));
 }
 
+TEST_F(RightsTest, OnlyTheOwnerOfADatabaseBecomesItsOwnerRole) {
+  const auto view = View();
+  const auto becomes = [&](Oid role, Oid database) {
+    return static_cast<bool>(Check(view, *view.Role(role, database),
+                                   view.Get(kDatabaseOwner), AclMode::SetRole));
+  };
+  EXPECT_TRUE(becomes(kAlice, kShop));
+  EXPECT_FALSE(becomes(kAlice, kOther));
+  EXPECT_TRUE(becomes(kCarol, kOther));
+  EXPECT_FALSE(becomes(kBob, kShop));
+}
+
+TEST_F(RightsTest, TheOwnerRoleOfADatabaseIsNobodyInAnother) {
+  constexpr auto kThird = Stored(14);
+  constexpr auto kOfOther = Stored(15);
+  constexpr auto kOfThird = Stored(16);
+  const auto schema = [](Oid oid, Oid database) {
+    return Make<SchemaDefinition>(oid, database, "public", {}, kDatabaseOwner);
+  };
+  const auto version = _stored->With(Operations{
+    Put{Make<DatabaseDefinition>(kThird, 0, "third", {}, kAlice)},
+    Put{schema(kOfOther, kOther)},
+    Put{schema(kOfThird, kThird)},
+  });
+  const CatalogView view{version, std::make_shared<const CatalogVersion>(),
+                         version};
+  const auto creates = [&](Oid database, Oid in) {
+    return static_cast<bool>(Check(view, *view.Role(kDatabaseOwner, database),
+                                   view.Get(in), AclMode::Create));
+  };
+  EXPECT_TRUE(creates(kShop, kPublicSchemaOid));
+  EXPECT_FALSE(creates(kShop, kOfOther));
+  EXPECT_FALSE(creates(kShop, kOfThird));
+  EXPECT_TRUE(creates(kOther, kOfOther));
+  EXPECT_TRUE(creates(kThird, kOfThird));
+  EXPECT_FALSE(creates(0, kPublicSchemaOid));
+
+  const auto& acting = *view.Role(kDatabaseOwner, kShop);
+  EXPECT_EQ(&view.Roles().In(acting, kShop), &acting);
+  EXPECT_EQ(&view.Roles().In(acting, 0), &acting);
+  EXPECT_TRUE(view.Roles().In(acting, kOther).IsNobody());
+  EXPECT_TRUE(view.Roles().In(acting, kThird).IsNobody());
+}
+
+TEST_F(RightsTest, TheOwnerRoleStaysItselfInADatabaseOfTheSession) {
+  constexpr auto kMine = test::OfSession(10);
+  constexpr auto kOfMine = test::OfSession(11);
+  const CatalogView view{
+    _stored,
+    test::VersionOf({
+      Make<DatabaseDefinition>(kMine, 0, "mine", {}, kDatabaseOwner),
+      Make<SchemaDefinition>(kOfMine, kMine, "public", {}, kDatabaseOwner),
+    }),
+    _stored};
+  const auto creates = [&](Oid role, Oid login) {
+    return static_cast<bool>(
+      Check(view, *view.Role(role, login), view.Get(kOfMine), AclMode::Create));
+  };
+  EXPECT_TRUE(creates(kDatabaseOwner, kShop));
+  EXPECT_TRUE(creates(kAlice, kShop));
+  EXPECT_FALSE(creates(kAlice, kOther));
+  EXPECT_FALSE(creates(kBob, kShop));
+}
+
+TEST_F(RightsTest, TheOwnerRoleOwnsOnlyWhatIsInADatabase) {
+  const auto view = View();
+  EXPECT_NO_THROW(
+    RequireMayOwn(kDatabaseOwner, view.Get(kPublicSchemaOid).header));
+  EXPECT_NO_THROW(RequireMayOwn(
+    kDatabaseOwner, Header{.oid = test::OfSession(1), .kind = Kind::Server}));
+  EXPECT_NO_THROW(RequireMayOwn(kAlice, view.Get(kShop).header));
+  try {
+    RequireMayOwn(kDatabaseOwner, view.Get(kShop).header);
+    FAIL();
+  } catch (const irs::SqlException& error) {
+    EXPECT_EQ(error.error().errcode, ERRCODE_INVALID_OBJECT_DEFINITION);
+    EXPECT_EQ(error.message(),
+              "role \"pg_database_owner\" cannot own a database");
+  }
+}
+
+TEST_F(RightsTest, ADatabaseThatChangesItsOwner) {
+  const auto stored = _stored->With(Operations{
+    Put{Member(Stored(33), kAlice, kBob)},
+    Put{Member(Stored(34), kCarol, kBob)},
+  });
+  const CatalogView view{
+    stored, std::make_shared<const CatalogVersion>(),
+    With(stored, Make<DatabaseDefinition>(kShop, 0, "shop", {}, kCarol))};
+  const auto creates = [&](Oid role) {
+    return static_cast<bool>(Check(
+      view, RoleOf(view, role), view.Get(kPublicSchemaOid), AclMode::Create));
+  };
+  EXPECT_TRUE(creates(kBob));
+  EXPECT_TRUE(creates(kDatabaseOwner));
+  EXPECT_FALSE(creates(kAlice));
+  EXPECT_FALSE(creates(kCarol));
+  EXPECT_TRUE(RoleOf(view, kBob).Uses(kDatabaseOwner));
+  EXPECT_FALSE(RoleOf(view, kCarol).Uses(kDatabaseOwner));
+}
+
 TEST_F(RightsTest, OwnersGrantsAndMembershipsGiveRights) {
-  EXPECT_EQ(Ask(kAlice, kOrders, AclMode::Select | AclMode::Own),
-            Denial::None);
+  EXPECT_EQ(Ask(kAlice, kOrders, AclMode::Select | AclMode::Own), Denial::None);
   EXPECT_EQ(Ask(kBob, kOrders, AclMode::Select), Denial::None);
   EXPECT_EQ(Ask(kBob, kIndex, AclMode::Select), Denial::None);
   EXPECT_EQ(Ask(kBob, kOrders, AclMode::Insert), Denial::Privilege);
@@ -239,16 +340,88 @@ TEST_F(RightsTest, ARightHoldsInTheSnapshotAndInTheNewestVersion) {
   };
   EXPECT_TRUE(ask(_stored, AclMode::Select));
   EXPECT_FALSE(ask(With(_stored, Orders({})), AclMode::Select));
-  EXPECT_FALSE(ask(
-    With(_stored, Orders({{.role = kBob, .rights = AclMode::Insert}})),
-    AclMode::Insert));
-  EXPECT_FALSE(ask(
-    _stored->With(Operations{Drop{Stored(31)}}), AclMode::Select));
+  EXPECT_FALSE(
+    ask(With(_stored, Orders({{.role = kBob, .rights = AclMode::Insert}})),
+        AclMode::Insert));
+  EXPECT_FALSE(
+    ask(_stored->With(Operations{Drop{Stored(31)}}), AclMode::Select));
   EXPECT_TRUE(ask(_stored->With(Operations{Drop{kOrders}, Drop{kIndex}}),
                   AclMode::Select));
-  EXPECT_FALSE(ask(_stored->With(Operations{Drop{kOrders}, Drop{kIndex},
-                                            Drop{Stored(31)}}),
-                   AclMode::Select));
+  EXPECT_FALSE(ask(
+    _stored->With(Operations{Drop{kOrders}, Drop{kIndex}, Drop{Stored(31)}}),
+    AclMode::Select));
+}
+
+TEST_F(RightsTest, AnIndexLosesTheRightsThatItsTableLoses) {
+  const auto reads = [&](const VersionPtr& newest) {
+    const auto view = View(newest);
+    return static_cast<bool>(
+      Check(view, RoleOf(view, kBob), view.Get(kIndex), AclMode::Select));
+  };
+  EXPECT_TRUE(reads(_stored));
+  EXPECT_FALSE(reads(With(_stored, Orders({}))));
+}
+
+TEST_F(RightsTest, ObjectsOfADroppedSchemaKeepTheirRights) {
+  const auto view = View(
+    _stored->With(Operations{Drop{kSecretTable}, Drop{kClosed}, Drop{kIndex}}));
+  const auto sees = [&](Oid role, Oid object) {
+    return Sees(view, RoleOf(view, role), view.Get(object));
+  };
+  EXPECT_TRUE(sees(kCarol, kSecretTable));
+  EXPECT_FALSE(sees(kBob, kSecretTable));
+  EXPECT_TRUE(sees(kBob, kIndex));
+  EXPECT_FALSE(
+    Check(view, RoleOf(view, kBob), view.Get(kSecretTable), AclMode::Select));
+}
+
+TEST_F(RightsTest, ARoleHasWhatBothVersionsGiveIt) {
+  const auto session = std::make_shared<const CatalogVersion>();
+  const auto carol = [&](RoleOption options) {
+    return With(_stored, Role(kCarol, "carol", options));
+  };
+  const auto creates_roles = [&](const VersionPtr& stored,
+                                 const VersionPtr& newest) {
+    const CatalogView view{stored, session, newest};
+    return static_cast<bool>(
+      Check(RoleOf(view, kCarol), StatementRule::CreateRole));
+  };
+  const auto none = carol(RoleOption::Login);
+  EXPECT_TRUE(creates_roles(_stored, _stored));
+  EXPECT_FALSE(creates_roles(_stored, none));
+  EXPECT_FALSE(creates_roles(none, _stored));
+
+  const auto superuser = carol(RoleOption::Superuser);
+  const auto writes = [&](const VersionPtr& stored, const VersionPtr& newest) {
+    const CatalogView view{stored, session, newest};
+    return static_cast<bool>(
+      Check(view, RoleOf(view, kCarol), view.Get(kOrders), AclMode::Delete));
+  };
+  EXPECT_TRUE(writes(superuser, superuser));
+  EXPECT_FALSE(writes(superuser, _stored));
+  EXPECT_FALSE(writes(_stored, superuser));
+
+  const auto member = With(_stored, Member(Stored(33), kAllStats, kCarol));
+  const auto reads_stats = [&](const VersionPtr& stored,
+                               const VersionPtr& newest) {
+    const CatalogView view{stored, session, newest};
+    return static_cast<bool>(
+      Check(RoleOf(view, kCarol), duckdb::RoleCapability::ReadAllStats));
+  };
+  EXPECT_TRUE(reads_stats(member, member));
+  EXPECT_FALSE(reads_stats(member, _stored));
+  EXPECT_FALSE(reads_stats(_stored, member));
+
+  const auto dropped = View(
+    _stored->With(Operations{Drop{kTeam}, Drop{Stored(30)}, Drop{Stored(31)}}));
+  EXPECT_FALSE(RoleOf(dropped, kBob).Uses(kReaders));
+  EXPECT_FALSE(RoleOf(dropped, kTeam).Uses(kReaders));
+  EXPECT_TRUE(RoleOf(dropped, kAlice).Uses(kDatabaseOwner));
+  EXPECT_FALSE(RoleOf(dropped, kBob).Uses(kDatabaseOwner));
+  const auto given =
+    View(With(_stored, Make<DatabaseDefinition>(kShop, 0, "shop", {}, kCarol)));
+  EXPECT_FALSE(RoleOf(given, kAlice).Uses(kDatabaseOwner));
+  EXPECT_FALSE(RoleOf(given, kCarol).Uses(kDatabaseOwner));
 }
 
 TEST_F(RightsTest, ObjectsAreSeenThroughTheirSchema) {
@@ -267,8 +440,6 @@ TEST_F(RightsTest, ObjectsAreSeenThroughTheirSchema) {
 }
 
 TEST_F(RightsTest, TheActivityOfASessionIsSeenByItsRoleAndByReadersOfStats) {
-  constexpr auto kAllStats = static_cast<Oid>(
-    duckdb::PredefinedRoleOid(duckdb::RoleCapability::ReadAllStats));
   const auto version = With(_stored, Member(Stored(33), kAllStats, kCarol));
   const CatalogView view{version, std::make_shared<const CatalogVersion>(),
                          version};
@@ -349,19 +520,20 @@ TEST_F(RightsTest, GrantsAreGivenAndTakenBack) {
   EXPECT_EQ(rights_of(kBob), AclMode::Insert);
   EXPECT_EQ(rights_of(kCarol), AclMode::NoRights);
 
+  apply({
+    .grantee = kCarol,
+    .grantor = kBob,
+    .rights = AclMode::Insert,
+    .grant_option = true,
+  });
   try {
     apply({
-      .grantee = kAlice,
-      .grantor = kBob,
-      .rights = AclMode::Insert,
-      .grant_option = true,
-    });
-    apply({
       .grantee = kBob,
-      .grantor = kAlice,
+      .grantor = kCarol,
       .rights = AclMode::Insert,
       .grant_option = true,
     });
+    FAIL();
   } catch (const irs::SqlException& error) {
     EXPECT_EQ(error.error().errcode, ERRCODE_INVALID_GRANT_OPERATION);
   }

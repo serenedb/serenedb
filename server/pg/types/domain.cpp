@@ -103,9 +103,10 @@ std::unique_ptr<duckdb::FunctionLocalState> InitDomainCast(
 }
 
 void Reject(duckdb::CastParameters& parameters, int code,
-            const std::string& message) {
+            const std::string& message, std::string_view constraint = {}) {
   if (!parameters.error_message) {
-    THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(message));
+    THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(message),
+                    ERR_CONSTRAINT(constraint));
   }
   duckdb::HandleCastError::AssignError(message, parameters);
 }
@@ -139,10 +140,11 @@ std::vector<duckdb::idx_t> CheckValues(const DomainCastData& data,
       auto row = offset;
       for (const auto entry : passed.Values<bool>()) {
         if (entry.IsValid() && !entry.GetValue()) {
+          const auto& name = data.checks[check].name;
           Reject(parameters, ERRCODE_CHECK_VIOLATION,
                  absl::StrCat("value for domain ", data.domain,
-                              " violates check constraint \"",
-                              data.checks[check].name, "\""));
+                              " violates check constraint \"", name, "\""),
+                 name);
           rejected.push_back(row);
         }
         ++row;

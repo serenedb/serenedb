@@ -423,21 +423,14 @@ std::unique_ptr<FunctionData> GeoJSONCopyBind(ClientContext &context, CopyFuncti
 }
 
 std::vector<std::unique_ptr<Expression>> JSONCopySelect(CopyToSelectInput &input) {
-	std::vector<std::unique_ptr<Expression>> result;
 	auto &payload = input.select_list[0];
 	const auto &type = payload->GetReturnType();
 	auto json_type = JSONFunctions::GetJSONCopyPayloadType(input.context, type);
 	if (json_type == type) {
-		return result;
+		return {};
 	}
-	auto alias = payload->GetAlias();
 	payload = BoundCastExpression::AddCastToType(input.context, std::move(payload), json_type);
-	payload->SetAlias(std::move(alias));
-	irs::containers::ReserveMore(result, input.select_list.size());
-	for (auto &expression : input.select_list) {
-		result.push_back(std::move(expression));
-	}
-	return result;
+	return std::move(input.select_list);
 }
 
 } // namespace

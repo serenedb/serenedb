@@ -647,35 +647,21 @@ static bool IsExtensionGeometryType(const LogicalType &type, ClientContext &cont
 
 static std::vector<std::unique_ptr<Expression>> ParquetWriteSelect(CopyToSelectInput &input) {
 	auto &context = input.context;
-
-	std::vector<std::unique_ptr<Expression>> result;
-
-	bool any_change = false;
-
-	for (auto &expr : input.select_list) {
-		const auto &type = expr->GetReturnType();
-		const auto &name = expr->GetAlias();
-
-		// Spatial types need to be encoded into WKB when writing GeoParquet.
-		// But dont perform this conversion if this is a EXPORT DATABASE statement
-		if (input.copy_to_type == CopyToType::COPY_TO_FILE && IsExtensionGeometryType(type, context)) {
-			// Cast the column to GEOMETRY
-			auto cast_expr =
-			    BoundCastExpression::AddCastToType(context, std::move(expr), LogicalType::GEOMETRY(), false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		} else {
-			result.push_back(std::move(expr));
+	auto &select_list = input.select_list;
+	// Spatial types need to be encoded into WKB when writing GeoParquet.
+	// But dont perform this conversion if this is a EXPORT DATABASE statement
+	const auto is_converted = [&](const std::unique_ptr<Expression> &expr) {
+		return IsExtensionGeometryType(expr->GetReturnType(), context);
+	};
+	if (input.copy_to_type != CopyToType::COPY_TO_FILE || absl::c_none_of(select_list, is_converted)) {
+		return {};
+	}
+	for (auto &expr : select_list) {
+		if (is_converted(expr)) {
+			expr = BoundCastExpression::AddCastToType(context, std::move(expr), LogicalType::GEOMETRY(), false);
 		}
 	}
-
-	// If any change was made, return the new expressions
-	// otherwise, return an empty vector to indicate no change and avoid pushing another projection on to the plan
-	if (any_change) {
-		return result;
-	}
-	return {};
+	return std::move(select_list);
 }
 
 //! Bind a COPY ... FROM a parquet file - the reader is the same one read_parquet is built on

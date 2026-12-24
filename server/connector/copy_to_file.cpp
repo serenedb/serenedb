@@ -40,22 +40,16 @@ std::vector<std::unique_ptr<duckdb::Expression>> CopyToSelect(
   duckdb::CopyToSelectInput& input, std::string_view date_format,
   std::string_view timestamp_format, duckdb::ValueRendering rendering) {
   bool changed = false;
-  std::vector<std::unique_ptr<duckdb::Expression>> result;
-  result.reserve(input.select_list.size());
   for (auto& expr : input.select_list) {
     const auto type = expr->GetReturnType();
-    if (rendering == duckdb::ValueRendering::NATIVE &&
-        type != duckdb::LogicalType::VARCHAR) {
-      auto alias = expr->GetAlias();
-      expr = duckdb::BoundCastExpression::AddCastToType(
-        input.context, std::move(expr), duckdb::LogicalType::VARCHAR);
-      expr->SetAlias(std::move(alias));
-      result.push_back(std::move(expr));
-      changed = true;
-      continue;
-    }
-    if (auto formatted = duckdb::BindCopyTimeFormat(
-          input.context, expr, date_format, timestamp_format)) {
+    if (rendering == duckdb::ValueRendering::NATIVE) {
+      if (type != duckdb::LogicalType::VARCHAR) {
+        expr = duckdb::BoundCastExpression::AddCastToType(
+          input.context, std::move(expr), duckdb::LogicalType::VARCHAR);
+        changed = true;
+      }
+    } else if (auto formatted = duckdb::BindCopyTimeFormat(
+                 input.context, expr, date_format, timestamp_format)) {
       expr = std::move(formatted);
       changed = true;
     } else if (optimizer::NeedsClientCast(type)) {
@@ -63,12 +57,11 @@ std::vector<std::unique_ptr<duckdb::Expression>> CopyToSelect(
         input.context, std::move(expr), optimizer::ClientCastTarget(type));
       changed = true;
     }
-    result.push_back(std::move(expr));
   }
   if (!changed) {
-    result.clear();
+    return {};
   }
-  return result;
+  return std::move(input.select_list);
 }
 
 }  // namespace sdb::connector

@@ -186,15 +186,14 @@ static std::vector<std::unique_ptr<Expression>> CopySelectColumns(const BoundSta
 }
 
 static void ProjectCopySelect(Binder &binder, BoundStatement &select_node, std::vector<std::unique_ptr<Expression>> select_list) {
+	SDB_ASSERT(select_list.size() == select_node.names.size());
+	for (idx_t i = 0; i < select_list.size(); i++) {
+		select_list[i]->SetAlias(select_node.names[i]);
+	}
 	auto projection = std::make_unique<LogicalProjection>(binder.GenerateTableIndex(), std::move(select_list));
 	projection->children.push_back(std::move(select_node.plan));
 	projection->ResolveOperatorTypes();
-	select_node.names.clear();
-	select_node.types.clear();
-	for (auto &expr : projection->expressions) {
-		select_node.names.push_back(expr->GetName());
-		select_node.types.push_back(expr->GetReturnType());
-	}
+	select_node.types = projection->types;
 	select_node.plan = std::move(projection);
 }
 
@@ -627,14 +626,11 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 			auto target = TypeVisitor::Replace(type, written_type);
 			if (target != type) {
 				select_list[i] = BoundCastExpression::AddCastToType(context, std::move(select_list[i]), target, false);
-				select_list[i]->SetAlias(select_node.names[i]);
 				changed = true;
 			}
 		}
 		if (changed) {
-			auto names = std::move(select_node.names);
 			ProjectCopySelect(*this, select_node, std::move(select_list));
-			select_node.names = std::move(names);
 		}
 	}
 

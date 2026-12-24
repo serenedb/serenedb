@@ -65,6 +65,12 @@ using FieldTypes = irs::containers::NodeHashMap<std::string, FieldType>;
 // ({"old":true,"properties":{"f":{"type":"text"},...}}).
 bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out);
 
+// A query that only selects documents.
+struct Filter {
+  std::string where;
+  bool uses_match = false;
+};
+
 // One aggregation request; sub-aggregations are not supported.
 struct Aggregation {
   enum class Kind {
@@ -76,6 +82,19 @@ struct Aggregation {
     kSum,
     kValueCount,
     kCardinality,
+    kStats,
+    kMissing,
+    kFilter,
+    kFilters,
+  };
+  enum class Buckets {
+    kKeyed,
+    kListed,
+    kAnonymous,
+  };
+  struct Bucket {
+    std::string key;
+    Filter filter;
   };
   std::string name;
   Kind kind;
@@ -87,6 +106,21 @@ struct Aggregation {
   std::string format;  // of a date
   // terms only.
   int64_t size = 10;
+  // filter and filters.
+  std::vector<Bucket> filters;
+  std::optional<std::string> other;  // the key of the bucket for the rest
+  Buckets buckets = Buckets::kKeyed;
+};
+
+// A value that a hit shows under `fields`.
+struct HitField {
+  std::string name;
+  std::string sql;
+  // Set for a field with an ignore_above: its name in the document.
+  std::string ignoring;
+  std::string_view type;
+  bool doc_value = false;
+  std::optional<connector::EsDateFormat> format = {};  // of a date
 };
 
 // A track_total_hits that counts every hit.
@@ -144,8 +178,13 @@ struct SearchRequest {
   std::optional<int64_t> total_up_to;
   std::string cursor;  // the raw "search_after"
   SourceFilter source;
+  std::vector<HitField> hit_fields;
+  // Sorts by _doc alone, the order that is cheapest to read.
+  bool any_order = false;
+  std::optional<std::vector<std::string>> stored_fields;
   bool uses_match = false;
   bool explain = false;
+  bool shows_id = true;
 };
 
 // Parses a _search body ('' = match_all) and the URL parameters, which win over
@@ -165,11 +204,6 @@ std::optional<EsError> ReadSearchBody(std::string_view body,
 // '' = match_all. Fills where/uses_match only.
 bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
                           SearchRequest& out, HttpResponseWriter& writer);
-
-struct Filter {
-  std::string where;
-  bool uses_match = false;
-};
 
 // Translates a JSON array of queries, for the index of the request, which also
 // collects their lookups.
@@ -207,6 +241,7 @@ struct MgetDoc {
   std::string index;
   std::string id;
   std::optional<SourceFilter> source;
+  std::optional<std::vector<std::string>> stored_fields;
 };
 
 // Parses the docs and ids of _mget; index is the default.

@@ -469,7 +469,7 @@ The rest of the statement sees the indices as they were before the function ran.
 
 A parameter Elasticsearch doesn't know fails with `400 illegal_argument_exception`, as in Elasticsearch, and so does a malformed value, such as `refresh=maybe` or `timeout=5` without a unit. Nothing is written then.
 
-Parameters that would change the result in a way this API doesn't support fail with `400` too, for example `stored_fields`, `terminate_after`, or `require_data_stream=true` on a write. Parameters without an effect here, such as `routing`, `preference` or `wait_for_active_shards`, are accepted. `filter_path` is accepted, and the response stays complete.
+Parameters that would change the result in a way this API doesn't support fail with `400` too, for example `terminate_after`, or `require_data_stream=true` on a write. Parameters without an effect here, such as `routing`, `preference` or `wait_for_active_shards`, are accepted. `filter_path` is accepted, and the response stays complete.
 
 ## Reading documents
 
@@ -500,6 +500,16 @@ Searches, `_doc`, `_source` and `_mget` can return a part of the document. The v
 - When an excluded field has a wildcard, `*` also crosses dots, and an object left without fields stays as `{}`. Otherwise it is left out.
 - An entry of `docs` in `_mget` can have its own `_source`, which counts instead of the one in the URL.
 - `GET /<index>/_source/<id>` with `_source=false` fails with `400`.
+
+### Values of single fields
+
+A search returns the values of single fields under `fields`, each in an array:
+
+- `"fields": ["title", "t*", {"field": "posted", "format": "epoch_millis"}]` takes names, patterns and the format of a date, `epoch_millis` or ISO 8601. A value that `ignore_above` leaves out of a subfield is returned under `ignored_field_values`.
+- `docvalue_fields` takes the same entries, but no `text` fields, and returns a `float` with the digits of a `double`.
+- `stored_fields` leaves the document out unless it names `_source` or the request has a `_source` of its own, since no other field is stored. `"_none_"` leaves out the `_id` as well. `_doc` and `_mget` accept it too.
+
+Fields that are not in the mapping are left out. Of the metadata fields, only `_id` works, in `fields`. A scroll search cannot have `fields`, `docvalue_fields` or `"stored_fields": "_none_"`.
 
 ## Indices in SQL
 
@@ -599,14 +609,15 @@ The path can name several indices, as in `/articles,notes/_search`:
 | `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000 |
 | `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
 | `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
+| `fields`, `docvalue_fields`, `stored_fields` | see [Values of single fields](#values-of-single-fields) |
 | `aggs`, `aggregations` | see [Aggregations](#aggregations) |
 | `min_score` | leaves out the documents that score less, also from the total and `aggs`, and with a `sort` too |
 | `track_total_hits` | `true`, `false` or a number, `10000` by default; see [Counting hits](#counting-hits) |
 | `explain` | `true` or `false`; see [Explaining scores](#explaining-scores) |
 
-Any other key fails with `400 illegal_argument_exception`, for example `highlight`, `fields` or `collapse`.
+Any other key fails with `400 illegal_argument_exception`, for example `highlight` or `collapse`.
 
-In the URL, `size`, `from` and `explain` override the body, `_source`, `_source_includes` and `_source_excludes` replace the `_source` of the body, `sort=views:desc,tag` sorts after the fields the body names, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. See [URL parameters](#url-parameters) for the rest. [`q`](#searching-with-the-url) replaces the `query` of the body.
+In the URL, `size`, `from`, `explain` and `stored_fields` override the body, `docvalue_fields` adds to it, `_source`, `_source_includes` and `_source_excludes` replace the `_source` of the body, `sort=views:desc,tag` sorts after the fields the body names, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. See [URL parameters](#url-parameters) for the rest. [`q`](#searching-with-the-url) replaces the `query` of the body.
 
 `_count` accepts only `query` in its body and `min_score` in the URL.
 
@@ -802,7 +813,8 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 - `sort` takes a field name (ascending), `{"<field>": "desc"}`, `{"<field>": {"order": "desc"}}` or an array of these.
 - `_score` sorts by the score, best first unless the order is `asc`, alone or together with fields. `search_after` fails with `400` then.
-- `_doc` sorts by the order in which the documents are stored. Its values grow but have gaps, and they change when the index is compacted.
+- `_doc` alone is the cheapest order: the hits come as they are read, and `sort` holds the position of the hit. The order can differ between two searches, so `search_after` fails with `400` then. Use a [scroll](#scroll) to read everything.
+- `_shard_doc`, and `_doc` beside other fields or descending, sort by the order in which the documents are stored. Their values grow but have gaps, and they change when the index is compacted.
 - Documents without a value sort last in both directions.
 - Each hit carries its `sort` values, with dates as epoch milliseconds and booleans as `1` and `0`. A missing value is `null` for a `keyword` or `text` field, and for other types the value Elasticsearch puts there: the largest or smallest number of the type, or `"Infinity"` or `"-Infinity"`.
 - Dates sort by the millisecond when another field follows them.
@@ -848,6 +860,10 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 | `terms` | `field`, `size` (10 by default, at most 10000) | `buckets` with the largest `doc_count` first; `sum_other_doc_count` counts the rest |
 | `date_histogram` | `field`, `calendar_interval` | `buckets` with `key` in epoch milliseconds and `key_as_string` |
 | `min`, `max`, `avg`, `sum` | a numeric, `date` or `boolean` `field` | `value`, a floating-point number. Dates count as epoch milliseconds and booleans as `1` and `0`, both with a `value_as_string` |
+| `stats` | the same `field` | `count`, `min`, `max`, `avg` and `sum`, for dates and booleans also `min_as_string` and so on |
+| `filter` | a query | `doc_count`, the number of documents that match it as well |
+| `filters` | `filters`, an object or an array of queries; `other_bucket`, `other_bucket_key`, `keyed` | `buckets` with the `doc_count` of each query, and of the documents that match none |
+| `missing` | `field` | `doc_count`, the number of documents without a value |
 | `value_count` | `field` | `value`, the number of documents with a value |
 | `cardinality` | `field` | `value`, an approximate number of distinct values |
 
@@ -855,7 +871,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - Aggregations cover the documents the query matches. `"size": 0` returns the aggregations without hits.
 - Sub-aggregations fail with `400`, and so do other aggregation types and parameters, for example `histogram`, `percentiles`, `order`, `missing` and `fixed_interval`.
 - An aggregation on a `text` field fails with `400 illegal_argument_exception`. Use its `keyword` subfield.
-- An aggregation on a field that is not in the mapping fails with `400 query_shard_exception`.
+- An aggregation on a field that is not in the mapping fails with `400 query_shard_exception`, except `missing`, which counts every document, and `stats`, which finds none.
 
 ### Scroll
 
@@ -953,7 +969,7 @@ None of them reflects the real state of the server.
 - Searching in objects and arrays, `nested` fields, other field types, language analyzers and subfields other than `keyword`.
 - Aliases with routing, scrolls over several indices, index templates and `_analyze`.
 - Query clauses or parameters beyond the ones listed above.
-- `highlight`, `fields`, `collapse` and other search body keys beyond the ones listed above.
+- `highlight`, `collapse` and other search body keys beyond the ones listed above.
 - Sub-aggregations and other aggregation types.
 
 ## Errors

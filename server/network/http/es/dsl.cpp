@@ -232,6 +232,18 @@ const std::string* FindDisabled(const FieldTypes& fields,
                     "in _source only yet"));
 }
 
+// For a pattern that can stand for something in an object.
+void RefuseReached(const FieldTypes& fields, std::string_view pattern) {
+  const auto prefix = pattern.substr(0, pattern.find('*'));
+  for (const auto& [name, type] : fields) {
+    const auto path = absl::StrCat(name, ".");
+    if (type.type == connector::kEsDisabledType &&
+        (path.starts_with(prefix) || prefix.starts_with(path))) {
+      RefuseDisabled(pattern, name);
+    }
+  }
+}
+
 Field FindField(const FieldTypes& fields, std::string_view name) {
   if (const auto* top = FindDisabled(fields, name)) {
     RefuseDisabled(name, *top);
@@ -2094,7 +2106,8 @@ class QueryStringClause {
   // The fields of the words that don't name one.
   Targets DefaultTargets() const {
     if (_default_field || _names.empty()) {
-      return Resolve(_default_field.value_or("*"), 1);
+      return Resolve(_default_field ? std::string_view{*_default_field} : "*",
+                     1);
     }
     Targets out;
     for (const auto& [name, boost] : _names) {
@@ -2112,14 +2125,6 @@ class QueryStringClause {
     return out;
   }
 
-  // Whether the pattern can stand for something in the object.
-  static bool Reaches(std::string_view pattern, std::string_view object) {
-    const auto star = pattern.find('*');
-    const auto prefix = pattern.substr(0, star);
-    const auto path = absl::StrCat(object, ".");
-    return path.starts_with(prefix) || prefix.starts_with(path);
-  }
-
   // The mapped fields a name or a pattern stands for.
   Targets Resolve(std::string_view name, double boost) const {
     Targets out;
@@ -2133,12 +2138,10 @@ class QueryStringClause {
       }
       return out;
     }
+    RefuseReached(_scope.fields, name);
     for (const auto& [mapped, type] : _scope.fields) {
-      if (type.type == connector::kEsDisabledType && Reaches(name, mapped)) {
-        RefuseDisabled(name, mapped);
-      }
       if (type.type != connector::kEsDisabledType && mapped != "_id" &&
-          Matches(mapped, name)) {
+          MatchesWildcard(mapped, name)) {
         out.emplace_back(FindField(_scope.fields, mapped), boost);
       }
     }
@@ -2525,8 +2528,6 @@ constexpr std::string_view kOtherAggregations[] = {
   "diversified_sampler",
   "extended_stats",
   "extended_stats_bucket",
-  "filter",
-  "filters",
   "frequent_item_sets",
   "geo_bounds",
   "geo_centroid",
@@ -2544,7 +2545,6 @@ constexpr std::string_view kOtherAggregations[] = {
   "max_bucket",
   "median_absolute_deviation",
   "min_bucket",
-  "missing",
   "moving_fn",
   "moving_percentiles",
   "multi_terms",
@@ -2565,7 +2565,6 @@ constexpr std::string_view kOtherAggregations[] = {
   "serial_diff",
   "significant_terms",
   "significant_text",
-  "stats",
   "stats_bucket",
   "string_stats",
   "sum_bucket",
@@ -2578,29 +2577,16 @@ constexpr std::string_view kOtherAggregations[] = {
 };
 
 constexpr std::string_view kOtherSearchKeys[] = {
-  "collapse",
-  "docvalue_fields",
-  "ext",
-  "fields",
-  "highlight",
-  "include_named_queries_score",
-  "indices_boost",
-  "knn",
-  "pit",
-  "post_filter",
-  "profile",
-  "rescore",
-  "retriever",
-  "runtime_mappings",
-  "script_fields",
-  "seq_no_primary_term",
-  "slice",
-  "stats",
-  "stored_fields",
-  "suggest",
-  "terminate_after",
-  "timeout",
-  "track_scores",
+  "collapse",      "ext",
+  "highlight",     "include_named_queries_score",
+  "indices_boost", "knn",
+  "pit",           "post_filter",
+  "profile",       "rescore",
+  "retriever",     "runtime_mappings",
+  "script_fields", "seq_no_primary_term",
+  "slice",         "stats",
+  "suggest",       "terminate_after",
+  "timeout",       "track_scores",
   "version",
 };
 
@@ -2929,8 +2915,69 @@ std::string_view TruncUnit(std::string_view interval) {
   Fail(absl::StrCat("calendar_interval [", interval, "] is not supported yet"));
 }
 
+Aggregation::Bucket ReadAggregationFilter(std::string_view key, JsonValue value,
+                                          const Scope& scope) {
+  auto clause = TranslateQuery(value, scope);
+  return {std::string{key}, {std::move(clause.sql), clause.uses_match}};
+}
+
+void ReadAggregationFilters(JsonValue value, const Scope& scope,
+                            Aggregation& agg) {
+  bool keyed = true;
+  bool other = true;
+  bool other_given = false;
+  for (auto entry : Object(value, "filters")) {
+    const auto key = Key(entry);
+    auto param = Value(entry);
+    const auto unknown = [&] {
+      FailToken(param, absl::StrCat(agg.name, "]: [", key));
+    };
+    const auto type = Type(param, key);
+    if (key == "filters" && type == simdjson::ondemand::json_type::object) {
+      for (auto filter : Object(param, key)) {
+        agg.filters.push_back(
+          ReadAggregationFilter(Key(filter), Value(filter), scope));
+      }
+      absl::c_stable_sort(agg.filters, [](const auto& lhs, const auto& rhs) {
+        return lhs.key < rhs.key;
+      });
+    } else if (key == "filters" &&
+               type == simdjson::ondemand::json_type::array) {
+      agg.buckets = Aggregation::Buckets::kAnonymous;
+      ForEachElement(param, key, [&](JsonValue filter) {
+        agg.filters.push_back(ReadAggregationFilter({}, filter, scope));
+      });
+    } else if (key == "other_bucket" &&
+               type == simdjson::ondemand::json_type::boolean) {
+      other = Bool(param, key);
+      other_given = true;
+    } else if (key == "other_bucket_key" &&
+               type == simdjson::ondemand::json_type::string) {
+      agg.other = String(param, key);
+    } else if (key == "keyed" &&
+               type == simdjson::ondemand::json_type::boolean) {
+      keyed = Bool(param, key);
+    } else {
+      unknown();
+    }
+  }
+  if (agg.filters.empty()) {
+    Fail("[filters] cannot be empty.");
+  }
+  if (!other) {
+    agg.other.reset();
+  } else if (other_given && !agg.other) {
+    agg.other = "_other_";
+  }
+  if (!keyed && agg.buckets == Aggregation::Buckets::kKeyed) {
+    agg.buckets = Aggregation::Buckets::kListed;
+  }
+}
+
+// scope is for its filters, which don't score.
 Aggregation TranslateAggregation(std::string_view name, JsonValue value,
-                                 const FieldTypes& fields) {
+                                 const Scope& scope) {
+  const auto& fields = scope.fields;
   Aggregation agg;
   agg.name = name;
   bool has_kind = false;
@@ -2938,6 +2985,9 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
     const auto key = Key(entry);
     if (key == "aggs" || key == "aggregations") {
       Fail("sub-aggregations are not supported yet");
+    }
+    if (key == "meta") {
+      Fail("[meta] of an aggregation is not supported yet");
     }
     if (has_kind) {
       Fail(absl::StrCat("aggregation [", name, "] must have exactly one type"));
@@ -2960,6 +3010,24 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
       agg.kind = Aggregation::Kind::kValueCount;
     } else if (key == "cardinality") {
       agg.kind = Aggregation::Kind::kCardinality;
+    } else if (key == "stats") {
+      agg.kind = Aggregation::Kind::kStats;
+    } else if (key == "missing") {
+      agg.kind = Aggregation::Kind::kMissing;
+    } else if (key == "filter") {
+      agg.kind = Aggregation::Kind::kFilter;
+      auto filter = Value(entry);
+      if (Type(filter, key) != simdjson::ondemand::json_type::object) {
+        Fail(absl::StrCat("Expected [START_OBJECT] under [filter] in [", name,
+                          "]"),
+             "parsing_exception");
+      }
+      agg.filters.push_back(ReadAggregationFilter({}, filter, scope));
+      continue;
+    } else if (key == "filters") {
+      agg.kind = Aggregation::Kind::kFilters;
+      ReadAggregationFilters(Value(entry), scope, agg);
+      continue;
     } else if (absl::c_linear_search(kOtherAggregations, key)) {
       Fail(absl::StrCat("aggregation type [", key, "] is not supported yet"));
     } else {
@@ -2970,9 +3038,20 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
       const auto param_key = Key(param);
       if (param_key == "field") {
         agg.field = String(Value(param), "field");
-        const auto field = SortableField(fields, agg.field);
-        agg.column = field.sql;
-        agg.format = field.format;
+        agg.column = [&] -> std::string {
+          const bool counts_missing = agg.kind == Aggregation::Kind::kMissing;
+          if (counts_missing && agg.field.starts_with('_')) {
+            Fail(absl::StrCat("[missing] on the field [", agg.field,
+                              "] is not supported yet"));
+          }
+          auto field = SortableField(fields, agg.field);
+          agg.format = field.format;
+          const bool takes_unmapped =
+            counts_missing || agg.kind == Aggregation::Kind::kStats;
+          return takes_unmapped && field.kind == FieldKind::Unmapped
+                   ? "NULL::DOUBLE"
+                   : std::move(field.sql);
+        }();
       } else if (param_key == "calendar_interval" &&
                  agg.kind == Aggregation::Kind::kDateHistogram) {
         agg.interval = TruncUnit(String(Value(param), "calendar_interval"));
@@ -2995,12 +3074,16 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
     Fail(absl::StrCat("Missing definition for aggregation [", name, "]"),
          "parsing_exception");
   }
+  if (!agg.filters.empty()) {
+    return agg;
+  }
   if (agg.field.empty()) {
     Fail(absl::StrCat("aggregation [", name, "] requires a field"));
   }
   if (FindField(fields, agg.field).kind == FieldKind::Keyword &&
       agg.kind != Aggregation::Kind::kTerms &&
       agg.kind != Aggregation::Kind::kValueCount &&
+      agg.kind != Aggregation::Kind::kMissing &&
       agg.kind != Aggregation::Kind::kCardinality) {
     Fail(absl::StrCat("Field [", agg.field,
                       "] of type [keyword] is not supported for aggregation [",
@@ -3063,6 +3146,170 @@ int64_t UrlInt(const HttpParam& param) {
   return value;
 }
 
+struct HitFieldRequest {
+  std::string name;
+  std::string format;
+};
+
+HitFieldRequest ReadHitField(JsonValue value, std::string_view what) {
+  HitFieldRequest out;
+  if (Type(value, what) != simdjson::ondemand::json_type::object) {
+    out.name = Text(value, what);
+    return out;
+  }
+  bool named = false;
+  for (auto entry : Object(value, what)) {
+    const auto key = Key(entry);
+    if (key == "field") {
+      out.name = String(Value(entry), key);
+      named = true;
+    } else if (key == "format") {
+      out.format = String(Value(entry), key);
+    } else if (key == "include_unmapped") {
+      Bool(Value(entry), key);
+    } else {
+      Fail(absl::StrCat("[fetch_field_and_format] unknown field [", key, "]"),
+           "x_content_parse_exception");
+    }
+  }
+  if (!named) {
+    Fail("Required [field]");
+  }
+  return out;
+}
+
+void AddHitField(const Field& field, std::string_view format, bool doc_value,
+                 const FieldTypes& fields, SearchRequest& out) {
+  HitField added{
+    .name = std::string{field.name},
+    .sql = field.sql,
+    .ignoring = doc_value || field.ignore_above.empty()
+                  ? std::string{}
+                  : fields.find(field.name)->second.column,
+    .type = field.type,
+    .doc_value = doc_value,
+  };
+  if (field.kind == FieldKind::Date) {
+    added.format = ParseFormat(format.empty() ? field.format : format);
+  } else if (!format.empty() && field.kind == FieldKind::Number) {
+    Fail("the format of a number is not supported yet");
+  } else if (!format.empty()) {
+    Fail(absl::StrCat("Field [", field.name, "] of type [", field.type,
+                      "] doesn't support formats."));
+  }
+  const auto same = absl::c_find_if(out.hit_fields, [&](const HitField& other) {
+    return other.name == added.name;
+  });
+  if (same == out.hit_fields.end()) {
+    out.hit_fields.push_back(std::move(added));
+  } else if (same->doc_value || !doc_value) {
+    *same = std::move(added);
+  }
+}
+
+void AddHitFields(const HitFieldRequest& request, bool doc_value,
+                  const FieldTypes& fields, SearchRequest& out) {
+  const auto& [name, format] = request;
+  const auto refuse = [](std::string_view metadata) {
+    Fail(absl::StrCat("the value of [", metadata, "] is not supported yet"));
+  };
+  if (!absl::StrContains(name, '*')) {
+    if (name.starts_with('_') && (doc_value || name != "_id")) {
+      refuse(name);
+    }
+    const auto field =
+      doc_value ? SortableField(fields, name) : FindField(fields, name);
+    if (field.kind != FieldKind::Unmapped) {
+      AddHitField(field, format, doc_value, fields, out);
+    }
+    return;
+  }
+  if (doc_value) {
+    constexpr std::string_view kMetadata[] = {
+      "_doc_count", "_feature",     "_field_names",    "_id",
+      "_ignored",   "_index",       "_ignored_source", "_index_mode",
+      "_routing",   "_nested_path", "_seq_no",         "_source",
+      "_tier",      "_version",
+    };
+    for (const auto metadata : kMetadata) {
+      if (MatchesWildcard(metadata, name)) {
+        refuse(metadata);
+      }
+    }
+  }
+  RefuseReached(fields, name);
+  std::vector<std::string_view> names;
+  for (const auto& [mapped, _] : fields) {
+    if (MatchesWildcard(mapped, name)) {
+      names.emplace_back(mapped);
+    }
+  }
+  absl::c_sort(names);
+  for (const auto mapped : names) {
+    AddHitField(
+      doc_value ? SortableField(fields, mapped) : FindField(fields, mapped),
+      format, doc_value, fields, out);
+  }
+}
+
+void ReadHitFields(JsonValue value, bool doc_value, std::string_view what,
+                   const FieldTypes& fields, SearchRequest& out) {
+  if (Type(value, what) != simdjson::ondemand::json_type::array) {
+    FailToken(value, what);
+  }
+  ForEachElement(value, what, [&](JsonValue element) {
+    AddHitFields(ReadHitField(element, what), doc_value, fields, out);
+  });
+}
+
+std::vector<std::string> ReadStoredFields(JsonValue value) {
+  constexpr std::string_view kWhat = "stored_fields";
+  switch (Type(value, kWhat)) {
+    case simdjson::ondemand::json_type::string:
+      return {std::string{String(value, kWhat)}};
+    case simdjson::ondemand::json_type::array: {
+      std::vector<std::string> names;
+      ForEachElement(value, kWhat, [&](JsonValue name) {
+        names.push_back(Text(name, kWhat));
+      });
+      return names;
+    }
+    default:
+      FailToken(value, kWhat);
+  }
+}
+
+void ApplyStoredFields(SearchRequest& out) {
+  const auto& names = *out.stored_fields;
+  if (!absl::c_linear_search(names, "_none_")) {
+    if (absl::c_linear_search(names, "_source")) {
+      out.source.fetch = true;
+    } else {
+      ApplyStoredFields(names, out.source);
+    }
+    return;
+  }
+  constexpr std::string_view kInvalid = "action_request_validation_exception";
+  if (names.size() > 1) {
+    Fail("cannot combine _none_ with other fields");
+  }
+  if (out.source.given && out.source.fetch) {
+    Fail(
+      "Validation Failed: 1: [stored_fields] cannot be disabled if "
+      "[_source] is requested;",
+      kInvalid);
+  }
+  if (absl::c_any_of(out.hit_fields,
+                     [](const HitField& field) { return !field.doc_value; })) {
+    Fail(
+      "Validation Failed: 1: [stored_fields] cannot be disabled when using "
+      "the [fields] option;",
+      kInvalid);
+  }
+  out.source.fetch = false;
+  out.shows_id = false;
+}
+
 void ApplyUrl(std::span<const HttpParam> query, const FieldTypes& fields,
               SearchRequest& out) {
   for (const auto& param : query) {
@@ -3076,6 +3323,12 @@ void ApplyUrl(std::span<const HttpParam> query, const FieldTypes& fields,
       out.total_up_to = param.value == "true"    ? kAllHits
                         : param.value == "false" ? kNoTotal
                                                  : TotalLimit(UrlInt(param));
+    } else if (param.name == "docvalue_fields") {
+      for (auto& name : SplitPaths(param.value)) {
+        AddHitFields({.name = std::move(name)}, true, fields, out);
+      }
+    } else if (param.name == "stored_fields") {
+      out.stored_fields = SplitPaths(param.value);
     } else if (param.name == "sort") {
       for (const std::string_view entry : absl::StrSplit(param.value, ',')) {
         const auto colon = entry.rfind(':');
@@ -3338,6 +3591,8 @@ MgetDoc ReadMgetDoc(JsonValue value, std::string_view index) {
       }
     } else if (key == "_source") {
       ReadSourceFilter(param, doc.source.emplace());
+    } else if (key == "stored_fields") {
+      doc.stored_fields = ReadStoredFields(param);
     } else {
       Fail(absl::StrCat("[_mget] document parameter [", key,
                         "] is not supported yet"),
@@ -3369,9 +3624,10 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
         out.query_raw = raw;
         clause = TranslateJson(out.query_raw, scope);
       } else if (key == "aggs" || key == "aggregations") {
+        const auto filters = UnscoredScope(fields, out);
         for (auto agg : Object(Value(entry), key)) {
           out.aggs.push_back(
-            TranslateAggregation(Key(agg), Value(agg), fields));
+            TranslateAggregation(Key(agg), Value(agg), filters));
         }
       } else if (key == "min_score") {
         min_score = ReadMinScore(Text(Value(entry), key));
@@ -3397,6 +3653,10 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
         }
       } else if (key == "_source") {
         ReadSourceFilter(Value(entry), out.source);
+      } else if (key == "fields" || key == "docvalue_fields") {
+        ReadHitFields(Value(entry), key != "fields", key, fields, out);
+      } else if (key == "stored_fields") {
+        out.stored_fields = ReadStoredFields(Value(entry));
       } else if (key == "track_total_hits") {
         out.total_up_to = ReadTotalLimit(Value(entry));
       } else if (key == "explain") {
@@ -3410,6 +3670,9 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
     }
   });
   ApplyUrl(query, fields, out);
+  if (out.stored_fields) {
+    ApplyStoredFields(out);
+  }
   if (auto url_query = ReadUrlQuery(query); !url_query.empty()) {
     out.query_raw = std::move(url_query);
     clause = TranslateJson(out.query_raw, scope);
@@ -3661,6 +3924,14 @@ bool ParseSearchBody(std::string_view body, std::span<const HttpParam> query,
                      SearchRequest& out, HttpResponseWriter& writer) {
   return Guarded(writer, [&] {
     ReadSearch(body, query, fields, plain_total, out);
+    out.any_order = out.sort_fields.size() == 1 &&
+                    out.sort_fields.front().name == "_doc" &&
+                    !out.sort_fields.front().descending;
+    if (out.any_order && !out.cursor.empty()) {
+      Fail(
+        "[search_after] is not supported for [_doc] alone, which leaves the "
+        "order of the hits open: sort by [_shard_doc], or use a scroll");
+    }
     if (!out.cursor.empty()) {
       utils::JsonParser json;
       JsonValue values;

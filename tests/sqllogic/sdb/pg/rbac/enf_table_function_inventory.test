@@ -162,7 +162,9 @@ sdb_deferred_catalog
 sdb_es_aliases
 sdb_es_apply_bulk
 sdb_es_bulk_actions
+sdb_es_field_types
 sdb_es_indices
+sdb_es_searched_indices
 sdb_es_update_aliases
 sdb_eviction_queues
 sdb_external_file_cache

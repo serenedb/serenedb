@@ -113,6 +113,20 @@ db error: ERROR: no such index [elu_secret]
 
 connection c_elu user=elu_reader password=elu_pw
 statement error
+CALL sdb_es_field_types('elu_secret');
+----
+db error: ERROR: no such index [elu_secret]
+
+
+connection c_elu user=elu_reader password=elu_pw
+query
+SELECT index FROM sdb_es_searched_indices('elu_*');
+----
+index
+
+
+connection c_elu user=elu_reader password=elu_pw
+statement error
 SELECT * FROM es_doc('elu_secret', '1', '{"ssn":"1"}');
 ----
 db error: ERROR: no such index [elu_secret]
@@ -128,6 +142,14 @@ CALL es_mapping('elu_secret');
 ----
 mappings
 {"properties":{"ssn":{"type":"keyword"}}}
+
+
+connection c_elu user=elu_reader password=elu_pw
+query
+SELECT index, mappings FROM sdb_es_searched_indices('elu_*');
+----
+index	mappings
+elu_secret	{"properties":{"ssn":{"type":"keyword"}}}
 
 
 query

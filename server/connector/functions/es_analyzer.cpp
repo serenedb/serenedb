@@ -56,6 +56,8 @@ struct Part {
 constexpr auto kTokenizers = std::to_array<Part>({
   {"words", "split_text(case := 'none')"},
   {"letters", "split_by_pattern('\\p{L}+', 0)"},
+  // Elasticsearch doesn't lowercase what it only normalizes for this one.
+  {"lowerletters", "split_by_pattern('\\p{L}+', 0) | lower()"},
   {"keyword", "keyword()"},
 });
 
@@ -194,7 +196,7 @@ std::string DictionaryFor(std::string_view analyzer, Parameters parameters,
   }
   std::string dictionary{tokenizer == "standard"    ? "words"
                          : tokenizer == "letter"    ? "letters"
-                         : tokenizer == "lowercase" ? "letters_lowercase"
+                         : tokenizer == "lowercase" ? "lowerletters"
                          : tokenizer == "whitespace" || tokenizer == "keyword"
                            ? tokenizer
                            : ""};

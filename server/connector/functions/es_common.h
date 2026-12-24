@@ -33,6 +33,9 @@ namespace sdb::connector {
 
 inline constexpr std::string_view kEsSchema = "es";
 inline constexpr std::string_view kEsIdColumn = "_id";
+// The names of the fields that a document has in `_source` alone, since their
+// value doesn't fit them. Only in an index with a field that allows this.
+inline constexpr std::string_view kEsIgnoredColumn = "_ignored";
 inline constexpr std::string_view kEsSourceColumn = "_source";
 
 struct EsIndexBindData final : duckdb::TableFunctionData {

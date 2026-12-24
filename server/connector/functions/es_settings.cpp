@@ -299,13 +299,11 @@ constexpr auto kFixed = std::to_array<Fixed>({
   {"blocks.write", "false"},
   {"default_pipeline", "_none"},
   {"final_pipeline", "_none"},
-  {"mapping.coerce", "true"},
   {"mapping.dynamic_strings.auto_keyword_subfield", "true"},
   {"mapping.dynamic_strings.auto_text", "true"},
   {"mapping.empty_keyword_string_as_null", "false"},
   {"mapping.field_name_length.ignore_dynamic_beyond_limit", "false"},
   {"mapping.ignore_above", "2147483647"},
-  {"mapping.ignore_malformed", "false"},
   {"mapping.index_disabled_by_default", "false"},
   {"mapping.total_fields.ignore_dynamic_beyond_limit", "false"},
 });
@@ -411,6 +409,11 @@ void CheckValue(std::string_view name, std::string_view value) {
                           "[standard,time_series,logsdb,lookup,columnar,"
                           "logsdb_columnar]"));
     }
+  } else if (name == "mapping.coerce" || name == "mapping.ignore_malformed") {
+    if (value != "true" && value != "false") {
+      Refuse(absl::StrCat("Failed to parse value [", value,
+                          "] as only [true] or [false] are allowed."));
+    }
   } else if (name == "codec") {
     if (!absl::c_linear_search(
           std::to_array<std::string_view>({"best_compression", "default",
@@ -470,9 +473,15 @@ EsIndexSettings ReadEsSettings(simdjson::ondemand::value value) {
                    "[index.number_of_shards] set to 1 or unset; provided ",
                    shards->second.text));
   }
+  const auto is = [&](std::string_view name, std::string_view text) {
+    const auto setting = settings.find(name);
+    return setting != settings.end() && setting->second.text == text;
+  };
   return {.analyzers = ReadEsAnalyzers(settings),
           .normalizers = ReadEsNormalizers(settings),
           .similarities = ReadEsSimilarities(settings),
+          .coerce = !is("mapping.coerce", "false"),
+          .ignore_malformed = is("mapping.ignore_malformed", "true"),
           .json = Json(settings)};
 }
 

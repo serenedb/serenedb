@@ -33,12 +33,15 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "connector/functions/es_alias.h"
 #include "connector/functions/es_bulk.h"
 #include "utils/json_builder.h"
 
 namespace sdb::connector {
+
+using EsTags = decltype(duckdb::CreateInfo::tags);
 
 enum class EsDynamic : uint8_t {
   False,
@@ -64,6 +67,8 @@ struct EsIndexSettings {
   std::map<std::string, std::string> analyzers;
   std::map<std::string, std::string> normalizers;
   std::map<std::string, std::string> similarities;
+  bool coerce = true;
+  bool ignore_malformed = false;
   // All of them as a flat JSON object, without "index.".
   std::string json;
 };
@@ -82,6 +87,10 @@ inline constexpr std::string_view kEsDisabledTag = "es.disabled.";
 inline constexpr std::string_view kEsDateDetectionTag = "es.date_detection";
 inline constexpr std::string_view kEsTemplatesTag = "es.dynamic_templates";
 inline constexpr std::string_view kEsSettingsTag = "es.settings";
+// Settings that writes read, only where they aren't the default.
+inline constexpr std::string_view kEsCoerceTag = "es.mapping.coerce";
+inline constexpr std::string_view kEsIgnoreMalformedTag =
+  "es.mapping.ignore_malformed";
 inline constexpr std::string_view kEsDisabledType = "object";
 // Of a column: its parameters by name, and its subfields as JSON. The type only
 // if the column and its index don't tell.
@@ -116,6 +125,9 @@ std::string_view EsParameterValue(std::string_view parameter,
 void AppendEsParameter(sdb::utils::JsonBuilder& sb, std::string_view name,
                        std::string_view value);
 std::string EsFieldJson(const EsFieldMapping& field);
+// Of a column, without its subfields.
+EsFieldMapping EsColumnMapping(const duckdb::ColumnDefinition& column,
+                               std::string_view type);
 EsFieldMapping ParseEsField(std::string_view name, std::string_view json);
 
 EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping);
@@ -128,6 +140,9 @@ class EsSimilarities;
 void CheckEsTemplates(const EsTypeMapping& mapping,
                       const EsAnalyzers& analyzers,
                       const EsSimilarities& similarities);
+
+// The fields that a `copy_to` as the mapping keeps it names.
+std::vector<std::string> EsCopyTargets(std::string_view copy_to);
 
 bool HasEsValue(simdjson::ondemand::value value);
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import http.client
+import datetime
 import json
 import math
 import os
@@ -5868,8 +5869,6 @@ def test_cat_columns(conn, strict):
     ({"type": "text", "analyzer": "english"}, "[analyzer]"),
     ({"type": "text", "search_analyzer": "english"}, "[search_analyzer]"),
     ({"type": "text", "index_options": "docs"}, "[index_options]"),
-    ({"type": "keyword", "null_value": "none"}, "[null_value]"),
-    ({"type": "keyword", "copy_to": "all"}, "[copy_to]"),
 ])
 def test_mapping_parameter_refused(conn, field, what):
     name = STRICT + "_m"
@@ -6674,7 +6673,7 @@ def test_indices_created_at_once_share_an_analyzer(conn):
     ({"index": {"mode": "lookup", "number_of_shards": 2}}, "must have [index.number_of_shards] set to 1 or unset"),
     ({"soft_deletes.enabled": False}, "soft-deletes disabled is no longer supported"),
     ({"index.blocks.write": True}, "[index.blocks.write] with value [true] is not supported yet"),
-    ({"mapping.ignore_malformed": True}, "[index.mapping.ignore_malformed] with value [true] is not supported yet"),
+    ({"mapping.ignore_malformed": "yes"}, "Failed to parse value [yes] as only [true] or [false] are allowed."),
 ])
 def test_settings_refused(conn, settings, reason):
     _refused(_request(conn, "PUT", f"/{STRICT}_m", {"settings": settings}), reason)
@@ -7995,3 +7994,147 @@ def test_the_lowercase_tokenizer_does_not_lowercase_prefixes(conn, analyzed):
     for field, found in (("a", ""), ("b", "1")):
         assert _found(conn, analyzed, {"match": {field: "QUICK"}}) == "1"
         assert _found(conn, analyzed, {"query_string": {"query": f"{field}:Qui*"}}) == found
+
+
+def _write(conn, name, docs, status=201):
+    for i, doc in enumerate(docs):
+        answer = _request(conn, "PUT", f"/{name}/_doc/{i}?refresh=true", doc)
+        assert answer[0] == status, (doc, answer)
+
+
+def _rows(name, columns):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        return pg.execute(f'SELECT {columns} FROM es."{name}" ORDER BY _id').fetchall()
+
+
+@pytest.mark.parametrize("field, shown, stored", [
+    ({"type": "long", "null_value": "7"}, 7, 7), ({"type": "integer", "null_value": 7.0}, 7, 7),
+    ({"type": "double", "null_value": 2}, 2.0, 2.0), ({"type": "float", "null_value": 1.5}, 1.5, 1.5),
+    ({"type": "boolean", "null_value": "false"}, False, False), ({"type": "keyword", "null_value": 5}, "5", "5"),
+    ({"type": "date", "null_value": 5}, "5", datetime.datetime(1970, 1, 1, microsecond=5000)),
+    ({"type": "date", "format": "yyyy/MM/dd", "null_value": "2020/01/02"}, "2020/01/02", datetime.datetime(2020, 1, 2))])
+def test_null_value(conn, fresh_indices, field, shown, stored):
+    name = fresh_indices("null_value")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"f": field}}})[0] == 200
+    mapped = _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"]["f"]
+    assert mapped == {**field, "null_value": shown} and type(mapped["null_value"]) is type(shown)
+    _write(conn, name, [{"f": None}, {}])
+    status, body = _bulk(conn, name, '{"index":{"_id":"2"}}\n{"f":null}\n{"index":{"_id":"3"}}\n{}\n', refresh=True)
+    assert not body["errors"]
+    assert _rows(name, "f") == [(stored,), (None,), (stored,), (None,)]
+    _assert_finds(conn, name, {"term": {"f": shown}}, ["0", "2"])
+    assert _request(conn, "GET", f"/{name}/_doc/0")[1]["_source"] == {"f": None}
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"f": {"type": field["type"], **(
+        {"format": field["format"]} if "format" in field else {})}}}), "Cannot update parameter [null_value] from [")
+
+
+@pytest.mark.parametrize("field, reason", [
+    ({"type": "long", "null_value": "x"}, 'For input string: "x"'),
+    ({"type": "long", "null_value": 7.5}, "Value [7.5] has a decimal part"),
+    ({"type": "integer", "null_value": 3000000000}, "Value [3000000000] is out of range for an integer"),
+    ({"type": "boolean", "null_value": 1}, "Failed to parse value [1] as only [true] or [false] are allowed."),
+    ({"type": "date", "null_value": "x"}, "Error parsing [null_value] on field [f]: failed to parse date field [x]"),
+    ({"type": "text", "null_value": "x"}, "[null_value : x]"),
+    ({"type": "keyword", "copy_to": None}, "[copy_to] on mapper [f] of type [keyword] must not have a [null] value"),
+    ({"type": "keyword", "copy_to": "f"}, "[copy_to] on field [f] is not supported yet"),
+    ({"type": "keyword", "ignore_malformed": True}, "[ignore_malformed : true]"),
+    ({"type": "long", "coerce": "x"}, "Failed to parse value [x] as only [true] or [false] are allowed.")])
+def test_write_parameters_refused(conn, fresh_indices, field, reason):
+    name = fresh_indices("write_refused")
+    _refused(_request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"f": field}}}), reason,
+             kind="mapper_parsing_exception")
+
+
+def test_copy_to(conn, fresh_indices):
+    name = fresh_indices("copied")
+    fields = {"a": {"type": "text", "copy_to": ["all", "k"]}, "n": {"type": "long", "copy_to": ["all"]},
+              "all": {"type": "text"}, "k": {"type": "keyword", "copy_to": ["end"]}, "end": {"type": "keyword"},
+              "u": {"type": "keyword", "copy_to": ["added"]}, "d": {"type": "keyword", "null_value": "own", "copy_to": ["e"]},
+              "e": {"type": "keyword", "null_value": "target"}}
+    given = {**fields, "n": {"type": "long", "copy_to": "all"}}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": given}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == fields
+    _write(conn, name, [{"a": "Red fox"}, {"n": "4"}, {"u": "new"}, {"d": None}])
+    assert _rows(name, '"all", k, "end", added, d, e') == [
+        ("Red fox", "Red fox", None, None, None, None), ("4", None, None, None, None, None),
+        (None, None, None, "new", None, None), (None, None, None, None, "own", "target")]
+    assert _request(conn, "GET", f"/{name}/_doc/0")[1]["_source"] == {"a": "Red fox"}
+    _assert_finds(conn, name, {"match": {"all": "fox"}}, ["0"])
+    _assert_finds(conn, name, {"term": {"added.keyword": "new"}}, ["2"])
+    for doc in ({"a": "x", "all": "y"}, {"all": "y", "a": "x"}, {"a": "x", "n": 1}):
+        _refused(_request(conn, "PUT", f"/{name}/_doc/9", doc), "field [all] gets several values",
+                 kind="document_parsing_exception")
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {"n": {"type": "long"}}})[0] == 200
+    _write(conn, name, [{"a": "x", "n": 1}], status=200)
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {"e": {
+        "type": "keyword", "null_value": "target", "copy_to": "n"}}})[0] == 200
+    _refused(_request(conn, "PUT", f"/{name}/_doc/9", {"e": "word"}), "failed to parse field [n]",
+             kind="document_parsing_exception")
+
+
+def test_copy_to_refused(conn, fresh_indices):
+    name = fresh_indices("copy_refused")
+    sub = {"type": "text", "fields": {"k": {"type": "keyword"}}}
+    for fields, reason in (
+            ({"a": {"type": "text", "copy_to": "b.k"}, "b": sub}, "[copy_to] may not be used to copy to a multi-field: [b.k]"),
+            ({"a": {"type": "text", "fields": {"k": {"type": "keyword", "copy_to": "b"}}}},
+             "[copy_to] may not be used to copy from a multi-field: [a.k]"),
+            ({"a": {"type": "text", "copy_to": "o"}, "o": {"type": "object", "enabled": False}},
+             "Cannot copy to field [o] since it is mapped as an object")):
+        answer = _request(conn, "PUT", f"/{name}", {"mappings": {"properties": fields}})
+        assert answer[0] == 400 and reason in answer[1]["error"]["reason"], answer
+    strict = {"dynamic": "strict", "properties": {"a": {"type": "text", "copy_to": "z"}}}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": strict})[0] == 200
+    _refused(_request(conn, "PUT", f"/{name}/_doc/1", {"a": "x"}), "dynamic introduction of [z]",
+             kind="strict_dynamic_mapping_exception")
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"dynamic": False})[0] == 200
+    _write(conn, name, [{"a": "x"}])
+
+
+def test_ignore_malformed(conn, fresh_indices):
+    name = fresh_indices("malformed")
+    fields = {"n": {"type": "long"}, "b": {"type": "boolean"}, "d": {"type": "date"},
+              "own": {"type": "long", "ignore_malformed": False}, "k": {"type": "keyword"}}
+    assert _request(conn, "PUT", f"/{name}", {"settings": {"index.mapping.ignore_malformed": True},
+                                              "mappings": {"properties": fields}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == fields
+    _write(conn, name, [{"n": "x", "k": "a"}, {"n": 5}, {"n": 1e99, "d": "x", "b": 5}, {"d": {"a": 1}}, {"n": ""}, {"n": True}])
+    assert _rows(name, "n, _ignored") == [
+        (None, ["n"]), (5, None), (None, ["b", "d", "n"]), (None, ["d"]), (None, None), (None, ["n"])]
+    assert _request(conn, "GET", f"/{name}/_doc/0")[1]["_source"] == {"n": "x", "k": "a"}
+    for doc in ({"own": "x"}, {"n": [1, 2]}, {"b": {"a": 1}}):
+        _refused(_request(conn, "PUT", f"/{name}/_doc/9", doc), "failed to parse field", kind="document_parsing_exception")
+    _write(conn, name, [{"n": 6}], status=200)
+    assert _rows(name, "n, _ignored")[0] == (6, None)
+    conn.request("PUT", f"/{name}/_doc/9", body='{"n": tru}', headers={"Content-Type": "application/json"})
+    response = conn.getresponse()
+    assert (response.status, b"document_parsing_exception" in response.read()) == (400, True)
+    status, body = _bulk(conn, name, '{"index":{"_id":"a"}}\n{"n":"x"}\n{"index":{"_id":"b"}}\n{"own":"x"}\n'
+                                     '{"index":{"_id":"c"}}\n{"n":7}\n', refresh=True)
+    assert [item["index"]["status"] for item in body["items"]] == [201, 400, 201]
+    assert _rows(name, "_id, n, _ignored")[-2:] == [("a", None, ["n"]), ("c", 7, None)]
+
+
+def test_ignore_malformed_later(conn, fresh_indices):
+    name = fresh_indices("malformed_later")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"n": {"type": "long"}}}})[0] == 200
+    _refused(_request(conn, "PUT", f"/{name}/_doc/0", {"n": "x"}), "failed to parse", kind="document_parsing_exception")
+    field = {"type": "long", "ignore_malformed": True}
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {"n": field}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == {"n": field}
+    _write(conn, name, [{"n": "x"}])
+    assert _rows(name, "n, _ignored") == [(None, ["n"])]
+    assert _request(conn, "POST", f"/{name}/_update/0?refresh=true", {"doc": {"n": 3}})[0] == 200
+    assert _rows(name, "n, _ignored") == [(3, None)]
+
+
+def test_coerce(conn, fresh_indices):
+    name = fresh_indices("coerced")
+    fields = {"l": {"type": "long"}, "d": {"type": "double"}, "yes": {"type": "long", "coerce": True}}
+    assert _request(conn, "PUT", f"/{name}", {"settings": {"index.mapping.coerce": False},
+                                              "mappings": {"properties": fields}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == fields
+    for doc in ({"l": "5"}, {"l": 5.7}, {"l": ""}, {"d": "5"}):
+        _refused(_request(conn, "PUT", f"/{name}/_doc/9", doc), "since [coerce] is false", kind="document_parsing_exception")
+    _write(conn, name, [{"l": 5.0, "d": 5, "yes": "5"}, {"l": 1e3, "yes": 5.7}, {"yes": ""}])
+    assert _rows(name, "l, d, yes") == [(5, 5.0, 5), (1000, None, 5), (None, None, None)]

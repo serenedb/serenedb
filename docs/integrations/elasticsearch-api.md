@@ -137,7 +137,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 - A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type and one under a field of another type fail with `400 mapper_parsing_exception`.
 - `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
 - `numeric_detection` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
-- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `null_value`, and an analyzer that is not [supported](#text-analysis). The others that Elasticsearch has for the type are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
+- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: an analyzer that is not [supported](#text-analysis), and `null_value` on a subfield. The others that Elasticsearch has for the type are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
 - `_routing` with `required`, `_source` with `enabled: false`, `includes` or `excludes`, and `runtime` fields fail with `400 mapper_parsing_exception`. `_meta` is kept and returned.
 - `settings` are accepted and ignored if they don't change what is stored, found or allowed. A setting that does, such as `index.blocks.write`, fails with `400 illegal_argument_exception`, and so do an unknown setting and a malformed value.
 - A field that appears twice in a document fails the document with `400 document_parsing_exception`. Inside objects, in fields that are not mapped, and where the first value is `null`, the second one is not noticed.
@@ -196,6 +196,34 @@ A `normalizer` changes the values of a `keyword` field before they are indexed, 
 
 - `ignore_above` counts the characters of the value as it was given.
 - The normalizer of a field cannot change. A field whose normalizer has other filters fails with `400 mapper_parsing_exception`.
+
+### Values that need care
+
+| Parameter | For | Effect on a write |
+|---|---|---|
+| `null_value` | every type but `text` | an explicit `null` is indexed as this value, a missing field is not |
+| `copy_to` | every type | the value is also indexed in these fields, one name or a list |
+| `ignore_malformed` | numbers, `boolean`, `date` | a value that doesn't fit is skipped, and the document is kept |
+| `coerce` | numbers | with `false`, a string and a fraction for a whole number don't fit the field |
+
+```json
+{
+  "settings": {"index.mapping.ignore_malformed": true},
+  "mappings": {"properties": {
+    "sku": {"type": "keyword", "copy_to": "code", "null_value": "none"},
+    "code": {"type": "keyword"},
+    "price": {"type": "double", "coerce": false}
+  }}
+}
+```
+
+- `_source` always keeps the document as it was sent.
+- The names of the skipped fields are in the column `_ignored` of the index's table.
+- The settings `index.mapping.ignore_malformed` and `index.mapping.coerce` apply to every field that doesn't set the parameter itself.
+- An array never fits a field, also with `ignore_malformed`. See [Objects and arrays](#objects-and-arrays).
+- The target of a `copy_to` can get one value per document. A document that gives it more, from several fields or its own, fails with `400 document_parsing_exception`.
+- A target without a mapping is added like any [new field](#dynamic-mapping).
+- `null_value` cannot change for a field that exists. The others can, and apply to later writes.
 
 ### Dynamic mapping
 
@@ -285,7 +313,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 ### Changing a mapping
 
-`PUT /<index>/_mapping` adds fields to an existing index, and can change `dynamic`, add subfields and change `ignore_above`:
+`PUT /<index>/_mapping` adds fields to an existing index, and can change `dynamic`, add subfields and change `ignore_above`, `copy_to`, `ignore_malformed` and `coerce`:
 
 ```bash
 curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_mapping \

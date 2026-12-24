@@ -66,6 +66,8 @@ EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table);
 std::string_view EsTag(const duckdb::ColumnDefinition& column,
                        std::string_view name);
 
+[[noreturn]] void RefuseEsMapping(std::string_view reason);
+
 EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping);
 
 bool HasEsValue(simdjson::ondemand::value value);

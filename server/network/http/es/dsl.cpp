@@ -22,8 +22,10 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <simdjson.h>
 
@@ -466,28 +468,39 @@ Clause TranslateQuery(JsonValue value, const FieldTypes& fields) {
   return out;
 }
 
-// "field" | {"field": "desc"} | {"field": {"order": "desc"}}; _score and
-// _doc orders are no-ops here (scores are constant).
+void AddSort(std::string_view field, std::string_view order,
+             const FieldTypes& fields, SearchRequest& out) {
+  if (order != "asc" && order != "desc") {
+    Fail(absl::StrCat("unknown sort order [", order, "]"));
+  }
+  if (field == "_doc") {
+    return;
+  }
+  if (field == "_score") {
+    out.sorts_by_score = true;
+    out.worst_first |= order == "asc";
+    return;
+  }
+  const auto& sql = out.sort_fields.emplace_back(FieldSql(fields, field));
+  absl::StrAppend(&out.order_by, out.order_by.empty() ? "" : ", ", sql,
+                  order == "desc" ? " DESC" : " ASC", " NULLS LAST");
+}
+
+std::string_view DefaultOrder(std::string_view field) {
+  return field == "_score" ? "desc" : "asc";
+}
+
+// "field" | {"field": "desc"} | {"field": {"order": "desc"}}
 void TranslateSort(JsonValue value, const FieldTypes& fields,
                    SearchRequest& out) {
-  auto add = [&](std::string_view field, std::string_view order) {
-    if (field == "_score" || field == "_doc") {
-      return;
-    }
-    if (order != "asc" && order != "desc") {
-      Fail(absl::StrCat("unknown sort order [", order, "]"));
-    }
-    const auto& sql = out.sort_fields.emplace_back(FieldSql(fields, field));
-    absl::StrAppend(&out.order_by, out.order_by.empty() ? "" : ", ", sql,
-                    order == "desc" ? " DESC" : " ASC", " NULLS LAST");
-  };
   auto add_entry = [&](JsonValue entry) {
     simdjson::ondemand::json_type type;
     if (entry.type().get(type) != simdjson::SUCCESS) {
       Fail("malformed [sort]");
     }
     if (type == simdjson::ondemand::json_type::string) {
-      add(String(entry, "sort"), "asc");
+      const auto field = String(entry, "sort");
+      AddSort(field, DefaultOrder(field), fields, out);
       return;
     }
     for (auto field : Object(entry, "sort")) {
@@ -498,10 +511,10 @@ void TranslateSort(JsonValue value, const FieldTypes& fields,
         Fail("malformed [sort]");
       }
       if (body_type == simdjson::ondemand::json_type::string) {
-        add(name, String(body, "sort"));
+        AddSort(name, String(body, "sort"), fields, out);
         continue;
       }
-      std::string order = "asc";
+      std::string order{DefaultOrder(name)};
       for (auto param : Object(body, "sort")) {
         const auto key = Key(param);
         if (key != "order") {
@@ -510,7 +523,7 @@ void TranslateSort(JsonValue value, const FieldTypes& fields,
         }
         order = String(Value(param), "sort.order");
       }
-      add(name, order);
+      AddSort(name, order, fields, out);
     }
   };
 
@@ -566,7 +579,7 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
   Aggregation agg;
   agg.name = name;
   bool has_kind = false;
-  std::string_view type;
+  bool subfield = false;
   for (auto entry : Object(value, "aggs")) {
     const auto key = Key(entry);
     if (key == "aggs" || key == "aggregations") {
@@ -601,7 +614,8 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
         const auto field = String(Value(param), "field");
         if (!field.empty()) {
           agg.field = FieldSql(fields, field);
-          type = TypeOf(fields, field);
+          const auto it = fields.find(field);
+          subfield = it != fields.end() && !it->second.column.empty();
         }
       } else if (param_key == "calendar_interval" &&
                  agg.kind == Aggregation::Kind::kDateHistogram) {
@@ -623,12 +637,11 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
   if (agg.field.empty()) {
     Fail(absl::StrCat("aggregation [", name, "] requires a field"));
   }
-  if ((type == "text" || type == "keyword") &&
-      agg.kind != Aggregation::Kind::kTerms &&
+  if (subfield && agg.kind != Aggregation::Kind::kTerms &&
       agg.kind != Aggregation::Kind::kValueCount &&
       agg.kind != Aggregation::Kind::kCardinality) {
-    Fail(absl::StrCat("aggregation [", name, "] does not support a field of ",
-                      "the type [", type, "]"));
+    Fail(absl::StrCat("aggregation [", name,
+                      "] does not support a field of type [keyword]"));
   }
   if (agg.kind == Aggregation::Kind::kDateHistogram && agg.interval.empty()) {
     Fail(absl::StrCat("aggregation [", name, "] requires calendar_interval"));
@@ -636,20 +649,43 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
   return agg;
 }
 
-template<typename F>
-bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
-  try {
-    if (!body.empty()) {
-      utils::JsonParser json;
-      if (json.Parse(body) != simdjson::SUCCESS) {
-        Fail("request body must be JSON", "parsing_exception");
+int64_t UrlInt(const HttpParam& param) {
+  int64_t value = 0;
+  if (!absl::SimpleAtoi(param.value, &value)) {
+    Fail(absl::StrCat("Failed to parse int parameter [", param.name,
+                      "] with value [", param.value, "]"));
+  }
+  return value;
+}
+
+void ApplyUrl(std::span<const HttpParam> query, const FieldTypes& fields,
+              SearchRequest& out) {
+  for (const auto& param : query) {
+    if (param.name == "size") {
+      out.size = UrlInt(param);
+    } else if (param.name == "from") {
+      out.from = UrlInt(param);
+    } else if (param.name == "explain") {
+      out.explain = param.value != "false";
+    } else if (param.name == "_source") {
+      out.include_source = param.value != "false";
+    } else if (param.name == "sort") {
+      for (const std::string_view entry : absl::StrSplit(param.value, ',')) {
+        const auto colon = entry.rfind(':');
+        const auto field = entry.substr(0, colon);
+        AddSort(field,
+                colon == std::string_view::npos ? DefaultOrder(field)
+                                                : entry.substr(colon + 1),
+                fields, out);
       }
-      JsonObject object;
-      if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
-        Fail("request body must be a JSON object", "parsing_exception");
-      }
-      fill(object);
     }
+  }
+}
+
+template<typename F>
+bool Guarded(HttpResponseWriter& writer, F&& translate) {
+  try {
+    translate();
     return true;
   } catch (const DslError& e) {
     WriteError(writer, HttpStatus::BadRequest, e.type, e.reason);
@@ -658,6 +694,24 @@ bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
     WriteError(writer, HttpStatus::BadRequest, "parsing_exception", e.what());
     return false;
   }
+}
+
+template<typename F>
+bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
+  return Guarded(writer, [&] {
+    if (body.empty()) {
+      return;
+    }
+    utils::JsonParser json;
+    if (json.Parse(body) != simdjson::SUCCESS) {
+      Fail("request body must be JSON", "parsing_exception");
+    }
+    JsonObject object;
+    if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
+      Fail("request body must be a JSON object", "parsing_exception");
+    }
+    fill(object);
+  });
 }
 
 bool ParseQueryBody(std::string_view body, const FieldTypes& fields,
@@ -760,8 +814,9 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
   return true;
 }
 
-bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
-                     SearchRequest& out, HttpResponseWriter& writer) {
+bool ParseSearchBody(std::string_view body, std::span<const HttpParam> query,
+                     const FieldTypes& fields, SearchRequest& out,
+                     HttpResponseWriter& writer) {
   const bool ok = ParseBody(body, writer, [&](JsonObject& object) {
     for (auto entry : object) {
       const auto key = Key(entry);
@@ -814,7 +869,14 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
       }
     }
   });
-  if (!ok) {
+  if (!ok || !Guarded(writer, [&] { ApplyUrl(query, fields, out); })) {
+    return false;
+  }
+  if (out.uses_match && out.sorts_by_score &&
+      (out.worst_first || !out.sort_fields.empty())) {
+    WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
+               "sorting by [_score] is supported only on its own and in "
+               "descending order yet");
     return false;
   }
   if (out.size < 0 || out.from < 0) {
@@ -838,10 +900,10 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
 
 bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
                           SearchRequest& out, HttpResponseWriter& writer) {
-  if (query_json.empty()) {
-    return true;
-  }
-  try {
+  return Guarded(writer, [&] {
+    if (query_json.empty()) {
+      return;
+    }
     utils::JsonParser json;
     JsonValue query;
     if (json.Parse(query_json) != simdjson::SUCCESS ||
@@ -853,14 +915,7 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
       out.where = std::move(clause.sql);
     }
     out.uses_match = clause.uses_match;
-    return true;
-  } catch (const DslError& e) {
-    WriteError(writer, HttpStatus::BadRequest, e.type, e.reason);
-    return false;
-  } catch (const std::exception& e) {
-    WriteError(writer, HttpStatus::BadRequest, "parsing_exception", e.what());
-    return false;
-  }
+  });
 }
 
 bool ParseCountBody(std::string_view body, const FieldTypes& fields,

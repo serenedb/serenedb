@@ -21,10 +21,12 @@
 #pragma once
 
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "network/http/request.h"
 #include "network/http/response_writer.h"
 
 namespace sdb::network::http::es {
@@ -93,13 +95,17 @@ struct SearchRequest {
   int64_t from = 0;
   bool include_source = true;
   bool uses_match = false;
+  bool sorts_by_score = false;
+  bool worst_first = false;
   bool explain = false;
 };
 
-// Parses a _search body ('' = match_all). On failure writes the ES error
+// Parses a _search body ('' = match_all) and the URL parameters, which win over
+// it; a URL sort comes after the body's. On failure writes the ES error
 // envelope and returns false.
-bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
-                     SearchRequest& out, HttpResponseWriter& writer);
+bool ParseSearchBody(std::string_view body, std::span<const HttpParam> query,
+                     const FieldTypes& fields, SearchRequest& out,
+                     HttpResponseWriter& writer);
 
 // Translates a query container captured in query_raw (scroll continuation);
 // '' = match_all. Fills where/uses_match only.

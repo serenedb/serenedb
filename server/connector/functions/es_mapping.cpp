@@ -58,9 +58,10 @@ using JsonType = simdjson::ondemand::json_type;
 
 constexpr size_t kMaxFields = 1000;
 
-[[noreturn]] void RefuseMapping(std::string_view reason) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                  ERR_MSG("Failed to parse mapping: ", reason));
+bool IsStandardAnalyzer(simdjson::ondemand::value value) {
+  std::string_view name;
+  return value.get_string().get(name) == simdjson::SUCCESS &&
+         (name == "standard" || name == "default");
 }
 
 std::string ParseDynamic(simdjson::ondemand::value value) {
@@ -77,10 +78,10 @@ std::string ParseDynamic(simdjson::ondemand::value value) {
       return "strict";
     }
     if (absl::EqualsIgnoreCase(mode, "runtime")) {
-      RefuseMapping("[dynamic] value [runtime] is not supported yet");
+      RefuseEsMapping("[dynamic] value [runtime] is not supported yet");
     }
   }
-  RefuseMapping(absl::StrCat(
+  RefuseEsMapping(absl::StrCat(
     "Could not convert [dynamic] to a dynamic parameter: unknown value [",
     absl::StripTrailingAsciiWhitespace(value.raw_json_token()), "]"));
 }
@@ -93,7 +94,7 @@ std::string ParseIgnoreAbove(std::string_view field,
                                         : value.get_int64())
           .get(limit) != simdjson::SUCCESS ||
       limit < 0 || limit > kNoLimit) {
-    RefuseMapping(absl::StrCat("[ignore_above] of field [", field,
+    RefuseEsMapping(absl::StrCat("[ignore_above] of field [", field,
                                "] must be a non-negative 32-bit integer"));
   }
   return limit == kNoLimit ? std::string{} : absl::StrCat(limit);
@@ -113,12 +114,12 @@ std::string ParseKeyword(std::string_view field,
     } else if (key == "ignore_above") {
       limit = ParseIgnoreAbove(field, param.value());
     } else {
-      RefuseMapping(absl::StrCat("[", key, "] on field [", field,
+      RefuseEsMapping(absl::StrCat("[", key, "] on field [", field,
                                  "] is not supported yet"));
     }
   }
   if (!keyword) {
-    RefuseMapping(absl::StrCat("a type other than [keyword] of field [", field,
+    RefuseEsMapping(absl::StrCat("a type other than [keyword] of field [", field,
                                "] is not supported yet"));
   }
   return limit;
@@ -127,9 +128,13 @@ std::string ParseKeyword(std::string_view field,
 EsFieldMapping ParseField(std::string_view name,
                           simdjson::ondemand::value value) {
   if (value.type() != JsonType::object) {
-    RefuseMapping(
+    RefuseEsMapping(
       absl::StrCat("Expected map for property [fields] on field [", name, "]"));
   }
+  const auto refuse = [&](std::string_view parameter) {
+    RefuseEsMapping(absl::StrCat("[", parameter, "] on field [", name,
+                                 "] is not supported yet"));
+  };
   EsFieldMapping field;
   for (auto param : value.get_object()) {
     const std::string_view key = param.unescaped_key();
@@ -137,6 +142,9 @@ EsFieldMapping ParseField(std::string_view name,
       field.type = std::string_view{param.value().get_string()};
     } else if (key == "format") {
       const std::string_view format = param.value().get_string();
+      if (absl::StrContains(format, "epoch_second")) {
+        refuse(key);
+      }
       if (format == kEsSlashDateFormat) {
         field.format = format;
       }
@@ -145,21 +153,26 @@ EsFieldMapping ParseField(std::string_view name,
         const std::string sub_name{std::string_view{sub.unescaped_key()}};
         const auto path = absl::StrCat(name, ".", sub_name);
         if (sub_name != "keyword") {
-          RefuseMapping(absl::StrCat(
+          RefuseEsMapping(absl::StrCat(
             "field [", path, "] is not supported yet: only [keyword] is"));
         }
         field.fields.insert_or_assign(
           sub_name, ParseKeyword(path, sub.value().get_object()));
       }
+    } else if (key == "copy_to" || key == "normalizer" || key == "null_value" ||
+               ((key == "analyzer" || key == "search_analyzer" ||
+                 key == "search_quote_analyzer") &&
+                !IsStandardAnalyzer(param.value()))) {
+      refuse(key);
     } else if (key == "properties" && field.type.empty()) {
       field.type = "object";
     }
   }
   if (field.type.empty()) {
-    RefuseMapping(absl::StrCat("No type specified for field [", name, "]"));
+    RefuseEsMapping(absl::StrCat("No type specified for field [", name, "]"));
   }
   if (!field.fields.empty() && field.type != "text") {
-    RefuseMapping(absl::StrCat("[fields] on field [", name, "] of type [",
+    RefuseEsMapping(absl::StrCat("[fields] on field [", name, "] of type [",
                                field.type, "] is not supported yet"));
   }
   return field;
@@ -326,6 +339,11 @@ void RegisterEsKeyword(duckdb::BuiltinFunctions& loader) {
     EsKeywordFunction});
 }
 
+void RefuseEsMapping(std::string_view reason) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG("Failed to parse mapping: ", reason));
+}
+
 EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table) {
   const auto tag = table.tags.find(kEsDynamicTag);
   if (tag == table.tags.end() || tag->second == "false") {
@@ -392,7 +410,7 @@ EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping) {
       if (value.type() == JsonType::array) {
         simdjson::ondemand::array fields = value.get_array();
         if (!fields.is_empty()) {
-          RefuseMapping("Expected map for [properties]");
+          RefuseEsMapping("Expected map for [properties]");
         }
         continue;
       }
@@ -408,7 +426,7 @@ EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping) {
           (key == "numeric_detection" && token != "false") ||
           ((key == "dynamic_templates" || key == "dynamic_date_formats") &&
            token != "[]")) {
-        RefuseMapping(absl::StrCat("[", key, "] is not supported yet"));
+        RefuseEsMapping(absl::StrCat("[", key, "] is not supported yet"));
       }
       absl::StrAppend(&out.unsupported, out.unsupported.empty() ? "" : ", ",
                       "[", key, " : ", token, "]");
@@ -476,15 +494,15 @@ void PutEsMapping(duckdb::ClientContext& context, std::string_view index,
     try {
       utils::JsonParser json;
       if (const auto ec = json.Parse(body); ec != simdjson::SUCCESS) {
-        RefuseMapping(simdjson::error_message(ec));
+        RefuseEsMapping(simdjson::error_message(ec));
       }
       return ParseEsMapping(json.Document().get_object());
     } catch (const simdjson::simdjson_error& error) {
-      RefuseMapping(error.what());
+      RefuseEsMapping(error.what());
     }
   }();
   if (!mapping.unsupported.empty()) {
-    RefuseMapping(
+    RefuseEsMapping(
       absl::StrCat("Root mapping definition has unsupported parameters:  ",
                    mapping.unsupported));
   }

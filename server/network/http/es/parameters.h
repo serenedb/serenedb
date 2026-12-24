@@ -1,0 +1,39 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include "network/http/es/handlers.h"
+#include "network/http/request.h"
+#include "network/http/response_writer.h"
+
+namespace sdb::network::http::es {
+
+// Elasticsearch takes a flag without a value as true.
+bool QueryFlag(const HttpRequest& request, std::string_view name,
+               bool otherwise);
+
+// Answers a request with a URL parameter that Elasticsearch doesn't know, that
+// has a malformed value, or that would change the result in a way this API
+// doesn't support. True = the error is written.
+bool RefusesParameters(Endpoint endpoint, const HttpRequest& request,
+                       HttpResponseWriter& writer);
+
+}  // namespace sdb::network::http::es

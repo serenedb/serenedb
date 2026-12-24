@@ -2439,7 +2439,7 @@ def test_search_paging_and_source(conn, corpus):
         conn, corpus, {"query": {"match_all": {}}, "_source": False})
     assert "_source" not in body["hits"]["hits"][0]
 
-    # URL params apply when the body does not override them
+    # URL params override the body
     status, body = _search(conn, corpus, None, qs="?size=1&from=0")
     assert len(body["hits"]["hits"]) == 1
     assert body["hits"]["total"]["value"] == 3
@@ -2553,7 +2553,7 @@ def test_search_explain(conn, corpus):
         {"query": {"match": {"title": "quick"}}, "explain": False},
         qs="?explain=true")
     assert status == 200, body
-    assert all("_explanation" not in hit for hit in body["hits"]["hits"])
+    assert all("_explanation" in hit for hit in body["hits"]["hits"])
 
     status, body = _search(
         conn, corpus, {"query": {"term": {"author": "aesop"}}, "explain": True})
@@ -3090,3 +3090,249 @@ def test_run_as_on_a_cached_bulk_statement_after_revoke_is_403(index):
             pg.execute(f"REVOKE USAGE ON SCHEMA es FROM {target}")
             pg.execute(f"DROP ROLE {login}")
             pg.execute(f"DROP ROLE {target}")
+
+
+# --- URL parameters: applied, or refused ------------------------------------
+
+STRICT = "drv_es_strict"
+
+
+@pytest.fixture()
+def strict(conn):
+    for name in (STRICT, STRICT + "_b"):
+        _request(conn, "DELETE", f"/{name}")
+    assert _request(conn, "PUT", f"/{STRICT}", {"mappings": {"properties": {
+        "title": {"type": "text"}, "tag": {"type": "keyword"},
+        "views": {"type": "long"}}}})[0] == 200
+    for key, title, tag, views in [("1", "quick fox", "a", 5),
+                                   ("2", "lazy dog dog", "b", 50),
+                                   ("3", "quick dog", "a", 500)]:
+        assert _request(conn, "PUT", f"/{STRICT}/_doc/{key}", {
+            "title": title, "tag": tag, "views": views})[0] == 201
+    yield STRICT
+    for name in (STRICT, STRICT + "_b"):
+        _request(conn, "DELETE", f"/{name}")
+
+
+def _hits(body):
+    return [hit["_id"] for hit in body["hits"]["hits"]]
+
+
+def _refused(answer, reason, status=400, kind="illegal_argument_exception"):
+    assert answer[0] == status, answer
+    assert answer[1]["error"]["type"] == kind
+    assert reason in answer[1]["error"]["reason"]
+
+
+@pytest.mark.parametrize("query, body, ids", [
+    ("size=1&sort=views", {"size": 2}, ["1"]),
+    ("from=2&sort=views", {"from": 0}, ["3"]),
+    ("sort=views:desc", None, ["3", "2", "1"]),
+    ("sort=tag,views:desc", None, ["3", "1", "2"]),
+    ("sort=views:desc", {"sort": ["tag"]}, ["3", "1", "2"]),
+    ("sort=_score", {"query": {"match": {"title": "dog"}}}, ["2", "3"]),
+])
+def test_url_overrides_search_body(conn, strict, query, body, ids):
+    status, answer = _request(conn, "POST", f"/{strict}/_search?{query}", body)
+    assert status == 200, answer
+    assert _hits(answer) == ids
+
+
+@pytest.mark.parametrize("path, with_source", [
+    ("_search?_source=false", False), ("_search?_source", True),
+    ("_doc/1?_source=false", False), ("_doc/1?_source=true", True),
+    ("_mget?_source=false", False), ("_mget", True)])
+def test_url_source_flag(conn, strict, path, with_source):
+    body = {"ids": ["1"]} if "_mget" in path else (
+        {"_source": not with_source} if "_search" in path else None)
+    method = "GET" if body is None else "POST"
+    status, answer = _request(conn, method, f"/{strict}/{path}", body)
+    assert status == 200, answer
+    doc = answer
+    if "docs" in answer:
+        doc = answer["docs"][0]
+    elif "hits" in answer:
+        doc = answer["hits"]["hits"][0]
+    assert ("_source" in doc) == with_source
+
+
+def test_url_flags(conn, strict):
+    status, body = _request(conn, "POST", f"/{strict}/_search?explain=false", {
+        "explain": True})
+    assert status == 200 and "_explanation" not in body["hits"]["hits"][0]
+    status, body = _request(conn, "GET", f"/{strict}/_search?explain&size=1")
+    assert status == 200 and "_explanation" in body["hits"]["hits"][0]
+    path = f"/{strict}/_search?scroll=1m&size=2&rest_total_hits_as_int=true"
+    status, body = _request(conn, "GET", path)
+    assert status == 200 and body["hits"]["total"] == 3
+    status, body = _request(
+        conn, "POST", "/_search/scroll?rest_total_hits_as_int=true",
+        {"scroll": "1m", "scroll_id": body["_scroll_id"]})
+    assert status == 200 and body["hits"]["total"] == 3 and _hits(body) == ["3"]
+
+
+@pytest.mark.parametrize("path, reason", [
+    ("_search?bogus=1", "contains unrecognized parameter: [bogus]"),
+    ("_search?q=title:lazy", "[q] is not supported yet"),
+    ("_search?_source=tag", "only boolean [_source] is supported yet"),
+    ("_search?_source_includes=tag", "[_source_includes] is not supported yet"),
+    ("_search?stored_fields=tag", "[stored_fields] is not supported yet"),
+    ("_search?terminate_after=1", "[terminate_after] is not supported yet"),
+    ("_search?source=%7B%7D", "[source] is not supported yet"),
+    ("_search?size=x", "Failed to parse int parameter [size] with value [x]"),
+    ("_search?explain=maybe", "Failed to parse value [maybe]"),
+    ("_search?timeout=bad", "failed to parse [bad]"),
+    ("_search?sort=views:up", "unknown sort order [up]"),
+    ("_search?scroll=1m&sort=views", "scroll supports only"),
+    ("_search?format=yaml", "[format] [yaml] is not supported yet"),
+    ("_count?q=title:lazy", "[q] is not supported yet"),
+    ("_count?bogus=1", "contains unrecognized parameter: [bogus]"),
+    ("_doc/1?_source_includes=tag", "[_source_includes] is not supported yet"),
+    ("_doc/1?version=7", "[version] is not supported yet"),
+    ("_mapping?bogus=1", "contains unrecognized parameter: [bogus]"),
+])
+def test_url_parameter_refused_on_read(conn, strict, path, reason):
+    _refused(_request(conn, "GET", f"/{strict}/{path}"), reason)
+
+
+def test_unknown_parameter_names_the_path(conn, strict):
+    _refused(_request(conn, "GET", f"/{strict}/_search?size=1&bogus=1"),
+             f"request [/{strict}/_search] contains unrecognized parameter")
+
+
+@pytest.mark.parametrize("query, reason", [
+    ("refresh=invalid", "Unknown value for refresh: [invalid]."),
+    ("timeout=invalid", "failed to parse [invalid]"),
+    ("timeout=1.5s", "failed to parse [1.5s]"),
+    ("timeout=5", "unit is missing or unrecognized"),
+    ("wait_for_active_shards=invalid",
+     "cannot parse ActiveShardCount[invalid]"),
+    ("wait_for_active_shards=-1", "shard count cannot be a negative value"),
+    ("require_alias=maybe", "Failed to parse value [maybe]"),
+    ("require_alias=true", "[require_alias] is not supported yet"),
+    ("require_alias", "[require_alias] is not supported yet"),
+    ("require_data_stream=true", "[require_data_stream] is not supported yet"),
+    ("bogus=1", "contains unrecognized parameter: [bogus]"),
+])
+@pytest.mark.parametrize("path", ["_bulk", "_doc/w", "_create/w"])
+def test_url_parameter_refused_on_write(conn, strict, path, query, reason):
+    if path == "_bulk":
+        conn.request("POST", f"/{strict}/_bulk?{query}",
+                     body='{"index":{"_id":"w"}}\n{"tag":"z"}\n')
+        response = conn.getresponse()
+        answer = response.status, json.loads(response.read())
+    else:
+        answer = _request(conn, "PUT", f"/{strict}/{path}?{query}", {})
+    _refused(answer, reason)
+    assert _request(conn, "GET", f"/{strict}/_count")[1]["count"] == 3
+
+
+@pytest.mark.parametrize("query", [
+    "refresh", "refresh=false", "refresh=wait_for", "timeout=0", "timeout=-1",
+    "timeout=30s", "timeout=500ms", "wait_for_active_shards=all",
+    "wait_for_active_shards=1", "require_alias=false", "routing=r",
+    "filter_path=items.*.error", "pretty", "human=false"])
+def test_url_parameter_accepted_on_write(conn, strict, query):
+    assert _request(conn, "PUT", f"/{strict}/_doc/1?{query}", {})[0] == 200
+
+
+def test_index_patterns(conn, strict):
+    pattern = STRICT[:-1] + "*"
+    status, body = _request(conn, "GET", f"/{pattern}/_search?sort=views")
+    assert status == 200 and _hits(body) == ["1", "2", "3"]
+    assert {hit["_index"] for hit in body["hits"]["hits"]} == {strict}
+    assert _request(conn, "GET", f"/{pattern}/_count")[1]["count"] == 3
+    status, body = _request(
+        conn, "GET", f"/{pattern}/_search?scroll=1m&size=2")
+    status, body = _request(conn, "POST", "/_search/scroll", {
+        "scroll_id": body["_scroll_id"]})
+    assert status == 200 and _hits(body) == ["3"]
+    assert _request(conn, "GET", "/drv_es_nope*/_search")[1]["hits"][
+        "hits"] == []
+    assert _request(conn, "GET", "/drv_es_nope*/_count")[1]["count"] == 0
+    assert _request(conn, "PUT", f"/{STRICT}_b")[0] == 200
+    for path in ("_search", "_count"):
+        for name in (pattern, f"{STRICT},{STRICT}_b", "_all"):
+            _refused(_request(conn, "GET", f"/{name}/{path}"),
+                     "searching several indices")
+
+
+def test_score_sort(conn, strict):
+    query = {"match": {"title": "dog"}}
+    status, body = _search(conn, strict, {"query": query, "sort": ["_score"]})
+    assert status == 200 and _hits(body) == ["2", "3"]
+    for sort in ([{"_score": "asc"}], ["_score", "views"], ["views", "_score"]):
+        _refused(_search(conn, strict, {"query": query, "sort": sort}),
+                 "sorting by [_score]")
+    status, body = _search(conn, strict, {
+        "query": {"term": {"tag": "a"}}, "sort": ["_score", "views"]})
+    assert status == 200 and _hits(body) == ["1", "3"]
+
+
+def test_cat_columns(conn, strict):
+    def text(path):
+        conn.request("GET", path)
+        response = conn.getresponse()
+        return response.status, response.read().decode()
+
+    status, body = text("/_cat/indices?h=index")
+    assert status == 200 and strict in body.split("\n")
+    status, body = text("/_cat/indices?v")
+    assert body.split("\n")[0] == (
+        "health status index uuid pri rep docs.count docs.deleted store.size "
+        "pri.store.size")
+    status, body = text("/_cat/indices?v=true&h=docs.count,index")
+    assert body.split("\n")[0] == "docs.count index"
+    assert f"3 {strict}" in body.split("\n")
+    status, body = _request(conn, "GET",
+                            "/_cat/indices?format=json&h=index,docs.count")
+    assert {"index": strict, "docs.count": "3"} in body
+    assert text("/_cat/count?v")[1].startswith("count\n")
+    for query, reason in [("h=nope", "[h] column [nope]"),
+                          ("s=index", "[s] is not supported yet"),
+                          ("format=yaml", "[format] [yaml]"),
+                          ("bogus=1", "unrecognized parameter: [bogus]")]:
+        _refused(_request(conn, "GET", f"/_cat/indices?{query}"), reason)
+
+
+@pytest.mark.parametrize("field, what", [
+    ({"type": "text", "analyzer": "english"}, "[analyzer]"),
+    ({"type": "text", "search_analyzer": "whitespace"}, "[search_analyzer]"),
+    ({"type": "keyword", "normalizer": "lower"}, "[normalizer]"),
+    ({"type": "keyword", "null_value": "none"}, "[null_value]"),
+    ({"type": "keyword", "copy_to": "all"}, "[copy_to]"),
+    ({"type": "date", "format": "epoch_second"}, "[format]"),
+])
+def test_mapping_parameter_refused(conn, field, what):
+    name = STRICT + "_m"
+    _refused(_request(conn, "PUT", f"/{name}", {
+        "mappings": {"properties": {"f": field}}}),
+        f"{what} on field [f] is not supported yet",
+        kind="mapper_parsing_exception")
+    assert _request(conn, "HEAD", f"/{name}")[0] == 404
+
+
+@pytest.mark.parametrize("settings", [
+    {"analysis": {"analyzer": {"default": {"type": "english"}}}},
+    {"index": {"analysis": {"analyzer": {"default": {"type": "english"}}}}},
+    {"index.analysis.analyzer.default.type": "english"}])
+def test_default_analyzer_refused(conn, settings):
+    _refused(_request(conn, "PUT", f"/{STRICT}_m", {"settings": settings}),
+             "a default analyzer is not supported yet",
+             kind="mapper_parsing_exception")
+
+
+def test_mapping_parameters_without_effect(conn):
+    name = STRICT + "_m"
+    try:
+        assert _request(conn, "PUT", f"/{name}", {
+            "settings": {"number_of_shards": 1, "index": {
+                "refresh_interval": "1s", "analysis": {"analyzer": {
+                    "mine": {"type": "english"}}}}},
+            "mappings": {"dynamic": False, "properties": {
+                "t": {"type": "text", "analyzer": "standard"},
+                "k": {"type": "keyword", "ignore_above": 256},
+                "d": {"type": "date", "format":
+                      "strict_date_optional_time||epoch_millis"}}}})[0] == 200
+    finally:
+        _request(conn, "DELETE", f"/{name}")

@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 #include <simdjson.h>
@@ -162,6 +163,33 @@ std::string_view LogicalToEsType(const duckdb::LogicalType& type,
   }
 }
 
+void CheckSettings(simdjson::ondemand::object settings) {
+  for (auto entry : settings) {
+    std::string_view key = entry.unescaped_key();
+    if (key == "index") {
+      CheckSettings(entry.value().get_object());
+      continue;
+    }
+    absl::ConsumePrefix(&key, "index.");
+    if (absl::StartsWith(key, "analysis.analyzer.default.")) {
+      RefuseEsMapping("a default analyzer is not supported yet");
+    }
+    if (key != "analysis") {
+      continue;
+    }
+    for (auto part : entry.value().get_object()) {
+      if (std::string_view{part.unescaped_key()} != "analyzer") {
+        continue;
+      }
+      for (auto analyzer : part.value().get_object()) {
+        if (std::string_view{analyzer.unescaped_key()} == "default") {
+          RefuseEsMapping("a default analyzer is not supported yet");
+        }
+      }
+    }
+  }
+}
+
 duckdb::ColumnDefinition FieldColumn(std::string_view index,
                                      std::string_view name,
                                      const EsFieldMapping& field) {
@@ -193,11 +221,11 @@ EsTypeMapping ParseCreateIndexBody(std::string_view index,
       fail(simdjson::error_message(ec));
     }
     for (auto section : json.Document().get_object()) {
-      if (std::string_view{section.unescaped_key()} != "mappings") {
-        continue;
-      }
+      const std::string_view key = section.unescaped_key();
       simdjson::ondemand::value value = section.value();
-      if (!value.is_null()) {
+      if (key == "settings") {
+        CheckSettings(value.get_object());
+      } else if (key == "mappings" && !value.is_null()) {
         mapping = ParseEsMapping(value.get_object());
       }
     }

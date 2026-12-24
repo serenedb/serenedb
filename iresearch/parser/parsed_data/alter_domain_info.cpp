@@ -1,7 +1,7 @@
 #include "iresearch/parser/parsed_data/alter_domain_info.hpp"
 
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/parser/constraints/check_constraint.hpp"
+#include "iresearch/parser/constraint.hpp"
 
 namespace duckdb {
 
@@ -29,11 +29,7 @@ std::string AlterDomainInfo::ToString() const {
 		result += " DROP NOT NULL";
 		break;
 	case AlterDomainType::ADD_CONSTRAINT:
-		result += " ADD";
-		if (!constraint->constraint_name.empty()) {
-			result += " CONSTRAINT " + SQLIdentifier::ToString(constraint->constraint_name);
-		}
-		result += " " + constraint->Cast<CheckConstraint>().ToString() + " NOT VALID";
+		result += " ADD " + constraint->NameToString() + constraint->ToString() + " NOT VALID";
 		break;
 	case AlterDomainType::DROP_CONSTRAINT:
 		result += " DROP CONSTRAINT ";

@@ -265,33 +265,6 @@ std::unique_ptr<LogicalOperator> Binder::ResolveInputProjection(LogicalInsert &i
 }
 
 void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::string &table_name,
-                        std::vector<identifier_set_t> &lambda_params);
-
-void DoUpdateSetQualifyInLambda(FunctionExpression &function, const std::string &table_name,
-                                std::vector<identifier_set_t> &lambda_params) {
-	for (auto &child : function.GetArgumentsMutable()) {
-		if (child.GetExpression().GetExpressionClass() != ExpressionClass::LAMBDA) {
-			DoUpdateSetQualify(child.GetExpressionMutable(), table_name, lambda_params);
-			continue;
-		}
-
-		// Special-handling for LHS lambda parameters.
-		// We do not qualify them, and we add them to the lambda_params vector.
-		auto &lambda_expr = child.GetExpressionMutable()->Cast<LambdaExpression>();
-
-		// Push the lambda parameter names of this level.
-		lambda_params.push_back(lambda_expr.ParameterNames());
-
-		// Only qualify in the RHS of the expression.
-		ParsedExpressionIterator::EnumerateChildren(
-		    *lambda_expr.RightMutable(),
-		    [&](std::unique_ptr<ParsedExpression> &child) { DoUpdateSetQualify(child, table_name, lambda_params); });
-
-		lambda_params.pop_back();
-	}
-}
-
-void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::string &table_name,
                         std::vector<identifier_set_t> &lambda_params) {
 	// We avoid ambiguity with EXCLUDED columns by qualifying all column references.
 	switch (expr->GetExpressionClass()) {
@@ -310,13 +283,12 @@ void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::stri
 		expr = std::make_unique<ColumnRefExpression>(col_ref.GetColumnName(), Identifier(table_name));
 		return;
 	}
-	case ExpressionClass::FUNCTION: {
-		// Special-handling for lambdas, which are inside function expressions.
-		auto &function = expr->Cast<FunctionExpression>();
-		if (function.IsLambdaFunction()) {
-			return DoUpdateSetQualifyInLambda(function, table_name, lambda_params);
-		}
-		break;
+	case ExpressionClass::LAMBDA: {
+		auto &lambda = expr->Cast<LambdaExpression>();
+		lambda_params.push_back(lambda.ParameterNames());
+		DoUpdateSetQualify(lambda.RightMutable(), table_name, lambda_params);
+		lambda_params.pop_back();
+		return;
 	}
 	case ExpressionClass::SUBQUERY: {
 		throw BinderException("DO UPDATE SET clause cannot contain a subquery");

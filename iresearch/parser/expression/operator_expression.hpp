@@ -51,6 +51,8 @@ public:
 private:
 	OperatorExpression();
 
+	void VerifyChildCount() const;
+
 public:
 	template <typename T>
 	static std::string ToString(const T &entry) {

@@ -1043,6 +1043,23 @@ def test_standalone_commit_rollback_no_txn_warns_25p01():
         c.close()
 
 
+def test_pragma_assignment_warns_deprecated_01p01():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    diags: list[tuple] = []
+    c.add_notice_handler(lambda d: diags.append((d.sqlstate, d.message_primary)))
+    try:
+        with c.cursor() as cur:
+            cur.execute("PRAGMA integer_division = true")
+            cur.execute("SELECT 7 / 2")
+            assert cur.fetchall() == [(3,)]
+            cur.execute("SET integer_division = false")
+        assert diags == [
+            ("01P01", "PRAGMA integer_division = ... is deprecated, use SET integer_division = ... instead")
+        ], diags
+    finally:
+        c.close()
+
+
 def test_set_local_outside_a_transaction_block_warns_25p01():
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
     diags: list[tuple] = []

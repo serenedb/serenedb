@@ -2,7 +2,6 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 #include <cstring>
 
@@ -43,8 +42,7 @@ void PostgresCopyState::Initialize(ClientContext &context) {
 }
 
 void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &state, PostgresCopyFormat format,
-                                     const std::string &schema_name, const std::string &table_name,
-                                     const std::vector<std::string> &column_names) {
+                                     std::string_view quoted_target) {
 	state.Initialize(context);
 	state.format = format;
 	const auto format_options = [&]() -> std::string_view {
@@ -57,14 +55,7 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 			throw InternalException("Unsupported type for postgres copy format");
 		}
 	}();
-	const auto query = absl::StrCat(
-	    "COPY ", schema_name.empty() ? std::string() : PostgresUtils::WriteIdentifier(schema_name),
-	    schema_name.empty() ? "" : ".", PostgresUtils::WriteIdentifier(table_name), " ", column_names.empty() ? "" : "(",
-	    absl::StrJoin(column_names, ", ",
-	                  [](std::string *out, const std::string &column_name) {
-		                  absl::StrAppend(out, PostgresUtils::WriteIdentifier(column_name));
-	                  }),
-	    column_names.empty() ? "" : ") ", "FROM STDIN (FORMAT ", format_options);
+	const auto query = absl::StrCat("COPY ", quoted_target, " FROM STDIN (FORMAT ", format_options);
 	state.serializer.reset();
 	state.srids.clear();
 	state.wire.Destroy();

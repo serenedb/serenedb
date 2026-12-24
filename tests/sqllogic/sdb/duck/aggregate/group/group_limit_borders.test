@@ -131,12 +131,12 @@ EXPLAIN SELECT k, count(*) FROM stored_out_of_order GROUP BY k ORDER BY k LIMIT 
 physical_plan	<!REGEX>:.*Group Limit.*
 
 query
-EXPLAIN SELECT k, count(*) FROM stored_in_order GROUP BY k LIMIT 110000
+EXPLAIN SELECT k, count(*) FROM stored_in_order GROUP BY k LIMIT 105000
 ----
-physical_plan	<REGEX>:.*Group Limit: 110000.*
+physical_plan	<REGEX>:.*Group Limit: 105000.*
 
 query
-EXPLAIN SELECT k, count(*) FROM stored_in_order GROUP BY k LIMIT 200000
+EXPLAIN SELECT k, count(*) FROM stored_in_order GROUP BY k LIMIT 115000
 ----
 physical_plan	<!REGEX>:.*Group Limit.*
 

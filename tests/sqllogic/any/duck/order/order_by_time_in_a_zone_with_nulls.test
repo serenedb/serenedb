@@ -1,0 +1,33 @@
+# description: a time in the time zone of its row, where some rows have no zone, as a key of ORDER BY, windows and aggregates
+
+statement ok
+CREATE TABLE places AS
+SELECT i, TIMESTAMPTZ '2026-01-01 00:00:00+00' + i * INTERVAL 1 HOUR AS ts, CASE WHEN i % 7 = 3 THEN NULL ELSE 'Europe/Berlin' END AS zone
+FROM range(1000) r(i)
+
+query
+SELECT count(*) AS places, count(ts AT TIME ZONE zone) AS known FROM places
+----
+places	known
+1000	857
+
+query
+SELECT ts AT TIME ZONE zone AS local FROM places ORDER BY local DESC NULLS LAST LIMIT 2
+----
+local
+2026-02-11 16:00:00
+2026-02-11 15:00:00
+
+query
+SELECT count(*) AS places, count(local) AS known, min(local) AS earliest
+FROM (SELECT ts AT TIME ZONE zone AS local FROM places ORDER BY local NULLS FIRST OFFSET 100) q
+----
+places	known	earliest
+900	857	2026-01-01 01:00:00
+
+query
+SELECT max(n) AS places, max(n) FILTER (WHERE local IS NULL) AS unknown
+FROM (SELECT local, row_number() OVER (ORDER BY local NULLS FIRST) AS n FROM (SELECT ts AT TIME ZONE zone AS local FROM places) q) q
+----
+places	unknown
+1000	143

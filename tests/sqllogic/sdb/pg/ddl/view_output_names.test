@@ -170,7 +170,7 @@ SELECT viewname, definition FROM pg_views WHERE viewname IN ('von_joined', 'von_
 viewname	definition
 von_joined	SELECT von_l.id, von_l.items, von_r.q FROM (public.von_l INNER JOIN public.von_r USING (id)) WHERE (von_l.p < von_r.q) ORDER BY q;
 von_lambda	SELECT list_transform(items, (lambda e: (e + p))) AS moved FROM public.von_l;
-von_unnamed	SELECT unnamed_subquery.w, von_r.q FROM (SELECT 1 AS w), public.von_r;
+von_unnamed	SELECT unnamed_subquery.w, von_r.q FROM (SELECT 1 AS w) , public.von_r;
 
 
 statement ok

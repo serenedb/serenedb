@@ -47,9 +47,9 @@ CREATE TRIGGER probe_tr2 AFTER INSERT ON probe_mem.public.probe_t FOR EACH STATE
 statement error
 DROP MACRO probe_mem.public.probe_unused;
 ----
-db error: ERROR: cannot drop macro function probe_unused because other objects depend on it
-DETAIL: macro function probe_callee2 depends on macro function probe_unused
-trigger probe_tr2 depends on macro function probe_callee2
+db error: ERROR: cannot drop function probe_mem.public.probe_unused() because other objects depend on it
+DETAIL: function probe_mem.public.probe_callee2() depends on function probe_mem.public.probe_unused()
+trigger probe_tr2 on table probe_mem.public.probe_t depends on function probe_mem.public.probe_callee2()
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
@@ -69,10 +69,28 @@ CREATE MACRO probe_mem.public.probe_keep(x) AS x;
 statement ok
 CREATE MACRO probe_mem.public.probe_callee3() AS probe_mem.public.probe_keep(probe_other.public.helper());
 
-statement error
+# serened's trigger can use objects of another database, and it depends on them
+statement ok
 CREATE TRIGGER probe_tr3 AFTER INSERT ON probe_mem.public.probe_t FOR EACH STATEMENT INSERT INTO probe_mem.public.probe_log VALUES (probe_mem.public.probe_callee3());
+
+statement ok
+INSERT INTO probe_mem.public.probe_t VALUES (2);
+
+query
+SELECT i, count(*) FROM probe_mem.public.probe_log GROUP BY i ORDER BY i;
 ----
-<REGEX>:.*cannot reference "helper" from a different catalog.*
+1	1
+42	3
+
+statement error
+DROP DATABASE probe_other;
+----
+db error: ERROR: cannot drop database probe_other because other objects depend on it
+DETAIL: function probe_mem.public.probe_callee() depends on function probe_other.public.helper()
+trigger probe_tr on table probe_mem.public.probe_t depends on function probe_mem.public.probe_callee()
+function probe_mem.public.probe_callee3() depends on function probe_other.public.helper()
+trigger probe_tr3 on table probe_mem.public.probe_t depends on function probe_mem.public.probe_callee3()
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok

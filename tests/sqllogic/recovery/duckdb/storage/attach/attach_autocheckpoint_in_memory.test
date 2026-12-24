@@ -30,4 +30,4 @@ CREATE DATABASE m;
 statement error
 SELECT COUNT(*) FROM m.public.tbl;
 ----
-<REGEX>:.*Table with name tbl does not exist.*
+<REGEX>:.*relation "m.public.tbl" does not exist.*

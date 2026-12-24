@@ -3,7 +3,7 @@ control comparemode duckdb
 
 control substitution on
 
-# description: Concurrent pg_clear_cache() vs duckdb_tables()/duckdb_indexes() UAF stress repro (run under ASAN)
+# description: Concurrent sdb_clear_server_cache() vs sdb_tables()/sdb_indexes() UAF stress repro (run under ASAN)
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
@@ -35,7 +35,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement maybe .*
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 statement maybe .*
 SELECT * FROM sdb_tables();

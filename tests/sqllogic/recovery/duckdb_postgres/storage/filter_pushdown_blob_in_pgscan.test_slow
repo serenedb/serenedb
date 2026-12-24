@@ -22,7 +22,7 @@ CREATE OR REPLACE TABLE s.public.blob_in(id INTEGER, b BLOB);
 
 # PostgreSQL bytea accepts a single hex prefix. Decode each pair with from_hex to keep the original two bytes.
 statement ok
-INSERT INTO s.blob_in VALUES (1, from_hex('0102')), (2, from_hex('0304')), (3, 'dpfkg'), (4, 'other'), (5, NULL);
+INSERT INTO s.public.blob_in VALUES (1, from_hex('0102')), (2, from_hex('0304')), (3, 'dpfkg'), (4, 'other'), (5, NULL);
 
 # blob constants in an IN list must be written as bytea literals, not bare hex digits
 query
@@ -57,7 +57,7 @@ count
 
 # blobs containing quote and backslash bytes must survive the round trip
 statement ok
-INSERT INTO s.blob_in VALUES (6, from_hex('275c'));
+INSERT INTO s.public.blob_in VALUES (6, from_hex('275c'));
 
 query
 SELECT id FROM s.public.blob_in WHERE b IN (from_hex('275C')::BLOB, from_hex('00')::BLOB) ORDER BY id

@@ -181,6 +181,7 @@ void Binder::FindTablesOfCallers(const Value& names, SubqueryRef& tables) {
         ERR_MSG("query_table() cannot find \"", text,
                 "\": the statement uses too many functions and views"));
     }
+    SDB_ASSERT(known->scope <= global_binder_state->scopes.size());
     const auto inside = Inside(global_binder_state->scopes[known->scope - 1]);
     auto& found = global_binder_state->relations_of_callers;
     found.push_back(

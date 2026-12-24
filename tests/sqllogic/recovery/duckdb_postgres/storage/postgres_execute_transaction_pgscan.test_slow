@@ -63,10 +63,11 @@ statement ok
 CALL enable_logging('PostgresQueryLog', storage='memory');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
+# A listing asks the server more than once, all in one transaction.
 statement ok
-DESCRIBE
+SELECT * FROM sdb_tables() WHERE database_name = 's'
 
 query
 SELECT count(*) FROM sdb_logs_parsed('PostgresQueryLog') WHERE query LIKE 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ%'

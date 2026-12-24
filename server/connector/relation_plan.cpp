@@ -261,8 +261,7 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
       target.push_back(row[i]->storage);
     }
   }
-  const bool replace =
-    insert.action_type == duckdb::OnConflictAction::REPLACE;
+  const bool replace = insert.action_type == duckdb::OnConflictAction::REPLACE;
   const bool in_place = replace && insert.replace_in_place;
   std::vector<PatchedColumn> patched;
   if (in_place) {
@@ -441,9 +440,11 @@ std::string_view NameOf(const catalog::Relation& relation) noexcept {
         }
         const auto& constraints =
           local.object->As<catalog::TableDefinition>().constraints;
-        return absl::c_find_if(constraints, [&](const auto& constraint) {
-                 return constraint.index == local.part;
-               })->name;
+        return absl::c_find_if(constraints,
+                               [&](const auto& constraint) {
+                                 return constraint.index == local.part;
+                               })
+          ->name;
       },
       [](const RemoteRelation& remote) -> std::string_view {
         return remote.object->path.back();
@@ -478,8 +479,7 @@ std::vector<RelationColumn> ColumnsOf(duckdb::ClientContext& context,
         return ColumnsInOrder(std::span{remote.object->columns});
       },
       [&](const SystemRelation& system) {
-        const auto* table =
-          system.object->If<catalog::SystemTableDefinition>();
+        const auto* table = system.object->If<catalog::SystemTableDefinition>();
         if (!table) {
           return ColumnsInOrder(
             duckdb::Binder::ColumnsOfView(context, *system.object));
@@ -540,16 +540,15 @@ duckdb::virtual_column_map_t TableVirtualColumns() {
 
 duckdb::virtual_column_map_t VirtualColumnsOf(
   const catalog::Relation& relation) {
-  return std::visit(absl::Overload{
-                      [](const LocalRelation&) { return TableVirtualColumns(); },
-                      [](const RemoteRelation& remote) {
-                        return remote.object->virtual_columns;
-                      },
-                      [](const SystemRelation&) {
-                        return pg::SystemVirtualColumns();
-                      },
-                    },
-                    relation);
+  return std::visit(
+    absl::Overload{
+      [](const LocalRelation&) { return TableVirtualColumns(); },
+      [](const RemoteRelation& remote) {
+        return remote.object->virtual_columns;
+      },
+      [](const SystemRelation&) { return pg::SystemVirtualColumns(); },
+    },
+    relation);
 }
 
 std::vector<duckdb::column_t> RowIdOf(const catalog::Relation& relation) {
@@ -557,7 +556,9 @@ std::vector<duckdb::column_t> RowIdOf(const catalog::Relation& relation) {
   return std::visit(
     absl::Overload{
       [](const LocalRelation&) { return Columns{kColumnIdentifierDocAddress}; },
-      [](const RemoteRelation& remote) { return remote.object->row_id_columns; },
+      [](const RemoteRelation& remote) {
+        return remote.object->row_id_columns;
+      },
       [](const SystemRelation&) { return Columns{}; },
     },
     relation);
@@ -621,11 +622,9 @@ std::vector<duckdb::ColumnSegmentInfo> SegmentsOf(
   if (!local) {
     return {};
   }
-  return SegmentsOf(*context.Transaction()
-                       .Writes()
-                       .Read(context, StoreOf(*local))
-                       .version,
-                    ColumnsOf(context, relation), details);
+  return SegmentsOf(
+    *context.Transaction().Writes().Read(context, StoreOf(*local)).version,
+    ColumnsOf(context, relation), details);
 }
 
 bool UpdatesInPlace(duckdb::ClientContext& context,
@@ -716,9 +715,9 @@ duckdb::PhysicalOperator& PlanMerge(duckdb::ClientContext& context,
     planned.reserve(merge_actions.size());
     for (auto& action : merge_actions) {
       using enum duckdb::MergeActionType;
-      appends +=
-        action->action_type == MERGE_INSERT ||
-        (action->action_type == MERGE_UPDATE && action->update_is_del_and_insert);
+      appends += action->action_type == MERGE_INSERT ||
+                 (action->action_type == MERGE_UPDATE &&
+                  action->update_is_del_and_insert);
       planned.push_back(PlanMergeAction(context, planner, merge, child,
                                         row_types, condition, *action));
     }

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test connection pool options
@@ -11,271 +8,74 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admi
 statement ok
 CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
 
+# a connection that nobody uses is closed after idle_timeout
 statement ok
-DETACH pg_admin_${__DATABASE__};
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
-
-statement ok
-DETACH s
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, IDLE_TIMEOUT '1 second');
 
 query
-SELECT catalog_name, acquire_mode 
-FROM postgres_configure_pool(catalog_name='s')
+FROM postgres_query('s', 'SELECT 42 AS i')
 ----
-s	force
-
-statement ok
-DETACH s
-
-statement ok
-SET pg_pool_max_connections = 0
-
-statement error pg_pool_max_connections > 0
-SET pg_pool_acquire_mode = 'wait'
-
-statement ok
-RESET GLOBAL pg_pool_max_connections
-
-statement ok
-SET pg_pool_acquire_mode = 'try'
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
-
-query
-SELECT catalog_name, acquire_mode 
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	try
-
-statement ok
-RESET GLOBAL pg_pool_acquire_mode
-
-statement ok
-DETACH s
-
-statement ok
-SET pg_pool_max_connections = 42
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
-
-query
-SELECT catalog_name, max_connections
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	42
-
-statement ok
-RESET GLOBAL pg_pool_max_connections
-
-statement ok
-DETACH s
-
-statement ok
-SET pg_pool_wait_timeout_millis = 42000
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
-
-query
-SELECT catalog_name, wait_timeout_millis
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	42000
-
-statement ok
-RESET GLOBAL pg_pool_wait_timeout_millis
-
-statement ok
-DETACH s
-
-statement ok
-SET pg_pool_enable_thread_local_cache = FALSE
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
-
-query
-SELECT catalog_name, thread_local_cache_enabled
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	f
-
-statement ok
-RESET GLOBAL pg_pool_enable_thread_local_cache
-
-statement ok
-DETACH s
-
-statement ok
-SET pg_pool_max_lifetime_millis = 42000
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
-
-query
-SELECT catalog_name, max_lifetime_millis 
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	42000
-
-statement ok
-RESET GLOBAL pg_pool_max_lifetime_millis
-
-statement ok
-DETACH s
-
-statement ok
-SET pg_pool_idle_timeout_millis = 42000
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
-
-query
-SELECT catalog_name, idle_timeout_millis 
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	42000
-
-statement ok
-RESET GLOBAL pg_pool_idle_timeout_millis
-
-statement ok
-DETACH s
-
-statement ok
-SET pg_pool_enable_reaper_thread = TRUE
-
-statement ok
-SET pg_pool_idle_timeout_millis = 42000
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
-
-query
-SELECT catalog_name, reaper_thread_running 
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	t
-
-statement ok
-RESET GLOBAL pg_pool_enable_reaper_thread
-
-statement ok
-RESET GLOBAL pg_pool_idle_timeout_millis
-
-statement ok
-DETACH s
-
-# the deprecated pg_connection_limit and pg_connection_cache are gone; pg_pool_max_connections replaces them
-
-statement error
-SET pg_connection_limit = 42
-----
-db error: ERROR: unrecognized configuration parameter "pg_connection_limit"
-
-Did you mean: <slt:ignore>
-
-
-statement error
-SET pg_connection_cache = FALSE
-----
-db error: ERROR: unrecognized configuration parameter "pg_connection_cache"
-
-Did you mean: <slt:ignore>
-
-
-statement ok
-SET pg_pool_max_connections = 42
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
-
-query
-SELECT catalog_name, max_connections
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	42
-
-statement ok
-RESET GLOBAL pg_pool_max_connections
-
-statement ok
-DETACH s
-
-statement ok
-SET pg_pool_max_connections = 0
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
-
-query
-SELECT catalog_name, max_connections
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	0
-
-statement ok
-RESET GLOBAL pg_pool_max_connections
-
-statement ok
-DETACH s
-
-# health check query
-
-query
-SELECT current_setting('pg_pool_health_check_query')
-----
-SELECT 1
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
-
-query
-SELECT catalog_name, available_connections
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	1
-
-statement ok
-DETACH s
-
-statement ok
-SET GLOBAL pg_pool_health_check_query = 'SELECT_FAIL'
-
-statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
-
-query
-SELECT current_setting('pg_pool_health_check_query')
-----
-SELECT_FAIL
-
-query
-SELECT catalog_name, available_connections
-FROM postgres_configure_pool(catalog_name='s')
-----
-s	0
-
-query
-FROM postgres_query('s', 'SELECT 42')
-----
+i
 42
 
-query
-SELECT catalog_name, available_connections
-FROM postgres_configure_pool(catalog_name='s')
+query ok retry 40 backoff 250ms
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) AS connections FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
 ----
-s	0
+connections
+0
 
-statement ok
-RESET GLOBAL pg_pool_health_check_query
+query
+FROM postgres_query('s', 'SELECT 42 AS i')
+----
+i
+42
 
 statement ok
 DETACH s
+
+# one that is older than max_lifetime too
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, IDLE_TIMEOUT '1 hour', MAX_LIFETIME '1 second');
+
+query ok retry 40 backoff 250ms
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) AS connections FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
+----
+connections
+0
+
+statement ok
+DETACH s
+
+# zero means that it is kept
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, IDLE_TIMEOUT '0 seconds');
+
+sleep 2s
+
+query
+FROM postgres_query('pg_admin_${__DATABASE__}', 'SELECT count(*) AS connections FROM pg_stat_activity WHERE datname = ''${__DATABASE__}''')
+----
+connections
+1
+
+statement ok
+DETACH s
+
+statement error
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, MAX_CONNECTIONS 'many');
+----
+db error: ERROR: invalid value for option "max_connections": "many"
+
+
+statement error
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, IDLE_TIMEOUT 'soon');
+----
+db error: ERROR: invalid value for option "idle_timeout": "soon"
+
+
+statement error
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, MAX_LIFETIME '-1 second');
+----
+db error: ERROR: invalid value for option "max_lifetime": "-1 second"
+
+

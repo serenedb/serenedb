@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/cleanup/cleanup.h>
-#include <absl/container/flat_hash_map.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 
@@ -76,6 +75,7 @@
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/routine.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
@@ -631,8 +631,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     explicit CTEChain(Binder& root) : root{root} {}
 
     std::reference_wrapper<Binder> root;
-    absl::flat_hash_map<Identifier, absl::InlinedVector<Link, 1>,
-                        IdentifierHashFunction, IdentifierEquality>
+    irs::containers::FlatHashMap<Identifier, absl::InlinedVector<Link, 1>,
+                                 IdentifierHashFunction, IdentifierEquality>
       bindings;
   };
 

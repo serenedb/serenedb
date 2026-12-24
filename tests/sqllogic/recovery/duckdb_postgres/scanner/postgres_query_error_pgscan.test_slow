@@ -21,7 +21,7 @@ statement ok
 BEGIN
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 query rowsort
 select * from postgres_query('s1', 'SELECT * FROM cars');

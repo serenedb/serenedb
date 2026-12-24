@@ -38,10 +38,10 @@ statement ok
 DELETE FROM s.public.pg_numeric_empty
 
 statement error
-INSERT INTO s.pg_numeric_empty VALUES (99999999999999999999999999999999.99999999999999999999999999999999)
+INSERT INTO s.public.pg_numeric_empty VALUES (99999999999999999999999999999999.99999999999999999999999999999999)
 
 statement ok
-INSERT INTO s.pg_numeric_empty VALUES (0), (-123456789123456789123456789.1234567891)
+INSERT INTO s.public.pg_numeric_empty VALUES (0), (-123456789123456789123456789.1234567891)
 
 query rowsort
 SELECT * FROM s.public.pg_numeric_empty
@@ -53,7 +53,7 @@ statement ok
 DELETE FROM s.public.pg_numeric_array_empty
 
 statement ok
-INSERT INTO s.pg_numeric_array_empty VALUES (ARRAY[0, -123456789123456789123456789.1234567891]), (ARRAY[]::NUMERIC[])
+INSERT INTO s.public.pg_numeric_array_empty VALUES (ARRAY[0, -123456789123456789123456789.1234567891]), (ARRAY[]::NUMERIC[])
 
 query rowsort
 SELECT UNNEST(n) FROM s.public.pg_numeric_array_empty

@@ -56,7 +56,7 @@ ALTER TABLE t2 ADD UNIQUE(i);
 statement error
 ALTER TABLE t2 ADD PRIMARY KEY(j);
 ----
-db error: ERROR: table "t2" can have only one primary key: PRIMARY KEY(j) IMMEDIATE
+db error: ERROR: multiple primary keys for table "t2" are not allowed
 
 
 statement ok

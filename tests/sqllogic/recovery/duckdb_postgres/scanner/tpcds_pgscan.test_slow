@@ -36,7 +36,10 @@ statement ok
 DETACH seed;
 
 statement ok
-CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', source_schema='tpcds', sink_schema='${__DATABASE__}');
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, SCHEMA 'tpcds');
+
+statement ok
+USE s;
 
 statement ok
 PRAGMA default_null_order='NULLS LAST'

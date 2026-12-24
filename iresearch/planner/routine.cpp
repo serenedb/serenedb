@@ -180,9 +180,11 @@ std::vector<LogicalType> InputTypesOf(
 
 bool TakesTypes(std::span<const catalog::Object* const> overloads) {
   return absl::c_any_of(overloads, [](const catalog::Object* function) {
-    return std::ranges::any_of(
-      InputsOf(function->As<catalog::FunctionDefinition>()),
-      [](const auto& parameter) { return !!parameter.type; });
+    return absl::c_any_of(
+      function->As<catalog::FunctionDefinition>().parameters,
+      [](const auto& parameter) {
+        return parameter.IsInput() && parameter.type;
+      });
   });
 }
 

@@ -24,7 +24,7 @@ statement ok
 CALL postgres_execute('s1', 'CREATE TABLE order_test (id INT NOT NULL PRIMARY KEY, val INT, name TEXT)');
 
 statement ok
-CALL pg_clear_cache();
+CALL sdb_clear_server_cache();
 
 statement ok
 INSERT INTO s1.public.order_test VALUES

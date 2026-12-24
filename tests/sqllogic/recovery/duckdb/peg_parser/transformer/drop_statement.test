@@ -9,19 +9,19 @@ CREATE TABLE integers (i bigint);
 statement ok
 DROP TABLE integers;
 
-statement error Schema with name s1 does not exist!
+statement error schema "s1" does not exist
 DROP SCHEMA s1;
 
-statement error Index with name test_index does not exist!
+statement error index "test_index" does not exist
 DROP INDEX test_index;
 
-statement error could not find a function named "plus1"
+statement error could not find a macro named "plus1"
 DROP MACRO plus1;
 
-statement error Sequence with name t1 does not exist!
+statement error relation "pg_temp.t1" does not exist
 DROP SEQUENCE pg_temp.t1;
 
-statement error could not find a function named "test_macro2"
+statement error could not find a macro named "(test\.)?test_macro2"
 DROP MACRO test.test_macro2;
 
 statement ok
@@ -34,7 +34,7 @@ create schema my_ducklake.default;
 statement ok
 drop schema my_ducklake.default;
 
-statement error Schema with name default does not exist!
+statement error schema "default" does not exist
 DROP SCHEMA my_ducklake.default;
 
 statement ok

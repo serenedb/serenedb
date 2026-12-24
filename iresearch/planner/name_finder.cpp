@@ -224,9 +224,11 @@ class NameFinder final {
   void Find(const ColumnRefExpression& column) {
     const auto& parts = column.ColumnNames();
     if (parts.size() > 1 && parts[0] == _function.header.name &&
-        std::ranges::any_of(
-          InputsOf(_function.As<sdb::catalog::FunctionDefinition>()),
-          [&](const auto& parameter) { return parts[1] == parameter.name; })) {
+        absl::c_any_of(
+          _function.As<sdb::catalog::FunctionDefinition>().parameters,
+          [&](const auto& parameter) {
+            return parameter.IsInput() && parts[1] == parameter.name;
+          })) {
       _recorder.Column(column.node, _function.header.oid, 1);
     }
   }
@@ -385,7 +387,7 @@ class NameFinder final {
     if (name.IsQualified()) {
       return false;
     }
-    return std::ranges::any_of(
+    return absl::c_any_of(
       _levels | std::views::reverse, [&](const Level& level) {
         const auto& ctes = level.query->cte_map.map;
         const auto known = ctes.find(name.name);

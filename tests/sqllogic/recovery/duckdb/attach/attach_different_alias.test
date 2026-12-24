@@ -17,7 +17,7 @@ FROM alias1.public.tbl1
 statement ok
 CREATE DATABASE alias2;
 
-# DuckDB attaches alias1's file again as alias2; serened's databases have no file and keep their names (sdb/pg/ddl/alter_database.test), so alias2 is empty
+# DuckDB attaches alias1's file again as alias2; serened's databases have no file and keep their names, so alias2 is empty
 statement error
 FROM alias2.public.tbl1
 ----

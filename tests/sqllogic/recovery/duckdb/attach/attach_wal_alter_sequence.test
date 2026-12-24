@@ -31,7 +31,7 @@ SELECT * FROM db1.public.blubb
 1	1	1
 2	10	2
 
-# DuckDB attaches its file again as db2: a restart, after which our database is there again as db1, since serened doesn't rename databases (sdb/pg/ddl/alter_database.test)
+# DuckDB attaches its file again as db2: a restart, after which our database is there again as db1, since serened doesn't rename databases
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
@@ -45,10 +45,10 @@ SELECT 1;
 statement ok
 INSERT INTO db1.public.blubb (b) VALUES (100);
 
-# as above, and a clean restart skips the 32 values the sequence reserved ahead: https://github.com/serenedb/serenedb/issues/3600
+# as above
 query rowsort
 SELECT * FROM db1.public.blubb
 ----
 1	1	1
 2	10	2
-34	100	34
+3	100	3

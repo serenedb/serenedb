@@ -1,6 +1,7 @@
 find_package(FLEX)
 find_package(BISON)
 if(FLEX_FOUND AND BISON_FOUND)
+    set(CMAKE_ADD_CUSTOM_COMMAND_DEPENDS_EXPLICIT_ONLY ON)
     add_custom_command(
         OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/parser/lucene_lexer.cpp
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -19,6 +20,7 @@ if(FLEX_FOUND AND BISON_FOUND)
         MAIN_DEPENDENCY ${CMAKE_CURRENT_SOURCE_DIR}/parser/lucene_parser.y
         VERBATIM
     )
+    unset(CMAKE_ADD_CUSTOM_COMMAND_DEPENDS_EXPLICIT_ONLY)
 endif()
 
 add_library(iresearch STATIC parser/lucene_lexer.cpp parser/lucene_parser.cpp)

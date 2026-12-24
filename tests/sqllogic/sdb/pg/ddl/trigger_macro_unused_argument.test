@@ -45,10 +45,8 @@ statement ok
 CREATE TRIGGER tmu_tr AFTER INSERT ON tmu_t FOR EACH STATEMENT INSERT INTO tmu_log VALUES (tmu_callee());
 
 
-statement error
+statement ok
 CREATE TRIGGER tmu_tr_keep AFTER INSERT ON tmu_t FOR EACH STATEMENT INSERT INTO tmu_log VALUES (tmu_callee_keep());
-----
-db error: ERROR: Trigger "tmu_tr_keep" cannot reference "tmu_helper" from a different catalog ("tmu_<slt:ignore>")
 
 
 statement ok
@@ -74,9 +72,10 @@ INSERT INTO tmu_t VALUES (1);
 
 
 query
-SELECT i, count(*) AS n FROM tmu_log GROUP BY i;
+SELECT i, count(*) AS n FROM tmu_log GROUP BY i ORDER BY i;
 ----
 i	n
+1	1
 42	2
 
 

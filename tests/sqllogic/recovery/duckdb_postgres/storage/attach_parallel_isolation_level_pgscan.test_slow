@@ -24,16 +24,13 @@ statement ok
 DETACH s
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, READ_ONLY, ISOLATION_LEVEL 'READ COMMITTED')
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, READ_ONLY, ISOLATION_LEVEL 'READ COMMITTED', MAX_CONNECTIONS 4)
 
 statement ok
 SET threads=10
 
 statement ok
 SET pg_pages_per_task=1
-
-statement ok
-SELECT * FROM postgres_configure_pool(catalog_name='s', max_connections=4)
 
 # Use memory storage so sdb_logs_parsed can see the transaction statements.
 statement ok
@@ -45,44 +42,62 @@ SELECT COUNT(*) FROM s.public.large_parallel_isolation
 count
 1000000
 
-# Multiple BEGINs can reuse one connection. Check the pool too. True appears as t on the wire.
-query
-SELECT max_connections, total_connections > 1 AS parallel FROM postgres_configure_pool(catalog_name='s')
-----
-max_connections	parallel
-4	t
-
-# parallel connections must also use READ COMMITTED (count > 1 proves it's not just the main transaction)
-query
-SELECT COUNT(*) > 1 AS parallel
-FROM sdb_logs_parsed('PostgresQueryLog')
-WHERE query = 'BEGIN TRANSACTION ISOLATION LEVEL READ COMMITTED READ ONLY'
-----
-parallel
-t
-
+# the transaction has the configured isolation level
 query
 SELECT COUNT(*)
 FROM sdb_logs_parsed('PostgresQueryLog')
-WHERE query = 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY'
+WHERE query LIKE 'BEGIN TRANSACTION ISOLATION LEVEL READ COMMITTED READ ONLY%'
 ----
 count
-0
+1
 
-# READ COMMITTED skips snapshot sharing (SET TRANSACTION SNAPSHOT requires REPEATABLE READ)
-query
-SELECT COUNT(*)
-FROM sdb_logs_parsed('PostgresQueryLog')
-WHERE query LIKE 'SET TRANSACTION SNAPSHOT%'
-----
-count
-0
-
-# No worker can import the snapshot at READ COMMITTED, so the main connection should never export one.
+# At READ COMMITTED every statement sees a snapshot of its own. The parallel connections of one scan
+# have to see the same one, so the transaction exports it for them.
 query
 SELECT COUNT(*)
 FROM sdb_logs_parsed('PostgresQueryLog')
 WHERE query = 'SELECT pg_export_snapshot()'
 ----
 count
-0
+1
+
+query
+SELECT COUNT(*) > 1 AS parallel
+FROM sdb_logs_parsed('PostgresQueryLog')
+WHERE query LIKE 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;%SET TRANSACTION SNAPSHOT%'
+----
+parallel
+t
+
+# at the level that is the default the snapshot is the one of the whole transaction
+statement ok
+ALTER SERVER s OPTIONS (SET isolation_level 'REPEATABLE READ')
+
+statement ok
+CALL truncate_sdb_logs()
+
+statement ok
+BEGIN
+
+query
+SELECT COUNT(*) FROM s.public.large_parallel_isolation
+----
+count
+1000000
+
+query
+SELECT COUNT(*) FROM s.public.large_parallel_isolation
+----
+count
+1000000
+
+statement ok
+COMMIT
+
+query
+SELECT COUNT(*)
+FROM sdb_logs_parsed('PostgresQueryLog')
+WHERE query = 'SELECT pg_export_snapshot()'
+----
+count
+1

@@ -83,7 +83,7 @@ db error: ERROR: relation "tbl" does not exist<slt:ignore>
 statement error
 drop macro my_macro;
 ----
-db error: ERROR: could not find a function named "my_macro"
+db error: ERROR: could not find a macro named "my_macro"
 
 
 # 'x' can not be removed, as 'gen_x' depends on it

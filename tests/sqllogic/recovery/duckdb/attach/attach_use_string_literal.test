@@ -143,7 +143,7 @@ USE db2.s2.'x'
 statement error
 USE ''
 ----
-db error: ERROR: database "" does not exist<slt:ignore>
+db error: ERROR: zero-length delimited identifier
 
 
 statement error database "temp" does not exist

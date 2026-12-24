@@ -23,6 +23,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/strip.h>
 
 #include <iterator>
 #include <span>
@@ -80,7 +81,10 @@ bool CanBeTemporary(Kind kind) noexcept {
 }
 
 std::string PluralOf(Kind kind) {
-  const auto noun = sdb::catalog::NounOf(kind);
+  auto noun = sdb::catalog::NounOf(kind);
+  if (absl::ConsumeSuffix(&noun, "y")) {
+    return absl::StrCat(noun, "ies");
+  }
   return absl::StrCat(noun, noun.ends_with('x') ? "es" : "s");
 }
 

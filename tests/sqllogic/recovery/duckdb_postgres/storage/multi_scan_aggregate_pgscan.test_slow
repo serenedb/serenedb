@@ -29,25 +29,25 @@ SELECT '2021-01-01' insert_date, unnest(range(1<<14)) amount
 
 query
 SELECT date(t.insert_date) AS d, divide(sum(t.amount), 1) AS s
-FROM s.aggr_union_test_a t
+FROM s.public.aggr_union_test_a t
 GROUP BY 1
 ----
 2020-01-01	134209536
 
 query
 SELECT date(t.insert_date) AS d, divide(sum(t.amount), 1) AS s
-FROM s.aggr_union_test_b t
+FROM s.public.aggr_union_test_b t
 GROUP BY 1
 ----
 2021-01-01	134209536
 
 query rowsort
 SELECT date(t.insert_date) AS d, divide(sum(t.amount), 1) AS s
-FROM s.aggr_union_test_a t
+FROM s.public.aggr_union_test_a t
 GROUP BY 1
 UNION ALL
 SELECT date(t.insert_date) AS d, divide(sum(t.amount), 1) AS s
-FROM s.aggr_union_test_b t
+FROM s.public.aggr_union_test_b t
 GROUP BY 1   
 ----
 2020-01-01	134209536

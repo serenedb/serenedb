@@ -57,6 +57,9 @@ struct FieldType {
   bool store = false;
   std::string dictionary;  // of a text field
   bool indexed = false;    // by the inverted index
+  bool doc_values = true;
+  bool positions = true;
+  std::string scorer;  // of its similarity, as SQL; empty = the default BM25
 };
 
 using FieldTypes = irs::containers::NodeHashMap<std::string, FieldType>;

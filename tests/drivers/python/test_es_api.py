@@ -4135,7 +4135,6 @@ def test_clauses(conn, clauses, query, expected):
     {"multi_match": {"query": "x", "fields": ["title"], "tie_breaker": 0.3}},
     {"multi_match": {"query": "x", "fields": ["title"], "operator": "nor"}},
     {"bool": {"should": [FOX], "minimum_should_match": "x"}},
-    {"fuzzy": {"author": "abc"}},
     {"fuzzy": {"year": 5}},
     {"fuzzy": {"_id": "1"}},
     {"fuzzy": {"title": {"fuzziness": 1}}},
@@ -4146,7 +4145,6 @@ def test_clauses(conn, clauses, query, expected):
     {"fuzzy": {"title": {"value": "x", "max_expansions": 0}}},
     {"fuzzy": {"title": {"value": "x", "prefix_length": -1}}},
     {"fuzzy": {"title": {"value": "x", "rewrite": "constant_score"}}},
-    {"match": {"author": {"query": "abc", "fuzziness": 1}}},
     {"match": {"year": {"query": "5", "fuzziness": 1}}},
     {"match_phrase": {"title": {"query": "abc", "fuzziness": 1}}},
     {"regexp": {"year": "5"}},
@@ -4860,7 +4858,7 @@ def test_query_strings(conn, score_index, query, expected):
     "fox^2^3", "fox~0.5", "/fox", "n:[1 TO", "n:[1 2]", "fox\\", "\\u00zz",
     "n:x", "n:3~", "n:fo*", "n:[a TO b]", "fox OR OR dog",
     # not supported
-    '"brown fox"~2', "k:a~", "/a&b/", "_source:x",
+    '"brown fox"~2', "/a&b/", "_source:x",
     "(" * 300 + "fox" + ")" * 300,
 ])
 def test_query_string_refuses(conn, score_index, text):
@@ -6065,6 +6063,51 @@ def test_keyword_subfields_are_indexed(conn, fresh_indices):
     assert indexed() == {"t", "t.all", "t.new", "late", "late.keyword"}
     for field in ("t.raw", "t.new", "k"):
         assert _found(conn, name, {"term": {field: "abcd"}}) == "2", field
+
+
+UNINDEXED = "Cannot search on field [{}] since it is not indexed nor has doc values."
+
+
+def test_fields_without_an_index(conn, fresh_indices):
+    name = fresh_indices("unindexed")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {
+        "k": {"type": "keyword", "ignore_above": 9, "fields": {"raw": {"type": "keyword"}}},
+        "a": {"type": "keyword"}, "c": {"type": "keyword", "index": False}, "s": {"type": "text"},
+        "x": {"type": "long", "index": False, "doc_values": False}, "t": {"type": "text", "index": False}}}})[0] == 200
+    lines = "".join(json.dumps(line) + "\n" for i, v in enumerate(("abcd", "abce", "abzz"), 1) for line in (
+        {"index": {"_id": str(i)}}, {"k": v, "a": v, "c": v, "s": v, "x": i, "t": f"{v} x"}))
+    assert not _bulk(conn, name, lines, refresh=True)[1]["errors"]
+
+    def scores(query):
+        status, body = _search(conn, name, {"query": query})
+        assert status == 200, body
+        return {h["_id"]: h["_score"] for h in body["hits"]["hits"]}
+
+    closest = pytest.approx({"1": 0.9808291, "2": 0.7356219}, rel=2e-5)
+    assert scores({"fuzzy": {"a": "abcd"}}) == closest
+    assert scores({"query_string": {"query": "a:abcd~1"}}) == closest
+    assert scores({"match": {"a": {"query": "abcd", "fuzziness": 2, "boost": 2}}}) == pytest.approx(
+        {"1": 1.9616582, "2": 1.4712439, "3": 0.9808291}, rel=2e-5)
+    assert scores({"term": {"c": "abcd"}}) == {"1": 1.0}
+    assert scores({"exists": {"field": "c"}}) == {"1": 1.0, "2": 1.0, "3": 1.0}
+    for query in ({"exists": {"field": "x"}}, {"exists": {"field": "t"}}, {"terms": {"x": []}},
+                  *({"query_string": {"query": text}} for text in ("t:abcd", "x:1", "t:abc*", "_exists_:t"))):
+        assert scores(query) == {}, query
+    for query in ("abcd", "t:abcd OR s:abcd"):
+        assert scores({"query_string": {"query": query}}).keys() == {"1"}, query
+    for field, query in (
+            ("x", {"term": {"x": 1}}), ("x", {"terms": {"x": [1]}}), ("x", {"range": {"x": {"gte": 1}}}),
+            ("t", {"match": {"t": "abcd"}}), ("t", {"prefix": {"t": "a"}}), ("t", {"regexp": {"t": "a.*"}}),
+            ("t", {"multi_match": {"query": "abcd", "fields": ["s", "t"]}}),
+            ("t", {"query_string": {"query": "abcd", "fields": ["t", "a"]}}),
+            ("t", {"query_string": {"query": "abcd", "default_field": "t"}}),
+            ("t", {"simple_query_string": {"query": "abcd", "fields": ["a", "t"]}})):
+        status, body = _search(conn, name, {"query": query})
+        assert status == 400, query
+        assert UNINDEXED.format(field) in body["error"]["reason"], query
+    for field in ("c", "k", "k.raw"):
+        status, body = _search(conn, name, {"query": {"fuzzy": {field: "abcd"}}})
+        assert status == 400 and "is not supported yet" in body["error"]["reason"], body
 
 
 def test_tables_made_with_sql_show_their_index(conn, fresh_indices):

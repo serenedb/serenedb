@@ -153,7 +153,7 @@ Every field is in the [inverted index](../search/index.md) of its index, so a qu
 ```
 
 - Writes are faster and the index is smaller without the field. Queries, sorts and aggregations on it still work and give the same documents, but a query reads the whole column. In a ranked query, every match of a `keyword` or `boolean` field without the index scores `1.0`, as in Elasticsearch.
-- A `text` field with `"index": false` cannot be searched.
+- A `text` field with `"index": false`, or another field with both `"index": false` and `"doc_values": false`, cannot be searched. A query on it fails with `400`, `exists` finds nothing, and a query string without `fields` skips it.
 - `doc_values` is kept and returned. Every field has a column to sort and aggregate by, also with `"doc_values": false`.
 - `index` and `doc_values` cannot change for a field that exists.
 
@@ -660,7 +660,7 @@ A scroll counts every match, and so does `rest_total_hits_as_int=true`. Both ref
 | `prefix` | `{"<field>": "te"}` or `{"<field>": {"value": "te", "case_insensitive": true}}` | on a `keyword` field, values that start with the text; on a `text` field, documents with a term that does |
 | `wildcard` | `{"<field>": "t?s*"}` or `{"<field>": {"value": "t?s*", "case_insensitive": true}}` | the same for a whole value or term, where `?` stands for one character, `*` for any number of them and `\` takes the next character literally |
 | `regexp` | `{"<field>": "te.*"}` or `{"<field>": {"value": "te.*", "flags": "ALL", "case_insensitive": true}}` | the same for a [regular expression](#regular-expressions) |
-| `fuzzy` | `{"<field>": "tset"}` or `{"<field>": {"value": "tset", "fuzziness": 1}}`, with `transpositions` | documents with a term of a `text` field that is close to the text; see [Fuzziness](#fuzziness) |
+| `fuzzy` | `{"<field>": "tset"}` or `{"<field>": {"value": "tset", "fuzziness": 1}}`, with `transpositions` | documents with a term of a `text` or `keyword` field that is close to the text; see [Fuzziness](#fuzziness) |
 | `multi_match` | `{"query": "text", "fields": ["<field>", "<field>^2"]}`, with `type`, `operator` and `fuzziness` | what `match` finds in any of the fields; see [Several fields](#several-fields) |
 | `query_string` | `{"query": "title:search AND views:>100"}` | what a query in the [Lucene syntax](#lucene-syntax) describes |
 | `simple_query_string` | `{"query": "search + engine*", "fields": ["title"]}` | the same for a [simple query](#simple-queries), which has no syntax errors |
@@ -695,7 +695,7 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - A closer term scores higher. All terms of a word score by the rarity of the most frequent of them.
 - When two words of a `match` stand for the same term, its score can differ slightly from Elasticsearch, where it depends on the running node.
 - `fuzzy` does not analyze the text, so on a `text` field a capital letter counts as an edit.
-- `fuzziness` on a field other than `text` fails with `400`.
+- `fuzziness` needs a `text` or `keyword` field with an index. On a subfield, on a field with `ignore_above` and on every other field it fails with `400`.
 
 ### Regular expressions
 

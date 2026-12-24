@@ -59,11 +59,19 @@ struct EsFieldMapping {
   bool Indexed() const { return Get("index") != "false"; }
 };
 
+// What the settings of a new index define, by name.
+struct EsIndexSettings {
+  std::map<std::string, std::string> analyzers;
+  std::map<std::string, std::string> normalizers;
+  std::map<std::string, std::string> similarities;
+  // All of them as a flat JSON object, without "index.".
+  std::string json;
+};
+
 struct EsTypeMapping {
   std::map<std::string, EsFieldMapping, std::less<>> properties;
   std::optional<std::string> dynamic;
-  // From the settings of a new index, by name.
-  std::map<std::string, std::string> analyzers;
+  EsIndexSettings settings;
   // The other parameters, by the tag that keeps them, as JSON.
   std::map<std::string_view, std::string> tags;
 };
@@ -73,6 +81,7 @@ inline constexpr std::string_view kEsDynamicTag = "es.dynamic";
 inline constexpr std::string_view kEsDisabledTag = "es.disabled.";
 inline constexpr std::string_view kEsDateDetectionTag = "es.date_detection";
 inline constexpr std::string_view kEsTemplatesTag = "es.dynamic_templates";
+inline constexpr std::string_view kEsSettingsTag = "es.settings";
 inline constexpr std::string_view kEsDisabledType = "object";
 // Of a column: its parameters by name, and its subfields as JSON. The type only
 // if the column and its index don't tell.
@@ -98,6 +107,11 @@ std::string_view EsTag(const duckdb::ColumnDefinition& column,
 
 [[noreturn]] void RefuseEsMapping(std::string_view reason);
 
+// What a kept parameter of a field of the type is without a `value`.
+std::string_view EsParameterValue(std::string_view parameter,
+                                  std::string_view type,
+                                  std::string_view value);
+
 // `,"name":value` as a mapping shows it.
 void AppendEsParameter(sdb::utils::JsonBuilder& sb, std::string_view name,
                        std::string_view value);
@@ -107,11 +121,13 @@ EsFieldMapping ParseEsField(std::string_view name, std::string_view json);
 EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping);
 
 class EsAnalyzers;
+class EsSimilarities;
 
 // Refuses `dynamic_templates` that can't map any value in an index with the
 // analyzers.
 void CheckEsTemplates(const EsTypeMapping& mapping,
-                      const EsAnalyzers& analyzers);
+                      const EsAnalyzers& analyzers,
+                      const EsSimilarities& similarities);
 
 bool HasEsValue(simdjson::ondemand::value value);
 

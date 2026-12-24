@@ -34,8 +34,11 @@
 #include <iresearch/utils/shared.hpp>
 #include <map>
 #include <string>
+#include <utility>
 
 #include "connector/functions/es_analyzer.h"
+#include "connector/functions/es_similarity.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector {
 namespace {
@@ -305,11 +308,41 @@ constexpr auto kFixed = std::to_array<Fixed>({
   {"mapping.ignore_malformed", "false"},
   {"mapping.index_disabled_by_default", "false"},
   {"mapping.total_fields.ignore_dynamic_beyond_limit", "false"},
-  {"similarity.default.type", "BM25"},
 });
 
 [[noreturn]] IRS_NO_INLINE void Refuse(std::string_view reason) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(reason));
+}
+
+std::string Text(simdjson::ondemand::value value) {
+  return std::string{
+    value.type() == JsonType::string
+      ? std::string_view{value.get_string()}
+      : absl::StripAsciiWhitespace(std::string_view{value.raw_json()})};
+}
+
+std::string Json(const Settings& settings) {
+  utils::JsonBuilder sb;
+  sb.StartObject();
+  for (const auto& [name, setting] : settings) {
+    if (sb.View().size() > 1) {
+      sb.Comma();
+    }
+    sb.AppendQuoted(name);
+    sb.Colon();
+    if (setting.list.empty()) {
+      sb.AppendQuoted(setting.text);
+      continue;
+    }
+    std::string_view separator = "[";
+    for (const auto& value : setting.list) {
+      sb.AppendRaw(std::exchange(separator, ","));
+      sb.AppendQuoted(value);
+    }
+    sb.AppendRaw("]");
+  }
+  sb.EndObject();
+  return std::string{sb.View()};
 }
 
 void Flatten(simdjson::ondemand::value value, std::string path, Settings& out) {
@@ -322,12 +355,15 @@ void Flatten(simdjson::ondemand::value value, std::string path, Settings& out) {
                 out);
       }
       return;
-    case JsonType::string:
-      out[std::move(path)] = std::string_view{value.get_string()};
+    case JsonType::array: {
+      auto& list = out[std::move(path)].list;
+      for (simdjson::ondemand::value element : value.get_array()) {
+        list.push_back(Text(element));
+      }
       return;
+    }
     default:
-      out[std::move(path)] =
-        absl::StripAsciiWhitespace(std::string_view{value.raw_json()});
+      out[std::move(path)].text = Text(value);
   }
 }
 
@@ -402,18 +438,17 @@ void CheckValue(std::string_view name, std::string_view value) {
 
 }  // namespace
 
-std::map<std::string, std::string> CheckEsSettings(
-  simdjson::ondemand::value value) {
+EsIndexSettings ReadEsSettings(simdjson::ondemand::value value) {
   Settings given;
   Flatten(value, {}, given);
   Settings settings;
-  for (auto& [key, text] : given) {
-    settings.emplace(absl::StripPrefix(key, "index."), std::move(text));
-  }
-  for (const auto& [name, text] : settings) {
-    if (name.empty() || text == "null") {
-      continue;
+  for (auto& [key, setting] : given) {
+    const auto name = absl::StripPrefix(key, "index.");
+    if (!name.empty() && setting.text != "null") {
+      settings.emplace(name, std::move(setting));
     }
+  }
+  for (const auto& [name, setting] : settings) {
     if (!absl::c_binary_search(kKnown, name) &&
         !absl::c_any_of(kKnownGroups, [&](std::string_view group) {
           return absl::StartsWith(name, group);
@@ -423,18 +458,21 @@ std::map<std::string, std::string> CheckEsSettings(
                           "installed, or check the breaking changes "
                           "documentation for removed settings"));
     }
-    CheckValue(name, text);
+    CheckValue(name, setting.text);
   }
   const auto mode = settings.find("mode");
   const auto shards = settings.find("number_of_shards");
-  if (mode != settings.end() && mode->second == "lookup" &&
-      shards != settings.end() && shards->second != "1") {
+  if (mode != settings.end() && mode->second.text == "lookup" &&
+      shards != settings.end() && shards->second.text != "1") {
     Refuse(
       absl::StrCat("index with [lookup] mode must have "
                    "[index.number_of_shards] set to 1 or unset; provided ",
-                   shards->second));
+                   shards->second.text));
   }
-  return ReadEsAnalyzers(settings);
+  return {.analyzers = ReadEsAnalyzers(settings),
+          .normalizers = ReadEsNormalizers(settings),
+          .similarities = ReadEsSimilarities(settings),
+          .json = Json(settings)};
 }
 
 }  // namespace sdb::connector

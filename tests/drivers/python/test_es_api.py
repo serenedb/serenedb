@@ -4676,7 +4676,6 @@ def test_url_flags(conn, strict):
 @pytest.mark.parametrize("path, reason", [
     ("_search?bogus=1", "contains unrecognized parameter: [bogus]"),
     ("_search?q=title:lazy", "[q] is not supported yet"),
-    ("_search?stored_fields=tag", "[stored_fields] is not supported yet"),
     ("_search?terminate_after=1", "[terminate_after] is not supported yet"),
     ("_search?source=%7B%7D", "[source] is not supported yet"),
     ("_search?size=x", "Failed to parse int parameter [size] with value [x]"),
@@ -4882,7 +4881,7 @@ def test_text_field_refuses_url_sort(conn, strict):
     ({"docs": [{}]}, "1: index is missing for doc 0; 2: id is missing for doc 0;"),
     ({"docs": [{"_index": "a", "_id": None}]}, "id is missing for doc 0"),
     ({"docs": [{"_index": "a", "_id": "1", "routing": "x"}]}, "[routing]"),
-    ({"docs": [{"_index": "a", "_id": "1", "stored_fields": ["x"]}]},
+    ({"docs": [{"_index": "a", "_id": "1", "stored_fields": 1}]},
      "[stored_fields]"),
     ({"ids": [[1]]}, "[ids]"),
     ({"bogus": 1}, "[bogus]"),
@@ -5295,6 +5294,166 @@ def test_msearch_refuses_an_inexact_plain_total(conn, corpus):
     status, body = _msearch(conn, "/_msearch?rest_total_hits_as_int=true",
                             {"index": corpus}, {"track_total_hits": 2})
     assert status == 400 and "got 2" in body["error"]["reason"]
+
+
+def _aggregate(conn, index, agg, query=None):
+    status, body = _search(conn, index, {
+        "size": 0, "aggs": {"a": agg}} | ({"query": query} if query else {}))
+    assert status == 200, body
+    return body["aggregations"]["a"]
+
+
+def test_filter_aggregation(conn, combined):
+    a, b = combined
+    text = {"match": {"t": "quick"}}
+    for index, times in ((a, 1), ("drv_comb", 2)):
+        for query, count in (({"match_all": {}}, 5), (text, 1), ({"term": {"nope": 1}}, 0),
+                             ({"range": {"n": {"gte": 2}}}, 2),
+                             ({"bool": {"must_not": text}}, 4)):
+            assert _aggregate(conn, index, {"filter": query}) == {"doc_count": count * times}
+        assert _aggregate(conn, index, {"filter": {"range": {"n": {"gte": 1}}}},
+                          {"match": {"t": "fox quick"}}) == {"doc_count": times}
+
+
+def test_filters_aggregation(conn, combined):
+    few, text = {"range": {"n": {"lt": 2}}}, {"match": {"t": "quick"}}
+    count = lambda n: {"doc_count": n}
+    for index, times in ((combined[0], 1), ("drv_comb", 2)):
+        for agg, buckets in (
+                ({"filters": {"x": few, "b": text}}, {"b": count(times), "x": count(2 * times)}),
+                ({"filters": [few, text]}, [count(2 * times), count(times)]),
+                ({"filters": {"x": text}, "other_bucket": True},
+                 {"x": count(times), "_other_": count(4 * times)}),
+                ({"filters": [text], "other_bucket_key": "rest"}, [count(times), count(4 * times)]),
+                ({"filters": {"x": text}, "other_bucket_key": "rest", "other_bucket": False},
+                 {"x": count(times)}),
+                ({"filters": {"x": text}, "other_bucket_key": "rest", "keyed": False},
+                 [{"key": "x"} | count(times), {"key": "rest"} | count(4 * times)])):
+            answer = _aggregate(conn, index, {"filters": agg})
+            assert answer == {"buckets": buckets}
+            assert list(answer["buckets"]) == list(buckets)
+    assert _aggregate(conn, "drv_comb", {"filters": {"filters": {"x": few}, "other_bucket": True}},
+                      text) == {"buckets": {"x": count(2), "_other_": count(0)}}
+
+
+def test_missing_aggregation(conn, combined):
+    a, _ = combined
+    for field, count in (("n", 1), ("t.k", 2), ("d", 1), ("nope", 5)):
+        assert _aggregate(conn, a, {"missing": {"field": field}}) == {"doc_count": count}
+    assert _aggregate(conn, "drv_comb", {"missing": {"field": "t.k"}}) == {"doc_count": 5}
+    assert _aggregate(conn, "drv_comb", {"missing": {"field": "n"}},
+                      {"match": {"t": "fox"}}) == {"doc_count": 0}
+
+
+def test_stats_aggregation(conn, combined):
+    a, _ = combined
+    for index, times in ((a, 1), ("drv_comb", 2)):
+        assert _aggregate(conn, index, {"stats": {"field": "n"}}) == {
+            "count": 4 * times, "min": 0.0, "max": 3.0, "avg": 1.5, "sum": 6.0 * times}
+        assert _aggregate(conn, index, {"stats": {"field": "b"}}) == {
+            "count": 4 * times, "min": 0.0, "max": 1.0, "avg": 0.5, "sum": 2.0 * times,
+            "min_as_string": False, "max_as_string": True, "avg_as_string": True,
+            "sum_as_string": True}
+    dates = _aggregate(conn, a, {"stats": {"field": "d"}})
+    assert dates["min_as_string"] == "2026-09-01T00:00:00.000Z"
+    assert dates["max_as_string"] == "2026-09-01T00:00:00.001Z"
+    assert dates["sum_as_string"].startswith("2196-")
+    empty = {"count": 0, "min": None, "max": None, "avg": None, "sum": 0.0}
+    assert _aggregate(conn, a, {"stats": {"field": "nope"}}) == empty
+    assert _aggregate(conn, a, {"stats": {"field": "d"}}, {"term": {"n": 9}}) == empty
+
+
+@pytest.mark.parametrize("agg, reason", [
+    ({"filter": {}}, "query"), ({"filter": []}, "[START_OBJECT]"),
+    ({"filter": {"bogus": {}}}, "unknown query [bogus]"),
+    ({"filters": {}}, "[filters] cannot be empty."),
+    ({"filters": {"filters": []}}, "[filters] cannot be empty."),
+    ({"filters": {"filters": 3}}, "Unknown key for a VALUE_NUMBER in [a]: [filters]."),
+    ({"filters": {"filters": [{"match_all": {}}], "x": 1}}, "in [a]: [x]."),
+    ({"filters": {"filters": [{"match_all": {}}], "other_bucket": "true"}}, "[other_bucket]"),
+    ({"filter": {"match_all": {}}, "aggs": {"x": {"min": {"field": "n"}}}}, "sub-aggregations"),
+    ({"filter": {"match_all": {}}, "meta": {}}, "[meta]"),
+    ({"missing": {"field": "t"}}, "Fielddata is disabled"), ({"missing": {"field": "_id"}}, "[_id]"),
+    ({"missing": {"field": "n", "missing": 1}}, "[missing]"), ({"missing": {}}, "field"),
+    ({"stats": {"field": "t"}}, "Fielddata is disabled"),
+    ({"stats": {"field": "t.k"}}, "of type [keyword] is not supported"), ({"stats": {}}, "field")])
+def test_bucket_and_stats_aggregations_refuse(conn, combined, agg, reason):
+    status, body = _search(conn, combined[0], {"aggs": {"a": agg}})
+    assert status == 400 and reason in body["error"]["reason"], body
+
+
+def test_hit_fields(conn, combined):
+    a, _ = combined
+    def hit(name="a1", index=a, qs="", **body):
+        status, answer = _search(conn, index, {
+            "query": {"ids": {"values": [name]}}} | body, qs)
+        assert status == 200, answer
+        return answer["hits"]["hits"][0]
+
+    date = "2026-09-01T00:00:00.000Z"
+    everything = {"t": ["Quick"], "t.k": ["Quick"], "n": [1], "f": [0.1], "b": [False], "d": [date]}
+    assert hit(fields=["*"], _source=False)["fields"] == everything
+    assert "_source" in hit(fields=["n"])
+    assert hit(fields=["n", "nope", "t.*"], index="drv_comb")["fields"] == {"n": [1], "t.k": ["Quick"]}
+    assert hit(fields=["_id"])["fields"] == {"_id": ["a1"]}
+    millis = [{"field": "d", "format": "epoch_millis"}]
+    assert hit(fields=millis)["fields"] == {"d": ["1788220800000"]}
+    assert hit(docvalue_fields=millis)["fields"] == {"d": ["1788220800000"]}
+    assert hit(docvalue_fields=["f", "n", "t.k"])["fields"] == {
+        "f": [0.10000000149011612], "n": [1], "t.k": ["Quick"]}
+    assert hit(docvalue_fields=["f"], fields=["f"])["fields"] == {"f": [0.1]}
+    assert hit(docvalue_fields=["n"], qs="?docvalue_fields=b,d")["fields"] == {
+        "n": [1], "b": [False], "d": [date]}
+    ignored = hit("a2", fields=["t.k", "n"])
+    assert ignored["fields"] == {"n": [2]}
+    assert ignored["ignored_field_values"] == {"t.k": ["elephant"]}
+    assert "fields" not in hit("a4", fields=["*"], docvalue_fields=["n"])
+    status, body = _search(conn, "drv_comb", {
+        "fields": ["n"], "sort": [{"n": "desc"}, "_id"], "size": 2, "_source": False})
+    assert [hit["fields"] for hit in body["hits"]["hits"]] == [{"n": [3]}] * 2
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"fields": "n"}, "Unknown key for a VALUE_STRING in [fields]."),
+    ({"fields": [None]}, "[fields]"), ({"fields": [{"format": "x"}]}, "Required [field]"),
+    ({"fields": [{"field": "n", "x": 1}]}, "unknown field [x]"), ({"fields": ["_source"]}, "[_source]"),
+    ({"fields": [{"field": "b", "format": "x"}]}, "doesn't support formats"),
+    ({"fields": [{"field": "d", "format": "yyyy"}]}, "[yyyy]"),
+    ({"docvalue_fields": [{"field": "n", "format": "#.0"}]}, "format"),
+    ({"docvalue_fields": ["t"]}, "Fielddata is disabled"), ({"docvalue_fields": ["t*"]}, "Fielddata"),
+    ({"docvalue_fields": ["*"]}, "is not supported yet"), ({"docvalue_fields": ["_id"]}, "[_id]"),
+    ({"stored_fields": None}, "Unknown key for a VALUE_NULL in [stored_fields]."),
+    ({"stored_fields": ["_none_", "n"]}, "cannot combine _none_"),
+    ({"stored_fields": "_none_", "_source": True}, "[_source] is requested"),
+    ({"stored_fields": "_none_", "fields": ["n"]}, "[fields] option")])
+def test_hit_fields_refuse(conn, combined, body, reason):
+    status, answer = _search(conn, combined[0], body)
+    assert status == 400 and reason in answer["error"]["reason"], answer
+
+
+def test_hit_fields_refuse_scroll(conn, combined):
+    for body in ({"fields": ["n"]}, {"stored_fields": "_none_"}):
+        assert _search(conn, combined[0], body, "?scroll=1m")[0] == 400
+
+
+def test_stored_fields(conn, combined):
+    a, _ = combined
+    for body, qs, source in (
+            ({"stored_fields": ["n"]}, "", False), ({"stored_fields": []}, "", False),
+            ({"stored_fields": "_source", "_source": False}, "", True),
+            ({"stored_fields": ["n"], "_source": True}, "", True), ({}, "?stored_fields=n", False),
+            ({"stored_fields": ["n"]}, "?stored_fields=_source", True)):
+        hit = _search(conn, a, body, qs)[1]["hits"]["hits"][0]
+        assert ("_source" in hit, "_id" in hit) == (source, True), body
+    hit = _search(conn, a, {"stored_fields": "_none_", "docvalue_fields": ["n"]})[1]["hits"]["hits"][0]
+    assert not {"_id", "_source"} & set(hit)
+    for qs, source in (("n", None), ("", None), ("_none_", None), ("n&_source=n", {"n": 1})):
+        status, body = _request(conn, "GET", f"/{a}/_doc/a1?stored_fields={qs}")
+        assert (status, body["found"], body.get("_source")) == (200, True, source)
+    assert _request(conn, "GET", f"/{a}/_source/a1?stored_fields=n")[0] == 400
+    status, body = _request(conn, "POST", f"/{a}/_mget?stored_fields=n", {"docs": [
+        {"_id": "a1"}, {"_id": "a1", "_source": True}, {"_id": "a1", "stored_fields": "_source"}]})
+    assert ["_source" in doc for doc in body["docs"]] == [False, True, True]
 
 
 @pytest.fixture()

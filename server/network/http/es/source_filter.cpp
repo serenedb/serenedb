@@ -53,49 +53,6 @@ T Get(simdjson::simdjson_result<T> result, std::string_view what) {
   return value;
 }
 
-std::vector<std::string> ReadPaths(simdjson::ondemand::value value,
-                                   std::string_view what) {
-  std::vector<std::string> paths;
-  if (Get(value.type(), what) == JsonType::string) {
-    paths.emplace_back(Get(value.get_string(), what));
-    return paths;
-  }
-  for (auto path : Get(value.get_array(), what)) {
-    paths.emplace_back(Get(path.get_string(), what));
-  }
-  return paths;
-}
-
-std::vector<std::string> SplitPaths(std::string_view text) {
-  std::vector<std::string> paths;
-  for (const auto path : absl::StrSplit(text, ',', absl::SkipWhitespace())) {
-    paths.emplace_back(absl::StripAsciiWhitespace(path));
-  }
-  return paths;
-}
-
-bool Matches(std::string_view text, std::string_view pattern) {
-  size_t t = 0;
-  size_t p = 0;
-  size_t star = std::string_view::npos;
-  size_t resume = 0;
-  while (t < text.size()) {
-    if (p < pattern.size() && pattern[p] == '*') {
-      star = p++;
-      resume = t;
-    } else if (p < pattern.size() && pattern[p] == text[t]) {
-      ++p;
-      ++t;
-    } else if (star != std::string_view::npos) {
-      p = star + 1;
-      t = ++resume;
-    } else {
-      return false;
-    }
-  }
-  return pattern.find_first_not_of('*', p) == std::string_view::npos;
-}
-
 struct PathNames {
   std::string_view rest;
   bool more = true;
@@ -123,7 +80,7 @@ bool Covers(std::string_view pattern, std::string_view path) {
     if (want == "**") {
       after_star = wanted;
       resume = names;
-    } else if (!Matches(name, want)) {
+    } else if (!MatchesWildcard(name, want)) {
       if (!after_star || !resume.more) {
         return false;
       }
@@ -159,9 +116,52 @@ std::vector<std::string> WithBelow(std::span<const std::string> paths) {
 
 }  // namespace
 
+std::vector<std::string> ReadPaths(simdjson::ondemand::value value,
+                                   std::string_view what) {
+  std::vector<std::string> paths;
+  if (Get(value.type(), what) == JsonType::string) {
+    paths.emplace_back(Get(value.get_string(), what));
+    return paths;
+  }
+  for (auto path : Get(value.get_array(), what)) {
+    paths.emplace_back(Get(path.get_string(), what));
+  }
+  return paths;
+}
+
+std::vector<std::string> SplitPaths(std::string_view text) {
+  std::vector<std::string> paths;
+  for (const auto path : absl::StrSplit(text, ',', absl::SkipWhitespace())) {
+    paths.emplace_back(absl::StripAsciiWhitespace(path));
+  }
+  return paths;
+}
+
+bool MatchesWildcard(std::string_view text, std::string_view pattern) {
+  size_t t = 0;
+  size_t p = 0;
+  size_t star = std::string_view::npos;
+  size_t resume = 0;
+  while (t < text.size()) {
+    if (p < pattern.size() && pattern[p] == '*') {
+      star = p++;
+      resume = t;
+    } else if (p < pattern.size() && pattern[p] == text[t]) {
+      ++p;
+      ++t;
+    } else if (star != std::string_view::npos) {
+      p = star + 1;
+      t = ++resume;
+    } else {
+      return false;
+    }
+  }
+  return pattern.find_first_not_of('*', p) == std::string_view::npos;
+}
+
 void ReadSourceFilter(simdjson::ondemand::value value, SourceFilter& out) {
   constexpr std::string_view kWhat = "_source";
-  out = {};
+  out = {.given = true};
   switch (Get(value.type(), kWhat)) {
     case JsonType::boolean:
       out.fetch = Get(value.get_bool(), kWhat);
@@ -196,9 +196,16 @@ void ReadSourceFilter(std::span<const HttpParam> query, SourceFilter& out) {
     return;
   }
   const bool flag = source == "true" || source == "false";
+  out.given = true;
   out.fetch = source != "false";
   out.includes = SplitPaths(includes.empty() && !flag ? source : includes);
   out.excludes = SplitPaths(excludes);
+}
+
+void ApplyStoredFields(std::span<const std::string> names, SourceFilter& out) {
+  if (!out.given) {
+    out.fetch = absl::c_linear_search(names, "_source");
+  }
 }
 
 void AppendSourceFilter(const SourceFilter& filter,
@@ -235,7 +242,8 @@ SourceWriter::SourceWriter(const SourceFilter& filter)
 
 bool SourceWriter::Covered(std::span<const std::string> patterns) const {
   return absl::c_any_of(patterns, [&](const auto& pattern) {
-    return _crosses_dots ? Matches(_path, pattern) : Covers(pattern, _path);
+    return _crosses_dots ? MatchesWildcard(_path, pattern)
+                         : Covers(pattern, _path);
   });
 }
 

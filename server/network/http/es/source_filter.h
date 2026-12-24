@@ -37,11 +37,25 @@ struct SourceFilter {
   std::vector<std::string> includes;
   std::vector<std::string> excludes;
   bool fetch = true;
+  bool given = false;  // the request asks for it, or not to have it
 };
+
+// Where `*` stands for any characters.
+bool MatchesWildcard(std::string_view text, std::string_view pattern);
+
+// Nothing but the document is stored, so a list of other fields leaves only it
+// out.
+void ApplyStoredFields(std::span<const std::string> names, SourceFilter& out);
 
 void ReadSourceFilter(simdjson::ondemand::value value, SourceFilter& out);
 
 void ReadSourceFilter(std::span<const HttpParam> query, SourceFilter& out);
+
+// A string or an array of them.
+std::vector<std::string> ReadPaths(simdjson::ondemand::value value,
+                                   std::string_view what);
+
+std::vector<std::string> SplitPaths(std::string_view text);
 
 void AppendSourceFilter(const SourceFilter& filter,
                         sdb::utils::JsonBuilder& out);

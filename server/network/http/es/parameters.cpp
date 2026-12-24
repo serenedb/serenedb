@@ -138,7 +138,21 @@ constexpr auto kReadDoc = std::to_array<Parameter>({
   {"realtime", Check::Flag},
   {"refresh", Check::Flag},
   {"routing"},
-  {"stored_fields", Check::Unsupported},
+  {"stored_fields"},
+  {"version", Check::Unsupported},
+  {"version_type"},
+});
+
+constexpr auto kReadSource = std::to_array<Parameter>({
+  {"_source"},
+  {"_source_exclude_vectors", Check::Flag},
+  {"_source_excludes"},
+  {"_source_includes"},
+  {"format", Check::Json},
+  {"preference"},
+  {"realtime", Check::Flag},
+  {"refresh", Check::Flag},
+  {"routing"},
   {"version", Check::Unsupported},
   {"version_type"},
 });
@@ -152,7 +166,7 @@ constexpr auto kMget = std::to_array<Parameter>({
   {"realtime", Check::Flag},
   {"refresh", Check::Flag},
   {"routing"},
-  {"stored_fields", Check::Unsupported},
+  {"stored_fields"},
 });
 
 constexpr auto kSearch = std::to_array<Parameter>({
@@ -168,7 +182,7 @@ constexpr auto kSearch = std::to_array<Parameter>({
   {"ccs_minimize_roundtrips", Check::Flag},
   {"default_operator"},
   {"df"},
-  {"docvalue_fields", Check::Unsupported},
+  {"docvalue_fields"},
   {"expand_wildcards"},
   {"explain", Check::Flag},
   {"format", Check::Json},
@@ -190,7 +204,7 @@ constexpr auto kSearch = std::to_array<Parameter>({
   {"size"},
   {"sort"},
   {"stats"},
-  {"stored_fields", Check::Unsupported},
+  {"stored_fields"},
   {"suggest_field", Check::Unsupported},
   {"suggest_mode", Check::Unsupported},
   {"suggest_size", Check::Unsupported},
@@ -375,8 +389,9 @@ std::span<const Parameter> Parameters(Endpoint endpoint) {
       return kUpdateDoc;
     case Endpoint::GetDoc:
     case Endpoint::ExistsDoc:
-    case Endpoint::GetSource:
       return kReadDoc;
+    case Endpoint::GetSource:
+      return kReadSource;
     case Endpoint::Mget:
       return kMget;
     case Endpoint::Search:

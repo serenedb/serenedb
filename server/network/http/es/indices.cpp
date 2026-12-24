@@ -167,10 +167,32 @@ std::string Both(std::string_view where, std::string_view filter) {
                        : absl::StrCat("(", where, ") AND (", filter, ")");
 }
 
-std::string From(const SearchTarget& target) {
-  const auto& where = target.spec.where;
+std::string From(const SearchTarget& target, std::string_view where) {
   return absl::StrCat(" FROM ", SearchRelation(target), " AS t",
                       where.empty() ? "" : " WHERE ", where);
+}
+
+std::string From(const SearchTarget& target) {
+  return From(target, target.spec.where);
+}
+
+// The documents of a missing or filter aggregation.
+std::string CountedBy(const SearchTarget& target, const Aggregation& agg) {
+  if (agg.kind == Aggregation::Kind::kMissing) {
+    return Both(target.spec.where, absl::StrCat(agg.column, " IS NULL"));
+  }
+  return Both(target.spec.where, FilterSql(target, agg.filters.front().filter));
+}
+
+// Which of the filters each document matches.
+std::string FilterFlags(const SearchTarget& target, const Aggregation& agg) {
+  std::string sql;
+  for (size_t i = 0; i < agg.filters.size(); ++i) {
+    absl::StrAppend(&sql, i == 0 ? "" : ", ", "coalesce(",
+                    FilterSql(target, agg.filters[i].filter),
+                    ", FALSE) AS \"_f", i, "\"");
+  }
+  return sql;
 }
 
 bool RefusesAggregation(const std::vector<SearchTarget>& targets,
@@ -179,6 +201,7 @@ bool RefusesAggregation(const std::vector<SearchTarget>& targets,
   const bool agrees = [&] {
     switch (agg.kind) {
       case Aggregation::Kind::kValueCount:
+      case Aggregation::Kind::kMissing:
         return true;
       case Aggregation::Kind::kCardinality:
         return column.compatible &&
@@ -529,8 +552,33 @@ std::string CountSql(const std::vector<SearchTarget>& targets) {
 
 AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
                                    size_t agg) {
-  const auto& [name, kind, _, field, column, interval, size] =
-    targets.front().spec.aggs[agg];
+  const auto& request = targets.front().spec.aggs[agg];
+  const auto kind = request.kind;
+  const auto& field = request.field;
+  const auto& column = request.column;
+  const auto rows = [&](auto select) {
+    std::string sql;
+    for (const auto* target : Matching(targets)) {
+      absl::StrAppend(&sql, sql.empty() ? "(" : " UNION ALL ",
+                      select(*target, target->spec.aggs[agg]));
+    }
+    return absl::StrCat(sql, ") AS t");
+  };
+  if (kind == Aggregation::Kind::kFilters) {
+    return {rows([](const SearchTarget& target, const Aggregation& each) {
+      return absl::StrCat("SELECT ", FilterFlags(target, each), From(target));
+    })};
+  }
+  if (kind == Aggregation::Kind::kMissing ||
+      kind == Aggregation::Kind::kFilter) {
+    if (targets.size() == 1) {
+      return {SearchRelation(targets.front()),
+              CountedBy(targets.front(), request)};
+    }
+    return {rows([](const SearchTarget& target, const Aggregation& each) {
+      return absl::StrCat("SELECT 1", From(target, CountedBy(target, each)));
+    })};
+  }
   if (targets.size() == 1) {
     return {SearchRelation(targets.front()), targets.front().spec.where, column,
             TypeIn(targets.front(), field)};

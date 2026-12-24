@@ -506,6 +506,18 @@ class RefreshHandler final : public HttpHandler {
   }
 };
 
+// What the parameters of _doc and _mget return of a document.
+SourceFilter ReadDocumentFilter(const HttpRequest& request) {
+  SourceFilter filter;
+  ReadSourceFilter(request.query, filter);
+  if (absl::c_any_of(request.query, [](const HttpParam& param) {
+        return param.name == "stored_fields";
+      })) {
+    ApplyStoredFields(SplitPaths(request.Query("stored_fields")), filter);
+  }
+  return filter;
+}
+
 // GET /{index}/_doc/{id}: a missing document is 404 with a GetResult body,
 // not the error envelope (a missing index IS the envelope).
 class GetDocHandler final : public HttpHandler {
@@ -534,8 +546,7 @@ class GetDocHandler final : public HttpHandler {
       co_return {};
     }
     sb.AppendRaw(R"(,"_version":1,"_seq_no":0,"_primary_term":1,"found":true)");
-    SourceFilter filter;
-    ReadSourceFilter(request.query, filter);
+    const auto filter = ReadDocumentFilter(request);
     if (filter.fetch) {
       const ColumnTexts source{*result, 0, CellText::kSqlText};
       sb.AppendRaw(R"(,"_source":)");
@@ -792,25 +803,25 @@ std::string ScrollPageSql(const std::string& relation,
   return sql;
 }
 
+// A sum of dates can be later than any date that is stored.
 void AppendDate(sdb::utils::JsonBuilder& sb, int64_t ms) {
-  duckdb::date_t date;
-  duckdb::dtime_t time;
-  duckdb::Timestamp::Convert(duckdb::Timestamp::FromEpochMs(ms), date, time);
-  int32_t year = 0;
-  int32_t month = 0;
-  int32_t day = 0;
-  duckdb::Date::Convert(date, year, month, day);
-  int32_t hour = 0;
-  int32_t minute = 0;
-  int32_t second = 0;
-  int32_t micros = 0;
-  duckdb::Time::Convert(time, hour, minute, second, micros);
-  sb.AppendRaw(absl::StrFormat("\"%s%04d-%02d-%02dT%02d:%02d:%02d.%03dZ\"",
-                               year > 9999 ? "+"
-                               : year < 0  ? "-"
-                                           : "",
-                               std::abs(year), month, day, hour, minute, second,
-                               micros / 1000));
+  const auto time = absl::FromUnixMillis(ms);
+  const auto parts = absl::ToCivilSecond(time, absl::UTCTimeZone());
+  const auto year = parts.year();
+  sb.AppendRaw(absl::StrFormat(
+    "\"%s%04d-%02d-%02dT%02d:%02d:%02d.%03dZ\"",
+    year > 9999 ? "+"
+    : year < 0  ? "-"
+                : "",
+    std::abs(year), parts.month(), parts.day(), parts.hour(), parts.minute(),
+    parts.second(),
+    absl::ToInt64Milliseconds(time -
+                              absl::FromCivil(parts, absl::UTCTimeZone()))));
+}
+
+int64_t ToMillis(double value) {
+  constexpr double kMost = 9.2e18;
+  return static_cast<int64_t>(std::clamp(value, -kMost, kMost));
 }
 
 // The field as the number Elasticsearch computes with.
@@ -851,6 +862,7 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
                                   std::string_view index,
                                   sdb::utils::JsonBuilder& sb) {
   const auto& [relation, where, field, type] = source;
+  const bool labeled = type == "date" || type == "boolean";
   const std::string_view filter =
     where.empty() ? std::string_view{"TRUE"} : std::string_view{where};
   std::string sql;
@@ -871,6 +883,33 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
         "', ", field, ") AS b, count(*) AS c FROM ", relation, " WHERE (",
         filter, ") AND ", field, " IS NOT NULL GROUP BY 1) ORDER BY 1");
       break;
+    case Aggregation::Kind::kStats:
+      sql = absl::StrCat("SELECT ",
+                         MetricSql(Aggregation::Kind::kValueCount, source),
+                         ", ", MetricSql(Aggregation::Kind::kMin, source), ", ",
+                         MetricSql(Aggregation::Kind::kMax, source), ", ",
+                         MetricSql(Aggregation::Kind::kAvg, source), ", ",
+                         MetricSql(Aggregation::Kind::kSum, source), " FROM ",
+                         relation, " WHERE ", filter);
+      break;
+    case Aggregation::Kind::kMissing:
+    case Aggregation::Kind::kFilter:
+      sql = absl::StrCat("SELECT count(*) FROM ", relation, " WHERE ", filter);
+      break;
+    case Aggregation::Kind::kFilters: {
+      std::string counts;
+      std::string any;
+      for (size_t i = 0; i < agg.filters.size(); ++i) {
+        const auto* const separator = i == 0 ? "" : ", ";
+        absl::StrAppend(&counts, separator, "count(*) FILTER (\"_f", i, "\")");
+        absl::StrAppend(&any, i == 0 ? "" : " OR ", "\"_f", i, "\"");
+      }
+      if (agg.other) {
+        absl::StrAppend(&counts, ", count(*) FILTER (NOT (", any, "))");
+      }
+      sql = absl::StrCat("SELECT ", counts, " FROM ", relation);
+      break;
+    }
     default:
       sql = absl::StrCat("SELECT ", MetricSql(agg.kind, source), " FROM ",
                          relation, " WHERE ", filter);
@@ -931,18 +970,77 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
       sb.AppendRaw("]}");
       co_return true;
     }
+    case Aggregation::Kind::kStats: {
+      static constexpr std::string_view kNames[] = {"count", "min", "max",
+                                                    "avg", "sum"};
+      const bool empty = ColumnValues<int64_t>(*result, 0).front() == 0;
+      sb.StartObject();
+      for (size_t i = 0; i < std::size(kNames); ++i) {
+        if (i > 0) {
+          sb.Comma();
+        }
+        sb.AppendQuoted(kNames[i]);
+        sb.Colon();
+        const ColumnTexts value{*result, i, CellText::kEsJson};
+        sb.AppendRaw(value[0]);
+      }
+      for (size_t i = 1; labeled && !empty && i < std::size(kNames); ++i) {
+        sb.Comma();
+        sb.AppendQuoted(absl::StrCat(kNames[i], "_as_string"));
+        sb.Colon();
+        const auto value = ColumnValues<double>(*result, i).front();
+        if (type == "date") {
+          AppendDate(sb, ToMillis(value));
+        } else {
+          sb.AppendRaw(value == 0 ? "false" : "true");
+        }
+      }
+      sb.EndObject();
+      co_return true;
+    }
+    case Aggregation::Kind::kMissing:
+    case Aggregation::Kind::kFilter:
+      sb.AppendRaw(R"({"doc_count":)");
+      sb.Append(ColumnValues<int64_t>(*result, 0).front());
+      sb.EndObject();
+      co_return true;
+    case Aggregation::Kind::kFilters: {
+      using enum Aggregation::Buckets;
+      sb.AppendRaw(agg.buckets == kKeyed ? R"({"buckets":{)"
+                                         : R"({"buckets":[)");
+      for (size_t i = 0; i < result->ColumnCount(); ++i) {
+        if (i > 0) {
+          sb.Comma();
+        }
+        const auto& key =
+          i < agg.filters.size() ? agg.filters[i].key : *agg.other;
+        if (agg.buckets == kKeyed) {
+          sb.AppendQuoted(key);
+          sb.AppendRaw(R"(:{"doc_count":)");
+        } else if (agg.buckets == kListed) {
+          sb.AppendRaw(R"({"key":)");
+          sb.AppendQuoted(key);
+          sb.AppendRaw(R"(,"doc_count":)");
+        } else {
+          sb.AppendRaw(R"({"doc_count":)");
+        }
+        sb.Append(ColumnValues<int64_t>(*result, i).front());
+        sb.EndObject();
+      }
+      sb.AppendRaw(agg.buckets == kKeyed ? "}}" : "]}");
+      co_return true;
+    }
     default: {
       const ColumnTexts value{*result, 0, CellText::kEsJson};
       sb.AppendRaw(R"({"value":)");
       sb.AppendRaw(value[0]);
       const bool counts = agg.kind == Aggregation::Kind::kValueCount ||
                           agg.kind == Aggregation::Kind::kCardinality;
-      if (!counts && !value.IsNull(0) &&
-          (type == "date" || type == "boolean")) {
+      if (!counts && !value.IsNull(0) && labeled) {
         const auto number = ColumnValues<double>(*result, 0).front();
         sb.AppendRaw(R"(,"value_as_string":)");
         if (type == "date") {
-          AppendDate(sb, static_cast<int64_t>(number));
+          AppendDate(sb, ToMillis(number));
         } else {
           sb.AppendRaw(number == 0 ? R"("false")" : R"("true")");
         }
@@ -993,21 +1091,113 @@ void AppendShards(sdb::utils::JsonBuilder& sb, size_t count) {
 struct FetchedSources {
   std::optional<ColumnTexts> ids;
   std::optional<ColumnTexts> texts;
-  irs::containers::FlatHashMap<std::string_view, std::string_view> by_id;
+  std::vector<ColumnTexts> values;  // of the hit fields
+  irs::containers::FlatHashMap<std::string_view, size_t> by_id;
 
-  void Read(duckdb::QueryResult& result) {
+  void Read(duckdb::QueryResult& result,
+            std::span<const HitField> fields = {}) {
     ids.emplace(result, 0, CellText::kSqlText);
     texts.emplace(result, 1, CellText::kSqlText);
     by_id.reserve(ids->size());
     for (size_t row = 0; row < ids->size(); ++row) {
-      by_id.emplace((*ids)[row], (*texts)[row]);
+      by_id.emplace((*ids)[row], row);
     }
+    values.reserve(fields.size());
+    for (size_t i = 0; i < fields.size(); ++i) {
+      const auto type = result.GetTypes()[2 + i].id();
+      values.emplace_back(
+        result, 2 + i, CellText::kEsJson,
+        type == duckdb::LogicalTypeId::FLOAT && !fields[i].doc_value
+          ? type
+          : duckdb::LogicalTypeId::INVALID);
+    }
+  }
+
+  const size_t* Find(std::string_view id) const {
+    const auto it = by_id.find(id);
+    return it == by_id.end() ? nullptr : &it->second;
   }
 };
 
-std::string SourcesSql(std::string_view index, std::string_view ids) {
-  return absl::StrCat("SELECT \"_id\", \"_source\" FROM \"es\".",
+std::string SourcesSql(std::string_view index, std::string_view ids,
+                       bool source = true,
+                       std::span<const HitField> fields = {}) {
+  source |= absl::c_any_of(
+    fields, [](const HitField& field) { return !field.ignoring.empty(); });
+  std::string columns{source ? "\"_source\"" : "NULL::VARCHAR"};
+  for (const auto& field : fields) {
+    absl::StrAppend(&columns, ", ", field.sql);
+  }
+  return absl::StrCat("SELECT \"_id\", ", columns, " FROM \"es\".",
                       SqlIdentifier(index), " WHERE \"_id\" IN (", ids, ")");
+}
+
+// The JSON of a value of the document, empty for none.
+std::string ValueInSource(std::string_view source, std::string_view name) {
+  utils::JsonParser json;
+  simdjson::ondemand::value value;
+  std::string_view raw;
+  if (json.Parse(source) != simdjson::SUCCESS ||
+      json.Document().find_field_unordered(name).get(value) !=
+        simdjson::SUCCESS ||
+      value.is_null() || value.raw_json().get(raw) != simdjson::SUCCESS) {
+    return {};
+  }
+  return std::string{absl::StripTrailingAsciiWhitespace(raw)};
+}
+
+void AppendHitFields(const FetchedSources& found, size_t row,
+                     std::span<const HitField> fields,
+                     sdb::utils::JsonBuilder& sb) {
+  std::string_view group;
+  const auto start = [&](std::string_view key, std::string_view name) {
+    if (group != key) {
+      if (!group.empty()) {
+        sb.EndObject();
+      }
+      group = key;
+      sb.Comma();
+      sb.AppendQuoted(key);
+      sb.AppendRaw(":{");
+    } else {
+      sb.Comma();
+    }
+    sb.AppendQuoted(name);
+    sb.AppendRaw(":[");
+  };
+  for (size_t i = 0; i < fields.size(); ++i) {
+    if (found.values[i].IsNull(row)) {
+      continue;
+    }
+    start("fields", fields[i].name);
+    const auto value = found.values[i][row];
+    if (fields[i].type != "date") {
+      sb.AppendRaw(value);
+    } else if (fields[i].epoch_millis) {
+      sb.AppendQuoted(value);
+    } else {
+      int64_t ms = 0;
+      SDB_ENSURE(absl::SimpleAtoi(value, &ms), "a date is a number");
+      AppendDate(sb, ms);
+    }
+    sb.EndArray();
+  }
+  for (size_t i = 0; i < fields.size(); ++i) {
+    if (fields[i].ignoring.empty() || !found.values[i].IsNull(row) ||
+        found.texts->IsNull(row)) {
+      continue;
+    }
+    if (const auto value =
+          ValueInSource((*found.texts)[row], fields[i].ignoring);
+        !value.empty()) {
+      start("ignored_field_values", fields[i].name);
+      sb.AppendRaw(value);
+      sb.EndArray();
+    }
+  }
+  if (!group.empty()) {
+    sb.EndObject();
+  }
 }
 
 // What a request, or an item of _msearch, reads and by which body.
@@ -1058,7 +1248,8 @@ yaclib::Task<> RunScrollSearch(RequestContext& ctx, const HttpRequest& request,
                       spec.sort_fields.front().name == "_doc" &&
                       !spec.sort_fields.front().descending;
   if ((!spec.sort_fields.empty() && !by_doc) || !spec.aggs.empty() ||
-      spec.from != 0 || spec.explain) {
+      spec.from != 0 || spec.explain || !spec.hit_fields.empty() ||
+      !spec.shows_id) {
     WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
                "scroll supports only plain _doc-ordered requests yet");
     co_return {};
@@ -1152,7 +1343,9 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
 
   // Fetch _source for just this page, by PK -- point lookups, not a scan.
   std::vector<FetchedSources> sources(targets.size());
-  if (spec.source.fetch) {
+  if (spec.source.fetch || absl::c_any_of(targets, [](const auto& target) {
+        return !target.spec.hit_fields.empty();
+      })) {
     std::vector<std::string> in(targets.size());
     for (auto row = ranked.skipped; row < returned; ++row) {
       auto& list = in[target_of(row)];
@@ -1163,11 +1356,13 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
         continue;
       }
       const auto& name = targets[i].index;
-      const auto found = co_await reader.Run(SourcesSql(name, in[i]), name);
+      const auto& fields = targets[i].spec.hit_fields;
+      const auto found = co_await reader.Run(
+        SourcesSql(name, in[i], spec.source.fetch, fields), name);
       if (!found) {
         co_return {};
       }
-      sources[i].Read(*found);
+      sources[i].Read(*found, fields);
     }
   }
 
@@ -1241,8 +1436,10 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
     }
     sb.AppendRaw(R"({"_index":)");
     sb.AppendQuoted(targets[target_of(row)].index);
-    sb.AppendRaw(R"(,"_id":)");
-    sb.AppendQuoted(ids[row]);
+    if (spec.shows_id) {
+      sb.AppendRaw(R"(,"_id":)");
+      sb.AppendQuoted(ids[row]);
+    }
     sb.AppendRaw(",\"_score\":");
     if (score_sort != spec.sort_fields.end()) {
       sb.AppendRaw(sorts[score_sort - spec.sort_fields.begin()][row]);
@@ -1261,13 +1458,16 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
         sb.AppendRaw(kConstantExplanation);
       }
     }
+    const auto& found = sources[target_of(row)];
+    const auto* const place = found.Find(ids[row]);
     if (spec.source.fetch) {
       sb.AppendRaw(",\"_source\":");
-      const auto& by_id = sources[target_of(row)].by_id;
-      const auto it = by_id.find(ids[row]);
       // A doc deleted between rank and fetch leaves an empty object.
-      source_writer.Append(
-        it != by_id.end() ? it->second : std::string_view{"{}"}, sb);
+      source_writer.Append(place ? (*found.texts)[*place] : "{}", sb);
+    }
+    if (const auto& fields = targets[target_of(row)].spec.hit_fields;
+        place && !fields.empty()) {
+      AppendHitFields(found, *place, fields, sb);
     }
     if (!sorts.empty()) {
       sb.AppendRaw(",\"sort\":[");
@@ -2028,8 +2228,7 @@ class MgetHandler final : public HttpHandler {
         found.sources.Read(*result);
       }
     }
-    SourceFilter filter;
-    ReadSourceFilter(request.query, filter);
+    const auto filter = ReadDocumentFilter(request);
     SourceWriter source_writer{filter};
     sdb::utils::JsonBuilder sb;
     sb.AppendRaw(R"({"docs":[)");
@@ -2046,18 +2245,24 @@ class MgetHandler final : public HttpHandler {
       if (error) {
         sb.AppendRaw(R"(,"error":)");
         AppendError(sb, error->type, error->reason);
-      } else if (const auto it = sources.by_id.find(doc.id);
-                 it == sources.by_id.end()) {
+      } else if (const auto* const row = sources.Find(doc.id); !row) {
         sb.AppendRaw(R"(,"found":false)");
       } else {
         sb.AppendRaw(
           R"(,"_version":1,"_seq_no":0,"_primary_term":1,"found":true)");
-        if (doc.source ? doc.source->fetch : filter.fetch) {
+        const bool fetches =
+          doc.source     ? doc.source->fetch
+          : filter.given ? filter.fetch
+          : doc.stored_fields
+            ? absl::c_linear_search(*doc.stored_fields, "_source")
+            : filter.fetch;
+        if (fetches) {
           sb.AppendRaw(R"(,"_source":)");
+          const auto source = (*sources.texts)[*row];
           if (doc.source) {
-            SourceWriter{*doc.source}.Append(it->second, sb);
+            SourceWriter{*doc.source}.Append(source, sb);
           } else {
-            source_writer.Append(it->second, sb);
+            source_writer.Append(source, sb);
           }
         }
       }

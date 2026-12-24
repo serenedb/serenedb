@@ -82,12 +82,13 @@ i	intersects	disjoint	other
 
 
 query
-SELECT count(*) FILTER (WHERE ST_Intersects(g, 'LINESTRING EMPTY'::geometry)) AS listed, (SELECT count(*) FROM sefs_empty WHERE ST_Intersects(g, 'LINESTRING EMPTY'::geometry)) AS intersects,
-       (SELECT count(*) FROM sefs_empty WHERE ST_Disjoint(g, 'LINESTRING EMPTY'::geometry)) AS disjoint, (SELECT count(*) FROM sefs_empty WHERE ST_Equals(g, 'LINESTRING EMPTY'::geometry)) AS equal
+SELECT count(*) FILTER (WHERE ST_Intersects(g, 'LINESTRING EMPTY'::geometry)) AS intersects, count(*) FILTER (WHERE ST_Disjoint(g, 'LINESTRING EMPTY'::geometry)) AS disjoint,
+       count(*) FILTER (WHERE ST_Equals(g, 'LINESTRING EMPTY'::geometry)) AS equal, (SELECT count(*) FROM sefs_empty WHERE ST_Intersects(g, 'LINESTRING EMPTY'::geometry)) AS intersects_in_where,
+       (SELECT count(*) FROM sefs_empty WHERE ST_Equals(g, 'LINESTRING EMPTY'::geometry)) AS equal_in_where
 FROM sefs_empty;
 ----
-listed	intersects	disjoint	equal
-0	0	6	6
+intersects	disjoint	equal	intersects_in_where	equal_in_where
+0	6	6	0	6
 
 
 query

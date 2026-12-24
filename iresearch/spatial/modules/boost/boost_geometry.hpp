@@ -40,13 +40,13 @@ inline BoostDimension GetDimension(const BoostSingle &geom) {
 	}
 }
 
-template <class PART>
+template <typename Part>
 BoostSingle EmptyPart() {
-	if constexpr (std::is_same_v<PART, BoostPoint>) {
-		constexpr auto NONE = std::numeric_limits<double>::quiet_NaN();
-		return BoostPoint {NONE, NONE};
+	if constexpr (std::is_same_v<Part, BoostPoint>) {
+		constexpr auto kNone = std::numeric_limits<double>::quiet_NaN();
+		return BoostPoint {kNone, kNone};
 	} else {
-		return PART {};
+		return Part {};
 	}
 }
 

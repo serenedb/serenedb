@@ -839,12 +839,8 @@ class LaneRun {
   }
 
   bool HeadExceedsLimit(std::string_view a, size_t a_units, std::string_view b,
-                        size_t b_units, uint32_t at) {
+                        size_t b_units, size_t first, uint32_t at) {
     const auto [shorter, longer] = std::minmax(a_units, b_units);
-    const size_t first = _kernel.FirstHead(shorter, at);
-    if (first == 0) {
-      return false;
-    }
     const size_t most = first + longer - shorter;
     const size_t sides = _shared ? 1 : 2;
     if (sides * (utf8_utils::kMaxCharSize * most + kDecodeMargin) >
@@ -932,7 +928,8 @@ class LaneRun {
           SettlesMiddle(a, b, at)) {
         return true;
       }
-      if (HeadExceedsLimit(a, a_units, b, b_units, at)) {
+      const size_t first = _kernel.FirstHead(shorter, at);
+      if (first != 0 && HeadExceedsLimit(a, a_units, b, b_units, first, at)) {
         return true;
       }
       if (_kernel.AllowsFewEdits(a, b, a_units, b_units, bool{_shared}, at) &&

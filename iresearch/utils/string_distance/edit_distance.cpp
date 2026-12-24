@@ -1606,18 +1606,19 @@ class EditKernel {
 
   size_t FirstHead(size_t shorter, uint32_t at) const noexcept {
     const uint64_t limit = LimitAt(at);
+    const bool learns = _gain > 0 && RunsBand(limit, shorter);
+    if (limit > shorter / 4 || (!learns && _credit <= 0)) {
+      return 0;
+    }
     const size_t head = PairRun<Core>::HeadUnits(limit);
+    if (learns) {
+      return std::max(head, limit * _reach / kReachSteps);
+    }
     const size_t least = RunsBand(limit, shorter)       ? head
                          : limit > kFewEdits            ? 2 * head
                          : Core::kSwaps == Swaps::Apart ? 3 * head
                                                         : 8 * head;
-    if (limit > shorter / 4 || least > shorter) {
-      return 0;
-    }
-    if (RunsBand(limit, shorter) && _gain > 0) {
-      return std::max(head, limit * _reach / kReachSteps);
-    }
-    return _credit > 0 ? head : 0;
+    return least <= shorter ? head : 0;
   }
 
   template<typename Decode>

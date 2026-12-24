@@ -151,9 +151,15 @@ void CompressedMaterialization::CompressAggregate(std::unique_ptr<LogicalOperato
 			continue;
 		}
 		const auto output = bindings_out[groups.size() + expr_idx];
+		const auto result_stats = statistics_map.find(output);
+		const bool can_be_null =
+		    result_stats == statistics_map.end() || !result_stats->second || result_stats->second->CanHaveNull();
 		CMBindingInfo binding_info(output, children[0]->GetReturnType());
 		binding_info.materialization_type = compress_expr->materialization_type;
 		binding_info.stats = stats->second->ToUnique();
+		if (can_be_null) {
+			binding_info.stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+		}
 		info.binding_map.emplace(output, std::move(binding_info));
 		if (!CompressIntoChildProjection(*op, binding, *compress_expr)) {
 			children[0] = std::move(compress_expr->expression);
@@ -163,6 +169,9 @@ void CompressedMaterialization::CompressAggregate(std::unique_ptr<LogicalOperato
 		const auto function = GetBuiltinAggregateFunction(context, FirstFun::Name, {children[0]->GetReturnType()});
 		expression = FunctionBinder(context).BindAggregateFunction(function, std::move(children), std::move(filter));
 		expression->SetAlias(std::move(alias));
+		if (can_be_null) {
+			compress_expr->stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
+		}
 		statistics_map[output] = std::move(compress_expr->stats);
 	}
 	if (!info.binding_map.empty()) {

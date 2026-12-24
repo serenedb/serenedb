@@ -1,0 +1,42 @@
+# first() of a column without NULLs is NULL for a group whose rows the FILTER drops, and for an empty grouping set.
+
+statement ok
+CREATE TABLE fcn AS SELECT (i % 5)::INT AS g, (i % 50)::INT AS x, 's' || i % 9 AS s, CASE WHEN i % 5 < 3 THEN 20 ELSE 1 END AS y FROM range(1000) r(i);
+
+
+query
+SELECT g, coalesce(first(x) FILTER (WHERE y > 10), -1) >= 0 AS found, coalesce(first(s) FILTER (WHERE y > 10), 'none') = 'none' AS none FROM fcn GROUP BY g ORDER BY g;
+----
+g	found	none
+0	t	f
+1	t	f
+2	t	f
+3	f	t
+4	f	t
+
+
+query
+SELECT g FROM fcn GROUP BY g HAVING first(x) FILTER (WHERE y > 10) IS NULL ORDER BY g;
+----
+g
+3
+4
+
+
+query
+SELECT v IS NULL AS missing, sum(c) AS groups FROM (SELECT v, count(*) AS c FROM (SELECT g, first(x) FILTER (WHERE y > 10) AS v FROM fcn GROUP BY g) s GROUP BY v) q GROUP BY 1 ORDER BY 1;
+----
+missing	groups
+f	3
+t	2
+
+
+query
+SELECT g, first(x) IS NULL AS missing FROM fcn WHERE x < 0 GROUP BY GROUPING SETS ((g), ()) ORDER BY 1;
+----
+g	missing
+NULL	t
+
+
+statement ok
+DROP TABLE fcn;

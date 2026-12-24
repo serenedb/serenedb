@@ -16,6 +16,7 @@
 #include "iresearch/execution/pruned_merge.hpp"
 #include "iresearch/execution/top_n_rows.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/type_visitor.hpp"
 
@@ -623,6 +624,7 @@ public:
 	//! Whether we have decided to adapt our strategy
 	bool adapted;
 	bool sampled = false;
+	idx_t next_check_bytes = 0;
 	idx_t table_count = 1;
 	//! Sink capacity for this thread
 	idx_t local_sink_capacity;
@@ -683,6 +685,7 @@ void RadixHTLocalSinkState::ResetForReuse(const RadixPartitionedHashTable &radix
 	first_groups.reset();
 	bounded_groups.reset();
 	sampled = false;
+	next_check_bytes = 0;
 	table_count = 1;
 	if (!ht) {
 		adapted = false;
@@ -989,8 +992,30 @@ static void FoldGenerations(ClientContext &context, RadixHTLocalSinkState &lstat
 	lstate.generation_count = 0;
 }
 
-void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate,
-                      const bool combine) {
+static idx_t GenerationBytes(const RadixHTLocalSinkState &lstate) {
+	return absl::c_accumulate(lstate.generations, idx_t(0), [](const idx_t bytes, const auto &generation) {
+		return bytes + generation->SizeInBytes();
+	});
+}
+
+static bool MustLeaveMemory(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
+	static constexpr idx_t CHECKS_PER_DOUBLING = 4;
+	const auto bytes = lstate.ht->GetPartitionedData().SizeInBytes();
+	if (bytes <= gstate.GetThreadLimit() || bytes < lstate.next_check_bytes) {
+		return false;
+	}
+	const auto step = bytes / CHECKS_PER_DOUBLING;
+	lstate.next_check_bytes = bytes + step;
+	if (!gstate.external) {
+		const absl::MutexLock guard {gstate.lock};
+		if (bytes > gstate.GetThreadLimit()) {
+			GrowReservation(context, gstate, lstate.ht->GetAggregateAllocator()->AllocationSize(), bytes);
+		}
+	}
+	return bytes > gstate.GetThreadLimit() && !BufferPool::Get().MakeRoom(gstate.number_of_threads * step);
+}
+
+static void KeepWithinLimit(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
 	auto &config = gstate.config;
 	auto &ht = *lstate.ht;
 	if (lstate.bounded_groups) {
@@ -998,12 +1023,8 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 	}
 
 	// Check if we're approaching the memory limit
-	idx_t generation_size = 0;
-	for (auto &generation : lstate.generations) {
-		generation_size += generation->SizeInBytes();
-	}
 	const auto aggregate_allocator_size = ht.GetAggregateAllocator()->AllocationSize();
-	const auto total_size = aggregate_allocator_size + ht.GetPartitionedData().SizeInBytes() + generation_size +
+	const auto total_size = aggregate_allocator_size + ht.GetPartitionedData().SizeInBytes() + GenerationBytes(lstate) +
 	                        ht.Capacity() * sizeof(ht_entry_t);
 	if (total_size > gstate.GetThreadLimit()) {
 		// We're over the thread memory limit
@@ -1033,6 +1054,12 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 			FoldGenerations(context, lstate, *lstate.abandoned_data);
 		}
 	}
+}
+
+void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate,
+                      const bool combine) {
+	auto &config = gstate.config;
+	auto &ht = *lstate.ht;
 
 	// We can go external when there are few threads, but we shouldn't repartition here
 	if (!combine && gstate.number_of_threads <= RadixHTConfig::GROW_STRATEGY_THREAD_THRESHOLD) {
@@ -1048,7 +1075,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 	if (row_size_per_partition >
 	    LossyNumericCast<idx_t>(config.BLOCK_FILL_FACTOR * static_cast<double>(gstate.block_alloc_size))) {
 		// We crossed our block filling threshold, try to increment radix bits
-		const auto bytes_per_row = (ht.GetPartitionedData().SizeInBytes() + generation_size) /
+		const auto bytes_per_row = (ht.GetPartitionedData().SizeInBytes() + GenerationBytes(lstate)) /
 		                           (ht.GetMaterializedCount() + lstate.generation_count);
 		if (const auto pruning = gstate.Pruning()) {
 			const auto rows = ht.GetMaterializedCount() + lstate.generation_count;
@@ -1144,21 +1171,21 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 	}
 
 	const auto most_new_groups = lstate.bounded_groups ? 2 * STANDARD_VECTOR_SIZE : STANDARD_VECTOR_SIZE;
-	if (ht.Count() + most_new_groups < GroupedAggregateHashTable::ResizeThreshold(lstate.local_sink_capacity) &&
-	    !(gstate.spill_plan && StatePressureExceeded(gstate, ht)) &&
-	    ht.GetPartitionedData().SizeInBytes() <= gstate.GetThreadLimit()) {
-		// We can fit another chunk, and the rows and the aggregate states are not under memory pressure either.
-		// The state check matters for few groups with large states: those never fill the hash
-		// table, but their arena must still be flushed and exported before it exhausts the limit.
+	// The state check matters for few groups with large states: those never fill the hash
+	// table, but their arena must still be flushed and exported before it exhausts the limit.
+	const auto is_full =
+	    ht.Count() + most_new_groups >= GroupedAggregateHashTable::ResizeThreshold(lstate.local_sink_capacity);
+	const auto is_done = is_full || (gstate.spill_plan && StatePressureExceeded(gstate, ht));
+	if (!is_done && !MustLeaveMemory(context.client, gstate, lstate)) {
 		return SinkResultType::NEED_MORE_INPUT;
 	}
 
-	if (!gstate.config.GrowsTables() || gstate.external) {
+	if (is_done && (!gstate.config.GrowsTables() || gstate.external)) {
 		if (auto pruning = gstate.Pruning(); pruning && pruning->Samples() && !lstate.sampled) {
 			pruning->Sample(ht);
 			lstate.sampled = true;
 		}
-		if (!lstate.adapted && !gstate.external && MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
+		if (is_full && !lstate.adapted && !gstate.external && MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
 			ht.SkipLookups();
 			ht.EnableHLL(false);
 			lstate.adapted = true;
@@ -1171,13 +1198,19 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 
 	// Check if we need to repartition
 	const auto radix_bits_before = ht.GetRadixBits();
-	MaybeRepartition(context.client, gstate, lstate, false);
+	KeepWithinLimit(context.client, gstate, lstate);
+	if (is_done) {
+		MaybeRepartition(context.client, gstate, lstate, false);
+	}
+	if (ht.GetMaterializedCount() == 0) {
+		lstate.next_check_bytes = 0;
+	}
 	const auto has_all_rows = !gstate.external && radix_bits_before == ht.GetRadixBits();
 
 	if (!has_all_rows && ht.Count() != 0) {
 		// The rows are elsewhere, but we didn't clear the pointer table / reset the count because this table grows
 		lstate.AbandonTable();
-		if (gstate.external) {
+		if (gstate.external && ht.Capacity() != lstate.local_sink_capacity) {
 			ht.Resize(lstate.local_sink_capacity);
 		}
 	}
@@ -1221,6 +1254,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext &context, GlobalSinkSta
 
 	// Set any_combined, then check one last time whether we need to repartition
 	gstate.any_combined = true;
+	KeepWithinLimit(context.client, gstate, lstate);
 	MaybeRepartition(context.client, gstate, lstate, true);
 
 	auto &ht = *lstate.ht;

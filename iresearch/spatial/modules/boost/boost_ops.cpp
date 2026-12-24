@@ -520,21 +520,21 @@ bool PointLess(const BoostPoint &left, const BoostPoint &right) {
 	return ComparePoints(left, right) < 0;
 }
 
-template <size_t AXIS>
+template <size_t Axis>
 double RoundestCoordinate(std::span<const BoostPoint> points) {
 	const auto trailing_zeros = [](const double value) {
 		return std::countr_zero(std::bit_cast<uint64_t>(value));
 	};
-	return std::ranges::max(points | std::views::transform([](const BoostPoint &point) { return bg::get<AXIS>(point); }),
+	return std::ranges::max(points | std::views::transform([](const BoostPoint &point) { return bg::get<Axis>(point); }),
 	                        {}, trailing_zeros);
 }
 
-template <size_t AXIS, class F>
+template <size_t Axis, typename F>
 void ForEachCluster(std::span<BoostPoint> points, const double tolerance, F &&visit) {
 	while (!points.empty()) {
-		const auto first = bg::get<AXIS>(points.front());
+		const auto first = bg::get<Axis>(points.front());
 		const auto end = absl::c_find_if(
-		    points, [&](const BoostPoint &point) { return bg::get<AXIS>(point) - first > tolerance; });
+		    points, [&](const BoostPoint &point) { return bg::get<Axis>(point) - first > tolerance; });
 		const auto size = static_cast<size_t>(end - points.begin());
 		if (size > 1) {
 			visit(points.first(size));
@@ -549,7 +549,7 @@ struct CommonPoints {
 };
 
 CommonPoints PointsInCommon(const BoostSingle &lhs, const BoostSingle &rhs) {
-	constexpr auto ROUNDING = 0x1p-46;
+	constexpr auto kRounding = 0x1p-46;
 	const auto box_of = [](const BoostSingle &geom) {
 		return boost::variant2::visit([](const auto &part) { return bg::return_envelope<BoostBox>(part); }, geom);
 	};
@@ -560,7 +560,7 @@ CommonPoints PointsInCommon(const BoostSingle &lhs, const BoostSingle &rhs) {
 	auto max_x = std::min(lhs_box.max_corner().x(), rhs_box.max_corner().x());
 	auto max_y = std::min(lhs_box.max_corner().y(), rhs_box.max_corner().y());
 	const auto tolerance =
-	    std::max({std::abs(min_x), std::abs(min_y), std::abs(max_x), std::abs(max_y)}) * ROUNDING;
+	    std::max({std::abs(min_x), std::abs(min_y), std::abs(max_x), std::abs(max_y)}) * kRounding;
 	min_x -= tolerance;
 	min_y -= tolerance;
 	max_x += tolerance;

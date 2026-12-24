@@ -104,8 +104,6 @@ AREAS = [
     *((rel, "drop", f"feature removed in #2983: {feature}") for feature, rels in REMOVED.items() for rel in rels),
     ("function/timestamp/test_extract_ms.test", "sdb",
      "serened's EXTRACT returns the BIGINT of date_part in a column named date_part (serenedb/serenedb#1966)"),
-    ("function/timestamp/test_icu_strftime.test", "sdb",
-     "serened's text drops the seconds of a local mean time offset (serenedb/serenedb#1965)"),
     ("function/timestamp/test_icu_strptime.test", "sdb",
      "serened reads the abbreviation IST as Israel's +02:00, as PostgreSQL does"),
     ("storage_version/*", "drop", "DuckDB's storage versions, the format of its database files"),
@@ -579,9 +577,6 @@ AREAS = [
     ("formats/value_text.test", "sdb",
      "serened prints decimals and intervals as PostgreSQL does, and its CSV and Markdown differ from its casts "
      "(serenedb/serenedb#2684)"),
-    ("formats/value_text_timetz_tzns.test", "sdb",
-     "serened's cast to VARCHAR drops the seconds of a historical zone offset, which its CSV keeps "
-     "(serenedb/serenedb#1965)"),
     ("formats/*", "duck", "DuckDB's file formats"),
     ("multi_file/*", "duck", "DuckDB's multi-file reader"),
     ("table_function/duckdb_constraints_issue12863.test", "sdb",
@@ -742,9 +737,7 @@ AREAS = [
     ("sample/system_sample_rows_across_files.test", "sdb",
      "serened's `SYSTEM` sample of skewed files returns all the rows asked for, where DuckDB's returns one"),
     ("timezone/test_icu_calendar_systems.test", "sdb",
-     "serened's text drops the seconds of a local mean time offset (serenedb/serenedb#1965)"),
-    ("timezone/timestamptz_text_zones.test", "sdb",
-     "serened's text drops the seconds of a local mean time offset (serenedb/serenedb#1965)"),
+     "the runner's DuckDB engine misprints a TIMESTAMPTZ under a calendar"),
     ("timezone/test_icu_datetime_sweep.test", "sdb",
      "serened's AT TIME ZONE reads 17 three-letter names as PostgreSQL's fixed-offset abbreviations, where "
      "DuckDB's ICU reads them as zones"),

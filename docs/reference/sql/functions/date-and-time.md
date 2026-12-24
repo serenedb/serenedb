@@ -460,7 +460,7 @@ Centuries and millennia start in the years that end in 01:
 
 #### year(value) {#yeardate}
 
-Returns the year.
+Returns the year. 1 BC is the year 0 and 44 BC the year -43.
 
 #### quarter(value) {#quarterdate}
 
@@ -634,7 +634,7 @@ A `DATE` truncates to a `TIMESTAMP`: cast the result to get a `DATE` back. An `I
 
 #### date_trunc(part, value) {#date_truncpart-timestamp}
 
-Returns the value rounded down to the start of the part. The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. Weeks and ISO years start on a Monday. A century starts with a year that ends in 00 and a millennium with one that ends in 000, such as 2000-01-01, while the `century` and `millennium` parts count from 2001. The value is a date, a timestamp or an interval, and a `TIMESTAMPTZ` is rounded in the session time zone. Also called `datetrunc`.
+Returns the value rounded down to the start of the part. The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. Weeks and ISO years start on a Monday. A century starts with a year that ends in 00 and a millennium with one that ends in 000, such as 2000-01-01, while the `century` and `millennium` parts count from 2001. The value is a date, a timestamp or an interval, and a `TIMESTAMPTZ` is rounded in the session time zone. When the clocks go back, each of the two repeated hours keeps its own start. Also called `datetrunc`.
 
 #### date_trunc(part, timestamptz, timezone)
 
@@ -818,7 +818,7 @@ Returns how many boundaries of the part lie between `startdate` and `enddate`, a
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_diff" />
 
-The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. A century starts with a year that ends in 00 and a millennium with one that ends in 000, as in `date_trunc`. The two values are dates, timestamps or times of day, and for times of day the part is one of `hour` to `microsecond`. `TIMESTAMPTZ` values are compared in the session time zone.
+The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. A century starts with a year that ends in 00 and a millennium with one that ends in 000, as in `date_trunc`. The two values are dates, timestamps or times of day, and for times of day the part is one of `hour` to `microsecond`. `TIMESTAMPTZ` values are compared in the session time zone, and their hours and smaller parts count elapsed time: when the clocks go forward at night, midnight to 6 o'clock is 5 hours.
 
 Between two times of day:
 

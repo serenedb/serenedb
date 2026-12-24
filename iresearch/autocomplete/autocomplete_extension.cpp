@@ -490,7 +490,7 @@ static std::unique_ptr<SQLTokenizeFunctionData> GenerateTokens(ClientContext &co
 
 	// use the parser to annotate any tokens
 	std::vector<MatcherSuggestion> suggestions;
-	ParseResultAllocator parse_allocator;
+	ParseResultAllocator parse_allocator(BufferAllocator::Get(context));
 	idx_t max_token_index = 0;
 	TokenIterator token_iterator(tokens);
 	auto identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(context);
@@ -582,7 +582,7 @@ static std::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &context, 
 	}
 
 	std::vector<MatcherSuggestion> suggestions;
-	ParseResultAllocator parse_allocator;
+	ParseResultAllocator parse_allocator(BufferAllocator::Get(context));
 	idx_t max_token_index = 0;
 	TokenIterator token_iterator(root_tokens);
 	auto identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(context);

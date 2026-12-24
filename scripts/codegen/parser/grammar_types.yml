@@ -132,6 +132,7 @@ SQLStatement:
     - ResetStatement
     - SelectStatement
     - SetStatement
+    - VariableAssignment
     - TransactionStatement
     - BeginTransaction
     - CommitTransaction
@@ -1413,6 +1414,8 @@ LogicalType:
   rules:
     - Type
     - SetofType
+    - FuncArgType
+    - UntypedFuncArg
 
 LogicalTypeList:
   type: "std::vector<LogicalType>"

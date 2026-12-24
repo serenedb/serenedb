@@ -30,7 +30,10 @@ public:
 	idx_t Size() const {
 		return token_count;
 	}
-	DUCKDB_API idx_t EndOffset() const;
+	idx_t ConsumedEndOffset() const {
+		auto &last_token = tokens[position - 1];
+		return last_token.offset + last_token.text.size();
+	}
 
 	optional_ptr<const MatcherToken> Current() const {
 		if (position >= token_count) {

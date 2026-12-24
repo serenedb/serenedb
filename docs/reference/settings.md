@@ -123,11 +123,11 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-`max_memory`, also named `memory_limit`, caps the memory that queries reserve: 80% of the machine's memory by default. The rows a query is working on count too. Some operations use memory beyond it, such as the parsing and planning of a query. It takes a size, such as `10GB`, or a share of the machine's memory, such as `50%`. `SET GLOBAL` changes the limit of the server, which all sessions share. Only a superuser may change it:
+`memory_limit` and `max_memory` name the same setting. You can use either name throughout a transaction. The server limit defaults to 80% of the machine's memory. It covers the memory queries reserve, including the rows they work on. Parsing and planning can use memory beyond the limit. Only a superuser can change the server limit with `SET GLOBAL`, using a size such as `10GB` or a share of the machine's memory such as `50%`.
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 
-A plain `SET` gives the session a limit of its own, and `SET LOCAL` gives one to the transaction. Any role may set them. The limit of a session caps the memory that its queries reserve together, and that memory also counts against the limit of the server, so the lower of the two applies. `RESET memory_limit` removes the limit of the session:
+Any role can set a session limit with `SET` or a transaction limit with `SET LOCAL`. The session limit covers all its queries together. Their memory also counts toward the server limit. `SHOW memory_limit` shows the session's configured limit even when the server limit is lower. If the session has no limit of its own, it shows the server limit. `RESET memory_limit` restores the session's starting value.
 
 <SqlLogicTest id="reference/settings/memory_limit_session" />
 

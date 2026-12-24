@@ -70,7 +70,7 @@ private:
 	virtual idx_t UnaccountedMemory() const {
 		return GetEstimatedCacheMemory();
 	}
-	SharedBudget::Failure TryReserve();
+	SharedBudget::Failure TryReserve(idx_t bytes);
 	std::atomic<idx_t> reserved {0};
 };
 

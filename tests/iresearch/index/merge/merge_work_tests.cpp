@@ -672,8 +672,7 @@ TEST(MergeMemoryTest, GrowthStaysWithinTheReservation) {
 TEST(MergeMemoryTest, GrowthAsksTheStatementForMore) {
   const MergeSession session{1};
   auto& context = session.Context();
-  const auto state =
-    duckdb::TemporaryMemoryManager::Get(context).Register(context);
+  const auto state = duckdb::TemporaryMemoryManager::Register(context);
   irs::MergeMemory memory;
   memory.Attach(context, *state);
   memory.Request(100);

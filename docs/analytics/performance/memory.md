@@ -68,7 +68,7 @@ If queries run out of memory, try these settings:
 * To keep a heavy query from taking the memory of other sessions, give its session a [limit of its own](../../reference/settings.md#memory-limit) with a plain `SET memory_limit = '...'`.
 * For a query that reads or writes a lot of data from or to files, keep `preserve_insertion_order` at its default, `false`: `SET preserve_insertion_order = false`.
 
-All three together:
+This example limits the server to 4 GB and the session to four threads.
 
 <SqlLogicTest id="analytics/performance/memory/example_001" />
 

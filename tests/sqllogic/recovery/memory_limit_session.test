@@ -5,6 +5,52 @@ SET GLOBAL memory_limit = '4GiB';
 
 
 statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL memory_limit = '128MiB';
+
+
+statement ok
+SET max_memory = '256MiB';
+
+
+statement ok
+COMMIT;
+
+
+query
+SHOW memory_limit;
+----
+max_memory
+256.0 MiB
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL max_memory = 'none';
+
+
+statement ok
+RESET memory_limit;
+
+
+statement ok
+COMMIT;
+
+
+query
+SHOW max_memory;
+----
+max_memory
+4.0 GiB
+
+
+statement ok
 CREATE ROLE mls_user LOGIN PASSWORD 'mls_pw';
 
 

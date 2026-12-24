@@ -193,7 +193,26 @@ operators	results
 
 
 statement ok
-SET operator_memory_limit = 'none';
+BEGIN;
+
+
+statement ok
+SET LOCAL operator_memory_limit = 'none';
+
+
+statement ok
+RESET operator_memory_limit;
+
+
+statement ok
+COMMIT;
+
+
+query
+SHOW operator_memory_limit;
+----
+operator_memory_limit
+NULL
 
 
 statement ok

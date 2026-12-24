@@ -292,7 +292,7 @@ std::unique_ptr<GroupTopNRun> CreateGroupTopNRun(ClientContext &context, const G
 class GroupTopNGlobalSinkState : public GlobalSinkState {
 public:
 	GroupTopNGlobalSinkState(ClientContext &context_p, const GroupTopNTable &top_n)
-	    : context(context_p), temporary_memory_state(TemporaryMemoryManager::Get(context).Register(context)),
+	    : context(context_p), temporary_memory_state(TemporaryMemoryManager::Register(context)),
 	      bound(GroupLimitBound::TryCreate(top_n.group_types, top_n.op.group_limit)),
 	      row_width(top_n.GetLayout().GetRowWidth()) {
 		D_ASSERT(bound);

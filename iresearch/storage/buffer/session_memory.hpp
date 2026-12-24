@@ -30,7 +30,7 @@ struct SessionMemory {
 	Allocator allocator {&budget};
 	std::vector<std::unique_ptr<EvictionQueue>> queues;
 	EvictionProgress progress;
-	TemporaryMemoryLevel temporary;
+	TemporaryMemoryLevel temporary {budget};
 };
 
 struct SessionMemoryCloser {

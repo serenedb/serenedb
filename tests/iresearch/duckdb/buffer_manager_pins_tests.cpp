@@ -318,12 +318,11 @@ TEST_F(BufferManagerPinsTest,
   ASSERT_EQ(database.GetUsedSwap(), 0);
 
   const auto used = database.GetUsedMemory();
-  auto temporary =
-    buffers.AllocateTemporaryMemory(MemoryTag::IN_MEMORY_TABLE, kBlockSize);
+  auto temporary = MakeBlock(buffers, 1);
   {
     auto pin = buffers.Pin(temporary);
     ASSERT_TRUE(pin.IsValid());
-    std::memset(pin.GetDataMutable(), 1, kBlockSize);
+    ASSERT_EQ(pin.Ptr()[kBlockSize - 1], BlockByte(1));
     ASSERT_GT(database.GetUsedMemory(), used);
   }
   temporary.reset();

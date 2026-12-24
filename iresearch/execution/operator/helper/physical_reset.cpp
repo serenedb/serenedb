@@ -7,6 +7,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 
 namespace duckdb {
 
@@ -17,11 +18,10 @@ static bool CanResetBelowGlobal(const ConfigurationOption &option) {
 	return option.reset_local != nullptr;
 }
 
-static bool ResetToStartValue(ClientContext &context, const Identifier &name, const Identifier &key,
-                              SetScope effective_scope) {
+static bool ResetToStartValue(ClientContext &context, const Identifier &name, SetScope effective_scope) {
 	auto &start_values = effective_scope == SetScope::GLOBAL ? DBConfig::GetConfig(context).options.user_options
 	                                                         : ClientConfig::GetConfig(context).session_defaults;
-	auto entry = start_values.find(key);
+	auto entry = start_values.find(name);
 	if (entry == start_values.end()) {
 		return false;
 	}
@@ -30,9 +30,10 @@ static bool ResetToStartValue(ClientContext &context, const Identifier &name, co
 }
 
 void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const ConfigurationOption &option,
-                                const char *name, SetScope variable_scope) {
-	config.CheckLock(option.name);
-	if (ResetToStartValue(context, Identifier(name), Identifier(option.name), variable_scope)) {
+                                SetScope variable_scope) {
+	const Identifier name {option.name};
+	config.CheckLock(name);
+	if (ResetToStartValue(context, name, variable_scope)) {
 		return;
 	}
 
@@ -47,8 +48,8 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 		}
 		// Gate the rollback observer on is_user_set so RESET ALL no-ops don't
 		// reach the sdb tracker.
-		context.OnSettingChange(name, variable_scope,
-		                        PhysicalSet::SessionValue(context, Identifier(name), setting_index));
+		context.OnSettingChange(name.GetIdentifierName(), variable_scope,
+		                        PhysicalSet::SessionValue(context, name, setting_index));
 		if (option.set_callback) {
 			SettingCallbackInfo info(context, variable_scope);
 			info.is_reset = true;
@@ -71,7 +72,7 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 		if (!option.set_global) {
 			throw CatalogException("option \"%s\" cannot be reset globally", option.name);
 		}
-		context.OnSettingChange(name, variable_scope, Value());
+		context.OnSettingChange(name.GetIdentifierName(), variable_scope, Value());
 		auto &db = DatabaseInstance::GetDatabase(context);
 		config.ResetOption(&db, option);
 		break;
@@ -82,11 +83,7 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 			throw CatalogException("option \"%s\" cannot be reset locally", option.name);
 		}
 		if (option.get_local) {
-			auto local_value = option.get_local(context);
-			if (local_value.IsNull()) {
-				return;
-			}
-			context.OnSettingChange(name, variable_scope, local_value);
+			context.OnSettingChange(name.GetIdentifierName(), variable_scope, option.get_local(context));
 			option.reset_local(context);
 			break;
 		}
@@ -94,18 +91,18 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 		// pre/post equality and fire the handler only if the reset actually
 		// changed the value.
 		Value pre_value;
-		const bool had_pre = context.TryGetCurrentSetting(option.name, pre_value);
+		const bool had_pre = context.TryGetCurrentSetting(name, pre_value);
 		option.reset_local(context);
 		Value post_value;
-		const bool had_post = context.TryGetCurrentSetting(option.name, post_value);
+		const bool had_post = context.TryGetCurrentSetting(name, post_value);
 		const bool changed = had_pre != had_post || !Value::NotDistinctFrom(pre_value, post_value);
 		if (changed) {
-			context.OnSettingChange(name, variable_scope, pre_value);
+			context.OnSettingChange(name.GetIdentifierName(), variable_scope, pre_value);
 		}
 		break;
 	}
 	default:
-		throw InternalException("Unsupported SetScope for variable");
+		SDB_UNREACHABLE();
 	}
 	if (option.rebind) {
 		PhysicalSet::Rebind(context, variable_scope);
@@ -136,15 +133,13 @@ void PhysicalReset::ResetVariable(ClientContext &context, const Identifier &name
                                   optional_ptr<const RoleAccess> check_as) {
 	auto &config = DBConfig::GetConfig(context);
 
-	// Single-target RESET: the handler call moved inside ResetOption /
-	// ResetExtensionVariable so no-op RESETs don't reach sdb's tracker.
 	auto option = DBConfig::GetOptionByName(name);
 	if (option) {
 		const auto variable_scope = PhysicalSet::GetSettingScope(*option, scope);
 		if (check_as) {
 			Settings::CheckChange(*check_as, name, option->access, variable_scope);
 		}
-		ResetOption(context, config, *option, name.GetIdentifierName().c_str(), variable_scope);
+		ResetOption(context, config, *option, variable_scope);
 		return;
 	}
 	if (Settings::IsCustomName(name)) {
@@ -171,7 +166,7 @@ void PhysicalReset::ResetAll(ClientContext &context, SetScope scope, bool discar
 		if (variable_scope == SetScope::GLOBAL) {
 			continue;
 		}
-		ResetOption(context, config, *option, option->name, variable_scope);
+		ResetOption(context, config, *option, variable_scope);
 	}
 	if (scope == SetScope::GLOBAL) {
 		return;

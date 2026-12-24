@@ -33,11 +33,9 @@ SharedBudget::Failure BufferPoolReservation::TryResize(idx_t size) noexcept {
 }
 
 void BufferPoolReservation::Resize(idx_t size) {
-	const auto charge = [&] {
-		return TryResize(size);
-	};
-	if (charge()) {
-		BufferPool::Get().ReclaimOrThrow(size - _size, charge);
+	if (TryResize(size)) [[unlikely]] {
+		BufferPool::Get().ReclaimOrThrow(*_budget, _tag, size - _size);
+		_size = size;
 	}
 }
 

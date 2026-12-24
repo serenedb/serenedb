@@ -21,8 +21,10 @@
 #include "iresearch/storage/buffer/block_handle.hpp"
 #include "iresearch/storage/buffer/eviction_progress.hpp"
 #include "iresearch/storage/buffer/memory_budget.hpp"
+#include "iresearch/storage/buffer/session_memory.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
 #include "iresearch/storage/object_cache.hpp"
+#include "iresearch/utils/assert.hpp"
 
 #include <absl/base/no_destructor.h>
 #include <absl/base/optimization.h>
@@ -74,10 +76,10 @@ public:
 	}
 	[[nodiscard]] SharedBudget::Failure TryCharge(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept;
 	void Charge(SharedBudget &account, MemoryTag tag, idx_t bytes);
+	void ReclaimOrThrow(SharedBudget &account, MemoryTag tag, idx_t bytes);
 	using TryChargeFunction = absl::FunctionRef<SharedBudget::Failure()>;
-	[[nodiscard]] SharedBudget::Failure Reclaim(TryChargeFunction charge, const GlobalObjectCache::Handle &requester = {},
-	                                            idx_t bytes = 0);
-	void ReclaimOrThrow(idx_t bytes, TryChargeFunction charge);
+	[[nodiscard]] SharedBudget::Failure Reclaim(SharedBudget &account, idx_t bytes, TryChargeFunction charge,
+	                                            const GlobalObjectCache::Handle &requester = {});
 	void Free(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept;
 	idx_t GetTagMemory(MemoryTag tag) const noexcept;
 	Allocator &GetBufferAllocator() {
@@ -85,7 +87,7 @@ public:
 	}
 
 	SessionMemoryHandle OpenSession();
-	void CloseSession(SessionMemory &session);
+	void CloseSession(std::unique_ptr<SessionMemory> session);
 
 	EvictionProgress &GetCacheProgress() {
 		return cache_progress;
@@ -95,9 +97,9 @@ public:
 
 	idx_t GetMaxMemory() const;
 
-	idx_t GetOperatorMemoryLimit() const;
-
-	TemporaryMemoryManager &GetTemporaryMemoryManager();
+	TemporaryMemoryManager &GetTemporaryMemoryManager() {
+		return temporary_memory_manager;
+	}
 
 	std::vector<EvictionQueueInformation> GetEvictionQueueInfo() const;
 
@@ -111,7 +113,7 @@ private:
 		uint64_t session;
 	};
 	SharedBudget::Failure
-	EvictUntil(idx_t bytes, TryChargeFunction charge,
+	EvictUntil(SharedBudget &account, idx_t bytes, TryChargeFunction charge,
 	           absl::FunctionRef<bool(SharedBudget::Failure failure, EvictionGenerations seen)> evict);
 	bool EvictAny(QueryContext context, SharedBudget::Failure failure, EvictionGenerations seen,
 	              const GlobalObjectCache::Handle &requester, idx_t reuse_size = 0,
@@ -122,8 +124,7 @@ private:
 		std::unique_ptr<FileBuffer> *buffer;
 		std::exception_ptr spill_error;
 	};
-	idx_t EvictQueues(EvictionRequest &request, idx_t bytes);
-	idx_t EvictSession(EvictionRequest &request, SessionMemory &session, idx_t bytes);
+	idx_t EvictQueues(EvictionRequest &request, idx_t bytes, SessionMemory *session);
 	idx_t EvictQueue(EvictionRequest &request, EvictionQueue &queue, idx_t bytes, idx_t keep);
 	void ChangeLimit(idx_t limit, const char *exception_postscript) ABSL_EXCLUSIVE_LOCKS_REQUIRED(limit_lock);
 
@@ -144,11 +145,8 @@ private:
 	void CountEviction(const BlockMemory &memory);
 	void SubtractEvictedData(MemoryTag tag, idx_t size) {
 		const auto evicted = evicted_data_per_tag[uint8_t(tag)].fetch_sub(size, std::memory_order_relaxed);
-		if (evicted < size) [[unlikely]] {
-			ThrowEvictedDataUnderflow(size, evicted);
-		}
+		SDB_ASSERT(evicted >= size);
 	}
-	[[noreturn, gnu::noinline]] static void ThrowEvictedDataUnderflow(idx_t size, idx_t evicted);
 
 	//! The lock for changing the memory limit
 	absl::Mutex limit_lock;
@@ -168,7 +166,7 @@ private:
 	//! Eviction queues
 	std::vector<std::unique_ptr<EvictionQueue>> queues;
 	//! Memory manager for concurrently used temporary memory, e.g., for physical operators
-	std::unique_ptr<TemporaryMemoryManager> temporary_memory_manager;
+	TemporaryMemoryManager temporary_memory_manager {root};
 	//! The block allocator
 	BlockAllocator &block_allocator;
 	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> evictions_per_tag {};
@@ -178,8 +176,7 @@ private:
 	EvictionProgress block_progress;
 	EvictionProgress cache_progress;
 	absl::Mutex sessions_lock;
-	std::vector<std::unique_ptr<SessionMemory>> sessions ABSL_GUARDED_BY(sessions_lock);
-	std::vector<SessionMemory *> closed_sessions ABSL_GUARDED_BY(sessions_lock);
+	std::vector<std::unique_ptr<SessionMemory>> closed_sessions ABSL_GUARDED_BY(sessions_lock);
 };
 
 } // namespace duckdb

@@ -39,60 +39,25 @@ private:
 };
 
 //! ClientBufferManager wraps the buffer manager to optionally forward the client context.
-class ClientBufferManager : public BufferManager {
+class ClientBufferManager final : public BufferManager {
 public:
 	explicit ClientBufferManager(ClientContext &context_p, BufferManager &buffer_manager_p)
 	    : context(context_p), buffer_manager(buffer_manager_p) {
 	}
 
 public:
-	std::shared_ptr<BlockHandle> AllocateTemporaryMemory(MemoryTag tag, idx_t block_size, bool can_destroy = true) override {
-		auto result = buffer_manager.AllocateTemporaryMemory(tag, block_size, can_destroy);
-		// Track allocation based on actual allocated size from the handle
-		if (result) {
-			TrackMemoryAllocation(result->GetMemory().GetMemoryUsage());
-		}
-		return result;
-	}
-	std::shared_ptr<BlockHandle> AllocateMemory(MemoryTag tag, BlockManager *block_manager,
-	                                       bool can_destroy = true) override {
-		auto result = buffer_manager.AllocateMemory(tag, block_manager, can_destroy);
-		// Track allocation based on actual allocated size from the handle
-		if (result) {
-			TrackMemoryAllocation(result->GetMemory().GetMemoryUsage());
-		}
-		return result;
-	}
 	BufferHandle Allocate(MemoryTag tag, idx_t block_size, bool can_destroy = true) override {
-		auto result = buffer_manager.Allocate(context, tag, block_size, can_destroy);
-		// Track allocation based on actual allocated size from the handle
-		if (result.GetBlockHandle()) {
-			TrackMemoryAllocation(result.GetBlockHandle()->GetMemory().GetMemoryUsage());
-		}
-		return result;
+		return Allocate(context, tag, block_size, can_destroy);
 	}
 	BufferHandle Allocate(MemoryTag tag, BlockManager *block_manager, bool can_destroy = true) override {
-		auto result = buffer_manager.Allocate(context, tag, block_manager, can_destroy);
-		// Track allocation based on actual allocated size from the handle
-		if (result.GetBlockHandle()) {
-			TrackMemoryAllocation(result.GetBlockHandle()->GetMemory().GetMemoryUsage());
-		}
-		return result;
+		return Allocate(context, tag, block_manager, can_destroy);
 	}
 	BufferHandle Allocate(QueryContext context, MemoryTag tag, idx_t block_size, bool can_destroy = true) override {
-		auto result = buffer_manager.Allocate(context, tag, block_size, can_destroy);
-		if (result.GetBlockHandle()) {
-			TrackMemoryAllocation(result.GetBlockHandle()->GetMemory().GetMemoryUsage());
-		}
-		return result;
+		return Track(buffer_manager.Allocate(context, tag, block_size, can_destroy));
 	}
 	BufferHandle Allocate(QueryContext context, MemoryTag tag, BlockManager *block_manager,
 	                      bool can_destroy = true) override {
-		auto result = buffer_manager.Allocate(context, tag, block_manager, can_destroy);
-		if (result.GetBlockHandle()) {
-			TrackMemoryAllocation(result.GetBlockHandle()->GetMemory().GetMemoryUsage());
-		}
-		return result;
+		return Track(buffer_manager.Allocate(context, tag, block_manager, can_destroy));
 	}
 	BufferHandle Pin(std::shared_ptr<BlockHandle> &handle) override {
 		return Pin(context, handle);
@@ -127,12 +92,7 @@ public:
 		return buffer_manager.GetBlockSize();
 	}
 	idx_t GetOperatorMemoryLimit() const override {
-		const auto budget = std::min(buffer_manager.GetOperatorMemoryLimit(), GetMaxMemory());
-		const auto &config = ClientConfig::GetConfig(context);
-		if (!config.operator_memory_limit.IsValid()) {
-			return budget;
-		}
-		return std::min(budget, config.operator_memory_limit.GetIndex());
+		return std::min(GetMaxMemory(), ClientConfig::GetConfig(context).operator_memory_limit);
 	}
 
 	std::shared_ptr<BlockHandle> RegisterTransientMemory(const idx_t size, BlockManager &block_manager) override {
@@ -150,7 +110,7 @@ public:
 	}
 
 	Allocator &GetBufferAllocator() override {
-		return context.memory->allocator;
+		return Allocator::Get(context);
 	}
 	std::vector<MemoryInformation> GetMemoryUsageInfo() const override {
 		return buffer_manager.GetMemoryUsageInfo();
@@ -182,17 +142,11 @@ public:
 	                                              FileBufferType type = FileBufferType::MANAGED_BUFFER) override {
 		return buffer_manager.ConstructManagedBuffer(size, block_header_size, std::move(source), type);
 	}
-	BufferPool &GetBufferPool() const override {
-		return buffer_manager.GetBufferPool();
-	}
 	const DatabaseInstance &GetDatabase() const override {
 		return buffer_manager.GetDatabase();
 	}
 	DatabaseInstance &GetDatabase() override {
 		return buffer_manager.GetDatabase();
-	}
-	TemporaryMemoryManager &GetTemporaryMemoryManager() override {
-		return buffer_manager.GetTemporaryMemoryManager();
 	}
 
 	std::shared_ptr<BlockHandle> RegisterUnloadedMemory(idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
@@ -228,6 +182,11 @@ public:
 	}
 
 private:
+	BufferHandle Track(BufferHandle pin) const {
+		TrackMemoryAllocation(pin.GetMemory().GetMemoryUsage());
+		return pin;
+	}
+
 	void TrackMemoryAllocation(idx_t size) const {
 		if (size > 0) {
 			QueryProfiler::Get(context).TrackTotalMemoryAllocated(size);

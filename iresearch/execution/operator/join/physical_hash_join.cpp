@@ -398,7 +398,7 @@ public:
 
 	HashJoinGlobalSinkState(const PhysicalHashJoin &op_p, ClientContext &context_p)
 	    : finalized(false), context(context_p), op(op_p), num_threads(TaskScheduler::QueryThreads(context)),
-	      temporary_memory_state(TemporaryMemoryManager::Get(context).Register(context)), active_local_states(0),
+	      temporary_memory_state(TemporaryMemoryManager::Register(context)), active_local_states(0),
 	      total_size(0), max_partition_size(0), max_partition_count(0), probe_side_requirement(0), scanned_data(false) {
 		hash_table = op.InitializeHashTable(context, INITIAL_RADIX_BITS);
 		// Reserve the initial partition buffers before upstream hash tables are finalized.

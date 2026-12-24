@@ -74,8 +74,7 @@ std::unique_ptr<MergeUnitItem> StartStageUnit(MergePlan& plan, StageUnit unit,
 struct MergeWorkGlobalState final : duckdb::GlobalSourceState {
   MergeWorkGlobalState(duckdb::ClientContext& context, StatementRun& run)
     : run{run},
-      reservation{
-        duckdb::TemporaryMemoryManager::Get(context).Register(context)},
+      reservation{duckdb::TemporaryMemoryManager::Register(context)},
       admission{
         MergeAdmission::Get(duckdb::DatabaseInstance::GetDatabase(context))},
       waker{std::make_shared<MergeWaker>(*this)} {

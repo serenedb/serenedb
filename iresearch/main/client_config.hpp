@@ -18,6 +18,7 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/enums/profiling_coverage.hpp"
 #include "iresearch/main/user_settings.hpp"
+#include "iresearch/storage/buffer/memory_budget.hpp"
 
 namespace duckdb {
 
@@ -71,9 +72,7 @@ struct ClientConfig {
 	//! The maximum amount of memory to keep buffered in a streaming query result. Default: 10mb.
 	idx_t max_streaming_buffer_size = idx_t(10) * 1024 * 1024;
 
-	//! The maximum memory for query intermediates (sorts, hash tables) per connection (in bytes). Default: Global
-	//! memory limit.
-	optional_idx operator_memory_limit;
+	idx_t operator_memory_limit = SharedBudget::kUnlimited;
 
 	//! Callback to create a progress bar display
 	progress_bar_display_create_func_t display_create_func = nullptr;

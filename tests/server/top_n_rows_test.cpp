@@ -372,9 +372,9 @@ TEST(TopNRowsTest, TheBoundMovesOftenOnlyWhereThatDropsRows) {
   Rng rng{10};
   const auto rising = EveryRowBetterThanAllBefore(kRows, rng);
   EXPECT_LE((TopN{{{kNumber}}, kLimit}.CountBounds(rising, 0)), 20);
-  EXPECT_GE((TopN{{{kNumber}}, kLimit}.CountBounds(rising, 500)), 40);
+  EXPECT_GE((TopN{{{kNumber}}, kLimit}.CountBounds(rising, 500)), 26);
   const auto any = MakeTable(kRows, 1 << 30, rng);
-  EXPECT_GE((TopN{{{kNumber}}, kLimit}.CountBounds(any, 0)), 40);
+  EXPECT_GE((TopN{{{kNumber}}, kLimit}.CountBounds(any, 0)), 26);
 }
 
 }  // namespace

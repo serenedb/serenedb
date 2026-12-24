@@ -35,7 +35,7 @@
 namespace irs {
 namespace {
 
-constexpr size_t kCutsPerLimit = 8;
+constexpr size_t kCutsPerLimit = 4;
 
 }  // namespace
 

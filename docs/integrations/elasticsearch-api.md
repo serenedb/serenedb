@@ -131,7 +131,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 
 - Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `object` and `nested`: fields are flat, and a field with `properties` of its own is rejected too.
 - A field name cannot start with `_` or contain `.`.
-- Only the `type` of each property is read. The request's `settings` and all other mapping parameters, such as `analyzer`, `fields`, `index` or `dynamic`, are accepted and ignored.
+- Mapping parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `fields`, `copy_to`, `normalizer`, `null_value`, an `analyzer` or `search_analyzer` other than `standard`, a date `format` with `epoch_second`, and a `default` analyzer in the `settings`. All others, such as `index` or `dynamic`, are accepted and ignored, and so are the other `settings`.
 - A `PUT` without a body creates an index with no fields. Its documents are stored and returned whole, but only `match_all` and queries on `_id` find them.
 - A mapping cannot change after the index exists.
 - An index name uses lowercase letters, digits, `-`, `_`, `+` and `.`, is at most 255 characters long and cannot start with `-`, `_` or `+`.
@@ -153,7 +153,7 @@ SELECT ts_lexize('es.standard', 'The Café RUNNING runs');
 | `GET /<index>/_mapping` | the mapping, with properties in alphabetical order |
 | `HEAD /<index>` | `200` if the index exists, `404` if not |
 | `DELETE /<index>` | drops the index with all its documents |
-| `GET /_cat/indices` | one line per index (JSON with `?format=json`) |
+| `GET /_cat/indices` | one line per index (JSON with `?format=json`); `v` adds the column names and `h=index,docs.count` picks columns |
 
 ## Writing documents
 
@@ -267,6 +267,12 @@ The rest of the statement sees the indices as they were before the function ran.
 - A request body is at most 100 MiB, Elasticsearch's default `http.max_content_length`. A larger one gets `413`.
 - A request body can be compressed. A body sent with `Content-Encoding` is decompressed before the request reaches the API; see [HTTP Compression](../reference/http-apis/index.md#compressed-request-bodies) for the codings and limits.
 
+### URL parameters
+
+A parameter Elasticsearch doesn't know fails with `400 illegal_argument_exception`, as in Elasticsearch, and so does a malformed value, such as `refresh=maybe` or `timeout=5` without a unit. Nothing is written then.
+
+Parameters that would change the result in a way this API doesn't support fail with `400` too, for example `q`, `_source_includes`, `stored_fields`, `terminate_after`, or `require_alias=true` and `require_data_stream=true` on a write. Parameters without an effect here, such as `routing`, `preference` or `wait_for_active_shards`, are accepted. `filter_path` is accepted, and the response stays complete.
+
 ## Reading documents
 
 | Request | Answer |
@@ -275,6 +281,8 @@ The rest of the statement sees the indices as they were before the function ran.
 | `HEAD /<index>/_doc/<id>` | `200` if the document exists, `404` if not |
 | `GET /<index>/_source/<id>` | the document alone; a missing ID answers `404` |
 | `POST /<index>/_mget` | the documents for `{"ids": [...]}` or `{"docs": [{"_id": ...}]}`, in request order, each with its own `found`; `GET` works too |
+
+Add `?_source=false` to `_doc` and `_mget` to leave the document out.
 
 `_source` is the document as sent for an index or create request and the full merged document after an update. The fields `_version` and `_seq_no` are fixed at `1` and `0`. Do not use them for concurrency control.
 
@@ -320,7 +328,7 @@ Quote index names that contain `-`, `.` or `+`, as in `es."app-logs.v1"`. A row 
 
 ## Searching
 
-`GET` or `POST` on `/<index>/_search` searches one index, and `/<index>/_count` counts its matches. A request names exactly one index: a comma-separated list, `_all` or a path without an index answers `404`, and a name with `*` answers an empty result.
+`GET` or `POST` on `/<index>/_search` searches one index, and `/<index>/_count` counts its matches. A request searches one index. A pattern such as `art*`, or `_all`, works when it matches a single index, answers an empty result when it matches none, and fails with `400` when it matches several. A comma-separated list fails with `400`, and a path without an index with `404`.
 
 ```bash
 curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
@@ -358,7 +366,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 Any other key fails with `400 illegal_argument_exception`, for example `highlight`, `search_after`, `fields` or `collapse`.
 
-In the URL, `size` and `from` apply unless the body sets them, `explain=true` explains each hit unless the body sets `explain`, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. Every other URL parameter is ignored, `q` and `sort` included: `/articles/_search?q=title:wire` returns every document.
+In the URL, `size`, `from`, `explain` and `_source` (`true` or `false`) override the body, `sort=views:desc,tag` sorts after the fields the body names, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. See [URL parameters](#url-parameters) for the rest.
 
 `_count` accepts only `query` in its body.
 
@@ -439,7 +447,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 {...,"hits":{"total":{"value":3,"relation":"eq"},"max_score":null,"hits":[{"_index":"articles","_id":"2","_score":null,"sort":[300]},{"_index":"articles","_id":"1","_score":null,"sort":[120]}]}}
 ```
 
-- `sort` takes a field name (ascending), `{"<field>": "desc"}`, `{"<field>": {"order": "desc"}}` or an array of these. `_score` and `_doc` entries are accepted and skipped.
+- `sort` takes a field name (ascending), `{"<field>": "desc"}`, `{"<field>": {"order": "desc"}}` or an array of these. `_doc` entries are accepted and skipped. In a full-text query, `_score` works on its own and in descending order; together with a field, or ascending, it fails with `400`.
 - Documents without a value sort last in both directions.
 - Each hit carries its `sort` values, with dates as epoch milliseconds.
 - Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.
@@ -565,7 +573,7 @@ None of them reflects the real state of the server.
 - Creating an index on first write, dynamic mapping and mapping changes.
 - `object` and `nested` fields, arrays, other field types, analyzers and multi-fields.
 - Searches across several indices, index patterns, aliases, index templates, `_msearch` and `_analyze`.
-- The `q` URL parameter and query clauses or parameters beyond the ones listed above.
+- The `q` URL parameter, and query clauses or parameters beyond the ones listed above.
 - `highlight`, `search_after`, `fields`, `collapse` and other search body keys beyond the ones listed above.
 - Sub-aggregations and other aggregation types.
 

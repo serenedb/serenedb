@@ -20,7 +20,9 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
 #include <simdjson.h>
 
 #include <algorithm>
@@ -207,6 +209,95 @@ std::string_view LogicalToEsType(const duckdb::LogicalType& type,
   }
 }
 
+[[noreturn]] IRS_NO_INLINE void RefuseMapping(std::string_view what) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG(what, " is not supported yet"));
+}
+
+bool IsStandardAnalyzer(simdjson::ondemand::value value) {
+  std::string_view name;
+  return value.get_string().get(name) == simdjson::SUCCESS &&
+         (name == "standard" || name == "default");
+}
+
+bool ReadsEpochSeconds(simdjson::ondemand::value value) {
+  std::string_view format;
+  return value.get_string().get(format) == simdjson::SUCCESS &&
+         absl::StrContains(format, "epoch_second");
+}
+
+// Parameters that change what a search finds; ignoring them would answer
+// differently from Elasticsearch without an error.
+void CheckFieldParameters(std::string_view field,
+                          simdjson::ondemand::object mapping) {
+  for (auto entry : mapping) {
+    const std::string_view key = entry.unescaped_key();
+    const bool refused = [&] {
+      if (key == "analyzer" || key == "search_analyzer" ||
+          key == "search_quote_analyzer") {
+        return !IsStandardAnalyzer(entry.value());
+      }
+      if (key == "format") {
+        return ReadsEpochSeconds(entry.value());
+      }
+      return key == "copy_to" || key == "fields" || key == "normalizer" ||
+             key == "null_value";
+    }();
+    if (refused) {
+      RefuseMapping(absl::StrCat("[", key, "] on field [", field, "]"));
+    }
+  }
+}
+
+void CheckSettings(simdjson::ondemand::object settings) {
+  for (auto entry : settings) {
+    std::string_view key = entry.unescaped_key();
+    if (key == "index") {
+      CheckSettings(entry.value().get_object());
+      continue;
+    }
+    absl::ConsumePrefix(&key, "index.");
+    if (absl::StartsWith(key, "analysis.analyzer.default.")) {
+      RefuseMapping("a default analyzer");
+    }
+    if (key != "analysis") {
+      continue;
+    }
+    for (auto part : entry.value().get_object()) {
+      if (std::string_view{part.unescaped_key()} != "analyzer") {
+        continue;
+      }
+      for (auto analyzer : part.value().get_object()) {
+        if (std::string_view{analyzer.unescaped_key()} == "default") {
+          RefuseMapping("a default analyzer");
+        }
+      }
+    }
+  }
+}
+
+void CheckMapping(simdjson::ondemand::object body) {
+  for (auto section : body) {
+    const std::string_view name = section.unescaped_key();
+    if (name == "settings") {
+      CheckSettings(section.value().get_object());
+      continue;
+    }
+    if (name != "mappings") {
+      continue;
+    }
+    for (auto part : section.value().get_object()) {
+      if (std::string_view{part.unescaped_key()} != "properties") {
+        continue;
+      }
+      for (auto property : part.value().get_object()) {
+        const std::string field{std::string_view{property.unescaped_key()}};
+        CheckFieldParameters(field, property.value().get_object());
+      }
+    }
+  }
+}
+
 CreateIndexRequest ParseCreateIndexBody(std::string_view index,
                                         std::string_view body) {
   CreateIndexRequest request;
@@ -222,6 +313,8 @@ CreateIndexRequest ParseCreateIndexBody(std::string_view index,
   try {
     utils::JsonSource source{json.Document()};
     irs::utils::ReadObject(source, request);
+    json.Document().rewind();
+    CheckMapping(json.Document().get_object());
   } catch (const std::exception& e) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),

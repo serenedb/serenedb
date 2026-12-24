@@ -153,7 +153,7 @@ CREATE VIEW von_joined AS SELECT id, items, q FROM von_l NATURAL JOIN von_r WHER
 
 
 statement ok
-CREATE VIEW von_lambda AS SELECT list_transform(items, e -> e + p) AS moved FROM von_l;
+CREATE VIEW von_lambda AS SELECT list_transform(items, lambda e: e + p) AS moved FROM von_l;
 
 
 statement ok
@@ -169,7 +169,7 @@ SELECT viewname, definition FROM pg_views WHERE viewname IN ('von_joined', 'von_
 ----
 viewname	definition
 von_joined	SELECT von_l.id, von_l.items, von_r.q FROM (public.von_l INNER JOIN public.von_r USING (id)) WHERE (von_l.p < von_r.q) ORDER BY q;
-von_lambda	SELECT list_transform(items, e -> (e + p)) AS moved FROM public.von_l;
+von_lambda	SELECT list_transform(items, (lambda e: (e + p))) AS moved FROM public.von_l;
 von_unnamed	SELECT unnamed_subquery.w, von_r.q FROM (SELECT 1 AS w), public.von_r;
 
 
@@ -186,7 +186,7 @@ SELECT viewname, definition FROM pg_views WHERE viewname IN ('von_joined', 'von_
 ----
 viewname	definition
 von_joined	SELECT von_l.id, von_l.items, von_r.q FROM (public.von_l AS von_l(id) INNER JOIN public.von_r USING (id)) WHERE (von_l.e < von_r.q) ORDER BY q;
-von_lambda	SELECT list_transform(items, e -> (e + p)) AS moved FROM public.von_l AS von_l(nr, items, p);
+von_lambda	SELECT list_transform(items, (lambda e: (e + p))) AS moved FROM public.von_l AS von_l(id, items, p);
 
 
 query

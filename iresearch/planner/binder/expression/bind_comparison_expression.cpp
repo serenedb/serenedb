@@ -154,16 +154,36 @@ LogicalType BoundComparisonExpression::BindComparison(ClientContext &context, co
 	return result_type;
 }
 
+optional_ptr<const Value> ExpressionBinder::UntypedConstant(const Expression &expr) {
+	if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
+	    expr.GetReturnType() != LogicalTypeId::VARCHAR ||
+	    !StringType::GetCollation(expr.GetReturnType()).empty()) {
+		return nullptr;
+	}
+	return expr.Cast<BoundConstantExpression>().GetValue();
+}
+
+optional_ptr<const Value> ExpressionBinder::UntypedConstant(const BoundStatement &statement, idx_t column) {
+	const auto &plan = *statement.plan;
+	if (plan.type != LogicalOperatorType::LOGICAL_PROJECTION || plan.expressions.size() != statement.types.size()) {
+		return nullptr;
+	}
+	return UntypedConstant(*plan.expressions[column]);
+}
+
+bool ExpressionBinder::ReadsAs(ClientContext &context, const Value &constant, const LogicalType &type) {
+	return constant.IsNull() || type == LogicalTypeId::VARCHAR || !type.IsComplete() ||
+	       constant.TryCastAs(context, type);
+}
+
 LogicalType ExpressionBinder::GetExpressionReturnType(const Expression &expr) {
-	if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-		if (expr.GetReturnType() == LogicalTypeId::VARCHAR && StringType::GetCollation(expr.GetReturnType()).empty()) {
-			return LogicalTypeId::STRING_LITERAL;
-		}
-		if (expr.GetReturnType().IsIntegral()) {
-			auto &constant = expr.Cast<BoundConstantExpression>();
-			if (!constant.GetValue().IsNull()) {
-				return LogicalType::INTEGER_LITERAL(constant.GetValue());
-			}
+	if (UntypedConstant(expr)) {
+		return LogicalTypeId::STRING_LITERAL;
+	}
+	if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT && expr.GetReturnType().IsIntegral()) {
+		auto &constant = expr.Cast<BoundConstantExpression>();
+		if (!constant.GetValue().IsNull()) {
+			return LogicalType::INTEGER_LITERAL(constant.GetValue());
 		}
 	}
 	return expr.GetReturnType();

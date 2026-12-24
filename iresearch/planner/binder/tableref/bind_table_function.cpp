@@ -599,7 +599,7 @@ BoundStatement Binder::Bind(TableFunctionRef &ref) {
 	std::vector<Value> parameters;
 	named_argument_map_t named_parameters;
 	auto best_function_idx =
-	    table_in_out ? function_binder.BindTableInOutFunction(function.name, function.functions, subquery.types, error)
+	    table_in_out ? function_binder.BindTableInOutFunction(function.name, function.functions, subquery, error)
 	                 : function_binder.BindFunction(function.name, function.functions, positional_arguments,
 	                                                named_arguments, parameters, named_parameters, error);
 	if (!best_function_idx.IsValid()) {

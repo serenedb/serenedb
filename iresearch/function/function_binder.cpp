@@ -23,6 +23,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/attributes.h>
 #include <absl/container/btree_map.h>
 #include <absl/strings/ascii.h>
@@ -429,6 +430,40 @@ static optional_idx CheapestCandidate(optional_ptr<ClientContext> context, const
 	return tied ? optional_idx() : best_function;
 }
 
+namespace {
+
+const LogicalType &PositionalType(const FunctionSignature &signature, idx_t position) {
+	return position < signature.GetPositionalParameterCount() ? signature.GetParameter(position).GetType()
+	                                                          : signature.GetArgs()->GetType();
+}
+
+bool TakesText(const LogicalType &type) {
+	return type == LogicalTypeId::VARCHAR ||
+	       (type.id() == LogicalTypeId::LIST && type.HasParameters() && TakesText(ListType::GetChildType(type)));
+}
+
+optional_ptr<const Value> ConstantOf(const Expression &argument) {
+	if (argument.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
+	    argument.GetReturnType().id() == LogicalTypeId::SQLNULL) {
+		return argument.Cast<BoundConstantExpression>().GetValue();
+	}
+	return ExpressionBinder::UntypedConstant(argument);
+}
+
+template <typename Get>
+std::vector<optional_ptr<const Value>> CollectConstants(idx_t count, const Get &get) {
+	std::vector<optional_ptr<const Value>> constants;
+	for (idx_t i = 0; i < count; i++) {
+		if (const auto constant = get(i)) {
+			constants.resize(count);
+			constants[i] = constant;
+		}
+	}
+	return constants;
+}
+
+} // namespace
+
 template <class T>
 static optional_idx SelectForUnknownArguments(optional_ptr<ClientContext> context, const FunctionSet<T> &functions,
                                               const std::vector<idx_t> &candidate_functions,
@@ -465,21 +500,21 @@ static optional_idx SelectForUnknownArguments(optional_ptr<ClientContext> contex
 			continue;
 		}
 		optional_ptr<const LogicalType> expected;
+		optional_ptr<const LogicalType> text;
 		bool agreed = true;
-		bool takes_varchar = false;
 		for (auto f_idx : candidate_functions) {
-			auto &signature = functions.functions[f_idx]->GetSignature();
-			auto &type = i < signature.GetPositionalParameterCount() ? signature.GetParameter(i).GetType()
-			                                                         : signature.GetArgs()->GetType();
-			takes_varchar |= type == LogicalType::VARCHAR;
+			auto &type = PositionalType(functions.functions[f_idx]->GetSignature(), i);
+			if (type == LogicalTypeId::VARCHAR || (!text && TakesText(type))) {
+				text = &type;
+			}
 			if (!expected) {
 				expected = &type;
 			} else if (*expected != type) {
 				agreed = false;
 			}
 		}
-		if (takes_varchar) {
-			assumed[i] = LogicalType::VARCHAR;
+		if (text) {
+			assumed[i] = *text;
 		} else if (agreed && expected && expected->id() != LogicalTypeId::ANY && !expected->IsTemplated()) {
 			assumed[i] = *expected;
 		} else {
@@ -488,6 +523,47 @@ static optional_idx SelectForUnknownArguments(optional_ptr<ClientContext> contex
 	}
 	return CheapestCandidate(context, functions, candidate_functions, assumed, named_arguments);
 }
+
+namespace {
+
+template <typename T>
+optional_idx SelectForConstants(ClientContext &context, const FunctionSet<T> &functions,
+                                const std::vector<LogicalType> &arguments,
+                                const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
+                                std::span<const optional_ptr<const Value>> constants, optional_idx selected) {
+	const auto reads_constants = [&](idx_t f_idx) {
+		auto &signature = functions.functions[f_idx]->GetSignature();
+		for (idx_t i = 0; i < constants.size(); i++) {
+			if (constants[i] && !ExpressionBinder::ReadsAs(context, *constants[i], PositionalType(signature, i))) {
+				return false;
+			}
+		}
+		return true;
+	};
+	if (functions.functions.size() < 2 || (selected.IsValid() && reads_constants(selected.GetIndex()))) {
+		return selected;
+	}
+	std::vector<idx_t> readable;
+	for (idx_t f_idx = 0; f_idx < functions.functions.size(); f_idx++) {
+		if (FunctionOverloads::Cost(context, *functions.functions[f_idx], arguments, named_arguments).IsValid() &&
+		    reads_constants(f_idx)) {
+			readable.push_back(f_idx);
+		}
+	}
+	auto best = CheapestCandidate(context, functions, readable, arguments, named_arguments);
+	if (!best.IsValid() && absl::c_linear_search(constants, nullptr)) {
+		auto untyped = arguments;
+		for (idx_t i = 0; i < constants.size(); i++) {
+			if (constants[i]) {
+				untyped[i] = LogicalType::UNKNOWN;
+			}
+		}
+		best = SelectForUnknownArguments(context, functions, readable, untyped, named_arguments);
+	}
+	return best.IsValid() ? best : selected;
+}
+
+} // namespace
 
 template <class T>
 optional_idx FunctionOverloads::Select(optional_ptr<ClientContext> context, const Identifier &name,
@@ -526,8 +602,14 @@ template <class T>
 optional_idx FunctionBinder::BindFunctionFromArguments(const Identifier &name, const FunctionSet<T> &functions,
                                                        const std::vector<LogicalType> &arguments,
                                                        const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
-                                                       ErrorData &error, bool infer_parameters) {
-	return FunctionOverloads::Select(context, name, functions, arguments, named_arguments, error, infer_parameters);
+                                                       ErrorData &error,
+                                                       std::span<const optional_ptr<const Value>> constants,
+                                                       bool infer_parameters) {
+	const auto selected =
+	    FunctionOverloads::Select(context, name, functions, arguments, named_arguments, error, infer_parameters);
+	return constants.empty()
+	           ? selected
+	           : SelectForConstants(context, functions, arguments, named_arguments, constants, selected);
 }
 
 //! Type constructors select overloads outside of FunctionBinder, as they can be bound without a ClientContext
@@ -588,7 +670,10 @@ optional_idx FunctionBinder::BindFunctionFromArguments(const Identifier &name, c
 	const auto infer_parameters = UnknownArgumentsAreParameters(arguments);
 	if (is_valid_call) {
 		// Yes. Let's try to bind
-		const auto result = BindFunctionFromArguments(name, functions, positional, named, error, infer_parameters);
+		const auto constants =
+		    CollectConstants(positional.size(), [&](idx_t i) { return ConstantOf(*arguments[i].second); });
+		const auto result =
+		    BindFunctionFromArguments(name, functions, positional, named, error, constants, infer_parameters);
 
 		// We failed binding - does any other overload support implicit argument names?
 		// If not, this is a hard failure.
@@ -612,7 +697,7 @@ optional_idx FunctionBinder::BindFunctionFromArguments(const Identifier &name, c
 
 		if (TrySplitArgumentTypes(arguments, positional, named)) {
 			ErrorData retry_error;
-			auto result = BindFunctionFromArguments(name, functions, positional, named, retry_error, infer_parameters);
+			auto result = BindFunctionFromArguments(name, functions, positional, named, retry_error, {}, infer_parameters);
 			if (result.IsValid() || !is_valid_call) {
 				error = std::move(retry_error);
 				return result;
@@ -876,8 +961,16 @@ optional_idx FunctionBinder::BindFunction(const Identifier &name, const TableFun
 }
 
 optional_idx FunctionBinder::BindTableInOutFunction(const Identifier &name, const TableFunctionSet &functions,
-                                                    const std::vector<LogicalType> &input_types, ErrorData &error) {
-	return BindFunctionFromArguments(name, functions, input_types, {}, error);
+                                                    const BoundStatement &input, ErrorData &error) {
+	const auto constants =
+	    CollectConstants(input.types.size(), [&](idx_t i) { return ExpressionBinder::UntypedConstant(input, i); });
+	auto input_types = input.types;
+	for (idx_t i = 0; i < constants.size(); i++) {
+		if (constants[i]) {
+			input_types[i] = LogicalTypeId::STRING_LITERAL;
+		}
+	}
+	return BindFunctionFromArguments(name, functions, input_types, {}, error, constants);
 }
 
 optional_idx FunctionBinder::BindFunction(const Identifier &name, const PragmaFunctionSet &functions,
@@ -916,7 +1009,9 @@ optional_idx FunctionBinder::BindFunction(const Identifier &name, const TableFun
                                           const std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> &keyword_args,
                                           ErrorData &error) {
 	auto [args, kwargs] = GetArgumentsFromExpressions(regular_args, keyword_args);
-	return BindFunctionFromArguments(name, functions, args, kwargs, error);
+	const auto constants =
+	    CollectConstants(regular_args.size(), [&](idx_t i) { return ConstantOf(*regular_args[i]); });
+	return BindFunctionFromArguments(name, functions, args, kwargs, error, constants);
 }
 
 static bool TypeRequiresPrepare(const LogicalType &type) {

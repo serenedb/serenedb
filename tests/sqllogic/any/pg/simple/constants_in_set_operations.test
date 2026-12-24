@@ -1,0 +1,115 @@
+statement ok
+CREATE TABLE ciso_t (id INT, d DATE, ts TIMESTAMP, n NUMERIC(6, 2), a INT[]);
+
+
+statement ok
+INSERT INTO ciso_t VALUES (10, '2024-10-01', '2024-10-01 10:00', 1.50, '{1,2}'), (2, '2023-02-03', '2023-02-03 04:05', 20.25, '{3}');
+
+
+query
+SELECT pg_typeof(id) AS kind, id FROM (SELECT id FROM ciso_t UNION ALL SELECT '9') s ORDER BY id;
+----
+kind	id
+integer	2
+integer	9
+integer	10
+
+
+query
+SELECT id FROM (SELECT '9' AS id UNION ALL SELECT id FROM ciso_t) s ORDER BY id DESC LIMIT 1;
+----
+id
+10
+
+
+query
+SELECT d FROM ciso_t UNION SELECT '2023-2-3' UNION SELECT '2024-9-05' ORDER BY d;
+----
+d
+2023-02-03
+2024-09-05
+2024-10-01
+
+
+query
+SELECT date_part('year', ts) AS y, count(*) AS c FROM (SELECT ts FROM ciso_t UNION ALL SELECT '2024-01-01') s GROUP BY 1 ORDER BY 1;
+----
+y	c
+2023	1
+2024	2
+
+
+query
+SELECT i, count(*) AS c FROM (SELECT INTERVAL '24:00' AS i UNION ALL SELECT '1 day') s GROUP BY i HAVING count(*) = 2;
+----
+i	c
+24:00:00	2
+
+
+query
+SELECT count(*) AS shared FROM (SELECT n FROM ciso_t INTERSECT SELECT '1.5') s;
+----
+shared
+1
+
+
+query
+SELECT id FROM ciso_t EXCEPT SELECT ' 10 ';
+----
+id
+2
+
+
+query
+SELECT id, a[1] AS first FROM (SELECT id, a FROM ciso_t UNION ALL SELECT 3, '{7,8}') s ORDER BY id;
+----
+id	first
+2	3
+3	7
+10	1
+
+
+query
+SELECT b FROM (SELECT true AS b UNION SELECT 'on' UNION SELECT 'off') s ORDER BY b;
+----
+b
+f
+t
+
+
+query
+SELECT pg_typeof(x) AS kind, x FROM (SELECT 'b' AS x UNION ALL SELECT 'a') s ORDER BY x;
+----
+kind	x
+text	a
+text	b
+
+
+query
+SELECT pg_typeof(x) AS kind, x FROM (SELECT 1 AS x UNION ALL SELECT NULL UNION ALL SELECT '0') s ORDER BY x;
+----
+kind	x
+integer	0
+integer	1
+integer	NULL
+
+
+statement ok
+CREATE VIEW ciso_v AS SELECT d, 'row' AS origin FROM ciso_t UNION ALL SELECT '2022-12-31', 'extra';
+
+
+query
+SELECT d + 1 AS next, origin FROM ciso_v ORDER BY d;
+----
+next	origin
+2023-01-01	extra
+2023-02-04	row
+2024-10-02	row
+
+
+statement ok
+DROP VIEW ciso_v;
+
+
+statement ok
+DROP TABLE ciso_t;

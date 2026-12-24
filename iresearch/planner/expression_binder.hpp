@@ -22,6 +22,7 @@
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
 #include "iresearch/function/scalar_function.hpp"
+#include "iresearch/planner/bound_statement.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/common/enums/collation_type.hpp"
 
@@ -257,6 +258,9 @@ public:
 	std::unique_ptr<ParsedExpression> MacroParameterArgument(const ColumnRefExpression &colref);
 
 	static LogicalType GetExpressionReturnType(const Expression &expr);
+	static optional_ptr<const Value> UntypedConstant(const Expression &expr);
+	static optional_ptr<const Value> UntypedConstant(const BoundStatement &statement, idx_t column);
+	static bool ReadsAs(ClientContext &context, const Value &constant, const LogicalType &type);
 
 	std::unique_ptr<ParsedExpression> QualifyColumnName(ColumnRefExpression &col_ref, ErrorData &error);
 

@@ -15,6 +15,9 @@
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/enums/order_type.hpp"
+#include "iresearch/planner/bound_statement.hpp"
+
+#include <span>
 
 namespace duckdb {
 class AggregateFunctionCatalogEntry;
@@ -126,7 +129,7 @@ public:
 	//! Bind a table in-out function. Its arguments are the columns of an input table, so there is nothing to place
 	//! or fold - only the overload is chosen
 	DUCKDB_API optional_idx BindTableInOutFunction(const Identifier &name, const TableFunctionSet &functions,
-	                                               const std::vector<LogicalType> &input_types, ErrorData &error);
+	                                               const BoundStatement &input, ErrorData &error);
 
 	//! Bind a pragma function from the set of functions and input arguments
 	DUCKDB_API optional_idx BindFunction(const Identifier &name, const PragmaFunctionSet &functions,
@@ -318,7 +321,9 @@ private:
 	optional_idx BindFunctionFromArguments(const Identifier &name, const FunctionSet<T> &functions,
 	                                       const std::vector<LogicalType> &arguments,
 	                                       const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
-	                                       ErrorData &error, bool infer_parameters = false);
+	                                       ErrorData &error,
+	                                       std::span<const optional_ptr<const Value>> constants = {},
+	                                       bool infer_parameters = false);
 
 	//! Select the best matching overload for the given full (maybe-named) argument list.
 	template <class T>

@@ -162,7 +162,7 @@ NULL
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/query_small.avro'));
 ----
-avro_schema	UNION(u0 STRUCT("data" BLOB), u1 STRUCT(fatal BOOLEAN, "name" VARCHAR, description VARCHAR, "position" BIGINT), u2 STRUCT(bytesScanned BIGINT, totalBytes BIGINT), u3 STRUCT(totalBytes BIGINT))
+avro_schema	UNION(u0 STRUCT("data" BLOB), u1 STRUCT(fatal BOOLEAN, "name" VARCHAR, description VARCHAR, "position" BIGINT), u2 STRUCT("bytesScanned" BIGINT, "totalBytes" BIGINT), u3 STRUCT("totalBytes" BIGINT))
 
 # serened sends a UNION value to the client as the text a cast to TEXT gives, as its docs say, with a BLOB in PostgreSQL's hex format
 query rowsort
@@ -253,7 +253,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reuse-2.avro')
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/union.avro'));
 ----
-event	UNION(u0 STRUCT(id VARCHAR, "timestamp" BIGINT, "data" VARCHAR), u1 STRUCT(id VARCHAR, "timestamp" BIGINT, updatedData VARCHAR), u2 STRUCT(id VARCHAR, "timestamp" BIGINT))
+event	UNION(u0 STRUCT(id VARCHAR, "timestamp" BIGINT, "data" VARCHAR), u1 STRUCT(id VARCHAR, "timestamp" BIGINT, "updatedData" VARCHAR), u2 STRUCT(id VARCHAR, "timestamp" BIGINT))
 
 # serened sends a UNION value to the client as the text a cast to TEXT gives, as its docs say
 query rowsort

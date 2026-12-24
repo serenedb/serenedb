@@ -1026,13 +1026,13 @@ SearchTableInsertSink MakeSearchTableInsertSink(
   auto [config, version] = shard.ConfigToWrite();
   SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_after_config");
   std::vector<IndexedExpression> indexed_exprs;
-  for (const auto& key : config->keys) {
+  for (size_t i = 0; i < config->keys.size(); ++i) {
+    const auto& key = config->keys[i];
     if (key.normalized_expression.empty() || !config->WritesField(key)) {
       continue;
     }
-    indexed_exprs.emplace_back(
-      DeserializeBoundExpression(key.normalized_expression, context),
-      key.field_id);
+    indexed_exprs.emplace_back(KeyExpression(*config, i, context),
+                               key.field_id);
   }
   std::vector<ConstraintKeyEncoder> constraint_keys;
   constraint_keys.reserve(config->constraint_keys.size());

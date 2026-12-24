@@ -189,7 +189,7 @@ EXPLAIN (FORMAT compact) SELECT DISTINCT name FROM chexp.chtest.widgets LIMIT 2;
 ----
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 2
-  HASH_GROUP_BY (est=3) Groups: #0; Group Limit: 2
+  HASH_GROUP_BY (est=5) Groups: #0; Group Limit: 2
     CLICKHOUSE_SCAN_PUSHDOWN (est=5) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: name
 
 # widgets has 4 distinct names; LIMIT 2 -> 2 rows.

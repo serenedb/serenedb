@@ -593,7 +593,7 @@ bool ReadUrlQuery(const HttpRequest& request, SearchRequest& spec,
       {"lenient", "lenient"},
       {"analyze_wildcard", "analyze_wildcard"},
       {"analyzer", "analyzer"},
-  };
+    };
   sdb::utils::JsonBuilder clause;
   bool asks = false;
   std::string_view other;

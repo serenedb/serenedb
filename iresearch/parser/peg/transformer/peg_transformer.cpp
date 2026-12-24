@@ -1,8 +1,5 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
-#include <absl/strings/ascii.h>
-#include <fast_float/fast_float.h>
-
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
@@ -11,7 +8,6 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -41,49 +37,10 @@ void ParseResult::ThrowChildIndexError() {
 	throw InternalException("Child index out of bounds");
 }
 
-static uint32_t ReadUnicodeEscape(std::string_view text, size_t &pos) {
-	const size_t digits = text[pos] == 'u' ? 4 : 8;
-	if (pos + digits >= text.size()) {
-		throw ParserException("invalid Unicode escape");
-	}
-	uint32_t code_point = 0;
-	for (size_t k = 1; k <= digits; k++) {
-		if (!absl::ascii_isxdigit(text[pos + k])) {
-			throw ParserException("invalid Unicode escape");
-		}
-		code_point = (code_point << 4) | StringUtil::GetHexValue(text[pos + k]);
-	}
-	pos += digits;
-	return code_point;
-}
-
-static void AppendUnicodeEscape(std::string_view text, size_t &pos, std::string &out) {
-	auto code_point = ReadUnicodeEscape(text, pos);
-	if (code_point >= 0xD800 && code_point <= 0xDBFF) {
-		if (pos + 2 >= text.size() || text[pos + 1] != '\\' || (text[pos + 2] != 'u' && text[pos + 2] != 'U')) {
-			throw ParserException("invalid Unicode surrogate pair");
-		}
-		pos += 2;
-		const auto low = ReadUnicodeEscape(text, pos);
-		if (low < 0xDC00 || low > 0xDFFF) {
-			throw ParserException("invalid Unicode surrogate pair");
-		}
-		code_point = 0x10000 + ((code_point - 0xD800) << 10) + (low - 0xDC00);
-	} else if (code_point >= 0xDC00 && code_point <= 0xDFFF) {
-		throw ParserException("invalid Unicode surrogate pair");
-	}
-	if (code_point == 0 || code_point > 0x10FFFF) {
-		throw ParserException("invalid Unicode escape value");
-	}
-	char utf8[4];
-	int size = 0;
-	irs::utf8_utils::CodepointToUtf8(static_cast<int>(code_point), size, utf8);
-	out.append(utf8, static_cast<size_t>(size));
-}
-
 std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 	switch (string_type) {
 	case SpecialStringCharacter::STANDARD:
+	case SpecialStringCharacter::ESCAPE_STRING:
 		return ConstantExpression::String(std::string(result));
 	case SpecialStringCharacter::NATIONAL_STRING:
 		return std::make_unique<CastExpression>(LogicalType::VARCHAR, ConstantExpression::String(std::string(result)));
@@ -92,100 +49,6 @@ std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 		return ConstantExpression::Hex(std::string(result));
 	case SpecialStringCharacter::BIT_STRING:
 		return ConstantExpression::Bit(std::string(result));
-	case SpecialStringCharacter::ESCAPE_STRING:
-		std::string escaped_result;
-		escaped_result.reserve(result.size());
-
-		for (size_t i = 0; i < result.size(); ++i) {
-			if (result[i] == '\\' && i + 1 < result.size()) {
-				i++;
-				switch (result[i]) {
-				case 'b':
-					escaped_result += '\b';
-					break;
-				case 'f':
-					escaped_result += '\f';
-					break;
-				case '0':
-				case '1':
-				case '2':
-				case '3':
-				case '4':
-				case '5':
-				case '6':
-				case '7': {
-					size_t oct_start = i;
-					size_t oct_end = oct_start + 1;
-					while (oct_end < result.size() && oct_end - oct_start < 3 && result[oct_end] >= '0' &&
-					       result[oct_end] <= '7') {
-						oct_end++;
-					}
-					uint32_t code_unit = 0;
-					[[maybe_unused]] const auto parsed =
-					    fast_float::from_chars(result.data() + oct_start, result.data() + oct_end, code_unit, 8);
-					D_ASSERT(parsed.ec == std::errc() && parsed.ptr == result.data() + oct_end);
-					escaped_result += static_cast<char>(code_unit);
-					i = oct_end - 1;
-					break;
-				}
-				case 'x': {
-					size_t hex_start = i + 1;
-					size_t hex_end = hex_start;
-					while (hex_end < result.size() && hex_end - hex_start < 2 &&
-					       absl::ascii_isxdigit(result[hex_end])) {
-						hex_end++;
-					}
-					if (hex_end > hex_start) {
-						uint32_t code_unit = 0;
-						[[maybe_unused]] const auto parsed =
-						    fast_float::from_chars(result.data() + hex_start, result.data() + hex_end, code_unit, 16);
-						D_ASSERT(parsed.ec == std::errc() && parsed.ptr == result.data() + hex_end);
-						escaped_result += static_cast<char>(code_unit);
-						i = hex_end - 1;
-					} else {
-						escaped_result += 'x';
-					}
-					break;
-				}
-				case 'u':
-				case 'U':
-					AppendUnicodeEscape(result, i, escaped_result);
-					break;
-				case 'n':
-					escaped_result += '\n';
-					break;
-				case 't':
-					escaped_result += '\t';
-					break;
-				case 'r':
-					escaped_result += '\r';
-					break;
-				case '\\':
-					escaped_result += '\\';
-					break;
-				case '\'':
-					escaped_result += '\'';
-					break;
-				default:
-					escaped_result += result[i];
-					break;
-				}
-			} else {
-				escaped_result += result[i];
-			}
-		}
-		if (escaped_result.find('\0') != std::string::npos) {
-			throw ParserException("Null character not permitted in escape string literal");
-		}
-		irs::utf8_utils::UnicodeInvalidReason reason;
-		size_t pos;
-		auto utf_validity = irs::utf8_utils::Analyze(escaped_result.c_str(), escaped_result.size(), &reason, &pos);
-		if (utf_validity == irs::utf8_utils::UnicodeType::Invalid) {
-			const char *reason_str =
-			    reason == irs::utf8_utils::UnicodeInvalidReason::ByteMismatch ? "byte mismatch" : "invalid unicode codepoint";
-			throw ParserException("Invalid UTF-8 in escape string literal at byte offset %d: %s", pos, reason_str);
-		}
-		return ConstantExpression::String(std::move(escaped_result));
 	}
 	return ConstantExpression::String(std::string(result));
 }

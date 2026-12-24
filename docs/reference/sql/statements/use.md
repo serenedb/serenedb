@@ -30,6 +30,8 @@ Select a database and schema together — `USE shop.analytics` sets the database
 
 <SqlLogicTest id="reference/sql/statements/use/example_003" />
 
+A single name can also be a string, as in `USE 'shop'`.
+
 ## Relationship to `search_path`
 
 `USE` is a convenience wrapper over the [`search_path`](./set.md) session variable: it switches the current database and **replaces `search_path` with the single schema you selected**:

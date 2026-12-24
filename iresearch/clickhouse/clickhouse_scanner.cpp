@@ -101,7 +101,7 @@ std::string ScanSql(const ClickHouseBindData& bind,
     if (column != COLUMN_IDENTIFIER_ROW_ID) {
       absl::StrAppend(&select, bind.columns.selects[column]);
     } else if (bind.rowid_column.empty()) {
-      absl::StrAppend(&select, "CAST(NULL AS Nullable(Int64))");
+      absl::StrAppend(&select, "toInt64(0)");
     } else {
       absl::StrAppend(&select, "toInt64(",
                       ClickHouseQuoteIdentifier(bind.rowid_column), ")");

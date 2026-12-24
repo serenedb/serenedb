@@ -462,16 +462,11 @@ bool TemporaryFileManager::FitsGroupedFiles(const FileBuffer &buffer) {
 }
 
 idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_t block_id, FileBuffer &buffer,
-                                                 optional_idx used_size) {
+                                                 idx_t stored_size) {
 	D_ASSERT(FitsGroupedFiles(buffer));
 
 	auto header_size = buffer.GetHeaderSize();
 	auto buffer_type = buffer.GetBufferType();
-	auto stored_size = buffer.AllocSize();
-	if (used_size.IsValid()) {
-		memset(buffer.InternalBuffer(), 0, header_size);
-		stored_size = std::min(header_size + used_size.GetIndex(), stored_size);
-	}
 	const auto adaptivity_idx = TaskScheduler::GetEstimatedCPUId() % COMPRESSION_ADAPTIVITIES;
 	auto &compression_adaptivity = compression_adaptivities[adaptivity_idx];
 
@@ -480,8 +475,7 @@ idx_t TemporaryFileManager::WriteTemporaryBuffer(QueryContext context, block_id_
 	const auto compression_result = CompressBuffer(compression_adaptivity, buffer, stored_size, compressed_buffer);
 	idx_t written_size = stored_size;
 	if (compression_result.compressed_size != 0) {
-		written_size = used_size.IsValid() ? compression_result.compressed_size
-		                                   : TemporaryBufferSizeToSize(compression_result.size);
+		written_size = compression_result.compressed_size;
 	}
 
 	TemporaryFileIndex index;

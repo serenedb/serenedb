@@ -20,6 +20,8 @@
 
 #include "iresearch/common/sorting/key_chunk.hpp"
 
+#include <algorithm>
+#include <array>
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
@@ -54,7 +56,7 @@ KeyChunk::KeyChunk(std::span<const duckdb::LogicalType> types,
                    std::span<const duckdb::OrderModifiers> modifiers,
                    std::span<const KeyRange> ranges, size_t capacity)
   : _keys{types, modifiers, capacity, KeyColumns::TextOwner::Columns},
-    _items{std::make_unique_for_overwrite<ordering::WordRow[]>(capacity)} {
+    _first_words{std::make_unique_for_overwrite<uint64_t[]>(capacity)} {
   SDB_ASSERT(capacity <= kRows);
   for (size_t i = 0; i < ranges.size(); ++i) {
     _keys.Expect(i, ranges[i]);
@@ -68,15 +70,10 @@ void KeyChunk::Restart(size_t input, uint64_t first) {
 }
 
 void KeyChunk::Append(const duckdb::DataChunk& keys) {
-  const size_t before = _keys.Rows();
   _keys.Append(keys);
   _sources.clear();
   _keys.VisitParts(
     [&](const auto& part, size_t) { _sources.push_back(part.source); });
-  const auto address = reinterpret_cast<uintptr_t>(this);
-  for (size_t at = before; at < _keys.Rows(); ++at) {
-    _items[at].row = address | at;
-  }
 }
 
 KeyLayout::KeyLayout(std::vector<duckdb::LogicalType> types,
@@ -92,10 +89,22 @@ std::unique_ptr<KeyChunk> KeyLayout::MakeChunk(size_t capacity) const {
 }
 
 void KeyLayout::Append(KeyChunk& chunk, const duckdb::DataChunk& keys) const {
-  const size_t before = chunk.Items().size();
+  constexpr size_t kTogether = 256;
+  std::array<ordering::WordRow, kTogether> items;
+  size_t at = chunk.Rows();
   chunk.Append(keys);
-  const auto added = chunk.Items().subspan(before);
-  SortKeys().Load(added.data(), added.size(), 0);
+  const auto words = chunk.FirstWords();
+  while (at < words.size()) {
+    const size_t count = std::min(kTogether, words.size() - at);
+    for (size_t i = 0; i < count; ++i) {
+      items[i].row = chunk.HandleOf(at + i);
+    }
+    SortKeys().Load(items.data(), count, 0);
+    for (size_t i = 0; i < count; ++i) {
+      words[at + i] = items[i].word;
+    }
+    at += count;
+  }
 }
 
 }  // namespace irs

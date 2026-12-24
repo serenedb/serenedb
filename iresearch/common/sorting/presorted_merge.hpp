@@ -150,6 +150,8 @@ class PresortedMergeState {
 
 class PresortedMerge {
  public:
+  static constexpr uint64_t kRowsPerRead = STANDARD_VECTOR_SIZE / 2;
+
   PresortedMerge(const std::vector<duckdb::LogicalType>& types,
                  const std::vector<duckdb::OrderModifiers>& modifiers,
                  std::vector<std::shared_ptr<PresortedMergeInput>> inputs);

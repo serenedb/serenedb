@@ -51,13 +51,19 @@ class alignas(2048) KeyChunk {
   }
   static size_t At(uint64_t handle) { return handle & (kRows - 1); }
 
+  size_t Rows() const { return _keys.Rows(); }
   size_t Input() const { return _input; }
   uint64_t First() const { return _first; }
-  uint64_t End() const { return _first + _keys.Rows(); }
+  uint64_t End() const { return _first + Rows(); }
   bool Holds(uint64_t row) const { return _first <= row && row < End(); }
 
-  std::span<ordering::WordRow> Items() { return {_items.get(), _keys.Rows()}; }
-  const ordering::WordRow& Item(size_t at) const { return _items[at]; }
+  uint64_t HandleOf(size_t at) const {
+    return reinterpret_cast<uintptr_t>(this) | at;
+  }
+  std::span<uint64_t> FirstWords() { return {_first_words.get(), Rows()}; }
+  ordering::WordRow Item(size_t at) const {
+    return {.word = _first_words[at], .row = HandleOf(at)};
+  }
   const KeyArrays::Source& Source(size_t part) const { return _sources[part]; }
 
   void Restart(size_t input, uint64_t first);
@@ -65,7 +71,7 @@ class alignas(2048) KeyChunk {
 
  private:
   KeyColumns _keys;
-  std::unique_ptr<ordering::WordRow[]> _items;
+  std::unique_ptr<uint64_t[]> _first_words;
   std::vector<KeyArrays::Source> _sources;
   size_t _input = 0;
   uint64_t _first = 0;

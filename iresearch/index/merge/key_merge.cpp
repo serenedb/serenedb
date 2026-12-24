@@ -457,11 +457,10 @@ class KeyOrder::ExpandItem final : public MergeItem {
 };
 
 uint64_t KeyOrder::CursorBytes(uint64_t rows) const noexcept {
-  if (rows == 0) {
-    return 0;
-  }
-  return std::min<uint64_t>(rows, STANDARD_VECTOR_SIZE) * _cursor_row_bytes +
-         STANDARD_VECTOR_SIZE * _key_row_bytes;
+  constexpr uint64_t kReadsHeld = 2;
+  return std::min(rows, kReadsHeld * PresortedMerge::kRowsPerRead) *
+           _cursor_row_bytes +
+         std::min(rows, PresortedMerge::kRowsPerRead) * _key_row_bytes;
 }
 
 void KeyOrder::PlanParts() {
@@ -519,9 +518,12 @@ void KeyOrder::Begin(size_t partitions) {
     _footprint.AddColumn(key.type, bytes);
     key_bytes += bytes;
   }
-  _key_row_bytes = docs == 0 ? 0 : math::DivCeil64(key_bytes, docs);
+  const auto per_doc = [docs](uint64_t bytes) {
+    return docs == 0 ? 0 : math::DivCeil64(bytes, docs);
+  };
+  _key_row_bytes = per_doc(key_bytes);
   _cursor_row_bytes =
-    KeyColumns::kMostSortingBytes + 2 * (_footprint.row_bytes + _key_row_bytes);
+    sizeof(uint64_t) + _footprint.row_bytes + per_doc(_footprint.text_bytes);
   const auto inputs = static_cast<uint32_t>(_doc_map.size());
   const Phase init{
     .kind = PhaseKind::Init,

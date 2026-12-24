@@ -106,12 +106,12 @@ ordering::WordRow PresortedMergeState::Source::At(size_t input, size_t row) {
 
 ordering::WordRow PresortedMergeState::Source::Keep(size_t input, size_t row) {
   const Cursor& cursor = _cursors[input];
-  if (_kept.empty() || _kept.back()->Items().size() == KeyChunk::kRows) {
+  if (_kept.empty() || _kept.back()->Rows() == KeyChunk::kRows) {
     _kept.push_back(_layout.MakeChunk(KeyChunk::kRows));
   }
   ReadKeys(_layout, *cursor.reader, cursor.begin + row, 1, _rows,
            *_kept.back());
-  return _kept.back()->Items().back();
+  return _kept.back()->Item(_kept.back()->Rows() - 1);
 }
 
 size_t PresortedMergeState::Source::Load(size_t input, size_t kept,
@@ -124,8 +124,11 @@ size_t PresortedMergeState::Source::Load(size_t input, size_t kept,
   const KeyChunk* const held = Held(cursor, row);
   const KeyChunk& chunk =
     held ? *held : ReadChunk(cursor, cursor.begin + kept, row);
-  const size_t size = std::min<uint64_t>(count, chunk.End() - row);
-  std::copy_n(&chunk.Item(row - chunk.First()), size, to);
+  const size_t first = row - chunk.First();
+  const size_t size = std::min(count, chunk.Rows() - first);
+  for (size_t i = 0; i < size; ++i) {
+    to[i] = chunk.Item(first + i);
+  }
   return size;
 }
 
@@ -134,7 +137,7 @@ const KeyChunk& PresortedMergeState::Source::ReadChunk(Cursor& cursor,
                                                        uint64_t row) {
   SDB_ASSERT(cursor.chunks.empty() || cursor.chunks.back()->End() <= row);
   const uint64_t count =
-    std::min<uint64_t>(STANDARD_VECTOR_SIZE, cursor.end - row);
+    std::min(PresortedMerge::kRowsPerRead, cursor.end - row);
   std::unique_ptr<KeyChunk> chunk;
   while (!cursor.chunks.empty() && cursor.chunks.front()->End() <= kept) {
     chunk = std::move(cursor.chunks.front());

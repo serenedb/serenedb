@@ -1884,7 +1884,7 @@ FunctionBinder::BindAggregateFunction(const AggregateFunctionCatalogEntry &func,
 	// now that the overload is fixed, split the arguments into their final positional/named children
 	auto [regular_args, keyword_args] = SplitArguments(std::move(arguments));
 
-	const auto declared_result = DeclaredType(context, bound_function.GetReturnType());
+	const auto declared_result = DeclaredType(context, bound_function->GetReturnType());
 	try {
 		auto result = BindAggregateFunction(bound_function, std::move(regular_args), std::move(keyword_args),
 		                                    std::move(filter), aggr_type);

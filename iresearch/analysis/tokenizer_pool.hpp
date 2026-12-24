@@ -22,7 +22,7 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
@@ -48,14 +48,13 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
   using Lease = std::unique_ptr<Tokenizer, Deleter>;
 
   template<typename Bind>
-  static std::shared_ptr<TokenizerPool> Get(duckdb::DatabaseInstance& db,
-                                            std::string_view key, Bind&& bind) {
-    return db.GetSharedObjectCache().GetOrBuild<TokenizerPool>(key, [&] {
-      return std::make_unique<TokenizerPool>(db, std::forward<Bind>(bind)());
+  static std::shared_ptr<TokenizerPool> Get(std::string_view key, Bind&& bind) {
+    return irs::Runtime::Get().SharedObjects().GetOrBuild<TokenizerPool>(key, [&] {
+      return std::make_unique<TokenizerPool>(std::forward<Bind>(bind)());
     });
   }
 
-  TokenizerPool(duckdb::DatabaseInstance& db, BoundTokenizerOptions config,
+  TokenizerPool(BoundTokenizerOptions config,
                 size_t max_idle = MaxIdle());
 
   duckdb::idx_t GetEstimatedCacheMemory() const final { return 0u; }
@@ -82,7 +81,6 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
 
   void Drain() noexcept;
 
-  std::weak_ptr<duckdb::DatabaseInstance> _db;
   BoundTokenizerOptions _config;
   size_t _max_idle;
   absl::Mutex _mutex;

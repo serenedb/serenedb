@@ -2,7 +2,6 @@
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/main/database.hpp"
 
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_reader.hpp"

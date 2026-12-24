@@ -31,7 +31,6 @@
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/path.hpp>
 #include <iresearch/common/query_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>

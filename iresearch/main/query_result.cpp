@@ -10,7 +10,6 @@
 #include "iresearch/execution/executor.hpp"
 #include "iresearch/main/buffered_data/buffered_data.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
 
@@ -157,7 +156,7 @@ const Identifier &QueryResult::ColumnName(idx_t index) const {
 //===--------------------------------------------------------------------===//
 // Execution
 //===--------------------------------------------------------------------===//
-std::unique_ptr<ClientContextLock> QueryResult::LockContext() {
+ClientContextLock QueryResult::LockContext() {
 	if (!context) {
 		const bool has_error = HasError();
 		throw InvalidInputException(absl::StrCat("Attempting to execute an unsuccessful or closed query result",
@@ -193,15 +192,18 @@ QueryResultState QueryResult::Cancelled() {
 }
 
 QueryResultState QueryResult::ExecuteTask(std::function<void()> on_reschedule_arg) {
+	if (IsCollected()) {
+		return QueryResultState::FINISHED;
+	}
 	auto lock = LockContext();
-	CheckExecutableInternal(*lock);
-	return context->ExecuteTaskInternal(*lock, *this, std::move(on_reschedule_arg));
+	CheckExecutableInternal(lock);
+	return context->ExecuteTaskInternal(lock, *this, std::move(on_reschedule_arg));
 }
 
 void QueryResult::OnFinished(std::function<void()> on_finished) {
 	if (context) {
 		auto lock = LockContext();
-		if (IsOpenInternal(*lock)) {
+		if (IsOpenInternal(lock)) {
 			on_finished = context->GetExecutor().SetOnFinished(std::move(on_finished));
 		}
 	}
@@ -216,10 +218,8 @@ void QueryResult::Close() {
 	}
 	if (context) {
 		auto lock = context->LockContext();
-		if (context->IsActiveResult(*lock, *this)) {
-			// Abandoned before the result was consumed: release the active-query state now (matching
-			// InitialCleanup) instead of leaking it until the next query or context teardown
-			context->CleanupInternal(*lock, this, false);
+		if (context->IsActiveResult(lock, *this)) {
+			context->CleanupInternal(lock, this);
 		}
 	}
 	context.reset();
@@ -231,12 +231,12 @@ std::unique_ptr<QueryResult> QueryResult::TakeCollectorResult() {
 	}
 	auto owner = context;
 	auto lock = owner->LockContext();
-	if (!IsOpenInternal(*lock)) {
+	if (!IsOpenInternal(lock)) {
 		Cancelled();
 		context.reset();
 		return nullptr;
 	}
-	auto produced = owner->CompleteDelegatedInternal(*lock, *this);
+	auto produced = owner->CompleteDelegated(lock, *this);
 	context.reset();
 	return produced;
 }
@@ -288,7 +288,7 @@ void QueryResult::Complete() {
 	// The handle may hold the last reference to the context, which the lock below outlives
 	auto keep_alive = context;
 	auto lock = keep_alive->LockContext();
-	CompleteInternal(*lock);
+	CompleteInternal(lock);
 }
 
 void QueryResult::CompleteInternal(ClientContextLock &lock) {
@@ -312,7 +312,7 @@ void QueryResult::CompleteInternal(ClientContextLock &lock) {
 	if (state == QueryResultState::FINISHED) {
 		auto produced = context->GetExecutor().GetResult();
 		// Cleanup can fail on an autocommit commit; it records the error on this result
-		context->CleanupInternal(lock, this, false);
+		context->CleanupInternal(lock, this);
 		if (!HasError()) {
 			AdoptCollected(*produced);
 		}
@@ -339,23 +339,14 @@ idx_t QueryResult::RowCount() {
 //===--------------------------------------------------------------------===//
 // Fetch
 //===--------------------------------------------------------------------===//
-void QueryResult::EndQuery(ClientContextLock &lock, bool invalidate_transaction) {
-	context->CleanupInternal(lock, this, invalidate_transaction);
+void QueryResult::EndQuery(ClientContextLock &lock) {
+	context->CleanupInternal(lock, this);
 }
 
 void QueryResult::HandleFetchFailure(ClientContextLock &lock, ErrorData error) {
-	bool invalidate_query = true;
-	if (!context->ErrorInvalidatesTransaction(error.Type())) {
-		// standard exceptions do not invalidate the current transaction
-		invalidate_query = false;
-	} else if (Exception::InvalidatesDatabase(error.Type())) {
-		// fatal exceptions invalidate the entire database
-		auto &db_instance = DatabaseInstance::GetDatabase(*context);
-		ValidChecker::Invalidate(db_instance, error.RawMessage());
-	}
 	context->ProcessError(error, context->GetCurrentQuery());
 	SetError(std::move(error));
-	context->CleanupInternal(lock, this, invalidate_query);
+	context->CleanupInternal(lock, this);
 }
 
 std::unique_ptr<DataChunk> QueryResult::FetchRaw() {

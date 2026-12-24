@@ -20,23 +20,28 @@
 
 #pragma once
 
-#include <chrono>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/network/io_thread_pool.hpp>
-#include <iresearch/runtime/duck_executor.hpp>
+#include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/logging/log_manager.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/profiler/metrics_manager.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime_files.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
+#include <iresearch/storage/standard_buffer_manager.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <utility>
-#include <yaclib/async/future.hpp>
-#include <yaclib/async/run.hpp>
 
 namespace irs {
 
-class Runtime final {
+class Runtime {
  public:
   static Runtime& Get() noexcept {
     SDB_ASSERT(gInstance);
     return *gInstance;
   }
+  static Runtime* Find() noexcept { return gInstance; }
 
   explicit Runtime(void (*configure)(duckdb::DBConfig&) = nullptr);
   ~Runtime();
@@ -44,30 +49,57 @@ class Runtime final {
   Runtime(const Runtime&) = delete;
   Runtime& operator=(const Runtime&) = delete;
 
-  duckdb::DatabaseInstance& Db() noexcept { return *_db; }
-  std::unique_ptr<duckdb::Connection> CreateConnection();
-
-  network::IoThreadPool& IoPool() noexcept { return _io; }
-  DuckExecutor& Background() noexcept { return _background; }
-
-  template<typename Func>
-  auto Run(Func&& func) {
-    return yaclib::Run(_background, std::forward<Func>(func));
+  duckdb::DBConfig& Config() noexcept { return _config; }
+  const duckdb::GlobalObjectCache::Handle& Objects() const noexcept {
+    return _objects;
   }
-
-  yaclib::Future<> Delay(std::chrono::steady_clock::duration duration) {
-    return _io.Delay(duration);
+  duckdb::FileSystem& Files() noexcept { return _files; }
+  duckdb::FileSystem& InternalFiles() noexcept { return _internal_files; }
+  duckdb::FileSystem& LocalFiles() noexcept { return _local_files; }
+  duckdb::BufferManager& Buffers() noexcept { return _buffers; }
+  duckdb::LogManager& Logs() noexcept { return _logs; }
+  duckdb::MetricsManager& Metrics() noexcept { return _metrics; }
+  duckdb::ExternalFileCache& FileCache() noexcept { return _file_cache; }
+  duckdb::SharedObjectCache& SharedObjects() noexcept {
+    return _shared_objects;
   }
+  duckdb::TaskScheduler& Scheduler() noexcept { return _scheduler; }
 
-  void RequestStop() noexcept { _io.RequestStop(); }
-  bool IsStopping() const noexcept { return _io.IsStopping(); }
+  void StopScheduler();
 
  private:
+  struct Registration {
+    explicit Registration(Runtime& runtime) noexcept {
+      SDB_ASSERT(!gInstance);
+      gInstance = &runtime;
+    }
+    ~Registration() { gInstance = nullptr; }
+  };
+
+  struct PoolLimits {
+    explicit PoolLimits(duckdb::DBConfig& config) {
+      duckdb::BufferPool::Get().Open(config);
+    }
+    ~PoolLimits() { duckdb::BufferPool::Get().Close(); }
+  };
+
   inline static Runtime* gInstance = nullptr;
 
-  network::IoThreadPool _io;
-  std::shared_ptr<duckdb::DatabaseInstance> _db;
-  DuckExecutor _background;
+  Registration _registration{*this};
+  duckdb::DBConfig _config;
+  duckdb::GlobalObjectCache::Scope _object_cache;
+  duckdb::GlobalObjectCache::Handle _objects{_object_cache};
+  duckdb::MemoryFileSystem& _memory_files;
+  duckdb::RuntimeFileSystem _files{true};
+  duckdb::RuntimeFileSystem _internal_files{false};
+  duckdb::RuntimeLocalFileSystem _local_files;
+  PoolLimits _pool_limits{_config};
+  duckdb::StandardBufferManager _buffers;
+  duckdb::LogManager _logs;
+  duckdb::MetricsManager _metrics;
+  duckdb::ExternalFileCache _file_cache;
+  duckdb::SharedObjectCache _shared_objects;
+  duckdb::TaskScheduler _scheduler;
 };
 
 }  // namespace irs

@@ -2,7 +2,6 @@
 #include "iresearch/transaction/meta_transaction.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/logging/logger.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/logging/log_manager.hpp"
 
 namespace duckdb {

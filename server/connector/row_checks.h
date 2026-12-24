@@ -1,0 +1,74 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <cstdint>
+#include <iresearch/common/index_vector.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "catalog/object.h"
+
+namespace sdb::connector {
+
+struct RowRules {
+  struct NotNull {
+    uint32_t column = 0;
+    std::string name;
+  };
+  struct Computed {
+    std::unique_ptr<duckdb::Expression> value;
+    std::string name;
+  };
+
+  RowRules(duckdb::ClientContext& context, const catalog::Object& table,
+           std::span<const duckdb::PhysicalIndex> assigned = {});
+
+  std::string table;
+  std::vector<std::unique_ptr<duckdb::Expression>> domains;
+  std::vector<NotNull> not_null;
+  std::vector<Computed> generated;
+  std::vector<Computed> checks;
+};
+
+void CheckNotNull(const RowRules& rules, const RowRules::NotNull& rule,
+                  const duckdb::Vector& values);
+
+class RowChecker final {
+ public:
+  RowChecker(duckdb::ClientContext& context, const RowRules& rules);
+
+  void Check(duckdb::DataChunk& rows);
+
+ private:
+  const RowRules& _rules;
+  duckdb::ExpressionExecutor _executor;
+  duckdb::DataChunk _results;
+};
+
+}  // namespace sdb::connector

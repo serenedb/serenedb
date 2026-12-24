@@ -71,14 +71,10 @@ enum class KeyKinds : uint8_t {
   All,
 };
 
-bool OfKinds(const catalog::Constraint& constraint, KeyKinds kinds) {
-  if (constraint.columns.size() != 1) {
-    return false;
-  }
-  return constraint.IsKey()
-           ? kinds == KeyKinds::All || !constraint.deferred
-           : kinds == KeyKinds::All &&
-               constraint.type == catalog::Constraint::Type::Foreign;
+bool OfKinds(const search::KeySpec& spec, KeyKinds kinds) {
+  return spec.key.IsSingleColumn() &&
+         (kinds == KeyKinds::All ||
+          (spec.kind == search::KeyKind::Unique && !spec.deferred));
 }
 
 FieldSet KeyTermFields(const ScanBindData& bind, KeyKinds kinds) {
@@ -86,16 +82,14 @@ FieldSet KeyTermFields(const ScanBindData& bind, KeyKinds kinds) {
   if (!bind.relation.OnTable()) {
     return fields;
   }
-  const auto& table = *bind.relation.table;
   const auto& config = *bind.relation.config;
-  for (const auto& constraint : table.constraints) {
-    if (!OfKinds(constraint, kinds)) {
+  for (const auto& spec : bind.relation.layout->Committed().keys) {
+    if (!OfKinds(spec, kinds)) {
       continue;
     }
-    fields.insert(constraint.oid);
-    const auto& column = *ColumnOf(table, constraint.columns.front());
-    const auto type = column.type.id();
-    const auto term = config.TermField(column.storage);
+    fields.insert(spec.key.field);
+    const auto type = spec.types.front().id();
+    const auto term = config.TermField(spec.key.columns.front());
     const auto* entry = config.LookupField(term).entry;
     if (entry && entry->IsTermDict() && !entry->HasJsonLeafFields() &&
         (!entry->HasTextDictionary() || entry->is_keyword) &&
@@ -182,13 +176,11 @@ std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
 
 bool IsSingleColumnKey(const ScanBindData& bind, ColumnId column,
                        KeyKinds kinds) {
-  const auto& table = *bind.relation.table;
-  const auto* found = FindColumn(table, column);
-  return found && absl::c_any_of(
-                    table.constraints, [&](const catalog::Constraint& key) {
-                      return OfKinds(key, kinds) &&
-                             key.columns.front() == found->oid;
-                    });
+  return absl::c_any_of(bind.relation.layout->Committed().keys,
+                        [&](const search::KeySpec& spec) {
+                          return OfKinds(spec, kinds) &&
+                                 spec.key.columns.front() == column;
+                        });
 }
 
 bool PinsKey(const ScanBindData& bind, const DeferredClaim& claim,
@@ -287,18 +279,6 @@ std::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
   return std::make_unique<duckdb::NodeStatistics>(estimate);
 }
 
-std::string Qualifier(duckdb::ClientContext& context,
-                      const catalog::Object& object) {
-  const auto& view = context.View();
-  if (!catalog::IsSession(object.header.oid) &&
-      view.PlaceOf(object) == context.Session().Place()) {
-    return {};
-  }
-  auto name = catalog::Printer{view, context.Session().Place()}.Name(object);
-  name.resize(name.rfind('.') + 1);
-  return name;
-}
-
 void SetTable(ScanBindData& data, const catalog::Object& object,
               ScanKind kind) {
   const auto& table = object.As<catalog::TableDefinition>();
@@ -307,10 +287,8 @@ void SetTable(ScanBindData& data, const catalog::Object& object,
   relation.table = &table;
   relation.planned_table = &object;
   relation.kind = kind;
-  relation.store = &object.RunningAs<search::Store>();
-  relation.row_group_size = relation.config->row_group_size;
   data.lookup.label = "search";
-  data.score.prune = relation.store->TopKScorer();
+  data.score.prune = relation.layout->CommittedConfig()->top_k_scorer;
   data.columns.ids.reserve(table.columns.size());
   data.columns.types.reserve(table.columns.size());
   for (const auto& column : table.columns) {

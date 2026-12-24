@@ -1,8 +1,17 @@
 #include "iresearch/main/client_config.hpp"
 
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
+
+ClientConfig &ClientConfig::GetConfig(ClientContext &context) {
+	return context.config;
+}
+
+const ClientConfig &ClientConfig::GetConfig(const ClientContext &context) {
+	return context.config;
+}
 
 void ClientConfig::SetDefaultStreamingBufferSize() {
 	auto memory = FileSystem::GetAvailableMemory();

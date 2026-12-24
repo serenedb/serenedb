@@ -504,12 +504,11 @@ void UniqueMarkers(std::vector<NullMarker>& markers) {
   markers.erase(std::ranges::unique(markers).begin(), markers.end());
 }
 
-catalog::Tokenizer::TokenizerWrapper ResolveTokenizerOrThrow(
+irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
   const FilterContext& ctx, std::string_view name,
   const SearchColumnInfo& column_info) {
-  auto wrapper =
-    AcquireTokenizer(ctx.client_context, *ctx.role, ctx.search_path, name,
-                     FieldInput(column_info));
+  auto wrapper = AcquireTokenizer(ctx.client_context, ctx.scope, name,
+                                  FieldInput(column_info));
   if (!wrapper) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
@@ -3593,7 +3592,6 @@ absl::Status MakeSearchFilter(
     .identity = identity,
     .tokenizer = identity,
     .client_context = context,
-    .role = &duckdb::Role(context),
     .levenshtein_max_terms = levenshtein_max_terms,
     .scorer_sink = scorers,
   };

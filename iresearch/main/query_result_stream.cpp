@@ -54,12 +54,9 @@ std::unique_ptr<ResultUnit> ResultStreamBase::FetchUnitInternal(ClientContextLoc
 			return nullptr;
 		}
 		return unit;
-	} catch (std::exception &ex) {
+	} catch (const std::exception &ex) {
 		handle->HandleFetchFailure(lock, ErrorData(ex));
-	} catch (...) { // LCOV_EXCL_START
-		handle->SetError(ErrorData("Unhandled exception in Fetch"));
-		handle->EndQuery(lock, true);
-	} // LCOV_EXCL_STOP
+	}
 	return nullptr;
 }
 
@@ -71,8 +68,8 @@ std::unique_ptr<ResultUnit> ResultStreamBase::FetchUnit() {
 	std::unique_ptr<ResultUnit> unit;
 	{
 		auto lock = handle->LockContext();
-		handle->CheckExecutableInternal(*lock);
-		unit = FetchUnitInternal(*lock);
+		handle->CheckExecutableInternal(lock);
+		unit = FetchUnitInternal(lock);
 	}
 	if (!unit || unit->row_count == 0) {
 		if (!HasError()) {

@@ -20,13 +20,16 @@
 
 #pragma once
 
-#include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/common/types.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <string_view>
 
-#include "catalog/entry/tokenizer.h"
+#include "catalog/lookup.h"
+#include "catalog/object.h"
 
 namespace sdb::connector {
 
@@ -142,21 +145,17 @@ duckdb::LogicalType MakeTSQueryType();
 
 bool IsSearchStub(const duckdb::BoundFunctionExpression& call);
 
-duckdb::optional_ptr<catalog::TokenizerCatalogEntry> FindTokenizer(
-  duckdb::ClientContext& context, const duckdb::RoleAccess& role,
-  duckdb::optional_ptr<const std::vector<duckdb::CatalogSearchEntry>>
-    search_path,
-  std::string_view name);
+catalog::ObjectPtr FindDictionary(duckdb::ClientContext& context,
+                                  const catalog::RunScope* scope,
+                                  std::string_view name);
 
-catalog::Tokenizer::TokenizerWrapper AcquireTokenizer(
-  duckdb::ClientContext& context, const duckdb::RoleAccess& role,
-  duckdb::optional_ptr<const std::vector<duckdb::CatalogSearchEntry>>
-    search_path,
+irs::analysis::TokenizerPool::Lease AcquireTokenizer(
+  duckdb::ClientContext& context, const catalog::RunScope* scope,
   std::string_view name, const duckdb::LogicalType& input);
 
-duckdb::optional_ptr<catalog::TokenizerCatalogEntry> BindDictionary(
-  duckdb::BindScalarFunctionInput& input, std::string_view name);
+catalog::ObjectPtr BindDictionary(duckdb::BindScalarFunctionInput& input,
+                                  std::string_view name);
 
-void RegisterSearchFunctions(duckdb::DatabaseInstance& db);
+void RegisterSearchFunctions(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::connector

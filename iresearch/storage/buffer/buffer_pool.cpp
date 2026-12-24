@@ -12,6 +12,7 @@
 #include "iresearch/storage/object_cache.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 #include <absl/base/no_destructor.h>
 #include <absl/base/optimization.h>
@@ -201,37 +202,21 @@ BufferPool::BufferPool()
 	}
 }
 
-void BufferPool::OpenDatabase(DBConfig &config) {
-	absl::MutexLock guard(limit_lock);
-	const DBConfigOptions defaults;
+void BufferPool::Open(DBConfig &config) {
 	auto &options = config.options;
 	block_allocator.ValidateSize(options.block_allocator_size);
-	const bool first = open_databases == 0;
-	if (first && options.maximum_memory == defaults.maximum_memory) {
+	if (options.maximum_memory == DConstants::INVALID_INDEX) {
 		options.maximum_memory = DBConfig::DefaultMaxMemory(*config.file_system);
 	}
-	if (options.maximum_memory != defaults.maximum_memory && options.maximum_memory != GetMaxMemory()) {
-		ChangeLimit(options.maximum_memory, "");
-	}
-	if (first || options.allocator_bulk_deallocation_flush_threshold !=
-	                 defaults.allocator_bulk_deallocation_flush_threshold) {
-		SetAllocatorBulkDeallocationFlushThreshold(options.allocator_bulk_deallocation_flush_threshold);
-	}
-	if (first || options.external_file_cache_min_memory != defaults.external_file_cache_min_memory) {
-		SetExternalFileCacheMinMemory(options.external_file_cache_min_memory);
-	}
+	SetLimit(options.maximum_memory, "");
+	SetAllocatorBulkDeallocationFlushThreshold(options.allocator_bulk_deallocation_flush_threshold);
+	SetExternalFileCacheMinMemory(options.external_file_cache_min_memory);
 	block_allocator.Resize(options.block_allocator_size, true);
-	options.maximum_memory = GetMaxMemory();
-	open_databases++;
 }
 
-void BufferPool::CloseDatabase() {
-	absl::MutexLock guard(limit_lock);
-	D_ASSERT(open_databases > 0);
-	if (--open_databases == 0) {
-		block_allocator.FlushAll();
-		Heap::SetBackgroundThreads(false);
-	}
+void BufferPool::Close() {
+	block_allocator.FlushAll();
+	Heap::SetBackgroundThreads(false);
 }
 
 void BufferPool::AddBlock(BlockMemory &memory) {
@@ -354,7 +339,7 @@ TemporaryMemoryManager &BufferPool::GetTemporaryMemoryManager() {
 	return *temporary_memory_manager;
 }
 
-BufferPoolReservation BufferPool::EvictBlocks(const DatabaseInstance &requester, QueryContext context, MemoryTag tag,
+BufferPoolReservation BufferPool::EvictBlocks(QueryContext context, MemoryTag tag,
                                               idx_t extra_memory, std::unique_ptr<FileBuffer> *buffer) {
 	FlushOnBulkDeallocation();
 	if (extra_memory > GetMaxMemory()) {
@@ -365,9 +350,7 @@ BufferPoolReservation BufferPool::EvictBlocks(const DatabaseInstance &requester,
 		return reservation.TryResize(extra_memory);
 	};
 	const auto evict = [&](idx_t missing, EvictionGenerations seen) {
-		using Handle = GlobalObjectCache::Handle;
-		auto client = context.GetClientContext();
-		return EvictAny(context, missing, seen, client ? Handle(*client) : Handle(requester), extra_memory,
+		return EvictAny(context, missing, seen, irs::Runtime::Get().Objects(), extra_memory,
 		                buffer && !*buffer ? buffer : nullptr);
 	};
 	if (EvictUntil(charge, evict)) {

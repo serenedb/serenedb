@@ -1,4 +1,3 @@
-add_subdirectory(constraints)
 add_subdirectory(expression)
 add_subdirectory(parsed_data)
 add_subdirectory(peg)
@@ -11,9 +10,6 @@ add_library_unity(
   OBJECT
   base_expression.cpp
   common_table_expression_info.cpp
-  column_definition.cpp
-  column_list.cpp
-  constraint.cpp
   expression_depth_check.cpp
   expression_util.cpp
   keyword_helper.cpp
@@ -25,6 +21,7 @@ add_library_unity(
   query_error_context.cpp
   query_node.cpp
   result_modifier.cpp
+  role_spec.cpp
   token_iterator.cpp
   tableref.cpp)
 set(ALL_OBJECT_FILES

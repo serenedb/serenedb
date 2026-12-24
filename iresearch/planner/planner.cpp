@@ -8,7 +8,6 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/settings.hpp"

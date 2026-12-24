@@ -4,7 +4,7 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/execution/operator/helper/launch_external_resource.hpp"
 #include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"

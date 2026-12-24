@@ -7,7 +7,7 @@
 #include "iresearch/logging/log_storage.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 #include <absl/strings/ascii.h>
 
@@ -29,10 +29,10 @@ static void EnableLogging(ClientContext &context, TableFunctionInput &data, Data
 	DUCKDB_LOG_DEBUG(context, "The logging settings have been changed so you may lose warnings printed in the CLI.\n"
 	                          "To continue printing warnings to the console, set storage='shell_log_storage'.")
 
-	auto &log_manager = context.db->GetLogManager();
+	auto &log_manager = irs::Runtime::Get().Logs();
 
 	// Apply the config generated from the input
-	log_manager.SetConfig(*context.db, bind_data.config);
+	log_manager.SetConfig(bind_data.config);
 
 	if (bind_data.log_types_to_set.empty()) {
 		log_manager.SetEnableLogging(true);
@@ -42,7 +42,7 @@ static void EnableLogging(ClientContext &context, TableFunctionInput &data, Data
 	}
 
 	if (!bind_data.storage_config.empty()) {
-		log_manager.UpdateLogStorageConfig(*context.db, bind_data.storage_config);
+		log_manager.UpdateLogStorageConfig(bind_data.storage_config);
 	}
 }
 
@@ -93,7 +93,7 @@ static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, T
 		if (result->storage_config.find("path") != result->storage_config.end()) {
 			result->config.storage = LogConfig::FILE_STORAGE_NAME;
 		} else {
-			result->config.storage = context.db->GetLogManager().GetConfig().storage;
+			result->config.storage = irs::Runtime::Get().Logs().GetConfig().storage;
 		}
 	}
 
@@ -101,7 +101,7 @@ static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, T
 	// state, so the active storage is preserved instead of becoming a path-less storage that throws
 	// on every later flush (end-of-query and shutdown included).
 	if (absl::AsciiStrToLower(result->config.storage) == LogConfig::FILE_STORAGE_NAME) {
-		auto current_storage = absl::AsciiStrToLower(context.db->GetLogManager().GetConfig().storage);
+		auto current_storage = absl::AsciiStrToLower(irs::Runtime::Get().Logs().GetConfig().storage);
 		auto path_entry = result->storage_config.find("path");
 		bool has_usable_path = path_entry != result->storage_config.end() && !path_entry->second.IsNull() &&
 		                       !path_entry->second.ToString().empty();
@@ -139,12 +139,12 @@ static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, T
 
 //! Reset the logmanager to the defaults
 static void DisableLogging(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
-	context.db->GetLogManager().SetEnableLogging(false);
+	irs::Runtime::Get().Logs().SetEnableLogging(false);
 }
 
 //! Truncate the current log storage
 static void TruncateLogs(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
-	context.db->GetLogManager().TruncateLogStorage();
+	irs::Runtime::Get().Logs().TruncateLogStorage();
 }
 
 static std::unique_ptr<FunctionData> BindDisableLogging(ClientContext &context, TableFunctionBindInput &input,

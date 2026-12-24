@@ -24,7 +24,6 @@ class BufferPool;
 class TemporaryMemoryManager;
 class AttachedDatabase;
 class BlockManager;
-class DatabaseInstance;
 
 struct BlockLoad {
 	std::unique_ptr<FileBuffer> buffer;
@@ -43,7 +42,6 @@ public:
 	}
 
 public:
-	DUCKDB_API static BufferManager &GetBufferManager(DatabaseInstance &db);
 	DUCKDB_API static BufferManager &GetBufferManager(ClientContext &context);
 	DUCKDB_API static const BufferManager &GetBufferManager(const ClientContext &context);
 	DUCKDB_API static idx_t GetAllocSize(const idx_t alloc_size);
@@ -138,10 +136,6 @@ public:
 	                                                      FileBufferType type = FileBufferType::MANAGED_BUFFER);
 	//! Get the buffer pool.
 	virtual BufferPool &GetBufferPool() const;
-	//! Get the const database.
-	virtual const DatabaseInstance &GetDatabase() const = 0;
-	//! Get the database.
-	virtual DatabaseInstance &GetDatabase() = 0;
 	//! Get the manager assigning reservations for temporary memory, e.g., for query intermediates.
 	virtual TemporaryMemoryManager &GetTemporaryMemoryManager();
 

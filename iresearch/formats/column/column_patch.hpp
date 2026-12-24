@@ -24,7 +24,6 @@
 #include <cstdint>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <memory>
 #include <span>
@@ -142,7 +141,7 @@ struct FieldPatch {
 
 class NullColumnReader final : public ColumnReader {
  public:
-  NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
+  NullColumnReader(field_id id,
                    const duckdb::LogicalType& type, uint64_t rows);
 
   uint64_t RowGroupEnd(uint64_t) const noexcept final { return _row_count; }

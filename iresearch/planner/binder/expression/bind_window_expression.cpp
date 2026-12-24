@@ -4,7 +4,6 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_macro_catalog_entry.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"

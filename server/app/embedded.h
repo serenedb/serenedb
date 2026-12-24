@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/main/database.hpp>
+#include <iresearch/main/config.hpp>
 
 namespace sdb::app {
 

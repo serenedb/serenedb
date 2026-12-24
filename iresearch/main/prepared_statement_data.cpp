@@ -1,232 +1,186 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/main/prepared_statement_data.hpp"
-#include "iresearch/parser/sql_statement.hpp"
-#include "iresearch/catalog/catalog.hpp"
+
+#include <utility>
+
 #include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/main/attached_database.hpp"
+#include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/prepared_statement.hpp"
-#include "iresearch/transaction/transaction.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
+#include "iresearch/parser/sql_statement.hpp"
 
 namespace duckdb {
+namespace {
 
-PreparedStatementData::PreparedStatementData(StatementType type) : statement_type(type) {
+bool HasNamedParameters(const PreparedStatementData& data) {
+  return data.unbound_statement &&
+         !data.unbound_statement->named_param_map.empty();
 }
 
-PreparedStatementData::~PreparedStatementData() {
+void VerifyParameters(const PreparedStatementData& data, ClientContext& context,
+                      const identifier_map_t<BoundParameterData>& values) {
+  if (HasNamedParameters(data)) {
+    PreparedStatement::VerifyParameters(
+      values, data.unbound_statement->named_param_map, &context);
+    return;
+  }
+  identifier_map_t<idx_t> expected;
+  for (const auto& entry : data.value_map) {
+    expected.emplace(entry.first, expected.size());
+  }
+  PreparedStatement::VerifyParameters(values, expected);
 }
 
-PreparedStatementEntry::PreparedStatementEntry(std::shared_ptr<PreparedStatementData> plan_p)
-    : plan(std::move(plan_p)), prepare_time(Timestamp::GetCurrentTimestamp()) {
-	D_ASSERT(plan);
+bool FindUserVariable(const PreparedStatementData& data, ClientContext& context,
+                      const Identifier& name, Value& value) {
+  return HasNamedParameters(data) &&
+         PreparedStatement::AllowsUserVariableFallback(name) &&
+         ClientConfig::GetConfig(context).GetUserVariable(name, value);
 }
 
-void PreparedStatementEntry::Replan(std::shared_ptr<PreparedStatementData> replanned) {
-	plan = std::move(replanned);
-	unexecuted_replan = true;
+}  // namespace
+
+PreparedStatementData::PreparedStatementData(StatementType type)
+  : statement_type{type} {}
+
+PreparedStatementData::~PreparedStatementData() = default;
+
+PreparedStatementEntry::PreparedStatementEntry(
+  std::shared_ptr<PreparedStatementData> plan_p)
+  : plan{std::move(plan_p)}, prepare_time{Timestamp::GetCurrentTimestamp()} {
+  D_ASSERT(plan);
 }
 
-void PreparedStatementEntry::MakeCustomPlanOf(std::shared_ptr<PreparedStatementEntry> statement) {
-	statement->unexecuted_replan = true;
-	custom_plan_of = std::move(statement);
+void PreparedStatementEntry::Replan(
+  std::shared_ptr<PreparedStatementData> replanned) {
+  plan = std::move(replanned);
+  unexecuted_replan = true;
+}
+
+void PreparedStatementEntry::MakeCustomPlanOf(
+  std::shared_ptr<PreparedStatementEntry> statement) {
+  statement->unexecuted_replan = true;
+  custom_plan_of = std::move(statement);
 }
 
 void PreparedStatementEntry::CountExecution(bool planned) {
-	auto &statement = custom_plan_of ? *custom_plan_of : *this;
-	if (planned || statement.unexecuted_replan) {
-		statement.custom_plans++;
-	} else {
-		statement.generic_plans++;
-	}
-	statement.unexecuted_replan = false;
+  auto& statement = custom_plan_of ? *custom_plan_of : *this;
+  if (planned || statement.unexecuted_replan) {
+    ++statement.custom_plans;
+  } else {
+    ++statement.generic_plans;
+  }
+  statement.unexecuted_replan = false;
 }
 
-void PreparedStatementData::CheckParameterCount(idx_t parameter_count) {
-	const auto required = properties.parameter_count;
-	if (parameter_count != required) {
-		throw BinderException("Parameter/argument count mismatch for prepared statement. Expected %llu, got %llu",
-		                      required, parameter_count);
-	}
+void PreparedStatementData::PopulateMissingParameterValues(
+  ClientContext& context, identifier_map_t<BoundParameterData>& values) const {
+  VerifyParameters(*this, context, values);
+  if (!HasNamedParameters(*this)) {
+    return;
+  }
+  for (const auto& entry : unbound_statement->named_param_map) {
+    Value value;
+    if (!values.contains(entry.first) &&
+        FindUserVariable(*this, context, entry.first, value)) {
+      values.emplace(entry.first, std::move(value));
+    }
+  }
 }
 
-bool CheckCatalogIdentity(ClientContext &context, const Identifier &catalog_name,
-                          const StatementProperties::CatalogIdentity catalog_identity) {
-	// some catalogs don't support catalog version, we can't check identity in that case
-	if (!catalog_identity.catalog_version.IsValid()) {
-		return false;
-	}
-	auto database = DatabaseManager::Get(context).GetDatabase(context, catalog_name);
-	if (!database) {
-		throw BinderException("Prepared statement requires database %s but it was not attached", catalog_name);
-	}
-	Transaction::Get(context, *database);
-	auto current_catalog_oid = database->GetCatalog().GetOid();
-	auto current_catalog_version = database->GetCatalog().GetCatalogVersion(context);
-
-	return StatementProperties::CatalogIdentity {current_catalog_oid, current_catalog_version} == catalog_identity;
+bool PreparedStatementData::RequireRebind(
+  ClientContext& context,
+  const identifier_map_t<BoundParameterData>& values) const {
+  D_ASSERT(unbound_statement);
+  VerifyParameters(*this, context, values);
+  if (properties.always_require_rebind ||
+      properties.executes_prepared_statement ||
+      !properties.bound_all_parameters) {
+    return true;
+  }
+  for (const auto& entry : value_map) {
+    Value variable;
+    const auto given = values.find(entry.first);
+    if (given == values.end()) {
+      FindUserVariable(*this, context, entry.first, variable);
+    }
+    const auto& value =
+      given == values.end() ? variable : given->second.GetValue();
+    if (value.type() != entry.second->return_type) {
+      return true;
+    }
+  }
+  return false;
 }
 
-static BoundParameterData GetParameterValue(ClientContext &context, const identifier_map_t<BoundParameterData> &values,
-                                            const Identifier &identifier, bool allow_user_variables) {
-	auto lookup = values.find(identifier);
-	if (lookup != values.end()) {
-		return lookup->second;
-	}
-	Value variable_value;
-	if (allow_user_variables && ClientConfig::GetConfig(context).GetUserVariable(identifier, variable_value)) {
-		return BoundParameterData(std::move(variable_value));
-	}
-	throw BinderException("Could not find parameter with identifier %s", identifier);
+bool PreparedStatementData::IsCurrent(ClientContext& context) const {
+  D_ASSERT(uses);
+  return uses->Holds(context);
 }
 
-static identifier_map_t<idx_t> GetExpectedParameters(const bound_parameter_map_t &value_map) {
-	identifier_map_t<idx_t> result;
-	for (auto &entry : value_map) {
-		result[entry.first] = result.size();
-	}
-	return result;
+void PreparedStatementData::Bind(
+  ClientContext& context, const identifier_map_t<BoundParameterData>& values) {
+  D_ASSERT(!unbound_statement ||
+           unbound_statement->named_param_map.size() ==
+             properties.parameter_count);
+  if (unbound_statement || !value_map.empty()) {
+    VerifyParameters(*this, context, values);
+  } else if (!values.empty()) {
+    throw BinderException(
+      "Parameter/argument count mismatch for prepared statement. Expected "
+      "%llu, got %llu",
+      properties.parameter_count, values.size());
+  }
+  for (const auto& entry : value_map) {
+    Value variable;
+    const auto given = values.find(entry.first);
+    if (given == values.end()) {
+      FindUserVariable(*this, context, entry.first, variable);
+    }
+    const auto& value =
+      given == values.end() ? variable : given->second.GetValue();
+    auto cast = value.DefaultTryCastAs(entry.second->return_type);
+    if (!cast) {
+      throw BinderException(
+        "Type mismatch for binding parameter with identifier %s, expected "
+        "type %s but got type %s",
+        entry.first.GetIdentifierName(), entry.second->return_type,
+        value.type());
+    }
+    entry.second->SetValue(std::move(*cast));
+  }
 }
 
-static bool HasNamedParameters(const PreparedStatementData &data) {
-	return data.unbound_statement && !data.unbound_statement->named_param_map.empty();
+bool PreparedStatementData::TryGetType(const Identifier& identifier,
+                                       LogicalType& result) const {
+  const auto entry = value_map.find(identifier);
+  if (entry == value_map.end()) {
+    return false;
+  }
+  result = entry->second->return_type.id() != LogicalTypeId::INVALID
+             ? entry->second->return_type
+             : entry->second->GetValue().type();
+  return true;
 }
 
-static identifier_map_t<idx_t> GetExpectedParameters(const PreparedStatementData &data) {
-	if (HasNamedParameters(data)) {
-		return data.unbound_statement->named_param_map;
-	}
-	return GetExpectedParameters(data.value_map);
-}
-
-void PreparedStatementData::PopulateMissingParameterValues(ClientContext &context,
-                                                           identifier_map_t<BoundParameterData> &values) const {
-	const auto expected_parameters = GetExpectedParameters(*this);
-	const bool allow_user_variables = HasNamedParameters(*this);
-	auto verification_context = allow_user_variables ? &context : nullptr;
-	PreparedStatement::VerifyParameters(values, expected_parameters, verification_context);
-	for (auto &entry : expected_parameters) {
-		if (values.count(entry.first)) {
-			continue;
-		}
-		Value variable_value;
-		const bool can_read_user_variable =
-		    allow_user_variables && PreparedStatement::AllowsUserVariableFallback(entry.first);
-		if (can_read_user_variable && ClientConfig::GetConfig(context).GetUserVariable(entry.first, variable_value)) {
-			values[entry.first] = BoundParameterData(std::move(variable_value));
-		}
-	}
-}
-
-bool PreparedStatementData::RequireRebind(ClientContext &context,
-                                          optional_ptr<identifier_map_t<BoundParameterData>> values) {
-	identifier_map_t<BoundParameterData> empty_values;
-	auto &parameter_values = values ? *values : empty_values;
-	if (!unbound_statement) {
-		throw InternalException("Prepared statement without unbound statement");
-	}
-	const auto expected_parameters = GetExpectedParameters(*this);
-	const bool allow_user_variables = HasNamedParameters(*this);
-	auto verification_context = allow_user_variables ? &context : nullptr;
-	PreparedStatement::VerifyParameters(parameter_values, expected_parameters, verification_context);
-	if (properties.always_require_rebind || properties.executes_prepared_statement) {
-		// this statement must always be re-bound
-		return true;
-	}
-	if (!properties.bound_all_parameters) {
-		// parameters not yet bound: query always requires a rebind
-		return true;
-	}
-	for (auto &it : value_map) {
-		auto &identifier = it.first;
-		const bool can_read_user_variable =
-		    allow_user_variables && PreparedStatement::AllowsUserVariableFallback(identifier);
-		auto parameter_value = GetParameterValue(context, parameter_values, identifier, can_read_user_variable);
-		if (parameter_value.GetValue().type() != it.second->return_type) {
-			return true;
-		}
-	}
-	return false;
-}
-
-bool PreparedStatementData::IsCurrent(ClientContext &context) const {
-	if (properties.binding_generation != context.BindingGeneration() ||
-	    context.security.current_role_id != current_role_id || context.security.Version() != security_version) {
-		return false;
-	}
-	for (auto &it : properties.read_databases) {
-		if (!CheckCatalogIdentity(context, it.first, it.second)) {
-			return false;
-		}
-	}
-	for (auto &it : properties.modified_databases) {
-		if (!CheckCatalogIdentity(context, it.first, it.second.identity)) {
-			return false;
-		}
-	}
-	if (properties.layout_dependent) {
-		for (auto &read : properties.data_reads) {
-			const auto current = read.entry->GetLayoutVersion(context);
-			if (!current.IsValid() || current.GetIndex() != read.layout_version) {
-				return false;
-			}
-		}
-	}
-	if (properties.point_reads_only) {
-		return true;
-	}
-	for (auto &read : properties.data_reads) {
-		const auto current = read.entry->GetDataVersion(context);
-		if (!current.IsValid() || current.GetIndex() != read.version) {
-			return false;
-		}
-	}
-	return true;
-}
-
-void PreparedStatementData::Bind(ClientContext &context, const identifier_map_t<BoundParameterData> &values) {
-	// set parameters
-	D_ASSERT(!unbound_statement || unbound_statement->named_param_map.size() == properties.parameter_count);
-	if (unbound_statement || !value_map.empty()) {
-		const auto expected_parameters = GetExpectedParameters(*this);
-		const bool allow_user_variables = HasNamedParameters(*this);
-		auto verification_context = allow_user_variables ? &context : nullptr;
-		PreparedStatement::VerifyParameters(values, expected_parameters, verification_context);
-	} else if (!values.empty()) {
-		CheckParameterCount(values.size());
-	}
-
-	// bind the required values
-	const bool allow_user_variables = HasNamedParameters(*this);
-	for (auto &it : value_map) {
-		const std::string &identifier = it.first.GetIdentifierName();
-		const bool can_read_user_variable =
-		    allow_user_variables && PreparedStatement::AllowsUserVariableFallback(it.first);
-		auto parameter_value = GetParameterValue(context, values, it.first, can_read_user_variable);
-		D_ASSERT(it.second);
-		const auto &value = parameter_value.GetValue();
-		auto cast_value = value.DefaultTryCastAs(it.second->return_type);
-		if (!cast_value) {
-			throw BinderException(
-			    "Type mismatch for binding parameter with identifier %s, expected type %s but got type %s", identifier,
-			    it.second->return_type, value.type());
-		}
-		it.second->SetValue(std::move(*cast_value));
-	}
-}
-
-bool PreparedStatementData::TryGetType(const Identifier &identifier, LogicalType &result) {
-	auto it = value_map.find(identifier);
-	if (it == value_map.end()) {
-		return false;
-	}
-	if (it->second->return_type.id() != LogicalTypeId::INVALID) {
-		result = it->second->return_type;
-	} else {
-		result = it->second->GetValue().type();
-	}
-	return true;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

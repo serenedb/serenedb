@@ -34,7 +34,7 @@
 #include <iresearch/http/settings.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/main/secret/secret.hpp>
 #include <iresearch/main/secret/secret_manager.hpp>
 #include <iresearch/parallel/task.hpp>

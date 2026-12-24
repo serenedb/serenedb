@@ -1,55 +1,48 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/operator/logical_delete.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <utility>
+#include <vector>
+
 #include "iresearch/common/enums/row_id_handling.hpp"
-#include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/bound_constraint.hpp"
+#include "iresearch/planner/operator/logical_write.hpp"
 
 namespace duckdb {
-struct CreateInfo;
-class TableCatalogEntry;
 
-class LogicalDelete : public LogicalOperator {
-public:
-	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_DELETE;
+class LogicalDelete final : public LogicalWrite {
+ public:
+  static constexpr auto TYPE = LogicalOperatorType::LOGICAL_DELETE;
 
-public:
-	explicit LogicalDelete(TableCatalogEntry &table, TableIndex table_index);
+  LogicalDelete(sdb::catalog::Relation relation, TableIndex table_index)
+    : LogicalWrite{TYPE, std::move(relation), table_index} {}
 
-	TableCatalogEntry &table;
-	TableIndex table_index;
-	bool return_chunk;
-	std::vector<idx_t> return_columns;
-	std::vector<column_t> returning_virtual_columns;
-	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
-	//! True iff this LogicalDelete originated from a TRUNCATE TABLE statement.
-	//! Catalogs may dispatch to a fast-path truncate operator instead of the
-	//! per-row delete path. TRUNCATE has different transactional semantics
-	//! than DELETE and must remain distinguishable through planning.
-	bool is_truncate = false;
-	std::vector<idx_t> truncate_group;
-	RowIdHandling row_id_handling = RowIdHandling::ASSUME_UNIQUE;
+  std::vector<ColumnBinding> GetColumnBindings() final;
 
-public:
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+  std::vector<idx_t> return_columns;
+  std::vector<column_t> returning_virtual_columns;
+  RowIdHandling row_id_handling = RowIdHandling::ASSUME_UNIQUE;
 
-	idx_t EstimateCardinality(ClientContext &context) override;
-	std::vector<TableIndex> GetTableIndex() const override;
-	std::string GetName() const override;
-
-protected:
-	std::vector<ColumnBinding> GetColumnBindings() override;
-	void ResolveTypes() override;
-
-private:
-	LogicalDelete(ClientContext &context, const std::unique_ptr<CreateInfo> &table_info);
+ protected:
+  void ResolveTypes() final;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

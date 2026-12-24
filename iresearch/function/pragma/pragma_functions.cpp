@@ -4,7 +4,6 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"

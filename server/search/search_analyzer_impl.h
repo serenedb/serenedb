@@ -21,6 +21,8 @@
 #pragma once
 
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/common/serializer/deserializer.hpp>
 #include <iresearch/common/serializer/serializer.hpp>
 #include <iresearch/index/index_features.hpp>
@@ -28,6 +30,9 @@
 #include <iresearch/utils/serializer.hpp>
 #include <iresearch/utils/string.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <memory>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace sdb::search {
@@ -80,5 +85,11 @@ void SerdeWrite(Context ctx, const Features& features) {
 }
 
 bool IsGeoTokenizer(std::string_view type) noexcept;
+
+std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound);
+std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+  const irs::analysis::BoundTokenizerOptions& bound);
+std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+  irs::analysis::BoundTokenizerOptions&& bound);
 
 }  // namespace sdb::search

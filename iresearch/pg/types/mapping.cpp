@@ -20,17 +20,12 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/catalog/default/default_types.hpp>
-#include <iresearch/common/extension_type_info.hpp>
-#include <iresearch/pg/hooks.hpp>
+#include <iresearch/function/default_types.hpp>
 #include <iresearch/pg/types/geometric.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/pg/types/range.hpp>
 #include <iresearch/pg/types/typmod.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <optional>
 #include <span>
-#include <string>
 
 namespace irs::pg {
 namespace {
@@ -80,8 +75,8 @@ constexpr PgTypeMapping kMappings[] = {
   {kInterval, []() -> duckdb::LogicalType { return duckdb::LogicalType::INTERVAL; }, false},
   {kTimetz, []() -> duckdb::LogicalType { return duckdb::LogicalType::TIME_TZ; }, false},
   {kBit, []() -> duckdb::LogicalType { return duckdb::LogicalType::BIT; }, false},
-  {kVarbit, []() -> duckdb::LogicalType { return duckdb::LogicalType::BIT; }, true},
-  {kNumeric, &duckdb::DefaultTypeGenerator::PostgresNumericType, false},
+  {kVarbit, []() -> duckdb::LogicalType { return duckdb::LogicalType::BIT; }, false},
+  {kNumeric, &duckdb::DefaultNumericType, false},
   {kRefcursor, &REFCURSOR, true},
   {kRegprocedure, &REGPROCEDURE, true},
   {kRegoper, &REGOPER, true},
@@ -139,75 +134,70 @@ static_assert(absl::c_all_of(kMappings,
 
 struct BuiltinRef {
   consteval BuiltinRef(int32_t oid)
-    : BuiltinRef{*FindByOid(kBuiltinTypes, oid)} {
-    if (const auto& type = *FindByOid(kBuiltinTypes, oid); type.type == 'd') {
-      const auto& base = *FindByOid(kBuiltinTypes, type.basetype);
-      wire = static_cast<uint32_t>(base.oid);
-      wire_len = base.len;
-    }
-  }
+    : BuiltinRef{*FindByOid(kBuiltinTypes, oid)} {}
 
-  constexpr BuiltinRef(const BuiltinType& type)
+  constexpr explicit BuiltinRef(const BuiltinType& type)
     : oid{static_cast<uint32_t>(type.oid)},
       array{static_cast<uint32_t>(type.array)},
-      len{type.len},
-      wire{oid},
-      wire_len{len} {}
+      len{type.len} {}
 
   uint32_t oid;
   uint32_t array;
   int16_t len;
-  uint32_t wire;
-  int16_t wire_len;
 };
 
-std::optional<uint64_t> UserTypeOid(const duckdb::LogicalType& type) {
-  const auto ext = type.GetExtensionInfo();
-  if (!ext) {
-    return std::nullopt;
-  }
-  const auto it =
-    ext->properties.find(duckdb::ExtensionTypeInfo::CATALOG_OID_PROPERTY);
-  if (it == ext->properties.end()) {
-    return std::nullopt;
-  }
-  return it->second.GetValue<uint64_t>();
+constexpr bool IsSentAsText(int32_t oid) noexcept {
+  return oid == kAclitem || oid == kTsquery;
 }
 
-const BuiltinType* FindAliasedType(const duckdb::LogicalType& type,
-                                   auto accept) {
-  if (!type.HasAlias()) {
-    return nullptr;
-  }
-  const auto& alias = type.GetTypeInfo().alias;
-  for (const auto& schema : kSystemNamespaces) {
-    if (const auto* row = GetHooks().find_type(schema.oid, alias);
-        row && accept(*row)) {
-      return row;
+IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
+                                    bool in_array, bool wire);
+
+PgTypeInfo MapNamed(const duckdb::LogicalType& type, bool in_array, bool wire) {
+  const auto oid = type.Oid();
+  if (const auto* row = FindBaseType(oid)) {
+    if (wire && IsSentAsText(row->oid)) {
+      return in_array ? PgTypeInfo{kTextArray, -1, -1}
+                      : PgTypeInfo{kText, -1, -1};
     }
+    if (in_array) {
+      return row->array ? PgTypeInfo{static_cast<uint32_t>(row->array), -1, -1}
+                        : MapType(type.WithoutName(), true, wire);
+    }
+    if (wire && row->type == 'd') {
+      row = FindBaseType(row->basetype);
+    }
+    return {static_cast<uint32_t>(row->oid), row->len, -1};
   }
-  return nullptr;
+  if (in_array) {
+    return {type.ArrayOid(), -1, -1};
+  }
+  if (type.IsDomain()) {
+    auto base = MapType(type.WithoutDomain(), false, wire);
+    if (!wire) {
+      base.oid = oid;
+    }
+    return base;
+  }
+  return {oid, static_cast<int16_t>(type.id() == TypeId::ENUM ? 4 : -1), -1};
+}
+
+constexpr bool IsOurs(uint32_t oid) noexcept {
+  return oid >= kSdbHugeint && oid < kSdbTypeAliases;
 }
 
 IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
                                     bool in_array, bool wire) {
+  if (const auto oid = type.Oid(); oid != 0 && !IsOurs(oid)) {
+    return MapNamed(type, in_array, wire);
+  }
   int32_t typmod = -1;
-  const auto aliased = [&]() IRS_FORCE_INLINE {
-    return !type.GetTypeInfo().alias.empty();
-  };
   const auto element = [&](const duckdb::LogicalType& child) {
     return wire ? Logical2Pg(child, true) : CatalogLogical2Pg(child, true);
   };
-  const bool domain_oid = !wire || in_array;
   const auto make = [&](BuiltinRef builtin) IRS_FORCE_INLINE -> PgTypeInfo {
-    if (!in_array) {
-      return wire ? PgTypeInfo{builtin.wire, builtin.wire_len, typmod}
-                  : PgTypeInfo{builtin.oid, builtin.len, typmod};
-    }
-    if (builtin.array == 0) {
-      return element(duckdb::LogicalType{type.id()});
-    }
-    return {builtin.array, -1, typmod};
+    return in_array ? PgTypeInfo{builtin.array, -1, typmod}
+                    : PgTypeInfo{builtin.oid, builtin.len, typmod};
   };
   switch (type.id()) {
     using enum TypeId;
@@ -218,87 +208,17 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
     case SMALLINT:
       return make(kInt2);
     case USMALLINT:
-      return make(kInt4);
     case INTEGER:
-      if (domain_oid && IsCardinalNumber(type)) {
-        return make(kCardinalNumber);
-      }
       return make(kInt4);
     case UINTEGER:
-      return make(kInt8);
     case BIGINT:
-      if (aliased()) {
-        if (IsOid(type)) {
-          return make(kOid);
-        }
-        if (IsXid(type)) {
-          return make(kXid);
-        }
-        if (IsCid(type)) {
-          return make(kCid);
-        }
-        if (IsTid(type)) {
-          return make(kTid);
-        }
-        if (IsRegproc(type)) {
-          return make(kRegproc);
-        }
-        if (IsRegprocedure(type)) {
-          return make(kRegprocedure);
-        }
-        if (IsRegoper(type)) {
-          return make(kRegoper);
-        }
-        if (IsRegoperator(type)) {
-          return make(kRegoperator);
-        }
-        if (IsRegclass(type)) {
-          return make(kRegclass);
-        }
-        if (IsRegtype(type)) {
-          return make(kRegtype);
-        }
-        if (IsRegrole(type)) {
-          return make(kRegrole);
-        }
-        if (IsRegnamespace(type)) {
-          return make(kRegnamespace);
-        }
-        if (IsRegconfig(type)) {
-          return make(kRegconfig);
-        }
-        if (IsRegdictionary(type)) {
-          return make(kRegdictionary);
-        }
-        if (IsRegcollation(type)) {
-          return make(kRegcollation);
-        }
-      }
       return make(kInt8);
     case UBIGINT:
-      if (aliased()) {
-        if (IsXid8(type)) {
-          return make(kXid8);
-        }
-        if (IsPgLsn(type)) {
-          return make(kPgLsn);
-        }
-        if (IsMacaddr(type)) {
-          return make(kMacaddr);
-        }
-        if (IsMacaddr8(type)) {
-          return make(kMacaddr8);
-        }
-      }
-      return make(kNumeric);
     case HUGEINT:
     case UHUGEINT:
     case BIGNUM:
       return make(kNumeric);
     case DECIMAL:
-      if (IsMoney(type)) {
-        return make(kMoney);
-      }
       typmod = NumericTypmod(duckdb::DecimalType::GetWidth(type),
                              duckdb::DecimalType::GetScale(type));
       return make(kNumeric);
@@ -313,10 +233,6 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
     case TIMESTAMP_NS:
       return make(kTimestamp);
     case TIMESTAMP_TZ:
-      if (domain_oid && IsTimeStamp(type)) {
-        return make(kTimeStamp);
-      }
-      return make(kTimestamptz);
     case TIMESTAMP_TZ_NS:
       return make(kTimestamptz);
     case TIME_TZ:
@@ -325,8 +241,6 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
       return make(kFloat4);
     case DOUBLE:
       return make(kFloat8);
-    case CHAR:
-      return make(kText);
     case BLOB:
       return make(kBytea);
     case INTERVAL:
@@ -335,92 +249,16 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
       return make(kVarbit);
     case UUID:
       return make(kUuid);
+    case CHAR:
     case VARCHAR:
-      if (!aliased()) {
-        return make(kText);
-      }
-      if (type.IsJSONType()) {
-        return make(kJson);
-      }
-      if (IsName(type)) {
-        return make(kName);
-      }
-      if (IsRefcursor(type)) {
-        return make(kRefcursor);
-      }
-      if (IsChar(type)) {
-        return make(kChar);
-      }
-      if (IsAclitem(type)) {
-        return wire ? make(kText) : make(kAclitem);
-      }
-      if (IsXml(type)) {
-        return make(kXml);
-      }
-      if (IsPgNodeTree(type)) {
-        return make(kPgNodeTree);
-      }
-      if (IsAnyarray(type)) {
-        return make(kAnyarray);
-      }
-      if (IsPgNdistinct(type)) {
-        return make(kPgNdistinct);
-      }
-      if (IsPgDependencies(type)) {
-        return make(kPgDependencies);
-      }
-      if (IsPgMcvList(type)) {
-        return make(kPgMcvList);
-      }
-      if (IsCharacterData(type)) {
-        return make(kCharacterData);
-      }
-      if (IsSqlIdentifier(type)) {
-        return make(kSqlIdentifier);
-      }
-      if (IsYesOrNo(type)) {
-        return make(kYesOrNo);
-      }
-      return make(kText);
     case ENUM:
-      if (const auto oid = UserTypeOid(type)) {
-        return {static_cast<uint32_t>(in_array ? TypeArrayOid(*oid) : *oid),
-                static_cast<int16_t>(in_array ? -1 : 4), -1};
-      }
       return make(kText);
     case STRUCT:
     case TUPLE:
-      if (IsInet(type)) {
-        return make(kInet);
-      }
-      if (IsCidr(type)) {
-        return make(kCidr);
-      }
-      if (GetHooks().is_tsquery(type)) {
-        return make(kText);
-      }
-      if (const auto oid = UserTypeOid(type)) {
-        return {static_cast<uint32_t>(in_array ? TypeArrayOid(*oid) : *oid), -1,
-                -1};
-      }
-      if (const auto* row = FindAliasedType(
-            type, [](const BuiltinType& row) { return row.type != 'p'; })) {
-        return make(*row);
-      }
       return make(kRecord);
     case MAP:
       return {kRecordArray, -1, -1};
     case LIST:
-      if (IsInt2vector(type)) {
-        return make(kInt2Vector);
-      }
-      if (IsOidvector(type)) {
-        return make(kOidvector);
-      }
-      if (const auto* row = FindAliasedType(
-            type, [](const BuiltinType& row) { return row.type == 'm'; })) {
-        return make(*row);
-      }
       return element(duckdb::ListType::GetChildType(type));
     case ARRAY:
       return element(duckdb::ArrayType::GetChildType(type));
@@ -430,14 +268,39 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
       return make(kVariant);
     case UNION:
       return make(kUnion);
-    case SQLNULL:
-      if (const auto* row = FindAliasedType(
-            type, [](const BuiltinType& row) { return row.type == 'p'; })) {
-        return make(*row);
-      }
-      return {kUnknown, -1, -1};
     default:
       return {kUnknown, -1, -1};
+  }
+}
+
+constexpr bool IsWrittenAsText(int32_t oid) noexcept {
+  switch (oid) {
+    case kTid:
+    case kPgLsn:
+    case kMacaddr:
+    case kMacaddr8:
+    case kInt4Range:
+    case kInt8Range:
+    case kNumrange:
+    case kDaterange:
+    case kTsrange:
+    case kTstzrange:
+    case kInt4Multirange:
+    case kInt8Multirange:
+    case kNummultirange:
+    case kDatemultirange:
+    case kTsmultirange:
+    case kTstzmultirange:
+    case kPoint:
+    case kLine:
+    case kLseg:
+    case kBox:
+    case kPath:
+    case kPolygon:
+    case kCircle:
+      return true;
+    default:
+      return RegKindOf(oid).has_value();
   }
 }
 
@@ -484,48 +347,8 @@ duckdb::LogicalType BuiltinLogicalType(const BuiltinType& type) {
   return TypeId::INVALID;
 }
 
-bool IsAliasedListDimension(const duckdb::LogicalType& type) {
-  return !IsInt2vector(type) && !IsOidvector(type) && !IsMultirange(type);
-}
-
 duckdb::LogicalType ColumnarWrittenType(const duckdb::LogicalType& type) {
-  static const irs::containers::FlatHashSet<std::string_view> kTextAliases = {
-    kTidAlias,
-    kPgLsnAlias,
-    kMacaddrAlias,
-    kMacaddr8Alias,
-    kRegprocAlias,
-    kRegprocedureAlias,
-    kRegoperAlias,
-    kRegoperatorAlias,
-    kRegclassAlias,
-    kRegtypeAlias,
-    kRegroleAlias,
-    kRegnamespaceAlias,
-    kRegconfigAlias,
-    kRegdictionaryAlias,
-    kRegcollationAlias,
-    kInt4rangeAlias,
-    kInt8rangeAlias,
-    kNumrangeAlias,
-    kDaterangeAlias,
-    kTsrangeAlias,
-    kTstzrangeAlias,
-    kInt4multirangeAlias,
-    kInt8multirangeAlias,
-    kNummultirangeAlias,
-    kDatemultirangeAlias,
-    kTsmultirangeAlias,
-    kTstzmultirangeAlias,
-    kPointAlias,
-    kLineAlias,
-    kLsegAlias,
-    kBoxAlias,
-    kPathAlias,
-    kPolygonAlias,
-    kCircleAlias,
-  };
-  if (type.HasAlias() && kTextAliases.contains(type.GetAlias())) {
+  if (IsWrittenAsText(static_cast<int32_t>(type.Oid()))) {
     return duckdb::LogicalType::VARCHAR;
   }
   switch (type.id()) {

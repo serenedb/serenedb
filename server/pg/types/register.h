@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <iresearch/main/database.hpp>
 
 namespace sdb::pg {
 

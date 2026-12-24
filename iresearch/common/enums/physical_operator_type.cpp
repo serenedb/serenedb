@@ -203,6 +203,8 @@ std::string_view PhysicalOperatorToString(PhysicalOperatorType type) {
 		return "DISCONNECT";
 	case PhysicalOperatorType::EXTERNAL_RESOURCE:
 		return "EXTERNAL_RESOURCE";
+	case PhysicalOperatorType::COMMAND:
+		return "COMMAND";
 	case PhysicalOperatorType::INVALID:
 		break;
 	}

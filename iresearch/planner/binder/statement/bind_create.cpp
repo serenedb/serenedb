@@ -13,7 +13,6 @@
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/optimizer/remote_pushdown_optimizer.hpp"

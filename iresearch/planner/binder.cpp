@@ -13,7 +13,6 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"

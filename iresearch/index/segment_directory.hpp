@@ -24,7 +24,6 @@
 #include <atomic>
 #include <bit>
 #include <iresearch/common/file_system.hpp>
-#include <iresearch/main/database.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -40,11 +39,10 @@ namespace irs {
 
 class SegmentDirectory {
  public:
-  SegmentDirectory(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+  SegmentDirectory(duckdb::FileSystem& fs,
                    std::string root, std::shared_ptr<ReleasedSegments> released,
                    std::shared_ptr<HnswBases> hnsw, bool pack)
-    : _db{db},
-      _fs{fs},
+    : _fs{fs},
       _root{std::move(root)},
       _released{std::move(released)},
       _hnsw{std::move(hnsw)},
@@ -54,7 +52,6 @@ class SegmentDirectory {
   SegmentDirectory(const SegmentDirectory&) = delete;
   SegmentDirectory& operator=(const SegmentDirectory&) = delete;
 
-  duckdb::DatabaseInstance& Db() const noexcept { return _db; }
   duckdb::FileSystem& Fs() const noexcept { return _fs; }
   std::string_view Root() const noexcept { return _root; }
   bool Pack() const noexcept { return _pack; }
@@ -64,7 +61,6 @@ class SegmentDirectory {
   }
 
  private:
-  duckdb::DatabaseInstance& _db;
   duckdb::FileSystem& _fs;
   std::string _root;
   std::shared_ptr<ReleasedSegments> _released;

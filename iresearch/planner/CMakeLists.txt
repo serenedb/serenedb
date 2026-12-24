@@ -9,7 +9,6 @@ add_subdirectory(sql_export)
 add_library_unity(
   duckdb_planner
   OBJECT
-  binding_alias.cpp
   bound_result_modifier.cpp
   bound_parameter_map.cpp
   collation_binding.cpp
@@ -29,6 +28,8 @@ add_library_unity(
   binder_privileges.cpp
   bind_context.cpp
   planner.cpp
+  routine.cpp
+  routine_body.cpp
   statement_preprocessor.cpp
   logical_operator_deep_copy.cpp
   logical_operator_visitor.cpp

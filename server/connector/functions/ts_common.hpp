@@ -25,8 +25,6 @@
 
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/planner/column_binding_map.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -47,6 +45,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 
+#include "catalog/lookup.h"
 #include "connector/functions/ts_query_codec.h"
 #include "connector/search_filter_builder.hpp"
 #include "connector/term_dict.h"
@@ -83,9 +82,7 @@ struct FilterContext {
   irs::analysis::Tokenizer& identity;
   irs::analysis::Tokenizer& tokenizer;
   duckdb::ClientContext& client_context;
-  const duckdb::RoleAccess* role = nullptr;
-  duckdb::optional_ptr<const std::vector<duckdb::CatalogSearchEntry>>
-    search_path;
+  const catalog::RunScope* scope = nullptr;
   uint32_t levenshtein_max_terms = 50;
   FilterScorers* scorer_sink = nullptr;
   uint32_t* min_match = nullptr;
@@ -102,8 +99,7 @@ struct FilterContext {
       .identity = identity,
       .tokenizer = tokenizer,
       .client_context = client_context,
-      .role = role,
-      .search_path = search_path,
+      .scope = scope,
       .levenshtein_max_terms = levenshtein_max_terms,
       .scorer_sink = scorer_sink,
       .min_match = min_match,
@@ -130,8 +126,7 @@ struct FilterContext {
 
   FilterContext WithCall(const duckdb::BoundFunctionExpression& call) const {
     auto out = *this;
-    out.role = &duckdb::Role(client_context, call.BoundRole());
-    out.search_path = call.BoundSearchPath().get();
+    out.scope = call.Scope().get();
     return out;
   }
 

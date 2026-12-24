@@ -14,7 +14,6 @@
 
 namespace duckdb {
 class ClientContext;
-class DatabaseInstance;
 struct DBConfig;
 
 enum class SettingScope : uint8_t {
@@ -65,10 +64,9 @@ private:
 
 struct SettingCallbackInfo {
 	explicit SettingCallbackInfo(ClientContext &context, SetScope scope);
-	explicit SettingCallbackInfo(DBConfig &config, optional_ptr<DatabaseInstance> db);
+	explicit SettingCallbackInfo(DBConfig &config);
 
 	DBConfig &config;
-	optional_ptr<DatabaseInstance> db;
 	optional_ptr<ClientContext> context;
 	SetScope scope;
 	//! Whether the callback fires for a RESET rather than a SET
@@ -86,9 +84,9 @@ struct SettingAccess {
 };
 
 typedef void (*set_callback_t)(SettingCallbackInfo &info, Value &parameter);
-typedef void (*set_global_function_t)(DatabaseInstance *db, DBConfig &config, const Value &parameter);
+typedef void (*set_global_function_t)(DBConfig &config, const Value &parameter);
 typedef void (*set_local_function_t)(ClientContext &context, const Value &parameter);
-typedef void (*reset_global_function_t)(DatabaseInstance *db, DBConfig &config);
+typedef void (*reset_global_function_t)(DBConfig &config);
 typedef void (*reset_local_function_t)(ClientContext &context);
 typedef Value (*get_setting_function_t)(const ClientContext &context);
 typedef Value (*get_default_function_t)();

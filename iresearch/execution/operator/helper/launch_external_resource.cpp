@@ -5,7 +5,6 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"

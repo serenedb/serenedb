@@ -36,7 +36,6 @@
 
 namespace duckdb {
 
-class DatabaseInstance;
 class FileOpener;
 class FileSystem;
 class Logger;
@@ -344,8 +343,6 @@ public:
 
 public:
 	DUCKDB_API static FileSystem &GetFileSystem(ClientContext &context);
-	DUCKDB_API static FileSystem &GetFileSystem(DatabaseInstance &db);
-	DUCKDB_API static FileSystem &GetLocal(DatabaseInstance &db);
 
 	DUCKDB_API virtual std::unique_ptr<FileHandle> OpenFile(const std::string &path, FileOpenFlags flags,
 	                                                   optional_ptr<FileOpener> opener = nullptr);

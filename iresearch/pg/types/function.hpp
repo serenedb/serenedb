@@ -31,7 +31,6 @@
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/database.hpp>
 #include <optional>
 #include <span>
 #include <string_view>

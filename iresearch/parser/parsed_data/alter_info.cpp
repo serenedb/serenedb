@@ -345,7 +345,7 @@ std::string AlterIndexInfo::ToString() const {
 
 std::string AlterSequenceInfo::ToString() const {
   if (owned_by) {
-    return Alter(target, absl::StrCat("OWNED BY ", owned_by->empty()
+    return Alter(target, absl::StrCat("OWNED BY ", owned_by->column.empty()
                                                      ? "NONE"
                                                      : owned_by->ToString()));
   }

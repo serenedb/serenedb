@@ -4,7 +4,6 @@
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"

@@ -5,7 +5,6 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception/http_exception.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/client_data.hpp"
 
 #include "iresearch/iceberg/iceberg_logging.hpp"

@@ -27,7 +27,7 @@
 #include <limits>
 #include <utility>
 
-#include "catalog/transaction.h"
+#include "catalog/transactions.h"
 #include "search/version_chain.h"
 
 namespace sdb::search {

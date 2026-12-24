@@ -57,9 +57,6 @@ class Binder;
 class BoundFunctionExpression;
 class BoundScalarFunction;
 class ParsedExpression;
-class ScalarFunctionCatalogEntry;
-
-struct StatementProperties;
 
 struct FunctionStatisticsPruneInput {
 	FunctionStatisticsPruneInput(const BoundFunctionExpression &function_p, optional_ptr<FunctionData> bind_data_p,
@@ -91,15 +88,6 @@ struct FunctionStatisticsInput {
 	std::vector<BaseStatistics> &child_stats;
 	std::unique_ptr<Expression> *expr_ptr;
 	bool statistics_hidden = false;
-};
-
-struct FunctionModifiedDatabasesInput {
-	FunctionModifiedDatabasesInput(optional_ptr<FunctionData> bind_data_p, StatementProperties &properties)
-	    : bind_data(bind_data_p), properties(properties) {
-	}
-
-	optional_ptr<FunctionData> bind_data;
-	StatementProperties &properties;
 };
 
 struct FunctionBindExpressionInput {
@@ -158,9 +146,6 @@ typedef std::unique_ptr<BaseStatistics> (*function_statistics_t)(ClientContext &
 //! The type to bind lambda-specific parameter types
 typedef LogicalType (*bind_lambda_function_t)(ClientContext &context, const std::vector<LogicalType> &function_child_types,
                                               idx_t parameter_idx, optional_ptr<BindLambdaContext> bind_lambda_context);
-
-//! The type to bind lambda-specific parameter types
-typedef void (*get_modified_databases_t)(ClientContext &context, FunctionModifiedDatabasesInput &input);
 
 typedef void (*function_serialize_t)(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
                                      const BoundScalarFunction &function);
@@ -246,8 +231,6 @@ public:
 	bind_lambda_function_t bind_lambda = nullptr;
 	//! Function to bind the result function expression directly (if any)
 	function_bind_expression_t bind_expression = nullptr;
-	//! Gets the modified databases (if any)
-	get_modified_databases_t get_modified_databases = nullptr;
 	//! Convert a scalar function to string
 	function_to_string_t to_string = nullptr;
 	//! Reconstruct the bound SQL invocation
@@ -346,10 +329,6 @@ public: // Callbacks
 	auto HasStatisticsCallback() const -> bool { return callbacks.statistics != nullptr; }
 	auto GetStatisticsCallback() const -> function_statistics_t { return callbacks.statistics; }
 	auto SetStatisticsCallback(function_statistics_t callback) -> void { callbacks.statistics = callback; }
-
-	auto HasModifiedDatabasesCallback() const -> bool { return callbacks.get_modified_databases != nullptr; }
-	auto GetModifiedDatabasesCallback() const -> get_modified_databases_t { return callbacks.get_modified_databases; }
-	auto SetModifiedDatabasesCallback(get_modified_databases_t callback) -> void { callbacks.get_modified_databases = callback; }
 
 	auto HasSerializationCallbacks() const -> bool { return callbacks.serialize != nullptr && callbacks.deserialize != nullptr; }
 	auto SetSerializeCallback(function_serialize_t callback) -> void { callbacks.serialize = callback; }
@@ -670,7 +649,7 @@ public:
 		}
 		return *binder;
 	}
-	DUCKDB_API const RoleAccess &Role() const;
+	DUCKDB_API const sdb::catalog::RoleAccess &Role() const;
 
 private:
 	BoundScalarFunction &bound_function;

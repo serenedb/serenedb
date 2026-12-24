@@ -78,7 +78,7 @@
     "description": "Use metadata-log to select table metadata as of the transaction start for snapshot isolation. Disable to accept the latest table metadata resolved by the transaction instead",
     "type": "BOOLEAN",
     "scope": "global",
-    "default_value": "true",
+    "default_value": "false",
     "superuser_read": true
   },
   {

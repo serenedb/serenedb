@@ -7,7 +7,6 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/transaction/transaction.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/execution/physical_table_scan_enum.hpp"
 

@@ -1,95 +1,101 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// postgres_connection.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/postgres/postgres_utils.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/postgres/postgres_parameters.hpp"
-#include "iresearch/postgres/postgres_result.hpp"
-#include <memory>
+#include <cstdint>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/database_connector/connection_pool.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/pg/client.hpp>
+#include <iresearch/pg/conninfo.hpp>
+#include <iresearch/pg/serialize.hpp>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
 
-#include <chrono>
+#include "catalog/object.h"
 
-namespace duckdb {
-struct PostgresBinaryReader;
-class PostgresSchemaEntry;
-class PostgresTableEntry;
-class PostgresStatement;
-class PostgresResult;
-struct IndexInfo;
+namespace sdb::remote {
 
-struct OwnedPostgresConnection {
-	irs::pg::Connection connection;
-	absl::Mutex connection_lock;
+class PostgresConnection final {
+ public:
+  PostgresConnection(const catalog::Object& server,
+                     const irs::pg::ConnInfo& info, const std::string& token);
+
+  irs::pg::Connection& Wire() noexcept { return _wire; }
+  bool IsOpen() const noexcept { return _wire.IsOpen(); }
+  bool Reset() noexcept;
+
+  irs::pg::Result Run(duckdb::ClientContext& context,
+                      const catalog::Object& server, std::string_view sql);
+  irs::pg::Result Run(duckdb::ClientContext& context,
+                      const catalog::Object& server, std::string_view sql,
+                      const irs::pg::Parameters& parameters,
+                      int16_t result_format);
+  irs::pg::Result Describe(duckdb::ClientContext& context,
+                           const catalog::Object& server,
+                           std::string_view sql);
+  void CopyOut(duckdb::ClientContext& context, const catalog::Object& server,
+               std::string_view sql);
+  void CopyIn(duckdb::ClientContext& context, const catalog::Object& server,
+              std::string_view sql);
+  [[noreturn]] void Throw(duckdb::ClientContext& context,
+                          const catalog::Object& server,
+                          std::string_view sql) const;
+
+ private:
+  template<typename Statement>
+  void Do(duckdb::ClientContext& context, const catalog::Object& server,
+          std::string_view sql, Statement&& statement);
+
+  irs::pg::Connection _wire;
 };
 
-class PostgresConnection {
-public:
-	explicit PostgresConnection(std::shared_ptr<OwnedPostgresConnection> connection = nullptr);
-	~PostgresConnection();
-	// disable copy constructors
-	PostgresConnection(const PostgresConnection &other) = delete;
-	PostgresConnection &operator=(const PostgresConnection &) = delete;
-	//! enable move constructors
-	PostgresConnection(PostgresConnection &&other) noexcept;
-	PostgresConnection &operator=(PostgresConnection &&) noexcept;
+using PostgresPool = ConnectionPool<PostgresConnection>;
 
-public:
-	static PostgresConnection Open(const std::string &dsn, const std::string &attach_path);
-	void Execute(optional_ptr<ClientContext> context, const std::string &query,
-	             const PostgresParameters &params = PostgresParameters());
-	std::unique_ptr<PostgresResult> TryQuery(optional_ptr<ClientContext> context, const std::string &query,
-	                                    optional_ptr<std::string> error_message = nullptr,
-	                                    const PostgresParameters &params = PostgresParameters(), int result_format = 0);
-	std::unique_ptr<PostgresResult> Query(optional_ptr<ClientContext> context, const std::string &query,
-	                                 const PostgresParameters &params = PostgresParameters(), int result_format = 0);
+class PostgresParameters final {
+ public:
+  PostgresParameters(duckdb::ClientContext& context,
+                     std::span<const uint32_t> types,
+                     std::span<const duckdb::Value> values);
+  PostgresParameters(duckdb::ClientContext& context, duckdb::DataChunk& keys,
+                     bool row_ids);
+  PostgresParameters(const PostgresParameters&) = delete;
+  PostgresParameters& operator=(const PostgresParameters&) = delete;
 
-	//! Submits a set of queries to be executed in the connection.
-	std::vector<std::unique_ptr<PostgresResult>> ExecuteQueries(ClientContext &context, const std::string &queries);
+  irs::pg::Parameters Bind() const noexcept {
+    return {.types = _types, .values = _values, .formats = _formats};
+  }
 
-	PostgresVersion GetPostgresVersion(ClientContext &context);
+ private:
+  void Serialize(duckdb::ClientContext& context, duckdb::DataChunk& row,
+                 std::span<const irs::pg::VarFormat> formats,
+                 std::span<const irs::pg::RemoteType> remote);
 
-	void BeginCopyTo(ClientContext &context, PostgresCopyState &state, PostgresCopyFormat format,
-	                 std::string_view quoted_target);
-	void CopyChunk(ClientContext &context, PostgresCopyState &state, DataChunk &chunk);
-	void FinishCopyTo(PostgresCopyState &state);
-
-	void BeginCopyFrom(ClientContext &context, const std::string &query);
-
-	bool IsOpen();
-	void Close();
-	bool PingServer(const std::string &health_check_query);
-	void Reset(const std::string &health_check_query);
-
-	std::shared_ptr<OwnedPostgresConnection> GetConnection() {
-		return connection;
-	}
-	std::string GetDSN() {
-		return dsn;
-	}
-
-	irs::pg::Connection &GetConn() {
-		if (!connection) {
-			throw InternalException("PostgresConnection::GetConn - no connection available");
-		}
-		return connection->connection;
-	}
-
-	static void LogQuery(optional_ptr<ClientContext> context, const std::string &query,
-	                     std::chrono::steady_clock::time_point start);
-
-private:
-	bool Run(optional_ptr<ClientContext> context, const std::string &query, const PostgresParameters &params,
-	         int result_format, irs::pg::Result &result);
-
-	std::shared_ptr<OwnedPostgresConnection> connection;
-	std::string dsn;
+  std::string _data;
+  std::vector<uint32_t> _types;
+  std::vector<std::string_view> _values;
+  std::vector<int16_t> _formats;
 };
 
-} // namespace duckdb
+}  // namespace sdb::remote

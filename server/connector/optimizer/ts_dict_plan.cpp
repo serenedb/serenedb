@@ -1236,8 +1236,8 @@ bool TsDictFacetPushdown::ResolveExpressionKey(const duckdb::Expression& expr,
   const auto& index = *ColumnIndex();
   const auto* term =
     index
-      .FindExpressionKeys(connector::NormalizedExpression(
-        expr, _found->Bind().relation.oid, _found->Ids(), _context))
+      .FindExpressionKeys(
+        connector::NormalizedExpression(expr, _found->Ids(), _context))
       .term;
   if (!term) {
     return false;

@@ -8,9 +8,8 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
+#include "catalog/builtin.h"
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/function/function_binder.hpp"
@@ -22,20 +21,13 @@ class ClientContext;
 
 class FunctionSerializer {
 private:
-	static QualifiedName DeserializeQualifiedName(Deserializer &deserializer) {
-		return deserializer.ReadProperty<QualifiedName>(507, "qname");
-	}
-
-	static CatalogEntry &LookupFunction(ClientContext &context, CatalogType type, const QualifiedName &name) {
-		auto &system = Catalog::GetSystemCatalog(context);
-		auto &catalog = name.Catalog();
-		if (!catalog.empty() && catalog != Identifier::SystemCatalog() && catalog != system.GetName()) {
-			return Catalog::GetEntry(context, type, name);
+	template <class DEFINITION>
+	static const auto &LookupFunction(const Identifier &name) {
+		const auto *function = sdb::catalog::Builtins::Get().Find(DEFINITION::kKind, name);
+		if (!function) {
+			throw SerializationException("Failed to find function %s", name);
 		}
-		auto &schema = name.Schema();
-		return system.GetEntry(
-		    context, type,
-		    schema.empty() || schema == Identifier::DefaultSchema() ? *system.GetDefaultSchema() : schema, name.Name());
+		return function->As<DEFINITION>().functions;
 	}
 
 	class DeserializeContext {
@@ -81,7 +73,7 @@ public:
 	static void Serialize(Serializer &serializer, const FUNC &function, optional_ptr<FunctionData> bind_info) {
 		D_ASSERT(!function.GetName().empty());
 		serializer.WriteProperty(501, "arguments", function.GetArguments());
-		serializer.WriteProperty(507, "qname", function.GetQualifiedName());
+		serializer.WriteProperty(507, "name", function.GetName());
 
 		bool has_serialize = function.HasSerializationCallbacks();
 		serializer.WriteProperty(503, "has_serialize", has_serialize);
@@ -107,15 +99,14 @@ public:
 	}
 
 	//! Splits the argument types a plan recorded into those passed by position and those passed by name
-	static void SplitArgumentTypes(const QualifiedName &qualified_name, const std::vector<LogicalType> &arguments,
+	static void SplitArgumentTypes(const Identifier &name, const std::vector<LogicalType> &arguments,
 	                               idx_t positional_count, const std::vector<Identifier> &named_arguments,
 	                               std::vector<LogicalType> &positional_types,
 	                               std::vector<std::pair<Identifier, LogicalType>> &keyword_types) {
 		if (positional_count + named_arguments.size() != arguments.size()) {
 			throw SerializationException("Function %s has %llu argument types, but %llu positional and %llu named "
 			                             "arguments",
-			                             qualified_name.ToString(), arguments.size(), positional_count,
-			                             named_arguments.size());
+			                             name, arguments.size(), positional_count, named_arguments.size());
 		}
 		for (idx_t arg_idx = 0; arg_idx < arguments.size(); arg_idx++) {
 			if (arg_idx < positional_count) {
@@ -130,7 +121,7 @@ public:
 	static std::pair<BoundTableFunction, bool> DeserializeTableFunction(Deserializer &deserializer) {
 		auto &context = deserializer.Get<ClientContext &>();
 		auto arguments = deserializer.ReadProperty<std::vector<LogicalType>>(501, "arguments");
-		auto qualified_name = DeserializeQualifiedName(deserializer);
+		auto name = deserializer.ReadProperty<Identifier>(507, "name");
 		auto has_serialize = deserializer.ReadProperty<bool>(503, "has_serialize");
 		auto positional_count = deserializer.ReadPropertyWithDefault<idx_t>(508, "positional_arguments");
 		auto named_arguments = deserializer.ReadPropertyWithDefault<std::vector<Identifier>>(509, "named_arguments");
@@ -139,23 +130,17 @@ public:
 			positional_count = arguments.size();
 		}
 
-		auto &func_catalog = LookupFunction(context, CatalogType::TABLE_FUNCTION_ENTRY, qualified_name);
-		if (func_catalog.type != CatalogType::TABLE_FUNCTION_ENTRY) {
-			throw InternalException("DeserializeTableFunction - cant find catalog entry for function %s",
-			                        qualified_name.Name().GetIdentifierName());
-		}
-		auto &functions = func_catalog.Cast<TableFunctionCatalogEntry>().functions;
+		auto &functions = LookupFunction<sdb::catalog::TableFunctionDefinition>(name);
 
 		// the named arguments take part in selecting the overload, exactly as they did when the call was bound
 		std::vector<LogicalType> positional_types;
 		std::vector<std::pair<Identifier, LogicalType>> keyword_types;
-		SplitArgumentTypes(qualified_name, arguments, positional_count, named_arguments, positional_types,
-		                   keyword_types);
+		SplitArgumentTypes(name, arguments, positional_count, named_arguments, positional_types, keyword_types);
 		FunctionBinder binder(context);
 		ErrorData error;
-		auto func_idx = binder.BindFunction(qualified_name.Name(), functions, positional_types, keyword_types, error);
+		auto func_idx = binder.BindFunction(name, functions, positional_types, keyword_types, error);
 		if (!func_idx.IsValid()) {
-			throw SerializationException("Failed to find function %s(%s)\n%s", qualified_name.ToString(),
+			throw SerializationException("Failed to find function %s(%s)\n%s", name,
 			                             absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
 		}
 
@@ -215,14 +200,14 @@ public:
 		}
 	}
 
-	template <class FUNC, class CATALOG_ENTRY>
-	static std::pair<FUNC, std::unique_ptr<FunctionData>> Deserialize(Deserializer &deserializer, CatalogType catalog_type,
+	template <class FUNC, class DEFINITION>
+	static std::pair<FUNC, std::unique_ptr<FunctionData>> Deserialize(Deserializer &deserializer,
 	                                                        std::vector<std::unique_ptr<Expression>> &children,
 	                                                        LogicalType return_type) { // NOLINT: clang-tidy bug
 		auto &context = deserializer.Get<ClientContext &>();
 
 		auto arguments = deserializer.ReadProperty<std::vector<LogicalType>>(501, "arguments");
-		auto qualified_name = DeserializeQualifiedName(deserializer);
+		auto name = deserializer.ReadProperty<Identifier>(507, "name");
 		auto has_serialize = deserializer.ReadProperty<bool>(503, "has_serialize");
 		auto positional_count = deserializer.ReadPropertyWithDefault<idx_t>(508, "positional_arguments");
 		auto named_arguments = deserializer.ReadPropertyWithDefault<std::vector<Identifier>>(509, "named_arguments");
@@ -237,15 +222,7 @@ public:
 			}
 		}
 
-		// Now lookup the function in the catalog.
-		auto &func_catalog = LookupFunction(context, catalog_type, qualified_name);
-
-		if (func_catalog.type != catalog_type) {
-			throw InternalException("DeserializeFunction - cant find catalog entry for function %s",
-			                        qualified_name.Name().GetIdentifierName());
-		}
-
-		auto &functions = func_catalog.Cast<CATALOG_ENTRY>().functions;
+		auto &functions = LookupFunction<DEFINITION>(name);
 
 		// If there are no argument names serialized, treat all arguments as positional
 		if (named_arguments.empty()) {
@@ -257,31 +234,22 @@ public:
 		if (!has_valid_count || (!named_arguments.empty() && children.size() != arguments.size())) {
 			throw SerializationException(
 			    "Function %s has %llu argument types and %llu arguments, but %llu positional and %llu named arguments",
-			    qualified_name.ToString(), arguments.size(), children.size(), positional_count, named_arguments.size());
+			    name, arguments.size(), children.size(), positional_count, named_arguments.size());
 		}
 
 		// Split types by positional and keyword arguments
 		std::vector<LogicalType> positional_types;
 		std::vector<std::pair<Identifier, LogicalType>> keyword_types;
-
-		for (idx_t arg_idx = 0; arg_idx < arguments.size(); arg_idx++) {
-			if (arg_idx < positional_count) {
-				positional_types.push_back(arguments[arg_idx]);
-			} else {
-				const auto kw_idx = arg_idx - positional_count;
-				keyword_types.emplace_back(named_arguments[kw_idx], arguments[arg_idx]);
-			}
-		}
+		SplitArgumentTypes(name, arguments, positional_count, named_arguments, positional_types, keyword_types);
 
 		// Lookup the function (and the correct overload)
 		FunctionBinder binder(context);
 		ErrorData error;
-		const auto func_idx =
-		    binder.BindFunction(qualified_name.Name(), functions, positional_types, keyword_types, error);
+		const auto func_idx = binder.BindFunction(name, functions, positional_types, keyword_types, error);
 
 		// Ensure the function overload was found
 		if (!func_idx.IsValid()) {
-			throw SerializationException("Failed to find function %s(%s)\n%s", qualified_name.ToString(),
+			throw SerializationException("Failed to find function %s(%s)\n%s", name,
 			                             absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
 		}
 

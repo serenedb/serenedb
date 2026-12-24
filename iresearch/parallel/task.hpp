@@ -15,7 +15,6 @@ namespace duckdb {
 class ClientContext;
 class Executor;
 class Task;
-class DatabaseInstance;
 struct ProducerToken;
 
 enum class TaskExecutionMode : uint8_t { PROCESS_ALL, PROCESS_PARTIAL };

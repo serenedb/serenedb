@@ -10,6 +10,7 @@
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/pipeline_broadcast_exchange.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
 
 namespace duckdb {
 
@@ -203,8 +204,11 @@ private:
 			op.working_table->Reset();
 			working_table_ref = op.working_table.get();
 			if (op.use_batch_index) {
-				ordered_data = std::make_unique<BatchedDataCollection>(context, op.working_table->Types(),
-				                                                op.working_table->GetAllocatorType());
+				ordered_data = std::make_unique<BatchedDataCollection>(
+				    op.working_table->Types(),
+				    op.working_table->GetAllocatorType() == ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR
+				        ? &BufferManager::GetBufferManager(context)
+				        : nullptr);
 			} else {
 				ordered_data.reset();
 			}
@@ -254,8 +258,11 @@ public:
 		if (execution_mode != CTEExecutionMode::STREAMING_FANOUT) {
 			D_ASSERT(op.working_table);
 			if (use_batch_index) {
-				lhs_batches = std::make_unique<BatchedDataCollection>(context.client, op.working_table->Types(),
-				                                               op.working_table->GetAllocatorType());
+				lhs_batches = std::make_unique<BatchedDataCollection>(
+				    op.working_table->Types(),
+				    op.working_table->GetAllocatorType() == ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR
+				        ? &BufferManager::GetBufferManager(context.client)
+				        : nullptr);
 			} else {
 				lhs_data = std::make_unique<ColumnDataCollection>(context.client, op.working_table->Types());
 				lhs_data->InitializeAppend(append_state);

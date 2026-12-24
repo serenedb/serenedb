@@ -21,34 +21,26 @@
 #pragma once
 
 #include <iresearch/common/enums/row_id_handling.hpp>
-#include <iresearch/duckdb.hpp>
 #include <iresearch/execution/physical_operator.hpp>
-#include <iresearch/planner/bound_constraint.hpp>
-#include <iresearch/planner/column_binding.hpp>
+#include <iresearch/planner/operator/logical_update.hpp>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "catalog/entry/search_table.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "connector/row_checks.h"
+#include "connector/search_sink_rows.h"
 
 namespace sdb::connector {
 
 class SereneDBSearchUpdate final : public duckdb::PhysicalOperator {
  public:
-  // `return_chunk` is RETURNING: the operator then hands back the rows as it
-  // left them rather than their count, and `types` is the whole row.
-  SereneDBSearchUpdate(
-    duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
-    std::vector<duckdb::PhysicalIndex> columns,
-    std::vector<std::unique_ptr<duckdb::Expression>> expressions,
-    std::vector<std::unique_ptr<duckdb::BoundConstraint>> constraints,
-    std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-    bool return_chunk, bool capture_old_rows,
-    std::vector<duckdb::idx_t> old_row_columns,
-    duckdb::RowIdHandling row_id_handling, bool patch,
-    duckdb::idx_t update_column_count);
+  SereneDBSearchUpdate(duckdb::PhysicalPlan& plan, const catalog::Object& table,
+                       RowRules rules, duckdb::LogicalUpdate& update,
+                       duckdb::PhysicalOperator& child);
 
-  std::string GetName() const final;
+  std::string GetName() const final { return "UPDATE"; }
   duckdb::InsertionOrderPreservingMap<std::string> ParamsToString() const final;
 
   bool IsSink() const final { return true; }
@@ -75,17 +67,17 @@ class SereneDBSearchUpdate final : public duckdb::PhysicalOperator {
     duckdb::OperatorSourceInput& input) const final;
 
  private:
-  const catalog::SearchTableEntry& _table;
-  std::vector<duckdb::PhysicalIndex> _columns;
-  std::vector<duckdb::PhysicalIndex> _assigned;
-  std::vector<std::unique_ptr<duckdb::Expression>> _expressions;
-  std::vector<std::unique_ptr<duckdb::BoundConstraint>> _constraints;
-  std::vector<duckdb::idx_t> _old_row_columns;
-  bool _return_chunk = false;
-  bool _capture_old_rows = false;
-  bool _patch = false;
-  duckdb::idx_t _update_column_count = 0;
+  catalog::Oid _table = 0;
+  RowRules _rules;
+  std::vector<PatchedColumn> _patched;
+  std::vector<RowRules::NotNull> _patched_not_null;
+  std::vector<duckdb::column_t> _new_row;
+  std::vector<duckdb::LogicalType> _row_types;
+  std::vector<duckdb::idx_t> _old_row;
+  duckdb::idx_t _row_id = 0;
   duckdb::RowIdHandling _row_id_handling;
+  bool _return_chunk = false;
+  bool _patch = false;
 };
 
 }  // namespace sdb::connector

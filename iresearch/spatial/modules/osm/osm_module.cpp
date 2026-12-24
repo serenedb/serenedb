@@ -5,7 +5,6 @@
 
 #include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"

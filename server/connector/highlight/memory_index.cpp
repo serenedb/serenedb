@@ -23,7 +23,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
 
 namespace sdb::connector::highlight {

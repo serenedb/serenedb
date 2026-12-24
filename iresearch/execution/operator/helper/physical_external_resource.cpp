@@ -2,7 +2,6 @@
 
 #include "iresearch/execution/operator/helper/launch_external_resource.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/external_resources_manager.hpp"
 

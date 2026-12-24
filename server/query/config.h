@@ -24,6 +24,7 @@
 
 #include <atomic>
 #include <iresearch/common/enums/set_scope.hpp>
+#include <iresearch/common/enums/trigger_type.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/main/setting_info.hpp>
 #include <iresearch/parser/parsed_data/transaction_info.hpp>
@@ -62,6 +63,8 @@ struct CreateroleSelfGrant {
 };
 
 CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context);
+
+duckdb::ReplicationRole GetReplicationRole(duckdb::ClientContext& context);
 
 duckdb::Value GetGlobalSetting(const duckdb::DBConfig& config,
                                std::string_view name);

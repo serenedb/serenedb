@@ -124,6 +124,10 @@ enum class LogicalOperatorType : uint8_t {
 	// -----------------------------
 	LOGICAL_CREATE_SECRET = 190,
 
+	LOGICAL_COMMAND = 191,
+	LOGICAL_FILL_TABLE = 192,
+	LOGICAL_BUILD_INDEX = 193,
+
 	LOGICAL_EXTENSION_OPERATOR = 255
 };
 

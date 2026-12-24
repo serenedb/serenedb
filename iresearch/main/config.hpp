@@ -26,17 +26,11 @@
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/user_settings.hpp"
-#include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/common/storage_compatibility.hpp"
 #include "iresearch/common/enums/debug_verification_mode.hpp"
 
 namespace duckdb {
-class BufferManager;
-class CastFunctionSet;
 class ClientContext;
-class DuckDB;
-
-class DatabaseInstance;
 
 struct DBConfig;
 struct SettingLookupResult;
@@ -92,34 +86,25 @@ struct DBConfigOptions {
 };
 
 struct DBConfig {
-	friend class DatabaseInstance;
-
 public:
-	DUCKDB_API DBConfig();
+	explicit DBConfig(void (*configure)(DBConfig &) = nullptr);
 	DUCKDB_API ~DBConfig();
 
-	//! The FileSystem to use, can be overwritten to allow for injecting custom file systems for testing purposes (e.g.
-	//! RamFS or something similar)
 	std::unique_ptr<FileSystem> file_system;
 	//! Database configuration options
 	DBConfigOptions options;
-	//! Provide a custom buffer manager implementation (if desired).
-	std::shared_ptr<BufferManager> buffer_manager;
 	//! Database configuration variables as controlled by SET
 	GlobalUserSettings user_settings;
 	case_insensitive_set_t credential_settings;
 
 public:
 	DUCKDB_API static DBConfig &GetConfig(ClientContext &context);
-	DUCKDB_API static DBConfig &GetConfig(DatabaseInstance &db);
 	DUCKDB_API static const DBConfig &GetConfig(const ClientContext &context);
-	DUCKDB_API static const DBConfig &GetConfig(const DatabaseInstance &db);
 	DUCKDB_API static std::vector<ConfigurationOption> GetOptions();
 	DUCKDB_API static std::vector<ConfigurationAlias> GetAliases();
 	DUCKDB_API static idx_t GetOptionCount();
 	DUCKDB_API static idx_t GetAliasCount();
 	DUCKDB_API static std::vector<Identifier> GetOptionNames();
-	DUCKDB_API static bool IsInMemoryDatabase(const char *database_path);
 
 	//! Fetch an option by index. Returns a pointer to the option, or nullptr if out of range
 	DUCKDB_API static optional_ptr<const ConfigurationOption> GetOptionByIndex(idx_t index);
@@ -128,11 +113,10 @@ public:
 	//! Fetch an option by name. Returns a pointer to the option, or nullptr if none exists.
 	DUCKDB_API static optional_ptr<const ConfigurationOption> GetOptionByName(const Identifier &name);
 	DUCKDB_API void SetOption(const ConfigurationOption &option, const Value &value);
-	DUCKDB_API void SetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option, const Value &value);
 	DUCKDB_API void SetOption(const Identifier &name, Value value);
 	DUCKDB_API void SetOption(idx_t setting_index, Value value);
 	DUCKDB_API void SetOptionByName(const Identifier &name, const Value &value);
-	DUCKDB_API void ResetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option);
+	DUCKDB_API void ResetOption(const ConfigurationOption &option);
 	DUCKDB_API void ResetGenericOption(idx_t setting_index);
 	DUCKDB_API optional_idx TryGetSettingIndex(const Identifier &name,
 	                                           optional_ptr<const ConfigurationOption> &option) const;
@@ -147,9 +131,6 @@ public:
 	//! Returns a list of disabled compression methods
 	DUCKDB_API std::vector<CompressionType> GetDisabledCompressionMethods() const;
 
-	DUCKDB_API CastFunctionSet &GetCastFunctions();
-	DUCKDB_API const CastFunctionSet &GetCastFunctions() const;
-	DUCKDB_API TypeManager &GetTypeManager();
 	static idx_t GetSystemMaxThreads(FileSystem &fs);
 	static idx_t GetSystemMaxAsyncThreads(FileSystem &fs);
 	idx_t GetHTTPPoolCapacity(int64_t async_threads) const;
@@ -183,8 +164,6 @@ private:
 	mutable absl::Mutex allowed_paths_lock;
 	mutable absl::Mutex disabled_compression_lock;
 	std::vector<CompressionType> disabled_compression_methods;
-	std::unique_ptr<TypeManager> type_manager;
-	bool is_user_config = true;
 };
 
 } // namespace duckdb

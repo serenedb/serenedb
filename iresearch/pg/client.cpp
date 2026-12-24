@@ -36,7 +36,7 @@
 #include <iresearch/network/stream.hpp>
 #include <iresearch/pg/protocol.hpp>
 #include <iresearch/pg/wire.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/posix.hpp>
@@ -269,7 +269,7 @@ bool Result::AddRow(std::string_view payload) {
 }
 
 Connection::Connection()
-  : _stream{std::make_unique<network::Stream>(Runtime::Get().IoPool().Next())} {
+  : _stream{std::make_unique<network::Stream>(AsyncRuntime::Get().IoPool().Next())} {
 }
 
 Connection::~Connection() { Close(); }

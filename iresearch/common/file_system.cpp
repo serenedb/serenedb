@@ -16,7 +16,7 @@
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/common/windows_util.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/logging/log_manager.hpp"
@@ -1177,9 +1177,9 @@ void FileHandle::TryAddLogger(FileOpener &opener) {
 		return;
 	}
 
-	auto database = opener.TryGetDatabase();
-	if (database && Logger::Get(*database).ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
-		logger = database->GetLogManager().GlobalLoggerReference();
+	auto &logs = irs::Runtime::Get().Logs();
+	if (logs.GlobalLogger().ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
+		logger = logs.GlobalLoggerReference();
 	}
 }
 

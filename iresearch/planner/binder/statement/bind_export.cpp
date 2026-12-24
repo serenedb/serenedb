@@ -6,7 +6,6 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/parser/parsed_data/exported_table_data.hpp"

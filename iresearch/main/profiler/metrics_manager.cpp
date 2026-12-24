@@ -1,6 +1,6 @@
 #include "iresearch/main/profiler/metrics_manager.hpp"
 #include "iresearch/main/profiler/metrics.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/enums/optimizer_type.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -37,11 +37,7 @@ static const MetricDescriptor internal_metrics[] = {
 #undef FINAL_METRIC
 
 MetricsManager &MetricsManager::Get(ClientContext &context) {
-	return DatabaseInstance::GetDatabase(context).GetMetricsManager();
-}
-
-MetricsManager &MetricsManager::Get(DatabaseInstance &db) {
-	return db.GetMetricsManager();
+	return irs::Runtime::Get().Metrics();
 }
 
 std::vector<MetricInfo> MetricsManager::GetAllMetrics() const {

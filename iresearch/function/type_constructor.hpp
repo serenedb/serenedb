@@ -8,14 +8,13 @@
 
 #pragma once
 
+#include "catalog/object.h"
+#include "catalog/oid.h"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/query_location.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/function_set_base.hpp"
-
-#include <absl/strings/match.h>
 
 namespace duckdb {
 class ClientContext;
@@ -49,8 +48,8 @@ public:
 	bool HasName() const {
 		return !name.empty();
 	}
-	bool IsNamed(const char *name_to_check) const {
-		return absl::EqualsIgnoreCase(name, name_to_check);
+	bool IsNamed(std::string_view name_to_check) const {
+		return name == name_to_check;
 	}
 	bool IsNotNull() const {
 		return IsTypeArgument() || !value.IsNull();
@@ -132,5 +131,12 @@ public:
 	                            const std::vector<TypeArgument> &arguments,
 	                            QueryLocation query_location = QueryLocation()) const;
 };
+
+//! The type of a type object, or the row type of a table or view, by the oid of one of its array types a list of it
+LogicalType TypeOf(const sdb::catalog::Object &object, sdb::catalog::Oid oid = 0);
+
+//! The same with type modifiers, as in numeric(10, 2)
+LogicalType BindType(optional_ptr<ClientContext> context, const sdb::catalog::Object &object,
+                     const std::vector<TypeArgument> &arguments, QueryLocation query_location = QueryLocation());
 
 } // namespace duckdb

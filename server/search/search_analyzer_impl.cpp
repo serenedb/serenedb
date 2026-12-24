@@ -29,9 +29,10 @@
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/union_tokenizer.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/index/norm.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -40,15 +41,21 @@
 namespace sdb::search {
 namespace {
 
+struct NamedFeature {
+  irs::IndexFeatures feature;
+  std::string_view name;
+};
+
+constexpr NamedFeature kFeatures[] = {
+  {irs::IndexFeatures::Freq, irs::Type<irs::FreqAttr>::name()},
+  {irs::IndexFeatures::Pos, irs::Type<irs::PosAttr>::name()},
+  {irs::IndexFeatures::Offs, irs::Type<irs::OffsAttr>::name()},
+  {irs::IndexFeatures::Norm, irs::Type<irs::Norm>::name()},
+};
+
 std::string FeatureNames(irs::IndexFeatures features) {
-  const std::pair<irs::IndexFeatures, std::string_view> names[] = {
-    {irs::IndexFeatures::Freq, irs::Type<irs::FreqAttr>::name()},
-    {irs::IndexFeatures::Pos, irs::Type<irs::PosAttr>::name()},
-    {irs::IndexFeatures::Offs, irs::Type<irs::OffsAttr>::name()},
-    {irs::IndexFeatures::Norm, irs::Type<irs::Norm>::name()},
-  };
   std::string out;
-  for (const auto& [feature, name] : names) {
+  for (const auto& [feature, name] : kFeatures) {
     if (irs::IsSubsetOf(feature, features)) {
       absl::StrAppend(&out, out.empty() ? "" : ", ", name);
     }
@@ -58,27 +65,10 @@ std::string FeatureNames(irs::IndexFeatures features) {
 
 }  // namespace
 
-static_assert(duckdb::TOKENIZER_FEATURES[0].bit ==
-                std::to_underlying(irs::IndexFeatures::Freq) &&
-              duckdb::TOKENIZER_FEATURES[0].name ==
-                irs::Type<irs::FreqAttr>::name());
-static_assert(duckdb::TOKENIZER_FEATURES[1].bit ==
-                std::to_underlying(irs::IndexFeatures::Pos) &&
-              duckdb::TOKENIZER_FEATURES[1].name ==
-                irs::Type<irs::PosAttr>::name());
-static_assert(duckdb::TOKENIZER_FEATURES[2].bit ==
-                std::to_underlying(irs::IndexFeatures::Offs) &&
-              duckdb::TOKENIZER_FEATURES[2].name ==
-                irs::Type<irs::OffsAttr>::name());
-static_assert(duckdb::TOKENIZER_FEATURES[3].bit ==
-                std::to_underlying(irs::IndexFeatures::Norm) &&
-              duckdb::TOKENIZER_FEATURES[3].name ==
-                irs::Type<irs::Norm>::name());
-
 bool Features::Add(std::string_view feature_name) {
-  for (const auto& feature : duckdb::TOKENIZER_FEATURES) {
-    if (feature_name == feature.name) {
-      _index_features |= static_cast<irs::IndexFeatures>(feature.bit);
+  for (const auto& [feature, name] : kFeatures) {
+    if (feature_name == name) {
+      _index_features |= feature;
       return true;
     }
   }
@@ -153,6 +143,30 @@ bool IsGeoTokenizer(std::string_view type) noexcept {
     irs::analysis::GeoPointTokenizer::type_name(),
   };
   return kGeoTokenizers.contains(type);
+}
+
+std::string BoundPoolKey(const irs::analysis::BoundTokenizerOptions& bound) {
+  duckdb::MemoryStream stream;
+  duckdb::BinarySerializer serializer{stream};
+  irs::utils::WriteTuple(serializer, bound);
+  return absl::StrCat(
+    std::string_view{"\0", 1},
+    std::string_view{reinterpret_cast<const char*>(stream.GetData()),
+                     stream.GetPosition()});
+}
+
+std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+  const irs::analysis::BoundTokenizerOptions& bound) {
+  return irs::analysis::TokenizerPool::Get(
+    irs::Runtime::Get().Db(), BoundPoolKey(bound),
+    [&] { return irs::analysis::Clone(bound); });
+}
+
+std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
+  irs::analysis::BoundTokenizerOptions&& bound) {
+  return irs::analysis::TokenizerPool::Get(irs::Runtime::Get().Db(),
+                                           BoundPoolKey(bound),
+                                           [&] { return std::move(bound); });
 }
 
 }  // namespace sdb::search

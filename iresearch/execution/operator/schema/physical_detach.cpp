@@ -4,7 +4,6 @@
 #include "iresearch/common/exception/transaction_exception.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 

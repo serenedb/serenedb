@@ -35,6 +35,7 @@
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/parser/query_node.hpp>
 #include <iresearch/parser/reference.hpp>
+#include <iresearch/planner/routine_body.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <memory>
@@ -336,6 +337,10 @@ struct Parameter {
     Table,
   };
 
+  bool IsInput() const noexcept {
+    return mode != Mode::Out && mode != Mode::Table;
+  }
+
   std::string name;
   std::optional<duckdb::LogicalType> type;
   StoredExpression default_value;
@@ -371,6 +376,7 @@ struct FunctionDefinition : Definition {
   bool returns_set = false;
   bool strict = false;
   bool security_definer = false;
+  duckdb::RoutineSlot prepared;
 };
 
 struct DictionaryDefinition : Definition {

@@ -23,7 +23,7 @@
 #include <iresearch/httpfs/secrets.hpp>
 #include <iresearch/httpfs/settings.hpp>
 #include <iresearch/main/builtins.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 
 namespace duckdb {

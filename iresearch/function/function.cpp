@@ -1,12 +1,10 @@
 #include "iresearch/function/function.hpp"
 
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/function_binder.hpp"
-#include "iresearch/function/function_list.hpp"
-#include "iresearch/function/scalar/string_functions.hpp"
-#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/pg/catalog/builtin_types.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -37,7 +35,6 @@ TypedKwargs TypedKwargs::Merge(const TypedKwargs &other) const {
 }
 
 optional_ptr<const TypedKwarg> TypedKwargs::Find(const Identifier &name) const {
-	// names are matched case-insensitively, like parameter names
 	for (auto &option : options) {
 		if (option.name == name) {
 			return option;
@@ -148,11 +145,6 @@ SimpleFunction::SimpleFunction(Identifier name_p, std::vector<LogicalType> argum
 SimpleFunction::~SimpleFunction() {
 }
 
-static bool RequiresCatalogAndSchemaNamePrefix(const Identifier &catalog_name, const Identifier &schema_name) {
-	return !catalog_name.empty() && catalog_name != Identifier::SystemCatalog() && !schema_name.empty() &&
-	       schema_name != Identifier::DefaultSchema();
-}
-
 std::string FunctionParameter::ToString() const {
 	if (kind == FunctionParameterKind::VAR_POSITIONAL) {
 		return absl::StrCat("*", SQLIdentifier::ToString(name), " ", type.ToString());
@@ -219,34 +211,12 @@ std::string FunctionSignature::ToString() const {
 }
 
 std::string SimpleFunction::ToString() const {
-	if (RequiresCatalogAndSchemaNamePrefix(GetCatalogName(), GetSchemaName())) {
-		return absl::StrCat(SQLIdentifier::ToString(GetCatalogName()), ".", SQLIdentifier::ToString(GetSchemaName()),
-		                    ".", SQLIdentifier::ToString(name), signature.ToString());
-	}
-	return absl::StrCat(SQLIdentifier::ToString(name.GetIdentifierName()), signature.ToString());
+	return absl::StrCat(SQLIdentifier::ToString(name), signature.ToString());
 }
 
-// add your initializer for new functions here
-void BuiltinFunctions::Initialize() {
-	RegisterSQLiteFunctions();
-	RegisterReadFunctions();
-	RegisterTableFunctions();
-	RegisterArrowFunctions();
-
-	RegisterPragmaFunctions();
-
-	RegisterCopyFunctions();
-
-	// initialize collations
-	AddCollation("nocase", LowerFun::GetFunction(), true);
-	AddCollation("noaccent", StripAccentsFun::GetFunction(), true);
-	AddCollation("nfc", NFCNormalizeFun::GetFunction());
-
-	FunctionList::RegisterFunctions(*this, FunctionList::GetInternalFunctionList());
-}
-
-LogicalType FunctionSignature::LambdaSourceType() {
-	return LogicalType(LogicalTypeId::VARCHAR).WithAlias("lambda");
+const LogicalType &FunctionSignature::LambdaSourceType() {
+	static const auto type = LogicalType::Builtin(LogicalType::VARCHAR, irs::pg::kSdbLambda, "lambda");
+	return type;
 }
 
 void FunctionSignature::FillNamedDefaults(ClientContext &context, named_argument_map_t &named_parameters) const {
@@ -363,10 +333,9 @@ void FunctionSignature::Verify() const {
 	}
 }
 
-std::string Function::CallToString(const Identifier &catalog_name, const Identifier &schema_name, const Identifier &name,
-                              const std::vector<LogicalType> &arguments,
-                              const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
-                              const LogicalType &varargs) {
+std::string Function::CallToString(const Identifier &name, const std::vector<LogicalType> &arguments,
+                                   const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
+                                   const LogicalType &varargs) {
 	const auto positional = absl::StrJoin(arguments, ", ", ToStringFormatter());
 	const auto named =
 	    absl::StrJoin(named_arguments, ", ", [](std::string *out, const std::pair<Identifier, LogicalType> &arg) {
@@ -376,20 +345,13 @@ std::string Function::CallToString(const Identifier &catalog_name, const Identif
 	const std::string_view named_separator = arguments.empty() || named_arguments.empty() ? "" : ", ";
 	const std::string_view variadic_separator =
 	    variadic.empty() || (arguments.empty() && named_arguments.empty()) ? "" : ", ";
-	if (RequiresCatalogAndSchemaNamePrefix(catalog_name, schema_name)) {
-		return absl::StrCat(catalog_name.GetIdentifierName(), ".", schema_name.GetIdentifierName(), ".",
-		                    name.GetIdentifierName(), "(", positional, named_separator, named, variadic_separator,
-		                    variadic, ")");
-	}
 	return absl::StrCat(name.GetIdentifierName(), "(", positional, named_separator, named, variadic_separator,
 	                    variadic, ")");
 }
 
-std::string Function::CallToString(const Identifier &catalog_name, const Identifier &schema_name, const Identifier &name,
-                              const std::vector<LogicalType> &arguments, const LogicalType &varargs,
-                              const LogicalType &return_type) {
-	std::string result =
-	    CallToString(catalog_name, schema_name, name, arguments, std::vector<std::pair<Identifier, LogicalType>> {}, varargs);
+std::string Function::CallToString(const Identifier &name, const std::vector<LogicalType> &arguments,
+                                   const LogicalType &varargs, const LogicalType &return_type) {
+	std::string result = CallToString(name, arguments, std::vector<std::pair<Identifier, LogicalType>> {}, varargs);
 	absl::StrAppend(&result, " -> ", return_type.ToString());
 	return result;
 }
@@ -403,8 +365,7 @@ hash_t BoundSimpleFunction::Hash() const {
 }
 
 std::string BoundSimpleFunction::ToString() const {
-	return Function::CallToString(GetCatalogName(), GetSchemaName(), GetName(), arguments, LogicalTypeId::INVALID,
-	                              return_type);
+	return Function::CallToString(name, arguments, LogicalTypeId::INVALID, return_type);
 }
 
 bool FunctionSignature::IsSameOverload(const FunctionSignature &other) const {

@@ -3,7 +3,6 @@
 #include "iresearch/spatial/util/distance_extract.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 
-#include "iresearch/main/database.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"

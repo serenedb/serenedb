@@ -17,7 +17,6 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"

@@ -98,7 +98,7 @@ void FromTokenizeListInAnyAllOf(
       ERR_HINT(kSyntaxHint));
   }
   bool use_identity = false;
-  catalog::Tokenizer::TokenizerWrapper override_wrapper;
+  irs::analysis::TokenizerPool::Lease override_wrapper;
   if (tokenize_call.GetChildren().size() == 2) {
     std::string analyzer_name;
     GetVarcharArg(*tokenize_call.GetChildren()[1], analyzer_name,
@@ -106,9 +106,8 @@ void FromTokenizeListInAnyAllOf(
     if (analyzer_name == irs::KeywordTokenizer::type_name()) {
       use_identity = true;
     } else {
-      override_wrapper =
-        AcquireTokenizer(ctx.client_context, *ctx.role, ctx.search_path,
-                         analyzer_name, FieldInput(column_info));
+      override_wrapper = AcquireTokenizer(
+        ctx.client_context, ctx.scope, analyzer_name, FieldInput(column_info));
       if (!override_wrapper) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_OBJECT),

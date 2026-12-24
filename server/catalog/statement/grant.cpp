@@ -1,0 +1,293 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "catalog/statement/grant.h"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <memory>
+#include <span>
+#include <string_view>
+#include <utility>
+
+#include "catalog/definition.h"
+#include "catalog/names.h"
+#include "catalog/rights.h"
+#include "catalog/statement/alter.h"
+#include "catalog/statement/describe.h"
+
+namespace sdb::catalog {
+namespace {
+
+struct ColumnName {
+  Oid oid = 0;
+  std::string_view name;
+};
+
+std::vector<ColumnName> ColumnNamesOf(const Object& relation) {
+  std::vector<ColumnName> names;
+  if (const auto* table = relation.If<TableDefinition>()) {
+    names.reserve(table->columns.size());
+    for (const auto& column : table->columns) {
+      names.emplace_back(column.oid, column.name);
+    }
+  } else if (const auto* view = relation.If<ViewDefinition>()) {
+    names.reserve(view->columns.size());
+    for (const auto& column : view->columns) {
+      names.emplace_back(column.oid, column.name);
+    }
+  }
+  return names;
+}
+
+void RefusePublicOption(const GrantRequest& request) {
+  if (request.grant_option && !request.revoke &&
+      absl::c_linear_search(request.grantees, kPublic)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+                    ERR_MSG("grant options can only be granted to roles"));
+  }
+}
+
+class Granting {
+ public:
+  Granting(Change& change, const Object& object, const GrantRequest& request,
+           const RoleAccess& grantor)
+    : _change{change},
+      _object{object},
+      _request{request},
+      _grantor{grantor},
+      _owner{change.View().OwnerOf(object)},
+      _database{change.View().PlaceOf(object)} {
+    if (_database == 0) {
+      _database = change.Names().Scope().place;
+    }
+    if (!Check(change.View(), grantor, object, AclMode::Own)) {
+      _roles = change.View().Stored().Roles().Inherited(grantor.role,
+                                                        _database);
+    }
+  }
+
+  void OnObject(Header& header, AclMode rights) const {
+    if (rights == AclMode::NoRights) {
+      return;
+    }
+    const auto best = BestGrantor(_roles, _owner, rights, header.grants, {});
+    if (best.options == AclMode::NoRights) {
+      Check(_change.View(), _grantor, _object,
+            RightsOf(_object.header.kind).privileges | AclMode::Any)
+        .Require();
+    }
+    Warn(rights, best.options, _request.all,
+         absl::StrCat("\"", _object.header.name, "\""));
+    Apply(header.grants, best, rights);
+  }
+
+  void OnColumn(Header& header, const ColumnName& column,
+                AclMode rights) const {
+    auto& part = PartOf(header, column.oid);
+    const auto best =
+      BestGrantor(_roles, _owner, rights, header.grants, part.grants);
+    if (best.options == AclMode::NoRights) {
+      constexpr auto kAny = kColumnPrivileges | AclMode::Any;
+      const auto& view = _change.View();
+      if (!Check(view, _grantor, _object, kAny) &&
+          !Check(view, _grantor, _object, {&column.oid, 1}, kAny)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+          ERR_MSG("permission denied for column \"", column.name,
+                  "\" of relation \"", _object.header.name, "\""));
+      }
+    }
+    Warn(rights, best.options, rights == kColumnPrivileges,
+         absl::StrCat("column \"", column.name, "\" of relation \"",
+                      _object.header.name, "\""));
+    Apply(part.grants, best, rights);
+  }
+
+ private:
+  void Warn(AclMode requested, AclMode grantable, bool all,
+            std::string_view what) const {
+    const auto applied = requested & grantable;
+    if (applied == requested || (all && applied != AclMode::NoRights)) {
+      return;
+    }
+    const auto amount = applied == AclMode::NoRights ? "no" : "not all";
+    if (_request.revoke) {
+      _change.Warn(
+        ERRCODE_WARNING_PRIVILEGE_NOT_REVOKED,
+        absl::StrCat(amount, " privileges could be revoked for ", what));
+    } else {
+      _change.Warn(
+        ERRCODE_WARNING_PRIVILEGE_NOT_GRANTED,
+        absl::StrCat(amount, " privileges were granted for ", what));
+    }
+  }
+
+  void Apply(std::vector<Grant>& grants, const Grantor& best,
+             AclMode rights) const {
+    for (const auto grantee : _request.grantees) {
+      ApplyGrant(grants,
+                 {
+                   .grantee = grantee,
+                   .grantor = best.role,
+                   .rights = rights & best.options,
+                   .revoke = _request.revoke,
+                   .grant_option = _request.grant_option,
+                   .cascade = _request.cascade,
+                 },
+                 _owner, _change.View().Stored().Roles(), _database);
+    }
+  }
+
+  Change& _change;
+  const Object& _object;
+  const GrantRequest& _request;
+  const RoleAccess& _grantor;
+  Oid _owner;
+  Oid _database;
+  std::vector<Oid> _roles;
+};
+
+void GiveGrants(Header& header, Oid owner) {
+  if (!header.grants_given) {
+    header.grants = OwnGrants(header.kind, owner);
+    header.grants_given = true;
+  }
+}
+
+}  // namespace
+
+void ChangeGrants(Change& change, const ObjectPtr& object,
+                  const GrantRequest& request, const RoleAccess& grantor) {
+  RefusePublicOption(request);
+  const auto owner = change.View().OwnerOf(*object);
+  if (IsBuiltin(object->header.oid) || (owner == 0 && !grantor.superuser)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                    ERR_MSG("permission denied for ", NounOf(*object), " ",
+                            object->header.name));
+  }
+  const Granting granting{change, *object, request, grantor};
+  const auto columns = ColumnNamesOf(*object);
+  for (const auto& named : request.columns) {
+    if (absl::c_none_of(columns, [&](const ColumnName& column) {
+          return column.name == named.column;
+        })) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("column \"", named.column, "\" of relation \"",
+                object->header.name, "\" does not exist"));
+    }
+  }
+  auto header = change.Find(object->header.oid)->header;
+  if (request.rights != AclMode::NoRights) {
+    GiveGrants(header, owner);
+    granting.OnObject(header, request.rights);
+  }
+  const auto implied =
+    request.revoke ? request.rights & kColumnPrivileges : AclMode::NoRights;
+  for (const auto& column : columns) {
+    auto rights = implied;
+    for (const auto& named : request.columns) {
+      if (named.column == column.name) {
+        rights |= named.rights;
+      }
+    }
+    const bool has_grants =
+      absl::c_any_of(header.parts, [&](const Part& part) {
+        return part.oid == column.oid && !part.grants.empty();
+      });
+    if (rights != AclMode::NoRights && (rights != implied || has_grants)) {
+      granting.OnColumn(header, column, rights);
+    }
+  }
+  DropEmptyParts(header);
+  change.Put(*change.Find(object->header.oid), std::move(header));
+}
+
+ObjectPtr GrantsOfWrapper(const Change& change, Oid wrapper, Oid oid) {
+  const auto name = WrapperGrantsName(wrapper);
+  const auto existing = change.View().Stored().Find(
+    NameView{0, NameSet::WrapperGrants, name});
+  if (existing != 0) {
+    return change.Find(existing);
+  }
+  auto grants = std::make_shared<Object>();
+  grants->header = {
+    .oid = oid,
+    .owner = change.View().Get(wrapper).header.owner,
+    .kind = Kind::WrapperGrants,
+    .name = change.View().Get(wrapper).header.name,
+  };
+  auto definition = std::make_shared<WrapperGrantsDefinition>();
+  definition->wrapper = wrapper;
+  grants->definition = std::move(definition);
+  return grants;
+}
+
+void ChangeDefaultGrants(Change& change, const DefaultGrantRequest& of,
+                         const GrantRequest& request) {
+  RefusePublicOption(request);
+  const auto& view = change.View();
+  const auto name = DefaultPrivilegesName(of.role, of.schema, of.objects);
+  const auto existing = view.VersionOf(of.database)
+                          .Find(NameView{of.database,
+                                         NameSet::DefaultPrivileges, name});
+  const auto initial = of.schema == 0 ? OwnGrants(of.objects, of.role)
+                                      : std::vector<Grant>{};
+  auto object = std::make_shared<Object>();
+  if (existing != 0) {
+    *object = *change.Find(existing);
+  } else {
+    object->header = {
+      .oid = of.oid,
+      .parent = of.database,
+      .kind = Kind::DefaultPrivileges,
+      .grants_given = true,
+      .grants = initial,
+    };
+    auto definition = std::make_shared<DefaultPrivilegesDefinition>();
+    definition->role = of.role;
+    definition->schema = of.schema;
+    definition->objects = of.objects;
+    object->definition = std::move(definition);
+  }
+  for (const auto grantee : request.grantees) {
+    ApplyGrant(object->header.grants,
+               {
+                 .grantee = grantee,
+                 .grantor = of.role,
+                 .rights = request.rights,
+                 .revoke = request.revoke,
+                 .grant_option = request.grant_option,
+                 .cascade = request.cascade,
+               },
+               of.role, view.Stored().Roles(), of.database);
+  }
+  if (!absl::c_is_permutation(object->header.grants, initial)) {
+    change.Put(std::move(object));
+  } else if (existing != 0) {
+    change.Drop(existing);
+  }
+}
+
+}  // namespace sdb::catalog

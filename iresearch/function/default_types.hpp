@@ -21,26 +21,17 @@
 #pragma once
 
 #include <memory>
-#include <span>
 #include <string_view>
 
 #include "catalog/builtin.h"
-#include "catalog/oid.h"
 #include "iresearch/common/types.hpp"
 
 namespace duckdb {
 
 class BuiltinFunctions;
 
-struct DefaultType {
-  std::string_view name;
-  sdb::catalog::Oid oid = 0;
-  sdb::catalog::Oid schema = 0;
-  std::shared_ptr<const sdb::catalog::BuiltinTypeDefinition> definition;
-};
-
-std::span<const DefaultType> DefaultTypes();
-const DefaultType* FindDefaultType(std::string_view name);
+const sdb::catalog::BuiltinTypeDefinition* FindDefaultType(
+  std::string_view name);
 
 LogicalType DefaultNumericType();
 

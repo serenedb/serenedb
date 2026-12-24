@@ -37,6 +37,12 @@ namespace sdb::search {
 
 using catalog::Tick;
 
+struct StoreSnapshots {
+  catalog::Oid store = 0;
+  std::vector<Tick> running;
+  Tick oldest = 0;
+};
+
 template<typename State>
 struct Version {
   Version(std::shared_ptr<const State> state, Tick tick, Version* older)

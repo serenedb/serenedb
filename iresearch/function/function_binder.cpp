@@ -86,11 +86,10 @@ static auto SplitArguments(std::vector<std::pair<Identifier, std::unique_ptr<Exp
 	return {std::move(regular_args), std::move(keyword_args)};
 }
 
-
-optional_idx FunctionOverloads::Cost(optional_ptr<ClientContext> context, const SimpleFunction &func,
-                                     const std::vector<LogicalType> &arguments,
+optional_idx FunctionOverloads::Cost(const SimpleFunction &func, const std::vector<LogicalType> &arguments,
                                      const std::vector<std::pair<Identifier, LogicalType>> &named_arguments) {
 	const auto &sig = func.GetSignature();
+	auto &casts = CastFunctionSet::Get();
 
 	// Compute total number of arguments passed
 	const auto received_arg_count = static_cast<idx_t>(arguments.size() + named_arguments.size());
@@ -152,7 +151,7 @@ optional_idx FunctionOverloads::Cost(optional_ptr<ClientContext> context, const 
 
 		auto &arg_type = i < positional_count ? sig.GetParameter(i).GetType() : args_param->GetType();
 
-		int64_t cast_cost = ImplicitCastCost(context, arguments[i], arg_type);
+		int64_t cast_cost = casts.ImplicitCastCost(arguments[i], arg_type);
 		if (cast_cost >= 0) {
 			// we can implicitly cast, add the cost to the total cost
 			cost += idx_t(cast_cost);
@@ -173,7 +172,7 @@ optional_idx FunctionOverloads::Cost(optional_ptr<ClientContext> context, const 
 				return optional_idx();
 			}
 			// the options of "**kwargs" do not select the overload - they are checked once it is chosen
-			int64_t cast_cost = ImplicitCastCost(context, named_arg.second, kwargs_param->GetType());
+			int64_t cast_cost = casts.ImplicitCastCost(named_arg.second, kwargs_param->GetType());
 			if (cast_cost >= 0) {
 				// we can implicitly cast, add the cost to the total cost
 				cost += static_cast<idx_t>(cast_cost);
@@ -194,7 +193,7 @@ optional_idx FunctionOverloads::Cost(optional_ptr<ClientContext> context, const 
 				continue;
 			}
 
-			int64_t cast_cost = ImplicitCastCost(context, named_arg.second, param.GetType());
+			int64_t cast_cost = casts.ImplicitCastCost(named_arg.second, param.GetType());
 			if (cast_cost >= 0) {
 				cost += idx_t(cast_cost);
 			} else {
@@ -211,70 +210,70 @@ optional_idx FunctionOverloads::Cost(optional_ptr<ClientContext> context, const 
 	return cost;
 }
 
-//! A list of an aliased type, at any depth
-static bool IsAliasedList(const LogicalType &type) {
+//! A list of a named type, at any depth
+static bool IsNamedList(const LogicalType &type) {
 	if (type.id() != LogicalTypeId::LIST) {
 		return false;
 	}
 	auto &element = ListType::GetChildType(type);
-	return element.HasAlias() || IsAliasedList(element);
+	return element.IsNamed() || IsNamedList(element);
 }
 
-static bool IsAliasedArgument(const LogicalType &argument) {
-	return argument.HasAlias() || IsAliasedList(argument);
+static bool IsNamedArgument(const LogicalType &argument) {
+	return argument.IsNamed() || IsNamedList(argument);
 }
 
-//! An argument prices a type-scoped signature when it is of one of the signature's types, or when it is a list of an
-//! aliased type that casts to one implicitly
-static bool IsParameterType(optional_ptr<ClientContext> context, const FunctionSignature &signature,
-                            const LogicalType &argument) {
-	if (!IsAliasedArgument(argument)) {
+//! An argument prices a type-scoped signature when it is of one of the signature's types, or when it is a list of a
+//! named type that casts to one implicitly
+static bool IsParameterType(const FunctionSignature &signature, const LogicalType &argument) {
+	if (!IsNamedArgument(argument)) {
 		return false;
 	}
-	const bool list = !argument.HasAlias();
+	const bool list = !argument.IsNamed();
+	const auto type_of_argument = argument.WithoutDomain();
 	for (auto &parameter : signature.GetParameters()) {
 		auto &type = parameter.GetType();
-		if (type == argument || (argument.HasExtensionInfo() && type == argument.WithExtensionInfo(nullptr))) {
+		if (type == type_of_argument) {
 			return true;
 		}
-		if (list && type.HasAlias() && FunctionOverloads::ImplicitCastCost(context, argument, type) >= 0) {
+		if (list && type.IsNamed() && CastFunctionSet::Get().ImplicitCastCost(argument, type) >= 0) {
 			return true;
 		}
 	}
 	return false;
 }
 
-static bool HasAliasedArgument(const std::vector<LogicalType> &arguments,
-                               const std::vector<std::pair<Identifier, LogicalType>> &named_arguments) {
+static bool HasNamedTypeArgument(const std::vector<LogicalType> &arguments,
+                                 const std::vector<std::pair<Identifier, LogicalType>> &named_arguments) {
 	for (auto &argument : arguments) {
-		if (IsAliasedArgument(argument)) {
+		if (IsNamedArgument(argument)) {
 			return true;
 		}
 	}
 	for (auto &named_argument : named_arguments) {
-		if (IsAliasedArgument(named_argument.second)) {
+		if (IsNamedArgument(named_argument.second)) {
 			return true;
 		}
 	}
 	return false;
 }
 
-static bool IsPriced(optional_ptr<ClientContext> context, const FunctionSignature &signature, bool aliased_argument,
+static bool IsPriced(const FunctionSignature &signature, bool named_type_argument,
                      const std::vector<LogicalType> &arguments,
                      const std::vector<std::pair<Identifier, LogicalType>> &named_arguments) {
 	if (!signature.IsTypeScoped()) {
 		return true;
 	}
-	if (!aliased_argument) {
+	if (!named_type_argument) {
 		return false;
 	}
 	for (auto &argument : arguments) {
-		if (IsParameterType(context, signature, argument)) {
+		if (IsParameterType(signature, argument)) {
 			return true;
 		}
 	}
 	for (auto &named_argument : named_arguments) {
-		if (IsParameterType(context, signature, named_argument.second)) {
+		if (IsParameterType(signature, named_argument.second)) {
 			return true;
 		}
 	}
@@ -319,17 +318,17 @@ std::vector<idx_t> FunctionOverloads::Candidates(optional_ptr<ClientContext> con
 	optional_idx best_function;
 	idx_t lowest_cost = NumericLimits<idx_t>::Maximum();
 	std::vector<idx_t> candidate_functions;
-	const bool aliased_argument = HasAliasedArgument(arguments, named_arguments);
+	const bool named_type_argument = HasNamedTypeArgument(arguments, named_arguments);
 	for (idx_t f_idx = 0; f_idx < functions.functions.size(); f_idx++) {
 		auto &func = *functions.functions[f_idx];
-		if (!IsPriced(context, func.GetSignature(), aliased_argument, arguments, named_arguments)) {
-			if (!aliased_argument) {
+		if (!IsPriced(func.GetSignature(), named_type_argument, arguments, named_arguments)) {
+			if (!named_type_argument) {
 				break;
 			}
 			continue;
 		}
 		// check the arguments of the function
-		auto bind_cost = Cost(context, func, arguments, named_arguments);
+		auto bind_cost = Cost(func, arguments, named_arguments);
 		if (!bind_cost.IsValid()) {
 			// auto casting was not possible
 			continue;
@@ -352,21 +351,12 @@ std::vector<idx_t> FunctionOverloads::Candidates(optional_ptr<ClientContext> con
 		}
 		// no matching function was found, throw an error
 		std::vector<std::string> candidates;
-		Identifier catalog_name;
-		Identifier schema_name;
 		for (auto &f : functions.functions) {
-			if (catalog_name.empty() && !f->GetCatalogName().empty()) {
-				catalog_name = f->GetCatalogName();
-			}
-			if (schema_name.empty() && !f->GetSchemaName().empty()) {
-				schema_name = f->GetSchemaName();
-			}
-			if (IsPriced(context, f->GetSignature(), aliased_argument, arguments, named_arguments)) {
+			if (IsPriced(f->GetSignature(), named_type_argument, arguments, named_arguments)) {
 				candidates.push_back(f->ToString());
 			}
 		}
-		error = ErrorData(BinderException::NoMatchingFunction(catalog_name, schema_name, name, arguments,
-		                                                      named_arguments, candidates));
+		error = ErrorData(BinderException::NoMatchingFunction(name, arguments, named_arguments, candidates));
 		const auto hint = UnknownNamedArgumentHint(functions, named_arguments);
 		if (!hint.empty()) {
 			error = ErrorData(error.Type(), error.RawMessage() + hint);
@@ -379,9 +369,8 @@ std::vector<idx_t> FunctionOverloads::Candidates(optional_ptr<ClientContext> con
 
 template <class T>
 static optional_idx
-MultipleCandidateException(const Identifier &catalog_name, const Identifier &schema_name, const Identifier &name,
-                           const FunctionSet<T> &functions, const std::vector<idx_t> &candidate_functions,
-                           const std::vector<LogicalType> &arguments,
+MultipleCandidateException(const Identifier &name, const FunctionSet<T> &functions,
+                           const std::vector<idx_t> &candidate_functions, const std::vector<LogicalType> &arguments,
                            const std::vector<std::pair<Identifier, LogicalType>> &named_arguments, ErrorData &error) {
 	D_ASSERT(functions.functions.size() > 1);
 	// there are multiple possible function definitions
@@ -389,7 +378,7 @@ MultipleCandidateException(const Identifier &catalog_name, const Identifier &sch
 	error = ErrorData(
 	    ExceptionType::BINDER,
 	    absl::StrCat("Could not choose a best candidate function for the function call \"",
-	                 Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments),
+	                 Function::CallToString(name, arguments, named_arguments),
 	                 "\". In order to select one, please add explicit type casts.\n\tCandidate functions:\n",
 	                 absl::StrJoin(candidate_functions, "", [&](std::string *out, idx_t conf) {
 		                 absl::StrAppend(out, "\t", functions.GetFunctionByOffset(conf)->ToString(), "\n");
@@ -398,14 +387,14 @@ MultipleCandidateException(const Identifier &catalog_name, const Identifier &sch
 }
 
 template <class T>
-static optional_idx CheapestCandidate(optional_ptr<ClientContext> context, const FunctionSet<T> &functions,
-                                      const std::vector<idx_t> &candidate_functions, const std::vector<LogicalType> &arguments,
+static optional_idx CheapestCandidate(const FunctionSet<T> &functions, const std::vector<idx_t> &candidate_functions,
+                                      const std::vector<LogicalType> &arguments,
                                       const std::vector<std::pair<Identifier, LogicalType>> &named_arguments) {
 	optional_idx best_function;
 	idx_t lowest_cost = NumericLimits<idx_t>::Maximum();
 	bool tied = false;
 	for (auto f_idx : candidate_functions) {
-		auto cost = FunctionOverloads::Cost(context, *functions.functions[f_idx], arguments, named_arguments);
+		auto cost = FunctionOverloads::Cost(*functions.functions[f_idx], arguments, named_arguments);
 		if (!cost.IsValid() || cost.GetIndex() > lowest_cost) {
 			continue;
 		}
@@ -419,7 +408,7 @@ static optional_idx CheapestCandidate(optional_ptr<ClientContext> context, const
 }
 
 template <class T>
-static optional_idx SelectForUnknownArguments(optional_ptr<ClientContext> context, const FunctionSet<T> &functions,
+static optional_idx SelectForUnknownArguments(const FunctionSet<T> &functions,
                                               const std::vector<idx_t> &candidate_functions,
                                               const std::vector<LogicalType> &arguments,
                                               const std::vector<std::pair<Identifier, LogicalType>> &named_arguments) {
@@ -443,7 +432,7 @@ static optional_idx SelectForUnknownArguments(optional_ptr<ClientContext> contex
 				argument = known;
 			}
 		}
-		auto selected = CheapestCandidate(context, functions, candidate_functions, assumed, named_arguments);
+		auto selected = CheapestCandidate(functions, candidate_functions, assumed, named_arguments);
 		if (selected.IsValid()) {
 			return selected;
 		}
@@ -475,7 +464,7 @@ static optional_idx SelectForUnknownArguments(optional_ptr<ClientContext> contex
 			return optional_idx();
 		}
 	}
-	return CheapestCandidate(context, functions, candidate_functions, assumed, named_arguments);
+	return CheapestCandidate(functions, candidate_functions, assumed, named_arguments);
 }
 
 template <class T>
@@ -494,7 +483,7 @@ optional_idx FunctionOverloads::Select(optional_ptr<ClientContext> context, cons
 			if (arg_type.IsUnknown()) {
 				if (infer_parameters) {
 					auto selected =
-					    SelectForUnknownArguments(context, functions, candidate_functions, arguments, named_arguments);
+					    SelectForUnknownArguments(functions, candidate_functions, arguments, named_arguments);
 					if (selected.IsValid()) {
 						return selected;
 					}
@@ -503,10 +492,7 @@ optional_idx FunctionOverloads::Select(optional_ptr<ClientContext> context, cons
 				throw ParameterNotResolvedException();
 			}
 		}
-		auto catalog_name = functions.functions.size() > 0 ? functions.functions[0]->GetCatalogName() : Identifier();
-		auto schema_name = functions.functions.size() > 0 ? functions.functions[0]->GetSchemaName() : Identifier();
-		return MultipleCandidateException(catalog_name, schema_name, name, functions, candidate_functions, arguments,
-		                                  named_arguments, error);
+		return MultipleCandidateException(name, functions, candidate_functions, arguments, named_arguments, error);
 	}
 	return candidate_functions[0];
 }
@@ -1015,29 +1001,27 @@ static bool FoldsToNull(ClientContext &context, Expression &child, bool keep_arg
 	       ExpressionExecutor::TryEvaluateFoldable(context, probe, result) && result.IsNull();
 }
 
-std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const Identifier &schema, const Identifier &name,
-                                                          std::vector<std::unique_ptr<Expression>> children, ErrorData &error,
-                                                          bool is_operator, optional_ptr<Binder> binder) {
-	// bind the function
-	auto &system = Catalog::GetSystemCatalog(context);
-	auto &function = system.GetEntry<ScalarFunctionCatalogEntry>(
-	    context, schema == DEFAULT_SCHEMA ? *system.GetDefaultSchema() : schema, name);
-	D_ASSERT(function.type == CatalogType::SCALAR_FUNCTION_ENTRY);
-	return BindScalarFunction(function, std::move(children), error, is_operator, binder);
+std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(std::string_view builtin,
+                                                               std::vector<std::unique_ptr<Expression>> children,
+                                                               ErrorData &error, bool is_operator,
+                                                               optional_ptr<Binder> binder) {
+	const auto *function = sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::ScalarFunction, builtin);
+	SDB_ASSERT(function);
+	return BindScalarFunction(*function, std::move(children), error, is_operator, binder);
 }
 
-std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const Identifier &schema, const Identifier &name,
-                                                          std::vector<std::unique_ptr<Expression>> children, bool is_operator,
-                                                          optional_ptr<Binder> binder) {
+std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(std::string_view builtin,
+                                                               std::vector<std::unique_ptr<Expression>> children,
+                                                               bool is_operator, optional_ptr<Binder> binder) {
 	ErrorData error;
-	auto result = BindScalarFunction(schema, name, std::move(children), error, is_operator, binder);
+	auto result = BindScalarFunction(builtin, std::move(children), error, is_operator, binder);
 	if (!result) {
 		error.Throw();
 	}
 	return result;
 }
 
-std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunctionCatalogEntry &func,
+std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const sdb::catalog::Object &func,
                                                           std::vector<std::unique_ptr<Expression>> children, ErrorData &error,
                                                           bool is_operator, optional_ptr<Binder> binder) {
 	std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
@@ -1048,20 +1032,21 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunct
 	return BindScalarFunction(func, std::move(arguments), error, is_operator, binder);
 }
 
-std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunctionCatalogEntry &func,
+std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const sdb::catalog::Object &func,
                                                           std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
                                                           ErrorData &error, bool is_operator,
                                                           optional_ptr<Binder> binder) {
 	// select the best matching overload (this may name positional arguments by their alias for functions that opt
 	// into implicit argument naming, e.g. struct_pack/row)
-	auto best_function = BindFunctionFromArguments(func.name, func.functions, arguments, error);
+	auto &functions = func.As<sdb::catalog::ScalarFunctionDefinition>().functions;
+	auto best_function = BindFunctionFromArguments(functions.name, functions, arguments, error);
 	if (!best_function.IsValid()) {
 		return nullptr;
 	}
 
 	// found a matching function!
 	Execute(binder, context, func);
-	auto selected_function = func.functions.GetFunctionByOffset(best_function.GetIndex());
+	auto selected_function = functions.GetFunctionByOffset(best_function.GetIndex());
 	auto &bound_function = *selected_function;
 
 	// now that the overload is fixed, split the arguments into their final positional/named children
@@ -1107,7 +1092,7 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunct
 }
 
 static bool RequiresCollationPropagation(const LogicalType &type) {
-	return type.id() == LogicalTypeId::VARCHAR && !type.HasAlias();
+	return type.id() == LogicalTypeId::VARCHAR && !type.IsNamed();
 }
 
 struct FunctionCollations {
@@ -1131,8 +1116,8 @@ static Identifier CollationFieldName(const LogicalType &type, idx_t index) {
 //! target is the resolved argument type and may include fields from other arguments.
 static void ExtractCollationFromType(const LogicalType &source_type, const LogicalType &target,
                                      FunctionCollations &collations) {
-	// Leave collation of aliased types to their registered callbacks.
-	if (source_type.HasAlias() || target.HasAlias()) {
+	// Leave collation of named types to their registered callbacks.
+	if (source_type.IsNamed() || target.IsNamed()) {
 		return;
 	}
 	switch (source_type.id()) {
@@ -1195,8 +1180,8 @@ static void ExtractCollationFromType(const LogicalType &source_type, const Logic
 
 //! Returns a copy of the type with the collected collations applied to its VARCHAR fields.
 static LogicalType ApplyCollationToType(const LogicalType &type, const FunctionCollations &collations) {
-	// Rebuilding an aliased type would discard its alias and bypass its collation callbacks
-	if (type.HasAlias()) {
+	// Rebuilding a named type would discard its name and bypass its collation callbacks
+	if (type.IsNamed()) {
 		return type;
 	}
 	switch (type.id()) {
@@ -1689,11 +1674,6 @@ FunctionBinder::ResolveFunction(std::shared_ptr<const ScalarFunction> function_p
 	// After the "bind" callback, we verify that all template types are bound to concrete types.
 	CheckTemplateTypesResolved(bound_function);
 
-	if (bound_function.HasModifiedDatabasesCallback() && binder) {
-		auto &properties = binder->GetStatementProperties();
-		FunctionModifiedDatabasesInput input(bind_info, properties);
-		bound_function.GetModifiedDatabasesCallback()(context, input);
-	}
 	if (bound_function.IsParallelUnsafe() && binder) {
 		binder->GetStatementProperties().parallel_unsafe = true;
 	}
@@ -1730,8 +1710,7 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(std::shared_ptr<c
 	auto result_func = std::make_unique<BoundFunctionExpression>(std::move(bound_function), std::move(children),
 	                                                      std::move(bind_info), is_operator);
 	if (binder) {
-		result_func->BoundRoleMutable() = binder->BoundRole();
-		result_func->BoundSearchPathMutable() = binder->BoundSearchPath();
+		result_func->SetScope(binder->GetRunScope());
 	}
 
 	if (binder && result_func->Function().GetStability() == FunctionStability::CONSISTENT_WITHIN_QUERY) {
@@ -1813,19 +1792,20 @@ FunctionBinder::BindAggregateFunction(std::shared_ptr<const AggregateFunction> f
 }
 
 std::unique_ptr<BoundAggregateExpression>
-FunctionBinder::BindAggregateFunction(const AggregateFunctionCatalogEntry &func,
+FunctionBinder::BindAggregateFunction(const sdb::catalog::Object &func,
                                       std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments, ErrorData &error,
                                       std::unique_ptr<Expression> filter, AggregateType aggr_type) {
 	// select the best matching overload (this may name positional arguments by their alias for functions that opt
 	// into implicit argument naming, e.g. struct_pack/row)
-	auto best_function = BindFunctionFromArguments(func.name, func.functions, arguments, error);
+	auto &functions = func.As<sdb::catalog::AggregateDefinition>().functions;
+	auto best_function = BindFunctionFromArguments(functions.name, functions, arguments, error);
 	if (!best_function.IsValid()) {
 		return nullptr;
 	}
 
 	// found a matching function!
 	Execute(binder, context, func);
-	auto bound_function = func.functions.GetFunctionByOffset(best_function.GetIndex());
+	auto bound_function = functions.GetFunctionByOffset(best_function.GetIndex());
 
 	// now that the overload is fixed, split the arguments into their final positional/named children
 	auto [regular_args, keyword_args] = SplitArguments(std::move(arguments));
@@ -1899,18 +1879,19 @@ std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(const 
 }
 
 std::unique_ptr<BoundWindowExpression>
-FunctionBinder::BindWindowFunction(const WindowFunctionCatalogEntry &func,
+FunctionBinder::BindWindowFunction(const sdb::catalog::Object &func,
                                    std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments, ErrorData &error,
                                    std::vector<LogicalType> &order_types, std::vector<LogicalType> &arg_order_types) {
 	// select the best matching overload
-	auto best_function = BindFunctionFromArguments(func.name, func.functions, arguments, error);
+	auto &functions = func.As<sdb::catalog::WindowFunctionDefinition>().functions;
+	auto best_function = BindFunctionFromArguments(functions.name, functions, arguments, error);
 	if (!best_function.IsValid()) {
 		return nullptr;
 	}
 
 	// found a matching function!
 	Execute(binder, context, func);
-	auto bound_function = func.functions.GetFunctionByOffset(best_function.GetIndex());
+	auto bound_function = functions.GetFunctionByOffset(best_function.GetIndex());
 
 	// now that the overload is fixed, split the arguments into their final positional/named children
 	auto [regular_args, keyword_args] = SplitArguments(std::move(arguments));

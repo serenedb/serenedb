@@ -1,9 +1,8 @@
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/async_result.hpp"
 
@@ -13,10 +12,6 @@ namespace duckdb {
 class BlockManager;
 
 // Static functions.
-
-BufferManager &BufferManager::GetBufferManager(DatabaseInstance &db) {
-	return db.GetBufferManager();
-}
 
 BufferManager &BufferManager::GetBufferManager(ClientContext &context) {
 	auto &client_data = ClientData::Get(context);

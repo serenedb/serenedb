@@ -22,11 +22,10 @@
 
 namespace duckdb {
 
-class DatabaseInstance;
 }
 
 namespace sdb::docs {
 
-void RegisterDocsFunctions(duckdb::DatabaseInstance& db);
+void RegisterDocsFunctions();
 
 }  // namespace sdb::docs

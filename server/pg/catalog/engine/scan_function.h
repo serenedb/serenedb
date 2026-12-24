@@ -21,7 +21,6 @@
 #pragma once
 
 #include <iresearch/function/table_function.hpp>
-#include <iresearch/main/database.hpp>
 
 #include "catalog/entry/system_table.h"
 #include "pg/catalog/engine/system_table.h"

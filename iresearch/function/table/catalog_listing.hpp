@@ -20,82 +20,154 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry_retriever.hpp"
+#include <algorithm>
+#include <deque>
+#include <initializer_list>
+#include <memory>
+#include <optional>
+#include <ranges>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "catalog/kind.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/print.h"
+#include "catalog/relation.h"
+#include "catalog/source.h"
+#include "catalog/view.h"
 #include "iresearch/function/table/listing_function.hpp"
-#include "iresearch/function/table/system_functions.hpp"
+#include "iresearch/planner/column_binding.hpp"
+#include "iresearch/planner/expression.hpp"
 
 namespace duckdb {
 
-template <typename Entry>
-struct ListedEntry {
-	SchemaCatalogEntry &schema;
-	Entry &entry;
+struct CatalogListingBindData final : TableFunctionData {
+  static std::unique_ptr<FunctionData> Bind(ClientContext& context,
+                                            TableFunctionBindInput& input);
+  static void PushFilters(ClientContext& context, LogicalGet& get,
+                          FunctionData* bind_data,
+                          std::vector<std::unique_ptr<Expression>>& filters);
+
+  std::unique_ptr<FunctionData> Copy() const final;
+  bool Equals(const FunctionData& other) const final;
+
+  bool Reads(ClientContext& context, std::string_view database) const;
+  bool Names(ClientContext& context, std::string_view database) const;
+
+  std::vector<std::unique_ptr<Expression>> database_filters;
+  ColumnBinding database_column;
 };
+
+struct ListedSchema {
+  std::string database;
+  std::string name;
+  sdb::catalog::Oid database_oid = 0;
+  sdb::catalog::Oid oid = 0;
+  const sdb::catalog::CatalogView* view = nullptr;
+  sdb::catalog::ObjectPtr server;
+  bool temporary = false;
+};
+
+struct ListedCatalog {
+  std::deque<sdb::catalog::CatalogView> views;
+  std::vector<ListedSchema> schemas;
+};
+
+struct ListedObject {
+  const ListedSchema* schema = nullptr;
+  sdb::catalog::ObjectPtr object;
+  std::shared_ptr<const sdb::catalog::RemoteObject> remote;
+};
+
+template<typename Row>
+class CatalogRows : public ListedRows<Row> {
+ public:
+  CatalogRows(std::shared_ptr<const ListedCatalog> catalog,
+              std::vector<Row> rows)
+    : ListedRows<Row>{std::move(rows)}, _catalog{std::move(catalog)} {}
+
+ private:
+  std::shared_ptr<const ListedCatalog> _catalog;
+};
+
+std::shared_ptr<const ListedCatalog> ListCatalog(
+  ClientContext& context, const TableFunctionInitInput& input);
+std::vector<ListedObject> ListObjects(
+  ClientContext& context, const ListedCatalog& catalog,
+  sdb::catalog::NameSet set, std::initializer_list<sdb::catalog::Kind> kinds,
+  std::initializer_list<sdb::catalog::RemoteKind> remote_kinds = {});
+
+sdb::catalog::Relation RelationOf(const ListedObject& row);
+std::optional<std::string> CreateText(const ListedObject& row);
+const std::string* CommentOfPart(const sdb::catalog::Object& object,
+                                 sdb::catalog::Oid part);
 
 namespace listed {
 
-inline constexpr auto DATABASE_NAME = [](auto &row) -> auto & { return row.schema.catalog.GetName(); };
-inline constexpr auto DATABASE_OID = [](auto &row) { return row.schema.catalog.GetOid(); };
-inline constexpr auto SCHEMA_NAME = [](auto &row) -> auto & { return row.schema.name; };
-inline constexpr auto SCHEMA_OID = [](auto &row) { return row.schema.oid; };
-inline constexpr auto NAME = [](auto &row) -> auto & { return row.entry.name; };
-inline constexpr auto OID = [](auto &row) { return row.entry.oid; };
-inline constexpr auto COMMENT = [](auto &row) { return TextOf(row.entry.comment); };
-inline constexpr auto TAGS = [](auto &row) -> auto & { return row.entry.tags; };
-inline constexpr auto INTERNAL = [](auto &row) { return row.entry.internal; };
-inline constexpr auto TEMPORARY = [](auto &row) { return row.entry.temporary; };
-inline constexpr auto SQL = [](auto &row) { return row.entry.ToSQL(); };
-
-} // namespace listed
-
-inline auto ListedSchemas(ClientContext &context, const TableFunctionInitInput &input,
-                          std::initializer_list<CatalogType> types) {
-	auto &bind_data = input.bind_data->Cast<DuckDBSystemIncludeHiddenBindData>();
-	return Catalog::GetAllSchemas(CatalogEntryRetriever(NoCheck, context), bind_data.include_hidden,
-	                              bind_data.DatabaseFilter(context), types);
+inline std::optional<sdb::catalog::Oid> KnownOid(sdb::catalog::Oid oid) {
+  return oid ? std::optional{oid} : std::nullopt;
 }
 
-template <typename Entry>
-void ScanListed(ClientContext &context, SchemaCatalogEntry &schema, std::invocable<Entry &> auto &&callback) {
-	Catalog::ScanListedEntries(CatalogEntryRetriever(NoCheck, context), schema, Entry::Type, [&](CatalogEntry &entry) {
-		if (entry.type == Entry::Type) {
-			callback(entry.Cast<Entry>());
-		}
-	});
+inline constexpr auto kDatabaseName = [](const auto& row) {
+  return NonEmptyText(row.schema->database);
+};
+inline constexpr auto kDatabaseOid = [](const auto& row) {
+  return KnownOid(row.schema->database_oid);
+};
+inline constexpr auto kSchemaName = [](const auto& row) -> const auto& {
+  return row.schema->name;
+};
+inline constexpr auto kSchemaOid = [](const auto& row) {
+  return KnownOid(row.schema->oid);
+};
+inline constexpr auto kName = [](const auto& row) -> const auto& {
+  return row.object ? row.object->header.name : row.remote->path.back();
+};
+inline constexpr auto kOid = [](const auto& row) {
+  return row.object ? KnownOid(row.object->header.oid) : std::nullopt;
+};
+inline constexpr auto kComment = [](const auto& row) {
+  return NonEmptyText(row.object ? row.object->header.comment
+                                 : row.remote->comment);
+};
+inline constexpr auto kInternal = [](const auto& row) {
+  return row.object && sdb::catalog::IsBuiltin(row.object->header.oid);
+};
+inline constexpr auto kTemporary = [](const auto& row) {
+  return row.schema->temporary;
+};
+inline constexpr auto kSql = [](const auto& row) { return CreateText(row); };
+
+}  // namespace listed
+
+auto ListedParameters(const FunctionSignature& signature, auto get) {
+  return signature.GetParameters() |
+         std::views::filter([](const FunctionParameter& parameter) {
+           return !parameter.IsVariadic();
+         }) |
+         std::views::transform(get);
 }
 
-template <typename Entry>
-ListedRows<ListedEntry<Entry>> ListEntries(ClientContext &context, TableFunctionInitInput &input) {
-	std::vector<ListedEntry<Entry>> rows;
-	for (SchemaCatalogEntry &schema : ListedSchemas(context, input, {Entry::Type})) {
-		ScanListed<Entry>(context, schema, [&](Entry &entry) { rows.emplace_back(schema, entry); });
-	}
-	return rows;
+inline std::optional<std::string> ListedVariadicType(
+  const FunctionSignature& signature) {
+  auto variadic = signature.GetArgs();
+  if (!variadic) {
+    variadic = signature.GetKwargs();
+  }
+  return variadic ? std::optional{variadic->GetType().ToString()}
+                  : std::nullopt;
 }
 
-auto ListedParameters(const FunctionSignature &signature, auto get) {
-	return signature.GetParameters() |
-	       std::views::filter([](const FunctionParameter &parameter) { return !parameter.IsVariadic(); }) |
-	       std::views::transform(get);
-}
-
-inline std::optional<std::string> ListedVariadicType(const FunctionSignature &signature) {
-	auto variadic = signature.GetArgs();
-	if (!variadic) {
-		variadic = signature.GetKwargs();
-	}
-	return variadic ? std::optional {variadic->GetType().ToString()} : std::nullopt;
-}
-
-template <const auto &COLUMNS, auto List>
+template<const auto& kColumns, auto List>
 TableFunction CatalogListing(Identifier name) {
-	auto function = ListingFunction<COLUMNS, List, DuckDBSystemIncludeHiddenBindData::Bind>(std::move(name));
-	function.pushdown_complex_filter = DuckDBSystemIncludeHiddenBindData::PushdownDatabaseFilters;
-	function.GetSignature().AddKeywordOnly("include_hidden", LogicalType::BOOLEAN, Value::BOOLEAN(false));
-	function.required_capability = RoleCapability::Superuser;
-	return function;
+  auto function =
+    ListingFunction<kColumns, List, CatalogListingBindData::Bind>(
+      std::move(name));
+  function.pushdown_complex_filter = CatalogListingBindData::PushFilters;
+  function.required_capability = RoleCapability::Superuser;
+  return function;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

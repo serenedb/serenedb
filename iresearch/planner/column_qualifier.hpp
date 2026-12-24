@@ -1,66 +1,88 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/column_qualifier.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/catalog/entry_lookup_info.hpp"
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "iresearch/common/error_data.hpp"
+#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/expression_binder.hpp"
 
 namespace duckdb {
+
 class ColumnAliasBinder;
 class HavingBinder;
 
-class ColumnQualifier {
-public:
-	explicit ColumnQualifier(Binder &binder, optional_ptr<std::vector<DummyBinding>> lambda_bindings = nullptr,
-	                         optional_ptr<ColumnAliasBinder> alias_binder = nullptr,
-	                         optional_ptr<HavingBinder> having_binder = nullptr);
-	virtual ~ColumnQualifier() = default;
+std::unique_ptr<ParsedExpression> StructField(
+  std::unique_ptr<ParsedExpression> base, const Identifier& field);
 
-	bool report_errors = true;
+class ColumnQualifier final {
+ public:
+  explicit ColumnQualifier(
+    Binder& binder,
+    optional_ptr<std::vector<DummyBinding>> lambda_bindings = nullptr,
+    optional_ptr<ColumnAliasBinder> alias_binder = nullptr,
+    optional_ptr<HavingBinder> having_binder = nullptr)
+    : _binder{binder},
+      _lambda_bindings{lambda_bindings},
+      _alias_binder{alias_binder},
+      _having_binder{having_binder} {}
 
-	//! Returns the STRUCT_EXTRACT operator expression
-	std::unique_ptr<ParsedExpression> CreateStructExtract(std::unique_ptr<ParsedExpression> base, const Identifier &field_name);
-	//! Returns a STRUCT_PACK function expression
-	std::unique_ptr<ParsedExpression> CreateStructPack(ColumnRefExpression &col_ref);
+  std::unique_ptr<ParsedExpression> QualifyColumnName(
+    ColumnRefExpression& column, ErrorData& error);
+  void QualifyColumnNames(std::unique_ptr<ParsedExpression>& expression,
+                          std::vector<identifier_set_t>& lambda_params,
+                          bool within_function = false);
+  FoundFunctions QualifyFunction(FunctionExpression& function);
 
-	//! Returns a qualified column reference from a column name
-	std::unique_ptr<ParsedExpression> QualifyColumnName(const ParsedExpression &expr, const Identifier &column_name,
-	                                               ErrorData &error);
-	//! Returns a qualified column reference from a column reference with column_names.size() > 2
-	std::unique_ptr<ParsedExpression> QualifyColumnNameWithManyDots(ColumnRefExpression &col_ref, ErrorData &error);
-	//! Returns a qualified column reference from a column reference
-	std::unique_ptr<ParsedExpression> QualifyColumnName(ColumnRefExpression &col_ref, ErrorData &error);
-	//! Enables special-handling of lambda parameters by tracking them in the lambda_params vector
-	void QualifyColumnNamesInLambda(FunctionExpression &function, std::vector<identifier_set_t> &lambda_params);
-	//! Recursively qualifies the column references in the (children) of the expression. Passes on the
-	//! within_function_expression state from outer expressions, or sets it
-	void QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr, std::vector<identifier_set_t> &lambda_params,
-	                        const bool within_function_expression = false);
+  bool report_errors = true;
 
-	CatalogEntryLookup QualifyFunction(FunctionExpression &function);
+ private:
+  void QualifyColumnNamesInLambda(FunctionExpression& function,
+                                  std::vector<identifier_set_t>& lambda_params);
+  std::unique_ptr<ParsedExpression> Resolve(ColumnRefExpression& column,
+                                            ErrorData& error);
+  std::unique_ptr<ParsedExpression> ResolveUnqualified(
+    const ColumnRefExpression& column, ErrorData& error);
+  std::unique_ptr<ParsedExpression> ResolveQualified(
+    const ColumnRefExpression& column, uint32_t& used_parts, ErrorData& error);
+  std::unique_ptr<ParsedExpression> ResolveParameter(
+    const ColumnRefExpression& column);
+  std::unique_ptr<ParsedExpression> WholeRow(const ColumnRefExpression& column);
+  std::unique_ptr<ParsedExpression> ReferenceTo(
+    const ColumnRefExpression& written, const QualifiedName& table,
+    const Identifier& column, uint32_t part);
 
-private:
-	Binder &binder;
-	optional_ptr<std::vector<DummyBinding>> lambda_bindings;
-	optional_ptr<ColumnAliasBinder> alias_binder;
-	optional_ptr<HavingBinder> having_binder;
-
-private:
-	std::unique_ptr<ParsedExpression> QualifyColumnNameWithManyDotsInternal(ColumnRefExpression &col_ref, ErrorData &error,
-	                                                                   idx_t &struct_extract_start);
-	//! Whether the given (possibly nested) table qualification matches a binding in the current bind context
-	bool TableBindingExists(const BindingAlias &alias);
-	//! Whether any binding in the current bind context has the given table name (ignoring catalog/schema)
-	bool TableNameExists(const Identifier &table_name);
-
-	std::unique_ptr<ParsedExpression> QualifyColumnNameInternal(ColumnRefExpression &col_ref, ErrorData &error);
-	std::unique_ptr<ParsedExpression> QualifyFunctionParameter(const ColumnRefExpression &col_ref);
+  Binder& _binder;
+  optional_ptr<std::vector<DummyBinding>> _lambda_bindings;
+  optional_ptr<ColumnAliasBinder> _alias_binder;
+  optional_ptr<HavingBinder> _having_binder;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

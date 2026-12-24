@@ -1,6 +1,5 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/parser/parsed_data/create_pragma_function_info.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"

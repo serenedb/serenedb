@@ -97,14 +97,14 @@ public:
 	                                                    LoggingTargetTable table);
 
 	//! CONFIGURATION
-	DUCKDB_API virtual void UpdateConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config);
+	DUCKDB_API virtual void UpdateConfig(case_insensitive_map_t<Value> &config);
 };
 
 //! The buffering Log storage implements a buffering mechanism around the Base LogStorage class. It implements some
 //! general features that most log storages will need.
 class BufferingLogStorage : public LogStorage {
 public:
-	explicit BufferingLogStorage(DatabaseInstance &db_p, idx_t buffer_size, bool normalize);
+	explicit BufferingLogStorage(idx_t buffer_size, bool normalize);
 	~BufferingLogStorage() override;
 
 	/// (Partially) Implements  LogStorage API
@@ -121,7 +121,7 @@ public:
 	//! Truncates log storage: both buffers and persistent storage (if applicable)
 	void Truncate() override;
 	//! Apply a new log storage configuration
-	void UpdateConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config) override;
+	void UpdateConfig(case_insensitive_map_t<Value> &config) override;
 	//! Returns whether the table is enabled for this storage
 	bool IsEnabled(LoggingTargetTable table) override;
 
@@ -132,7 +132,7 @@ protected:
 	virtual void FlushChunk(LoggingTargetTable table, DataChunk &chunk) = 0;
 	//! This method is called in a chained way down the class hierarchy. This allows each class to interpret its own
 	//! part of the config. Unhandled config values that are left over will result in an error
-	virtual void UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config);
+	virtual void UpdateConfigInternal(case_insensitive_map_t<Value> &config);
 	//! ResetAllBuffers will clear all buffered data. To be overridden by child classes to ensure their buffers are
 	//! flushed too
 	virtual void ResetAllBuffers();
@@ -180,7 +180,7 @@ private:
 //! logging.
 class CSVLogStorage : public BufferingLogStorage {
 public:
-	explicit CSVLogStorage(DatabaseInstance &db, bool normalize, idx_t buffer_size);
+	explicit CSVLogStorage(bool normalize, idx_t buffer_size);
 	~CSVLogStorage() override;
 
 protected:
@@ -191,7 +191,7 @@ protected:
 	//! Resets all buffers and state
 	void ResetAllBuffers() override;
 	//! Implements CSVLogStorage specific config handling
-	void UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) override;
+	void UpdateConfigInternal(case_insensitive_map_t<Value> &config) override;
 
 	/// Interface to child classes
 
@@ -235,7 +235,7 @@ private:
 //! messages Note that this only supports denormalized logging since there is only 1 practical output stream.
 class StdOutLogStorage : public CSVLogStorage {
 public:
-	explicit StdOutLogStorage(DatabaseInstance &db);
+	StdOutLogStorage();
 	~StdOutLogStorage() override;
 
 	const std::string GetStorageName() override {
@@ -255,7 +255,7 @@ private:
 //! normalized (separate files for entries and contexts) or denormalized mode (single file)
 class FileLogStorage : public CSVLogStorage {
 public:
-	explicit FileLogStorage(DatabaseInstance &db);
+	FileLogStorage();
 	~FileLogStorage() override;
 
 	const std::string GetStorageName() override {
@@ -276,7 +276,7 @@ protected:
 	/// Implement CSVLogStorage interface
 
 	//! Handles the config related to the FileLogStorage
-	void UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) override;
+	void UpdateConfigInternal(case_insensitive_map_t<Value> &config) override;
 	//! Lazily initializes the CSV files before first flush
 	void BeforeFlush(LoggingTargetTable table, DataChunk &chunk) override;
 	//! Calls `Sync` on the FileWriters to ensure a LogStorage Flush is flushed to disk immediately
@@ -284,9 +284,9 @@ protected:
 
 private:
 	//! Initialize the csv file for `table`
-	void InitializeFile(DatabaseInstance &db, LoggingTargetTable table);
+	void InitializeFile(LoggingTargetTable table);
 	//! Initialize the filewriter to be passed to the CSVWriter
-	static std::unique_ptr<BufferedFileWriter> InitializeFileWriter(DatabaseInstance &db, const std::string &path);
+	static std::unique_ptr<BufferedFileWriter> InitializeFileWriter(const std::string &path);
 	//! Ensures the table is initialized, used in lazy initialization. If already initialized this will NOP
 	void Initialize(LoggingTargetTable table);
 	//! Internal helper function to handle the BindReplace generation
@@ -294,7 +294,6 @@ private:
 	                                         const std::string &select_clause, const std::string &csv_columns);
 
 	//! DB reference to get the DB filesystem
-	DatabaseInstance &db;
 
 	//! Writer for a table
 	struct TableWriter {
@@ -329,7 +328,7 @@ public:
 //! mode and support a basic single-threaded scan. TODO: improve?
 class InMemoryLogStorage : public BufferingLogStorage {
 public:
-	explicit InMemoryLogStorage(DatabaseInstance &db);
+	InMemoryLogStorage();
 	~InMemoryLogStorage() override;
 
 	const std::string GetStorageName() override {

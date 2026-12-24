@@ -27,16 +27,10 @@ struct SortedAggregateStateOrder {
 };
 
 //! Overload selection: picks the cheapest matching overload out of a function set, given the argument types of a
-//! call. Free-standing so that callers without a ClientContext - which only limits the set of implicit casts
-//! considered, can select overloads too.
+//! call. Free-standing so that callers without a ClientContext can select overloads too.
 struct FunctionOverloads {
-	//! Cost of an implicit cast from source to target as overload selection prices it, -1 if there is none
-	DUCKDB_API static int64_t ImplicitCastCost(optional_ptr<ClientContext> context, const LogicalType &source,
-	                                           const LogicalType &target);
-
 	//! Cost of calling this overload with the given arguments, or an invalid index if it does not match
-	DUCKDB_API static optional_idx Cost(optional_ptr<ClientContext> context, const SimpleFunction &func,
-	                                    const std::vector<LogicalType> &arguments,
+	DUCKDB_API static optional_idx Cost(const SimpleFunction &func, const std::vector<LogicalType> &arguments,
 	                                    const std::vector<std::pair<Identifier, LogicalType>> &named_arguments);
 
 	//! All overloads that match at the lowest cost. Empty (and error set) if none match.

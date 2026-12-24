@@ -11,7 +11,7 @@
 #include "iresearch/parser/sql_statement.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/query_node.hpp"
-#include "iresearch/parser/column_list.hpp"
+#include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/simplified_token.hpp"
 #include "iresearch/parser/parser_options.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
@@ -87,8 +87,7 @@ public:
 	DUCKDB_API std::unique_ptr<QueryNode> ParseSelectNode(std::string_view query);
 	//! Parses a list as found in an ORDER BY expression (i.e. including optional ASCENDING/DESCENDING modifiers)
 	std::vector<OrderByNode> ParseOrderList(std::string_view select_list);
-	//! Parses a column list (i.e. as found in a CREATE TABLE statement)
-	ColumnList ParseColumnList(std::string_view column_list);
+	//! Parses one type and gives it unbound
 	LogicalType ParseType(std::string_view type);
 
 	static std::string_view StripUnicodeSpaces(std::string_view query_str, std::vector<char> &new_query);

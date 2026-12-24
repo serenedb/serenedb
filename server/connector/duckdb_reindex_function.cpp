@@ -48,7 +48,6 @@
 #include <iresearch/main/client_data.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/comparison_expression.hpp>

@@ -2,7 +2,7 @@
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/logging/log_storage.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/settings.hpp"
@@ -79,25 +79,20 @@ bool LogManager::CanScan(LoggingTargetTable table) {
 	return log_storage->CanScan(table);
 }
 
-LogManager::LogManager(DatabaseInstance &db, LogConfig config_p)
-    : config(std::move(config_p)), nop_logger(*this), db_instance(db) {
+LogManager::LogManager(LogConfig config_p)
+    : config(std::move(config_p)), nop_logger(*this) {
 	PublishConfigInternal();
 	any_logging_enabled.store(config.enabled, std::memory_order_relaxed);
-	log_storage = std::make_unique<InMemoryLogStorage>(db);
+	log_storage = std::make_unique<InMemoryLogStorage>();
+	global_logger = CreateLogger(LoggingContext(LogContextScope::DATABASE), true, true);
+	RegisterDefaultLogTypes();
 }
 
 LogManager::~LogManager() {
 }
 
-void LogManager::Initialize() {
-	LoggingContext context(LogContextScope::DATABASE);
-	global_logger = CreateLogger(context, true, true);
-
-	RegisterDefaultLogTypes();
-}
-
 LogManager &LogManager::Get(ClientContext &context) {
-	return context.db->GetLogManager();
+	return irs::Runtime::Get().Logs();
 }
 
 RegisteredLoggingContext LogManager::RegisterLoggingContextInternal(LoggingContext &context) {
@@ -111,7 +106,7 @@ RegisteredLoggingContext LogManager::RegisterLoggingContextInternal(LoggingConte
 void LogManager::WriteLogEntry(timestamp_t timestamp, std::string_view log_type, LogLevel log_level,
                                std::string_view log_message, const RegisteredLoggingContext &context) {
 	if (log_level == LogLevel::LOG_WARNING && context.context.scope != LogContextScope::DATABASE &&
-	    Settings::Get<WarningsAsErrorsSetting>(db_instance)) {
+	    Settings::Get<WarningsAsErrorsSetting>(irs::Runtime::Get().Config())) {
 		throw InvalidInputException(log_message);
 	} else {
 		absl::MutexLock lck(lock);
@@ -120,11 +115,11 @@ void LogManager::WriteLogEntry(timestamp_t timestamp, std::string_view log_type,
 	}
 }
 
-void LogManager::SetConfig(DatabaseInstance &db, const LogConfig &config_p) {
+void LogManager::SetConfig(const LogConfig &config_p) {
 	absl::MutexLock lck(lock);
 
 	// We need extra handling for switching storage
-	SetLogStorageInternal(db, config_p.storage);
+	SetLogStorageInternal(config_p.storage);
 
 	SetConfigInternal(config_p);
 }
@@ -168,7 +163,7 @@ void LogManager::SetDisabledLogTypes(optional_ptr<irs::containers::NodeHashSet<s
 	PublishConfigInternal();
 }
 
-void LogManager::SetLogStorage(DatabaseInstance &db, const std::string &storage_name) {
+void LogManager::SetLogStorage(const std::string &storage_name) {
 	absl::MutexLock lck(lock);
 	// 'SET logging_storage' cannot supply the path that file storage requires, so reject the switch
 	// here (active storage preserved) and point users at enable_logging instead of installing a
@@ -179,17 +174,17 @@ void LogManager::SetLogStorage(DatabaseInstance &db, const std::string &storage_
 		    "Cannot select 'file' log storage via 'SET logging_storage' because it requires a path. "
 		    "Use CALL enable_logging(storage='file', storage_path='...') instead.");
 	}
-	SetLogStorageInternal(db, storage_name);
+	SetLogStorageInternal(storage_name);
 }
 
-void LogManager::SetLogStorage(DatabaseInstance &db, const std::string &storage_name, std::shared_ptr<LogStorage> storage) {
+void LogManager::SetLogStorage(const std::string &storage_name, std::shared_ptr<LogStorage> storage) {
 	absl::MutexLock lck(lock);
 	custom_storage_name = absl::AsciiStrToLower(storage_name);
 	custom_storage = std::move(storage);
-	SetLogStorageInternal(db, storage_name);
+	SetLogStorageInternal(storage_name);
 }
 
-void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &storage_name) {
+void LogManager::SetLogStorageInternal(const std::string &storage_name) {
 	auto storage_name_to_lower = absl::AsciiStrToLower(storage_name);
 
 	if (config.storage == storage_name_to_lower) {
@@ -197,7 +192,7 @@ void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &
 	}
 
 	if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME) {
-		auto &fs = FileSystem::GetFileSystem(db);
+		auto &fs = irs::Runtime::Get().Files();
 		if (fs.SubSystemIsDisabled(LocalFileSystem().GetName())) {
 			throw InvalidConfigurationException("Can not enable file logging with the LocalFileSystem disabled");
 		}
@@ -207,11 +202,11 @@ void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &
 	log_storage->FlushAll();
 
 	if (storage_name_to_lower == LogConfig::IN_MEMORY_STORAGE_NAME) {
-		log_storage = std::make_shared<InMemoryLogStorage>(db);
+		log_storage = std::make_shared<InMemoryLogStorage>();
 	} else if (storage_name_to_lower == LogConfig::STDOUT_STORAGE_NAME) {
-		log_storage = std::make_shared<StdOutLogStorage>(db);
+		log_storage = std::make_shared<StdOutLogStorage>();
 	} else if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME) {
-		log_storage = std::make_shared<FileLogStorage>(db);
+		log_storage = std::make_shared<FileLogStorage>();
 	} else if (custom_storage && storage_name_to_lower == custom_storage_name) {
 		log_storage = custom_storage;
 	} else {
@@ -220,9 +215,9 @@ void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &
 	config.storage = storage_name_to_lower;
 }
 
-void LogManager::UpdateLogStorageConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config_value) {
+void LogManager::UpdateLogStorageConfig(case_insensitive_map_t<Value> &config_value) {
 	absl::MutexLock lck(lock);
-	log_storage->UpdateConfig(db, config_value);
+	log_storage->UpdateConfig(config_value);
 }
 
 void LogManager::SetEnableStructuredLoggers(std::vector<std::string> &enabled_logger_types) {

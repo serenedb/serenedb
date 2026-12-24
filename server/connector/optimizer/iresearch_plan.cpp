@@ -406,8 +406,8 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
         SingleReferencedTableIndex(expr) != table_index) {
       return std::nullopt;
     }
-    const auto keys = config.FindExpressionKeys(connector::NormalizedExpression(
-      expr, bind_data.relation.oid, scan.Ids(), context, &config));
+    const auto keys = config.FindExpressionKeys(
+      connector::NormalizedExpression(expr, scan.Ids(), context, &config));
     return finish_info(
       ExpressionColumnInfo(
         config, context, keys.term,
@@ -487,8 +487,7 @@ irs::field_id ResolveAnnTargetFieldId(const duckdb::Expression& col_arg,
     return irs::field_limits::invalid();
   }
   return bind_data.relation.config->FindFieldIdByExpression(
-    connector::NormalizedExpression(col_arg, bind_data.relation.oid, scan.Ids(),
-                                    client_context));
+    connector::NormalizedExpression(col_arg, scan.Ids(), client_context));
 }
 
 bool IsScorerFunctionName(std::string_view name) {
@@ -978,8 +977,8 @@ bool PushdownStoredExpression(std::unique_ptr<duckdb::Expression>& expr,
   }
   const auto* stored =
     config
-      .FindExpressionKeys(connector::NormalizedExpression(
-        *expr, bind_data.relation.oid, scan->Ids(), context))
+      .FindExpressionKeys(
+        connector::NormalizedExpression(*expr, scan->Ids(), context))
       .stored;
   if (!stored || stored->type != expr->GetReturnType()) {
     return false;

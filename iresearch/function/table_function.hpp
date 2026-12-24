@@ -135,7 +135,8 @@ struct TableFunctionBindInput {
 	      input_plan(input_plan) {
 	}
 
-	DUCKDB_API optional_idx BoundRole() const;
+	//! The role that the call runs as, 0 for the one of the session
+	DUCKDB_API sdb::catalog::Oid BoundRole() const;
 
 	std::vector<Value> &inputs;
 	named_argument_map_t &named_parameters;
@@ -190,7 +191,7 @@ struct TableFunctionInitInput {
 	//! (Optional) Set when a multi-file scan initializes this function to read one of its files
 	optional_ptr<const TableFunctionFileInitInput> multi_file_input;
 	optional_ptr<const OperatorPartitionInfo> partition_info;
-	optional_idx bound_role;
+	sdb::catalog::Oid bound_role = 0;
 	optional_idx row_limit;
 
 	bool CanRemoveFilterColumns() const {

@@ -310,12 +310,12 @@ std::unique_ptr<GlobalTableFunctionState> TestVectorTypesInit(ClientContext &con
 	TestVectorDictionary::Generate(info);
 	TestVectorSequence::Generate(info);
 	for (auto &entry : result->entries) {
-		entry->Verify(context);
+		entry->Verify();
 	}
 	if (bind_data.all_flat) {
 		for (auto &entry : result->entries) {
 			entry->Flatten();
-			entry->Verify(context);
+			entry->Verify();
 		}
 	}
 	return std::move(result);

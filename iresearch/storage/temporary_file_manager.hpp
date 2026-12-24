@@ -186,7 +186,6 @@ private:
 
 private:
 	//! Reference to the DB instance
-	DatabaseInstance &db;
 	//! The identifier (size/file index) of this TemporaryFileHandle
 	const TemporaryFileIdentifier identifier;
 	//! The maximum allowed index
@@ -285,7 +284,7 @@ class TemporaryFileManager {
 	friend class TemporaryFileHandle;
 
 public:
-	TemporaryFileManager(DatabaseInstance &db, const std::string &temp_directory_p, std::atomic<idx_t> &size_on_disk,
+	TemporaryFileManager(const std::string &temp_directory_p, std::atomic<idx_t> &size_on_disk,
 	                     std::string file_prefix);
 	~TemporaryFileManager();
 
@@ -353,7 +352,6 @@ private:
 	//! Reference to the DB instance
 	//! Prefix shared by every file this manager creates
 	std::string file_prefix;
-	DatabaseInstance &db;
 	//! The temporary directory
 	std::string temp_directory;
 	//! Lock for parallel access
@@ -380,7 +378,7 @@ private:
 //===--------------------------------------------------------------------===//
 class TemporaryDirectoryHandle {
 public:
-	TemporaryDirectoryHandle(DatabaseInstance &db, std::string path_p, std::atomic<idx_t> &size_on_disk,
+	TemporaryDirectoryHandle(std::string path_p, std::atomic<idx_t> &size_on_disk,
 	                         optional_idx max_swap_space);
 	~TemporaryDirectoryHandle();
 
@@ -390,7 +388,7 @@ public:
 	BlockCopyStore &GetCopies() const;
 	//! Removes what databases left in the temporary directory [directory]: their temporary files and, unless
 	//! [keep_copies], the copies that have a name. For a caller that knows no database uses the directory
-	DUCKDB_API static void RemoveLeftovers(DatabaseInstance &db, const std::string &directory, bool keep_copies);
+	DUCKDB_API static void RemoveLeftovers(const std::string &directory, bool keep_copies);
 
 private:
 	//! Removes this instance's temporary files and, if it created it, the directory. May throw; the
@@ -411,7 +409,6 @@ public:
 	}
 
 private:
-	DatabaseInstance &db;
 	std::string temp_directory;
 	bool created_directory = false;
 	//! Who this instance is in the directory, and the prefix built from it

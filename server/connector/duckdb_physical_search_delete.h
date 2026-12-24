@@ -21,32 +21,24 @@
 #pragma once
 
 #include <iresearch/common/enums/row_id_handling.hpp>
-#include <iresearch/duckdb.hpp>
 #include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/planner/operator/logical_delete.hpp>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "catalog/entry/search_table.h"
-#include "connector/primary_key.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
 
 namespace sdb::connector {
 
 class SereneDBSearchDelete final : public duckdb::PhysicalOperator {
  public:
-  // `return_chunk` is RETURNING: `types` is then the table row followed by the
-  // virtual columns `returning_virtual_columns` lists, in that order, and
-  // `return_columns` maps each table column to the expression that reads it.
-  // Otherwise the operator reports the row count and `types` is one BIGINT.
-  SereneDBSearchDelete(
-    duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
-    std::vector<std::unique_ptr<duckdb::Expression>> expressions,
-    std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-    bool return_chunk, std::vector<duckdb::idx_t> return_columns,
-    const std::vector<duckdb::column_t>& returning_virtual_columns,
-    duckdb::RowIdHandling row_id_handling);
+  SereneDBSearchDelete(duckdb::PhysicalPlan& plan, const catalog::Object& table,
+                       duckdb::LogicalDelete& del,
+                       duckdb::PhysicalOperator& child);
 
-  std::string GetName() const final;
+  std::string GetName() const final { return "DELETE"; }
   duckdb::InsertionOrderPreservingMap<std::string> ParamsToString() const final;
 
   bool IsSink() const final { return true; }
@@ -74,11 +66,12 @@ class SereneDBSearchDelete final : public duckdb::PhysicalOperator {
     duckdb::OperatorSourceInput& input) const final;
 
  private:
-  duckdb::optional_ptr<const catalog::SearchTableEntry> _table;
-  primary_key::PKColumn _rowid;
-  bool _return_chunk = false;
-  std::vector<duckdb::idx_t> _return_columns;
+  catalog::Oid _table = 0;
+  std::string _name;
+  std::vector<duckdb::idx_t> _returned;
+  duckdb::idx_t _row_id = 0;
   duckdb::RowIdHandling _row_id_handling;
+  bool _return_chunk = false;
 };
 
 }  // namespace sdb::connector

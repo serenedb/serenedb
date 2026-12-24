@@ -14,7 +14,6 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"

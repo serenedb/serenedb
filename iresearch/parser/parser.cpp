@@ -20,12 +20,10 @@
 #include "iresearch/parser/statement/set_statement.hpp"
 #include "iresearch/parser/statement/call_statement.hpp"
 #include "iresearch/parser/statement/execute_statement.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/parser/expression/cast_expression.hpp"
+#include "iresearch/parser/parsed_data/create_function_info.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/parser/parsed_data/create_index_info.hpp"
-#include "iresearch/parser/parsed_data/create_macro_info.hpp"
-#include "iresearch/function/scalar_macro_function.hpp"
-#include "iresearch/function/table_macro_function.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
 #include "iresearch/parser/query_node/delete_query_node.hpp"
 #include "iresearch/parser/query_node/merge_query_node.hpp"
@@ -36,6 +34,7 @@
 #include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
+#include <absl/functional/overload.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -273,40 +272,79 @@ void Parser::ParseQuery(std::string_view query_p) {
 		for (auto &statement : statements) {
 			statement->query.assign(query.substr(statement->stmt_location.offset, statement->stmt_location.length));
 			statement->stmt_location = QueryLocation(0, statement->query.size());
-			if (statement->type == StatementType::CREATE_STATEMENT) {
-				auto &create = statement->Cast<CreateStatement>();
-				create.info->sql = statement->query;
-			}
 		}
 	}
 }
 
-static void VerifyStatementDepth(SQLStatement &statement, ExpressionDepthCheck &check) {
-	auto verify = [&](std::unique_ptr<ParsedExpression> &expr) {
-		if (expr) {
-			check.Verify(*expr);
+static void VerifyCreateDepth(const CreateInfo &info, ExpressionDepthCheck &check) {
+	const auto verify = [&](const auto &tree) {
+		if (tree) {
+			check.Verify(*tree);
 		}
 	};
-	auto verify_node = [&](optional_ptr<QueryNode> node) {
-		if (node) {
-			ParsedExpressionIterator::EnumerateQueryNodeChildren(*node, verify);
+	switch (info.kind) {
+	case sdb::catalog::Kind::View:
+		verify(info.Cast<CreateViewInfo>().query);
+		break;
+	case sdb::catalog::Kind::Index: {
+		const auto &index = info.Cast<CreateIndexInfo>();
+		for (const auto *keys : {&index.keys, &index.included}) {
+			for (const auto &key : *keys) {
+				verify(key.expression);
+			}
+		}
+		verify(index.predicate);
+		break;
+	}
+	case sdb::catalog::Kind::Function:
+		for (const auto &overload : info.Cast<CreateFunctionInfo>().overloads) {
+			std::visit(absl::Overload {[](const std::string &) {},
+			                           [&](const std::shared_ptr<const ParsedExpression> &body) { verify(body); },
+			                           [&](const std::vector<std::shared_ptr<const QueryNode>> &body) {
+				                           for (const auto &query : body) {
+					                           verify(query);
+				                           }
+			                           }},
+			           overload.body);
+		}
+		break;
+	case sdb::catalog::Kind::Table: {
+		const auto &table = info.Cast<CreateTableInfo>();
+		verify(table.query);
+		for (const auto &column : table.columns) {
+			verify(column.value);
+		}
+		for (const auto &constraint : table.constraints) {
+			verify(constraint.check);
+		}
+		break;
+	}
+	default:
+		break;
+	}
+}
+
+static void VerifyStatementDepth(SQLStatement &statement, ExpressionDepthCheck &check) {
+	const auto verify = [&](const auto &tree) {
+		if (tree) {
+			check.Verify(*tree);
 		}
 	};
 	switch (statement.type) {
 	case StatementType::SELECT_STATEMENT:
-		verify_node(statement.Cast<SelectStatement>().node.get());
+		verify(statement.Cast<SelectStatement>().node);
 		break;
 	case StatementType::INSERT_STATEMENT:
-		verify_node(statement.Cast<InsertStatement>().node.get());
+		verify(statement.Cast<InsertStatement>().node);
 		break;
 	case StatementType::UPDATE_STATEMENT:
-		verify_node(statement.Cast<UpdateStatement>().node.get());
+		verify(statement.Cast<UpdateStatement>().node);
 		break;
 	case StatementType::DELETE_STATEMENT:
-		verify_node(statement.Cast<DeleteStatement>().node.get());
+		verify(statement.Cast<DeleteStatement>().node);
 		break;
 	case StatementType::MERGE_INTO_STATEMENT:
-		verify_node(statement.Cast<MergeIntoStatement>().node.get());
+		verify(statement.Cast<MergeIntoStatement>().node);
 		break;
 	case StatementType::EXPLAIN_STATEMENT:
 		VerifyStatementDepth(*statement.Cast<ExplainStatement>().stmt, check);
@@ -316,7 +354,7 @@ static void VerifyStatementDepth(SQLStatement &statement, ExpressionDepthCheck &
 		break;
 	case StatementType::COPY_STATEMENT: {
 		auto &info = *statement.Cast<CopyStatement>().info;
-		verify_node(info.select_statement.get());
+		verify(info.select_statement);
 		verify(info.file_path_expression);
 		for (auto &option : info.parsed_options) {
 			verify(option.second);
@@ -338,46 +376,9 @@ static void VerifyStatementDepth(SQLStatement &statement, ExpressionDepthCheck &
 			verify(value.second);
 		}
 		break;
-	case StatementType::CREATE_STATEMENT: {
-		auto &info = *statement.Cast<CreateStatement>().info;
-		switch (info.type) {
-		case CatalogType::VIEW_ENTRY: {
-			auto &view = info.Cast<CreateViewInfo>();
-			verify_node(view.query ? view.query->node.get() : nullptr);
-			break;
-		}
-		case CatalogType::INDEX_ENTRY: {
-			auto &index = info.Cast<CreateIndexInfo>();
-			for (auto &expr : index.expressions) {
-				verify(expr);
-			}
-			for (auto &expr : index.parsed_expressions) {
-				verify(expr);
-			}
-			break;
-		}
-		case CatalogType::MACRO_ENTRY:
-		case CatalogType::TABLE_MACRO_ENTRY: {
-			auto &macro_info = info.Cast<CreateMacroInfo>();
-			for (auto &macro : macro_info.macros) {
-				if (macro->type == MacroType::SCALAR_MACRO) {
-					verify(macro->Cast<ScalarMacroFunction>().expression);
-				} else if (macro->type == MacroType::TABLE_MACRO) {
-					verify_node(macro->Cast<TableMacroFunction>().query_node.get());
-				}
-			}
-			break;
-		}
-		case CatalogType::TABLE_ENTRY: {
-			auto &table = info.Cast<CreateTableInfo>();
-			verify_node(table.query ? table.query->node.get() : nullptr);
-			break;
-		}
-		default:
-			break;
-		}
+	case StatementType::CREATE_STATEMENT:
+		VerifyCreateDepth(*statement.Cast<CreateStatement>().info, check);
 		break;
-	}
 	default:
 		break;
 	}
@@ -710,19 +711,12 @@ std::vector<OrderByNode> Parser::ParseOrderList(std::string_view select_list) {
 	return std::move(order.orders);
 }
 
-ColumnList Parser::ParseColumnList(std::string_view column_list) {
-	std::string mock_query = absl::StrCat("CREATE TABLE tbl (", column_list, ")");
-	Parser parser(options);
-	parser.ParseQuery(mock_query);
-	if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::CREATE_STATEMENT) {
-		throw ParserException("Expected a single CREATE statement");
+LogicalType Parser::ParseType(std::string_view type) {
+	const auto expressions = ParseExpressionList(absl::StrCat("CAST(NULL AS ", type, ")"));
+	if (expressions.size() != 1 || expressions[0]->GetExpressionClass() != ExpressionClass::CAST) {
+		throw ParserException("Expected a single type");
 	}
-	auto &create = parser.statements[0]->Cast<CreateStatement>();
-	if (create.info->type != CatalogType::TABLE_ENTRY) {
-		throw InternalException("Expected a single CREATE TABLE statement");
-	}
-	auto &info = create.info->Cast<CreateTableInfo>();
-	return std::move(info.columns);
+	return LogicalType::UNBOUND(expressions[0]->Cast<CastExpression>().TargetType().Copy());
 }
 
 } // namespace duckdb

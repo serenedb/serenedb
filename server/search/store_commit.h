@@ -37,6 +37,7 @@
 #include <limits>
 #include <memory>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "connector/column_id.h"
@@ -59,6 +60,11 @@ void MergePatches(std::vector<irs::FieldPatch>& patches,
                   irs::Parallel parallel = irs::Serial);
 void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
                   uint64_t end, std::vector<irs::FieldPatch>& out);
+
+struct HeldSegment {
+  irs::WrittenSegment written;
+  NumbersPtr holds;
+};
 
 using ChunkVisit = absl::FunctionRef<void(duckdb::DataChunk& chunk)>;
 
@@ -155,25 +161,27 @@ struct OwnWrites {
   const duckdb::ColumnDataCollection* rows = nullptr;
   uint64_t rows_id = OwnRowsId(0);
   std::span<const irs::field_id> row_columns;
-  std::span<const irs::WrittenSegment> segments;
+  const HeldSegment* piece = nullptr;
+  std::span<const HeldSegment> segments;
   std::span<const std::shared_ptr<const irs::DocRemoval>> removals;
   std::span<const SegmentPatch> patches;
 };
 
 inline bool HasOwn(const OwnWrites& own) noexcept {
-  return !own.removals.empty() || !own.segments.empty() ||
+  return !own.removals.empty() || own.piece || !own.segments.empty() ||
          !own.patches.empty() || (own.rows && own.rows->Count() != 0);
 }
 
 struct StoreCommit {
-  irs::WrittenSegment piece;
-  std::vector<irs::WrittenSegment> segments;
+  HeldSegment piece;
+  std::vector<HeldSegment> segments;
   std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
   std::vector<SegmentPatch> patches;
   std::shared_ptr<const FileManifest> manifest;
+  bool replaces_rows = false;
 };
 
-[[noreturn]] void ThrowConcurrentUpdate();
+[[noreturn]] void ThrowConcurrentUpdate(std::string_view changed = {});
 
 class LiveSegments {
  public:

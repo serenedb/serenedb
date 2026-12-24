@@ -23,71 +23,27 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
+#include "catalog/object.h"
+#include "catalog/view.h"
 #include "connector/column_id.h"
 #include "search/hot_keys.h"
-#include "search/key_spec.h"
 #include "search/store_commit.h"
 
 namespace sdb::search {
 
-TableKeys ResolveTableKeys(const catalog::SearchTableEntry& table,
-                           duckdb::CatalogTransaction transaction);
-
-// The table reference key `spec` of `table` references, as `transaction`
-// sees it.
-const catalog::SearchTableEntry* ReferencedTable(
-  const catalog::SearchTableEntry& table, const KeySpec& spec,
-  duckdb::CatalogTransaction transaction);
-
-struct ReferencingKey {
-  catalog::SearchTableEntry* table = nullptr;
-  const KeySpec* spec = nullptr;
-};
-
-// The foreign keys among `referencing` that reference unique key `field` of
-// `table` and are still declared, as `transaction` sees them.
-std::vector<ReferencingKey> LiveReferencing(
-  const catalog::SearchTableEntry& table,
-  std::span<const std::shared_ptr<const Referencing>> referencing,
-  irs::field_id field, duckdb::CatalogTransaction transaction);
-
-struct UniqueIndexPart {
-  duckdb::Identifier column;
-  std::string expression;
-  std::string text;
-  duckdb::LogicalType type;
-};
-
-KeySpec UniqueIndexKey(const catalog::SearchTableEntry& table,
-                       irs::field_id field, std::string name,
-                       std::span<const UniqueIndexPart> parts);
-
-std::optional<KeySpec> IndexKeySpec(const catalog::SearchTableEntry& table,
-                                    const catalog::ConstraintKey& key,
-                                    duckdb::CatalogTransaction transaction);
-
 std::vector<irs::field_id> ConflictArbiters(
-  const catalog::SearchTableEntry& table,
-  std::span<const connector::ColumnId> target,
-  duckdb::CatalogTransaction transaction);
+  const catalog::CatalogView& view, const catalog::Object& table,
+  std::span<const connector::ColumnId> target);
 
-// Whether a row is gone: deleted by a commit, or removed by the transaction
-// asking.
 struct RowMasks {
   const irs::DocumentMask* deleted = nullptr;
   const irs::DocumentMask* removed = nullptr;
@@ -128,7 +84,6 @@ class KeyProbe {
 
   bool Empty() const noexcept { return _segments.empty() && _hots.empty(); }
 
-  // Visits the live rows holding `key` until `visit` returns false.
   void ForEach(std::string_view key,
                absl::FunctionRef<bool(const KeyHolder&)> visit) const;
   void ForEachSorted(
@@ -153,9 +108,6 @@ struct KeyRange {
   std::string_view to;
 };
 
-// The keys of the live rows of `segments` under `field`, in ascending order:
-// `visit` sees each key with the number of live rows holding it, and stops the
-// walk by returning false.
 void ForEachSegmentKey(
   std::span<const KeyProbe::Segment> segments, irs::field_id field,
   absl::FunctionRef<bool(std::string_view key, size_t rows)> visit,

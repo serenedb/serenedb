@@ -1,8 +1,11 @@
 #include "iresearch/function/type_constructor.hpp"
 
+#include "catalog/builtin.h"
+#include "catalog/definition.h"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/function/function_binder.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -303,6 +306,55 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context, const 
 	auto modifiers = NormalizeArguments(name, constructor, arguments, query_location);
 	BindLogicalTypeInput input {context, base_type, modifiers, query_location};
 	return constructor.GetBindFunction()(input);
+}
+
+namespace {
+
+LogicalType RowType(const std::string &name, const auto &definition) {
+	child_list_t<LogicalType> fields;
+	fields.reserve(definition.columns.size());
+	for (auto &column : definition.columns) {
+		fields.emplace_back(column.name, column.type);
+	}
+	return LogicalType::STRUCT(std::move(fields)).WithOid(definition.row_type, name, definition.array_type);
+}
+
+LogicalType TypeOf(const sdb::catalog::Header &header, const sdb::catalog::TypeDefinition &definition) {
+	if (definition.domain) {
+		return definition.type.AsDomain(header.oid, header.name, definition.array_type);
+	}
+	return sdb::catalog::IsBuiltin(header.oid) ? definition.type
+	                                           : definition.type.WithOid(header.oid, header.name, definition.array_type);
+}
+
+} // namespace
+
+LogicalType TypeOf(const sdb::catalog::Object &object, sdb::catalog::Oid oid) {
+	const auto of_definition = [&](const auto &definition, LogicalType type) {
+		return oid != 0 && oid == definition.array_type ? LogicalType::LIST(std::move(type)) : type;
+	};
+	if (const auto *table = object.If<sdb::catalog::TableDefinition>()) {
+		return of_definition(*table, RowType(object.header.name, *table));
+	}
+	if (const auto *view = object.If<sdb::catalog::ViewDefinition>()) {
+		return of_definition(*view, RowType(object.header.name, *view));
+	}
+	auto &definition = object.As<sdb::catalog::TypeDefinition>();
+	return of_definition(definition, TypeOf(object.header, definition));
+}
+
+LogicalType BindType(optional_ptr<ClientContext> context, const sdb::catalog::Object &object,
+                     const std::vector<TypeArgument> &arguments, QueryLocation query_location) {
+	if (object.header.kind == sdb::catalog::Kind::Type && sdb::catalog::IsBuiltin(object.header.oid)) {
+		auto &definition = static_cast<const sdb::catalog::BuiltinTypeDefinition &>(*object.definition);
+		return definition.constructors.Bind(context, definition.type, arguments, query_location);
+	}
+	if (!arguments.empty()) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("type modifier is not allowed for type \"", object.header.name, "\""),
+		                CURSOR_POS(query_location.IsValid() ? static_cast<int>(query_location.Start()) + 1 : -1));
+	}
+	return TypeOf(object);
 }
 
 } // namespace duckdb

@@ -37,8 +37,6 @@
 
 namespace duckdb {
 
-class ClientContext;
-
 struct CreateSecretInput {
   Identifier type;
   Identifier provider;

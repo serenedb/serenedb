@@ -2,7 +2,7 @@
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/common/algorithm.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/thread.hpp"
@@ -116,8 +116,8 @@ struct TaskSchedulerSpare {
 	duckdb_moodycamel::LightweightSemaphore wake;
 };
 
-TaskSchedulerPool::TaskSchedulerPool(DatabaseInstance &db_p)
-    : db(db_p), requested_thread_count(0), current_thread_count(1) {
+TaskSchedulerPool::TaskSchedulerPool()
+    : requested_thread_count(0), current_thread_count(1) {
 }
 
 TaskSchedulerPool::~TaskSchedulerPool() {
@@ -256,7 +256,7 @@ bool TaskSchedulerPool::SpawnSpare(TaskScheduler &scheduler) {
 }
 
 void TaskSchedulerPool::RelaunchThreads(TaskScheduler &scheduler, bool destroy) {
-	auto &config = DBConfig::GetConfig(db);
+	auto &config = irs::Runtime::Get().Config();
 	auto new_thread_count = destroy ? 0 : requested_thread_count.load();
 
 	idx_t external_threads = 0;
@@ -264,7 +264,7 @@ void TaskSchedulerPool::RelaunchThreads(TaskScheduler &scheduler, bool destroy) 
 	if (!destroy) {
 		// If we are destroying, i.e., calling ~TaskScheduler, we don't want to read the settings
 		external_threads = Settings::Get<ExternalThreadsSetting>(config);
-		pin_thread_mode = Settings::Get<PinThreadsSetting>(db);
+		pin_thread_mode = Settings::Get<PinThreadsSetting>(irs::Runtime::Get().Config());
 	}
 
 	if (destroy) {

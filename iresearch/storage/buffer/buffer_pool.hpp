@@ -53,8 +53,8 @@ class BufferPool {
 public:
 	static BufferPool &Get();
 
-	void OpenDatabase(DBConfig &config);
-	void CloseDatabase();
+	void Open(DBConfig &config);
+	void Close();
 
 	//! Set a new memory limit to the buffer pool, throws an exception if the new limit is too low and not enough
 	//! blocks can be evicted
@@ -120,7 +120,7 @@ public:
 	std::vector<EvictionQueueInformation> GetEvictionQueueInfo() const;
 
 private:
-	[[nodiscard]] BufferPoolReservation EvictBlocks(const DatabaseInstance &requester, QueryContext context,
+	[[nodiscard]] BufferPoolReservation EvictBlocks(QueryContext context,
 	                                                MemoryTag tag, idx_t extra_memory,
 	                                                std::unique_ptr<FileBuffer> *buffer = nullptr);
 	struct EvictionGenerations {
@@ -169,7 +169,6 @@ private:
 
 	//! The lock for changing the memory limit
 	absl::Mutex limit_lock;
-	idx_t open_databases ABSL_GUARDED_BY(limit_lock) = 0;
 	struct alignas(128) TagUsage {
 		std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> bytes {};
 	};

@@ -1,6 +1,5 @@
 #include "iresearch/main/builtins.hpp"
 
-#include "iresearch/main/database.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/function/built_in_functions.hpp"

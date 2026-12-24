@@ -25,7 +25,6 @@ namespace duckdb {
 
 class ClientContext;
 struct DBConfig;
-class DatabaseInstance;
 class TaskScheduler;
 class TaskSchedulerPool;
 struct SchedulerWorker;
@@ -35,7 +34,7 @@ class TaskScheduler {
 public:
 	static constexpr idx_t MAX_WORKERS = 1024;
 
-	explicit TaskScheduler(DatabaseInstance &db);
+	TaskScheduler();
 	~TaskScheduler();
 
 	//! Marks code that waits instead of computing: while it is open, the worker hands its CPU slot to a spare thread.
@@ -85,7 +84,6 @@ public:
 
 public:
 	DUCKDB_API static TaskScheduler &GetScheduler(ClientContext &context);
-	DUCKDB_API static TaskScheduler &GetScheduler(DatabaseInstance &db);
 
 	std::shared_ptr<SchedulerAccount> CreateAccount(SchedulerClass scheduler_class);
 	std::unique_ptr<ProducerToken> CreateProducer();
@@ -190,7 +188,6 @@ private:
 	void IdleTimeout(SchedulerWorker &worker);
 
 private:
-	DatabaseInstance &db;
 	//! Lock for modifying the thread count
 	absl::Mutex thread_lock;
 	std::unique_ptr<TaskSchedulerPool> pool;

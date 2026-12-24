@@ -26,7 +26,7 @@ BoundWindowFunction::BoundWindowFunction(const WindowFunction &base)
 BoundWindowFunction::BoundWindowFunction(std::shared_ptr<const WindowFunction> base_p)
     : window_enum(base_p->window_enum), definition(std::move(base_p)) {
 	auto &base = *definition;
-	qualified_name = base.GetQualifiedName();
+	name = base.GetName();
 	extra_info = base.extra_info;
 	return_type = base.GetReturnType();
 	callbacks = base.GetCallbacks();

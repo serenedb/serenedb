@@ -24,8 +24,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
@@ -40,7 +38,11 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 
+#include "catalog/definition.h"
+#include "catalog/rights.h"
+#include "catalog/view.h"
 #include "connector/index_expression.hpp"
+#include "connector/table_columns.h"
 
 namespace sdb::connector {
 namespace {
@@ -81,9 +83,8 @@ void CollectReads(const duckdb::Expression& expr, std::vector<KeyRead>& reads) {
 }
 
 ConstraintKeyEncoder::ConstraintKeyEncoder(duckdb::ClientContext& context,
-                                           duckdb::idx_t table_id,
-                                           const catalog::ConstraintKey& key)
-  : _context{&context}, _table_id{table_id}, _key{key} {
+                                           const search::ConstraintKey& key)
+  : _context{&context}, _key{key} {
   _expressions.resize(key.expressions.size());
   for (size_t i = 0; i != key.expressions.size(); ++i) {
     if (!key.expressions[i].empty()) {
@@ -113,7 +114,7 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
   for (size_t i = 0; i != parts; ++i) {
     std::unique_ptr<duckdb::Expression> part;
     if (i < _expressions.size() && _expressions[i]) {
-      part = ResolveOverChunk(*_expressions[i], chunk, _table_id, column_ids);
+      part = ResolveOverChunk(*_expressions[i], chunk, column_ids);
     } else {
       const auto slot =
         absl::c_find(column_ids, _key.columns[i]) - column_ids.begin();
@@ -158,24 +159,26 @@ const duckdb::Vector& ConstraintKeyEncoder::Encode(
   return keys;
 }
 
-std::optional<std::string> ConstraintKeyText(
-  duckdb::ClientContext& context, const duckdb::RoleAccess& role,
-  const duckdb::TableCatalogEntry& table, const search::KeySpec& spec,
-  std::string_view key) {
-  if (!duckdb::Check<duckdb::AclMode::Select>(context, role, table)) {
-    std::vector<duckdb::LogicalIndex> columns;
-    if (spec.key.expressions.empty()) {
-      for (const auto id : spec.key.columns) {
-        for (const auto& column : table.GetColumns().Logical()) {
-          if (TableColumnId(column) == id) {
-            columns.push_back(column.Logical());
-          }
-        }
+std::optional<std::string> ConstraintKeyText(duckdb::ClientContext& context,
+                                             const catalog::RoleAccess& role,
+                                             const catalog::Object& table,
+                                             const search::KeySpec& spec,
+                                             std::string_view key) {
+  const auto& view = context.View();
+  if (!catalog::Check(view, role, table, catalog::AclMode::Select)) {
+    if (!spec.key.expressions.empty()) {
+      return std::nullopt;
+    }
+    std::vector<catalog::Oid> columns;
+    columns.reserve(spec.key.columns.size());
+    for (const auto id : spec.key.columns) {
+      if (const auto* column =
+            FindColumn(table.As<catalog::TableDefinition>(), id)) {
+        columns.push_back(column->oid);
       }
     }
-    if (columns.empty() ||
-        !duckdb::Check<duckdb::AclMode::Select>(
-          context, role, duckdb::PrivilegeTarget::Columns(table, columns))) {
+    if (columns.empty() || !catalog::Check(view, role, table, columns,
+                                           catalog::AclMode::Select)) {
       return std::nullopt;
     }
   }

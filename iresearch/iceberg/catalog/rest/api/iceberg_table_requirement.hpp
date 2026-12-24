@@ -1,6 +1,5 @@
 #pragma once
 
-#include "iresearch/main/database.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
 
 namespace duckdb {

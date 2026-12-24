@@ -2,7 +2,6 @@
 
 #include <absl/synchronization/mutex.h>
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
 
 #include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"

@@ -72,6 +72,11 @@ using TableFunctionDefinition =
 using PragmaFunctionDefinition =
   BuiltinFunction<Kind::PragmaFunction, duckdb::PragmaFunctionSet>;
 
+using BuiltinFunctionAxis =
+  DefinitionAxis<ScalarFunctionDefinition, AggregateDefinition,
+                 WindowFunctionDefinition, TableFunctionDefinition,
+                 PragmaFunctionDefinition>;
+
 struct BuiltinMacroDefinition : FunctionDefinition {
   FunctionDescription description;
 };
@@ -121,11 +126,15 @@ class Builtins final {
  public:
   static Builtins& Get();
 
+  Builtins();
+
   Oid AddSchema(std::string name, Oid oid);
   Oid Add(Oid schema, Kind kind, std::string name,
           std::shared_ptr<const Definition> definition, Oid oid = 0);
+  Oid Add(Header header, std::shared_ptr<const Definition> definition);
   void Close();
 
+  bool Closed() const noexcept { return _version != nullptr; }
   const CatalogVersion& Version() const noexcept {
     SDB_ASSERT(_version);
     return *_version;
@@ -147,7 +156,7 @@ class Builtins final {
   Operations _added;
   VersionPtr _version;
   duckdb::CastFunctionSet _casts;
-  Oid _next = 0;
+  Oid _next;
 };
 
 }  // namespace sdb::catalog

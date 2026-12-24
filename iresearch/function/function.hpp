@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "catalog/role_graph.h"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/named_parameter_map.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -23,13 +24,9 @@
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
-class CatalogEntry;
-class Catalog;
 class ClientContext;
 class Expression;
 class ExpressionExecutor;
-class Transaction;
-struct RoleAccess;
 
 class AggregateFunction;
 class AggregateFunctionSet;
@@ -357,7 +354,6 @@ public:
 	//! Returns the index of the parameter a caller can pass by the given name. Skips the variadic parameters and the
 	//! positional-only ones, whose names a caller cannot use
 	auto GetParameterIndexByName(const Identifier &name) const -> optional_idx {
-		// Parameter names are matched case-insensitively, consistent with SQL identifier semantics.
 		for (idx_t i = 0; i < parameters.size(); i++) {
 			if (parameters[i].AcceptsName() && parameters[i].GetName() == name) {
 				return i;
@@ -415,7 +411,7 @@ public:
 	}
 	//! The type of a parameter that receives a lambda argument as its source text, so that the function can bind the
 	//! lambda later, against a type it only learns then
-	DUCKDB_API static LogicalType LambdaSourceType();
+	DUCKDB_API static const LogicalType &LambdaSourceType();
 
 private:
 	std::vector<FunctionParameter> parameters;

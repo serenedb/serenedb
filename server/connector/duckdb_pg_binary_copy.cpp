@@ -34,7 +34,6 @@
 #include <iresearch/function/copy_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/pg/copy_binary.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -260,8 +259,7 @@ std::unique_ptr<duckdb::FunctionData> BindFrom(
 
 }  // namespace
 
-void RegisterPgBinaryCopyFunction(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader(db);
+void RegisterPgBinaryCopyFunction(duckdb::BuiltinFunctions& loader) {
   duckdb::CopyFunction func("binary");
   func.extension = "binary";
   func.copy_to_bind = BindCopyTo;

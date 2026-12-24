@@ -254,7 +254,7 @@ void ArrowTableFunction::ArrowScanFunction(ClientContext &context, TableFunction
 	if (global_state.CanRemoveFilterColumns()) {
 		output.ReferenceColumns(state.all_columns, global_state.projection_ids);
 	}
-	output.Verify(context);
+	output.Verify();
 }
 
 std::unique_ptr<NodeStatistics> ArrowTableFunction::ArrowScanCardinality(ClientContext &context, const FunctionData *data) {

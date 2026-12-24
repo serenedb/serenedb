@@ -34,6 +34,8 @@ namespace sdb::catalog {
 struct LocalRelation {
   const CatalogVersion* version = nullptr;
   ObjectPtr object;
+  Oid part = 0;
+  std::shared_ptr<const InstanceDirectory> directory;
 };
 
 struct RemoteRelation {

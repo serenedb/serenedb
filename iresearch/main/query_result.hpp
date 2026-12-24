@@ -221,7 +221,7 @@ public:
 	}
 
 private:
-	std::unique_ptr<ClientContextLock> LockContext();
+	ClientContextLock LockContext();
 	void CheckExecutableInternal(ClientContextLock &lock);
 	bool IsOpenInternal(ClientContextLock &lock);
 	//! Records that this result is no longer the connection's active query, the way an interrupt is
@@ -230,7 +230,7 @@ private:
 	void CompleteInternal(ClientContextLock &lock);
 	void HandleFetchFailure(ClientContextLock &lock, ErrorData error);
 	//! Ends the query and records a commit failure on this result without throwing
-	void EndQuery(ClientContextLock &lock, bool invalidate_transaction = false);
+	void EndQuery(ClientContextLock &lock);
 	[[noreturn]] void ThrowNoCollection() const;
 	bool IsCollected() const {
 		return collection != nullptr;

@@ -22,15 +22,18 @@
 
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
+#include <iresearch/common/optional_ptr.hpp>
 #include <iresearch/common/serializer/deserializer.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
 
-#include "catalog/entry/tokenizer.h"
+#include "catalog/object.h"
 #include "pg/option_help.h"
 
 namespace sdb::connector {
@@ -45,30 +48,34 @@ duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer);
 
 irs::analysis::BoundTokenizerOptions BindOptions(
   duckdb::ClientContext& context, irs::analysis::TokenizerOptions options,
-  const duckdb::LogicalType& input,
-  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema = nullptr);
+  const duckdb::LogicalType& input);
 
 std::shared_ptr<irs::analysis::TokenizerPool> BindDictionaryForCall(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
-  const catalog::TokenizerCatalogEntry& dictionary,
-  const duckdb::LogicalType& input);
+  const catalog::Object& dictionary, const duckdb::LogicalType& input);
 
 std::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
   duckdb::ClientContext& context, duckdb::BoundScalarFunction& fn,
-  const catalog::TokenizerCatalogEntry& dictionary);
+  const catalog::Object& dictionary);
 
 std::unique_ptr<duckdb::FunctionData> DeserializeLexize(
   duckdb::Deserializer& deserializer, duckdb::BoundScalarFunction& fn);
 
-struct CompiledTokenizer {
+std::shared_ptr<duckdb::Binder> StoredBinder(duckdb::Binder& parent);
+
+std::string StagesOf(duckdb::Binder& binder, const catalog::Object& dictionary);
+
+struct CompiledStages {
   irs::analysis::TokenizerOptions options;
   std::string definition;
 };
 
-CompiledTokenizer CompileTokenizerDefinition(
-  duckdb::ClientContext& context, const duckdb::Identifier& catalog,
-  std::string_view definition,
-  std::unique_ptr<duckdb::ParsedExpression> parsed);
+CompiledStages CompileStages(duckdb::Binder& binder,
+                             std::unique_ptr<duckdb::ParsedExpression> stages,
+                             std::string_view operation);
+
+std::shared_ptr<const duckdb::ParsedExpression> ParseStages(
+  duckdb::Binder& binder, std::string_view definition);
 
 void RegisterTokenizerFunctions(duckdb::BuiltinFunctions& loader);
 

@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/common/message_buffer.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/pg/conninfo.hpp>
 #include <iresearch/pg/frame_reader.hpp>
 #include <iresearch/pg/handshake.hpp>
@@ -139,6 +140,10 @@ class Connection {
   bool IsOpen() const noexcept;
   void Interrupt() noexcept;
   void Wake() noexcept;
+  void WatchInterrupts(const duckdb::ClientContext* context) noexcept;
+  bool Cancel();
+  bool Alive();
+  bool InCopy() const noexcept { return _copy != 0; }
 
   const SqlErrorData& Error() const noexcept { return _error; }
   const std::string& ErrorText() const noexcept { return _text; }

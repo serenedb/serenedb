@@ -27,7 +27,7 @@
 #include <iresearch/httpfs/settings.hpp>
 #include <iresearch/httpfs/upload.hpp>
 #include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 
 namespace irs::httpfs::s3 {
@@ -121,7 +121,7 @@ bool S3FileSystem::CanHandleFile(const std::string& path) {
     return false;
   }
   const auto aliases =
-    AliasPrefixes(duckdb::DBConfig::GetConfig(_buffers.GetDatabase()));
+    AliasPrefixes(Runtime::Get().Config());
   return Match(path, aliases).has_value();
 }
 

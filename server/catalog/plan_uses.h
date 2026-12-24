@@ -18,93 +18,171 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-
 #pragma once
 
+#include <atomic>
+#include <cstdint>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/table_index.hpp>
 #include <iresearch/common/types/value.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "catalog/kind.h"
+#include "catalog/login.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/privileges.h"
+#include "catalog/role_graph.h"
 #include "catalog/version.h"
+#include "catalog/view.h"
 
-namespace duckdb {
-
-class ClientContext;
-
-}  // namespace duckdb
 namespace sdb::catalog {
 
-struct UsedObject {
-  Oid oid = 0;
-  std::weak_ptr<const Definition> definition;
-};
-
-struct UsedName {
-  NameKey name;
-  Oid oid = 0;
-};
-
-struct UsedOwner {
-  Oid object = 0;
-  Oid owner = 0;
-};
-
-struct UsedRight {
-  Oid role = 0;
-  Oid object = 0;
-  Oid column = 0;
-  AclMode use = AclMode::NoRights;
-};
-
-struct UsedList {
-  Oid referenced = 0;
-  Kind kind = Kind::None;
-  std::vector<Oid> found;
-};
-
-struct UsedSetting {
-  std::string name;
-  duckdb::Value value;
-};
-
-struct WrittenInPlace {
-  Oid table = 0;
-  std::vector<Oid> columns;
-};
-
-struct UsedRemote {
-  Oid server = 0;
-  uint64_t number = 0;
-};
-
-enum class PlanState : uint8_t {
-  Current,
-  CheckRights,
-  Replan,
+struct UsedData {
+  Oid relation = 0;
+  duckdb::TableIndex scan;
+  std::optional<Tick> rows;
+  std::optional<Tick> segments;
 };
 
 class PlanUses final {
  public:
-  PlanState Check(duckdb::ClientContext& context);
+  explicit PlanUses(duckdb::ClientContext& context);
 
-  std::vector<UsedObject> objects;
-  std::vector<UsedName> names;
-  std::vector<UsedOwner> owners;
-  std::vector<UsedList> lists;
-  std::vector<UsedRight> rights;
-  std::vector<UsedSetting> settings;
-  std::vector<UsedRemote> remotes;
-  std::vector<WrittenInPlace> written_in_place;
-  bool facts_from_data = false;
+  void NoteObject(const Object& object);
+  void NoteOwner(const CatalogView& view, const Object& object);
+  void NoteName(const CatalogVersion& version, const NameView& name, Oid found);
+  void NoteFunctions(const CatalogVersion& version, Oid schema,
+                     std::string_view name);
+  void NoteList(const CatalogView& view, Oid referenced, Kind kind);
+  void NoteRight(const RoleAccess& role, const Object& object, AclMode use);
+  void NoteRight(const RoleAccess& role, const Object& relation,
+                 std::span<const Oid> columns, AclMode use);
+  void NoteRemote(Oid server, uint64_t number);
+  void NoteWrittenInPlace(const Object& table,
+                          std::span<const duckdb::PhysicalIndex> columns);
+  void NoteData(duckdb::ClientContext& context, const Object& relation,
+                duckdb::TableIndex scan);
+  void NoteSetting(uint64_t index) noexcept;
+  void NoteSetting(std::string_view name, const duckdb::Value& value);
+
+  std::span<const UsedData> Data() const noexcept { return _data; }
+  void ReadsPointsOnly() noexcept { _points_only = true; }
+  void DependsOnSegments(duckdb::ClientContext& context);
+
+  void Finish(duckdb::ClientContext& context);
+  bool Holds(duckdb::ClientContext& context);
 
  private:
-  Tick _published = 0;
-  uint64_t _session = 0;
-  uint64_t _settings = 0;
+  struct Numbers {
+    explicit Numbers(duckdb::ClientContext& context);
+    bool operator==(const Numbers&) const = default;
+
+    uint64_t stored;
+    uint64_t newest;
+    uint64_t session;
+    uint64_t settings;
+    uint64_t global_settings;
+    CurrentPlace current;
+    Oid session_role;
+    Oid current_role;
+  };
+
+  struct UsedObject {
+    Oid oid = 0;
+    std::weak_ptr<const Definition> definition;
+  };
+
+  struct UsedOwner {
+    auto operator<=>(const UsedOwner&) const = default;
+
+    Oid object = 0;
+    Oid owner = 0;
+  };
+
+  struct UsedName {
+    NameKey name;
+    Oid found = 0;
+    bool session = false;
+  };
+
+  struct UsedFunctions {
+    Oid schema = 0;
+    std::string name;
+    std::vector<Oid> found;
+  };
+
+  struct UsedList {
+    Oid referenced = 0;
+    Kind kind = Kind::None;
+    std::vector<Oid> found;
+  };
+
+  struct UsedRight {
+    auto operator<=>(const UsedRight&) const = default;
+
+    Oid role = 0;
+    Oid object = 0;
+    AclMode use = AclMode::NoRights;
+    bool of_columns = false;
+    std::vector<Oid> columns;
+  };
+
+  struct UsedSetting {
+    uint64_t index = 0;
+    bool set = false;
+    duckdb::Value value;
+  };
+
+  struct NamedSetting {
+    std::string name;
+    duckdb::Value value;
+  };
+
+  struct UsedRemote {
+    auto operator<=>(const UsedRemote&) const = default;
+
+    Oid server = 0;
+    uint64_t number = 0;
+  };
+
+  struct WrittenInPlace {
+    Oid table = 0;
+    std::vector<duckdb::PhysicalIndex> columns;
+  };
+
+  bool SameSession(const Numbers& now) const noexcept;
+  bool SameObjects(const CatalogView& view) const;
+  bool SameNames(const CatalogView& view) const;
+  bool SameSettings(duckdb::ClientContext& context) const;
+  bool HasRights(const CatalogView& view) const;
+  bool SameRemotes(duckdb::ClientContext& context) const;
+  bool SameData(duckdb::ClientContext& context) const;
+
+  Numbers _numbers;
+  const CatalogVersion* _stored;
+  const CatalogVersion* _session;
+  std::vector<std::atomic<uint64_t>> _read_settings;
+  std::vector<UsedObject> _objects;
+  std::vector<UsedOwner> _owners;
+  std::vector<UsedName> _names;
+  std::vector<UsedFunctions> _functions;
+  std::vector<UsedList> _lists;
+  std::vector<UsedRight> _rights;
+  std::vector<UsedSetting> _settings;
+  std::vector<NamedSetting> _named_settings;
+  std::vector<UsedRemote> _remotes;
+  std::vector<WrittenInPlace> _written_in_place;
+  std::vector<UsedData> _data;
+  bool _points_only = false;
+  bool _depends_on_segments = false;
+  bool _outdated = false;
 };
 
 }  // namespace sdb::catalog

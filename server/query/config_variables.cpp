@@ -42,7 +42,6 @@
 #include <iresearch/main/builtins.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/xml.hpp>

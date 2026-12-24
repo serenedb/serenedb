@@ -8,6 +8,10 @@ target_sources(
         role_graph.cpp
         search_path.cpp
         session.cpp
+        instance_directory.cpp
+        register_sources.cpp
+        remote_scan.cpp
+        remote_write.cpp
         source.cpp
         transaction.cpp
         version.cpp

@@ -5,7 +5,7 @@
 
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
 
 namespace duckdb {
@@ -72,8 +72,7 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 			throw CatalogException("option \"%s\" cannot be reset globally", option.name);
 		}
 		context.OnSettingChange(name, variable_scope, Value());
-		auto &db = DatabaseInstance::GetDatabase(context);
-		config.ResetOption(&db, option);
+		config.ResetOption(option);
 		break;
 	}
 	case SetScope::LOCAL:

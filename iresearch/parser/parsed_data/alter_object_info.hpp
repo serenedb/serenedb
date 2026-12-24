@@ -54,7 +54,7 @@ struct AlterSequenceInfo final
 
   AlterTarget target;
   std::optional<int64_t> restart_with;
-  std::optional<QualifiedName> owned_by;
+  std::optional<QualifiedColumnName> owned_by;
   bool restart = false;
 };
 

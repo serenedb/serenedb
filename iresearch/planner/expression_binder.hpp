@@ -8,6 +8,9 @@
 
 #pragma once
 
+#include "catalog/kind.h"
+#include "catalog/object.h"
+#include "catalog/role_graph.h"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
@@ -19,13 +22,13 @@
 #include "iresearch/parser/tableref.hpp"
 #include "iresearch/parser/tokens.hpp"
 #include "iresearch/planner/expression.hpp"
-#include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/common/enums/collation_type.hpp"
 
 #include <optional>
+#include <span>
 
 namespace duckdb {
 
@@ -35,24 +38,37 @@ class ColumnQualifier;
 class QueryNode;
 class SelectNode;
 
-class ScalarFunctionCatalogEntry;
-class AggregateFunctionCatalogEntry;
-class WindowFunctionCatalogEntry;
-class ScalarMacroCatalogEntry;
-class MacroFunction;
-class ScalarMacroFunction;
-class CatalogEntry;
 class SimpleFunction;
 class HavingBinder;
 class ColumnAliasBinder;
 
+struct BodyScope;
 struct DummyBinding;
+struct RoutineBody;
 struct SelectBindState;
 struct BoundMacroArgument;
 struct MacroCall;
 struct MacroArgumentScan;
 struct MacroBodyUse;
 struct MacroFunctionLookup;
+
+struct FoundFunctions {
+  explicit operator bool() const noexcept {
+    return function || table_function || !routines.empty();
+  }
+
+  sdb::catalog::ObjectPtr function;
+  sdb::catalog::ObjectPtr table_function;
+  std::vector<sdb::catalog::ObjectPtr> routines;
+  std::vector<sdb::catalog::ObjectPtr> behind;
+};
+
+struct UnfoldedRoutine {
+  const sdb::catalog::Object* function = nullptr;
+  optional_ptr<BodyScope> scope;
+  bool probed = false;
+  std::vector<std::unique_ptr<Expression>> shared_arguments;
+};
 
 struct BoundColumnReferenceInfo {
 	Identifier name;
@@ -115,18 +131,19 @@ public:
 	// Returns true if the ColumnRef could be an alias reference (unqualified or qualified with table name "alias")
 	static bool IsPotentialAlias(const ColumnRefExpression &colref);
 
-	bool InlineSqlFunctionBody(ScalarMacroFunction &function);
 	void ExpandSqlFunctionBody(DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
 	                           std::unique_ptr<ParsedExpression> &expr, optional_ptr<const ExpressionBinder> caller);
 	BindResult BindMacroArgumentType(std::unique_ptr<ParsedExpression> &argument, idx_t depth);
-	bool PrefersShadowedRoutine(FunctionExpression &function, const EntryLookupInfo &lookup,
-	                            const CatalogEntry &builtin, CatalogEntry &routine, idx_t depth);
+	//! Whether a function of a user behind this builtin fits the arguments better
+	bool PrefersRoutine(FunctionExpression &function, const sdb::catalog::Object &builtin,
+	                    std::span<const sdb::catalog::ObjectPtr> behind, idx_t depth);
 	std::unique_ptr<TableRef> BindTableMacroArguments(QueryNode &body, DummyBinding &binding,
 	                                             std::vector<std::unique_ptr<ParsedExpression>> &arguments);
 	bool BindsAnywhere(const ParsedExpression &argument);
 	bool BindAnywhere(const std::vector<std::unique_ptr<ParsedExpression>> &arguments);
 	void FoldArguments(std::vector<std::unique_ptr<ParsedExpression>> &arguments);
-	static std::unique_ptr<TableRef> LiftArguments(const Identifier &alias, const MacroFunction &overload, idx_t positional,
+	static std::unique_ptr<TableRef> LiftArguments(const Identifier &alias, const sdb::catalog::Object &function,
+	                                          idx_t positional,
 	                                          DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
 	                                          std::vector<FunctionArgument> &call_arguments);
 	void ShareAliasReferences(std::unique_ptr<ParsedExpression> &expr, SelectBindState &bind_state);
@@ -155,7 +172,6 @@ public:
 		}
 	}
 
-	void SetCatalogLookupCallback(catalog_entry_callback_t callback);
 	//! Bind the expression at the given depth, returning the bound expression or the error
 	[[nodiscard]] BindResult Bind(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression = false);
 
@@ -314,33 +330,33 @@ protected:
 
 	BindResult BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, const std::string &message);
 
-	CatalogEntryLookup BindFunction(FunctionExpression &function);
+	FoundFunctions FindFunctions(FunctionExpression &function);
 
 protected:
 	virtual BindResult BindGroupingFunction(OperatorExpression &op, idx_t depth);
-	BindResult BindFunction(FunctionExpression &expr, ScalarFunctionCatalogEntry &function, idx_t depth);
-	virtual BindResult BindLambdaFunction(FunctionExpression &expr, ScalarFunctionCatalogEntry &function, idx_t depth);
-	BindResult BindLambdaFunction(const FunctionExpression &function, ScalarFunctionCatalogEntry &func,
+	BindResult BindFunction(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth);
+	virtual BindResult BindLambdaFunction(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth);
+	BindResult BindLambdaFunction(const FunctionExpression &function, const sdb::catalog::Object &func,
 	                              LambdaExpression &lambda_expr, idx_t lambda_expr_idx,
 	                              std::vector<std::unique_ptr<Expression>> bound_children,
 	                              std::vector<LogicalType> function_child_types, idx_t depth);
 	bool IsArgumentReference(const ColumnRefExpression &col_ref);
 	BindResult BindChunkColumn(const Identifier &name, const LogicalType &type, idx_t position);
-	virtual BindResult BindAggregate(FunctionExpression &expr, AggregateFunctionCatalogEntry &function, idx_t depth);
-	BindResult BindWindow(FunctionExpression &expr, WindowFunctionCatalogEntry &function, idx_t depth);
+	virtual BindResult BindAggregate(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth);
+	BindResult BindWindow(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth);
 	virtual BindResult BindUnnest(FunctionExpression &expr, idx_t depth, bool root_expression);
 	virtual BindResult BindStar(StarExpression &expr, idx_t depth, bool root_expression);
-	BindResult BindMacro(FunctionExpression &expr, ScalarMacroCatalogEntry &macro, idx_t depth,
-	                             std::unique_ptr<ParsedExpression> &expr_ptr);
+	BindResult BindMacro(FunctionExpression &expr, std::span<const sdb::catalog::ObjectPtr> overloads, idx_t depth,
+	                     std::unique_ptr<ParsedExpression> &expr_ptr);
 	void FindAggregateExprs(std::unique_ptr<ParsedExpression> &expr, std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> &exprs);
-	void UnfoldWindowMacroExpression(std::unique_ptr<ParsedExpression> &expr, ScalarMacroFunction &macro_def);
-	ScalarMacroFunction &UnfoldMacroExpression(FunctionExpression &function, ScalarMacroCatalogEntry &macro_func,
-	                                           std::unique_ptr<ParsedExpression> &expr, idx_t depth,
-	                                           std::vector<std::unique_ptr<Expression>> &shared_arguments, bool &probed,
-	                                           optional_ptr<const RoleAccess> &body_role, bool &body_search_path);
-	MacroFunctionLookup LookupMacroFunction(const FunctionExpression &function);
-	const MacroBodyUse &GetMacroBodyUse(const ScalarMacroFunction &macro_def, const Identifier &name);
-	std::vector<bool> MacroArgumentsBindInPlace(FunctionExpression &function, ScalarMacroCatalogEntry &macro_func,
+	void UnfoldWindowMacroExpression(std::unique_ptr<ParsedExpression> &expr, const RoutineBody &body);
+	UnfoldedRoutine UnfoldMacroExpression(FunctionExpression &function, std::span<const sdb::catalog::ObjectPtr> overloads,
+	                                      std::unique_ptr<ParsedExpression> &expr, idx_t depth);
+	const MacroFunctionLookup &LookupMacroFunction(const FunctionExpression &function);
+	const MacroBodyUse &GetMacroBodyUse(const sdb::catalog::Object &function);
+	bool InlinesQueryBody(ParsedExpression &body);
+	std::vector<bool> MacroArgumentsBindInPlace(FunctionExpression &function,
+	                                       std::span<const sdb::catalog::ObjectPtr> overloads,
 	                                       std::vector<std::optional<MacroArgumentScan>> &scans);
 	bool IsSetReturningFunction(const FunctionExpression &function);
 	bool HasSetReturningFunction(const ParsedExpression &expr);
@@ -373,10 +389,6 @@ protected:
 	virtual std::string UnsupportedAggregateMessage();
 	std::string UnsupportedWindowMessage();
 	std::string UnsupportedUnnestMessage();
-	//! Look up an entry using the (possibly nested) qualification carried in the lookup itself
-	optional_ptr<CatalogEntry> GetCatalogEntry(AclMode use, const EntryLookupInfo &lookup_info,
-	                                           OnEntryNotFound on_entry_not_found);
-	optional_ptr<CatalogEntry> ProbeCatalogEntry(const EntryLookupInfo &lookup_info);
 
 	Binder &binder;
 	ClientContext &context;
@@ -385,7 +397,7 @@ protected:
 	bool whole_row_call = false;
 	bool binding_subquery_argument = false;
 
-	BindResult TryBindLambdaOrJson(FunctionExpression &function, idx_t depth, CatalogEntry &func,
+	BindResult TryBindLambdaOrJson(FunctionExpression &function, idx_t depth, const sdb::catalog::Object &func,
 	                               const LambdaSyntaxType syntax_type);
 	//! Binds a lambda as its source text, a value of FunctionSignature::LambdaSourceType(), and a list literal as a
 	//! list whose lambdas are bound so

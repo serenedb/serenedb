@@ -22,8 +22,8 @@
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/runtime/runtime_files.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <string_view>
@@ -117,10 +117,9 @@ SystemRows<Metric> LoadMetrics(SystemScan& scan) {
                        std::string_view description) {
     rows.emplace_back(metric, static_cast<int64_t>(value), description);
   };
-  auto& db = *scan.Context().db;
-  const auto stats = db.GetExternalFileCache().GetStatistics();
+  const auto stats = irs::Runtime::Get().FileCache().GetStatistics();
   add("external_file_cache_capacity_bytes",
-      duckdb::BufferManager::GetBufferManager(db).GetMaxMemory(),
+      irs::Runtime::Get().Buffers().GetMaxMemory(),
       "memory the cache of remote and in-memory index files may use, in "
       "bytes");
   add("external_file_cache_used_bytes", stats.used,
@@ -137,7 +136,7 @@ SystemRows<Metric> LoadMetrics(SystemScan& scan) {
       "evicted blocks written to the temporary directory since start");
   add("external_file_cache_spill_reads", stats.spill_reads,
       "blocks read back from the temporary directory since start");
-  const auto uploads = duckdb::DatabaseFileSystem::GetPendingUploads();
+  const auto uploads = duckdb::RuntimeFileSystem::GetPendingUploads();
   add("index_uploads_pending", uploads.files,
       "index files being written to an object store whose upload has not "
       "completed");

@@ -1,0 +1,440 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "catalog/statement/drop.h"
+
+#include <absl/algorithm/container.h>
+#include <absl/container/btree_set.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <compare>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <memory>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "catalog/definition.h"
+#include "catalog/references.h"
+#include "catalog/rights.h"
+#include "catalog/statement/describe.h"
+#include "connector/table_columns.h"
+
+namespace sdb::catalog {
+namespace {
+
+struct Dependent {
+  Dropped what;
+  bool goes_along = false;
+};
+
+struct DroppedKey {
+  Oid object = 0;
+  Oid part = 0;
+  bool default_only = false;
+
+  auto operator<=>(const DroppedKey&) const = default;
+};
+
+struct Order {
+  Oid object = 0;
+  int32_t kind = 0;
+  int64_t position = 0;
+
+  auto operator<=>(const Order&) const = default;
+};
+
+Order OrderOf(const Dropped& what) {
+  const auto oid = what.object->header.oid;
+  const auto* table = what.object->If<TableDefinition>();
+  if (what.part == 0 || !table) {
+    return {oid, 0, what.part};
+  }
+  const auto position = [&](const auto& parts) {
+    return absl::c_find_if(
+             parts, [&](const auto& part) { return part.oid == what.part; }) -
+           parts.begin();
+  };
+  if (connector::ColumnOf(*table, what.part)) {
+    const auto column = position(table->columns);
+    return what.default_only ? Order{oid, 2, column} : Order{oid, 1, -column};
+  }
+  return {oid, 3, position(table->constraints)};
+}
+
+bool GoesAlong(const Object& referring, const Dropped& subject) {
+  const auto oid = subject.object->header.oid;
+  switch (referring.header.kind) {
+    case Kind::Index:
+      return referring.header.parent == oid;
+    case Kind::Trigger:
+      return referring.header.parent == oid && subject.part == 0;
+    case Kind::Sequence: {
+      const auto& sequence = referring.As<SequenceDefinition>();
+      return sequence.table == oid &&
+             (subject.part == 0 || sequence.column == subject.part);
+    }
+    case Kind::Job: {
+      const auto* index =
+        std::get_if<Oid>(&referring.As<JobDefinition>().work);
+      return index && *index == oid;
+    }
+    case Kind::DefaultPrivileges:
+    case Kind::Setting:
+    case Kind::Membership:
+      return true;
+    default:
+      return false;
+  }
+}
+
+class Closure {
+ public:
+  Closure(const Change& change, std::span<const Dropped> targets)
+    : _change{change} {
+    for (const auto& target : targets) {
+      if (target.object->header.kind == Kind::Database ||
+          target.object->header.kind == Kind::Server) {
+        _places.insert(target.object->header.oid);
+      }
+      Take(target);
+    }
+    for (const auto& target : targets) {
+      Follow(target);
+    }
+    std::erase_if(cascades, [&](const Edge& edge) {
+      return edge.what.part != 0 && IsTaken({edge.what.object->header.oid});
+    });
+  }
+
+  struct Edge {
+    Dropped what;
+    Dropped on;
+  };
+
+  std::vector<Edge> cascades;
+  std::vector<Dropped> taken;
+
+  bool IsTaken(const DroppedKey& key) const { return _taken.contains(key); }
+
+ private:
+  bool Take(const Dropped& what) {
+    const auto oid = what.object->header.oid;
+    if (IsTaken({oid}) || (what.default_only && IsTaken({oid, what.part}))) {
+      return false;
+    }
+    if (!_taken.emplace(oid, what.part, what.default_only).second) {
+      return false;
+    }
+    taken.push_back(what);
+    return true;
+  }
+
+  void Follow(const Dropped& subject) {
+    if (subject.default_only) {
+      return;
+    }
+    for (auto& dependent : DependentsOf(subject)) {
+      if (!Take(dependent.what)) {
+        continue;
+      }
+      if (!dependent.goes_along) {
+        cascades.emplace_back(dependent.what, subject);
+      }
+      Follow(dependent.what);
+    }
+  }
+
+  std::vector<Dependent> DependentsOf(const Dropped& subject) const {
+    std::vector<Dependent> dependents;
+    AppendOwn(dependents, subject);
+    const auto of =
+      subject.part ? subject.part : subject.object->header.oid;
+    _change.View().ForEachReference(of, [&](const ReferenceKey& key) {
+      const auto& referring = _change.Find(key.object);
+      if (referring && key.object != subject.object->header.oid) {
+        dependents.push_back(DependentOf(subject, referring, key.part));
+      }
+    });
+    absl::c_stable_sort(dependents,
+                        [](const Dependent& a, const Dependent& b) {
+                          return OrderOf(a.what) < OrderOf(b.what);
+                        });
+    return dependents;
+  }
+
+  Dependent DependentOf(const Dropped& subject, const ObjectPtr& referring,
+                        Oid part) const {
+    const auto& view = _change.View();
+    if (GoesAlong(*referring, subject) ||
+        (!_places.empty() && _places.contains(view.PlaceOf(*referring)))) {
+      return {{referring}, true};
+    }
+    const auto oid = subject.object->header.oid;
+    if (const auto* table = referring->If<TableDefinition>();
+        table && part != 0) {
+      const auto* column = connector::ColumnOf(*table, part);
+      return {{referring, part,
+               column && column->content == Column::Content::Default &&
+                 !Uses(view, column->type, oid)}};
+    }
+    if (const auto* type = referring->If<TypeDefinition>();
+        type && type->domain && referring->header.parent != oid) {
+      if (part != 0) {
+        return {{referring, part}};
+      }
+      if (!Uses(view, type->type, oid)) {
+        return {{referring, referring->header.oid, true}};
+      }
+    }
+    return {{referring}};
+  }
+
+  void AppendOwn(std::vector<Dependent>& to, const Dropped& subject) const {
+    const auto* table = subject.object->If<TableDefinition>();
+    const auto* dropped =
+      table && subject.part ? connector::ColumnOf(*table, subject.part)
+                            : nullptr;
+    if (!dropped) {
+      return;
+    }
+    if (absl::c_any_of(table->sort, [&](const SortKey& key) {
+          return Reads(*key.expression, dropped->oid);
+        })) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+        ERR_MSG("cannot drop column \"", dropped->name,
+                "\" because it is part of the sort key of relation \"",
+                subject.object->header.name, "\""));
+    }
+    for (const auto& constraint : table->constraints) {
+      if (absl::c_linear_search(constraint.columns, dropped->oid) ||
+          (constraint.check && Reads(*constraint.check, dropped->oid))) {
+        to.push_back({{subject.object, constraint.oid}, true});
+      }
+    }
+    for (const auto& column : table->columns) {
+      if (column.oid != dropped->oid && column.value &&
+          Reads(*column.value, dropped->oid)) {
+        to.push_back({{subject.object, column.oid}});
+      }
+    }
+  }
+
+  const Change& _change;
+  irs::containers::FlatHashSet<Oid> _places;
+  absl::btree_set<DroppedKey> _taken;
+};
+
+std::string DescribeDropped(const Lookup& names, const Dropped& what) {
+  if (!what.default_only) {
+    return Describe(names, *what.object, what.part);
+  }
+  return absl::StrCat("default value for ",
+                      Describe(names, *what.object,
+                               what.part == what.object->header.oid
+                                 ? 0
+                                 : what.part));
+}
+
+struct Shown {
+  std::vector<const Closure::Edge*> edges;
+  size_t hidden = 0;
+};
+
+Shown ShownTo(const Change& change, const Closure& closure) {
+  Observer observer{change.View(), change.Role()};
+  irs::containers::FlatHashSet<Oid> hidden;
+  Shown shown;
+  shown.edges.reserve(closure.cascades.size());
+  for (const auto& edge : closure.cascades) {
+    if (observer.Sees(*edge.what.object)) {
+      shown.edges.push_back(&edge);
+    } else {
+      hidden.insert(edge.what.object->header.oid);
+    }
+  }
+  shown.hidden = hidden.size();
+  return shown;
+}
+
+std::string DescribeObstacles(const Change& change, const Closure& closure,
+                              std::string_view subject) {
+  const auto& names = change.Names();
+  const auto shown = ShownTo(change, closure);
+  std::vector<std::string> lines;
+  lines.reserve(shown.edges.size() + 1);
+  for (const auto* edge : shown.edges) {
+    lines.push_back(absl::StrCat(DescribeDropped(names, edge->what),
+                                 " depends on ",
+                                 DescribeDropped(names, edge->on)));
+  }
+  if (shown.hidden != 0) {
+    lines.push_back(absl::StrCat(
+      OtherObjects(shown.hidden),
+      shown.hidden == 1 ? " depends on " : " depend on ", subject));
+  }
+  return absl::StrJoin(lines, "\n");
+}
+
+void NoticeCascade(Change& change, const Closure& closure) {
+  const auto& names = change.Names();
+  const auto shown = ShownTo(change, closure);
+  std::vector<std::string> lines;
+  lines.reserve(shown.edges.size() + 1);
+  for (const auto* edge : shown.edges) {
+    lines.push_back(
+      absl::StrCat("drop cascades to ", DescribeDropped(names, edge->what)));
+  }
+  if (shown.hidden != 0) {
+    lines.push_back(
+      absl::StrCat("drop cascades to ", OtherObjects(shown.hidden)));
+  }
+  if (lines.size() == 1) {
+    change.Notice(std::move(lines.front()));
+  } else if (!lines.empty()) {
+    change.Notice(
+      absl::StrCat("drop cascades to ", lines.size(), " other objects"),
+      absl::StrJoin(lines, "\n"));
+  }
+}
+
+void Remove(Change& change, const Closure& closure) {
+  irs::containers::FlatHashMap<Oid, std::vector<Dropped>> parts;
+  for (const auto& dropped : closure.taken) {
+    const auto oid = dropped.object->header.oid;
+    if (dropped.part == 0) {
+      change.Drop(oid);
+    } else if (!closure.IsTaken({oid})) {
+      parts[oid].push_back(dropped);
+    }
+  }
+  for (const auto& [oid, dropped] : parts) {
+    change.Put(Without(*change.Find(oid), dropped));
+  }
+}
+
+}  // namespace
+
+std::string OtherObjects(size_t count) {
+  return count == 1 ? std::string{"1 other object"}
+                    : absl::StrCat(count, " other objects");
+}
+
+bool Reads(const duckdb::ParsedExpression& expression, Oid column) {
+  return absl::c_binary_search(UsesOf(expression), column);
+}
+
+bool Uses(const CatalogView& view, const duckdb::LogicalType& type,
+          Oid object) {
+  return absl::c_any_of(UsesOf(type), [&](Oid used) {
+    return used == object || view.VersionOf(used).ObjectOfPart(used) == object;
+  });
+}
+
+void Drop(Change& change, std::span<const Dropped> targets, bool cascade) {
+  const Closure closure{change, targets};
+  if (cascade) {
+    NoticeCascade(change, closure);
+  } else if (!closure.cascades.empty()) {
+    const bool one = targets.size() == 1;
+    const auto subject = one ? DescribeDropped(change.Names(), targets.front())
+                             : std::string{"desired object(s)"};
+    const auto is_server = absl::c_all_of(targets, [](const Dropped& target) {
+      return target.object->header.kind == Kind::Server;
+    });
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+      ERR_MSG("cannot drop ", subject, " because other objects depend on ",
+              one ? "it" : "them"),
+      ERR_DETAIL(
+        DescribeObstacles(change, closure, one ? subject : "them")),
+      ERR_HINT(is_server ? "Use ALTER SERVER to change its options, or DROP "
+                           "... CASCADE to drop the dependent objects too."
+                         : "Use DROP ... CASCADE to drop the dependent objects "
+                           "too."));
+  }
+  Remove(change, closure);
+}
+
+void DropReplaced(Change& change, const Object& replaced,
+                  std::span<const Dropped> targets) {
+  const Closure closure{change, targets};
+  if (!closure.cascades.empty()) {
+    const auto subject = Describe(change.Names(), replaced);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+                    ERR_MSG("cannot replace ", subject,
+                            " because other objects depend on it"),
+                    ERR_DETAIL(DescribeObstacles(change, closure, subject)));
+  }
+  Remove(change, closure);
+}
+
+ObjectPtr Without(const Object& object, std::span<const Dropped> parts) {
+  const auto is_dropped = [&](Oid oid, bool default_only = false) {
+    return oid != 0 && absl::c_any_of(parts, [&](const Dropped& dropped) {
+             return dropped.part == oid && dropped.default_only == default_only;
+           });
+  };
+  auto after = std::make_shared<Object>(object);
+  if (const auto* before = object.If<TableDefinition>()) {
+    auto table = std::make_shared<TableDefinition>(*before);
+    std::erase_if(table->columns, [&](const Column& column) {
+      return is_dropped(column.oid);
+    });
+    for (auto& column : table->columns) {
+      if (is_dropped(column.oid, true)) {
+        column.value.reset();
+        column.content = Column::Content::Plain;
+      }
+    }
+    std::erase_if(table->constraints, [&](const Constraint& constraint) {
+      return is_dropped(constraint.oid);
+    });
+    std::erase_if(after->header.parts, [&](const Part& part) {
+      const auto constraint =
+        absl::c_find_if(before->constraints, [&](const Constraint& candidate) {
+          return candidate.index == part.oid;
+        });
+      return is_dropped(part.oid) || (constraint != before->constraints.end() &&
+                                      is_dropped(constraint->oid));
+    });
+    after->definition = std::move(table);
+  } else {
+    auto type =
+      std::make_shared<TypeDefinition>(object.As<TypeDefinition>());
+    std::erase_if(type->domain->checks, [&](const DomainCheck& check) {
+      return is_dropped(check.oid);
+    });
+    if (is_dropped(object.header.oid, true)) {
+      type->domain->default_value.reset();
+    }
+    std::erase_if(after->header.parts,
+                  [&](const Part& part) { return is_dropped(part.oid); });
+    after->definition = std::move(type);
+  }
+  return after;
+}
+
+}  // namespace sdb::catalog

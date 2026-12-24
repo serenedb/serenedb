@@ -102,6 +102,7 @@ class Transaction final {
   search::Writes& Writes() noexcept { return *_writes; }
   RemoteSession& Remote(duckdb::ClientContext& context,
                         const ObjectPtr& server);
+  bool AskRemotesAgain(duckdb::ClientContext& context);
   void WriteTo(duckdb::ClientContext& context, Oid server);
 
   void Commit(duckdb::ClientContext& context);

@@ -6,7 +6,6 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/types/uuid.hpp"
 

@@ -1,5 +1,4 @@
 #include "iresearch/main/parse_iterator.hpp"
-#include "iresearch/main/database.hpp"
 
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/parser.hpp"

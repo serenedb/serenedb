@@ -427,7 +427,7 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
     store.Settle();
     const auto& root = store.Root();
     auto& fs =
-      duckdb::DatabaseInstance::GetDatabase(context).GetInternalFileSystem();
+      irs::Runtime::Get().InternalFiles();
     const auto add = [&](std::string_view file) {
       image.push_back({.name = std::string{file},
                        .bytes = irs::ReadWhole<std::string>(

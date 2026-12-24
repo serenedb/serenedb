@@ -1,6 +1,5 @@
 #pragma once
 
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"

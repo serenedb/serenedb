@@ -16,7 +16,6 @@
 
 namespace duckdb {
 class TableDescription;
-class DatabaseInstance;
 class DataChunk;
 class LogManager;
 class ColumnDataCollection;
@@ -88,7 +87,6 @@ public:
 
 	DUCKDB_API static Logger &Get(const ClientContext &client_context);
 	DUCKDB_API static Logger &Get(const FileOpener &opener);
-	DUCKDB_API static Logger &Get(const DatabaseInstance &db);
 	DUCKDB_API static Logger &Get(const std::shared_ptr<Logger> &logger);
 
 	template <class T>

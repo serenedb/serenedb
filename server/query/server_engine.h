@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/main/database.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/utils/registry.hpp>
 #include <string_view>
 

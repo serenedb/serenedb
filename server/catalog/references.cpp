@@ -34,7 +34,6 @@
 #include <iresearch/parser/query_node/insert_query_node.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/parser/tableref/expressionlistref.hpp>
-#include <iresearch/parser/tableref/showref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <ranges>
@@ -97,12 +96,6 @@ void VisitRelation(auto& relation, auto& visitor) {
       auto& table = relation.template Cast<duckdb::BaseTableRef>();
       visitor.Refer(table.reference.oid);
       VisitSeen(table.seen, visitor);
-      break;
-    }
-    case SHOW_REF: {
-      auto& show = relation.template Cast<duckdb::ShowRef>();
-      visitor.Refer(show.reference.oid);
-      VisitSeen(show.seen, visitor);
       break;
     }
     case TABLE_FUNCTION:
@@ -478,6 +471,9 @@ std::vector<Oid> Referenced(const std::vector<Use>& uses) {
 
 std::vector<Use> UsesOf(const Object& object) {
   std::vector<Use> uses;
+  if (IsBuiltin(object.header.oid)) {
+    return uses;
+  }
   UseReader reader{uses};
   reader.own.push_back(object.header.oid);
   VisitHeader(object.header, reader);
@@ -494,6 +490,9 @@ std::vector<Use> UsesOf(const Object& object) {
 
 std::vector<Oid> PartsOf(const Object& object) {
   std::vector<Oid> parts;
+  if (!IsLogged(object.header.kind)) {
+    return parts;
+  }
   irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
     PartReader reader{parts};
     Visit(object.As<D>(), reader);

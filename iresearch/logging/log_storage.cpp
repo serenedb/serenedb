@@ -5,9 +5,9 @@
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/main/database_file_opener.hpp"
+#include "iresearch/runtime/runtime_files.hpp"
 #include "iresearch/logging/logging.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/tableref.hpp"
@@ -91,7 +91,7 @@ void LogStorage::Truncate() {
 	throw NotImplementedException("Not implemented for this LogStorage: TruncateLogStorage");
 }
 
-void LogStorage::UpdateConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
+void LogStorage::UpdateConfig(case_insensitive_map_t<Value> &config) {
 	if (!config.empty()) {
 		throw InvalidInputException("Log storage '%s' does not support passing configuration", GetStorageName());
 	}
@@ -105,8 +105,8 @@ std::unique_ptr<TableRef> LogStorage::BindReplace(ClientContext &context, TableF
 CSVLogStorage::~CSVLogStorage() {
 }
 
-CSVLogStorage::CSVLogStorage(DatabaseInstance &db, bool normalize, idx_t buffer_size)
-    : BufferingLogStorage(db, buffer_size, normalize) {
+CSVLogStorage::CSVLogStorage(bool normalize, idx_t buffer_size)
+    : BufferingLogStorage(buffer_size, normalize) {
 	reader_options = std::make_unique<CSVReaderOptions>();
 	writer_options = std::make_unique<CSVWriterOptions>(*reader_options);
 
@@ -117,9 +117,9 @@ CSVLogStorage::CSVLogStorage(DatabaseInstance &db, bool normalize, idx_t buffer_
 	ResetCastChunk();
 }
 
-void BufferingLogStorage::UpdateConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
+void BufferingLogStorage::UpdateConfig(case_insensitive_map_t<Value> &config) {
 	absl::MutexLock lck(lock);
-	return UpdateConfigInternal(db, config);
+	return UpdateConfigInternal(config);
 }
 
 bool BufferingLogStorage::IsEnabled(LoggingTargetTable table) {
@@ -157,7 +157,7 @@ void CSVLogStorage::ResetAllBuffers() {
 	ResetCastChunk();
 }
 
-void CSVLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
+void CSVLogStorage::UpdateConfigInternal(case_insensitive_map_t<Value> &config) {
 	auto config_copy = config;
 
 	bool changed_writer_settings = false;
@@ -182,7 +182,7 @@ void CSVLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_
 		config_copy.erase(it);
 	}
 
-	return BufferingLogStorage::UpdateConfigInternal(db, config_copy);
+	return BufferingLogStorage::UpdateConfigInternal(config_copy);
 }
 
 void CSVLogStorage::RegisterWriter(LoggingTargetTable table, std::unique_ptr<CSVWriter> writer) {
@@ -242,7 +242,7 @@ void CSVLogStorage::FlushChunk(LoggingTargetTable table, DataChunk &chunk) {
 	cast_buffers[table]->Reset();
 }
 
-void BufferingLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
+void BufferingLogStorage::UpdateConfigInternal(case_insensitive_map_t<Value> &config) {
 	for (const auto &it : config) {
 		if (absl::EqualsIgnoreCase(it.first, "buffer_size")) {
 			buffer_limit = it.second.GetValue<uint64_t>();
@@ -265,7 +265,7 @@ void StdOutLogStorage::StdOutWriteStream::Overflow(const_data_ptr_t buffer, idx_
 	Printer::Flush(OutputStream::STREAM_STDOUT);
 }
 
-StdOutLogStorage::StdOutLogStorage(DatabaseInstance &db) : CSVLogStorage(db, false, 1) {
+StdOutLogStorage::StdOutLogStorage() : CSVLogStorage(false, 1) {
 	// StdOutLogStorage is denormalized only
 	auto target_table = LoggingTargetTable::ALL_LOGS;
 
@@ -283,7 +283,7 @@ StdOutLogStorage::StdOutLogStorage(DatabaseInstance &db) : CSVLogStorage(db, fal
 StdOutLogStorage::~StdOutLogStorage() {
 }
 
-FileLogStorage::FileLogStorage(DatabaseInstance &db_p) : CSVLogStorage(db_p, true, STANDARD_VECTOR_SIZE), db(db_p) {
+FileLogStorage::FileLogStorage() : CSVLogStorage(true, STANDARD_VECTOR_SIZE) {
 	tables[LoggingTargetTable::ALL_LOGS] = TableWriter();
 	tables[LoggingTargetTable::LOG_CONTEXTS] = TableWriter();
 	tables[LoggingTargetTable::LOG_ENTRIES] = TableWriter();
@@ -296,14 +296,14 @@ FileLogStorage::FileLogStorage(DatabaseInstance &db_p) : CSVLogStorage(db_p, tru
 FileLogStorage::~FileLogStorage() {
 }
 
-void FileLogStorage::InitializeFile(DatabaseInstance &db, LoggingTargetTable table) {
+void FileLogStorage::InitializeFile(LoggingTargetTable table) {
 	auto &table_writer = tables[table];
 
 	// reset the files writer, we may be re-initializing it here and otherwise we hold 2 handles to the same file
 	table_writer.file_writer.reset();
 
 	// (re)initialize the file writer
-	table_writer.file_writer = InitializeFileWriter(db, table_writer.path);
+	table_writer.file_writer = InitializeFileWriter(table_writer.path);
 	auto file_writer = table_writer.file_writer.get();
 
 	// Create CSV writer that writes to file
@@ -331,8 +331,8 @@ void FileLogStorage::InitializeFile(DatabaseInstance &db, LoggingTargetTable tab
 	table_writer.initialized = true;
 }
 
-std::unique_ptr<BufferedFileWriter> FileLogStorage::InitializeFileWriter(DatabaseInstance &db, const std::string &path) {
-	auto &fs = db.GetFileSystem();
+std::unique_ptr<BufferedFileWriter> FileLogStorage::InitializeFileWriter(const std::string &path) {
+	auto &fs = irs::Runtime::Get().Files();
 
 	// Create parent directories if non existent
 	auto pos = path.find_last_of("/\\");
@@ -388,7 +388,7 @@ void FileLogStorage::Initialize(LoggingTargetTable table) {
 			throw InvalidConfigurationException("Failed to initialize file log storage table, path wasn't set");
 		}
 
-		InitializeFile(db, table);
+		InitializeFile(table);
 	}
 }
 
@@ -415,12 +415,12 @@ void FileLogStorage::VerifyPath(const std::string &path) {
 	if (path.empty()) {
 		throw InvalidConfigurationException("The 'file' log storage needs a path");
 	}
-	if (DatabaseFileSystem::IsRemote(path)) {
+	if (RuntimeFileSystem::IsRemote(path)) {
 		throw InvalidConfigurationException("Cannot log to '%s': log files must be on a local disk", path);
 	}
 }
 
-void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
+void FileLogStorage::UpdateConfigInternal(case_insensitive_map_t<Value> &config) {
 	auto config_copy = config;
 
 	std::string new_path;
@@ -495,7 +495,7 @@ void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive
 		config_copy.erase(it);
 	}
 
-	CSVLogStorage::UpdateConfigInternal(db, config_copy);
+	CSVLogStorage::UpdateConfigInternal(config_copy);
 }
 
 std::unique_ptr<TableRef> FileLogStorage::BindReplaceInternal(ClientContext &context, TableFunctionBindInput &input,
@@ -555,7 +555,7 @@ std::unique_ptr<TableRef> FileLogStorage::BindReplace(ClientContext &context, Ta
 	return BindReplaceInternal(context, input, path, select, columns);
 }
 
-BufferingLogStorage::BufferingLogStorage(DatabaseInstance &db_p, idx_t buffer_size, bool normalize)
+BufferingLogStorage::BufferingLogStorage(idx_t buffer_size, bool normalize)
     : normalize_contexts(normalize), buffer_limit(buffer_size) {
 	ResetLogBuffers();
 }
@@ -589,7 +589,7 @@ InMemoryLogStorageScanState::InMemoryLogStorageScanState(LoggingTargetTable tabl
 InMemoryLogStorageScanState::~InMemoryLogStorageScanState() {
 }
 
-InMemoryLogStorage::InMemoryLogStorage(DatabaseInstance &db_p) : BufferingLogStorage(db_p, STANDARD_VECTOR_SIZE, true) {
+InMemoryLogStorage::InMemoryLogStorage() : BufferingLogStorage(STANDARD_VECTOR_SIZE, true) {
 	log_storage_buffers[LoggingTargetTable::LOG_ENTRIES] =
 	    std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), GetSchema(LoggingTargetTable::LOG_ENTRIES));
 	log_storage_buffers[LoggingTargetTable::LOG_CONTEXTS] =

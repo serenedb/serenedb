@@ -581,7 +581,7 @@ class StreamTransport : public TransportBase {
 
   static std::shared_ptr<CpuResumer> MakeResumer() {
     return std::make_shared<CpuResumer>(
-      duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()));
+      irs::Runtime::Get().Scheduler());
   }
 
   void Unpin() noexcept {

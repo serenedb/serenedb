@@ -13,7 +13,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"

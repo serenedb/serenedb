@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include <array>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/execution/physical_operator.hpp>
@@ -50,6 +52,7 @@
 #include "connector/score_emit.h"
 #include "connector/view_fast_path.h"
 #include "search/index_form.h"
+#include "search/layout.h"
 #include "search/store.h"
 
 namespace sdb::connector {
@@ -224,11 +227,16 @@ struct RelationSpec {
   const catalog::IndexDefinition* index = nullptr;
   const catalog::Object* planned_table = nullptr;
   std::string name;
-  std::string qualifier;
   search::Store* store = nullptr;
   std::shared_ptr<const search::IndexConfig> config;
+  search::LayoutPtr layout;
   ScanKind kind = ScanKind::Table;
+  bool temporary = false;
   uint32_t row_group_size = 0;
+
+  std::string DisplayName() const {
+    return absl::StrCat(temporary ? "pg_temp." : "", name);
+  }
 
   uint64_t RowGroupSize() const noexcept {
     return row_group_size != 0 ? row_group_size : DEFAULT_ROW_GROUP_SIZE;

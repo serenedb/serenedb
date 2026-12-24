@@ -23,11 +23,9 @@
 #include <absl/algorithm/container.h>
 
 #include <iresearch/common/enums/role_capability.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <span>
-#include <string>
-#include <string_view>
 #include <vector>
 
 #include "catalog/object.h"
@@ -60,6 +58,7 @@ struct RoleAccess {
   }
 
   Oid role = 0;
+  Oid database_owner = 0;
   RoleOption options = RoleOption::None;
   duckdb::RoleCapability predefined = duckdb::RoleCapability::None;
   bool superuser = false;
@@ -80,14 +79,37 @@ class RoleGraph final {
 
   const RoleAccess* Find(Oid role) const noexcept;
   const RoleAccess* Find(Oid role, Oid database) const noexcept;
-  std::vector<Oid> Inherited(Oid role) const;
+  std::vector<Oid> Inherited(Oid role, Oid database = 0) const;
   Oid BestAdmin(Oid member, Oid role) const;
 
  private:
-  std::vector<Oid> _arena;
-  irs::containers::NodeHashMap<Oid, RoleAccess> _roles;
-  irs::containers::NodeHashMap<Oid, std::shared_ptr<const RoleGraph>>
-    _by_database;
+  struct Edge {
+    Oid member = 0;
+    Oid role = 0;
+    Oid grantor = 0;
+    bool admin = false;
+    bool inherit = false;
+    bool set = false;
+  };
+  struct Accesses {
+    const RoleAccess* Find(Oid role) const noexcept;
+
+    std::vector<Oid> members;
+    std::vector<RoleAccess> roles;
+  };
+  struct InDatabase {
+    Oid owner = 0;
+    std::shared_ptr<const Accesses> accesses;
+  };
+
+  std::span<const Edge> EdgesOf(Oid member) const noexcept;
+  std::vector<Oid> Reached(Oid role, bool Edge::* option, Oid owner) const;
+  Accesses AccessesOf(std::span<const Oid> roles, Oid owner) const;
+
+  irs::containers::FlatHashMap<Oid, RoleOption> _options;
+  std::vector<Edge> _edges;
+  Accesses _accesses;
+  irs::containers::FlatHashMap<Oid, InDatabase> _by_database;
 };
 
 }  // namespace sdb::catalog

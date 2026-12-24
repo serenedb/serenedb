@@ -173,8 +173,7 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   const auto merged_norm_ids =
     MergeNorms(norms_writer, sources, fields, field_options);
   auto norms = norms_writer.Commit(docs);
-  auto reader = std::make_shared<SegmentReader>(
-    _directory->Db(), ConcatInMemory(_directory->Db(), sources, field_options));
+  auto reader = std::make_shared<SegmentReader>(ConcatInMemory(sources, field_options));
   PieceFieldWriter field_writer{*reader, /*compaction=*/true};
   const FlushState state{
     .tracker = tracker,

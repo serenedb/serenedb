@@ -26,6 +26,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <optional>
 #include <utility>
@@ -73,7 +74,7 @@ SegmentWriter::SegmentWriter(std::shared_ptr<const SegmentDirectory> directory,
                              const SegmentWriterOptions& options)
   : _directory{std::move(directory)},
     _options{options},
-    _fields{duckdb::BufferManager::GetBufferManager(_directory->Db())
+    _fields{Runtime::Get().Buffers()
               .GetBufferAllocator()} {
   SDB_ASSERT(!_options.sort || !_options.sort->empty());
 }
@@ -138,7 +139,7 @@ void SegmentWriter::Start(uint64_t id) {
   const auto* active = ActiveFieldOptions();
   auto& tracker = _tracker.emplace(_directory->Fs(), _directory->Root(),
                                    FileName(id), 0, _directory->Released());
-  _col_writer = std::make_unique<ColWriter>(_directory->Db(), tracker);
+  _col_writer = std::make_unique<ColWriter>(tracker);
   _col_writer->SetFieldOptions(active);
   _fields.SetNormsWriter(&_norms_writer.emplace(tracker));
   _fields.SetFieldOptions(active);
@@ -197,7 +198,7 @@ WrittenSegment SegmentWriter::Flush() {
 
   IndexInputs index;
   if (!KeepsIndex()) {
-    const Workers serial{duckdb::TaskScheduler::GetScheduler(_directory->Db())};
+    const Workers serial{Runtime::Get().Scheduler()};
     const auto& workers = _options.workers ? *_options.workers : serial;
     IndexWriter idx{*_tracker};
     idx.BuildVectors(KeepsColumns() ? _kept.from->Reader() : *columns,
@@ -248,10 +249,10 @@ WrittenSegment SegmentWriter::Seal() {
       CertifyPayloads(chunk.data);
     }
     columns.push_back(
-      HotColumnReader::Make(_directory->Db(), std::move(column), &stats));
+      HotColumnReader::Make(std::move(column), &stats));
   }
   auto reader =
-    std::make_shared<SegmentReader>(_directory->Db(), std::move(columns));
+    std::make_shared<SegmentReader>(std::move(columns));
   PieceFieldWriter field_writer{*reader, /*compaction=*/false};
   FlushState state{.tracker = *_tracker, .doc_count = Docs()};
   _fields.Flush(field_writer, state, {});

@@ -12,7 +12,6 @@
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <string>
-#include "iresearch/common/string_util.hpp"
 #include <map>
 #include <vector>
 

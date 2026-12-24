@@ -28,7 +28,6 @@ namespace duckdb {
 class BlockManager;
 class BufferHandle;
 class BufferManager;
-class DatabaseInstance;
 class BlockHandle;
 class InterruptListeners;
 struct EvictionQueue;

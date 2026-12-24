@@ -193,6 +193,7 @@ class Walk {
         Expression(match.config->pattern);
         return;
       }
+      case FILE:
       case EMPTY_FROM:
       case COLUMN_DATA:
       case INVALID:

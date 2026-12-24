@@ -7,8 +7,8 @@
 
 namespace duckdb {
 
-optional_idx TableFunctionBindInput::BoundRole() const {
-	return binder ? binder->BoundRole() : optional_idx();
+sdb::catalog::Oid TableFunctionBindInput::BoundRole() const {
+	return binder ? binder->BoundRole() : 0;
 }
 
 GlobalTableFunctionState::~GlobalTableFunctionState() {
@@ -27,7 +27,7 @@ BaseTableFunction::BaseTableFunction(table_function_t function_, table_function_
                                      table_function_init_global_t init_global, table_function_init_local_t init_local)
     : bind(bind), bind_replace(nullptr), bind_operator(nullptr), init_global(init_global), init_local(init_local),
       function(function_), in_out_function(nullptr), in_out_function_final(nullptr), statistics(nullptr),
-      statistics_extended(nullptr), dependency(nullptr), cardinality(nullptr), get_metrics(nullptr),
+      statistics_extended(nullptr), cardinality(nullptr), get_metrics(nullptr),
       pushdown_complex_filter(nullptr), pushdown_expression(nullptr), to_string(nullptr), table_scan_progress(nullptr),
       get_partition_data(nullptr), get_bind_info(nullptr), projection_expression_pushdown(nullptr),
       get_multi_file_reader(nullptr), supports_pushdown_type(nullptr), supports_pushdown_extract(nullptr),
@@ -80,7 +80,7 @@ BoundTableFunction::BoundTableFunction(std::shared_ptr<const TableFunction> func
     : BaseTableFunction(nullptr, nullptr, nullptr, nullptr) {
 	definition = std::move(function_p);
 	auto &function = *definition;
-	qualified_name = function.GetQualifiedName();
+	name = function.GetName();
 	extra_info = function.extra_info;
 
 	// the behaviour is taken over one member at a time - the declaration stays behind on the definition
@@ -94,7 +94,6 @@ BoundTableFunction::BoundTableFunction(std::shared_ptr<const TableFunction> func
 	in_out_function_final = function.in_out_function_final;
 	statistics = function.statistics;
 	statistics_extended = function.statistics_extended;
-	dependency = function.dependency;
 	cardinality = function.cardinality;
 	get_metrics = function.get_metrics;
 	pushdown_complex_filter = function.pushdown_complex_filter;
@@ -185,7 +184,7 @@ void BoundTableFunction::SetCallArguments(const std::vector<Value> &parameters,
 }
 
 bool BoundTableFunction::operator==(const BoundTableFunction &rhs) const {
-	return GetQualifiedName() == rhs.GetQualifiedName() && GetArguments() == rhs.GetArguments() &&
+	return GetName() == rhs.GetName() && GetArguments() == rhs.GetArguments() &&
 	       BaseTableFunction::operator==(rhs);
 }
 
@@ -211,7 +210,7 @@ bool BaseTableFunction::operator==(const BaseTableFunction &rhs) const {
 	return bind == rhs.bind && bind_replace == rhs.bind_replace && bind_operator == rhs.bind_operator &&
 	       init_global == rhs.init_global && init_local == rhs.init_local && function == rhs.function &&
 	       in_out_function == rhs.in_out_function && in_out_function_final == rhs.in_out_function_final &&
-	       statistics == rhs.statistics && dependency == rhs.dependency && cardinality == rhs.cardinality &&
+	       statistics == rhs.statistics && cardinality == rhs.cardinality &&
 	       pushdown_complex_filter == rhs.pushdown_complex_filter && pushdown_expression == rhs.pushdown_expression &&
 	       pushdown_remaining_filter == rhs.pushdown_remaining_filter &&
 	       to_string == rhs.to_string && to_sql == rhs.to_sql && table_scan_progress == rhs.table_scan_progress &&

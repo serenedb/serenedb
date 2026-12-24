@@ -34,7 +34,7 @@
 #include <iresearch/cloud/xml_reader.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/uuid.hpp>
-#include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/runtime/runtime_files.hpp>
 
 namespace irs::httpfs::azure {
 namespace {
@@ -136,9 +136,6 @@ AzureStore::AzureStore(Config config, Service service, Url url,
     _layout{layout} {
   _options = _config->options;
   _options.follow_redirects = false;
-  if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
-    _db = db->shared_from_this();
-  }
 }
 
 std::shared_ptr<const Config> AzureStore::Settings() const {
@@ -290,11 +287,7 @@ bool AzureStore::Refresh(const Config& failed, const void* used) {
     auto fresh = failed.tokens->Refresh(stale);
     return fresh && (!stale || fresh->value != stale->value);
   }
-  auto db = _db.lock();
-  if (!db) {
-    return false;
-  }
-  duckdb::DatabaseFileOpener opener{*db};
+  duckdb::RuntimeFileOpener opener;
   auto config = Resolve(&opener, _refresh_path, _url, _service);
   if (config.SameAuth(failed)) {
     return false;

@@ -2,7 +2,6 @@
 
 #include "iresearch/storage/database_size.hpp"
 #include "iresearch/logging/logger.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/main/attached_database.hpp"

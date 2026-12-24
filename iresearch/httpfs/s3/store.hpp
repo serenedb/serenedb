@@ -26,7 +26,6 @@
 #include <iresearch/httpfs/s3/config.hpp>
 #include <iresearch/httpfs/store.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <memory>
 #include <string>
 
@@ -93,7 +92,7 @@ class S3Store final : public Store {
   std::string _bucket;
   std::string _refresh_path;
   std::weak_ptr<duckdb::ClientContext> _context;
-  std::weak_ptr<duckdb::DatabaseInstance> _db;
+  bool _has_client = false;
   std::vector<std::pair<std::string, std::string>> _extra;
   aws::SigningKeys _keys;
 };

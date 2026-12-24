@@ -1,7 +1,6 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/statement/explain_statement.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/common/enums/debug_statement_verification.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/delete_statement.hpp"

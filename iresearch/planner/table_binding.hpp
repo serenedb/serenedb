@@ -1,240 +1,279 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/table_binding.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/catalog/role_graph.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/parser/column_definition.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/catalog/catalog_entry/table_column_type.hpp"
-#include "iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp"
-#include "iresearch/planner/binding_alias.hpp"
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "catalog/definition.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/relation.h"
+#include "catalog/role_graph.h"
+#include "connector/relation_column.hpp"
 #include "iresearch/common/column_index.hpp"
+#include "iresearch/common/common.hpp"
 #include "iresearch/common/table_column.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/planner/bound_statement.hpp"
+#include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
-class BindContext;
-class BoundQueryNode;
+
 class ColumnRefExpression;
-class SubqueryRef;
-class LogicalGet;
-class TableCatalogEntry;
-class TableFunctionCatalogEntry;
-class StandardEntry;
+class LambdaRefExpression;
+class QueryNode;
 struct ColumnBinding;
 
-enum class BindingType { BASE, TABLE, DUMMY, CATALOG_ENTRY, CTE };
+enum class BindingType : uint8_t {
+  BASE,
+  TABLE,
+  VIEW,
+  DUMMY,
+  CTE,
+};
 
 struct RelationChecks {
-	optional_ptr<const RoleAccess> role;
-	idx_t reference = 0;
+  optional_ptr<const sdb::catalog::RoleAccess> role;
+  idx_t reference = 0;
 };
 
-//! A Binding represents a binding to a table, table-producing function or subquery with a specified table index.
+inline constexpr std::string_view kHiddenColumn{"\0", 1};
+
+struct ColumnNames {
+  std::vector<Identifier> bound;
+  std::vector<Identifier> shown;
+};
+
 struct Binding {
-	Binding(BindingType binding_type, BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names,
-	        TableIndex index, bool case_sensitive = false);
-	virtual ~Binding() = default;
+  Binding(BindingType binding_type, QualifiedName alias,
+          std::vector<LogicalType> types, ColumnNames names, TableIndex index);
+  virtual ~Binding() = default;
 
-public:
-	bool TryGetBindingIndex(const Identifier &column_name, column_t &column_index);
-	column_t GetBindingIndex(const Identifier &column_name);
-	bool HasMatchingBinding(const Identifier &column_name);
-	//! Register an alternative name for an existing column - the alias can be bound, but is hidden from *
-	void AddColumnAlias(const Identifier &column_alias, column_t column_index);
-	//! Returns the name under which a column is registered in this binding (this can differ from the provided name
-	//! because of case insensitivity, or because the column is referenced through a column alias)
-	const Identifier &GetRegisteredColumnName(const Identifier &column_name);
-	virtual ErrorData ColumnNotFoundError(const Identifier &column_name) const;
-	virtual BindResult Bind(ColumnRefExpression &colref, idx_t depth);
-	virtual optional_ptr<StandardEntry> GetStandardEntry();
-	const Identifier &GetAlias() const;
+  bool TryGetBindingIndex(const Identifier& column_name,
+                          column_t& column_index) const;
+  column_t GetBindingIndex(const Identifier& column_name) const;
+  bool HasMatchingBinding(const Identifier& column_name) const;
+  void AddColumnAlias(const Identifier& column_alias, column_t column_index);
+  const Identifier& GetRegisteredColumnName(
+    const Identifier& column_name) const;
 
-	BindingType GetBindingType();
-	const BindingAlias &GetBindingAlias();
-	TableIndex GetIndex();
-	const std::vector<LogicalType> &GetColumnTypes();
-	const std::vector<Identifier> &GetColumnNames();
-	const std::vector<Identifier> &GetColumnDisplayNames();
-	idx_t GetColumnCount();
-	void SetColumnType(idx_t col_idx, LogicalType type);
-	//! Marks this binding as the NULL-producing side of an outer join
-	void SetNullExtended();
-	bool IsNullExtended() const;
+  virtual ErrorData ColumnNotFoundError(const Identifier& column_name) const;
+  virtual BindResult Bind(ColumnRefExpression& colref, idx_t depth);
+  virtual const sdb::catalog::Relation* GetRelation() const { return nullptr; }
+  virtual ColumnSource SourceOf(column_t column) const;
 
-	static BindingAlias GetAlias(const Identifier &explicit_alias, optional_ptr<StandardEntry> entry);
+  const Identifier& GetAlias() const { return alias.name; }
+  const QualifiedName& GetBindingAlias() const { return alias; }
+  BindingType GetBindingType() const { return binding_type; }
+  TableIndex GetIndex() const { return index; }
+  const std::vector<LogicalType>& GetColumnTypes() const { return types; }
+  const std::vector<Identifier>& GetColumnNames() const { return names.bound; }
+  const std::vector<Identifier>& GetColumnDisplayNames() const {
+    return names.shown.empty() ? names.bound : names.shown;
+  }
+  idx_t GetColumnCount() const { return names.bound.size(); }
+  bool IsHidden(idx_t column) const {
+    return names.bound[column].StartsWith(kHiddenColumn);
+  }
+  bool ShownByStar(idx_t column) const {
+    return !star_is_list || !IsHidden(column);
+  }
+  void Show(idx_t column, const Identifier& name);
+  void SetColumnType(idx_t column, LogicalType type) {
+    types[column] = std::move(type);
+  }
+  void SetNullExtended() { null_extended = true; }
+  bool IsNullExtended() const { return null_extended; }
 
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		if (binding_type != TARGET::TYPE) {
-			throw InternalException("Failed to cast binding to type - binding type mismatch");
-		}
-		return reinterpret_cast<TARGET &>(*this);
-	}
+  template<typename Target>
+  Target& Cast() {
+    SDB_ASSERT(binding_type == Target::TYPE);
+    return static_cast<Target&>(*this);
+  }
+  template<typename Target>
+  const Target& Cast() const {
+    SDB_ASSERT(binding_type == Target::TYPE);
+    return static_cast<const Target&>(*this);
+  }
 
-	template <class TARGET>
-	const TARGET &Cast() const {
-		if (binding_type != TARGET::TYPE) {
-			throw InternalException("Failed to cast binding to type - binding type mismatch");
-		}
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+ protected:
+  void Initialize();
+  void SetBoundColumnAlias(ColumnRefExpression& colref) const;
 
-protected:
-	void Initialize();
-	//! Set the alias of the column reference to the name under which the column is registered in this binding
-	void SetBoundColumnAlias(ColumnRefExpression &colref);
+  BindingType binding_type;
+  bool null_extended = false;
 
-protected:
-	//! The type of Binding
-	BindingType binding_type;
-	//! The alias of the binding
-	BindingAlias alias;
-	//! The table index of the binding
-	TableIndex index;
-	//! The types of the bound columns
-	std::vector<LogicalType> types;
-	//! Column names of the subquery
-	std::vector<Identifier> names;
-	std::vector<Identifier> display_names;
-	//! Name -> index for the names
-	identifier_map_t<column_t> name_map;
-	//! Whether rows of this binding can be NULL-extended by an outer join
-	bool null_extended = false;
+ public:
+  bool star_is_list = false;
+  uint32_t node = 0;
 
-public:
-	RelationChecks checks;
+ protected:
+  QualifiedName alias;
+  TableIndex index;
+  std::vector<LogicalType> types;
+  ColumnNames names;
+  identifier_map_t<column_t> name_map;
+
+ public:
+  std::vector<ColumnSource> sources;
+  RelationChecks checks;
 };
 
-struct EntryBinding : public Binding {
-public:
-	static constexpr const BindingType TYPE = BindingType::CATALOG_ENTRY;
+struct ViewBinding final : public Binding {
+  static constexpr auto TYPE = BindingType::VIEW;
 
-public:
-	EntryBinding(BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names, TableIndex index,
-	             StandardEntry &entry);
-	StandardEntry &entry;
+  ViewBinding(QualifiedName alias, std::vector<LogicalType> types,
+              ColumnNames names, TableIndex index,
+              sdb::catalog::Relation relation,
+              std::vector<sdb::catalog::Oid> oids)
+    : Binding{TYPE, std::move(alias), std::move(types), std::move(names),
+              index},
+      relation{std::move(relation)},
+      oids{std::move(oids)} {}
 
-public:
-	optional_ptr<StandardEntry> GetStandardEntry() override;
+  const sdb::catalog::Relation* GetRelation() const final { return &relation; }
+  ColumnSource SourceOf(column_t column) const final;
+
+  sdb::catalog::Relation relation;
+  std::vector<sdb::catalog::Oid> oids;
 };
 
-//! TableBinding is exactly like the Binding, except it keeps track of which columns were bound in the linked LogicalGet
-//! node for projection pushdown purposes.
-struct TableBinding : public Binding {
-public:
-	static constexpr const BindingType TYPE = BindingType::TABLE;
+struct TableBinding final : public Binding {
+  static constexpr auto TYPE = BindingType::TABLE;
 
-public:
-	TableBinding(BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names,
-	             std::vector<ColumnIndex> &bound_column_ids, optional_ptr<StandardEntry> entry, TableIndex index,
-	             virtual_column_map_t virtual_columns, std::vector<column_t> row_id_columns = {});
+  TableBinding(QualifiedName alias, std::vector<LogicalType> types,
+               ColumnNames names, TableIndex index,
+               std::vector<ColumnIndex>& bound_column_ids,
+               std::optional<sdb::catalog::Relation> relation,
+               std::vector<sdb::connector::RelationColumn> columns,
+               virtual_column_map_t virtual_columns,
+               std::vector<column_t> row_id_columns);
 
-	//! A reference to the set of bound column ids
-	std::vector<ColumnIndex> &bound_column_ids;
-	//! The underlying catalog entry (if any)
-	optional_ptr<StandardEntry> entry;
-	//! Virtual columns
-	virtual_column_map_t virtual_columns;
-	std::vector<column_t> row_id_columns;
+  std::unique_ptr<ParsedExpression> ExpandGeneratedColumn(
+    column_t column_index) const;
+  bool IsVirtualGenerated(column_t column) const {
+    return column < columns.size() && columns[column].generated &&
+           columns[column].in_row == sdb::connector::RelationColumn::kNotInRow;
+  }
 
-public:
-	std::unique_ptr<ParsedExpression> ExpandGeneratedColumn(ClientContext &context, const Identifier &column_name);
-	BindResult Bind(ColumnRefExpression &colref, idx_t depth) override;
-	optional_ptr<StandardEntry> GetStandardEntry() override;
-	ErrorData ColumnNotFoundError(const Identifier &column_name) const override;
-	optional_idx RowIdColumn() const;
+  BindResult Bind(ColumnRefExpression& colref, idx_t depth) final;
+  ErrorData ColumnNotFoundError(const Identifier& column_name) const final;
+  const sdb::catalog::Relation* GetRelation() const final {
+    return relation ? &*relation : nullptr;
+  }
+  ColumnSource SourceOf(column_t column) const final;
+  optional_idx RowIdColumn() const;
 
-protected:
-	ColumnBinding GetColumnBinding(column_t column_index);
+  std::vector<ColumnIndex>& bound_column_ids;
+  std::optional<sdb::catalog::Relation> relation;
+  std::vector<sdb::connector::RelationColumn> columns;
+  virtual_column_map_t virtual_columns;
+  std::vector<column_t> row_id_columns;
 
-private:
-	idx_t FindBoundColumn(column_t column_index);
+ private:
+  ColumnBinding GetColumnBinding(column_t column_index);
+  idx_t FindBoundColumn(column_t column_index);
 
-	irs::containers::NodeHashMap<column_t, idx_t> bound_positions;
-	const ColumnIndex *indexed_ids = nullptr;
-	idx_t indexed_count = 0;
+  irs::containers::NodeHashMap<column_t, idx_t> bound_positions;
+  const ColumnIndex* indexed_ids = nullptr;
+  idx_t indexed_count = 0;
 };
 
-//! DummyBinding is like the Binding, except the alias and index are set by default.
-//! Used for binding lambdas and macro parameters.
-struct DummyBinding : public Binding {
-public:
-	static constexpr const BindingType TYPE = BindingType::DUMMY;
-	// NOTE: changing this string conflicts with the storage version
-	static constexpr const char *DUMMY_NAME = "0_macro_parameters";
-	static constexpr const char *VALUES_NAME = "0_macro_values_";
+std::unique_ptr<ParsedExpression> SharedGeneratedExpression(
+  const sdb::catalog::TableDefinition& table,
+  const sdb::catalog::Column& column);
 
-public:
-	DummyBinding(std::vector<LogicalType> types, std::vector<Identifier> names, std::string dummy_name);
+struct DummyBinding final : public Binding {
+  static constexpr auto TYPE = BindingType::DUMMY;
+  static constexpr const char* DUMMY_NAME = "0_macro_parameters";
+  static constexpr const char* VALUES_NAME = "0_macro_values_";
 
-	//! Arguments (for macros)
-	std::vector<std::unique_ptr<ParsedExpression>> *arguments;
-	//! The name of the dummy binding
-	Identifier dummy_name;
+  DummyBinding(std::vector<LogicalType> types, std::vector<Identifier> names,
+               std::string_view dummy_name);
 
-public:
-	//! Binding macros
-	BindResult Bind(ColumnRefExpression &col_ref, idx_t depth) override;
-	//! Binding lambdas
-	BindResult Bind(LambdaRefExpression &lambda_ref, idx_t depth);
+  BindResult Bind(ColumnRefExpression& col_ref, idx_t depth) final;
+  BindResult Bind(LambdaRefExpression& lambda_ref, idx_t depth);
 
-	//! Returns a copy of the col_ref parameter as a parsed expression
-	std::unique_ptr<ParsedExpression> ParamToArg(ColumnRefExpression &col_ref);
+  std::unique_ptr<ParsedExpression> ParamToArg(ColumnRefExpression& col_ref);
+
+  std::vector<std::unique_ptr<ParsedExpression>>* arguments = nullptr;
+  Identifier dummy_name;
+  sdb::catalog::Oid function = 0;
 };
 
-enum class CTEType { CAN_BE_REFERENCED, CANNOT_BE_REFERENCED };
+enum class CTEType : uint8_t {
+  CAN_BE_REFERENCED,
+  CANNOT_BE_REFERENCED,
+};
 struct CTEBinding;
 
 struct CTEBindState {
-	CTEBindState(Binder &parent_binder, QueryNode &cte_def, const std::vector<Identifier> &aliases,
-	             optional_ptr<const TriggerCatalogEntry> trigger);
-	~CTEBindState();
+  CTEBindState(Binder& parent_binder, QueryNode& cte_def,
+               const std::vector<Identifier>& aliases,
+               optional_ptr<const sdb::catalog::Object> trigger);
+  ~CTEBindState();
 
-	Binder &parent_binder;
-	QueryNode &cte_def;
-	const std::vector<Identifier> &aliases;
-	optional_ptr<const TriggerCatalogEntry> trigger;
-	idx_t active_binder_count;
-	std::shared_ptr<Binder> query_binder;
-	BoundStatement query;
-	std::vector<Identifier> names;
-	std::vector<LogicalType> types;
+  bool IsBound() const { return query_binder != nullptr; }
+  void Bind(CTEBinding& binding);
 
-public:
-	bool IsBound() const;
-	void Bind(CTEBinding &binding);
+  Binder& parent_binder;
+  QueryNode& cte_def;
+  const std::vector<Identifier>& aliases;
+  optional_ptr<const sdb::catalog::Object> trigger;
+  idx_t active_binder_count;
+  std::shared_ptr<Binder> query_binder;
+  BoundStatement query;
+  ColumnNames names;
+  std::vector<LogicalType> types;
 };
 
-struct CTEBinding : public Binding {
-public:
-	static constexpr const BindingType TYPE = BindingType::CTE;
+struct CTEBinding final : public Binding {
+  static constexpr auto TYPE = BindingType::CTE;
 
-public:
-	CTEBinding(BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names, TableIndex index, CTEType type);
-	CTEBinding(BindingAlias alias, std::shared_ptr<CTEBindState> bind_state, TableIndex index);
+  CTEBinding(QualifiedName alias, std::vector<LogicalType> types,
+             ColumnNames names, TableIndex index, CTEType type);
+  CTEBinding(QualifiedName alias, std::shared_ptr<CTEBindState> bind_state,
+             TableIndex index);
 
-public:
-	bool CanBeReferenced() const;
-	bool IsReferenced() const;
-	void Reference();
+  bool CanBeReferenced() const {
+    return cte_type == CTEType::CAN_BE_REFERENCED;
+  }
+  bool IsReferenced() const { return reference_count > 0; }
+  void Reference();
 
-	bool trigger_generated = false;
+  bool trigger_generated = false;
 
-private:
-	CTEType cte_type;
-	idx_t reference_count;
-	std::shared_ptr<CTEBindState> bind_state;
+ private:
+  CTEType cte_type;
+  idx_t reference_count = 0;
+  std::shared_ptr<CTEBindState> bind_state;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

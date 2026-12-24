@@ -9,6 +9,7 @@
 #pragma once
 
 #include "catalog/oid.h"
+#include "catalog/secrets_of.h"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/enums/result_eagerness.hpp"
 #include "iresearch/common/enums/role_capability.hpp"
@@ -71,6 +72,7 @@ enum class StatementReturnType : uint8_t {
 struct FileGrant {
 	std::string path;
 	RoleCapability capability = RoleCapability::None;
+	sdb::catalog::SecretsOf secrets = sdb::catalog::SecretsOf::Session;
 };
 
 //! A struct containing various properties of a SQL statement

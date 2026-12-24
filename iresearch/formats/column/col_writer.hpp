@@ -51,7 +51,7 @@ namespace irs {
 
 class ColWriter final {
  public:
-  ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
+  ColWriter(FileTracker& tracker,
             WriteTier tier = WriteTier::Flush);
   ~ColWriter();
 
@@ -123,7 +123,6 @@ class ColWriter final {
   void Rollback() noexcept;
 
   WriteContext& WriteCtx() noexcept { return _write_ctx; }
-  duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
 
  private:
   struct ColumnEntry {
@@ -142,7 +141,6 @@ class ColWriter final {
   static ColumnMeta Assemble(Column& column);
 
   FileTracker& _tracker;
-  duckdb::DatabaseInstance* _db;
   WriteTier _tier;
   const IndexFieldOptions* _field_options = nullptr;
   ColFileWriter _file;

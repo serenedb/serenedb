@@ -264,8 +264,7 @@ std::string FunctionName(std::string_view name,
   std::string key{name};
   key.push_back('\0');
   for (const auto& parameter : parameters) {
-    if (parameter.mode == Parameter::Mode::Out ||
-        parameter.mode == Parameter::Mode::Table) {
+    if (!parameter.IsInput()) {
       continue;
     }
     if (parameter.type) {

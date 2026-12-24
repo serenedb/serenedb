@@ -21,12 +21,9 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/text_parse.hpp"
-#include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/database_manager.hpp"
 #include "iresearch/http/client.hpp"
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/main/query_profiler.hpp"
@@ -34,6 +31,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
@@ -60,11 +58,12 @@ constexpr const char *DisabledFilesystemsSetting::Name;
 namespace {
 
 template <class T>
-static DatabaseInstance &GetDB(DatabaseInstance *db) {
-	if (!db) {
-		throw InvalidInputException("Cannot change/set %s before the database is started", T::Name);
+static irs::Runtime &StartedRuntime() {
+	auto *runtime = irs::Runtime::Find();
+	if (!runtime) {
+		throw InvalidInputException("Cannot change/set %s before the server is started", T::Name);
 	}
-	return *db;
+	return *runtime;
 }
 
 //! Parse a memory limit that may also be given as a percentage. The base is only computed when a
@@ -114,9 +113,10 @@ void RefuseNull(const char *name, const Value &input) {
 //===----------------------------------------------------------------------===//
 // Access Mode
 //===----------------------------------------------------------------------===//
-bool AccessModeSetting::OnGlobalSet(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	if (db) {
-		throw InvalidInputException("Cannot change access_mode setting while database is running - it must be set when "
+bool AccessModeSetting::OnGlobalSet(DBConfig &config, const Value &input) {
+	auto *runtime = irs::Runtime::Find();
+	if (runtime) {
+		throw InvalidInputException("Cannot change access_mode setting while the server is running - it must be set when "
 		                            "opening or attaching the database");
 	}
 	return true;
@@ -133,19 +133,21 @@ void AllocatorBackgroundThreadsSetting::OnSet(SettingCallbackInfo &info, Value &
 //===----------------------------------------------------------------------===//
 // Allocator Bulk Deallocation Flush Threshold
 //===----------------------------------------------------------------------===//
-void AllocatorBulkDeallocationFlushThresholdSetting::SetGlobal(DatabaseInstance *db, DBConfig &config,
+void AllocatorBulkDeallocationFlushThresholdSetting::SetGlobal(DBConfig &config,
                                                                const Value &input) {
+	auto *runtime = irs::Runtime::Find();
 	config.options.allocator_bulk_deallocation_flush_threshold = DBConfig::ParseMemoryLimit(input.ToString());
-	if (db) {
+	if (runtime) {
 		BufferPool::Get().SetAllocatorBulkDeallocationFlushThreshold(
 		    config.options.allocator_bulk_deallocation_flush_threshold);
 	}
 }
 
-void AllocatorBulkDeallocationFlushThresholdSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void AllocatorBulkDeallocationFlushThresholdSetting::ResetGlobal(DBConfig &config) {
+	auto *runtime = irs::Runtime::Find();
 	config.options.allocator_bulk_deallocation_flush_threshold =
 	    DBConfigOptions().allocator_bulk_deallocation_flush_threshold;
-	if (db) {
+	if (runtime) {
 		BufferPool::Get().SetAllocatorBulkDeallocationFlushThreshold(
 		    config.options.allocator_bulk_deallocation_flush_threshold);
 	}
@@ -165,13 +167,13 @@ void AllocatorFlushThresholdSetting::OnSet(SettingCallbackInfo &info, Value &inp
 //===----------------------------------------------------------------------===//
 // Allow Persistent Secrets
 //===----------------------------------------------------------------------===//
-void AllowPersistentSecretsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void AllowPersistentSecretsSetting::SetGlobal(DBConfig &config, const Value &input) {
 	RefuseNull(Name, input);
 	auto value = input.DefaultCastAs(LogicalType::BOOLEAN);
 	config.secret_manager->SetEnablePersistentSecrets(value.GetValue<bool>());
 }
 
-void AllowPersistentSecretsSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void AllowPersistentSecretsSetting::ResetGlobal(DBConfig &config) {
 	config.secret_manager->ResetEnablePersistentSecrets();
 }
 
@@ -185,8 +187,8 @@ Value AllowPersistentSecretsSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 void AllowUnredactedSecretsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	RefuseNull(Name, input);
-	if ((info.db || info.context) && input.GetValue<bool>()) {
-		throw InvalidInputException("Cannot change allow_unredacted_secrets setting while database is running");
+	if (irs::Runtime::Find() && input.GetValue<bool>()) {
+		throw InvalidInputException("Cannot change allow_unredacted_secrets setting while the server is running");
 	}
 }
 
@@ -194,15 +196,15 @@ void AllowUnredactedSecretsSetting::OnSet(SettingCallbackInfo &info, Value &inpu
 // Disable Database Invalidation
 //===----------------------------------------------------------------------===//
 void DisableDatabaseInvalidationSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (info.db || info.context) {
-		throw InvalidInputException("Cannot change disable_database_invalidation setting while database is running");
+	if (irs::Runtime::Find()) {
+		throw InvalidInputException("Cannot change disable_database_invalidation setting while the server is running");
 	}
 }
 
 //===----------------------------------------------------------------------===//
 // Allowed Configs
 //===----------------------------------------------------------------------===//
-void AllowedConfigsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void AllowedConfigsSetting::SetGlobal(DBConfig &config, const Value &input) {
 	RefuseNull(Name, input);
 	config.options.allowed_configs.clear();
 	auto &list = ListValue::GetChildren(input);
@@ -211,7 +213,7 @@ void AllowedConfigsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, co
 	}
 }
 
-void AllowedConfigsSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void AllowedConfigsSetting::ResetGlobal(DBConfig &config) {
 	config.options.allowed_configs = DBConfigOptions().allowed_configs;
 }
 
@@ -227,7 +229,7 @@ Value AllowedConfigsSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 // Allowed Directories
 //===----------------------------------------------------------------------===//
-void AllowedDirectoriesSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void AllowedDirectoriesSetting::SetGlobal(DBConfig &config, const Value &input) {
 	RefuseNull(Name, input);
 	if (!Settings::Get<EnableExternalAccessSetting>(config)) {
 		throw InvalidInputException("Cannot change allowed_directories when enable_external_access is disabled");
@@ -242,7 +244,7 @@ void AllowedDirectoriesSetting::SetGlobal(DatabaseInstance *db, DBConfig &config
 	}
 }
 
-void AllowedDirectoriesSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void AllowedDirectoriesSetting::ResetGlobal(DBConfig &config) {
 	if (!Settings::Get<EnableExternalAccessSetting>(config)) {
 		throw InvalidInputException("Cannot change allowed_directories when enable_external_access is disabled");
 	}
@@ -261,7 +263,7 @@ Value AllowedDirectoriesSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 // Allowed Paths
 //===----------------------------------------------------------------------===//void
-void AllowedPathsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void AllowedPathsSetting::SetGlobal(DBConfig &config, const Value &input) {
 	RefuseNull(Name, input);
 	if (!Settings::Get<EnableExternalAccessSetting>(config)) {
 		throw InvalidInputException("Cannot change allowed_paths when enable_external_access is disabled");
@@ -277,7 +279,7 @@ void AllowedPathsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, cons
 	}
 }
 
-void AllowedPathsSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void AllowedPathsSetting::ResetGlobal(DBConfig &config) {
 	if (!Settings::Get<EnableExternalAccessSetting>(config)) {
 		throw InvalidInputException("Cannot change allowed_paths when enable_external_access is disabled");
 	}
@@ -296,22 +298,24 @@ Value AllowedPathsSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 // Block Allocator Memory
 //===----------------------------------------------------------------------===//
-void BlockAllocatorMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void BlockAllocatorMemorySetting::SetGlobal(DBConfig &config, const Value &input) {
+	auto *runtime = irs::Runtime::Find();
 	const auto size = ParseMemoryLimitOrPercentage(input.ToString(), [&]() {
-		if (!db && config.options.maximum_memory != DConstants::INVALID_INDEX) {
+		if (!runtime && config.options.maximum_memory != DConstants::INVALID_INDEX) {
 			return config.options.maximum_memory;
 		}
 		return BufferPool::Get().GetMaxMemory();
 	});
-	if (db) {
+	if (runtime) {
 		BlockAllocator::Get().Resize(size);
 	}
 	config.options.block_allocator_size = size;
 }
 
-void BlockAllocatorMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void BlockAllocatorMemorySetting::ResetGlobal(DBConfig &config) {
+	auto *runtime = irs::Runtime::Find();
 	const auto size = DBConfigOptions().block_allocator_size;
-	if (db) {
+	if (runtime) {
 		BlockAllocator::Get().Resize(size);
 	}
 	config.options.block_allocator_size = size;
@@ -324,10 +328,11 @@ Value BlockAllocatorMemorySetting::GetSetting(const ClientContext &) {
 //===----------------------------------------------------------------------===//
 // Custom User Agent
 //===----------------------------------------------------------------------===//
-void CustomUserAgentSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void CustomUserAgentSetting::SetGlobal(DBConfig &config, const Value &input) {
+	auto *runtime = irs::Runtime::Find();
 	auto new_value = input.GetValue<std::string>();
-	if (db) {
-		throw InvalidInputException("Cannot change custom_user_agent setting while database is running");
+	if (runtime) {
+		throw InvalidInputException("Cannot change custom_user_agent setting while the server is running");
 	}
 	if (config.options.custom_user_agent.empty()) {
 		config.options.custom_user_agent = std::move(new_value);
@@ -336,9 +341,10 @@ void CustomUserAgentSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, c
 	}
 }
 
-void CustomUserAgentSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	if (db) {
-		throw InvalidInputException("Cannot change custom_user_agent setting while database is running");
+void CustomUserAgentSetting::ResetGlobal(DBConfig &config) {
+	auto *runtime = irs::Runtime::Find();
+	if (runtime) {
+		throw InvalidInputException("Cannot change custom_user_agent setting while the server is running");
 	}
 	config.options.custom_user_agent = DBConfigOptions().custom_user_agent;
 }
@@ -346,11 +352,11 @@ void CustomUserAgentSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config)
 //===----------------------------------------------------------------------===//
 // Debug Verification Mode
 //===----------------------------------------------------------------------===//
-void DebugVerificationModeSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void DebugVerificationModeSetting::SetGlobal(DBConfig &config, const Value &input) {
 	config.options.global_verification_mode = EnumFromString<DebugVerificationMode>(input.ToString());
 }
 
-void DebugVerificationModeSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void DebugVerificationModeSetting::ResetGlobal(DBConfig &config) {
 	config.options.global_verification_mode = DebugVerificationMode::NONE;
 }
 
@@ -417,11 +423,11 @@ void DefaultOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
 //===----------------------------------------------------------------------===//
 // Default Secret Storage
 //===----------------------------------------------------------------------===//
-void DefaultSecretStorageSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void DefaultSecretStorageSetting::SetGlobal(DBConfig &config, const Value &input) {
 	config.secret_manager->SetDefaultStorage(input.ToString());
 }
 
-void DefaultSecretStorageSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void DefaultSecretStorageSetting::ResetGlobal(DBConfig &config) {
 	config.secret_manager->ResetDefaultStorage();
 }
 
@@ -433,7 +439,7 @@ Value DefaultSecretStorageSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 // Disabled Compression Methods
 //===----------------------------------------------------------------------===//
-void DisabledCompressionMethodsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void DisabledCompressionMethodsSetting::SetGlobal(DBConfig &config, const Value &input) {
 	const auto value = input.ToString();
 	std::vector<std::string_view> list = absl::StrSplit(value, ",", absl::SkipEmpty());
 	if (list.empty()) {
@@ -466,7 +472,7 @@ void DisabledCompressionMethodsSetting::SetGlobal(DatabaseInstance *db, DBConfig
 	config.SetDisabledCompressionMethods(disabled_compression_methods);
 }
 
-void DisabledCompressionMethodsSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void DisabledCompressionMethodsSetting::ResetGlobal(DBConfig &config) {
 	std::vector<CompressionType> disabled_compression_methods;
 	config.SetDisabledCompressionMethods(disabled_compression_methods);
 }
@@ -481,16 +487,14 @@ Value DisabledCompressionMethodsSetting::GetSetting(const ClientContext &context
 //===----------------------------------------------------------------------===//
 // Disabled Filesystems
 //===----------------------------------------------------------------------===//
-void DisabledFilesystemsSetting::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &input) {
-	auto &db = GetDB<DisabledFilesystemsSetting>(db_p);
-	auto &fs = FileSystem::GetFileSystem(db);
+void DisabledFilesystemsSetting::SetGlobal(DBConfig &config, const Value &input) {
+	auto &fs = StartedRuntime<DisabledFilesystemsSetting>().Files();
 	auto list = StringUtil::Split(input.ToString(), ",");
 	fs.SetDisabledFileSystems(list);
 }
 
-void DisabledFilesystemsSetting::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
-	auto &db = GetDB<DisabledFilesystemsSetting>(db_p);
-	auto &fs = FileSystem::GetFileSystem(db);
+void DisabledFilesystemsSetting::ResetGlobal(DBConfig &config) {
+	auto &fs = StartedRuntime<DisabledFilesystemsSetting>().Files();
 	fs.SetDisabledFileSystems(std::vector<std::string>());
 }
 
@@ -519,11 +523,11 @@ static std::set<OptimizerType> ParseDisabledOptimizers(const Value &input) {
 	return disabled_optimizers;
 }
 
-void DisabledOptimizersSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void DisabledOptimizersSetting::SetGlobal(DBConfig &config, const Value &input) {
 	config.options.disabled_optimizers = ParseDisabledOptimizers(input);
 }
 
-void DisabledOptimizersSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void DisabledOptimizersSetting::ResetGlobal(DBConfig &config) {
 	config.options.disabled_optimizers = DBConfigOptions().disabled_optimizers;
 }
 
@@ -566,24 +570,13 @@ Value DisabledOptimizersSetting::GetLocal(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 void EnableExternalAccessSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	RefuseNull(Name, input);
-	if (!info.db) {
+	if (!irs::Runtime::Find()) {
 		return;
 	}
 	if (input.GetValue<bool>()) {
-		throw InvalidInputException("Cannot enable external access while database is running");
+		throw InvalidInputException("Cannot enable external access while the server is running");
 	}
 	auto &config = info.config;
-	if (info.db && Settings::Get<EnableExternalAccessSetting>(*info.db)) {
-		// we are turning off external access - add any already attached databases to the list of accepted paths
-		auto &db_manager = DatabaseManager::Get(*info.db);
-		auto attached_paths = db_manager.GetAttachedDatabasePaths();
-		for (auto &path : attached_paths) {
-			config.AddAllowedPath(path);
-			config.AddAllowedPath(absl::StrCat(path, ".wal"));
-			config.AddAllowedPath(absl::StrCat(path, ".wal.checkpoint"));
-			config.AddAllowedPath(absl::StrCat(path, ".wal.recovery"));
-		}
-	}
 	if (config.options.use_temporary_directory && !config.options.temporary_directory.empty()) {
 		// if temp directory is enabled we can also write there
 		config.AddAllowedDirectory(config.options.temporary_directory);
@@ -595,8 +588,8 @@ void EnableExternalAccessSetting::OnSet(SettingCallbackInfo &info, Value &input)
 //===----------------------------------------------------------------------===//
 void EnableExternalFileCacheSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	RefuseNull(Name, input);
-	if (info.db) {
-		ExternalFileCache::Get(*info.db).SetEnabled(input.GetValue<bool>());
+	if (auto *runtime = irs::Runtime::Find()) {
+		runtime->FileCache().SetEnabled(input.GetValue<bool>());
 	}
 }
 
@@ -634,16 +627,18 @@ void ExternalFileCacheRemoteMinBlockSizeSetting::OnSet(SettingCallbackInfo &info
 //===----------------------------------------------------------------------===//
 // External File Cache Min Memory
 //===----------------------------------------------------------------------===//
-void ExternalFileCacheMinMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void ExternalFileCacheMinMemorySetting::SetGlobal(DBConfig &config, const Value &input) {
+	auto *runtime = irs::Runtime::Find();
 	config.options.external_file_cache_min_memory = ParseSizeOrZero(input);
-	if (db) {
+	if (runtime) {
 		BufferPool::Get().SetExternalFileCacheMinMemory(config.options.external_file_cache_min_memory);
 	}
 }
 
-void ExternalFileCacheMinMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void ExternalFileCacheMinMemorySetting::ResetGlobal(DBConfig &config) {
+	auto *runtime = irs::Runtime::Find();
 	config.options.external_file_cache_min_memory = DConstants::INVALID_INDEX;
-	if (db) {
+	if (runtime) {
 		BufferPool::Get().SetExternalFileCacheMinMemory(config.options.external_file_cache_min_memory);
 	}
 }
@@ -657,18 +652,18 @@ Value ExternalFileCacheMinMemorySetting::GetSetting(const ClientContext &) {
 //===----------------------------------------------------------------------===//
 static constexpr const char *MAX_TEMP_DIRECTORY_SIZE = "max_temp_directory_size";
 
-void ExternalFileCacheSpillSizeSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void ExternalFileCacheSpillSizeSetting::SetGlobal(DBConfig &config, const Value &input) {
 	if (input.IsNull()) {
 		throw InvalidInputException("%s setting cannot be NULL", Name);
 	}
 	if (input == MAX_TEMP_DIRECTORY_SIZE) {
-		ResetGlobal(db, config);
+		ResetGlobal(config);
 		return;
 	}
 	config.options.external_file_cache_spill_size = ParseSizeOrZero(input);
 }
 
-void ExternalFileCacheSpillSizeSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void ExternalFileCacheSpillSizeSetting::ResetGlobal(DBConfig &config) {
 	config.options.external_file_cache_spill_size = DConstants::INVALID_INDEX;
 }
 
@@ -688,110 +683,102 @@ Value ExternalFileCacheSpillSizeSetting::GetSetting(const ClientContext &context
 // Enable Logging
 //===----------------------------------------------------------------------===//
 Value EnableLogging::GetSetting(const ClientContext &context) {
-	return context.db->GetLogManager().GetConfig().enabled;
+	return irs::Runtime::Get().Logs().GetConfig().enabled;
 }
-void EnableLogging::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &parameter) {
+void EnableLogging::SetGlobal(DBConfig &config, const Value &parameter) {
 	RefuseNull(Name, parameter);
-	auto &db = GetDB<EnableLogging>(db_p);
-	db.GetLogManager().SetEnableLogging(parameter.GetValue<bool>());
+	StartedRuntime<EnableLogging>().Logs().SetEnableLogging(parameter.GetValue<bool>());
 }
 
-void EnableLogging::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
-	auto &db = GetDB<EnableLogging>(db_p);
-	db.GetLogManager().SetEnableLogging(false);
+void EnableLogging::ResetGlobal(DBConfig &config) {
+	StartedRuntime<EnableLogging>().Logs().SetEnableLogging(false);
 }
 
 //===----------------------------------------------------------------------===//
 // Logging Mode
 //===----------------------------------------------------------------------===//
 Value LoggingMode::GetSetting(const ClientContext &context) {
-	return magic_enum::enum_name(context.db->GetLogManager().GetConfig().mode);
+	return magic_enum::enum_name(irs::Runtime::Get().Logs().GetConfig().mode);
 }
-void LoggingMode::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &parameter) {
-	auto &db = GetDB<LoggingMode>(db_p);
-	db.GetLogManager().SetLogMode(EnumFromString<LogMode>(parameter.GetValue<std::string>()));
+void LoggingMode::SetGlobal(DBConfig &config, const Value &parameter) {
+	StartedRuntime<LoggingMode>().Logs().SetLogMode(EnumFromString<LogMode>(parameter.GetValue<std::string>()));
 }
 
-void LoggingMode::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
-	auto &db = GetDB<LoggingMode>(db_p);
-	db.GetLogManager().SetLogMode(LogMode::LEVEL_ONLY);
+void LoggingMode::ResetGlobal(DBConfig &config) {
+	StartedRuntime<LoggingMode>().Logs().SetLogMode(LogMode::LEVEL_ONLY);
 }
 
 //===----------------------------------------------------------------------===//
 // Logging Level
 //===----------------------------------------------------------------------===//
 Value LoggingLevel::GetSetting(const ClientContext &context) {
-	return magic_enum::enum_name(context.db->GetLogManager().GetConfig().level);
+	return magic_enum::enum_name(irs::Runtime::Get().Logs().GetConfig().level);
 }
-void LoggingLevel::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &parameter) {
-	auto &db = GetDB<LoggingLevel>(db_p);
-	db.GetLogManager().SetLogLevel(EnumFromString<LogLevel>(parameter.GetValue<std::string>()));
+void LoggingLevel::SetGlobal(DBConfig &config, const Value &parameter) {
+	StartedRuntime<LoggingLevel>().Logs().SetLogLevel(EnumFromString<LogLevel>(parameter.GetValue<std::string>()));
 }
 
-void LoggingLevel::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
-	auto &db = GetDB<LoggingLevel>(db_p);
-	db.GetLogManager().SetLogLevel(LogConfig::DEFAULT_LOG_LEVEL);
+void LoggingLevel::ResetGlobal(DBConfig &config) {
+	StartedRuntime<LoggingLevel>().Logs().SetLogLevel(LogConfig::DEFAULT_LOG_LEVEL);
 }
 
 //===----------------------------------------------------------------------===//
 // Logging Storage
 //===----------------------------------------------------------------------===//
 Value LoggingStorage::GetSetting(const ClientContext &context) {
-	return context.db->GetLogManager().GetConfig().storage;
+	return irs::Runtime::Get().Logs().GetConfig().storage;
 }
-void LoggingStorage::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &parameter) {
-	auto &db = GetDB<LoggingStorage>(db_p);
-	db.GetLogManager().SetLogStorage(db, parameter.GetValue<std::string>());
+void LoggingStorage::SetGlobal(DBConfig &config, const Value &parameter) {
+	StartedRuntime<LoggingStorage>().Logs().SetLogStorage(parameter.GetValue<std::string>());
 }
 
-void LoggingStorage::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
-	auto &db = GetDB<LoggingStorage>(db_p);
-	db.GetLogManager().SetLogStorage(db, LogConfig::DEFAULT_LOG_STORAGE);
+void LoggingStorage::ResetGlobal(DBConfig &config) {
+	StartedRuntime<LoggingStorage>().Logs().SetLogStorage(LogConfig::DEFAULT_LOG_STORAGE);
 }
 
 //===----------------------------------------------------------------------===//
 // Enabled Loggers
 //===----------------------------------------------------------------------===//
 Value EnabledLogTypes::GetSetting(const ClientContext &context) {
-	return absl::StrJoin(context.db->GetLogManager().GetConfig().enabled_log_types, ",");
+	return absl::StrJoin(irs::Runtime::Get().Logs().GetConfig().enabled_log_types, ",");
 }
-void EnabledLogTypes::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &parameter) {
-	auto &db = GetDB<EnabledLogTypes>(db_p);
+void EnabledLogTypes::SetGlobal(DBConfig &config, const Value &parameter) {
+	auto &logs = StartedRuntime<EnabledLogTypes>().Logs();
 
 	const auto value = parameter.GetValue<std::string>();
 	irs::containers::NodeHashSet<std::string> set = absl::StrSplit(value, ",", absl::SkipEmpty());
 	if (set.empty()) {
 		set.emplace(value);
 	}
-	db.GetLogManager().SetEnabledLogTypes(set);
+	logs.SetEnabledLogTypes(set);
 }
 
-void EnabledLogTypes::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
-	auto &db = GetDB<EnabledLogTypes>(db_p);
+void EnabledLogTypes::ResetGlobal(DBConfig &config) {
+	auto &logs = StartedRuntime<EnabledLogTypes>().Logs();
 	irs::containers::NodeHashSet<std::string> set;
-	db.GetLogManager().SetEnabledLogTypes(set);
+	logs.SetEnabledLogTypes(set);
 }
 
 //===----------------------------------------------------------------------===//
 // Disabled Loggers
 //===----------------------------------------------------------------------===//
 Value DisabledLogTypes::GetSetting(const ClientContext &context) {
-	return absl::StrJoin(context.db->GetLogManager().GetConfig().disabled_log_types, ",");
+	return absl::StrJoin(irs::Runtime::Get().Logs().GetConfig().disabled_log_types, ",");
 }
-void DisabledLogTypes::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &parameter) {
-	auto &db = GetDB<DisabledLogTypes>(db_p);
+void DisabledLogTypes::SetGlobal(DBConfig &config, const Value &parameter) {
+	auto &logs = StartedRuntime<DisabledLogTypes>().Logs();
 	const auto value = parameter.GetValue<std::string>();
 	irs::containers::NodeHashSet<std::string> set = absl::StrSplit(value, ",", absl::SkipEmpty());
 	if (set.empty()) {
 		set.emplace(value);
 	}
-	db.GetLogManager().SetDisabledLogTypes(set);
+	logs.SetDisabledLogTypes(set);
 }
 
-void DisabledLogTypes::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
-	auto &db = GetDB<DisabledLogTypes>(db_p);
+void DisabledLogTypes::ResetGlobal(DBConfig &config) {
+	auto &logs = StartedRuntime<DisabledLogTypes>().Logs();
 	irs::containers::NodeHashSet<std::string> set;
-	db.GetLogManager().SetDisabledLogTypes(set);
+	logs.SetDisabledLogTypes(set);
 }
 
 //===----------------------------------------------------------------------===//
@@ -889,8 +876,8 @@ void ExternalThreadsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 		throw InvalidInputException("external_threads must be a positive integer");
 	}
 	auto new_external_threads = input.GetValue<uint64_t>();
-	if (info.db) {
-		TaskScheduler::GetScheduler(*info.db).SetThreads(info.config.options.maximum_threads, new_external_threads);
+	if (auto *runtime = irs::Runtime::Find()) {
+		runtime->Scheduler().SetThreads(info.config.options.maximum_threads, new_external_threads);
 	}
 }
 
@@ -917,8 +904,8 @@ void HomeDirectorySetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	optional_ptr<FileSystem> fs;
 	if (info.context) {
 		fs = FileSystem::GetFileSystem(*info.context);
-	} else if (info.db) {
-		fs = FileSystem::GetFileSystem(*info.db);
+	} else if (auto *runtime = irs::Runtime::Find()) {
+		fs = runtime->Files();
 	} else {
 		fs = info.config.file_system.get();
 	}
@@ -933,34 +920,36 @@ void HomeDirectorySetting::OnSet(SettingCallbackInfo &info, Value &input) {
 //===----------------------------------------------------------------------===//
 // HTTP Proxy
 //===----------------------------------------------------------------------===//
-void HTTPProxySetting::SetGlobal(DatabaseInstance *, DBConfig &config, const Value &input) {
+void HTTPProxySetting::SetGlobal(DBConfig &config, const Value &input) {
 	config.options.http_proxy = input.GetValue<std::string>();
 }
 
-void HTTPProxySetting::ResetGlobal(DatabaseInstance *, DBConfig &config) {
+void HTTPProxySetting::ResetGlobal(DBConfig &config) {
 	config.options.http_proxy = FileSystem::GetEnvVariable("HTTP_PROXY");
 }
 
 //===----------------------------------------------------------------------===//
 // Max Memory
 //===----------------------------------------------------------------------===//
-void MaxMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void MaxMemorySetting::SetGlobal(DBConfig &config, const Value &input) {
+	auto *runtime = irs::Runtime::Find();
 	// a percentage is relative to the system memory, since resolving it against maximum_memory would be circular
 	auto maximum_memory =
 	    ParseMemoryLimitOrPercentage(input.ToString(), [&]() { return GetAvailableSystemMemory(config); });
-	if (db) {
-		BufferManager::GetBufferManager(*db).SetMemoryLimit(maximum_memory);
+	if (runtime) {
+		runtime->Buffers().SetMemoryLimit(maximum_memory);
 	}
 	config.options.maximum_memory = maximum_memory;
 }
 
-void MaxMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	if (!db) {
+void MaxMemorySetting::ResetGlobal(DBConfig &config) {
+	auto *runtime = irs::Runtime::Find();
+	if (!runtime) {
 		config.options.maximum_memory = DBConfigOptions().maximum_memory;
 		return;
 	}
 	const auto maximum_memory = DBConfig::DefaultMaxMemory(*config.file_system);
-	BufferManager::GetBufferManager(*db).SetMemoryLimit(maximum_memory);
+	runtime->Buffers().SetMemoryLimit(maximum_memory);
 	config.options.maximum_memory = maximum_memory;
 }
 
@@ -971,10 +960,11 @@ Value MaxMemorySetting::GetSetting(const ClientContext &) {
 //===----------------------------------------------------------------------===//
 // Max Temp Directory Size
 //===----------------------------------------------------------------------===//
-void MaxTempDirectorySizeSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void MaxTempDirectorySizeSetting::SetGlobal(DBConfig &config, const Value &input) {
+	auto *runtime = irs::Runtime::Find();
 	RefuseNull(Name, input);
 	if (input == "90% of available disk space") {
-		ResetGlobal(db, config);
+		ResetGlobal(config);
 		return;
 	}
 	auto maximum_swap_space = DBConfig::ParseMemoryLimit(input.ToString());
@@ -983,21 +973,22 @@ void MaxTempDirectorySizeSetting::SetGlobal(DatabaseInstance *db, DBConfig &conf
 		// use one lower to indicate 'unlimited'
 		maximum_swap_space--;
 	}
-	if (!db) {
+	if (!runtime) {
 		config.options.maximum_swap_space = maximum_swap_space;
 		return;
 	}
-	auto &buffer_manager = BufferManager::GetBufferManager(*db);
+	auto &buffer_manager = runtime->Buffers();
 	buffer_manager.SetSwapLimit(maximum_swap_space);
 	config.options.maximum_swap_space = maximum_swap_space;
 }
 
-void MaxTempDirectorySizeSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void MaxTempDirectorySizeSetting::ResetGlobal(DBConfig &config) {
+	auto *runtime = irs::Runtime::Find();
 	config.options.maximum_swap_space = DConstants::INVALID_INDEX;
-	if (!db) {
+	if (!runtime) {
 		return;
 	}
-	auto &buffer_manager = BufferManager::GetBufferManager(*db);
+	auto &buffer_manager = runtime->Buffers();
 	buffer_manager.SetSwapLimit();
 }
 
@@ -1272,11 +1263,11 @@ Value SearchPathSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 // Secret Directory
 //===----------------------------------------------------------------------===//
-void SecretDirectorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void SecretDirectorySetting::SetGlobal(DBConfig &config, const Value &input) {
 	config.secret_manager->SetPersistentSecretPath(input.ToString());
 }
 
-void SecretDirectorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void SecretDirectorySetting::ResetGlobal(DBConfig &config) {
 	config.secret_manager->ResetPersistentSecretPath();
 }
 
@@ -1288,13 +1279,13 @@ Value SecretDirectorySetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 // Storage Compatibility Version
 //===----------------------------------------------------------------------===//
-void StorageCompatibilityVersionSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void StorageCompatibilityVersionSetting::SetGlobal(DBConfig &config, const Value &input) {
 	auto version_string = input.GetValue<std::string>();
 	auto storage_compatibility = StorageCompatibility::FromString(version_string);
 	config.options.storage_compatibility = storage_compatibility;
 }
 
-void StorageCompatibilityVersionSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void StorageCompatibilityVersionSetting::ResetGlobal(DBConfig &config) {
 	config.options.storage_compatibility = DBConfigOptions().storage_compatibility;
 }
 
@@ -1308,16 +1299,16 @@ Value StorageCompatibilityVersionSetting::GetSetting(const ClientContext &contex
 //===----------------------------------------------------------------------===//
 // Standard Vector Size
 //===----------------------------------------------------------------------===//
-void StandardVectorSizeSetting::SetGlobal(DatabaseInstance *, DBConfig &, const Value &) {
+void StandardVectorSizeSetting::SetGlobal(DBConfig &, const Value &) {
 	throw InvalidInputException("standard_vector_size is a read-only setting determined at compile time");
 }
 
-void StandardVectorSizeSetting::ResetGlobal(DatabaseInstance *, DBConfig &) {
+void StandardVectorSizeSetting::ResetGlobal(DBConfig &) {
 	throw InvalidInputException("standard_vector_size is a read-only setting determined at compile time");
 }
 
 Value StandardVectorSizeSetting::GetSetting(const ClientContext &) {
-	return Value::UBIGINT(DuckDB::StandardVectorSize());
+	return Value::UBIGINT(STANDARD_VECTOR_SIZE);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1341,26 +1332,28 @@ Value MaxStreamingBufferSizeSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 // Temp Directory
 //===----------------------------------------------------------------------===//
-void TempDirectorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void TempDirectorySetting::SetGlobal(DBConfig &config, const Value &input) {
+	auto *runtime = irs::Runtime::Find();
 	if (!Settings::Get<EnableExternalAccessSetting>(config)) {
 		throw PermissionException("Modifying the temp_directory has been disabled by configuration");
 	}
 	config.options.temporary_directory = input.IsNull() ? "" : input.ToString();
 	config.options.use_temporary_directory = !config.options.temporary_directory.empty();
-	if (db) {
-		auto &buffer_manager = BufferManager::GetBufferManager(*db);
+	if (runtime) {
+		auto &buffer_manager = runtime->Buffers();
 		buffer_manager.SetTemporaryDirectory(config.options.temporary_directory);
 	}
 }
 
-void TempDirectorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void TempDirectorySetting::ResetGlobal(DBConfig &config) {
+	auto *runtime = irs::Runtime::Find();
 	if (!Settings::Get<EnableExternalAccessSetting>(config)) {
 		throw PermissionException("Modifying the temp_directory has been disabled by configuration");
 	}
 	config.SetDefaultTempDirectory();
 	config.options.use_temporary_directory = DBConfigOptions().use_temporary_directory;
-	if (db) {
-		auto &buffer_manager = BufferManager::GetBufferManager(*db);
+	if (runtime) {
+		auto &buffer_manager = runtime->Buffers();
 		buffer_manager.SetTemporaryDirectory(config.options.temporary_directory);
 	}
 }
@@ -1403,7 +1396,8 @@ Value TrackedMetricsSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 // Threads
 //===----------------------------------------------------------------------===//
-void ThreadsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void ThreadsSetting::SetGlobal(DBConfig &config, const Value &input) {
+	auto *runtime = irs::Runtime::Find();
 	if (input.IsNull()) {
 		throw InvalidInputException("threads must be a positive integer");
 	}
@@ -1412,17 +1406,18 @@ void ThreadsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Val
 		throw SyntaxException("Must have at least 1 thread!");
 	}
 	auto new_maximum_threads = NumericCast<idx_t>(new_val);
-	if (db) {
-		TaskScheduler::GetScheduler(*db).SetThreads(new_maximum_threads, Settings::Get<ExternalThreadsSetting>(config));
+	if (runtime) {
+		runtime->Scheduler().SetThreads(new_maximum_threads, Settings::Get<ExternalThreadsSetting>(config));
 	}
 	config.options.maximum_threads = new_maximum_threads;
 }
 
-void ThreadsSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void ThreadsSetting::ResetGlobal(DBConfig &config) {
+	auto *runtime = irs::Runtime::Find();
 	idx_t new_maximum_threads =
 	    std::min<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
-	if (db) {
-		TaskScheduler::GetScheduler(*db).SetThreads(new_maximum_threads, Settings::Get<ExternalThreadsSetting>(config));
+	if (runtime) {
+		runtime->Scheduler().SetThreads(new_maximum_threads, Settings::Get<ExternalThreadsSetting>(config));
 	}
 	config.options.maximum_threads = new_maximum_threads;
 }
@@ -1470,12 +1465,13 @@ void AsyncThreadsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (async_threads < -1) {
 		throw InvalidInputException("async_threads must be -1 (automatic), 0 or a positive number");
 	}
-	if (info.scope == SetScope::GLOBAL && info.db) {
+	if (info.scope == SetScope::GLOBAL && irs::Runtime::Find()) {
 		irs::http::SetPoolCapacity(info.config.GetHTTPPoolCapacity(async_threads));
 	}
 }
 
-void HTTPClientPoolCapacitySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
+void HTTPClientPoolCapacitySetting::SetGlobal(DBConfig &config, const Value &input) {
+	auto *runtime = irs::Runtime::Find();
 	if (input.IsNull()) {
 		throw InvalidInputException("http_client_pool_capacity must be a positive integer");
 	}
@@ -1485,14 +1481,15 @@ void HTTPClientPoolCapacitySetting::SetGlobal(DatabaseInstance *db, DBConfig &co
 		    "http_client_pool_capacity must be a positive integer, RESET it to return to the automatic value");
 	}
 	config.options.http_client_pool_capacity = NumericCast<idx_t>(new_val);
-	if (db) {
+	if (runtime) {
 		irs::http::SetPoolCapacity(config.options.http_client_pool_capacity);
 	}
 }
 
-void HTTPClientPoolCapacitySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
+void HTTPClientPoolCapacitySetting::ResetGlobal(DBConfig &config) {
+	auto *runtime = irs::Runtime::Find();
 	config.options.http_client_pool_capacity = DConstants::INVALID_INDEX;
-	if (db) {
+	if (runtime) {
 		irs::http::SetPoolCapacity(config.GetHTTPPoolCapacity(Settings::Get<AsyncThreadsSetting>(config)));
 	}
 }

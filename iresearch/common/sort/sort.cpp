@@ -11,6 +11,7 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
 
 #include <absl/algorithm/container.h>
@@ -480,7 +481,7 @@ SourceResultType Sort::MaterializeColumnData(ExecutionContext &context, Operator
 
 	// Initialize local output collection
 	auto local_column_data =
-	    std::make_unique<BatchedDataCollection>(context.client, types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR);
+	    std::make_unique<BatchedDataCollection>(types, &BufferManager::GetBufferManager(context.client));
 
 	while (true) {
 		// Check for interrupts since this could be a long-running task

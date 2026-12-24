@@ -1,11 +1,10 @@
+#include "catalog/builtin.h"
 #include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/types/list_segment.hpp"
 #include "iresearch/function/aggregate_state_serialization.hpp"
 #include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -15,7 +14,7 @@
 #include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/function/scalar/system_functions.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/pg/catalog/builtin_types.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -235,19 +234,15 @@ void AggregateStateCombine(DataChunk &input, ExpressionState &state_p, Vector &r
 std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(ClientContext &context, const std::string &function_name,
                                                           const std::vector<LogicalType> &argument_types,
                                                           const std::map<idx_t, Value> &constant_parameters) {
-	auto &func = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(context, Identifier(function_name));
-	if (func.type != CatalogType::AGGREGATE_FUNCTION_ENTRY) {
-		throw InternalException("Could not find aggregate %s", function_name);
-	}
-	auto &aggr_entry = func.Cast<AggregateFunctionCatalogEntry>();
+	auto &functions = sdb::catalog::Builtins::Get().Get<sdb::catalog::AggregateDefinition>(function_name).functions;
 
 	ErrorData error;
 	FunctionBinder function_binder(context);
-	auto best_function = function_binder.BindFunction(aggr_entry.name, aggr_entry.functions, argument_types, error);
+	auto best_function = function_binder.BindFunction(functions.name, functions, argument_types, error);
 	if (!best_function.IsValid()) {
 		throw InternalException("Could not re-bind exported aggregate %s: %s", function_name, error.Message());
 	}
-	const auto &aggr = aggr_entry.functions.GetFunctionByOffset(best_function.GetIndex());
+	const auto &aggr = functions.GetFunctionByOffset(best_function.GetIndex());
 
 	// FIXME: this is really hacky
 	// but the aggregate state export needs a rework around how it handles more complex aggregates anyway
@@ -582,14 +577,14 @@ std::string OrderModifierToString(OrderType order_type, OrderByNullType null_ord
 }
 
 // constructs the AGGREGATE_STATE type for the given bound aggregate function
-// the state layout (a struct) is aliased to AGGREGATE_STATE, with the function name and signature stored in the
+// the state layout (a struct) is named AGGREGATE_STATE, with the function name and signature stored in the
 // extension type info so that the aggregate can be re-bound later (e.g. by FINALIZE/COMBINE)
 LogicalType CreateAggregateStateType(const BoundAggregateFunction &bound_function,
                                      optional_ptr<FunctionData> bind_data) {
 	auto layout = bound_function.GetStateType(bind_data);
 	auto ext_info = std::make_unique<ExtensionTypeInfo>();
 	EncodeStateParameters(*ext_info, bound_function, layout);
-	return layout.type.WithAlias("AGGREGATE_STATE").WithExtensionInfo(std::move(ext_info));
+	return layout.type.WithOid(irs::pg::kSdbAggregateState, "AGGREGATE_STATE").WithExtensionInfo(std::move(ext_info));
 }
 
 // constructs the AGGREGATE_STATE type for an ordered aggregate - the state is the buffer of values
@@ -609,7 +604,8 @@ LogicalType CreateSortedAggregateStateType(const BoundAggregateFunction &inner_f
 		order_values.push_back(Value::STRUCT(std::move(children)));
 	}
 	ext_info->properties.emplace("order_bys", Value::LIST(OrderByEntryType(), std::move(order_values)));
-	return state_layout.WithAlias("AGGREGATE_STATE").WithExtensionInfo(std::move(ext_info));
+	return state_layout.WithOid(irs::pg::kSdbAggregateState, "AGGREGATE_STATE")
+	    .WithExtensionInfo(std::move(ext_info));
 }
 
 // parses a single entry of the to_aggregate_state signature list - either a TYPE value (e.g. make_type('VARCHAR'))

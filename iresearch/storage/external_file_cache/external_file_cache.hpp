@@ -478,13 +478,12 @@ public:
 	static constexpr idx_t MAX_READ_AHEAD = 8ULL * 1024ULL * 1024ULL;
 
 public:
-	explicit ExternalFileCache(DatabaseInstance &db);
+	ExternalFileCache();
 	~ExternalFileCache();
 
-	static ExternalFileCache &Get(DatabaseInstance &db);
 	static ExternalFileCache &Get(ClientContext &context);
 	//! A pin owning a new buffer of [size] bytes for a read the cache does not keep
-	static FilePin AllocateUncached(DatabaseInstance &db, idx_t size);
+	static FilePin AllocateUncached(idx_t size);
 
 	//! Registers an open of [path] whose metadata is [current], reading missing blocks from [source], which may be
 	//! set later. It shares the blocks of an earlier open that [current] validates; without [validate] it shares them
@@ -652,7 +651,6 @@ private:
 	                bool background, optional_ptr<FileReadProgress> progress);
 
 private:
-	DatabaseInstance &db;
 	BufferManager &buffer_manager;
 
 	mutable absl::Mutex file_lock;

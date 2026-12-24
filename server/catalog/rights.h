@@ -18,13 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-
 #pragma once
 
 #include <cstdint>
 #include <iresearch/common/enums/role_capability.hpp>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "catalog/object.h"
 #include "catalog/oid.h"
@@ -70,6 +72,7 @@ class [[nodiscard]] PrivilegeCheck final {
     NoTemporaryObjects,
     Hidden,
     Statement,
+    Capability,
   };
 
   PrivilegeCheck() = default;
@@ -81,14 +84,14 @@ class [[nodiscard]] PrivilegeCheck final {
   explicit operator bool() const noexcept { return _denial == Denial::None; }
   Denial Why() const noexcept { return _denial; }
 
-  void Require() const {
+  void Require(std::string_view name = {}) const {
     if (_denial != Denial::None) {
-      Throw();
+      Throw(name);
     }
   }
 
  private:
-  [[noreturn]] void Throw() const;
+  [[noreturn]] void Throw(std::string_view name) const;
 
   const Object* _object = nullptr;
   Denial _denial = Denial::None;
@@ -106,15 +109,80 @@ PrivilegeCheck Check(const RoleAccess& role, duckdb::RoleCapability capability);
 bool Sees(const CatalogView& view, const RoleAccess& role,
           const Object& object);
 
+class RightsInVersion final {
+ public:
+  RightsInVersion(const CatalogView& view, const CatalogVersion& stored,
+                  const RoleAccess& role) noexcept
+    : _view{view}, _stored{stored}, _role{role} {}
+
+  PrivilegeCheck Check(const Object& object, AclMode use);
+  PrivilegeCheck Check(const Object& relation, std::span<const Oid> columns,
+                       AclMode use);
+  bool Sees(const Object& object);
+
+ private:
+  const CatalogVersion& VersionOf(Oid oid) const noexcept;
+  const Object* Find(Oid oid) const noexcept;
+  Oid PlaceOf(const Object& object) const noexcept;
+  const RoleAccess& RoleIn(Oid place) const noexcept;
+
+  AclMode Held(const RoleAccess& role, const Object& object,
+               bool grant_option) const;
+  bool Holds(const RoleAccess& role, const Object& object, AclMode use) const;
+  PrivilegeCheck Owns(const RoleAccess& role, const Object& object) const;
+  PrivilegeCheck CreatesIn(const RoleAccess& role, const Object& container,
+                           PrivilegeCheck::Denial denial) const;
+  PrivilegeCheck Rules(const RoleAccess& role, const Object& object,
+                       AclMode use);
+  bool SeesByGrants(const RoleAccess& role, const Object& object) const;
+
+  const CatalogView& _view;
+  const CatalogVersion& _stored;
+  const RoleAccess& _role;
+  const RoleAccess* _in_schema = nullptr;
+  Oid _schema = 0;
+  bool _schema_shown = false;
+  bool _schema_owned = false;
+};
+
+class Observer final {
+ public:
+  Observer(const CatalogView& view, const RoleAccess& role) noexcept;
+
+  bool Sees(const Object& object);
+
+ private:
+  const CatalogView& _view;
+  RightsInVersion _stored;
+  RightsInVersion _newest;
+  bool _sees_all;
+};
+
 struct Grantor {
   Oid role = 0;
   AclMode options = AclMode::NoRights;
 };
 
+struct GrantChange {
+  Oid grantee = kPublic;
+  Oid grantor = 0;
+  AclMode rights = AclMode::NoRights;
+  bool revoke = false;
+  bool grant_option = false;
+  bool cascade = false;
+};
+
+std::optional<AclMode> ParsePrivilege(std::string_view keyword, Kind kind);
+
 Grantor BestGrantor(std::span<const Oid> roles, Oid owner, AclMode needed,
                     std::span<const Grant> grants,
                     std::span<const Grant> column_grants);
-std::vector<Grant> DefaultGrants(const CatalogView& view, Kind kind, Oid owner,
-                                 Oid schema);
+std::vector<Grant> OwnGrants(Kind kind, Oid owner);
+std::optional<std::vector<Grant>> DefaultGrants(const CatalogView& view,
+                                                Kind kind, Oid owner,
+                                                Oid parent);
+void ApplyGrant(std::vector<Grant>& grants, const GrantChange& change,
+                Oid owner, const RoleGraph& roles, Oid database);
+void ReplaceOwner(std::vector<Grant>& grants, Oid before, Oid after);
 
 }  // namespace sdb::catalog

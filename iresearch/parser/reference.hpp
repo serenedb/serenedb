@@ -75,6 +75,7 @@ struct SeenRelation {
   std::string schema;
   std::string name;
   std::vector<SeenColumn> columns;
+  bool complete = false;
 
   bool operator==(const SeenRelation&) const = default;
 

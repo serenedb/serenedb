@@ -1,6 +1,5 @@
 #include "iresearch/postgres/postgres_aws.hpp"
 #include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>

@@ -39,13 +39,13 @@
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/types/column/column_data_collection_iterators.hpp"
 #include "iresearch/common/types/date.hpp"
+#include "iresearch/common/build_info/build_info.hpp"
 #include "iresearch/common/types/datetime.hpp"
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/main/database.hpp"
 #include <memory>
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
@@ -515,7 +515,7 @@ ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWrit
 	file_meta_data.version = UnsafeNumericCast<int32_t>(options.parquet_version);
 
 	file_meta_data.__set_created_by(
-	    KeepString(absl::StrCat("SereneDB version ", DuckDB::LibraryVersion(), " (build ", DuckDB::SourceID(), ")")));
+	    KeepString(absl::StrCat("SereneDB version ", irs::build::Version(), " (build ", irs::build::Commit(), ")")));
 
 	irs::containers::ReserveMore(key_values, kv_metadata.size());
 	for (auto &kv_pair : kv_metadata) {

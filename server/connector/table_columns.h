@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <ranges>
+#include <span>
 
 #include "catalog/definition.h"
 #include "catalog/oid.h"
@@ -62,13 +63,13 @@ inline const catalog::Constraint* PrimaryKeyOf(
   return it == table.constraints.end() ? nullptr : &*it;
 }
 
-inline bool IsNotNull(const catalog::TableDefinition& table,
+inline bool IsNotNull(std::span<const catalog::Constraint> constraints,
                       catalog::Oid column) noexcept {
-  return absl::c_any_of(
-    table.constraints, [&](const catalog::Constraint& constraint) {
-      return constraint.type == catalog::Constraint::Type::NotNull &&
-             constraint.columns.front() == column;
-    });
+  using Type = catalog::Constraint::Type;
+  return absl::c_any_of(constraints, [&](const catalog::Constraint& c) {
+    return (c.type == Type::NotNull || c.type == Type::Primary) &&
+           absl::c_linear_search(c.columns, column);
+  });
 }
 
 }  // namespace sdb::connector

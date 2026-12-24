@@ -6,7 +6,6 @@
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
 #include "iresearch/main/attached_database.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"

@@ -1773,6 +1773,11 @@
         "id": 103,
         "name": "columns",
         "type": "std::vector<SeenColumn>"
+      },
+      {
+        "id": 104,
+        "name": "complete",
+        "type": "bool"
       }
     ],
     "pointer_type": "none"

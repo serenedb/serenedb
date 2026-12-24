@@ -9,7 +9,6 @@
 #include "iresearch/common/serializer/buffered_file_reader.hpp"
 #include "iresearch/function/table/arrow.hpp"
 #include "iresearch/function/table_function.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"

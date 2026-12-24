@@ -64,6 +64,7 @@ class CatalogView final {
   Oid OwnerOf(const Object& object) const noexcept;
   Oid SchemaOf(const Object& object) const noexcept;
   Oid PlaceOf(const Object& object) const noexcept;
+  Oid TemporarySchema() const noexcept;
 
   const RoleAccess* Role(Oid role, Oid place) const noexcept {
     return _stored->Roles().Find(role, place);

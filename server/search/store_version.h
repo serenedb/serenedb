@@ -113,10 +113,10 @@ class StoreVersion {
   std::vector<std::shared_ptr<const StoreEntry>> entries;
   std::shared_ptr<const MovedSegments> moved;
   LayoutPtr layout;
-  std::shared_ptr<const IndexConfig> config;
   std::shared_ptr<const FileManifest> manifest;
   Tick tick = 0;
   Tick written = 0;
+  Tick arranged = 0;
   uint64_t memory_end = 0;
 
  private:

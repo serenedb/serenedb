@@ -78,7 +78,9 @@ class CatalogVersion final {
   const ObjectPtr& Find(Oid oid) const noexcept;
   Oid Find(const NameView& name) const noexcept;
   Oid ObjectOfPart(Oid part) const noexcept;
+  Oid OwnerOf(const Object& object) const noexcept;
   Oid SchemaOf(const Object& object) const noexcept;
+  Oid PlaceOf(const Object& object) const noexcept;
   const RoleGraph& Roles() const noexcept { return *_roles; }
 
   template<typename Each>
@@ -127,6 +129,19 @@ class CatalogVersion final {
                             });
   }
 
+  template<typename Each>
+  void ForEachReference(Oid referenced, Kind kind, Each&& each) const {
+    _references.ForEachFrom(
+      ReferenceKey{.referenced = referenced, .kind = kind},
+      [&](const ReferenceKey& key, Empty) {
+        if (key.referenced != referenced || key.kind != kind) {
+          return false;
+        }
+        each(key);
+        return true;
+      });
+  }
+
   std::shared_ptr<const CatalogVersion> With(
     std::span<const Operation> operations) const;
   std::shared_ptr<const CatalogVersion> With(
@@ -139,9 +154,9 @@ class CatalogVersion final {
     ObjectPtr after;
   };
 
-  static std::vector<Change> Newest(std::span<const Operation> operations);
-  std::shared_ptr<const CatalogVersion> With(std::vector<Change> changes,
-                                             bool concurrent) const;
+  static std::vector<Change> LastOf(std::span<const Operation> operations);
+  std::shared_ptr<const CatalogVersion> Changed(
+    std::vector<Change> changes) const;
 
   uint64_t _number = 0;
   SharedMap<Oid, ObjectPtr> _objects;

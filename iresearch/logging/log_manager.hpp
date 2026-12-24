@@ -26,10 +26,8 @@ class LogManager {
 	friend class MutableLogger;
 
 public:
-	// Note: two step initialization because Logger needs shared pointer to log manager TODO: can we clean up?
-	explicit LogManager(DatabaseInstance &db, LogConfig config = LogConfig());
+	explicit LogManager(LogConfig config = LogConfig());
 	~LogManager();
-	void Initialize();
 
 	DUCKDB_API static LogManager &Get(ClientContext &context);
 	std::shared_ptr<Logger> CreateLogger(LoggingContext context, bool thread_safe = true, bool mutable_settings = false);
@@ -49,16 +47,16 @@ public:
 	DUCKDB_API std::shared_ptr<LogStorage> GetLogStorage();
 	DUCKDB_API bool CanScan(LoggingTargetTable table);
 
-	DUCKDB_API void SetConfig(DatabaseInstance &db, const LogConfig &config);
+	DUCKDB_API void SetConfig(const LogConfig &config);
 	DUCKDB_API void SetEnableLogging(bool enable);
 	DUCKDB_API void SetLogMode(LogMode mode);
 	DUCKDB_API void SetLogLevel(LogLevel level);
 	DUCKDB_API void SetEnabledLogTypes(optional_ptr<irs::containers::NodeHashSet<std::string>> enabled_log_types);
 	DUCKDB_API void SetDisabledLogTypes(optional_ptr<irs::containers::NodeHashSet<std::string>> disabled_log_types);
-	DUCKDB_API void SetLogStorage(DatabaseInstance &db, const std::string &storage_name);
-	DUCKDB_API void SetLogStorage(DatabaseInstance &db, const std::string &storage_name, std::shared_ptr<LogStorage> storage);
+	DUCKDB_API void SetLogStorage(const std::string &storage_name);
+	DUCKDB_API void SetLogStorage(const std::string &storage_name, std::shared_ptr<LogStorage> storage);
 
-	DUCKDB_API void UpdateLogStorageConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config_value);
+	DUCKDB_API void UpdateLogStorageConfig(case_insensitive_map_t<Value> &config_value);
 
 	DUCKDB_API void SetEnableStructuredLoggers(std::vector<std::string> &enabled_logger_types);
 
@@ -77,7 +75,7 @@ protected:
 	void WriteLogEntry(timestamp_t, std::string_view log_type, LogLevel log_level, std::string_view log_message,
 	                   const RegisteredLoggingContext &context);
 
-	void SetLogStorageInternal(DatabaseInstance &db, const std::string &storage_name);
+	void SetLogStorageInternal(const std::string &storage_name);
 
 	optional_ptr<const LogType> LookupLogTypeInternal(const std::string &type);
 
@@ -98,7 +96,6 @@ protected:
 	std::shared_ptr<Logger> global_logger;
 	NopLogger nop_logger;
 	std::shared_ptr<LogStorage> log_storage;
-	DatabaseInstance &db_instance;
 
 	std::atomic<idx_t> next_registered_logging_context_index = 0;
 

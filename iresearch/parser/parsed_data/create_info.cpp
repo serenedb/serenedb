@@ -316,7 +316,7 @@ std::string SequenceOptions::ToString() const {
   }
   if (owned_by) {
     absl::StrAppend(&sql, " OWNED BY ",
-                    owned_by->empty() ? "NONE" : owned_by->ToString());
+                    owned_by->column.empty() ? "NONE" : owned_by->ToString());
   }
   return sql;
 }

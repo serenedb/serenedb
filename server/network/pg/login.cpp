@@ -28,7 +28,6 @@
 #include <iresearch/catalog/catalog_entry/role_entry.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <span>

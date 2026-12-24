@@ -1,7 +1,6 @@
 #include "iresearch/main/client_context_file_opener.hpp"
 #include "iresearch/catalog/catalog_transaction.hpp"
 
-#include "iresearch/main/database.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/logging/log_manager.hpp"

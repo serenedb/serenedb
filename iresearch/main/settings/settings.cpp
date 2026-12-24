@@ -26,10 +26,6 @@ bool Settings::TryGetSettingInternal(const DBConfig &config, idx_t setting_index
 	return lookup_result;
 }
 
-bool Settings::TryGetSettingInternal(const DatabaseInstance &db, idx_t setting_index, Value &result) {
-	return TryGetSettingInternal(DBConfig::GetConfig(db), setting_index, result);
-}
-
 void Settings::SetSettingInternal(DBConfig &config, idx_t setting_index, SetScope scope, Value target_value) {
 	if (scope != SetScope::GLOBAL) {
 		throw InternalException(

@@ -17,7 +17,6 @@
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/profiler/profiling_utils.hpp"
 #include "iresearch/main/profiler/gathered_metrics.hpp"
 #include "iresearch/main/settings.hpp"

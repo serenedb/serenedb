@@ -6,7 +6,6 @@
 #include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
 #include "iresearch/catalog/default/default_functions.hpp"
 #include "iresearch/function/copy_function.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/main/builtins.hpp"

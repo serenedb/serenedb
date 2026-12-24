@@ -40,7 +40,7 @@
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/network/stream.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <thread>
@@ -993,7 +993,7 @@ bool Exchange::Attempt() {
     for (bool fresh = !reused;; fresh = true) {
       if (fresh) {
         LogConnection(_options, "connection_cache_miss", url);
-        Adopt(std::make_unique<Connection>(Runtime::Get().IoPool().Next()));
+        Adopt(std::make_unique<Connection>(AsyncRuntime::Get().IoPool().Next()));
         _connection->key = std::move(key);
         if (!_connection->Open(url, _options)) {
           _result.error = std::move(_connection->error);

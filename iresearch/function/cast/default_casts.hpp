@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "catalog/search_path.h"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/helper.hpp"
@@ -17,6 +16,11 @@
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/function/scalar_function.hpp"
 
+namespace sdb::catalog {
+
+struct RunScope;
+
+} // namespace sdb::catalog
 namespace duckdb {
 
 class CastFunctionSet;
@@ -103,15 +107,14 @@ struct CastLocalStateParameters {
 	    : context(&context_p), cast_data(cast_data_p) {
 	}
 	CastLocalStateParameters(CastLocalStateParameters &parent, optional_ptr<BoundCastData> cast_data_p)
-	    : context(parent.context), cast_data(cast_data_p), bound_role(parent.bound_role),
-	      search_path(parent.search_path) {
+	    : context(parent.context), cast_data(cast_data_p), scope(parent.scope) {
 	}
 
 	optional_ptr<ClientContext> context;
 	//! The bound cast data (if any)
 	optional_ptr<BoundCastData> cast_data;
-	optional_idx bound_role;
-	optional_ptr<const sdb::catalog::SearchPath> search_path;
+	//! Whose names and rights count when the cast runs, null for those of the session
+	const sdb::catalog::RunScope *scope = nullptr;
 };
 
 typedef bool (*cast_function_t)(Vector &source, Vector &result, idx_t count, CastParameters &parameters);

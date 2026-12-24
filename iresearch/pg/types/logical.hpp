@@ -20,96 +20,94 @@
 
 #pragma once
 
+#include <cstdint>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/decimal.hpp>
 #include <iresearch/inet/inet_type.hpp>
-#include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/pg/catalog/builtin_types.hpp>
 #include <optional>
-#include <string_view>
 
 namespace irs::pg {
 
-// PG logical types for DuckDB -- base type + alias, following the same
-// pattern as DuckDB's LogicalType::JSON() (VARCHAR + alias "JSON").
-//
-// DECLARE_PG_TYPE(REGTYPE, Regtype, "regtype", BIGINT) expands to:
-//   inline constexpr std::string_view kRegtypeAlias = "regtype";
-//   inline LogicalType REGTYPE() { ... with BIGINT + alias "regtype" ... }
-//   inline bool IsRegtype(const LogicalType&) { ... }
+template<int32_t kNumber, typename Structure>
+const duckdb::LogicalType& NamedType(Structure&& structure) {
+  static const auto kType = duckdb::LogicalType::Builtin(
+    structure(), kNumber, std::string{FindBaseType(kNumber)->name});
+  return kType;
+}
 
-#define DECLARE_PG_TYPE(UPPER, Name, alias_str, BaseTypeId)       \
-  inline constexpr std::string_view k##Name##Alias = alias_str;   \
-  inline bool Is##Name(const duckdb::LogicalType& type) {         \
-    SDB_ASSERT(type.id() == duckdb::LogicalTypeId::BaseTypeId);   \
-    return type.GetTypeInfo().alias == alias_str;                 \
-  }                                                               \
-  inline duckdb::LogicalType UPPER() {                            \
-    return duckdb::LogicalType(duckdb::LogicalTypeId::BaseTypeId) \
-      .WithAlias(alias_str);                                      \
+#define DECLARE_PG_TYPE(UPPER, Name, oid, Structure)                         \
+  inline bool Is##Name(const duckdb::LogicalType& type) {                    \
+    return type.Oid() == oid;                                                \
+  }                                                                          \
+  inline duckdb::LogicalType UPPER() {                                       \
+    return NamedType<oid>([] { return duckdb::LogicalTypeId::Structure; });  \
   }
 
 // clang-format off
-DECLARE_PG_TYPE(OID,            Oid,            "oid",             BIGINT)
-DECLARE_PG_TYPE(REGTYPE,        Regtype,        "regtype",         BIGINT)
-DECLARE_PG_TYPE(REGCLASS,       Regclass,       "regclass",        BIGINT)
-DECLARE_PG_TYPE(REGPROC,        Regproc,        "regproc",         BIGINT)
-DECLARE_PG_TYPE(REGNAMESPACE,   Regnamespace,   "regnamespace",    BIGINT)
-DECLARE_PG_TYPE(REGOPER,        Regoper,        "regoper",         BIGINT)
-DECLARE_PG_TYPE(REGOPERATOR,    Regoperator,    "regoperator",     BIGINT)
-DECLARE_PG_TYPE(REGPROCEDURE,   Regprocedure,   "regprocedure",    BIGINT)
-DECLARE_PG_TYPE(REGROLE,        Regrole,        "regrole",         BIGINT)
-DECLARE_PG_TYPE(REGCONFIG,      Regconfig,      "regconfig",       BIGINT)
-DECLARE_PG_TYPE(REGDICTIONARY,  Regdictionary,  "regdictionary",   BIGINT)
-DECLARE_PG_TYPE(REGCOLLATION,   Regcollation,   "regcollation",    BIGINT)
-DECLARE_PG_TYPE(TID,            Tid,            "tid",             BIGINT)
-DECLARE_PG_TYPE(CID,            Cid,            "cid",             BIGINT)
-DECLARE_PG_TYPE(XID,            Xid,            "xid",             BIGINT)
-DECLARE_PG_TYPE(XID8,           Xid8,           "xid8",            UBIGINT)
-DECLARE_PG_TYPE(NAME,           Name,           "name",            VARCHAR)
-DECLARE_PG_TYPE(REFCURSOR,      Refcursor,      "refcursor",       VARCHAR)
-DECLARE_PG_TYPE(ACLITEM,        Aclitem,        "aclitem",         VARCHAR)
-DECLARE_PG_TYPE(XML,            Xml,            "xml",             VARCHAR)
-DECLARE_PG_TYPE(CHAR,            Char,           "char",            VARCHAR)
-DECLARE_PG_TYPE(CARDINALNUMBER, CardinalNumber, "cardinal_number", INTEGER)
-DECLARE_PG_TYPE(CHARACTERDATA,  CharacterData,  "character_data",  VARCHAR)
-DECLARE_PG_TYPE(SQLIDENTIFIER,  SqlIdentifier,  "sql_identifier",  VARCHAR)
-DECLARE_PG_TYPE(TIMESTAMP,      TimeStamp,      "time_stamp",      TIMESTAMP_TZ)
-DECLARE_PG_TYPE(YESORNO,        YesOrNo,        "yes_or_no",       VARCHAR)
-DECLARE_PG_TYPE(PG_NODE_TREE,   PgNodeTree,     "pg_node_tree",    VARCHAR)
-DECLARE_PG_TYPE(PG_LSN,         PgLsn,          "pg_lsn",          UBIGINT)
-DECLARE_PG_TYPE(MACADDR,        Macaddr,        "macaddr",         UBIGINT)
-DECLARE_PG_TYPE(MACADDR8,       Macaddr8,       "macaddr8",        UBIGINT)
-DECLARE_PG_TYPE(ANYARRAY,       Anyarray,       "anyarray",        VARCHAR)
-DECLARE_PG_TYPE(PG_NDISTINCT,   PgNdistinct,    "pg_ndistinct",    VARCHAR)
-DECLARE_PG_TYPE(PG_DEPENDENCIES, PgDependencies, "pg_dependencies", VARCHAR)
-DECLARE_PG_TYPE(PG_MCV_LIST,    PgMcvList,      "pg_mcv_list",     VARCHAR)
+DECLARE_PG_TYPE(OID,             Oid,            kOid,            BIGINT)
+DECLARE_PG_TYPE(REGTYPE,         Regtype,        kRegtype,        BIGINT)
+DECLARE_PG_TYPE(REGCLASS,        Regclass,       kRegclass,       BIGINT)
+DECLARE_PG_TYPE(REGPROC,         Regproc,        kRegproc,        BIGINT)
+DECLARE_PG_TYPE(REGNAMESPACE,    Regnamespace,   kRegnamespace,   BIGINT)
+DECLARE_PG_TYPE(REGOPER,         Regoper,        kRegoper,        BIGINT)
+DECLARE_PG_TYPE(REGOPERATOR,     Regoperator,    kRegoperator,    BIGINT)
+DECLARE_PG_TYPE(REGPROCEDURE,    Regprocedure,   kRegprocedure,   BIGINT)
+DECLARE_PG_TYPE(REGROLE,         Regrole,        kRegrole,        BIGINT)
+DECLARE_PG_TYPE(REGCONFIG,       Regconfig,      kRegconfig,      BIGINT)
+DECLARE_PG_TYPE(REGDICTIONARY,   Regdictionary,  kRegdictionary,  BIGINT)
+DECLARE_PG_TYPE(REGCOLLATION,    Regcollation,   kRegcollation,   BIGINT)
+DECLARE_PG_TYPE(TID,             Tid,            kTid,            BIGINT)
+DECLARE_PG_TYPE(CID,             Cid,            kCid,            BIGINT)
+DECLARE_PG_TYPE(XID,             Xid,            kXid,            BIGINT)
+DECLARE_PG_TYPE(XID8,            Xid8,           kXid8,           UBIGINT)
+DECLARE_PG_TYPE(NAME,            Name,           kName,           VARCHAR)
+DECLARE_PG_TYPE(REFCURSOR,       Refcursor,      kRefcursor,      VARCHAR)
+DECLARE_PG_TYPE(ACLITEM,         Aclitem,        kAclitem,        VARCHAR)
+DECLARE_PG_TYPE(XML,             Xml,            kXml,            VARCHAR)
+DECLARE_PG_TYPE(CHAR,            Char,           kChar,           VARCHAR)
+DECLARE_PG_TYPE(CARDINALNUMBER,  CardinalNumber, kCardinalNumber, INTEGER)
+DECLARE_PG_TYPE(CHARACTERDATA,   CharacterData,  kCharacterData,  VARCHAR)
+DECLARE_PG_TYPE(SQLIDENTIFIER,   SqlIdentifier,  kSqlIdentifier,  VARCHAR)
+DECLARE_PG_TYPE(TIMESTAMP,       TimeStamp,      kTimeStamp,      TIMESTAMP_TZ)
+DECLARE_PG_TYPE(YESORNO,         YesOrNo,        kYesOrNo,        VARCHAR)
+DECLARE_PG_TYPE(PG_NODE_TREE,    PgNodeTree,     kPgNodeTree,     VARCHAR)
+DECLARE_PG_TYPE(PG_LSN,          PgLsn,          kPgLsn,          UBIGINT)
+DECLARE_PG_TYPE(MACADDR,         Macaddr,        kMacaddr,        UBIGINT)
+DECLARE_PG_TYPE(MACADDR8,        Macaddr8,       kMacaddr8,       UBIGINT)
+DECLARE_PG_TYPE(ANYARRAY,        Anyarray,       kAnyarray,       VARCHAR)
+DECLARE_PG_TYPE(PG_NDISTINCT,    PgNdistinct,    kPgNdistinct,    VARCHAR)
+DECLARE_PG_TYPE(PG_DEPENDENCIES, PgDependencies, kPgDependencies, VARCHAR)
+DECLARE_PG_TYPE(PG_MCV_LIST,     PgMcvList,      kPgMcvList,      VARCHAR)
+DECLARE_PG_TYPE(VOID,            Void,           kVoid,           SQLNULL)
 // clang-format on
 
-// PG pseudo-type `void`: functions declared RETURNS VOID still need a
-// representable result type. We back it with SQLNULL.
-inline duckdb::LogicalType VOID() {
-  return duckdb::LogicalType(duckdb::LogicalTypeId::SQLNULL).WithAlias("void");
-}
+#undef DECLARE_PG_TYPE
 
-// 32-bit OID-family types: backed by BIGINT in DuckDB for storage, but travel
-// as 4-byte unsigned OID on the PG wire (typsend = oidsend / typreceive =
-// oidrecv in pg_type.dat). `xid8` is NOT in this set -- it's an 8-byte xid.
-inline const irs::containers::FlatHashSet<std::string_view> kOidLikeAliases = {
-  kOidAlias,          kRegprocAlias,   kRegprocedureAlias,  kRegoperAlias,
-  kRegoperatorAlias,  kRegclassAlias,  kRegtypeAlias,       kRegroleAlias,
-  kRegnamespaceAlias, kRegconfigAlias, kRegdictionaryAlias, kRegcollationAlias,
-  kXidAlias,          kCidAlias,
-};
+constexpr bool IsOidLike(int32_t oid) noexcept {
+  switch (oid) {
+    case kOid:
+    case kRegproc:
+    case kRegprocedure:
+    case kRegoper:
+    case kRegoperator:
+    case kRegclass:
+    case kRegtype:
+    case kRegrole:
+    case kRegnamespace:
+    case kRegconfig:
+    case kRegdictionary:
+    case kRegcollation:
+    case kXid:
+    case kCid:
+      return true;
+    default:
+      return false;
+  }
+}
 
 inline bool IsOidLike(const duckdb::LogicalType& type) {
-  SDB_ASSERT(type.id() == duckdb::LogicalTypeId::BIGINT);
-  return kOidLikeAliases.contains(type.GetTypeInfo().alias);
-}
-
-inline bool IsRegLike(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::BIGINT &&
-         type.GetAlias().starts_with("reg");
+  return IsOidLike(static_cast<int32_t>(type.Oid()));
 }
 
 enum class RegKind : uint8_t {
@@ -126,100 +124,84 @@ enum class RegKind : uint8_t {
   Namespace,
 };
 
-inline std::optional<RegKind> RegKindOf(const duckdb::LogicalType& type) {
-  if (IsRegtype(type)) {
-    return RegKind::Type;
+constexpr std::optional<RegKind> RegKindOf(int32_t oid) noexcept {
+  switch (oid) {
+    case kRegproc:
+      return RegKind::Proc;
+    case kRegprocedure:
+      return RegKind::Procedure;
+    case kRegoper:
+      return RegKind::Oper;
+    case kRegoperator:
+      return RegKind::Operator;
+    case kRegclass:
+      return RegKind::Class;
+    case kRegtype:
+      return RegKind::Type;
+    case kRegcollation:
+      return RegKind::Collation;
+    case kRegconfig:
+      return RegKind::Config;
+    case kRegdictionary:
+      return RegKind::Dictionary;
+    case kRegrole:
+      return RegKind::Role;
+    case kRegnamespace:
+      return RegKind::Namespace;
+    default:
+      return std::nullopt;
   }
-  if (IsRegclass(type)) {
-    return RegKind::Class;
-  }
-  if (IsRegnamespace(type)) {
-    return RegKind::Namespace;
-  }
-  if (IsRegproc(type)) {
-    return RegKind::Proc;
-  }
-  if (IsRegprocedure(type)) {
-    return RegKind::Procedure;
-  }
-  if (IsRegoper(type)) {
-    return RegKind::Oper;
-  }
-  if (IsRegoperator(type)) {
-    return RegKind::Operator;
-  }
-  if (IsRegrole(type)) {
-    return RegKind::Role;
-  }
-  if (IsRegconfig(type)) {
-    return RegKind::Config;
-  }
-  if (IsRegdictionary(type)) {
-    return RegKind::Dictionary;
-  }
-  if (IsRegcollation(type)) {
-    return RegKind::Collation;
-  }
-  return std::nullopt;
 }
 
-#undef DECLARE_PG_TYPE
+inline std::optional<RegKind> RegKindOf(const duckdb::LogicalType& type) {
+  return RegKindOf(static_cast<int32_t>(type.Oid()));
+}
 
-inline constexpr std::string_view kCtidAlias = "ctid";
+inline bool IsRegLike(const duckdb::LogicalType& type) {
+  return RegKindOf(type).has_value();
+}
 
 inline duckdb::LogicalType CTID() {
-  static const auto kType =
+  static const auto kType = duckdb::LogicalType::Builtin(
     duckdb::LogicalType::STRUCT(
       {{"block_number", duckdb::LogicalType::UINTEGER},
-       {"tuple_offset", duckdb::LogicalType::USMALLINT}})
-      .WithAlias(std::string{kCtidAlias});
+       {"tuple_offset", duckdb::LogicalType::USMALLINT}}),
+    kSdbCtid, "ctid");
   return kType;
 }
 
 inline bool IsCtid(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::STRUCT && type.HasAlias() &&
-         type.GetAlias() == kCtidAlias;
+  return type.Oid() == kSdbCtid;
 }
 
-inline constexpr std::string_view kMoneyAlias = "money";
-
 inline bool IsMoney(const duckdb::LogicalType& type) {
-  SDB_ASSERT(type.id() == duckdb::LogicalTypeId::DECIMAL);
-  return type.GetTypeInfo().alias == kMoneyAlias;
+  return type.Oid() == kMoney;
 }
 
 inline duckdb::LogicalType MONEY() {
-  static const auto kType =
-    duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_INT64 + 1, 2)
-      .WithAlias(std::string{kMoneyAlias});
-  return kType;
+  return NamedType<kMoney>([] {
+    return duckdb::LogicalType::DECIMAL(duckdb::Decimal::MAX_WIDTH_INT64 + 1,
+                                        2);
+  });
 }
 
-inline constexpr std::string_view kInt2vectorAlias = "int2vector";
-inline constexpr std::string_view kOidvectorAlias = "oidvector";
-
 inline bool IsInt2vector(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::LIST &&
-         type.GetTypeInfo().alias == kInt2vectorAlias;
+  return type.Oid() == kInt2Vector;
 }
 
 inline bool IsOidvector(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::LIST &&
-         type.GetTypeInfo().alias == kOidvectorAlias;
+  return type.Oid() == kOidvector;
 }
 
 inline duckdb::LogicalType INT2VECTOR() {
-  return duckdb::LogicalType::LIST(duckdb::LogicalType::SMALLINT)
-    .WithAlias(std::string{kInt2vectorAlias});
+  return NamedType<kInt2Vector>(
+    [] { return duckdb::LogicalType::LIST(duckdb::LogicalType::SMALLINT); });
 }
 
 inline duckdb::LogicalType OIDVECTOR() {
-  return duckdb::LogicalType::LIST(OID()).WithAlias(
-    std::string{kOidvectorAlias});
+  return NamedType<kOidvector>(
+    [] { return duckdb::LogicalType::LIST(OID()); });
 }
-
-inline constexpr std::string_view kInetAlias = duckdb::INET_TYPE_NAME;
-inline constexpr std::string_view kCidrAlias = duckdb::CIDR_TYPE_NAME;
 
 inline constexpr duckdb::idx_t kInetIpTypeChild = 0;
 inline constexpr duckdb::idx_t kInetAddressChild = 1;
@@ -229,21 +211,15 @@ inline constexpr duckdb::idx_t kInetChildCount = 3;
 inline constexpr uint64_t kInetV6SortBit = uint64_t{1} << 63;
 
 inline bool IsInet(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::STRUCT &&
-         type.GetTypeInfo().alias == kInetAlias;
+  return type.Oid() == kInet;
 }
 
 inline bool IsCidr(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::STRUCT &&
-         type.GetTypeInfo().alias == kCidrAlias;
+  return type.Oid() == kCidr;
 }
 
 inline bool IsInetOrCidr(const duckdb::LogicalType& type) {
-  if (type.id() != duckdb::LogicalTypeId::STRUCT) {
-    return false;
-  }
-  const auto& alias = type.GetTypeInfo().alias;
-  return alias == kInetAlias || alias == kCidrAlias;
+  return IsInet(type) || IsCidr(type);
 }
 
 inline duckdb::LogicalType INET() { return duckdb::make_inet_type(); }

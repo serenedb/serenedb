@@ -1053,7 +1053,7 @@ void IEJoinLocalSourceState::ResolveSemiJoin(ExecutionContext &context, DataChun
 	//	SEMI JOINs return all the columns from the LHS
 	ResolveSimpleJoin(context);
 	result.Reference(lpayload);
-	result.Verify(context.client.db);
+	result.Verify();
 }
 
 idx_t IEJoinLocalSourceState::FindSimpleMatches(ExecutionContext &context, bool *found_match) {
@@ -1138,7 +1138,7 @@ void IEJoinLocalSourceState::ResolveAntiJoin(ExecutionContext &context, DataChun
 		                      *left_scan_state);
 
 		result.Reference(lpayload);
-		result.Verify(context.client.db);
+		result.Verify();
 	} while (result.size() == 0);
 }
 
@@ -1174,7 +1174,7 @@ void IEJoinLocalSourceState::ResolveMarkJoin(ExecutionContext &context, DataChun
 	//	Note that it can handle left_keys.ColumnCount().empty()
 	PhysicalJoin::ConstructMarkJoinResult(left_keys, lpayload, result, found_match, right_table.has_null);
 
-	result.Verify(context.client.db);
+	result.Verify();
 }
 
 void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext &context, DataChunk &result) {
@@ -1240,7 +1240,7 @@ void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext &context, DataC
 				StoreRacy(right_table.found_match[right_base + rsel[pair_index(i)]], true);
 			}
 		}
-		result.Verify(context.client.db);
+		result.Verify();
 	} while (result.size() == 0);
 }
 
@@ -1543,7 +1543,7 @@ void IEJoinLocalSourceState::ExecuteLeftTask(ExecutionContext &context, DataChun
 	}
 
 	op.ProjectResult(chunk, result);
-	result.Verify(context.client.db);
+	result.Verify();
 }
 
 void IEJoinLocalSourceState::ExecuteRightTask(ExecutionContext &context, DataChunk &result) {
@@ -1575,7 +1575,7 @@ void IEJoinLocalSourceState::ExecuteRightTask(ExecutionContext &context, DataChu
 	}
 
 	op.ProjectResult(chunk, result);
-	result.Verify(context.client.db);
+	result.Verify();
 }
 
 void IEJoinLocalSourceState::ExecuteAntiTask(ExecutionContext &context, DataChunk &result) {
@@ -1600,7 +1600,7 @@ void IEJoinLocalSourceState::ExecuteAntiTask(ExecutionContext &context, DataChun
 	left_table.Repin(*left_iterator);
 	op.SliceSortedPayload(result, left_table, *left_iterator, left_chunk_state, left_block_index, outer_sel,
 	                      *left_scan_state);
-	result.Verify(context.client.db);
+	result.Verify();
 }
 
 void IEJoinLocalSourceState::ExecuteMarkTask(ExecutionContext &context, DataChunk &result) {
@@ -1637,7 +1637,7 @@ void IEJoinLocalSourceState::ExecuteMarkTask(ExecutionContext &context, DataChun
 	auto &mask = FlatVector::ValidityMutable(mark_vector);
 	mask.SetAllInvalid(count);
 
-	result.Verify(context.client.db);
+	result.Verify();
 }
 
 //===--------------------------------------------------------------------===//

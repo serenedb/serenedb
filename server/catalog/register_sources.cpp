@@ -1,0 +1,158 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "catalog/register_sources.h"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
+#include <iresearch/database_connector/query_log.hpp>
+#include <iresearch/iceberg/iceberg_logging.hpp>
+#include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <memory>
+#include <string>
+#include <utility>
+
+#include "catalog/builtin.h"
+#include "catalog/lookup.h"
+#include "catalog/remote_scan.h"
+#include "pg/catalog/oids.h"
+
+namespace sdb::catalog {
+namespace {
+
+struct ClearedServer final : duckdb::TableFunctionData {
+  std::string name;
+};
+
+struct ClearState final : duckdb::GlobalTableFunctionState {
+  bool done = false;
+};
+
+std::unique_ptr<duckdb::FunctionData> BindClear(
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
+  std::vector<duckdb::LogicalType>& types,
+  std::vector<duckdb::Identifier>& names) {
+  types.push_back(duckdb::LogicalType::BOOLEAN);
+  names.emplace_back("Success");
+  auto data = std::make_unique<ClearedServer>();
+  if (!input.inputs.empty() && !input.inputs.front().IsNull()) {
+    data->name = duckdb::StringValue::Get(input.inputs.front());
+  }
+  return data;
+}
+
+std::unique_ptr<duckdb::GlobalTableFunctionState> InitClear(
+  duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
+  return std::make_unique<ClearState>();
+}
+
+void Clear(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
+           duckdb::DataChunk& output) {
+  auto& state = input.global_state->Cast<ClearState>();
+  if (std::exchange(state.done, true)) {
+    return;
+  }
+  auto lookup = SessionLookup(context);
+  if (const auto& name = input.bind_data->Cast<ClearedServer>().name;
+      !name.empty()) {
+    const duckdb::QualifiedName asked{.name = duckdb::Identifier{name}};
+    const auto server =
+      lookup.GetPlace({.name = asked, .use = AclMode::Usage});
+    if (server->header.kind != Kind::Server) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                      ERR_MSG("\"", name, "\" is not a foreign server"));
+    }
+    server->RunningAs<RunningServer>().Forget();
+  } else {
+    const auto forget = [&](std::string_view, const ObjectPtr& place) {
+      if (place->header.kind == Kind::Server && lookup.Sees(*place)) {
+        place->RunningAs<RunningServer>().Forget();
+      }
+    };
+    const auto& view = lookup.View();
+    view.Stored().ForEachIn(0, NameSet::Places, forget);
+    view.Session().ForEachIn(0, NameSet::Places, forget);
+  }
+  output.data[0].Append(duckdb::Value::BOOLEAN(true));
+  output.SetChildCardinality(1);
+}
+
+std::optional<RemotePath> DirectorySchema(const Options& options) {
+  const auto it = options.find("schema");
+  return RemotePath{it == options.end() ? "public"
+                                        : duckdb::StringValue::Get(it->second)};
+}
+
+Options DirectoryOptions(std::string_view attached) {
+  Options options;
+  options.emplace("path", duckdb::Value{std::string{attached}});
+  return options;
+}
+
+std::span<const SourceOption> OptionsOfDirectory() {
+  static const SourceOption kOptions[] = {
+    {.name = "path", .type = duckdb::LogicalType::VARCHAR},
+    {.name = "database", .type = duckdb::LogicalType::VARCHAR},
+    {.name = "schema", .type = duckdb::LogicalType::VARCHAR},
+  };
+  return kOptions;
+}
+
+}  // namespace
+
+void AddSource(duckdb::BuiltinFunctions& loader, SourceKind kind) {
+  const auto name = absl::StrCat(kind.name, "_fdw");
+  const auto wrapper =
+    absl::c_find_if(pg::kForeignDataWrappers,
+                    [&](const auto& known) { return known.name == name; });
+  SDB_ASSERT(wrapper != pg::kForeignDataWrappers.end());
+  auto definition = std::make_shared<WrapperDefinition>();
+  definition->source = std::move(kind);
+  loader.InSchema(0).Add(Kind::Wrapper, name, definition,
+                         static_cast<Oid>(wrapper->oid));
+  if (definition->source.dialect) {
+    RegisterRemoteFunctions(loader, definition->source);
+  }
+}
+
+void RegisterSources(duckdb::BuiltinFunctions& loader) {
+  AddSource(loader, {
+                      .name = "serenedb",
+                      .options = OptionsOfDirectory(),
+                      .default_namespace = DirectorySchema,
+                      .parse = DirectoryOptions,
+                    });
+  duckdb::TableFunctionSet clear{"sdb_clear_server_cache"};
+  clear.AddFunction(duckdb::TableFunction{{}, Clear, BindClear, InitClear});
+  clear.AddFunction(duckdb::TableFunction{
+    {duckdb::LogicalType::VARCHAR}, Clear, BindClear, InitClear});
+  loader.AddFunction(std::move(clear));
+}
+
+void RegisterSourceLogs(duckdb::LogManager& logs) {
+  logs.RegisterLogType(std::make_unique<remote::PostgresQueryLog>());
+  logs.RegisterLogType(std::make_unique<remote::ClickHouseQueryLog>());
+  logs.RegisterLogType(std::make_unique<duckdb::IcebergLogType>());
+}
+
+}  // namespace sdb::catalog

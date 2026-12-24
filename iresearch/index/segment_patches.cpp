@@ -47,7 +47,7 @@ const SegmentPatches::Overlay& SegmentPatches::Get(
         continue;
       }
       overlay.patched.push_back(std::make_unique<const PatchedColumnReader>(
-        std::make_unique<const NullColumnReader>(base.Database(), field,
+        std::make_unique<const NullColumnReader>(field,
                                                  patch->Type(), segment.Docs()),
         patch));
     }

@@ -29,7 +29,6 @@
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/client_context_state.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/pg/types/logical.hpp>

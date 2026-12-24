@@ -8,12 +8,15 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_search_path.hpp"
+#include "catalog/lookup.h"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression.hpp"
 
+#include <memory>
+#include <utility>
+#include <vector>
+
 namespace duckdb {
-class ScalarFunctionCatalogEntry;
 
 //! Represents a function call that has been bound to a base function
 class BoundFunctionExpression : public Expression {
@@ -49,17 +52,12 @@ public:
 	bool &IsOperatorMutable() {
 		return is_operator;
 	}
-	optional_idx BoundRole() const {
-		return bound_role;
+	//! Whose names and rights count when the call runs, null for those of the session
+	const std::shared_ptr<const sdb::catalog::RunScope> &Scope() const {
+		return scope;
 	}
-	optional_idx &BoundRoleMutable() {
-		return bound_role;
-	}
-	const std::shared_ptr<const std::vector<CatalogSearchEntry>> &BoundSearchPath() const {
-		return bound_search_path;
-	}
-	std::shared_ptr<const std::vector<CatalogSearchEntry>> &BoundSearchPathMutable() {
-		return bound_search_path;
+	void SetScope(std::shared_ptr<const sdb::catalog::RunScope> scope_p) {
+		scope = std::move(scope_p);
 	}
 
 	using Expression::IsVolatile;
@@ -97,8 +95,7 @@ private:
 	std::unique_ptr<FunctionData> bind_info;
 	//! Whether or not the function is an operator, only used for rendering
 	bool is_operator;
-	optional_idx bound_role;
-	std::shared_ptr<const std::vector<CatalogSearchEntry>> bound_search_path;
+	std::shared_ptr<const sdb::catalog::RunScope> scope;
 };
 
 } // namespace duckdb

@@ -61,6 +61,9 @@ public:
 	void ClearSetting(idx_t setting_index);
 	bool IsSet(idx_t setting_index) const;
 	SettingLookupResult TryGetSetting(idx_t setting_index, Value &result_value) const;
+	idx_t Version() const {
+		return settings_version.load(std::memory_order_acquire);
+	}
 	hugeint_t GetUUID() const;
 
 #ifndef __MINGW32__

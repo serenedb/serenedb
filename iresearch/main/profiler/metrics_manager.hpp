@@ -16,7 +16,6 @@
 namespace duckdb {
 
 class ClientContext;
-class DatabaseInstance;
 
 //! MetricsManager holds descriptors for every metric known to the system:
 //! the statically compiled set (from src/common/metrics.json), optimizer
@@ -27,7 +26,6 @@ public:
 	MetricsManager() = default;
 
 	DUCKDB_API static MetricsManager &Get(ClientContext &context);
-	DUCKDB_API static MetricsManager &Get(DatabaseInstance &db);
 
 	//! Returns a snapshot of all known metrics.
 	DUCKDB_API std::vector<MetricInfo> GetAllMetrics() const;

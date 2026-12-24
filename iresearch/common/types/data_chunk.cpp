@@ -17,7 +17,7 @@
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/binary_deserializer.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/main/config.hpp"
 
@@ -428,35 +428,11 @@ void DataChunk::Hash(Vector &result) {
 	}
 }
 
-void DataChunk::Verify(ClientContext &context) {
-	Verify(DatabaseInstance::GetDatabase(context));
-}
-
-void DataChunk::Verify(std::shared_ptr<DatabaseInstance> &db) {
-	if (db) {
-		Verify(*db);
-	} else {
-		Verify();
-	}
-}
-
-void DataChunk::Verify(optional_ptr<ClientContext> context) {
-	if (context) {
-		Verify(*context);
-	} else {
-		Verify();
-	}
-}
-
-void DataChunk::Verify(DatabaseInstance &database_instance) {
-	VerifyInternal(DebugVerificationMode::DEFAULT, database_instance);
-}
-
 void DataChunk::Verify() {
-	VerifyInternal(DebugVerificationMode::DEFAULT, nullptr);
+	VerifyInternal(DebugVerificationMode::DEFAULT);
 }
 
-void DataChunk::VerifyInternal(DebugVerificationMode mode, optional_ptr<DatabaseInstance> db) {
+void DataChunk::VerifyInternal(DebugVerificationMode mode) {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
 	if (mode == DebugVerificationMode::DEFAULT) {
@@ -500,11 +476,9 @@ void DataChunk::VerifyInternal(DebugVerificationMode mode, optional_ptr<Database
 		SerializationOptions options;
 		options.storage_compatibility = StorageCompatibility::SereneDBLatest();
 
-		if (db) {
-			DBConfig &config = DBConfig::GetConfig(*db);
-			if (config.options.storage_compatibility.manually_set) {
-				options.storage_compatibility = config.options.storage_compatibility;
-			}
+		if (auto *runtime = irs::Runtime::Find();
+		    runtime && runtime->Config().options.storage_compatibility.manually_set) {
+			options.storage_compatibility = runtime->Config().options.storage_compatibility;
 		}
 
 		BinarySerializer serializer(mem_stream, options);

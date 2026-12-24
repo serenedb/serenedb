@@ -6,10 +6,12 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/common/build_info/build_info.hpp"
+#include "iresearch/common/virtual_file_system.hpp"
+#include "iresearch/http/client.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/storage/storage_extension.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/path.hpp"
 
@@ -34,49 +36,49 @@ DebugVerificationMode DBConfigOptions::global_verification_mode = DebugVerificat
 	{                                                                                                                  \
 		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
 		    _PARAM::Scope, _PARAM::DefaultValue, nullptr, _PARAM::SettingIndex, _PARAM::IsDebug, _PARAM::IsDeprecated, \
-		    _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                                                         \
+		    _PARAM::NoResetAll, _PARAM::Access                                                         \
 	}
 #define DUCKDB_SETTING_CALLBACK(_PARAM)                                                                                \
 	{                                                                                                                  \
 		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
 		    _PARAM::Scope, _PARAM::DefaultValue, _PARAM::OnSet, _PARAM::SettingIndex, _PARAM::IsDebug,                 \
-		    _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                                   \
+		    _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Access                                   \
 	}
 #define DUCKDB_SETTING_DEFAULT(_PARAM)                                                                                 \
 	{                                                                                                                  \
 		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
 		    _PARAM::Scope, _PARAM::DefaultValue, nullptr, _PARAM::SettingIndex, _PARAM::IsDebug, _PARAM::IsDeprecated, \
-		    _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access, _PARAM::GetDefault                                     \
+		    _PARAM::NoResetAll, _PARAM::Access, _PARAM::GetDefault                                     \
 	}
 #define DUCKDB_SETTING_CALLBACK_DEFAULT(_PARAM)                                                                        \
 	{                                                                                                                  \
 		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
 		    _PARAM::Scope, _PARAM::DefaultValue, _PARAM::OnSet, _PARAM::SettingIndex, _PARAM::IsDebug,                 \
-		    _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access, _PARAM::GetDefault               \
+		    _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Access, _PARAM::GetDefault               \
 	}
 #define DUCKDB_GLOBAL(_PARAM)                                                                                          \
 	{                                                                                                                  \
 		_PARAM::Name, _PARAM::Description, _PARAM::InputType, _PARAM::SetGlobal, nullptr, _PARAM::ResetGlobal,         \
 		    nullptr, _PARAM::GetSetting, nullptr, SettingScopeTarget::INVALID, nullptr, nullptr, optional_idx(),       \
-		    _PARAM::IsDebug, _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                  \
+		    _PARAM::IsDebug, _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Access                  \
 	}
 #define DUCKDB_LOCAL(_PARAM)                                                                                           \
 	{                                                                                                                  \
 		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, _PARAM::SetLocal, nullptr, _PARAM::ResetLocal,  \
 		    _PARAM::GetSetting, nullptr, SettingScopeTarget::INVALID, nullptr, nullptr, optional_idx(),                \
-		    _PARAM::IsDebug, _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                  \
+		    _PARAM::IsDebug, _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Access                  \
 	}
 #define DUCKDB_GLOBAL_LOCAL(_PARAM)                                                                                    \
 	{                                                                                                                  \
 		_PARAM::Name, _PARAM::Description, _PARAM::InputType, _PARAM::SetGlobal, _PARAM::SetLocal,                     \
 		    _PARAM::ResetGlobal, _PARAM::ResetLocal, _PARAM::GetSetting, _PARAM::GetLocal,                             \
 		    SettingScopeTarget::INVALID, nullptr, nullptr, optional_idx(), _PARAM::IsDebug, _PARAM::IsDeprecated,      \
-		    _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                                                         \
+		    _PARAM::NoResetAll, _PARAM::Access                                                         \
 	}
 #define FINAL_SETTING                                                                                                  \
 	{                                                                                                                  \
 		nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, SettingScopeTarget::INVALID,  \
-		    nullptr, nullptr, optional_idx(), false, false, false, false, SettingAccess()                              \
+		    nullptr, nullptr, optional_idx(), false, false, false, SettingAccess()                              \
 	}
 
 #define DUCKDB_SETTING_ALIAS(_ALIAS, _PARAM)                                                                           \
@@ -105,6 +107,34 @@ static const std::vector<ConfigurationOption> &AllOptions() {
 	return options;
 }
 
+DBConfig::DBConfig(void (*configure)(DBConfig &))
+    : file_system(std::make_unique<VirtualFileSystem>(FileSystem::CreateLocal())) {
+	if (configure) {
+		configure(*this);
+	}
+	if (options.temporary_directory.empty()) {
+		SetDefaultTempDirectory();
+	}
+	if (options.http_proxy.empty()) {
+		options.http_proxy = FileSystem::GetEnvVariable("HTTP_PROXY");
+	}
+	if (options.maximum_threads == DConstants::INVALID_INDEX) {
+		options.maximum_threads = std::min<idx_t>(GetSystemMaxThreads(*file_system), TaskScheduler::MAX_WORKERS);
+	}
+	irs::http::SetPoolCapacity(GetHTTPPoolCapacity(Settings::Get<AsyncThreadsSetting>(*this)));
+}
+
+DBConfig::~DBConfig() {
+}
+
+DBConfig &DBConfig::GetConfig(ClientContext &) {
+	return irs::Runtime::Get().Config();
+}
+
+const DBConfig &DBConfig::GetConfig(const ClientContext &) {
+	return irs::Runtime::Get().Config();
+}
+
 std::vector<ConfigurationOption> DBConfig::GetOptions() {
 	return AllOptions();
 }
@@ -118,11 +148,11 @@ std::vector<ConfigurationAlias> DBConfig::GetAliases() {
 }
 
 SettingCallbackInfo::SettingCallbackInfo(ClientContext &context_p, SetScope scope)
-    : config(DBConfig::GetConfig(context_p)), db(context_p.db.get()), context(context_p), scope(scope) {
+    : config(DBConfig::GetConfig(context_p)), context(context_p), scope(scope) {
 }
 
-SettingCallbackInfo::SettingCallbackInfo(DBConfig &config, optional_ptr<DatabaseInstance> db)
-    : config(config), db(db), context(nullptr), scope(SetScope::GLOBAL) {
+SettingCallbackInfo::SettingCallbackInfo(DBConfig &config)
+    : config(config), context(nullptr), scope(SetScope::GLOBAL) {
 }
 
 idx_t DBConfig::GetOptionCount() {
@@ -186,28 +216,24 @@ optional_ptr<const ConfigurationOption> DBConfig::GetOptionByName(const Identifi
 	return nullptr;
 }
 
-void DBConfig::SetOption(const ConfigurationOption &option, const Value &value) {
-	SetOption(nullptr, option, value);
-}
-
 void DBConfig::SetOptionByName(const Identifier &name, const Value &value) {
 	auto option = DBConfig::GetOptionByName(name);
 	if (!option) {
 		throw InvalidInputException("The following options were not recognized: %s", name.GetIdentifierName());
 	}
-	if (is_user_config) {
-		// for user config we just set the option in the `user_options`
+	if (!irs::Runtime::Find()) {
+		// what the server starts with is what RESET returns to
 		options.user_options[Identifier(option->name)] = value;
 	}
 	SetOption(*option, value);
 }
 
-void DBConfig::SetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option, const Value &value) {
+void DBConfig::SetOption(const ConfigurationOption &option, const Value &value) {
 	Value input = value.DefaultCastAs(ParseLogicalType(option.parameter_type));
 	if (option.IsGeneric()) {
 		// generic option
 		if (option.set_callback) {
-			SettingCallbackInfo info(*this, db);
+			SettingCallbackInfo info(*this);
 			option.set_callback(info, input);
 		}
 		user_settings.SetUserSetting(option.setting_idx.GetIndex(), std::move(input));
@@ -218,10 +244,10 @@ void DBConfig::SetOption(optional_ptr<DatabaseInstance> db, const ConfigurationO
 	}
 	absl::MutexLock guard(config_lock);
 	D_ASSERT(option.reset_global);
-	option.set_global(db.get(), *this, input);
+	option.set_global(*this, input);
 }
 
-void DBConfig::ResetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option) {
+void DBConfig::ResetOption(const ConfigurationOption &option) {
 	if (option.IsGeneric()) {
 		// generic option
 		user_settings.ClearSetting(option.setting_idx.GetIndex());
@@ -232,7 +258,7 @@ void DBConfig::ResetOption(optional_ptr<DatabaseInstance> db, const Configuratio
 	}
 	absl::MutexLock guard(config_lock);
 	D_ASSERT(option.set_global);
-	option.reset_global(db.get(), *this);
+	option.reset_global(*this);
 }
 
 void DBConfig::SetOption(idx_t setting_index, Value value) {
@@ -348,34 +374,6 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 	return type_id;
 }
 
-bool DBConfig::IsInMemoryDatabase(const char *database_path) {
-	if (!database_path) {
-		// Entirely empty
-		return true;
-	}
-	if (strlen(database_path) == 0) {
-		// '' empty string
-		return true;
-	}
-	if (strcmp(database_path, ":memory:") == 0) {
-		return true;
-	}
-	return false;
-}
-
-CastFunctionSet &DBConfig::GetCastFunctions() {
-	return type_manager->GetCastFunctions();
-}
-
-const CastFunctionSet &DBConfig::GetCastFunctions() const {
-	const auto &manager = *type_manager;
-	return manager.GetCastFunctions();
-}
-
-TypeManager &DBConfig::GetTypeManager() {
-	return *type_manager;
-}
-
 idx_t DBConfig::DefaultMaxMemory(FileSystem &fs) {
 	const auto memory = GetSystemAvailableMemory(fs);
 	if (memory == DBConfigOptions().maximum_memory) {
@@ -387,13 +385,7 @@ idx_t DBConfig::DefaultMaxMemory(FileSystem &fs) {
 }
 
 void DBConfig::SetDefaultTempDirectory() {
-	if (!options.use_temporary_directory) {
-		options.temporary_directory.clear();
-	} else if (DBConfig::IsInMemoryDatabase(options.database_path.c_str())) {
-		options.temporary_directory = ".tmp";
-	} else {
-		options.temporary_directory = Path::AddSuffixToPath(options.database_path, ".tmp");
-	}
+	options.temporary_directory = options.use_temporary_directory ? ".tmp" : "";
 }
 
 void DBConfig::CheckLock(const Identifier &name) {
@@ -636,7 +628,7 @@ OrderByNullType DBConfig::ResolveNullOrder(ClientContext &context, OrderType ord
 }
 
 std::string DBConfig::UserAgent() const {
-	return absl::StrCat("serenedb/", DuckDB::LibraryVersion(), "(", DuckDB::Platform(), ")",
+	return absl::StrCat("serenedb/", irs::build::Version(), "(", irs::build::Platform(), ")",
 	                    options.client_name.empty() ? "" : " ", options.client_name,
 	                    options.custom_user_agent.empty() ? "" : " ", options.custom_user_agent);
 }
@@ -685,13 +677,6 @@ void DBConfig::AddAllowedPath(const std::string &path) {
 	auto allowed_path = SanitizeAllowedPath(path);
 	absl::MutexLock guard(allowed_paths_lock);
 	options.allowed_paths.insert(allowed_path);
-}
-
-void DBConfig::AddAllowedDatabasePath(const std::string &database_path) {
-	AddAllowedPath(database_path);
-	AddAllowedPath(absl::StrCat(database_path, ".wal"));
-	AddAllowedPath(absl::StrCat(database_path, ".wal.checkpoint"));
-	AddAllowedPath(absl::StrCat(database_path, ".wal.recovery"));
 }
 
 std::vector<std::string> DBConfig::GetAllowedDirectories() const {

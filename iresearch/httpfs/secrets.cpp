@@ -34,7 +34,6 @@
 #include <iresearch/httpfs/s3/config.hpp>
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/secret/secret_manager.hpp>
 #include <iresearch/main/settings.hpp>
 

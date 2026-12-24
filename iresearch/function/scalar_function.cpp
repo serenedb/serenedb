@@ -1,6 +1,6 @@
 #include "iresearch/function/scalar_function.hpp"
-#include "iresearch/catalog/permissions.hpp"
 #include "iresearch/function/function_binder.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -9,8 +9,8 @@
 
 namespace duckdb {
 
-const RoleAccess &BindScalarFunctionInput::Role() const {
-	return binder ? binder->Role() : duckdb::Role(GetClientContext());
+const sdb::catalog::RoleAccess &BindScalarFunctionInput::Role() const {
+	return binder ? binder->Role() : GetClientContext().Role();
 }
 
 std::unique_ptr<Expression> BucketRewrite::UnbucketCore(std::unique_ptr<Expression> bucket) const {
@@ -38,9 +38,8 @@ void ThrowNonFallibleFunctionError(const Identifier &name, std::exception &ex) {
 bool ScalarFunctionCallbacks::operator==(const ScalarFunctionCallbacks &rhs) const {
 	return bind == rhs.bind && init_local_state == rhs.init_local_state && statistics == rhs.statistics &&
 	       bind_lambda == rhs.bind_lambda && bind_expression == rhs.bind_expression &&
-	       get_modified_databases == rhs.get_modified_databases && serialize == rhs.serialize &&
-	       deserialize == rhs.deserialize && filter_prune == rhs.filter_prune && unbind == rhs.unbind &&
-	       bucket_rewrite == rhs.bucket_rewrite;
+	       serialize == rhs.serialize && deserialize == rhs.deserialize && filter_prune == rhs.filter_prune &&
+	       unbind == rhs.unbind && bucket_rewrite == rhs.bucket_rewrite;
 }
 
 FunctionLocalState::~FunctionLocalState() {
@@ -116,7 +115,7 @@ std::unique_ptr<BoundFunctionExpression> ScalarFunction::Bind(ClientContext &con
                                                          std::vector<std::unique_ptr<Expression>> arguments,
                                                          optional_ptr<Binder> binder) const {
 	FunctionBinder func_binder(context);
-	auto expr = func_binder.BindScalarFunction(*this, std::move(arguments), binder);
+	auto expr = func_binder.BindScalarFunction(*this, std::move(arguments), false, binder);
 
 	if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
 		throw InvalidInputException("BindScalarFunction did not return a BoundFunctionExpression");
@@ -133,7 +132,7 @@ BoundScalarFunction::BoundScalarFunction(const ScalarFunction &function)
 BoundScalarFunction::BoundScalarFunction(std::shared_ptr<const ScalarFunction> function_p)
     : definition(std::move(function_p)) {
 	auto &function = *definition;
-	qualified_name = function.GetQualifiedName();
+	name = function.GetName();
 	extra_info = function.extra_info;
 	return_type = function.GetReturnType();
 	callbacks = function.GetCallbacks();

@@ -56,6 +56,7 @@
 #include <iresearch/pg/copy_in_stream.hpp>
 #include <iresearch/pg/input_error.hpp>
 #include <iresearch/pg/serialize.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>

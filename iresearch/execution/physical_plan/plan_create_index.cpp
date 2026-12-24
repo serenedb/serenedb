@@ -3,7 +3,6 @@
 #include "iresearch/execution/index/index_type.hpp"
 #include "iresearch/main/builtins.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/planner/operator/logical_create_index.hpp"
 #include "iresearch/execution/operator/scan/physical_dummy_scan.hpp"
 

@@ -18,36 +18,35 @@ class SQLStatement;
 class AlterStatement;
 class AttachStatement;
 class CallStatement;
-class ConnectStatement;
-class ExternalResourceStatement;
+class CheckpointStatement;
+class CopyDatabaseStatement;
 class CopyStatement;
 class CreateStatement;
-class DetachStatement;
-class DisconnectStatement;
+class DeallocateStatement;
 class DeleteStatement;
+class DetachStatement;
+class DiscardStatement;
 class DropStatement;
-class InsertStatement;
-class SelectStatement;
-class TransactionStatement;
-class UpdateStatement;
-class PrepareStatement;
+class ExecuteJobStatement;
 class ExecuteStatement;
-class PragmaStatement;
 class ExplainStatement;
 class ExportStatement;
 class ImportStatement;
-class VacuumStatement;
+class InsertStatement;
+class LogicalPlanStatement;
+class MergeIntoStatement;
+class PragmaStatement;
+class PrepareStatement;
 class ReindexStatement;
-class DiscardStatement;
-class CheckpointStatement;
-class ExecuteJobStatement;
+class ResetVariableStatement;
+class SelectStatement;
 class SetStatement;
 class SetVariableStatement;
-class ResetVariableStatement;
-class LogicalPlanStatement;
-class MultiStatement;
-class CopyDatabaseStatement;
-class MergeIntoStatement;
+class TransactionStatement;
+class TruncateStatement;
+class UpdateStatement;
+class UseStatement;
+class VacuumStatement;
 
 //===--------------------------------------------------------------------===//
 // Query Node
@@ -77,6 +76,7 @@ class ConstantExpression;
 class DefaultExpression;
 class FunctionExpression;
 class LambdaExpression;
+class LambdaRefExpression;
 class OperatorExpression;
 class ParameterExpression;
 class PositionalReferenceExpression;
@@ -86,28 +86,20 @@ class TypeExpression;
 class WindowExpression;
 
 //===--------------------------------------------------------------------===//
-// Constraints
-//===--------------------------------------------------------------------===//
-class Constraint;
-
-class NotNullConstraint;
-class CheckConstraint;
-class UniqueConstraint;
-class ForeignKeyConstraint;
-
-//===--------------------------------------------------------------------===//
 // TableRefs
 //===--------------------------------------------------------------------===//
 class TableRef;
 
 class BaseTableRef;
 class BoundRefWrapper;
+class FileRef;
 class JoinRef;
 class SubqueryRef;
 class TableFunctionRef;
 class EmptyTableRef;
 class ExpressionListRef;
 class ColumnDataRef;
+class MatchRecognizeRef;
 class PivotRef;
 class ShowRef;
 

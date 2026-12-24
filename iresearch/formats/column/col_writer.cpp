@@ -27,7 +27,7 @@
 #include <cstring>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -81,14 +81,13 @@ void AppendPart(ColumnMeta& meta, ColumnMeta& part) {
 
 }  // namespace
 
-ColWriter::ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
+ColWriter::ColWriter(FileTracker& tracker,
                      WriteTier tier)
   : _tracker{tracker},
-    _db{&db},
     _tier{tier},
     _file{
       [&tracker] { return format_utils::PrepareOutput(tracker, kColFile); }},
-    _write_ctx{db.GetBufferManager(), _file} {}
+    _write_ctx{irs::Runtime::Get().Buffers(), _file} {}
 
 ColWriter::~ColWriter() = default;
 
@@ -270,7 +269,7 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
   }
   SegmentMeta meta;
   if (_columns.empty()) {
-    _reader = std::make_shared<SegmentReader>(*_db, nullptr, SegmentMeta{});
+    _reader = std::make_shared<SegmentReader>(nullptr, SegmentMeta{});
     _committed = true;
     return true;
   }
@@ -298,7 +297,7 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
   auto file =
     out ? format_utils::CloseOutput(*out, _tracker, kColFile) : nullptr;
   _reader =
-    std::make_shared<SegmentReader>(*_db, std::move(file), std::move(meta));
+    std::make_shared<SegmentReader>(std::move(file), std::move(meta));
   _committed = true;
   return true;
 }

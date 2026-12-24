@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/common/types.hpp>
+#include <iresearch/index/merge/sort_spec.hpp>
+#include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/types.hpp>
 #include <memory>
-#include <optional>
 #include <span>
 #include <vector>
 
@@ -42,9 +42,8 @@ class Numbers final {
   Numbers() = default;
   explicit Numbers(std::vector<irs::field_id> numbers);
 
-  bool Has(irs::field_id number) const noexcept;
   bool HasAll(const Numbers& other) const noexcept;
-  std::span<const irs::field_id> All() const noexcept { return _numbers; }
+  Numbers Common(const Numbers& other) const;
 
  private:
   std::vector<irs::field_id> _numbers;
@@ -54,7 +53,6 @@ using NumbersPtr = std::shared_ptr<const Numbers>;
 
 struct LayoutColumn {
   irs::field_id id = 0;
-  duckdb::LogicalType type;
   DeclaredCodec codec;
 };
 
@@ -64,39 +62,37 @@ struct LayoutIndex {
   std::shared_ptr<const IndexConfig> config;
 };
 
-struct LayoutChange {
-  std::shared_ptr<const catalog::TableDefinition> table;
-  std::vector<LayoutIndex> indexes;
-  std::vector<irs::field_id> filled;
-};
-
 struct LayoutParts {
-  bool Empty() const noexcept {
-    return columns.empty() && rules.empty() && indexes.empty() && keys.empty();
-  }
-
   std::vector<LayoutColumn> columns;
-  std::vector<catalog::Oid> rules;
+  std::vector<irs::field_id> primary;
   std::vector<LayoutIndex> indexes;
   std::vector<KeySpec> keys;
   std::vector<irs::field_id> filled;
 };
 
+struct LayoutChange {
+  std::shared_ptr<const catalog::TableDefinition> table;
+  std::vector<catalog::ObjectPtr> indexes;
+  std::vector<irs::field_id> filled;
+};
+
+const LayoutIndex* FindIndex(const LayoutParts& parts,
+                             catalog::Oid index) noexcept;
+
 class Layout final {
  public:
   Layout(StoreOptions options,
-         std::shared_ptr<const catalog::Definition> definition,
-         LayoutParts committed, LayoutParts added);
+         std::shared_ptr<const catalog::Definition> definition, bool is_table,
+         std::vector<catalog::Oid> rules, LayoutParts committed,
+         LayoutParts added);
 
-  std::shared_ptr<const Layout> With(LayoutParts added) const;
-  std::shared_ptr<const Layout> WithoutAdded() const;
-
+  bool IsTable() const noexcept { return _is_table; }
   const StoreOptions& Options() const noexcept { return _options; }
   const std::shared_ptr<const catalog::Definition>& Definition()
     const noexcept {
     return _definition;
   }
-
+  std::span<const catalog::Oid> Rules() const noexcept { return _rules; }
   const LayoutParts& Committed() const noexcept { return _committed; }
   const LayoutParts& Added() const noexcept { return _added; }
 
@@ -107,41 +103,49 @@ class Layout final {
     return _committed_config;
   }
   const NumbersPtr& Holds() const noexcept { return _holds; }
-  const NumbersPtr& Needs() const noexcept { return _needs; }
-  const Numbers& Rules() const noexcept { return _rules; }
+  const irs::Scorer* Scorer() const noexcept { return _scorer.get(); }
+  const std::vector<irs::SortKey>* Sort() const noexcept {
+    return _sort.empty() ? nullptr : &_sort;
+  }
 
   bool Complete(const NumbersPtr& holds) const noexcept {
-    return holds == _holds || holds->HasAll(*_needs);
+    return holds == _holds || holds->HasAll(_needs);
   }
+  bool HasColumnsOf(
+    const std::shared_ptr<const catalog::Definition>& definition) const;
   bool ReadsColumn(irs::field_id column) const noexcept;
 
  private:
   StoreOptions _options;
   std::shared_ptr<const catalog::Definition> _definition;
+  std::vector<catalog::Oid> _rules;
   LayoutParts _committed;
   LayoutParts _added;
-  std::shared_ptr<const IndexConfig> _config;
   std::shared_ptr<const IndexConfig> _committed_config;
+  std::shared_ptr<const IndexConfig> _config;
+  std::unique_ptr<const irs::Scorer> _scorer;
+  std::vector<irs::SortKey> _sort;
   NumbersPtr _holds;
-  NumbersPtr _needs;
-  Numbers _rules;
+  Numbers _needs;
+  Numbers _columns;
+  bool _is_table;
 };
 
 using LayoutPtr = std::shared_ptr<const Layout>;
 
-std::shared_ptr<const IndexConfig> MakeConfig(const IndexForm& form,
-                                              const StoreOptions& options);
-LayoutIndex MakeLayoutIndex(const catalog::Object& index);
-
+bool IsRule(const catalog::Constraint& constraint) noexcept;
 std::vector<KeySpec> KeysOf(const catalog::CatalogVersion& version,
-                            catalog::Oid table,
-                            const catalog::TableDefinition& definition);
-LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
-                     const catalog::Object& relation);
-LayoutParts AddedBy(const catalog::CatalogVersion& version, catalog::Oid table,
-                    const Layout& layout, const LayoutChange& change);
-Numbers DroppedBy(const Layout& before, const Layout& after);
+                            const catalog::TableDefinition& table,
+                            catalog::Oid oid);
+KeySpec UniqueKeyOf(const catalog::Object& index,
+                    const catalog::TableDefinition& table);
 
-Numbers KnownBy(const catalog::TableDefinition& definition);
+LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
+                     const catalog::Object& relation,
+                     const Layout* before = nullptr);
+LayoutPtr WithAdded(const Layout& layout,
+                    const catalog::CatalogVersion& version,
+                    const catalog::Object& table, const LayoutChange& change);
+LayoutPtr WithAddedOf(LayoutPtr layout, const Layout& running);
 
 }  // namespace sdb::search

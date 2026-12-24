@@ -1,7 +1,6 @@
 #include "iresearch/main/appender.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"

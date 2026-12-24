@@ -6,7 +6,6 @@
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/main/database_path_and_type.hpp"

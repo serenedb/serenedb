@@ -10,7 +10,6 @@
 #include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/main/database.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -114,7 +113,7 @@ std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileIn
 	// Handle caching logic.
 	if (flags.GetCachingMode() != CachingMode::NO_CACHING) {
 		auto caching_filesystem =
-		    std::make_shared<CachingFileSystemWrapper>(internal_filesystem, opener, flags.GetCachingMode());
+		    std::make_shared<CachingFileSystemWrapper>(internal_filesystem, flags.GetCachingMode());
 		// caching filesystem's lifecycle is extended inside of caching file handle.
 		file_handle = caching_filesystem->OpenFile(file, flags, opener);
 	} else {

@@ -3,7 +3,7 @@
 
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/parallel/thread_context.hpp"
@@ -12,10 +12,6 @@ namespace duckdb {
 
 void Logger::WriteLog(std::string_view log_type, LogLevel log_level, std::string_view message) {
 	WriteLogInternal(log_type, log_level, message);
-}
-
-Logger &Logger::Get(const DatabaseInstance &db) {
-	return db.GetLogManager().GlobalLogger();
 }
 
 Logger &Logger::Get(const ClientContext &client_context) {

@@ -145,6 +145,7 @@ enum class PhysicalOperatorType : uint8_t {
 	CHECKPOINT,
 	EXECUTE_JOB,
 	REINDEX,
+	COMMAND,
 };
 
 std::string_view PhysicalOperatorToString(PhysicalOperatorType type);

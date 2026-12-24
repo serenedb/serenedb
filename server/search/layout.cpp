@@ -1,0 +1,563 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "search/layout.h"
+
+#include <absl/algorithm/container.h>
+
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/formats/column/codecs/codec_type.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iterator>
+#include <string>
+#include <utility>
+
+#include "connector/table_columns.h"
+#include "query/config_variable_names.h"
+#include "search/scorer_options.h"
+
+namespace sdb::search {
+namespace {
+
+template<typename T>
+void Append(std::vector<T>& to, const std::vector<T>& from) {
+  irs::containers::ReserveMore(to, from.size());
+  absl::c_copy(from, std::back_inserter(to));
+}
+
+std::vector<irs::field_id> StoredColumns(
+  const catalog::TableDefinition& table) {
+  std::vector<irs::field_id> columns;
+  columns.reserve(table.columns.size());
+  for (const auto& column : connector::RowColumns(table)) {
+    columns.push_back(column.storage);
+  }
+  return columns;
+}
+
+LayoutColumn MakeColumn(const catalog::Column& column) {
+  SDB_ASSERT(irs::codecs::IsCodec(column.compression));
+  return {
+    .id = column.storage,
+    .codec =
+      {
+        .type = column.compression,
+        .compression_level = column.compression_level,
+      },
+  };
+}
+
+std::vector<irs::field_id> PrimaryColumns(
+  const catalog::TableDefinition& table) {
+  std::vector<irs::field_id> columns;
+  if (const auto* key = connector::PrimaryKeyOf(table)) {
+    columns.reserve(key->columns.size());
+    for (const auto column : key->columns) {
+      columns.push_back(connector::ColumnOf(table, column)->storage);
+    }
+  }
+  return columns;
+}
+
+void AddColumn(KeySpec& spec, const catalog::Column& column,
+               const duckdb::LogicalType& type) {
+  spec.key.columns.push_back(column.storage);
+  spec.names.push_back(column.name);
+  spec.types.push_back(type);
+}
+
+KeySpec ReferenceOf(const catalog::CatalogVersion& version,
+                    const catalog::TableDefinition& table, catalog::Oid oid,
+                    const catalog::Constraint& constraint) {
+  KeySpec spec{
+    .kind = KeyKind::Reference,
+    .oid = constraint.oid,
+    .referenced_table = constraint.referenced_table,
+    .referenced_field = constraint.referenced_key,
+    .key = {.field = constraint.oid},
+    .constraint = constraint.name,
+  };
+  const auto& parent =
+    constraint.referenced_table == oid
+      ? table
+      : version.Find(constraint.referenced_table)
+          ->As<catalog::TableDefinition>();
+  const auto key =
+    absl::c_find_if(parent.constraints, [&](const catalog::Constraint& other) {
+      return other.oid == constraint.referenced_key;
+    });
+  SDB_ASSERT(key != parent.constraints.end());
+  bool same = true;
+  for (const auto referenced : key->columns) {
+    const auto at = absl::c_find(constraint.referenced_columns, referenced) -
+                    constraint.referenced_columns.begin();
+    const auto& own = *connector::ColumnOf(table, constraint.columns[at]);
+    const auto& type = connector::ColumnOf(parent, referenced)->type;
+    AddColumn(spec, own, type);
+    same = same && own.type == type &&
+           (type.id() != duckdb::LogicalTypeId::VARCHAR ||
+            duckdb::StringType::GetCollation(own.type) ==
+              duckdb::StringType::GetCollation(type));
+  }
+  if (!same) {
+    spec.key.types = spec.types;
+  }
+  return spec;
+}
+
+std::vector<std::string> ExpressionTexts(
+  const catalog::IndexDefinition& index) {
+  std::vector<std::string> texts;
+  texts.reserve(index.keys.size() + index.included.size());
+  const auto add = [&](const catalog::StoredExpression& expression) {
+    texts.push_back(expression ? expression->ToString() : std::string{});
+  };
+  for (const auto& key : index.keys) {
+    add(key.expression);
+  }
+  for (const auto& column : index.included) {
+    add(column.expression);
+  }
+  texts.resize(index.form->keys.size());
+  return texts;
+}
+
+LayoutIndex MakeIndex(const catalog::Object& index, const StoreOptions& options,
+                      const Layout* before) {
+  const auto& definition = index.As<catalog::IndexDefinition>();
+  if (before) {
+    for (const auto* parts : {&before->Committed(), &before->Added()}) {
+      for (const auto& known : parts->indexes) {
+        if (known.form == definition.form && known.oid == index.header.oid) {
+          return known;
+        }
+      }
+    }
+  }
+  const auto& form = *definition.form;
+  auto config = std::make_shared<IndexConfig>(form.keys, form.fields);
+  config->pk = form.pk;
+  config->top_k_scorer = form.top_k_scorer;
+  config->row_group_size = options.row_group_size;
+  config->expression_texts = ExpressionTexts(definition);
+  if (form.unique) {
+    config->constraint_keys.push_back({
+      .field = form.unique->field,
+      .columns = form.unique->columns,
+      .expressions = form.unique->expressions,
+    });
+  }
+  return {
+    .oid = index.header.oid,
+    .form = definition.form,
+    .config = std::move(config),
+  };
+}
+
+std::vector<catalog::ObjectPtr> IndexesOf(
+  const catalog::CatalogVersion& version, catalog::Oid table) {
+  std::vector<catalog::ObjectPtr> indexes;
+  version.ForEachReference(table, [&](const catalog::ReferenceKey& reference) {
+    if (reference.kind == catalog::Kind::Index && reference.part == 0) {
+      if (const auto& index = version.Find(reference.object);
+          index->header.parent == table) {
+        indexes.push_back(index);
+      }
+    }
+  });
+  return indexes;
+}
+
+std::shared_ptr<const IndexConfig> TableConfig(
+  const StoreOptions& options, std::span<const LayoutParts* const> all) {
+  std::vector<FormKey> keys;
+  std::vector<std::string> texts;
+  IndexConfig::Fields fields;
+  std::vector<ConstraintKey> constraint_keys;
+  CompressionByColumn compression;
+  irs::containers::FlatHashSet<irs::field_id> columns;
+  for (const auto* parts : all) {
+    for (const auto& index : parts->indexes) {
+      for (const auto& [id, field] : index.config->fields) {
+        fields.emplace(id, field);
+      }
+      Append(keys, index.config->keys);
+      Append(texts, index.config->expression_texts);
+    }
+  }
+  for (const auto* parts : all) {
+    for (const auto column : parts->primary) {
+      fields.emplace(column, FormField{.term_dictionary = true});
+      keys.push_back({.field = column, .column = column});
+    }
+    for (const auto& spec : parts->keys) {
+      fields.emplace(spec.key.field, FormField{.term_dictionary = true});
+      constraint_keys.push_back(spec.key);
+    }
+    for (const auto& column : parts->columns) {
+      columns.insert(column.id);
+      if (column.codec.type != duckdb::CompressionType::COMPRESSION_AUTO) {
+        compression.emplace(column.id, column.codec);
+      }
+    }
+  }
+  texts.resize(keys.size());
+  auto config =
+    std::make_shared<IndexConfig>(std::move(keys), std::move(fields));
+  config->pk = PkColumnKind::None;
+  if (!options.optimize_top_k.empty()) {
+    config->top_k_scorer =
+      ParseScorerExpression(nullptr, options.optimize_top_k);
+  }
+  config->row_group_size = options.row_group_size;
+  config->codec_params.segment_target = 2 * options.block_size;
+  config->declared_compression = std::move(compression);
+  config->table_columns = std::move(columns);
+  config->constraint_keys = std::move(constraint_keys);
+  config->expression_texts = std::move(texts);
+  return config;
+}
+
+std::vector<irs::SortKey> SortOf(const catalog::TableDefinition& table) {
+  std::vector<irs::SortKey> sort;
+  sort.reserve(table.sort.size());
+  for (const auto& key : table.sort) {
+    const auto column =
+      key.expression->Cast<duckdb::ColumnRefExpression>().column;
+    sort.emplace_back(connector::ColumnOf(table, column)->storage, key.order,
+                      key.nulls);
+  }
+  return sort;
+}
+
+void AddHeld(const LayoutIndex& index, std::vector<irs::field_id>& numbers) {
+  numbers.push_back(index.oid);
+  for (const auto& [id, _] : index.form->fields) {
+    numbers.push_back(id);
+  }
+}
+
+void AddNeeded(const LayoutParts& parts, std::vector<irs::field_id>& numbers) {
+  for (const auto& index : parts.indexes) {
+    AddHeld(index, numbers);
+  }
+  for (const auto& spec : parts.keys) {
+    numbers.push_back(spec.key.field);
+  }
+  Append(numbers, parts.filled);
+}
+
+}  // namespace
+
+Numbers::Numbers(std::vector<irs::field_id> numbers)
+  : _numbers{std::move(numbers)} {
+  absl::c_sort(_numbers);
+  _numbers.erase(std::ranges::unique(_numbers).begin(), _numbers.end());
+}
+
+bool Numbers::HasAll(const Numbers& other) const noexcept {
+  return absl::c_includes(_numbers, other._numbers);
+}
+
+Numbers Numbers::Common(const Numbers& other) const {
+  Numbers common;
+  absl::c_set_intersection(_numbers, other._numbers,
+                           std::back_inserter(common._numbers));
+  return common;
+}
+
+const LayoutIndex* FindIndex(const LayoutParts& parts,
+                             catalog::Oid index) noexcept {
+  const auto it = absl::c_find_if(
+    parts.indexes, [&](const LayoutIndex& own) { return own.oid == index; });
+  return it == parts.indexes.end() ? nullptr : &*it;
+}
+
+Layout::Layout(StoreOptions options,
+               std::shared_ptr<const catalog::Definition> definition,
+               bool is_table, std::vector<catalog::Oid> rules,
+               LayoutParts committed, LayoutParts added)
+  : _options{std::move(options)},
+    _definition{std::move(definition)},
+    _rules{std::move(rules)},
+    _committed{std::move(committed)},
+    _added{std::move(added)},
+    _is_table{is_table} {
+  SDB_IF_FAILURE("SearchTable::RebuildConfig") {
+    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+  }
+  std::vector<irs::field_id> needs;
+  AddNeeded(_committed, needs);
+  const auto set_scorer = [&] {
+    if (_config->top_k_scorer) {
+      _scorer = MakeScorer(*_config->top_k_scorer);
+    }
+  };
+  if (!_is_table) {
+    _committed_config = _committed.indexes.front().config;
+    _config = _committed_config;
+    _needs = Numbers{std::move(needs)};
+    _holds = std::make_shared<const Numbers>(_needs);
+    set_scorer();
+    return;
+  }
+  _sort = SortOf(static_cast<const catalog::TableDefinition&>(*_definition));
+  AddNeeded(_added, needs);
+  std::vector<irs::field_id> columns;
+  irs::containers::ReserveMore(
+    columns, _committed.columns.size() + _added.columns.size());
+  for (const auto* parts : {&_committed, &_added}) {
+    for (const auto& column : parts->columns) {
+      columns.push_back(column.id);
+    }
+  }
+  auto holds = needs;
+  Append(holds, columns);
+  _holds = std::make_shared<const Numbers>(std::move(holds));
+  _needs = Numbers{std::move(needs)};
+  _columns = Numbers{std::move(columns)};
+  const LayoutParts* const all[] = {&_committed, &_added};
+  _committed_config = TableConfig(_options, std::span{all}.first(1));
+  _config = _added.columns.empty() && _added.indexes.empty() &&
+                _added.keys.empty()
+              ? _committed_config
+              : TableConfig(_options, all);
+  set_scorer();
+}
+
+bool Layout::HasColumnsOf(
+  const std::shared_ptr<const catalog::Definition>& definition) const {
+  if (!_is_table || (definition == _definition && _added.columns.empty())) {
+    return true;
+  }
+  return Numbers{StoredColumns(
+                   static_cast<const catalog::TableDefinition&>(*definition))}
+    .HasAll(_columns);
+}
+
+bool Layout::ReadsColumn(irs::field_id column) const noexcept {
+  return _config->ReadsColumn(column) ||
+         absl::c_any_of(_config->constraint_keys, [&](const ConstraintKey& key) {
+           return absl::c_linear_search(key.columns, column);
+         });
+}
+
+StoreOptions OptionsOf(const catalog::Options& options) {
+  StoreOptions result;
+  const auto read = [&]<typename T>(std::string_view name, T& value) {
+    if (const auto it = options.find(name);
+        it != options.end() && !it->second.IsNull()) {
+      value = it->second.GetValue<T>();
+    }
+  };
+  read(kRowGroupSizeSetting, result.row_group_size);
+  read(kBlockSizeSetting, result.block_size);
+  read(kCompactionIntervalSetting, result.compaction_interval_ms);
+  read(kCompactionMaxSegmentsSetting, result.compaction_max_segments);
+  read(kCompactionMaxSegmentsBytesSetting,
+       result.compaction_max_segments_bytes);
+  read(kCompactionFloorSegmentBytesSetting,
+       result.compaction_floor_segment_bytes);
+  read(kSegmentMemoryMaxSetting, result.segment_memory_max);
+  read(kSegmentDocsMaxSetting, result.segment_docs_max);
+  read(kOptimizeTopKSetting, result.optimize_top_k);
+  return result;
+}
+
+bool IsRule(const catalog::Constraint& constraint) noexcept {
+  switch (constraint.type) {
+    case catalog::Constraint::Type::NotNull:
+    case catalog::Constraint::Type::Check:
+    case catalog::Constraint::Type::Primary:
+      return true;
+    case catalog::Constraint::Type::Unique:
+    case catalog::Constraint::Type::Foreign:
+      return false;
+  }
+}
+
+KeySpec UniqueKeyOf(const catalog::Object& index,
+                    const catalog::TableDefinition& table) {
+  const auto& form = *index.As<catalog::IndexDefinition>().form;
+  KeySpec spec{
+    .kind = KeyKind::Unique,
+    .oid = index.header.oid,
+    .key =
+      {
+        .field = form.unique->field,
+        .columns = form.unique->columns,
+        .expressions = form.unique->expressions,
+      },
+    .constraint = index.header.name,
+  };
+  const auto texts = ExpressionTexts(index.As<catalog::IndexDefinition>());
+  for (size_t i = 0; i != spec.key.columns.size(); ++i) {
+    if (i < spec.key.expressions.size() && !spec.key.expressions[i].empty()) {
+      const auto at =
+        absl::c_find_if(form.keys, [&](const FormKey& key) {
+          return key.expression == spec.key.expressions[i];
+        });
+      SDB_ASSERT(at != form.keys.end());
+      spec.names.push_back(texts[at - form.keys.begin()]);
+      spec.types.push_back(at->type);
+      continue;
+    }
+    const auto* column = connector::FindColumn(table, spec.key.columns[i]);
+    SDB_ASSERT(column);
+    spec.names.push_back(column->name);
+    spec.types.push_back(column->type);
+  }
+  return spec;
+}
+
+std::vector<KeySpec> KeysOf(const catalog::CatalogVersion& version,
+                            const catalog::TableDefinition& table,
+                            catalog::Oid oid) {
+  std::vector<KeySpec> keys;
+  for (const auto& constraint : table.constraints) {
+    if (constraint.IsKey()) {
+      auto& spec = keys.emplace_back(KeySpec{
+        .kind = KeyKind::Unique,
+        .deferred = constraint.deferred,
+        .oid = constraint.oid,
+        .key = {.field = constraint.oid},
+        .constraint = constraint.name,
+      });
+      for (const auto column : constraint.columns) {
+        const auto& own = *connector::ColumnOf(table, column);
+        AddColumn(spec, own, own.type);
+      }
+    } else if (constraint.type == catalog::Constraint::Type::Foreign) {
+      keys.push_back(ReferenceOf(version, table, oid, constraint));
+    }
+  }
+  for (const auto& index : IndexesOf(version, oid)) {
+    if (index->As<catalog::IndexDefinition>().form->unique) {
+      keys.push_back(UniqueKeyOf(*index, table));
+    }
+  }
+  return keys;
+}
+
+LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
+                     const catalog::Object& relation, const Layout* before) {
+  LayoutParts parts;
+  if (const auto* index = relation.If<catalog::IndexDefinition>()) {
+    auto options = OptionsOf(index->options);
+    parts.indexes.push_back(MakeIndex(relation, options, before));
+    return std::make_shared<const Layout>(
+      std::move(options), relation.definition, false,
+      std::vector<catalog::Oid>{}, std::move(parts), LayoutParts{});
+  }
+  const auto& table = relation.As<catalog::TableDefinition>();
+  auto options = OptionsOf(table.options);
+  parts.columns.reserve(table.columns.size());
+  for (const auto& column : connector::RowColumns(table)) {
+    parts.columns.push_back(MakeColumn(column));
+  }
+  std::vector<catalog::Oid> rules;
+  for (const auto& constraint : table.constraints) {
+    if (IsRule(constraint)) {
+      rules.push_back(constraint.oid);
+    }
+  }
+  parts.primary = PrimaryColumns(table);
+  parts.keys = KeysOf(version, table, relation.header.oid);
+  for (const auto& index : IndexesOf(version, relation.header.oid)) {
+    parts.indexes.push_back(MakeIndex(*index, options, before));
+  }
+  return std::make_shared<const Layout>(std::move(options), relation.definition,
+                                        true, std::move(rules),
+                                        std::move(parts), LayoutParts{});
+}
+
+LayoutPtr WithAdded(const Layout& layout,
+                    const catalog::CatalogVersion& version,
+                    const catalog::Object& table, const LayoutChange& change) {
+  auto added = layout.Added();
+  const auto has = [&](const auto LayoutParts::* list, const auto& same) {
+    return absl::c_any_of(layout.Committed().*list, same) ||
+           absl::c_any_of(added.*list, same);
+  };
+  const auto add_key = [&](KeySpec&& spec) {
+    if (!has(&LayoutParts::keys, [&](const KeySpec& known) {
+          return known.key.field == spec.key.field;
+        })) {
+      added.keys.push_back(std::move(spec));
+    }
+  };
+  if (change.table) {
+    for (const auto& column : connector::RowColumns(*change.table)) {
+      if (!has(&LayoutParts::columns, [&](const LayoutColumn& known) {
+            return known.id == column.storage;
+          })) {
+        added.columns.push_back(MakeColumn(column));
+      }
+    }
+    for (const auto column : PrimaryColumns(*change.table)) {
+      if (!has(&LayoutParts::primary,
+               [&](irs::field_id known) { return known == column; })) {
+        added.primary.push_back(column);
+      }
+    }
+    for (auto& spec : KeysOf(version, *change.table, table.header.oid)) {
+      add_key(std::move(spec));
+    }
+  }
+  const auto& definition =
+    change.table ? *change.table : table.As<catalog::TableDefinition>();
+  for (const auto& index : change.indexes) {
+    const auto& form = index->As<catalog::IndexDefinition>().form;
+    if (has(&LayoutParts::indexes, [&](const LayoutIndex& known) {
+          return known.form == form;
+        })) {
+      continue;
+    }
+    std::erase_if(added.indexes, [&](const LayoutIndex& known) {
+      return known.oid == index->header.oid;
+    });
+    added.indexes.push_back(MakeIndex(*index, layout.Options(), &layout));
+    if (form->unique) {
+      add_key(UniqueKeyOf(*index, definition));
+    }
+  }
+  Append(added.filled, change.filled);
+  return std::make_shared<const Layout>(
+    layout.Options(), layout.Definition(), layout.IsTable(),
+    std::vector<catalog::Oid>{layout.Rules().begin(), layout.Rules().end()},
+    layout.Committed(), std::move(added));
+}
+
+LayoutPtr WithAddedOf(LayoutPtr layout, const Layout& running) {
+  const auto& added = running.Added();
+  if (added.columns.empty() && added.indexes.empty() && added.keys.empty() &&
+      added.filled.empty()) {
+    return layout;
+  }
+  return std::make_shared<const Layout>(
+    layout->Options(), layout->Definition(), layout->IsTable(),
+    std::vector<catalog::Oid>{layout->Rules().begin(), layout->Rules().end()},
+    layout->Committed(), added);
+}
+
+}  // namespace sdb::search

@@ -38,7 +38,7 @@
 #include <iresearch/httpfs/upload.hpp>
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
-#include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/runtime/runtime_files.hpp>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -288,8 +288,7 @@ S3Store::S3Store(Config config, std::string bucket, http::Options options,
   if (_config->refresh) {
     if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
       _context = context->shared_from_this();
-    } else if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
-      _db = db->shared_from_this();
+      _has_client = true;
     }
   }
 }
@@ -596,14 +595,13 @@ bool S3Store::Refresh(const Config& failed, const void* used) {
     return fresh && (!stale || fresh->value != stale->value);
   }
   auto context = _context.lock();
-  auto db = context ? nullptr : _db.lock();
   std::unique_ptr<duckdb::FileOpener> opener;
   if (context) {
     opener = std::make_unique<duckdb::ClientContextFileOpener>(*context);
-  } else if (db) {
-    opener = std::make_unique<duckdb::DatabaseFileOpener>(*db);
-  } else {
+  } else if (_has_client) {
     return false;
+  } else {
+    opener = std::make_unique<duckdb::RuntimeFileOpener>();
   }
   auto reload = [&](bool proactive) {
     auto config = Resolve(opener.get(), _refresh_path, proactive);

@@ -29,7 +29,6 @@
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/path.hpp>
 #include <iresearch/main/attached_database.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>

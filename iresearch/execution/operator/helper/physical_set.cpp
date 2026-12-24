@@ -4,7 +4,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection_manager.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/main/setting_info.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -92,8 +92,7 @@ void PhysicalSet::SetVariable(ClientContext &context, const Identifier &name, Se
 	}
 	switch (variable_scope) {
 	case SetScope::GLOBAL: {
-		auto &db = DatabaseInstance::GetDatabase(context);
-		config.SetOption(&db, *option, input_val);
+		config.SetOption(*option, input_val);
 		break;
 	}
 	case SetScope::LOCAL:

@@ -31,11 +31,11 @@
 #include <iresearch/httpfs/upload.hpp>
 #include <iresearch/main/builtins.hpp>
 #include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/secret/secret.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 
 #include "iresearch/utils/containers/reserve.hpp"
@@ -80,15 +80,14 @@ class DeleteTask final : public duckdb::BaseExecutorTask {
   std::string _key;
 };
 
-void DeleteAll(duckdb::DatabaseInstance& db, AzureStore& store,
-               std::vector<std::string> keys) {
+void DeleteAll(AzureStore& store, std::vector<std::string> keys) {
   if (keys.size() <= 1) {
     for (const auto& key : keys) {
       DeleteOne(store, key);
     }
     return;
   }
-  duckdb::TaskExecutor executor{duckdb::TaskScheduler::GetScheduler(db),
+  duckdb::TaskExecutor executor{Runtime::Get().Scheduler(),
                                 duckdb::TaskSchedulerType::ASYNC};
   for (auto& key : keys) {
     executor.ScheduleTask(
@@ -278,7 +277,7 @@ void AzureFileSystem::RemoveFiles(
     batches[it->second].keys.push_back(store->Location().path);
   }
   for (auto& batch : batches) {
-    DeleteAll(_buffers.GetDatabase(), *batch.store, std::move(batch.keys));
+    DeleteAll(*batch.store, std::move(batch.keys));
   }
 }
 
@@ -325,7 +324,7 @@ void AzureFileSystem::RemoveDirectory(
     }
     token = std::move(page.token);
   } while (!token.empty());
-  DeleteAll(_buffers.GetDatabase(), *store, std::move(keys));
+  DeleteAll(*store, std::move(keys));
 }
 
 duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
@@ -407,9 +406,8 @@ std::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
 }
 
 void Register(duckdb::BuiltinFunctions& loader) {
-  auto& instance = loader.GetDatabaseInstance();
-  auto& buffers = duckdb::BufferManager::GetBufferManager(instance);
-  auto& fs = instance.GetFileSystem();
+  auto& buffers = Runtime::Get().Buffers();
+  auto& fs = Runtime::Get().Files();
   fs.RegisterSubSystem(
     std::make_unique<AzureFileSystem>(buffers, Service::Blob));
   fs.RegisterSubSystem(

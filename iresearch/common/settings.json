@@ -419,7 +419,7 @@
         "description": "Column shape of EXPLAIN output (CLI = two columns, key and value, SERVER = single QUERY PLAN column with one row per line of a text or compact plan and one row per plan in other formats)",
         "type": "ENUM<ExplainFormatShape>",
         "default_scope": "local",
-        "default_value": "CLI",
+        "default_value": "SERVER",
         "context": "user"
     },
     {
@@ -579,7 +579,7 @@
         "description": "Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.",
         "type": "BOOLEAN",
         "default_scope": "local",
-        "default_value": "true",
+        "default_value": "false",
         "context": "user"
     },
     {
@@ -595,7 +595,7 @@
         "description": "Whether or not the / operator defaults to integer division, or to floating point division.",
         "type": "BOOLEAN",
         "default_scope": "local",
-        "default_value": "false",
+        "default_value": "true",
         "context": "user"
     },
     {
@@ -800,7 +800,7 @@
         "description": "How to fold non-quoted identifiers. 'preserve_case' keeps the case as written, 'lowercase' lowercases them, 'uppercase' uppercases them.",
         "type": "ENUM<IdentifierCaseMode>",
         "default_scope": "local",
-        "default_value": "preserve_case",
+        "default_value": "lowercase",
         "custom_implementation": [
             "set"
         ],
@@ -811,7 +811,7 @@
         "description": "Whether or not to preserve insertion order. If set to false, then the system is allowed to re-order any results that do not contain ORDER BY clauses.",
         "type": "BOOLEAN",
         "default_scope": "global",
-        "default_value": "true",
+        "default_value": "false",
         "context": "user"
     },
     {

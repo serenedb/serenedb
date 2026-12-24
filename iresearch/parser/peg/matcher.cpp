@@ -7,7 +7,6 @@
 #include "iresearch/parser/peg/matcher/list_matcher.hpp"
 #include "iresearch/parser/peg/matcher/optional_matcher.hpp"
 #include "iresearch/parser/peg/matcher/repeat_matcher.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
 #include "iresearch/common/printer.hpp"

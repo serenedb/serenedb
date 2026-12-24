@@ -29,7 +29,6 @@
 #include <iresearch/execution/physical_operator_states.hpp>
 #include <iresearch/execution/physical_plan_generator.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/statement/logical_plan_statement.hpp>
@@ -77,7 +76,7 @@ struct MergeWorkGlobalState final : duckdb::GlobalSourceState {
       reservation{
         duckdb::TemporaryMemoryManager::Get(context).Register(context)},
       admission{
-        MergeAdmission::Get(duckdb::DatabaseInstance::GetDatabase(context))},
+        MergeAdmission::Get()},
       waker{std::make_shared<MergeWaker>(*this)} {
     run.plan.Memory().Attach(context, *reservation);
   }

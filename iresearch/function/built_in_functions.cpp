@@ -12,7 +12,6 @@
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"
 #include "iresearch/parser/parsed_data/create_window_function_info.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/profiler/metrics_manager.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/function/function_binder.hpp"

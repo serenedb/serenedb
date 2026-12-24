@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
@@ -35,8 +34,10 @@
 #include <string>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
+#include "catalog/object.h"
+#include "catalog/role_graph.h"
 #include "connector/column_id.h"
+#include "search/index_form.h"
 #include "search/key_spec.h"
 
 namespace sdb::connector {
@@ -68,10 +69,10 @@ class KeyEncoder {
 
 class ConstraintKeyEncoder {
  public:
-  ConstraintKeyEncoder(duckdb::ClientContext& context, duckdb::idx_t table_id,
-                       const catalog::ConstraintKey& key);
+  ConstraintKeyEncoder(duckdb::ClientContext& context,
+                       const search::ConstraintKey& key);
 
-  const catalog::ConstraintKey& Key() const noexcept { return _key; }
+  const search::ConstraintKey& Key() const noexcept { return _key; }
 
   std::vector<KeyRead> ExpressionReads() const;
 
@@ -93,17 +94,17 @@ class ConstraintKeyEncoder {
                std::span<const ColumnId> column_ids);
 
   duckdb::ClientContext* _context;
-  duckdb::idx_t _table_id;
-  catalog::ConstraintKey _key;
+  search::ConstraintKey _key;
   std::vector<std::unique_ptr<duckdb::Expression>> _expressions;
   std::unique_ptr<Prepared> _prepared;
 };
 
 // The key's values as PostgreSQL shows them in a DETAIL: `(a, b)=(1, x)`.
-std::optional<std::string> ConstraintKeyText(
-  duckdb::ClientContext& context, const duckdb::RoleAccess& role,
-  const duckdb::TableCatalogEntry& table, const search::KeySpec& spec,
-  std::string_view key);
+std::optional<std::string> ConstraintKeyText(duckdb::ClientContext& context,
+                                             const catalog::RoleAccess& role,
+                                             const catalog::Object& table,
+                                             const search::KeySpec& spec,
+                                             std::string_view key);
 
 std::string EncodeKeyValue(const duckdb::Value& value);
 

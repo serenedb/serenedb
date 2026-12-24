@@ -23,7 +23,9 @@
 
 #include <cstdint>
 #include <iresearch/common/query_location.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/parser/qualified_name.hpp>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -47,6 +49,10 @@ class ClientContext;
 }  // namespace duckdb
 namespace sdb::catalog {
 
+inline constexpr std::string_view kAttachmentHint =
+  "An attached database belongs to the session that attached it. CREATE SERVER "
+  "makes one that all sessions see.";
+
 struct Acting {
   const RoleAccess* lookups = nullptr;
   const RoleAccess* privileges = nullptr;
@@ -61,6 +67,12 @@ struct NameScope {
   bool session_objects = true;
 };
 
+struct RunScope {
+  NameScope names;
+  Oid role = 0;
+  bool security_definer = false;
+};
+
 struct Asked {
   const duckdb::QualifiedName& name;
   duckdb::QueryLocation location;
@@ -69,8 +81,18 @@ struct Asked {
 };
 
 struct ArgumentNames {
-  uint32_t count = 0;
+  static constexpr uint32_t kUnknown = std::numeric_limits<uint32_t>::max();
+
+  uint32_t count = kUnknown;
   std::span<const std::string> names;
+  const std::vector<duckdb::LogicalType>* types = nullptr;
+};
+
+struct CreateTarget {
+  Oid schema = 0;
+  bool temporary = false;
+  ObjectPtr server;
+  std::string remote_schema;
 };
 
 class Lookup final {
@@ -82,26 +104,28 @@ class Lookup final {
   const NameScope& Scope() const noexcept { return _scope; }
   const Acting& ActsAs() const noexcept { return _acting; }
 
-  std::optional<Relation> FindRelation(const Asked& asked);
-  Relation GetRelation(const Asked& asked);
+  std::optional<Relation> FindRelation(const Asked& asked) const;
+  Relation GetRelation(const Asked& asked) const;
 
-  ObjectPtr Find(NameSet set, const Asked& asked);
-  ObjectPtr Get(NameSet set, const Asked& asked);
+  ObjectPtr Find(NameSet set, const Asked& asked) const;
+  ObjectPtr Get(NameSet set, const Asked& asked) const;
 
   std::vector<ObjectPtr> FindFunctions(const Asked& asked,
-                                       const ArgumentNames& arguments);
+                                       const ArgumentNames& arguments) const;
   std::vector<ObjectPtr> GetFunctions(const Asked& asked,
-                                      const ArgumentNames& arguments);
+                                      const ArgumentNames& arguments) const;
 
-  ObjectPtr FindSchema(const Asked& asked);
-  ObjectPtr GetSchema(const Asked& asked);
-  ObjectPtr FindPlace(const Asked& asked);
-  ObjectPtr GetPlace(const Asked& asked);
+  ObjectPtr FindSchema(const Asked& asked) const;
+  ObjectPtr GetSchema(const Asked& asked) const;
+  ObjectPtr FindPlace(const Asked& asked) const;
+  ObjectPtr GetPlace(const Asked& asked) const;
 
-  Oid SchemaToCreateIn(const Asked& asked, bool temporary);
+  CreateTarget WhereToCreate(const Asked& asked, bool temporary) const;
+  Oid SchemaToCreateIn(const Asked& asked, bool temporary) const;
 
   bool Sees(const Object& object) const;
   std::string NameFor(const Object& object) const;
+  std::string NameFor(Oid schema, NameSet set, std::string_view name) const;
 
  private:
   duckdb::ClientContext& _context;
@@ -111,5 +135,6 @@ class Lookup final {
 };
 
 Lookup SessionLookup(duckdb::ClientContext& context);
+Lookup RunLookup(duckdb::ClientContext& context, const RunScope* scope);
 
 }  // namespace sdb::catalog

@@ -11,7 +11,7 @@
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_context_file_opener.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/settings.hpp"

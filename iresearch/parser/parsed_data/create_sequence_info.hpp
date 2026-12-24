@@ -40,7 +40,7 @@ struct SequenceOptions {
   std::optional<int64_t> max;
   std::optional<int64_t> cache;
   std::optional<bool> cycle;
-  std::optional<QualifiedName> owned_by;
+  std::optional<QualifiedColumnName> owned_by;
   bool no_min = false;
   bool no_max = false;
 };

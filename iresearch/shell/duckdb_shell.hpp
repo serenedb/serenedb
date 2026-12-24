@@ -6,7 +6,6 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/database.hpp"
 
 namespace duckdb_shell {
 

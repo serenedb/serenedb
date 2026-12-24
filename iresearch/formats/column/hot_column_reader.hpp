@@ -35,7 +35,6 @@
 
 namespace duckdb {
 
-class DatabaseInstance;
 
 }  // namespace duckdb
 namespace irs {
@@ -67,12 +66,10 @@ struct HotColumnPart {
 
 class HotColumnReader final : public ColumnReader {
  public:
-  static std::unique_ptr<ColumnReader> Make(duckdb::DatabaseInstance& db,
-                                            StagedColumn&& column,
+  static std::unique_ptr<ColumnReader> Make(StagedColumn&& column,
                                             HotChunkStats* stats);
 
-  static std::unique_ptr<ColumnReader> Concat(
-    duckdb::DatabaseInstance& db, field_id id, const duckdb::LogicalType& type,
+  static std::unique_ptr<ColumnReader> Concat(field_id id, const duckdb::LogicalType& type,
     DistinctStats distinct, std::span<const HotColumnPart> parts);
 
   HotColumnReader(field_id id, duckdb::LogicalType type,
@@ -120,8 +117,7 @@ class HotColumnReader final : public ColumnReader {
   void NewOutputVector(ScanState&) const final {}
 
  private:
-  static std::unique_ptr<HotColumnReader> Build(duckdb::DatabaseInstance& db,
-                                                StagedColumn&& column,
+  static std::unique_ptr<HotColumnReader> Build(StagedColumn&& column,
                                                 HotChunkStats* stats);
 
   size_t ChunkOf(uint64_t row) const noexcept;

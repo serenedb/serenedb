@@ -26,6 +26,7 @@
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/pg/types/cast.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/range.hpp>
 #include <iresearch/pg/types/range_ops.hpp>
 
@@ -285,53 +286,35 @@ bool CastElements(duckdb::Vector& source, duckdb::Vector& result,
 }  // namespace ranges
 
 duckdb::LogicalType INT4RANGE() {
-  static const auto kType =
-    ranges::RangeStorageType(duckdb::LogicalType::INTEGER)
-      .WithAlias(std::string{kInt4rangeAlias});
-  return kType;
+  return NamedType<kInt4Range>(
+    [] { return ranges::RangeStorageType(duckdb::LogicalType::INTEGER); });
 }
 
 duckdb::LogicalType INT8RANGE() {
-  static const auto kType =
-    ranges::RangeStorageType(duckdb::LogicalType::BIGINT)
-      .WithAlias(std::string{kInt8rangeAlias});
-  return kType;
+  return NamedType<kInt8Range>(
+    [] { return ranges::RangeStorageType(duckdb::LogicalType::BIGINT); });
 }
 
 duckdb::LogicalType NUMRANGE() {
-  static const auto kType =
-    ranges::RangeStorageType(duckdb::LogicalType::DECIMAL(18, 3))
-      .WithAlias(std::string{kNumrangeAlias});
-  return kType;
+  return NamedType<kNumrange>([] {
+    return ranges::RangeStorageType(duckdb::LogicalType::DECIMAL(18, 3));
+  });
 }
 
 duckdb::LogicalType DATERANGE() {
-  static const auto kType = ranges::RangeStorageType(duckdb::LogicalType::DATE)
-                              .WithAlias(std::string{kDaterangeAlias});
-  return kType;
+  return NamedType<kDaterange>(
+    [] { return ranges::RangeStorageType(duckdb::LogicalType::DATE); });
 }
 
 duckdb::LogicalType TSRANGE() {
-  static const auto kType =
-    ranges::RangeStorageType(duckdb::LogicalType::TIMESTAMP)
-      .WithAlias(std::string{kTsrangeAlias});
-  return kType;
+  return NamedType<kTsrange>(
+    [] { return ranges::RangeStorageType(duckdb::LogicalType::TIMESTAMP); });
 }
 
 duckdb::LogicalType TSTZRANGE() {
-  static const auto kType =
-    ranges::RangeStorageType(duckdb::LogicalType::TIMESTAMP_TZ)
-      .WithAlias(std::string{kTstzrangeAlias});
-  return kType;
-}
-
-bool IsRange(const duckdb::LogicalType& type) {
-  static constexpr std::array kAliases = {
-    kInt4rangeAlias, kInt8rangeAlias, kNumrangeAlias,
-    kDaterangeAlias, kTsrangeAlias,   kTstzrangeAlias,
-  };
-  return type.id() == duckdb::LogicalTypeId::STRUCT && type.HasAlias() &&
-         absl::c_linear_search(kAliases, type.GetAlias());
+  return NamedType<kTstzrange>([] {
+    return ranges::RangeStorageType(duckdb::LogicalType::TIMESTAMP_TZ);
+  });
 }
 
 uint8_t ReadRangeFlags(const duckdb::RecursiveUnifiedVectorFormat& range,

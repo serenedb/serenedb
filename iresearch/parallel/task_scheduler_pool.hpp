@@ -16,13 +16,12 @@
 namespace duckdb {
 
 class TaskScheduler;
-class DatabaseInstance;
 struct TaskSchedulerThread;
 struct TaskSchedulerSpare;
 
 class TaskSchedulerPool {
 public:
-	explicit TaskSchedulerPool(DatabaseInstance &db);
+	TaskSchedulerPool();
 	~TaskSchedulerPool();
 
 public:
@@ -36,7 +35,6 @@ private:
 	bool Rest(TaskScheduler &scheduler, TaskSchedulerSpare &spare);
 	void StopSpares(TaskScheduler &scheduler);
 
-	DatabaseInstance &db;
 	//! The active background threads of the task scheduler
 	std::vector<std::unique_ptr<TaskSchedulerThread>> threads;
 	//! Markers used by the various threads, if the markers are set to "false" the thread execution is stopped

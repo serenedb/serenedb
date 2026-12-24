@@ -1,6 +1,5 @@
 #include "iresearch/execution/operator/helper/physical_create_secret.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 
 namespace duckdb {

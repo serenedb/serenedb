@@ -1,0 +1,616 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "catalog/remote_scan.h"
+
+#include <absl/cleanup/cleanup.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <algorithm>
+#include <atomic>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/enums/role_capability.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/database_connector/sql_session.hpp>
+#include <iresearch/execution/partition_info.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/storage/statistics/node_statistics.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <utility>
+
+#include "catalog/builtin.h"
+#include "catalog/lookup.h"
+#include "catalog/remote_plan.h"
+#include "catalog/session.h"
+#include "catalog/transaction.h"
+
+namespace sdb::catalog {
+namespace {
+
+struct RemoteFunctionInfo final : duckdb::TableFunctionInfo {
+  RemoteFunctionInfo(const SourceKind& kind, bool plain) noexcept
+    : kind{kind}, plain{plain} {}
+
+  const SourceKind& kind;
+  const bool plain;
+};
+
+struct ScanState final : duckdb::GlobalTableFunctionState {
+  duckdb::idx_t MaxThreads() const final { return readers.size(); }
+
+  std::shared_ptr<Source> source;
+  std::vector<std::unique_ptr<RemoteRows>> readers;
+  std::atomic<size_t> next{0};
+  std::atomic<uint64_t> rows{0};
+};
+
+struct ReaderState final : duckdb::LocalTableFunctionState {
+  std::unique_ptr<RemoteRows> rows;
+  uint64_t batch = 0;
+};
+
+struct FetchState final : duckdb::GlobalTableFunctionState {
+  duckdb::idx_t MaxThreads() const final { return threads; }
+
+  const RemoteScanData* data = nullptr;
+  std::vector<uint32_t> columns;
+  std::vector<duckdb::LogicalType> types;
+  duckdb::idx_t threads = 1;
+};
+
+struct FetchedState final : duckdb::LocalTableFunctionState {
+  duckdb::DataChunk found;
+  duckdb::DataChunk more;
+};
+
+const RemoteScanData& DataOf(const duckdb::FunctionData& data) {
+  return data.Cast<RemoteScanData>();
+}
+
+RemoteSession& SessionOf(duckdb::ClientContext& context,
+                         const ObjectPtr& server) {
+  return context.Transaction().Remote(context, server);
+}
+
+auto ForgetUnlessDone(Source& source, const RemoteObject& object) {
+  return absl::Cleanup{[&] {
+    if (!object.path.empty()) {
+      source.Known().Forget(object.path);
+    }
+  }};
+}
+
+std::unique_ptr<duckdb::GlobalTableFunctionState> InitScan(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
+  const auto& data = DataOf(*input.bind_data);
+  auto& session = SessionOf(context, data.server);
+  auto call = CallOf(context, *data.server);
+  auto state = std::make_unique<ScanState>();
+  state->source = session.State().source;
+  std::vector<duckdb::column_t> columns;
+  columns.reserve(input.projection_ids.size());
+  for (const auto position : input.projection_ids) {
+    columns.push_back(input.column_ids[position]);
+  }
+  auto failed = ForgetUnlessDone(*state->source, *data.object);
+  state->readers = session.Read(
+    call, *data.object,
+    {
+      .columns = columns.empty() ? input.column_ids : columns,
+      .filter_columns = input.column_ids,
+      .filters = data.filters ? input.filters.get() : nullptr,
+      .order = data.order,
+      .limit = data.limit,
+      .offset = data.offset,
+      .readers =
+        static_cast<uint32_t>(duckdb::TaskScheduler::QueryThreads(context)),
+    });
+  std::move(failed).Cancel();
+  return state;
+}
+
+std::unique_ptr<duckdb::LocalTableFunctionState> InitReader(
+  duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
+  duckdb::GlobalTableFunctionState* global) {
+  auto& state = global->Cast<ScanState>();
+  auto reader = std::make_unique<ReaderState>();
+  const auto next = state.next.fetch_add(1, std::memory_order_relaxed);
+  if (next < state.readers.size()) {
+    reader->rows = std::move(state.readers[next]);
+  }
+  return reader;
+}
+
+void Scan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
+          duckdb::DataChunk& output) {
+  auto& reader = input.local_state->Cast<ReaderState>();
+  if (!reader.rows) {
+    return;
+  }
+  auto& state = input.global_state->Cast<ScanState>();
+  auto failed =
+    ForgetUnlessDone(*state.source, *DataOf(*input.bind_data).object);
+  const bool more = reader.rows->Next(output);
+  std::move(failed).Cancel();
+  if (!more) {
+    reader.rows.reset();
+    return;
+  }
+  reader.batch = reader.rows->Batch();
+  state.rows.fetch_add(output.size(), std::memory_order_relaxed);
+}
+
+duckdb::OperatorPartitionData BatchOf(
+  duckdb::ClientContext&, duckdb::TableFunctionGetPartitionInput& input) {
+  return duckdb::OperatorPartitionData{
+    input.local_state->Cast<ReaderState>().batch};
+}
+
+std::unique_ptr<duckdb::NodeStatistics> RowsOf(
+  duckdb::ClientContext&, const duckdb::FunctionData* bind_data) {
+  const auto& data = DataOf(*bind_data);
+  if (!data.object->rows) {
+    return nullptr;
+  }
+  return std::make_unique<duckdb::NodeStatistics>(
+    data.limit ? std::min(*data.object->rows, *data.limit)
+               : *data.object->rows);
+}
+
+double ProgressOf(duckdb::ClientContext&, const duckdb::FunctionData* bind_data,
+                  const duckdb::GlobalTableFunctionState* global) {
+  const auto& rows = DataOf(*bind_data).object->rows;
+  if (!rows || *rows == 0) {
+    return -1;
+  }
+  const auto read =
+    global->Cast<ScanState>().rows.load(std::memory_order_relaxed);
+  return std::min(
+    100.0 * static_cast<double>(read) / static_cast<double>(*rows), 100.0);
+}
+
+duckdb::TableFilterPushdown Pushes(duckdb::FunctionData& bind_data,
+                                   duckdb::idx_t column,
+                                   duckdb::TableFilter& filter) {
+  if (duckdb::ExpressionFilter::IsOptionalFilter(filter)) {
+    return duckdb::TableFilterPushdown::BeforeLimit;
+  }
+  const auto& data = DataOf(bind_data);
+  std::string text;
+  return data.filters &&
+             remote::AppendColumnFilter(*SourceKindOf(*data.server).dialect,
+                                        text, *data.object, column, filter)
+           ? duckdb::TableFilterPushdown::BeforeLimit
+           : duckdb::TableFilterPushdown::Reject;
+}
+
+duckdb::virtual_column_map_t VirtualColumns(
+  duckdb::ClientContext&, duckdb::optional_ptr<duckdb::FunctionData> data) {
+  return DataOf(*data).object->virtual_columns;
+}
+
+std::vector<duckdb::column_t> RowIdColumns(
+  duckdb::ClientContext&, duckdb::optional_ptr<duckdb::FunctionData> data) {
+  return DataOf(*data).object->row_id_columns;
+}
+
+duckdb::BindInfo ScanInfo(const duckdb::optional_ptr<duckdb::FunctionData>) {
+  return duckdb::BindInfo{duckdb::ScanType::EXTERNAL};
+}
+
+duckdb::InsertionOrderPreservingMap<std::string> Describe(
+  duckdb::TableFunctionToStringInput& input) {
+  duckdb::InsertionOrderPreservingMap<std::string> result;
+  if (!input.bind_data) {
+    return result;
+  }
+  const auto& data = DataOf(*input.bind_data);
+  if (!data.object->path.empty()) {
+    result["Table"] = absl::StrJoin(data.object->path, ".");
+  }
+  if (!data.order.empty()) {
+    result["Pushed Order"] = absl::StrJoin(
+      data.order, ", ", [&](std::string* out, const RemoteOrder& order) {
+        absl::StrAppend(
+          out, data.object->columns[order.column].name,
+          order.order == duckdb::OrderType::DESCENDING ? " DESC" : " ASC",
+          order.nulls == duckdb::OrderByNullType::NULLS_FIRST ? " NULLS FIRST"
+                                                              : " NULLS LAST");
+      });
+  }
+  if (data.limit) {
+    result["Pushed Limit"] = absl::StrCat(*data.limit);
+  }
+  if (data.offset != 0) {
+    result["Pushed Offset"] = absl::StrCat(data.offset);
+  }
+  return result;
+}
+
+bool SupportsFetch(duckdb::ClientContext& context, const duckdb::LogicalGet& get,
+                   duckdb::TableFunctionLookupInfo& info) {
+  const auto& data = DataOf(*get.bind_data);
+  info.row_storage = true;
+  info.applies_limit = data.limit || data.offset != 0;
+  if (data.object->path.empty() || info.applies_limit) {
+    return false;
+  }
+  auto call = CallOf(context, *data.server);
+  const auto cost =
+    SessionOf(context, data.server).Fetches(call, *data.object);
+  if (cost == FetchCost::None) {
+    return false;
+  }
+  for (const auto column : data.object->row_id_columns) {
+    info.row_id_names.emplace_back(
+      data.object->virtual_columns.at(column).name);
+  }
+  info.remote = cost == FetchCost::Far;
+  return true;
+}
+
+std::unique_ptr<duckdb::GlobalTableFunctionState> InitFetch(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
+  auto state = std::make_unique<FetchState>();
+  state->data = &DataOf(*input.bind_data);
+  const bool all = input.projection_ids.empty();
+  const auto count =
+    all ? input.column_ids.size() : input.projection_ids.size();
+  state->columns.reserve(count);
+  state->types.reserve(count + 1);
+  state->types.push_back(duckdb::LogicalType::BIGINT);
+  for (duckdb::idx_t i = 0; i != count; ++i) {
+    const auto column = input.column_ids[all ? i : input.projection_ids[i]];
+    state->columns.push_back(static_cast<uint32_t>(column));
+    state->types.push_back(state->data->object->columns[column].type);
+  }
+  state->threads = duckdb::TaskScheduler::QueryThreads(context);
+  return state;
+}
+
+std::unique_ptr<duckdb::LocalTableFunctionState> InitFetched(
+  duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
+  duckdb::GlobalTableFunctionState* global) {
+  auto state = std::make_unique<FetchedState>();
+  const auto& types = global->Cast<FetchState>().types;
+  state->found.Initialize(context.client, types);
+  state->more.Initialize(context.client, types);
+  return state;
+}
+
+duckdb::OperatorResultType Fetch(duckdb::ExecutionContext& context,
+                                 duckdb::TableFunctionInput& input,
+                                 duckdb::DataChunk& row_ids,
+                                 duckdb::DataChunk& output) {
+  const auto& state = input.global_state->Cast<FetchState>();
+  auto& fetched = input.local_state->Cast<FetchedState>();
+  auto& client = context.client;
+  auto call = CallOf(client, *state.data->server);
+  const auto rows = SessionOf(client, state.data->server)
+                      .Fetch(call, *state.data->object, row_ids, state.columns);
+  auto total = output.size();
+  const auto note = [&](const duckdb::DataChunk& found) {
+    const auto* positions =
+      duckdb::FlatVector::GetData<int64_t>(found.data.front());
+    for (duckdb::idx_t i = 0; i != found.size(); ++i) {
+      input.pk_survivors[total + i] = static_cast<duckdb::idx_t>(positions[i]);
+    }
+  };
+  const auto append = [&](const duckdb::DataChunk& found) {
+    note(found);
+    for (duckdb::idx_t i = 0; i != output.ColumnCount(); ++i) {
+      duckdb::VectorOperations::Copy(found.data[i + 1], output.data[i],
+                                     found.size(), 0, total);
+    }
+    total += found.size();
+  };
+  fetched.found.Reset();
+  if (!rows->Next(fetched.found)) {
+    return duckdb::OperatorResultType::NEED_MORE_INPUT;
+  }
+  fetched.more.Reset();
+  bool more = rows->Next(fetched.more);
+  if (total == 0 && !more) {
+    note(fetched.found);
+    for (duckdb::idx_t i = 0; i != output.ColumnCount(); ++i) {
+      output.data[i].Reference(fetched.found.data[i + 1]);
+    }
+    total = fetched.found.size();
+  } else {
+    append(fetched.found);
+    while (more) {
+      append(fetched.more);
+      fetched.more.Reset();
+      more = rows->Next(fetched.more);
+    }
+  }
+  output.SetChildCardinality(total);
+  return duckdb::OperatorResultType::NEED_MORE_INPUT;
+}
+
+duckdb::TableFunction FetchFunction(duckdb::ClientContext&,
+                                    const duckdb::LogicalGet&) {
+  duckdb::TableFunction function;
+  function.init_global = InitFetch;
+  function.init_local = InitFetched;
+  function.in_out_function = Fetch;
+  return function;
+}
+
+bool Flag(const duckdb::TableFunctionBindInput& input, std::string_view name,
+          bool otherwise) {
+  const auto it = input.named_parameters.find(name);
+  return it == input.named_parameters.end() || it->second.IsNull()
+           ? otherwise
+           : duckdb::BooleanValue::Get(it->second);
+}
+
+std::string StatementOf(const duckdb::Value& value) {
+  auto text = duckdb::StringValue::Get(value);
+  for (;;) {
+    absl::StripTrailingAsciiWhitespace(&text);
+    if (!text.ends_with(';')) {
+      return text;
+    }
+    text.pop_back();
+  }
+}
+
+std::vector<duckdb::Value> ParametersOf(
+  const duckdb::TableFunctionBindInput& input) {
+  const auto it = input.named_parameters.find("params");
+  if (it == input.named_parameters.end()) {
+    return {};
+  }
+  const auto& value = it->second;
+  if (value.IsNull()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("params must not be null"));
+  }
+  if (value.type().id() != duckdb::LogicalTypeId::STRUCT &&
+      value.type().id() != duckdb::LogicalTypeId::TUPLE) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("params must be a row"),
+                    ERR_HINT("Write params := row(1, 'x')."));
+  }
+  return duckdb::StructValue::GetChildren(value);
+}
+
+ObjectPtr UnnamedServer(duckdb::ClientContext& context, const SourceKind& kind,
+                        std::string_view attached) {
+  Options options;
+  options.emplace("type", duckdb::Value{std::string{kind.name}});
+  options.emplace("read_only", duckdb::Value::BOOLEAN(true));
+  auto server = std::make_shared<Object>();
+  server->header = {
+    .oid = context.Session().NextOid(),
+    .owner = context.Role().role,
+    .kind = Kind::Server,
+    .name = std::string{kind.name},
+  };
+  server->definition = AttachedServer(context, attached, std::move(options));
+  server->running = std::make_shared<RunningServer>();
+  return server;
+}
+
+ObjectPtr ServerOf(duckdb::ClientContext& context, const SourceKind& kind,
+                   const std::string& text) {
+  auto lookup = SessionLookup(context);
+  const duckdb::QualifiedName name{.name = duckdb::Identifier{text}};
+  const Asked asked{.name = name, .use = AclMode::Usage};
+  auto server = lookup.FindPlace(asked);
+  if (!server) {
+    if (absl::StrContains(text, '=') || absl::StrContains(text, "://")) {
+      return UnnamedServer(context, kind, text);
+    }
+    server = lookup.GetPlace(asked);
+  }
+  if (server->header.kind != Kind::Server ||
+      &SourceKindOf(*server) != &kind) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                    ERR_MSG("\"", text, "\" is not a server of foreign-data ",
+                            "wrapper ", kind.name, "_fdw"));
+  }
+  return server;
+}
+
+std::unique_ptr<duckdb::FunctionData> DataFor(
+  duckdb::ClientContext& context, ObjectPtr server,
+  std::shared_ptr<const RemoteObject> object) {
+  duckdb::Value filters;
+  const auto& dialect = *SourceKindOf(*server).dialect;
+  auto data = std::make_unique<RemoteScanData>();
+  data->filters =
+    context.TryGetCurrentSetting(duckdb::Identifier{dialect.FilterSetting()},
+                                 filters) &&
+    !filters.IsNull() && duckdb::BooleanValue::Get(filters);
+  data->server = std::move(server);
+  data->object = std::move(object);
+  return data;
+}
+
+void ColumnsOf(const RemoteObject& object,
+               std::vector<duckdb::LogicalType>& types,
+               std::vector<duckdb::Identifier>& names) {
+  types.reserve(object.columns.size());
+  names.reserve(object.columns.size());
+  for (const auto& column : object.columns) {
+    types.push_back(column.type);
+    names.emplace_back(column.name);
+  }
+}
+
+std::unique_ptr<duckdb::FunctionData> BindScan(
+  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
+  std::vector<duckdb::LogicalType>& types,
+  std::vector<duckdb::Identifier>& names) {
+  const auto& info = input.info->Cast<RemoteFunctionInfo>();
+  auto server = UnnamedServer(context, info.kind,
+                              duckdb::StringValue::Get(input.inputs[0]));
+  const RemotePath path{duckdb::StringValue::Get(input.inputs[1]),
+                        duckdb::StringValue::Get(input.inputs[2])};
+  auto object = DescribeRemote(context, server, path, nullptr);
+  if (!object) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+                    ERR_MSG("relation \"", absl::StrJoin(path, "."),
+                            "\" does not exist"));
+  }
+  ColumnsOf(*object, types, names);
+  return DataFor(context, std::move(server), std::move(object));
+}
+
+std::unique_ptr<duckdb::FunctionData> BindQuery(
+  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
+  std::vector<duckdb::LogicalType>& types,
+  std::vector<duckdb::Identifier>& names) {
+  const auto& info = input.info->Cast<RemoteFunctionInfo>();
+  if (input.inputs[0].IsNull() || input.inputs[1].IsNull()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("the server and the statement must not be null"));
+  }
+  auto server = ServerOf(context, info.kind,
+                         duckdb::StringValue::Get(input.inputs[0]));
+  const auto schema = input.named_parameters.find("schema_query");
+  RemoteQuery query{
+    .text = StatementOf(input.inputs[1]),
+    .parameters = ParametersOf(input),
+    .in_transaction = Flag(input, "use_transaction", true),
+    .described = Flag(input, "prepare", true),
+    .plain = info.plain,
+  };
+  if (schema != input.named_parameters.end() && !schema->second.IsNull()) {
+    query.schema_text = StatementOf(schema->second);
+  }
+  auto call = CallOf(context, *server);
+  std::shared_ptr<const RemoteObject> object =
+    SessionOf(context, server).Query(call, std::move(query));
+  ColumnsOf(*object, types, names);
+  return DataFor(context, std::move(server), std::move(object));
+}
+
+duckdb::TableFunction Reading(std::string name,
+                              duckdb::FunctionSignature signature,
+                              duckdb::table_function_bind_t bind) {
+  duckdb::TableFunction function{
+    duckdb::Identifier{std::move(name)}, std::move(signature), Scan, bind,
+    InitScan,                            InitReader};
+  function.required_capability = duckdb::RoleCapability::Superuser;
+  function.verify_serialization = false;
+  function.get_partition_data = BatchOf;
+  function.cardinality = RowsOf;
+  function.table_scan_progress = ProgressOf;
+  function.to_string = Describe;
+  function.get_bind_info = ScanInfo;
+  function.get_virtual_columns = VirtualColumns;
+  function.projection_pushdown = true;
+  function.global_initialization =
+    duckdb::TableFunctionInitialization::INITIALIZE_ON_SCHEDULE;
+  return function;
+}
+
+duckdb::FunctionSignature QuerySignature() {
+  duckdb::FunctionSignature signature;
+  signature.AddParameter("server", duckdb::LogicalType::VARCHAR)
+    .AddParameter("sql", duckdb::LogicalType::VARCHAR)
+    .WithTypedKwargs("options", [](duckdb::TypedKwargs& options) {
+      options.Add("use_transaction", duckdb::LogicalType::BOOLEAN)
+        .Add("params", duckdb::LogicalType::ANY)
+        .Add("prepare", duckdb::LogicalType::BOOLEAN)
+        .Add("schema_query", duckdb::LogicalType::VARCHAR);
+    });
+  return signature;
+}
+
+}  // namespace
+
+std::unique_ptr<duckdb::FunctionData> RemoteScanData::Copy() const {
+  return std::make_unique<RemoteScanData>(*this);
+}
+
+bool RemoteScanData::Equals(const duckdb::FunctionData& other_data) const {
+  const auto& other = DataOf(other_data);
+  return object == other.object && server == other.server &&
+         limit == other.limit && offset == other.offset && order == other.order;
+}
+
+bool IsRemoteScan(const duckdb::BaseTableFunction& function) noexcept {
+  return function.function == Scan;
+}
+
+duckdb::TableFunction RemoteScanFunction(const SourceKind& kind) {
+  duckdb::FunctionSignature signature;
+  signature.AddPositionalOnly("dsn", duckdb::LogicalType::VARCHAR)
+    .AddPositionalOnly("schema_name", duckdb::LogicalType::VARCHAR)
+    .AddPositionalOnly("table_name", duckdb::LogicalType::VARCHAR);
+  auto function = Reading(absl::StrCat(kind.name, "_scan"),
+                          std::move(signature), BindScan);
+  function.function_info = std::make_shared<RemoteFunctionInfo>(kind, false);
+  function.filter_pushdown = true;
+  function.filter_prune = true;
+  function.supports_pushdown_filter = Pushes;
+  function.get_row_id_columns = RowIdColumns;
+  function.supports_lookup = SupportsFetch;
+  function.get_lookup_function = FetchFunction;
+  return function;
+}
+
+void RegisterRemoteFunctions(duckdb::BuiltinFunctions& loader,
+                             const SourceKind& kind) {
+  loader.AddFunction(RemoteScanFunction(kind));
+  auto query = Reading(absl::StrCat(kind.name, "_query"), QuerySignature(),
+                       BindQuery);
+  query.function_info = std::make_shared<RemoteFunctionInfo>(kind, false);
+  loader.AddFunction(std::move(query));
+  auto execute = Reading(absl::StrCat(kind.name, "_execute"), QuerySignature(),
+                         BindQuery);
+  execute.function_info = std::make_shared<RemoteFunctionInfo>(kind, true);
+  execute.projection_pushdown = false;
+  loader.AddFunction(std::move(execute));
+}
+
+connector::RelationScan ScanRemote(duckdb::ClientContext& context,
+                                   const RemoteRelation& relation,
+                                   const duckdb::BoundAtClause* at) {
+  const auto& kind = SourceKindOf(*relation.server);
+  connector::RelationScan scan;
+  if (kind.reads_files) {
+    auto call = CallOf(context, *relation.server);
+    scan.function = SessionOf(context, relation.server)
+                      .Files(call, relation.object, at, scan.bind_data);
+    return scan;
+  }
+  if (at) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("server \"", relation.server->header.name,
+                            "\" does not keep older versions of its tables"));
+  }
+  scan.function = RemoteScanFunction(kind);
+  scan.bind_data = DataFor(context, relation.server, relation.object);
+  return scan;
+}
+
+}  // namespace sdb::catalog

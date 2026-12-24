@@ -9,7 +9,6 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_create_index.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"

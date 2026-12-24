@@ -17,7 +17,6 @@
 
 namespace duckdb {
 class ClientContext;
-class DatabaseInstance;
 class Expression;
 using const_expression_list_t = std::vector<std::reference_wrapper<const Expression>>;
 enum class ExpressionType : uint8_t;
@@ -28,7 +27,6 @@ struct SerializationData {
 	};
 
 	std::stack<std::reference_wrapper<ClientContext>> contexts;
-	std::stack<std::reference_wrapper<DatabaseInstance>> databases;
 	std::stack<idx_t> enums;
 	std::stack<std::reference_wrapper<bound_parameter_map_t>> parameter_data;
 	std::stack<std::reference_wrapper<const LogicalType>> types;
@@ -147,23 +145,6 @@ template <>
 inline void SerializationData::Unset<ClientContext>() {
 	AssertNotEmpty(contexts);
 	contexts.pop();
-}
-
-template <>
-inline void SerializationData::Set(DatabaseInstance &db) {
-	databases.emplace(db);
-}
-
-template <>
-inline DatabaseInstance &SerializationData::Get() {
-	AssertNotEmpty(databases);
-	return databases.top();
-}
-
-template <>
-inline void SerializationData::Unset<DatabaseInstance>() {
-	AssertNotEmpty(databases);
-	databases.pop();
 }
 
 template <>

@@ -20,12 +20,16 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <string_view>
 
 #include "iresearch/analysis/text/dict/string_table.hpp"
 
 namespace irs::analysis::dict {
 
+void ForEachStopword(std::string_view path,
+                     absl::FunctionRef<void(std::string_view)> each);
 void LoadStopwords(StringSet<std::string>& buf, std::string_view path);
 
 }  // namespace irs::analysis::dict

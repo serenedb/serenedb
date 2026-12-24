@@ -34,10 +34,10 @@
 #include <iresearch/logging/log_manager.hpp>
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/query_profiler.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache_util.hpp>
 #include <iresearch/utils/assert.hpp>
 
@@ -474,8 +474,8 @@ std::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
   }
   if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
     handle->logger = context->logger;
-  } else if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
-    handle->logger = db->GetLogManager().GlobalLoggerReference();
+  } else if (auto* runtime = Runtime::Find()) {
+    handle->logger = runtime->Logs().GlobalLoggerReference();
   }
   DUCKDB_LOG_FILE_SYSTEM_OPEN((*handle));
   return handle;
@@ -500,10 +500,8 @@ std::unique_ptr<RemoteHandle> RemoteFileSystem::OpenRemote(
 void RemoteFileSystem::Configure(
   RemoteHandle& handle, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto context = duckdb::FileOpener::TryGetClientContext(opener);
-  auto db = duckdb::FileOpener::TryGetDatabase(opener);
   handle.allocator = context ? &duckdb::BufferAllocator::Get(*context)
-                     : db    ? &duckdb::BufferAllocator::Get(*db)
-                             : &duckdb::Allocator::DefaultAllocator();
+                             : &duckdb::BufferAllocator::Get();
   handle.force_download = Setting(opener, "force_download", false);
   handle.download_threshold =
     Setting<uint64_t>(opener, "force_download_threshold", 0);
@@ -518,13 +516,13 @@ void RemoteFileSystem::Configure(
     context->TryGetCurrentUserSetting(
       duckdb::EnableExternalFileCacheSetting::SettingIndex, external) &&
     external.GetValue<bool>();
-  if (db) {
+  if (opener) {
     duckdb::OpenFileInfo info{handle.path};
     info.extended_info = handle.extended;
     handle.ignore_freshness =
       handle.ignore_freshness ||
-      duckdb::ExternalFileCacheUtil::GetCacheValidationMode(
-        info, context, *db) == duckdb::CacheValidationMode::NO_VALIDATION;
+      duckdb::ExternalFileCacheUtil::GetCacheValidationMode(info, context) ==
+        duckdb::CacheValidationMode::NO_VALIDATION;
   }
   handle.query = QueryState::Get(opener);
   handle.state = handle.query->File(handle.path);
@@ -573,7 +571,7 @@ void RemoteFileSystem::Initialize(
   RemoteHandle& handle, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   Configure(handle, opener);
   std::shared_ptr<MetadataCache> cache;
-  if (duckdb::FileOpener::TryGetDatabase(opener)) {
+  if (opener) {
     if (Setting(opener, "enable_http_metadata_cache", false)) {
       cache = GlobalCache();
     } else if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {

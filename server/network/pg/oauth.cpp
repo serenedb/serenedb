@@ -46,11 +46,11 @@
 #include <functional>
 #include <iresearch/http/client.hpp>
 #include <iresearch/http/settings.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/runtime/runtime_files.hpp>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parallel/task_scheduler_token.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/log.hpp>
@@ -205,7 +205,7 @@ Document Fetch(const std::string& url) {
              "\": OAuth documents are fetched only over https");
     return {};
   }
-  duckdb::DatabaseFileOpener opener{irs::Runtime::Get().Db()};
+  duckdb::RuntimeFileOpener opener;
   auto options = irs::http::ReadOptions(&opener);
   options.retry_throttled = false;
   auto response = irs::http::Fetch({.url = url}, options);
@@ -631,8 +631,7 @@ bool FetchedLately(const ProviderEntry& entry,
 
 void RefreshInBackground(ProviderEntry& entry, uint64_t version, Loader load,
                          std::shared_ptr<duckdb::SchedulerAccount> account) {
-  irs::Runtime::Get()
-    .Run(
+  irs::AsyncRuntime::Get().Run(
       [&entry, version, load = std::move(load), account = std::move(account)] {
         std::shared_ptr<const Provider> loaded;
         {
@@ -673,7 +672,7 @@ std::shared_ptr<const Provider> GetProvider(
       }
       if (!providers.account) {
         providers.account =
-          duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db())
+          irs::Runtime::Get().Scheduler()
             .CreateAccount(duckdb::SchedulerClass::BACKGROUND);
       }
       account = providers.account;

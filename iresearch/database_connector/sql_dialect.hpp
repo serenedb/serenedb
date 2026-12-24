@@ -23,6 +23,7 @@
 #include <iresearch/common/enums/order_type.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/value.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <string>
 #include <string_view>
 
@@ -42,12 +43,18 @@ class SqlDialect {
                           const duckdb::LogicalType& type) const = 0;
   virtual bool AppendOrder(std::string& out, std::string_view column,
                            const duckdb::LogicalType& type,
-                           duckdb::OrderType order) const = 0;
-  virtual std::string_view OrderSetting() const noexcept = 0;
-  virtual std::string_view FilterSetting() const noexcept = 0;
+                           duckdb::OrderType order,
+                           duckdb::OrderByNullType nulls) const = 0;
+  virtual bool AppendRowIdFilter(std::string& out,
+                                 const duckdb::Expression& filter) const {
+    return false;
+  }
+
+  virtual std::string_view NoColumn() const noexcept { return "NULL"; }
   virtual std::string_view TextCollation() const noexcept { return {}; }
   virtual bool ComparesNulls() const noexcept { return false; }
-  virtual bool ExactFilters() const noexcept { return true; }
+  virtual std::string_view OrderSetting() const noexcept = 0;
+  virtual std::string_view FilterSetting() const noexcept = 0;
 };
 
 }  // namespace sdb::remote

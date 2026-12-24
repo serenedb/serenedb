@@ -22,12 +22,13 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
+#include <iresearch/common/build_info/build_info.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/http/settings.hpp>
 #include <iresearch/logging/log_manager.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 
 #include "iresearch/utils/containers/reserve.hpp"
 
@@ -104,13 +105,14 @@ Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
                                          pair[1].GetValue<std::string>());
     }
   }
-  if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
-    if (const auto& proxy = db->config.options.http_proxy; !proxy.empty()) {
+  if (auto* runtime = Runtime::Find()) {
+    if (const auto& proxy = runtime->Config().options.http_proxy;
+        !proxy.empty()) {
       ParseProxy(proxy, options.proxy);
     }
     options.user_agent =
-      absl::StrCat(db->config.UserAgent(), " ", duckdb::DuckDB::SourceID());
-    options.logger = db->GetLogManager().GlobalLoggerReference();
+      absl::StrCat(runtime->Config().UserAgent(), " ", build::Commit());
+    options.logger = runtime->Logs().GlobalLoggerReference();
   }
   if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
     options.logger = context->logger;

@@ -164,6 +164,12 @@ std::string_view LogicalOperatorToString(LogicalOperatorType type) {
 		return "EXECUTE_JOB";
 	case LogicalOperatorType::LOGICAL_REINDEX:
 		return "REINDEX";
+	case LogicalOperatorType::LOGICAL_COMMAND:
+		return "COMMAND";
+	case LogicalOperatorType::LOGICAL_FILL_TABLE:
+		return "CREATE_TABLE_AS";
+	case LogicalOperatorType::LOGICAL_BUILD_INDEX:
+		return "CREATE_INDEX";
 	}
 	return "INVALID";
 }

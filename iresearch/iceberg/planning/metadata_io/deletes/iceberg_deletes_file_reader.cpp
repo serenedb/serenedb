@@ -4,7 +4,6 @@
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/database.hpp"
 
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 

@@ -6,7 +6,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler_pool.hpp"
 #include "iresearch/parallel/task_scheduler_queue.hpp"
@@ -140,8 +140,8 @@ TaskScheduler::DriverSlice::~DriverSlice() {
 	driver_slice_start = previous;
 }
 
-TaskScheduler::TaskScheduler(DatabaseInstance &db)
-    : db(db), pool(std::make_unique<TaskSchedulerPool>(db)), background_account(CreateAccount(SchedulerClass::BACKGROUND)) {
+TaskScheduler::TaskScheduler()
+    : pool(std::make_unique<TaskSchedulerPool>()), background_account(CreateAccount(SchedulerClass::BACKGROUND)) {
 }
 
 void TaskScheduler::Join() {
@@ -157,11 +157,7 @@ TaskScheduler::~TaskScheduler() {
 }
 
 TaskScheduler &TaskScheduler::GetScheduler(ClientContext &context) {
-	return GetScheduler(DatabaseInstance::GetDatabase(context));
-}
-
-TaskScheduler &TaskScheduler::GetScheduler(DatabaseInstance &db) {
-	return db.GetScheduler();
+	return irs::Runtime::Get().Scheduler();
 }
 
 std::shared_ptr<SchedulerAccount> TaskScheduler::CreateAccount(SchedulerClass scheduler_class) {
@@ -785,8 +781,8 @@ void TaskScheduler::IdleTimeout(SchedulerWorker &worker) {
 		return;
 	}
 	if (worker.idle_phase == 0) {
-		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(db),
-		                            StringUtil::ParseFormattedBytes(Settings::Get<AllocatorFlushThresholdSetting>(db)),
+		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(irs::Runtime::Get().Config()),
+		                            StringUtil::ParseFormattedBytes(Settings::Get<AllocatorFlushThresholdSetting>(irs::Runtime::Get().Config())),
 		                            pool->NumberOfThreads());
 		worker.idle_phase = Heap::DecayDelay().IsValid() ? 1 : 2;
 		return;
@@ -876,7 +872,7 @@ void TaskScheduler::WorkerLoop(std::atomic<bool> *marker, bool spare) {
 void TaskScheduler::FlushThread() {
 	const auto &block_allocator = BlockAllocator::Get();
 	if (block_allocator.SupportsFlush()) {
-		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(db), 0, pool->NumberOfThreads());
+		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(irs::Runtime::Get().Config()), 0, pool->NumberOfThreads());
 		Heap::ThreadIdle();
 	}
 }

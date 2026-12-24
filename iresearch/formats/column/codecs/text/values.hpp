@@ -48,6 +48,7 @@ namespace irs::codecs::text {
 class Values final : public State {
  public:
   static constexpr StateId kId = StateId::TextValues;
+  static constexpr uint64_t kMinRepeat = 2;
 
   explicit Values(ColumnDataCheckpointData& data);
   Values(const Values&) = delete;
@@ -76,8 +77,6 @@ class Values final : public State {
   ScratchVector<uint32_t> codes;
 
  private:
-  static constexpr uint64_t kMinRepeat = 2;
-
   using Distinct = std::vector<const duckdb::string_t*>;
 
   void Add(const duckdb::Vector& input);

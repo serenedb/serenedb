@@ -916,7 +916,7 @@ uint64_t AlpCompressChunks(const Codec& codec,
 
 template<typename T>
 struct AlpVectorState {
-  idx_t index = 0;
+  idx_t decoded_vector = duckdb::DConstants::INVALID_INDEX;
   T decoded_values[kVectorSize];
 };
 
@@ -1018,13 +1018,11 @@ T* ResultValues(const AlpScanState<T>&, duckdb::Vector& result) {
 }
 
 template<typename T>
-void LoadVector(AlpScanState<T>& state, T* value_buffer) {
-  state.vector_state->index = 0;
-
+void LoadVector(const AlpScanState<T>& state, idx_t vector_index,
+                T* value_buffer) {
   const idx_t vector_size =
-    std::min<idx_t>(kVectorSize, state.count - state.total_value_count);
-  const auto vector = OpenVector<T>(
-    state.layout, state.total_value_count / kVectorSize, vector_size);
+    std::min<idx_t>(kVectorSize, state.count - vector_index * kVectorSize);
+  const auto vector = OpenVector<T>(state.layout, vector_index, vector_size);
   if (vector.exponent == kUncompressedModeSentinel) {
     std::memcpy(value_buffer, vector.values, sizeof(T) * vector_size);
     return;

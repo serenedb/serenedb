@@ -21,11 +21,13 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
@@ -39,6 +41,20 @@ namespace irs::codecs {
 namespace {
 
 using enum duckdb::CompressionType;
+
+bool HoldsOneValue(const duckdb::BaseStatistics& stats) {
+  if (!stats.IsConstant()) {
+    return false;
+  }
+  switch (stats.GetType().InternalType()) {
+    case duckdb::PhysicalType::FLOAT:
+      return !std::isnan(duckdb::NumericStats::GetMinUnsafe<float>(stats));
+    case duckdb::PhysicalType::DOUBLE:
+      return !std::isnan(duckdb::NumericStats::GetMinUnsafe<double>(stats));
+    default:
+      return true;
+  }
+}
 
 bool CompressAs(duckdb::CompressionType type, ColumnDataCheckpointData& data) {
   const auto* codec = GetCodec(type, data.type.InternalType());
@@ -122,7 +138,7 @@ void CompressedSegment::Flush(ColumnDataCheckpointData& checkpoint_data,
     checkpoint_data.flush(*EmptyCodec(physical), std::move(stats), count, {},
                           {});
   } else if (const auto* constant = ConstantCodec(physical);
-             constant && stats.IsConstant()) {
+             constant && HoldsOneValue(stats)) {
     checkpoint_data.flush(*constant, std::move(stats), count, {}, {});
   } else {
     stored += size;

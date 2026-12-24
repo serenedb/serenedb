@@ -30,35 +30,9 @@ RowGroupColumnReader::RowGroupColumnReader(
   field_id id, duckdb::LogicalType type, std::unique_ptr<ColumnReader> validity,
   size_t row_groups)
   : ColumnReader{id, std::move(type), {}, std::move(validity), {}} {
-  _frame_point_reads = true;
   _rgs.reserve(row_groups);
   _rg_offsets.reserve(row_groups + 1);
   _rg_offsets.push_back(0);
-}
-
-bool RowGroupColumnReader::FetchPoint(PointReader& reader, uint64_t row,
-                                      duckdb::Vector& out,
-                                      duckdb::idx_t out_offset) const {
-  auto& valid = duckdb::FlatVector::ValidityMutable(out);
-  if (row >= _row_count) {
-    valid.SetInvalid(out_offset);
-    return false;
-  }
-  auto& cursor = reader.ScanCursor();
-  if (!cursor.scan || row < cursor.row) {
-    cursor.scan = std::make_unique<ScanState>(InitScan(reader.Context()));
-    cursor.row = 0;
-  }
-  Skip(*cursor.scan, row - cursor.row);
-  valid.SetValid(out_offset);
-  ScanCount(*cursor.scan, out, 1, out_offset);
-  cursor.row = row + 1;
-  return valid.RowIsValid(out_offset);
-}
-
-bool RowGroupColumnReader::ValidPoint(PointReader& reader, uint64_t row,
-                                      duckdb::Vector& scratch) const {
-  return FetchPoint(reader, row, scratch, 0);
 }
 
 void RowGroupColumnReader::AddRowGroup(RowGroup rg, uint64_t rows) {
@@ -112,20 +86,30 @@ void RowGroupColumnReader::NewOutputVector(ScanState& s) const {
   if (!s.row_groups) {
     return;
   }
-  for (size_t i = 0; i < s.row_groups->rgs.size(); ++i) {
-    auto& rs = s.row_groups->rgs[i];
-    if (_rg_offsets[i + 1] <= s.row_groups->cursor) {
-      rs.unshredded.reset();
-      rs.shredded.reset();
-      rs.intermediate.reset();
-      continue;
-    }
-    if (rs.unshredded) {
-      ResetOutput(*_rgs[i].unshredded, *rs.unshredded);
-    }
-    if (rs.shredded) {
-      ResetOutput(*_rgs[i].shredded, *rs.shredded);
-    }
+  auto& rgs = *s.row_groups;
+  ReleaseBefore(rgs, rgs.cursor);
+  if (rgs.released == _rgs.size()) {
+    return;
+  }
+  const auto& parts = _rgs[rgs.released];
+  auto& open = rgs.rgs[rgs.released];
+  if (open.unshredded) {
+    ResetOutput(*parts.unshredded, *open.unshredded);
+  }
+  if (open.shredded) {
+    ResetOutput(*parts.shredded, *open.shredded);
+  }
+}
+
+void RowGroupColumnReader::ReleaseBefore(RowGroupScanState& rgs,
+                                         uint64_t row) const {
+  for (; rgs.released < _rgs.size() && _rg_offsets[rgs.released + 1] <= row;
+       ++rgs.released) {
+    auto& passed = rgs.rgs[rgs.released];
+    passed.unshredded.reset();
+    passed.shredded.reset();
+    passed.intermediate.reset();
+    passed.nulls.reset();
   }
 }
 
@@ -189,52 +173,6 @@ duckdb::idx_t RowGroupColumnReader::ScanRuns(ScanState& s,
   }
   rgs.cursor += count;
   return count;
-}
-
-duckdb::idx_t RowGroupColumnReader::GatherFilter(
-  ScanState& s, uint64_t anchor, duckdb::idx_t span,
-  duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
-  const duckdb::TableFilter& filter, duckdb::TableFilterState& filter_state,
-  NullCheckKind null_check, duckdb::Vector& result) const {
-  const auto cur = GatherCursor(s);
-  SDB_ASSERT(anchor >= cur);
-  Skip(s, anchor - cur);
-  const auto rg = RowGroupSpan(anchor);
-  const auto& parts = _rgs[rg.block];
-  const bool plain =
-    parts.unshredded && !parts.shredded && parts.unshredded->Type() == Type();
-  const bool nulls_only =
-    parts.shredded && !parts.unshredded && null_check != NullCheckKind::None;
-  if (_validity || anchor + span > rg.end || !(plain || nulls_only)) {
-    Scan(s, result, span);
-    return codecs::FilterRows(sel, result, filter_state, span, sel_count);
-  }
-  const auto local = anchor - rg.begin;
-  SeekRowGroup(s, rg.block, local);
-  auto& rgs = RowGroups(s);
-  auto& rs = rgs.rgs[rg.block];
-  rs.local_pos = local + span;
-  rgs.cursor = anchor + span;
-  if (plain) {
-    return parts.unshredded->GatherFilter(*rs.unshredded, local, span, sel,
-                                          sel_count, filter, filter_state,
-                                          null_check, result);
-  }
-  auto& values = ResetScratch(rs.intermediate, parts.shredded->Type(), span);
-  parts.shredded->Scan(*rs.shredded, values, span);
-  const auto& mask = duckdb::FlatVector::Validity(values);
-  duckdb::FlatVector::SetValidity(result, mask);
-  const bool want_valid = null_check == NullCheckKind::IsNotNull;
-  const duckdb::SelectionVector every_row;
-  const auto& listed = sel_count == span ? every_row : sel;
-  duckdb::idx_t kept = 0;
-  for (duckdb::idx_t k = 0; k < sel_count; ++k) {
-    const auto idx = listed.get_index(k);
-    if (mask.RowIsValid(idx) == want_valid) {
-      sel.set_index(kept++, idx);
-    }
-  }
-  return kept;
 }
 
 void RowGroupColumnReader::Skip(ScanState& s, duckdb::idx_t count) const {

@@ -1061,12 +1061,11 @@ bool ColumnMerger::ReusesDistinct(field_id column, size_t input) const {
 
 bool ColumnMerger::Copyable(field_id column, size_t input) const {
   const auto* col = ColumnOf(_sources[input], column);
-  const auto& type = First(column).Type();
   return _field_options && col &&
          (Options(column).distinct == DistinctStats::None ||
           ReusesDistinct(column, input)) &&
-         ColumnWriter::CopiesBlocks(*col, type, WriterOptions(column),
-                                    ColumnWriter::MinShredSize(*_db, type));
+         ColumnWriter::CopiesBlocks(*col, First(column).Type(),
+                                    WriterOptions(column));
 }
 
 std::unique_ptr<ColumnMerger::Cursor> ColumnMerger::RangeCursor(field_id column,

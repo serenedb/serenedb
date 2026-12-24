@@ -721,14 +721,9 @@ PatchedColumnReader::PatchedColumnReader(
   if (!_blocks.empty()) {
     return;
   }
-  base.VisitSubColumns([&](const SubColumn& sub) {
-    if (&sub.column != _validity_view) {
-      _row_group_columns.push_back(sub);
-    }
-  });
-  if (_type.IsNested()) {
-    return;
-  }
+  SDB_ASSERT(ColumnPatch::Patchable(_type) && !_validity_view);
+  base.VisitSubColumns(
+    [&](const SubColumn& sub) { _row_group_columns.push_back(sub); });
   const bool covered = _patch->Count() == _row_count;
   base.ForEachZone(0, _row_count, [&](const auto& zone) {
     SDB_ASSERT(zone.index == _zone_stats.size());

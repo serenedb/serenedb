@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <span>
 #include <vector>
 
@@ -53,7 +55,36 @@ class GeometryColumnReader final : public RowGroupColumnReader {
   void ScanNumbers(ScanState& s, duckdb::Vector& result,
                    duckdb::idx_t count) const;
 
+  duckdb::idx_t GatherFilter(ScanState& s, uint64_t anchor, duckdb::idx_t span,
+                             duckdb::SelectionVector& sel,
+                             duckdb::idx_t sel_count,
+                             const duckdb::TableFilter& filter,
+                             duckdb::TableFilterState& filter_state,
+                             NullCheckKind null_check,
+                             duckdb::Vector& result) const final;
+
+  bool FetchPoint(PointReader& reader, uint64_t row, duckdb::Vector& out,
+                  duckdb::idx_t out_offset) const final;
+
+  bool ValidPoint(PointReader& reader, uint64_t row,
+                  duckdb::Vector& scratch) const final;
+
+  void GatherScatter(ScanState& s, uint64_t anchor,
+                     const duckdb::SelectionVector& sel, duckdb::idx_t hits,
+                     duckdb::Vector& out, duckdb::idx_t at) const final;
+
+  void GatherDense(ScanState& s, uint64_t anchor,
+                   const duckdb::SelectionVector& sel, duckdb::idx_t hits,
+                   duckdb::idx_t span, duckdb::Vector& out) const final;
+
  private:
+  using ReadPart = absl::FunctionRef<void(const ColumnReader&, ScanState&,
+                                          duckdb::Vector&, duckdb::idx_t)>;
+
+  void ReadRows(ScanState& s, size_t rg, duckdb::idx_t first,
+                duckdb::idx_t span, duckdb::idx_t rows, duckdb::Vector& out,
+                duckdb::idx_t at, ReadPart read) const;
+
   void ScanRun(ScanState& s, size_t rg, duckdb::idx_t local_start,
                duckdb::idx_t run, duckdb::Vector& result, duckdb::idx_t out_off,
                bool in_place) const final;

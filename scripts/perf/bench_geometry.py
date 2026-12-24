@@ -2,6 +2,7 @@
 import argparse
 import collections
 import os
+import signal
 import statistics
 import sys
 import time
@@ -30,6 +31,26 @@ COLUMNS = {
         "GEOMETRY", WKB_BYTES,
         "(CASE WHEN i % 2 = 0 THEN printf('POINT (%f 1)', i * 0.01) "
         "ELSE printf('LINESTRING (0 0, %f 1)', i * 0.01) END)::GEOMETRY"),
+    "polygons, one in 10,000 a multipolygon": (
+        "GEOMETRY", WKB_BYTES,
+        "printf(CASE WHEN hash(i) % 10000 = 7 THEN 'MULTIPOLYGON (((%.6f 0, %.6f 0, %.6f 5, %.6f 0)))' "
+        "ELSE 'POLYGON ((%.6f 0, %.6f 0, %.6f 5, %.6f 0))' END, "
+        "x, x + 0.000731, x + 0.000512, x)::GEOMETRY"),
+    "polygons, half of them NULL": (
+        "GEOMETRY", WKB_BYTES,
+        "(CASE WHEN hash(i) % 2 = 0 THEN printf('POLYGON ((%.6f 0, %.6f 0, %.6f 5, %.6f 0))', "
+        "x, x + 0.000731, x + 0.000512, x) END)::GEOMETRY"),
+    "polygons, a fifth of them the same": (
+        "GEOMETRY", WKB_BYTES,
+        "(CASE WHEN hash(i) % 5 = 0 THEN 'POLYGON ((0 0, 1 0, 1 1, 0 0))' "
+        "ELSE printf('POLYGON ((%.6f 0, %.6f 0, %.6f 5, %.6f 0))', "
+        "x, x + 0.000731, x + 0.000512, x) END)::GEOMETRY"),
+    "100 points repeated": (
+        "GEOMETRY", WKB_BYTES, "printf('POINT (%d %d)', i * 7919 % 100, i * 7919 % 100)::GEOMETRY"),
+    "10,000 polygons repeated": (
+        "GEOMETRY", WKB_BYTES,
+        "printf('POLYGON ((%d 0, %d 0, %d 5, %d 0))', "
+        "i * 7919 % 10000, i * 7919 % 10000 + 9, i * 7919 % 10000 + 4, i * 7919 % 10000)::GEOMETRY"),
     "VARCHAR": ("VARCHAR", "sum(length(g))", "'user-' || (i * 7919 % 100003) || '-' || i"),
     "DOUBLE": ("DOUBLE", "round(sum(g))", "((i * 7919 % 100003) * 0.01 - 300)::DOUBLE"),
 }
@@ -37,6 +58,7 @@ SETUP = """
 CREATE TABLE pts (id BIGINT, g GEOMETRY) WITH (compaction_interval = 0);
 CREATE TABLE lines (id BIGINT, g GEOMETRY) WITH (compaction_interval = 0);
 CREATE TABLE mixed (id BIGINT, g GEOMETRY) WITH (compaction_interval = 0);
+CREATE TABLE gaps (id BIGINT, g GEOMETRY) WITH (compaction_interval = 0);
 CREATE TABLE places (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84')) WITH (compaction_interval = 0);
 CREATE TEXT SEARCH DICTIONARY places_shape AS encode_geojson();
 INSERT INTO pts SELECT i, ST_Point(i % 1000, i // 1000) FROM range({points}) t(i);
@@ -48,6 +70,7 @@ INSERT INTO mixed
 SELECT i, CASE WHEN i % 2 = 0 THEN ST_Point(i % 1000, i // 1000)
                ELSE ST_MakeLine(ST_Point(i % 1000, i // 1000), ST_Point(i % 1000 + 1, i // 1000)) END
 FROM range({lines}) t(i);
+INSERT INTO gaps SELECT id, CASE WHEN id % 10 > 0 THEN g END FROM lines;
 INSERT INTO places
 SELECT i, ST_Point(37.6 + (i % 1000) * 0.0001, 55.7 + (i // 1000) * 0.0001)::GEOMETRY('OGC:CRS84')
 FROM range({places}) t(i);
@@ -59,7 +82,9 @@ SET sdb_compact_target_segments = 8;
 VACUUM (COMPACT_TABLE) pts;
 VACUUM (COMPACT_TABLE) lines;
 VACUUM (COMPACT_TABLE) mixed;
+VACUUM (COMPACT_TABLE) gaps;
 VACUUM (COMPACT_TABLE) places;
+RESET sdb_compact_target_segments;
 """
 AREA = '{"type":"Polygon","coordinates":[[[37.61,55.71],[37.62,55.71],[37.62,55.72],[37.61,55.72],[37.61,55.71]]]}'
 QUERIES = (
@@ -77,6 +102,7 @@ QUERIES = (
     ("Q08", "mixed shapes, `sum(ST_NPoints(g))`", "SELECT sum(ST_NPoints(g)) FROM mixed"),
     ("Q09", "geo index, `ST_Intersects` with a polygon",
      f"SELECT count(*) FROM places_idx WHERE ST_Intersects(geo, '{AREA}')"),
+    ("Q10", "linestrings, every tenth NULL, `g IS NULL`", "SELECT count(*) FROM gaps WHERE g IS NULL"),
 )
 
 
@@ -105,10 +131,18 @@ class Bench:
             busy -= int(stat[11]) + int(stat[12])
         return busy / os.sysconf("SC_CLK_TCK")
 
+    def wait_for_calm(self):
+        for _ in range(20):
+            before = self.foreign_cpu()
+            time.sleep(0.1)
+            if (self.foreign_cpu() - before) / 0.1 / os.cpu_count() <= CALM:
+                return
+
     def measure(self, case, what, statement, before=(), after=(), pairs=None):
         base, head = self.results[case, what, "ms"]
         wanted = len(base) + (pairs or self.pairs)
         for turn in range(6 * (pairs or self.pairs)):
+            self.wait_for_calm()
             self.run(*before)
             took, rows = [0.0, 0.0], [None, None]
             foreign, start = self.foreign_cpu(), time.perf_counter()
@@ -122,7 +156,6 @@ class Bench:
                 sys.exit(f"{case}, {what}: base answers {rows[0]}, head {rows[1]}")
             self.run(*after)
             if foreign > CALM:
-                time.sleep(0.3)
                 continue
             base.append(took[0])
             head.append(took[1])
@@ -142,7 +175,8 @@ def bench_columns(bench, rows):
         fill = [f"CREATE TABLE m {table}", *(f"INSERT INTO m SELECT * FROM src WHERE id >= {i} AND id < {i + step}"
                                              for i in range(0, 4 * step, step))]
         bench.shredding(False)
-        bench.run(f"CREATE TEMP TABLE src AS SELECT i::INT AS id, {value} AS g FROM range({rows}) t(i)")
+        bench.run(f"CREATE TEMP TABLE src AS SELECT i::INT AS id, {value} AS g "
+                  f"FROM (SELECT i, (hash(i) % 360000000) / 1e6 AS x FROM range({rows}) t(i))")
         bench.shredding(True)
         bench.measure("write", column, "INSERT INTO w SELECT * FROM src",
                       [f"CREATE TABLE w {table}"], ["DROP TABLE w"])
@@ -151,6 +185,7 @@ def bench_columns(bench, rows):
         read = f"SELECT count(g), {read} FROM m"
         bench.run(*fill, MERGE, read)
         bench.measure("read every value", column, read)
+        bench.measure("read one row in 40", column, f"{read} WHERE id % 40 = 3")
         bench.size("size after the merge", column, "m")
         bench.run("DROP TABLE m", "DROP TABLE src")
 
@@ -196,18 +231,21 @@ def main():
     args = parse_args()
     results = collections.defaultdict(lambda: ([], []))
     _, cpus = box.cpu_plan()
-    for _ in range(args.starts):
-        with (Serened(args.base, datadir_root="/dev/shm", prefix="bench-geometry-") as base,
-              Serened(args.head, datadir_root="/dev/shm", prefix="bench-geometry-") as head):
-            with box.affinity(cpus):
-                base.start()
-                head.start()
-            bench = Bench((base, head), args.pairs, results)
-            bench_columns(bench, args.rows)
-            bench_queries(bench, args.rows)
     machine = box.machine()
     print(f"{machine['cpu']}, governor {machine['governor']}, both servers on CPUs {box.cpu_text(cpus) or 'all'}\n")
-    report(results)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped before the last case"))
+    try:
+        for _ in range(args.starts):
+            with (Serened(args.base, datadir_root="/dev/shm", prefix="bench-geometry-") as base,
+                  Serened(args.head, datadir_root="/dev/shm", prefix="bench-geometry-") as head):
+                with box.affinity(cpus):
+                    base.start()
+                    head.start()
+                bench = Bench((base, head), args.pairs, results)
+                bench_columns(bench, args.rows)
+                bench_queries(bench, args.rows)
+    finally:
+        report(results)
 
 
 if __name__ == "__main__":

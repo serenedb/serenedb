@@ -22,6 +22,7 @@
 
 #include <span>
 
+#include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/row_group_column_reader.hpp"
 
 namespace irs {
@@ -56,6 +57,9 @@ class VariantColumnReader final : public RowGroupColumnReader {
     ScanState& s, size_t rg, std::span<const std::string_view> path) const;
 
   void ReleaseLeavesBefore(ScanState& s, uint64_t row) const;
+
+  IRS_COLUMN_READER_GATHER_SCATTER
+  IRS_COLUMN_READER_GATHER_DENSE
 
  private:
   void ScanRun(ScanState& s, size_t rg, duckdb::idx_t local_start,

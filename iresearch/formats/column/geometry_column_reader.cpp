@@ -21,8 +21,11 @@
 #include "iresearch/formats/column/geometry_column_reader.hpp"
 
 #include <iresearch/common/types/geometry.hpp>
+#include <memory>
 #include <utility>
 
+#include "iresearch/formats/column/internal/column_reader_scan.hpp"
+#include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
@@ -34,6 +37,7 @@ GeometryColumnReader::GeometryColumnReader(field_id id,
                                            uint64_t cache_id)
   : RowGroupColumnReader{id, std::move(type), nullptr, rgs.size()},
     _metas{rgs} {
+  _frame_point_reads = true;
   _zone_offsets.push_back(0);
   auto stats = duckdb::BaseStatistics::CreateEmpty(_type);
   for (const auto& rg : rgs) {
@@ -92,23 +96,150 @@ void GeometryColumnReader::ScanNumbers(ScanState& s, duckdb::Vector& result,
   rgs.cursor += count;
 }
 
+void GeometryColumnReader::ReadRows(ScanState& s, size_t rg,
+                                    duckdb::idx_t first, duckdb::idx_t span,
+                                    duckdb::idx_t rows, duckdb::Vector& out,
+                                    duckdb::idx_t at, ReadPart read) const {
+  SeekRowGroup(s, rg, first);
+  const auto& parts = _rgs[rg];
+  auto& rs = RowGroups(s).rgs[rg];
+  if (parts.unshredded) {
+    read(*parts.unshredded, *rs.unshredded, out, at);
+    rs.local_pos = parts.unshredded->GatherCursor(*rs.unshredded);
+    return;
+  }
+  auto& numbers = ResetScratch(rs.intermediate, parts.shredded->Type(), span);
+  read(*parts.shredded, *rs.shredded, numbers, 0);
+  rs.local_pos = parts.shredded->GatherCursor(*rs.shredded);
+  duckdb::FlatVector::SetSize(numbers, rows);
+  const auto shape = _metas[rg].shape;
+  duckdb::Geometry::FromVectorizedFormat(numbers, out, rows, shape.type,
+                                         shape.vertex, at);
+}
+
 void GeometryColumnReader::ScanRun(ScanState& s, size_t rg,
                                    duckdb::idx_t local_start, duckdb::idx_t run,
                                    duckdb::Vector& result,
-                                   duckdb::idx_t out_off, bool) const {
-  const auto& parts = _rgs[rg];
-  SeekRowGroup(s, rg, local_start);
-  auto& rs = RowGroups(s).rgs[rg];
-  if (parts.unshredded) {
-    parts.unshredded->ScanCount(*rs.unshredded, result, run, out_off);
-  } else {
-    const auto shape = _metas[rg].shape;
-    auto& values = ResetScratch(rs.intermediate, parts.shredded->Type(), run);
-    parts.shredded->Scan(*rs.shredded, values, run);
-    duckdb::Geometry::FromVectorizedFormat(values, result, run, shape.type,
-                                           shape.vertex, out_off);
+                                   duckdb::idx_t out_off, bool in_place) const {
+  ReadRows(s, rg, local_start, run, run, result, out_off,
+           [&](const ColumnReader& part, ScanState& state, duckdb::Vector& out,
+               duckdb::idx_t at) {
+             if (in_place || &out != &result) {
+               part.Scan(state, out, run);
+             } else {
+               part.ScanCount(state, out, run, at);
+             }
+           });
+}
+
+duckdb::idx_t GeometryColumnReader::GatherFilter(
+  ScanState& s, uint64_t anchor, duckdb::idx_t span,
+  duckdb::SelectionVector& sel, duckdb::idx_t sel_count,
+  const duckdb::TableFilter& filter, duckdb::TableFilterState& filter_state,
+  NullCheckKind null_check, duckdb::Vector& result) const {
+  const auto cur = GatherCursor(s);
+  SDB_ASSERT(anchor >= cur);
+  const auto rg = RowGroupSpan(anchor);
+  const auto& parts = _rgs[rg.block];
+  if (anchor + span > rg.end ||
+      (parts.shredded && null_check == NullCheckKind::None)) {
+    Skip(s, anchor - cur);
+    Scan(s, result, span);
+    return codecs::FilterRows(sel, result, filter_state, span, sel_count);
   }
-  rs.local_pos += run;
+  const auto local = anchor - rg.begin;
+  auto& rgs = RowGroups(s);
+  auto& rs = rgs.rgs[rg.block];
+  ReleaseBefore(rgs, anchor);
+  rgs.cursor = anchor + span;
+  if (parts.unshredded) {
+    SeekRowGroup(s, rg.block, local);
+    rs.local_pos = local + span;
+    return parts.unshredded->GatherFilter(*rs.unshredded, local, span, sel,
+                                          sel_count, filter, filter_state,
+                                          null_check, result);
+  }
+  const auto& mask = column_internal::ResetAllValid(result, span);
+  if (const auto* validity = parts.shredded->Validity()) {
+    if (!rs.nulls) {
+      rs.nulls = std::make_unique<ScanState>(validity->InitScan(s.ctx));
+    }
+    ResetOutput(*validity, *rs.nulls);
+    validity->Skip(*rs.nulls, local - validity->GatherCursor(*rs.nulls));
+    validity->ScanCount(*rs.nulls, result, span, 0);
+  }
+  return column_internal::FilterNulls(mask, null_check, span, sel, sel_count);
+}
+
+bool GeometryColumnReader::FetchPoint(PointReader& reader, uint64_t row,
+                                      duckdb::Vector& out,
+                                      duckdb::idx_t out_offset) const {
+  auto& valid = duckdb::FlatVector::ValidityMutable(out);
+  if (row >= _row_count) {
+    valid.SetInvalid(out_offset);
+    return false;
+  }
+  auto& cursor = reader.ScanCursor();
+  if (!cursor.scan || row < cursor.row) {
+    cursor.scan = std::make_unique<ScanState>(InitScan(reader.Context()));
+    cursor.row = 0;
+  }
+  Skip(*cursor.scan, row - cursor.row);
+  if (out_offset == 0) {
+    NewOutputVector(*cursor.scan);
+  }
+  valid.SetValid(out_offset);
+  ScanCount(*cursor.scan, out, 1, out_offset);
+  cursor.row = row + 1;
+  return valid.RowIsValid(out_offset);
+}
+
+bool GeometryColumnReader::ValidPoint(PointReader& reader, uint64_t row,
+                                      duckdb::Vector& scratch) const {
+  return FetchPoint(reader, row, scratch, 0);
+}
+
+void GeometryColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
+                                         const duckdb::SelectionVector& sel,
+                                         duckdb::idx_t hits,
+                                         duckdb::Vector& out,
+                                         duckdb::idx_t at) const {
+  if (at == 0) {
+    NewOutputVector(s);
+  }
+  const auto rg = RowGroupSpan(anchor);
+  if (anchor + sel.get_index(hits - 1) >= rg.end) {
+    column_internal::ScatterRuns(*this, s, anchor, sel, 0, hits, out, at);
+    return;
+  }
+  const auto first = anchor - rg.begin;
+  ReadRows(s, rg.block, first, hits, hits, out, at,
+           [&](const ColumnReader& part, ScanState& state,
+               duckdb::Vector& values, duckdb::idx_t offset) {
+             part.GatherScatter(state, first, sel, hits, values, offset);
+           });
+  auto& rgs = RowGroups(s);
+  rgs.cursor = rg.begin + rgs.rgs[rg.block].local_pos;
+}
+
+void GeometryColumnReader::GatherDense(ScanState& s, uint64_t anchor,
+                                       const duckdb::SelectionVector& sel,
+                                       duckdb::idx_t hits, duckdb::idx_t span,
+                                       duckdb::Vector& out) const {
+  NewOutputVector(s);
+  const auto rg = RowGroupSpan(anchor);
+  if (anchor + span > rg.end) {
+    column_internal::DenseRuns(*this, s, anchor, sel, hits, span, out);
+    return;
+  }
+  const auto first = anchor - rg.begin;
+  ReadRows(s, rg.block, first, span, hits, out, 0,
+           [&](const ColumnReader& part, ScanState& state,
+               duckdb::Vector& values, duckdb::idx_t) {
+             part.GatherDense(state, first, sel, hits, span, values);
+           });
+  auto& rgs = RowGroups(s);
+  rgs.cursor = rg.begin + rgs.rgs[rg.block].local_pos;
 }
 
 }  // namespace irs

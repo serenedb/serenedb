@@ -129,8 +129,9 @@ GROUP BY ALL
 ORDER BY ALL;
 ----
 column_path	segment_type	rows
-[1, 2, 1]	DOUBLE	6000
-[1, 2, 2]	DOUBLE	6000
+[1, 1]	GEOMETRY	3000
+[1, 2, 1]	DOUBLE	3000
+[1, 2, 2]	DOUBLE	3000
 
 
 query
@@ -181,8 +182,9 @@ GROUP BY ALL
 ORDER BY ALL;
 ----
 column_path	segment_type	rows
-[1, 2, 1]	DOUBLE	6000
-[1, 2, 2]	DOUBLE	6000
+[1, 1]	GEOMETRY	3000
+[1, 2, 1]	DOUBLE	3000
+[1, 2, 2]	DOUBLE	3000
 
 
 statement ok
@@ -290,7 +292,10 @@ CREATE TABLE gs_odd (id INT PRIMARY KEY, kind VARCHAR, g GEOMETRY) WITH (compact
 
 statement ok
 CREATE VIEW gs_odd_expected AS
-SELECT i AS id, kind, from_hex(CASE WHEN i % 2 = 0 THEN even ELSE odd END) AS wkb
+SELECT i AS id, kind,
+       from_hex(replace(replace(CASE WHEN i % 2 = 0 THEN even ELSE odd END,
+                                '000000000000F03F', '00000000' || printf('%04X', i) || 'F03F'),
+                        '000000000000F87F', printf('%04X', i) || '00000000F87F')) AS wkb
 FROM range(9 * 2048) t(i)
 JOIN (VALUES
   (0, 'multipoint with z parts',
@@ -340,11 +345,11 @@ ORDER BY ALL;
 ----
 column_path	segment_type	rows
 [2, 1]	GEOMETRY	10240
-[2, 2, 1, 1]	DOUBLE	2
-[2, 2, 1, 2]	DOUBLE	2
+[2, 2, 1, 1]	DOUBLE	4096
+[2, 2, 1, 2]	DOUBLE	4096
 [2, 2, 1]	DOUBLE	6144
 [2, 2, 2]	DOUBLE	6144
-[2, 2, 2]	UBIGINT	1
+[2, 2, 2]	UBIGINT	2048
 [2, 2]	STRUCT(x DOUBLE, y DOUBLE)[]	2048
 
 
@@ -364,6 +369,152 @@ point of negative zero and nan	2048	0
 point with a flag bit	2048	0
 points of negative and positive zero	2048	0
 points of two nan payloads	2048	0
+
+
+# Coordinates at the end of a row group are all NaN, of either sign.
+statement ok
+CREATE VIEW gs_heights_expected AS
+SELECT i AS id,
+       from_hex('01E9030000000000000000F03F0000000000000040' ||
+                CASE WHEN i < 70000 THEN printf('%08X', i + 1) || '0000F03F'
+                     WHEN i % 3 = 0 THEN '000000000000F87F'
+                     ELSE '000000000000F8FF' END) AS wkb
+FROM range(120000) t(i);
+
+
+statement ok
+CREATE TABLE gs_heights (id INT PRIMARY KEY, g GEOMETRY) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gs_heights SELECT id, wkb::GEOMETRY FROM gs_heights_expected ORDER BY id;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_heights;
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE h.g::BLOB IS DISTINCT FROM e.wkb) AS mismatches
+FROM gs_heights h JOIN gs_heights_expected e USING (id);
+----
+rows	mismatches
+120000	0
+
+
+query
+SELECT segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_heights')
+WHERE column_name = 'g' AND segment_type IN ('DOUBLE', 'GEOMETRY')
+GROUP BY ALL
+ORDER BY ALL;
+----
+segment_type	rows
+DOUBLE	360000
+
+
+# NULL checks on lines of which a third repeat the line before them.
+statement ok
+CREATE TABLE gs_gaps (id INT PRIMARY KEY, g GEOMETRY) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gs_gaps
+SELECT i, CASE WHEN i % 10 > 0 THEN printf('LINESTRING (0 0, %d 1)', i - (i % 3 = 1)::INT)::GEOMETRY END
+FROM range(5000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_gaps;
+
+
+query
+SELECT DISTINCT segment_type
+FROM pragma_storage_info('gs_gaps')
+WHERE column_name = 'g' AND segment_type IN ('DOUBLE', 'GEOMETRY');
+----
+segment_type
+DOUBLE
+
+
+query
+SELECT (SELECT count(*) FROM gs_gaps WHERE g IS NULL) AS nulls,
+       (SELECT count(*) FROM gs_gaps WHERE g IS NOT NULL) AS lines,
+       (SELECT sum(id) FROM gs_gaps WHERE g IS NULL) AS null_ids;
+----
+nulls	lines	null_ids
+500	4500	1247500
+
+
+statement ok
+UPDATE gs_gaps SET g = printf('POINT (%d 7)', id)::GEOMETRY WHERE g IS NULL;
+
+
+query
+SELECT count(*) FILTER (WHERE g IS NULL) AS nulls,
+       count(*) FILTER (WHERE id % 10 = 0 AND ST_AsText(g) = printf('POINT (%d 7)', id)) AS points
+FROM gs_gaps;
+----
+nulls	points
+0	500
+
+
+# A row group whose shapes appear at least twice on average keeps them in WKB,
+# also when they repeat only once a merge has collected them.
+statement ok
+CREATE TABLE gs_repeats (id INT PRIMARY KEY, g GEOMETRY) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gs_repeats SELECT i, printf('POINT (%d %d)', i % 1000, i % 7)::GEOMETRY FROM range(1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_repeats;
+
+
+statement ok
+INSERT INTO gs_repeats SELECT i, printf('POINT (%d %d)', i % 1000, i % 1000 % 7)::GEOMETRY FROM range(1000, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gs_repeats;
+
+
+query
+SELECT segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_repeats')
+WHERE column_name = 'g' AND segment_type IN ('DOUBLE', 'GEOMETRY')
+GROUP BY ALL
+ORDER BY ALL;
+----
+segment_type	rows
+DOUBLE	4000
+
+
+statement ok
+VACUUM (COMPACT_TABLE) gs_repeats;
+
+
+query
+SELECT segment_type, sum(count) AS rows
+FROM pragma_storage_info('gs_repeats')
+WHERE column_name = 'g' AND segment_type IN ('DOUBLE', 'GEOMETRY')
+GROUP BY ALL
+ORDER BY ALL;
+----
+segment_type	rows
+GEOMETRY	2000
+
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE ST_AsText(g) <> printf('POINT (%d %d)', id % 1000, id % 1000 % 7)) AS mismatches,
+       count(DISTINCT g::BLOB) AS shapes
+FROM gs_repeats;
+----
+rows	mismatches	shapes
+2000	0	1000
 
 
 statement ok
@@ -1007,7 +1158,7 @@ CREATE TABLE gs_large (id INT PRIMARY KEY, g GEOMETRY, l GEOMETRY[]) WITH (compa
 
 statement ok
 CREATE VIEW gs_large_expected AS
-SELECT id, g, CASE id % 4 WHEN 0 THEN [] WHEN 1 THEN [g] WHEN 2 THEN [g, NULL, g] END AS l
+SELECT id, g, CASE id % 4 WHEN 0 THEN [] WHEN 1 THEN [g] WHEN 2 THEN [g, NULL] END AS l
 FROM (
   SELECT i AS id, (CASE
     WHEN i % 11 = 3 THEN NULL

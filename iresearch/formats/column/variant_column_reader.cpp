@@ -99,10 +99,8 @@ const ColumnReader* VariantColumnReader::FindShreddedLeaf(
 bool VariantColumnReader::ResolveUniformShreddedLeaf(
   std::span<const std::string_view> path, duckdb::LogicalType& leaf_type,
   std::vector<bool>& rg_leaf) const {
+  SDB_ASSERT(!path.empty());
   rg_leaf.assign(_rgs.size(), false);
-  if (path.empty() || _rgs.empty()) {
-    return false;
-  }
   bool have = false;
   for (size_t i = 0; i < _rgs.size(); ++i) {
     const auto& rg = _rgs[i];
@@ -136,12 +134,10 @@ VariantColumnReader::ShreddedLeafScan(
 
 void VariantColumnReader::ReleaseLeavesBefore(ScanState& s,
                                               uint64_t row) const {
-  if (!s.row_groups) {
-    return;
-  }
-  auto& rgs = s.row_groups->rgs;
-  for (size_t i = 0; i < rgs.size() && _rg_offsets[i + 1] <= row; ++i) {
-    rgs[i].leaf.reset();
+  SDB_ASSERT(row < _row_count);
+  auto& rgs = RowGroups(s);
+  for (; _rg_offsets[rgs.leaves_released + 1] <= row; ++rgs.leaves_released) {
+    rgs.rgs[rgs.leaves_released].leaf.reset();
   }
 }
 

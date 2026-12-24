@@ -189,13 +189,9 @@ class ColumnWriter final {
                               uint64_t first, uint64_t count,
                               absl::FunctionRef<bool()> progress);
 
-  static int64_t MinShredSize(duckdb::DatabaseInstance& db,
-                              const duckdb::LogicalType& type);
-
   static bool CopiesBlocks(const ColumnReader& column,
                            const duckdb::LogicalType& type,
-                           const ColumnWriterOptions& options,
-                           int64_t min_shred_size);
+                           const ColumnWriterOptions& options);
 
   std::vector<WriteChunk> Snapshot(uint64_t rows) const;
   size_t StagedBytes() const noexcept;
@@ -287,8 +283,7 @@ class ColumnWriter final {
                    bool skip_validity, ColumnMeta& meta,
                    ColumnWriteState& state);
 
-  ColumnMeta& PlainRows(ColumnMeta& meta, ColumnWriteState& state,
-                        uint64_t rows) const;
+  ColumnMeta& PlainRows(ColumnMeta& meta, uint64_t rows) const;
 
   void SealGeometry(const duckdb::LogicalType& type, const WriteRows& rows,
                     bool skip_validity, ColumnMeta& meta,
@@ -325,7 +320,6 @@ class ColumnWriter final {
   StagingBudget _budget;
   bool _deferred = false;
   duckdb::Vector _distinct_hashes{duckdb::LogicalType::HASH, nullptr};
-  int64_t _min_shred_size;
   duckdb::LogicalType _force_variant_shredding;
   std::vector<std::unique_ptr<ListIngest>> _ingest;
   std::vector<duckdb::UnifiedVectorFormat> _field_rows;

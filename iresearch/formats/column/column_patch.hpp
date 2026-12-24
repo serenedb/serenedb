@@ -196,8 +196,7 @@ class PatchedColumnReader final : public ColumnReader {
   }
   uint64_t CollectBlocks(uint64_t first, uint64_t last,
                          std::vector<duckdb::FileRange>& out) const final {
-    return _blocks.empty() ? _patch_base->CollectBlocks(first, last, out)
-                           : ColumnReader::CollectBlocks(first, last, out);
+    return _patch_base->CollectBlocks(first, last, out);
   }
   Zone ZoneAt(uint64_t row, const Zone& hint) const noexcept final {
     if (_zone_stats.empty()) {

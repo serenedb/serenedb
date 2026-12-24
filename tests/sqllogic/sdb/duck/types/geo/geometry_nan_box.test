@@ -29,3 +29,73 @@ SELECT id FROM geo_nan WHERE g && 'POLYGON ((4 4, 6 4, 6 6, 4 6, 4 4))'::GEOMETR
 ----
 id
 1
+
+
+# An axis without a number matches every box, for the filter as for the
+# expression, on either side of &&.
+query
+SELECT id, g && 'POLYGON ((0 0, 20 0, 20 20, 0 20, 0 0))'::GEOMETRY AS inside,
+       g && 'POLYGON ((0 8, 20 8, 20 20, 0 20, 0 8))'::GEOMETRY AS high,
+       g && ST_GeomFromWKB(unhex('0101000000000000000000F87F0000000000001C40')) AS at_seven
+FROM geo_nan ORDER BY id
+----
+id	inside	high	at_seven
+1	t	f	f
+2	t	f	t
+3	t	t	f
+4	t	f	f
+
+
+query
+SELECT id FROM geo_nan WHERE g && 'POLYGON ((0 0, 20 0, 20 20, 0 20, 0 0))'::GEOMETRY ORDER BY id
+----
+id
+1
+2
+3
+4
+
+
+query
+SELECT id FROM geo_nan WHERE g && 'POLYGON ((0 8, 20 8, 20 20, 0 20, 0 8))'::GEOMETRY ORDER BY id
+----
+id
+3
+
+
+query
+SELECT id FROM geo_nan WHERE g && ST_GeomFromWKB(unhex('0101000000000000000000F87F0000000000001C40')) ORDER BY id
+----
+id
+2
+
+
+query
+SELECT count(*) AS rows FROM geo_nan
+WHERE g && ST_GeomFromWKB(unhex('010200000002000000000000000000F87F000000000000F87F000000000000F87F000000000000F87F'))
+----
+rows
+4
+
+
+query
+SELECT count(*) AS rows FROM geo_nan WHERE g && 'POINT EMPTY'::GEOMETRY
+----
+rows
+0
+
+
+# NaN sorts above every number, so the box of the points must not hide it.
+statement ok
+CREATE TABLE geo_nan_points AS SELECT id, g FROM geo_nan WHERE id < 4
+
+
+statement ok
+VACUUM (FLUSH_TABLE) geo_nan_points
+
+
+query
+SELECT id FROM geo_nan_points WHERE ST_X(g) > 100 ORDER BY id
+----
+id
+2

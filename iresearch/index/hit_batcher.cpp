@@ -398,7 +398,7 @@ void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
     return;
   }
   SDB_ASSERT(!dense || (at == 0 && span <= STANDARD_VECTOR_SIZE));
-  if (!dense &&
+  if (!dense && !c.reader->ShreddedGeometry() &&
       column_internal::FetchSparse(
         c.point, *_col_reader, *c.reader,
         std::span<const irs::doc_id_t>{&_docs[first], hits}, span, out, at)) {

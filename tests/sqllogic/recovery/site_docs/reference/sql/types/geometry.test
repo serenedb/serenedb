@@ -76,7 +76,7 @@ db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensi
 # DOCS_TEST_BODY
 
 statement ok
--- Keep every row group of GEOMETRY columns in the binary form
+-- Write every row group of GEOMETRY columns in the binary form
 SET geometry_minimum_shredding_size = -1;
 
 statement ok

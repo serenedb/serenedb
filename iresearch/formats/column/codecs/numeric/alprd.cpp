@@ -664,7 +664,7 @@ template<typename T>
 struct AlpRdVectorState {
   using Exact = alp::ExactType<T>;
 
-  idx_t index = 0;
+  idx_t decoded_vector = duckdb::DConstants::INVALID_INDEX;
   Exact decoded_values[kVectorSize];
 };
 
@@ -791,15 +791,14 @@ alp::ExactType<T>* ResultValues(const AlpRdScanState<T>&,
 }
 
 template<typename T>
-void LoadVector(AlpRdScanState<T>& state, alp::ExactType<T>* value_buffer) {
+void LoadVector(const AlpRdScanState<T>& state, idx_t vector_index,
+                alp::ExactType<T>* value_buffer) {
   const auto& header = state.header;
-  state.vector_state->index = 0;
-
   const idx_t vector_size =
-    std::min<idx_t>(kVectorSize, state.count - state.total_value_count);
+    std::min<idx_t>(kVectorSize, state.count - vector_index * kVectorSize);
   const auto vector =
     OpenVector<T>(state.layout, header.left_bit_width, header.right_bit_width,
-                  state.total_value_count / kVectorSize, vector_size);
+                  vector_index, vector_size);
   if (vector.exceptions_count == kUncompressedModeSentinel) {
     std::memcpy(value_buffer, vector.values, sizeof(T) * vector_size);
     return;

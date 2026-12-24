@@ -25,7 +25,6 @@
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/formats/column/internal/gather_arms.hpp"
 
 namespace irs {
 
@@ -34,6 +33,7 @@ struct RowGroupScan {
   std::unique_ptr<ColumnReader::ScanState> shredded;
   std::unique_ptr<ColumnReader::VectorScratch> intermediate;
   uint64_t local_pos = 0;
+  std::unique_ptr<ColumnReader::ScanState> nulls;
   std::unique_ptr<ColumnReader::ScanState> leaf;
   const ColumnReader* leaf_reader = nullptr;
 };
@@ -41,6 +41,8 @@ struct RowGroupScan {
 struct RowGroupScanState {
   std::vector<RowGroupScan> rgs;
   uint64_t cursor = 0;
+  size_t released = 0;
+  size_t leaves_released = 0;
   std::unique_ptr<ColumnReader::VectorScratch> scratch;
   int8_t leaf_resolved = -1;
   duckdb::LogicalType leaf_type;
@@ -61,23 +63,6 @@ class RowGroupColumnReader : public ColumnReader {
                           duckdb::idx_t result_offset) const final;
 
   void Skip(ScanState& s, duckdb::idx_t count) const final;
-
-  IRS_COLUMN_READER_GATHER_SCATTER
-  IRS_COLUMN_READER_GATHER_DENSE
-
-  duckdb::idx_t GatherFilter(ScanState& s, uint64_t anchor, duckdb::idx_t span,
-                             duckdb::SelectionVector& sel,
-                             duckdb::idx_t sel_count,
-                             const duckdb::TableFilter& filter,
-                             duckdb::TableFilterState& filter_state,
-                             NullCheckKind null_check,
-                             duckdb::Vector& result) const final;
-
-  bool FetchPoint(PointReader& reader, uint64_t row, duckdb::Vector& out,
-                  duckdb::idx_t out_offset) const final;
-
-  bool ValidPoint(PointReader& reader, uint64_t row,
-                  duckdb::Vector& scratch) const final;
 
   uint64_t CollectBlocks(uint64_t first, uint64_t last,
                          std::vector<duckdb::FileRange>& out) const final;
@@ -116,6 +101,8 @@ class RowGroupColumnReader : public ColumnReader {
   RowGroupScanState& RowGroups(ScanState& s) const;
 
   void SeekRowGroup(ScanState& s, size_t rg, duckdb::idx_t target_local) const;
+
+  void ReleaseBefore(RowGroupScanState& rgs, uint64_t row) const;
 
   virtual void ScanRun(ScanState& s, size_t rg, duckdb::idx_t local_start,
                        duckdb::idx_t run, duckdb::Vector& result,

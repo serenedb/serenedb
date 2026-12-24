@@ -21,18 +21,23 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
+#include <cstring>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/geometry.hpp>
 #include <iresearch/common/types/geometry_type.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
+#include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "tests_shared.hpp"
@@ -175,6 +180,100 @@ TEST(GeometryVectorizedTests, EveryShapeAndDimensionRoundTripsThroughDoubles) {
         }
       }
     }
+  }
+}
+
+TEST(GeometryVectorizedTests, SlicedAndConstantNumbersRebuildTheirBlobs) {
+  const auto geometry = duckdb::LogicalType::GEOMETRY();
+  for (const auto type : kShapes) {
+    for (const auto vertex : kVertices) {
+      SCOPED_TRACE(Trace(type, vertex));
+      const Rows rows = {Wkb(Wkt(type, vertex, 1)), std::nullopt,
+                         Wkb(Wkt(type, vertex, 2)), Wkb(Wkt(type, vertex, 3))};
+      const auto source = Blobs(rows);
+      duckdb::Vector numbers{duckdb::Geometry::GetVectorizedType(type, vertex),
+                             rows.size()};
+      ASSERT_TRUE(duckdb::Geometry::TryToVectorizedFormat(
+        source, numbers, rows.size(), type, vertex));
+      const auto expect = [&](const duckdb::Vector& from,
+                              std::span<const size_t> wanted) {
+        duckdb::Vector rebuilt{geometry, wanted.size()};
+        duckdb::Geometry::FromVectorizedFormat(from, rebuilt, wanted.size(),
+                                               type, vertex, 0);
+        for (size_t i = 0; i != wanted.size(); ++i) {
+          const auto& row = rows[wanted[i]];
+          const auto value = rebuilt.GetValue(i);
+          ASSERT_EQ(value.IsNull(), !row) << "row " << i;
+          if (row) {
+            EXPECT_EQ(duckdb::StringValue::Get(value), *row) << "row " << i;
+          }
+        }
+      };
+      constexpr std::array<size_t, 6> kPicked = {3, 0, 1, 3, 2, 0};
+      duckdb::SelectionVector sel{kPicked.size()};
+      for (size_t i = 0; i != kPicked.size(); ++i) {
+        sel.set_index(i, kPicked[i]);
+      }
+      expect(duckdb::Vector{numbers, sel, kPicked.size()}, kPicked);
+      for (const size_t row : {1, 2}) {
+        const std::array<size_t, 3> same = {row, row, row};
+        expect(duckdb::Vector{numbers.GetValue(row), duckdb::count_t{3}}, same);
+      }
+    }
+  }
+}
+
+TEST(GeometryVectorizedTests, AnAxisWithoutNumbersIsUnknown) {
+  constexpr auto kNan = std::numeric_limits<double>::quiet_NaN();
+  constexpr auto kInfinity = std::numeric_limits<double>::infinity();
+  constexpr size_t kAxes = 4;
+  constexpr size_t kPointHeader = 5;
+  constexpr size_t kLineHeader = 9;
+  const auto with_nan = [&](std::string wkb, size_t offset) {
+    std::memcpy(wkb.data() + offset, &kNan, sizeof(kNan));
+    return wkb;
+  };
+  const auto expect_range = [](const std::string& wkb, size_t axis, double min,
+                               double max) {
+    auto extent = duckdb::GeometryExtent::Empty();
+    ASSERT_NE(duckdb::Geometry::GetExtent(duckdb::string_t{wkb}, extent), 0);
+    const std::array ranges = {
+      std::pair{extent.x_min, extent.x_max},
+      std::pair{extent.y_min, extent.y_max},
+      std::pair{extent.z_min, extent.z_max},
+      std::pair{extent.m_min, extent.m_max},
+    };
+    for (size_t i = 0; i != kAxes; ++i) {
+      SCOPED_TRACE(i);
+      const auto known = static_cast<double>(i + 1);
+      EXPECT_EQ(ranges[i].first, i == axis ? min : known);
+      EXPECT_EQ(ranges[i].second, i == axis ? max : known);
+    }
+  };
+  const auto point = Wkb("POINT ZM (1 2 3 4)");
+  const auto line = Wkb("LINESTRING ZM (1 2 3 4, 1 2 3 4)");
+  for (size_t axis = 0; axis != kAxes; ++axis) {
+    SCOPED_TRACE(axis);
+    const auto known = static_cast<double>(axis + 1);
+    const auto at = axis * sizeof(double);
+    expect_range(with_nan(point, kPointHeader + at), axis, -kInfinity,
+                 kInfinity);
+    const auto half = with_nan(line, kLineHeader + at);
+    expect_range(half, axis, known, known);
+    expect_range(with_nan(half, kLineHeader + kAxes * sizeof(double) + at),
+                 axis, -kInfinity, kInfinity);
+  }
+  for (const std::string_view text : {"POINT Z (1 2 3)", "POINT M (1 2 3)"}) {
+    SCOPED_TRACE(text);
+    auto extent = duckdb::GeometryExtent::Empty();
+    const auto wkb =
+      with_nan(Wkb(std::string{text}), kPointHeader + 2 * sizeof(double));
+    ASSERT_NE(duckdb::Geometry::GetExtent(duckdb::string_t{wkb}, extent), 0);
+    const bool z = text.contains('Z');
+    EXPECT_EQ(extent.x_min, 1);
+    EXPECT_EQ(extent.y_max, 2);
+    EXPECT_EQ(z ? extent.z_min : extent.m_min, -kInfinity);
+    EXPECT_EQ(z ? extent.z_max : extent.m_max, kInfinity);
   }
 }
 

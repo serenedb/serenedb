@@ -47,6 +47,12 @@ std::string_view TypeIn(const SearchTarget& target, std::string_view field) {
   if (field == "_id") {
     return "keyword";
   }
+  if (field == "_doc" || field == "_shard_doc") {
+    return "long";
+  }
+  if (field == "_score") {
+    return "float";
+  }
   const auto it = target.fields.find(field);
   return it == target.fields.end() ? std::string_view{} : it->second.type;
 }
@@ -375,7 +381,10 @@ bool RefusesTogether(const std::vector<SearchTarget>& targets,
     }
   }
   const auto matching = Matching(targets);
-  if (spec.size > 0 && (spec.sort_fields.empty() || spec.explain) &&
+  if (spec.size > 0 &&
+      (spec.sort_fields.empty() || spec.explain ||
+       absl::c_any_of(spec.sort_fields,
+                      [](const SortField& field) { return field.is_score; })) &&
       absl::c_any_of(matching, [&](const SearchTarget* target) {
         return target->spec.uses_match != matching.front()->spec.uses_match;
       })) {
@@ -472,15 +481,16 @@ std::string CountSql(const std::vector<SearchTarget>& targets) {
 
 AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
                                    size_t agg) {
-  const auto& [name, kind, field, column, interval, size] =
+  const auto& [name, kind, _, field, column, interval, size] =
     targets.front().spec.aggs[agg];
   if (targets.size() == 1) {
-    return {SearchRelation(targets.front()), targets.front().spec.where,
-            column};
+    return {SearchRelation(targets.front()), targets.front().spec.where, column,
+            TypeIn(targets.front(), field)};
   }
+  const auto common = FindColumn(targets, field);
   const auto cast = kind == Aggregation::Kind::kValueCount
                       ? std::string_view{"VARCHAR"}
-                      : FindColumn(targets, field).cast;
+                      : common.cast;
   std::string sql;
   for (const auto* target : Matching(targets)) {
     if (!TypeIn(*target, field).empty()) {
@@ -495,7 +505,7 @@ AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
       kind == Aggregation::Kind::kDateHistogram ? "TIMESTAMP" : "DOUBLE",
       " AS \"_value\" WHERE FALSE");
   }
-  return {absl::StrCat(sql, ") AS t"), {}, "\"_value\""};
+  return {absl::StrCat(sql, ") AS t"), {}, "\"_value\"", common.type};
 }
 
 }  // namespace sdb::network::http::es

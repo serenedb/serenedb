@@ -57,13 +57,13 @@ using JsonObject = simdjson::ondemand::object;
 // Translation failures throw this and the entry points turn it into a 400;
 // the message is the ES error reason.
 struct DslError {
-  std::string type;
+  std::string_view type;
   std::string reason;
 };
 
 [[noreturn]] void Fail(std::string_view reason,
                        std::string_view type = "illegal_argument_exception") {
-  throw DslError{std::string{type}, std::string{reason}};
+  throw DslError{type, std::string{reason}};
 }
 
 std::string_view Key(auto& field) {
@@ -120,6 +120,27 @@ simdjson::ondemand::json_type Type(JsonValue& value, std::string_view what) {
     Fail(absl::StrCat("malformed [", what, "]"));
   }
   return type;
+}
+
+[[noreturn]] void FailToken(JsonValue value, std::string_view key) {
+  const auto token = [&] -> std::string_view {
+    switch (Type(value, key)) {
+      case simdjson::ondemand::json_type::object:
+        return "START_OBJECT";
+      case simdjson::ondemand::json_type::array:
+        return "START_ARRAY";
+      case simdjson::ondemand::json_type::string:
+        return "VALUE_STRING";
+      case simdjson::ondemand::json_type::number:
+        return "VALUE_NUMBER";
+      case simdjson::ondemand::json_type::boolean:
+        return "VALUE_BOOLEAN";
+      default:
+        return "VALUE_NULL";
+    }
+  }();
+  Fail(absl::StrCat("Unknown key for a ", token, " in [", key, "]."),
+       "parsing_exception");
 }
 
 std::string Text(JsonValue value, std::string_view what) {
@@ -481,7 +502,7 @@ Clause TranslateTerms(JsonValue value, const Scope& scope) {
       Fail("[terms] lookup in another document is not supported yet");
     }
     if (type != simdjson::ondemand::json_type::array) {
-      Fail(absl::StrCat("[terms] parameter [", key, "] is not supported yet"),
+      Fail(absl::StrCat("[terms] query does not support [", key, "]"),
            "parsing_exception");
     }
     if (field) {
@@ -762,7 +783,7 @@ Clause TranslateMultiMatch(JsonValue value, const Scope& scope) {
     Fail("[multi_match] requires a query");
   }
   if (fields.empty()) {
-    Fail("[multi_match] requires fields");
+    Fail("[multi_match] without fields is not supported yet");
   }
   std::vector<std::string> options;
   size_t matches = 0;
@@ -798,43 +819,78 @@ Clause TranslateMultiMatch(JsonValue value, const Scope& scope) {
           matches != 0};
 }
 
-// {"range": {"field": {"gte": x, "lt": y, ...}}}
+struct Bound {
+  std::optional<Operand> value;
+  bool inclusive = false;
+};
+
+// {"range": {"field": {"gte": x, "lt": y, ...}}}. The last bound of a side
+// counts, null leaves the side open, and an open range finds every value. On a
+// text field it compares the terms, with bounds that are not analyzed.
 Clause TranslateRange(JsonValue value, const Scope& scope) {
-  Field field;
-  std::vector<std::string> bounds;
+  std::optional<Field> field;
+  Bound lower;
+  Bound upper;
   for (auto entry : Object(value, "range")) {
-    if (!bounds.empty()) {
-      Fail("[range] supports exactly one field");
+    const auto name = Key(entry);
+    if (field) {
+      Fail(
+        absl::StrCat("[range] query doesn't support multiple fields, found [",
+                     field->name, "] and [", name, "]"),
+        "parsing_exception");
     }
-    field = FindField(scope.fields, Key(entry));
+    field = FindField(scope.fields, name);
     for (auto param : Object(Value(entry), "range")) {
       const auto key = Key(param);
-      std::string_view op;
-      if (key == "gt") {
-        op = " > ";
-      } else if (key == "gte") {
-        op = " >= ";
-      } else if (key == "lt") {
-        op = " < ";
-      } else if (key == "lte") {
-        op = " <= ";
-      } else {
+      const bool below = key == "lt" || key == "lte";
+      if (!below && key != "gt" && key != "gte") {
         Fail(
           absl::StrCat("[range] parameter [", key, "] is not supported yet"));
       }
-      const auto operand = ReadOperand(Value(param), field);
-      const bool whole = key == "gt" || key == "lte";
-      bounds.push_back(
-        absl::StrCat(field.sql, op, whole ? operand.last : operand.first));
-    }
-    if (bounds.empty()) {
-      Fail("[range] requires at least one bound");
+      auto& bound = below ? upper : lower;
+      auto operand = Value(param);
+      bound.inclusive = key.ends_with('e');
+      if (Type(operand, "range") == simdjson::ondemand::json_type::null) {
+        bound.value.reset();
+      } else if (field->kind == FieldKind::Text) {
+        bound.value = ExactOperand(TermLiteral(Text(operand, "range")));
+      } else {
+        bound.value = ReadOperand(operand, *field);
+      }
     }
   }
-  if (bounds.empty()) {
+  if (!field) {
     Fail("[range] requires a field");
   }
-  return FieldClause(scope, field, absl::StrJoin(bounds, " AND "),
+  if (!lower.value && !upper.value) {
+    return field->kind == FieldKind::Unmapped
+             ? Clause{std::string{kMatchNone}}
+             : Clause{absl::StrCat(field->sql, " IS NOT NULL")};
+  }
+  if (field->kind == FieldKind::Text) {
+    const auto side = [](const Bound& bound) -> std::string_view {
+      return bound.value ? std::string_view{bound.value->first} : "NULL";
+    };
+    return FieldClause(
+      scope, *field,
+      absl::StrCat(field->sql, " @@ ts_between(", side(lower), ", ",
+                   side(upper), ", ", lower.inclusive ? "true" : "false", ", ",
+                   upper.inclusive ? "true" : "false",
+                   ")::tokenize('keyword')"),
+      /*uses_match=*/true);
+  }
+  std::vector<std::string> bounds;
+  if (lower.value) {
+    bounds.push_back(lower.inclusive
+                       ? absl::StrCat(field->sql, " >= ", lower.value->first)
+                       : absl::StrCat(field->sql, " > ", lower.value->last));
+  }
+  if (upper.value) {
+    bounds.push_back(upper.inclusive
+                       ? absl::StrCat(field->sql, " <= ", upper.value->last)
+                       : absl::StrCat(field->sql, " < ", upper.value->first));
+  }
+  return FieldClause(scope, *field, absl::StrJoin(bounds, " AND "),
                      /*uses_match=*/false);
 }
 
@@ -938,6 +994,159 @@ Clause TranslateBool(JsonValue value, const Scope& scope) {
   return out;
 }
 
+// What Elasticsearch has and this API doesn't: other names are errors there
+// too.
+constexpr std::string_view kOtherQueries[] = {
+  "boosting",
+  "combined_fields",
+  "constant_score",
+  "dis_max",
+  "distance_feature",
+  "function_score",
+  "fuzzy",
+  "geo_bounding_box",
+  "geo_distance",
+  "geo_grid",
+  "geo_polygon",
+  "geo_shape",
+  "has_child",
+  "has_parent",
+  "intervals",
+  "knn",
+  "match_bool_prefix",
+  "match_none",
+  "match_phrase_prefix",
+  "more_like_this",
+  "nested",
+  "parent_id",
+  "percolate",
+  "pinned",
+  "query_string",
+  "rank_feature",
+  "regexp",
+  "rule",
+  "script",
+  "script_score",
+  "semantic",
+  "shape",
+  "simple_query_string",
+  "span_containing",
+  "span_field_masking",
+  "span_first",
+  "span_multi",
+  "span_near",
+  "span_not",
+  "span_or",
+  "span_term",
+  "span_within",
+  "sparse_vector",
+  "terms_set",
+  "text_expansion",
+  "weighted_tokens",
+  "wrapper",
+};
+
+constexpr std::string_view kOtherAggregations[] = {
+  "adjacency_matrix",
+  "auto_date_histogram",
+  "avg_bucket",
+  "boxplot",
+  "bucket_correlation",
+  "bucket_count_ks_test",
+  "bucket_script",
+  "bucket_selector",
+  "bucket_sort",
+  "categorize_text",
+  "change_point",
+  "children",
+  "composite",
+  "cumulative_cardinality",
+  "cumulative_sum",
+  "date_range",
+  "derivative",
+  "diversified_sampler",
+  "extended_stats",
+  "extended_stats_bucket",
+  "filter",
+  "filters",
+  "frequent_item_sets",
+  "geo_bounds",
+  "geo_centroid",
+  "geo_distance",
+  "geo_line",
+  "geohash_grid",
+  "geohex_grid",
+  "geotile_grid",
+  "global",
+  "histogram",
+  "inference",
+  "ip_prefix",
+  "ip_range",
+  "matrix_stats",
+  "max_bucket",
+  "median_absolute_deviation",
+  "min_bucket",
+  "missing",
+  "moving_fn",
+  "moving_percentiles",
+  "multi_terms",
+  "nested",
+  "normalize",
+  "parent",
+  "percentile_ranks",
+  "percentiles",
+  "percentiles_bucket",
+  "random_sampler",
+  "range",
+  "rare_terms",
+  "rate",
+  "reset_tracking",
+  "reverse_nested",
+  "sampler",
+  "scripted_metric",
+  "serial_diff",
+  "significant_terms",
+  "significant_text",
+  "stats",
+  "stats_bucket",
+  "string_stats",
+  "sum_bucket",
+  "t_test",
+  "time_series",
+  "top_hits",
+  "top_metrics",
+  "variable_width_histogram",
+  "weighted_avg",
+};
+
+constexpr std::string_view kOtherSearchKeys[] = {
+  "collapse",
+  "docvalue_fields",
+  "ext",
+  "fields",
+  "highlight",
+  "include_named_queries_score",
+  "indices_boost",
+  "knn",
+  "min_score",
+  "pit",
+  "post_filter",
+  "profile",
+  "rescore",
+  "retriever",
+  "runtime_mappings",
+  "script_fields",
+  "seq_no_primary_term",
+  "slice",
+  "stats",
+  "stored_fields",
+  "suggest",
+  "terminate_after",
+  "timeout",
+  "track_scores",
+  "version",
+};
+
 Clause TranslateQuery(JsonValue value, const Scope& scope) {
   Clause out;
   for (auto entry : Object(value, "query")) {
@@ -968,8 +1177,10 @@ Clause TranslateQuery(JsonValue value, const Scope& scope) {
       out = TranslateMultiMatch(Value(entry), scope);
     } else if (key == "bool") {
       out = TranslateBool(Value(entry), scope);
-    } else {
+    } else if (absl::c_linear_search(kOtherQueries, key)) {
       Fail(absl::StrCat("query type [", key, "] is not supported yet"));
+    } else {
+      Fail(absl::StrCat("unknown query [", key, "]"), "parsing_exception");
     }
   }
   if (out.sql.empty()) {
@@ -987,6 +1198,26 @@ Field SortableField(const FieldTypes& fields, std::string_view name) {
                       "sorting. Please use a keyword field instead."));
   }
   return field;
+}
+
+// Documents have no fixed place here, so their order is that of the rows.
+Field SortedField(const FieldTypes& fields, std::string_view name) {
+  if (name == "_score") {
+    return {.name = name, .kind = FieldKind::Number, .type = "float"};
+  }
+  if (name != "_doc" && name != "_shard_doc") {
+    return SortableField(fields, name);
+  }
+  if (fields.contains("rowid")) {
+    Fail(absl::StrCat("sorting by [", name,
+                      "] in an index with a field [rowid] is not supported "
+                      "yet"));
+  }
+  return {.name = name,
+          .kind = FieldKind::Number,
+          .type = "long",
+          .column = "rowid",
+          .sql = "rowid"};
 }
 
 std::string_view MissingValue(const Field& field, bool descending) {
@@ -1007,16 +1238,8 @@ void AddSort(std::string_view name, std::string_view order,
   if (order != "asc" && order != "desc") {
     Fail(absl::StrCat("unknown sort order [", order, "]"));
   }
-  if (name == "_doc") {
-    return;
-  }
   const bool descending = order == "desc";
-  if (name == "_score") {
-    out.sorts_by_score = true;
-    out.worst_first |= !descending;
-    return;
-  }
-  auto field = SortableField(fields, name);
+  auto field = SortedField(fields, name);
   // Dates sort by the millisecond, as Elasticsearch keeps them: two dates in
   // one millisecond leave the order to the next field.
   if (!out.sort_fields.empty()) {
@@ -1031,6 +1254,7 @@ void AddSort(std::string_view name, std::string_view order,
                ? absl::StrCat(field.sql, "::INTEGER")
                : field.sql,
     .missing = MissingValue(field, descending),
+    .is_score = name == "_score",
     .descending = descending,
   });
 }
@@ -1145,7 +1369,10 @@ std::string TranslateSearchAfter(JsonValue value,
   size_t count = 0;
   ForEachElement(value, "search_after", [&](JsonValue item) {
     if (count < keys.size()) {
-      const auto field = FindField(fields, keys[count].name);
+      if (keys[count].is_score) {
+        Fail("[search_after] with a sort by [_score] is not supported yet");
+      }
+      const auto field = SortedField(fields, keys[count].name);
       if (field.kind == FieldKind::Unmapped) {
         Fail(absl::StrCat("No mapping found for [", field.name,
                           "] in order to sort on"),
@@ -1155,9 +1382,6 @@ std::string TranslateSearchAfter(JsonValue value,
     }
     ++count;
   });
-  if (count == 0) {
-    Fail("Values must contains at least one value.");
-  }
   if (keys.empty()) {
     Fail("Sort must contain at least one field.");
   }
@@ -1227,6 +1451,7 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
       Fail(absl::StrCat("aggregation [", name, "] must have exactly one type"));
     }
     has_kind = true;
+    agg.type = key;
     if (key == "terms") {
       agg.kind = Aggregation::Kind::kTerms;
     } else if (key == "date_histogram") {
@@ -1243,8 +1468,11 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
       agg.kind = Aggregation::Kind::kValueCount;
     } else if (key == "cardinality") {
       agg.kind = Aggregation::Kind::kCardinality;
-    } else {
+    } else if (absl::c_linear_search(kOtherAggregations, key)) {
       Fail(absl::StrCat("aggregation type [", key, "] is not supported yet"));
+    } else {
+      Fail(absl::StrCat("Unknown aggregation type [", key, "]"),
+           "parsing_exception");
     }
     for (auto param : Object(Value(entry), key)) {
       const auto param_key = Key(param);
@@ -1256,8 +1484,12 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
         agg.interval = TruncUnit(String(Value(param), "calendar_interval"));
       } else if (param_key == "size" && agg.kind == Aggregation::Kind::kTerms) {
         agg.size = Int(Value(param), "size");
-        if (agg.size < 0 || agg.size > 10000) {
-          Fail("[size] must be between 0 and 10000");
+        if (agg.size <= 0) {
+          Fail(absl::StrCat("[size] must be greater than 0. Found [", agg.size,
+                            "] in [", name, "]"));
+        }
+        if (agg.size > 10000) {
+          Fail("[terms] with a [size] above 10000 is not supported yet");
         }
       } else {
         Fail(absl::StrCat("[", key, "] parameter [", param_key,
@@ -1266,7 +1498,8 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
     }
   }
   if (!has_kind) {
-    Fail(absl::StrCat("aggregation [", name, "] must have exactly one type"));
+    Fail(absl::StrCat("Missing definition for aggregation [", name, "]"),
+         "parsing_exception");
   }
   if (agg.field.empty()) {
     Fail(absl::StrCat("aggregation [", name, "] requires a field"));
@@ -1275,13 +1508,56 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
       agg.kind != Aggregation::Kind::kTerms &&
       agg.kind != Aggregation::Kind::kValueCount &&
       agg.kind != Aggregation::Kind::kCardinality) {
-    Fail(absl::StrCat("aggregation [", name,
-                      "] does not support a field of type [keyword]"));
+    Fail(absl::StrCat("Field [", agg.field,
+                      "] of type [keyword] is not supported for aggregation [",
+                      agg.type, "]"));
   }
   if (agg.kind == Aggregation::Kind::kDateHistogram && agg.interval.empty()) {
     Fail(absl::StrCat("aggregation [", name, "] requires calendar_interval"));
   }
   return agg;
+}
+
+constexpr int64_t kNoTotal = -1;
+
+int64_t TotalLimit(int64_t hits) {
+  if (hits < kNoTotal || hits > kAllHits) {
+    Fail(
+      absl::StrCat("[track_total_hits] parameter must be positive or equals "
+                   "to -1, got ",
+                   hits));
+  }
+  return hits;
+}
+
+int64_t ReadTotalLimit(JsonValue value) {
+  constexpr std::string_view kWhat = "track_total_hits";
+  switch (Type(value, kWhat)) {
+    case simdjson::ondemand::json_type::boolean:
+      return Bool(value, kWhat) ? kAllHits : kNoTotal;
+    case simdjson::ondemand::json_type::string: {
+      const auto text = String(value, kWhat);
+      if (text == "true" || text == "false") {
+        return text == "true" ? kAllHits : kNoTotal;
+      }
+      int64_t hits = 0;
+      if (!absl::SimpleAtoi(text, &hits)) {
+        Fail(absl::StrCat("For input string: \"", text, "\""),
+             "number_format_exception");
+      }
+      return TotalLimit(hits);
+    }
+    case simdjson::ondemand::json_type::number: {
+      double hits = 0;
+      if (value.get_double().get(hits) != simdjson::SUCCESS ||
+          std::abs(hits) > 1e18) {
+        Fail("[track_total_hits] is out of range");
+      }
+      return TotalLimit(static_cast<int64_t>(hits));
+    }
+    default:
+      FailToken(value, kWhat);
+  }
 }
 
 int64_t UrlInt(const HttpParam& param) {
@@ -1302,6 +1578,10 @@ void ApplyUrl(std::span<const HttpParam> query, const FieldTypes& fields,
       out.from = UrlInt(param);
     } else if (param.name == "explain") {
       out.explain = param.value != "false";
+    } else if (param.name == "track_total_hits") {
+      out.total_up_to = param.value == "true"    ? kAllHits
+                        : param.value == "false" ? kNoTotal
+                                                 : TotalLimit(UrlInt(param));
     } else if (param.name == "sort") {
       for (const std::string_view entry : absl::StrSplit(param.value, ',')) {
         const auto colon = entry.rfind(':');
@@ -1331,24 +1611,27 @@ bool Guarded(HttpResponseWriter& writer, F&& translate) {
 }
 
 template<typename F>
+void ReadBody(std::string_view body, F&& fill) {
+  if (body.empty()) {
+    return;
+  }
+  utils::JsonParser json;
+  if (json.Parse(body) != simdjson::SUCCESS) {
+    Fail("request body must be JSON", "parsing_exception");
+  }
+  JsonObject object;
+  if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
+    Fail("request body must be a JSON object", "parsing_exception");
+  }
+  fill(object);
+  if (!json.Document().at_end()) {
+    Fail("unexpected text after the request body", "parsing_exception");
+  }
+}
+
+template<typename F>
 bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
-  return Guarded(writer, [&] {
-    if (body.empty()) {
-      return;
-    }
-    utils::JsonParser json;
-    if (json.Parse(body) != simdjson::SUCCESS) {
-      Fail("request body must be JSON", "parsing_exception");
-    }
-    JsonObject object;
-    if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
-      Fail("request body must be a JSON object", "parsing_exception");
-    }
-    fill(object);
-    if (!json.Document().at_end()) {
-      Fail("unexpected text after the request body", "parsing_exception");
-    }
-  });
+  return Guarded(writer, [&] { ReadBody(body, fill); });
 }
 
 template<typename F>
@@ -1468,6 +1751,121 @@ MgetDoc ReadMgetDoc(JsonValue value, std::string_view index) {
     }
   }
   return doc;
+}
+
+// What of the body and the parameters is right or wrong without the index.
+void ReadSearch(std::string_view body, std::span<const HttpParam> query,
+                const FieldTypes& fields, bool plain_total,
+                SearchRequest& out) {
+  ReadBody(body, [&](JsonObject& object) {
+    for (auto entry : object) {
+      const auto key = Key(entry);
+      if (key == "query") {
+        // Capture the raw container first (for scroll ids), then translate
+        // from the copy: raw_json() consumes the value.
+        auto value = Value(entry);
+        std::string_view raw;
+        if (value.raw_json().get(raw) != simdjson::SUCCESS) {
+          Fail("malformed query");
+        }
+        out.query_raw = raw;
+        utils::JsonParser json;
+        JsonValue query;
+        if (json.Parse(out.query_raw) != simdjson::SUCCESS ||
+            json.Document().get_value().get(query) != simdjson::SUCCESS) {
+          Fail("malformed query");
+        }
+        auto clause = TranslateQuery(query, Scope{fields});
+        out.where = std::move(clause.sql);
+        out.uses_match = clause.uses_match;
+      } else if (key == "aggs" || key == "aggregations") {
+        for (auto agg : Object(Value(entry), key)) {
+          out.aggs.push_back(
+            TranslateAggregation(Key(agg), Value(agg), fields));
+        }
+      } else if (key == "size") {
+        out.size = Int(Value(entry), "size");
+      } else if (key == "from") {
+        out.from = Int(Value(entry), "from");
+      } else if (key == "sort") {
+        TranslateSort(Value(entry), fields, out);
+      } else if (key == "search_after") {
+        auto values = Value(entry);
+        if (Type(values, key) != simdjson::ondemand::json_type::array) {
+          FailToken(values, key);
+        }
+        std::string_view raw;
+        if (values.raw_json().get(raw) != simdjson::SUCCESS) {
+          Fail("malformed [search_after]");
+        }
+        out.cursor = raw;
+        if (absl::StripAsciiWhitespace(raw.substr(1, raw.size() - 2)).empty()) {
+          Fail("Values must contains at least one value.");
+        }
+      } else if (key == "_source") {
+        ReadSourceFilter(Value(entry), out.source);
+      } else if (key == "track_total_hits") {
+        out.total_up_to = ReadTotalLimit(Value(entry));
+      } else if (key == "explain") {
+        out.explain = Bool(Value(entry), key);
+      } else if (absl::c_linear_search(kOtherSearchKeys, key)) {
+        Fail(
+          absl::StrCat("request parameter [", key, "] is not supported yet"));
+      } else {
+        FailToken(Value(entry), key);
+      }
+    }
+  });
+  ApplyUrl(query, fields, out);
+  if (!FindParam(query, "scroll").empty()) {
+    if (out.total_up_to && *out.total_up_to != kAllHits) {
+      Fail(
+        "Validation Failed: 1: disabling [track_total_hits] is not allowed "
+        "in a scroll context;",
+        "action_request_validation_exception");
+    }
+    out.total_up_to = kAllHits;
+    if (out.size == 0) {
+      Fail("Validation Failed: 1: [size] cannot be [0] in a scroll context;",
+           "action_request_validation_exception");
+    }
+  } else if (plain_total) {
+    if (!out.total_up_to) {
+      out.total_up_to = kAllHits;
+    } else if (*out.total_up_to != kAllHits && *out.total_up_to != kNoTotal) {
+      Fail(
+        absl::StrCat("[rest_total_hits_as_int] cannot be used if the "
+                     "tracking of total hits is not accurate, got ",
+                     *out.total_up_to));
+    }
+  }
+  if (out.size < 0) {
+    Fail(absl::StrCat("[size] parameter cannot be negative, found [", out.size,
+                      "]"));
+  }
+  if (out.from < 0) {
+    Fail(absl::StrCat("[from] parameter cannot be negative but was [", out.from,
+                      "]"));
+  }
+  if (!out.cursor.empty() && out.from != 0) {
+    Fail(
+      "Validation Failed: 1: [from] parameter must be set to 0 when "
+      "[search_after] is used;",
+      "action_request_validation_exception");
+  }
+  if (out.sort_fields.size() == 1 && out.sort_fields.front().is_score &&
+      out.sort_fields.front().descending && out.cursor.empty()) {
+    out.sort_fields.clear();
+  }
+  for (auto& field : out.sort_fields) {
+    if (field.is_score) {
+      field.column = out.uses_match ? "BM25(t.tableoid)" : "1.0::FLOAT";
+      field.shown = field.column;
+    }
+  }
+  if (out.where == "TRUE") {
+    out.where.clear();
+  }
 }
 
 }  // namespace
@@ -1651,109 +2049,43 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
 }
 
 bool ParseSearchBody(std::string_view body, std::span<const HttpParam> query,
-                     const FieldTypes& fields, SearchRequest& out,
-                     HttpResponseWriter& writer) {
-  std::string search_after;
-  const bool ok = ParseBody(body, writer, [&](JsonObject& object) {
-    for (auto entry : object) {
-      const auto key = Key(entry);
-      if (key == "query") {
-        // Capture the raw container first (for scroll ids), then translate
-        // from the copy: raw_json() consumes the value.
-        auto value = Value(entry);
-        std::string_view raw;
-        if (value.raw_json().get(raw) != simdjson::SUCCESS) {
-          Fail("malformed query");
-        }
-        out.query_raw = raw;
-        utils::JsonParser json;
-        JsonValue query;
-        if (json.Parse(out.query_raw) != simdjson::SUCCESS ||
-            json.Document().get_value().get(query) != simdjson::SUCCESS) {
-          Fail("malformed query");
-        }
-        auto clause = TranslateQuery(query, Scope{fields});
-        out.where = std::move(clause.sql);
-        out.uses_match = clause.uses_match;
-      } else if (key == "aggs" || key == "aggregations") {
-        for (auto agg : Object(Value(entry), key)) {
-          out.aggs.push_back(
-            TranslateAggregation(Key(agg), Value(agg), fields));
-        }
-      } else if (key == "size") {
-        out.size = Int(Value(entry), "size");
-      } else if (key == "from") {
-        out.from = Int(Value(entry), "from");
-      } else if (key == "sort") {
-        TranslateSort(Value(entry), fields, out);
-      } else if (key == "search_after") {
-        std::string_view raw;
-        if (Value(entry).raw_json().get(raw) != simdjson::SUCCESS) {
-          Fail("malformed [search_after]");
-        }
-        search_after = raw;
-      } else if (key == "_source") {
-        ReadSourceFilter(Value(entry), out.source);
-      } else if (key == "track_total_hits") {
-        // Totals are exact; the tracking hint has nothing to change.
-      } else if (key == "explain") {
-        bool explain = false;
-        if (Value(entry).get_bool().get(explain) != simdjson::SUCCESS) {
-          Fail("[explain] must be a boolean");
-        }
-        out.explain = explain;
-      } else {
-        Fail(
-          absl::StrCat("request parameter [", key, "] is not supported yet"));
+                     const FieldTypes& fields, bool plain_total,
+                     SearchRequest& out, HttpResponseWriter& writer) {
+  return Guarded(writer, [&] {
+    ReadSearch(body, query, fields, plain_total, out);
+    if (!out.cursor.empty()) {
+      utils::JsonParser json;
+      JsonValue values;
+      if (json.Parse(out.cursor) != simdjson::SUCCESS ||
+          json.Document().get_value().get(values) != simdjson::SUCCESS) {
+        Fail("malformed [search_after]");
       }
+      out.after = TranslateSearchAfter(values, out.sort_fields, fields);
+    }
+    if (out.from + out.size > kMaxResultWindow) {
+      Fail(
+        absl::StrCat("Result window is too large, from + size must be less "
+                     "than or equal to: [",
+                     kMaxResultWindow, "] but was [", out.from + out.size,
+                     "]. See the scroll api for a more efficient way to "
+                     "request large data sets."));
     }
   });
-  if (!ok || !Guarded(writer, [&] {
-        ApplyUrl(query, fields, out);
-        if (search_after.empty()) {
-          return;
-        }
-        utils::JsonParser json;
-        JsonValue values;
-        if (json.Parse(search_after) != simdjson::SUCCESS ||
-            json.Document().get_value().get(values) != simdjson::SUCCESS) {
-          Fail("malformed [search_after]");
-        }
-        out.after = TranslateSearchAfter(values, out.sort_fields, fields);
-      })) {
-    return false;
+}
+
+std::optional<EsError> ReadSearchBody(std::string_view body,
+                                      std::span<const HttpParam> query,
+                                      bool plain_total, SearchRequest& out) {
+  try {
+    ReadSearch(body, query, {}, plain_total, out);
+  } catch (const DslError& e) {
+    if (!e.reason.ends_with(" yet") && e.type != "query_shard_exception") {
+      return EsError{HttpStatus::BadRequest, e.type, e.reason};
+    }
+  } catch (const std::exception& e) {
+    return EsError{HttpStatus::BadRequest, "parsing_exception", e.what()};
   }
-  if (out.uses_match && out.sorts_by_score &&
-      (out.worst_first || !out.sort_fields.empty())) {
-    WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
-               "sorting by [_score] is supported only on its own and in "
-               "descending order yet");
-    return false;
-  }
-  if (out.size < 0 || out.from < 0) {
-    WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
-               "[size] and [from] must be non-negative");
-    return false;
-  }
-  if (!out.after.empty() && out.from != 0) {
-    WriteError(writer, HttpStatus::BadRequest,
-               "action_request_validation_exception",
-               "Validation Failed: 1: [from] parameter must be set to 0 when "
-               "[search_after] is used;");
-    return false;
-  }
-  if (out.from + out.size > kMaxResultWindow) {
-    WriteError(
-      writer, HttpStatus::BadRequest, "illegal_argument_exception",
-      absl::StrCat("Result window is too large, from + size must be less "
-                   "than or equal to: [",
-                   kMaxResultWindow, "] but was [", out.from + out.size, "]"));
-    return false;
-  }
-  if (out.where == "TRUE") {
-    out.where.clear();
-  }
-  return true;
+  return std::nullopt;
 }
 
 bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,

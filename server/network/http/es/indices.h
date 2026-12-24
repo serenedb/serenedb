@@ -134,6 +134,7 @@ struct AggregationSource {
   std::string relation;
   std::string where;
   std::string column;
+  std::string_view type;  // of the field in the mapping
 };
 
 AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,

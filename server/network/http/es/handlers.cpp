@@ -27,15 +27,19 @@
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <simdjson.h>
 
 #include <array>
 #include <chrono>
+#include <cstdlib>
+#include <iresearch/common/types/date.hpp>
+#include <iresearch/common/types/time.hpp>
+#include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
-#include <iresearch/pg/types/float.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -87,13 +91,6 @@ int64_t TookMs(std::chrono::steady_clock::time_point start) {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
            std::chrono::steady_clock::now() - start)
     .count();
-}
-
-void AppendScore(sdb::utils::JsonBuilder& sb, float score) {
-  char buffer[irs::pg::kNumberStrMaxLen];
-  const auto* end =
-    duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(score, buffer);
-  sb.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});
 }
 
 constexpr std::string_view kConstantExplanation =
@@ -599,6 +596,8 @@ struct ScrollState {
   std::string last_id;
   int64_t size = 0;
   int64_t total = 0;
+  // The hits returned so far, for a scroll that sorts by _doc.
+  std::optional<int64_t> position;
   SourceFilter source;
   bool done = false;
 };
@@ -615,6 +614,10 @@ std::string EncodeScrollId(const ScrollState& state) {
   sb.Append(state.size);
   sb.AppendRaw(R"(,"t":)");
   sb.Append(state.total);
+  if (state.position) {
+    sb.AppendRaw(R"(,"n":)");
+    sb.Append(*state.position);
+  }
   sb.AppendRaw(R"(,"src":)");
   AppendSourceFilter(state.source, sb);
   sb.AppendRaw(R"(,"d":)");
@@ -660,6 +663,9 @@ bool DecodeScrollId(std::string_view id, ScrollState& state) {
         ok = value.get_int64().get(state.size) == simdjson::SUCCESS;
       } else if (key == "t") {
         ok = value.get_int64().get(state.total) == simdjson::SUCCESS;
+      } else if (key == "n") {
+        ok =
+          value.get_int64().get(state.position.emplace()) == simdjson::SUCCESS;
       } else if (key == "src") {
         simdjson::ondemand::value v;
         ok = std::move(value).get(v) == simdjson::SUCCESS;
@@ -679,13 +685,19 @@ bool DecodeScrollId(std::string_view id, ScrollState& state) {
   return !state.index.empty() && state.size >= 0;
 }
 
+// With the comma after it, since there may be no total.
 void AppendTotal(sdb::utils::JsonBuilder& sb, const HttpRequest& request,
-                 int64_t total) {
-  const bool plain = QueryFlag(request, "rest_total_hits_as_int", false);
-  sb.AppendRaw(plain ? R"("total":)" : R"("total":{"value":)");
-  sb.Append(total);
-  if (!plain) {
-    sb.AppendRaw(R"(,"relation":"eq"})");
+                 int64_t total, int64_t up_to) {
+  const auto shown = std::min(total, up_to);
+  if (QueryFlag(request, "rest_total_hits_as_int", false)) {
+    sb.AppendRaw(R"("total":)");
+    sb.Append(shown);
+    sb.Comma();
+  } else if (up_to >= 0) {
+    sb.AppendRaw(R"("total":{"value":)");
+    sb.Append(shown);
+    sb.AppendRaw(total > up_to ? R"(,"relation":"gte"},)"
+                               : R"(,"relation":"eq"},)");
   }
 }
 
@@ -711,6 +723,10 @@ void WriteScrollPage(const HttpRequest& request,
       state.last_id = (*ids)[rows - 1];
     }
   }
+  const auto first = state.position;
+  if (first) {
+    *state.position += static_cast<int64_t>(rows);
+  }
   SourceWriter source_writer{state.source};
   sdb::utils::JsonBuilder sb;
   sb.AppendRaw("{\"_scroll_id\":");
@@ -719,8 +735,8 @@ void WriteScrollPage(const HttpRequest& request,
   sb.Append(took);
   sb.AppendRaw(R"(,"timed_out":false,"_shards":{"total":1,"successful":1,)"
                R"("skipped":0,"failed":0},"hits":{)");
-  AppendTotal(sb, request, state.total);
-  sb.AppendRaw(R"(,"max_score":null,"hits":[)");
+  AppendTotal(sb, request, state.total, kAllHits);
+  sb.AppendRaw(R"("max_score":null,"hits":[)");
   for (duckdb::idx_t row = 0; row < rows; ++row) {
     if (row > 0) {
       sb.AppendRaw(",");
@@ -733,6 +749,11 @@ void WriteScrollPage(const HttpRequest& request,
     if (sources) {
       sb.AppendRaw(",\"_source\":");
       source_writer.Append((*sources)[row], sb);
+    }
+    if (first) {
+      sb.AppendRaw(R"(,"sort":[)");
+      sb.Append(*first + static_cast<int64_t>(row));
+      sb.AppendRaw("]");
     }
     sb.AppendRaw("}");
   }
@@ -757,6 +778,57 @@ std::string ScrollPageSql(const std::string& relation,
   return sql;
 }
 
+void AppendDate(sdb::utils::JsonBuilder& sb, int64_t ms) {
+  duckdb::date_t date;
+  duckdb::dtime_t time;
+  duckdb::Timestamp::Convert(duckdb::Timestamp::FromEpochMs(ms), date, time);
+  int32_t year = 0;
+  int32_t month = 0;
+  int32_t day = 0;
+  duckdb::Date::Convert(date, year, month, day);
+  int32_t hour = 0;
+  int32_t minute = 0;
+  int32_t second = 0;
+  int32_t micros = 0;
+  duckdb::Time::Convert(time, hour, minute, second, micros);
+  sb.AppendRaw(absl::StrFormat("\"%s%04d-%02d-%02dT%02d:%02d:%02d.%03dZ\"",
+                               year > 9999 ? "+"
+                               : year < 0  ? "-"
+                                           : "",
+                               std::abs(year), month, day, hour, minute, second,
+                               micros / 1000));
+}
+
+// The field as the number Elasticsearch computes with.
+std::string NumberOf(std::string_view field, std::string_view type) {
+  return type == "date"      ? absl::StrCat("epoch_ms(", field, ")")
+         : type == "boolean" ? absl::StrCat("(", field, ")::INTEGER")
+                             : std::string{field};
+}
+
+// min and max find the value first, which the statistics may answer.
+std::string MetricSql(Aggregation::Kind kind, const AggregationSource& source) {
+  switch (kind) {
+    case Aggregation::Kind::kMin:
+    case Aggregation::Kind::kMax:
+      return absl::StrCat(
+        NumberOf(absl::StrCat(kind == Aggregation::Kind::kMin ? "min(" : "max(",
+                              source.column, ")"),
+                 source.type),
+        "::DOUBLE");
+    case Aggregation::Kind::kAvg:
+      return absl::StrCat("avg(", NumberOf(source.column, source.type),
+                          ")::DOUBLE");
+    case Aggregation::Kind::kSum:
+      return absl::StrCat("coalesce(sum(", NumberOf(source.column, source.type),
+                          ")::DOUBLE, 0)");
+    case Aggregation::Kind::kValueCount:
+      return absl::StrCat("count(", source.column, ")");
+    default:
+      return absl::StrCat("approx_count_distinct(", source.column, ")");
+  }
+}
+
 // Appends `"name":{...}` to the aggregations fragment; each aggregation is
 // one GROUP-BY/aggregate statement over the query's relation and WHERE.
 // false = the error response is already written.
@@ -764,7 +836,7 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
                                   const AggregationSource& source,
                                   std::string_view index,
                                   sdb::utils::JsonBuilder& sb) {
-  const auto& [relation, where, field] = source;
+  const auto& [relation, where, field, type] = source;
   const std::string_view filter =
     where.empty() ? std::string_view{"TRUE"} : std::string_view{where};
   std::string sql;
@@ -781,38 +853,14 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
     case Aggregation::Kind::kDateHistogram:
       // agg.interval comes from the calendar_interval whitelist.
       sql = absl::StrCat(
-        "SELECT epoch_ms(b) AS k, strftime(b, '%Y-%m-%dT%H:%M:%S.000Z') AS "
-        "ks, c FROM (SELECT date_trunc('",
-        agg.interval, "', ", field, ") AS b, count(*) AS c FROM ", relation,
-        " WHERE (", filter, ") AND ", field,
-        " IS NOT NULL GROUP BY 1) ORDER BY 1");
+        "SELECT epoch_ms(b) AS k, c FROM (SELECT date_trunc('", agg.interval,
+        "', ", field, ") AS b, count(*) AS c FROM ", relation, " WHERE (",
+        filter, ") AND ", field, " IS NOT NULL GROUP BY 1) ORDER BY 1");
       break;
-    default: {
-      std::string_view fn;
-      switch (agg.kind) {
-        case Aggregation::Kind::kMin:
-          fn = "min";
-          break;
-        case Aggregation::Kind::kMax:
-          fn = "max";
-          break;
-        case Aggregation::Kind::kAvg:
-          fn = "avg";
-          break;
-        case Aggregation::Kind::kSum:
-          fn = "sum";
-          break;
-        case Aggregation::Kind::kValueCount:
-          fn = "count";
-          break;
-        default:
-          fn = "approx_count_distinct";
-          break;
-      }
-      sql = absl::StrCat("SELECT ", fn, "(", field, ") FROM ", relation,
-                         " WHERE ", filter);
+    default:
+      sql = absl::StrCat("SELECT ", MetricSql(agg.kind, source), " FROM ",
+                         relation, " WHERE ", filter);
       break;
-    }
   }
 
   auto result = co_await reader.Run(sql, index);
@@ -852,15 +900,14 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
     }
     case Aggregation::Kind::kDateHistogram: {
       const auto keys = ColumnValues<int64_t>(*result, 0);
-      const ColumnTexts key_texts{*result, 1, CellText::kEsJson};
-      const auto counts = ColumnValues<int64_t>(*result, 2);
+      const auto counts = ColumnValues<int64_t>(*result, 1);
       sb.AppendRaw(R"({"buckets":[)");
       for (size_t row = 0; row < keys.size(); ++row) {
         if (row > 0) {
           sb.AppendRaw(",");
         }
         sb.AppendRaw(R"({"key_as_string":)");
-        sb.AppendRaw(key_texts[row]);
+        AppendDate(sb, keys[row]);
         sb.AppendRaw(R"(,"key":)");
         sb.Append(keys[row]);
         sb.AppendRaw(R"(,"doc_count":)");
@@ -871,21 +918,21 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
       co_return true;
     }
     default: {
-      auto as = duckdb::LogicalTypeId::INVALID;
-      if (agg.kind == Aggregation::Kind::kValueCount ||
-          agg.kind == Aggregation::Kind::kCardinality) {
-        as = duckdb::LogicalTypeId::BIGINT;
-      } else if (agg.kind == Aggregation::Kind::kAvg ||
-                 agg.kind == Aggregation::Kind::kSum) {
-        as = duckdb::LogicalTypeId::DOUBLE;
-      }
-      const ColumnTexts value{*result, 0, CellText::kEsJson, as};
+      const ColumnTexts value{*result, 0, CellText::kEsJson};
       sb.AppendRaw(R"({"value":)");
-      const std::string_view text =
-        value.empty() ? std::string_view{"null"} : value[0];
-      sb.AppendRaw(agg.kind == Aggregation::Kind::kSum && text == "null"
-                     ? std::string_view{"0.0"}
-                     : text);
+      sb.AppendRaw(value[0]);
+      const bool counts = agg.kind == Aggregation::Kind::kValueCount ||
+                          agg.kind == Aggregation::Kind::kCardinality;
+      if (!counts && !value.IsNull(0) &&
+          (type == "date" || type == "boolean")) {
+        const auto number = ColumnValues<double>(*result, 0).front();
+        sb.AppendRaw(R"(,"value_as_string":)");
+        if (type == "date") {
+          AppendDate(sb, static_cast<int64_t>(number));
+        } else {
+          sb.AppendRaw(number == 0 ? R"("false")" : R"("true")");
+        }
+      }
       sb.AppendRaw("}");
       co_return true;
     }
@@ -990,7 +1037,10 @@ yaclib::Task<> RunScrollSearch(RequestContext& ctx, const HttpRequest& request,
                "scroll context;");
     co_return {};
   }
-  if (!spec.sort_fields.empty() || spec.sorts_by_score || !spec.aggs.empty() ||
+  const bool by_doc = spec.sort_fields.size() == 1 &&
+                      spec.sort_fields.front().name == "_doc" &&
+                      !spec.sort_fields.front().descending;
+  if ((!spec.sort_fields.empty() && !by_doc) || !spec.aggs.empty() ||
       spec.from != 0 || spec.explain) {
     WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
                "scroll supports only plain _doc-ordered requests yet");
@@ -1008,6 +1058,7 @@ yaclib::Task<> RunScrollSearch(RequestContext& ctx, const HttpRequest& request,
     .query = std::move(spec.query_raw),
     .size = spec.size,
     .total = ColumnValues<int64_t>(*count_result, 0).front(),
+    .position = by_doc ? std::optional<int64_t>{0} : std::nullopt,
     .source = std::move(spec.source),
   };
   auto result = co_await RunSql(
@@ -1023,22 +1074,28 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
                       const IndicesRead& read, std::span<const HttpParam> url,
                       IndexReader& reader, http::HttpResponseWriter& writer) {
   const auto start = std::chrono::steady_clock::now();
+  const bool plain_total = QueryFlag(request, "rest_total_hits_as_int", false);
 
   std::vector<SearchTarget> targets;
   if (!co_await FetchTargets(
         ctx, read, targets, writer, [&](SearchTarget& target) {
-          return ParseSearchBody(read.body, url, target.fields, target.spec,
-                                 writer);
+          return ParseSearchBody(read.body, url, target.fields, plain_total,
+                                 target.spec, writer);
         })) {
     co_return {};
   }
   if (targets.empty()) {
+    SearchRequest spec;
+    if (const auto error = ReadSearchBody(read.body, url, plain_total, spec)) {
+      WriteError(writer, error->status, error->type, error->reason);
+      co_return {};
+    }
     sdb::utils::JsonBuilder sb;
     sb.AppendRaw(R"({"took":0,"timed_out":false)");
     AppendShards(sb, 0);
     sb.AppendRaw(R"(,"hits":{)");
-    AppendTotal(sb, request, 0);
-    sb.AppendRaw(R"(,"max_score":0.0,"hits":[]}})");
+    AppendTotal(sb, request, 0, spec.total_up_to.value_or(kDefaultTotalHits));
+    sb.AppendRaw(R"("max_score":0.0,"hits":[]}})");
     WriteJson(writer, HttpStatus::Ok, std::string_view{sb.View()});
     co_return {};
   }
@@ -1097,10 +1154,12 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   }
 
   // The page bounds the total exactly unless it is full (or skipped past
-  // the end); only then pay for the count.
-  int64_t total = ranked.offset + returned;
-  if (!spec.after.empty() || returned == ranked.limit ||
-      (returned == 0 && ranked.offset > 0)) {
+  // the end); only then pay for the count, if it could still change the answer.
+  const auto up_to = spec.total_up_to.value_or(kDefaultTotalHits);
+  int64_t total = returned == 0 ? 0 : ranked.offset + returned;
+  const bool past_end = returned == 0 && ranked.offset > 0 && spec.size > 0;
+  if ((!spec.after.empty() || returned == ranked.limit || past_end) &&
+      (past_end || total <= up_to)) {
     auto count_result = co_await reader.Run(CountSql(targets), index);
     if (!count_result) {
       co_return {};
@@ -1112,13 +1171,18 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   // Filter-only queries score a constant 1.0; field sorts render null
   // scores like ES.
   const bool scored = spec.sort_fields.empty();
+  const auto score_sort = absl::c_find_if(
+    spec.sort_fields, [](const SortField& field) { return field.is_score; });
   const bool relevance = scored && matching.uses_match;
   const bool explains = spec.explain && matching.uses_match;
   const duckdb::idx_t sort_base = 1;
   const duckdb::idx_t score_column = sort_base + spec.sort_fields.size();
   const duckdb::idx_t explanation_column = score_column + 1;
-  const auto scores = relevance ? ColumnValues<float>(*result, score_column)
-                                : std::vector<float>{};
+  std::optional<ColumnTexts> scores;
+  if (relevance) {
+    scores.emplace(*result, score_column, CellText::kEsJson,
+                   duckdb::LogicalTypeId::FLOAT);
+  }
   std::optional<ColumnTexts> explanations;
   if (explains) {
     explanations.emplace(*result, explanation_column, CellText::kSqlText);
@@ -1138,12 +1202,15 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   sb.AppendRaw("{\"took\":");
   sb.Append(TookMs(start));
   sb.AppendRaw(R"(,"timed_out":false)");
+  if (spec.size == 0 && up_to == kAllHits && spec.aggs.empty()) {
+    sb.AppendRaw(R"(,"terminated_early":false)");
+  }
   AppendShards(sb, targets.size());
   sb.AppendRaw(R"(,"hits":{)");
-  AppendTotal(sb, request, total);
-  sb.AppendRaw(",\"max_score\":");
-  if (!scores.empty()) {
-    AppendScore(sb, scores.front());
+  AppendTotal(sb, request, total, up_to);
+  sb.AppendRaw("\"max_score\":");
+  if (scores && !scores->empty()) {
+    sb.AppendRaw((*scores)[0]);
   } else if (!scored || spec.size == 0 || total == 0) {
     sb.AppendRaw("null");
   } else {
@@ -1159,10 +1226,12 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
     sb.AppendRaw(R"(,"_id":)");
     sb.AppendQuoted(ids[row]);
     sb.AppendRaw(",\"_score\":");
-    if (!scored) {
+    if (score_sort != spec.sort_fields.end()) {
+      sb.AppendRaw(sorts[score_sort - spec.sort_fields.begin()][row]);
+    } else if (!scored) {
       sb.AppendRaw("null");
     } else if (relevance) {
-      AppendScore(sb, scores[row]);
+      sb.AppendRaw((*scores)[row]);
     } else {
       sb.AppendRaw("1.0");
     }
@@ -1262,6 +1331,16 @@ class MsearchHandler final : public HttpHandler {
     if (!ParseMsearchBody(body, request.Param("index"), options, items,
                           writer)) {
       co_return {};
+    }
+    const bool plain_total =
+      QueryFlag(request, "rest_total_hits_as_int", false);
+    for (const auto& item : items) {
+      SearchRequest unused;
+      if (const auto error =
+            ReadSearchBody(item.body, {}, plain_total, unused)) {
+        WriteError(writer, error->status, error->type, error->reason);
+        co_return {};
+      }
     }
     sdb::utils::JsonBuilder responses;
     for (const auto& item : items) {

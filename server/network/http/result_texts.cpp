@@ -40,8 +40,6 @@ duckdb::LogicalType TypeOf() {
     return duckdb::LogicalType::BOOLEAN;
   } else if constexpr (std::is_same_v<T, int64_t>) {
     return duckdb::LogicalType::BIGINT;
-  } else if constexpr (std::is_same_v<T, float>) {
-    return duckdb::LogicalType::FLOAT;
   } else {
     static_assert(std::is_same_v<T, double>);
     return duckdb::LogicalType::DOUBLE;
@@ -244,7 +242,7 @@ template std::vector<bool> ColumnValues<bool>(duckdb::QueryResult&,
                                               duckdb::idx_t);
 template std::vector<int64_t> ColumnValues<int64_t>(duckdb::QueryResult&,
                                                     duckdb::idx_t);
-template std::vector<float> ColumnValues<float>(duckdb::QueryResult&,
-                                                duckdb::idx_t);
+template std::vector<double> ColumnValues<double>(duckdb::QueryResult&,
+                                                  duckdb::idx_t);
 
 }  // namespace sdb::network::http

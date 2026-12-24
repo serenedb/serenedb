@@ -2989,13 +2989,14 @@ def test_metric_values_render_per_type(conn, typed):
     }})
     assert status == 200, raw
     assert '"max_d":{"value":0.1}' in raw
-    assert '"max_b":{"value":true}' in raw
-    assert '"min_t":{"value":1577836800123}' in raw
-    assert '"max_l":{"value":9007199254740993}' in raw
+    assert '"max_b":{"value":1.0,"value_as_string":"true"}' in raw
+    assert '"value_as_string":"2020-01-01T00:00:00.123Z"' in raw
     assert '"count_k":{"value":1}' in raw
     assert '"buckets":[{"key":true,"doc_count":1}]' in raw
     assert '"buckets":[{"key":1577836800123,"doc_count":1}]' in raw
     aggs = json.loads(raw)["aggregations"]
+    for name, value in (("min_t", 1577836800123.0), ("max_l", 9007199254740992.0)):
+        assert aggs[name]["value"] == value and isinstance(aggs[name]["value"], float)
     assert aggs["min_f"]["value"] == _float32(0.1)
     assert aggs["sum_i"]["value"] == -5
     assert aggs["avg_f"]["value"] == _float32(0.1)
@@ -4760,12 +4761,26 @@ def test_score_sort(conn, strict):
     query = {"match": {"title": "dog"}}
     status, body = _search(conn, strict, {"query": query, "sort": ["_score"]})
     assert status == 200 and _hits(body) == ["2", "3"]
-    for sort in ([{"_score": "asc"}], ["_score", "views"], ["views", "_score"]):
-        _refused(_search(conn, strict, {"query": query, "sort": sort}),
-                 "sorting by [_score]")
+    scores = {hit["_id"]: hit["_score"] for hit in body["hits"]["hits"]}
+    assert all("sort" not in hit for hit in body["hits"]["hits"])
+    for sort, order in (([{"_score": "asc"}], ["3", "2"]),
+                        (["_score", "views"], ["2", "3"]),
+                        (["views", "_score"], ["2", "3"]),
+                        ([{"views": "desc"}, "_score"], ["3", "2"])):
+        status, body = _search(conn, strict, {"query": query, "sort": sort})
+        assert status == 200 and _hits(body) == order, body
+        assert body["hits"]["max_score"] is None
+        for hit in body["hits"]["hits"]:
+            assert hit["_score"] == scores[hit["_id"]]
+            assert [scores[hit["_id"]] if "_score" in key else hit["_source"]["views"]
+                    for key in sort] == hit["sort"]
     status, body = _search(conn, strict, {
-        "query": {"term": {"tag": "a"}}, "sort": ["_score", "views"]})
-    assert status == 200 and _hits(body) == ["1", "3"]
+        "query": {"exists": {"field": "tag"}}, "sort": ["_score", "views"]})
+    assert status == 200
+    assert [hit["sort"][0] for hit in body["hits"]["hits"]] == [1.0] * len(_hits(body))
+    _refused(_search(conn, strict, {
+        "query": query, "sort": ["_score", "views"], "search_after": [1, 5]}),
+        "[search_after] with a sort by [_score]")
 
 
 def test_cat_columns(conn, strict):
@@ -4853,7 +4868,7 @@ def test_text_field_refuses_sort_and_aggregation(conn, strict, body):
 @pytest.mark.parametrize("kind", ["min", "max", "avg", "sum"])
 def test_keyword_field_refuses_metrics(conn, strict, kind):
     _refused(_search(conn, strict, {"aggs": {"a": {kind: {"field": "tag"}}}}),
-             "does not support a field of type [keyword]")
+             f"Field [tag] of type [keyword] is not supported for aggregation [{kind}]")
 
 
 def test_text_field_refuses_url_sort(conn, strict):
@@ -5141,6 +5156,147 @@ def test_plain_total_without_an_index(conn):
     status, body = _request(
         conn, "GET", "/drv_es_nope*/_search?rest_total_hits_as_int=true")
     assert (status, body["hits"]["total"], body["_shards"]["total"]) == (200, 0, 0)
+
+
+@pytest.mark.parametrize("limit, total", [
+    (None, (3, "eq")), (True, (3, "eq")), (2, (2, "gte")), (3, (3, "eq")),
+    (4, (3, "eq")), (0, (0, "gte")), ("true", (3, "eq")), ("2", (2, "gte")),
+    (2.7, (2, "gte")), (False, None), (-1, None), ("false", None)])
+def test_track_total_hits(conn, corpus, limit, total):
+    want = total and {"value": total[0], "relation": total[1]}
+    body = {} if limit is None else {"track_total_hits": limit}
+    for extra in ({}, {"size": 0}, {"size": 1}, {"size": 2, "from": 1}, {"from": 9},
+                  {"query": {"match": {"title": "quick lazy"}}, "size": 1},
+                  {"sort": ["year", "_id"], "size": 1, "search_after": [1900, "1"]}):
+        status, answer = _search(conn, corpus, body | extra)
+        assert status == 200, answer
+        assert answer["hits"].get("total") == want
+    if limit in (True, False, None, 2, -1):
+        qs = "" if limit is None else f"?track_total_hits={json.dumps(limit)}"
+        status, answer = _search(conn, corpus, {"track_total_hits": 1} if qs else {}, qs)
+        assert (status, answer["hits"].get("total")) == (200, want)
+    status, answer = _search(conn, corpus, body, "?rest_total_hits_as_int=true")
+    if limit in (None, True, "true"):
+        assert (status, answer["hits"]["total"]) == (200, 3)
+    elif total is None:
+        assert (status, answer["hits"]["total"]) == (200, -1)
+    else:
+        assert status == 400
+        assert "tracking of total hits is not accurate" in answer["error"]["reason"]
+
+
+@pytest.mark.parametrize("limit, kind, reason", [
+    (-2, "illegal_argument_exception", "must be positive or equals to -1, got -2"),
+    ("abc", "number_format_exception", 'For input string: "abc"'),
+    (None, "parsing_exception", "Unknown key for a VALUE_NULL in [track_total_hits]"),
+    ([1], "parsing_exception", "Unknown key for a START_ARRAY in [track_total_hits]"),
+    (1 << 40, "illegal_argument_exception", "track_total_hits")])
+def test_track_total_hits_refuses(conn, corpus, limit, kind, reason):
+    status, body = _search(conn, corpus, {"track_total_hits": limit})
+    assert (status, body["error"]["type"]) == (400, kind)
+    assert reason in body["error"]["reason"]
+
+
+def test_track_total_hits_in_the_url_and_scroll(conn, corpus):
+    for value in ("", "abc", "1.5", "-2"):
+        status, body = _search(conn, corpus, {}, f"?track_total_hits={value}")
+        assert status == 400 and "[track_total_hits]" in body["error"]["reason"]
+    for value in ({"track_total_hits": False}, {"track_total_hits": 2}, {"size": 0}):
+        status, body = _search(conn, corpus, value, "?scroll=1m")
+        assert status == 400 and "scroll context" in body["error"]["reason"]
+    status, body = _search(conn, corpus, {"track_total_hits": True}, "?scroll=1m")
+    assert (status, body["hits"]["total"]["value"]) == (200, 3)
+    status, body = _search(conn, "drv_es_nope*", {"track_total_hits": False})
+    assert status == 200 and "total" not in body["hits"]
+    status, body = _search(conn, "drv_es_nope*", {"bogus": 1})
+    assert status == 400
+
+
+def test_doc_sort(conn, corpus):
+    everything = _search(conn, corpus, {"sort": ["_doc"]})[1]["hits"]
+    assert everything["max_score"] is None
+    keys = [hit["sort"] for hit in everything["hits"]]
+    assert keys == sorted(keys) and len(keys) == 3
+    assert all(hit["_score"] is None for hit in everything["hits"])
+    ids = [hit["_id"] for hit in everything["hits"]]
+    for query in ({"match_all": {}}, {"match": {"title": "the"}}):
+        for order in ("asc", "desc"):
+            got = []
+            while True:
+                after = {"search_after": got[-1]["sort"]} if got else {}
+                status, body = _search(conn, corpus, {
+                    "query": query, "sort": [{"_doc": order}], "size": 1} | after)
+                assert status == 200, body
+                if not body["hits"]["hits"]:
+                    break
+                got += body["hits"]["hits"]
+            assert [hit["_id"] for hit in got] == (ids if order == "asc" else ids[::-1])
+    status, body = _search(conn, corpus, {"sort": [{"year": "desc"}, "_doc"]})
+    assert [hit["sort"][0] for hit in body["hits"]["hits"]] == [1950, 1950, 1900]
+    status, body = _search(conn, corpus, {"sort": ["_doc"], "search_after": ["x"]})
+    assert status == 400
+    pages = [_search(conn, corpus, {"sort": ["_doc"], "size": 2}, "?scroll=1m")[1]]
+    while pages[-1]["hits"]["hits"]:
+        pages.append(_request(conn, "POST", "/_search/scroll", {
+            "scroll_id": pages[-1]["_scroll_id"]})[1])
+    assert [hit["sort"] for page in pages for hit in page["hits"]["hits"]] == [
+        [0], [1], [2]]
+
+
+def test_doc_sort_over_several_indices(conn, combined):
+    status, body = _search(conn, "drv_comb", {"sort": ["_doc", "n"], "size": 20})
+    hits = body["hits"]["hits"]
+    assert status == 200 and len(hits) == 10
+    assert [hit["sort"][0] for hit in hits] == sorted(hit["sort"][0] for hit in hits)
+
+
+def test_range_on_text_compares_terms(conn, corpus):
+    for bounds, expected in (
+            ({"gte": "quick"}, "1 2 3"), ({"gt": "the"}, "3"),
+            ({"gte": "br", "lt": "c"}, "1"), ({"gte": "Quick"}, "1 2 3"),
+            ({"lt": "Quick"}, ""), ({"gte": "sl", "lte": "sleeps"}, "2"),
+            ({"gte": "br", "lt": "bs", "gt": "c"}, ""), ({"gt": "c", "gte": "br", "lt": "bs"}, "1"),
+            ({"gte": "br z", "lt": "bs"}, "1"), ({}, "1 2 3"), ({"gte": None}, "1 2 3")):
+        query = {"range": {"title": bounds}}
+        status, body = _search(conn, corpus, {"query": query})
+        assert status == 200, body
+        hits = body["hits"]["hits"]
+        assert " ".join(sorted(hit["_id"] for hit in hits)) == expected, bounds
+        assert {hit["_score"] for hit in hits} <= {1.0}
+        rest = _search(conn, corpus, {"query": {"bool": {"must_not": query}}})[1]
+        assert rest["hits"]["total"]["value"] == 3 - len(hits)
+
+
+@pytest.mark.parametrize("body", [
+    {"bogus": 1}, {"query": {"bogus": {}}}, {"aggs": {"a": {"bogus": {}}}},
+    {"aggs": {"a": {}}}, {"size": -1}, {"from": -1}, {"track_total_hits": -2},
+    {"sort": [{"year": "up"}]}, {"search_after": []}, {"search_after": 1},
+    {"sort": ["year"], "search_after": [1], "from": 1},
+    {"query": {"terms": {"year": 1}}}, {"query": {}}, {"query": None},
+    {"query": {"range": {"year": {"gte": 1}, "rating": {"gte": 1}}}},
+    '{"query":', "[]", "{} x"])
+def test_msearch_fails_whole_for_malformed_bodies(conn, corpus, body):
+    for index in (corpus, "drv_es_missing"):
+        status, answer = _msearch(conn, "/_msearch", {"index": corpus}, {},
+                                  {"index": index}, body)
+        assert status == 400 and "error" in answer, answer
+
+
+@pytest.mark.parametrize("body", [
+    {"size": 10001}, {"sort": ["nope"]}, {"sort": ["title"]}, {"search_after": [1]},
+    {"query": {"term": {"year": "abc"}}}, {"query": {"fuzzy": {"title": "x"}}},
+    {"aggs": {"a": {"min": {"field": "title"}}}}])
+def test_msearch_keeps_other_answers(conn, corpus, body):
+    status, answer = _msearch(conn, "/_msearch", {"index": corpus}, {},
+                              {"index": corpus}, body)
+    assert status == 200, answer
+    assert [item["status"] for item in answer["responses"]] == [200, 400]
+
+
+def test_msearch_refuses_an_inexact_plain_total(conn, corpus):
+    status, body = _msearch(conn, "/_msearch?rest_total_hits_as_int=true",
+                            {"index": corpus}, {"track_total_hits": 2})
+    assert status == 400 and "got 2" in body["error"]["reason"]
 
 
 def test_mget_through_aliases(conn, combined):

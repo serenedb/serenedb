@@ -20,7 +20,9 @@
 
 #pragma once
 
+#include <cstdint>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -28,6 +30,7 @@
 #include <vector>
 
 #include "connector/functions/es_alias.h"
+#include "network/http/es/common.h"
 #include "network/http/es/source_filter.h"
 #include "network/http/request.h"
 #include "network/http/response_writer.h"
@@ -68,6 +71,7 @@ struct Aggregation {
   };
   std::string name;
   Kind kind;
+  std::string type;  // as the request names it
   std::string field;
   std::string column;  // the field as SQL
   // date_histogram: the date_trunc unit resolved from calendar_interval.
@@ -76,12 +80,17 @@ struct Aggregation {
   int64_t size = 10;
 };
 
+// A track_total_hits that counts every hit.
+inline constexpr int64_t kAllHits = std::numeric_limits<int32_t>::max();
+inline constexpr int64_t kDefaultTotalHits = 10000;
+
 struct SortField {
   std::string name;
   std::string column;  // the field as SQL
   std::string shown;   // the value to return, as SQL
   // The value a document without the field sorts by, as JSON.
   std::string_view missing;
+  bool is_score = false;
   bool descending = false;
   bool by_millisecond = false;
 };
@@ -109,19 +118,26 @@ struct SearchRequest {
   std::vector<Aggregation> aggs;
   int64_t size = 10;
   int64_t from = 0;
+  // How many hits the total counts, -1 = there is no total.
+  std::optional<int64_t> total_up_to;
+  std::string cursor;  // the raw "search_after"
   SourceFilter source;
   bool uses_match = false;
-  bool sorts_by_score = false;
-  bool worst_first = false;
   bool explain = false;
 };
 
 // Parses a _search body ('' = match_all) and the URL parameters, which win over
-// it; a URL sort comes after the body's. On failure writes the ES error
-// envelope and returns false.
+// it; a URL sort comes after the body's. plain_total = the total is wanted as a
+// number. On failure writes the ES error envelope and returns false.
 bool ParseSearchBody(std::string_view body, std::span<const HttpParam> query,
-                     const FieldTypes& fields, SearchRequest& out,
-                     HttpResponseWriter& writer);
+                     const FieldTypes& fields, bool plain_total,
+                     SearchRequest& out, HttpResponseWriter& writer);
+
+// Reads a _search body for no index in particular; the result is the error of
+// one that is wrong for any index.
+std::optional<EsError> ReadSearchBody(std::string_view body,
+                                      std::span<const HttpParam> query,
+                                      bool plain_total, SearchRequest& out);
 
 // Translates a query container captured in query_raw (scroll continuation);
 // '' = match_all. Fills where/uses_match only.

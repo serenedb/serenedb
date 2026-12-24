@@ -521,7 +521,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 | `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
 | `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
 | `aggs`, `aggregations` | see [Aggregations](#aggregations) |
-| `track_total_hits` | accepted and ignored, since totals are always exact |
+| `track_total_hits` | `true`, `false` or a number, `10000` by default; see [Counting hits](#counting-hits) |
 | `explain` | `true` or `false`; see [Explaining scores](#explaining-scores) |
 
 Any other key fails with `400 illegal_argument_exception`, for example `highlight`, `fields` or `collapse`.
@@ -529,6 +529,12 @@ Any other key fails with `400 illegal_argument_exception`, for example `highligh
 In the URL, `size`, `from` and `explain` override the body, `_source`, `_source_includes` and `_source_excludes` replace the `_source` of the body, `sort=views:desc,tag` sorts after the fields the body names, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. See [URL parameters](#url-parameters) for the rest.
 
 `_count` accepts only `query` in its body.
+
+#### Counting hits
+
+`hits.total` counts up to 10000 hits. When more documents match, it is `{"value": 10000, "relation": "gte"}`. `"track_total_hits": 500` moves that limit, `true` counts every match, and `false` leaves `total` out. The URL parameter of the same name counts instead of the one in the body.
+
+A scroll counts every match, and so does `rest_total_hits_as_int=true`. Both refuse a number with `400`; `false` gives a plain total of `-1`, and fails in a scroll.
 
 ### Query DSL
 
@@ -538,7 +544,7 @@ In the URL, `size`, `from` and `explain` override the body, `_source`, `_source_
 | `match` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "operator": "and"}}` | on a `text` field, documents with any term of the analyzed text, or with all of them for `"operator": "and"`; on other fields, the exact value |
 | `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text"}}` | on a `text` field, the terms adjacent and in order; on other fields, the exact value |
 | `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field the value is analyzed first, so `"Quick"` finds `quick` |
-| `range` | `{"<field>": {"gte": a, "lt": b}}` with any of `gt`, `gte`, `lt` and `lte` | values inside the bounds |
+| `range` | `{"<field>": {"gte": a, "lt": b}}` with any of `gt`, `gte`, `lt` and `lte` | values inside the bounds; on a `text` field, documents with a term between them, compared as given, so `"gte": "Q"` finds terms that `"gte": "q"` doesn't |
 | `terms` | `{"<field>": [value, ...]}`, up to 65536 values | any of the exact values; on a `text` field, documents with any of the terms as given, so `"Quick"` finds nothing and `"quick"` does |
 | `exists` | `{"field": "<field>"}` | documents with a value in the field |
 | `ids` | `{"values": ["1", "2"]}` | the documents with these IDs |
@@ -598,9 +604,9 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 ### Scores
 
 - A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md), with the scores Elasticsearch computes on one shard, except that a word repeated in the query counts once: hits come in score order, `_score` is the BM25 score and `max_score` the highest one. As in Elasticsearch, it is 2.2 times what `BM25` returns in SQL.
-- `terms`, `prefix` and `wildcard` add `1.0` to the score of a document they match.
+- `terms`, `range`, `prefix` and `wildcard` add `1.0` to the score of a document they match.
 - Without a full-text clause, every hit scores `1.0`.
-- With a `sort`, `_score` and `max_score` are `null`.
+- With a `sort`, `max_score` is `null`, and so is `_score` unless `sort` names `_score`.
 
 ### Explaining scores
 
@@ -626,7 +632,9 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 {...,"hits":{"total":{"value":3,"relation":"eq"},"max_score":null,"hits":[{"_index":"articles","_id":"2","_score":null,"sort":[300]},{"_index":"articles","_id":"1","_score":null,"sort":[120]}]}}
 ```
 
-- `sort` takes a field name (ascending), `{"<field>": "desc"}`, `{"<field>": {"order": "desc"}}` or an array of these. `_doc` entries are accepted and skipped. In a full-text query, `_score` works on its own and in descending order; together with a field, or ascending, it fails with `400`.
+- `sort` takes a field name (ascending), `{"<field>": "desc"}`, `{"<field>": {"order": "desc"}}` or an array of these.
+- `_score` sorts by the score, best first unless the order is `asc`, alone or together with fields. `search_after` fails with `400` then.
+- `_doc` sorts by the order in which the documents are stored. Its values grow but have gaps, and they change when the index is compacted.
 - Documents without a value sort last in both directions.
 - Each hit carries its `sort` values, with dates as epoch milliseconds and booleans as `1` and `0`. A missing value is `null` for a `keyword` or `text` field, and for other types the value Elasticsearch puts there: the largest or smallest number of the type, or `"Infinity"` or `"-Infinity"`.
 - Dates sort by the millisecond when another field follows them.
@@ -671,8 +679,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 |---|---|---|
 | `terms` | `field`, `size` (10 by default, at most 10000) | `buckets` with the largest `doc_count` first; `sum_other_doc_count` counts the rest |
 | `date_histogram` | `field`, `calendar_interval` | `buckets` with `key` in epoch milliseconds and `key_as_string` |
-| `min`, `max` | `field` | `value`, with dates as epoch milliseconds |
-| `avg`, `sum` | `field` | `value` |
+| `min`, `max`, `avg`, `sum` | a numeric, `date` or `boolean` `field` | `value`, a floating-point number. Dates count as epoch milliseconds and booleans as `1` and `0`, both with a `value_as_string` |
 | `value_count` | `field` | `value`, the number of documents with a value |
 | `cardinality` | `field` | `value`, an approximate number of distinct values |
 
@@ -692,7 +699,7 @@ curl -s -u postgres: 'http://127.0.0.1:9200/articles/_search?scroll=1m&size=2' \
 The response carries a `_scroll_id`. Post it to `/_search/scroll`, as `{"scroll_id": "..."}` in the body or `?scroll_id=` in the URL, to get the next page, and repeat until a page comes back without hits. `DELETE /_search/scroll` answers success.
 
 - A scroll search cannot have `sort` (other than `_doc`), `aggs`, `from` or `explain`.
-- Pages come in `_id` order, with `_score` set to `null`.
+- Pages come in `_id` order, with `_score` set to `null`. With `"sort": ["_doc"]`, `sort` holds the position of the hit in the scroll.
 - The scroll ID carries the query and the last `_id` returned, not a snapshot. Documents written during the scroll can appear on later pages, `hits.total` is the count from the first page, the keep-alive is not enforced and an ID can be used again.
 
 The Python client's `helpers.scan` pages through a scroll this way.
@@ -710,7 +717,7 @@ curl -s -u postgres: http://127.0.0.1:9200/_msearch \
 '
 ```
 
-`responses` holds the answers in the order of the searches, each with its `status`. One that fails has an `error` and leaves the others alone.
+`responses` holds the answers in the order of the searches, each with its `status`. One that fails has an `error` and leaves the others alone. A body that is wrong for every index, such as one with an unknown key or a negative `size`, fails the whole request with `400`, as in Elasticsearch.
 
 - An empty header, `{}` or an empty line, takes the index of the URL.
 - `index` takes everything the [path of a search](#searching-several-indices) does, as a string or an array, and `{}` without an index in the URL searches every index. `ignore_unavailable`, `allow_no_indices` and `expand_wildcards` work in the header too, and in the URL for every header without them.

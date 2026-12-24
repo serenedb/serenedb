@@ -621,16 +621,20 @@ static bool IsLossyAliasedType(const LogicalType &type) {
 	return type.HasAlias() && TypeVisitor::Contains(type, IsTypeLossy);
 }
 
-static bool IsLossyInExport(const LogicalType &type) {
+namespace {
+
+bool IsLossyInExport(const LogicalType &type) {
 	return IsTypeLossy(type) || type.id() == LogicalTypeId::INTERVAL || type.id() == LogicalTypeId::TIME_TZ;
 }
 
-static std::optional<LogicalType> ParquetWrittenType(ClientContext &context, const LogicalType &type,
-                                                     CopyToType copy_to_type) {
+std::optional<LogicalType> ParquetWrittenType(ClientContext &context, const LogicalType &type,
+                                              CopyToType copy_to_type) {
 	const bool is_text = IsTypeNotSupported(type) || IsLossyAliasedType(type) ||
 	                     (copy_to_type == CopyToType::EXPORT_DATABASE && IsLossyInExport(type));
 	return is_text ? std::optional(LogicalType(LogicalTypeId::VARCHAR)) : std::nullopt;
 }
+
+} // namespace
 
 static bool IsExtensionGeometryType(const LogicalType &type, ClientContext &context) {
 	if (type.id() != LogicalTypeId::BLOB) {

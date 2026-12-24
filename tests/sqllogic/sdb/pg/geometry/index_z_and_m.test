@@ -66,10 +66,10 @@ ids
 
 
 query
-SELECT string_agg(id::text, ',' ORDER BY id) AS ids FROM geo_zm_idx WHERE ST_Distance_Centroid(geo, 'POINT Z (1 1 5)'::GEOMETRY('OGC:CRS84')) < 10;
+SELECT string_agg(id::text, ',' ORDER BY id) AS ids FROM geo_zm_idx WHERE ST_Distance_Centroid(geo, 'POINT Z (1 1 5)'::GEOMETRY('OGC:CRS84')) < 1000;
 ----
 ids
-1,2,3,4
+1,2,3,4,5,6,9
 
 
 statement ok

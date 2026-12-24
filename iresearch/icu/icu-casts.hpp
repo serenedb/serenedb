@@ -38,7 +38,10 @@ struct ICUToTimeTZ : public ICUDateFunc {
 
 	static bool CastToTimeTZ(Vector &source, Vector &result, idx_t count, CastParameters &parameters);
 	static bool CastToTimeTZNs(Vector &source, Vector &result, idx_t count, CastParameters &parameters);
+	template <class SOURCE>
 	static bool CastFromTime(Vector &source, Vector &result, idx_t count, CastParameters &parameters);
+	template <class SOURCE>
+	static bool CastFromTimestamp(Vector &source, Vector &result, idx_t count, CastParameters &parameters);
 
 	static BoundCastInfo BindCastToTimeTZ(BindCastInput &input, const LogicalType &source, const LogicalType &target);
 	static BoundCastInfo BindCastFromTime(BindCastInput &input, const LogicalType &source, const LogicalType &target);

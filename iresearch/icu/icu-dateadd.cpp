@@ -9,6 +9,8 @@
 #include "iresearch/icu/icu-scalar-fast.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 
+#include <optional>
+
 namespace duckdb {
 
 static std::unique_ptr<FunctionData> ICUBindIntervalMonths(BindScalarFunctionInput &input) {
@@ -38,7 +40,7 @@ struct ICUCalendarSub : public ICUDateFunc {
 
 struct ICUCalendarAge : public ICUDateFunc {
 	template <class TA, class TB, class TR>
-	static inline TR Operation(TA left, TB right, TZCalendar &calendar_p) {
+	static inline std::optional<TR> Operation(TA left, TB right, TZCalendar &calendar_p) {
 		throw InternalException("Unimplemented type for ICUCalendarAge");
 	}
 };
@@ -176,7 +178,11 @@ interval_t ICUCalendarSub::Operation(timestamp_tz_t end_date, timestamp_tz_t sta
 }
 
 template <>
-interval_t ICUCalendarAge::Operation(timestamp_tz_t end_date, timestamp_tz_t start_date, TZCalendar &calendar_p) {
+std::optional<interval_t> ICUCalendarAge::Operation<timestamp_tz_t, timestamp_tz_t, interval_t>(
+    timestamp_tz_t end_date, timestamp_tz_t start_date, TZCalendar &calendar_p) {
+	if (!end_date.IsFinite() || !start_date.IsFinite()) {
+		return std::nullopt;
+	}
 	auto calendar = calendar_p.GetCalendar();
 	if (calendar_p.IsGregorian()) {
 		auto start_data = ICUHelpers::GetComponents(start_date, calendar);
@@ -185,8 +191,8 @@ interval_t ICUCalendarAge::Operation(timestamp_tz_t end_date, timestamp_tz_t sta
 	}
 	// fallback for non-gregorian calendars, since Interval::GetAge does not handle
 	if (start_date > end_date) {
-		auto negated = Operation<timestamp_tz_t, timestamp_tz_t, interval_t>(start_date, end_date, calendar_p);
-		return {-negated.months, -negated.days, -negated.micros};
+		const auto negated = Operation<timestamp_tz_t, timestamp_tz_t, interval_t>(start_date, end_date, calendar_p);
+		return interval_t {-negated->months, -negated->days, -negated->micros};
 	}
 
 	auto start_micros = ICUDateFunc::SetTime(calendar, start_date);

@@ -1,0 +1,54 @@
+control show-column-names false
+
+
+statement ok
+CREATE TABLE years (d DATE);
+
+
+statement ok
+INSERT INTO years VALUES (DATE '0001-05-01' - INTERVAL 24 MONTH), ('0001-05-01'), ('0003-05-01'), (DATE '0001-05-01' - INTERVAL 48 MONTH);
+
+
+query
+SELECT year(d) FROM years ORDER BY d;
+----
+-3
+-1
+1
+3
+
+
+query
+SELECT strftime(d, '%y') AS label, count(*) FROM years GROUP BY label ORDER BY label;
+----
+01	2
+03	2
+
+
+query
+SELECT DISTINCT strftime(d, '%y') AS label FROM years ORDER BY label;
+----
+01
+03
+
+
+query
+SELECT strftime(d::TIMESTAMP, '%m/%y') AS label, count(*) FROM years GROUP BY label ORDER BY label;
+----
+05/01	2
+05/03	2
+
+
+statement ok
+DELETE FROM years WHERE d < '0001-01-01';
+
+
+query
+SELECT strftime(d, '%y') AS label, count(*) FROM years GROUP BY label ORDER BY label;
+----
+01	1
+03	1
+
+
+statement ok
+DROP TABLE years;

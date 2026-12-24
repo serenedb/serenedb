@@ -698,6 +698,7 @@ BoundCastInfo ICUToTimeTZ::BindCastToTimeTZ(BindCastInput &input, const LogicalT
 	return BoundCastInfo(CastToTimeTZ, std::move(cast_data));
 }
 
+template <class SOURCE>
 bool ICUToTimeTZ::CastFromTime(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
 	auto &cast_data = parameters.cast_data->Cast<CastData>();
 	auto &info = cast_data.info->Cast<BindData>();
@@ -710,16 +711,45 @@ bool ICUToTimeTZ::CastFromTime(Vector &source, Vector &result, idx_t count, Cast
 	int32_t offset;
 	if (!TryGetTimeTZOffset(calendar, offset)) {
 		auto error_message = TimeTZOffsetError(offset);
-		UnaryExecutor::Execute<dtime_t, dtime_tz_t>(source, result, count, [&](dtime_t input) -> std::optional<dtime_tz_t> {
+		UnaryExecutor::Execute<SOURCE, dtime_tz_t>(source, result, count, [&](SOURCE input) -> std::optional<dtime_tz_t> {
 			HandleCastError::AssignError(error_message, parameters);
 			return std::nullopt;
 		});
 		return false;
 	}
 
-	UnaryExecutor::Execute<dtime_t, dtime_tz_t>(source, result, count,
-	                                            [&](dtime_t input) { return dtime_tz_t(input, offset); });
+	UnaryExecutor::Execute<SOURCE, dtime_tz_t>(source, result, count, [&](SOURCE input) {
+		return dtime_tz_t(Cast::Operation<SOURCE, dtime_t>(input), offset);
+	});
 	return true;
+}
+
+template <class SOURCE>
+bool ICUToTimeTZ::CastFromTimestamp(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
+	auto &cast_data = parameters.cast_data->Cast<CastData>();
+	auto &info = cast_data.info->Cast<BindData>();
+	CalendarPtr calendar(info.calendar->Copy());
+
+	bool all_converted = true;
+	UnaryExecutor::Execute<SOURCE, dtime_tz_t>(source, result, count, [&](SOURCE input) -> std::optional<dtime_tz_t> {
+		if (!input.IsFinite()) {
+			return std::nullopt;
+		}
+		timestamp_tz_t instant;
+		dtime_tz_t output;
+		std::string error_message;
+		if (ICUFromNaiveTimestamp::TryOperation(calendar.get(), Cast::Operation<SOURCE, timestamp_t>(input), instant,
+		                                        error_message) &&
+		    ToTimeTZ(calendar.get(), instant, output, error_message)) {
+			return output;
+		}
+		if (!error_message.empty()) {
+			HandleCastError::AssignError(error_message, parameters);
+			all_converted = false;
+		}
+		return std::nullopt;
+	});
+	return all_converted;
 }
 
 BoundCastInfo ICUToTimeTZ::BindCastFromTime(BindCastInput &input, const LogicalType &source,
@@ -730,7 +760,22 @@ BoundCastInfo ICUToTimeTZ::BindCastFromTime(BindCastInput &input, const LogicalT
 
 	auto cast_data = std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
 
-	return BoundCastInfo(CastFromTime, std::move(cast_data));
+	switch (source.id()) {
+	case LogicalTypeId::TIME:
+		return BoundCastInfo(CastFromTime<dtime_t>, std::move(cast_data));
+	case LogicalTypeId::TIME_NS:
+		return BoundCastInfo(CastFromTime<dtime_ns_t>, std::move(cast_data));
+	case LogicalTypeId::TIMESTAMP:
+		return BoundCastInfo(CastFromTimestamp<timestamp_t>, std::move(cast_data));
+	case LogicalTypeId::TIMESTAMP_SEC:
+		return BoundCastInfo(CastFromTimestamp<timestamp_sec_t>, std::move(cast_data));
+	case LogicalTypeId::TIMESTAMP_MS:
+		return BoundCastInfo(CastFromTimestamp<timestamp_ms_t>, std::move(cast_data));
+	case LogicalTypeId::TIMESTAMP_NS:
+		return BoundCastInfo(CastFromTimestamp<timestamp_ns_t>, std::move(cast_data));
+	default:
+		throw InternalException("Unimplemented type for local time to TIMETZ cast");
+	}
 }
 
 void ICUToTimeTZ::AddCasts(BuiltinFunctions &loader) {
@@ -740,8 +785,11 @@ void ICUToTimeTZ::AddCasts(BuiltinFunctions &loader) {
 	const auto ns_implicit_cost = CastRules::ImplicitCast(LogicalType::TIMESTAMP_TZ_NS, LogicalType::TIME_TZ);
 	loader.AddCastFunction(LogicalType::TIMESTAMP_TZ_NS, LogicalType::TIME_TZ, BindCastToTimeTZ, ns_implicit_cost);
 
-	const auto time_implicit_cost = CastRules::ImplicitCast(LogicalType::TIME, LogicalType::TIME_TZ);
-	loader.AddCastFunction(LogicalType::TIME, LogicalType::TIME_TZ, BindCastFromTime, time_implicit_cost);
+	for (const auto &local : {LogicalType::TIME, LogicalType::TIME_NS, LogicalType::TIMESTAMP, LogicalType::TIMESTAMP_S,
+	                          LogicalType::TIMESTAMP_MS, LogicalType::TIMESTAMP_NS}) {
+		loader.AddCastFunction(local, LogicalType::TIME_TZ, BindCastFromTime,
+		                       CastRules::ImplicitCast(local, LogicalType::TIME_TZ));
+	}
 }
 
 struct ICUTimeZoneFunc : public ICUDateFunc {

@@ -37,8 +37,8 @@ namespace sdb::network::http::es {
 // implicitly a keyword.
 struct FieldType {
   std::string type;
-  // Set for a `keyword` subfield, which has no column of its own: the field's
-  // column and the subfield's ignore_above.
+  // Set for a field that isn't read as its own column: a `keyword` subfield,
+  // whose column is the parent's, or a field with an ignore_above.
   std::string column;
   std::string ignore_above;
 };

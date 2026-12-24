@@ -132,7 +132,8 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 
 - Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `object` and `nested`: fields are flat, and a field with `properties` of its own is rejected too.
 - A field name cannot start with `_` or contain `.`.
-- A `text` field can have one subfield, `keyword`, of the type `keyword` and with an optional `ignore_above`: `"fields": {"keyword": {"type": "keyword", "ignore_above": 256}}`. Any other subfield fails with `400 mapper_parsing_exception`.
+- A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type, one under a field of another type and any parameter of a subfield other than `ignore_above` fail with `400 mapper_parsing_exception`.
+- `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
 - `date_detection`, `numeric_detection`, `dynamic_templates` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior. 
 - Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, an `analyzer` or `search_analyzer` other than `standard`, a date `format` with `epoch_second`, and a `default` analyzer in the `settings`. All others, such as `index`, are accepted and ignored, and so are the other `settings`.
 - A `PUT` without a body creates an index with no fields.
@@ -168,9 +169,15 @@ An index does not have to be declared. The first write creates a missing index, 
 
 A table that was created with SQL, or by a version without dynamic mapping, behaves as with `false`.
 
-### Exact values of text fields
+### Subfields
 
-`title.keyword` is the whole value of the `text` field `title`: use `match` on `title` to search for words, and `term`, `range`, `sort` or an aggregation on `title.keyword` to work with the value itself. A value longer than `ignore_above` counts as missing there. The subfield takes no space of its own.
+A `keyword` subfield reads the same value under another name. Dynamic mapping adds one named `keyword` to each `text` field, and a mapping can declare any number of them under `fields`:
+
+```json
+{"mappings": {"properties": {"title": {"type": "text", "fields": {"raw": {"type": "keyword", "ignore_above": 256}}}}}}
+```
+
+Use `match` on `title` to search for words, and `term`, `range`, `sort` or an aggregation on `title.raw` to work with the whole value. `ignore_above` is a number of UTF-16 units: a longer value counts as missing in that subfield. A subfield takes no space and does not slow down writes, so one that is added later covers the documents that exist already.
 
 ```bash
 curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
@@ -179,7 +186,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 ### Changing a mapping
 
-`PUT /<index>/_mapping` adds fields to an existing index, and can change `dynamic` and the `keyword` subfield of a `text` field:
+`PUT /<index>/_mapping` adds fields to an existing index, and can change `dynamic`, add subfields and change `ignore_above`:
 
 ```bash
 curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_mapping \
@@ -629,7 +636,7 @@ None of them reflects the real state of the server.
 
 - Scripted updates, `_update_by_query`, `_delete_by_query` and conditional writes.
 - Changing the type of a field.
-- `object` and `nested` fields, arrays, other field types, analyzers and multi-fields other than `keyword` on `text`.
+- `object` and `nested` fields, arrays, other field types, analyzers and subfields other than `keyword`.
 - Searches across several indices, index patterns, aliases, index templates, `_msearch` and `_analyze`.
 - The `q` URL parameter, and query clauses or parameters beyond the ones listed above.
 - `highlight`, `search_after`, `fields`, `collapse` and other search body keys beyond the ones listed above.

@@ -790,6 +790,11 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
               return false;
             }
             out[name].type = type;
+          } else if (key == "ignore_above") {
+            auto& field = out[name];
+            field.column = name;
+            field.ignore_above =
+              absl::StrCat(int64_t{param.value().get_int64()});
           } else if (key == "fields") {
             for (auto sub : param.value().get_object()) {
               FieldType alias{.type = "keyword", .column = std::string{name}};

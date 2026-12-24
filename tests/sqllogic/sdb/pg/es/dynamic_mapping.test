@@ -142,8 +142,8 @@ NULL	3	NULL
 statement error (?i)\[dynamic\]
 CALL es_create_index('slt_dyn_bad', '{"mappings":{"dynamic":"sometimes"}}');
 
-statement error (?i)field \[t.raw\] is not supported yet
-CALL es_create_index('slt_dyn_bad', '{"mappings":{"properties":{"t":{"type":"text","fields":{"raw":{"type":"keyword"}}}}}}');
+statement error (?i)type \[long\] on field \[t.raw\] is not supported yet
+CALL es_create_index('slt_dyn_bad', '{"mappings":{"properties":{"t":{"type":"text","fields":{"raw":{"type":"long"}}}}}}');
 
 statement error (?i)\[dynamic_templates\] is not supported yet
 CALL es_create_index('slt_dyn_bad', '{"mappings":{"dynamic_templates":[{"s":{"mapping":{"type":"keyword"}}}]}}');

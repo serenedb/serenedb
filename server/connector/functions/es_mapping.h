@@ -47,6 +47,7 @@ struct EsFieldMapping {
   std::string type;
   // The `keyword` subfields and their ignore_above, empty = no limit.
   std::map<std::string, std::string, std::less<>> fields;
+  std::string ignore_above;
   std::string format;
 };
 
@@ -58,6 +59,7 @@ struct EsTypeMapping {
 
 inline constexpr std::string_view kEsDynamicTag = "es.dynamic";
 inline constexpr std::string_view kEsFieldsTag = "es.fields.";
+inline constexpr std::string_view kEsIgnoreAboveTag = "es.ignore_above";
 inline constexpr std::string_view kEsFormatTag = "es.format";
 inline constexpr std::string_view kEsSlashDateFormat =
   "yyyy/MM/dd HH:mm:ss||yyyy/MM/dd||epoch_millis";

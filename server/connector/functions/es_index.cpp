@@ -198,6 +198,9 @@ duckdb::ColumnDefinition FieldColumn(std::string_view index,
   for (const auto& [sub, ignore_above] : field.fields) {
     column.TagsMutable()[absl::StrCat(kEsFieldsTag, sub)] = ignore_above;
   }
+  if (!field.ignore_above.empty()) {
+    column.TagsMutable()[std::string{kEsIgnoreAboveTag}] = field.ignore_above;
+  }
   if (!field.format.empty()) {
     column.TagsMutable()[std::string{kEsFormatTag}] = field.format;
   }
@@ -458,6 +461,10 @@ void EsMappingExecute(duckdb::ClientContext& context,
       sb.AppendRaw(R"(,"format":)");
       sb.AppendQuoted(format);
     }
+    if (const auto limit = EsTag(column, kEsIgnoreAboveTag); !limit.empty()) {
+      sb.AppendRaw(R"(,"ignore_above":)");
+      sb.AppendRaw(limit);
+    }
     std::string_view separator = R"(,"fields":{)";
     for (const auto& [tag, ignore_above] : column.Tags()) {
       std::string_view sub = tag;
@@ -707,15 +714,20 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
                 "] conflicts with existing mapper: Cannot update parameter "
                 "[format]"));
     }
-    for (const auto& [sub, ignore_above] : field.fields) {
-      auto tag = absl::StrCat(kEsFieldsTag, sub);
+    const auto set = [&](std::string tag, const std::string& value) {
       const auto& tags = column.Tags();
       if (const auto it = tags.find(tag);
-          it == tags.end() || it->second != ignore_above) {
+          it == tags.end() || it->second != value) {
         definition()
           .columns.GetColumnMutable(column_name)
-          .TagsMutable()[std::move(tag)] = ignore_above;
+          .TagsMutable()[std::move(tag)] = value;
       }
+    };
+    for (const auto& [sub, ignore_above] : field.fields) {
+      set(absl::StrCat(kEsFieldsTag, sub), ignore_above);
+    }
+    if (field.ignore_above != EsTag(column, kEsIgnoreAboveTag)) {
+      set(std::string{kEsIgnoreAboveTag}, field.ignore_above);
     }
   }
   if (mapping.dynamic) {

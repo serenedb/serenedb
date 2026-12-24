@@ -961,6 +961,7 @@ def test_dynamic_mapping_restart(tmp_path, kill):
             es.index(index="articles", id="2", document={"body": "Rain", "day": "2026/03/26"}, refresh=True)
             es.index(index="articles", id="3", document={"title": long})
             es.indices.create(index="locked", mappings={"dynamic": "strict"})
+            es.indices.create(index="subfields", mappings={"properties": SUBFIELDS})
             es.indices.create(index="loose", mappings={"dynamic": False})
             es.indices.put_mapping(index="loose", properties={"n": {"type": "long"}})
             before = es.indices.get_mapping(index="articles").body
@@ -974,6 +975,7 @@ def test_dynamic_mapping_restart(tmp_path, kill):
                 return es.count(index="articles", query=query)["count"]
 
             assert es.indices.get_mapping(index="articles").body == before
+            assert es.indices.get_mapping(index="subfields")["subfields"]["mappings"]["properties"] == SUBFIELDS
             assert count({"match": {"title": "cloudy"}}) == 1
             assert count({"match": {"body": "rain"}}) == 1
             assert count({"term": {"title.keyword": "Cloudy"}}) == 1
@@ -1389,28 +1391,97 @@ def test_es9_ignore_above_counts_utf16_units(client, fresh_indices):
     assert counts == [1, 1, 0, 0]
 
 
-def test_es9_explicit_keyword_subfield(client, fresh_indices):
-    name = fresh_indices("explicit")
-    properties = {
-        "a": {"type": "text", "fields": {"keyword": {"type": "keyword"}}},
-        "b": {"type": "text", "fields": {"keyword": {"type": "keyword", "ignore_above": 3}}}}
-    client.indices.create(index=name, mappings={"properties": properties})
-    assert _fields(client, name) == properties
-    client.index(index=name, document={"a": "x" * 300, "b": "four"}, refresh=True)
-    assert client.count(index=name, query={"term": {"a.keyword": "x" * 300}})["count"] == 1
-    assert client.count(index=name, query={"term": {"b.keyword": "four"}})["count"] == 0
+SUBFIELDS = {
+    "a": {"type": "text", "fields": {"raw": {"type": "keyword"}, "short": {"type": "keyword", "ignore_above": 3}}},
+    "b": {"type": "keyword", "fields": {"_two words": {"type": "keyword", "ignore_above": 3}}},
+    "c": {"type": "keyword", "ignore_above": 3, "fields": {"full": {"type": "keyword"}}}}
 
 
-@pytest.mark.parametrize("mapping", [
-    {"type": "text", "fields": {"raw": {"type": "keyword"}}},
-    {"type": "text", "fields": {"keyword": {"type": "long"}}},
-    {"type": "keyword", "fields": {"keyword": {"type": "keyword"}}}])
-def test_other_subfields_are_refused(client, fresh_indices, mapping):
+@pytest.mark.parametrize("later", [False, True], ids=["create", "put-mapping"])
+def test_es9_subfields(client, fresh_indices, later):
     name = fresh_indices("subfields")
-    with pytest.raises(BadRequestError) as exc:
-        client.indices.create(index=name, mappings={"properties": {"t": mapping}})
-    assert exc.value.body["error"]["type"] == "mapper_parsing_exception"
+    values = {"1": "b B", "2": "a", "3": "", "4": "four", "5": "a", "6": None}
+
+    def write():
+        client.bulk(index=name, operations=[
+            line for key, value in values.items()
+            for line in ({"index": {"_id": key}}, {"a": value, "b": value, "c": value})])
+
+    if later:
+        client.indices.create(index=name, mappings={"properties": {
+            field: {"type": mapping["type"]} for field, mapping in SUBFIELDS.items()}})
+        write()
+        client.indices.put_mapping(index=name, properties=SUBFIELDS)
+        client.indices.put_mapping(index=name, properties={"a": {"type": "text"}, "b": {"type": "keyword"}})
+    else:
+        client.indices.create(index=name, mappings={"properties": SUBFIELDS})
+        write()
+    assert _fields(client, name) == SUBFIELDS
+
+    def ids(query):
+        return sorted(hit["_id"] for hit in client.search(index=name, query=query)["hits"]["hits"])
+
+    for field, short in (("a.raw", False), ("a.short", True), ("b", False), ("b._two words", True),
+                         ("c", True), ("c.full", False)):
+        four = [] if short else ["4"]
+        for clause in ("term", "match", "match_phrase"):
+            assert ids({clause: {field: "b B"}}) == ["1"], field
+            assert ids({clause: {field: "b"}}) == [], field
+            assert ids({clause: {field: "four"}}) == four, field
+        assert ids({"range": {field: {"gte": "a"}}}) == ["1", "2"] + four + ["5"]
+        for order, expected in (("asc", ["3", "2", "5", "1"] + four), ("desc", four + ["1", "2", "5", "3"])):
+            hits = client.search(index=name, sort=[{field: order}, {"_id": "asc"}])["hits"]["hits"]
+            missing = ["6"] if not short else ["4", "6"]
+            assert [hit["_id"] for hit in hits] == expected + missing, (field, order)
+            assert [hit["sort"][0] for hit in hits] == [values[i] for i in expected] + [None] * len(missing)
+        hits = client.search(index=name, params={"sort": f"{field}:desc", "size": "1"})["hits"]["hits"]
+        assert [hit["_id"] for hit in hits] == (four or ["1"])
+        aggs = client.search(index=name, size=0, aggs={
+            "terms": {"terms": {"field": field}}, "values": {"value_count": {"field": field}},
+            "distinct": {"cardinality": {"field": field}}})["aggregations"]
+        rest = ["", "b B"] + (["four"] if four else [])
+        assert [(b["key"], b["doc_count"]) for b in aggs["terms"]["buckets"]] == [("a", 2)] + [(v, 1) for v in rest]
+        assert (aggs["values"]["value"], aggs["distinct"]["value"]) == (2 + len(rest), 1 + len(rest))
+
+
+def test_es9_change_subfields(client, fresh_indices):
+    name = fresh_indices("change_subfields")
+    client.indices.create(index=name, mappings={"properties": SUBFIELDS})
+    client.index(index=name, id="1", document={"a": "four", "c": "four"}, refresh=True)
+
+    def count(field):
+        return client.count(index=name, query={"term": {field: "four"}})["count"]
+
+    assert [count(field) for field in ("a.raw", "a.short", "c")] == [1, 0, 0]
+    client.indices.put_mapping(index=name, properties={
+        "a": {"type": "text", "fields": {"raw": {"type": "keyword", "ignore_above": 2}, "short": {"type": "keyword"}}},
+        "c": {"type": "keyword"}})
+    assert [count(field) for field in ("a.raw", "a.short", "c")] == [0, 1, 1]
+    assert _fields(client, name)["c"] == {"type": "keyword", "fields": {"full": {"type": "keyword"}}}
+
+
+@pytest.mark.parametrize("mapping, reason", [
+    ({"type": "keyword", "fields": {"words": {"type": "text"}}}, "type [text] on field [t.words]"),
+    ({"type": "text", "fields": {"n": {"type": "long"}}}, "type [long] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {}}}, "No type specified for field [t.n]"),
+    ({"type": "text", "fields": {"n": "keyword"}}, "Failed to parse mapping"),
+    ({"type": "text", "fields": {"n.m": {"type": "keyword"}}}, "cannot contain '.'"),
+    ({"type": "text", "fields": {"en": {"type": "text", "analyzer": "english"}}}, "[analyzer] on field [t.en]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "normalizer": "lowercase"}}}, "[normalizer] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "null_value": "x"}}}, "[null_value] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "index": False}}}, "[index] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "doc_values": False}}}, "[doc_values] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "fields": {}}}}, "[fields] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "ignore_above": -1}}}, "[ignore_above] of field [t.n]"),
+    ({"type": "long", "fields": {"n": {"type": "keyword"}}}, "field [t.n] under a field of type [long]")])
+def test_subfields_refused(conn, client, fresh_indices, mapping, reason):
+    name, other = fresh_indices("refused_subfields"), fresh_indices("refused_later")
+    client.indices.create(index=other)
+    for path, body in ((f"/{name}", {"mappings": {"properties": {"t": mapping}}}),
+                       (f"/{other}/_mapping", {"properties": {"t": mapping}})):
+        _refused(_request(conn, "PUT", path, body), reason, kind="mapper_parsing_exception")
     assert not client.indices.exists(index=name)
+    assert _fields(client, other) == {}
 
 
 def test_es9_put_mapping(conn, client, fresh_indices):

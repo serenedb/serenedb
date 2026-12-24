@@ -604,7 +604,7 @@ UPDATE	2501	0	4998	t
 
 
 statement ok
-SET debug_force_update_to_del_and_insert = true;
+SET sdb_faults = 'force_update_to_del_and_insert';
 
 
 query rowsort
@@ -616,7 +616,7 @@ UPDATE	4999
 
 
 statement ok
-RESET debug_force_update_to_del_and_insert;
+SET sdb_faults = '-force_update_to_del_and_insert';
 
 
 statement ok

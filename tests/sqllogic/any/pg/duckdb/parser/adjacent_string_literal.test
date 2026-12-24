@@ -30,21 +30,11 @@ SELECT 'one'
 ?column?
 onetwothree
 
-onlyif postgres
 query
 SELECT DATE '2020-'
 '01-01'::VARCHAR;
 ----
 varchar
-2020-01-01
-
-# serened's VARCHAR is text, so the cast names its column text
-skipif postgres
-query
-SELECT DATE '2020-'
-'01-01'::VARCHAR;
-----
-text
 2020-01-01
 
 onlyif postgres
@@ -61,7 +51,7 @@ query
 SELECT N'national'
 ' string';
 ----
-text
+varchar
 national string
 
 query
@@ -85,7 +75,7 @@ query
 SELECT X'48656C6C6F'
 '20576F726C64'::VARCHAR;
 ----
-text
+varchar
 \\x48656c6c6f20576f726c64
 
 query

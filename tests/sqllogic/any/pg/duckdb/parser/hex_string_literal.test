@@ -22,12 +22,12 @@ SELECT X'41'::VARCHAR;
 varchar
 01000001
 
-# so its text is the hex form of the bytes, and the cast names its column text, serened's VARCHAR
+# so its text is the hex form of the bytes
 skipif postgres
 query
 SELECT X'41'::VARCHAR;
 ----
-text
+varchar
 \\x41
 
 onlyif postgres
@@ -41,7 +41,7 @@ skipif postgres
 query
 SELECT X'48656C6C6F'::VARCHAR;
 ----
-text
+varchar
 \\x48656c6c6f
 
 query

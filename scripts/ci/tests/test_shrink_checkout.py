@@ -85,6 +85,7 @@ def test_without_yes_it_only_says_what_it_would_do(checkout):
     result = shrink(checkout)
     assert (result.returncode, result.stderr) == (0, "")
     assert str(checkout) in result.stdout and "1 smaller ones" in result.stdout
+    assert "run it again with --yes" in result.stdout
     assert (held(checkout), git("for-each-ref", cwd=checkout / LIB)) == (15, before)
 
 

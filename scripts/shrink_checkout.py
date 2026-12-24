@@ -50,6 +50,7 @@ class Repository:
         self.files = self.checked_out_in()
         self.goes = False
         self.size = 0
+        self.left = 0
         self.reason = None
         self.work = False
         self.failed = False
@@ -121,6 +122,8 @@ class Repository:
             return None
 
         self.work = True
+        if not self.goes:
+            self.left = int(self.git("rev-list", "--disk-usage", "--objects", "--no-walk", *self.keep))
         url = self.git("config", "remote.origin.url")
         served = {}
         for line in self.git("ls-remote", "--symref", url, "HEAD", "refs/tags/*").splitlines():
@@ -183,6 +186,7 @@ class Repository:
         self.git("update-ref", "--stdin", stdin="".join(f"option no-deref\ndelete {ref}\n" for ref in self.drop))
         self.git("reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all")
         self.git("gc", "-q", "--prune=now")
+        self.left = disk_usage(self.git_dir)
 
     def remove(self):
         if self.files:
@@ -285,15 +289,14 @@ def report(checkout, yes):
         if repo.reason:
             print(f"{mib(repo.size)}  {repo.name} {'FAILED' if repo.failed else 'stays as it is'}: {repo.reason}")
         elif repo.work:
-            left = disk_usage(repo.git_dir) if yes else 0
-            counted += repo.size - left
+            counted += repo.size - repo.left
             if repo.size < LISTED:
                 small += 1
                 small_size += repo.size
             elif repo.goes:
                 print(f"{mib(repo.size)}  {repo.name}, not a submodule any more, {'went' if yes else 'goes'}")
             else:
-                print(f"{mib(repo.size)}  {repo.name}" + (f", {mib(left).strip()} left" if yes else ""))
+                print(f"{mib(repo.size)}  {repo.name}, {'' if yes else 'about '}{mib(repo.left).strip()} left")
     if small:
         print(f"{mib(small_size)}  {small} smaller ones")
     if not counted:
@@ -327,7 +330,7 @@ def main():
                     checkout.delete()
     total = sum(report(checkout, args.yes) for _, checkout in found) / (1 << 30)
     print(f"{total:.1f} GiB freed" if args.yes else
-          f"{total:.1f} GiB, nearly all of it to free with --yes" if total else "nothing to free")
+          f"about {total:.1f} GiB to free: run it again with --yes" if total else "nothing to free")
     return int(any(thing.failed for thing in [*everything, *(checkout for _, checkout in found)]))
 
 

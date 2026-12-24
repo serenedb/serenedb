@@ -2,6 +2,7 @@
 
 #include <array>
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -61,13 +62,17 @@ void CSVSchema::MergeSchemas(CSVSchema &other, bool null_padding) {
 	const std::array<LogicalType, 6> candidates_by_specificity = {LogicalType::BOOLEAN, LogicalType::BIGINT,
 	                                                         LogicalType::HUGEINT, LogicalType::BIGNUM,
 	                                                         LogicalType::DOUBLE,  LogicalType::VARCHAR};
-	for (idx_t i = 0; i < columns.size() && i < other.columns.size(); i++) {
+	const bool by_name =
+	    absl::c_all_of(columns, [&](const auto &column) { return other.name_idx_map.contains(column.name); });
+	const auto shared = by_name ? columns.size() : MinValue(columns.size(), other.columns.size());
+	for (idx_t i = 0; i < shared; i++) {
+		const auto &other_column = other.columns[by_name ? other.name_idx_map.find(columns[i].name)->second : i];
 		auto this_type = columns[i].type.id();
-		auto other_type = other.columns[i].type.id();
-		if (columns[i].type != other.columns[i].type) {
+		auto other_type = other_column.type.id();
+		if (columns[i].type != other_column.type) {
 			if (CanWeCastIt(this_type, other_type)) {
 				// If we can cast this to other, this becomes other
-				columns[i].type = other.columns[i].type;
+				columns[i].type = other_column.type;
 			} else if (!CanWeCastIt(other_type, this_type)) {
 				// If we can't cast this to other or other to this, we see which parent they can be both cast to
 				for (const auto &type : candidates_by_specificity) {
@@ -81,11 +86,11 @@ void CSVSchema::MergeSchemas(CSVSchema &other, bool null_padding) {
 	}
 
 	if (null_padding && other.columns.size() > columns.size()) {
-		for (idx_t i = columns.size(); i < other.columns.size(); i++) {
-			auto name = other.columns[i].name;
-			auto type = other.columns[i].type;
-			columns.push_back({name, type});
-			name_idx_map[name] = i;
+		for (idx_t i = by_name ? 0 : columns.size(); i < other.columns.size(); i++) {
+			const auto &column = other.columns[i];
+			if (name_idx_map.try_emplace(column.name, columns.size()).second || !by_name) {
+				columns.push_back(column);
+			}
 		}
 	}
 }

@@ -897,6 +897,7 @@ TEST_CONFIGS = re.compile(
     r"disable_verification|disable_verify_external|disable_verify_serializer|disable_verify_parallelism|"
     r"debug_verify_statement|debug_verify_serializer|debug_force_fetch_row|"
     r"debug_force_no_cross_product|debug_verification_mode|debug_checkpoint_abort|debug_checkpoint_sleep_ms|"
+    r"debug_force_commit_failure|debug_local_file_system_delay_ms|"
     r"debug_skip_checkpoint_on_commit|force_compression|force_bitpacking_mode|disable_checkpoint_on_shutdown|"
     r"enable_checkpoint_on_shutdown|wal_autocheckpoint|checkpoint_threshold|storage_compatibility_version|"
     r"enable_view_dependencies|enable_macro_dependencies|"

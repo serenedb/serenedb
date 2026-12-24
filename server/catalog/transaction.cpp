@@ -29,7 +29,6 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/settings.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -787,8 +786,7 @@ void Transactions::MaintainInBackground(bool snapshot_due) {
     .Detach();
 }
 
-absl::Status Transactions::TruncateLog(duckdb::CheckpointAbort abort,
-                                       duckdb::ClientContext* context) {
+absl::Status Transactions::TruncateLog(duckdb::ClientContext* context) {
   if (!_log || _replaying) {
     return absl::OkStatus();
   }
@@ -797,26 +795,22 @@ absl::Status Transactions::TruncateLog(duckdb::CheckpointAbort abort,
   if (!pass) {
     return absl::OkStatus();
   }
-  return Truncate(abort, context, nullptr);
+  return Truncate(context, nullptr);
 }
 
 absl::Status Transactions::TruncateLog(
   [[maybe_unused]] const utils::DrainGate::Closed& checkpoints, Pinned pinned) {
   SDB_ASSERT(checkpoints.get() == &_checkpoints);
   SDB_ASSERT(_log && !_replaying);
-  return Truncate(duckdb::CheckpointAbort::NO_ABORT, nullptr, &pinned);
+  return Truncate(nullptr, &pinned);
 }
 
-absl::Status Transactions::Truncate(duckdb::CheckpointAbort abort,
-                                    duckdb::ClientContext* context,
+absl::Status Transactions::Truncate(duckdb::ClientContext* context,
                                     const Pinned* pinned) {
   absl::MutexLock round{&_truncate_mutex};
   SDB_PARK_ONCE_ON_FAILURE("pause_checkpoint");
-  if (abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_HEADER ||
-      abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_HEADER_NON_FATAL) {
-    return absl::AbortedError(
-      "Checkpoint aborted before header write because of "
-      "debug_checkpoint_abort");
+  SDB_IF_FAILURE("checkpoint_abort_before_header") {
+    return absl::AbortedError("Checkpoint aborted before header write");
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_log_truncate_before_cover");
   std::vector<search::TableSnapshot> tables;
@@ -824,10 +818,8 @@ absl::Status Transactions::Truncate(duckdb::CheckpointAbort abort,
   if (!checkpoint) {
     return absl::OkStatus();
   }
-  if (abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_TRUNCATE ||
-      abort == duckdb::CheckpointAbort::DEBUG_ABORT_BEFORE_WAL_FINISH) {
-    return absl::AbortedError(
-      "Checkpoint aborted before truncate because of debug_checkpoint_abort");
+  SDB_IF_FAILURE("checkpoint_abort_before_truncate") {
+    return absl::AbortedError("Checkpoint aborted before truncate");
   }
   _log->WriteSnapshot(checkpoint->covered, checkpoint->oids,
                       checkpoint->file_ids, checkpoint->records, &CatalogPart,
@@ -1098,11 +1090,11 @@ duckdb::ErrorData TransactionManager::CommitTransaction(
   if (session.State() != SessionState::Active) {
     return {};
   }
-  if (duckdb::Settings::Get<duckdb::DebugForceCommitFailureSetting>(context) &&
-      ModifiesUserDatabase(session)) {
-    return duckdb::ErrorData{
-      duckdb::ExceptionType::INVALID_INPUT,
-      "Forced commit failure (debug_force_commit_failure)"};
+  SDB_IF_FAILURE("force_commit_failure") {
+    if (ModifiesUserDatabase(session)) {
+      return duckdb::ErrorData{duckdb::ExceptionType::INVALID_INPUT,
+                               "Forced commit failure"};
+    }
   }
   try {
     session.Commit(context);
@@ -1138,9 +1130,7 @@ void TransactionManager::Checkpoint(duckdb::ClientContext& context, bool) {
   if (db.IsReadOnly()) {
     return;
   }
-  if (const auto status = Transactions::Get().TruncateLog(
-        duckdb::Settings::Get<duckdb::DebugCheckpointAbortSetting>(context),
-        &context);
+  if (const auto status = Transactions::Get().TruncateLog(&context);
       !status.ok()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Checkpoint failed for database ",

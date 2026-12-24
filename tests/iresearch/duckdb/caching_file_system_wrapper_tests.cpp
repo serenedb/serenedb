@@ -330,9 +330,9 @@ TEST_F(CachingFileSystemWrapperTest, RemoteRowSourceReusesBatches) {
   const auto info = file.WithoutValidation();
   const auto scan = [&] {
     auto handle = cache.wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
-    auto& db = *cache.db.instance;
-    duckdb::RemoteRowSource source{*handle, kSize, duckdb::Allocator::Get(db),
-                                   duckdb::TaskScheduler::GetScheduler(db)};
+    duckdb::RemoteRowSource source{
+      *handle, kSize, duckdb::Allocator::DefaultAllocator(),
+      duckdb::TaskScheduler::GetScheduler(*cache.db.instance)};
     ASSERT_TRUE(source.cached);
     auto cursor = source.Cursor();
     auto bytes = std::make_unique_for_overwrite<char[]>(kSize);

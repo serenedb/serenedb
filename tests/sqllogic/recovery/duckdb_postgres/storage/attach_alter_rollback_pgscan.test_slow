@@ -38,5 +38,8 @@ NULL
 statement ok
 ROLLBACK
 
-statement error does not exist
+statement error
 SELECT j FROM s1.test
+----
+db error: ERROR: Referenced column "j" not found in FROM clause!
+Candidate bindings: "i"

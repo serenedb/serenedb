@@ -1,0 +1,71 @@
+control substitution on
+
+# A session's CSV rejects tables stay its own after USE, and PRAGMA add_parquet_key keys serve every session in every database.
+
+statement ok
+DROP DATABASE IF EXISTS ioad_other;
+
+
+statement ok
+CREATE DATABASE ioad_other;
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('alice', '30'), ('bob', 'x')) t(name, age)) TO '${__TEST_DIR__}/ioad_faulty.csv' (HEADER false);
+
+
+query
+SELECT name, age FROM read_csv('${__TEST_DIR__}/ioad_faulty.csv', header = false, columns = {'name': 'VARCHAR', 'age': 'INTEGER'}, store_rejects = true, rejects_scan = 'ioad_scans', rejects_table = 'ioad_errors');
+----
+name	age
+alice	30
+
+
+statement ok
+PRAGMA add_parquet_key('ioad_key', '0123456789112345');
+
+
+statement ok
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/ioad_encrypted.parquet' (ENCRYPTION_CONFIG {footer_key: 'ioad_key'});
+
+
+statement ok
+USE ioad_other;
+
+
+query
+SELECT name, age FROM read_csv('${__TEST_DIR__}/ioad_faulty.csv', header = false, columns = {'name': 'VARCHAR', 'age': 'INTEGER'}, store_rejects = true, rejects_scan = 'ioad_scans', rejects_table = 'ioad_errors');
+----
+name	age
+alice	30
+
+
+query
+SELECT i FROM read_parquet('${__TEST_DIR__}/ioad_encrypted.parquet', encryption_config = {footer_key: 'ioad_key'});
+----
+i
+42
+
+
+connection ioad_c database=ioad_other
+query
+SELECT i FROM read_parquet('${__TEST_DIR__}/ioad_encrypted.parquet', encryption_config = {footer_key: 'ioad_key'});
+----
+i
+42
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+query
+SELECT count(*) > 0 AS terminated FROM pg_stat_activity
+WHERE CASE WHEN datname = 'ioad_other' THEN pg_terminate_backend(pid) ELSE false END;
+----
+terminated
+t
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE ioad_other;

@@ -409,6 +409,15 @@ void FileLogStorage::SetPaths(const std::string &base_path) {
 	}
 }
 
+void FileLogStorage::VerifyPath(const std::string &path) {
+	if (path.empty()) {
+		throw InvalidConfigurationException("The 'file' log storage needs a path");
+	}
+	if (DatabaseFileSystem::IsRemote(path)) {
+		throw InvalidConfigurationException("Cannot log to '%s': log files must be on a local disk", path);
+	}
+}
+
 void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
 	auto config_copy = config;
 
@@ -428,6 +437,7 @@ void FileLogStorage::UpdateConfigInternal(DatabaseInstance &db, case_insensitive
 			if (!normalize_set_explicitly && absl::EndsWith(path_value, ".csv")) {
 				normalize_contexts_new_value = false;
 			}
+			VerifyPath(path_value);
 			new_path = path_value;
 			to_remove.push_back(it.first);
 		} else if (key == "normalize") {

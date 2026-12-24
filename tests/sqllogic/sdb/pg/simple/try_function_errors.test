@@ -28,6 +28,22 @@ id	v
 2	NULL
 
 query
+SELECT id, TRY(s LIKE p ESCAPE e) AS v FROM (VALUES (1, 'a_b', 'a#_b', '#'), (2, 'a_b', 'a#_b', '##'), (3, 'a_b', 'a#', '#')) v(id, s, p, e) ORDER BY id;
+----
+id	v
+1	t
+2	NULL
+3	NULL
+
+query
+SELECT s, TRY(s::NUMERIC(10, 2)) AS v FROM (VALUES ('1.5'), ('inf'), ('nan')) v(s) ORDER BY s;
+----
+s	v
+1.5	1.50
+inf	NULL
+nan	NULL
+
+query
 SELECT s, TRY(s::int4range) AS r, TRY(s::point) AS p, TRY(s::money) AS m, TRY(s::xml) AS x
 FROM (VALUES ('[1,2)'), ('(1,2)'), ('12.34'), ('<a'), (NULL)) v(s) ORDER BY s;
 ----

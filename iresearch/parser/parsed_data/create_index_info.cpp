@@ -41,7 +41,9 @@ static std::unique_ptr<ParsedExpression> UnqualifiedExpression(const ParsedExpre
 	return copy;
 }
 
-static void AppendOrder(std::string *out, IndexKeyOrder order) {
+namespace {
+
+void AppendOrder(std::string *out, IndexKeyOrder order) {
 	if (order.type == OrderType::DESCENDING) {
 		out->append(" DESC");
 	}
@@ -51,6 +53,8 @@ static void AppendOrder(std::string *out, IndexKeyOrder order) {
 		out->append(" NULLS LAST");
 	}
 }
+
+} // namespace
 
 static void ExpressionToSQL(std::string *out, const CreateIndexInfo &info, idx_t i) {
 	auto copy = UnqualifiedExpression(*info.parsed_expressions[i], info.table);

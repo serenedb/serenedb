@@ -100,7 +100,9 @@ void PGUnqualifyColumnReferences(ParsedExpression &expr) {
 	ParsedExpressionIterator::EnumerateChildren(expr, PGUnqualifyColumnReferences);
 }
 
-static std::string PGIndexKeysToSQL(const CreateIndexInfo &info) {
+namespace {
+
+std::string PGIndexKeysToSQL(const CreateIndexInfo &info) {
 	auto keys = info.ExpressionsToList();
 	auto key_count = keys.size();
 	while (key_count > 0 && info.IsIncludedColumn(key_count - 1)) {
@@ -111,6 +113,8 @@ static std::string PGIndexKeysToSQL(const CreateIndexInfo &info) {
 	return absl::StrCat("(", absl::StrJoin(keys, ", "), ")", included.empty() ? "" : " INCLUDE (",
 	                    absl::StrJoin(included, ", ", ToStringFormatter()), included.empty() ? "" : ")");
 }
+
+} // namespace
 
 std::string PGGetCreateIndexSQL(CreateIndexInfo &info, TableCatalogEntry &tbl) {
 	for (auto &expression : info.parsed_expressions) {

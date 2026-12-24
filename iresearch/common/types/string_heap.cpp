@@ -3,7 +3,7 @@
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/exception.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <cstring>
 

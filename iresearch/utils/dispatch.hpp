@@ -59,6 +59,31 @@ struct ArrayAxis<Values, std::index_sequence<I...>> : Axis<Values[I]...> {
   static constexpr Key Of(Key value) noexcept { return value; }
 };
 
+inline constexpr size_t kAnyArity = 0;
+
+template<size_t Max, size_t Min>
+consteval auto ArityKeys() {
+  static_assert(Min != kAnyArity && Min <= Max);
+  std::array<size_t, Max - Min + 2> keys{};
+  for (size_t i = 0; i + 1 < keys.size(); ++i) {
+    keys[i] = Max - i;
+  }
+  keys.back() = kAnyArity;
+  return keys;
+}
+
+template<size_t Max, size_t Min>
+struct ArityAxis : ArrayAxis<ArityKeys<Max, Min>()> {
+  static constexpr size_t Of(size_t count) noexcept {
+    SDB_ASSERT(count != kAnyArity);
+    return count;
+  }
+
+  static constexpr bool Matches(size_t count, size_t key) noexcept {
+    return key != kAnyArity ? count == key : count < Min || Max < count;
+  }
+};
+
 template<typename Enum>
 using EnumAxis = ArrayAxis<magic_enum::enum_values<Enum>()>;
 

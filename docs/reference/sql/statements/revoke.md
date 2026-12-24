@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/revoke
-title: REVOKE
+title: "REVOKE: take privileges away"
+sidebar_label: REVOKE
 description: "Take privileges or role membership away with REVOKE, or remove only the right to grant them to others with GRANT OPTION FOR."
 split: headings
 sidebar_position: 35

@@ -1,0 +1,30 @@
+# UNPIVOT keeps the other columns of a source that repeats a name, whatever the unpivoted columns are called.
+
+query
+SELECT * FROM (SELECT 1 AS x, 2 AS x, 3 AS "x:1", NULL::INT AS b) s UNPIVOT INCLUDE NULLS (v FOR n IN ("x:1", b)) ORDER BY n;
+----
+x	x	n	v
+1	2	b	NULL
+1	2	x:1	3
+
+
+query
+SELECT * FROM (SELECT 1 AS x, 2 AS x, 3 AS "x:1", NULL::INT AS b) s UNPIVOT (v FOR n IN ("x:1", b)) ORDER BY n;
+----
+x	x	n	v
+1	2	x:1	3
+
+
+query
+SELECT * FROM (SELECT 1 AS x, 2 AS x) s UNPIVOT (v FOR n IN (x));
+----
+x	n	v
+2	x	1
+
+
+query
+SELECT * FROM (SELECT 1 AS a, 2 AS b, 3 AS unpivot_names, 4 AS unpivot_list) s UNPIVOT (v FOR n IN (a, b)) ORDER BY n;
+----
+unpivot_names	unpivot_list	n	v
+3	4	a	1
+3	4	b	2

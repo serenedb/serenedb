@@ -39,6 +39,7 @@
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/formats/byte_escaper.hpp>
 #include <iresearch/function/aggregate_function.hpp>
 #include <iresearch/function/aggregate_state_layout.hpp>
 #include <iresearch/function/cast/cast_function_set.hpp>
@@ -411,7 +412,7 @@ bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
         converted = false;
         return std::nullopt;
       }
-      return heap.AddString(text);
+      return heap.CopyString(text);
     });
   return converted;
 }
@@ -519,38 +520,13 @@ void XmlTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-std::string EscapeXml(std::string_view text) {
-  std::string out;
-  out.reserve(text.size());
-  for (const char c : text) {
-    switch (c) {
-      case '&':
-        out += "&amp;";
-        break;
-      case '<':
-        out += "&lt;";
-        break;
-      case '>':
-        out += "&gt;";
-        break;
-      case '\r':
-        out += "&#x0d;";
-        break;
-      default:
-        out += c;
-        break;
-    }
-  }
-  return out;
-}
-
 std::string NodeToXml(xmlNode* node) {
   if (node->type == XML_ATTRIBUTE_NODE || node->type == XML_TEXT_NODE) {
     const XmlString text{xmlXPathCastNodeToString(node)};
     if (!text) {
       ThrowOutOfMemory();
     }
-    return EscapeXml(AsView(text.get()));
+    return duckdb::EntityEscaper::Xml().Escaped(AsView(text.get()));
   }
   const std::unique_ptr<xmlBuffer, XmlFree<xmlBufferFree>> buffer{
     xmlBufferCreate()};
@@ -658,7 +634,7 @@ void EvaluateXpath(XmlParser& parser, std::string_view path,
       emit(NumberToXml(object->floatval));
       return;
     case XPATH_STRING:
-      emit(EscapeXml(AsView(object->stringval)));
+      emit(duckdb::EntityEscaper::Xml().Escaped(AsView(object->stringval)));
       return;
     case XPATH_UNDEFINED:
     case XPATH_USERS:

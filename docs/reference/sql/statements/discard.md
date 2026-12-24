@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/discard
-title: DISCARD
+title: "DISCARD: reset a session"
+sidebar_label: DISCARD
 description: "Reset a session with DISCARD ALL, as connection poolers do between clients, or drop its temporary tables and other objects with DISCARD TEMP."
 split: headings
 sidebar_position: 26

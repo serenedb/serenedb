@@ -20,7 +20,7 @@ version
 #| PRAGMA version;
 #| ----
 #| library_version	source_id	codename
-#| 26.11.0	3f9c2a7d41b0e8c56d2f1a9b7e4c3d2a1f0e9b8c	NULL
+#| 26.12.0	3f9c2a7d41b0e8c56d2f1a9b7e4c3d2a1f0e9b8c	NULL
 
 # DOCS_TEST_BODY
 

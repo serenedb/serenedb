@@ -317,14 +317,6 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
 bool ReadsColumn(const duckdb::TableCatalogEntry& table,
                  const duckdb::Constraint& constraint,
                  const duckdb::Identifier& column) {
-  const auto is_column = [&](const duckdb::Identifier& name) {
-    return table.ColumnExists(name) &&
-           table.GetColumn(name).Logical() == table.GetColumn(column).Logical();
-  };
-  if (constraint.type == duckdb::ConstraintType::FOREIGN_KEY) {
-    return absl::c_any_of(
-      constraint.Cast<duckdb::ForeignKeyConstraint>().fk_columns, is_column);
-  }
   if (constraint.type != duckdb::ConstraintType::CHECK) {
     return false;
   }
@@ -333,8 +325,10 @@ bool ReadsColumn(const duckdb::TableCatalogEntry& table,
     duckdb::ColumnRefExpression>(
     *constraint.Cast<duckdb::CheckConstraint>().expression,
     [&](const duckdb::ColumnRefExpression& reference) {
+      const auto& name = reference.ColumnNames()[ColumnPart(table, reference)];
       reads = reads ||
-              is_column(reference.ColumnNames()[ColumnPart(table, reference)]);
+              (table.ColumnExists(name) && table.GetColumn(name).Logical() ==
+                                             table.GetColumn(column).Logical());
     });
   return reads;
 }

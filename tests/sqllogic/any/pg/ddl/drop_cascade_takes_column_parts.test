@@ -109,41 +109,29 @@ SELECT * FROM dctc.status;
 
 
 statement ok
-CREATE DOMAIN dctc.key AS INT CHECK (VALUE > 0);
+CREATE DOMAIN dctc.positive AS INT CHECK (VALUE > 0);
 
 
 statement ok
-CREATE TABLE dctc.parent (id INT PRIMARY KEY);
+CREATE TABLE dctc.typed_by_domain (id INT, n dctc.positive DEFAULT 1::dctc.positive, CHECK (n::dctc.positive < 10));
 
 
 statement ok
-CREATE TABLE dctc.child (id INT, parent dctc.key DEFAULT 1::dctc.key REFERENCES dctc.parent (id));
+INSERT INTO dctc.typed_by_domain (id) VALUES (7);
 
 
 statement ok
-INSERT INTO dctc.parent VALUES (1);
-
-
-statement ok
-INSERT INTO dctc.child (id) VALUES (7);
-
-
-statement ok
-DROP DOMAIN dctc.key CASCADE;
+DROP DOMAIN dctc.positive CASCADE;
 
 
 query
-SELECT * FROM dctc.child;
+SELECT * FROM dctc.typed_by_domain;
 ----
 7
 
 
 statement ok
-DROP TABLE dctc.parent;
-
-
-statement ok
-DROP TABLE dctc.status, dctc.several, dctc.quoted, dctc.child;
+DROP TABLE dctc.status, dctc.several, dctc.quoted, dctc.typed_by_domain;
 
 
 statement ok

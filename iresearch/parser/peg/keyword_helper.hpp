@@ -13,6 +13,8 @@
 #include "iresearch/parser/simplified_token.hpp"
 #include "iresearch/parser/peg/literal_info.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 class GrammarLiteralTable;
@@ -29,6 +31,12 @@ public:
 	}
 	bool IsKeyword(std::string_view text) const {
 		return LookupKeyword(text).IsKeyword();
+	}
+	bool IsGrammarWord(std::string_view text) const {
+		if (text.empty() || !(absl::ascii_isalpha(text[0]) || text[0] == '_')) {
+			return false;
+		}
+		return LookupKeyword(text).LiteralId() != 0;
 	}
 	//! Opaque flags accepted in this identifier position, computed when creating a matcher.
 	virtual keyword_categories_t GetIdentifierMask(SuggestionState type) const = 0;

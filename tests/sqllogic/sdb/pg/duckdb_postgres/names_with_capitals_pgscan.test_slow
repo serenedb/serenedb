@@ -45,7 +45,7 @@ query
 SELECT replace(def, '"nwc_${__DATABASE__}_Shop".', '') AS def FROM postgres_query('nwc_${__DATABASE__}', 'SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = ''"nwc_${__DATABASE__}_Shop"."Kid"''::regclass') ORDER BY 1;
 ----
 def
-CHECK (("Name" <> 'none'::text))
+CHECK ((("Name")::text <> 'none'::text))
 FOREIGN KEY ("Par") REFERENCES "Par"("Id")
 
 
@@ -53,7 +53,7 @@ query
 SELECT def FROM postgres_query('nwc_${__DATABASE__}', 'SELECT pg_get_expr(adbin, adrelid) AS def FROM pg_attrdef WHERE adrelid = ''"nwc_${__DATABASE__}_Shop"."Kid"''::regclass');
 ----
 def
-upper("Name")
+upper(("Name")::text)
 
 
 query

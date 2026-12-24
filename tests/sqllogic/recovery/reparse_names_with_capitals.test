@@ -77,12 +77,18 @@ statement ok
 ALTER SEQUENCE "rnc_Shop"."Seq" RENAME TO "Numbers";
 
 
-statement count 1
-INSERT INTO "rnc_Shop"."Item" ("Name") VALUES ('gh') RETURNING "Id";
+query
+INSERT INTO "rnc_Shop"."Item" ("Name") VALUES ('gh') RETURNING "Id", "Name";
+----
+Id	Name
+3	gh
 
 
-statement error constraint "Long"
+statement error
 INSERT INTO "rnc_Shop"."Item" ("Name") VALUES ('i');
+----
+db error: ERROR: CHECK constraint failed on table "Item" with expression CHECK((length("Name") > 1))
+
 
 
 statement ok

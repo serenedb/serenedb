@@ -50,6 +50,9 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 				if (PhysicalExport::QualifyUserTypes(type, user_types)) {
 					column.SetType(type);
 				}
+				if (column.Category() == TableColumnType::REMOTE_DEFAULT) {
+					column.SetDefaultValue(nullptr);
+				}
 			}
 			RerootTableExpressions(context, create_info->Cast<CreateTableInfo>(), from_database.GetName(),
 			                       target_database_name);

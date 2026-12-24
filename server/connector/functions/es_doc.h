@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "connector/functions/es_bulk.h"
+#include "connector/functions/es_mapping.h"
 #include "server/utils/simdjson_sink.h"
 
 namespace sdb::connector {
@@ -48,10 +49,18 @@ struct EsWriteBindData final : duckdb::TableFunctionData {
   std::string index;
   std::string id;
   std::optional<duckdb::Value> sql_body;
+  EsDynamic dynamic = EsDynamic::False;
   const EsBulkInput* group = nullptr;
   EsFieldColumns field_columns;
   size_t id_column = 0;
   size_t source_column = 0;
+
+  const duckdb::Value& SetSqlBody(duckdb::Value body) {
+    if (dynamic == EsDynamic::True) {
+      dynamic = EsDynamic::False;
+    }
+    return sql_body.emplace(std::move(body));
+  }
 };
 
 inline void ValidateEsDocId(std::string_view id) {
@@ -72,6 +81,35 @@ inline bool IsJsonNull(simdjson::ondemand::value& value) {
   bool null = false;
   return value.is_null().get(null) == simdjson::SUCCESS && null;
 }
+
+enum class EsDateForm : uint8_t {
+  None,
+  Iso,
+  Slash,
+};
+
+EsDateForm DetectEsDate(std::string_view text);
+
+// A document field, read exactly once. An ondemand value cannot be re-read:
+// every get_string() unescapes into the parser's string buffer again, so
+// asking twice walks it off the end.
+struct EsFieldValue {
+  simdjson::ondemand::json_type type{};
+  // Set when type is string; the only unescape of this value.
+  std::string_view text;
+};
+
+EsFieldValue ReadEsField(simdjson::ondemand::value& value,
+                         std::string_view index, std::string_view field);
+
+// false = the value reduces to NULL (ES treats an empty string as null for
+// every non-string field type).
+bool WriteEsField(duckdb::Vector& vec, duckdb::idx_t row,
+                  simdjson::ondemand::value value, const EsFieldValue& read,
+                  std::string_view index, std::string_view field);
+
+std::string_view EsUpsertSource(std::string_view index, std::string_view source,
+                                const char* limit);
 
 std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> binder,

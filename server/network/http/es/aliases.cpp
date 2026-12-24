@@ -213,16 +213,16 @@ class GetAliasHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         HttpResponseWriter& writer) final {
-    std::string options;
-    if (!IndicesOptions(request, options, writer)) {
+    connector::EsIndicesOptions options;
+    if (!ReadIndicesOptions(request, options, writer)) {
       co_return {};
     }
     const auto name = request.Param("name");
     const auto result = co_await RunSql(
       ctx,
       absl::StrCat("CALL sdb_es_aliases(", SqlLiteral(request.Param("index")),
-                   ", ", name.empty() ? "NULL" : SqlLiteral(name), options,
-                   ")"),
+                   ", ", name.empty() ? "NULL" : SqlLiteral(name),
+                   OptionArguments(options), ")"),
       writer);
     if (!result) {
       co_return {};

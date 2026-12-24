@@ -20,11 +20,13 @@
 
 #pragma once
 
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "network/http/request.h"
 #include "network/http/response_writer.h"
 
 namespace sdb::network::http::es {
@@ -36,7 +38,15 @@ inline constexpr std::string_view kMatchNone = "FALSE";
 // text fields query through the inverted index, everything else through
 // plain predicates, unmapped fields match nothing (like ES). "_id" is
 // implicitly a keyword.
-using FieldTypes = irs::containers::FlatHashMap<std::string, std::string>;
+struct FieldType {
+  std::string type;
+  // Set for a field that isn't read as its own column: a `keyword` subfield,
+  // whose column is the parent's, or a field with an ignore_above.
+  std::string column;
+  std::string ignore_above;
+};
+
+using FieldTypes = irs::containers::NodeHashMap<std::string, FieldType>;
 
 // Parses es_mapping() output ({"properties":{"f":{"type":"text"},...}}).
 bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out);
@@ -56,10 +66,17 @@ struct Aggregation {
   std::string name;
   Kind kind;
   std::string field;
+  std::string column;  // the field as SQL
   // date_histogram: the date_trunc unit resolved from calendar_interval.
   std::string interval;
   // terms only.
   int64_t size = 10;
+};
+
+struct SortField {
+  std::string name;
+  std::string column;  // the field as SQL
+  bool descending = false;
 };
 
 // A parsed _search/_count request body, translated to SQL fragments. The
@@ -74,26 +91,29 @@ struct Aggregation {
 // filter clauses is rejected: the planner claims OR groups all-or-nothing,
 // and an unclaimed @@ throws at runtime.
 struct SearchRequest {
-  std::string where;     // translated query, empty = match_all
-  std::string order_by;  // full ORDER BY clause, empty = none
+  std::string where;  // translated query, empty = match_all
   // The raw "query" JSON, byte-exact; a scroll id carries it so every page
   // re-translates instead of round-tripping SQL through the client.
   std::string query_raw;
-  // Sort columns, in order; also appended to the SELECT list so the handler
-  // can emit per-hit "sort" arrays.
-  std::vector<std::string> sort_fields;
+  // In order; also appended to the SELECT list so the handler can emit per-hit
+  // "sort" arrays.
+  std::vector<SortField> sort_fields;
   std::vector<Aggregation> aggs;
   int64_t size = 10;
   int64_t from = 0;
   bool include_source = true;
   bool uses_match = false;
+  bool sorts_by_score = false;
+  bool worst_first = false;
   bool explain = false;
 };
 
-// Parses a _search body ('' = match_all). On failure writes the ES error
+// Parses a _search body ('' = match_all) and the URL parameters, which win over
+// it; a URL sort comes after the body's. On failure writes the ES error
 // envelope and returns false.
-bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
-                     SearchRequest& out, HttpResponseWriter& writer);
+bool ParseSearchBody(std::string_view body, std::span<const HttpParam> query,
+                     const FieldTypes& fields, SearchRequest& out,
+                     HttpResponseWriter& writer);
 
 // Translates a query container captured in query_raw (scroll continuation);
 // '' = match_all. Fills where/uses_match only.

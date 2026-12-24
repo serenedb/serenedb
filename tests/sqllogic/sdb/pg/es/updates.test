@@ -1,5 +1,5 @@
 statement ok
-CALL es_create_index('slt_updates', '{"mappings":{"properties":{"n":{"type":"integer"},"t":{"type":"keyword"}}}}');
+CALL es_create_index('slt_updates', '{"mappings":{"dynamic":false,"properties":{"n":{"type":"integer"},"t":{"type":"keyword"}}}}');
 
 statement ok
 CALL es_create_index('slt_updates_b', '{}');
@@ -172,7 +172,10 @@ ordinal	result	failed
 4	NULL	t
 5	NULL	t
 6	NULL	t
-7	NULL	t
+7	created	f
+
+statement ok
+CALL es_drop_index('slt_updates_absent');
 
 query
 SELECT ordinal, result, error

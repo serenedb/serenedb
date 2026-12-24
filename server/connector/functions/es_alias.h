@@ -36,6 +36,9 @@ struct EsIndicesOptions {
   bool ignore_unavailable = false;
   bool allow_no_indices = true;
   bool expand_wildcards = true;
+
+  // From the arguments that follow the index expression in SQL.
+  static EsIndicesOptions Read(std::span<const duckdb::Value> arguments);
 };
 
 using EsTables = std::vector<std::reference_wrapper<duckdb::TableCatalogEntry>>;

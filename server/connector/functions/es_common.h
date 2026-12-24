@@ -62,6 +62,7 @@ std::string EsMappings(duckdb::ClientContext& context,
 std::unique_ptr<duckdb::FunctionData> BindEsIndexArgs(
   duckdb::TableFunctionBindInput& input);
 
+void RegisterEsKeyword(duckdb::BuiltinFunctions& loader);
 void RegisterEsIndexFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterEsAliases(duckdb::BuiltinFunctions& loader);
 void RegisterEsDoc(duckdb::BuiltinFunctions& loader);

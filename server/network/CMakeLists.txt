@@ -20,6 +20,7 @@ target_sources(
         http/es/dsl.cpp
         http/es/handlers.cpp
         http/es/indices.cpp
+        http/es/parameters.cpp
         http/mcp/handlers.cpp
         http/compression.cpp
         http/codecs/codec.cpp

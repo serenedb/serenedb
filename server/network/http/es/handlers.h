@@ -45,6 +45,7 @@ enum class Endpoint : uint8_t {
   IndexExists,
   IndexInfo,
   Mapping,
+  PutMapping,
   Doc,
   CreateDoc,
   DeleteDoc,

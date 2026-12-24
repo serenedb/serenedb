@@ -20,6 +20,7 @@
 
 #include "connector/functions/es_write.h"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
@@ -54,6 +55,7 @@
 #include <yaclib/coro/await.hpp>
 
 #include "connector/functions/es_alias.h"
+#include "connector/functions/es_mapping.h"
 #include "pg/connection_context.h"
 #include "utils/simdjson_sink.h"
 
@@ -345,6 +347,12 @@ class SqlWriter final : public EsWriter {
     return ResolveEsWriteIndex(retriever, name, require_alias);
   }
 
+  void ChangeMapping(
+    std::string_view,
+    absl::FunctionRef<void(const duckdb::RoleAccess&)> change) final {
+    change(_role);
+  }
+
   duckdb::ClientContext& _context;
   const duckdb::RoleAccess& _role;
 };
@@ -446,6 +454,7 @@ EsWriter::Query EsWriter::Run(EsStatement statement, const EsBulkInput& input) {
     try {
       target = Resolve(name, false);
     } catch (const std::exception& ex) {
+      _targets.erase(name);
       co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }
     if (target == statement.index) {
@@ -457,39 +466,93 @@ EsWriter::Query EsWriter::Run(EsStatement statement, const EsBulkInput& input) {
   }
 }
 
+// Items that name one index in different ways are written together, under a
+// name that is resolved again when that index is gone: the index's own, if one
+// of them uses it, or an alias.
 void EsWriter::ResolveItems(std::span<EsWriteItem> items) {
-  using Failures =
-    irs::containers::FlatHashMap<std::string_view,
-                                 std::shared_ptr<const duckdb::ErrorData>>;
-  std::array<Failures, 2> failures;
+  struct Name {
+    std::string_view target;
+    std::shared_ptr<const duckdb::ErrorData> error;
+    std::shared_ptr<const duckdb::ErrorData> not_alias;
+  };
+  irs::containers::FlatHashMap<std::string_view, Name> names;
+  irs::containers::FlatHashMap<std::string_view, std::string_view> written_as;
+  const auto resolve = [&](std::string_view name, bool require_alias,
+                           std::string& target) {
+    try {
+      target = Resolve(name, require_alias);
+      return std::shared_ptr<const duckdb::ErrorData>{};
+    } catch (const std::exception& ex) {
+      return std::make_shared<const duckdb::ErrorData>(ex);
+    }
+  };
+  for (const auto& item : items) {
+    if (item.error) {
+      continue;
+    }
+    auto [it, added] = names.try_emplace(item.index);
+    auto& name = it->second;
+    if (added) {
+      std::string target;
+      name.error = resolve(item.index, false, target);
+      name.target = item.index;
+      if (!name.error && target != item.index) {
+        name.target =
+          _targets.insert_or_assign(std::string{item.index}, std::move(target))
+            .first->second;
+      } else {
+        _targets.erase(item.index);
+        written_as.emplace(item.index, item.index);
+      }
+    }
+    if (item.require_alias && !name.not_alias && name.target == item.index) {
+      std::string target;
+      name.not_alias = resolve(item.index, true, target);
+    }
+  }
+  for (auto& [name, resolved] : names) {
+    if (resolved.target != name) {
+      written_as.try_emplace(resolved.target, name);
+    } else if (resolved.error && !resolved.not_alias &&
+               irs::pg::ToSqlError(*resolved.error).errcode ==
+                 ERRCODE_UNDEFINED_TABLE) {
+      // Its first write creates it.
+      resolved.error = nullptr;
+    }
+  }
   for (auto& item : items) {
     if (item.error) {
       continue;
     }
-    if (const auto it = _targets.find(item.index);
-        it != _targets.end() &&
-        (!item.require_alias || it->second != it->first)) {
-      item.index = it->second;
-      continue;
-    }
-    auto& failure = failures[item.require_alias][item.index];
-    if (!failure) {
-      try {
-        const auto [it, _] = _targets.insert_or_assign(
-          std::string{item.index}, Resolve(item.index, item.require_alias));
-        item.index = it->second;
-        continue;
-      } catch (const std::exception& ex) {
-        failure = std::make_shared<const duckdb::ErrorData>(ex);
-      }
-    }
-    item.error = failure;
+    const auto& name = names.find(item.index)->second;
+    item.error =
+      item.require_alias && name.not_alias ? name.not_alias : name.error;
+    item.index = written_as.find(name.target)->second;
+    item.require_alias &= _targets.contains(item.index);
   }
 }
 
-void EsWriter::NameTarget(EsWriteItem& item) const {
-  if (const auto it = _targets.find(item.index); it != _targets.end()) {
-    item.index = it->second;
+void EsWriter::NameTargets(std::span<EsWriteItem> items) const {
+  if (_targets.empty()) {
+    return;
+  }
+  for (auto& item : items) {
+    if (const auto it = _targets.find(item.index); it != _targets.end()) {
+      item.index = it->second;
+    }
+  }
+}
+
+void EsWriter::Fail(std::span<EsWriteItem*> items,
+                    const duckdb::ErrorData& error) {
+  if (irs::pg::ToSqlError(error).errcode != ERRCODE_UNDEFINED_TABLE) {
+    FailGroup(items, error);
+    return;
+  }
+  for (auto* item : items) {
+    if (!item->error) {
+      _unmapped.Add(*item);
+    }
   }
 }
 
@@ -507,7 +570,7 @@ yaclib::Task<> EsWriter::ApplyInserts(const EsBulkInput& input) {
     }
     if (ResultErrcode(*inserted) != ERRCODE_UNIQUE_VIOLATION ||
         (create && items.size() == 1)) {
-      FailGroup(items, inserted->GetErrorObject());
+      Fail(items, inserted->GetErrorObject());
       co_return {};
     }
   }
@@ -519,12 +582,12 @@ yaclib::Task<> EsWriter::ApplyInserts(const EsBulkInput& input) {
     written = co_await run(EsWriteKind::Ignore);
   }
   if (written->HasError()) {
-    FailGroup(items, written->GetErrorObject());
+    Fail(items, written->GetErrorObject());
     co_return {};
   }
   MarkReturned(input, *written);
   if (written->RowCount() != items.size()) {
-    FailGroup(items, refused ? *refused : AlreadyExists());
+    Fail(items, refused ? *refused : AlreadyExists());
   }
   co_return {};
 }
@@ -536,7 +599,7 @@ yaclib::Task<> EsWriter::ApplyDeletes(const EsBulkInput& input) {
                                      .single = items.size() == 1},
                                     input);
   if (deleted->HasError()) {
-    FailGroup(items, deleted->GetErrorObject());
+    Fail(items, deleted->GetErrorObject());
     co_return {};
   }
   if (items.size() == 1) {
@@ -558,7 +621,7 @@ yaclib::Task<> EsWriter::ApplyUpdates(const EsBulkInput& input) {
                                      .single = items.size() == 1},
                                     input);
   if (updated->HasError()) {
-    FailGroup(items, updated->GetErrorObject());
+    Fail(items, updated->GetErrorObject());
   }
   co_return {};
 }
@@ -582,27 +645,147 @@ yaclib::Task<> EsWriter::Apply(EsBulkInput input) {
   co_return {};
 }
 
+void EsWriter::MapFields(std::span<EsWriteItem*> items, const char* limit,
+                         bool last) {
+  const auto name = items.front()->index;
+  for (auto* item : items) {
+    item->error = nullptr;
+  }
+  auto target = _targets.find(name);
+  if (target == _targets.end()) {
+    const auto end = absl::c_stable_partition(
+      items, [](const auto* item) { return !item->require_alias; });
+    const auto refused = items.subspan(end - items.begin());
+    if (!refused.empty()) {
+      try {
+        target =
+          _targets.insert_or_assign(std::string{name}, Resolve(name, true))
+            .first;
+      } catch (const std::exception& ex) {
+        FailGroup(refused, duckdb::ErrorData{ex});
+        items = items.first(items.size() - refused.size());
+        if (items.empty()) {
+          return;
+        }
+      }
+    }
+  }
+  const bool aliased = target != _targets.end();
+  const std::string index{aliased ? std::string_view{target->second} : name};
+  std::vector<EsUnmappedDoc> docs;
+  docs.reserve(items.size());
+  for (auto* item : items) {
+    if (item->action == EsAction::Delete) {
+      continue;
+    }
+    const auto resolved = _unmapped.updated.find(item);
+    if (resolved == _unmapped.updated.end()) {
+      docs.push_back({.item = item,
+                      .source = item->source,
+                      .limit = limit,
+                      .update = item->action == EsAction::Update});
+      continue;
+    }
+    const auto& [source, size] = resolved->second;
+    docs.push_back({.item = item,
+                    .source = {source.data(), size},
+                    .limit = source.data() + source.size()});
+  }
+  try {
+    if (!aliased && docs.empty() &&
+        absl::c_none_of(_items, [&](const auto& item) {
+          return item.action != EsAction::Delete && item.index == name &&
+                 !item.error;
+        })) {
+      ThrowNoSuchIndex(index);
+    }
+    ChangeMapping(index, [&](const duckdb::RoleAccess& role) {
+      MapEsFields(_context, role, index, docs, !aliased);
+    });
+  } catch (const std::exception& ex) {
+    const duckdb::ErrorData error{ex};
+    const auto code = irs::pg::ToSqlError(error).errcode;
+    if (_own_transactions && !last && IsEsMappingRace(code)) {
+      for (auto* item : items) {
+        _unmapped.Add(*item);
+      }
+      return;
+    }
+    switch (code) {
+      case ERRCODE_UNDEFINED_TABLE:
+      case ERRCODE_INVALID_NAME:
+      case ERRCODE_INSUFFICIENT_PRIVILEGE:
+        break;
+      default:
+        if (!_own_transactions) {
+          throw;
+        }
+    }
+    FailGroup(items, error);
+  }
+}
+
+yaclib::Task<> EsWriter::MapAndRetry(std::vector<EsWriteItem*> items,
+                                     const EsItemsById& ids,
+                                     const char* limit) {
+  constexpr int kAttempts = 64;
+  absl::c_sort(items);
+  for (int attempt = 1; attempt <= kAttempts && !items.empty(); ++attempt) {
+    _unmapped.any.store(false, std::memory_order_relaxed);
+    MapFields(items, limit, attempt == kAttempts);
+    _unmapped.updated.clear();
+    std::array<EsWriteGroup::Part, magic_enum::enum_count<EsAction>()> parts;
+    for (auto* item : items) {
+      if (!item->error) {
+        auto& part = parts[std::to_underlying(item->action)];
+        part.items.push_back(item);
+        part.bytes += item->source.size();
+      }
+    }
+    co_await ApplyParts(parts, ids, limit);
+    if (!_unmapped.any.load(std::memory_order_relaxed)) {
+      co_return {};
+    }
+    std::erase_if(items,
+                  [](const auto* item) { return !EsUnmapped::Has(*item); });
+  }
+  co_return {};
+}
+
+yaclib::Task<> EsWriter::ApplyParts(std::span<EsWriteGroup::Part> parts,
+                                    const EsItemsById& ids, const char* limit) {
+  for (auto& part : parts) {
+    if (!part.items.empty()) {
+      co_await Apply({.body = _body,
+                      .limit = limit,
+                      .group = part.items,
+                      .ids = &ids,
+                      .unmapped = &_unmapped,
+                      .bytes = part.bytes});
+    }
+  }
+  co_return {};
+}
+
 yaclib::Task<> EsWriter::ApplyBatch(EsBatch& batch, const char* limit) {
   if (batch.needs_resolving) {
     ResolveItems(batch.items);
   }
+  _items = batch.items;
   EsWriteGroups groups{batch.items};
   while (auto* group = groups.Next()) {
-    for (auto& part : group->parts) {
-      if (!part.items.empty()) {
-        co_await Apply({.body = _body,
-                        .limit = limit,
-                        .group = part.items,
-                        .ids = &group->ids,
-                        .bytes = part.bytes});
+    co_await ApplyParts(group->parts, group->ids, limit);
+    if (_unmapped.any.load(std::memory_order_relaxed)) [[unlikely]] {
+      std::vector<EsWriteItem*> unmapped;
+      for (const auto& part : group->parts) {
+        absl::c_copy_if(
+          part.items, std::back_inserter(unmapped),
+          [](const auto* item) { return EsUnmapped::Has(*item); });
       }
+      co_await MapAndRetry(std::move(unmapped), group->ids, limit);
     }
   }
-  if (!_targets.empty() && !batch.needs_resolving) {
-    for (auto& item : batch.items) {
-      NameTarget(item);
-    }
-  }
+  NameTargets(batch.items);
   batch.targets = std::move(_targets);
   co_return {};
 }
@@ -614,15 +797,18 @@ yaclib::Task<> EsWriter::ApplyDocument(EsWriteItem& item, const char* limit) {
       co_return {};
     }
   }
+  _items = {&item, 1};
   const EsItemsById ids;
   EsWriteItem* ptr = &item;
   co_await Apply({.limit = limit,
                   .group = {&ptr, 1},
                   .ids = &ids,
+                  .unmapped = &_unmapped,
                   .bytes = item.source.size()});
-  if (!_targets.empty()) {
-    NameTarget(item);
+  if (EsUnmapped::Has(item)) [[unlikely]] {
+    co_await MapAndRetry({&item}, ids, limit);
   }
+  NameTargets({&item, 1});
   co_return {};
 }
 
@@ -660,6 +846,8 @@ yaclib::Task<> EsWriter::ApplyBulk(
       case ERRCODE_INVALID_PARAMETER_VALUE:
       case ERRCODE_INVALID_TEXT_REPRESENTATION:
       case ERRCODE_UNDEFINED_TABLE:
+      case ERRCODE_UNDEFINED_COLUMN:
+      case ERRCODE_INVALID_COLUMN_DEFINITION:
       case ERRCODE_INVALID_NAME:
       case ERRCODE_INSUFFICIENT_PRIVILEGE:
         output.created.clear();

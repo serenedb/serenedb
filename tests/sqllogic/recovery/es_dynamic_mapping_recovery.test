@@ -1,0 +1,114 @@
+control substitution on
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esrec', '{"index":{"_id":"a"}}
+{"title":"Blue sky"}
+');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) es.esrec;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esrec', '{"index":{"_id":"undone"}}
+{"title":"Undone sky","gone":"Undone text"}
+');
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esrec', '{"index":{"_id":"b"}}
+{"title":"Night sky","body":"Night rain"}
+');
+
+
+statement ok
+VACUUM (FLUSH_TABLE) es.esrec;
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esrec', '{"index":{"_id":"c"}}
+{"title":"Late sky","footer":"Late snow","day":"2026-03-26"}
+');
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CALL es_mapping('esrec');
+----
+mappings
+{"properties":{"title":{"type":"text","fields":{"keyword":{"type":"keyword","ignore_above":256}}},"body":{"type":"text","fields":{"keyword":{"type":"keyword","ignore_above":256}}},"day":{"type":"date"},"footer":{"type":"text","fields":{"keyword":{"type":"keyword","ignore_above":256}}}}}
+
+
+connection after_crash
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS sky FROM es."esrec$text" WHERE title @@ 'sky';
+----
+sky
+a,b,c
+
+
+connection after_crash
+query
+SELECT _id FROM es."esrec$text" WHERE body @@ 'rain';
+----
+_id
+b
+
+
+connection after_crash
+query
+SELECT _id FROM es."esrec$text" WHERE footer @@ 'snow';
+----
+_id
+c
+
+
+connection after_crash
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esrec', '{"index":{"_id":"d"}}
+{"body":"More rain","more":"New text"}
+');
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) es.esrec;
+
+
+connection after_crash
+query rowsort
+SELECT _id FROM es."esrec$text" WHERE body @@ 'rain';
+----
+_id
+b
+d
+
+
+connection after_crash
+query
+SELECT _id FROM es."esrec$text" WHERE more @@ 'new';
+----
+_id
+d
+
+
+connection after_crash
+statement ok
+CALL es_drop_index('esrec');

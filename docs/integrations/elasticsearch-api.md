@@ -82,7 +82,8 @@ An index is a table in the `es` schema (see [Indices in SQL](#indices-in-sql)), 
 
 | Request | Privilege |
 |---|---|
-| `PUT /<index>` | `CREATE` on the `es` schema, or on the database while `es` does not exist |
+| `PUT /<index>`, or the first write to a missing index | `CREATE` on the `es` schema, or on the database while `es` does not exist |
+| `PUT /<index>/_mapping`, or a write that adds a field to the mapping | ownership of the index's table |
 | creating documents | `INSERT` on the index's table |
 | replacing documents | `INSERT`, `UPDATE` and `SELECT` on the index's table |
 | partial updates and upserts | `SELECT` on `_id` and `_source` to read a document, plus replacement privileges to write it |
@@ -132,10 +133,73 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 
 - Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `object` and `nested`: fields are flat, and a field with `properties` of its own is rejected too.
 - A field name cannot start with `_` or contain `.`.
-- Only the `type` of each property is read. The request's `settings` and all other mapping parameters, such as `analyzer`, `fields`, `index` or `dynamic`, are accepted and ignored.
-- A `PUT` without a body creates an index with no fields. Its documents are stored and returned whole, but only `match_all` and queries on `_id` find them.
-- A mapping cannot change after the index exists.
+- A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type, one under a field of another type and any parameter of a subfield other than `ignore_above` fail with `400 mapper_parsing_exception`.
+- `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
+- `date_detection`, `numeric_detection`, `dynamic_templates` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior. 
+- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, an `analyzer` or `search_analyzer` other than `standard`, a date `format` with `epoch_second`, and a `default` analyzer in the `settings`. All others, such as `index`, are accepted and ignored, and so are the other `settings`.
+- A `PUT` without a body creates an index with no fields.
 - An index name uses lowercase letters, digits, `-`, `_`, `+` and `.`, is at most 255 characters long and cannot start with `-`, `_` or `+`.
+
+### Dynamic mapping
+
+An index does not have to be declared. The first write creates a missing index, and the first value of a new field that is not `null` adds the field to the mapping:
+
+| First value | Mapping |
+|---|---|
+| an integer | `long` |
+| a number with a fraction or an exponent | `float` |
+| `true` or `false` | `boolean` |
+| an ISO 8601 date with at least a year and a month, such as `2026-09`, `2026-09-01` or `2026-09-01T10:00:00Z` | `date` |
+| `2026/09/01` or `2026/09/01 10:00:00` | `date` with the `format` `yyyy/MM/dd HH:mm:ss\|\|yyyy/MM/dd\|\|epoch_millis` |
+| any other string | `text` with a `keyword` subfield whose `ignore_above` is 256 |
+
+- `null`, `[]` and arrays of `null` add nothing.
+- A new field whose first value is an object or an array of values fails with `400 document_parsing_exception`. To store such documents, set `dynamic` to `false`: the fields are kept in `_source` alone.
+- The type never changes once the field exists. Later values have to fit it, or the document fails. A `date` field accepts both the ISO and the slash form, whatever its `format`.
+- A document that fails adds no fields.
+- `index` and `create` create a missing index, and so does an update, with or without an upsert. A `delete` does not.
+- An index has at most 1000 fields. A `keyword` subfield counts as one.
+
+`dynamic` in `mappings` sets what happens to fields that are not in the mapping:
+
+| `dynamic` | A new field |
+|---|---|
+| `true`, the default | is added to the mapping |
+| `false` | is kept in `_source` and returned with the document, but queries, sorts and aggregations cannot use it |
+| `"strict"` | fails the document with `400 strict_dynamic_mapping_exception` |
+
+A table that was created with SQL, or by a version without dynamic mapping, behaves as with `false`.
+
+### Subfields
+
+A `keyword` subfield reads the same value under another name. Dynamic mapping adds one named `keyword` to each `text` field, and a mapping can declare any number of them under `fields`:
+
+```json
+{"mappings": {"properties": {"title": {"type": "text", "fields": {"raw": {"type": "keyword", "ignore_above": 256}}}}}}
+```
+
+Use `match` on `title` to search for words, and `term`, `range`, `sort` or an aggregation on `title.raw` to work with the whole value. `ignore_above` is a number of UTF-16 units: a longer value counts as missing in that subfield. A subfield takes no space and does not slow down writes, so one that is added later covers the documents that exist already.
+
+```bash
+curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
+  -H 'Content-Type: application/json' -d '{"query": {"term": {"author.keyword": "Jane Doe"}}}'
+```
+
+### Changing a mapping
+
+`PUT /<index>/_mapping` adds fields to an existing index, and can change `dynamic`, add subfields and change `ignore_above`:
+
+```bash
+curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_mapping \
+  -H 'Content-Type: application/json' \
+  -d '{"dynamic": "strict", "properties": {"language": {"type": "keyword"}}}'
+```
+
+```json
+{"acknowledged":true}
+```
+
+A field that exists keeps its type: another one fails with `400 illegal_argument_exception` and changes nothing. Documents written before a field was added have no value for it until they are written again.
 
 ### Text analysis
 
@@ -152,11 +216,12 @@ SELECT ts_lexize('es.standard', 'The Café RUNNING runs');
 |---|---|
 | `GET /<index>` | the aliases, the mapping and fixed `settings` |
 | `GET /<index>/_mapping` | the mapping, with properties in alphabetical order |
+| `PUT /<index>/_mapping` | adds fields to the mapping |
 | `HEAD /<index>` | `200` if the index exists, `404` if not |
 | `DELETE /<index>` | drops the index with all its documents |
-| `GET /_cat/indices` | one line per index (JSON with `?format=json`) |
+| `GET /_cat/indices` | one line per index (JSON with `?format=json`); `v` adds the column names and `h=index,docs.count` picks columns |
 
-`GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping` and `POST /<index>/_refresh` also take [several indices](#searching-several-indices) and aliases. `PUT` and `DELETE` take the name of one index.
+`GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping` and `POST /<index>/_refresh` also take [several indices](#searching-several-indices) and aliases. `PUT /<index>/_mapping` takes them too and changes every index or, after an error, none; with `write_index_only=true` it changes only the index that writes through the alias go to. `PUT /<index>` and `DELETE /<index>` take the name of one index.
 
 ## Aliases
 
@@ -187,8 +252,8 @@ curl -s -u postgres: -X POST http://127.0.0.1:9200/_aliases \
 
 - Searches, counts, writes, bulk requests and single-document requests take an alias where they take an index. Answers name the index behind the alias in `_index`.
 - A switch takes effect for every request that starts after it, on open connections too.
-- A write needs one index to go to: the only index of the alias, unless that index has `"is_write_index": false`, or the one with `"is_write_index": true`. Reading a single document needs an alias of exactly one index. Other cases answer `400`.
-- `require_alias=true` on a write, or `"require_alias": true` in a bulk action, answers `404` when the name is not an alias.
+- A write needs one index to go to: the only index of the alias, unless that index has `"is_write_index": false`, or the one with `"is_write_index": true`. Reading a single document needs an alias of exactly one index. Other cases answer `400`. A write through an alias adds new fields to the mapping of the index it goes to.
+- `require_alias=true` on a write, or `"require_alias": true` in a bulk action, answers `404` when the name is not an alias, and never creates an index.
 - An alias and an index cannot share a name. To replace an index by an alias of the same name, send `remove_index` and `add` in one `POST /_aliases`.
 - Aliases with `filter`, `routing`, `index_routing` or `search_routing` answer `400`.
 - Dropping an index removes it from its aliases, and an alias disappears with its last index.
@@ -219,8 +284,8 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_doc/1 \
 
 - Indexing returns `201 created` for a new ID and `200 updated` for a replacement. Replacement removes fields omitted from the new document. Use `_create` or `?op_type=create` to get `409 version_conflict_engine_exception` if the ID already exists.
 - Deleting a document returns `200 deleted` or, if the ID is absent, `404 not_found`.
-- The index must exist. A write to a missing index fails with `404 index_not_found_exception`, and no write creates an index.
-- A document is one JSON object. Fields outside the mapping are kept in `_source` and returned with the document, but queries, sorts and aggregations cannot use them.
+- A write creates a missing index and adds new fields to the mapping, see [Dynamic mapping](#dynamic-mapping). Deleting from a missing index fails with `404 index_not_found_exception`.
+- A document is one JSON object.
 - An ID is at most 512 bytes and cannot be empty.
 - Conditional writes are not supported: `if_seq_no`, `if_primary_term`, `version` and `version_type` fail with `400 action_request_validation_exception`.
 - There are no ingest pipelines: a write with a `pipeline` URL parameter fails with `400 illegal_argument_exception`.
@@ -230,11 +295,11 @@ A mapped field takes a single JSON value. An array fails with `400 document_pars
 
 | Mapping type | Accepts |
 |---|---|
-| `text`, `keyword` | strings |
+| `text`, `keyword` | strings, and numbers and booleans as their JSON text |
 | `long`, `integer` | numbers and numeric strings such as `"42"` inside the type's range; a fraction is dropped, so `12.9` becomes `12` |
 | `double`, `float` | numbers and numeric strings |
 | `boolean` | `true`, `false`, `"true"` and `"false"` |
-| `date` | ISO 8601 strings (an offset is converted to UTC) and epoch milliseconds as a JSON number |
+| `date` | ISO 8601 strings (an offset is converted to UTC), `2026/09/01 10:00:00` and epoch milliseconds as a JSON number |
 
 `null` leaves the column NULL, and so does an empty string for any type other than `text` and `keyword`.
 
@@ -270,7 +335,7 @@ EOF
 {"took":22,"errors":false,"items":[{"index":{"_index":"articles","_id":"2","_version":1,"result":"created",...,"status":201}},{"create":{"_index":"articles","_id":"3","_version":1,"result":"created",...,"status":201}}]}
 ```
 
-`draft` is not in the mapping, so it lives only in `_source`.
+`draft` is not in the mapping yet, so the request adds it as a `boolean`.
 
 - Follow `index` or `create` with a document line. Follow `update` with the same request body as a [partial update](#partial-updates). A `delete` takes just one line. End the last line with a newline.
 - Each action can set `_index`. The index in the URL supplies the default. One request can write to several indices, and operations on the same ID in an index run in order.
@@ -291,7 +356,7 @@ The function reads the action metadata and returns document lines as supplied. I
 
 ### Applying bulk requests in SQL
 
-Use `sdb_es_apply_bulk(default_index, ndjson)` to write documents to existing indices. The arguments follow the same rules as `sdb_es_bulk_actions`. The following example uses an index named `articles_bulk` with a `title` field.
+Use `sdb_es_apply_bulk(default_index, ndjson)` to write documents from SQL. The arguments follow the same rules as `sdb_es_bulk_actions`. The following example uses an index named `articles_bulk` with a `title` field.
 
 <SqlLogicTest id="integrations/elasticsearch-api/apply_bulk" />
 
@@ -307,6 +372,12 @@ The rest of the statement sees the indices as they were before the function ran.
 - A request body is at most 100 MiB, Elasticsearch's default `http.max_content_length`. A larger one gets `413`.
 - A request body can be compressed. A body sent with `Content-Encoding` is decompressed before the request reaches the API; see [HTTP Compression](../reference/http-apis/index.md#compressed-request-bodies) for the codings and limits.
 
+### URL parameters
+
+A parameter Elasticsearch doesn't know fails with `400 illegal_argument_exception`, as in Elasticsearch, and so does a malformed value, such as `refresh=maybe` or `timeout=5` without a unit. Nothing is written then.
+
+Parameters that would change the result in a way this API doesn't support fail with `400` too, for example `q`, `_source_includes`, `stored_fields`, `terminate_after`, or `require_data_stream=true` on a write. Parameters without an effect here, such as `routing`, `preference` or `wait_for_active_shards`, are accepted. `filter_path` is accepted, and the response stays complete.
+
 ## Reading documents
 
 | Request | Answer |
@@ -316,11 +387,13 @@ The rest of the statement sees the indices as they were before the function ran.
 | `GET /<index>/_source/<id>` | the document alone; a missing ID answers `404` |
 | `POST /<index>/_mget` | the documents for `{"ids": [...]}` or `{"docs": [{"_id": ...}]}`, in request order, each with its own `found`; `GET` works too |
 
+Add `?_source=false` to `_doc` and `_mget` to leave the document out.
+
 `_source` is the document as sent for an index or create request and the full merged document after an update. The fields `_version` and `_seq_no` are fixed at `1` and `0`. Do not use them for concurrency control.
 
 ## Indices in SQL
 
-An index is a table in the `es` schema of the listener's database. The table has `_id` as its primary key, one column per mapped field in alphabetical order and `_source`, which holds the full document. The `text` fields are indexed together in an [inverted index](../search/index.md) named `<index>$text`.
+An index is a table in the `es` schema of the listener's database. The table has `_id` as its primary key, one column per mapped field and `_source`, which holds the full document. Fields added after the index was created come after `_source`. A `keyword` subfield has no column. The `text` fields are indexed together in an [inverted index](../search/index.md) named `<index>$text`.
 
 ```text
 postgres=# \d es.articles
@@ -403,6 +476,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 
 - Every index computes scores from its own statistics, as each Elasticsearch shard does, and `_shards.total` is the number of indices.
 - A clause on a field that one of the indices does not map matches nothing there. A `sort` on such a field answers `400`; an aggregation skips that index.
+- A `keyword` subfield uses the `ignore_above` of each index. A `sort` or aggregation on a field that is `text` in one of the indices answers `400`.
 - A `sort` or aggregation over a field combines different numeric types, except `cardinality` over whole and fractional ones. Other different types answer `400`, and so does ordering by score when the queried field is `text` in one index and another type in another.
 - `scroll` takes one index.
 
@@ -420,7 +494,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 
 Any other key fails with `400 illegal_argument_exception`, for example `highlight`, `search_after`, `fields` or `collapse`.
 
-In the URL, `size` and `from` apply unless the body sets them, `explain=true` explains each hit unless the body sets `explain`, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. Every other URL parameter is ignored, `q` and `sort` included: `/articles/_search?q=title:wire` returns every document.
+In the URL, `size`, `from`, `explain` and `_source` (`true` or `false`) override the body, `sort=views:desc,tag` sorts after the fields the body names, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. See [URL parameters](#url-parameters) for the rest.
 
 `_count` accepts only `query` in its body.
 
@@ -501,9 +575,10 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 {...,"hits":{"total":{"value":3,"relation":"eq"},"max_score":null,"hits":[{"_index":"articles","_id":"2","_score":null,"sort":[300]},{"_index":"articles","_id":"1","_score":null,"sort":[120]}]}}
 ```
 
-- `sort` takes a field name (ascending), `{"<field>": "desc"}`, `{"<field>": {"order": "desc"}}` or an array of these. `_score` and `_doc` entries are accepted and skipped.
+- `sort` takes a field name (ascending), `{"<field>": "desc"}`, `{"<field>": {"order": "desc"}}` or an array of these. `_doc` entries are accepted and skipped. In a full-text query, `_score` works on its own and in descending order; together with a field, or ascending, it fails with `400`.
 - Documents without a value sort last in both directions.
 - Each hit carries its `sort` values, with dates as epoch milliseconds.
+- Sorting by a `text` field fails with `400 illegal_argument_exception`. Sort by its `keyword` subfield.
 - Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.
 - `from` and `size` reach at most 10000 hits deep. Use a [scroll](#scroll) to read further.
 
@@ -550,6 +625,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - `calendar_interval` is one of `minute`, `hour`, `day`, `week`, `month`, `quarter` or `year`, or the short forms `1m`, `1h`, `1d`, `1w`, `1M`, `1q` or `1y`. Weeks start on Monday, and buckets without documents are left out.
 - Aggregations cover the documents the query matches. `"size": 0` returns the aggregations without hits.
 - Sub-aggregations fail with `400`, and so do other aggregation types and parameters, for example `histogram`, `percentiles`, `order`, `missing` and `fixed_interval`.
+- An aggregation on a `text` field fails with `400 illegal_argument_exception`. Use its `keyword` subfield.
 - An aggregation on a field that is not in the mapping fails with `400 query_shard_exception`.
 
 ### Scroll
@@ -624,10 +700,10 @@ None of them reflects the real state of the server.
 ## What is not supported
 
 - Scripted updates, `_update_by_query`, `_delete_by_query` and conditional writes.
-- Creating an index on first write, dynamic mapping and mapping changes.
-- `object` and `nested` fields, arrays, other field types, analyzers and multi-fields.
+- Changing the type of a field.
+- `object` and `nested` fields, arrays, other field types, analyzers and subfields other than `keyword`.
 - Aliases with a filter or routing, scrolls over several indices, index templates, `_msearch` and `_analyze`.
-- The `q` URL parameter and query clauses or parameters beyond the ones listed above.
+- The `q` URL parameter, and query clauses or parameters beyond the ones listed above.
 - `highlight`, `search_after`, `fields`, `collapse` and other search body keys beyond the ones listed above.
 - Sub-aggregations and other aggregation types.
 
@@ -645,6 +721,7 @@ Errors use the Elasticsearch envelope:
 | 400 | `illegal_argument_exception` | an unsupported clause, parameter, aggregation or bulk action; an invalid `size`, `from` or document ID |
 | 400 | `mapper_parsing_exception` | an invalid mapping |
 | 400 | `document_parsing_exception` | a document or value that does not parse |
+| 400 | `strict_dynamic_mapping_exception` | a document has a field that is not in the mapping of an index with `dynamic` set to `"strict"` |
 | 400 | `action_request_validation_exception` | a delete action without an ID; a conditional write |
 | 400 | `invalid_index_name_exception` | an index name outside the naming rules, or the name of an alias |
 | 400 | `invalid_alias_name_exception` | an alias name outside the naming rules, or the name of an index |
@@ -658,7 +735,7 @@ Errors use the Elasticsearch envelope:
 | 404 | `document_missing_exception` | an update for a missing document without an upsert |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |
 | 409 | `version_conflict_engine_exception` | a create-only write uses an existing ID |
-| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT`; other writers kept changing the same documents |
+| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT`; other writers kept changing the same documents or the mapping |
 | 500 | `exception` | any other failure |
 
 A few answers have no envelope:

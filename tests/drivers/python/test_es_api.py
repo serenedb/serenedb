@@ -8,16 +8,21 @@ wholesale when no Elasticsearch endpoint is configured (SDB_DRV_ES_PORT).
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import os
 import socket
 import struct
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from itertools import product
+from pathlib import Path
+from threading import Barrier
 
 import psycopg
 import pytest
-from elasticsearch import Elasticsearch, helpers
+from elasticsearch import BadRequestError, ConflictError, Elasticsearch, NotFoundError, helpers
 from spec_loader import conn_kwargs
 
 HOST = os.environ.get("SDB_DRV_HOST", "localhost")
@@ -70,10 +75,8 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.fixture()
 def conn():
-    import http.client
-
-    c = http.client.HTTPConnection(HOST, PORT, timeout=600)
-    yield _authorize(c)
+    c = _connect()
+    yield c
     c.close()
 
 
@@ -85,6 +88,10 @@ def index(conn):
     assert status == 200, body
     yield INDEX
     _request(conn, "DELETE", f"/{INDEX}")
+
+
+def _connect():
+    return _authorize(http.client.HTTPConnection(HOST, PORT, timeout=600))
 
 
 def _request(conn, method, path, body=None):
@@ -152,7 +159,7 @@ def test_create_index_no_body(conn):
     assert body["acknowledged"] is True
     status, body = _request(conn, "GET", "/drv_es_nobody/_mapping")
     assert status == 200
-    assert body == {"drv_es_nobody": {"mappings": {"properties": {}}}}
+    assert body == {"drv_es_nobody": {"mappings": {}}}
     _request(conn, "DELETE", "/drv_es_nobody")
 
 
@@ -553,6 +560,7 @@ def test_update_keeps_source_text(conn, index, as_bulk):
             return reply["items"][0]["update"]["result"]
         return json.loads(send("POST", "_update/a", body))["result"]
 
+    _request(conn, "PUT", f"/{index}/_mapping", {"dynamic": False})
     send("PUT", "_doc/a", stored)
     for old, new, patch in [
             ('"year":2000', '"year":2001', '{"year":2001}'),
@@ -567,16 +575,6 @@ def test_update_keeps_source_text(conn, index, as_bulk):
         assert source() == stored
     assert update('{"u":"A/","o":{"a":[1,2.0]}}') == "noop"
     assert source() == stored
-
-
-def test_update_missing_index(client):
-    from elasticsearch import NotFoundError
-
-    name = "drv_es_missing_update"
-    with pytest.raises(NotFoundError) as exc:
-        client.update(index=name, id="a", doc={"year": 1}, doc_as_upsert=True)
-    assert exc.value.body["error"]["type"] == "index_not_found_exception"
-    assert not client.indices.exists(index=name)
 
 
 def test_es9_update_many_fields(client, source_only_index):
@@ -927,6 +925,723 @@ def test_es9_unknown_metadata(client, index, op):
     assert not client.exists(index=index, id="before")
 
 
+@pytest.fixture()
+def fresh_indices(client):
+    names = []
+
+    def fresh(suffix):
+        name = "drv_es_dynamic_" + suffix
+        assert not client.indices.exists(index=name)
+        names.append(name)
+        return name
+
+    yield fresh
+    for name in names:
+        client.options(ignore_status=404).indices.delete(index=name)
+
+
+def _serened(tmp_path):
+    from serened import Serened
+
+    binary = os.environ.get(
+        "SDB_DRV_SERENED_BIN",
+        str(Path(__file__).resolve().parents[3] / "build" / "bin" / "serened"))
+    if not os.access(binary, os.X_OK):
+        pytest.skip("serened unavailable")
+    return Serened(binary, datadir_root=str(tmp_path), http="api=es",
+                   log_path=str(tmp_path / "serened.log"))
+
+
+@pytest.mark.parametrize("kill", [False, True], ids=["stop", "kill"])
+def test_dynamic_mapping_restart(tmp_path, kill):
+    with _serened(tmp_path) as server:
+        server.start()
+
+        def connect():
+            return Elasticsearch(f"http://127.0.0.1:{server.http_port}", basic_auth=("postgres", ""))
+
+        long = "x" * 300
+        with connect() as es:
+            es.index(index="articles", id="1", document={"title": "Cloudy"}, refresh=True)
+            es.index(index="articles", id="2", document={"body": "Rain", "day": "2026/03/26"}, refresh=True)
+            es.index(index="articles", id="3", document={"title": long})
+            es.indices.create(index="locked", mappings={"dynamic": "strict"})
+            es.indices.create(index="subfields", mappings={"properties": SUBFIELDS})
+            es.indices.create(index="loose", mappings={"dynamic": False})
+            es.indices.put_mapping(index="loose", properties={"n": {"type": "long"}})
+            before = es.indices.get_mapping(index="articles").body
+        if kill:
+            server.kill()
+            server.start()
+        else:
+            server.restart()
+        with connect() as es:
+            def count(query):
+                return es.count(index="articles", query=query)["count"]
+
+            assert es.indices.get_mapping(index="articles").body == before
+            assert es.indices.get_mapping(index="subfields")["subfields"]["mappings"]["properties"] == SUBFIELDS
+            assert count({"match": {"title": "cloudy"}}) == 1
+            assert count({"match": {"body": "rain"}}) == 1
+            assert count({"term": {"title.keyword": "Cloudy"}}) == 1
+            assert count({"term": {"title.keyword": long}}) == 0
+            es.index(index="articles", id="4", document={"next": True, "more": "rain again"}, refresh=True)
+            assert count({"term": {"next": True}}) == 1
+            assert count({"match": {"more": "again"}}) == 1
+            assert count({"match": {"body": "rain"}}) == 1
+            result = es.bulk(index="locked", operations=[{"index": {}}, {"unknown": 1}])
+            assert result["items"][0]["index"]["status"] == 400
+            es.index(index="loose", id="1", document={"n": 1, "unknown": 1})
+            assert es.indices.get_mapping(index="loose")["loose"]["mappings"] == {
+                "dynamic": "false", "properties": {"n": {"type": "long"}}}
+
+
+def test_es9_dynamic_mapping(client, fresh_indices):
+    name = fresh_indices("fields")
+    client.indices.create(index=name)
+    client.index(index=name, id="a", document={"title": "Blue sky", "later": None,
+                                               "visible": True, "cost": 3.75})
+    client.index(index=name, id="b", refresh=True,
+                 document={"title": "Sky", "later": 23, "body": "Night sky",
+                           "time": "2026-03-26T14:00:00Z"})
+    props = client.indices.get_mapping(index=name)[name]["mappings"]["properties"]
+    assert {key: value["type"] for key, value in props.items()} == {
+        "title": "text", "later": "long", "visible": "boolean",
+        "cost": "float", "body": "text", "time": "date"}
+    assert props["title"]["fields"]["keyword"] == {"type": "keyword", "ignore_above": 256}
+    for query, ids in [
+        ({"match": {"title": "sky"}}, ["a", "b"]),
+        ({"term": {"title.keyword": "Blue sky"}}, ["a"]),
+        ({"range": {"later": {"gte": 20}}}, ["b"]),
+        ({"match": {"body": "night"}}, ["b"]),
+        ({"bool": {"must": [{"match": {"title": "sky"}},
+                            {"match": {"body": "night"}}]}}, ["b"]),
+    ]:
+        hits = client.search(index=name, query=query)["hits"]["hits"]
+        assert sorted(hit["_id"] for hit in hits) == ids
+
+
+def test_es9_keyword(client, fresh_indices):
+    name = fresh_indices("keyword")
+    for i in [256, 257]:
+        client.index(index=name, id=str(i), document={"tag": "é" * i}, refresh=True)
+    for i in [256, 257]:
+        query = {"term": {"tag.keyword": "é" * i}}
+        assert client.count(index=name, query=query)["count"] == (i == 256)
+    doc = {"tag": "a", "empty": None}
+    client.index(index=name, id="empty", document=doc)
+    assert "empty" not in client.indices.get_mapping(index=name)[name]["mappings"].get("properties", {})
+
+
+@pytest.mark.parametrize("value, expected, query", [
+    (-7, "long", {"term": {"v": -7}}),
+    (0, "long", {"range": {"v": {"lte": 0}}}),
+    (3.125, "float", {"range": {"v": {"gte": 3.125}}}),
+    (False, "boolean", {"term": {"v": False}}),
+    (True, "boolean", {"term": {"v": True}}),
+    ("2026-03-26", "date", {"range": {"v": {"gte": "2026-03-25"}}}),
+    ("2026-03-26T14:00:00+02:00", "date", {"range": {"v": {"gte": "2026-03-26"}}}),
+    ("2019", "text", {"term": {"v.keyword": "2019"}}),
+    ("true", "text", {"term": {"v.keyword": "true"}}),
+    ("Über Wolken", "text", {"match": {"v": "wolken"}}),
+])
+@pytest.mark.parametrize("explicit", [True, False], ids=["empty-index", "first-write"])
+def test_es9_inference(client, fresh_indices, value, expected, query, explicit):
+    name = fresh_indices("types")
+    if explicit:
+        client.indices.create(index=name)
+    reply = client.bulk(index=name, refresh=True, operations=[
+        {"index": {"_id": "null"}}, {"v": None},
+        {"create": {"_id": "value"}}, {"v": value},
+        {"index": {"_id": "empty"}}, {},
+    ])
+    assert not reply["errors"], reply
+    fields = client.indices.get_mapping(index=name)[name]["mappings"]["properties"]
+    assert fields["v"]["type"] == expected
+    hits = client.search(index=name, query=query)["hits"]["hits"]
+    assert [(hit["_id"], hit["_source"]) for hit in hits] == [("value", {"v": value})]
+
+
+@pytest.mark.parametrize("mode", [True, "true", False, "false", "strict"])
+def test_es9_mapping_policy(client, fresh_indices, mode):
+    name = fresh_indices("policy")
+    client.indices.create(index=name, mappings={
+        "dynamic": mode, "properties": {"k": {"type": "keyword"}}})
+    response = client.bulk(index=name, refresh=True, operations=[
+        {"create": {"_id": "1"}}, {"k": "kept"},
+        {"index": {"_id": "2"}}, {"unknown": None},
+        {"index": {"_id": "3"}}, {"unknown": "Text"},
+        {"index": {"_id": "4"}}, {"k": "kept"}])
+    assert response["errors"] == (mode == "strict")
+    mapping = client.indices.get_mapping(index=name)[name]["mappings"]
+    assert mapping["dynamic"] == str(mode).lower()
+    assert ("unknown" in mapping["properties"]) == (str(mode).lower() == "true")
+    assert client.count(index=name, query={"term": {"k": "kept"}})["count"] == 2
+    if mode == "strict":
+        for item in response["items"][1:3]:
+            assert item["index"]["error"]["type"] == "strict_dynamic_mapping_exception"
+        assert client.count(index=name)["count"] == 2
+    else:
+        assert client.get(index=name, id="3")["_source"] == {"unknown": "Text"}
+
+
+def test_es9_invalid_mode(client, fresh_indices):
+    name = fresh_indices("invalid")
+    with pytest.raises(BadRequestError) as exc:
+        client.indices.create(index=name, mappings={"dynamic": "unknown"})
+    assert exc.value.body["error"]["type"] == "mapper_parsing_exception"
+    assert not client.indices.exists(index=name)
+
+
+@pytest.mark.parametrize("precreated", [False, True])
+def test_es9_simultaneous_fields(client, fresh_indices, precreated):
+    name = fresh_indices("concurrent")
+    if precreated:
+        client.indices.create(index=name)
+    start = Barrier(4, timeout=10)
+
+    def write(i):
+        start.wait()
+        return client.index(index=name, id=str(i),
+                            document={"common": "shared", f"field{i}": "distinct"})
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        assert [r["result"] for r in executor.map(write, range(4))] == ["created"] * 4
+    client.indices.refresh(index=name)
+    assert client.count(index=name, query={"match": {"common": "shared"}})["count"] == 4
+    for i in range(4):
+        hits = client.search(index=name, query={"match": {f"field{i}": "distinct"}})
+        assert [h["_id"] for h in hits["hits"]["hits"]] == [str(i)]
+
+
+def test_es9_feeder(client, fresh_indices):
+    names = [fresh_indices(kind) for kind in
+             ["subjects", "comments", "tickets", "virtual_groups"]]
+    client.indices.create(index=names[0], mappings={"properties": {"title": {"type": "text"}}})
+    actions = ({"_index": name, "_id": str(i), "title": "Open issue", "priority": i}
+               for i in range(12) for name in names)
+    results = list(helpers.parallel_bulk(client, actions, thread_count=3,
+                                        chunk_size=8, refresh=True, raise_on_error=False))
+    assert len(results) == 48
+    for ok, item in results:
+        assert ok, json.dumps(item)
+    for name in names:
+        assert client.count(index=name, query={"match": {"title": "open"}})["count"] == 12
+    deletes = ({"_op_type": "delete", "_index": names[3], "_id": str(i)}
+               for i in range(12))
+    assert all(ok for ok, _ in helpers.parallel_bulk(client, deletes, refresh=True))
+    assert client.count(index=names[3])["count"] == 0
+
+
+def test_es9_dynamic_modes(client, fresh_indices):
+    for mode in (False, "strict"):
+        name = fresh_indices(str(mode).lower())
+        client.indices.create(index=name, mappings={
+            "dynamic": mode, "properties": {"known": {"type": "keyword"}}})
+        doc = {"known": "A", "other": "B"}
+        if mode == "strict":
+            with pytest.raises(BadRequestError):
+                client.index(index=name, document=doc)
+        else:
+            client.index(index=name, id="a", document=doc, refresh=True)
+            assert client.get(index=name, id="a")["_source"] == doc
+            assert client.count(index=name, query={"match": {"other": "B"}})["count"] == 0
+        props = client.indices.get_mapping(index=name)[name]["mappings"]["properties"]
+        assert props == {"known": {"type": "keyword"}}
+
+
+def test_es9_auto_create(client, fresh_indices):
+    name = fresh_indices("auto")
+    assert client.index(index=name, id="1", document={"year": 2025})["result"] == "created"
+    response = client.bulk(index=name, refresh=True, operations=[
+        {"index": {"_id": "2"}}, {"year": 2026, "name": "blue"},
+        {"index": {"_id": "3"}}, {"year": "wrong"},
+        {"index": {"_id": "4"}}, {"year": 2027, "name": "green"}])
+    assert response["errors"]
+    assert [item["index"]["status"] for item in response["items"]] == [201, 400, 201]
+    assert client.count(index=name)["count"] == 3
+
+
+def _fields(client, name):
+    return client.indices.get_mapping(index=name)[name]["mappings"].get("properties", {})
+
+
+def _types(client, name):
+    return {field: mapping["type"] for field, mapping in _fields(client, name).items()}
+
+
+SLASH_DATES = "yyyy/MM/dd HH:mm:ss||yyyy/MM/dd||epoch_millis"
+
+
+@pytest.mark.parametrize("value, mapping", [
+    *((value, {"type": "date"}) for value in [
+        "2026-03", "2026-03-26", "2026-03-26T", "2026-03-26T10", "2026-03-26T10:11",
+        "2026-03-26T10:11:12.123456789Z", "2026-03-26T10:11:12,5", "2026-03-26T10:11:12+02",
+        "2026-03-26T10:11:12+0200", "-2026-03-26", "0000-01-01"]),
+    *((value, {"type": "date", "format": SLASH_DATES}) for value in [
+        "2026/03/26", "2026/03/26 10:11:12"]),
+    *((value, {"type": "text", "fields": {"keyword": {"type": "keyword", "ignore_above": 256}}})
+      for value in [
+        "", " ", "2026", "42", "2026-3-6", "2026-02-30", "2026-03-26 10:11:12", "2026-W12",
+        "2026-085", "2026-03-26T24:00:00", "2026-03-26T10:11:60", "2026/03", "2026/03/26T10:11:12",
+        "2026-03-26T10:11:12.1234567891", "2026-03-26T10:11:12 UTC", "2026-03-26T10:11:12+18:01", "12026-03-26"]),
+    (9223372036854775807, {"type": "long"}),
+    (1e10, {"type": "float"}),
+])
+def test_es9_inferred_mapping(client, fresh_indices, value, mapping):
+    name = fresh_indices("inferred")
+    client.index(index=name, id="1", document={"v": value}, refresh=True)
+    assert _fields(client, name) == {"v": mapping}
+    assert client.get(index=name, id="1")["_source"] == {"v": value}
+    assert client.index(index=name, id="2", document={"v": value})["result"] == "created"
+
+
+@pytest.mark.parametrize("document", [
+    '{"v":9223372036854775808}', '{"v":1e400}', '{"v":1e39}', '{"ok":1,"v":{"a":1}}',
+    '{"ok":1,"v":[1,2]}', '{"ok":1,"a.b":1}', '{"ok":1,"":1}', '{"ok":1,"_id":1}', '{"ok":1', '[1]'])
+def test_dynamic_mapping_refuses(conn, client, fresh_indices, document):
+    name = fresh_indices("refused")
+    conn.request("PUT", f"/{name}/_doc/1", body=document, headers={"Content-Type": "application/json"})
+    response = conn.getresponse()
+    body = json.loads(response.read())
+    assert (response.status, body["error"]["type"]) == (400, "document_parsing_exception"), body
+    assert client.indices.get_mapping(index=name).body == {name: {"mappings": {}}}
+    assert client.index(index=name, id="1", document={"v": "text"})["result"] == "created"
+
+
+@pytest.mark.parametrize("value", [None, [], [None], [[]], [None, [None]]])
+def test_es9_value_without_mapping(client, fresh_indices, value):
+    name = fresh_indices("nothing")
+    for key in "ab":
+        client.index(index=name, id=key, document={"v": value})
+    assert client.indices.get_mapping(index=name).body == {name: {"mappings": {}}}
+    assert client.get(index=name, id="b")["_source"] == {"v": value}
+
+
+def test_es9_text_takes_scalars(client, fresh_indices):
+    name = fresh_indices("scalars")
+    client.index(index=name, id="s", document={"v": "word"})
+    client.index(index=name, id="n", document={"v": 4.50})
+    client.index(index=name, id="b", document={"v": True}, refresh=True)
+    for value, key in (("4.5", "n"), ("true", "b")):
+        for query in ({"term": {"v.keyword": value}}, {"match": {"v": value}}):
+            hits = client.search(index=name, query=query)["hits"]["hits"]
+            assert [hit["_id"] for hit in hits] == [key]
+
+
+def test_es9_first_value_decides(client, fresh_indices):
+    name = fresh_indices("order")
+    reply = client.bulk(index=name, operations=[
+        {"index": {"_id": "1"}}, {"a": 1, "z": 10**30},
+        {"create": {"_id": "2"}}, {"b": 1, "c": "word"},
+        {"index": {"_id": "3"}}, {"b": 1.5, "c": 3},
+        {"index": {"_id": "2"}}, {"b": "x", "d": 1},
+        {"index": {"_id": "4"}}, {"d": 2.5}])
+    assert [next(iter(item.values()))["status"] for item in reply["items"]] == [400, 201, 201, 400, 201]
+    assert _types(client, name) == {"b": "long", "c": "text", "d": "float"}
+
+
+@pytest.mark.parametrize("as_bulk", [False, True], ids=["single", "bulk"])
+def test_es9_updates_create_mappings(client, fresh_indices, as_bulk):
+    name = fresh_indices("updates")
+
+    def update(key, body):
+        if as_bulk:
+            item = client.bulk(index=name, operations=[{"update": {"_id": key}}, body])["items"][0]["update"]
+            return item["status"], item.get("error", {}).get("type")
+        reply = client.options(ignore_status=[400, 404]).perform_request(
+            "POST", f"/{name}/_update/{key}", body=body,
+            headers={"content-type": "application/json", "accept": "application/json"})
+        return reply.meta.status, reply.body.get("error", {}).get("type")
+
+    assert update("1", {"doc": {"lost": 1}}) == (404, "document_missing_exception")
+    assert client.indices.get_mapping(index=name).body == {name: {"mappings": {}}}
+    assert update("1", {"doc": {"lost": 1}, "upsert": {"n": 1}}) == (201, None)
+    assert _types(client, name) == {"n": "long"}
+    assert update("2", {"doc": {"title": "Red \"sky\""}, "doc_as_upsert": True}) == (201, None)
+    assert update("2", {"doc": {"seen": "2026-03-26"}}) == (200, None)
+    assert update("3", {"doc": {"lost": 1}}) == (404, "document_missing_exception")
+    assert update("2", {"doc": {"n": "word", "lost": 1}}) == (400, "document_parsing_exception")
+    assert _types(client, name) == {"n": "long", "title": "text", "seen": "date"}
+    assert client.get(index=name, id="2")["_source"] == {"title": 'Red "sky"', "seen": "2026-03-26"}
+    client.indices.refresh(index=name)
+    assert client.count(index=name, query={"term": {"title.keyword": 'Red "sky"'}})["count"] == 1
+    assert client.count(index=name, query={"range": {"seen": {"gte": "2026-03-26"}}})["count"] == 1
+
+
+def test_es9_upsert_creates_index(client, fresh_indices):
+    name = fresh_indices("upsert")
+    assert client.update(index=name, id="a", doc={"year": 1}, doc_as_upsert=True)["result"] == "created"
+    assert _types(client, name) == {"year": "long"}
+
+
+def test_es9_malformed_update_creates_nothing(client, fresh_indices):
+    name = fresh_indices("malformed_update")
+    with pytest.raises(BadRequestError):
+        client.update(index=name, id="a", body={"doc": [1]})
+    assert not client.indices.exists(index=name)
+
+
+def test_es9_delete_creates_nothing(client, fresh_indices):
+    name = fresh_indices("deletes")
+    with pytest.raises(NotFoundError) as exc:
+        client.delete(index=name, id="a")
+    assert exc.value.body["error"]["type"] == "index_not_found_exception"
+    reply = client.bulk(index=name, operations=[{"delete": {"_id": "a"}}, {"delete": {"_id": "b"}}])
+    assert [item["delete"]["error"]["type"] for item in reply["items"]] == ["index_not_found_exception"] * 2
+    assert not client.indices.exists(index=name)
+    reply = client.bulk(index=name, operations=[
+        {"delete": {"_id": "a"}}, {"index": {"_id": "a"}}, {"n": 1}, {"delete": {"_id": "b"}}])
+    assert not reply["errors"], reply
+    assert [next(iter(item.values()))["result"] for item in reply["items"]] == ["not_found", "created", "not_found"]
+
+
+def test_es9_create_conflict_maps_fields(client, fresh_indices):
+    name = fresh_indices("conflict")
+    client.index(index=name, id="a", document={"n": 1})
+    with pytest.raises(ConflictError):
+        client.create(index=name, id="a", document={"n": 2, "added": 1})
+    assert _types(client, name) == {"n": "long", "added": "long"}
+    assert client.get(index=name, id="a")["_source"] == {"n": 1}
+
+
+def test_es9_bulk_over_several_indices(client, fresh_indices):
+    names = [fresh_indices(f"several{i}") for i in range(3)]
+    client.indices.create(index=names[2], mappings={"dynamic": "strict"})
+    reply = client.bulk(operations=[
+        {"index": {"_index": names[0], "_id": "1"}}, {"a": 1},
+        {"index": {"_index": "BadName", "_id": "1"}}, {"a": 1},
+        {"index": {"_index": names[2], "_id": "1"}}, {"a": 1},
+        {"index": {"_index": names[1], "_id": "1"}}, {"a": "x"},
+        {"index": {"_index": names[0], "_id": "2"}}, {"b": 1}])
+    errors = [item["index"].get("error", {}).get("type") for item in reply["items"]]
+    assert errors == [None, "invalid_index_name_exception", "strict_dynamic_mapping_exception", None, None]
+    assert _types(client, names[0]) == {"a": "long", "b": "long"}
+    assert _types(client, names[1]) == {"a": "text"}
+
+
+def test_es9_strict_updates(client, fresh_indices):
+    name = fresh_indices("strict_updates")
+    client.indices.create(index=name, mappings={"dynamic": "strict", "properties": {"n": {"type": "long"}}})
+    client.index(index=name, id="a", document={"n": 1})
+    for body in ({"doc": {"m": 1}}, {"doc": {"m": None}}, {"doc": {"m": []}}):
+        with pytest.raises(BadRequestError) as exc:
+            client.update(index=name, id="a", body=body)
+        assert exc.value.body["error"]["type"] == "strict_dynamic_mapping_exception"
+        assert "dynamic introduction of [m] within [_doc] is not allowed" in exc.value.body["error"]["reason"]
+    with pytest.raises(NotFoundError):
+        client.update(index=name, id="b", doc={"m": 1})
+    assert client.get(index=name, id="a")["_source"] == {"n": 1}
+
+
+def test_es9_field_names(client, fresh_indices):
+    name = fresh_indices("names")
+    document = {"a": 1, "A": "upper", 'quo"te': "one", "back\\slash": "two", "sp ace": "three",
+                "Über": "four", "ctid": "five", "tableoid": "six", "select": "seven", "x" * 300: "eight"}
+    client.index(index=name, id="1", document=document, refresh=True)
+    client.index(index=name, id="2", document=document, refresh=True)
+    assert _types(client, name) == {field: "long" if field == "a" else "text" for field in document}
+    for field, value in document.items():
+        query = {"term": {field: 1}} if field == "a" else {"term": {field + ".keyword": value}}
+        assert client.count(index=name, query=query)["count"] == 2, field
+
+
+def test_es9_total_fields_limit(client, fresh_indices):
+    name = fresh_indices("limit")
+    client.index(index=name, id="1", document={f"n{i}": i for i in range(999)})
+    with pytest.raises(BadRequestError) as exc:
+        client.index(index=name, id="2", document={"title": "two fields"})
+    assert "Limit of total fields [1000] has been exceeded" in exc.value.body["error"]["reason"]
+    assert client.index(index=name, id="3", document={"last": 1})["result"] == "created"
+
+
+def test_es9_keyword_subfield(client, fresh_indices):
+    name = fresh_indices("subfield")
+    values = {"1": "b B", "2": "a", "3": "", "4": "z" * 257, "5": "a"}
+    client.bulk(index=name, refresh=True, operations=[
+        line for key, value in values.items() for line in ({"index": {"_id": key}}, {"t": value})]
+        + [{"index": {"_id": "6"}}, {"n": 1}])
+
+    def ids(query):
+        return sorted(hit["_id"] for hit in client.search(index=name, query=query)["hits"]["hits"])
+
+    for clause in ("term", "match", "match_phrase"):
+        assert ids({clause: {"t.keyword": "b B"}}) == ["1"]
+        assert ids({clause: {"t.keyword": "b"}}) == []
+        assert ids({clause: {"t.keyword": "z" * 257}}) == []
+    assert ids({"term": {"t.keyword": ""}}) == ["3"]
+    assert ids({"range": {"t.keyword": {"gte": "a", "lt": "zz"}}}) == ["1", "2", "5"]
+    assert ids({"range": {"t.keyword": {"gte": "a"}}}) == ["1", "2", "5"]
+    assert ids({"bool": {"must": [{"match": {"t": "a"}}], "filter": [{"term": {"t.keyword": "a"}}]}}) == ["2", "5"]
+    assert "4" in ids({"bool": {"must_not": [{"term": {"t.keyword": "a"}}]}})
+    hits = client.search(index=name, sort=[{"t.keyword": "asc"}, {"_id": "asc"}])["hits"]["hits"]
+    assert [(hit["_id"], hit["sort"][0]) for hit in hits] == [
+        ("3", ""), ("2", "a"), ("5", "a"), ("1", "b B"), ("4", None), ("6", None)]
+    aggs = client.search(index=name, size=0, aggs={
+        "terms": {"terms": {"field": "t.keyword"}},
+        "values": {"value_count": {"field": "t.keyword"}},
+        "distinct": {"cardinality": {"field": "t.keyword"}}})["aggregations"]
+    assert [(b["key"], b["doc_count"]) for b in aggs["terms"]["buckets"]] == [("a", 2), ("", 1), ("b B", 1)]
+    assert (aggs["values"]["value"], aggs["distinct"]["value"]) == (4, 3)
+    with pytest.raises(BadRequestError):
+        client.search(index=name, size=0, aggs={"a": {"max": {"field": "t.keyword"}}})
+
+
+def test_es9_ignore_above_counts_utf16_units(client, fresh_indices):
+    name = fresh_indices("utf16")
+    values = ["é" * 256, "😀" * 128, "😀" * 129, "日" * 257]
+    for value in values:
+        client.index(index=name, document={"t": value}, refresh=True)
+    counts = [client.count(index=name, query={"term": {"t.keyword": value}})["count"] for value in values]
+    assert counts == [1, 1, 0, 0]
+
+
+SUBFIELDS = {
+    "a": {"type": "text", "fields": {"raw": {"type": "keyword"}, "short": {"type": "keyword", "ignore_above": 3}}},
+    "b": {"type": "keyword", "fields": {"_two words": {"type": "keyword", "ignore_above": 3}}},
+    "c": {"type": "keyword", "ignore_above": 3, "fields": {"full": {"type": "keyword"}}}}
+
+
+@pytest.mark.parametrize("later", [False, True], ids=["create", "put-mapping"])
+def test_es9_subfields(client, fresh_indices, later):
+    name = fresh_indices("subfields")
+    values = {"1": "b B", "2": "a", "3": "", "4": "four", "5": "a", "6": None}
+
+    def write():
+        client.bulk(index=name, operations=[
+            line for key, value in values.items()
+            for line in ({"index": {"_id": key}}, {"a": value, "b": value, "c": value})])
+
+    if later:
+        client.indices.create(index=name, mappings={"properties": {
+            field: {"type": mapping["type"]} for field, mapping in SUBFIELDS.items()}})
+        write()
+        client.indices.put_mapping(index=name, properties=SUBFIELDS)
+        client.indices.put_mapping(index=name, properties={"a": {"type": "text"}, "b": {"type": "keyword"}})
+    else:
+        client.indices.create(index=name, mappings={"properties": SUBFIELDS})
+        write()
+    assert _fields(client, name) == SUBFIELDS
+
+    def ids(query):
+        return sorted(hit["_id"] for hit in client.search(index=name, query=query)["hits"]["hits"])
+
+    for field, short in (("a.raw", False), ("a.short", True), ("b", False), ("b._two words", True),
+                         ("c", True), ("c.full", False)):
+        four = [] if short else ["4"]
+        for clause in ("term", "match", "match_phrase"):
+            assert ids({clause: {field: "b B"}}) == ["1"], field
+            assert ids({clause: {field: "b"}}) == [], field
+            assert ids({clause: {field: "four"}}) == four, field
+        assert ids({"range": {field: {"gte": "a"}}}) == ["1", "2"] + four + ["5"]
+        for order, expected in (("asc", ["3", "2", "5", "1"] + four), ("desc", four + ["1", "2", "5", "3"])):
+            hits = client.search(index=name, sort=[{field: order}, {"_id": "asc"}])["hits"]["hits"]
+            missing = ["6"] if not short else ["4", "6"]
+            assert [hit["_id"] for hit in hits] == expected + missing, (field, order)
+            assert [hit["sort"][0] for hit in hits] == [values[i] for i in expected] + [None] * len(missing)
+        hits = client.search(index=name, size=1, params={"sort": f"{field}:desc"})["hits"]["hits"]
+        assert [hit["_id"] for hit in hits] == (four or ["1"])
+        aggs = client.search(index=name, size=0, aggs={
+            "terms": {"terms": {"field": field}}, "values": {"value_count": {"field": field}},
+            "distinct": {"cardinality": {"field": field}}})["aggregations"]
+        rest = ["", "b B"] + (["four"] if four else [])
+        assert [(b["key"], b["doc_count"]) for b in aggs["terms"]["buckets"]] == [("a", 2)] + [(v, 1) for v in rest]
+        assert (aggs["values"]["value"], aggs["distinct"]["value"]) == (2 + len(rest), 1 + len(rest))
+
+
+def test_es9_change_subfields(client, fresh_indices):
+    name = fresh_indices("change_subfields")
+    client.indices.create(index=name, mappings={"properties": SUBFIELDS})
+    client.index(index=name, id="1", document={"a": "four", "c": "four"}, refresh=True)
+
+    def count(field):
+        return client.count(index=name, query={"term": {field: "four"}})["count"]
+
+    assert [count(field) for field in ("a.raw", "a.short", "c")] == [1, 0, 0]
+    client.indices.put_mapping(index=name, properties={
+        "a": {"type": "text", "fields": {"raw": {"type": "keyword", "ignore_above": 2}, "short": {"type": "keyword"}}},
+        "c": {"type": "keyword"}})
+    assert [count(field) for field in ("a.raw", "a.short", "c")] == [0, 1, 1]
+    assert _fields(client, name)["c"] == {"type": "keyword", "fields": {"full": {"type": "keyword"}}}
+
+
+@pytest.mark.parametrize("mapping, reason", [
+    ({"type": "keyword", "fields": {"words": {"type": "text"}}}, "type [text] on field [t.words]"),
+    ({"type": "text", "fields": {"n": {"type": "long"}}}, "type [long] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {}}}, "No type specified for field [t.n]"),
+    ({"type": "text", "fields": {"n": "keyword"}}, "Failed to parse mapping"),
+    ({"type": "text", "fields": {"n.m": {"type": "keyword"}}}, "cannot contain '.'"),
+    ({"type": "text", "fields": {"en": {"type": "text", "analyzer": "english"}}}, "[analyzer] on field [t.en]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "normalizer": "lowercase"}}}, "[normalizer] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "null_value": "x"}}}, "[null_value] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "index": False}}}, "[index] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "doc_values": False}}}, "[doc_values] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "fields": {}}}}, "[fields] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "ignore_above": -1}}}, "[ignore_above] of field [t.n]"),
+    ({"type": "long", "fields": {"n": {"type": "keyword"}}}, "field [t.n] under a field of type [long]")])
+def test_subfields_refused(conn, client, fresh_indices, mapping, reason):
+    name, other = fresh_indices("refused_subfields"), fresh_indices("refused_later")
+    client.indices.create(index=other)
+    for path, body in ((f"/{name}", {"mappings": {"properties": {"t": mapping}}}),
+                       (f"/{other}/_mapping", {"properties": {"t": mapping}})):
+        _refused(_request(conn, "PUT", path, body), reason, kind="mapper_parsing_exception")
+    assert not client.indices.exists(index=name)
+    assert _fields(client, other) == {}
+
+
+def test_es9_put_mapping(conn, client, fresh_indices):
+    name = fresh_indices("put")
+    client.indices.create(index=name)
+    client.index(index=name, id="0", document={"t": "before"})
+    client.indices.put_mapping(index=name, properties={
+        "k": {"type": "keyword"}, "body": {"type": "text"}, "day": {"type": "date"}})
+    client.indices.put_mapping(index=name, properties={"t": {"type": "text"}, "k": {"type": "keyword"}})
+    client.index(index=name, id="1", document={"k": "K", "body": "night sky", "day": "2026-03-26"}, refresh=True)
+    assert _fields(client, name) == {
+        "k": {"type": "keyword"}, "body": {"type": "text"}, "day": {"type": "date"},
+        "t": {"type": "text", "fields": {"keyword": {"type": "keyword", "ignore_above": 256}}}}
+    assert client.count(index=name, query={"match": {"body": "sky"}})["count"] == 1
+    assert client.count(index=name, query={"match": {"t": "before"}})["count"] == 1
+
+    with pytest.raises(BadRequestError) as exc:
+        client.indices.put_mapping(index=name, properties={"added": {"type": "long"}, "k": {"type": "long"}})
+    error = exc.value.body["error"]
+    assert (error["type"], error["reason"]) == (
+        "illegal_argument_exception", "mapper [k] cannot be changed from type [keyword] to [long]")
+    assert "added" not in _fields(client, name)
+
+    client.indices.put_mapping(index=name, properties={
+        "body": {"type": "text", "fields": {"keyword": {"type": "keyword", "ignore_above": 9}}}})
+    assert _fields(client, name)["body"]["fields"] == {"keyword": {"type": "keyword", "ignore_above": 9}}
+    assert client.count(index=name, query={"term": {"body.keyword": "night sky"}})["count"] == 1
+
+    for method, path in product(("PUT", "POST"), ("_mapping", "_mappings")):
+        assert _request(conn, method, f"/{name}/{path}", {}) == (200, {"acknowledged": True})
+    for body, error in [
+        (None, "parse_exception"), ({"bogus": 1}, "mapper_parsing_exception"),
+        ({"properties": {"x": {"type": "nope"}}}, "mapper_parsing_exception"),
+        ({"properties": {"x": {}}}, "mapper_parsing_exception"),
+        ({"properties": {"day": {"type": "date", "format": SLASH_DATES}}}, "illegal_argument_exception"),
+        ({"dynamic": "runtime"}, "mapper_parsing_exception")]:
+        status, reply = _request(conn, "PUT", f"/{name}/_mapping", body)
+        assert (status, reply["error"]["type"]) == (400, error), body
+    status, reply = _request(conn, "PUT", "/drv_es_missing/_mapping", {"properties": {}})
+    assert (status, reply["error"]["type"]) == (404, "index_not_found_exception")
+
+
+def test_es9_put_dynamic(client, fresh_indices):
+    name = fresh_indices("put_dynamic")
+
+    def write(key, document):
+        operations = [{"index": {"_id": key}}, document]
+        single = client.options(ignore_status=400).index(index=name, id=key, document=document)
+        return single.meta.status, client.bulk(index=name, operations=operations)["items"][0]["index"]["status"]
+
+    assert write("1", {"a": 1}) == (201, 200)
+    client.indices.put_mapping(index=name, dynamic="strict")
+    assert write("2", {"a": 1}) == (201, 200)
+    assert write("3", {"b": 1}) == (400, 400)
+    client.indices.put_mapping(index=name, dynamic=False)
+    assert write("3", {"b": 1}) == (201, 200)
+    assert _types(client, name) == {"a": "long"}
+    client.indices.put_mapping(index=name, dynamic=True)
+    assert write("4", {"b": 1}) == (201, 200)
+    mappings = client.indices.get_mapping(index=name)[name]["mappings"]
+    assert mappings == {"dynamic": "true", "properties": {"a": {"type": "long"}, "b": {"type": "long"}}}
+
+
+def test_text_fields_added_over_time(client, fresh_indices):
+    name = fresh_indices("growing")
+    for i in range(12):
+        client.index(index=name, id=str(i), document={f"t{i}": f"word{i} shared", "all": f"word{i}"}, refresh=True)
+    for i in range(12):
+        def ids(query):
+            return sorted((hit["_id"] for hit in client.search(index=name, size=20, query=query)["hits"]["hits"]), key=int)
+
+        assert ids({"match": {f"t{i}": "shared"}}) == [str(i)]
+        assert ids({"bool": {"must": [{"match": {f"t{i}": "shared"}}, {"match": {"all": f"word{i}"}}]}}) == [str(i)]
+        assert ids({"bool": {"should": [{"match": {f"t{i}": "shared"}}, {"match": {"t0": "shared"}}]}}) == sorted({"0", str(i)}, key=int)
+    client.indices.forcemerge(index=name)
+    client.update(index=name, id="3", doc={"t11": "moved"}, refresh=True)
+    assert client.count(index=name, query={"match": {"t11": "moved"}})["count"] == 1
+    assert client.count(index=name, query={"match": {"t3": "shared"}})["count"] == 1
+
+
+@pytest.mark.parametrize("precreated", [False, True])
+def test_es9_concurrent_bulks_add_fields(client, fresh_indices, precreated):
+    name = fresh_indices("race")
+    if precreated:
+        client.indices.create(index=name)
+    start = Barrier(8, timeout=30)
+
+    def write(worker):
+        start.wait()
+        for batch in range(5):
+            operations = []
+            for i in range(10):
+                operations += [{"index": {"_id": f"{worker}-{batch}-{i}"}},
+                               {"all": "shared", f"b{batch}": i, f"w{worker}": f"text{batch}"}]
+            reply = client.bulk(index=name, operations=operations)
+            assert not reply["errors"], reply
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        list(executor.map(write, range(8)))
+    client.indices.refresh(index=name)
+    assert client.count(index=name, query={"match": {"all": "shared"}})["count"] == 400
+    for worker in range(8):
+        assert client.count(index=name, query={"match": {f"w{worker}": "text4"}})["count"] == 10
+    for batch in range(5):
+        assert client.count(index=name, query={"range": {f"b{batch}": {"gte": 0}}})["count"] == 80
+    assert len(_fields(client, name)) == 14
+
+
+def test_dynamic_mapping_privileges(conn, client, fresh_indices):
+    name, missing = fresh_indices("owned"), fresh_indices("missing")
+    client.index(index=name, id="0", document={"n": 1})
+    role = "drv_es_mapper"
+    credentials = "Basic " + base64.b64encode(f"{role}:drv_es_pw".encode()).decode()
+
+    def send(method, path, body):
+        conn.request(method, path, body=json.dumps(body),
+                     headers={"Authorization": credentials, "Content-Type": "application/json"})
+        response = conn.getresponse()
+        reply = json.loads(response.read())
+        return response.status, reply.get("error", {}).get("type")
+
+    denied = (403, "security_exception")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {role}")
+        pg.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'drv_es_pw'")
+        try:
+            pg.execute(f"GRANT USAGE ON SCHEMA es TO {role}")
+            pg.execute(f"GRANT SELECT, INSERT, UPDATE ON es.{name} TO {role}")
+            assert send("PUT", f"/{name}/_doc/1", {"n": 2}) == (201, None)
+            assert send("PUT", f"/{name}/_doc/2", {"m": 2}) == denied
+            assert send("PUT", f"/{name}/_mapping", {"properties": {"m": {"type": "long"}}}) == denied
+            assert send("PUT", f"/{missing}/_doc/1", {"n": 2}) == denied
+            assert not client.indices.exists(index=missing)
+            pg.execute(f"GRANT CREATE ON SCHEMA es TO {role}")
+            assert send("PUT", f"/{missing}/_doc/1", {"n": 2}) == (201, None)
+            assert send("PUT", f"/{missing}/_doc/2", {"m": "own"}) == (201, None)
+            assert _types(client, name) == {"n": "long"}
+        finally:
+            pg.execute(f"DROP OWNED BY {role}")
+            pg.execute(f"DROP ROLE {role}")
+
+
+def test_sql_table_keeps_its_columns(conn):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute("CREATE SCHEMA IF NOT EXISTS es")
+        pg.execute("DROP TABLE IF EXISTS es.drv_es_sql")
+        pg.execute("CREATE TABLE es.drv_es_sql (_id TEXT PRIMARY KEY, n BIGINT, _source TEXT)")
+        try:
+            assert _request(conn, "PUT", "/drv_es_sql/_doc/1", {"n": 1, "m": 2})[0] == 201
+            assert _request(conn, "GET", "/drv_es_sql/_mapping")[1]["drv_es_sql"]["mappings"] == {
+                "dynamic": "false", "properties": {"n": {"type": "long"}}}
+        finally:
+            pg.execute("DROP TABLE es.drv_es_sql")
+
+
 def test_bulk_partial_conflicts(conn, index):
     status, body = _bulk(conn, index,
                          '\n{"index":{"_id":"x"}}\r\n{"year":1}\r\n'
@@ -1209,7 +1924,9 @@ def test_large_bulk_reports_the_failing_line(conn, index):
     assert body["count"] == 0
 
 
-def test_large_bulk_with_documents_shaped_like_actions(conn, index):
+def test_large_bulk_with_documents_shaped_like_actions(conn, client, fresh_indices):
+    index = fresh_indices("framing")
+    client.indices.create(index=index, mappings={"dynamic": False})
     docs = 200_000
     payload = "".join(
         '{"index":{"_id":"a%d"}}\n{"index":{"year":%d}}\n' % (i, i)
@@ -1289,10 +2006,12 @@ def test_bulk_after_index_recreated(conn):
         assert body["count"] == 1
         _request(conn, "DELETE", f"/{name}")
         status, body = _bulk(conn, name, '{"index":{}}\n{"code":"y"}\n')
-        assert status == 200 and body["errors"]
-        assert body["items"][0]["index"]["error"]["type"] == "index_not_found_exception"
+        assert status == 200 and body["errors"] is False
+        assert body["items"][0]["index"]["result"] == "created"
+        status, body = _request(conn, "GET", f"/{name}/_mapping")
+        assert body[name]["mappings"]["properties"]["code"]["type"] == "text"
         status, body = _request(conn, "POST", f"/{name}/_update/b", {"doc": {"code": "z"}})
-        assert status == 404 and body["error"]["type"] == "index_not_found_exception"
+        assert status == 404 and body["error"]["type"] == "document_missing_exception"
     finally:
         _request(conn, "DELETE", f"/{name}")
 
@@ -1451,8 +2170,8 @@ def test_doc_conflict_and_errors(conn, index):
     assert body["error"]["type"] == "illegal_argument_exception"
 
     status, body = _request(conn, "PUT", "/drv_es_missing/_doc/1", {"a": 1})
-    assert status == 404
-    assert body["error"]["type"] == "index_not_found_exception"
+    assert status == 201 and body["result"] == "created"
+    assert _request(conn, "DELETE", "/drv_es_missing")[0] == 200
 
 
 def test_doc_into_table_without_document_columns(conn):
@@ -1796,7 +2515,7 @@ def test_search_paging_and_source(conn, corpus):
         conn, corpus, {"query": {"match_all": {}}, "_source": False})
     assert "_source" not in body["hits"]["hits"][0]
 
-    # URL params apply when the body does not override them
+    # URL params override the body
     status, body = _search(conn, corpus, None, qs="?size=1&from=0")
     assert len(body["hits"]["hits"]) == 1
     assert body["hits"]["total"]["value"] == 3
@@ -1910,7 +2629,7 @@ def test_search_explain(conn, corpus):
         {"query": {"match": {"title": "quick"}}, "explain": False},
         qs="?explain=true")
     assert status == 200, body
-    assert all("_explanation" not in hit for hit in body["hits"]["hits"])
+    assert all("_explanation" in hit for hit in body["hits"]["hits"])
 
     status, body = _search(
         conn, corpus, {"query": {"term": {"author": "aesop"}}, "explain": True})
@@ -2051,7 +2770,6 @@ def test_metric_values_render_per_type(conn, typed):
     status, raw = _raw_search(conn, typed, {"size": 0, "aggs": {
         "min_f": {"min": {"field": "f"}},
         "max_d": {"max": {"field": "d"}},
-        "min_k": {"min": {"field": "k"}},
         "max_b": {"max": {"field": "b"}},
         "min_t": {"min": {"field": "t"}},
         "max_l": {"max": {"field": "l"}},
@@ -2062,9 +2780,7 @@ def test_metric_values_render_per_type(conn, typed):
         "by_t": {"terms": {"field": "t"}},
     }})
     assert status == 200, raw
-    keyword = json.dumps(TYPED_KEYWORD, ensure_ascii=False)
     assert '"max_d":{"value":0.1}' in raw
-    assert f'"min_k":{{"value":{keyword}}}' in raw
     assert '"max_b":{"value":true}' in raw
     assert '"min_t":{"value":1577836800123}' in raw
     assert '"max_l":{"value":9007199254740993}' in raw
@@ -2449,7 +3165,7 @@ def test_run_as_on_a_cached_bulk_statement_after_revoke_is_403(index):
             pg.execute(f"DROP ROLE {target}")
 
 
-def _hits(body):
+def _index_hits(body):
     return [(hit["_index"], hit["_id"]) for hit in body["hits"]["hits"]]
 
 
@@ -2616,12 +3332,10 @@ def test_alias_reads_and_writes(conn, client, pair):
 def test_switched_alias_reaches_open_connections(pair):
     """The next request on each connection sees the switch, also where the
     connection holds statements prepared for the name."""
-    import http.client
-
     a, b = pair
-    connections = [_authorize(http.client.HTTPConnection(HOST, PORT, timeout=600))
+    connections = [_connect()
                    for _ in range(3)]
-    admin = _authorize(http.client.HTTPConnection(HOST, PORT, timeout=600))
+    admin = _connect()
     bulk = "".join('{"index":{"_index":"drv_sw","_id":"b%d"}}\n{"tag":"s"}\n' % i
                    for i in range(3))
 
@@ -2671,9 +3385,14 @@ def test_switched_alias_reaches_open_connections(pair):
             assert targets(conn) == {b}
         assert _request(admin, "DELETE", f"/{b}/_alias/drv_sw")[0] == 200
         for conn in connections:
-            assert _request(conn, "PUT", "/drv_sw/_doc/1", {})[0] == 404
             assert _request(conn, "GET", "/drv_sw/_doc/1")[0] == 404
+        # The name is free: a write creates an index.
+        for conn in connections:
+            status, answer = _request(conn, "PUT", "/drv_sw/_doc/1", {})
+            assert (status, answer["_index"]) == (
+                201 if conn is connections[0] else 200, "drv_sw")
     finally:
+        _request(admin, "DELETE", "/drv_sw")
         for conn in [admin, *connections]:
             conn.close()
 
@@ -2681,9 +3400,6 @@ def test_switched_alias_reaches_open_connections(pair):
 def test_switching_an_alias_fails_no_request(conn, pair):
     """Readers and writers run while an alias moves between rebuilt indices and
     the old index goes away with the switch."""
-    import http.client
-    import threading
-
     names = ("drv_es_gen_a", "drv_es_gen_b")
     stop = threading.Event()
     failures = []
@@ -2694,7 +3410,7 @@ def test_switching_an_alias_fails_no_request(conn, pair):
         assert _request(conn, "PUT", f"/{name}/_doc/1", {"title": "fox"})[0] == 201
 
     def work(method, path, body):
-        own = _authorize(http.client.HTTPConnection(HOST, PORT, timeout=600))
+        own = _connect()
         try:
             while not stop.is_set():
                 status, answer = _request(own, method, path, body)
@@ -2733,8 +3449,6 @@ def test_switching_an_alias_fails_no_request(conn, pair):
 
 
 def test_alias_privileges(conn, pair):
-    import http.client
-
     a, b = pair
     role = "drv_es_alias_role"
     with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
@@ -2774,7 +3488,7 @@ def test_alias_privileges(conn, pair):
             status, answer = request(method, path)
             assert status == 200, (method, path, answer)
         status, body = request("POST", "/drv_es_pair_*/_search")
-        assert status == 200 and {i for i, _ in _hits(body)} == {a}, body
+        assert status == 200 and {i for i, _ in _index_hits(body)} == {a}, body
         status, body = request("GET", "/_alias/drv_*")
         assert (status, body) == (200, {a: {"aliases": {"drv_a": {}, "drv_al": {}}}})
         # Rights on the alias's view give none on the tables behind it.
@@ -2807,7 +3521,7 @@ def test_several_indices_expressions(conn, pair):
         path, _, options = path.partition("?")
         status, body = _request(conn, "GET", f"{path}/_search?size=100&{options}")
         assert status == 200, (path, body)
-        assert sorted({i for i, _ in _hits(body)}) == found, (path, body)
+        assert sorted({i for i, _ in _index_hits(body)}) == found, (path, body)
         assert body["hits"]["total"]["value"] == 3 * len(found), (path, body)
         assert body["_shards"]["total"] == len(found), (path, body)
         status, body = _request(conn, "GET", f"{path}/_count?{options}")
@@ -2827,8 +3541,17 @@ def test_several_indices_expressions(conn, pair):
             assert (got, body["error"]["type"]) == (status, kind), (path, body)
     for path in ("", "/_all", "/*"):
         body = _request(conn, "GET", f"{path}/_search?size=1000")[1]
-        assert {a, b} <= {i for i, _ in _hits(body)}, (path, body)
+        assert {a, b} <= {i for i, _ in _index_hits(body)}, (path, body)
         assert _request(conn, "GET", f"{path}/_count")[1]["count"] >= 6
+
+
+def test_refresh_options(conn, pair):
+    for path, status in ((",".join(pair), 200), ("drv_nope", 404), ("drv_nope*", 200),
+                         ("drv_nope?ignore_unavailable=true", 200),
+                         ("drv_nope*?allow_no_indices=false", 404),
+                         ("drv_nope*?expand_wildcards=bad", 400)):
+        path, _, query = path.partition("?")
+        assert _request(conn, "POST", f"/{path}/_refresh?{query}")[0] == status, path
 
 
 def test_search_over_several_indices(conn, pair):
@@ -2850,7 +3573,7 @@ def test_search_over_several_indices(conn, pair):
     assert dict(ranked) == alone
     assert [score for _, score in ranked] == sorted(alone.values(), reverse=True)
     assert body["hits"]["max_score"] == ranked[0][1]
-    pages = [_hits(search(query=fox, size=1, **{"from": i})) for i in range(4)]
+    pages = [_index_hits(search(query=fox, size=1, **{"from": i})) for i in range(4)]
     assert pages == [[hit] for hit, _ in ranked] + [[]]
     for page in (1, 3):
         assert search(query=fox, size=1, **{"from": page})["hits"][
@@ -2859,12 +3582,12 @@ def test_search_over_several_indices(conn, pair):
     assert body["hits"]["total"]["value"] == 3
 
     body = search(sort=[{"views": "desc"}, {"tag": "asc"}], size=4)
-    assert _hits(body) == [(a, "3"), (b, "4"), (a, "2"), (b, "1")]
+    assert _index_hits(body) == [(a, "3"), (b, "4"), (a, "2"), (b, "1")]
     assert [hit["sort"] for hit in body["hits"]["hits"]] == [
         [500, "a"], [50, "a"], [50, "b"], [7, "c"]]
     assert body["hits"]["hits"][3]["_source"]["title"] == "the quick fox jumps"
     body = search(sort=[{"n": "asc"}, {"views": "asc"}], query=fox)
-    assert [hit["sort"][0] for hit in body["hits"]["hits"]] == [1.0, 1.5, None]
+    assert [hit["sort"][0] for hit in body["hits"]["hits"]] == [1.0, 1.5, "Infinity"]
 
     body = search(size=0, aggs={
         "tags": {"terms": {"field": "tag"}}, "top": {"max": {"field": "views"}},
@@ -2893,7 +3616,7 @@ def test_search_over_different_mappings(conn, pair):
         search = lambda **body: _request(
             conn, "POST", f"/{a},{b},{other}/_search", body)
         status, body = search(query={"term": {"only": "x"}})
-        assert (status, _hits(body)) == (200, [(other, "9")]), body
+        assert (status, _index_hits(body)) == (200, [(other, "9")]), body
         status, body = search(query={"bool": {
             "must": [{"match": {"title": "fox"}}],
             "filter": [{"range": {"views": {"gte": 1}}}]}})
@@ -2917,3 +3640,516 @@ def test_search_over_different_mappings(conn, pair):
         assert _request(conn, "GET", f"/{a},{b}/_search?scroll=1m")[0] == 400
     finally:
         _request(conn, "DELETE", f"/{other}")
+
+
+def _mapped(conn, *names):
+    body = _request(conn, "GET", f"/{','.join(names)}/_mapping")[1]
+    return [sorted(body[name]["mappings"].get("properties", {})) for name in names]
+
+
+def test_first_write_and_aliases(conn, fresh_indices):
+    plain, real, alias = (fresh_indices(x) for x in ("first", "first_real", "first_al"))
+
+    def bulk(url, *actions):
+        lines = [json.dumps(x) for action in actions for x in (action, {"new": 1})]
+        conn.request("POST", url, body="\n".join(lines) + "\n")
+        response = conn.getresponse()
+        body = json.loads(response.read())
+        assert response.status == 200, body
+        return [next(iter(item.values())) for item in body["items"]]
+
+    for method, path, body in (("PUT", "_doc/1", {"new": 1}), ("POST", "_doc", {"new": 1}),
+                               ("PUT", "_create/1", {"new": 1}),
+                               ("POST", "_update/1", {"doc": {"new": 1}, "doc_as_upsert": True})):
+        status, answer = _request(
+            conn, method, f"/{plain}/{path}?require_alias=true", body)
+        assert (status, answer["error"]["type"]) == (404, "index_not_found_exception")
+        assert "is not an alias" in answer["error"]["reason"]
+    refused = {"index": {"_index": plain, "_id": "1", "require_alias": True}}
+    assert [x["status"] for x in bulk("/_bulk", refused, refused)] == [404, 404]
+    assert [x["status"] for x in bulk(f"/{plain}/_bulk?require_alias=true",
+                                      {"index": {}}, {"create": {}})] == [404, 404]
+    assert _request(conn, "HEAD", f"/{plain}")[0] == 404
+    # Like Elasticsearch, a request that needs an alias of that name creates
+    # nothing under it.
+    items = bulk("/_bulk", refused, {"index": {"_index": plain, "_id": "2"}})
+    assert [x["status"] for x in items] == [404, 404]
+    assert [x["status"] for x in bulk("/_bulk", {
+        "index": {"_index": plain, "_id": "2", "require_alias": False}})] == [201]
+    assert _request(conn, "GET", f"/{plain}/_count")[1]["count"] == 1
+
+    assert _request(conn, "PUT", f"/{real}", {"aliases": {alias: {}}})[0] == 200
+    status, answer = _request(conn, "PUT", f"/{alias}/_doc/1?require_alias=true", {"a": 1})
+    assert (status, answer["_index"]) == (201, real), answer
+    items = bulk("/_bulk", {"index": {"_index": alias, "_id": "2"}},
+                 {"index": {"_index": real, "_id": "3"}},
+                 {"index": {"_index": alias, "_id": "4", "require_alias": True}},
+                 {"index": {"_index": real, "_id": "5", "require_alias": True}})
+    assert [(x["_index"], x["status"]) for x in items] == [(real, 201)] * 3 + [(real, 404)]
+    assert _mapped(conn, real) == [["a", "new"]]
+    status, answer = _request(conn, "PUT", f"/{alias}")
+    assert (status, answer["error"]["type"]) == (400, "invalid_index_name_exception")
+
+
+def test_alias_mappings(conn, pair):
+    a, b = pair
+    fields = lambda *names: {"properties": {name: {"type": "long"} for name in names}}
+    before = _mapped(conn, a, b)
+    assert _aliases(conn, {"add": {"indices": [a, b], "alias": "drv_al"}})[0] == 200
+    assert _request(conn, "PUT", "/drv_al/_mapping", fields("x"))[0] == 200
+    assert _mapped(conn, a, b) == [sorted(x + ["x"]) for x in before]
+
+    # `n` is a long in neither index; `y` must not stay behind in one of them.
+    status, body = _request(conn, "PUT", "/drv_al/_mapping", {"properties": {
+        "views": {"type": "long"}, "y": {"type": "long"}}})
+    assert (status, body["error"]["type"]) == (400, "illegal_argument_exception")
+    assert _mapped(conn, a, b) == [sorted(x + ["x"]) for x in before]
+
+    path = "/drv_al/_mapping?write_index_only=true"
+    status, body = _request(conn, "PUT", path, fields("w"))
+    assert status == 400 and "no write index is defined" in body["error"]["reason"]
+    assert _request(conn, "PUT", f"/{b}/_alias/drv_al", {"is_write_index": True})[0] == 200
+    assert _request(conn, "PUT", path, fields("w"))[0] == 200
+    assert _request(conn, "PUT", "/drv_al/_doc/n", {"dynamic": 1})[0] == 201
+    assert _mapped(conn, a, b) == [sorted(before[0] + ["x"]),
+                                   sorted(before[1] + ["x", "w", "dynamic"])]
+    assert _request(conn, "PUT", f"/{a},{b}/_mapping", fields("list"))[0] == 200
+    assert _request(conn, "PUT", "/drv_es_pair_*/_mapping", fields("glob"))[0] == 200
+    assert all({"list", "glob"} <= set(x) for x in _mapped(conn, a, b))
+    for path, status in ((f"/{a},drv_nope/_mapping", 404), ("/drv_nope*/_mapping", 404),
+                         ("/drv_nope/_mapping?ignore_unavailable=true", 404),
+                         ("/drv_es_pair_*/_mapping?write_index_only=true", 400)):
+        assert _request(conn, "PUT", path, fields("z"))[0] == status, path
+    assert not any("z" in x for x in _mapped(conn, a, b))
+
+
+def test_subfields_over_several_indices(conn, fresh_indices):
+    names = [fresh_indices(x) for x in ("sub_dynamic", "sub_short", "sub_keyword", "sub_text")]
+    dynamic, short, keyword, text = names
+    raw = lambda **more: {"type": "text", "fields": {"keyword": {"type": "keyword", **more}}}
+    for name, mapping in ((short, raw(ignore_above=4)), (text, {"type": "text"}),
+                          (keyword, {"type": "keyword", "ignore_above": 4})):
+        assert _request(conn, "PUT", f"/{name}", {"mappings": {
+            "properties": {"title": mapping}}})[0] == 200
+    for name in names:
+        for value in ("fox", "elephant"):
+            assert _request(conn, "PUT", f"/{name}/_doc/{value}", {"title": value})[0] == 201
+
+    def search(indices, **body):
+        return _request(conn, "POST", f"/{','.join(indices)}/_search", body)
+
+    status, body = search((dynamic, short), sort=["title.keyword"], aggs={
+        "t": {"terms": {"field": "title.keyword"}},
+        "c": {"value_count": {"field": "title.keyword"}}})
+    assert status == 200, body
+    assert _index_hits(body) == [(dynamic, "elephant"), (dynamic, "fox"),
+                                 (short, "fox"), (short, "elephant")]
+    assert [hit["sort"] for hit in body["hits"]["hits"]] == [
+        ["elephant"], ["fox"], ["fox"], [None]]
+    assert body["aggregations"]["t"]["buckets"] == [
+        {"key": "fox", "doc_count": 2}, {"key": "elephant", "doc_count": 1}]
+    assert body["aggregations"]["c"]["value"] == 3
+    status, body = search((dynamic, short), query={"term": {"title.keyword": "elephant"}})
+    assert (status, _index_hits(body)) == (200, [(dynamic, "elephant")])
+    status, body = search((dynamic, text), size=0, aggs={
+        "t": {"terms": {"field": "title.keyword"}}})
+    assert status == 200 and len(body["aggregations"]["t"]["buckets"]) == 2, body
+    for indices, field in (((dynamic, text), "title.keyword"), ((dynamic, short), "title"),
+                           ((dynamic, keyword), "title"), ((keyword, dynamic), "title")):
+        assert search(indices, sort=[field])[0] == 400, (indices, field)
+    for indices in ((dynamic, short), (dynamic, keyword), (keyword, dynamic)):
+        status, body = search(indices, aggs={"t": {"terms": {"field": "title"}}})
+        assert status == 400 and "Fielddata is disabled" in body["error"]["reason"]
+
+
+def test_missing_values_order_over_several_indices(conn, fresh_indices):
+    names = {kind: fresh_indices(f"missing_{kind}") for kind in ("integer", "long", "float")}
+    rows = {"integer": [5], "long": [3000000000, -3000000000], "float": [1e25, 1.5]}
+    for kind, name in names.items():
+        assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {
+            "v": {"type": kind}}}})[0] == 200
+        for i, value in enumerate([None, *rows[kind]]):
+            assert _request(conn, "PUT", f"/{name}/_doc/{kind[0]}{i}",
+                            {} if value is None else {"v": value})[0] == 201
+
+    def order(kinds, direction):
+        status, body = _request(
+            conn, "POST", f"/{','.join(names[k] for k in kinds)}/_search",
+            {"sort": [{"v": direction}]})
+        assert status == 200, body
+        return " ".join(hit["_id"] for hit in body["hits"]["hits"])
+
+    assert order(("integer", "long"), "asc") == "l2 i1 i0 l1 l0"
+    assert order(("integer", "long"), "desc") == "l1 i1 i0 l2 l0"
+    assert order(("integer", "float"), "asc") == "f2 i1 i0 f1 f0"
+    assert order(("integer", "float"), "desc") == "f1 i1 f2 i0 f0"
+    assert order(("long", "float"), "asc") == "l2 f2 l1 l0 f1 f0"
+    assert order(("integer",), "asc") == "i1 i0"
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+def test_alias_switch_loses_no_new_field(fresh_indices, bulk):
+    names = [fresh_indices("switch_a"), fresh_indices("switch_b")]
+    alias = fresh_indices("switch_al")
+    control = _connect()
+    written, failures = [], []
+    stop = threading.Event()
+
+    def switch(source, target):
+        actions = [{"add": {"index": target, "alias": alias}}]
+        if source:
+            actions.append({"remove": {"index": source, "alias": alias}})
+        return _aliases(control, *actions)
+
+    def write(worker):
+        conn = _connect()
+        i = 0
+        while not stop.is_set() or i == 0:
+            key, doc = f"{worker}_{i}", {f"f{i}": worker, "text": f"word{i}"}
+            i += 1
+            if bulk:
+                conn.request("POST", "/_bulk", body="".join(
+                    json.dumps(x) + "\n" for x in ({"index": {"_index": alias, "_id": key}}, doc)))
+                response = conn.getresponse()
+                body = json.loads(response.read())
+                ok = response.status == 200 and not body["errors"]
+                index = ok and body["items"][0]["index"]["_index"]
+            else:
+                status, body = _request(conn, "PUT", f"/{alias}/_doc/{key}", doc)
+                ok, index = status == 201, body.get("_index")
+            if ok:
+                written.append((index, key, doc))
+            else:
+                failures.append(body)
+        conn.close()
+
+    try:
+        for name in names:
+            assert _request(control, "PUT", f"/{name}")[0] == 200
+        assert switch(None, names[0])[0] == 200
+        threads = [threading.Thread(target=write, args=(i,)) for i in range(4)]
+        for thread in threads:
+            thread.start()
+        for i in range(20):
+            status, body = switch(names[i % 2], names[(i + 1) % 2])
+            assert status == 200, body
+            time.sleep(0.05)
+        stop.set()
+        for thread in threads:
+            thread.join()
+        assert not failures, failures[:3]
+        assert {index for index, _, _ in written} == set(names)
+        for name in names:
+            keys = {key: doc for index, key, doc in written if index == name}
+            assert _request(control, "GET", f"/{name}/_count")[1]["count"] == len(keys)
+            docs = _request(control, "POST", f"/{name}/_mget", {"ids": list(keys)})[1]["docs"]
+            assert {doc["_id"]: doc["_source"] for doc in docs} == keys
+            wanted = {field for doc in keys.values() for field in doc}
+            assert wanted <= set(_mapped(control, name)[0])
+    finally:
+        stop.set()
+        control.close()
+
+
+def test_alias_added_during_first_writes(fresh_indices):
+    """The name is a missing index at first and becomes an alias meanwhile."""
+    real, name = fresh_indices("late_real"), fresh_indices("late_al")
+    control = _connect()
+    assert _request(control, "PUT", f"/{real}")[0] == 200
+    for attempt in range(15):
+        barrier = threading.Barrier(5)
+        answers = []
+
+        def write(worker):
+            conn = _connect()
+            barrier.wait()
+            answers.append((worker, _request(
+                conn, "PUT", f"/{name}/_doc/{attempt}_{worker}", {f"f{attempt}": worker})))
+            conn.close()
+
+        threads = [threading.Thread(target=write, args=(i,)) for i in range(4)]
+        for thread in threads:
+            thread.start()
+        barrier.wait()
+        status, body = _request(control, "PUT", f"/{real}/_alias/{name}")
+        for thread in threads:
+            thread.join()
+        assert [answer[0] for _, answer in answers] == [201] * 4, answers
+        if status == 200:
+            assert {answer["_index"] for _, (_, answer) in answers} == {real}
+            assert _request(control, "DELETE", f"/{real}/_alias/{name}")[0] == 200
+        else:
+            assert body["error"]["type"] == "invalid_alias_name_exception", body
+            assert {answer["_index"] for _, (_, answer) in answers} == {name}
+            assert _request(control, "GET", f"/{name}/_count")[1]["count"] == 4
+            assert _request(control, "DELETE", f"/{name}")[0] == 200
+    control.close()
+
+
+# --- URL parameters: applied, or refused ------------------------------------
+
+STRICT = "drv_es_strict"
+
+
+@pytest.fixture()
+def strict(conn):
+    for name in (STRICT, STRICT + "_b"):
+        _request(conn, "DELETE", f"/{name}")
+    assert _request(conn, "PUT", f"/{STRICT}", {"mappings": {"properties": {
+        "title": {"type": "text"}, "tag": {"type": "keyword"},
+        "views": {"type": "long"}}}})[0] == 200
+    for key, title, tag, views in [("1", "quick fox", "a", 5),
+                                   ("2", "lazy dog dog", "b", 50),
+                                   ("3", "quick dog", "a", 500)]:
+        assert _request(conn, "PUT", f"/{STRICT}/_doc/{key}", {
+            "title": title, "tag": tag, "views": views})[0] == 201
+    yield STRICT
+    for name in (STRICT, STRICT + "_b"):
+        _request(conn, "DELETE", f"/{name}")
+
+
+def _hits(body):
+    return [hit["_id"] for hit in body["hits"]["hits"]]
+
+
+def _refused(answer, reason, status=400, kind="illegal_argument_exception"):
+    assert answer[0] == status, answer
+    assert answer[1]["error"]["type"] == kind
+    assert reason in answer[1]["error"]["reason"]
+
+
+@pytest.mark.parametrize("query, body, ids", [
+    ("size=1&sort=views", {"size": 2}, ["1"]),
+    ("from=2&sort=views", {"from": 0}, ["3"]),
+    ("sort=views:desc", None, ["3", "2", "1"]),
+    ("sort=tag,views:desc", None, ["3", "1", "2"]),
+    ("sort=views:desc", {"sort": ["tag"]}, ["3", "1", "2"]),
+    ("sort=_score", {"query": {"match": {"title": "dog"}}}, ["2", "3"]),
+])
+def test_url_overrides_search_body(conn, strict, query, body, ids):
+    status, answer = _request(conn, "POST", f"/{strict}/_search?{query}", body)
+    assert status == 200, answer
+    assert _hits(answer) == ids
+
+
+@pytest.mark.parametrize("path, with_source", [
+    ("_search?_source=false", False), ("_search?_source", True),
+    ("_doc/1?_source=false", False), ("_doc/1?_source=true", True),
+    ("_mget?_source=false", False), ("_mget", True)])
+def test_url_source_flag(conn, strict, path, with_source):
+    body = {"ids": ["1"]} if "_mget" in path else (
+        {"_source": not with_source} if "_search" in path else None)
+    method = "GET" if body is None else "POST"
+    status, answer = _request(conn, method, f"/{strict}/{path}", body)
+    assert status == 200, answer
+    doc = answer
+    if "docs" in answer:
+        doc = answer["docs"][0]
+    elif "hits" in answer:
+        doc = answer["hits"]["hits"][0]
+    assert ("_source" in doc) == with_source
+
+
+def test_url_flags(conn, strict):
+    status, body = _request(conn, "POST", f"/{strict}/_search?explain=false", {
+        "explain": True})
+    assert status == 200 and "_explanation" not in body["hits"]["hits"][0]
+    status, body = _request(conn, "GET", f"/{strict}/_search?explain&size=1")
+    assert status == 200 and "_explanation" in body["hits"]["hits"][0]
+    path = f"/{strict}/_search?scroll=1m&size=2&rest_total_hits_as_int=true"
+    status, body = _request(conn, "GET", path)
+    assert status == 200 and body["hits"]["total"] == 3
+    status, body = _request(
+        conn, "POST", "/_search/scroll?rest_total_hits_as_int=true",
+        {"scroll": "1m", "scroll_id": body["_scroll_id"]})
+    assert status == 200 and body["hits"]["total"] == 3 and _hits(body) == ["3"]
+
+
+@pytest.mark.parametrize("path, reason", [
+    ("_search?bogus=1", "contains unrecognized parameter: [bogus]"),
+    ("_search?q=title:lazy", "[q] is not supported yet"),
+    ("_search?_source=tag", "only boolean [_source] is supported yet"),
+    ("_search?_source_includes=tag", "[_source_includes] is not supported yet"),
+    ("_search?stored_fields=tag", "[stored_fields] is not supported yet"),
+    ("_search?terminate_after=1", "[terminate_after] is not supported yet"),
+    ("_search?source=%7B%7D", "[source] is not supported yet"),
+    ("_search?size=x", "Failed to parse int parameter [size] with value [x]"),
+    ("_search?explain=maybe", "Failed to parse value [maybe]"),
+    ("_search?timeout=bad", "failed to parse [bad]"),
+    ("_search?sort=views:up", "unknown sort order [up]"),
+    ("_search?scroll=1m&sort=views", "scroll supports only"),
+    ("_search?format=yaml", "[format] [yaml] is not supported yet"),
+    ("_count?q=title:lazy", "[q] is not supported yet"),
+    ("_count?bogus=1", "contains unrecognized parameter: [bogus]"),
+    ("_count?ignore_unavailable", "Could not convert [ignore_unavailable] to boolean"),
+    ("_doc/1?_source_includes=tag", "[_source_includes] is not supported yet"),
+    ("_doc/1?version=7", "[version] is not supported yet"),
+    ("_mapping?bogus=1", "contains unrecognized parameter: [bogus]"),
+])
+def test_url_parameter_refused_on_read(conn, strict, path, reason):
+    _refused(_request(conn, "GET", f"/{strict}/{path}"), reason)
+
+
+def test_unknown_parameter_names_the_path(conn, strict):
+    _refused(_request(conn, "GET", f"/{strict}/_search?size=1&bogus=1"),
+             f"request [/{strict}/_search] contains unrecognized parameter")
+
+
+@pytest.mark.parametrize("query, reason", [
+    ("refresh=invalid", "Unknown value for refresh: [invalid]."),
+    ("timeout=invalid", "failed to parse [invalid]"),
+    ("timeout=1.5s", "failed to parse [1.5s]"),
+    ("timeout=5", "unit is missing or unrecognized"),
+    ("wait_for_active_shards=invalid",
+     "cannot parse ActiveShardCount[invalid]"),
+    ("wait_for_active_shards=-1", "shard count cannot be a negative value"),
+    ("require_alias=maybe", "Failed to parse value [maybe]"),
+    ("require_data_stream=true", "[require_data_stream] is not supported yet"),
+    ("bogus=1", "contains unrecognized parameter: [bogus]"),
+])
+@pytest.mark.parametrize("path", ["_bulk", "_doc/w", "_create/w"])
+def test_url_parameter_refused_on_write(conn, strict, path, query, reason):
+    if path == "_bulk":
+        conn.request("POST", f"/{strict}/_bulk?{query}",
+                     body='{"index":{"_id":"w"}}\n{"tag":"z"}\n')
+        response = conn.getresponse()
+        answer = response.status, json.loads(response.read())
+    else:
+        answer = _request(conn, "PUT", f"/{strict}/{path}?{query}", {})
+    _refused(answer, reason)
+    assert _request(conn, "GET", f"/{strict}/_count")[1]["count"] == 3
+
+
+@pytest.mark.parametrize("query", [
+    "refresh", "refresh=false", "refresh=wait_for", "timeout=0", "timeout=-1",
+    "timeout=30s", "timeout=500ms", "wait_for_active_shards=all",
+    "wait_for_active_shards=1", "require_alias=false", "routing=r",
+    "filter_path=items.*.error", "pretty", "human=false"])
+def test_url_parameter_accepted_on_write(conn, strict, query):
+    assert _request(conn, "PUT", f"/{strict}/_doc/1?{query}", {})[0] == 200
+
+
+def test_index_patterns(conn, strict):
+    pattern = STRICT[:-1] + "*"
+    status, body = _request(conn, "GET", f"/{pattern}/_search?sort=views")
+    assert status == 200 and _hits(body) == ["1", "2", "3"]
+    assert {hit["_index"] for hit in body["hits"]["hits"]} == {strict}
+    assert _request(conn, "GET", f"/{pattern}/_count")[1]["count"] == 3
+    status, body = _request(
+        conn, "GET", f"/{pattern}/_search?scroll=1m&size=2")
+    status, body = _request(conn, "POST", "/_search/scroll", {
+        "scroll_id": body["_scroll_id"]})
+    assert status == 200 and _hits(body) == ["3"]
+    assert _request(conn, "GET", "/drv_es_nope*/_search")[1]["hits"][
+        "hits"] == []
+    assert _request(conn, "GET", "/drv_es_nope*/_count")[1]["count"] == 0
+    assert _request(conn, "PUT", f"/{STRICT}_b")[0] == 200
+    for name in (pattern, f"{STRICT},{STRICT}_b"):
+        status, body = _request(conn, "GET", f"/{name}/_search")
+        assert status == 200 and body["_shards"]["total"] == 2, body
+        assert _request(conn, "GET", f"/{name}/_count")[1]["count"] == 3
+
+
+def test_score_sort(conn, strict):
+    query = {"match": {"title": "dog"}}
+    status, body = _search(conn, strict, {"query": query, "sort": ["_score"]})
+    assert status == 200 and _hits(body) == ["2", "3"]
+    for sort in ([{"_score": "asc"}], ["_score", "views"], ["views", "_score"]):
+        _refused(_search(conn, strict, {"query": query, "sort": sort}),
+                 "sorting by [_score]")
+    status, body = _search(conn, strict, {
+        "query": {"term": {"tag": "a"}}, "sort": ["_score", "views"]})
+    assert status == 200 and _hits(body) == ["1", "3"]
+
+
+def test_cat_columns(conn, strict):
+    def text(path):
+        conn.request("GET", path)
+        response = conn.getresponse()
+        return response.status, response.read().decode()
+
+    status, body = text("/_cat/indices?h=index")
+    assert status == 200 and strict in body.split("\n")
+    status, body = text("/_cat/indices?v")
+    assert body.split("\n")[0] == (
+        "health status index uuid pri rep docs.count docs.deleted store.size "
+        "pri.store.size")
+    status, body = text("/_cat/indices?v=true&h=docs.count,index")
+    assert body.split("\n")[0] == "docs.count index"
+    assert f"3 {strict}" in body.split("\n")
+    status, body = _request(conn, "GET",
+                            "/_cat/indices?format=json&h=index,docs.count")
+    assert {"index": strict, "docs.count": "3"} in body
+    assert text("/_cat/count?v")[1].startswith("count\n")
+    for query, reason in [("h=nope", "[h] column [nope]"),
+                          ("s=index", "[s] is not supported yet"),
+                          ("format=yaml", "[format] [yaml]"),
+                          ("bogus=1", "unrecognized parameter: [bogus]")]:
+        _refused(_request(conn, "GET", f"/_cat/indices?{query}"), reason)
+
+
+@pytest.mark.parametrize("field, what", [
+    ({"type": "text", "analyzer": "english"}, "[analyzer]"),
+    ({"type": "text", "search_analyzer": "whitespace"}, "[search_analyzer]"),
+    ({"type": "keyword", "normalizer": "lower"}, "[normalizer]"),
+    ({"type": "keyword", "null_value": "none"}, "[null_value]"),
+    ({"type": "keyword", "copy_to": "all"}, "[copy_to]"),
+    ({"type": "date", "format": "epoch_second"}, "[format]"),
+])
+def test_mapping_parameter_refused(conn, field, what):
+    name = STRICT + "_m"
+    _refused(_request(conn, "PUT", f"/{name}", {
+        "mappings": {"properties": {"f": field}}}),
+        f"{what} on field [f] is not supported yet",
+        kind="mapper_parsing_exception")
+    assert _request(conn, "HEAD", f"/{name}")[0] == 404
+
+
+@pytest.mark.parametrize("settings", [
+    {"analysis": {"analyzer": {"default": {"type": "english"}}}},
+    {"index": {"analysis": {"analyzer": {"default": {"type": "english"}}}}},
+    {"index.analysis.analyzer.default.type": "english"}])
+def test_default_analyzer_refused(conn, settings):
+    _refused(_request(conn, "PUT", f"/{STRICT}_m", {"settings": settings}),
+             "a default analyzer is not supported yet",
+             kind="mapper_parsing_exception")
+
+
+def test_mapping_parameters_without_effect(conn):
+    name = STRICT + "_m"
+    try:
+        assert _request(conn, "PUT", f"/{name}", {
+            "settings": {"number_of_shards": 1, "index": {
+                "refresh_interval": "1s", "analysis": {"analyzer": {
+                    "mine": {"type": "english"}}}}},
+            "mappings": {"dynamic": False, "properties": {
+                "t": {"type": "text", "analyzer": "standard"},
+                "k": {"type": "keyword", "ignore_above": 256},
+                "d": {"type": "date", "format":
+                      "strict_date_optional_time||epoch_millis"}}}})[0] == 200
+    finally:
+        _request(conn, "DELETE", f"/{name}")
+
+
+@pytest.mark.parametrize("body", [
+    {"sort": ["title"]}, {"sort": ["tag", {"title": "desc"}]},
+    {"query": {"match": {"title": "zzz"}}, "sort": ["title"]},
+    *({"size": 0, "aggs": {"x": {kind: {"field": "title"}}}}
+      for kind in ("terms", "cardinality", "value_count", "min", "max", "sum",
+                   "avg")),
+    {"size": 0, "aggs": {"x": {"date_histogram": {
+        "field": "title", "calendar_interval": "day"}}}},
+])
+def test_text_field_refuses_sort_and_aggregation(conn, strict, body):
+    _refused(_search(conn, strict, body), "Fielddata is disabled on [title]")
+
+
+@pytest.mark.parametrize("kind", ["min", "max", "avg", "sum"])
+def test_keyword_field_refuses_metrics(conn, strict, kind):
+    _refused(_search(conn, strict, {"aggs": {"a": {kind: {"field": "tag"}}}}),
+             "does not support a field of type [keyword]")
+
+
+def test_text_field_refuses_url_sort(conn, strict):
+    _refused(_request(conn, "GET", f"/{strict}/_search?sort=title:desc"),
+             "Fielddata is disabled on [title]")

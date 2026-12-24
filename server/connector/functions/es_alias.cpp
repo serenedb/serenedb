@@ -581,11 +581,7 @@ std::unique_ptr<EsIndicesBindData> BindIndices(
     }
     rest = rest.subspan(1);
   }
-  if (!rest.empty()) {
-    data->options = {.ignore_unavailable = duckdb::BooleanValue::Get(rest[0]),
-                     .allow_no_indices = duckdb::BooleanValue::Get(rest[1]),
-                     .expand_wildcards = duckdb::BooleanValue::Get(rest[2])};
-  }
+  data->options = EsIndicesOptions::Read(rest);
   return data;
 }
 
@@ -792,6 +788,16 @@ std::optional<catalog::EsAliasMembers> FindEsAlias(
     });
   }
   return members;
+}
+
+EsIndicesOptions EsIndicesOptions::Read(
+  std::span<const duckdb::Value> arguments) {
+  if (arguments.empty()) {
+    return {};
+  }
+  return {.ignore_unavailable = duckdb::BooleanValue::Get(arguments[0]),
+          .allow_no_indices = duckdb::BooleanValue::Get(arguments[1]),
+          .expand_wildcards = duckdb::BooleanValue::Get(arguments[2])};
 }
 
 EsTables ResolveEsIndices(duckdb::CatalogEntryRetriever& retriever,

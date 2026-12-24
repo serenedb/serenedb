@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
@@ -37,17 +36,18 @@
 #include "connector/functions/es_write.h"
 #include "network/http/common.h"
 #include "network/http/es/common.h"
+#include "network/http/es/parameters.h"
 #include "network/http/result_texts.h"
 
 namespace sdb::network::http::es {
 namespace {
 
-std::string_view FieldType(const SearchTarget& target, std::string_view field) {
+std::string_view TypeIn(const SearchTarget& target, std::string_view field) {
   if (field == "_id") {
     return "keyword";
   }
   const auto it = target.fields.find(field);
-  return it == target.fields.end() ? std::string_view{} : it->second;
+  return it == target.fields.end() ? std::string_view{} : it->second.type;
 }
 
 bool IsWhole(std::string_view type) {
@@ -85,7 +85,7 @@ FieldColumn FindColumn(const std::vector<SearchTarget>& targets,
                        std::string_view field) {
   FieldColumn column;
   for (const auto& target : targets) {
-    const auto type = FieldType(target, field);
+    const auto type = TypeIn(target, field);
     if (type.empty()) {
       column.everywhere = false;
     } else if (column.type.empty()) {
@@ -104,11 +104,61 @@ FieldColumn FindColumn(const std::vector<SearchTarget>& targets,
   return column;
 }
 
-std::string Select(std::string_view field, std::string_view cast) {
-  const auto column = SqlIdentifier(field);
-  return cast.empty()
-           ? column
-           : absl::StrCat("CAST(", column, " AS ", cast, ") AS ", column);
+std::string Cast(std::string_view sql, std::string_view type) {
+  return type.empty() ? std::string{sql}
+                      : absl::StrCat("CAST(", sql, " AS ", type, ")");
+}
+
+// Elasticsearch sorts a document without the field by the largest or smallest
+// value of the type the field has in that document's index. That matters where
+// the types differ.
+std::string_view MissingValue(std::string_view type, bool descending) {
+  if (IsFloating(type)) {
+    return descending ? "'-Infinity'" : "'Infinity'";
+  }
+  if (type == "integer") {
+    return descending ? "-2147483648" : "2147483647";
+  }
+  return descending ? "-9223372036854775808" : "9223372036854775807";
+}
+
+std::string SortAlias(size_t i) { return absl::StrCat("\"_sort", i, "\""); }
+
+std::string SortColumns(const std::vector<SearchTarget>& targets,
+                        const SearchTarget& target) {
+  std::string sql;
+  for (size_t i = 0; i < target.spec.sort_fields.size(); ++i) {
+    const auto& [name, column, descending] = target.spec.sort_fields[i];
+    if (targets.size() == 1) {
+      absl::StrAppend(&sql, ", ", column);
+      continue;
+    }
+    const auto cast = FindColumn(targets, name).cast;
+    absl::StrAppend(
+      &sql, ", ",
+      cast.empty()
+        ? column
+        : absl::StrCat(
+            "coalesce(", Cast(column, cast), ", ",
+            Cast(MissingValue(TypeIn(target, name), descending), cast), ")"),
+      " AS ", SortAlias(i));
+  }
+  return sql;
+}
+
+std::string OrderBy(const SearchRequest& spec, bool several) {
+  std::string sql;
+  for (size_t i = 0; i < spec.sort_fields.size(); ++i) {
+    const auto& field = spec.sort_fields[i];
+    absl::StrAppend(&sql, i == 0 ? " ORDER BY " : ", ",
+                    several ? SortAlias(i) : field.column,
+                    field.descending ? " DESC NULLS LAST" : " ASC NULLS LAST");
+  }
+  return sql;
+}
+
+bool IsRelevance(const SearchRequest& spec) {
+  return spec.uses_match && spec.sort_fields.empty();
 }
 
 std::string From(const SearchTarget& target) {
@@ -121,14 +171,6 @@ std::string From(const SearchTarget& target) {
 bool RefusesAggregation(const std::vector<SearchTarget>& targets,
                         const Aggregation& agg, HttpResponseWriter& writer) {
   const auto column = FindColumn(targets, agg.field);
-  if (absl::c_any_of(targets, [&](const SearchTarget& target) {
-        return FieldType(target, agg.field) == "text";
-      })) {
-    WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
-               absl::StrCat("aggregating the text field [", agg.field,
-                            "] over several indices is not supported yet"));
-    return true;
-  }
   const bool agrees = [&] {
     switch (agg.kind) {
       case Aggregation::Kind::kValueCount:
@@ -136,7 +178,7 @@ bool RefusesAggregation(const std::vector<SearchTarget>& targets,
       case Aggregation::Kind::kCardinality:
         return column.compatible &&
                absl::c_none_of(targets, [&](const SearchTarget& target) {
-                 const auto type = FieldType(target, agg.field);
+                 const auto type = TypeIn(target, agg.field);
                  return !type.empty() && IsWhole(type) != IsWhole(column.type);
                });
       default:
@@ -166,68 +208,56 @@ QueryTask RunSql(RequestContext& ctx, std::string_view sql,
   co_return std::move(result);
 }
 
-bool ReadFlag(const HttpRequest& request, std::string_view name, bool& out,
-              HttpResponseWriter& writer) {
-  const auto it = absl::c_find_if(
-    request.query, [&](const HttpParam& param) { return param.name == name; });
-  if (it == request.query.end()) {
+bool ReadIndicesOptions(const HttpRequest& request,
+                        connector::EsIndicesOptions& out,
+                        HttpResponseWriter& writer) {
+  out.ignore_unavailable = QueryFlag(request, "ignore_unavailable", false);
+  out.allow_no_indices = QueryFlag(request, "allow_no_indices", true);
+  const auto wanted = request.Query("expand_wildcards");
+  if (wanted.empty()) {
     return true;
   }
-  if (it->value != "true" && it->value != "false" && !it->value.empty()) {
-    WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
-               absl::StrCat("Failed to parse value [", it->value, "] of [",
-                            name, "] as only [true] or [false] are allowed."));
-    return false;
+  out.expand_wildcards = false;
+  for (const std::string_view state : absl::StrSplit(wanted, ',')) {
+    if (state == "open" || state == "all") {
+      out.expand_wildcards = true;
+    } else if (state == "none") {
+      out.expand_wildcards = false;
+    } else if (state != "closed" && state != "hidden") {
+      WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
+                 absl::StrCat("No valid expand wildcard value [", state, "]"));
+      return false;
+    }
   }
-  out = it->value != "false";
   return true;
 }
 
-bool IndicesOptions(const HttpRequest& request, std::string& out,
-                    HttpResponseWriter& writer) {
-  bool ignore_unavailable = false;
-  bool allow_no_indices = true;
-  if (!ReadFlag(request, "ignore_unavailable", ignore_unavailable, writer) ||
-      !ReadFlag(request, "allow_no_indices", allow_no_indices, writer)) {
-    return false;
+std::string OptionArguments(const connector::EsIndicesOptions& options) {
+  const connector::EsIndicesOptions defaults;
+  if (options.ignore_unavailable == defaults.ignore_unavailable &&
+      options.allow_no_indices == defaults.allow_no_indices &&
+      options.expand_wildcards == defaults.expand_wildcards) {
+    return {};
   }
-  bool expand = true;
-  if (const auto wanted = request.Query("expand_wildcards"); !wanted.empty()) {
-    expand = false;
-    for (const std::string_view state : absl::StrSplit(wanted, ',')) {
-      if (state == "open" || state == "all") {
-        expand = true;
-      } else if (state == "none") {
-        expand = false;
-      } else if (state != "closed" && state != "hidden") {
-        WriteError(
-          writer, HttpStatus::BadRequest, "illegal_argument_exception",
-          absl::StrCat("No valid expand wildcard value [", state, "]"));
-        return false;
-      }
-    }
+  std::string sql;
+  for (const bool flag : {options.ignore_unavailable, options.allow_no_indices,
+                          options.expand_wildcards}) {
+    absl::StrAppend(&sql, flag ? ", true" : ", false");
   }
-  if (ignore_unavailable || !allow_no_indices || !expand) {
-    absl::StrAppend(
-      &out, absl::StrJoin({ignore_unavailable, allow_no_indices, expand}, "",
-                          [](std::string* list, bool flag) {
-                            absl::StrAppend(list, flag ? ", true" : ", false");
-                          }));
-  }
-  return true;
+  return sql;
 }
 
 yaclib::Task<bool> FetchIndices(RequestContext& ctx, const HttpRequest& request,
                                 std::vector<FoundIndex>& out,
                                 HttpResponseWriter& writer) {
-  std::string options;
-  if (!IndicesOptions(request, options, writer)) {
+  connector::EsIndicesOptions options;
+  if (!ReadIndicesOptions(request, options, writer)) {
     co_return false;
   }
   const auto result = co_await RunSql(
     ctx,
     absl::StrCat("CALL sdb_es_indices(", SqlLiteral(request.Param("index")),
-                 options, ")"),
+                 OptionArguments(options), ")"),
     writer);
   if (!result) {
     co_return false;
@@ -312,7 +342,7 @@ bool RefusesTogether(const std::vector<SearchTarget>& targets,
     return true;
   };
   const auto& spec = targets.front().spec;
-  for (const auto& field : spec.sort_fields) {
+  for (const auto& [field, _, descending] : spec.sort_fields) {
     const auto column = FindColumn(targets, field);
     if (!column.everywhere) {
       WriteError(
@@ -327,7 +357,7 @@ bool RefusesTogether(const std::vector<SearchTarget>& targets,
     }
   }
   const auto matching = Matching(targets);
-  if (spec.size > 0 && (spec.order_by.empty() || spec.explain) &&
+  if (spec.size > 0 && (spec.sort_fields.empty() || spec.explain) &&
       absl::c_any_of(matching, [&](const SearchTarget* target) {
         return target->spec.uses_match != matching.front()->spec.uses_match;
       })) {
@@ -340,24 +370,28 @@ bool RefusesTogether(const std::vector<SearchTarget>& targets,
   });
 }
 
+RankedRows RowsToRank(const std::vector<SearchTarget>& targets) {
+  const auto& spec = Matching(targets).front()->spec;
+  if (spec.size > 0 && IsRelevance(spec)) {
+    return {.limit = spec.from + spec.size, .skipped = spec.from};
+  }
+  return {.offset = spec.from, .limit = spec.size};
+}
+
 // Query-then-fetch, like ES: rank by score/sort WITHOUT projecting _source
 // (TOP_N sits above the scan, so projecting _source here would materialize the
 // stored doc for EVERY match before the limit prunes -- seconds for a common
 // term). _source is fetched for the final page only.
-std::string RankSql(const std::vector<SearchTarget>& targets) {
+std::string RankSql(const std::vector<SearchTarget>& targets,
+                    const RankedRows& rows) {
   const bool several = targets.size() > 1;
   const auto rank = [&](const SearchTarget& target) {
     const auto& spec = target.spec;
     // Relevance order: real BM25 over the index scan (pushes TopK down);
     // explicit field sorts render null scores like ES.
-    const bool relevance = spec.uses_match && spec.order_by.empty();
+    const bool relevance = IsRelevance(spec);
     const bool explains = spec.explain && spec.uses_match;
-    std::string sql = "SELECT \"_id\"";
-    for (const auto& field : spec.sort_fields) {
-      absl::StrAppend(
-        &sql, ", ",
-        Select(field, several ? FindColumn(targets, field).cast : ""));
-    }
+    auto sql = absl::StrCat("SELECT \"_id\"", SortColumns(targets, target));
     if (relevance) {
       absl::StrAppend(&sql, ", BM25(t.tableoid) AS \"_score\"");
     } else if (explains) {
@@ -370,13 +404,14 @@ std::string RankSql(const std::vector<SearchTarget>& targets) {
     absl::StrAppend(&sql, From(target));
     if (relevance) {
       absl::StrAppend(&sql, " ORDER BY \"_score\" DESC, \"_id\"");
-    } else if (!spec.order_by.empty()) {
-      absl::StrAppend(&sql, " ORDER BY ", spec.order_by);
+    } else {
+      absl::StrAppend(&sql, OrderBy(spec, several));
     }
     return sql;
   };
   const auto& spec = targets.front().spec;
-  const auto page = absl::StrCat(" LIMIT ", spec.size, " OFFSET ", spec.from);
+  const auto page =
+    absl::StrCat(" LIMIT ", rows.limit, " OFFSET ", rows.offset);
   if (!several) {
     return absl::StrCat(rank(targets.front()), page);
   }
@@ -389,11 +424,11 @@ std::string RankSql(const std::vector<SearchTarget>& targets) {
     absl::StrAppend(&sql, target == matching.front() ? "" : " UNION ALL ",
                     "SELECT *, ", target - targets.data(),
                     "::BIGINT AS \"_ordinal\" FROM (", rank(*target), " LIMIT ",
-                    spec.from + spec.size, ") AS r");
+                    rows.offset + rows.limit, ") AS r");
   }
   absl::StrAppend(&sql, ") AS t");
-  if (!spec.order_by.empty()) {
-    absl::StrAppend(&sql, " ORDER BY ", spec.order_by, ", \"_ordinal\"");
+  if (!spec.sort_fields.empty()) {
+    absl::StrAppend(&sql, OrderBy(spec, true), ", \"_ordinal\"");
   } else if (matching.front()->spec.uses_match) {
     absl::StrAppend(&sql, " ORDER BY \"_score\" DESC, \"_ordinal\", \"_id\"");
   }
@@ -414,28 +449,31 @@ std::string CountSql(const std::vector<SearchTarget>& targets) {
 }
 
 AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
-                                   const Aggregation& agg) {
+                                   size_t agg) {
+  const auto& [name, kind, field, column, interval, size] =
+    targets.front().spec.aggs[agg];
   if (targets.size() == 1) {
-    return {SearchRelation(targets.front()), targets.front().spec.where};
+    return {SearchRelation(targets.front()), targets.front().spec.where,
+            column};
   }
-  const auto column = FindColumn(targets, agg.field);
-  const auto cast = agg.kind == Aggregation::Kind::kValueCount
+  const auto cast = kind == Aggregation::Kind::kValueCount
                       ? std::string_view{"VARCHAR"}
-                      : column.cast;
+                      : FindColumn(targets, field).cast;
   std::string sql;
   for (const auto* target : Matching(targets)) {
-    if (!FieldType(*target, agg.field).empty()) {
+    if (!TypeIn(*target, field).empty()) {
       absl::StrAppend(&sql, sql.empty() ? "(" : " UNION ALL ", "SELECT ",
-                      Select(agg.field, cast), From(*target));
+                      Cast(target->spec.aggs[agg].column, cast),
+                      " AS \"_value\"", From(*target));
     }
   }
   if (sql.empty()) {
     absl::StrAppend(
       &sql, "(SELECT NULL::",
-      agg.kind == Aggregation::Kind::kDateHistogram ? "TIMESTAMP" : "DOUBLE",
-      " AS ", SqlIdentifier(agg.field), " WHERE FALSE");
+      kind == Aggregation::Kind::kDateHistogram ? "TIMESTAMP" : "DOUBLE",
+      " AS \"_value\" WHERE FALSE");
   }
-  return {absl::StrCat(sql, ") AS t"), {}};
+  return {absl::StrCat(sql, ") AS t"), {}, "\"_value\""};
 }
 
 }  // namespace sdb::network::http::es

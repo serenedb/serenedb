@@ -21,6 +21,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/common/error_data.hpp>
@@ -88,6 +89,26 @@ struct EsBulkItem {
 using EsItemsById =
   irs::containers::FlatHashMap<std::string_view, EsWriteItem*>;
 
+// The items whose documents met a missing index or an unmapped field.
+struct EsUnmapped {
+  std::atomic<bool> any = false;
+  struct Document {
+    std::string padded;
+    size_t size;
+  };
+  // What the updates among them resolved to.
+  irs::containers::FlatHashMap<const EsWriteItem*, Document> updated;
+
+  static bool Has(const EsWriteItem& item) { return item.error == Error(); }
+  void Add(EsWriteItem& item) {
+    item.error = Error();
+    any.store(true, std::memory_order_relaxed);
+  }
+
+ private:
+  static const std::shared_ptr<const duckdb::ErrorData>& Error();
+};
+
 struct EsBulkInput {
   std::shared_ptr<const std::string> body;
   const char* limit = nullptr;
@@ -95,6 +116,7 @@ struct EsBulkInput {
   std::span<EsWriteItem*> group;
   const EsItemsById* ids = nullptr;
   std::string_view alias;
+  EsUnmapped* unmapped = nullptr;
   size_t bytes = 0;
   bool require_index = false;
 };

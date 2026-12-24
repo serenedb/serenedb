@@ -665,6 +665,28 @@ std::unique_ptr<duckdb::CreateInfo> InvertedIndexEntry::GetInfo(
   return info;
 }
 
+std::unique_ptr<duckdb::CreateInfo> InvertedIndexEntry::InfoWithKeysOf(
+  const InvertedIndexEntry& added) const {
+  auto data = ToPersisted();
+  auto more = added.ToPersisted();
+  absl::c_move(more.keys, std::back_inserter(data.keys));
+  data.fields.insert(std::make_move_iterator(more.fields.begin()),
+                     std::make_move_iterator(more.fields.end()));
+  auto created = GetInfo();
+  auto& info = created->Cast<duckdb::CreateIndexInfo>();
+  info.column_ids.insert(info.column_ids.end(), added.column_ids.begin(),
+                         added.column_ids.end());
+  for (const auto& expression : added.parsed_expressions) {
+    info.parsed_expressions.push_back(expression->Copy());
+  }
+  absl::c_copy(added.column_opclasses,
+               std::back_inserter(info.column_opclasses));
+  absl::c_copy(added.column_opclass_options,
+               std::back_inserter(info.column_opclass_options));
+  info.options.insert_or_assign(kPayloadOption, Pack(data));
+  return created;
+}
+
 duckdb::Identifier InvertedIndexEntry::GetTableName() const {
   auto& owner = catalog.Cast<BaseCatalog>();
   const CommittedView view;
@@ -687,6 +709,16 @@ std::unique_ptr<duckdb::CatalogEntry> InvertedIndexEntry::AlterEntry(
       catalog, ParentSchema(transaction.GetContext()), definition, nullptr);
     result->_storage = _storage;
     result->_search_table = _search_table;
+    if (_search_table && result->_config->keys.size() != _config->keys.size()) {
+      if (info.bind_mode == duckdb::AlterBindMode::SKIP_BINDING) {
+        _search_table->MergeIndexConfig(oid, result->_config);
+      } else {
+        auto& context = transaction.GetContext();
+        _search_table->ClaimLayout(context, GetTableName().GetIdentifierName(),
+                                   search::TableChange::Layout);
+        _search_table->BeginIndexBuild(context, oid, result->_config).Finish();
+      }
+    }
     return std::move(result);
   }
   if (info.type != duckdb::AlterType::ALTER_INDEX) {
@@ -892,6 +924,13 @@ InvertedIndexEntry::~InvertedIndexEntry() {
 void InvertedIndexEntry::Rollback(duckdb::CatalogEntry& prev_entry) {
   if (CreatedObject(prev_entry)) {
     OnDrop();
+    return;
+  }
+  if (_search_table && prev_entry.type == duckdb::CatalogType::INDEX_ENTRY) {
+    const auto& before = prev_entry.Cast<InvertedIndexEntry>()._config;
+    if (before->keys.size() != _config->keys.size()) {
+      _search_table->MergeIndexConfig(oid, before);
+    }
   }
 }
 

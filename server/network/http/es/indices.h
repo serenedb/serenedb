@@ -43,11 +43,6 @@ using QueryTask = yaclib::Task<std::unique_ptr<duckdb::QueryResult>>;
 QueryTask RunSql(RequestContext& ctx, std::string_view sql,
                  HttpResponseWriter& writer, std::string_view index = {});
 
-// Leaves `out` alone when the request has no such parameter. False = the error
-// is written.
-bool ReadFlag(const HttpRequest& request, std::string_view name, bool& out,
-              HttpResponseWriter& writer);
-
 struct FoundIndex {
   std::string index;
   std::string mappings;
@@ -58,9 +53,13 @@ yaclib::Task<bool> FetchIndices(RequestContext& ctx, const HttpRequest& request,
                                 std::vector<FoundIndex>& out,
                                 HttpResponseWriter& writer);
 
-// The arguments of the functions that take an index expression.
-bool IndicesOptions(const HttpRequest& request, std::string& out,
-                    HttpResponseWriter& writer);
+// False = the error is written.
+bool ReadIndicesOptions(const HttpRequest& request,
+                        connector::EsIndicesOptions& out,
+                        HttpResponseWriter& writer);
+
+// The arguments that follow the index expression in SQL.
+std::string OptionArguments(const connector::EsIndicesOptions& options);
 
 // What an alias stands for; empty = the error is written.
 std::string ResolveReadIndex(RequestContext& ctx, std::string_view name,
@@ -104,15 +103,27 @@ std::vector<const SearchTarget*> Matching(
 bool RefusesTogether(const std::vector<SearchTarget>& targets,
                      HttpResponseWriter& writer);
 
-std::string RankSql(const std::vector<SearchTarget>& targets);
+// The rows a ranking statement returns. A page of scored hits is read from the
+// best one on, whose score is max_score.
+struct RankedRows {
+  int64_t offset = 0;
+  int64_t limit = 0;
+  int64_t skipped = 0;  // of the returned rows, in front of the page
+};
+
+RankedRows RowsToRank(const std::vector<SearchTarget>& targets);
+
+std::string RankSql(const std::vector<SearchTarget>& targets,
+                    const RankedRows& rows);
 std::string CountSql(const std::vector<SearchTarget>& targets);
 
 struct AggregationSource {
   std::string relation;
   std::string where;
+  std::string column;
 };
 
 AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
-                                   const Aggregation& agg);
+                                   size_t agg);
 
 }  // namespace sdb::network::http::es

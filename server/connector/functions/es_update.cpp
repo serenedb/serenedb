@@ -48,6 +48,11 @@ namespace ondemand = simdjson::ondemand;
                           "in the stored document"));
 }
 
+[[noreturn]] IRS_NO_INLINE void ThrowInvalidUpdate(std::string_view index) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG("failed to parse update for index [", index, "]"));
+}
+
 template<typename Json>
 std::string_view TextOf(Json& json) {
   std::string_view text;
@@ -304,11 +309,10 @@ struct EsUpdateState final : duckdb::GlobalTableFunctionState {
 
   bool Write(EsWriteItem& item, std::optional<std::string_view> stored,
              duckdb::DataChunk& output, duckdb::idx_t row) {
+    std::string_view written;
     try {
       if (!check.Valid(item.source, request.limit)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-          ERR_MSG("failed to parse update for index [", bind.index, "]"));
+        ThrowInvalidUpdate(bind.index);
       }
       const auto update = ReadRequest(writer.json, item.source, request.limit,
                                       stored ? &merge : nullptr);
@@ -320,6 +324,7 @@ struct EsUpdateState final : duckdb::GlobalTableFunctionState {
           return false;
         }
         item.result = EsResult::Updated;
+        written = source;
         writer.Write(bind, item.id, source, merge.Limit(), {}, output, row);
         return true;
       }
@@ -329,11 +334,19 @@ struct EsUpdateState final : duckdb::GlobalTableFunctionState {
                         ERR_MSG("[", item.id, "]: document missing"));
       }
       item.result = EsResult::Created;
+      written = source;
       writer.Write(bind, item.id, source, request.limit, request.body, output,
                    row);
       return true;
     } catch (const irs::SqlException& error) {
       FailEsDocRow(bind, item, error, output, row);
+      if (error.error().errcode == ERRCODE_UNDEFINED_COLUMN) {
+        request.unmapped->Add(item);
+        std::string padded{written};
+        padded.append(simdjson::SIMDJSON_PADDING, ' ');
+        request.unmapped->updated.insert_or_assign(
+          &item, EsUnmapped::Document{std::move(padded), written.size()});
+      }
       return false;
     }
   }
@@ -400,6 +413,17 @@ std::unique_ptr<duckdb::FunctionData> EsUpdateBind(
 }
 
 }  // namespace
+
+std::string_view EsUpsertSource(std::string_view index, std::string_view source,
+                                const char* limit) {
+  JsonCheck check;
+  if (!check.Valid(source, limit)) {
+    ThrowInvalidUpdate(index);
+  }
+  utils::JsonParser json;
+  const auto update = ReadRequest(json, source, limit, nullptr);
+  return update.doc_as_upsert ? update.doc : update.upsert;
+}
 
 void RegisterEsUpdate(duckdb::BuiltinFunctions& loader) {
   duckdb::TableFunction update{

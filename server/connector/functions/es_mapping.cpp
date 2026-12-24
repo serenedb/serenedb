@@ -1,0 +1,635 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "connector/functions/es_mapping.h"
+
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/container/inlined_vector.h>
+#include <absl/hash/hash.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
+#include <absl/synchronization/mutex.h>
+#include <simdutf.h>
+
+#include <algorithm>
+#include <array>
+#include <deque>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector_operations/binary_executor.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <limits>
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include "connector/functions/es_common.h"
+#include "connector/functions/es_doc.h"
+#include "server/utils/simdjson_sink.h"
+
+namespace sdb::connector {
+namespace {
+
+using JsonType = simdjson::ondemand::json_type;
+
+constexpr size_t kMaxFields = 1000;
+
+bool IsStandardAnalyzer(simdjson::ondemand::value value) {
+  std::string_view name;
+  return value.get_string().get(name) == simdjson::SUCCESS &&
+         (name == "standard" || name == "default");
+}
+
+bool IsEmptyArray(simdjson::ondemand::value& value) {
+  if (value.type() != JsonType::array) {
+    return false;
+  }
+  simdjson::ondemand::array array = value.get_array();
+  if (!array.is_empty()) {
+    RefuseEsMapping("expected an object, got an array");
+  }
+  return true;
+}
+
+std::string ParseDynamic(simdjson::ondemand::value value) {
+  const JsonType type = value.type();
+  if (type == JsonType::boolean) {
+    return value.get_bool().value() ? "true" : "false";
+  }
+  if (type == JsonType::string) {
+    const std::string_view mode = value.get_string();
+    if (mode == "true" || mode == "false") {
+      return std::string{mode};
+    }
+    if (absl::EqualsIgnoreCase(mode, "strict")) {
+      return "strict";
+    }
+    if (absl::EqualsIgnoreCase(mode, "runtime")) {
+      RefuseEsMapping("[dynamic] value [runtime] is not supported yet");
+    }
+  }
+  RefuseEsMapping(absl::StrCat(
+    "Could not convert [dynamic] to a dynamic parameter: unknown value [",
+    absl::StripTrailingAsciiWhitespace(value.raw_json_token()), "]"));
+}
+
+std::string ParseIgnoreAbove(std::string_view field,
+                             simdjson::ondemand::value value) {
+  constexpr int64_t kNoLimit = std::numeric_limits<int32_t>::max();
+  int64_t limit = -1;
+  if ((value.type() == JsonType::string ? value.get_int64_in_string()
+                                        : value.get_int64())
+          .get(limit) != simdjson::SUCCESS ||
+      limit < 0 || limit > kNoLimit) {
+    RefuseEsMapping(absl::StrCat("[ignore_above] of field [", field,
+                                 "] must be a non-negative 32-bit integer"));
+  }
+  return limit == kNoLimit ? std::string{} : absl::StrCat(limit);
+}
+
+bool IsDefault(std::string_view key, simdjson::ondemand::value value) {
+  bool set = false;
+  return (key == "index" || key == "doc_values" || key == "store") &&
+         value.get_bool().get(set) == simdjson::SUCCESS &&
+         set == (key != "store");
+}
+
+std::string ParseKeyword(std::string_view field,
+                         simdjson::ondemand::object mapping) {
+  std::string limit;
+  std::string type;
+  for (auto param : mapping) {
+    const std::string_view key = param.unescaped_key();
+    simdjson::ondemand::value value = param.value();
+    if (key == "type") {
+      type = std::string_view{value.get_string()};
+    } else if (key == "ignore_above") {
+      limit = ParseIgnoreAbove(field, value);
+    } else if (!IsDefault(key, value)) {
+      RefuseEsMapping(absl::StrCat("[", key, "] on field [", field,
+                                   "] is not supported yet"));
+    }
+  }
+  if (type.empty()) {
+    RefuseEsMapping(absl::StrCat("No type specified for field [", field, "]"));
+  }
+  if (type != "keyword") {
+    RefuseEsMapping(absl::StrCat("type [", type, "] on field [", field,
+                                 "] is not supported yet: a subfield can only "
+                                 "be a [keyword]"));
+  }
+  return limit;
+}
+
+EsFieldMapping ParseField(std::string_view name,
+                          simdjson::ondemand::value value) {
+  if (value.type() != JsonType::object) {
+    RefuseEsMapping(
+      absl::StrCat("Expected map for property [fields] on field [", name, "]"));
+  }
+  const auto refuse = [&](std::string_view parameter) {
+    RefuseEsMapping(absl::StrCat("[", parameter, "] on field [", name,
+                                 "] is not supported yet"));
+  };
+  EsFieldMapping field;
+  for (auto param : value.get_object()) {
+    const std::string_view key = param.unescaped_key();
+    if (key == "type") {
+      field.type = std::string_view{param.value().get_string()};
+    } else if (key == "format") {
+      const std::string_view format = param.value().get_string();
+      if (absl::StrContains(format, "epoch_second")) {
+        refuse(key);
+      }
+      if (format == kEsSlashDateFormat) {
+        field.format = format;
+      }
+    } else if (key == "ignore_above") {
+      field.ignore_above = ParseIgnoreAbove(name, param.value());
+    } else if (key == "fields") {
+      simdjson::ondemand::value fields = param.value();
+      if (IsEmptyArray(fields)) {
+        continue;
+      }
+      for (auto sub : fields.get_object()) {
+        const std::string sub_name{std::string_view{sub.unescaped_key()}};
+        const auto path = absl::StrCat(name, ".", sub_name);
+        if (absl::StrContains(sub_name, '.')) {
+          RefuseEsMapping(absl::StrCat("Field name [", sub_name,
+                                       "] which is a multi field of [", name,
+                                       "] cannot contain '.'"));
+        }
+        field.fields.insert_or_assign(
+          sub_name, ParseKeyword(path, sub.value().get_object()));
+      }
+    } else if (key == "copy_to" || key == "normalizer" || key == "null_value" ||
+               ((key == "analyzer" || key == "search_analyzer" ||
+                 key == "search_quote_analyzer") &&
+                !IsStandardAnalyzer(param.value()))) {
+      refuse(key);
+    } else if (key == "properties" && field.type.empty()) {
+      field.type = "object";
+    }
+  }
+  if (field.type.empty()) {
+    RefuseEsMapping(absl::StrCat("No type specified for field [", name, "]"));
+  }
+  if (field.type != "keyword") {
+    field.ignore_above.clear();
+    if (!field.fields.empty() && field.type != "text") {
+      RefuseEsMapping(absl::StrCat(
+        "field [", name, ".", field.fields.begin()->first,
+        "] under a field of type [", field.type, "] is not supported yet"));
+    }
+  }
+  return field;
+}
+
+bool IsJsonFloat(std::string_view token) {
+  return token.find_first_of(".eE") != std::string_view::npos;
+}
+
+EsFieldMapping InferField(std::string_view index, std::string_view name,
+                          simdjson::ondemand::value value,
+                          const EsFieldValue& read) {
+  switch (read.type) {
+    case JsonType::boolean:
+      return {.type = "boolean"};
+    case JsonType::number:
+      return {.type = IsJsonFloat(value.raw_json_token()) ? "float" : "long"};
+    case JsonType::string:
+      switch (DetectEsDate(read.text)) {
+        case EsDateForm::Iso:
+          return {.type = "date"};
+        case EsDateForm::Slash:
+          return {.type = "date", .format = std::string{kEsSlashDateFormat}};
+        case EsDateForm::None:
+          return {.type = "text", .fields = {{"keyword", "256"}}};
+      }
+      [[fallthrough]];
+    default:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_MSG("failed to parse field [", name, "] for index [", index,
+                "]: dynamic mapping of objects and arrays is not supported "
+                "yet"),
+        ERR_HINT("Set [dynamic] to false to keep unmapped fields in _source "
+                 "only."));
+  }
+}
+
+class FieldDiscovery {
+ public:
+  FieldDiscovery(std::string_view index,
+                 duckdb::optional_ptr<duckdb::TableCatalogEntry> table)
+    : _index{index} {
+    if (!table) {
+      return;
+    }
+    for (const auto& column : table->GetColumns().Logical()) {
+      const auto name = column.Name().GetIdentifierName();
+      if (name != kEsIdColumn && name != kEsSourceColumn) {
+        _known.try_emplace(name, column.Type(), 1);
+        _count += 1 + absl::c_count_if(column.Tags(), [](const auto& tag) {
+                    return absl::StartsWith(tag.first, kEsFieldsTag);
+                  });
+      }
+    }
+  }
+
+  void Read(std::string_view source, const char* limit) {
+    simdjson::ondemand::object object;
+    if (_json.Parse(source, limit - source.data()) != simdjson::SUCCESS ||
+        _json.Document().get_object().get(object) != simdjson::SUCCESS) {
+      ThrowMalformed();
+    }
+    std::map<std::string, EsFieldMapping, std::less<>> added;
+    absl::Cleanup forget = [&] {
+      for (const auto& [name, field] : added) {
+        _known.erase(name);
+      }
+    };
+    for (auto member : object) {
+      std::string_view name;
+      simdjson::ondemand::value value;
+      if (member.unescaped_key().get(name) != simdjson::SUCCESS ||
+          member.value().get(value) != simdjson::SUCCESS) {
+        ThrowMalformed();
+      }
+      if (IsJsonNull(value)) {
+        continue;
+      }
+      auto known = _known.find(name);
+      const bool unmapped = known == _known.end();
+      if (unmapped && !HasEsValue(value)) {
+        continue;
+      }
+      const auto read = ReadEsField(value, _index, name);
+      if (unmapped) {
+        ValidateEsFieldName(_index, name);
+        auto field = InferField(_index, name, value, read);
+        known =
+          _known.try_emplace(name, EsTypeToLogical(_index, name, field.type), 1)
+            .first;
+        added.try_emplace(std::string{name}, std::move(field));
+      }
+      if (known->second.GetType().id() != duckdb::LogicalTypeId::VARCHAR ||
+          read.type == JsonType::array || read.type == JsonType::object) {
+        WriteEsField(known->second, 0, value, read, _index, name);
+      }
+    }
+    if (!_json.Document().at_end()) {
+      ThrowMalformed();
+    }
+    const auto count =
+      absl::c_accumulate(added, _count, [](size_t sum, const auto& field) {
+        return sum + 1 + field.second.fields.size();
+      });
+    if (!added.empty() && count > kMaxFields) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG("failed to parse: Limit of total fields [",
+                              kMaxFields, "] has been exceeded"));
+    }
+    std::move(forget).Cancel();
+    _count = count;
+    _mapping.properties.merge(added);
+  }
+
+  const EsTypeMapping& Mapping() const { return _mapping; }
+
+ private:
+  [[noreturn]] void ThrowMalformed() const {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("failed to parse document for index [", _index,
+                            "]: it must be a JSON object"));
+  }
+
+  std::string_view _index;
+  utils::JsonParser _json;
+  irs::containers::NodeHashMap<std::string, duckdb::Vector> _known;
+  EsTypeMapping _mapping;
+  size_t _count = 0;
+};
+
+void EsKeywordFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                       duckdb::Vector& result) {
+  duckdb::StringVector::AddHeapReference(result, args.data[0]);
+  duckdb::BinaryExecutor::Execute<duckdb::string_t, int64_t, duckdb::string_t>(
+    args.data[0], args.data[1], result, args.size(),
+    [](duckdb::string_t text,
+       int64_t limit) -> std::optional<duckdb::string_t> {
+      if (std::cmp_greater(text.GetSize(), limit) &&
+          std::cmp_greater(
+            simdutf::utf16_length_from_utf8(text.GetData(), text.GetSize()),
+            limit)) {
+        return std::nullopt;
+      }
+      return text;
+    });
+}
+
+absl::Mutex& MappingLock(duckdb::ClientContext& context,
+                         std::string_view index) {
+  static std::array<absl::Mutex, 64> locks;
+  const auto database = duckdb::DatabaseManager::GetDefaultDatabase(context);
+  return locks[absl::HashOf(database.GetIdentifierName(), index) %
+               locks.size()];
+}
+
+std::vector<std::string> MappedIndices(duckdb::CatalogEntryRetriever& retriever,
+                                       std::string_view expression,
+                                       const EsIndicesOptions& options,
+                                       bool write_index_only) {
+  std::vector<std::string> indices;
+  if (write_index_only) {
+    if (expression == "_all" || absl::StrContains(expression, '*')) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("The index expression [", expression, "] and options provided ",
+                "did not point to a single write-index"));
+    }
+    for (const std::string_view name :
+         absl::StrSplit(expression, ',', absl::SkipEmpty())) {
+      indices.push_back(ResolveEsWriteIndex(retriever, name, false));
+    }
+    absl::c_sort(indices);
+    indices.erase(std::ranges::unique(indices).begin(), indices.end());
+  } else {
+    for (const auto table : ResolveEsIndices(retriever, expression, options)) {
+      indices.push_back(table.get().name.GetIdentifierName());
+    }
+  }
+  if (indices.empty()) {
+    ThrowNoSuchIndex(expression);
+  }
+  return indices;
+}
+
+}  // namespace
+
+void RegisterEsKeyword(duckdb::BuiltinFunctions& loader) {
+  loader.AddFunction(duckdb::ScalarFunction{
+    "sdb_es_keyword",
+    {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BIGINT},
+    duckdb::LogicalType::VARCHAR,
+    EsKeywordFunction});
+}
+
+void RefuseEsMapping(std::string_view reason) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG("Failed to parse mapping: ", reason));
+}
+
+EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table) {
+  const auto tag = table.tags.find(kEsDynamicTag);
+  if (tag == table.tags.end() || tag->second == "false") {
+    return EsDynamic::False;
+  }
+  return tag->second == "strict" ? EsDynamic::Strict : EsDynamic::True;
+}
+
+std::string_view EsTag(const duckdb::ColumnDefinition& column,
+                       std::string_view name) {
+  const auto tag = column.Tags().find(name);
+  return tag == column.Tags().end() ? std::string_view{} : tag->second;
+}
+
+void ValidateEsFieldName(std::string_view index, std::string_view name) {
+  // Leading '_' collides with ES metadata fields (_id, _source); '.' means an
+  // object field path, which the flat column model doesn't support yet.
+  if (absl::StripAsciiWhitespace(name).empty() || name.front() == '_' ||
+      name.find('.') != std::string_view::npos) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("Failed to parse mapping: invalid field name [",
+                            name, "] for index [", index, "]"));
+  }
+}
+
+duckdb::LogicalType EsTypeToLogical(std::string_view index,
+                                    std::string_view field,
+                                    std::string_view es_type) {
+  if (es_type == "keyword" || es_type == "text") {
+    return duckdb::LogicalType::VARCHAR;
+  }
+  if (es_type == "long") {
+    return duckdb::LogicalType::BIGINT;
+  }
+  if (es_type == "integer") {
+    return duckdb::LogicalType::INTEGER;
+  }
+  if (es_type == "double") {
+    return duckdb::LogicalType::DOUBLE;
+  }
+  if (es_type == "float") {
+    return duckdb::LogicalType::FLOAT;
+  }
+  if (es_type == "boolean") {
+    return duckdb::LogicalType::BOOLEAN;
+  }
+  if (es_type == "date") {
+    return duckdb::LogicalType::TIMESTAMP;
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    ERR_MSG("Failed to parse mapping: No handler for type [", es_type,
+            "] declared on field [", field, "] for index [", index, "]"));
+}
+
+EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping) {
+  EsTypeMapping out;
+  for (auto section : mapping) {
+    const std::string key{std::string_view{section.unescaped_key()}};
+    simdjson::ondemand::value value = section.value();
+    if (key == "dynamic") {
+      out.dynamic = ParseDynamic(value);
+    } else if (key == "properties") {
+      if (IsEmptyArray(value)) {
+        continue;
+      }
+      for (auto property : value.get_object()) {
+        const std::string name{std::string_view{property.unescaped_key()}};
+        out.properties.insert_or_assign(name,
+                                        ParseField(name, property.value()));
+      }
+    } else {
+      const std::string token{
+        absl::StripAsciiWhitespace(std::string_view{value.raw_json()})};
+      if ((key == "date_detection" && token != "true") ||
+          (key == "numeric_detection" && token != "false") ||
+          ((key == "dynamic_templates" || key == "dynamic_date_formats") &&
+           token != "[]")) {
+        RefuseEsMapping(absl::StrCat("[", key, "] is not supported yet"));
+      }
+      absl::StrAppend(&out.unsupported, out.unsupported.empty() ? "" : ", ",
+                      "[", key, " : ", token, "]");
+    }
+  }
+  return out;
+}
+
+bool HasEsValue(simdjson::ondemand::value value) {
+  switch (value.type().value()) {
+    case JsonType::null:
+      return false;
+    case JsonType::array: {
+      bool found = false;
+      for (auto element : value.get_array()) {
+        found |= HasEsValue(element.value());
+      }
+      return found;
+    }
+    default:
+      return true;
+  }
+}
+
+void MapEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
+                 std::string_view index, std::span<const EsUnmappedDoc> docs,
+                 bool create) {
+  duckdb::CatalogEntryRetriever retriever{context, role};
+  const auto table = FindEsTable(duckdb::AclMode::NoRights, retriever, index);
+  if (table ? EsDynamicOf(*table) != EsDynamic::True
+            : !create || FindEsAlias(retriever, index)) {
+    return;
+  }
+  bool wanted = docs.empty();
+  FieldDiscovery fields{index, table};
+  for (const auto& doc : docs) {
+    if (doc.update && table) {
+      continue;
+    }
+    try {
+      const auto source =
+        doc.update ? EsUpsertSource(index, doc.source, doc.limit) : doc.source;
+      wanted = true;
+      if (!source.empty()) {
+        fields.Read(source, doc.limit);
+      }
+    } catch (const irs::SqlException& error) {
+      wanted |= !doc.update;
+      doc.item->error = std::make_shared<duckdb::ErrorData>(error);
+    }
+  }
+  const auto& mapping = fields.Mapping();
+  if (!table) {
+    if (!wanted) {
+      ThrowNoSuchIndex(index);
+    }
+    CreateEsIndex(context, role, index, mapping);
+  } else if (!mapping.properties.empty()) {
+    AddEsFields(context, role, index, mapping);
+  }
+}
+
+void PutEsMapping(duckdb::ClientContext& context, std::string_view expression,
+                  const EsIndicesOptions& options, bool write_index_only,
+                  std::string_view body) {
+  const auto mapping = [&] {
+    try {
+      utils::JsonParser json;
+      if (const auto ec = json.Parse(body); ec != simdjson::SUCCESS) {
+        RefuseEsMapping(simdjson::error_message(ec));
+      }
+      return ParseEsMapping(json.Document().get_object());
+    } catch (const simdjson::simdjson_error& error) {
+      RefuseEsMapping(error.what());
+    }
+  }();
+  if (!mapping.unsupported.empty()) {
+    RefuseEsMapping(
+      absl::StrCat("Root mapping definition has unsupported parameters:  ",
+                   mapping.unsupported));
+  }
+  constexpr int kAttempts = 64;
+  for (int attempt = 1;; ++attempt) {
+    std::vector<std::string> indices;
+    context.RunFunctionInTransaction([&] {
+      duckdb::CatalogEntryRetriever retriever{context, duckdb::Role(context)};
+      indices = MappedIndices(retriever, expression, options, write_index_only);
+    });
+    try {
+      ChangeEsMapping(context, indices, [&](const duckdb::RoleAccess& role) {
+        for (const auto& index : indices) {
+          AddEsFields(context, role, index, mapping);
+        }
+      });
+      return;
+    } catch (const std::exception& error) {
+      const auto code = irs::pg::ToSqlError(duckdb::ErrorData{error}).errcode;
+      if (attempt == kAttempts ||
+          (!IsEsMappingRace(code) && code != ERRCODE_UNDEFINED_TABLE)) {
+        throw;
+      }
+    }
+  }
+}
+
+void ChangeEsMapping(
+  duckdb::ClientContext& context, std::span<const std::string> indices,
+  absl::FunctionRef<void(const duckdb::RoleAccess&)> change) {
+  const duckdb::TaskScheduler::BlockingScope blocking;
+  absl::InlinedVector<absl::Mutex*, 1> locks;
+  for (const auto& index : indices) {
+    locks.push_back(&MappingLock(context, index));
+  }
+  absl::c_sort(locks);
+  locks.erase(std::ranges::unique(locks).begin(), locks.end());
+  std::deque<absl::MutexLock> guards;
+  for (auto* lock : locks) {
+    guards.emplace_back(lock);
+  }
+  context.RunFunctionInTransaction([&] { change(duckdb::Role(context)); });
+}
+
+void AwaitEsMapping(duckdb::ClientContext& context, std::string_view index) {
+  auto& lock = MappingLock(context, index);
+  if (!lock.ReaderTryLock()) {
+    const duckdb::TaskScheduler::BlockingScope blocking;
+    lock.ReaderLock();
+  }
+  lock.ReaderUnlock();
+}
+
+bool IsEsMappingRace(int errcode) noexcept {
+  switch (errcode) {
+    case ERRCODE_DUPLICATE_SCHEMA:
+    case ERRCODE_DUPLICATE_TABLE:
+    case ERRCODE_DUPLICATE_COLUMN:
+    case ERRCODE_DUPLICATE_OBJECT:
+    case ERRCODE_OBJECT_IN_USE:
+    case ERRCODE_T_R_SERIALIZATION_FAILURE:
+      return true;
+    default:
+      return false;
+  }
+}
+
+}  // namespace sdb::connector

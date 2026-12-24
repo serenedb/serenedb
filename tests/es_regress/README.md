@@ -1,11 +1,12 @@
 # Elasticsearch compatibility
 
 The `es-regress` suite sends the same requests to a fresh Elasticsearch 9.6.0 node
-and a fresh serened and compares the answers step by step. It has one unit:
+and a fresh serened and compares the answers step by step. It has two units:
 
 | Unit | Covers | Our cases |
 |---|---|---|
 | `es-regress:bulk` | bulk writes | [feeder](feeder.yml), [spec](spec.yml) |
+| `es-regress:indices` | index creation, mappings, settings, aliases, `_cat/indices` | [schema](schema.yml), [aliases](aliases.yml) |
 
 Each unit also runs the
 [upstream tests](https://github.com/elastic/elasticsearch/tree/652adcbb4f0ec11fa3948fb0a1a1192149dcc5cf/rest-api-spec/src/yamlRestTest/resources/rest-api-spec/test)

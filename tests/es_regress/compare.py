@@ -17,7 +17,7 @@ HERE = Path(__file__).resolve().parent
 REVISION = "652adcbb4f0ec11fa3948fb0a1a1192149dcc5cf"
 UPSTREAM = (f"https://raw.githubusercontent.com/elastic/elasticsearch/{REVISION}/"
             "rest-api-spec/src/yamlRestTest/resources/rest-api-spec/test")
-LOCAL_CASES = {"bulk": ("feeder", "spec")}
+LOCAL_CASES = {"bulk": ("feeder", "spec"), "indices": ("schema", "aliases")}
 APIS = {"bulk", "cat.count", "cat.indices", "cluster.health", "cluster.put_settings", "count", "field_caps", "get",
         "index", "indices.close", "indices.create", "indices.delete", "indices.delete_alias", "indices.exists",
         "indices.exists_alias", "indices.get", "indices.get_alias", "indices.get_mapping", "indices.get_settings",

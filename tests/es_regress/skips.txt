@@ -1,0 +1,6 @@
+indices:delete.10_basic.5	expects action.destructive_requires_name: false, which is not the default
+indices:delete.10_basic.6	expects action.destructive_requires_name: false, which is not the default
+indices:delete.10_basic.7	expects action.destructive_requires_name: false, which is not the default
+indices:delete.10_basic.8	expects action.destructive_requires_name: false, which is not the default
+indices:get_alias.10_basic.22	expects expand_wildcards to hide closed indices, which Elasticsearch does only with security disabled
+indices:put_mapping.10_basic.10	checks the Warning header, which this comparison does not read

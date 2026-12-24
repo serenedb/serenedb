@@ -1,0 +1,163 @@
+"Each field type of a mapping is reported back":
+  - do: &types
+      indices.create:
+        index: types
+        body:
+          settings: {number_of_replicas: 0}
+          mappings:
+            properties:
+              title: {type: text}
+              tag: {type: keyword}
+              views: {type: long}
+              rank: {type: integer}
+              score: {type: double}
+              ratio: {type: float}
+              live: {type: boolean}
+              posted: {type: date}
+  - match: {acknowledged: true}
+  - match: {index: types}
+  - do: {indices.get_mapping: {index: types}}
+  - match: {types.mappings.properties.views.type: long}
+  - do: {indices.get: {index: types}}
+  - match: {types.aliases: {}}
+  - do: {indices.get_settings: {index: types}}
+  - match: {types.settings.index.number_of_replicas: "0"}
+  - do: {indices.exists: {index: types}}
+  - is_true: ""
+
+"Smaller numbers, dates and addresses":
+  - do:
+      indices.create:
+        index: small
+        body: {mappings: {properties: {s: {type: short}, b: {type: byte}, h: {type: half_float}, i: {type: ip}}}}
+  - do: {index: {index: small, id: "1", refresh: true, body: {s: 1, b: 2, h: 0.5, i: 10.0.0.1}}}
+  - do: {search: {index: small, body: {query: {term: {s: 1}}}}}
+  - match: {hits.hits.0._id: "1"}
+
+"Object fields":
+  - do:
+      indices.create:
+        index: people
+        body: {mappings: {properties: {user: {properties: {name: {type: keyword}, age: {type: integer}}}}}}
+  - do: {indices.get_mapping: {index: people}}
+  - match: {people.mappings.properties.user.properties.name.type: keyword}
+  - do: {index: {index: people, id: "1", refresh: true, body: {user: {name: ann, age: 30}}}}
+  - do: {search: {index: people, body: {query: {term: {user.name: ann}}}}}
+  - match: {hits.total.value: 1}
+
+"Multi-fields":
+  - do:
+      indices.create:
+        index: multi
+        body: {mappings: {properties: {t: {type: text, fields: {raw: {type: keyword}}}}}}
+  - do: {index: {index: multi, id: "1", refresh: true, body: {t: Quick Fox}}}
+  - do: {search: {index: multi, body: {query: {term: {t.raw: Quick Fox}}}}}
+  - match: {hits.total.value: 1}
+  - do: {search: {index: multi, body: {query: {match: {t: fox}}}}}
+  - match: {hits.total.value: 1}
+  - do: {indices.get_mapping: {index: multi}}
+  - match: {multi.mappings.properties.t.fields.raw.type: keyword}
+
+"Vectors":
+  - do:
+      indices.create:
+        index: vectors
+        body: {mappings: {properties: {v: {type: dense_vector, dims: 3}}}}
+
+"A custom analyzer is used by its field":
+  - do:
+      indices.create:
+        index: analyzed
+        body:
+          settings: {analysis: {analyzer: {exact_words: {type: custom, tokenizer: whitespace}}}}
+          mappings: {properties: {t: {type: text, analyzer: exact_words}}}
+  - do: {index: {index: analyzed, id: "1", refresh: true, body: {t: Quick Fox}}}
+  - do: {search: {index: analyzed, body: {query: {match: {t: Quick}}}}}
+  - match: {hits.total.value: 1}
+  - do: {search: {index: analyzed, body: {query: {match: {t: quick}}}}}
+  - match: {hits.total.value: 0}
+
+"Rejected indices are not created":
+  - do: *types
+  - do: {catch: bad_request, indices.create: {index: types}}
+  - match: {error.type: resource_already_exists_exception}
+  - do: {catch: bad_request, indices.create: {index: Upper}}
+  - match: {error.type: invalid_index_name_exception}
+  - do: {catch: bad_request, indices.create: {index: _hidden}}
+  - do: {catch: bad_request, indices.create: {index: unknown, body: {mappings: {properties: {a: {type: nope}}}}}}
+  - match: {error.type: mapper_parsing_exception}
+  - do: {catch: bad_request, indices.create: {index: unknown, body: {mapping: {}}}}
+  - do: {catch: bad_request, indices.create: {index: unknown, body: {settings: {index: {nope: 1}}}}}
+  - do: {indices.exists: {index: unknown}}
+  - is_false: ""
+  - do: {catch: missing, indices.delete: {index: unknown}}
+  - match: {error.type: index_not_found_exception}
+  - do: {catch: bad_request, indices.delete: {index: "ty*"}}
+  - do: {catch: bad_request, indices.delete: {index: _all}}
+  - do: {indices.exists: {index: types}}
+  - is_true: ""
+
+"A mapping grows and never changes a type":
+  - do: *types
+  - do: {indices.put_mapping: {index: types, body: {properties: {extra: {type: keyword}}}}}
+  - match: {acknowledged: true}
+  - do: {index: {index: types, id: "1", refresh: true, body: {extra: x}}}
+  - do: {search: {index: types, body: {query: {term: {extra: x}}}}}
+  - match: {hits.total.value: 1}
+  - do: {catch: bad_request, indices.put_mapping: {index: types, body: {properties: {views: {type: keyword}}}}}
+  - match: {error.type: illegal_argument_exception}
+  - do: {catch: missing, indices.put_mapping: {index: absent, body: {properties: {a: {type: keyword}}}}}
+  - do: {indices.get_mapping: {index: types}}
+  - match: {types.mappings.properties.extra.type: keyword}
+
+"Fields a document adds":
+  - do: *types
+  - do: {index: {index: types, id: "1", refresh: true, body: {word: hello, count: 3, share: 0.5, ok: true}}}
+  - do: {indices.get_mapping: {index: types}}
+  - match: {types.mappings.properties.count.type: long}
+  - do: {search: {index: types, body: {query: {match: {word: hello}}}}}
+  - match: {hits.total.value: 1}
+
+"A strict mapping refuses new fields and dynamic false ignores them":
+  - do: {indices.create: {index: strict, body: {mappings: {dynamic: strict, properties: {a: {type: keyword}}}}}}
+  - do: {catch: bad_request, index: {index: strict, id: "1", refresh: true, body: {b: x}}}
+  - match: {error.type: strict_dynamic_mapping_exception}
+  - do: {indices.create: {index: loose, body: {mappings: {dynamic: false, properties: {a: {type: keyword}}}}}}
+  - do: {index: {index: loose, id: "1", refresh: true, body: {b: x}}}
+  - do: {search: {index: loose, body: {query: {match: {b: x}}}}}
+  - match: {hits.total.value: 0}
+  - do: {indices.get_mapping: {index: loose}}
+  - match: {loose.mappings.properties: {a: {type: keyword}}}
+
+"A write creates its index":
+  - do: {index: {index: auto, id: "1", refresh: true, body: {a: 1}}}
+  - match: {result: created}
+  - do: {indices.get_mapping: {index: auto}}
+  - match: {auto.mappings.properties.a.type: long}
+
+"Values that do not fit their field":
+  - do: *types
+  - do: {index: {index: types, id: list, body: {tag: [x, y]}}}
+  - match: {result: created}
+  - do: {catch: bad_request, index: {index: types, id: word, body: {views: abc}}}
+  - match: {error.type: document_parsing_exception}
+  - do: {catch: bad_request, index: {index: types, id: day, body: {posted: someday}}}
+  - do: {indices.refresh: {index: types}}
+  - do: {count: {index: types}}
+  - match: {count: 1}
+
+"Indices listed as JSON":
+  - do: *types
+  - do: {indices.create: {index: other, body: {settings: {number_of_replicas: 0}}}}
+  - do: {index: {index: types, id: "1", refresh: true, body: {tag: a}}}
+  - do: {cat.indices: {format: json}}
+  - length: {$body: 2}
+  - do: {cat.indices: {index: types, format: json}}
+  - match: {0.docs\.count: "1"}
+  - do: {cat.indices: {index: "ty*", format: json, h: "index,docs.count"}}
+  - match: {$body: [{index: types, docs.count: "1"}]}
+  - do: {cat.indices: {format: json, h: index, s: "index:desc"}}
+  - match: {$body: [{index: types}, {index: other}]}
+  - do: {cat.count: {index: types, format: json, h: count}}
+  - match: {$body: [{count: "1"}]}
+  - do: {catch: missing, cat.indices: {index: absent, format: json}}

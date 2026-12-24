@@ -329,6 +329,7 @@ add_library(
     pg/handshake_test.cpp
     pg/scram_test.cpp
     pg/wire_test.cpp
+    utils/cgroup_test.cpp
     utils/number_of_cores_test.cpp
     utils/registry_test.cpp
     utils/remap_executable_test.cpp

@@ -401,6 +401,35 @@ def test_io_threads(tmp_path: Path) -> None:
         server.stop()
 
 
+def _threads(datadir: Path, env: dict[str, str] | None = None) -> int:
+    server = _Server(datadir, env=env)
+    try:
+        assert server.wait_ready(), server.output()
+        with psycopg.connect(host="127.0.0.1", port=server.port,
+                             user="postgres", dbname="postgres") as conn:
+            row = conn.execute("SELECT current_setting('threads')").fetchone()
+            assert row
+            return int(row[0])
+    finally:
+        server.stop()
+
+
+@pytest.mark.skipif(platform.system() != "Linux",
+                    reason="the allowed CPUs are read on Linux only")
+def test_threads_follow_the_cpus_the_server_may_use(tmp_path: Path) -> None:
+    allowed = os.sched_getaffinity(0)
+    if len(allowed) < 3:
+        pytest.skip("needs three CPUs")
+    few = set(sorted(allowed)[:2])
+    os.sched_setaffinity(0, few)
+    try:
+        assert _threads(tmp_path / "affinity") == 2
+        assert _threads(tmp_path / "both", {"SLURM_CPUS_ON_NODE": "1"}) == 1
+        assert _threads(tmp_path / "more", {"SLURM_CPUS_ON_NODE": "9999"}) == 2
+    finally:
+        os.sched_setaffinity(0, allowed)
+
+
 def test_max_temp_directory_size(tmp_path: Path) -> None:
     server = _Server(tmp_path / "data", args=("--max_temp_directory_size=3GiB",))
     try:

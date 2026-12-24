@@ -282,6 +282,7 @@ add_library(
     search/verified_batch_test.cpp
     search/wildcard_filter_test.cpp
     search/wildcard_ngram_filter_test.cpp
+    storage/buffer_pool_test.cpp
     store/directory_tests.cpp
     store/index_input_tests.cpp
     store/simulated_object_store_tests.cpp

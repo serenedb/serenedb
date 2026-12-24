@@ -61,6 +61,11 @@ bool EvalSingle(BoostPredicate pred, const BoostSingle &lhs, const BoostSingle &
 } // namespace
 
 bool EvalPredicate(BoostPredicate pred, const BoostGeometry &lhs, const BoostGeometry &rhs) {
+	const auto lhs_empty = lhs.IsEmpty();
+	const auto rhs_empty = rhs.IsEmpty();
+	if (lhs_empty || rhs_empty) {
+		return pred == BoostPredicate::DISJOINT || (pred == BoostPredicate::EQUALS && lhs_empty && rhs_empty);
+	}
 	if (!lhs.IsCollection() && !rhs.IsCollection()) {
 		return EvalSingle(pred, lhs.Single(), rhs.Single());
 	}

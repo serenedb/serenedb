@@ -136,24 +136,38 @@ void ExecuteOverlay(DataChunk &args, ExpressionState &state, Vector &result) {
 	    });
 }
 
-template <BoostGeometry (*FUNC)(const BoostGeometry &, const BoostGeometry &)>
-void ExecuteBinaryGeometry(DataChunk &args, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    args.data[0], args.data[1], result, args.size(), [&](const string_t &lhs, const string_t &rhs) {
-		    return Serialize(result, FUNC(Deserialize(lhs), Deserialize(rhs)));
-	    });
+enum class OnEmpty : uint8_t {
+	INPUT,
+	EMPTY_POINT,
+	EMPTY_POLYGON,
+};
+
+template <OnEmpty ON_EMPTY, class FUNC>
+string_t SerializeAnswer(Vector &result, const string_t &blob, FUNC &&func) {
+	const auto geom = Deserialize(blob);
+	if (!geom.IsEmpty()) {
+		return Serialize(result, func(geom));
+	}
+	if constexpr (ON_EMPTY == OnEmpty::INPUT) {
+		return Serialize(result, geom);
+	} else if constexpr (ON_EMPTY == OnEmpty::EMPTY_POINT) {
+		return Serialize(result, BoostGeometry(EmptyPart<BoostPoint>()));
+	} else {
+		return Serialize(result, BoostGeometry(EmptyPart<BoostPolygon>()));
+	}
 }
 
 template <BoostGeometry (*FUNC)(const BoostGeometry &, const BoostGeometry &)>
 void ExecuteBinaryGeometryEmptyAsNull(DataChunk &args, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
 	    args.data[0], args.data[1], result, args.size(),
-	    [&](const string_t &lhs, const string_t &rhs) -> std::optional<string_t> {
-		    try {
-			    return Serialize(result, FUNC(Deserialize(lhs), Deserialize(rhs)));
-		    } catch (const boost::geometry::empty_input_exception &) {
+	    [&](const string_t &lhs_blob, const string_t &rhs_blob) -> std::optional<string_t> {
+		    const auto lhs = Deserialize(lhs_blob);
+		    const auto rhs = Deserialize(rhs_blob);
+		    if (lhs.IsEmpty() || rhs.IsEmpty()) {
 			    return {};
 		    }
+		    return Serialize(result, FUNC(lhs, rhs));
 	    });
 }
 
@@ -169,23 +183,26 @@ void ExecuteUnaryGeometryCollectionAsNull(DataChunk &args, ExpressionState &stat
 	                                           });
 }
 
-template <BoostGeometry (*FUNC)(const BoostGeometry &)>
+template <BoostGeometry (*FUNC)(const BoostGeometry &), OnEmpty ON_EMPTY>
 void ExecuteUnaryGeometry(DataChunk &args, ExpressionState &state, Vector &result) {
 	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(), [&](const string_t &blob) {
-		return Serialize(result, FUNC(Deserialize(blob)));
+		return SerializeAnswer<ON_EMPTY>(result, blob, FUNC);
 	});
 }
 
-template <bool (*FUNC)(const BoostGeometry &)>
+template <bool (*FUNC)(const BoostGeometry &), bool ON_EMPTY>
 void ExecuteUnaryBool(DataChunk &args, ExpressionState &state, Vector &result) {
-	UnaryExecutor::Execute<string_t, bool>(args.data[0], result, args.size(),
-	                                       [&](const string_t &blob) { return FUNC(Deserialize(blob)); });
+	UnaryExecutor::Execute<string_t, bool>(args.data[0], result, args.size(), [&](const string_t &blob) {
+		const auto geom = Deserialize(blob);
+		return geom.IsEmpty() ? ON_EMPTY : FUNC(geom);
+	});
 }
 
 void ExecuteBuffer(DataChunk &args, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<string_t, double, string_t>(
 	    args.data[0], args.data[1], result, args.size(), [&](const string_t &blob, const double distance) {
-		    return Serialize(result, Buffer(Deserialize(blob), distance, 8));
+		    return SerializeAnswer<OnEmpty::EMPTY_POLYGON>(
+		        result, blob, [&](const BoostGeometry &geom) { return Buffer(geom, distance, 8); });
 	    });
 }
 
@@ -193,14 +210,16 @@ void ExecuteBufferSegments(DataChunk &args, ExpressionState &state, Vector &resu
 	TernaryExecutor::Execute<string_t, double, int32_t, string_t>(
 	    args.data[0], args.data[1], args.data[2], result,
 	    [&](const string_t &blob, const double distance, const int32_t segments) {
-		    return Serialize(result, Buffer(Deserialize(blob), distance, segments));
+		    return SerializeAnswer<OnEmpty::EMPTY_POLYGON>(
+		        result, blob, [&](const BoostGeometry &geom) { return Buffer(geom, distance, segments); });
 	    });
 }
 
 void ExecuteSimplify(DataChunk &args, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<string_t, double, string_t>(
 	    args.data[0], args.data[1], result, args.size(), [&](const string_t &blob, const double tolerance) {
-		    return Serialize(result, Simplify(Deserialize(blob), tolerance));
+		    return SerializeAnswer<OnEmpty::INPUT>(
+		        result, blob, [&](const BoostGeometry &geom) { return Simplify(geom, tolerance); });
 	    });
 }
 
@@ -386,23 +405,24 @@ void RegisterBoostModule(BuiltinFunctions &loader) {
 	RegisterBinaryGeometry(loader, "ST_ShortestLine", ExecuteBinaryGeometryEmptyAsNull<ShortestLine>,
 	                       "Returns the shortest line between the two geometries");
 
-	RegisterUnaryGeometry(loader, "ST_ConvexHull", ExecuteUnaryGeometry<ConvexHull>,
+	RegisterUnaryGeometry(loader, "ST_ConvexHull", ExecuteUnaryGeometry<ConvexHull, OnEmpty::INPUT>,
 	                      "Returns the smallest convex polygon enclosing the geometry");
-	RegisterUnaryGeometry(loader, "ST_Envelope", ExecuteUnaryGeometry<Envelope>,
+	RegisterUnaryGeometry(loader, "ST_Envelope", ExecuteUnaryGeometry<Envelope, OnEmpty::INPUT>,
 	                      "Returns the bounding rectangle of the geometry");
-	RegisterUnaryGeometry(loader, "ST_PointOnSurface", ExecuteUnaryGeometry<PointOnSurface>,
+	RegisterUnaryGeometry(loader, "ST_PointOnSurface", ExecuteUnaryGeometry<PointOnSurface, OnEmpty::EMPTY_POINT>,
 	                      "Returns a point guaranteed to lie on the geometry");
 	RegisterUnaryGeometry(loader, "ST_Boundary", ExecuteUnaryGeometryCollectionAsNull<Boundary>,
 	                      "Returns the boundary of the geometry");
-	RegisterUnaryGeometry(loader, "ST_Normalize", ExecuteUnaryGeometry<Normalize>,
+	RegisterUnaryGeometry(loader, "ST_Normalize", ExecuteUnaryGeometry<Normalize, OnEmpty::INPUT>,
 	                      "Returns the geometry with its rings in canonical orientation");
-	RegisterUnaryGeometry(loader, "ST_RemoveRepeatedPoints", ExecuteUnaryGeometry<RemoveRepeatedPoints>,
+	RegisterUnaryGeometry(loader, "ST_RemoveRepeatedPoints", ExecuteUnaryGeometry<RemoveRepeatedPoints, OnEmpty::INPUT>,
 	                      "Returns the geometry with consecutive duplicate vertices removed");
 
-	RegisterUnaryBool(loader, "ST_IsValid", ExecuteUnaryBool<IsValid>, "Returns true if the geometry is well formed");
-	RegisterUnaryBool(loader, "ST_IsSimple", ExecuteUnaryBool<IsSimple>,
+	RegisterUnaryBool(loader, "ST_IsValid", ExecuteUnaryBool<IsValid, true>,
+	                  "Returns true if the geometry is well formed");
+	RegisterUnaryBool(loader, "ST_IsSimple", ExecuteUnaryBool<IsSimple, true>,
 	                  "Returns true if the geometry does not intersect itself");
-	RegisterUnaryBool(loader, "ST_IsRing", ExecuteUnaryBool<IsRing>,
+	RegisterUnaryBool(loader, "ST_IsRing", ExecuteUnaryBool<IsRing, false>,
 	                  "Returns true if the geometry is a closed and simple linestring");
 
 	FunctionBuilder::RegisterScalar(loader, "ST_Buffer", [&](ScalarFunctionBuilder &func) {

@@ -67,6 +67,8 @@ public:
 			return absl::StrCat("(", children[0]->ToString(),
 			                    entry.GetExpressionType() == ExpressionType::COMPARE_IN ? " IN (" : " NOT IN (",
 			                    absl::StrJoin(children.begin() + 1, children.end(), ", ", ToStringFormatter()), "))");
+		case ExpressionType::ARROW:
+			return absl::StrCat("(", children[0]->ToString(), " -> ", children[1]->ToString(), ")");
 		case ExpressionType::OPERATOR_UNPACK:
 			return absl::StrCat("UNPACK(", children[0]->ToString(), ")");
 		case ExpressionType::OPERATOR_TRY:

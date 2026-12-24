@@ -1,0 +1,65 @@
+# A JSON -> keeps its meaning through json_serialize_sql, and a plan that holds
+# it as a lambda, the way DuckDB writes it, fails when it is executed.
+
+statement ok
+CREATE TABLE plan_docs (doc JSON);
+
+
+statement ok
+INSERT INTO plan_docs VALUES ('{"a": {"b": {"c": "x"}}}');
+
+
+query
+SELECT json_deserialize_sql(json_serialize_sql($$SELECT doc -> 'a' -> 'b' AS v FROM plan_docs$$)) AS sql;
+----
+sql
+SELECT ((doc -> 'a') -> 'b') AS v FROM plan_docs
+
+
+query
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql($$SELECT doc -> 'a' -> 'b' AS v FROM plan_docs$$));
+----
+v
+{"c": "x"}
+
+
+query
+SELECT json_deserialize_sql(json_serialize_sql($$SELECT doc -> 'a' -> 'b' ->> 'c' = 'x' AS v FROM plan_docs$$)) AS sql;
+----
+sql
+SELECT ((((doc -> 'a') -> 'b') ->> 'c') = 'x') AS v FROM plan_docs
+
+
+query
+SELECT * FROM json_execute_serialized_sql(json_serialize_sql($$SELECT doc -> 'a' -> 'b' ->> 'c' = 'x' AS v FROM plan_docs$$));
+----
+v
+t
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql($${"error":false,"statements":[{"node":{"type":"SELECT_NODE","cte_map":{},"select_list":[{"class":"LAMBDA","type":"LAMBDA","alias":"v","lhs":{"class":"LAMBDA","type":"LAMBDA","lhs":{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["doc"]},"expr":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"a"}},"syntax_type":"SINGLE_ARROW"},"expr":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"b"}},"syntax_type":"SINGLE_ARROW"}],"from_table":{"type":"BASE_TABLE","table_name":"plan_docs","qualified_name":{"path":["plan_docs"]}},"aggregate_handling":"STANDARD_HANDLING"}}]}$$);
+----
+db error: ERROR: invalid lambda expression
+
+
+statement error
+SELECT json_deserialize_sql($${"error":false,"statements":[{"node":{"type":"SELECT_NODE","cte_map":{},"select_list":[{"class":"LAMBDA","type":"LAMBDA","lhs":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"a"}},"expr":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"b"}},"syntax_type":"LAMBDA_KEYWORD"}],"from_table":{"type":"EMPTY"},"aggregate_handling":"STANDARD_HANDLING"}}]}$$);
+----
+db error: ERROR: Invalid lambda parameters! Parameters must be unqualified comma-separated names like x or x, y.
+
+
+statement error
+SELECT json_deserialize_sql($${"error":false,"statements":[{"node":{"type":"SELECT_NODE","cte_map":{},"select_list":[{"class":"LAMBDA","type":"LAMBDA","lhs":{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["plan_docs","doc"]},"expr":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"a"}},"syntax_type":"SINGLE_ARROW"}],"from_table":{"type":"BASE_TABLE","table_name":"plan_docs","qualified_name":{"path":["plan_docs"]}},"aggregate_handling":"STANDARD_HANDLING"}}]}$$);
+----
+db error: ERROR: Invalid lambda parameters! Parameters must be unqualified comma-separated names like x or x, y.
+
+
+statement error
+SELECT json_deserialize_sql($${"error":false,"statements":[{"node":{"type":"SELECT_NODE","cte_map":{},"select_list":[{"class":"LAMBDA","type":"LAMBDA","lhs":{"class":"FUNCTION","type":"FUNCTION","function_name":"json","arguments":[{"name":"","expression":{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["doc"]}}]},"expr":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"a"}},"syntax_type":"SINGLE_ARROW"}],"from_table":{"type":"BASE_TABLE","table_name":"plan_docs","qualified_name":{"path":["plan_docs"]}},"aggregate_handling":"STANDARD_HANDLING"}}]}$$);
+----
+db error: ERROR: Invalid lambda parameters! Parameters must be unqualified comma-separated names like x or x, y.
+
+
+statement ok
+DROP TABLE plan_docs;

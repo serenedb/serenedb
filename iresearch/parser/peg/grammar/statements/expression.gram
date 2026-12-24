@@ -250,18 +250,12 @@ BetweenAsymmetric <- 'ASYMMETRIC'
 # LEVEL 8
 OtherOperatorExpression <- InfixOtherOperatorExpression
 InfixOtherOperatorExpression <- BitwiseExpression OtherOperatorTail*
-OtherOperatorTail <- AnyAllTail / OtherOperatorExpressionTail / SingleArrowTail
+OtherOperatorTail <- AnyAllTail / OtherOperatorExpressionTail
 AnyAllTail <- AnyAllOperator AnyAllOperand
 AnyAllOperand <- AnyAllSubquery / AnyAllList
 AnyAllSubquery <- SubqueryReference
 AnyAllList <- BitwiseExpression
 OtherOperatorExpressionTail <- OtherOperator BitwiseExpression
-SingleArrowTail <- '->' SingleArrowBody
-SingleArrowBody <- ArrowChainBody / ArrowFullBody
-ArrowChainBody <- BitwiseExpression ArrowChainTail+
-ArrowChainTail <- DoubleArrowTail / SingleArrowTail
-DoubleArrowTail <- '->>' BitwiseExpression
-ArrowFullBody <- LogicalOrExpression
 OtherOperator <- QualifiedOperator / OperatorLiteral / QuestionMarkOperator
 QuestionMarkOperator <- '?' AnyOperatorLiteral
 OperatorLiteral <- Identifier

@@ -156,14 +156,11 @@ static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const 
                                  const case_insensitive_set_t &aliases, HoistedInputRefs &refs,
                                  std::vector<identifier_set_t> &lambda_parameters) {
 	if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
-		identifier_set_t parameters;
-		if (MatchRecognizeLambdaParameters(*expr, parameters)) {
-			auto &lambda = expr->Cast<LambdaExpression>();
-			lambda_parameters.push_back(std::move(parameters));
-			HoistInputReferences(lambda.RightMutable(), symbols, aliases, refs, lambda_parameters);
-			lambda_parameters.pop_back();
-			return;
-		}
+		auto &lambda = expr->Cast<LambdaExpression>();
+		lambda_parameters.push_back(lambda.ParameterNames());
+		HoistInputReferences(lambda.RightMutable(), symbols, aliases, refs, lambda_parameters);
+		lambda_parameters.pop_back();
+		return;
 	}
 	if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &colref = expr->Cast<ColumnRefExpression>();

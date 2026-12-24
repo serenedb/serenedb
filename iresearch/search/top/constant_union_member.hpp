@@ -36,13 +36,15 @@ class ConstantUnionMember : public UnionMember {
  public:
   template<typename... Args>
   explicit ConstantUnionMember(score_t score, Args&&... args)
-    : _docs{std::forward<Args>(args)...}, _score{score} {}
+    : _docs{std::forward<Args>(args)...},
+      _score{score},
+      _max_score{std::max(score, score_t{0})} {}
 
   doc_id_t Seek(doc_id_t target) final { return _doc = _docs.Seek(target); }
 
   doc_id_t AdvanceBlock(doc_id_t) final { return doc_limits::kEOF; }
 
-  score_t MaxScore(doc_id_t) final { return std::max(_score, score_t{0}); }
+  score_t MaxScore(doc_id_t) final { return _max_score; }
 
   doc_id_t SkipNonCompetitive(doc_id_t first, doc_id_t second,
                               score_t threshold) final {
@@ -96,6 +98,7 @@ class ConstantUnionMember : public UnionMember {
 
   Docs _docs;
   score_t _score;
+  score_t _max_score;
 };
 
 }  // namespace irs::top

@@ -2,6 +2,8 @@ import os
 import re
 import subprocess
 
+import services
+
 from ..scheduler import CRASHED, FAILED, Outcome, Unit
 from ..servers import Server, ServerPool
 from . import plan, skipped
@@ -9,7 +11,6 @@ from . import plan, skipped
 LANGS = ("python", "java", "js", "go", "rust", "php", "csharp", "c", "ruby", "r", "psql")
 CPUS = {"java": 4, "csharp": 2, "js": 2}
 OWN_SERVER = ("psql",)
-RESOURCES = re.compile(r"\bTEST_RESOURCES\b")
 TRUST_HBA = "host all all 0.0.0.0/0 trust\nhost all all ::0/0 trust\nlocal all all trust\n"
 
 
@@ -55,7 +56,7 @@ def _python_files(ctx):
 
 def _resources(ctx, name):
     path = ctx.root / "tests" / "drivers" / "python" / f"{name}.py"
-    return ("svc:resources",) if path.is_file() and RESOURCES.search(path.read_text()) else ()
+    return tuple(f"svc:{n}" for n in services.resources_read_in(path.read_text())) if path.is_file() else ()
 
 
 def _summary_line(text, lang):

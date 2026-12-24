@@ -118,7 +118,8 @@ class Repository:
         branches = {ref: sha for ref, sha in refs.items() if ref.startswith("refs/heads/") and ref != cloned}
         self.keep = sorted({self.git("rev-parse", "HEAD"), *branches.values()})
         self.drop = [ref for ref in refs if ref not in branches]
-        if not self.goes and int(self.git("rev-list", "--count", "--all", "--reflog", "HEAD")) <= len(self.keep):
+        if not self.goes and (self.succeeds("config", "remote.origin.promisor") or int(
+                self.git("rev-list", "--count", "--all", "--reflog", "HEAD")) <= len(self.keep)):
             return None
 
         self.work = True

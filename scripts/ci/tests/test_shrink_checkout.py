@@ -188,6 +188,18 @@ def test_a_pushed_branch_stays_without_its_history(checkout):
     assert held(checkout) == 2
 
 
+def test_a_partial_clone_is_small_already_and_downloads_nothing(checkout, fork):
+    shutil.rmtree(checkout / LIB)
+    shutil.rmtree(checkout / ".git" / "modules")
+    commit(fork, "more")
+    git("submodule", "update", "-q", "--init", "--filter=blob:none", cwd=checkout)
+    packs = checkout / ".git" / "modules" / LIB / "objects" / "pack"
+    before = sorted(packs.iterdir())
+    assert held(checkout) > 1
+    assert "nothing to do" in shrink("--yes", checkout).stdout
+    assert sorted(packs.iterdir()) == before
+
+
 def test_an_unreachable_remote_changes_nothing(checkout, fork):
     fork.rename(fork.with_name("moved"))
     result = shrink("--yes", checkout)

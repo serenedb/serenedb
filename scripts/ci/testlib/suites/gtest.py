@@ -7,7 +7,6 @@ import services
 from ..scheduler import CRASHED, FAILED, PASSED, SKIPPED, STUCK, Outcome, Unit
 from . import BELOW_RESOLUTION, plan, skipped
 
-TEST_RESOURCES_FIXTURE = ("svc:resources",)
 _RESULT = re.compile(r"^\[\s*(OK|FAILED|SKIPPED)\s*\] (\S+?)(?:, where .*)? \((\d+) ms\)\s*$")
 _RUN = re.compile(r"^\[ RUN\s*\] (\S+)\s*$")
 BATCH_SECONDS = 20.0
@@ -240,7 +239,7 @@ def croaring_units(ctx, args, skips):
             ctx.skips.append((uid, skip))
             continue
         cost, timeout = plan(ctx, uid, 5.0)
-        units.append(Unit(uid, "croaring", _croaring_run(ctx, binary), fixtures=TEST_RESOURCES_FIXTURE,
+        units.append(Unit(uid, "croaring", _croaring_run(ctx, binary), fixtures=("svc:resources/croaring",),
                           cost=cost, timeout=timeout))
     return units
 
@@ -259,7 +258,7 @@ def iresearch_units(ctx, args, skips):
     resources = ctx.root / services.TEST_RESOURCES / "iresearch"
     return IresearchBinary(ctx, "iresearch-tests", "iresearch-test",
                            [f"--ires_resource_dir={resources}"],
-                           env={"MALLOC_ARENA_MAX": "1"}, fixtures=TEST_RESOURCES_FIXTURE).units(skips)
+                           env={"MALLOC_ARENA_MAX": "1"}, fixtures=("svc:resources/iresearch",)).units(skips)
 
 
 class IresearchBinary(GtestBinary):

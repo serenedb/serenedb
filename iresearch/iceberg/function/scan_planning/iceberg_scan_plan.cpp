@@ -171,7 +171,8 @@ static std::unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context,
 	}
 	ret->partition_type = LogicalType::STRUCT(std::move(constants));
 
-	const auto columns = IcebergScanTaskCodec::Columns(ret->partition_type, IcebergScanTaskCodec::SchemaType(schema));
+	const auto columns = IcebergScanTaskCodec::Columns(ret->partition_type, IcebergScanTaskCodec::SchemaType(schema),
+	                                                   options.allow_moved_paths);
 	irs::containers::ReserveMore(names, columns.size());
 	irs::containers::ReserveMore(return_types, columns.size());
 	for (auto &column : columns) {
@@ -198,6 +199,9 @@ static void IcebergScanPlanFunction(ClientContext &context, TableFunctionInput &
 		// when requested.
 		if (!bind.produce_sequence_number) {
 			task->sequence_number = std::nullopt;
+		}
+		if (bind.options.allow_moved_paths) {
+			output.data[IcebergScanTaskCodec::ORIGINAL_FILE_PATH].SetValue(count, Value(task->original_file_path));
 		}
 		IcebergScanTaskCodec::WriteTask(*task, output, count);
 	}

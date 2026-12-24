@@ -308,7 +308,7 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext &context, const WindowNaiv
 	//	Destruct the result aggregates
 	if (aggr.function.HasStateDestructorCallback()) {
 		aggr.function.GetStateDestructorCallback()(statef, aggr_input_data, count);
-		allocator.FreeAll();
+		allocator.Destroy();
 	}
 }
 

@@ -1,5 +1,6 @@
 ---
-title: Connect
+title: "Connect to SereneDB: psql, drivers, TLS"
+sidebar_label: Connect
 description: "Connect to SereneDB with psql or a PostgreSQL driver, write a connection string, and set up TLS and connection pools."
 sidebar_position: 3
 split: headings
@@ -8,6 +9,8 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 SereneDB speaks the PostgreSQL wire protocol, so `psql` and PostgreSQL drivers connect to it with the same settings they take for a PostgreSQL server.
+
+[PostgreSQL compatibility](../reference/postgresql-compatibility/index.md) covers what else SereneDB shares with PostgreSQL: the SQL dialect and the system catalogs. Once you are connected, the [SQL tutorial](../reference/sql/index.md) walks through creating, querying and joining tables.
 
 ## Default port, user and database
 
@@ -33,6 +36,8 @@ psql -h /tmp -p 7890 -U postgres
 ```
 
 The `serenedb` binary has a client of its own, [`serenedb psql`](../reference/cli/serenedb-psql.md), which takes the same connection flags as `psql`.
+
+PostgreSQL drivers connect the same way from [C++](../integrations/drivers/cpp.md), [C#](../integrations/drivers/csharp.md), [Go](../integrations/drivers/go.md), [Java](../integrations/drivers/java.md), [JavaScript](../integrations/drivers/javascript.md), [PHP](../integrations/drivers/php.md), [Python](../integrations/drivers/python.md), [R](../integrations/drivers/r.md), [Ruby](../integrations/drivers/ruby.md) and [Rust](../integrations/drivers/rust.md), and SQL clients such as [DataGrip](../integrations/sql-clients/datagrip.md) and [DBeaver](../integrations/sql-clients/dbeaver.md) add SereneDB as a PostgreSQL data source.
 
 ## Connection strings
 

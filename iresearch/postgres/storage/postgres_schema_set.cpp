@@ -173,6 +173,7 @@ optional_ptr<CatalogEntry> PostgresSchemaSet::CreateSchema(PostgresTransaction &
 	auto info_copy = info.Copy();
 	info.internal = PostgresSchemaEntry::SchemaIsInternal(info_copy->GetQualifiedName().Schema().GetIdentifierName());
 	auto schema_entry = std::make_shared<PostgresSchemaEntry>(catalog, info_copy->Cast<CreateSchemaInfo>());
+	transaction.StageCatalogChange(*this);
 	return CreateEntry(transaction, std::move(schema_entry));
 }
 

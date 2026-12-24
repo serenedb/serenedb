@@ -1,0 +1,98 @@
+statement ok
+CREATE TABLE sfv_o (k INTEGER);
+
+
+statement ok
+INSERT INTO sfv_o VALUES (1), (2), (3);
+
+
+statement ok
+CREATE TABLE sfv_v (x INTEGER);
+
+
+statement ok
+INSERT INTO sfv_v VALUES (3);
+
+
+statement ok
+CREATE TABLE sfv_r (y INTEGER);
+
+
+statement ok
+INSERT INTO sfv_r VALUES (4), (5);
+
+
+statement ok
+CREATE SEQUENCE sfv_operand;
+
+
+statement ok
+CREATE FUNCTION sfv_in(a INTEGER) RETURNS BOOLEAN LANGUAGE sql AS 'SELECT a + 3 IN (SELECT y + nextval(''sfv_operand'') * 0 FROM sfv_r)';
+
+
+query
+SELECT k, sfv_in(k) AS f FROM sfv_o ORDER BY k;
+----
+k	f
+1	t
+2	t
+3	f
+
+
+query
+SELECT currval('sfv_operand') AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE sfv_filter;
+
+
+statement ok
+CREATE FUNCTION sfv_count(a INTEGER) RETURNS BIGINT LANGUAGE sql AS 'SELECT count(*) FROM sfv_v WHERE sfv_v.x >= a AND sfv_v.x + 1 IN (SELECT y + nextval(''sfv_filter'') * 0 FROM sfv_r)';
+
+
+query
+SELECT k, sfv_count(k) AS n FROM sfv_o ORDER BY k;
+----
+k	n
+1	1
+2	1
+3	1
+
+
+query
+SELECT currval('sfv_filter') AS calls;
+----
+calls
+6
+
+
+statement ok
+DROP FUNCTION sfv_in(INTEGER);
+
+
+statement ok
+DROP FUNCTION sfv_count(INTEGER);
+
+
+statement ok
+DROP SEQUENCE sfv_operand;
+
+
+statement ok
+DROP SEQUENCE sfv_filter;
+
+
+statement ok
+DROP TABLE sfv_o;
+
+
+statement ok
+DROP TABLE sfv_v;
+
+
+statement ok
+DROP TABLE sfv_r;

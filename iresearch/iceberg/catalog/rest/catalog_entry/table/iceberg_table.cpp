@@ -9,7 +9,6 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/common/exception/transaction_exception.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/add.hpp"

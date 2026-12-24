@@ -45,6 +45,8 @@ public:
 	std::vector<PhysicalIndex> set_columns;
 	bool replace_in_place = false;
 	std::vector<ColumnIndex> returned;
+	//! The columns the rows hold values for, if the server fills in the others (RemoteCapability::APPLY_DEFAULTS)
+	std::vector<PhysicalIndex> columns;
 
 public:
 	void Serialize(Serializer &serializer) const override;

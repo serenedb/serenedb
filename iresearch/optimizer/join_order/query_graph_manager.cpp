@@ -3,7 +3,7 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/stack_depth.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/optimizer/join_order/join_relation_set.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -887,7 +887,7 @@ void QueryGraphManager::ConnectGraphComponents(const JoinRelationSet &left, cons
 }
 
 bool QueryGraphManager::ActivateRequiredCrossProducts() {
-	if (required_cross_products_activated || Settings::Get<DebugForceNoCrossProductSetting>(context)) {
+	if (required_cross_products_activated || SDB_FAILURE_ARMED("force_no_cross_product")) {
 		return false;
 	}
 	required_cross_products_activated = true;
@@ -943,7 +943,7 @@ bool QueryGraphManager::IsConnectionApplicable(const NeighborInfo &connection, c
                                                const JoinRelationSet &right) const {
 	if ((connection.generated_cross_product ||
 	     (connection.join_operator && connection.join_operator->type == JoinOrderOperatorType::CROSS_PRODUCT)) &&
-	    Settings::Get<DebugForceNoCrossProductSetting>(context)) {
+	    SDB_FAILURE_ARMED("force_no_cross_product")) {
 		return false;
 	}
 	if (!connection.join_operator) {
@@ -983,7 +983,7 @@ bool QueryGraphManager::IsJoinOrderCandidate(optional_ptr<JoinOrderOperator> sel
 }
 
 bool QueryGraphManager::CanCreateCrossProduct(const JoinRelationSet &left, const JoinRelationSet &right) const {
-	if (Settings::Get<DebugForceNoCrossProductSetting>(context) || left.Empty() || right.Empty() ||
+	if (SDB_FAILURE_ARMED("force_no_cross_product") || left.Empty() || right.Empty() ||
 	    inner_companion_roots.empty()) {
 		return false;
 	}

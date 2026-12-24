@@ -26,6 +26,7 @@
 #include "network/http/common.h"
 #include "network/http/response_writer.h"
 #include "server/utils/message_buffer.h"
+#include "utils/json_builder.h"
 
 namespace duckdb {
 
@@ -52,6 +53,10 @@ inline void WriteText(HttpResponseWriter& writer, HttpStatus status,
 // ES error envelope: {"error":{"type":...,"reason":...},"status":N}.
 void WriteError(HttpResponseWriter& writer, HttpStatus status,
                 std::string_view type, std::string_view reason);
+
+// {"type":...,"reason":...}
+void AppendError(sdb::utils::JsonBuilder& sb, std::string_view type,
+                 std::string_view reason);
 
 void WriteIndexNotFound(HttpResponseWriter& writer, std::string_view index);
 

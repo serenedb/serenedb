@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/filter_tokens
-title: "filter_tokens"
+title: "filter_tokens: drop tokens by length or rule"
+sidebar_label: filter_tokens
 description: "Drop tokens by length or with a SQL lambda, such as one-character tokens, long hashes or URLs, as a stage of a text search dictionary pipeline."
 split: headings
 sidebar_position: 8
@@ -9,7 +10,7 @@ sidebar_position: 8
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# filter_tokens
+# filter_tokens: drop tokens by length or rule
 
 The `filter_tokens` template drops tokens and passes every other token through unchanged. A token survives when its length lies within `MIN_LENGTH`–`MAX_LENGTH` and, if a lambda is given, when the lambda returns `true` for it. Like [`remove_stopwords`](./remove-stopwords.md) it is a filter rather than a tokenizer, so it normally follows a tokenizer as a stage of a [`pipeline`](../../../statements/create-text-search-dictionary/pipeline.md). Typical uses are capping the length of indexed terms — hashes, base64 blobs and other long runs that no one searches for — dropping one-character tokens, and dropping tokens by any rule an SQL expression can state, such as URLs or numbers.
 

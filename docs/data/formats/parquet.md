@@ -18,7 +18,8 @@ redirect_from:
     - /docs/guides/import/query_parquet
     - /docs/preview/guides/file_formats/query_parquet
     - /docs/stable/guides/file_formats/query_parquet
-title: "Read and Write Parquet Files with SQL"
+title: "Read Parquet files with SQL from psql"
+sidebar_label: Parquet
 description: "Read a Parquet file with plain SQL from psql or any Postgres driver. Check its schema, query it on disk, S3 or HTTPS, and search its text with BM25."
 sidebar_position: 4
 split: headings
@@ -37,6 +38,8 @@ Put the file's path where a table name would go:
 <SqlLogicTest id="data/formats/parquet/first_query" />
 
 The sections below create this sample file and then cover reading, loading and searching Parquet files. SereneDB also writes Parquet with `COPY ... TO`, which [Write Parquet files](#writing-to-parquet-files) covers.
+
+To search Parquet files in S3 without loading them, see [data lake search engine](https://serenedb.com/use-cases/search-over-data-lake).
 
 ## Read a Parquet file in one query
 

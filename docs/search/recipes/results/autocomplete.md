@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/cookbook/search/autocomplete
-title: Autocomplete
+title: "Autocomplete in SQL: prefix and typo search"
+sidebar_label: Autocomplete
 description: "Build type-ahead autocomplete in SQL: suggest terms that start with what the user typed, rank them by popularity and tolerate typos."
 sidebar_position: 1
 split: page
@@ -9,7 +10,7 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Autocomplete
+# Autocomplete in SQL: prefix and typo search
 
 A type-ahead box wants the handful of terms that start with what the user typed so far, ranked by how popular they are. SereneDB walks the matching terms inside the [inverted index](../../index.md) dictionary and [`ts_dict_count`](../../../reference/sql/functions/search/term-dictionary.md) supplies the popularity to rank them, so a keystroke costs a dictionary seek instead of a scan over the whole log.
 

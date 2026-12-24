@@ -55,6 +55,9 @@ static void ConstructPivots(PivotRef &ref, std::vector<PivotValueElement> &pivot
 		} else {
 			new_value.name = std::move(name);
 		}
+		if (new_value.name.empty()) {
+			new_value.name = "''";
+		}
 		if (last_pivot) {
 			pivot_values.push_back(std::move(new_value));
 		} else {
@@ -268,10 +271,20 @@ static std::unique_ptr<SelectNode> PivotInitialAggregate(CatalogEntryRetriever &
 }
 
 std::unique_ptr<ParsedExpression> ConstructPivotExpression(std::unique_ptr<ParsedExpression> pivot_expr) {
-	auto cast = std::make_unique<CastExpression>(LogicalType::VARCHAR, std::move(pivot_expr));
+	std::vector<std::unique_ptr<ParsedExpression>> backslash_args;
+	backslash_args.push_back(std::make_unique<CastExpression>(LogicalType::VARCHAR, std::move(pivot_expr)));
+	backslash_args.push_back(ConstantExpression::String("\\"));
+	backslash_args.push_back(ConstantExpression::String("\\\\"));
+	std::vector<std::unique_ptr<ParsedExpression>> separator_args;
+	separator_args.push_back(std::make_unique<FunctionExpression>("replace", std::move(backslash_args)));
+	separator_args.push_back(ConstantExpression::String("_"));
+	separator_args.push_back(ConstantExpression::String("\\_"));
+	std::vector<std::unique_ptr<ParsedExpression>> key_args;
+	key_args.push_back(ConstantExpression::String("v"));
+	key_args.push_back(std::make_unique<FunctionExpression>("replace", std::move(separator_args)));
 	std::vector<std::unique_ptr<ParsedExpression>> coalesce_children;
-	coalesce_children.push_back(std::move(cast));
-	coalesce_children.push_back(ConstantExpression::String("NULL"));
+	coalesce_children.push_back(std::make_unique<FunctionExpression>("||", std::move(key_args)));
+	coalesce_children.push_back(ConstantExpression::String("N"));
 	auto coalesce = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE, std::move(coalesce_children));
 	return std::move(coalesce);
 }
@@ -307,7 +320,6 @@ static std::unique_ptr<SelectNode> PivotListAggregate(PivotBindState &bind_state
 	std::unique_ptr<ParsedExpression> expr;
 	for (auto &pivot : ref.pivots) {
 		for (auto &pivot_expr : pivot.pivot_expressions) {
-			// coalesce(pivot::VARCHAR, 'NULL')
 			auto coalesce = ConstructPivotExpression(std::move(pivot_expr));
 			if (!expr) {
 				expr = std::move(coalesce);
@@ -339,6 +351,23 @@ void ReplacePivotColumnRef(ParsedExpression &root_expr, const Identifier &name) 
 	    root_expr, [&](ColumnRefExpression &colref) { colref.ColumnNamesMutable()[0] = name; });
 }
 
+namespace {
+
+std::vector<Identifier> PivotColumnNames(const PivotRef &ref) {
+	std::vector<Identifier> names;
+	names.reserve(ref.bound_group_names.size() + ref.bound_pivot_values.size() * ref.bound_aggregate_names.size());
+	names.insert(names.end(), ref.bound_group_names.begin(), ref.bound_group_names.end());
+	for (const auto &pivot_value : ref.bound_pivot_values) {
+		for (const auto &aggr_name : ref.bound_aggregate_names) {
+			names.emplace_back(absl::StrCat(pivot_value.name, aggr_name.GetIdentifierName()));
+		}
+	}
+	QueryResult::DeduplicateColumns(names);
+	return names;
+}
+
+}
+
 static std::unique_ptr<SelectNode> PivotFinalOperator(PivotBindState &bind_state, PivotRef &ref,
                                                  std::unique_ptr<SelectNode> subquery,
                                                  std::vector<PivotValueElement> pivot_values) {
@@ -357,21 +386,12 @@ static std::unique_ptr<SelectNode> PivotFinalOperator(PivotBindState &bind_state
 	for (auto &group_name : bound_pivot->bound_group_names) {
 		final_pivot_operator->select_list.push_back(std::make_unique<ColumnRefExpression>(group_name));
 	}
-	// gather aggregate names
-	std::vector<Identifier> aggregate_names;
-	for (auto &pivot_value : bound_pivot->bound_pivot_values) {
-		for (idx_t aggr_idx = 0; aggr_idx < ref.aggregates.size(); aggr_idx++) {
-			auto &aggr_name = bound_pivot->bound_aggregate_names[aggr_idx];
-			aggregate_names.emplace_back(absl::StrCat(pivot_value.name, aggr_name.GetIdentifierName()));
-		}
-	}
-	QueryResult::DeduplicateColumns(aggregate_names);
-
-	idx_t aggr_name_idx = 0;
+	auto names = PivotColumnNames(*bound_pivot);
+	idx_t aggr_name_idx = bound_pivot->bound_group_names.size();
 	for (idx_t pivot_idx = 0; pivot_idx < bound_pivot->bound_pivot_values.size(); pivot_idx++) {
 		for (idx_t aggr_idx = 0; aggr_idx < ref.aggregates.size(); aggr_idx++) {
 			auto aggr = ref.aggregates[aggr_idx]->Copy();
-			auto &pivot_aggr_name = aggregate_names[aggr_name_idx++];
+			auto &pivot_aggr_name = names[aggr_name_idx++];
 			// replace column ref with name
 			ReplacePivotColumnRef(*aggr, pivot_aggr_name);
 			aggr->SetAlias(pivot_aggr_name);
@@ -459,36 +479,36 @@ BoundStatement Binder::BindBoundPivot(PivotRef &ref) {
 	std::vector<LogicalType> child_types;
 	result.child_binder->bind_context.GetTypesAndNames(child_names, child_types);
 
-	std::vector<Identifier> names;
+	auto names = PivotColumnNames(ref);
 	std::vector<LogicalType> types;
+	types.reserve(names.size());
 	// emit the groups
 	for (idx_t i = 0; i < ref.bound_group_names.size(); i++) {
-		names.push_back(ref.bound_group_names[i]);
 		types.push_back(child_types[i]);
 	}
 	// emit the pivot columns
 	for (auto &pivot_value : ref.bound_pivot_values) {
-		for (idx_t aggr_idx = 0; aggr_idx < ref.bound_aggregate_names.size(); aggr_idx++) {
-			auto &aggr = aggregates[aggr_idx];
-			auto &aggr_name = ref.bound_aggregate_names[aggr_idx];
-			std::string pivot_str;
-			for (auto &value : pivot_value.values) {
-				auto str = value.ToString();
-				if (pivot_str.empty()) {
-					pivot_str = std::move(str);
-				} else {
-					absl::StrAppend(&pivot_str, "_", str);
+		auto key = absl::StrJoin(pivot_value.values, "_", [](std::string *out, const Value &value) {
+			if (value.IsNull()) {
+				out->push_back('N');
+			} else {
+				out->push_back('v');
+				for (const auto c : value.ToString()) {
+					if (c == '\\' || c == '_') {
+						out->push_back('\\');
+					}
+					out->push_back(c);
 				}
 			}
-			result.bound_pivot.pivot_values.push_back(std::move(pivot_str));
-			names.push_back(Identifier(absl::StrCat(pivot_value.name, aggr_name.GetIdentifierName())));
+		});
+		for (auto &aggr : aggregates) {
+			result.bound_pivot.pivot_values.push_back(key);
 			types.push_back(aggr->GetReturnType());
 		}
 	}
 	result.bound_pivot.group_count = ref.bound_group_names.size();
 	result.bound_pivot.types = types;
 	Identifier subquery_alias = ref.alias.empty() ? Identifier("__unnamed_pivot") : ref.alias;
-	QueryResult::DeduplicateColumns(names);
 	bind_context.AddGenericBinding(result.bind_index, subquery_alias, names, types);
 
 	MoveCorrelatedExpressions(*result.child_binder);
@@ -812,8 +832,7 @@ void Binder::ExtractUnpivotColumnName(ParsedExpression &expr, std::vector<Identi
 }
 
 std::unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &ref,
-                                           std::vector<std::unique_ptr<ParsedExpression>> all_columns,
-                                           std::unique_ptr<ParsedExpression> &where_clause) {
+                                           std::vector<std::unique_ptr<ParsedExpression>> all_columns) {
 	D_ASSERT(ref.groups.empty());
 	D_ASSERT(ref.pivots.size() == 1);
 
@@ -974,14 +993,29 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &
 		auto &unnest_name = i < ref.column_name_alias.size() ? ref.column_name_alias[i] : ref.unpivot_names[i];
 		unnest_val_expr->SetAlias(unnest_name);
 		result_node->select_list.push_back(std::move(unnest_val_expr));
-		if (!ref.include_nulls) {
-			// if we are running with EXCLUDE NULLS we need to add an IS NOT NULL filter
-			auto colref = std::make_unique<ColumnRefExpression>(unnest_name);
-			auto filter = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, std::move(colref));
-			where_clause = ConjunctionExpression::Conjoin(std::move(where_clause), std::move(filter));
+	}
+	if (ref.include_nulls) {
+		return result_node;
+	}
+
+	const auto result_count = result_node->select_list.size();
+	auto unnest_select = std::make_unique<SelectStatement>();
+	unnest_select->node = std::move(result_node);
+	auto unnest_subquery = std::make_unique<SubqueryRef>(std::move(unnest_select));
+	unnest_subquery->alias = "unpivot_unnested";
+
+	auto filter_node = std::make_unique<SelectNode>();
+	filter_node->from_table = std::move(unnest_subquery);
+	for (idx_t i = 1; i <= result_count; i++) {
+		filter_node->select_list.push_back(std::make_unique<PositionalReferenceExpression>(i));
+		if (i > column_count + 1) {
+			auto filter = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL,
+			                                                   std::make_unique<PositionalReferenceExpression>(i));
+			filter_node->where_clause =
+			    ConjunctionExpression::Conjoin(std::move(filter_node->where_clause), std::move(filter));
 		}
 	}
-	return result_node;
+	return filter_node;
 }
 
 BoundStatement Binder::Bind(PivotRef &ref) {
@@ -1007,11 +1041,10 @@ BoundStatement Binder::Bind(PivotRef &ref) {
 	star_binder->ExpandStarExpression(std::make_unique<StarExpression>(), all_columns);
 
 	std::unique_ptr<SelectNode> select_node;
-	std::unique_ptr<ParsedExpression> where_clause;
 	if (!ref.aggregates.empty()) {
 		select_node = BindPivot(ref, std::move(all_columns));
 	} else {
-		select_node = BindUnpivot(*star_binder, ref, std::move(all_columns), where_clause);
+		select_node = BindUnpivot(*star_binder, ref, std::move(all_columns));
 	}
 	auto child_binder = Binder::CreateBinder(context, this);
 	auto result = child_binder->BindNode(*select_node);
@@ -1021,17 +1054,6 @@ BoundStatement Binder::Bind(PivotRef &ref) {
 	Identifier subquery_alias = ref.alias.empty() ? Identifier("__unnamed_pivot") : ref.alias;
 	SubqueryRef subquery_ref(nullptr, subquery_alias);
 	subquery_ref.column_name_alias = std::move(ref.column_name_alias);
-	if (where_clause) {
-		// if a WHERE clause was provided - bind a subquery holding the WHERE clause
-		// we need to bind a new subquery here because the WHERE clause has to be applied AFTER the unnest
-		child_binder = Binder::CreateBinder(context, this);
-		child_binder->bind_context.AddSubquery(root_index, subquery_ref.alias, subquery_ref, result);
-		auto where_query = std::make_unique<SelectNode>();
-		where_query->select_list.push_back(std::make_unique<StarExpression>());
-		where_query->where_clause = std::move(where_clause);
-		result = child_binder->BindSelectNode(*where_query, std::move(result));
-		root_index = result.plan->GetRootIndex();
-	}
 	bind_context.AddSubquery(root_index, subquery_ref.alias, subquery_ref, result);
 	return result;
 }

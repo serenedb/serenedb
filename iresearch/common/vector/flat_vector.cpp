@@ -141,9 +141,7 @@ void StandardVectorBuffer::ReserveInternal(idx_t new_size) {
 		                          StringUtil::BytesToHumanReadableString(DConstants::MAX_VECTOR_SIZE));
 	}
 	// Copy the data buffer to a resized buffer.
-	auto stored_allocator = GetAllocator();
-	auto &allocator = stored_allocator ? *stored_allocator : Allocator::DefaultAllocator();
-	auto new_data = allocator.Allocate(target_byte_count);
+	auto new_data = allocated_data.GetAllocator().Allocate(target_byte_count);
 	memcpy(new_data.get(), data_ptr, old_byte_count);
 
 	// update the buffer structure in-place
@@ -203,9 +201,7 @@ buffer_ptr<VectorBuffer> StandardVectorBuffer::FlattenSliceInternal(const Logica
 	// allocate the new buffer
 	auto allocated_count = std::max<idx_t>(STANDARD_VECTOR_SIZE, count);
 	auto target_byte_count = allocated_count * type_size;
-	auto stored_allocator = GetAllocator();
-	auto &allocator = stored_allocator ? *stored_allocator : Allocator::DefaultAllocator();
-	auto new_data = allocator.Allocate(target_byte_count);
+	auto new_data = allocated_data.GetAllocator().Allocate(target_byte_count);
 	// copy data using sel
 	FlattenVectorBuffer(new_data.get(), data_ptr, sel, count, type_size);
 

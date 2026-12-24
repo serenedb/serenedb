@@ -283,7 +283,7 @@ duckdb::string_t StringCast::Operation(timestamp_ns_t input, StringHeap &heap) {
 
 template <>
 duckdb::string_t StringCast::Operation(duckdb::string_t input, StringHeap &heap) {
-	return heap.AddBlob(input);
+	return heap.CopyBlob(input);
 }
 
 idx_t TimeTzToStringCast::Write(dtime_tz_t value, char *data) {

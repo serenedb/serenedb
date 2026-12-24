@@ -1,6 +1,5 @@
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
@@ -227,8 +226,7 @@ LogicalPlanSQLExportContext::ExportNamedProducer(LogicalOperator &op, const Logi
 LogicalPlanSQLExportResult LogicalRecursiveCTE::ToSQL(LogicalPlanSQLExportContext &export_context,
                                                       const LogicalPlanVerificationPath &path) {
 	auto &cte = *this;
-	if (Optimizer::OptimizerDisabled(export_context.GetClientContext(), OptimizerType::CTE_INLINING) ||
-	    Settings::Get<DebugDisableOptimizerSetting>(export_context.GetClientContext())) {
+	if (Optimizer::OptimizerDisabled(export_context.GetClientContext(), OptimizerType::CTE_INLINING)) {
 		return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
 		    path, "recursive_cte_materialization",
 		    "The SQL wrapper requires CTE inlining to preserve recursive evaluation")});

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: This test triggers the http prefetch mechanism.
@@ -29,9 +26,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# sdb_logs_parsed cannot read stdout, so keep the prefetch requests in memory.
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 statement ok
 CREATE TABLE test_fetch_delay (a INT, b INT);
@@ -48,12 +45,16 @@ CREATE TABLE test as SELECT * from 's3://test-bucket/${__DATABASE__}/skip_delay.
 query
 SELECT COUNT(*) FROM test;
 ----
+count
 0
 
-# every logged request must carry a User-Agent that identifies duckdb
+# The filter returns no rows. Require actual requests carrying SereneDB's advertised User-Agent.
 query
-SELECT count(*) FROM sdb_logs_parsed('HTTP')
-WHERE request.headers['User-Agent'] IS NULL
-   OR NOT starts_with(request.headers['User-Agent'], 'duckdb')
+SELECT count(*) > 0, count(*) FILTER (
+    WHERE request.headers['User-Agent'] IS NULL
+       OR NOT starts_with(request.headers['User-Agent'], (SELECT user_agent FROM pragma_user_agent()))
+)
+FROM sdb_logs_parsed('HTTP')
 ----
-0
+?column?	count
+t	0

@@ -21,11 +21,14 @@
 #pragma once
 
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "connector/functions/es_alias.h"
+#include "network/http/es/source_filter.h"
 #include "network/http/request.h"
 #include "network/http/response_writer.h"
 
@@ -76,13 +79,17 @@ struct Aggregation {
 struct SortField {
   std::string name;
   std::string column;  // the field as SQL
+  std::string shown;   // the value to return, as SQL
+  // The value a document without the field sorts by, as JSON.
+  std::string_view missing;
   bool descending = false;
+  bool by_millisecond = false;
 };
 
 // A parsed _search/_count request body, translated to SQL fragments. The
 // query subset: match_all, match (operator and/or), match_phrase, term,
 // range, bool (must/filter/should/must_not, minimum_should_match 0/1); plus
-// size, from, sort, boolean _source and flat aggs (terms, date_histogram,
+// size, from, sort, _source and flat aggs (terms, date_histogram,
 // min/max/avg/sum/value_count/cardinality).
 //
 // match clauses become @@ ts_tokenize/plainto_tsquery predicates, which only
@@ -92,6 +99,7 @@ struct SortField {
 // and an unclaimed @@ throws at runtime.
 struct SearchRequest {
   std::string where;  // translated query, empty = match_all
+  std::string after;  // search_after as a predicate, empty = none
   // The raw "query" JSON, byte-exact; a scroll id carries it so every page
   // re-translates instead of round-tripping SQL through the client.
   std::string query_raw;
@@ -101,7 +109,7 @@ struct SearchRequest {
   std::vector<Aggregation> aggs;
   int64_t size = 10;
   int64_t from = 0;
-  bool include_source = true;
+  SourceFilter source;
   bool uses_match = false;
   bool sorts_by_score = false;
   bool worst_first = false;
@@ -124,6 +132,38 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
 // where/uses_match. On failure writes the error envelope and returns false.
 bool ParseCountBody(std::string_view body, const FieldTypes& fields,
                     SearchRequest& out, HttpResponseWriter& writer);
+
+struct MsearchItem {
+  std::string index;
+  connector::EsIndicesOptions options;
+  std::string_view body;
+};
+
+// Parses the header and body lines of _msearch; index and options are the
+// defaults.
+bool ParseMsearchBody(std::string_view body, std::string_view index,
+                      const connector::EsIndicesOptions& options,
+                      std::vector<MsearchItem>& out,
+                      HttpResponseWriter& writer);
+
+struct MgetDoc {
+  std::string index;
+  std::string id;
+  std::optional<SourceFilter> source;
+};
+
+// Parses the docs and ids of _mget; index is the default.
+bool ParseMgetBody(std::string_view body, std::string_view index,
+                   std::vector<MgetDoc>& out, HttpResponseWriter& writer);
+
+// Parses a _delete_by_query body: a query, which is required, max_docs and
+// conflicts.
+bool ParseDeleteBody(std::string_view body, const FieldTypes& fields,
+                     SearchRequest& out, std::optional<int64_t>& max_docs,
+                     HttpResponseWriter& writer);
+
+// Empty = valid, else why not.
+std::string ConflictsError(std::string_view conflicts);
 
 bool ParseExplainBody(std::string_view body, const FieldTypes& fields,
                       SearchRequest& out, HttpResponseWriter& writer);

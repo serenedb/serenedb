@@ -5,7 +5,6 @@
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/uhugeint.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/common/identifier.hpp"
 
 #include <absl/strings/match.h>
@@ -30,8 +29,6 @@ ExceptionFormatValue::ExceptionFormatValue(uhugeint_t uhuge_val)
 ExceptionFormatValue::ExceptionFormatValue(std::string str_val)
     : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_STRING), str_val(std::move(str_val)) {
 }
-ExceptionFormatValue::ExceptionFormatValue(const String &str_val) : ExceptionFormatValue(str_val.ToStdString()) {
-}
 
 template <>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const PhysicalType &value) {
@@ -51,10 +48,6 @@ ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const double &value
 }
 template <>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const std::string &value) {
-	return ExceptionFormatValue(value);
-}
-template <>
-ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(const String &value) {
 	return ExceptionFormatValue(value);
 }
 template <>

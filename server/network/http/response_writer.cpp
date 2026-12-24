@@ -105,6 +105,11 @@ void HttpResponseWriter::Error(HttpStatus status,
 void HttpResponseWriter::Fixed(HttpStatus status, std::string_view content_type,
                                std::string_view body,
                                std::string_view extra_headers) {
+  if (_captured) {
+    _captured->status = status;
+    _captured->body = body;
+    return;
+  }
   if (ShouldEncode(status, body.size()) &&
       FixedEncoded(status, content_type, body, extra_headers)) {
     return;

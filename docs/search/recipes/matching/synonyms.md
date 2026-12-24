@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/cookbook/search/synonyms
-title: Synonyms
+title: "Synonyms in full-text search"
+sidebar_label: Synonyms
 description: "Add synonyms to full-text search: define synonym groups and one-way rewrites in a text search dictionary, or match words by WordNet sense."
 sidebar_position: 7
 split: page
@@ -9,7 +10,7 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Synonyms
+# Synonyms in full-text search
 
 Shoppers and your catalog rarely use the same word. Someone types "telly", the product says "television" and nothing matches. A synonym dictionary closes that gap: you declare the words that mean the same thing and SereneDB expands them at analysis time, on both the indexed text and the query, so either side finds the other.
 

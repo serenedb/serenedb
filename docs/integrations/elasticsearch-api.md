@@ -13,7 +13,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 A SereneDB server can answer a subset of the Elasticsearch REST API over HTTP. Code and tools written for Elasticsearch, such as the official client libraries, ingestion jobs that post to `_bulk` and `curl` scripts, can create indices, write documents and search them without changes, as long as they stay inside the subset this page describes.
 
-Every index is an ordinary table, so the same documents are queryable with SQL, and SQL remains the full interface to them. Use this API to keep existing Elasticsearch code working and SQL for everything it does not cover. To port the queries themselves, see [Migrating from Elasticsearch](../get-started/migration/elasticsearch.md).
+Every index is an ordinary table, so the same documents are queryable with SQL, and SQL remains the full interface to them. Use this API to keep existing Elasticsearch code working and SQL for everything it does not cover. To port the queries themselves, see [Migrating from Elasticsearch](../get-started/migration/elasticsearch/index.md).
 
 ## Enabling the API
 
@@ -298,10 +298,10 @@ A mapped field takes a single JSON value. An array fails with `400 document_pars
 | `text`, `keyword` | strings, and numbers and booleans as their JSON text |
 | `long`, `integer` | numbers and numeric strings such as `"42"` inside the type's range; a fraction is dropped, so `12.9` becomes `12` |
 | `double`, `float` | numbers and numeric strings |
-| `boolean` | `true`, `false`, `"true"` and `"false"` |
-| `date` | ISO 8601 strings (an offset is converted to UTC), `2026/09/01 10:00:00` and epoch milliseconds as a JSON number |
+| `boolean` | `true`, `false`, `"true"`, `"false"` and `""`, which is `false` |
+| `date` | ISO 8601 strings (an offset is converted to UTC), `2026/09/01 10:00:00` and epoch milliseconds, as a number or a string; what a string such as `"2026"`, `"2026-09"` or `"2026-09-02T10"` leaves out is the start of that year, month or hour, and a number of four digits is a year |
 
-`null` leaves the column NULL, and so does an empty string for any type other than `text` and `keyword`.
+`null` leaves the column NULL, and so does an empty string for a numeric or `date` field.
 
 ### Partial updates
 
@@ -318,6 +318,20 @@ curl -s -u postgres: -X POST http://127.0.0.1:9200/articles/_update/1 \
 - A missing ID returns `404 document_missing_exception`. Add `"doc_as_upsert":true` to insert `doc`, or supply a separate `upsert` object to insert instead. Both return `201 created`. An existing document always takes its changes from `doc`.
 - Changes that several requests make to the same document at the same time all apply. An update that keeps losing to other writers fails with `429 es_rejected_execution_exception`. `retry_on_conflict` is accepted and has no effect.
 - Fields the request leaves out keep their exact text in `_source`, including the digits of large numbers.
+
+### Deleting by query
+
+`POST /<index>/_delete_by_query` deletes the documents that match a [query](#query-dsl):
+
+```bash
+curl -s -u postgres: 'http://127.0.0.1:9200/articles/_delete_by_query?refresh=true' \
+  -H 'Content-Type: application/json' -d '{"query": {"term": {"tag": "obsolete"}}}'
+```
+
+- `deleted` in the answer is the number of documents deleted. The request deletes all of them or, if it fails, none. With an [alias or several indices](#searching-several-indices), that holds for each index, one after another.
+- `query` is required. `max_docs`, in the body or in the URL, limits the number of documents.
+- A document that changes meanwhile is checked again, so `version_conflicts` is always `0`, with `conflicts` set to `abort` or `proceed`.
+- `slices`, `requests_per_second`, `wait_for_completion`, `routing`, `sort`, `q` and other keys and URL parameters that would change the result fail with `400`.
 
 ### Bulk requests
 
@@ -376,7 +390,7 @@ The rest of the statement sees the indices as they were before the function ran.
 
 A parameter Elasticsearch doesn't know fails with `400 illegal_argument_exception`, as in Elasticsearch, and so does a malformed value, such as `refresh=maybe` or `timeout=5` without a unit. Nothing is written then.
 
-Parameters that would change the result in a way this API doesn't support fail with `400` too, for example `q`, `_source_includes`, `stored_fields`, `terminate_after`, or `require_data_stream=true` on a write. Parameters without an effect here, such as `routing`, `preference` or `wait_for_active_shards`, are accepted. `filter_path` is accepted, and the response stays complete.
+Parameters that would change the result in a way this API doesn't support fail with `400` too, for example `q`, `stored_fields`, `terminate_after`, or `require_data_stream=true` on a write. Parameters without an effect here, such as `routing`, `preference` or `wait_for_active_shards`, are accepted. `filter_path` is accepted, and the response stays complete.
 
 ## Reading documents
 
@@ -385,11 +399,28 @@ Parameters that would change the result in a way this API doesn't support fail w
 | `GET /<index>/_doc/<id>` | the document under `_source`, with `"found": true`; a missing ID answers `404` with `"found": false` |
 | `HEAD /<index>/_doc/<id>` | `200` if the document exists, `404` if not |
 | `GET /<index>/_source/<id>` | the document alone; a missing ID answers `404` |
-| `POST /<index>/_mget` | the documents for `{"ids": [...]}` or `{"docs": [{"_id": ...}]}`, in request order, each with its own `found`; `GET` works too |
+| `POST /<index>/_mget`, `POST /_mget` | the documents for `{"ids": [...]}` or `{"docs": [{"_index": ..., "_id": ...}]}`, in request order, each with its own `found`, or with an `error` if its index does not exist or its alias stands for several; `_index` is optional when the URL names one, and `GET` works too |
 
-Add `?_source=false` to `_doc` and `_mget` to leave the document out.
+Add `?_source=false` to `_doc` and `_mget` to leave the document out, or [choose its fields](#choosing-fields).
 
 `_source` is the document as sent for an index or create request and the full merged document after an update. The fields `_version` and `_seq_no` are fixed at `1` and `0`. Do not use them for concurrency control.
+
+### Choosing fields
+
+Searches, `_doc`, `_source` and `_mget` can return a part of the document. The values keep their exact text.
+
+| Where | Form | Returns |
+|---|---|---|
+| body | `"_source": true`, `"_source": false` | the whole document, or no `_source` |
+| body | `"_source": "title"`, `"_source": ["title", "author.*"]` | only these fields |
+| body | `"_source": {"includes": [...], "excludes": [...]}` | the included fields, or all of them, without the excluded ones |
+| URL | `_source=true`, `_source=false`, `_source=title,author.*` | the same as in the body |
+| URL | `_source_includes=...`, `_source_excludes=...` | the included fields, or all of them, without the excluded ones |
+
+- A dot leads into an object or into the objects of an array, and a name covers everything below it. `*` stands for any characters within a name and `**` for one or more names.
+- When an excluded field has a wildcard, `*` also crosses dots, and an object left without fields stays as `{}`. Otherwise it is left out.
+- An entry of `docs` in `_mget` can have its own `_source`, which counts instead of the one in the URL.
+- `GET /<index>/_source/<id>` with `_source=false` fails with `400`.
 
 ## Indices in SQL
 
@@ -446,11 +477,11 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
   ...
   "hits": {
     "total": {"value": 2, "relation": "eq"},
-    "max_score": 0.2268983,
+    "max_score": 0.49917632,
     "hits": [
-      {"_index": "articles", "_id": "2", "_score": 0.2268983,
+      {"_index": "articles", "_id": "2", "_score": 0.49917632,
        "_source": {"title": "Search with BM25 ranking", "tag": "search", "views": 300, "posted": "2026-09-02T11:00:00Z"}},
-      {"_index": "articles", "_id": "3", "_score": 0.19128051,
+      {"_index": "articles", "_id": "3", "_score": 0.42081714,
        "_source": {"title": "Hybrid search in one SQL query", "tag": "search", "views": 80, "posted": "2026-09-10T09:30:00Z", "draft": true}}
     ]
   }
@@ -478,6 +509,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 - A clause on a field that one of the indices does not map matches nothing there. A `sort` on such a field answers `400`; an aggregation skips that index.
 - A `keyword` subfield uses the `ignore_above` of each index. A `sort` or aggregation on a field that is `text` in one of the indices answers `400`.
 - A `sort` or aggregation over a field combines different numeric types, except `cardinality` over whole and fractional ones. Other different types answer `400`, and so does ordering by score when the queried field is `text` in one index and another type in another.
+- `search_after` needs the same type of each `sort` field in every index. Otherwise it answers `400`.
 - `scroll` takes one index.
 
 ### Request body
@@ -486,15 +518,15 @@ The path can name several indices, as in `/articles,notes/_search`:
 |---|---|
 | `query` | the clauses below; without it every document matches |
 | `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000 |
-| `sort` | see [Sorting and paging](#sorting-and-paging) |
-| `_source` | `true` or `false` |
+| `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
+| `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
 | `aggs`, `aggregations` | see [Aggregations](#aggregations) |
 | `track_total_hits` | accepted and ignored, since totals are always exact |
 | `explain` | `true` or `false`; see [Explaining scores](#explaining-scores) |
 
-Any other key fails with `400 illegal_argument_exception`, for example `highlight`, `search_after`, `fields` or `collapse`.
+Any other key fails with `400 illegal_argument_exception`, for example `highlight`, `fields` or `collapse`.
 
-In the URL, `size`, `from`, `explain` and `_source` (`true` or `false`) override the body, `sort=views:desc,tag` sorts after the fields the body names, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. See [URL parameters](#url-parameters) for the rest.
+In the URL, `size`, `from` and `explain` override the body, `_source`, `_source_includes` and `_source_excludes` replace the `_source` of the body, `sort=views:desc,tag` sorts after the fields the body names, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. See [URL parameters](#url-parameters) for the rest.
 
 `_count` accepts only `query` in its body.
 
@@ -507,25 +539,43 @@ In the URL, `size`, `from`, `explain` and `_source` (`true` or `false`) override
 | `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text"}}` | on a `text` field, the terms adjacent and in order; on other fields, the exact value |
 | `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field the value is analyzed first, so `"Quick"` finds `quick` |
 | `range` | `{"<field>": {"gte": a, "lt": b}}` with any of `gt`, `gte`, `lt` and `lte` | values inside the bounds |
-| `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries) |
+| `terms` | `{"<field>": [value, ...]}`, up to 65536 values | any of the exact values; on a `text` field, documents with any of the terms as given, so `"Quick"` finds nothing and `"quick"` does |
+| `exists` | `{"field": "<field>"}` | documents with a value in the field |
+| `ids` | `{"values": ["1", "2"]}` | the documents with these IDs |
+| `prefix` | `{"<field>": "te"}` or `{"<field>": {"value": "te", "case_insensitive": true}}` | on a `keyword` field, values that start with the text; on a `text` field, documents with a term that does |
+| `wildcard` | `{"<field>": "t?s*"}` or `{"<field>": {"value": "t?s*", "case_insensitive": true}}` | the same for a whole value or term, where `?` stands for one character, `*` for any number of them and `\` takes the next character literally |
+| `multi_match` | `{"query": "text", "fields": ["<field>", "<field>^2"]}`, with `type` and `operator` | what `match` finds in any of the fields; see [Several fields](#several-fields) |
+| `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries), and [Elasticsearch bool query in SQL](../get-started/migration/elasticsearch/bool-query.md) for the same queries in SQL |
 
-A `match`, `match_phrase` or `term` on a `text` field is a full-text clause. The rest of this page uses that name.
+A clause on a `text` field, other than `exists`, is a full-text clause. The rest of this page uses that name.
 
-- A clause names one field. A field that is not in the mapping matches nothing.
-- `match` and `match_phrase` take a string. Use `term` or `range` for numbers.
-- On a `text` or `keyword` field, a number or boolean in `term` or `range` is compared as its JSON text, so `{"term": {"code": 42}}` matches `"42"` and not `"042"`.
-- Malformed numeric values in `term` or `range` fail with `400 parsing_exception` for both `_search` and `_count`.
-- `range` bounds on a `date` field are ISO 8601 strings in UTC, like `"2026-09-02"` or `"2026-09-02T10:30:00Z"`. Epoch milliseconds and date math such as `now-30d` fail with `400`.
-- Other clause types fail with `400` and `query type [...] is not supported yet`, for example `terms`, `prefix`, `wildcard`, `fuzzy`, `exists`, `ids`, `multi_match`, `query_string` and `nested`. Parameters beyond the ones in the table fail the same way, for example `boost`, `fuzziness`, `slop` and `format`.
+- Every clause but `multi_match` names one field. A field that is not in the mapping matches nothing.
+- A clause on a `keyword` subfield, such as `title.keyword`, works as on any `keyword` field. A value that `ignore_above` leaves out of it matches nothing there, not even `exists`.
+- On a `text` or `keyword` field, a number or boolean is compared as its JSON text, so `{"term": {"code": 42}}` matches `"42"` and not `"042"`.
+- On a numeric field, a quoted number is compared as that number, without rounding: `{"term": {"views": "120.5"}}` matches no `long`, and `{"range": {"views": {"gt": "119.5"}}}` starts at 120.
+- Malformed numeric values fail with `400 parsing_exception` for both `_search` and `_count`.
+- A value for a `date` field is an ISO 8601 string, in UTC unless it has an offset, or epoch milliseconds. Date math such as `now-30d` fails with `400`.
+- As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
+- Other clause types fail with `400`, for example `fuzzy`, `regexp`, `query_string` and `nested`. Parameters beyond the ones in the table fail the same way, for example `boost`, `fuzziness`, `slop` and `format`.
+- `prefix` and `wildcard` on a field other than `text` and `keyword` fail with `400 query_shard_exception`, and so does either of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. Accents are folded, as in the index.
+- `exists` finds an empty string, but not `null`.
+
+### Several fields
+
+`multi_match` looks for the same text in several fields. A number after `^` multiplies the field's score.
+
+- With `"type": "best_fields"`, which is the default, a document scores as its best field does. With `"type": "most_fields"`, the scores of its fields add up. Other types and `tie_breaker` fail with `400`.
+- `"operator": "and"` requires all terms in one field.
+- `fields` is required and takes names, without wildcards. The fields are either all `text` or none of them is, and only `text` fields take a `^` factor.
 
 ### Bool queries
 
 - `must` and `filter` both require all their clauses, and a full-text clause scores in either of them.
-- `must_not` excludes the documents that match any of its clauses.
-- Without `must` or `filter`, at least one `should` clause has to match.
+- `must_not` excludes the documents that match any of its clauses. A document without the field doesn't match a clause on it, so it stays.
+- Without `must` or `filter`, at least one `should` clause has to match, even when `minimum_should_match` is `0`.
 - With `must` or `filter`, `should` clauses are ignored: they neither filter nor add to the score. Set `minimum_should_match` to `1` to require one of them.
 - `minimum_should_match` accepts only the integers `0` and `1`.
-- A `should` group cannot mix full-text clauses with other clauses.
+- A `should` group cannot mix full-text clauses with other clauses, unless it is ignored. The same goes for a `bool` with several clauses inside `must_not`.
 - Each group takes one clause or an array of clauses.
 
 ```bash
@@ -542,12 +592,13 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 ```
 
 ```json
-{...,"hits":{"total":{"value":1,"relation":"eq"},"max_score":0.22689829766750336,"hits":[{"_index":"articles","_id":"2","_score":0.22689829766750336}]}}
+{...,"hits":{"total":{"value":1,"relation":"eq"},"max_score":0.49917632,"hits":[{"_index":"articles","_id":"2","_score":0.49917632}]}}
 ```
 
 ### Scores
 
-- A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md): hits come in score order, `_score` is the BM25 score and `max_score` the highest one.
+- A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md), with the scores Elasticsearch computes on one shard, except that a word repeated in the query counts once: hits come in score order, `_score` is the BM25 score and `max_score` the highest one. As in Elasticsearch, it is 2.2 times what `BM25` returns in SQL.
+- `terms`, `prefix` and `wildcard` add `1.0` to the score of a document they match.
 - Without a full-text clause, every hit scores `1.0`.
 - With a `sort`, `_score` and `max_score` are `null`.
 
@@ -577,10 +628,13 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 - `sort` takes a field name (ascending), `{"<field>": "desc"}`, `{"<field>": {"order": "desc"}}` or an array of these. `_doc` entries are accepted and skipped. In a full-text query, `_score` works on its own and in descending order; together with a field, or ascending, it fails with `400`.
 - Documents without a value sort last in both directions.
-- Each hit carries its `sort` values, with dates as epoch milliseconds.
+- Each hit carries its `sort` values, with dates as epoch milliseconds and booleans as `1` and `0`. A missing value is `null` for a `keyword` or `text` field, and for other types the value Elasticsearch puts there: the largest or smallest number of the type, or `"Infinity"` or `"-Infinity"`.
+- Dates sort by the millisecond when another field follows them.
 - Sorting by a `text` field fails with `400 illegal_argument_exception`. Sort by its `keyword` subfield.
 - Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.
-- `from` and `size` reach at most 10000 hits deep. Use a [scroll](#scroll) to read further.
+- `from` and `size` reach at most 10000 hits deep. Use `search_after` or a [scroll](#scroll) to read further.
+- `search_after` takes the `sort` values of the last hit of a page, one per field, and returns the hits behind it. Hits with exactly these values are skipped, so end `sort` with a field that is different in every document. `hits.total` and the aggregations still cover every match.
+- `search_after` requires a `sort`, cannot be used with `from`, in a scroll or on a `text` field, and fails with `400` otherwise.
 
 ### Aggregations
 
@@ -643,6 +697,26 @@ The response carries a `_scroll_id`. Post it to `/_search/scroll`, as `{"scroll_
 
 The Python client's `helpers.scan` pages through a scroll this way.
 
+### Several searches at once
+
+`POST /_msearch` and `POST /<index>/_msearch` run several searches in one request. Each takes two lines, a header that names the index and the body of the search, and the last line ends with a newline.
+
+```bash
+curl -s -u postgres: http://127.0.0.1:9200/_msearch \
+  -H 'Content-Type: application/x-ndjson' --data-binary '{"index": "articles"}
+{"query": {"match": {"title": "search"}}, "size": 1}
+{"index": "nosuch"}
+{}
+'
+```
+
+`responses` holds the answers in the order of the searches, each with its `status`. One that fails has an `error` and leaves the others alone.
+
+- An empty header, `{}` or an empty line, takes the index of the URL.
+- `index` takes everything the [path of a search](#searching-several-indices) does, as a string or an array, and `{}` without an index in the URL searches every index. `ignore_unavailable`, `allow_no_indices` and `expand_wildcards` work in the header too, and in the URL for every header without them.
+- Another header key fails the whole request with `400` if it is unknown or would change the result, such as `routing`.
+- The searches run one after another.
+
 ## Visibility
 
 Every read sees a document as soon as its write returns: `GET /<index>/_doc/<id>`, `_source`, `_mget` and searches, full-text ones included, with their counts and aggregations.
@@ -699,12 +773,12 @@ None of them reflects the real state of the server.
 
 ## What is not supported
 
-- Scripted updates, `_update_by_query`, `_delete_by_query` and conditional writes.
+- Scripted updates, `_update_by_query` and conditional writes.
 - Changing the type of a field.
 - `object` and `nested` fields, arrays, other field types, analyzers and subfields other than `keyword`.
-- Aliases with a filter or routing, scrolls over several indices, index templates, `_msearch` and `_analyze`.
+- Aliases with a filter or routing, scrolls over several indices, index templates and `_analyze`.
 - The `q` URL parameter, and query clauses or parameters beyond the ones listed above.
-- `highlight`, `search_after`, `fields`, `collapse` and other search body keys beyond the ones listed above.
+- `highlight`, `fields`, `collapse` and other search body keys beyond the ones listed above.
 - Sub-aggregations and other aggregation types.
 
 ## Errors

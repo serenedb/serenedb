@@ -11,7 +11,8 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
 #include <map>
-#include "iresearch/common/types/string.hpp"
+#include <string>
+#include <string_view>
 
 namespace duckdb {
 class ClientContext;

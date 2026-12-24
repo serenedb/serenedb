@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/data_types/enum
-title: Enum
-description: "Define an ENUM type with CREATE TYPE ... AS ENUM, from a list of values or a query. Compare enums with strings, sort them by definition order and drop them."
+title: "ENUM type: define a list of values"
+sidebar_label: Enum
+description: "Define an ENUM type with CREATE TYPE ... AS ENUM, from a list of values or a query. Compare enums with strings, sort them by definition order, drop them."
 split: headings
 sidebar_position: 12
 ---

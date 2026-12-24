@@ -73,6 +73,8 @@ std::string PostgresUtils::TypeToString(const LogicalType &input) {
 		return "FLOAT";
 	case LogicalTypeId::BLOB:
 		return "BYTEA";
+	case LogicalTypeId::BIT:
+		return "VARBIT";
 	case LogicalTypeId::LIST:
 		return absl::StrCat(PostgresUtils::TypeToString(ListType::GetChildType(input)), "[]");
 	case LogicalTypeId::ENUM:
@@ -499,7 +501,6 @@ bool PostgresUtils::SupportedPostgresOid(const LogicalType &input) {
 	case LogicalTypeId::INTERVAL:
 	case LogicalTypeId::TIME_TZ:
 	case LogicalTypeId::TIMESTAMP_TZ:
-	case LogicalTypeId::BIT:
 	case LogicalTypeId::UUID:
 		return true;
 	default:
@@ -576,8 +577,6 @@ uint32_t PostgresUtils::ToPostgresOid(const LogicalType &input) {
 		return TIMETZOID;
 	case LogicalTypeId::TIMESTAMP_TZ:
 		return TIMESTAMPTZOID;
-	case LogicalTypeId::BIT:
-		return BITOID;
 	case LogicalTypeId::UUID:
 		return UUIDOID;
 	case LogicalTypeId::LIST:

@@ -62,7 +62,7 @@ AdaptiveFilter::AdaptiveFilter(idx_t filter_count) : warmup(true), observe_inter
 	right_random_border = 100 * (filter_count - 1);
 }
 
-bool AdaptiveFilter::Remap(const TableFilterSet &new_filters, std::vector<idx_t> new_ids) {
+bool AdaptiveFilter::Remap(const TableFilterSet &new_filters, const std::vector<idx_t> &new_ids) {
 	if (new_ids.size() != filter_global_pos.size() || new_ids.size() != new_filters.FilterCount()) {
 		// missing filter cant remap
 		return false;
@@ -82,31 +82,28 @@ bool AdaptiveFilter::Remap(const TableFilterSet &new_filters, std::vector<idx_t>
 	for (auto &p : permutation) {
 		p = old_to_new[p];
 	}
-	filter_global_pos = std::move(new_ids);
+	filter_global_pos = new_ids;
 	right_random_border = 100 * (new_filters.FilterCount() - 1);
 	return true;
 }
 
-void AdaptiveFilter::SetLogger(std::shared_ptr<Logger> logger_p, std::string file_path, AdaptiveFilterSource source,
-                               const std::vector<idx_t> &filter_identities) {
+void AdaptiveFilter::SetLogger(std::shared_ptr<Logger> logger_p, std::string file_path, AdaptiveFilterSource source) {
 	logger = std::move(logger_p);
 	log_file_path = std::move(file_path);
 	if (!logger) {
 		return;
 	}
-	DUCKDB_LOG(logger, AdaptiveFilterLogType, "INIT", log_file_path, permutation,
-	           BuildInitInfo(source, filter_identities));
+	DUCKDB_LOG(logger, AdaptiveFilterLogType, "INIT", log_file_path, permutation, BuildInitInfo(source));
 }
 
-std::vector<std::pair<std::string, std::string>> AdaptiveFilter::BuildInitInfo(AdaptiveFilterSource source,
-                                                           const std::vector<idx_t> &filter_identities) const {
+std::vector<std::pair<std::string, std::string>> AdaptiveFilter::BuildInitInfo(AdaptiveFilterSource source) const {
 	std::vector<std::pair<std::string, std::string>> info;
 	info.emplace_back("source", magic_enum::enum_name(source));
-	if (!filter_identities.empty() && filter_identities.size() == permutation.size()) {
+	if (!filter_global_pos.empty()) {
 		info.emplace_back("columns", absl::StrCat("[",
 		                                          absl::StrJoin(permutation, ", ",
 		                                                        [&](std::string *out, idx_t p) {
-			                                                        absl::StrAppend(out, filter_identities[p]);
+			                                                        absl::StrAppend(out, filter_global_pos[p]);
 		                                                        }),
 		                                          "]"));
 	}

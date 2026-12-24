@@ -19,6 +19,7 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/shared.hpp"
 #include "simdutf.h"
 
 #include <absl/base/internal/endian.h>
@@ -1507,18 +1508,10 @@ bool JSONPathTree::Add(const std::vector<JSONPathStep> &steps, idx_t path) {
 	return true;
 }
 
-DUCKDB_NOINLINE static string_t CopyJSONText(ArenaAllocator &arena, std::string_view text) {
+static IRS_FORCE_INLINE string_t KeepJSONText(ArenaAllocator &arena, std::string_view text, bool borrow) {
 	const auto size = UnsafeNumericCast<uint32_t>(text.size());
-	auto copy = char_ptr_cast(arena.Allocate(size));
-	memcpy(copy, text.data(), size);
-	return string_t(copy, size);
-}
-
-static inline string_t KeepJSONText(ArenaAllocator &arena, std::string_view text, bool borrow) {
-	if (borrow || text.size() <= string_t::INLINE_LENGTH) {
-		return string_t(text.data(), UnsafeNumericCast<uint32_t>(text.size()));
-	}
-	return CopyJSONText(arena, text);
+	const string_t value{text.data(), size};
+	return size <= string_t::INLINE_LENGTH || borrow ? value : arena.CopyLongString(value);
 }
 
 static simdjson::error_code KeepMinifiedJSON(ArenaAllocator &arena, std::string_view text, string_t &result,
@@ -3065,12 +3058,8 @@ char *JSONStringWriter::WriteUnsignedInteger(char *out, uint64_t value) {
 	return NumberText::WriteUnsigned(value, out);
 }
 
-char *JSONStringWriter::WriteCheckedDouble(char *out, double value, JSONWriteFlags flags) {
-	auto end = WriteDouble(out, value, flags);
-	if (!end) {
-		throw SerializationException("Failed to write JSON: NaN and Infinity are not allowed");
-	}
-	return end;
+void JSONStringWriter::ThrowNotFinite() {
+	throw SerializationException("Failed to write JSON: NaN and Infinity are not allowed");
 }
 
 char *JSONStringWriter::WriteCheckedString(char *out, std::string_view value, JSONWriteFlags flags) {
@@ -3100,7 +3089,8 @@ void JSONStringWriter::PutSignedInteger(int64_t value) {
 	used += NumericCast<idx_t>(WriteSignedInteger(out, value) - out);
 }
 
-void JSONStringWriter::PutDouble(double value) {
+template <typename T>
+void JSONStringWriter::PutDouble(T value) {
 	auto out = Reserve(MAX_DOUBLE_LENGTH);
 	used += NumericCast<idx_t>(WriteCheckedDouble(out, value, flags) - out);
 }
@@ -3167,6 +3157,11 @@ void JSONStringWriter::UnsignedInteger(uint64_t value) {
 void JSONStringWriter::SignedInteger(int64_t value) {
 	BeforeValue();
 	PutSignedInteger(value);
+}
+
+void JSONStringWriter::Float(float value) {
+	BeforeValue();
+	PutDouble(value);
 }
 
 void JSONStringWriter::Double(double value) {
@@ -3334,13 +3329,6 @@ void JSONStringWriter::Value(const JSONNode &root) {
 
 void JSONStringWriter::Value(const JSONBuildValue &root) {
 	WriteTree<JSONBuildTree>(root, build_frames);
-}
-
-char *JSONStringWriter::WriteDouble(char *out, double value, JSONWriteFlags flags) {
-	if (!std::isfinite(value) && !HasFlag(flags, JSONWriteFlags::ALLOW_INF_AND_NAN)) {
-		return nullptr;
-	}
-	return NumberText::WriteFloat<NumberText::Json>(value, out);
 }
 
 idx_t JSONStringWriter::StringLength(std::string_view value) {

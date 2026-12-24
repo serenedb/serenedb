@@ -21,6 +21,7 @@ target_sources(
         http/es/handlers.cpp
         http/es/indices.cpp
         http/es/parameters.cpp
+        http/es/source_filter.cpp
         http/mcp/handlers.cpp
         http/compression.cpp
         http/codecs/codec.cpp

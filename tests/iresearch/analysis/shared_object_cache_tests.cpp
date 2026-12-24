@@ -31,7 +31,6 @@
 #include <iresearch/storage/shared_object_cache.hpp>
 #include <mutex>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -49,9 +48,7 @@ struct SharedTestObject final : duckdb::ObjectCacheEntry {
   }
   ~SharedTestObject() final { --alive; }
 
-  static constexpr std::string_view ObjectType() { return "SharedTestObject"; }
-  std::string GetObjectType() final { return std::string{ObjectType()}; }
-  duckdb::optional_idx GetEstimatedCacheMemory() const final { return size; }
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return size; }
 
   int value;
   duckdb::idx_t size;
@@ -101,6 +98,23 @@ TEST_F(SharedObjectCacheTest, same_key_yields_same_object_while_referenced) {
   auto again = cache.GetOrBuild<SharedTestObject>("shared", Build);
   EXPECT_EQ(3, SharedTestObject::builds.load());
   EXPECT_EQ(1, SharedTestObject::alive.load());
+}
+
+TEST_F(SharedObjectCacheTest, same_key_is_scoped_by_type) {
+  struct Other final : duckdb::ObjectCacheEntry {
+    duckdb::idx_t GetEstimatedCacheMemory() const final { return 0u; }
+  };
+
+  const std::string key(64, 'x');
+  auto first = cache.GetOrBuild<SharedTestObject>(key, Build);
+  EXPECT_FALSE(cache.Get<Other>(key));
+  auto second =
+    cache.GetOrBuild<Other>(key, [] { return std::make_unique<Other>(); });
+  EXPECT_EQ(first, cache.Get<SharedTestObject>(key));
+  EXPECT_EQ(second, cache.Get<Other>(key));
+  first.reset();
+  EXPECT_FALSE(cache.Get<SharedTestObject>(key));
+  EXPECT_EQ(second, cache.Get<Other>(key));
 }
 
 TEST_F(SharedObjectCacheTest, get_sees_live_entries_only) {

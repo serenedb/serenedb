@@ -1,9 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/query_syntax/prepared_statements
-title: "Prepared Statements: PREPARE, EXECUTE and DEALLOCATE"
+title: "Prepared statements: PREPARE and EXECUTE"
 sidebar_label: Prepared Statements
-description: "Prepare a query once and run it with EXECUTE, passing parameters as ?, $1 or $name. See what makes it build a fresh plan, and list it in pg_prepared_statements."
+description: "Prepare a query once and run it with EXECUTE, passing parameters as ?, $1 or $name. See when it gets a fresh plan and list it in pg_prepared_statements."
 sidebar_position: 1
 split: headings
 ---

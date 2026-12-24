@@ -154,7 +154,7 @@ interval_t QuantileCast::Operation(const dtime_t &src, Vector &result) {
 
 template <>
 string_t QuantileCast::Operation(const string_t &src, Vector &result) {
-	return StringVector::AddStringOrBlob(result, src);
+	return StringVector::CopyBlob(result, src);
 }
 
 //===--------------------------------------------------------------------===//

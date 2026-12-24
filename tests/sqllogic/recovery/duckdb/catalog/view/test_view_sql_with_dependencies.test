@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test behavior of 'sql' on various different views
 
 statement ok
-set enable_view_dependencies=true
-
-statement ok
 create schema my_schema;
 
 # X contains columns `a` and `y`

@@ -59,11 +59,9 @@ duckdb::DatabaseInstance& Db() {
   return db;
 }
 
-void BmFrames(benchmark::State& state, std::string_view aggregate,
-              std::string_view mode) {
+void BmFrames(benchmark::State& state, std::string_view aggregate) {
   duckdb::Connection con{Db()};
   Run(con, "SET threads = 1");
-  Run(con, absl::StrCat("SET debug_window_mode = '", mode, "'"));
   const auto sql = absl::StrCat("SELECT max(x) FROM (SELECT ", aggregate,
                                 " OVER (ORDER BY i ROWS ", state.range(0),
                                 " PRECEDING) AS x FROM frames)");
@@ -85,14 +83,10 @@ int Main(int argc, char** argv) {
 
 }  // namespace
 
-#define FRAME_BENCH(name, aggregate)                                     \
-  BENCHMARK_CAPTURE(BmFrames, name##_sliding, aggregate, "window")       \
-    ->RangeMultiplier(10)                                                \
-    ->Range(10, 100'000)                                                 \
-    ->Unit(benchmark::kMillisecond);                                     \
-  BENCHMARK_CAPTURE(BmFrames, name##_segment_tree, aggregate, "combine") \
-    ->RangeMultiplier(10)                                                \
-    ->Range(10, 100'000)                                                 \
+#define FRAME_BENCH(name, aggregate)                     \
+  BENCHMARK_CAPTURE(BmFrames, name##_sliding, aggregate) \
+    ->RangeMultiplier(10)                                \
+    ->Range(10, 100'000)                                 \
     ->Unit(benchmark::kMillisecond)
 
 FRAME_BENCH(max_random, "max(random)");

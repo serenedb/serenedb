@@ -35,6 +35,8 @@ public:
 	ParsedExpression &DefaultValueMutable();
 	bool HasDefaultValue() const;
 	void SetDefaultValue(std::unique_ptr<ParsedExpression> default_value);
+	void SetRemoteDefault(std::string sql);
+	Value DefaultSQL() const;
 
 	//! type
 	DUCKDB_API const LogicalType &Type() const;

@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/clients/langchain-serenedb/filtering
 title: Metadata Filtering
-description: "Filter langchain-serenedb searches and deletes by metadata with a filter dict. Combine comparison and logical operators with full-text matches such as $phrase."
+description: "Filter langchain-serenedb searches and deletes by metadata with a filter dict: comparison and logical operators and full-text matches like $phrase."
 sidebar_position: 3
 split: headings
 ---

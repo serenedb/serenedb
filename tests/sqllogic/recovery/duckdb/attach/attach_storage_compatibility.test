@@ -1,0 +1,103 @@
+control substitution on
+
+# SereneDB cannot read DuckDB format versions. Check the retained v0.10.2
+# fixture and ensure refusal leaves the database name available.
+system ok
+gzip -dc "${TEST_RESOURCES}/duckdb/data/storage/bc_0102.db.gz" > "$__TEST_DIR__/bc_0102.db"
+
+statement error
+ATTACH '${__TEST_DIR__}/bc_0102.db' AS storage_version64;
+----
+db error: ERROR: Cannot open "<slt:ignore>/bc_0102.db": DuckDB database files are not supported
+
+
+statement ok
+CREATE DATABASE storage_version64;
+
+statement ok
+DROP DATABASE storage_version64;
+
+# Native databases expose the storage type and block size instead of
+# DuckDB's version tags. Explicit layout options must survive reopening.
+statement ok
+CREATE DATABASE regular_file WITH (BLOCK_SIZE = 16384);
+
+statement ok
+CREATE DATABASE default_version;
+
+statement ok
+CREATE TABLE default_version.tbl(i VARCHAR);
+
+query
+SELECT d.database_name, d.type, p.block_size
+FROM sdb_databases() d JOIN pragma_database_size() p USING (database_name)
+WHERE d.database_name IN ('regular_file', 'default_version') ORDER BY 1;
+----
+database_name	type	block_size
+default_version	serenedb	262144
+regular_file	serenedb	16384
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT d.database_name, d.type, p.block_size
+FROM sdb_databases() d JOIN pragma_database_size() p USING (database_name)
+WHERE d.database_name IN ('regular_file', 'default_version') ORDER BY 1;
+----
+database_name	type	block_size
+default_version	serenedb	262144
+regular_file	serenedb	16384
+
+# ZSTD does not need a format upgrade. Check the original strings through
+# both a checkpoint and a second reopen without setting compression again.
+statement ok
+SET force_compression = 'zstd';
+
+statement ok
+INSERT INTO default_version.tbl VALUES ('abcd'), ('efgh'), ('hello'), ('world'), (NULL);
+
+statement ok
+VACUUM (FLUSH_TABLE) default_version.tbl;
+
+statement ok
+CHECKPOINT default_version;
+
+loop reopen 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# The validity mask is stored separately from the compressed VARCHAR values.
+query
+SELECT compression, sum(count) AS rows_stored
+FROM pragma_storage_info('default_version.tbl')
+WHERE column_name = 'i' AND segment_type = 'VARCHAR'
+GROUP BY compression;
+----
+compression	rows_stored
+ZSTD	5
+
+query
+SELECT i FROM default_version.tbl ORDER BY i NULLS LAST;
+----
+i
+abcd
+efgh
+hello
+world
+NULL
+
+endloop

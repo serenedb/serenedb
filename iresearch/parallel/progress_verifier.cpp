@@ -366,7 +366,7 @@ std::string ProgressVerifier::Finalize(const std::vector<std::shared_ptr<Pipelin
 	if (error.empty()) {
 		return error;
 	}
-	return absl::StrCat("Progress verification failed:", error, "\nIgnore with SET debug_verify_progress_ignore='",
+	return absl::StrCat("Progress verification failed:", error, "\nIgnore with SET sdb_faults = 'verify_progress_ignore=",
 	                    failing_keys, "'");
 }
 

@@ -3,7 +3,6 @@
 #include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/exception/list.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/string.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

@@ -1,0 +1,78 @@
+control substitution on
+
+statement ok
+CREATE TABLE cbmc_t (m MAP(VARCHAR, INTEGER));
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x00000014'::BYTEA
+  || '\x0000000100000000000008c9'::BYTEA || '\x7fffffff00000001'::BYTEA
+  || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbmc_huge.bin' (FORMAT blob);
+
+
+statement ok
+CREATE TABLE cbmc_wide (m MAP(VARCHAR, STRUCT(a VARCHAR, b VARCHAR, c VARCHAR, d VARCHAR, e VARCHAR, f VARCHAR, g VARCHAR, h VARCHAR)));
+
+
+statement error
+COPY cbmc_wide FROM '${__TEST_DIR__}/cbmc_huge.bin' (FORMAT binary);
+----
+db error: ERROR: incorrect binary data format
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x0000002c'::BYTEA
+  || '\x0000000100000000000008c9'::BYTEA || '\x0000000200000001'::BYTEA
+  || '\x00000014'::BYTEA || '\x00000002'::BYTEA
+  || '\x0000001900000000'::BYTEA || '\x00000017ffffffff'::BYTEA
+  || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbmc_two.bin' (FORMAT blob);
+
+
+statement error
+COPY cbmc_t FROM '${__TEST_DIR__}/cbmc_two.bin' (FORMAT binary);
+----
+db error: ERROR: incorrect binary data format
+
+
+statement ok
+COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
+  || '\x0001'::BYTEA || '\x0000002c'::BYTEA
+  || '\x0000000100000000000008c9'::BYTEA || '\x0000000100000001'::BYTEA
+  || '\x00000014'::BYTEA || '\x00000002'::BYTEA
+  || '\x0000001900000000'::BYTEA || '\x00000017ffffffff'::BYTEA
+  || '\xffff'::BYTEA)
+TO '${__TEST_DIR__}/cbmc_smallest.bin' (FORMAT blob);
+
+
+statement ok
+COPY cbmc_t FROM '${__TEST_DIR__}/cbmc_smallest.bin' (FORMAT binary);
+
+
+statement ok
+INSERT INTO cbmc_t VALUES (MAP {'a': 1, 'b': NULL, 'c': 3}), (MAP {}), (NULL);
+
+
+statement ok
+COPY cbmc_t TO '${__TEST_DIR__}/cbmc_all.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE cbmc_back (m MAP(VARCHAR, INTEGER));
+
+
+statement ok
+COPY cbmc_back FROM '${__TEST_DIR__}/cbmc_all.bin' (FORMAT binary);
+
+
+query
+SELECT cardinality(m) AS n, map_keys(m) AS k, map_values(m) AS v FROM cbmc_back ORDER BY n NULLS LAST;
+----
+n	k	v
+0	{}	{}
+1	{""}	{NULL}
+3	{a,b,c}	{1,NULL,3}
+NULL	NULL	NULL

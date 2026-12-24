@@ -1,0 +1,56 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE TABLE verified(a INTEGER, b VARCHAR, c DOUBLE);
+
+statement ok
+INSERT INTO verified VALUES (1, 'x', 1.5), (2, 'y', NULL), (3, NULL, 0.5), (NULL, 'x', 2.5);
+
+foreach point copy serialize sort_key variant_order aggregate_state_export
+
+onlyif point=copy
+statement ok
+SET sdb_faults = 'verify_statement_copy';
+
+onlyif point=serialize
+statement ok
+SET sdb_faults = 'verify_statement_serialize';
+
+onlyif point=sort_key
+statement ok
+SET sdb_faults = 'verify_order_create_sort_key';
+
+onlyif point=variant_order
+statement ok
+SET sdb_faults = 'verify_order_variant';
+
+onlyif point=aggregate_state_export
+statement ok
+SET sdb_faults = 'verify_aggregate_state_export';
+
+query
+SELECT a, b FROM verified ORDER BY b DESC NULLS LAST, a NULLS FIRST;
+----
+2	y
+NULL	x
+1	x
+3	NULL
+
+query
+SELECT b, count(*), sum(a), min(c) FROM verified GROUP BY b ORDER BY b NULLS FIRST;
+----
+NULL	1	3	0.5
+x	2	1	1.5
+y	1	2	NULL
+
+query
+SELECT count(*), sum(a), max(b), avg(c) FROM verified;
+----
+4	6	y	1.5
+
+statement ok
+RESET sdb_faults;
+
+endloop

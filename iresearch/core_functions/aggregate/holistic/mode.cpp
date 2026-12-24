@@ -103,10 +103,7 @@ template <class T>
 struct ModeStandard {
 	using MAP_TYPE = sql_value_map_t<T, ModeAttr>;
 
-	static MAP_TYPE *CreateEmpty(ArenaAllocator &) {
-		return new MAP_TYPE();
-	}
-	static MAP_TYPE *CreateEmpty(Allocator &) {
+	static MAP_TYPE *CreateEmpty(AllocatorBase &) {
 		return new MAP_TYPE();
 	}
 
@@ -132,16 +129,13 @@ struct ModeStandard {
 struct ModeString {
 	using MAP_TYPE = OwningStringMap<ModeAttr>;
 
-	static MAP_TYPE *CreateEmpty(ArenaAllocator &allocator) {
-		return new MAP_TYPE(allocator);
-	}
-	static MAP_TYPE *CreateEmpty(Allocator &allocator) {
+	static MAP_TYPE *CreateEmpty(auto &allocator) {
 		return new MAP_TYPE(allocator);
 	}
 
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Assign(Vector &result, INPUT_TYPE input) {
-		return StringVector::AddStringOrBlob(result, input);
+		return StringVector::CopyBlob(result, input);
 	}
 
 	static bool IsEqual(const string_t &left, const string_t &right) {

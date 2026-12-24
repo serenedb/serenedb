@@ -2431,6 +2431,13 @@ def test_search_term_range_sort(conn, corpus):
     assert sorted(h["_id"] for h in body["hits"]["hits"]) == ["2", "3"]
 
 
+FOX = {"match": {"title": "fox"}}
+DOG = {"match": {"title": "dog"}}
+VERNE = {"term": {"author": "verne"}}
+SINCE_1950 = {"range": {"year": {"gte": 1950}}}
+UNMAPPED = {"term": {"missing_field": "x"}}
+
+
 def test_search_bool(conn, corpus):
     status, body = _search(conn, corpus, {"query": {"bool": {
         "must": [{"match": {"title": "quick"}}],
@@ -2444,6 +2451,203 @@ def test_search_bool(conn, corpus):
         "should": [{"match": {"title": "fox"}}, {"match": {"title": "dog"}}],
     }}})
     assert sorted(h["_id"] for h in body["hits"]["hits"]) == ["1", "2"]
+
+
+@pytest.mark.parametrize("groups, expected", [
+    ({"should": [FOX, DOG], "minimum_should_match": 0}, ["1", "2"]),
+    ({"should": [FOX, DOG], "minimum_should_match": 1}, ["1", "2"]),
+    ({"should": VERNE, "minimum_should_match": 0}, ["3"]),
+    ({"should": DOG, "filter": [], "minimum_should_match": 0}, ["2"]),
+    ({"should": FOX, "must_not": VERNE, "minimum_should_match": 0}, ["1"]),
+    ({"should": FOX, "must": SINCE_1950, "minimum_should_match": 0},
+     ["2", "3"]),
+    ({"should": FOX, "filter": SINCE_1950}, ["2", "3"]),
+    ({"should": DOG, "filter": SINCE_1950, "minimum_should_match": 1}, ["2"]),
+    ({"should": [], "minimum_should_match": 0}, ["1", "2", "3"]),
+    ({"should": [FOX, UNMAPPED]}, ["1"]),
+    ({"should": [UNMAPPED, VERNE]}, ["3"]),
+    ({"should": UNMAPPED}, []),
+])
+def test_search_bool_minimum_should_match(conn, corpus, groups, expected):
+    query = {"query": {"bool": groups}}
+    status, body = _search(conn, corpus, query)
+    assert status == 200, body
+    assert sorted(h["_id"] for h in body["hits"]["hits"]) == expected
+    status, body = _request(conn, "POST", f"/{corpus}/_count", query)
+    assert status == 200, body
+    assert body["count"] == len(expected)
+
+
+SPARSE_DOCS = (
+    '{"index":{"_id":"1"}}\n'
+    '{"title":"quick fox","author":"12","year":7,"rating":7.5,'
+    '"in_print":true,"published":"2024-01-01"}\n'
+    '{"index":{"_id":"2"}}\n'
+    '{"title":"lazy dog","author":"verne","year":8,"rating":8,'
+    '"in_print":"","published":"2024-01-01T10:00:00.123456Z"}\n'
+    '{"index":{"_id":"3"}}\n'
+    '{"author":"","published":"2024-02-01T01:00:00+05:00"}\n'
+    '{"index":{"_id":"4"}}\n'
+    '{"title":null,"year":null,"published":"2024-02"}\n'
+    '{"index":{"_id":"5"}}\n'
+    '{}\n'
+)
+
+
+@pytest.fixture()
+def sparse(conn, index):
+    status, body = _bulk(conn, index, SPARSE_DOCS, refresh=True)
+    assert status == 200 and not body["errors"], body
+    return index
+
+
+def _assert_finds(conn, index, query, expected):
+    status, body = _search(conn, index, {"query": query})
+    assert status == 200, body
+    assert sorted(h["_id"] for h in body["hits"]["hits"]) == expected
+    status, body = _request(conn, "POST", f"/{index}/_count", {"query": query})
+    assert status == 200, body
+    assert body["count"] == len(expected)
+
+
+@pytest.mark.parametrize("clause, expected", [
+    ({"match": {"title": "fox"}}, ["2", "3", "4", "5"]),
+    ({"match": {"title": {"query": "quick fox", "operator": "and"}}},
+     ["2", "3", "4", "5"]),
+    ({"match_phrase": {"title": "quick fox"}}, ["2", "3", "4", "5"]),
+    ({"term": {"title": "fox"}}, ["2", "3", "4", "5"]),
+    ({"match": {"author": "verne"}}, ["1", "3", "4", "5"]),
+    ({"term": {"author": ""}}, ["1", "2", "4", "5"]),
+    ({"term": {"year": 7}}, ["2", "3", "4", "5"]),
+    ({"range": {"year": {"gte": 8}}}, ["1", "3", "4", "5"]),
+    ({"range": {"rating": {"gt": 1, "lt": 8}}}, ["2", "3", "4", "5"]),
+    ({"term": {"in_print": True}}, ["2", "3", "4", "5"]),
+    ({"range": {"published": {"lte": "2024-01-01"}}}, ["3", "4", "5"]),
+    ({"term": {"nosuch": 1}}, ["1", "2", "3", "4", "5"]),
+    ([{"match": {"title": "fox"}}, {"term": {"year": 8}}], ["3", "4", "5"]),
+    ({"bool": {"must": [{"term": {"year": 7}}, {"term": {"author": "12"}}]}},
+     ["2", "3", "4", "5"]),
+    ({"bool": {"should": [{"match": {"title": "fox"}},
+                          {"match_phrase": {"title": "lazy dog"}}]}},
+     ["3", "4", "5"]),
+    ({"bool": {"must": [{"match": {"title": "fox"}},
+                        {"match": {"title": "dog"}}]}},
+     ["1", "2", "3", "4", "5"]),
+    ({"bool": {"must_not": {"term": {"year": 7}}}}, ["1"]),
+    ({"bool": {"must_not": {"match": {"title": "dog"}}}}, ["2"]),
+])
+def test_must_not_keeps_documents_without_the_field(conn, sparse, clause,
+                                                    expected):
+    _assert_finds(conn, sparse, {"bool": {"must_not": clause}}, expected)
+
+
+@pytest.mark.parametrize("clause, expected", [
+    ({"term": {"year": "7"}}, ["1"]),
+    ({"term": {"year": "7.0"}}, ["1"]),
+    ({"term": {"year": "+7"}}, ["1"]),
+    ({"term": {"year": "007"}}, ["1"]),
+    ({"term": {"year": "0.7e1"}}, ["1"]),
+    ({"term": {"year": "7.5"}}, []),
+    ({"term": {"year": {"value": "7.5"}}}, []),
+    ({"match": {"year": "7.5"}}, []),
+    ({"match_phrase": {"year": "6.5"}}, []),
+    ({"match": {"year": 7}}, ["1"]),
+    ({"match": {"author": 12}}, ["1"]),
+    ({"match": {"in_print": False}}, ["2"]),
+    ({"range": {"year": {"gt": "7.5"}}}, ["2"]),
+    ({"range": {"year": {"gte": "6.5", "lt": "7.5"}}}, ["1"]),
+    ({"range": {"year": {"lte": "7.5"}}}, ["1"]),
+    ({"range": {"year": {"gt": "-0.5"}}}, ["1", "2"]),
+    ({"term": {"rating": "7.5"}}, ["1"]),
+    ({"range": {"rating": {"gt": "7.5"}}}, ["2"]),
+    ({"range": {"rating": {"gte": "7.25", "lte": "8.0"}}}, ["1", "2"]),
+])
+def test_quoted_numbers_are_numbers(conn, sparse, clause, expected):
+    _assert_finds(conn, sparse, clause, expected)
+
+
+@pytest.mark.parametrize("clause, expected", [
+    ({"term": {"published": "2024"}}, ["1", "2"]),
+    ({"term": {"published": "2024-01"}}, ["1", "2"]),
+    ({"term": {"published": "2024-01-01"}}, ["1", "2"]),
+    ({"term": {"published": "2024-01-01T"}}, ["1", "2"]),
+    ({"term": {"published": "2024-01-01T10"}}, ["2"]),
+    ({"term": {"published": "2024-01-01T10:00"}}, ["2"]),
+    ({"term": {"published": "2024-01-01T10:00:00"}}, ["2"]),
+    ({"term": {"published": "2024-01-01T10:00:00.123Z"}}, ["2"]),
+    ({"term": {"published": "2024-01-01T10:00:00.124Z"}}, []),
+    ({"term": {"published": "2024-01-01T12:00+02:00"}}, ["2"]),
+    ({"term": {"published": "2024-02-01T01:00:00+05:00"}}, ["3"]),
+    ({"match": {"published": "2024-02"}}, ["4"]),
+    ({"match": {"published": {"query": "2024-02"}}}, ["4"]),
+    ({"term": {"published": 1706731200000}}, ["3"]),
+    ({"term": {"published": "1706731200000"}}, ["3"]),
+    ({"term": {"published": 2024}}, []),
+    ({"range": {"published": {"gte": "2024-01-01"}}}, ["1", "2", "3", "4"]),
+    ({"range": {"published": {"gt": "2024-01-01"}}}, ["3", "4"]),
+    ({"range": {"published": {"lte": "2024-01-01"}}}, ["1", "2"]),
+    ({"range": {"published": {"lt": "2024-01-01"}}}, []),
+    ({"range": {"published": {"gt": "2024-01"}}}, ["3", "4"]),
+    ({"range": {"published": {"lte": "2024-01"}}}, ["1", "2"]),
+    ({"range": {"published": {"gt": "2023", "lte": "2024"}}}, ["1", "2"]),
+    ({"range": {"published": {"gte": "2024-02-01T02:00:00+02:00"}}}, ["4"]),
+    ({"range": {"published": {"gt": "2024-01-01T10:00:00.123Z"}}}, ["3", "4"]),
+    ({"range": {"published": {"gte": 1704103200123, "lt": 1706731200000}}},
+     ["2"]),
+])
+def test_dates_cover_what_they_leave_open(conn, sparse, clause, expected):
+    _assert_finds(conn, sparse, clause, expected)
+
+
+@pytest.mark.parametrize("value, stored", [
+    ("2024", 1704067200000),
+    (2024, 1704067200000),
+    ("2024-03", 1709251200000),
+    ("2024-03-05T10", 1709632800000),
+    ("2024-03-05T10+02:00", 1709625600000),
+    ("2024-03-05T10:30", 1709634600000),
+    ("1704067200123", 1704067200123),
+    ("-86400000", -86400000),
+    (-86400000, -86400000),
+])
+def test_date_documents(conn, index, value, stored):
+    status, body = _request(conn, "PUT", f"/{index}/_doc/1?refresh=true",
+                            {"published": value})
+    assert status == 201, body
+    status, body = _search(conn, index, {"sort": "published"})
+    assert [h["sort"] for h in body["hits"]["hits"]] == [[stored]]
+    if isinstance(value, str):
+        _assert_finds(conn, index, {"term": {"published": value}}, ["1"])
+
+
+@pytest.mark.parametrize("field, value", [
+    ("published", "2024-1x"), ("published", "2024-01-01T1"),
+    ("published", "20240101T10"),
+    ("published", "now"), ("published", 1.5), ("published", ""),
+    ("year", "seven"), ("year", ""), ("in_print", "maybe"),
+])
+def test_unreadable_query_values_are_refused(conn, sparse, field, value):
+    for query in ({"term": {field: value}}, {"range": {field: {"lte": value}}},
+                  {"bool": {"must_not": {"match": {field: value}}}}):
+        for endpoint in ("_search", "_count"):
+            status, body = _request(conn, "POST", f"/{sparse}/{endpoint}",
+                                    {"query": query})
+            assert status == 400, body
+            assert body["status"] == 400
+
+
+@pytest.mark.parametrize("method, path", [
+    ("PUT", f"/{INDEX}/_doc/1"), ("POST", f"/{INDEX}/_doc"),
+    ("PUT", "/drv_es_invalid_utf8"), ("POST", f"/{INDEX}/_bulk"),
+    ("POST", f"/{INDEX}/_search"), ("POST", f"/{INDEX}/_mget"),
+])
+def test_invalid_utf8_in_a_body_is_refused(conn, index, method, path):
+    conn.request(method, path, body=b'{"title":"\xff"}',
+                 headers={"Content-Type": "application/json"})
+    response = conn.getresponse()
+    body = json.loads(response.read())
+    assert response.status == 400, body
+    assert body["status"] == 400
 
 
 @pytest.mark.parametrize("endpoint", ["_search", "_count"])
@@ -2542,6 +2746,9 @@ def test_search_errors(conn, corpus):
         ({"query": {"bool": {"should": [{"match": {"title": "fox"}},
                                         {"term": {"author": "aesop"}}]}}},
          "illegal_argument_exception"),
+        ({"query": {"bool": {"should": [FOX, VERNE],
+                             "minimum_should_match": 0}}},
+         "illegal_argument_exception"),
         ({"size": 20000}, "illegal_argument_exception"),
         ({"highlight": {}}, "illegal_argument_exception"),
     ]
@@ -2573,7 +2780,7 @@ def test_search_errors(conn, corpus):
 
 def test_bulk_coercion(conn, index):
     """ES default coercion: numeric strings parse, floats truncate for
-    integer fields, and an empty string is null for non-string fields."""
+    integer fields, and an empty string is null for numbers and dates."""
     payload = (
         '{"index":{"_id":"c1"}}\n'
         '{"year":"1992","rating":"4.5","in_print":"true"}\n'
@@ -2759,11 +2966,12 @@ def test_sort_values_render_per_type(conn, typed):
     assert status == 200, raw
     keyword = json.dumps(TYPED_KEYWORD, ensure_ascii=False)
     assert '"sort":[-5,9007199254740993,' in raw
-    assert f',0.1,true,{keyword},1577836800123]' in raw
-    assert '"sort":[null,null,null,null,null,null,null]' in raw
+    assert f',0.1,1,{keyword},1577836800123]' in raw
+    assert ('"sort":[2147483647,9223372036854775807,"Infinity","Infinity",'
+            '9223372036854775807,null,9223372036854775807]') in raw
     hits = json.loads(raw)["hits"]["hits"]
     assert [h["_id"] for h in hits] == ["1", "2"]
-    assert hits[0]["sort"][2] == _float32(0.1)
+    assert hits[0]["sort"][2] == 0.1
 
 
 def test_metric_values_render_per_type(conn, typed):
@@ -2903,8 +3111,8 @@ def test_mget(conn, index):
 
     status, body = _request(conn, "POST", "/drv_es_missing/_mget",
                             {"ids": ["a"]})
-    assert status == 404
-    assert body["error"]["type"] == "index_not_found_exception"
+    assert status == 200
+    assert body["docs"][0]["error"]["type"] == "index_not_found_exception"
 
 
 def test_doc_exists_head(conn, index):
@@ -3642,6 +3850,507 @@ def test_search_over_different_mappings(conn, pair):
         _request(conn, "DELETE", f"/{other}")
 
 
+# --- clauses -----------------------------------------------------------------
+
+
+CLAUSE_DOCS = {
+    "1": {"title": "Quick brown Fox", "author": "Abc", "year": 5,
+          "in_print": True, "published": "2026-09-01T10:00:00Z"},
+    "2": {"title": "", "author": "", "in_print": False},
+    "3": {"title": "lazy dog, fox and foxes", "author": "a*c", "year": 50},
+    "4": {"title": "...", "author": "a\\c", "rating": 1.5},
+    "5": {"author": "\u00e9\na", "year": 5},
+}
+
+
+@pytest.fixture()
+def clauses(conn, index):
+    payload = "".join(
+        json.dumps({"index": {"_id": key}}) + "\n" + json.dumps(doc) + "\n"
+        for key, doc in CLAUSE_DOCS.items())
+    status, body = _bulk(conn, index, payload, refresh=True)
+    assert status == 200 and not body["errors"], body
+    return index
+
+
+def _found(conn, index, query):
+    status, body = _search(conn, index, {"query": query})
+    assert status == 200, (query, body)
+    return "".join(sorted(hit["_id"] for hit in body["hits"]["hits"]))
+
+
+CLAUSES = [
+    ({"terms": {"author": ["Abc", "", "zz"]}}, "12"),
+    ({"terms": {"author": []}}, ""),
+    ({"terms": {"year": [5, "50", 5.5]}}, "135"),
+    ({"terms": {"in_print": [True, "false"]}}, "12"),
+    ({"terms": {"published": ["2026-09-01"]}}, "1"),
+    ({"terms": {"title": ["fox", "lazy"]}}, "13"),
+    ({"terms": {"title": ["Fox"]}}, ""),
+    ({"terms": {"_id": ["1", 5]}}, "15"),
+    ({"terms": {"unmapped": ["x"]}}, ""),
+    ({"exists": {"field": "title"}}, "1234"),
+    ({"exists": {"field": "year"}}, "135"),
+    ({"exists": {"field": "_id"}}, "12345"),
+    ({"exists": {"field": "unmapped"}}, ""),
+    ({"ids": {"values": ["1", 3, "nope"]}}, "13"),
+    ({"ids": {"values": "2"}}, "2"),
+    ({"ids": {"values": []}}, ""),
+    ({"prefix": {"author": "a"}}, "34"),
+    ({"prefix": {"author": {"value": "a", "case_insensitive": True}}}, "134"),
+    ({"prefix": {"author": ""}}, "12345"),
+    ({"prefix": {"title": "fox"}}, "13"),
+    ({"prefix": {"title": "Fox"}}, ""),
+    ({"prefix": {"title": {"value": "Fox", "case_insensitive": True}}}, "13"),
+    ({"prefix": {"unmapped": "a"}}, ""),
+    ({"wildcard": {"author": "?*c"}}, "134"),
+    ({"wildcard": {"author": {"wildcard": "a\\*c"}}}, "3"),
+    ({"wildcard": {"author": {"value": "\u00c9?A",
+                              "case_insensitive": True}}}, "5"),
+    ({"wildcard": {"author": {"value": "\\ABC", "case_insensitive": True}}}, "1"),
+    ({"wildcard": {"author": {"value": "\\abc", "case_insensitive": True}}}, ""),
+    ({"wildcard": {"author": ""}}, ""),
+    ({"wildcard": {"title": "fox?*"}}, "3"),
+    ({"wildcard": {"title": {"value": "*UIC*", "case_insensitive": True}}}, "1"),
+    ({"multi_match": {"query": "fox abc", "fields": ["title"]}}, "13"),
+    ({"multi_match": {"query": "fox lazy", "fields": "title",
+                      "operator": "and"}}, "3"),
+    ({"multi_match": {"query": "Abc", "fields": ["author", "unmapped"]}}, "1"),
+    ({"multi_match": {"query": "x", "fields": ["unmapped"]}}, ""),
+]
+
+
+@pytest.mark.parametrize("query, expected", CLAUSES)
+def test_clauses(conn, clauses, query, expected):
+    everything = "".join(CLAUSE_DOCS)
+    rest = "".join(key for key in everything if key not in expected)
+    assert _found(conn, clauses, query) == expected
+    for occur in ("must", "filter", "should"):
+        assert _found(conn, clauses, {"bool": {occur: [query]}}) == expected
+    assert _found(conn, clauses, {"bool": {"must_not": query}}) == rest
+    nested = {"bool": {"must_not": {"bool": {"must_not": query}}}}
+    assert _found(conn, clauses, nested) == expected
+
+
+@pytest.mark.parametrize("query", [
+    {"terms": {"author": "Abc"}},
+    {"terms": {"author": [None]}},
+    {"terms": {"author": [["a"]]}},
+    {"terms": {"author": ["a"], "year": [1]}},
+    {"terms": {"author": ["a"], "boost": 2}},
+    {"terms": {"author": {"index": "x", "id": "1", "path": "y"}}},
+    {"terms": {}},
+    {"terms": {"year": ["x"]}},
+    {"exists": {}},
+    {"exists": {"field": ""}},
+    {"exists": {"field": "ti*"}},
+    {"exists": {"field": "_source"}},
+    {"exists": {"field": "title", "boost": 2}},
+    {"ids": {"values": [""]}},
+    {"ids": {"values": [None]}},
+    {"ids": {"values": 1}},
+    {"ids": {"type": "x"}},
+    {"prefix": {"year": "5"}},
+    {"prefix": {"_id": "5"}},
+    {"prefix": {"author": {"value": None}}},
+    {"prefix": {"author": {}}},
+    {"prefix": {"author": "a", "title": "b"}},
+    {"prefix": {"author": {"value": "a", "rewrite": "constant_score"}}},
+    {"wildcard": {"published": "2026*"}},
+    {"wildcard": {"author": {"value": "a", "case_insensitive": "yes"}}},
+    {"multi_match": {"query": "x"}},
+    {"multi_match": {"fields": ["title"]}},
+    {"multi_match": {"query": "x", "fields": ["*"]}},
+    {"multi_match": {"query": "x", "fields": ["title^x"]}},
+    {"multi_match": {"query": "x", "fields": ["author^2"]}},
+    {"multi_match": {"query": "x", "fields": ["title", "author"]}},
+    {"multi_match": {"query": "x", "fields": ["title"], "type": "phrase"}},
+    {"multi_match": {"query": "x", "fields": ["title"], "tie_breaker": 0.3}},
+    {"multi_match": {"query": "x", "fields": ["title"], "operator": "nor"}},
+    {"bool": {"must_not": {"bool": {"should": [
+        {"match": {"title": "fox"}}, {"term": {"year": 5}}]}}}},
+    {"bool": {"must_not": {"bool": {"must": [
+        {"match": {"title": "fox"}}, {"term": {"year": 5}}]}}}},
+    {"bool": {"should": [{"term": {"year": 5}}, {"bool": {"must": [
+        {"match": {"title": "fox"}}, {"term": {"year": 5}}]}}]}},
+])
+def test_clauses_refuse(conn, clauses, query):
+    status, body = _search(conn, clauses, {"query": query})
+    assert status == 400, body
+
+
+def test_term_level_clauses_fold_accents(conn, index):
+    _request(conn, "PUT", f"/{index}/_doc/1?refresh=true", {"title": "Caf\u00e9"})
+    for query in ({"terms": {"title": ["caf\u00e9"]}},
+                  {"prefix": {"title": "caf\u00e9"}},
+                  {"wildcard": {"title": {"value": "?AF\u00c9",
+                                          "case_insensitive": True}}}):
+        assert _found(conn, index, query) == "1"
+    assert _found(conn, index, {"terms": {"title": ["Caf\u00e9"]}}) == ""
+
+
+def test_too_many_terms(conn, clauses):
+    query = {"terms": {"year": list(range(65537))}}
+    status, body = _search(conn, clauses, {"query": query})
+    assert status == 400, body
+    assert "[65536]" in body["error"]["reason"]
+
+
+def test_multi_match_scores(conn):
+    name = "drv_es_multi_match"
+    _request(conn, "DELETE", f"/{name}")
+    status, body = _request(conn, "PUT", f"/{name}", {"mappings": {
+        "properties": {"t": {"type": "text"}, "u": {"type": "text"}}}})
+    assert status == 200, body
+    try:
+        docs = [{"t": "Quick brown Fox"}, {"t": ""},
+                {"t": "lazy dog *star fox", "u": "quick quick"}, {"t": "..."},
+                {}, {"t": "caf\u00e9 dog", "u": "fox fox"}]
+        payload = "".join(
+            json.dumps({"index": {"_id": str(key)}}) + "\n" + json.dumps(doc)
+            + "\n" for key, doc in enumerate(docs, 1))
+        _bulk(conn, name, payload, refresh=True)
+
+        def scores(query):
+            status, body = _search(conn, name, {"query": query})
+            assert status == 200, body
+            return {h["_id"]: h["_score"] for h in body["hits"]["hits"]}
+
+        def multi(*fields, **options):
+            return scores({"multi_match": {"query": "fox quick",
+                                           "fields": fields, **options}})
+
+        # what Elasticsearch 9.6.0 answers
+        assert scores({"match": {"t": "fox quick"}}) == pytest.approx(
+            {"1": 1.4508327, "3": 0.41360325}, rel=1e-5)
+        assert multi("t", "u") == pytest.approx(
+            {"1": 1.4508327, "3": 0.9530773, "6": 0.9530773}, rel=1e-5)
+        assert multi("t", "u", type="most_fields") == pytest.approx(
+            {"1": 1.4508327, "3": 1.3666806, "6": 0.9530773}, rel=1e-5)
+        assert multi("t^2", "u") == pytest.approx(
+            {"1": 2.9016654, "3": 0.9530773, "6": 0.9530773}, rel=1e-5)
+        assert multi("t^2.5", "u", type="most_fields", operator="and") \
+            == pytest.approx({"1": 3.6270819}, rel=1e-5)
+        assert scores({"prefix": {"t": "f"}}) == {"1": 1.0, "3": 1.0}
+        assert scores({"terms": {"t": ["fox", "quick"]}}) == {"1": 1.0, "3": 1.0}
+    finally:
+        _request(conn, "DELETE", f"/{name}")
+
+
+# --- _source filtering -------------------------------------------------------
+
+
+SOURCE_TEXT = ('{"a":1.50,"o":{"b":12345678901234567890,"c":[{"d":1},{"e":2},3],'
+               '"x":{}},"p.q":"\\u00e9","tags":["x",{"b":[]}]}')
+
+SOURCE_FILTERS = [
+    ("true", SOURCE_TEXT),
+    ("[]", SOURCE_TEXT),
+    ('"a"', '{"a":1.50}'),
+    ('["a","p.q"]', '{"a":1.50,"p.q":"\\u00e9"}'),
+    ('["o.b"]', '{"o":{"b":12345678901234567890}}'),
+    ('["o.c.d"]', '{"o":{"c":[{"d":1}]}}'),
+    ('["*.b"]', '{"o":{"b":12345678901234567890},"tags":[{"b":[]}]}'),
+    ('["p"]', '{"p.q":"\\u00e9"}'),
+    ('["nope"]', "{}"),
+    ('{"includes":["o"],"excludes":["*.c"]}',
+     '{"o":{"b":12345678901234567890,"x":{}}}'),
+    ('{"excludes":["o.*","tags"]}', '{"a":1.50,"o":{},"p.q":"\\u00e9"}'),
+    ('{"include":"a","exclude":"a"}', "{}"),
+    ('"*c"', "{}"),
+    ('"**.d"', '{"o":{"c":[{"d":1}]}}'),
+    ('"p.*"', '{"p.q":"\\u00e9"}'),
+    ('{"includes":"o","excludes":"o.c.d"}',
+     '{"o":{"b":12345678901234567890,"c":[{"e":2},3],"x":{}}}'),
+    ('{"excludes":["a","o.b","o.c","o.x","p","tags.b"]}', '{"tags":["x"]}'),
+]
+
+
+def _raw(conn, method, path, body=None):
+    conn.request(method, path, body=body,
+                 headers={"Content-Type": "application/json"})
+    response = conn.getresponse()
+    return response.status, response.read().decode()
+
+
+@pytest.fixture()
+def nested_source(conn, index):
+    assert _request(conn, "PUT", f"/{index}/_mapping", {"dynamic": False})[0] == 200
+    status, body = _raw(conn, "PUT", f"/{index}/_doc/1?refresh=true", SOURCE_TEXT)
+    assert status == 201, body
+    return index
+
+
+@pytest.mark.parametrize("source, expected", SOURCE_FILTERS)
+def test_source_filter(conn, nested_source, source, expected):
+    status, raw = _raw(conn, "POST", f"/{nested_source}/_search",
+                       '{"_source":%s}' % source)
+    assert status == 200, raw
+    assert f'"_source":{expected}}}' in raw
+    status, raw = _raw(conn, "POST", f"/{nested_source}/_search?scroll=1m&size=1",
+                       '{"_source":%s}' % source)
+    assert status == 200, raw
+    assert f'"_source":{expected}}}' in raw
+
+
+def test_source_filter_in_scroll_pages(conn, corpus):
+    status, body = _request(conn, "POST", f"/{corpus}/_search?scroll=1m&size=1",
+                            {"_source": {"excludes": ["title", "p*"]}})
+    for _ in range(2):
+        assert set(body["hits"]["hits"][0]["_source"]) <= {"author", "year",
+                                                           "rating"}
+        status, body = _request(conn, "POST", "/_search/scroll",
+                                {"scroll_id": body["_scroll_id"]})
+        assert status == 200, body
+    status, body = _request(conn, "POST", f"/{corpus}/_search?scroll=1m&size=1",
+                            {"_source": False})
+    status, body = _request(conn, "POST", "/_search/scroll",
+                            {"scroll_id": body["_scroll_id"]})
+    assert "_source" not in body["hits"]["hits"][0]
+
+
+@pytest.mark.parametrize("params, expected", [
+    ("", SOURCE_TEXT),
+    ("_source=true", SOURCE_TEXT),
+    ("_source=a,%20p.q", '{"a":1.50,"p.q":"\\u00e9"}'),
+    ("_source_includes=o.b", '{"o":{"b":12345678901234567890}}'),
+    ("_source=a&_source_includes=o.b", '{"o":{"b":12345678901234567890}}'),
+    ("_source_excludes=o,tags,p*", '{"a":1.50}'),
+    ("_source=a,o.b&_source_excludes=a", '{"o":{"b":12345678901234567890}}'),
+    ("_source=false", None),
+    ("_source=false&_source_includes=a", None),
+])
+def test_source_filter_in_url(conn, nested_source, params, expected):
+    index = nested_source
+    paths = [("GET", f"/{index}/_doc/1?{params}", None),
+             ("POST", f"/{index}/_search?{params}", None),
+             ("POST", f"/{index}/_mget?{params}", '{"ids":["1"]}')]
+    if params:
+        paths.append(("POST", f"/{index}/_search?{params}", '{"_source":"tags"}'))
+    for method, path, body in paths:
+        status, raw = _raw(conn, method, path, body)
+        assert status == 200, raw
+        if expected is None:
+            assert "_source" not in raw
+        else:
+            assert f'"_source":{expected}}}' in raw, path
+    status, raw = _raw(conn, "GET", f"/{index}/_source/1?{params}")
+    if expected is None:
+        assert status == 400
+        assert "fetching source can not be disabled" in raw
+    else:
+        assert (status, raw) == (200, expected)
+
+
+@pytest.mark.parametrize("source", [
+    None, 1, [1], [None], [["a"]], {"fields": ["a"]}, {"includes": None},
+    {"includes": 1}, {"excludes": {"a": 1}},
+])
+def test_source_filter_refuses(conn, corpus, source):
+    status, body = _search(conn, corpus, {"_source": source})
+    assert status == 400, body
+
+
+# --- search_after ------------------------------------------------------------
+
+
+def _walk(conn, index, body):
+    hits, cursor = [], {}
+    while True:
+        status, page = _search(conn, index, {**body, **cursor})
+        assert status == 200, page
+        assert page["hits"]["total"]["value"] == 24
+        if not page["hits"]["hits"]:
+            return hits
+        hits += page["hits"]["hits"]
+        assert len(hits) <= 24
+        cursor = {"search_after": hits[-1]["sort"]}
+
+
+@pytest.fixture()
+def pages(conn, typed):
+    values = {"i": [3, -1], "l": [9007199254740993, 2], "f": [0.1, 2.5],
+              "d": [0.1, 1e300], "b": [True, False], "k": ["", "x"],
+              "t": ["2026-09-01T00:00:00.123456Z",
+                    "2026-09-01T00:00:00.123789Z"]}
+    docs = [{name: options[n % 3] for name, options in values.items()
+             if n % 3 < 2} | ({} if n % 4 else {"k": f"k{n}"})
+            for n in range(24)]
+    payload = "".join(
+        json.dumps({"index": {"_id": f"{n + 1:02}"}}) + "\n" + json.dumps(doc)
+        + "\n" for n, doc in enumerate(docs))
+    for key in ("1", "2"):
+        _request(conn, "DELETE", f"/{typed}/_doc/{key}")
+    status, body = _bulk(conn, typed, payload, refresh=True)
+    assert status == 200 and not body["errors"], body
+    return typed
+
+
+@pytest.mark.parametrize("field", ["i", "l", "f", "d", "b", "k", "t"])
+@pytest.mark.parametrize("order, last", product(("asc", "desc"), repeat=2))
+def test_search_after_visits_everything(conn, pages, field, order, last):
+    sort = [{field: order}, {"_id": last}]
+    status, body = _search(conn, pages, {"sort": sort, "size": 100})
+    assert status == 200, body
+    for size in (1, 5):
+        hits = _walk(conn, pages, {"sort": sort, "size": size})
+        assert hits == body["hits"]["hits"]
+
+
+def test_search_after_starts_behind_ties(conn, pages):
+    hits = _walk(conn, pages, {"sort": [{"b": "desc"}], "size": 1})
+    assert [hit["sort"] for hit in hits] == [[1], [0], [-(2 ** 63)]]
+
+
+@pytest.mark.parametrize("field, value, expected", [
+    ("i", 0, 3), ("i", "0", 3), ("i", 2147483647, None),
+    ("b", False, 1), ("b", "false", 1), ("b", 0, 1),
+    ("t", "2026-09-01T00:00:00.122Z", 1788220800123),
+    ("t", "2026-09-01", 1788220800123),
+    ("t", 1788220800122, 1788220800123),
+    ("f", 0.1, 2.5), ("d", "0.1", 1e300), ("d", "Infinity", None),
+    ("k", "a", "k0"), ("k", None, None),
+])
+def test_search_after_values(conn, pages, field, value, expected):
+    status, body = _search(conn, pages, {
+        "sort": [field], "search_after": [value], "size": 1})
+    assert status == 200, body
+    hits = body["hits"]["hits"]
+    assert (hits[0]["sort"][0] if hits else None) == expected
+
+
+def test_search_after_with_query_and_aggs(conn, corpus):
+    status, body = _search(conn, corpus, {
+        "query": {"match": {"title": "quick"}}, "sort": ["year"],
+        "search_after": [1900],
+        "aggs": {"n": {"value_count": {"field": "year"}}}})
+    assert status == 200, body
+    assert [hit["_id"] for hit in body["hits"]["hits"]] == ["3"]
+    assert body["hits"]["total"]["value"] == 2
+    assert body["aggregations"]["n"]["value"] == 2
+
+
+@pytest.mark.parametrize("body", [
+    {"search_after": [1]},
+    {"sort": ["year"], "search_after": []},
+    {"sort": ["year"], "search_after": 1},
+    {"sort": ["year"], "search_after": [1, 2]},
+    {"sort": ["year"], "search_after": [None]},
+    {"sort": ["year"], "search_after": [[1]]},
+    {"sort": ["year"], "search_after": [1.5]},
+    {"sort": ["year"], "search_after": ["x"]},
+    {"sort": ["published"], "search_after": ["x"]},
+    {"sort": ["year"], "search_after": [1], "from": 1},
+    {"sort": ["title"], "search_after": ["a"]},
+    {"sort": ["unmapped"], "search_after": ["a"]},
+    {"sort": ["_score"], "search_after": [1.0]},
+])
+def test_search_after_refuses(conn, corpus, body):
+    status, response = _search(conn, corpus, body)
+    assert status == 400, response
+
+
+def test_search_after_refuses_scroll(conn, corpus):
+    status, body = _search(conn, corpus, {"sort": ["year"], "search_after": [1]},
+                           "?scroll=1m")
+    assert status == 400, body
+    assert "scroll context" in body["error"]["reason"]
+
+
+# --- _msearch and _mget across indices ---------------------------------------
+
+
+def _msearch(conn, path, *lines):
+    conn.request("POST", path, body="".join(
+        (line if isinstance(line, str) else json.dumps(line)) + "\n"
+        for line in lines), headers={"Content-Type": "application/x-ndjson"})
+    response = conn.getresponse()
+    return response.status, json.loads(response.read())
+
+
+def test_msearch(conn, corpus):
+    status, body = _msearch(
+        conn, "/_msearch",
+        {"index": corpus, "preference": "x", "search_type": "query_then_fetch"},
+        {"query": {"match": {"title": "quick"}}, "_source": False},
+        {"index": "drv_es_missing"}, {},
+        {"index": [corpus]}, {"query": {"fuzzy": {"title": "x"}}},
+        {}, {},
+        {"index": corpus}, {"size": 1, "sort": ["year"]})
+    assert status == 200, body
+    match, missing, bad, nowhere, page = body["responses"]
+    assert match["status"] == 200
+    assert sorted(hit["_id"] for hit in match["hits"]["hits"]) == ["1", "3"]
+    assert missing["status"] == 404
+    assert missing["error"]["type"] == "index_not_found_exception"
+    assert bad["status"] == 400
+    assert nowhere["status"] == 200 and nowhere["hits"]["total"]["value"] >= 3
+    assert page["hits"]["hits"][0]["_id"] == "1"
+
+    status, body = _msearch(conn, f"/{corpus}/_msearch?rest_total_hits_as_int=true",
+                            "", {"size": 0}, {}, {})
+    assert status == 200, body
+    assert [r["hits"]["total"] for r in body["responses"]] == [3, 3]
+
+
+def test_msearch_client(client, corpus):
+    body = client.msearch(searches=[
+        {"index": corpus}, {"query": {"term": {"author": "verne"}}}])
+    assert body["responses"][0]["hits"]["hits"][0]["_id"] == "3"
+
+
+@pytest.mark.parametrize("payload", [
+    "", "{}", "{}\n", "{}\n{}", "{bad\n{}\n", "[]\n{}\n",
+    '{"bogus":1}\n{}\n', '{"index":1}\n{}\n', '{"routing":"1"}\n{}\n',
+    '{"search_type":"dfs_query_then_fetch"}\n{}\n',
+    '{"ignore_unavailable":1}\n{}\n', '{"expand_wildcards":"bad"}\n{}\n',
+])
+def test_msearch_refuses(conn, corpus, payload):
+    status, raw = _raw(conn, "POST", f"/{corpus}/_msearch", payload)
+    assert status == 400, raw
+
+
+def test_msearch_refuses_unknown_parameters(conn, corpus):
+    status, body = _msearch(conn, f"/{corpus}/_msearch?bogus=1", {}, {})
+    assert status == 400, body
+
+
+def test_mget_across_indices(conn, corpus):
+    other = "drv_es_mget_other"
+    _request(conn, "DELETE", f"/{other}")
+    status, body = _request(conn, "PUT", f"/{other}", MAPPINGS)
+    assert status == 200, body
+    try:
+        _request(conn, "PUT", f"/{other}/_doc/7?refresh=true",
+                 {"title": "other", "year": 7})
+        docs = [{"_index": other, "_id": 7, "_source": ["year"]},
+                {"_index": corpus, "_id": "3", "_source": False},
+                {"_index": "drv_es_missing", "_id": "1"},
+                {"_index": corpus, "_id": "nope"},
+                {"_index": corpus, "_id": "1", "_source": {"includes": "y*"}},
+                {"_index": corpus, "_id": "1"}]
+        status, body = _request(conn, "POST", "/_mget?_source=author",
+                                {"docs": docs})
+        assert status == 200, body
+        got = body["docs"]
+        assert [doc["_index"] for doc in got] == [doc["_index"] for doc in docs]
+        assert got[0]["_source"] == {"year": 7}
+        assert got[1]["found"] and "_source" not in got[1]
+        assert got[2]["error"]["type"] == "index_not_found_exception"
+        assert "found" not in got[2]
+        assert got[3]["found"] is False
+        assert got[4]["_source"] == {"year": 1900}
+        assert got[5]["_source"] == {"author": "aesop"}
+
+        status, body = _request(conn, "POST", f"/{corpus}/_mget",
+                                {"ids": ["1"], "docs": [
+                                    {"_index": other, "_id": "7"}]})
+        assert [(d["_index"], d["_id"]) for d in body["docs"]] == [
+            (other, "7"), (corpus, "1")]
+    finally:
+        _request(conn, "DELETE", f"/{other}")
+
+
 def _mapped(conn, *names):
     body = _request(conn, "GET", f"/{','.join(names)}/_mapping")[1]
     return [sorted(body[name]["mappings"].get("properties", {})) for name in names]
@@ -3968,8 +4677,6 @@ def test_url_flags(conn, strict):
 @pytest.mark.parametrize("path, reason", [
     ("_search?bogus=1", "contains unrecognized parameter: [bogus]"),
     ("_search?q=title:lazy", "[q] is not supported yet"),
-    ("_search?_source=tag", "only boolean [_source] is supported yet"),
-    ("_search?_source_includes=tag", "[_source_includes] is not supported yet"),
     ("_search?stored_fields=tag", "[stored_fields] is not supported yet"),
     ("_search?terminate_after=1", "[terminate_after] is not supported yet"),
     ("_search?source=%7B%7D", "[source] is not supported yet"),
@@ -3982,7 +4689,6 @@ def test_url_flags(conn, strict):
     ("_count?q=title:lazy", "[q] is not supported yet"),
     ("_count?bogus=1", "contains unrecognized parameter: [bogus]"),
     ("_count?ignore_unavailable", "Could not convert [ignore_unavailable] to boolean"),
-    ("_doc/1?_source_includes=tag", "[_source_includes] is not supported yet"),
     ("_doc/1?version=7", "[version] is not supported yet"),
     ("_mapping?bogus=1", "contains unrecognized parameter: [bogus]"),
 ])
@@ -4153,3 +4859,342 @@ def test_keyword_field_refuses_metrics(conn, strict, kind):
 def test_text_field_refuses_url_sort(conn, strict):
     _refused(_request(conn, "GET", f"/{strict}/_search?sort=title:desc"),
              "Fielddata is disabled on [title]")
+
+
+@pytest.mark.parametrize("body, reason", [
+    (None, "body or source parameter is required"),
+    ({}, "no documents to get"),
+    ({"ids": []}, "no documents to get"),
+    ({"ids": ["1"]}, "1: index is missing for doc 0;"),
+    ({"docs": [{}]}, "1: index is missing for doc 0; 2: id is missing for doc 0;"),
+    ({"docs": [{"_index": "a", "_id": None}]}, "id is missing for doc 0"),
+    ({"docs": [{"_index": "a", "_id": "1", "routing": "x"}]}, "[routing]"),
+    ({"docs": [{"_index": "a", "_id": "1", "stored_fields": ["x"]}]},
+     "[stored_fields]"),
+    ({"ids": [[1]]}, "[ids]"),
+    ({"bogus": 1}, "[bogus]"),
+])
+def test_mget_refuses(conn, body, reason):
+    status, response = _request(conn, "POST", "/_mget", body)
+    assert status == 400, response
+    assert reason in response["error"]["reason"]
+
+
+# --- _delete_by_query --------------------------------------------------------
+
+
+def _delete_by_query(conn, index, body=None, qs=""):
+    return _request(conn, "POST", f"/{index}/_delete_by_query{qs}", body)
+
+
+@pytest.mark.parametrize("query, left", [
+    ({"match": {"title": "quick"}}, "2"),
+    ({"term": {"author": "aesop"}}, "3"),
+    ({"bool": {"must": {"match": {"title": "quick"}},
+               "filter": {"range": {"year": {"lt": 1950}}}}}, "23"),
+    ({"bool": {"must_not": {"exists": {"field": "rating"}}}}, "1"),
+    ({"match_all": {}}, ""),
+    ({"term": {"author": "nobody"}}, "123"),
+])
+def test_delete_by_query(conn, corpus, query, left):
+    deleted = 3 - len(left)
+    status, body = _delete_by_query(conn, corpus, {"query": query},
+                                    "?refresh=true&conflicts=proceed")
+    assert status == 200, body
+    assert body.pop("took") >= 0
+    assert body == {
+        "timed_out": False, "total": deleted, "deleted": deleted,
+        "batches": 1 if deleted else 0, "version_conflicts": 0, "noops": 0,
+        "retries": {"bulk": 0, "search": 0}, "throttled_millis": 0,
+        "requests_per_second": -1.0, "throttled_until_millis": 0,
+        "failures": []}
+    assert _found(conn, corpus, {"match_all": {}}) == left
+    assert _found(conn, corpus, {"prefix": {"title": ""}}) == left
+
+
+def test_delete_by_query_max_docs(conn, corpus):
+    query = {"query": {"match_all": {}}}
+    status, body = _delete_by_query(conn, corpus, query, "?max_docs=1")
+    assert (status, body["deleted"]) == (200, 1), body
+    status, body = _delete_by_query(
+        conn, corpus, {"query": {"prefix": {"title": ""}}, "max_docs": 1,
+                       "conflicts": "abort"}, "?max_docs=1&scroll_size=1")
+    assert (status, body["deleted"], body["batches"]) == (200, 1, 1), body
+    assert _request(conn, "GET", f"/{corpus}/_count")[1]["count"] == 1
+
+
+def test_delete_by_query_client(client, corpus):
+    body = client.delete_by_query(index=corpus, refresh=True,
+                                  query={"term": {"author": "aesop"}})
+    assert body["deleted"] == 2
+
+
+def test_delete_by_query_beside_writes(index):
+    import http.client
+
+    def connect():
+        return _authorize(http.client.HTTPConnection(HOST, PORT, timeout=600))
+
+    def write(worker):
+        own = connect()
+        for n in range(40):
+            status, body = _request(own, "PUT", f"/{index}/_doc/{n % 8}",
+                                    {"year": worker})
+            assert status in (200, 201), body
+
+    def delete(_):
+        own = connect()
+        for _ in range(10):
+            status, body = _delete_by_query(own, index,
+                                            {"query": {"match_all": {}}})
+            assert status == 200, body
+            assert body["version_conflicts"] == 0
+
+    with ThreadPoolExecutor(4) as pool:
+        runs = [pool.submit(write, n) for n in range(2)]
+        runs += [pool.submit(delete, n) for n in range(2)]
+        for run in runs:
+            run.result()
+
+
+@pytest.mark.parametrize("body, qs, reason", [
+    (None, "", "query is missing"),
+    ({}, "", "query is missing"),
+    ({"query": {"match_all": {}}, "max_docs": 3}, "?max_docs=2",
+     "two different values [2] and [3]"),
+    ({"query": {"match_all": {}}, "max_docs": 0}, "", "[max_docs] should be"),
+    ({"query": {"match_all": {}}}, "?max_docs=-1", "cannot be negative"),
+    ({"query": {"match_all": {}}}, "?max_docs=x", "Failed to parse int"),
+    ({"query": {"match_all": {}}}, "?scroll_size=0", "[scroll_size]"),
+    ({"query": {"match_all": {}}}, "?conflicts=bad", "but was [bad]"),
+    ({"query": {"match_all": {}}, "conflicts": "bad"}, "", "but was [bad]"),
+    ({"query": {"match_all": {}}}, "?refresh=wait_for", "[wait_for]"),
+    ({"query": {"match_all": {}}}, "?q=a", "[q]"),
+    ({"query": {"match_all": {}}}, "?wait_for_completion=false",
+     "[wait_for_completion]"),
+    ({"query": {"match_all": {}}, "slice": {"id": 0, "max": 2}}, "", "[slice]"),
+    ({"query": {"match_all": {}}, "size": 1}, "", "[size]"),
+    ({"query": {"fuzzy": {"title": "x"}}}, "", "[fuzzy]"),
+])
+def test_delete_by_query_refuses(conn, corpus, body, qs, reason):
+    status, response = _delete_by_query(conn, corpus, body, qs)
+    assert status == 400, response
+    assert reason in response["error"]["reason"]
+    assert _request(conn, "GET", f"/{corpus}/_count")[1]["count"] == 3
+
+
+def test_delete_by_query_missing_index(conn):
+    status, body = _delete_by_query(conn, "drv_es_missing",
+                                    {"query": {"match_all": {}}})
+    assert status == 404
+    assert body["error"]["type"] == "index_not_found_exception"
+
+
+# --- clauses, pages and deletes over subfields, aliases and several indices ---
+
+
+@pytest.fixture()
+def combined(conn, fresh_indices):
+    """Two indices behind an alias; `t.k` ignores values longer than 5, or 3."""
+    names = tuple(fresh_indices(x) for x in ("comb_a", "comb_b"))
+    values = ["fox", "Quick", "elephant", "", None]
+    for name, limit in zip(names, (5, 3)):
+        assert _request(conn, "PUT", f"/{name}", {
+            "aliases": {"drv_comb": {}, f"{name}_al": {}},
+            "mappings": {"dynamic": False, "properties": {
+                "t": {"type": "text", "fields": {
+                    "k": {"type": "keyword", "ignore_above": limit}}},
+                "d": {"type": "date"}, "f": {"type": "float"},
+                "n": {"type": "integer"}, "b": {"type": "boolean"}}}})[0] == 200
+        for i, value in enumerate(values):
+            doc = {} if value is None else {
+                "t": value, "n": i, "f": i / 10, "b": i % 2 == 0,
+                "d": f"2026-09-01T00:00:00.{i // 2:03}Z", "o": {"x": i, "y": 0}}
+            path = f"/{name}/_doc/{name[-1]}{i}?refresh=true"
+            status, body = _request(conn, "PUT", path, doc)
+            assert status == 201, body
+    return names
+
+
+@pytest.mark.parametrize("query, expected", [
+    ({"terms": {"t.k": ["fox", "Quick", "elephant"]}}, "a0 a1 b0"),
+    ({"terms": {"t.k": ["elephant"]}}, ""),
+    ({"term": {"t.k": "Quick"}}, "a1"),
+    ({"match": {"t.k": {"query": "Quick"}}}, "a1"),
+    ({"exists": {"field": "t.k"}}, "a0 a1 a3 b0 b3"),
+    ({"exists": {"field": "t"}}, "a0 a1 a2 a3 b0 b1 b2 b3"),
+    ({"prefix": {"t.k": "Q"}}, "a1"),
+    ({"prefix": {"t.k": {"value": "q", "case_insensitive": True}}}, "a1"),
+    ({"prefix": {"t.k": "ele"}}, ""),
+    ({"wildcard": {"t.k": "*u?c*"}}, "a1"),
+    ({"wildcard": {"t.k": "*"}}, "a0 a1 a3 b0 b3"),
+    ({"range": {"t.k": {"gte": "a"}}}, "a0 b0"),
+    ({"multi_match": {"query": "Quick", "fields": ["t.k"]}}, "a1"),
+    ({"ids": {"values": ["a1", "b2"]}}, "a1 b2"),
+    ({"bool": {"must_not": {"terms": {"t.k": ["Quick", "elephant"]}}}},
+     "a0 a2 a3 a4 b0 b1 b2 b3 b4"),
+    ({"bool": {"must_not": {"term": {"t.k": "fox"}}}},
+     "a1 a2 a3 a4 b1 b2 b3 b4"),
+    ({"bool": {"must_not": {"prefix": {"t.k": "Q"}}}},
+     "a0 a2 a3 a4 b0 b1 b2 b3 b4"),
+    ({"bool": {"must_not": {"wildcard": {"t.k": "*x"}}}},
+     "a1 a2 a3 a4 b1 b2 b3 b4"),
+    ({"bool": {"must_not": {"exists": {"field": "t.k"}}}}, "a2 a4 b1 b2 b4"),
+    ({"bool": {"must_not": {"range": {"t.k": {"gte": ""}}}}}, "a2 a4 b1 b2 b4"),
+    ({"bool": {"must_not": {"term": {"t.nope": "x"}}, "must": {
+        "match": {"t": "quick fox"}}}}, "a0 a1 b0 b1"),
+])
+def test_clauses_on_subfields(conn, combined, query, expected):
+    status, body = _search(conn, "drv_comb", {"query": query, "size": 20})
+    assert status == 200, body
+    hits = body["hits"]["hits"]
+    assert " ".join(sorted(hit["_id"] for hit in hits)) == expected
+    assert body["hits"]["total"]["value"] == len(hits)
+    for name in combined:
+        wanted = [x for x in expected.split() if x[0] == name[-1]]
+        status, body = _search(conn, name, {"query": query, "size": 20})
+        assert sorted(hit["_id"] for hit in body["hits"]["hits"]) == wanted
+        assert _request(conn, "POST", f"/{name}_al/_count",
+                        {"query": query})[1]["count"] == len(wanted)
+
+
+def test_scores_over_several_indices(conn, combined):
+    query = {"query": {"match": {"t": "fox"}}}
+    alone = [_search(conn, name, query)[1]["hits"]["max_score"] for name in combined]
+    status, body = _search(conn, "drv_comb", query)
+    assert status == 200, body
+    assert sorted(hit["_score"] for hit in body["hits"]["hits"]) == sorted(alone)
+
+
+@pytest.mark.parametrize("sort", [
+    [{"n": "asc"}], [{"n": "desc"}], [{"t.k": "asc"}], [{"t.k": "desc"}],
+    [{"d": "asc"}], [{"b": "desc"}], [{"f": "desc"}]])
+def test_search_after_over_several_indices(conn, combined, sort):
+    a, b = combined
+    everything = {"sort": [*sort, {"_id": "desc"}], "size": 20}
+    for index in ("drv_comb", f"{b},{a}", f"{a}_al"):
+        wanted = _search(conn, index, everything)[1]["hits"]["hits"]
+        got = []
+        while True:
+            after = {"search_after": got[-1]["sort"]} if got else {}
+            status, body = _search(conn, index, everything | {"size": 3} | after)
+            assert status == 200, body
+            assert body["hits"]["total"]["value"] == len(wanted)
+            if not body["hits"]["hits"]:
+                break
+            got += body["hits"]["hits"]
+            assert len(got) <= len(wanted)
+        assert got == wanted
+
+
+def test_date_sort_leaves_ties_to_the_next_field(conn, combined):
+    status, body = _search(conn, "drv_comb", {
+        "sort": ["d", {"n": "desc"}, "_id"], "size": 4, "query": {"exists": {"field": "d"}}})
+    assert [hit["_id"] for hit in body["hits"]["hits"]] == ["a1", "b1", "a0", "b0"]
+
+
+def test_search_after_refuses_different_types(conn, pair):
+    status, body = _search(conn, ",".join(pair), {"sort": ["views"], "search_after": [5]})
+    assert status == 400, body
+    assert "type differs between the indices" in body["error"]["reason"]
+
+
+def test_source_filter_over_several_indices(conn, combined):
+    status, body = _search(conn, "drv_comb", {
+        "query": {"ids": {"values": ["a1", "b2"]}}, "_source": ["o.x", "n"]})
+    assert status == 200, body
+    assert {hit["_id"]: hit["_source"] for hit in body["hits"]["hits"]} == {
+        "a1": {"n": 1, "o": {"x": 1}}, "b2": {"n": 2, "o": {"x": 2}}}
+    alias = f"{combined[0]}_al"
+    status, body = _request(conn, "GET", f"/{alias}/_doc/a1?_source_excludes=o,t,d")
+    assert (status, body["_index"]) == (200, combined[0])
+    assert body["_source"] == {"n": 1, "f": 0.1, "b": False}
+    assert _request(conn, "GET", f"/{alias}/_source/a1?_source=n") == (200, {"n": 1})
+
+
+def test_msearch_over_several_indices(conn, combined):
+    a, b = combined
+    status, body = _msearch(
+        conn, "/_msearch",
+        {"index": "drv_comb"}, {"query": {"exists": {"field": "t.k"}}, "size": 0},
+        {"index": [b, a]}, {"sort": [{"n": "desc"}], "size": 1, "_source": "n"},
+        {"index": f"{a},drv_nope", "ignore_unavailable": True}, {"size": 0},
+        {"index": f"{a},drv_nope"}, {},
+        {"index": "drv_es_nope*"}, {},
+        {"index": "drv_es_nope*", "allow_no_indices": "false"}, {},
+        {"index": "*comb_a", "expand_wildcards": ["none"]}, {})
+    assert status == 200, body
+    counted, page, some, missing, none, strict, plain = body["responses"]
+    assert counted["hits"]["total"]["value"] == 5
+    assert counted["_shards"]["total"] == 2
+    assert page["hits"]["hits"][0]["sort"] == [3]
+    assert page["hits"]["hits"][0]["_source"] == {"n": 3}
+    assert some["hits"]["total"]["value"] == 5
+    assert [x["status"] for x in (missing, none, strict, plain)] == [404, 200, 404, 404]
+    assert none["hits"]["total"]["value"] == 0
+    status, body = _msearch(conn, "/_msearch?ignore_unavailable=true",
+                            {"index": "drv_nope"}, {})
+    assert (status, body["responses"][0]["status"]) == (200, 200), body
+
+
+def test_plain_total_without_an_index(conn):
+    status, body = _request(
+        conn, "GET", "/drv_es_nope*/_search?rest_total_hits_as_int=true")
+    assert (status, body["hits"]["total"], body["_shards"]["total"]) == (200, 0, 0)
+
+
+def test_mget_through_aliases(conn, combined):
+    a, _ = combined
+    status, body = _request(conn, "POST", "/_mget", {"docs": [
+        {"_index": f"{a}_al", "_id": "a1", "_source": "n"},
+        {"_index": a, "_id": "a1", "_source": False},
+        {"_index": f"{a}_al", "_id": "nope"},
+        {"_index": "drv_comb", "_id": "a1"}]})
+    assert status == 200, body
+    alias, index, missing, several = body["docs"]
+    assert (alias["_index"], alias["_source"]) == (a, {"n": 1})
+    assert index["found"] and "_source" not in index
+    assert (missing["_index"], missing["found"]) == (a, False)
+    assert several["_index"] == "drv_comb"
+    assert several["error"]["type"] == "illegal_argument_exception"
+    status, body = _request(conn, "POST", f"/{a}_al/_mget", {"ids": ["a1"]})
+    assert body["docs"][0]["_index"] == a and body["docs"][0]["found"]
+
+
+def test_delete_by_query_over_several_indices(conn, combined):
+    a, b = combined
+    left = lambda: _found(conn, "drv_comb", {"match_all": {}})
+    run = lambda index, query, qs="": _delete_by_query(conn, index, {"query": query}, qs)
+    assert run(f"{a}_al", {"term": {"t.k": "Quick"}})[1]["deleted"] == 1
+    assert run("drv_comb", {"match": {"t": "fox"}}, "?refresh=true")[1]["deleted"] == 2
+    assert left() == "a2a3a4b1b2b3b4"
+    status, body = run(f"{a},drv_nope", {"match_all": {}})
+    assert (status, body["error"]["type"]) == (404, "index_not_found_exception")
+    assert left() == "a2a3a4b1b2b3b4"
+    status, body = run(f"{a},drv_nope", {"exists": {"field": "t.k"}},
+                       "?ignore_unavailable=true")
+    assert (status, body["deleted"]) == (200, 1), body
+    assert run("drv_es_nope*", {"match_all": {}})[1]["deleted"] == 0
+    status, body = run("drv_comb", {"match_all": {}}, "?max_docs=4")
+    assert (status, body["deleted"], len(left())) == (200, 4, 4), body
+    assert run("drv_comb", {"match_all": {}})[1]["deleted"] == 2
+    assert _request(conn, "GET", "/_alias/drv_comb")[0] == 200
+
+
+@pytest.mark.parametrize("payload, lists", [
+    ({"index": {}}, True), ({"index": {"_id": "p"}}, True),
+    ({"create": {"_id": "p"}}, True), ({"update": {"_id": "p"}}, False)])
+def test_bulk_lists_executed_pipelines(conn, index, payload, lists):
+    lines = [json.dumps(x) for x in (payload, {"doc": {"year": 1}, "doc_as_upsert": True}
+                                     if "update" in payload else {"year": 1})]
+    for flag, shown in (("=true", lists), ("", lists), ("=false", False)):
+        _request(conn, "DELETE", f"/{index}/_doc/p")
+        conn.request("POST", f"/{index}/_bulk?list_executed_pipelines{flag}",
+                     body="\n".join(lines) + "\n")
+        response = conn.getresponse()
+        body = json.loads(response.read())
+        assert response.status == 200 and not body["errors"], body
+        item = next(iter(body["items"][0].values()))
+        assert item.get("executed_pipelines") == ([] if shown else None)
+    status, body = _request(conn, "PUT", f"/{index}/_doc/p?list_executed_pipelines=true", {})
+    assert (status, body["error"]["type"]) == (400, "illegal_argument_exception")

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from ..servers import Server
 from . import box, pgwire
+from .scale import scale_factor
 
 PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 HEADER = re.compile(r"^--\s*(\S+)\s*(.*)$")
@@ -251,7 +252,7 @@ class Env:
 
     @property
     def params(self):
-        return self.bench.scales[self.scale]
+        return self.bench.scale_params(self.scale)
 
     def shell(self, sql, cwd):
         argv = [str(self.prep.bin("serenedb")), "shell", "-jsonlines", "-c", sql]
@@ -331,12 +332,28 @@ class Benchmark:
     scales = {}
     default_scale = "ci"
     large_scale = ""
+    factor_scale = False
+    in_all = True
     cost = {}
     disk_gb = {}
+    published = None
+    published_rows = False
 
     def __init__(self, directory, root):
         self.dir = Path(directory)
         self.root = Path(root)
+
+    def has_scale(self, scale):
+        return scale in self.scales or (self.factor_scale and scale_factor(scale) is not None)
+
+    def scale_params(self, scale):
+        return self.scales[scale] if scale in self.scales else scale_factor(scale)
+
+    def scale_cost(self, scale):
+        return self.cost.get(scale)
+
+    def scale_disk(self, scale):
+        return self.disk_gb.get(scale)
 
     def cases(self, side):
         raise NotImplementedError

@@ -130,7 +130,7 @@ static void TranslateFunction(DataChunk &args, ExpressionState &state, Vector &r
 		                       ConstantVector::GetData<string_t>(thread_vector)[0]);
 		UnaryExecutor::Execute<string_t, string_t>(
 		    haystack_vector, result, args.size(), [&](const string_t &input_string) {
-			    return heap.AddString(TranslateScalarFunction(input_string, map, buffer, state));
+			    return heap.CopyString(TranslateScalarFunction(input_string, map, buffer, state));
 		    });
 		return;
 	}
@@ -138,7 +138,7 @@ static void TranslateFunction(DataChunk &args, ExpressionState &state, Vector &r
 	    haystack_vector, needle_vector, thread_vector, result,
 	    [&](const string_t &input_string, const string_t &needle_string, const string_t &thread_string) {
 		    const TranslateMap map(needle_string, thread_string);
-		    return heap.AddString(TranslateScalarFunction(input_string, map, buffer, state));
+		    return heap.CopyString(TranslateScalarFunction(input_string, map, buffer, state));
 	    });
 }
 

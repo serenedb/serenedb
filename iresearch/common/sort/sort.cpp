@@ -1,7 +1,7 @@
 #include "iresearch/common/sorting/sort.hpp"
 #include "iresearch/main/client_context.hpp"
 
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/sorting/sorted_run.hpp"
 #include "iresearch/common/sorting/sorted_run_merger.hpp"
@@ -140,7 +140,7 @@ public:
 	explicit SortGlobalSinkState(ClientContext &context)
 	    : num_threads(TaskScheduler::QueryThreads(context)),
 	      temporary_memory_state(TemporaryMemoryManager::Get(context).Register(context)), sorted_tuples(0),
-	      sunk_tuples(0), external(Settings::Get<DebugForceExternalSetting>(context)), any_combined(false),
+	      sunk_tuples(0), external(SDB_FAILURE_ARMED("force_external")), any_combined(false),
 	      total_count(0), partition_size(0) {
 	}
 

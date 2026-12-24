@@ -1,0 +1,41 @@
+statement ok
+CREATE TABLE ibm_t (id INT, ms BIGINT);
+
+
+statement ok
+INSERT INTO ibm_t VALUES (1, NULL), (2, 1700000000000), (3, 1000), (4, 2147483648), (5, -2147483649), (6, 0);
+
+
+query
+SELECT id, ms * INTERVAL '1 millisecond' AS l, INTERVAL '1 millisecond' * ms AS r,
+       TIMESTAMP '1970-01-01' + ms * INTERVAL '1 millisecond' AS ts
+FROM ibm_t ORDER BY id;
+----
+id	l	r	ts
+1	NULL	NULL	NULL
+2	472222:13:20	472222:13:20	2023-11-14 22:13:20
+3	00:00:01	00:00:01	1970-01-01 00:00:01
+4	596:31:23.648	596:31:23.648	1970-01-25 20:31:23.648
+5	-596:31:23.649	-596:31:23.649	1969-12-07 03:28:36.351
+6	00:00:00	00:00:00	1970-01-01 00:00:00
+
+query
+SELECT INTERVAL '2 days' * 1000::bigint AS d, INTERVAL '-1 day' * 2147483648::bigint AS d_min;
+----
+d	d_min
+2000 days	-2147483648 days
+
+statement error interval out of range
+SELECT INTERVAL '1 day' * 2147483648::bigint;
+
+statement error interval out of range
+SELECT INTERVAL '1 month' * 2147483648::bigint;
+
+statement error interval out of range
+SELECT INTERVAL '2 days' * 4611686018427387904::bigint;
+
+statement error interval out of range
+SELECT INTERVAL '1 millisecond' * 9223372036854775807::bigint;
+
+statement ok
+DROP TABLE ibm_t;

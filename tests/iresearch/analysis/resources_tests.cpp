@@ -38,9 +38,11 @@ using irs::analysis::StopwordSet;
 using irs::analysis::TokenizerPool;
 
 struct SharedResourcesTest : ::testing::Test {
+  SharedResourcesTest() { object_cache.EvictToReduceMemory(size_t{1} << 40); }
+
   duckdb::DuckDB db = tests::NewInstance();
   duckdb::SharedObjectCache& cache{db.instance->GetSharedObjectCache()};
-  duckdb::ObjectCache& object_cache{db.instance->GetObjectCache()};
+  duckdb::GlobalObjectCache& object_cache{duckdb::GlobalObjectCache::Get()};
   duckdb::BufferPool& pool{
     duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool()};
 
@@ -72,7 +74,7 @@ TEST_F(SharedResourcesTest, stopwords_digest_distinguishes_word_boundaries) {
 TEST_F(SharedResourcesTest, resource_dies_with_last_user_and_is_accounted) {
   const auto before = pool.GetUsedMemory();
   auto a = Stopwords({"aaaaaaaaaa", "bbbbbbbbbb"});
-  const auto bytes = a->GetEstimatedCacheMemory().GetIndex();
+  const auto bytes = a->GetEstimatedCacheMemory();
   ASSERT_GT(bytes, 0u);
   EXPECT_EQ(before + bytes, pool.GetUsedMemory());
   EXPECT_EQ(bytes, cache.GetMemoryUsage());
@@ -132,6 +134,8 @@ TEST_F(SharedResourcesTest, pool_recycles_released_instances) {
   first.reset();
   second.reset();
   EXPECT_EQ(2u, pool_a->IdleCount());
+  EXPECT_EQ(1u, object_cache.GetEntryCount(
+                  duckdb::GlobalObjectCache::Handle{*db.instance}));
   const auto second_again = TokenizerPool::Acquire(pool_a, nullptr);
   const auto first_again = TokenizerPool::Acquire(pool_a, nullptr);
   EXPECT_EQ(second_raw, second_again.get());
@@ -154,13 +158,16 @@ TEST_F(SharedResourcesTest, idle_instances_yield_to_memory_pressure) {
   auto pool_a = GetPool(*db.instance, "42");
   Recycle(pool_a);
   EXPECT_EQ(1u, pool_a->IdleCount());
-  EXPECT_EQ(1u, object_cache.GetEntryCount());
+  EXPECT_EQ(1u, object_cache.GetEntryCount(
+                  duckdb::GlobalObjectCache::Handle{*db.instance}));
   object_cache.EvictToReduceMemory(size_t{1} << 40);
   EXPECT_EQ(0u, pool_a->IdleCount());
-  EXPECT_EQ(0u, object_cache.GetEntryCount());
+  EXPECT_EQ(0u, object_cache.GetEntryCount(
+                  duckdb::GlobalObjectCache::Handle{*db.instance}));
   Recycle(pool_a);
   EXPECT_EQ(1u, pool_a->IdleCount());
-  EXPECT_EQ(1u, object_cache.GetEntryCount());
+  EXPECT_EQ(1u, object_cache.GetEntryCount(
+                  duckdb::GlobalObjectCache::Handle{*db.instance}));
 }
 
 TEST_F(SharedResourcesTest, idle_pool_outlives_holders_until_evicted) {
@@ -172,7 +179,8 @@ TEST_F(SharedResourcesTest, idle_pool_outlives_holders_until_evicted) {
   EXPECT_EQ(1u, cache.GetEntryCount());
   object_cache.EvictToReduceMemory(size_t{1} << 40);
   EXPECT_EQ(0u, cache.GetEntryCount());
-  EXPECT_EQ(0u, object_cache.GetEntryCount());
+  EXPECT_EQ(0u, object_cache.GetEntryCount(
+                  duckdb::GlobalObjectCache::Handle{*db.instance}));
   EXPECT_EQ(before, pool.GetUsedMemory());
 }
 
@@ -183,7 +191,8 @@ TEST_F(SharedResourcesTest, pool_without_idle_instances_dies_with_last_holder) {
   pool_a.reset();
   pool_b.reset();
   EXPECT_EQ(0u, cache.GetEntryCount());
-  EXPECT_EQ(0u, object_cache.GetEntryCount());
+  EXPECT_EQ(0u, object_cache.GetEntryCount(
+                  duckdb::GlobalObjectCache::Handle{*db.instance}));
   EXPECT_EQ(before, pool.GetUsedMemory());
 }
 

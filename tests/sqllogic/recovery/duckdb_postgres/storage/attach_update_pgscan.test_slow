@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test UPDATE statement
@@ -30,6 +27,7 @@ UPDATE s1.test SET i = i + 1;
 query rowsort
 SELECT * FROM s1.test
 ----
+i
 2
 3
 4
@@ -42,6 +40,7 @@ UPDATE s1.test SET i = i + 100 WHERE i = 3
 query
 SELECT * FROM s1.test ORDER BY 1
 ----
+i
 2
 4
 103
@@ -54,14 +53,14 @@ UPDATE s1.test SET i = NULL WHERE i = 2
 query
 SELECT * FROM s1.test ORDER BY 1
 ----
+i
 4
 103
 NULL
 NULL
 
-mode skip
 # update with DEFAULT clause
-statement error not yet supported
+statement ok
 UPDATE s1.test SET i = DEFAULT WHERE i = 4
 
 # multi column update in different orders
@@ -74,6 +73,7 @@ INSERT INTO s1.test VALUES (1, 10, 100), (2, NULL, 200), (3, 30, NULL), (4, 40, 
 query
 SELECT * FROM s1.test ORDER BY 1
 ----
+i	j	k
 1	10	100
 2	NULL	200
 3	30	NULL
@@ -85,6 +85,7 @@ UPDATE s1.test SET k=990 + i, i=i, j=99 WHERE i=2 OR i=4
 query
 SELECT * FROM s1.test ORDER BY 1
 ----
+i	j	k
 1	10	100
 2	99	992
 3	30	NULL

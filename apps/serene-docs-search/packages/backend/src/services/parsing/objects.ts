@@ -102,6 +102,9 @@ function keywordNames(text: string): string[] | null {
  */
 export function objectFromTitle(title: string, level = 1): DocObject | null {
     const t = plainCell(title);
+    const colon = level <= 1 ? t.indexOf(": ") : -1;
+    const named = colon > 0 ? objectFromTitle(t.slice(0, colon), level) : null;
+    if (named) return named;
     if (t.length < 2 || t.length > 160) return null;
     const call = callNames(t);
     if (call) return { kind: "function", source: "heading", signature: t, names: call };

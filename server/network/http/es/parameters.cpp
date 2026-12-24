@@ -49,7 +49,6 @@ enum class Check : uint8_t {
   Shards,
   Json,
   CatFormat,
-  Source,
   Unsupported,
 };
 
@@ -73,7 +72,7 @@ constexpr auto kBulk = std::to_array<Parameter>({
   {"_source_includes"},
   {"format", Check::Json},
   {"include_source_on_error", Check::Flag},
-  {"list_executed_pipelines", Check::Off},
+  {"list_executed_pipelines", Check::Flag},
   {"pipeline"},
   {"refresh", Check::Refresh},
   {"require_alias", Check::Flag},
@@ -130,10 +129,10 @@ constexpr auto kUpdateDoc = std::to_array<Parameter>({
 });
 
 constexpr auto kReadDoc = std::to_array<Parameter>({
-  {"_source", Check::Source},
+  {"_source"},
   {"_source_exclude_vectors", Check::Flag},
-  {"_source_excludes", Check::Unsupported},
-  {"_source_includes", Check::Unsupported},
+  {"_source_excludes"},
+  {"_source_includes"},
   {"format", Check::Json},
   {"preference"},
   {"realtime", Check::Flag},
@@ -145,9 +144,9 @@ constexpr auto kReadDoc = std::to_array<Parameter>({
 });
 
 constexpr auto kMget = std::to_array<Parameter>({
-  {"_source", Check::Source},
-  {"_source_excludes", Check::Unsupported},
-  {"_source_includes", Check::Unsupported},
+  {"_source"},
+  {"_source_excludes"},
+  {"_source_includes"},
   {"format", Check::Json},
   {"preference"},
   {"realtime", Check::Flag},
@@ -157,10 +156,10 @@ constexpr auto kMget = std::to_array<Parameter>({
 });
 
 constexpr auto kSearch = std::to_array<Parameter>({
-  {"_source", Check::Source},
+  {"_source"},
   {"_source_exclude_vectors", Check::Flag},
-  {"_source_excludes", Check::Unsupported},
-  {"_source_includes", Check::Unsupported},
+  {"_source_excludes"},
+  {"_source_includes"},
   {"allow_no_indices", Check::Boolean},
   {"allow_partial_search_results", Check::Flag},
   {"analyze_wildcard", Check::Flag},
@@ -202,6 +201,56 @@ constexpr auto kSearch = std::to_array<Parameter>({
   {"track_total_hits"},
   {"typed_keys", Check::Flag},
   {"version", Check::Off},
+});
+
+constexpr auto kMsearch = std::to_array<Parameter>({
+  {"allow_no_indices", Check::Boolean},
+  {"ccs_minimize_roundtrips", Check::Flag},
+  {"expand_wildcards"},
+  {"format", Check::Json},
+  {"ignore_throttled", Check::Flag},
+  {"ignore_unavailable", Check::Boolean},
+  {"include_named_queries_score", Check::Flag},
+  {"max_concurrent_searches"},
+  {"max_concurrent_shard_requests"},
+  {"pre_filter_shard_size"},
+  {"rest_total_hits_as_int", Check::Flag},
+  {"routing"},
+  {"search_type"},
+  {"typed_keys", Check::Flag},
+});
+
+constexpr auto kDeleteByQuery = std::to_array<Parameter>({
+  {"allow_no_indices", Check::Boolean},
+  {"analyze_wildcard", Check::Flag},
+  {"analyzer"},
+  {"conflicts"},
+  {"default_operator"},
+  {"df"},
+  {"expand_wildcards"},
+  {"format", Check::Json},
+  {"from", Check::Unsupported},
+  {"ignore_unavailable", Check::Boolean},
+  {"lenient", Check::Flag},
+  {"max_docs"},
+  {"preference"},
+  {"q", Check::Unsupported},
+  {"refresh"},
+  {"request_cache", Check::Flag},
+  {"requests_per_second", Check::Unsupported},
+  {"routing", Check::Unsupported},
+  {"scroll", Check::Time},
+  {"scroll_size"},
+  {"search_timeout", Check::Time},
+  {"search_type"},
+  {"slices", Check::Unsupported},
+  {"sort", Check::Unsupported},
+  {"stats"},
+  {"terminate_after", Check::Unsupported},
+  {"timeout", Check::Time},
+  {"version", Check::Unsupported},
+  {"wait_for_active_shards", Check::Shards},
+  {"wait_for_completion", Check::Unsupported},
 });
 
 constexpr auto kScroll = std::to_array<Parameter>({
@@ -332,6 +381,10 @@ std::span<const Parameter> Parameters(Endpoint endpoint) {
       return kMget;
     case Endpoint::Search:
       return kSearch;
+    case Endpoint::Msearch:
+      return kMsearch;
+    case Endpoint::DeleteByQuery:
+      return kDeleteByQuery;
     case Endpoint::Scroll:
       return kScroll;
     case Endpoint::Count:
@@ -448,9 +501,6 @@ std::string ValueError(const Parameter& parameter, std::string_view value) {
       return value == "json" || value == "text"
                ? std::string{}
                : absl::StrCat("[format] [", value, "] is not supported yet");
-    case Check::Source:
-      return IsFlag(value) ? std::string{}
-                           : "only boolean [_source] is supported yet";
     case Check::Unsupported:
       return NotSupported(parameter.name);
   }

@@ -36,6 +36,6 @@ docker start serenedb    # start again
 docker rm serenedb       # remove
 ```
 
-Use `serenedb/serenedb:<version>` (for example `26.04.4`) to pin a release instead of the latest one.
+Use `serenedb/serenedb:<version>` (for example `26.04.4`) to pin a release instead of the latest one. [Releases](../../resources/releases/index.md) lists the published versions.
 
 Your server is running. Continue with the [Quick Start](../quick-start.md) to run your first query. [Connect](../connect.md) shows the connection strings, TLS and connection pools.

@@ -76,6 +76,8 @@ ColumnTexts::ColumnTexts(duckdb::QueryResult& result, duckdb::idx_t column,
     auto& vector = chunk.data[0];
     if (as != duckdb::LogicalTypeId::INVALID && vector.GetType().id() != as) {
       AppendCast(vector, count, duckdb::LogicalType{as});
+    } else if (as == duckdb::LogicalTypeId::FLOAT) {
+      AppendValueTexts<duckdb::TextForm::Json>(vector, count);
     } else {
       AppendChunk(vector, count);
     }
@@ -116,9 +118,11 @@ void ColumnTexts::AppendChunk(duckdb::Vector& vector, duckdb::idx_t count) {
     case duckdb::LogicalTypeId::BOOLEAN:
     case duckdb::LogicalTypeId::INTEGER:
     case duckdb::LogicalTypeId::BIGINT:
-    case duckdb::LogicalTypeId::FLOAT:
     case duckdb::LogicalTypeId::DOUBLE:
       AppendValueTexts<duckdb::TextForm::Json>(vector, count);
+      return;
+    case duckdb::LogicalTypeId::FLOAT:
+      AppendCast(vector, count, duckdb::LogicalType::DOUBLE);
       return;
     case duckdb::LogicalTypeId::TIMESTAMP:
       AppendEpochMillis(vector, count);
@@ -201,7 +205,8 @@ void ColumnTexts::AppendEpochMillis(const duckdb::Vector& vector,
       EndRow(true);
       continue;
     }
-    _text.Append(timestamps[idx].value / 1000);
+    const auto micros = timestamps[idx].value;
+    _text.Append(micros / 1000 - (micros % 1000 < 0));
     EndRow(false);
   }
 }

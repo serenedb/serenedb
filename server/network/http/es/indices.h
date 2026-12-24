@@ -43,15 +43,29 @@ using QueryTask = yaclib::Task<std::unique_ptr<duckdb::QueryResult>>;
 QueryTask RunSql(RequestContext& ctx, std::string_view sql,
                  HttpResponseWriter& writer, std::string_view index = {});
 
+// How often a write that collided with another one runs.
+inline constexpr int kWriteAttempts = 256;
+
 struct FoundIndex {
   std::string index;
   std::string mappings;
 };
 
-// The indices the request's path names. False = the error is written.
+// The indices an expression names. False = the error is written.
+yaclib::Task<bool> FetchIndices(RequestContext& ctx,
+                                std::string_view expression,
+                                const connector::EsIndicesOptions& options,
+                                std::vector<FoundIndex>& out,
+                                HttpResponseWriter& writer);
+
+// The same for the request's path and options.
 yaclib::Task<bool> FetchIndices(RequestContext& ctx, const HttpRequest& request,
                                 std::vector<FoundIndex>& out,
                                 HttpResponseWriter& writer);
+
+// Reads an expand_wildcards; empty = valid, else why not.
+std::string ReadWildcards(std::string_view states,
+                          connector::EsIndicesOptions& out);
 
 // False = the error is written.
 bool ReadIndicesOptions(const HttpRequest& request,
@@ -61,22 +75,21 @@ bool ReadIndicesOptions(const HttpRequest& request,
 // The arguments that follow the index expression in SQL.
 std::string OptionArguments(const connector::EsIndicesOptions& options);
 
-// What an alias stands for; empty = the error is written.
-std::string ResolveReadIndex(RequestContext& ctx, std::string_view name,
-                             HttpResponseWriter& writer);
+// What an alias stands for.
+std::string ResolveReadIndex(RequestContext& ctx, std::string_view name);
 
 // Reads the indices a request resolved to. An index that is gone although the
 // request didn't name it was replaced behind its alias: the request starts
 // over instead of failing.
 class IndexReader {
  public:
-  IndexReader(RequestContext& ctx, const HttpRequest& request,
+  IndexReader(RequestContext& ctx, std::string_view name,
               HttpResponseWriter& writer)
-    : _ctx{ctx}, _writer{writer}, _name{request.Param("index")} {}
+    : _ctx{ctx}, _writer{writer}, _name{name} {}
 
-  // Resolves null after an error, or with Restarts() set.
-  QueryTask Run(std::string_view sql, std::string_view index);
-  bool Restarts() const { return _restarts; }
+  // Resolves null after an error, or when the request starts over.
+  QueryTask Run(std::string_view sql, std::string_view index,
+                bool writes = false);
   bool TakeRestart();
 
  private:

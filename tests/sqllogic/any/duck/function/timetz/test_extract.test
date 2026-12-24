@@ -102,6 +102,25 @@ SELECT EXTRACT(microseconds FROM i) FROM timetzs
 3123456
 NULL
 
+# serened counts the seconds from midnight UTC, as PostgreSQL does
+skipif duckdb
+query rowsort
+SELECT EXTRACT(epoch FROM i) FROM timetzs
+----
+-34200
+-5400
+-57480
+-57540
+-7200
+-7245
+143880
+143940
+52200
+58503.123456
+9000
+NULL
+
+onlyif duckdb
 query rowsort
 SELECT EXTRACT(epoch FROM i) FROM timetzs
 ----

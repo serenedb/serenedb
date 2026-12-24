@@ -264,11 +264,13 @@ void AzureFileSystem::RemoveFiles(
     Forget(path);
     auto store = Open(path, opener);
     const auto config = store->Settings();
-    auto key =
-      absl::StrCat(config->base, "\n", store->Location().container, "\n",
-                   static_cast<int>(config->auth), "\n", config->key, "\n",
-                   config->sas, "\n", config->bearer, "\n",
-                   reinterpret_cast<uintptr_t>(config->tokens.get()));
+    const auto& proxy = config->options.proxy;
+    auto key = absl::StrCat(
+      config->base, "\n", store->Location().container, "\n",
+      static_cast<int>(config->auth), "\n", config->key, "\n", config->sas,
+      "\n", config->bearer, "\n",
+      reinterpret_cast<uintptr_t>(config->tokens.get()), "\n", proxy.host, ":",
+      proxy.port, "\n", proxy.username, "\n", proxy.password);
     auto [it, inserted] = index.try_emplace(std::move(key), batches.size());
     if (inserted) {
       batches.push_back({store, {}});
@@ -394,7 +396,7 @@ std::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
   auto url = Url::Parse(path);
   if (url.path.find_first_of("*[\\") == std::string::npos) {
     std::vector<duckdb::OpenFileInfo> files;
-    if (TryFileExists(path, opener, nullptr) == duckdb::FileExistence::EXISTS) {
+    if (FileExists(path, opener)) {
       files.emplace_back(path);
     }
     return std::make_unique<duckdb::SimpleMultiFileList>(std::move(files));

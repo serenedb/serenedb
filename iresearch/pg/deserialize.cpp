@@ -1992,11 +1992,13 @@ bool DeserializeBinaryMap(DeserializeContext& ctx, std::string_view data,
     return false;
   }
   const auto count = absl::big_endian::Load<int32_t>(data.data() + 12);
-  if (count < 0) {
+  size_t offset = 12 + 8;
+  constexpr size_t kMinEntrySize = 4 + 4 + 2 * 8;
+  if (count < 0 ||
+      static_cast<size_t>(count) > (data.size() - offset) / kMinEntrySize) {
     return false;
   }
   duckdb::ListVector::Reserve(vec, cur + static_cast<duckdb::idx_t>(count));
-  size_t offset = 12 + 8;
   return FinishMap(
     vec, row, cur, static_cast<duckdb::idx_t>(count),
     [&](duckdb::idx_t, duckdb::idx_t index, duckdb::Vector& key_child,

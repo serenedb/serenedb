@@ -37,6 +37,10 @@ std::string BlockCopyStore::PathOf(const BlockCopyName &name) const {
 	return FileSystem::GetFileSystem(db).JoinPath(directory, name.ToString());
 }
 
+BlockCopyStore::~BlockCopyStore() {
+	BufferPool::Get().evicted_data_per_tag[uint8_t(MemoryTag::EXTERNAL_FILE_CACHE)] -= bytes;
+}
+
 void BlockCopyStore::Load(idx_t limit) {
 	auto &fs = FileSystem::GetFileSystem(db);
 	if (!fs.DirectoryExists(directory)) {
@@ -94,6 +98,7 @@ void BlockCopyStore::Load(idx_t limit) {
 		auto &copy = found[kept];
 		entries.emplace(copy.name, Entry {copy.size, 0, 0, unheld.insert(unheld.end(), copy.name)});
 	}
+	BufferPool::Get().evicted_data_per_tag[uint8_t(MemoryTag::EXTERNAL_FILE_CACHE)] += total;
 	bytes = total;
 }
 
@@ -109,6 +114,7 @@ void BlockCopyStore::EraseLocked(Entries::iterator entry) {
 		unheld.erase(entry->second.unheld);
 	}
 	bytes -= entry->second.size;
+	BufferPool::Get().evicted_data_per_tag[uint8_t(MemoryTag::EXTERNAL_FILE_CACHE)] -= entry->second.size;
 	files.DecreaseSizeOnDisk(entry->second.size);
 	entries.erase(entry);
 }
@@ -195,6 +201,7 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName &name, F
 		}
 		files.ReserveSizeOnDisk(size);
 		bytes += size;
+		BufferPool::Get().evicted_data_per_tag[uint8_t(MemoryTag::EXTERNAL_FILE_CACHE)] += size;
 		write = ++writes;
 		entries.emplace(name, Entry {size, 1, write, unheld.end()});
 	}
@@ -219,7 +226,8 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName &name, F
 	try {
 		const CopyHeader header {CopyHeader::MAGIC, buffer.AllocSize(), buffer.GetHeaderSize(),
 		                         Checksum(buffer.InternalBuffer(), buffer.AllocSize())};
-		auto handle = fs.OpenFile(staging, FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE);
+		auto handle = fs.OpenFile(staging, FileFlags::FILE_FLAGS_WRITE | FileFlags::FILE_FLAGS_FILE_CREATE |
+		                                       FileFlags::FILE_FLAGS_DISABLE_LOGGING);
 		handle->Write(context, const_cast<CopyHeader *>(&header), sizeof(header), 0); // NOLINT: written, not changed
 		buffer.Write(context, *handle, sizeof(header));
 		handle->Close();
@@ -238,7 +246,8 @@ std::unique_ptr<FileBuffer> BlockCopyStore::Read(QueryContext context, const Blo
 	auto &fs = FileSystem::GetFileSystem(db);
 	std::unique_ptr<FileBuffer> result;
 	try {
-		auto handle = fs.OpenFile(PathOf(name), FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS);
+		auto handle = fs.OpenFile(PathOf(name), FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS |
+		                                            FileFlags::FILE_FLAGS_DISABLE_LOGGING);
 		CopyHeader header;
 		if (handle && handle->GetFileSize() == sizeof(header) + alloc_size) {
 			handle->Read(context, &header, sizeof(header), 0);

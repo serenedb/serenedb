@@ -23,6 +23,7 @@
 #include <simdjson.h>
 
 #include <array>
+#include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -84,6 +85,7 @@ inline bool IsJsonNull(simdjson::ondemand::value& value) {
 
 enum class EsDateForm : uint8_t {
   None,
+  Year,
   Iso,
   Slash,
 };
@@ -103,13 +105,21 @@ EsFieldValue ReadEsField(simdjson::ondemand::value& value,
                          std::string_view index, std::string_view field);
 
 // false = the value reduces to NULL (ES treats an empty string as null for
-// every non-string field type).
+// numbers and dates).
 bool WriteEsField(duckdb::Vector& vec, duckdb::idx_t row,
                   simdjson::ondemand::value value, const EsFieldValue& read,
                   std::string_view index, std::string_view field);
 
 std::string_view EsUpsertSource(std::string_view index, std::string_view source,
                                 const char* limit);
+
+struct EsDate {
+  duckdb::timestamp_t first;
+  duckdb::timestamp_t last;
+};
+
+std::optional<EsDate> EsDateFromEpochMs(int64_t ms);
+std::optional<EsDate> EsDateFromText(std::string_view text);
 
 std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> binder,

@@ -122,9 +122,9 @@ It is not possible to create tables using CTAS statements with constraints (prim
 | :--- | :--- | :--- |
 | `compaction_interval` | `1000` | Background compaction interval in milliseconds; `0` disables it |
 | `compaction_max_segments` | `10` | Segments merged by one background compaction |
-| `compaction_max_segments_bytes` | `5368709120` (5 GB) | Size budget of one background compaction |
-| `compaction_floor_segment_bytes` | `2097152` (2 MB) | Segments smaller than this count as equal-sized when choosing what to merge |
-| `segment_memory_max` | `268435456` (256 MB) | Committed rows, deletes and in-place updates the table holds in memory before writing them to disk; below 4 GiB |
+| `compaction_max_segments_bytes` | `5368709120` (5 GiB) | Size budget of one background compaction |
+| `compaction_floor_segment_bytes` | `2097152` (2 MiB) | Segments smaller than this count as equal-sized when choosing what to merge |
+| `segment_memory_max` | `268435456` (256 MiB) | Committed rows, deletes and in-place updates the table holds in memory before writing them to disk; below 4 GiB |
 | `row_group_size` | `122880` | Rows in a row group of the table's columns; a multiple of 2048 |
 | `block_size` | `262144` | Sets the size of the segments the table's text columns are compressed in, about twice this many bytes; a power of two from 16384 to 262144 |
 | `optimize_top_k` | — | Scorer expression enabling top-K (WAND) pruning, e.g. `'bm25(1.2, 0.75)'` |

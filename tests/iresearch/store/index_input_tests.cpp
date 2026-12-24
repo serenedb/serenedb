@@ -27,6 +27,7 @@
 #include <iresearch/formats/column/read_context.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
@@ -60,13 +61,21 @@ void AppendBlocks(const std::shared_ptr<duckdb::InputFile>& file,
   appender.Finish();
 }
 
-class IndexInputTest : public TestBase {};
+class IndexInputTest : public TestBase {
+ protected:
+  duckdb::DuckDB LimitedInstance(uint64_t spare) {
+    duckdb::DBConfig config;
+    config.options.maximum_memory = _used + spare;
+    config.options.temporary_directory = (test_dir() / "spill").string();
+    return tests::NewInstance(config);
+  }
+
+  duckdb::BufferPool& _pool = duckdb::BufferPool::Get();
+  const uint64_t _used = _pool.GetUsedMemory();
+};
 
 TEST_F(IndexInputTest, pins_outlive_evictions) {
-  duckdb::DBConfig config;
-  config.options.maximum_memory = (kBlocks + 4) * kBlock;
-  config.options.temporary_directory = (test_dir() / "spill").string();
-  duckdb::DuckDB db = tests::NewInstance(config);
+  auto db = LimitedInstance((kBlocks + 4) * kBlock);
   duckdb::ExternalFileCache cache{*db.instance};
   auto file = cache.CreateUnbackedFile("memory://block_input_test/stable");
   AppendBlocks(file, kBlocks);
@@ -125,10 +134,7 @@ ReadWhileParked ReadWhileParkedAt(const duckdb::InputFile& file, uint64_t block,
 }
 
 TEST_F(IndexInputTest, reads_wait_for_an_eviction_writing_a_temporary_copy) {
-  duckdb::DBConfig config;
-  config.options.maximum_memory = 4 * kBlock;
-  config.options.temporary_directory = (test_dir() / "spill").string();
-  duckdb::DuckDB db = tests::NewInstance(config);
+  auto db = LimitedInstance(4 * kBlock);
   duckdb::ExternalFileCache cache{*db.instance};
   auto file = cache.CreateUnbackedFile("memory://block_input_test/unloading");
   AppendBlocks(file, 2);
@@ -150,14 +156,12 @@ TEST_F(IndexInputTest, reads_wait_for_an_eviction_writing_a_temporary_copy) {
 }
 
 TEST_F(IndexInputTest, reads_wait_for_another_reader_loading_a_spilled_block) {
-  duckdb::DBConfig config;
-  config.options.maximum_memory = 4 * kBlock;
-  config.options.temporary_directory = (test_dir() / "spill").string();
-  duckdb::DuckDB db = tests::NewInstance(config);
+  auto db = LimitedInstance(4 * kBlock);
   duckdb::ExternalFileCache cache{*db.instance};
   auto file = cache.CreateUnbackedFile("memory://block_input_test/loading");
+  const auto used = _pool.GetUsedMemory();
   AppendBlocks(file, 2);
-  duckdb::BufferManager::GetBufferManager(*db.instance).SetMemoryLimit(kBlock);
+  _pool.SetLimit(used + kBlock, "");
   cache.Pin(*file, 1);
   ASSERT_TRUE(cache.TryPinRange(*file, 0, kBlock).empty());
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };

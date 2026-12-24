@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
 
 #include <algorithm>
 #include <iresearch/catalog/permissions.hpp>
@@ -109,38 +110,28 @@ std::string Cast(std::string_view sql, std::string_view type) {
                       : absl::StrCat("CAST(", sql, " AS ", type, ")");
 }
 
-// Elasticsearch sorts a document without the field by the largest or smallest
-// value of the type the field has in that document's index. That matters where
-// the types differ.
-std::string_view MissingValue(std::string_view type, bool descending) {
-  if (IsFloating(type)) {
-    return descending ? "'-Infinity'" : "'Infinity'";
-  }
-  if (type == "integer") {
-    return descending ? "-2147483648" : "2147483647";
-  }
-  return descending ? "-9223372036854775808" : "9223372036854775807";
-}
-
 std::string SortAlias(size_t i) { return absl::StrCat("\"_sort", i, "\""); }
 
 std::string SortColumns(const std::vector<SearchTarget>& targets,
                         const SearchTarget& target) {
   std::string sql;
   for (size_t i = 0; i < target.spec.sort_fields.size(); ++i) {
-    const auto& [name, column, descending] = target.spec.sort_fields[i];
+    const auto& field = target.spec.sort_fields[i];
     if (targets.size() == 1) {
-      absl::StrAppend(&sql, ", ", column);
+      absl::StrAppend(&sql, ", ", field.shown);
       continue;
     }
-    const auto cast = FindColumn(targets, name).cast;
+    // Where the types differ, so do the values that stand for a missing one.
+    const auto cast = FindColumn(targets, field.name).cast;
     absl::StrAppend(
       &sql, ", ",
       cast.empty()
-        ? column
-        : absl::StrCat(
-            "coalesce(", Cast(column, cast), ", ",
-            Cast(MissingValue(TypeIn(target, name), descending), cast), ")"),
+        ? field.shown
+        : absl::StrCat("coalesce(", Cast(field.shown, cast), ", ",
+                       Cast(SqlLiteral(absl::StripPrefix(
+                              absl::StripSuffix(field.missing, "\""), "\"")),
+                            cast),
+                       ")"),
       " AS ", SortAlias(i));
   }
   return sql;
@@ -150,8 +141,11 @@ std::string OrderBy(const SearchRequest& spec, bool several) {
   std::string sql;
   for (size_t i = 0; i < spec.sort_fields.size(); ++i) {
     const auto& field = spec.sort_fields[i];
+    const auto column = several ? SortAlias(i) : field.column;
     absl::StrAppend(&sql, i == 0 ? " ORDER BY " : ", ",
-                    several ? SortAlias(i) : field.column,
+                    field.by_millisecond
+                      ? absl::StrCat("date_trunc('milliseconds', ", column, ")")
+                      : column,
                     field.descending ? " DESC NULLS LAST" : " ASC NULLS LAST");
   }
   return sql;
@@ -162,10 +156,9 @@ bool IsRelevance(const SearchRequest& spec) {
 }
 
 std::string From(const SearchTarget& target) {
+  const auto& where = target.spec.where;
   return absl::StrCat(" FROM ", SearchRelation(target), " AS t",
-                      target.spec.where.empty()
-                        ? ""
-                        : absl::StrCat(" WHERE ", target.spec.where));
+                      where.empty() ? "" : " WHERE ", where);
 }
 
 bool RefusesAggregation(const std::vector<SearchTarget>& targets,
@@ -208,26 +201,34 @@ QueryTask RunSql(RequestContext& ctx, std::string_view sql,
   co_return std::move(result);
 }
 
-bool ReadIndicesOptions(const HttpRequest& request,
-                        connector::EsIndicesOptions& out,
-                        HttpResponseWriter& writer) {
-  out.ignore_unavailable = QueryFlag(request, "ignore_unavailable", false);
-  out.allow_no_indices = QueryFlag(request, "allow_no_indices", true);
-  const auto wanted = request.Query("expand_wildcards");
-  if (wanted.empty()) {
-    return true;
+std::string ReadWildcards(std::string_view states,
+                          connector::EsIndicesOptions& out) {
+  if (states.empty()) {
+    return {};
   }
   out.expand_wildcards = false;
-  for (const std::string_view state : absl::StrSplit(wanted, ',')) {
+  for (const std::string_view state : absl::StrSplit(states, ',')) {
     if (state == "open" || state == "all") {
       out.expand_wildcards = true;
     } else if (state == "none") {
       out.expand_wildcards = false;
     } else if (state != "closed" && state != "hidden") {
-      WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
-                 absl::StrCat("No valid expand wildcard value [", state, "]"));
-      return false;
+      return absl::StrCat("No valid expand wildcard value [", state, "]");
     }
+  }
+  return {};
+}
+
+bool ReadIndicesOptions(const HttpRequest& request,
+                        connector::EsIndicesOptions& out,
+                        HttpResponseWriter& writer) {
+  out.ignore_unavailable = QueryFlag(request, "ignore_unavailable", false);
+  out.allow_no_indices = QueryFlag(request, "allow_no_indices", true);
+  if (const auto error = ReadWildcards(request.Query("expand_wildcards"), out);
+      !error.empty()) {
+    WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
+               error);
+    return false;
   }
   return true;
 }
@@ -247,18 +248,16 @@ std::string OptionArguments(const connector::EsIndicesOptions& options) {
   return sql;
 }
 
-yaclib::Task<bool> FetchIndices(RequestContext& ctx, const HttpRequest& request,
+yaclib::Task<bool> FetchIndices(RequestContext& ctx,
+                                std::string_view expression,
+                                const connector::EsIndicesOptions& options,
                                 std::vector<FoundIndex>& out,
                                 HttpResponseWriter& writer) {
-  connector::EsIndicesOptions options;
-  if (!ReadIndicesOptions(request, options, writer)) {
-    co_return false;
-  }
-  const auto result = co_await RunSql(
-    ctx,
-    absl::StrCat("CALL sdb_es_indices(", SqlLiteral(request.Param("index")),
-                 OptionArguments(options), ")"),
-    writer);
+  const auto result =
+    co_await RunSql(ctx,
+                    absl::StrCat("CALL sdb_es_indices(", SqlLiteral(expression),
+                                 OptionArguments(options), ")"),
+                    writer);
   if (!result) {
     co_return false;
   }
@@ -271,23 +270,36 @@ yaclib::Task<bool> FetchIndices(RequestContext& ctx, const HttpRequest& request,
   co_return true;
 }
 
-std::string ResolveReadIndex(RequestContext& ctx, std::string_view name,
-                             HttpResponseWriter& writer) {
-  std::string index;
-  try {
-    auto& context = *ctx.Connection().context;
-    context.RunFunctionInTransaction([&] {
-      duckdb::CatalogEntryRetriever retriever{context, duckdb::Role(context)};
-      index = connector::ResolveEsReadIndex(retriever, name);
-    });
-  } catch (const std::exception& ex) {
-    WriteSqlError(writer, duckdb::ErrorData{ex});
+yaclib::Task<bool> FetchIndices(RequestContext& ctx, const HttpRequest& request,
+                                std::vector<FoundIndex>& out,
+                                HttpResponseWriter& writer) {
+  connector::EsIndicesOptions options;
+  if (!ReadIndicesOptions(request, options, writer)) {
+    co_return false;
   }
+  co_return co_await FetchIndices(ctx, request.Param("index"), options, out,
+                                  writer);
+}
+
+std::string ResolveReadIndex(RequestContext& ctx, std::string_view name) {
+  std::string index;
+  auto& context = *ctx.Connection().context;
+  context.RunFunctionInTransaction([&] {
+    duckdb::CatalogEntryRetriever retriever{context, duckdb::Role(context)};
+    index = connector::ResolveEsReadIndex(retriever, name);
+  });
   return index;
 }
 
-QueryTask IndexReader::Run(std::string_view sql, std::string_view index) {
-  auto result = co_await _ctx.RunQuery(sql, false);
+QueryTask IndexReader::Run(std::string_view sql, std::string_view index,
+                           bool writes) {
+  auto result = co_await _ctx.RunQuery(sql, writes);
+  for (int attempt = 1;
+       attempt < kWriteAttempts &&
+       connector::ResultErrcode(*result) == ERRCODE_T_R_SERIALIZATION_FAILURE;
+       ++attempt) {
+    result = co_await _ctx.RunQuery(sql, writes);
+  }
   if (!result->HasError()) {
     co_return result;
   }
@@ -342,7 +354,8 @@ bool RefusesTogether(const std::vector<SearchTarget>& targets,
     return true;
   };
   const auto& spec = targets.front().spec;
-  for (const auto& [field, _, descending] : spec.sort_fields) {
+  for (const auto& sort : spec.sort_fields) {
+    const auto& field = sort.name;
     const auto column = FindColumn(targets, field);
     if (!column.everywhere) {
       WriteError(
@@ -354,6 +367,11 @@ bool RefusesTogether(const std::vector<SearchTarget>& targets,
       return refuse(absl::StrCat(
         "Can't sort on field [", field,
         "]; the field has incompatible sort types across the indices"));
+    }
+    if (!spec.after.empty() && !column.cast.empty()) {
+      return refuse(absl::StrCat(
+        "[search_after] on the field [", field,
+        "], whose type differs between the indices, is not supported yet"));
     }
   }
   const auto matching = Matching(targets);
@@ -402,6 +420,10 @@ std::string RankSql(const std::vector<SearchTarget>& targets,
         &sql, ", ts_explain_json(ts_explain(t.tableoid)) AS \"_explanation\"");
     }
     absl::StrAppend(&sql, From(target));
+    if (!spec.after.empty()) {
+      absl::StrAppend(&sql, spec.where.empty() ? " WHERE " : " AND ",
+                      spec.after);
+    }
     if (relevance) {
       absl::StrAppend(&sql, " ORDER BY \"_score\" DESC, \"_id\"");
     } else {

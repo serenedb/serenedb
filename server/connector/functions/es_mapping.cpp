@@ -232,6 +232,7 @@ EsFieldMapping InferField(std::string_view index, std::string_view name,
         case EsDateForm::Slash:
           return {.type = "date", .format = std::string{kEsSlashDateFormat}};
         case EsDateForm::None:
+        case EsDateForm::Year:
           return {.type = "text", .fields = {{"keyword", "256"}}};
       }
       [[fallthrough]];

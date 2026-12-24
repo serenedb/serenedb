@@ -42,6 +42,10 @@ class S3Store final : public Store {
   bool Redirected() const;
   void SetRegion(std::string_view region);
   const std::string& Bucket() const noexcept { return _bucket; }
+  std::span<const std::pair<std::string, std::string>> ExtraHeaders()
+    const noexcept {
+    return _extra;
+  }
 
   std::string Display(std::string_view key) const final;
   void Annotate(duckdb::OpenFileInfo& file) const final;

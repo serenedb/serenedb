@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Read large csv/parquet files from S3 Presigned URL.
@@ -34,6 +30,12 @@ set http_timeout=120000;
 statement ok
 set http_retries=6;
 
+statement ok
+CALL dbgen(sf=1);
+
+statement ok
+COPY lineitem TO 's3://test-bucket/presigned/lineitem_large.parquet' (FORMAT PARQUET);
+
 query
 SELECT
     sum(l_extendedprice * l_discount) AS revenue
@@ -46,4 +48,5 @@ WHERE
     AND 0.07
     AND l_quantity < 24;
 ----
+revenue
 123141078.2283

@@ -660,7 +660,7 @@ struct Shapefile_Meta {
 		auto varchar_data = FlatVector::GetDataMutable<string_t>(varchar_vector);
 		for (idx_t i = 0; i < shape_type_count; i++) {
 			auto str = string_t(shape_type_map[i].shp_name);
-			varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(varchar_vector, str);
+			varchar_data[i] = str.IsInlined() ? str : StringVector::CopyString(varchar_vector, str);
 		}
 		auto shape_type_enum = LogicalType::ENUM(varchar_vector, shape_type_count).WithAlias("SHAPE_TYPE");
 

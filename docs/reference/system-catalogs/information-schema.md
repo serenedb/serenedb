@@ -4,7 +4,8 @@ redirect_from:
 - /docs/sql/meta/information_schema
 - /docs/preview/sql/meta/information_schema
 - /docs/stable/sql/meta/information_schema
-title: "information_schema: list tables, columns and constraints"
+title: "information_schema: list tables and columns"
+sidebar_label: information_schema
 description: "Query the information_schema views in SereneDB to list the tables, columns and constraints of a database with standard SQL. Every view and its columns."
 sidebar_position: 2
 split: headings

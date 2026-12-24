@@ -1,0 +1,104 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <cstdint>
+#include <iresearch/common/checksum.hpp>
+#include <iresearch/common/typedefs.hpp>
+#include <iresearch/execution/operator/set/physical_recursive_cte_state.hpp>
+#include <iresearch/main/config.hpp>
+#include <limits>
+
+#include "tests_shared.hpp"
+
+namespace {
+
+using duckdb::DBConfig;
+using duckdb::idx_t;
+using duckdb::RecursiveCTEMetricDistribution;
+
+TEST(ChecksumTest, RepeatedInputAndZeroPosition) {
+  int32_t values[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+  const auto checksum = [&] {
+    return duckdb::Checksum(reinterpret_cast<const uint8_t*>(values),
+                            sizeof(values));
+  };
+  const auto original = checksum();
+  EXPECT_EQ(checksum(), original);
+
+  values[3] = 1;
+  EXPECT_NE(checksum(), original);
+  values[3] = 0;
+  const auto first = checksum();
+  EXPECT_NE(first, 0);
+  values[3] = 4;
+  values[4] = 0;
+  const auto second = checksum();
+  EXPECT_NE(first, second);
+  EXPECT_NE(original, first);
+  EXPECT_NE(original, second);
+}
+
+TEST(RecursiveCteMetricsTest, MedianUpperBoundAtEveryBucketBoundary) {
+  RecursiveCTEMetricDistribution empty;
+  EXPECT_EQ(empty.MedianUpperBound(), 0);
+  const auto upper_bound = [](idx_t value) {
+    RecursiveCTEMetricDistribution distribution;
+    distribution.Add(value);
+    return distribution.MedianUpperBound();
+  };
+  EXPECT_EQ(upper_bound(0), 0);
+  constexpr auto kLast = RecursiveCTEMetricDistribution::BIT_COUNT - 1;
+  for (idx_t bit = 0; bit < kLast; ++bit) {
+    EXPECT_EQ(upper_bound(idx_t{1} << bit), (idx_t{1} << (bit + 1)) - 1) << bit;
+  }
+  constexpr auto kMax = std::numeric_limits<idx_t>::max();
+  EXPECT_EQ(upper_bound(idx_t{1} << kLast), kMax);
+  EXPECT_EQ(upper_bound(kMax), kMax);
+}
+
+TEST(SlurmMemoryLimitTest, DecimalUnitsAndOverflow) {
+  for (const auto* input : {"", "abc", "nan"}) {
+    EXPECT_FALSE(DBConfig::ParseMemoryLimitSlurm(input).IsValid()) << input;
+  }
+  constexpr idx_t kUnlimited = std::numeric_limits<int64_t>::max();
+  struct Case {
+    const char* text;
+    idx_t bytes;
+  };
+  constexpr Case kCases[] = {
+    {"1000", 1'000'000'000},
+    {"10K", 10'000},
+    {"2g", 2'000'000'000},
+    {"1.5G", 1'500'000'000},
+    {"1T", 1'000'000'000'000},
+    {"-1", kUnlimited},
+    {"inf", kUnlimited},
+    {"1000000000T", kUnlimited},
+    {"18446744073709552K", kUnlimited},
+    {"18446744073709548K", 18'446'744'073'709'547'520ULL},
+  };
+  for (const auto& [text, bytes] : kCases) {
+    const auto parsed = DBConfig::ParseMemoryLimitSlurm(text);
+    ASSERT_TRUE(parsed.IsValid()) << text;
+    EXPECT_EQ(parsed.GetIndex(), bytes) << text;
+  }
+}
+
+}  // namespace

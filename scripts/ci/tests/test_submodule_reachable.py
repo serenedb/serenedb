@@ -76,16 +76,16 @@ def fetches(tmp_path, monkeypatch):
                            f'  n=$(wc -l < "{log}")\n  {body}\nfi\nexec "{real}" "$@"\n')
         wrapper.chmod(0o755)
         monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-        monkeypatch.setattr(pointers, "FETCH_SECONDS", 1)
         monkeypatch.setattr(pointers.time, "sleep", lambda _: None)
         return str(work), lambda: len(log.read_text().splitlines())
 
     return install
 
 
-def test_a_fetch_that_hangs_is_killed_and_tried_again(remote, fetches):
+def test_a_fetch_that_hangs_is_killed_and_tried_again(remote, fetches, monkeypatch):
     url, served, _ = remote
     work, count = fetches('if [[ $n == 1 ]]; then sleep 120; fi')
+    monkeypatch.setattr(pointers, "FETCH_SECONDS", 5)
     started = time.monotonic()
     assert pointers.fetch(work, url, served) is None
     assert count() == 2 and time.monotonic() - started < 100

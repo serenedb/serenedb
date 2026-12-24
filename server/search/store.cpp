@@ -140,7 +140,10 @@ bool RemoveSegments(const std::string& root,
     }
     SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
   }
-  SDB_IF_FAILURE("storage_removal_fails") { return false; }
+  SDB_IF_FAILURE("storage_removal_fails") {
+    SDB_PARK_ONCE_ON_FAILURE("pause_failed_removal");
+    return false;
+  }
   return irs::RemoveIndexFiles(fs, root, files);
 }
 

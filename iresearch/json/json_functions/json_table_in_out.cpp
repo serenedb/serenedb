@@ -214,7 +214,7 @@ static double JSONTableInOutProgress(ClientContext &, const FunctionData *,
 	if (total_rows == 0) {
 		return 0;
 	}
-	auto produced_rows = MinValue<idx_t>(gstate.produced_rows.load(std::memory_order_relaxed), total_rows);
+	auto produced_rows = std::min<idx_t>(gstate.produced_rows.load(std::memory_order_relaxed), total_rows);
 	return 100.0 * static_cast<double>(produced_rows) / static_cast<double>(total_rows);
 }
 

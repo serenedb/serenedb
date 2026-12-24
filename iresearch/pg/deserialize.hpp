@@ -130,7 +130,7 @@ struct VectorSink {
 
   void Blob(duckdb::string_t v) {
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] =
-      duckdb::StringVector::AddStringOrBlob(vec, v);
+      duckdb::StringVector::CopyBlob(vec, v);
   }
 
   duckdb::TextParsed ByteaText(std::string_view text);

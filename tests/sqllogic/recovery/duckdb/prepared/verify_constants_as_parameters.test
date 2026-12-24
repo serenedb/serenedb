@@ -1,0 +1,44 @@
+show-column-names false
+control comparemode duckdb
+
+# description: The verification that prepares a statement with its constants as parameters keeps the constants that have to stay constants
+
+statement ok
+CREATE TABLE prices AS SELECT * FROM (VALUES (1, 10), (2, 8), (3, 9), (4, 12)) t(day, price);
+
+statement ok
+SET sdb_faults = 'verify_statement_prepared';
+
+# the offset of a navigation function
+query
+SELECT * FROM prices MATCH_RECOGNIZE (
+    ORDER BY day
+    MEASURES FIRST(price, 1) AS second, LAST(price, 1) AS before_last, round(avg(price), 1) AS mean, pg_catalog.round(avg(price), 0) AS whole
+    PATTERN (A+)
+    DEFINE A AS coalesce(PREV(price, 1), 0) <> price AND coalesce(NEXT(price, 1), 0) <> price
+);
+----
+8	9	9.8	10
+
+# the values a PIVOT turns into columns
+query
+SELECT * FROM prices PIVOT (sum(price) FOR day IN (1, 2));
+----
+10	8
+
+# the columns an UNPIVOT turns into rows
+query
+SELECT * FROM (SELECT 1 AS january, 2 AS february) UNPIVOT (amount FOR month IN (january, february));
+----
+january	1
+february	2
+
+# the version a table is read at
+statement error
+SELECT * FROM prices AT (VERSION => 1);
+----
+db error: ERROR: Catalog type does not support time travel
+
+
+statement ok
+RESET sdb_faults;

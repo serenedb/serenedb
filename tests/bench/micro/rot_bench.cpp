@@ -18,11 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <faiss/utils/distances.h>
-#include <faiss/utils/fp16.h>
 #include <immintrin.h>
 
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cstdio>
 #include <random>
@@ -30,11 +29,8 @@
 #include <vector>
 
 #include "iresearch/formats/ivf/clustering.hpp"
-
-extern "C" int sgemv_(const char* trans, const int* m, const int* n,
-                      const float* alpha, const float* a, const int* lda,
-                      const float* x, const int* incx, const float* beta,
-                      float* y, const int* incy);
+#include "iresearch/index/vector_kernels.hpp"
+#include "iresearch/utils/blas.hpp"
 
 namespace {
 
@@ -45,22 +41,22 @@ using Fn = void (*)(const float*, const float*, float*, uint32_t);
   irs::RotateVector(a, q, out, d);
 }
 
-void FaissRow(const float* a, const float* q, float* out, uint32_t d) {
+void Row(const float* a, const float* q, float* out, uint32_t d) {
   for (uint32_t i = 0; i < d; ++i) {
-    out[i] = faiss::fvec_inner_product(a + size_t{i} * d, q, d);
+    out[i] = irs::InnerProduct(a + size_t{i} * d, q, d);
   }
 }
 
-[[maybe_unused]] void FaissBatch4(const float* a, const float* q, float* out,
-                                  uint32_t d) {
+[[maybe_unused]] void Batch4(const float* a, const float* q, float* out,
+                             uint32_t d) {
   uint32_t i = 0;
   for (; i + 4 <= d; i += 4) {
-    faiss::fvec_inner_product_batch_4(
-      q, a + size_t{i} * d, a + size_t{i + 1} * d, a + size_t{i + 2} * d,
-      a + size_t{i + 3} * d, d, out[i], out[i + 1], out[i + 2], out[i + 3]);
+    const float* rows[4] = {a + size_t{i} * d, a + size_t{i + 1} * d,
+                            a + size_t{i + 2} * d, a + size_t{i + 3} * d};
+    irs::simd::Store(out + i, irs::InnerProduct4(q, rows, d));
   }
   for (; i < d; ++i) {
-    out[i] = faiss::fvec_inner_product(a + size_t{i} * d, q, d);
+    out[i] = irs::InnerProduct(a + size_t{i} * d, q, d);
   }
 }
 
@@ -354,10 +350,12 @@ uint32_t gRank = 0;
   for (uint32_t i = 0; i < gRank; ++i) {
     const float* v = a + size_t{i} * d;
     const uint32_t n = d - i - 1;
-    float s = out[i] + faiss::fvec_inner_product(v + i + 1, out + i + 1, n);
+    float s = out[i] + irs::InnerProduct(v + i + 1, out + i + 1, n);
     s *= tau[i];
     out[i] -= s;
-    faiss::fvec_madd(n, out + i + 1, -s, v + i + 1, out + i + 1);
+    for (uint32_t j = i + 1; j < d; ++j) {
+      out[j] -= s * v[j];
+    }
   }
 }
 
@@ -411,7 +409,7 @@ int Main(int argc, char** argv) {
     auto pca = irs::TrainPcaRotation(x.data(), n, d);
     const auto t1 = std::chrono::steady_clock::now();
     std::printf("pca d=%u n=%zu %.2f s (A %zu)\n", d, n,
-                std::chrono::duration<double>(t1 - t0).count(), pca.A.size());
+                std::chrono::duration<double>(t1 - t0).count(), pca.size());
     return 0;
   }
   std::vector<float> a(size_t{d} * d);
@@ -422,7 +420,7 @@ int Main(int argc, char** argv) {
   }
   gHalf.resize(a.size());
   for (size_t i = 0; i < a.size(); ++i) {
-    gHalf[i] = faiss::encode_fp16(a[i]);
+    gHalf[i] = std::bit_cast<uint16_t>(static_cast<_Float16>(a[i]));
   }
   gByte.resize(a.size());
   gScale.resize(d);
@@ -437,14 +435,18 @@ int Main(int argc, char** argv) {
         static_cast<int8_t>(std::nearbyint(a[size_t{r} * d + c] / gScale[r]));
     }
   }
-  const std::pair<const char*, Fn> fns[] = {{"faiss_row", FaissRow},
-                                            {"half2", HalfRotate<HalfDot2>},
-                                            {"half512", HalfRotate<HalfDot512>},
-                                            {"byte512", ByteRotate},
-                                            {"byte256", ByteRotate256},
-                                            {"bytevnni", ByteRotateVnni},
-                                            {"vnni256", ByteRotateVnni256},
-                                            {"madd256", ByteRotateMadd256}};
+  struct Kernel {
+    const char* name;
+    Fn fn;
+  };
+  const Kernel fns[] = {{"row", Row},
+                        {"half2", HalfRotate<HalfDot2>},
+                        {"half512", HalfRotate<HalfDot512>},
+                        {"byte512", ByteRotate},
+                        {"byte256", ByteRotate256},
+                        {"bytevnni", ByteRotateVnni},
+                        {"vnni256", ByteRotateVnni256},
+                        {"madd256", ByteRotateMadd256}};
   for (const size_t threads : {size_t{1}, size_t{8}, size_t{32}, size_t{96}}) {
     for (const auto& [name, fn] : fns) {
       Run(fn, a, d, threads, 5);

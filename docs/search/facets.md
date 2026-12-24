@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/cookbook/search/faceted-search
-title: Faceted Search
+title: "Faceted search in SQL: counts per filter"
+sidebar_label: Faceted Search
 description: "Build faceted search in SQL: count search results per category or brand, add price-range facets and get every facet count from one query."
 sidebar_position: 12
 split: page
@@ -9,7 +10,7 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Faceted Search
+# Faceted search in SQL: counts per filter
 
 Faceted navigation puts a count next to every filter so a shopper sees how many products sit behind each category or brand before they click. Every count comes out of the [inverted index](./index.md) term dictionary without opening a document, so there is no separate rollup table to keep in sync. This recipe faces a product catalog, counts facets over a search result, buckets a price range, keeps a drill-down honest and lists distinct values without touching the base table.
 
@@ -83,3 +84,5 @@ Populating a filter dropdown, a "3 brands" badge or a validation check all want 
 - [Term Dictionary](../reference/sql/functions/search/term-dictionary.md): the full `ts_dict_*` reference, `min`/`max`, per-term frequency and the standard-SQL rewrites
 - [Autocomplete](./recipes/results/autocomplete.md): prefix suggestions ranked by popularity from the same dictionary
 - [Exact Value Matching](./recipes/matching/exact-values.md): filter the catalog down before or after faceting
+- [Significant Terms](./recipes/analytics/significant-terms.md): the words that occur far more often in one category than in the whole index
+- [Counting Unique Results](./recipes/results/counting.md): the number of hits and of distinct values beside a search

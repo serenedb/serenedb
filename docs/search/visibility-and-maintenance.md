@@ -41,8 +41,8 @@ Compaction is on by default, for tables and inverted indexes on views alike: eve
 | Option | Default | Controls |
 |---|---|---|
 | `compaction_max_segments` | `10` | Segments merged by one background compaction |
-| `compaction_max_segments_bytes` | `5368709120` (5 GB) | Size budget of one background compaction |
-| `compaction_floor_segment_bytes` | `2097152` (2 MB) | Segments smaller than this count as equal-sized when choosing what to merge |
+| `compaction_max_segments_bytes` | `5368709120` (5 GiB) | Size budget of one background compaction |
+| `compaction_floor_segment_bytes` | `2097152` (2 MiB) | Segments smaller than this count as equal-sized when choosing what to merge |
 
 The session settings of the same names hold the defaults a new table or index takes.
 
@@ -54,7 +54,7 @@ Every merge, in the background or asked for with `VACUUM`, and every write of a 
 
 A table deletes the files of the segments it no longer uses as soon as no running query or statement reads them, whether or not compaction is enabled: those a merge, a rebuild or a write of in-memory rows replaced, and those a rolled-back transaction wrote. While a [backup](../operate/backup.md) runs, they stay until it ends.
 
-While a table receives writes, compaction keeps the bytes it rewrites low: a merge never takes a segment larger than all the others it merges together, so small segments merge with each other until they reach the size of the large ones, and a segment is rewritten on its own to drop its deleted rows and fold its updates only once a fifth of its rows are deleted or updated. A steady stream of writes therefore does not keep rewriting large segments, however quickly its merges finish. Once writes stop, a segment is rewritten on its own as soon as any of its rows is deleted, so queries soon stop paying for deleted rows, or once a tenth of its rows are deleted or updated; merges keep the same rule, so pauses between writes do not keep merging large segments with small ones. A table left without writes for longer merges its remaining segments without these limits and folds their updates: checks that find nothing to merge come less and less often, from twice `compaction_interval` up to `compaction_interval` plus 30 seconds, and the sixth such check in a row lifts the limits, about 36 seconds after the last write at the default interval. Background compaction never takes a segment larger than half of `compaction_max_segments_bytes`, or a quarter of it on a server with fewer than 12 `threads`, unless a larger share of its rows is deleted than in the whole table: such a segment is not rewritten to fold its updates or merged with newer segments. 
+While a table receives writes, compaction keeps the bytes it rewrites low: a merge never takes a segment larger than all the others it merges together, so small segments merge with each other until they reach the size of the large ones, and a segment is rewritten on its own to drop its deleted rows and fold its updates only once a fifth of its rows are deleted or updated. A steady stream of writes therefore does not keep rewriting large segments, however quickly its merges finish. Once writes stop, a segment is rewritten on its own as soon as any of its rows is deleted, so queries soon stop paying for deleted rows, or once a tenth of its rows are deleted or updated; merges keep the same rule, so pauses between writes do not keep merging large segments with small ones. A table left without writes for longer merges its remaining segments without these limits and folds their updates: checks that find nothing to merge come less and less often, from twice `compaction_interval` up to `compaction_interval` plus 30 seconds, and the sixth such check in a row lifts the limits, about 36 seconds after the last write at the default interval. Background compaction never takes a segment larger than half of `compaction_max_segments_bytes`, or a quarter of it on a server with fewer than 12 `threads`, unless a larger share of its rows is deleted than in the whole table: such a segment is not rewritten to fold its updates or merged with newer segments.
 
 A merge has to be worth the bytes it rewrites: one that would rewrite more than that same share of `compaction_max_segments_bytes`, half or a quarter, for each segment it removes is not run. Under the default 5 GB budget on a server with 12 or more `threads`, two segments of 2.4 GB therefore stay as they are, while three segments of 1.6 GB or ten segments of 350 MB merge into one.
 
@@ -110,7 +110,7 @@ Tuning is mostly about the background cadence and segment layout; use only the o
 
 ## Write memory {#write-memory}
 
-A table holds its committed rows in memory, indexed and searchable, together with the deletes and in-place updates of the rows on its segments, until they reach `segment_memory_max`, set in the table's `CREATE TABLE ... WITH (segment_memory_max = ...)` clause and defaulting to 256 MB. It then frees memory in the background: it writes its rows to disk as one segment when they take most of it, and otherwise rewrites the segment holding the most deletes and updates, without its deleted rows. A write also holds up to `compaction_floor_segment_bytes` of its own rows, 2 MB by default, before it indexes them: below that size a segment of their own would be one compaction merges right away; a write with more rows writes them to disk as segments of its own. A write that commits while its table already holds `segment_memory_max` in memory, because the background write is still running, writes its rows to disk as a segment of its own too, so the memory a table holds stays near its limit. `segment_memory_max` is below 4 GiB. Estimate the peak for one writing transaction as:
+A table holds its committed rows in memory, indexed and searchable, together with the deletes and in-place updates of the rows on its segments, until they reach `segment_memory_max`, set in the table's `CREATE TABLE ... WITH (segment_memory_max = ...)` clause and defaulting to 256 MiB. It then frees memory in the background: it writes its rows to disk as one segment when they take most of it, and otherwise rewrites the segment holding the most deletes and updates, without its deleted rows. A write also holds up to `compaction_floor_segment_bytes` of its own rows, 2 MiB by default, before it indexes them: below that size a segment of their own would be one compaction merges right away; a write with more rows writes them to disk as segments of its own. A write that commits while its table already holds `segment_memory_max` in memory, because the background write is still running, writes its rows to disk as a segment of its own too, so the memory a table holds stays near its limit. `segment_memory_max` is below 4 GiB. Estimate the peak for one writing transaction as:
 
 | Write | Peak memory |
 | :--- | :--- |
@@ -123,7 +123,7 @@ A table with a [sort key](../reference/sql/statements/create-table.md#sort-keys)
 
 ```sql
 CREATE TABLE docs (id BIGINT, body TEXT)
-  WITH (segment_memory_max = 134217728);  -- 128 MB
+  WITH (segment_memory_max = 134217728);  -- 128 MiB
 ```
 
 <DocCallout type="tip">

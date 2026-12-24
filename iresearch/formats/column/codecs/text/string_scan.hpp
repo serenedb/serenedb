@@ -261,8 +261,6 @@ struct EntryScan {
 std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot);
 
-bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes);
-
 Header SegmentHeader(duckdb::const_data_ptr_t base,
                      const ColumnSegment& segment, Shape shape,
                      ByteCodec codec);
@@ -339,9 +337,11 @@ struct HeapReference {
 void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
                    duckdb::Vector& result);
 
+inline constexpr uint64_t kFrameSlack = 64;
+
 struct FrameBytes {
   explicit FrameBytes(uint32_t size)
-    : data{std::make_unique_for_overwrite<char[]>(std::max<uint32_t>(size, 1))},
+    : data{std::make_unique_for_overwrite<char[]>(size + kFrameSlack)},
       size{size} {}
 
   std::unique_ptr<char[]> data;

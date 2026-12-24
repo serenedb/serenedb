@@ -200,29 +200,9 @@ struct IntervalAverageOperation : public BaseSumOperation<AverageSetOperation, I
 		if (state.count == 0) {
 			finalize_data.ReturnNull();
 		} else {
-			// DivideOperator does not borrow fractions right,
-			// TODO: Maybe it should?
-			// Copy PG implementation.
-			const auto &value = state.value;
-			const auto count = UnsafeNumericCast<int64_t>(state.count);
-
-			target.months = value.months / count;
-			auto months_remainder = value.months % count;
-
-			target.days = value.days / count;
-			auto days_remainder = value.days % count;
-
-			target.micros = value.micros / count;
-			auto micros_remainder = value.micros % count;
-
-			//	Shift the remainders right
-			months_remainder *= Interval::DAYS_PER_MONTH;
-			target.days += months_remainder / count;
-			days_remainder += months_remainder % count;
-
-			days_remainder *= Interval::MICROS_PER_DAY;
-			micros_remainder += days_remainder / count;
-			target.micros += micros_remainder;
+			if (!TryDivideInterval(state.value, static_cast<double>(state.count), target)) {
+				throw OutOfRangeException("interval out of range");
+			}
 		}
 	}
 };

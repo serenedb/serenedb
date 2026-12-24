@@ -141,7 +141,8 @@ tables AS (
   WHERE (is_title_row OR is_whole_page)
     AND (starts_with(page, 'sql/') OR starts_with(page, 'reference/sql/')
          OR starts_with(page, 'data_import_and_export/') OR starts_with(page, 'data/')
-         OR page = 'reference/settings.md' OR page = 'search/inverted-index.md')
+         OR page IN ('reference/settings.md', 'search/inverted-index.md',
+                    'reference/system-catalogs/sdb-functions.md'))
 ),
 table_rows AS (
   SELECT page, path, breadcrumb, tbl.headers AS headers,
@@ -171,7 +172,8 @@ fn_rows AS (
              THEN headers[1] IN ('Function', 'Aggregate', 'Name')
              ELSE headers[1] IN ('Function', 'Aggregate')
                   AND (starts_with(page, 'data_import_and_export/')
-                       OR starts_with(page, 'data/')) END
+                       OR starts_with(page, 'data/')
+                       OR page = 'reference/system-catalogs/sdb-functions.md') END
 ),
 fn_union AS (
   SELECT 1 AS pref,
@@ -216,13 +218,13 @@ SELECT 'function' AS kind, name, signature, summary, aliases, origin.path, page,
        origin.breadcrumb
 FROM fn_merged
 UNION ALL
-SELECT 'statement', title, title, summary, NULL, path, page, NULL, breadcrumb
+SELECT 'statement', split_part(title, ': ', 1), split_part(title, ': ', 1), summary, NULL, path, page, NULL, breadcrumb
 FROM d WHERE (starts_with(page, 'reference/sql/statements/')
               OR page IN ('reference/sql/select/index.md', 'analytics/performance/query-plans.md'))
    AND is_title_row
    AND NOT starts_with(page, 'reference/sql/statements/create-text-search-dictionary/')
 UNION ALL
-SELECT 'tokenizer', title, title, summary, NULL, path, page, NULL, breadcrumb
+SELECT 'tokenizer', split_part(title, ': ', 1), split_part(title, ': ', 1), summary, NULL, path, page, NULL, breadcrumb
 FROM d WHERE starts_with(page, 'reference/sql/statements/create-text-search-dictionary/') AND is_title_row
    AND page <> 'reference/sql/statements/create-text-search-dictionary/index.md'
 UNION ALL

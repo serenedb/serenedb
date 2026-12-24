@@ -11,6 +11,7 @@
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/parallel/task_executor.hpp"
@@ -163,7 +164,7 @@ static int PaddedNumberWidth(DSS_HUGE value, int min_width) {
 	for (auto remaining = value; remaining >= 10; remaining /= 10) {
 		width++;
 	}
-	return MaxValue(width, min_width);
+	return std::max(width, min_width);
 }
 
 static void WritePaddedNumber(char *target, DSS_HUGE value, int width) {
@@ -715,10 +716,10 @@ static void ValidateTPCHTableSchema(const TableCatalogEntry &table, const std::s
 }
 
 template <class T>
-static void CreateTPCHTable(ClientContext &context, const Identifier &catalog_name, const Identifier &schema,
-                            std::string suffix) {
+static void CreateTPCHTable(ClientContext &context, const Identifier &catalog_name,
+                            const std::vector<Identifier> &schema, std::string suffix) {
 	auto table_name = std::string(T::Name) + suffix;
-	auto qualified_name = QualifiedName(catalog_name, schema, Identifier(table_name));
+	auto qualified_name = QualifiedName::FromCatalogSchema(catalog_name, schema, Identifier(table_name));
 
 	auto info = std::make_unique<CreateTableInfo>();
 	info->SetQualifiedName(qualified_name);
@@ -736,8 +737,8 @@ static void CreateTPCHTable(ClientContext &context, const Identifier &catalog_na
 	ValidateTPCHTableSchema<T>(table, table_name);
 }
 
-void DBGenWrapper::CreateTPCHSchema(ClientContext &context, const Identifier &catalog, const Identifier &schema,
-                                    std::string suffix) {
+void DBGenWrapper::CreateTPCHSchema(ClientContext &context, const Identifier &catalog,
+                                    const std::vector<Identifier> &schema, std::string suffix) {
 	CreateTPCHTable<RegionInfo>(context, catalog, schema, suffix);
 	CreateTPCHTable<NationInfo>(context, catalog, schema, suffix);
 	CreateTPCHTable<SupplierInfo>(context, catalog, schema, suffix);
@@ -774,15 +775,18 @@ void skip(int table, int children, DSS_HUGE step, DBGenContext &dbgen_ctx) {
 }
 
 struct TPCHDBgenParameters {
-	TPCHDBgenParameters(ClientContext &context, Catalog &catalog, const Identifier &schema, const std::string &suffix) {
+	TPCHDBgenParameters(ClientContext &context, Catalog &catalog, const std::vector<Identifier> &schema,
+	                    const std::string &suffix) {
 		tables.resize(REGION + 1);
 		appends.resize(REGION + 1);
+		CatalogEntryRetriever retriever(context);
 		for (size_t i = PART; i <= REGION; i++) {
 			auto tname = get_table_name(i);
 			if (!tname.empty()) {
 				std::string full_tname = std::string(tname) + std::string(suffix);
-				auto &tbl_catalog = catalog.GetEntry<TableCatalogEntry>(
-				    context, QualifiedName(catalog.GetName(), schema, Identifier(full_tname)));
+				auto &tbl_catalog = retriever.GetEntry<TableCatalogEntry>(
+				    AclMode::Insert,
+				    QualifiedName::FromCatalogSchema(catalog.GetName(), schema, Identifier(full_tname)));
 				tables[i] = &tbl_catalog;
 				appends[i] = tbl_catalog.BeginAppend(context);
 			}
@@ -828,7 +832,7 @@ static DBGenTableRange GetDBGenTableRange(idx_t row_count, int children, int cur
 	if (part_offset >= row_count) {
 		return DBGenTableRange {part_offset, 0};
 	}
-	return DBGenTableRange {part_offset, MinValue<idx_t>(part_size, row_count - part_offset)};
+	return DBGenTableRange {part_offset, std::min<idx_t>(part_size, row_count - part_offset)};
 }
 
 static idx_t GetDBGenTotalWork(const DBGenContext &dbgen_ctx, int children, int start_step, int end_step) {
@@ -886,7 +890,7 @@ static idx_t GetDefaultTableChildCount(const DBGenContext &dbgen_ctx, int table_
 		return 1;
 	}
 	auto child_count = (row_count + DBGEN_TARGET_CHUNK_ROWS - 1) / DBGEN_TARGET_CHUNK_ROWS;
-	return MinValue<idx_t>(child_count, MAX_CHILDREN);
+	return std::min<idx_t>(child_count, MAX_CHILDREN);
 }
 
 class TPCHDataAppender {
@@ -1021,7 +1025,7 @@ static std::shared_ptr<DBGenTextPool> AcquireTextPool() {
 class TPCHDBGenGenerator : public DBGenGenerator {
 public:
 	TPCHDBGenGenerator(ClientContext &context, double flt_scale, const Identifier &catalog_name,
-	                   const Identifier &schema, std::string suffix, int children, int current_step)
+	                   const std::vector<Identifier> &schema, std::string suffix, int children, int current_step)
 	    : context(context), flt_scale(flt_scale), children(children), current_step(current_step) {
 		// NaN compares false against every scale factor check, and reaches an out-of-range cast below
 		if (Value::IsNan(flt_scale)) {
@@ -1098,14 +1102,14 @@ public:
 		if (total_work == 0) {
 			return 0.0;
 		}
-		auto current_generated_work = MinValue<idx_t>(generated_work.load(), total_work);
-		auto current_flushed_work = MinValue<idx_t>(flushed_work.load(), total_work);
+		auto current_generated_work = std::min<idx_t>(generated_work.load(), total_work);
+		auto current_flushed_work = std::min<idx_t>(flushed_work.load(), total_work);
 		auto generated_progress = static_cast<double>(current_generated_work) / static_cast<double>(total_work);
 		auto flushed_progress = static_cast<double>(current_flushed_work) / static_cast<double>(total_work);
 		auto flush_weight = mode == DBGenMode::PARALLEL ? 0.05 : 0.5;
 		auto current_progress =
 		    100.0 * (generated_progress * (1.0 - flush_weight) + flushed_progress * flush_weight);
-		return MinValue<double>(current_progress, 99.9);
+		return std::min<double>(99.9, current_progress);
 	}
 
 private:
@@ -1147,7 +1151,7 @@ private:
 			return 1;
 		}
 		static constexpr idx_t CHILDREN_PER_SCALE_FACTOR = 20;
-		return MinValue<idx_t>(static_cast<idx_t>(CHILDREN_PER_SCALE_FACTOR * flt_scale), MAX_CHILDREN);
+		return std::min<idx_t>(static_cast<idx_t>(CHILDREN_PER_SCALE_FACTOR * flt_scale), MAX_CHILDREN);
 	}
 
 	bool UseStatsCompatibleChildCount(int table_index) const {
@@ -1285,7 +1289,7 @@ private:
 					continue;
 				}
 				auto remaining = sequential_table_count - sequential_table_generated;
-				auto generate_count = MinValue<idx_t>(remaining, DBGEN_ROW_BATCH_SIZE);
+				auto generate_count = std::min<idx_t>(remaining, DBGEN_ROW_BATCH_SIZE);
 				sequential_appender->GenerateTableData(table_index, generate_count,
 				                                       sequential_table_offset + sequential_table_generated);
 				sequential_table_generated += generate_count;
@@ -1354,7 +1358,8 @@ private:
 };
 
 std::unique_ptr<DBGenGenerator> CreateDBGenGenerator(ClientContext &context, double sf, const Identifier &catalog,
-                                                const Identifier &schema, std::string suffix, int children, int step) {
+                                                const std::vector<Identifier> &schema, std::string suffix, int children,
+                                                int step) {
 	return std::make_unique<TPCHDBGenGenerator>(context, sf, catalog, schema, std::move(suffix), children, step);
 }
 

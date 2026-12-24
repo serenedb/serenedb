@@ -29,7 +29,6 @@
 #include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/catalog/entry_lookup_info.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/parser/parsed_data/alter_subscription_info.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/parsed_data/create_subscription_info.hpp"
@@ -113,11 +112,14 @@ class SQLStatement;
 //!    may push down non-query statements (DDL) to this catalog.
 //!  - CONNECT: `RemoteExecute(string)` is implemented; the CONNECT chokepoint may route raw SQL
 //!    to this catalog.
+//!  - APPLY_DEFAULTS: the server fills in the columns a write leaves out or gives as DEFAULT, so an
+//!    insert holds values for the others only and an update hands DEFAULT on.
 enum class RemoteCapability : uint8_t {
 	IS_REMOTE,
 	EXECUTE_QUERY_NODE,
 	EXECUTE_STATEMENT,
 	CONNECT,
+	APPLY_DEFAULTS,
 };
 
 struct ConflictReplace {
@@ -289,11 +291,6 @@ public:
 	DUCKDB_API virtual optional_ptr<SchemaCatalogEntry> LookupSchema(CatalogTransaction transaction,
 	                                                                 const EntryLookupInfo &schema_lookup,
 	                                                                 OnEntryNotFound if_not_found) = 0;
-
-	//! Whether schema strings can denote nested paths as well as literal schema names.
-	bool SupportsNestedSchemas() const {
-		return false;
-	}
 
 	DUCKDB_API optional_ptr<SchemaCatalogEntry>
 	GetSchema(NoCheckTag, ClientContext &context, const EntryLookupInfo &schema_lookup, OnEntryNotFound if_not_found);

@@ -6,9 +6,9 @@ CREATE TABLE users (
 );
 
 # FIXME: not consistent
-mode skip instable
+
 # The condition skips the last tuple
-statement error Inner conflicts detected with a conditional DO UPDATE on-conflict action, not fully implemented yet
+statement error
 INSERT INTO users (id, username, email)
 VALUES
 	(3, 'inner_conflict', 'test'),
@@ -17,9 +17,13 @@ VALUES
 ON CONFLICT (id) DO
     UPDATE SET email = EXCLUDED.email
     WHERE EXCLUDED.email != 'filtered_out'
+----
+db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.
+
 
 # The result of the condition can also be influenced based on previous updates
-statement error Inner conflicts detected with a conditional DO UPDATE on-conflict action, not fully implemented yet
+statement error
 INSERT INTO users (id, username, email)
 VALUES
 	(3, 'inner_conflict', 'test'),
@@ -28,5 +32,8 @@ VALUES
 	(3, 'inner_conflict4', 'dont_skip_me')
 ON CONFLICT (id) DO
     UPDATE SET email = EXCLUDED.email
-    WHERE email != 'other_test' OR EXCLUDED.email == 'dont_skip_me'
+    WHERE users.email != 'other_test' OR EXCLUDED.email = 'dont_skip_me'
 RETURNING *;
+----
+db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.

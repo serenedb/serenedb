@@ -7,7 +7,6 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"

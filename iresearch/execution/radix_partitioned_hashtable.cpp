@@ -1016,10 +1016,11 @@ static void FoldGenerations(ClientContext &context, RadixHTLocalSinkState &lstat
 	lstate.generation_count = 0;
 }
 
-void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate,
+bool MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate,
                       const bool combine) {
 	auto &config = gstate.config;
 	auto &ht = *lstate.ht;
+	bool moved_rows = false;
 
 	// Check if we're approaching the memory limit
 	idx_t generation_size = 0;
@@ -1054,13 +1055,14 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 			}
 			ht.SetRadixBits(external_radix_bits);
 			AbandonHTData(context, ht, *lstate.abandoned_data);
+			moved_rows = true;
 			FoldGenerations(context, lstate, *lstate.abandoned_data);
 		}
 	}
 
 	// We can go external when there are few threads, but we shouldn't repartition here
 	if (!combine && gstate.number_of_threads <= RadixHTConfig::GROW_STRATEGY_THREAD_THRESHOLD) {
-		return;
+		return moved_rows;
 	}
 
 	const auto partition_count = ht.GetPartitionedData().PartitionCount();
@@ -1085,7 +1087,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 
 	const auto global_radix_bits = config.GetRadixBits();
 	if (current_radix_bits == global_radix_bits) {
-		return; // We're already on the right number of radix bits
+		return moved_rows; // We're already on the right number of radix bits
 	}
 
 	// We're out-of-sync with the global radix bits, repartition
@@ -1096,6 +1098,7 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
 	} else {
 		ht.Repartition();
 	}
+	return true;
 }
 
 void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input,
@@ -1192,11 +1195,9 @@ void RadixPartitionedHashTable::Sink(ExecutionContext &context, DataChunk &chunk
 	}
 
 	// Check if we need to repartition
-	const auto radix_bits_before = ht.GetRadixBits();
-	MaybeRepartition(context.client, gstate, lstate, false);
-	const auto repartitioned = radix_bits_before != ht.GetRadixBits();
+	const auto moved_rows = MaybeRepartition(context.client, gstate, lstate, false);
 
-	if (repartitioned && ht.Count() != 0) {
+	if (moved_rows && ht.Count() != 0) {
 		// We repartitioned, but we didn't clear the pointer table / reset the count because we're on 1 or 2 threads
 		gstate.any_abandoned = true;
 		ht.Abandon();

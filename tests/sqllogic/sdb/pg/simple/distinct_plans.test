@@ -277,5 +277,38 @@ CTE (est=500000) CTE Name: __grouping_sets_cte_9; Table Index: 9; Execution Mode
 
 
 
+# The columns that DISTINCT ON only carries are stored in as few bytes as their values need.
+
+statement ok
+RESET disabled_optimizers;
+
+
+statement ok
+CREATE TABLE ev_wide AS SELECT (i * 7919) % 50000 AS k, i % 200 AS a, 's' || i % 90 AS s, CASE WHEN i % 7 = 0 THEN NULL ELSE i % 100 END AS n, 'a text that is too long for that' || i % 90 AS t FROM range(100000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(a), max(s), sum(n), max(t) FROM (SELECT DISTINCT ON (k) k, a, s, n, t FROM ev_wide) q;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), max(#1), sum_no_overflow(#2), max(#3)
+  PROJECTION (est=43233) Projections: #1, #2, #3, #4
+    PROJECTION (est=43233) Projections: CAST(#0 AS BIGINT), CAST(#1 AS BIGINT), __internal_decompress_string(#2), CAST(#3 AS BIGINT), #4
+      HASH_GROUP_BY (est=43233) Groups: #0; Aggregates: "\\"first\\"(#1), \\"first\\"(#2), \\"first\\"(#3), \\"first\\"(#4)"
+        PROJECTION (est=100000) Projections: CAST(k AS USMALLINT), CAST(a AS UTINYINT), __internal_compress_string_uinteger(s), CAST(n AS TINYINT), t
+          IRESEARCH_SCAN (est=100000) Table: ev_wide; Projections: k, a, s, n, t
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ev_wide e WHERE e.k = q.k AND e.a = q.a AND e.s = q.s AND e.n IS NOT DISTINCT FROM q.n AND e.t = q.t)) AS of_one_row FROM (SELECT DISTINCT ON (k) k, a, s, n, t FROM ev_wide) q;
+----
+n	of_one_row
+50000	50000
+
+
+statement ok
+DROP TABLE ev_wide;
+
+
 statement ok
 DROP TABLE ev;

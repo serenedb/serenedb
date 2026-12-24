@@ -1,3 +1,6 @@
+#include "iresearch/function/aggregate/distributive_functions.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
+#include "iresearch/function/function_binder.hpp"
 #include "iresearch/optimizer/compressed_materialization.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
@@ -5,6 +8,16 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 
 namespace duckdb {
+
+static optional_ptr<const BoundColumnRefExpression> CarriedColumn(const BoundAggregateExpression &aggregate) {
+	if (aggregate.Function().GetName() != FirstFun::Name ||
+	    aggregate.GetAggregateType() != AggregateType::NON_DISTINCT ||
+	    aggregate.StateExportMode() != AggregateStateExportMode::NONE || aggregate.GetOrderBys() ||
+	    aggregate.GetChildren()[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+		return nullptr;
+	}
+	return aggregate.GetChildren()[0]->Cast<BoundColumnRefExpression>();
+}
 
 void CompressedMaterialization::CompressAggregate(std::unique_ptr<LogicalOperator> &op) {
 	auto &aggregate = op->Cast<LogicalAggregate>();
@@ -38,13 +51,18 @@ void CompressedMaterialization::CompressAggregate(std::unique_ptr<LogicalOperato
 		}
 	}
 
-	// Anything referenced in the aggregate functions is also excluded
+	// Anything referenced in the aggregate functions is also excluded, except the columns that first() only carries
+	column_binding_map_t<idx_t> carried;
 	for (idx_t expr_idx = 0; expr_idx < aggregate.expressions.size(); expr_idx++) {
 		const auto &expr = *aggregate.expressions[expr_idx];
 		D_ASSERT(expr.GetExpressionType() == ExpressionType::BOUND_AGGREGATE);
 		const auto &aggr_expr = expr.Cast<BoundAggregateExpression>();
-		for (const auto &child : aggr_expr.GetChildren()) {
-			GetReferencedBindings(*child, referenced_bindings);
+		const auto column = CarriedColumn(aggr_expr);
+		if (!column || colref_groups.contains(column->Binding()) ||
+		    !carried.emplace(column->Binding(), expr_idx).second) {
+			for (const auto &child : aggr_expr.GetChildren()) {
+				GetReferencedBindings(*child, referenced_bindings);
+			}
 		}
 		if (aggr_expr.GetFilter()) {
 			GetReferencedBindings(*aggr_expr.GetFilter(), referenced_bindings);
@@ -58,6 +76,11 @@ void CompressedMaterialization::CompressAggregate(std::unique_ptr<LogicalOperato
 				}
 			}
 		}
+	}
+
+	absl::erase_if(carried, [&](const auto &column) { return referenced_bindings.contains(column.first); });
+	for (auto &column : carried) {
+		referenced_bindings.insert(column.first);
 	}
 
 	CompressedMaterializationInfo info(*op, {}, {});
@@ -116,6 +139,31 @@ void CompressedMaterialization::CompressAggregate(std::unique_ptr<LogicalOperato
 				key = std::move(compress_expr->expression);
 			}
 		}
+	}
+	for (auto &[binding, expr_idx] : carried) {
+		auto &expression = aggregate.expressions[expr_idx];
+		auto &children = expression->Cast<BoundAggregateExpression>().GetChildrenMutable();
+		const auto stats = statistics_map.find(binding);
+		auto compress_expr = stats == statistics_map.end() || !stats->second
+		                         ? nullptr
+		                         : GetCompressExpression(children[0]->Copy(), *stats->second);
+		if (!compress_expr) {
+			continue;
+		}
+		const auto output = bindings_out[groups.size() + expr_idx];
+		CMBindingInfo binding_info(output, children[0]->GetReturnType());
+		binding_info.materialization_type = compress_expr->materialization_type;
+		binding_info.stats = stats->second->ToUnique();
+		info.binding_map.emplace(output, std::move(binding_info));
+		if (!CompressIntoChildProjection(*op, binding, *compress_expr)) {
+			children[0] = std::move(compress_expr->expression);
+		}
+		auto alias = expression->GetAlias();
+		auto &filter = expression->Cast<BoundAggregateExpression>().GetFilterMutable();
+		const auto function = GetBuiltinAggregateFunction(context, FirstFun::Name, {children[0]->GetReturnType()});
+		expression = FunctionBinder(context).BindAggregateFunction(function, std::move(children), std::move(filter));
+		expression->SetAlias(std::move(alias));
+		statistics_map[output] = std::move(compress_expr->stats);
 	}
 	if (!info.binding_map.empty()) {
 		CreateDecompressProjection(op, info);

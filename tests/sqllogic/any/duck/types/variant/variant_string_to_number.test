@@ -1,0 +1,35 @@
+control show-column-names false
+
+
+query
+SELECT '007'::VARCHAR::VARIANT::INTEGER, '5.5'::VARCHAR::VARIANT::INTEGER, '1e3'::VARCHAR::VARIANT::BIGINT, ' 42 '::VARCHAR::VARIANT::SMALLINT, '+5'::VARCHAR::VARIANT::INTEGER;
+----
+7	6	1000	42	5
+
+
+query
+SELECT TRY_CAST('+5'::VARCHAR::VARIANT AS INTEGER), TRY_CAST('12:3'::VARCHAR::VARIANT AS TIME), TRY_CAST('abc'::VARCHAR::VARIANT AS INTEGER), TRY_CAST('300'::VARCHAR::VARIANT AS UTINYINT);
+----
+5	12:03:00	NULL	NULL
+
+
+query
+SELECT s::VARIANT::DOUBLE FROM (VALUES ('007'), ('.5'), ('1_000'), (NULL)) t(s);
+----
+7
+0.5
+1000
+NULL
+
+
+query
+SELECT [s, '08']::VARIANT::INTEGER[] FROM (VALUES ('+1'), ('2.0')) t(s);
+----
+[1, 8]
+[2, 8]
+
+
+statement error
+SELECT 'abc'::VARCHAR::VARIANT::INTEGER;
+----
+<REGEX>:.*(Can't convert VARIANT|Could not convert).*

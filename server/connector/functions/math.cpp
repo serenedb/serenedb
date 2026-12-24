@@ -334,22 +334,140 @@ void LogBaseFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-// cotd(x) -> double -- PG-compatible, ported from Velox PgCotD
-constexpr double kDegreesToRadians = M_PI / 180.0;
+[[noreturn]] void ThrowInputOutOfRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("input is out of range"));
+}
 
-void CotDFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                  duckdb::Vector& result) {
-  duckdb::UnaryExecutor::Execute<double, double>(
-    args.data[0], result, args.size(), [](double x) -> double {
-      if (std::isinf(x)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                        ERR_MSG("input is out of range"));
-      }
-      if (x == 0.0) {
-        return std::numeric_limits<double>::infinity();
-      }
-      return 1.0 / std::tan(x * kDegreesToRadians);
-    });
+class QuarterCircle {
+ public:
+  static const QuarterCircle& Get() {
+    static const QuarterCircle kInstance;
+    return kInstance;
+  }
+
+  double Sin(double x) const { return x <= 30 ? SinTo30(x) : CosTo60(90 - x); }
+  double Cos(double x) const { return x <= 60 ? CosTo60(x) : SinTo30(90 - x); }
+  double Tan(double x) const { return Sin(x) / Cos(x) / _tan_45; }
+  double Cot(double x) const { return Cos(x) / Sin(x) / _cot_45; }
+  double Asin(double x) const {
+    return x <= 0.5 ? std::asin(x) / _asin_half * 30
+                    : 90 - std::acos(x) / _acos_half * 60;
+  }
+  double Acos(double x) const {
+    return x <= 0.5 ? 90 - std::asin(x) / _asin_half * 30
+                    : std::acos(x) / _acos_half * 60;
+  }
+  double FromRadians(double x) const { return x / _atan_one * 45; }
+
+ private:
+  static constexpr double kRadiansPerDegree = 0.0174532925199432957692;
+
+  static double AtRuntime(double x) {
+    volatile double value = x;
+    return value;
+  }
+
+  double SinTo30(double x) const {
+    return std::sin(x * kRadiansPerDegree) / _sin_30 / 2;
+  }
+  double CosTo60(double x) const {
+    return 1 - (1 - std::cos(x * kRadiansPerDegree)) / _one_minus_cos_60 / 2;
+  }
+
+  double _sin_30 = std::sin(AtRuntime(30) * kRadiansPerDegree);
+  double _one_minus_cos_60 = 1 - std::cos(AtRuntime(60) * kRadiansPerDegree);
+  double _asin_half = std::asin(AtRuntime(0.5));
+  double _acos_half = std::acos(AtRuntime(0.5));
+  double _atan_one = std::atan(AtRuntime(1));
+  double _tan_45 = Sin(45) / Cos(45);
+  double _cot_45 = Cos(45) / Sin(45);
+};
+
+struct FoldedAngle {
+  double angle;
+  bool left = false;
+  bool below = false;
+};
+
+FoldedAngle FoldAngle(double x) {
+  if (std::isinf(x)) {
+    ThrowInputOutOfRange();
+  }
+  FoldedAngle folded{std::fmod(x, 360)};
+  if (folded.angle < 0) {
+    folded.angle = -folded.angle;
+    folded.below = true;
+  }
+  if (folded.angle > 180) {
+    folded.angle = 360 - folded.angle;
+    folded.below = !folded.below;
+  }
+  if (folded.angle > 90) {
+    folded.angle = 180 - folded.angle;
+    folded.left = true;
+  }
+  return folded;
+}
+
+double SinDegrees(double x) {
+  const auto folded = FoldAngle(x);
+  const auto value = QuarterCircle::Get().Sin(folded.angle);
+  return folded.below ? -value : value;
+}
+
+double CosDegrees(double x) {
+  const auto folded = FoldAngle(x);
+  const auto value = QuarterCircle::Get().Cos(folded.angle);
+  return folded.left ? -value : value;
+}
+
+double TanDegrees(double x) {
+  const auto folded = FoldAngle(x);
+  const auto value = QuarterCircle::Get().Tan(folded.angle);
+  return folded.left != folded.below && value != 0 ? -value : value;
+}
+
+double CotDegrees(double x) {
+  const auto folded = FoldAngle(x);
+  const auto value = QuarterCircle::Get().Cot(folded.angle);
+  return folded.left != folded.below && value != 0 ? -value : value;
+}
+
+double AsinDegrees(double x) {
+  if (x < -1 || x > 1) {
+    ThrowInputOutOfRange();
+  }
+  return x < 0 ? -QuarterCircle::Get().Asin(-x) : QuarterCircle::Get().Asin(x);
+}
+
+double AcosDegrees(double x) {
+  if (x < -1 || x > 1) {
+    ThrowInputOutOfRange();
+  }
+  return x < 0 ? 90 + QuarterCircle::Get().Asin(-x)
+               : QuarterCircle::Get().Acos(x);
+}
+
+double AtanDegrees(double x) {
+  return QuarterCircle::Get().FromRadians(std::atan(x));
+}
+
+double Atan2Degrees(double y, double x) {
+  return QuarterCircle::Get().FromRadians(std::atan2(y, x));
+}
+
+template<double (*F)(double)>
+void DegreesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                     duckdb::Vector& result) {
+  duckdb::UnaryExecutor::Execute<double, double>(args.data[0], result,
+                                                 args.size(), F);
+}
+
+void Atan2DegreesFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                          duckdb::Vector& result) {
+  duckdb::BinaryExecutor::Execute<double, double, double>(
+    args.data[0], args.data[1], result, args.size(), Atan2Degrees);
 }
 
 // make_timestamp(year, month, day, hour, min, sec) -> timestamp
@@ -1286,13 +1404,31 @@ void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
     loader.AddFunction(log_set);
   }
 
-  // cotd(x) -> double
-  duckdb::ScalarFunction cotd{"cotd",
-                              {duckdb::LogicalType::DOUBLE},
-                              duckdb::LogicalType::DOUBLE,
-                              CotDFunction};
-  cotd.SetFallible();
-  loader.AddFunction(std::move(cotd));
+  struct InDegrees {
+    std::string_view name;
+    duckdb::scalar_function_t function;
+  };
+  for (const auto& [name, function] : {
+         InDegrees{"sind", DegreesFunction<SinDegrees>},
+         InDegrees{"cosd", DegreesFunction<CosDegrees>},
+         InDegrees{"tand", DegreesFunction<TanDegrees>},
+         InDegrees{"cotd", DegreesFunction<CotDegrees>},
+         InDegrees{"asind", DegreesFunction<AsinDegrees>},
+         InDegrees{"acosd", DegreesFunction<AcosDegrees>},
+         InDegrees{"atand", DegreesFunction<AtanDegrees>},
+       }) {
+    duckdb::ScalarFunction in_degrees{duckdb::Identifier{name},
+                                      {duckdb::LogicalType::DOUBLE},
+                                      duckdb::LogicalType::DOUBLE,
+                                      function};
+    in_degrees.SetFallible();
+    loader.AddFunction(std::move(in_degrees));
+  }
+  loader.AddFunction(duckdb::ScalarFunction{
+    "atan2d",
+    {duckdb::LogicalType::DOUBLE, duckdb::LogicalType::DOUBLE},
+    duckdb::LogicalType::DOUBLE,
+    Atan2DegreesFunction});
 
   // make_timestamp(year, month, day, hour, min, sec) -> timestamp
   duckdb::ScalarFunction make_timestamp{

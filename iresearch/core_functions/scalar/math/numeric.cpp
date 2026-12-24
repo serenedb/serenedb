@@ -1,5 +1,6 @@
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
 #include "iresearch/common/likely.hpp"
+#include "iresearch/common/number_text.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/abs.hpp"
 #include "iresearch/common/operator/multiply.hpp"
@@ -15,6 +16,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <type_traits>
 
 namespace duckdb {
@@ -297,8 +299,8 @@ ScalarFunctionSet BitCountFun::GetFunctions() {
 	    ScalarFunction({}, LogicalType::TINYINT, ScalarFunction::UnaryFunction<int64_t, int8_t, BitCntOperator>),
 	    LogicalType::BIGINT));
 	functions.AddFunction(
-	    NameXArgument(ScalarFunction({}, LogicalType::TINYINT,
-	                                 ScalarFunction::UnaryFunction<hugeint_t, int8_t, HugeIntBitCntOperator>),
+	    NameXArgument(ScalarFunction({}, LogicalType::SMALLINT,
+	                                 ScalarFunction::UnaryFunction<hugeint_t, int16_t, HugeIntBitCntOperator>),
 	                  LogicalType::HUGEINT));
 	functions.AddFunction(
 	    NameXArgument(ScalarFunction({}, LogicalType::BIGINT,
@@ -779,6 +781,13 @@ struct TruncIntegerOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA input, TB precision) {
 		if (precision < 0) {
+			if constexpr (std::is_same_v<TA, uint64_t>) {
+				if (precision <= -std::ssize(NumberText::POW10)) {
+					return 0;
+				}
+				const auto power_of_ten = NumberText::POW10[-precision];
+				return input / power_of_ten * power_of_ten;
+			}
 			//	Do all the arithmetic at higher precision
 			using POWERS_OF_TEN_CLASS = typename DecimalCastTraits<TA>::POWERS_OF_TEN_CLASS;
 			if (precision <= -POWERS_OF_TEN_CLASS::CACHED_POWERS_OF_TEN) {

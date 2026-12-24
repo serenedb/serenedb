@@ -2910,18 +2910,14 @@ NumberText PrepareInt32(int32_t value, NumDesc& num) {
       FormatFloat(static_cast<double>(value), num.post, FloatStyle::kExponent);
     return text;
   }
+  auto digits = absl::StrCat(value);
   if (num.Has(kNumMulti)) {
-    constexpr std::array<int32_t, 10> kPowers = {
-      1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000,
-    };
-    const auto factor = num.multi < static_cast<int32_t>(kPowers.size())
-                          ? kPowers[num.multi]
-                          : std::numeric_limits<int32_t>::min();
-    value = static_cast<int32_t>(static_cast<uint32_t>(value) *
-                                 static_cast<uint32_t>(factor));
+    if (value != 0) {
+      digits.append(num.multi, '0');
+    }
     num.pre += num.multi;
   }
-  SetSignedDigits(text, absl::StrCat(value));
+  SetSignedDigits(text, digits);
   AppendZeroFraction(text, num);
   return text;
 }

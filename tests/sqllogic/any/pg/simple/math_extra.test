@@ -145,59 +145,73 @@ lcm
 # Degree trig functions
 
 query
-SELECT sind(30) + 0.01;
+SELECT x, sind(x), cosd(x), tand(x), cotd(x)
+FROM (VALUES (0::float8), (30), (45), (60), (90), (120), (135), (150), (180), (210), (225), (240), (270), (300), (315), (330), (360), (-30), (-90), (-180), (750), (36000030)) t(x);
 ----
-?column?
-0.5<slt:ignore>
+x	sind	cosd	tand	cotd
+0	0	1	0	Infinity
+30	0.5	0.8660254037844387	0.5773502691896257	1.7320508075688774
+45	0.7071067811865475	0.7071067811865475	1	1
+60	0.8660254037844387	0.5	1.7320508075688774	0.5773502691896257
+90	1	0	Infinity	0
+120	0.8660254037844387	-0.5	-1.7320508075688774	-0.5773502691896257
+135	0.7071067811865475	-0.7071067811865475	-1	-1
+150	0.5	-0.8660254037844387	-0.5773502691896257	-1.7320508075688774
+180	0	-1	0	-Infinity
+210	-0.5	-0.8660254037844387	0.5773502691896257	1.7320508075688774
+225	-0.7071067811865475	-0.7071067811865475	1	1
+240	-0.8660254037844387	-0.5	1.7320508075688774	0.5773502691896257
+270	-1	0	-Infinity	0
+300	-0.8660254037844387	0.5	-1.7320508075688774	-0.5773502691896257
+315	-0.7071067811865475	0.7071067811865475	-1	-1
+330	-0.5	0.8660254037844387	-0.5773502691896257	-1.7320508075688774
+360	0	1	0	Infinity
+-30	-0.5	0.8660254037844387	-0.5773502691896257	-1.7320508075688774
+-90	-1	0	-Infinity	0
+-180	-0	-1	0	Infinity
+750	0.5	0.8660254037844387	0.5773502691896257	1.7320508075688774
+36000030	0.5	0.8660254037844387	0.5773502691896257	1.7320508075688774
 
 
 query
-SELECT cosd(60);
+SELECT x, asind(x), acosd(x), atand(x * 2) FROM (VALUES (-0.5::float8), (0), (0.5), ('NaN'), (NULL)) t(x);
 ----
-cosd
-0.5<slt:ignore>
+x	asind	acosd	atand
+-0.5	-30	120	-45
+0	0	90	0
+0.5	30	60	45
+NaN	NaN	NaN	NaN
+NULL	NULL	NULL	NULL
 
 
 query
-SELECT tand(45) + 0.01;
+SELECT asind(-1), asind(1), acosd(-1), acosd(1), atand('Infinity'), atand('-Infinity');
 ----
-?column?
-1.<slt:ignore>
+asind	asind	acosd	acosd	atand	atand
+-90	90	180	0	90	-90
 
 
 query
-SELECT cotd(45) + 0.01;
+SELECT atan2d(1, 0), atan2d(1, 1), atan2d(-1, 1), atan2d(0, -1), sind(9223372036854775807), sind('NaN'), cotd(NULL);
 ----
-?column?
-1.<slt:ignore>
+atan2d	atan2d	atan2d	atan2d	sind	sind	cotd
+90	45	-45	180	0.13917310096006547	NaN	NULL
 
 
-query
-SELECT asind(0.5) + 0.01;
-----
-?column?
-30.<slt:ignore>
+control substitution on
 
 
-query
-SELECT acosd(0.5) + 0.01;
-----
-?column?
-60.<slt:ignore>
+foreach call sind('Infinity') cosd('-Infinity') tand('Infinity') cotd('Infinity') asind(1.5) acosd(-1.5)
 
 
-query
-SELECT atand(1);
-----
-atand
-45
+statement error input is out of range
+SELECT ${call};
 
 
-query
-SELECT atan2d(1, 0);
-----
-atan2d
-90
+endloop
+
+
+control substitution off
 
 
 # erf / erfc

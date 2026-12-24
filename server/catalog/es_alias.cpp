@@ -42,8 +42,8 @@
 namespace sdb::catalog {
 namespace {
 
-constexpr std::array<std::string_view, 3> kColumns{"id", "source",
-                                                   "is_write_index"};
+constexpr std::array<std::string_view, 4> kColumns{"id", "source",
+                                                   "is_write_index", "filter"};
 
 std::unique_ptr<duckdb::ParsedExpression> TextColumn(std::string_view name,
                                                      std::string_view alias) {
@@ -54,18 +54,36 @@ std::unique_ptr<duckdb::ParsedExpression> TextColumn(std::string_view name,
   return column;
 }
 
+std::unique_ptr<duckdb::ParsedExpression> TextConstant(std::string_view text,
+                                                       std::string_view alias) {
+  auto constant = duckdb::ConstantExpression::String(std::string{text});
+  constant->SetAlias(duckdb::Identifier{alias});
+  return constant;
+}
+
+const std::string& ConstantText(const duckdb::ParsedExpression& column) {
+  static const std::string kNone;
+  const auto* value = &column;
+  while (value->GetExpressionClass() == duckdb::ExpressionClass::CAST) {
+    value = &value->Cast<duckdb::CastExpression>().Child();
+  }
+  return value->GetExpressionClass() == duckdb::ExpressionClass::CONSTANT
+           ? value->Cast<duckdb::ConstantExpression>().GetLiteral().text
+           : kNone;
+}
+
 std::unique_ptr<duckdb::QueryNode> Branch(const EsAliasMember& member) {
-  auto flag =
-    duckdb::ConstantExpression::String(!member.is_write_index   ? ""
-                                       : *member.is_write_index ? "true"
-                                                                : "false");
-  flag->SetAlias(duckdb::Identifier{kColumns[2]});
   auto table = std::make_unique<duckdb::BaseTableRef>();
   table->SetQualifiedName(duckdb::Identifier{}, member.schema, member.table);
   auto node = std::make_unique<duckdb::SelectNode>();
   node->select_list.emplace_back(TextColumn("_id", kColumns[0]));
   node->select_list.emplace_back(TextColumn("_source", kColumns[1]));
-  node->select_list.emplace_back(std::move(flag));
+  node->select_list.emplace_back(TextConstant(!member.is_write_index ? ""
+                                              : *member.is_write_index
+                                                ? "true"
+                                                : "false",
+                                              kColumns[2]));
+  node->select_list.emplace_back(TextConstant(member.filter, kColumns[3]));
   node->from_table = std::move(table);
   return node;
 }
@@ -90,21 +108,15 @@ bool ReadBranches(const duckdb::QueryNode& node, EsAliasMembers& members) {
       select.from_table->type != duckdb::TableReferenceType::BASE_TABLE) {
     return false;
   }
-  const auto* flag = select.select_list[2].get();
-  while (flag->GetExpressionClass() == duckdb::ExpressionClass::CAST) {
-    flag = &flag->Cast<duckdb::CastExpression>().Child();
-  }
-  if (flag->GetExpressionClass() != duckdb::ExpressionClass::CONSTANT) {
-    return false;
-  }
-  const auto& text = flag->Cast<duckdb::ConstantExpression>().GetLiteral().text;
+  const auto& flag = ConstantText(*select.select_list[2]);
   const auto& name =
     select.from_table->Cast<duckdb::BaseTableRef>().GetQualifiedName();
   members.push_back({.schema = name.Schema(),
                      .table = name.Name(),
-                     .is_write_index = text.empty()
+                     .is_write_index = flag.empty()
                                          ? std::nullopt
-                                         : std::optional{text == "true"}});
+                                         : std::optional{flag == "true"},
+                     .filter = ConstantText(*select.select_list[3])});
   return true;
 }
 

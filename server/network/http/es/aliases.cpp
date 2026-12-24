@@ -267,7 +267,8 @@ class GetAliasHandler final : public HttpHandler {
 AliasRows::AliasRows(duckdb::QueryResult& result)
   : indices{result, 0, CellText::kSqlText},
     aliases{result, 1, CellText::kSqlText},
-    writes{result, 2, CellText::kEsJson} {}
+    writes{result, 2, CellText::kEsJson},
+    filters{result, 3, CellText::kSqlText} {}
 
 void AliasRows::Append(size_t& row, sdb::utils::JsonBuilder& sb) const {
   sb.AppendRaw(R"("aliases":{)");
@@ -282,6 +283,13 @@ void AliasRows::Append(size_t& row, sdb::utils::JsonBuilder& sb) const {
     }
     sb.AppendQuoted(aliases[row]);
     sb.AppendRaw(":{");
+    if (!filters.IsNull(row)) {
+      sb.AppendRaw(R"("filter":)");
+      sb.AppendRaw(filters[row]);
+      if (!writes.IsNull(row)) {
+        sb.Comma();
+      }
+    }
     if (!writes.IsNull(row)) {
       sb.AppendRaw(R"("is_write_index":)");
       sb.AppendRaw(writes[row]);

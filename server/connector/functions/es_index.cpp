@@ -530,8 +530,9 @@ void EsRefreshExecute(duckdb::ClientContext& context,
   duckdb::CatalogEntryRetriever retriever{context, state.role};
   if (!data.index.empty() &&
       !FindEsTable(duckdb::AclMode::Maintain, retriever, data.index)) {
-    for (auto table : ResolveEsIndices(retriever, data.index, data.options)) {
-      duckdb::Check<duckdb::AclMode::Maintain>(context, state.role, table.get())
+    for (const auto& index :
+         ResolveEsIndices(retriever, data.index, data.options)) {
+      duckdb::Check<duckdb::AclMode::Maintain>(context, state.role, index.table)
         .Require();
     }
   }

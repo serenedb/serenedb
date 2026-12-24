@@ -384,8 +384,8 @@ std::vector<std::string> MappedIndices(duckdb::CatalogEntryRetriever& retriever,
     absl::c_sort(indices);
     indices.erase(std::ranges::unique(indices).begin(), indices.end());
   } else {
-    for (const auto table : ResolveEsIndices(retriever, expression, options)) {
-      indices.push_back(table.get().name.GetIdentifierName());
+    for (const auto& index : ResolveEsIndices(retriever, expression, options)) {
+      indices.push_back(index.table.name.GetIdentifierName());
     }
   }
   if (indices.empty()) {

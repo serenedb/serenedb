@@ -27,12 +27,14 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace sdb::catalog {
 
 // An Elasticsearch alias is a view over the tables of its indices:
-//   SELECT "_id" AS id, "_source" AS source, '' AS is_write_index FROM es.v1
+//   SELECT "_id" AS id, "_source" AS source, '' AS is_write_index,
+//          '' AS filter FROM es.v1
 // with one UNION ALL branch for each index. The columns have other names than
 // the table's, so a statement written for an index fails on an alias instead
 // of reading through it.
@@ -40,6 +42,7 @@ struct EsAliasMember {
   duckdb::Identifier schema;
   duckdb::Identifier table;
   std::optional<bool> is_write_index;
+  std::string filter;  // an Elasticsearch query, empty = none
 };
 
 using EsAliasMembers = std::vector<EsAliasMember>;

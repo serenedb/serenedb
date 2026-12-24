@@ -49,6 +49,7 @@ inline constexpr int kWriteAttempts = 256;
 struct FoundIndex {
   std::string index;
   std::string mappings;
+  std::string filters;  // as in connector::EsIndex
 };
 
 // The indices an expression names. False = the error is written.
@@ -76,7 +77,8 @@ bool ReadIndicesOptions(const HttpRequest& request,
 std::string OptionArguments(const connector::EsIndicesOptions& options);
 
 // What an alias stands for.
-std::string ResolveReadIndex(RequestContext& ctx, std::string_view name);
+connector::EsReadIndex ResolveReadIndex(RequestContext& ctx,
+                                        std::string_view name);
 
 // Reads the indices a request resolved to. An index that is gone although the
 // request didn't name it was replaced behind its alias: the request starts
@@ -104,7 +106,12 @@ struct SearchTarget {
   std::string index;
   FieldTypes fields;
   SearchRequest spec;
+  std::string filters;  // as in connector::EsIndex
 };
+
+// Narrows the translated query to the filters of the aliases. False = the error
+// is written.
+bool ApplyFilters(SearchTarget& target, HttpResponseWriter& writer);
 
 std::string SearchRelation(const SearchTarget& target);
 
@@ -129,6 +136,9 @@ RankedRows RowsToRank(const std::vector<SearchTarget>& targets);
 std::string RankSql(const std::vector<SearchTarget>& targets,
                     const RankedRows& rows);
 std::string CountSql(const std::vector<SearchTarget>& targets);
+
+// The filter as a condition for either relation of the index.
+std::string FilterSql(const SearchTarget& target, const Filter& filter);
 
 struct AggregationSource {
   std::string relation;

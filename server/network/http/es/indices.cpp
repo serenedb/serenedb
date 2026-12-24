@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
@@ -161,6 +162,11 @@ bool IsRelevance(const SearchRequest& spec) {
   return spec.uses_match && spec.sort_fields.empty();
 }
 
+std::string Both(std::string_view where, std::string_view filter) {
+  return where.empty() ? absl::StrCat("(", filter, ")")
+                       : absl::StrCat("(", where, ") AND (", filter, ")");
+}
+
 std::string From(const SearchTarget& target) {
   const auto& where = target.spec.where;
   return absl::StrCat(" FROM ", SearchRelation(target), " AS t",
@@ -269,9 +275,12 @@ yaclib::Task<bool> FetchIndices(RequestContext& ctx,
   }
   const ColumnTexts names{*result, 0, CellText::kSqlText};
   const ColumnTexts mappings{*result, 1, CellText::kSqlText};
+  const ColumnTexts filters{*result, 2, CellText::kSqlText};
   out.reserve(names.size());
   for (size_t row = 0; row < names.size(); ++row) {
-    out.emplace_back(std::string{names[row]}, std::string{mappings[row]});
+    out.emplace_back(
+      std::string{names[row]}, std::string{mappings[row]},
+      filters.IsNull(row) ? std::string{} : std::string{filters[row]});
   }
   co_return true;
 }
@@ -287,8 +296,9 @@ yaclib::Task<bool> FetchIndices(RequestContext& ctx, const HttpRequest& request,
                                   writer);
 }
 
-std::string ResolveReadIndex(RequestContext& ctx, std::string_view name) {
-  std::string index;
+connector::EsReadIndex ResolveReadIndex(RequestContext& ctx,
+                                        std::string_view name) {
+  connector::EsReadIndex index;
   auto& context = *ctx.Connection().context;
   context.RunFunctionInTransaction([&] {
     duckdb::CatalogEntryRetriever retriever{context, duckdb::Role(context)};
@@ -332,6 +342,44 @@ std::string SearchRelation(const SearchTarget& target) {
     SqlIdentifier(target.spec.uses_match
                     ? absl::StrCat(target.index, connector::kEsTextIndexSuffix)
                     : target.index));
+}
+
+bool ApplyFilters(SearchTarget& target, HttpResponseWriter& writer) {
+  if (target.filters.empty()) {
+    return true;
+  }
+  std::vector<Filter> filters;
+  if (!TranslateFilters(target.filters, target.fields, filters, writer)) {
+    return false;
+  }
+  auto& where = target.spec.where;
+  std::erase_if(
+    filters, [](const Filter& filter) { return filter.where == kMatchNone; });
+  if (filters.empty()) {
+    where = kMatchNone;
+    target.spec.uses_match = false;
+  }
+  if (where == kMatchNone || absl::c_any_of(filters, [](const Filter& filter) {
+        return filter.where == "TRUE";
+      })) {
+    return true;
+  }
+  const auto any =
+    absl::StrJoin(filters, " OR ", [&](std::string* out, const Filter& filter) {
+      absl::StrAppend(out, "(", FilterSql(target, filter), ")");
+    });
+  where = Both(where, any);
+  return true;
+}
+
+// A filter doesn't score, and a full-text clause next to the query's would.
+std::string FilterSql(const SearchTarget& target, const Filter& filter) {
+  return filter.uses_match
+           ? absl::StrCat("\"_id\" IN (SELECT \"_id\" FROM \"es\".",
+                          SqlIdentifier(absl::StrCat(
+                            target.index, connector::kEsTextIndexSuffix)),
+                          " WHERE ", filter.where, ")")
+           : filter.where;
 }
 
 std::vector<const SearchTarget*> Matching(

@@ -19,11 +19,11 @@ add	["slt_al_a"]	["slt_al_w"]	t
 query
 SELECT * FROM sdb_es_aliases('slt_al_*', NULL);
 ----
-index	alias	is_write_index
-slt_al_a	slt_al	NULL
-slt_al_a	slt_al_w	t
-slt_al_b	slt_al	NULL
-slt_al_b	slt_al_own	NULL
+index	alias	is_write_index	filter
+slt_al_a	slt_al	NULL	NULL
+slt_al_a	slt_al_w	t	NULL
+slt_al_b	slt_al	NULL	NULL
+slt_al_b	slt_al_own	NULL	NULL
 
 query
 SELECT index FROM sdb_es_indices('slt_al,-slt_al_x*');
@@ -44,6 +44,35 @@ SELECT id, source FROM es.slt_al ORDER BY id;
 id	source
 1	{"n":1}
 2	{"n":"2"}
+
+# A filter applies to reads through the API; SQL sees every document.
+statement ok
+CALL sdb_es_update_aliases('{"actions":[{"add":{"index":"slt_al_b","alias":"slt_al_f","filter":{"term" : {"n":"7"}}}}]}');
+
+query
+SELECT alias, filter FROM sdb_es_aliases('slt_al_b', 'slt_al_f');
+----
+alias	filter
+slt_al_f	{"term":{"n":"7"}}
+
+query
+SELECT index, filters FROM sdb_es_indices('slt_al_f,slt_al_a');
+----
+index	filters
+slt_al_a	NULL
+slt_al_b	[{"term":{"n":"7"}}]
+
+query
+SELECT id, filter FROM es.slt_al_f;
+----
+id	filter
+2	{"term":{"n":"7"}}
+
+statement error (?i)failed to parse filter for alias
+CALL sdb_es_update_aliases('{"actions":[{"add":{"index":"slt_al_b","alias":"slt_al_g","filter":{"nope":{}}}}]}');
+
+statement ok
+CALL sdb_es_update_aliases('{"actions":[{"remove":{"index":"slt_al_b","alias":"slt_al_f"}}]}');
 
 # One name, one relation.
 statement error (?i)already exists as alias
@@ -72,9 +101,9 @@ ALTER TABLE es.slt_al_a RENAME TO slt_al_c;
 query
 SELECT * FROM sdb_es_aliases('slt_al_c', NULL);
 ----
-index	alias	is_write_index
-slt_al_c	slt_al	NULL
-slt_al_c	slt_al_w	t
+index	alias	is_write_index	filter
+slt_al_c	slt_al	NULL	NULL
+slt_al_c	slt_al_w	t	NULL
 
 # A rolled back change leaves no trace.
 statement ok

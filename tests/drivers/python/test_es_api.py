@@ -2913,7 +2913,7 @@ def test_explain_errors(conn, corpus):
          "action_request_validation_exception"),
         (f"/{corpus}/_explain/1", {"match_all": {}}, 400, "parsing_exception"),
         (f"/{corpus}/_explain/1", {"query": {"term": {"year": "abc"}}}, 400,
-         "mapper_parsing_exception"),
+         "query_shard_exception"),
         ("/drv_es_missing/_explain/1", {"query": {"match_all": {}}}, 404,
          "index_not_found_exception"),
     ]
@@ -3444,8 +3444,6 @@ def test_alias_refusals(conn, pair):
         ("PUT", "/drv_al/_alias/x", None, 400, "illegal_argument_exception"),
         ("PUT", "/drv_al", None, 400, "invalid_index_name_exception"),
         ("DELETE", "/drv_al", None, 400, "illegal_argument_exception"),
-        ("PUT", f"/{a}/_alias/x", {"filter": {"term": {"tag": "a"}}}, 400,
-         "illegal_argument_exception"),
         ("PUT", f"/{a}/_alias/x", {"routing": "1"}, 400,
          "illegal_argument_exception"),
         ("PUT", f"/{a}/_alias/x", {"bogus": 1}, 400, "x_content_parse_exception"),
@@ -5297,6 +5295,120 @@ def test_msearch_refuses_an_inexact_plain_total(conn, corpus):
     status, body = _msearch(conn, "/_msearch?rest_total_hits_as_int=true",
                             {"index": corpus}, {"track_total_hits": 2})
     assert status == 400 and "got 2" in body["error"]["reason"]
+
+
+@pytest.fixture()
+def filtered(conn, combined):
+    a, b = combined
+    quick, few = {"match": {"t": "quick"}}, {"range": {"n": {"lt": 2}}}
+    actions = [(a, "whole", None), (a, "quick", quick), (a, "few", few), (b, "few", few),
+               (a, "none", {"term": {"nope": 1}}), (a, "all", {}),
+               (a, "mixed", None), (b, "mixed", {"exists": {"field": "t.k"}})]
+    status, body = _request(conn, "POST", "/_aliases", {"actions": [
+        {"add": {"index": index, "alias": f"drv_f_{alias}"}
+                | ({} if query is None else {"filter": query})}
+        for index, alias, query in actions]})
+    assert status == 200, body
+    return combined
+
+
+@pytest.mark.parametrize("names, expected", [
+    ("quick", "a1"), ("few", "a0 a1 b0 b1"), ("none", ""), ("whole", "a0 a1 a2 a3 a4"),
+    ("all", "a0 a1 a2 a3 a4"), ("mixed", "a0 a1 a2 a3 a4 b0 b3"),
+    ("quick,few", "a0 a1 b0 b1"), ("quick,none", "a1"),
+    ("quick,whole", "a0 a1 a2 a3 a4"), ("quick,few,mixed", "a0 a1 a2 a3 a4 b0 b1 b3"),
+    ("q*,n*", "a1"), ("*", "a0 a1 a2 a3 a4 b0 b1 b3"),
+    ("*,-drv_f_whole,-drv_f_all,-drv_f_mixed", "a0 a1 b0 b1")])
+def test_alias_filter(conn, filtered, names, expected):
+    path = ",".join(name if name[0] == "-" else f"drv_f_{name}"
+                    for name in names.split(","))
+    for query in ({"match_all": {}}, {"match": {"t": "fox quick"}}, {"exists": {"field": "t"}},
+                  {"bool": {"must_not": {"match": {"t": "quick"}}}}):
+        whole = {hit["_id"]: hit for hit in _search(conn, "drv_comb", {
+            "query": query, "size": 20})[1]["hits"]["hits"]}
+        wanted = [x for x in expected.split() if x in whole]
+        status, body = _search(conn, path, {"query": query, "size": 20, "aggs": {
+            "n": {"value_count": {"field": "n"}}}})
+        assert status == 200, body
+        hits = body["hits"]["hits"]
+        assert sorted(hit["_id"] for hit in hits) == wanted
+        assert all(hit["_score"] == whole[hit["_id"]]["_score"] for hit in hits)
+        assert body["hits"]["total"]["value"] == len(wanted)
+        assert body["aggregations"]["n"]["value"] == len(
+            [x for x in wanted if x not in ("a4", "b4")])
+        assert _request(conn, "POST", f"/{path}/_count",
+                        {"query": query})[1]["count"] == len(wanted)
+        status, body = _msearch(conn, "/_msearch", {"index": path},
+                                {"query": query, "size": 0})
+        assert body["responses"][0]["hits"]["total"]["value"] == len(wanted)
+
+
+def test_an_index_name_reads_past_alias_filters(conn, filtered):
+    a, _ = filtered
+    for path in (f"{a},drv_f_quick", f"drv_f_quick,{a}", f"{a}*,drv_f_quick", f"{a}_al,drv_f_quick"):
+        status, body = _request(conn, "GET", f"/{path}/_count")
+        assert (status, body["count"]) == (200, 5), body
+
+
+def test_alias_filter_on_single_documents(conn, filtered):
+    a, _ = filtered
+    alias = "drv_f_quick"
+    assert _request(conn, "GET", f"/{alias}/_doc/a0")[0] == 200
+    assert _request(conn, "GET", f"/{alias}/_source/a0")[0] == 200
+    assert _request(conn, "POST", f"/{alias}/_mget", {"ids": ["a0"]})[1]["docs"][0]["found"]
+    for name, matched in (("quick", (False, True)), ("whole", (True, True)), ("none", (False, False))):
+        for query in ({"match_all": {}}, {"match": {"t": "fox quick"}}):
+            for doc, expected in zip(("a0", "a1"), matched):
+                status, body = _request(conn, "POST", f"/drv_f_{name}/_explain/{doc}", {"query": query})
+                assert (status, body["_index"], body["matched"]) == (200, a, expected)
+
+
+def test_alias_filter_in_scrolls_and_deletes(conn, filtered):
+    a, _ = filtered
+    for name, count in (("quick", 1), ("whole", 5), ("none", 0)):
+        ids, body = [], _search(conn, f"drv_f_{name}", {"size": 1}, "?scroll=1m")[1]
+        assert body["hits"]["total"]["value"] == count
+        while body["hits"]["hits"]:
+            ids += [hit["_id"] for hit in body["hits"]["hits"]]
+            body = _request(conn, "POST", "/_search/scroll", {"scroll_id": body["_scroll_id"]})[1]
+        assert len(ids) == count
+    for name, deleted in (("none", 0), ("quick", 1), ("few", 3)):
+        status, body = _request(conn, "POST", f"/drv_f_{name}/_delete_by_query",
+                                {"query": {"match_all": {}}})
+        assert (status, body["deleted"]) == (200, deleted), body
+
+
+def test_alias_filter_is_shown_and_replaced(conn, filtered):
+    a, _ = filtered
+    path = f"/{a}/_alias/drv_f_x"
+    shown = lambda: _request(conn, "GET", path)[1][a]["aliases"]["drv_f_x"]
+    assert _request(conn, "PUT", path, {"filter": {"term": {"n": 1}}, "is_write_index": True})[0] == 200
+    assert shown() == {"filter": {"term": {"n": 1}}, "is_write_index": True}
+    assert _request(conn, "GET", f"/{a}")[1][a]["aliases"]["drv_f_x"] == shown()
+    assert _request(conn, "GET", "/drv_f_x/_count")[1]["count"] == 1
+    assert _request(conn, "PUT", path, {"filter": {"term": {"n": 2}}})[0] == 200
+    assert _request(conn, "GET", "/drv_f_x/_search")[1]["hits"]["hits"][0]["_id"] == "a2"
+    assert _request(conn, "PUT", path)[0] == 200
+    assert shown() == {}
+    assert _request(conn, "GET", "/drv_f_x/_count")[1]["count"] == 5
+
+
+@pytest.mark.parametrize("query, reason", [
+    (None, "Unexpected token [VALUE_NULL]"), ([], "Unexpected token [START_ARRAY]"),
+    ("x", "Unsupported field [filter]"), ({"bogus": {}}, "failed to parse filter for alias"),
+    ({"term": {"n": "abc"}}, "failed to parse filter for alias"),
+    ({"range": {"d": {"gte": "now-1d"}}}, "failed to parse filter for alias")])
+def test_alias_filter_refuses(conn, combined, fresh_indices, query, reason):
+    a, _ = combined
+    status, body = _request(conn, "PUT", f"/{a}/_alias/drv_f_x", {"filter": query})
+    assert status == 400 and reason in body["error"]["reason"], body
+    assert _request(conn, "GET", "/_alias/drv_f_x")[0] == 404
+    name = fresh_indices("filtered")
+    status, body = _request(conn, "PUT", f"/{name}", {
+        "mappings": {"properties": {"n": {"type": "long"}, "d": {"type": "date"}}},
+        "aliases": {"drv_f_x": {"filter": query}}})
+    assert status == 400 and reason in body["error"]["reason"], body
+    assert _request(conn, "HEAD", f"/{name}")[0] == 404
 
 
 def test_mget_through_aliases(conn, combined):

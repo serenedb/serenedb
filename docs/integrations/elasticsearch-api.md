@@ -243,7 +243,7 @@ curl -s -u postgres: -X POST http://127.0.0.1:9200/_aliases \
 
 | Request | Answer |
 |---|---|
-| `PUT /<index>/_alias/<alias>` | adds the alias to the index, or changes its `is_write_index`. `POST` works too |
+| `PUT /<index>/_alias/<alias>` | adds the alias to the index, or replaces its `is_write_index` and `filter`. `POST` works too |
 | `DELETE /<index>/_alias/<alias>` | removes the alias from the index |
 | `POST /_aliases` | applies the `add`, `remove` and `remove_index` actions together: all of them or, after an error, none |
 | `GET /_alias`, `GET /_alias/<alias>`, `GET /<index>/_alias`, `GET /<index>/_alias/<alias>` | the aliases of each index; `HEAD` answers `200` or `404` |
@@ -255,10 +255,12 @@ curl -s -u postgres: -X POST http://127.0.0.1:9200/_aliases \
 - A write needs one index to go to: the only index of the alias, unless that index has `"is_write_index": false`, or the one with `"is_write_index": true`. Reading a single document needs an alias of exactly one index. Other cases answer `400`. A write through an alias adds new fields to the mapping of the index it goes to.
 - `require_alias=true` on a write, or `"require_alias": true` in a bulk action, answers `404` when the name is not an alias, and never creates an index.
 - An alias and an index cannot share a name. To replace an index by an alias of the same name, send `remove_index` and `add` in one `POST /_aliases`.
-- Aliases with `filter`, `routing`, `index_routing` or `search_routing` answer `400`.
+- `"filter": {"term": {"tag": "db"}}` in an alias limits what a search, a count, `_explain` and `_delete_by_query` through it see. It takes the clauses of the [Query DSL](#query-dsl) and doesn't change scores. As in Elasticsearch, `_doc`, `_source` and `_mget` ignore it.
+- A request that names an index by several filtered aliases sees what any of the filters matches. It sees the whole index when it also names it directly, by a pattern or by an alias without a filter.
+- Aliases with `routing`, `index_routing` or `search_routing` answer `400`.
 - Dropping an index removes it from its aliases, and an alias disappears with its last index.
 
-In SQL an alias is a view in the `es` schema with the columns `id` and `source`, the ID and the JSON of every document behind it. It reads with the privileges of the role that queries it. Dropping or renaming an index's table with SQL updates its aliases.
+In SQL an alias is a view in the `es` schema with the columns `id` and `source`, the ID and the JSON of every document behind it. The view doesn't apply the `filter` of the alias; it shows it in a column of that name. It reads with the privileges of the role that queries it. Dropping or renaming an index's table with SQL updates its aliases.
 
 ## Writing documents
 
@@ -783,7 +785,7 @@ None of them reflects the real state of the server.
 - Scripted updates, `_update_by_query` and conditional writes.
 - Changing the type of a field.
 - `object` and `nested` fields, arrays, other field types, analyzers and subfields other than `keyword`.
-- Aliases with a filter or routing, scrolls over several indices, index templates and `_analyze`.
+- Aliases with routing, scrolls over several indices, index templates and `_analyze`.
 - The `q` URL parameter, and query clauses or parameters beyond the ones listed above.
 - `highlight`, `fields`, `collapse` and other search body keys beyond the ones listed above.
 - Sub-aggregations and other aggregation types.
@@ -808,7 +810,7 @@ Errors use the Elasticsearch envelope:
 | 400 | `invalid_alias_name_exception` | an alias name outside the naming rules, or the name of an index |
 | 400 | `x_content_parse_exception` | a malformed alias request |
 | 400 | `resource_already_exists_exception` | the index already exists |
-| 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping |
+| 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping; text in a query that is no number or boolean where the field is one |
 | 403 | `security_exception` | the role lacks a [privilege](#privileges) the request needs |
 | 404 | `index_not_found_exception` | the index does not exist, or it is not an alias and the write has `require_alias` |
 | 404 | `aliases_not_found_exception` | an alias to remove does not exist |

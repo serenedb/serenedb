@@ -99,9 +99,10 @@ constexpr std::string_view kConstantExplanation =
 
 // Runs the statement for the index; when that name isn't an index, once more
 // for the one its alias stands for, which the name becomes. The result can be
-// an error.
+// an error. `filters` takes the alias's.
 template<typename Sql>
-QueryTask QueryIndex(RequestContext& ctx, std::string& index, Sql sql) {
+QueryTask QueryIndex(RequestContext& ctx, std::string& index, Sql sql,
+                     std::string* filters = nullptr) {
   const std::string name = index;
   constexpr int kAttempts = 8;
   for (int attempt = 1;; ++attempt) {
@@ -110,24 +111,28 @@ QueryTask QueryIndex(RequestContext& ctx, std::string& index, Sql sql) {
         !connector::MissesEsIndex(connector::ResultErrcode(*result))) {
       co_return result;
     }
-    std::string target;
+    connector::EsReadIndex target;
     try {
       target = ResolveReadIndex(ctx, name);
     } catch (const std::exception& ex) {
       co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }
-    if (target == index) {
+    if (target.index == index) {
       co_return result;
     }
-    index = std::move(target);
+    index = std::move(target.index);
+    if (filters) {
+      *filters = std::move(target.filters);
+    }
   }
 }
 
 // The same, but resolves null when the error is written.
 template<typename Sql>
 QueryTask RunOnIndex(RequestContext& ctx, std::string& index,
-                     http::HttpResponseWriter& writer, Sql sql) {
-  auto result = co_await QueryIndex(ctx, index, std::move(sql));
+                     http::HttpResponseWriter& writer, Sql sql,
+                     std::string* filters = nullptr) {
+  auto result = co_await QueryIndex(ctx, index, std::move(sql), filters);
   if (result->HasError()) {
     WriteSqlError(writer, result->GetErrorObject(), index);
     co_return nullptr;
@@ -593,6 +598,7 @@ class GetSourceHandler final : public HttpHandler {
 struct ScrollState {
   std::string index;
   std::string query;
+  std::string filters;
   std::string last_id;
   int64_t size = 0;
   int64_t total = 0;
@@ -608,6 +614,10 @@ std::string EncodeScrollId(const ScrollState& state) {
   sb.AppendQuoted(std::string_view{state.index});
   sb.AppendRaw(R"(,"q":)");
   sb.AppendQuoted(std::string_view{state.query});
+  if (!state.filters.empty()) {
+    sb.AppendRaw(R"(,"f":)");
+    sb.AppendQuoted(std::string_view{state.filters});
+  }
   sb.AppendRaw(R"(,"a":)");
   sb.AppendQuoted(std::string_view{state.last_id});
   sb.AppendRaw(R"(,"s":)");
@@ -655,6 +665,10 @@ bool DecodeScrollId(std::string_view id, ScrollState& state) {
         std::string_view v;
         ok = value.get_string().get(v) == simdjson::SUCCESS;
         state.query = v;
+      } else if (key == "f") {
+        std::string_view v;
+        ok = value.get_string().get(v) == simdjson::SUCCESS;
+        state.filters = v;
       } else if (key == "a") {
         std::string_view v;
         ok = value.get_string().get(v) == simdjson::SUCCESS;
@@ -952,18 +966,19 @@ bool ReadFieldTypes(std::string_view mappings, FieldTypes& fields,
 // Type-aware query translation needs the index's field types; one catalog
 // read per request (es_mapping doubles as the existence check -> 404).
 // false = the error response is already written.
-yaclib::Task<bool> FetchFieldTypes(RequestContext& ctx, std::string& index,
-                                   FieldTypes& fields,
+yaclib::Task<bool> FetchFieldTypes(RequestContext& ctx, SearchTarget& target,
                                    http::HttpResponseWriter& writer) {
-  auto result =
-    co_await RunOnIndex(ctx, index, writer, [](std::string_view name) {
+  auto result = co_await RunOnIndex(
+    ctx, target.index, writer,
+    [](std::string_view name) {
       return absl::StrCat("CALL es_mapping(", SqlLiteral(name), ")");
-    });
+    },
+    &target.filters);
   if (!result) {
     co_return false;
   }
   const ColumnTexts mapping{*result, 0, CellText::kSqlText};
-  co_return ReadFieldTypes(mapping[0], fields, writer);
+  co_return ReadFieldTypes(mapping[0], target.fields, writer);
 }
 
 void AppendShards(sdb::utils::JsonBuilder& sb, size_t count) {
@@ -1013,9 +1028,11 @@ yaclib::Task<bool> FetchTargets(RequestContext& ctx, const IndicesRead& read,
     co_return false;
   }
   targets.reserve(indices.size());
-  for (auto& [index, mappings] : indices) {
+  for (auto& [index, mappings, filters] : indices) {
     auto& target = targets.emplace_back(std::move(index));
-    if (!ReadFieldTypes(mappings, target.fields, writer) || !parse(target)) {
+    target.filters = std::move(filters);
+    if (!ReadFieldTypes(mappings, target.fields, writer) || !parse(target) ||
+        !ApplyFilters(target, writer)) {
       co_return false;
     }
   }
@@ -1056,6 +1073,7 @@ yaclib::Task<> RunScrollSearch(RequestContext& ctx, const HttpRequest& request,
   ScrollState state{
     .index = std::string{index},
     .query = std::move(spec.query_raw),
+    .filters = std::move(target.filters),
     .size = spec.size,
     .total = ColumnValues<int64_t>(*count_result, 0).front(),
     .position = by_doc ? std::optional<int64_t>{0} : std::nullopt,
@@ -1398,10 +1416,11 @@ class ScrollHandler final : public HttpHandler {
       WriteScrollPage(request, writer, state, nullptr, TookMs(start));
       co_return {};
     }
-    SearchTarget target{.index = state.index};
+    SearchTarget target{.index = state.index, .filters = state.filters};
     auto& spec = target.spec;
-    if (!co_await FetchFieldTypes(ctx, target.index, target.fields, writer) ||
-        !TranslateStoredQuery(state.query, target.fields, spec, writer)) {
+    if (!co_await FetchFieldTypes(ctx, target, writer) ||
+        !TranslateStoredQuery(state.query, target.fields, spec, writer) ||
+        !ApplyFilters(target, writer)) {
       co_return {};
     }
     auto result =
@@ -1620,7 +1639,7 @@ class DeleteByQueryHandler final : public HttpHandler {
                          *max_docs, "]"));
     }
     for (const auto& target : targets) {
-      const auto& [index, _, spec] = target;
+      const auto& [index, _, spec, filters] = target;
       const auto where = spec.where.empty()
                            ? std::string{}
                            : absl::StrCat(" WHERE ", spec.where);
@@ -1656,9 +1675,10 @@ class ExplainHandler final : public HttpHandler {
     SearchTarget target{.index = std::string{request.Param("index")}};
     const auto& index = target.index;
     const auto& spec = target.spec;
-    if (!co_await FetchFieldTypes(ctx, target.index, target.fields, writer) ||
+    if (!co_await FetchFieldTypes(ctx, target, writer) ||
         !ParseExplainBody(FlattenBody(request.body), target.fields, target.spec,
-                          writer)) {
+                          writer) ||
+        !ApplyFilters(target, writer)) {
       co_return {};
     }
     const auto key = SqlLiteral(id);
@@ -1791,7 +1811,7 @@ class MappingHandler final : public HttpHandler {
       co_return {};
     }
     std::string body = "{";
-    for (const auto& [index, mappings] : indices) {
+    for (const auto& [index, mappings, filters] : indices) {
       absl::StrAppend(&body, body.size() > 1 ? "," : "", "\"", index,
                       R"(":{"mappings":)", mappings, "}");
     }
@@ -2094,7 +2114,7 @@ class IndexInfoHandler final : public HttpHandler {
       co_return {};
     }
     const AliasRows rows{*result};
-    const ColumnTexts mappings{*result, 3, CellText::kSqlText};
+    const ColumnTexts mappings{*result, 4, CellText::kSqlText};
     sdb::utils::JsonBuilder sb;
     sb.StartObject();
     for (size_t row = 0; row < mappings.size();) {

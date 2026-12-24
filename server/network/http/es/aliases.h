@@ -40,6 +40,7 @@ struct AliasRows {
   ColumnTexts indices;
   ColumnTexts aliases;
   ColumnTexts writes;
+  ColumnTexts filters;
 };
 
 std::unique_ptr<HttpHandler> MakeAliases(Endpoint endpoint);

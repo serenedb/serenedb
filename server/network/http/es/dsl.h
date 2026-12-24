@@ -144,6 +144,18 @@ std::optional<EsError> ReadSearchBody(std::string_view body,
 bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
                           SearchRequest& out, HttpResponseWriter& writer);
 
+struct Filter {
+  std::string where;
+  bool uses_match = false;
+};
+
+// Translates a JSON array of queries.
+bool TranslateFilters(std::string_view filters_json, const FieldTypes& fields,
+                      std::vector<Filter>& out, HttpResponseWriter& writer);
+
+// Why the query can't run on an index with the mappings; empty = it can.
+std::string QueryError(std::string_view query, std::string_view mappings);
+
 // Parses a _count body: only {"query": {...}} (or nothing) is legal; fills
 // where/uses_match. On failure writes the error envelope and returns false.
 bool ParseCountBody(std::string_view body, const FieldTypes& fields,

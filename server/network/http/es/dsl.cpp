@@ -270,6 +270,22 @@ Operand TextOperand(std::string_view text, const Field& field) {
     if (duckdb::TextParse::DecimalSyntax(number.data(), number.size(), '.')) {
       return ExactOperand(std::string{number});
     }
+    if (double value = 0; !absl::SimpleAtod(number, &value)) {
+      Fail(absl::StrCat("failed to create query: For input string: \"", text,
+                        "\""),
+           "query_shard_exception");
+    }
+  }
+  if (field.kind == FieldKind::Boolean) {
+    if (text.empty()) {
+      return JsonOperand("false", field);
+    }
+    if (text == "true" || text == "false") {
+      return JsonOperand(text, field);
+    }
+    Fail(absl::StrCat("failed to create query: Can't parse boolean value [",
+                      text, "], expected [true] or [false]"),
+         "query_shard_exception");
   }
   return ExactOperand(SqlLiteral(text));
 }
@@ -2106,6 +2122,43 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
     }
     out.uses_match = clause.uses_match;
   });
+}
+
+bool TranslateFilters(std::string_view filters_json, const FieldTypes& fields,
+                      std::vector<Filter>& out, HttpResponseWriter& writer) {
+  return Guarded(writer, [&] {
+    utils::JsonParser json;
+    JsonValue filters;
+    if (json.Parse(filters_json) != simdjson::SUCCESS ||
+        json.Document().get_value().get(filters) != simdjson::SUCCESS) {
+      Fail("malformed alias filter");
+    }
+    ForEachElement(filters, "filter", [&](JsonValue filter) {
+      auto clause = TranslateQuery(filter, Scope{fields});
+      out.emplace_back(std::move(clause.sql), clause.uses_match);
+    });
+  });
+}
+
+std::string QueryError(std::string_view query, std::string_view mappings) {
+  FieldTypes fields;
+  if (!ParseFieldTypes(mappings, fields)) {
+    return "malformed index mapping";
+  }
+  try {
+    utils::JsonParser json;
+    JsonValue value;
+    if (json.Parse(query) != simdjson::SUCCESS ||
+        json.Document().get_value().get(value) != simdjson::SUCCESS) {
+      return "malformed query";
+    }
+    TranslateQuery(value, Scope{fields});
+  } catch (const DslError& e) {
+    return e.reason;
+  } catch (const std::exception& e) {
+    return e.what();
+  }
+  return {};
 }
 
 bool ParseCountBody(std::string_view body, const FieldTypes& fields,

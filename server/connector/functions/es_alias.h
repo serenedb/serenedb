@@ -43,18 +43,30 @@ struct EsIndicesOptions {
 
 using EsTables = std::vector<std::reference_wrapper<duckdb::TableCatalogEntry>>;
 
+struct EsIndex {
+  duckdb::TableCatalogEntry& table;
+  // A JSON array of the filters of the aliases that name the index: a document
+  // has to match one of them. Empty = every document counts.
+  std::string filters;
+};
+
 // The indices an expression names (an index, an alias, a pattern, `_all`, or
 // a list of them with exclusions), ordered by name. Patterns skip the indices
 // the role can't read.
-EsTables ResolveEsIndices(duckdb::CatalogEntryRetriever& retriever,
-                          std::string_view expression,
-                          const EsIndicesOptions& options);
+std::vector<EsIndex> ResolveEsIndices(duckdb::CatalogEntryRetriever& retriever,
+                                      std::string_view expression,
+                                      const EsIndicesOptions& options);
 
 std::optional<catalog::EsAliasMembers> FindEsAlias(
   duckdb::CatalogEntryRetriever& retriever, std::string_view name);
 
+struct EsReadIndex {
+  std::string index;
+  std::string filters;  // as in EsIndex
+};
+
 // The index behind a name that a single document is read from or written to.
-std::string ResolveEsReadIndex(duckdb::CatalogEntryRetriever& retriever,
+EsReadIndex ResolveEsReadIndex(duckdb::CatalogEntryRetriever& retriever,
                                std::string_view name);
 std::string ResolveEsWriteIndex(duckdb::CatalogEntryRetriever& retriever,
                                 std::string_view name, bool require_alias);
@@ -88,6 +100,7 @@ struct EsAliasAction {
   std::vector<std::string> indices;
   std::vector<std::string> aliases;
   std::optional<bool> is_write_index;
+  std::string filter;
   Type type = Type::Add;
   bool must_exist = false;
   bool found = true;

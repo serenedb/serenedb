@@ -27,7 +27,7 @@ static const DefaultMacro JSON_MACROS[] = {
      "(x) AS x, (x DATE) AS x, (x TIMESTAMP) AS x, (x TIMESTAMP_NS) AS x, (x TIMESTAMP_MS) AS x, "
      "(x TIMESTAMP_S) AS x, (x TIMESTAMPTZ) AS timezone('UTC', x), (x TIMESTAMPTZ_NS) AS timezone('UTC', x);"},
     {DEFAULT_SCHEMA, "json_copy_strftime_if_timestamp",
-     "(x, format) AS x, (x TIMESTAMP, format) AS strftime(x, format), "
+     "(x, format) AS x, (x DATE, format) AS x, (x TIMESTAMP, format) AS strftime(x, format), "
      "(x TIMESTAMP_NS, format) AS strftime(x, format), "
      "(x TIMESTAMP_MS, format) AS strftime(x, format), "
      "(x TIMESTAMP_S, format) AS strftime(x, format), "

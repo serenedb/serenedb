@@ -64,6 +64,18 @@ n
 1
 
 
+statement count 2
+COPY (SELECT tz::DATE AS d, 1 AS v FROM copy_iso WHERE tz IS NOT NULL) TO '${__TEST_DIR__}/copy_iso_part_date' (FORMAT json, PARTITION_BY (d), TIMESTAMPFORMAT '%d.%m.%Y %H:%M');
+
+
+query rowsort
+SELECT d, v FROM read_json('${__TEST_DIR__}/copy_iso_part_date/*/*.json', hive_types = {'d': 'date'});
+----
+d	v
+2024-01-01	1
+2024-07-01	1
+
+
 statement ok
 DROP TABLE copy_iso;
 

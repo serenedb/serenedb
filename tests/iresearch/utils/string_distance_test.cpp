@@ -587,6 +587,26 @@ TEST_P(StringDistanceTest, long_edit_distances_match_a_reference) {
     });
 }
 
+TEST_P(StringDistanceTest, a_limit_holds_wherever_long_strings_exceed_it) {
+  ForEachBatch(
+    12, {.least = 130, .most = 700, .rows = 100, .edits = 100},
+    [](Draws&, const Batch& strings, const irs::DistanceBatch& batch) {
+      for (const auto& measure : kMeasures) {
+        std::vector<int64_t> exact(strings.a.size(), -2);
+        measure.Distances(batch, nullptr, exact.data());
+        for (const uint64_t limit : {5, 10, 30, 62}) {
+          const std::vector<uint64_t> limits(strings.a.size(), limit);
+          std::vector<int64_t> limited(strings.a.size(), -2);
+          measure.Distances(batch, limits.data(), limited.data());
+          for (const uint32_t row : strings.rows) {
+            ASSERT_EQ(Limited(exact[row], limit), limited[row])
+              << strings.Describe(row) << ", limit " << limit;
+          }
+        }
+      }
+    });
+}
+
 TEST_P(StringDistanceTest, a_character_ends_where_the_next_one_starts) {
   const std::string emoji = "\xF0\x9F\x98\x80";
   const std::string endless = "\xC3" + std::string(3000, '\x80');
@@ -701,6 +721,29 @@ TEST_P(StringDistanceTest, characters_added_in_front_count_within_a_limit) {
       for (uint64_t limit = 1; limit <= 14; ++limit) {
         for (const auto& measure : kMeasures) {
           ExpectLimited(measure, text, longer, added, limit);
+        }
+      }
+    }
+  }
+}
+
+TEST_P(StringDistanceTest, a_front_replaced_by_an_end_counts_within_a_limit) {
+  Draws draws{.rng = std::mt19937_64{300}};
+  for (const auto& alphabet : {kAlphabets[0], kAlphabets[3], kAlphabets[5]}) {
+    for (const size_t front : {1, 2, 4, 7, 12, 24}) {
+      for (size_t gap = 0; gap <= 4; ++gap) {
+        const std::string common = draws.String(alphabet, 300);
+        const std::string a =
+          absl::StrCat(draws.String(alphabet, front), common, "\xC3\xA9");
+        const std::string b =
+          absl::StrCat(common, "\xC3\xA9", draws.String(alphabet, front + gap));
+        for (const auto& measure : kMeasures) {
+          const int64_t exact = measure.Reference(
+            Units(TextUnit::Character, a), Units(TextUnit::Character, b));
+          for (const int64_t limit : {exact - 1, exact}) {
+            ExpectLimited(measure, a, b, exact, static_cast<uint64_t>(limit));
+            ExpectLimited(measure, b, a, exact, static_cast<uint64_t>(limit));
+          }
         }
       }
     }

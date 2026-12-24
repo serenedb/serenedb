@@ -95,7 +95,7 @@ public:
 	virtual void SetAsRoot(optional_ptr<CatalogTransaction> transaction, optional_ptr<CatalogEntry> previous);
 
 	//! Convert the catalog entry to a SQL string that can be used to re-construct the catalog entry
-	virtual std::string ToSQL() const;
+	virtual std::string ToSQL(CatalogTransaction transaction) const;
 
 	virtual Catalog &ParentCatalog();
 	virtual const Catalog &ParentCatalog() const;

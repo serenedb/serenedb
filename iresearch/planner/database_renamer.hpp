@@ -53,6 +53,7 @@ class DatabaseRenamer {
  private:
   bool RenameColumn(std::vector<Identifier>& names) const;
   bool RenameText(std::unique_ptr<ParsedExpression>& constant) const;
+  bool RenameType(LogicalType& type) const;
   bool RenameCheck(Constraint& constraint) const;
   bool RenameParts(CreateInfo& definition) const;
   bool IsSource(const Identifier& qualifier) const {

@@ -144,12 +144,6 @@ std::string TableCatalogEntry::ColumnNamesToSQL(const ColumnList &columns) {
 	                    ")");
 }
 
-std::string TableCatalogEntry::ToSQL() const {
-	auto create_info = GetInfo();
-	create_info->StripCatalogQualification();
-	return create_info->ToString();
-}
-
 TableFunction TableCatalogEntry::GetScanFunction(ClientContext &context, std::unique_ptr<FunctionData> &bind_data,
                                                  const EntryLookupInfo &lookup_info) {
 	return GetScanFunction(context, bind_data);

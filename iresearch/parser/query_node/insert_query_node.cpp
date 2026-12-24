@@ -58,7 +58,7 @@ std::string InsertQueryNode::ToString() const {
 	                    column_order == InsertColumnOrder::INSERT_BY_NAME ? " BY NAME" : "",
 	                    columns.empty() ? "" : " (", absl::StrJoin(columns, ", ", SQLIdentifierFormatter()),
 	                    columns.empty() ? " " : ") ",
-	                    values_list        ? values_list->ValuesToString()
+	                    values_list        ? select_statement->node->WithResultModifiers(values_list->ValuesToString())
 	                    : select_statement ? select_statement->ToString()
 	                                       : "DEFAULT VALUES",
 	                    has_conflict ? OnConflictToString(*on_conflict_info) : std::string(),

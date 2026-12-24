@@ -112,8 +112,6 @@ public:
 	int64_t SetValue(int64_t value, bool is_called);
 	void ReplayValue(uint64_t usage_count, int64_t counter, std::optional<int64_t> last_value);
 
-	std::string ToSQL() const override;
-
 	optional_idx owner_column;
 
 private:

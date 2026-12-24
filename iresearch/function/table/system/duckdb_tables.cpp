@@ -1,7 +1,6 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/function/table/catalog_listing.hpp"
 #include "iresearch/parser/constraint.hpp"
-#include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/storage/table_storage_info.hpp"
 
 #include <absl/algorithm/container.h>
@@ -12,15 +11,11 @@ namespace {
 struct ListedTable {
 	ListedTable(ClientContext &context, SchemaCatalogEntry &schema, TableCatalogEntry &table)
 	    : schema(schema), entry(table), storage_info(table.GetStorageInfo(context)) {
-		auto info = table.GetInfo();
-		info->StripCatalogQualification();
-		sql = info->ToString();
 	}
 
 	SchemaCatalogEntry &schema;
 	TableCatalogEntry &entry;
 	TableStorageInfo storage_info;
-	std::string sql;
 };
 
 constexpr std::tuple TABLE_COLUMNS {
@@ -43,7 +38,7 @@ constexpr std::tuple TABLE_COLUMNS {
 	         return absl::c_count_if(row.entry.GetConstraints(),
 	                                 [](auto &constraint) { return constraint->type == ConstraintType::CHECK; });
          }},
-    Col {"sql", &ListedTable::sql},
+    Col {"sql", listed::SQL},
 };
 
 ListedRows<ListedTable> ListTables(ClientContext &context, TableFunctionInitInput &input) {

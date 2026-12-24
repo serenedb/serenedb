@@ -29,14 +29,6 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 	auto transaction = from_database.GetCatalogTransaction(context);
 	auto catalog_entries = PhysicalExport::GetNaiveExportOrder(context, from_database);
 	PhysicalExport::OrderEntries(from_database, transaction, catalog_entries);
-	irs::containers::NodeHashMap<idx_t, QualifiedName> user_types;
-	for (auto &entry : catalog_entries) {
-		if (entry.get().type == CatalogType::TYPE_ENTRY && !entry.get().internal) {
-			user_types.emplace(entry.get().oid,
-			                   QualifiedName::FromCatalogSchema(target_database_name, entry.get().ParentSchemaPath(),
-			                                                    entry.get().name));
-		}
-	}
 	const DatabaseRenamer to_target(context, from_database, target_database_name);
 	catalog_entry_set_t created;
 	for (auto &entry : catalog_entries) {
@@ -56,7 +48,6 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 				}
 			}
 		}
-		PhysicalExport::QualifyUserTypes(*create_info, user_types);
 		to_target.Rename(*create_info);
 		// re-root the entry (keeping its possibly nested schema path) in the target database
 		create_info->SetQualifiedName(create_info->GetQualifiedName().WithCatalog(target_database_name));

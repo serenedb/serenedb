@@ -54,7 +54,6 @@ class ForeignServerCatalogEntry final : public duckdb::InCatalogEntry {
   std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;
   std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
-  std::string ToSQL() const final { return GetInfo()->ToString(); }
 
  private:
   void CheckRestrictedOwner(

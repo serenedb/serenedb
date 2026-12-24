@@ -43,6 +43,7 @@
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/keyword_helper.hpp>
+#include <iresearch/parser/parsed_expression_iterator.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/query_node/set_operation_node.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -168,6 +169,47 @@ duckdb::ViewCatalogEntry* UserView(const Session& session, int64_t oid) {
   return view;
 }
 
+bool UsesOutputNames(duckdb::QueryNode& query, duckdb::SelectNode& select,
+                     const std::vector<duckdb::Identifier>& new_names) {
+  auto& targets = select.select_list;
+  duckdb::identifier_set_t references;
+  duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(
+    query, [&](std::unique_ptr<duckdb::ParsedExpression>& expression) {
+      const bool is_target = &expression >= targets.data() &&
+                             &expression < targets.data() + targets.size();
+      if (is_target && expression->GetExpressionType() ==
+                         duckdb::ExpressionType::COLUMN_REF) {
+        return;
+      }
+      duckdb::ParsedExpressionIterator::VisitExpressionMutable<
+        duckdb::ColumnRefExpression>(
+        *expression, [&](duckdb::ColumnRefExpression& column) {
+          if (!column.IsQualified()) {
+            references.insert(column.GetColumnName());
+          }
+        });
+    });
+  if (references.empty()) {
+    return false;
+  }
+  const bool is_set_operation = &query != &select;
+  for (size_t i = 0; i < new_names.size(); ++i) {
+    const auto& target = *targets[i];
+    if (target.GetName() == new_names[i]) {
+      continue;
+    }
+    const bool is_table_column =
+      !target.HasAlias() &&
+      target.GetExpressionType() == duckdb::ExpressionType::COLUMN_REF;
+    if (references.contains(new_names[i]) ||
+        ((is_set_operation || !is_table_column) &&
+         references.contains(target.GetName()))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 std::string ViewQuery(const Session& session, duckdb::ViewCatalogEntry& view) {
   if (view.aliases.empty()) {
     return view.query->ToString();
@@ -180,12 +222,16 @@ std::string ViewQuery(const Session& session, duckdb::ViewCatalogEntry& view) {
     by_name |= set.setop_type == duckdb::SetOperationType::UNION_BY_NAME;
     node = set.children[0].get();
   }
-  auto& targets = node->Cast<duckdb::SelectNode>().select_list;
+  auto& select = node->Cast<duckdb::SelectNode>();
+  auto& targets = select.select_list;
   const auto columns = ViewColumns(*session.context, view);
   if (by_name || !columns || targets.size() != columns->names.size() ||
-      absl::c_any_of(targets, [](const auto& target) {
-        return target->GetExpressionType() == duckdb::ExpressionType::STAR;
-      })) {
+      absl::c_any_of(targets,
+                     [](const auto& target) {
+                       return target->GetExpressionType() ==
+                              duckdb::ExpressionType::STAR;
+                     }) ||
+      UsesOutputNames(*query, select, view.aliases)) {
     return absl::StrCat(
       "SELECT * FROM (", query->ToString(), ") AS ",
       QuoteIdentifier(view.name.GetIdentifierName()), "(",
@@ -612,7 +658,7 @@ Definition FunctionDefinition(const Session& session, int64_t oid) {
       return type.id() == duckdb::LogicalTypeId::UNKNOWN;
     });
   if (!typed || (!macro.is_procedure && macro.return_types.empty())) {
-    return entry->ToSQL();
+    return entry->ToSQL(*session.transaction);
   }
   const std::string_view kind = macro.is_procedure ? "PROCEDURE" : "FUNCTION";
   const std::string_view tag =

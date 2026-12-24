@@ -2,16 +2,11 @@
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 
 #include <absl/strings/match.h>
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -84,19 +79,12 @@ std::unique_ptr<CreateInfo> TriggerCatalogEntry::GetInfo() const {
 	return std::move(result);
 }
 
-std::string TriggerCatalogEntry::ToSQL() const {
-	const bool has_columns = event_type == TriggerEventType::UPDATE_EVENT && !columns.empty();
-	const bool has_referencing = !referencing_new_table.empty() || !referencing_old_table.empty();
-	return absl::StrCat(
-	    "CREATE TRIGGER ", SQLIdentifier::ToString(name), " ", magic_enum::enum_name(timing), " ",
-	    magic_enum::enum_name(event_type), has_columns ? " OF " : "",
-	    has_columns ? absl::StrJoin(columns, ", ", SQLIdentifierFormatter()) : std::string(), " ON ",
-	    base_table->GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
-	    has_referencing ? " REFERENCING" : "", referencing_new_table.empty() ? "" : " NEW TABLE AS ",
-	    referencing_new_table.empty() ? std::string() : SQLIdentifier::ToString(referencing_new_table),
-	    referencing_old_table.empty() ? "" : " OLD TABLE AS ",
-	    referencing_old_table.empty() ? std::string() : SQLIdentifier::ToString(referencing_old_table), " FOR EACH ",
-	    magic_enum::enum_name(for_each), " ", trigger_action->ToString(), ";");
+std::unique_ptr<CreateInfo> TriggerCatalogEntry::GetInfo(CatalogTransaction transaction) const {
+	auto result = GetInfo();
+	auto &info = result->Cast<CreateTriggerInfo>();
+	info.SetQualifiedName(QualifiedName(name));
+	info.base_table->SetQualifiedName(GetQualifiedName(base_table->Table()));
+	return result;
 }
 
 bool TriggerCatalogEntry::Fires(ReplicationRole role) const {

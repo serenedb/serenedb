@@ -244,15 +244,12 @@ void ViewCatalogEntry::UpdateBinding(const std::vector<LogicalType> &types_p, co
 	bind_state = ViewBindState::BOUND;
 }
 
-std::string ViewCatalogEntry::ToSQL() const {
+std::string ViewCatalogEntry::ToSQL(CatalogTransaction transaction) const {
 	if (sql.empty()) {
 		//! Return empty sql with view name so pragma view_tables don't complain
 		return sql;
 	}
-	auto info = GetInfo();
-	info->StripCatalogQualification();
-	auto result = info->ToString();
-	return result;
+	return StandardEntry::ToSQL(transaction);
 }
 
 const SelectStatement &ViewCatalogEntry::GetQuery() {

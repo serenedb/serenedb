@@ -1,11 +1,10 @@
 #include "iresearch/execution/operator/persistent/physical_export.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
@@ -65,12 +64,33 @@ static std::string_view CommentTarget(CatalogEntry &entry) {
 	}
 }
 
-static void WriteComments(std::string &out, CatalogEntry &entry) {
+static void WriteOverloadComments(std::string &out, std::string_view name, const MacroCatalogEntry &entry,
+                                  const CreateMacroInfo &info) {
+	for (auto &overload : info.macros) {
+		auto &comment = entry.OverloadComment(*overload);
+		if (comment.IsNull() || absl::c_linear_search(overload->types, LogicalType::UNKNOWN)) {
+			continue;
+		}
+		absl::StrAppend(&out, "COMMENT ON ", overload->is_procedure ? "PROCEDURE " : "FUNCTION ", name, "(",
+		                absl::StrJoin(overload->types, ", ",
+		                              [](std::string *types, const LogicalType &type) {
+			                              *types += TypeExpression::ToSQL(type);
+		                              }),
+		                ") IS ", comment.ToSQLString(), ";\n");
+	}
+}
+
+static void WriteComments(std::string &out, CatalogEntry &entry, const CreateInfo &info) {
 	const auto target = CommentTarget(entry);
 	if (target.empty()) {
 		return;
 	}
 	auto name = QualifiedName(entry.ParentSchemaPath(), entry.name).ToString();
+	const bool is_function = entry.type == CatalogType::MACRO_ENTRY || entry.type == CatalogType::TABLE_MACRO_ENTRY;
+	if (is_function && info.Cast<CreateMacroInfo>().macros.size() > 1) {
+		WriteOverloadComments(out, name, entry.Cast<MacroCatalogEntry>(), info.Cast<CreateMacroInfo>());
+		return;
+	}
 	if (!entry.comment.IsNull()) {
 		absl::StrAppend(&out, "COMMENT ON ", target, " ", name, " IS ", entry.comment.ToSQLString(), ";\n");
 	}
@@ -82,114 +102,6 @@ static void WriteComments(std::string &out, CatalogEntry &entry) {
 			absl::StrAppend(&out, "COMMENT ON COLUMN ", name, ".", SQLIdentifier::ToString(column.Name()), " IS ",
 			                column.Comment().ToSQLString(), ";\n");
 		}
-	}
-}
-
-bool PhysicalExport::QualifyUserTypes(LogicalType &type, const irs::containers::NodeHashMap<idx_t, QualifiedName> &user_types,
-                                      bool nested_only) {
-	if (!nested_only && type.HasExtensionInfo()) {
-		auto &properties = type.GetExtensionInfo()->properties;
-		auto oid = properties.find(ExtensionTypeInfo::CATALOG_OID_PROPERTY);
-		if (oid != properties.end()) {
-			auto user_type = user_types.find(oid->second.GetValue<idx_t>());
-			if (user_type != user_types.end()) {
-				type = LogicalType::UNBOUND(
-				    std::make_unique<TypeExpression>(user_type->second, std::vector<std::unique_ptr<ParsedExpression>>()));
-				return true;
-			}
-		}
-	}
-	switch (type.id()) {
-	case LogicalTypeId::LIST: {
-		auto child = ListType::GetChildType(type);
-		if (!QualifyUserTypes(child, user_types)) {
-			return false;
-		}
-		type = LogicalType::LIST(child);
-		return true;
-	}
-	case LogicalTypeId::ARRAY: {
-		auto child = ArrayType::GetChildType(type);
-		if (!QualifyUserTypes(child, user_types)) {
-			return false;
-		}
-		type = LogicalType::ARRAY(child, ArrayType::GetSize(type));
-		return true;
-	}
-	case LogicalTypeId::MAP: {
-		auto key = MapType::KeyType(type);
-		auto value = MapType::ValueType(type);
-		auto changed = QualifyUserTypes(key, user_types);
-		changed = QualifyUserTypes(value, user_types) || changed;
-		if (!changed) {
-			return false;
-		}
-		type = LogicalType::MAP(std::move(key), std::move(value));
-		return true;
-	}
-	case LogicalTypeId::STRUCT: {
-		if (type.HasAlias()) {
-			return false;
-		}
-		auto children = StructType::GetChildTypes(type);
-		bool changed = false;
-		for (auto &child : children) {
-			changed = QualifyUserTypes(child.second, user_types) || changed;
-		}
-		if (!changed) {
-			return false;
-		}
-		type = LogicalType::STRUCT(std::move(children));
-		return true;
-	}
-	case LogicalTypeId::UNION: {
-		auto members = UnionType::CopyMemberTypes(type);
-		bool changed = false;
-		for (auto &member : members) {
-			changed = QualifyUserTypes(member.second, user_types) || changed;
-		}
-		if (!changed) {
-			return false;
-		}
-		type = LogicalType::UNION(std::move(members));
-		return true;
-	}
-	default:
-		return false;
-	}
-}
-
-void PhysicalExport::QualifyUserTypes(CreateInfo &info,
-                                      const irs::containers::NodeHashMap<idx_t, QualifiedName> &user_types) {
-	switch (info.type) {
-	case CatalogType::TABLE_ENTRY: {
-		auto &columns = info.Cast<CreateTableInfo>().columns;
-		for (idx_t i = 0; i < columns.LogicalColumnCount(); i++) {
-			auto &column = columns.GetColumnMutable(LogicalIndex(i));
-			auto type = column.Type();
-			if (QualifyUserTypes(type, user_types)) {
-				column.SetType(type);
-			}
-		}
-		break;
-	}
-	case CatalogType::TYPE_ENTRY: {
-		auto &type_info = info.Cast<CreateTypeInfo>();
-		QualifyUserTypes(type_info.type, user_types, !type_info.domain_info);
-		break;
-	}
-	case CatalogType::MACRO_ENTRY:
-	case CatalogType::TABLE_MACRO_ENTRY:
-		for (auto &macro : info.Cast<CreateMacroInfo>().macros) {
-			for (auto *types : {&macro->types, &macro->return_types}) {
-				for (auto &type : *types) {
-					QualifyUserTypes(type, user_types);
-				}
-			}
-		}
-		break;
-	default:
-		break;
 	}
 }
 
@@ -331,12 +243,6 @@ static void WriteOwnedEntries(std::string &out, Catalog &catalog, CatalogTransac
 
 static void WriteCatalogEntries(std::string &out, std::string &late_constraints, Catalog &catalog,
                                 CatalogTransaction transaction, catalog_entry_vector_t &entries) {
-	irs::containers::NodeHashMap<idx_t, QualifiedName> user_types;
-	for (auto &entry : entries) {
-		if (entry.get().type == CatalogType::TYPE_ENTRY && !entry.get().internal) {
-			user_types.emplace(entry.get().oid, QualifiedName(entry.get().ParentSchemaPath(), entry.get().name));
-		}
-	}
 	const DatabaseRenamer without_database(transaction.GetContext(), catalog);
 	catalog_entry_set_t created;
 	for (auto &entry : entries) {
@@ -354,7 +260,6 @@ static void WriteCatalogEntries(std::string &out, std::string &late_constraints,
 			absl::StrAppend(&late_constraints, alter->ToString(), "\n");
 		}
 		created.insert(entry);
-		PhysicalExport::QualifyUserTypes(*create_info, user_types);
 		std::string setval;
 		if (create_info->type == CatalogType::SEQUENCE_ENTRY) {
 			auto &sequence = create_info->Cast<CreateSequenceInfo>();
@@ -363,15 +268,10 @@ static void WriteCatalogEntries(std::string &out, std::string &late_constraints,
 				sequence.start_value = *sequence.recorded_start;
 			}
 		}
-		try {
-			// the catalog is implied by the database the export is imported into - keep only the schema path
-			without_database.Rename(*create_info);
-			out += create_info->ToString();
-		} catch (const NotImplementedException &) {
-			out += entry.get().ToSQL();
-		}
-		absl::StrAppend(&out, "\n", setval);
-		WriteComments(out, entry.get());
+		// the catalog is implied by the database the export is imported into - keep only the schema path
+		without_database.Rename(*create_info);
+		absl::StrAppend(&out, create_info->ToString(), "\n", setval);
+		WriteComments(out, entry, *create_info);
 		WriteOwnedEntries(out, catalog, transaction, entry);
 	}
 	out += "\n";

@@ -448,15 +448,4 @@ std::unique_ptr<CreateInfo> SequenceCatalogEntry::GetInfo() const {
 	result->owner_column = owner_column;
 	return std::move(result);
 }
-
-std::string SequenceCatalogEntry::ToSQL() const {
-	auto seq_data = GetData();
-
-	const bool has_cache = seq_data.cache != 1;
-	return absl::StrCat("CREATE SEQUENCE ", name.GetIdentifierName(), " INCREMENT BY ", seq_data.increment,
-	                    " MINVALUE ", seq_data.min_value, " MAXVALUE ", seq_data.max_value, " START ",
-	                    seq_data.counter, has_cache ? " CACHE " : "",
-	                    has_cache ? absl::StrCat(seq_data.cache) : std::string_view(),
-	                    seq_data.cycle ? " CYCLE;" : " NO CYCLE;");
-}
 } // namespace duckdb

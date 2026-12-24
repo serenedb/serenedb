@@ -161,7 +161,9 @@ void JobsExecute(duckdb::ClientContext& context,
     output.data[col++].SetValue(count, job.comment);
     output.data[col++].SetValue(
       count, duckdb::Value{duckdb::CreateJobInfo::BodyToString(job.Body())});
-    output.data[col++].SetValue(count, duckdb::Value{job.ToSQL()});
+    output.data[col++].SetValue(
+      count,
+      duckdb::Value{job.ToSQL(job.catalog.GetCatalogTransaction(context))});
     ++count;
   }
   output.SetCardinalityUnsafe(count);

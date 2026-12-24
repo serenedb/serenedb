@@ -43,13 +43,13 @@ public:
 	static LogicalType StripDomains(const LogicalType &type);
 	static bool ContainsDomain(const LogicalType &type);
 	static void ForEachUserType(const LogicalType &type, const std::function<void(idx_t oid)> &callback);
+	static void NameUserTypes(Catalog &catalog, CatalogTransaction transaction, CreateInfo &info);
 
 	using CatalogEntry::AlterEntry;
 	std::unique_ptr<CatalogEntry> AlterEntry(ClientContext &context, AlterInfo &info) override;
 	std::unique_ptr<CreateInfo> GetInfo() const override;
 	std::unique_ptr<CreateInfo> GetInfo(CatalogTransaction transaction) const override;
 	std::unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
-	std::string ToSQL() const override;
 
 	bool IsDomain() const {
 		return domain_info != nullptr;

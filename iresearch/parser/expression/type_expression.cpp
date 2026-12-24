@@ -34,6 +34,11 @@ bool TypeExpression::CanRepresent(const LogicalType &type) {
 	       });
 }
 
+std::string TypeExpression::ToSQL(const LogicalType &type) {
+	const bool has_names = TypeVisitor::Contains(type, [](const LogicalType &part) { return part.HasAlias(); });
+	return has_names && CanRepresent(type) ? FromLogicalType(type)->ToString() : type.ToString();
+}
+
 TypeExpression::TypeExpression(QualifiedName qualified_name_p, std::vector<std::unique_ptr<ParsedExpression>> children_p)
     : ParsedExpression(ExpressionType::TYPE, ExpressionClass::TYPE), qualified_name(std::move(qualified_name_p)),
       children(std::move(children_p)) {
@@ -157,8 +162,9 @@ std::string TypeExpression::ToString() const {
 
 namespace {
 
-std::unique_ptr<ParsedExpression> TypeChild(const LogicalType &type, const Identifier &name) {
-	auto child = TypeExpression::FromLogicalType(type);
+std::unique_ptr<ParsedExpression> TypeChild(const LogicalType &type, const Identifier &name,
+                                            optional_ptr<const TypeExpression::NamesByOid> names) {
+	auto child = TypeExpression::FromLogicalType(type, names);
 	if (!name.empty()) {
 		child->SetAlias(name);
 	}
@@ -265,7 +271,8 @@ const char *BuiltinTypeName(LogicalTypeId id) {
 
 } // namespace
 
-std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &type) {
+std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &type,
+                                                                optional_ptr<const NamesByOid> names) {
 	StackDepth::Check();
 	if (type.IsUnbound()) {
 		auto &expr = UnboundType::GetTypeExpression(type);
@@ -275,11 +282,16 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalTyp
 		return irs::utils::downCast<TypeExpression>(expr->Copy());
 	}
 
-	if (type.HasExtensionInfo() && type.GetExtensionInfo()->properties.count(ExtensionTypeInfo::CATALOG_OID_PROPERTY)) {
+	if (const auto oid = ExtensionTypeInfo::GetCatalogOid(type); oid.IsValid()) {
+		if (names) {
+			if (const auto name = names->find(oid.GetIndex()); name != names->end()) {
+				return std::make_unique<TypeExpression>(name->second, std::vector<std::unique_ptr<ParsedExpression>>());
+			}
+		}
 		auto extension_info = std::make_unique<ExtensionTypeInfo>(*type.GetExtensionInfo());
 		extension_info->properties.erase(ExtensionTypeInfo::CATALOG_OID_PROPERTY);
 		extension_info->properties.erase(ExtensionTypeInfo::BASE_OID_PROPERTY);
-		auto result = FromLogicalType(type.WithExtensionInfo(std::move(extension_info)));
+		auto result = FromLogicalType(type.WithExtensionInfo(std::move(extension_info)), names);
 		result->bound_type = type;
 		return result;
 	}
@@ -327,10 +339,10 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalTyp
 		}
 		break;
 	case LogicalTypeId::LIST:
-		children.push_back(TypeChild(ListType::GetChildType(type), Identifier()));
+		children.push_back(TypeChild(ListType::GetChildType(type), Identifier(), names));
 		break;
 	case LogicalTypeId::ARRAY:
-		children.push_back(TypeChild(ArrayType::GetChildType(type), Identifier()));
+		children.push_back(TypeChild(ArrayType::GetChildType(type), Identifier(), names));
 		if (!ArrayType::IsAnySize(type)) {
 			children.push_back(
 			    LiteralChild(ConstantExpression::Integer(NumericCast<int64_t>(ArrayType::GetSize(type)))));
@@ -338,21 +350,21 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalTyp
 		break;
 	case LogicalTypeId::STRUCT:
 		for (auto &child : StructType::GetChildTypes(type)) {
-			children.push_back(TypeChild(child.second, child.first));
+			children.push_back(TypeChild(child.second, child.first, names));
 		}
 		break;
 	case LogicalTypeId::TUPLE:
 		for (auto &child : StructType::GetChildTypes(type)) {
-			children.push_back(TypeChild(child.second, Identifier()));
+			children.push_back(TypeChild(child.second, Identifier(), names));
 		}
 		break;
 	case LogicalTypeId::MAP:
-		children.push_back(TypeChild(MapType::KeyType(type), Identifier()));
-		children.push_back(TypeChild(MapType::ValueType(type), Identifier()));
+		children.push_back(TypeChild(MapType::KeyType(type), Identifier(), names));
+		children.push_back(TypeChild(MapType::ValueType(type), Identifier(), names));
 		break;
 	case LogicalTypeId::UNION:
 		for (idx_t i = 0; i < UnionType::GetMemberCount(type); i++) {
-			children.push_back(TypeChild(UnionType::GetMemberType(type, i), UnionType::GetMemberName(type, i)));
+			children.push_back(TypeChild(UnionType::GetMemberType(type, i), UnionType::GetMemberName(type, i), names));
 		}
 		break;
 	default:

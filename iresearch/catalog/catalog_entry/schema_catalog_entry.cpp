@@ -160,10 +160,4 @@ std::unique_ptr<CreateInfo> SchemaCatalogEntry::GetInfo() const {
 	return std::move(result);
 }
 
-std::string SchemaCatalogEntry::ToSQL() const {
-	auto create_schema_info = GetInfo();
-	create_schema_info->StripCatalogQualification();
-	return create_schema_info->ToString();
-}
-
 } // namespace duckdb

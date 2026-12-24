@@ -90,8 +90,6 @@ public:
 	//! Visit the committed schema tree in the same order.
 	DUCKDB_API void ScanSchemaTree(const std::function<void(SchemaCatalogEntry &)> &callback);
 
-	std::string ToSQL() const override;
-
 	//! Creates an index with the given name in the schema
 	virtual optional_ptr<CatalogEntry> CreateIndex(CatalogTransaction transaction, CreateIndexInfo &info,
 	                                               TableCatalogEntry &table) = 0;

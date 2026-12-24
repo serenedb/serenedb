@@ -8,12 +8,13 @@
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/parsed_data/alter_domain_info.hpp"
+#include "iresearch/parser/parsed_data/create_macro_info.hpp"
+#include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/main/database.hpp"
 
-#include <absl/strings/str_cat.h>
+#include <absl/algorithm/container.h>
 
 #include <algorithm>
 
@@ -104,15 +105,11 @@ optional_ptr<TypeCatalogEntry> TypeCatalogEntry::TryGetDomain(ClientContext &con
 	return entry->Cast<TypeCatalogEntry>();
 }
 
-LogicalType TypeCatalogEntry::WithoutDomain(const LogicalType &type) {
-	auto base = ExtensionTypeInfo::GetBaseOid(type);
-	if (!base.IsValid()) {
-		return type;
-	}
+static LogicalType WithCatalogOid(const LogicalType &type, idx_t oid) {
 	auto info = std::make_unique<ExtensionTypeInfo>(*type.GetExtensionInfo());
 	info->properties.erase(ExtensionTypeInfo::BASE_OID_PROPERTY);
-	if (base.GetIndex()) {
-		info->properties[ExtensionTypeInfo::CATALOG_OID_PROPERTY] = Value::UBIGINT(base.GetIndex());
+	if (oid) {
+		info->properties[ExtensionTypeInfo::CATALOG_OID_PROPERTY] = Value::UBIGINT(oid);
 	} else {
 		info->properties.erase(ExtensionTypeInfo::CATALOG_OID_PROPERTY);
 	}
@@ -120,6 +117,11 @@ LogicalType TypeCatalogEntry::WithoutDomain(const LogicalType &type) {
 		return type.WithExtensionInfo(nullptr);
 	}
 	return type.WithExtensionInfo(std::move(info));
+}
+
+LogicalType TypeCatalogEntry::WithoutDomain(const LogicalType &type) {
+	auto base = ExtensionTypeInfo::GetBaseOid(type);
+	return base.IsValid() ? WithCatalogOid(type, base.GetIndex()) : type;
 }
 
 LogicalType TypeCatalogEntry::StripDomains(const LogicalType &type) {
@@ -144,6 +146,7 @@ void TypeCatalogEntry::ForEachUserType(const LogicalType &type, const std::funct
 	}
 	switch (type.id()) {
 	case LogicalTypeId::STRUCT:
+	case LogicalTypeId::TUPLE:
 		for (auto &child : StructType::GetChildTypes(type)) {
 			ForEachUserType(child.second, callback);
 		}
@@ -266,23 +269,65 @@ std::unique_ptr<CreateInfo> TypeCatalogEntry::GetInfo() const {
 
 std::unique_ptr<CreateInfo> TypeCatalogEntry::GetInfo(CatalogTransaction transaction) const {
 	auto result = GetInfo();
-	if (!domain_info) {
-		return result;
-	}
 	auto &info = result->Cast<CreateTypeInfo>();
-	optional_ptr<CatalogEntry> base;
-	if (domain_info->base_domain_oid) {
-		base = catalog.LookupOwner(transaction, domain_info->base_domain_oid);
+	if (domain_info) {
+		optional_ptr<CatalogEntry> base;
+		if (domain_info->base_domain_oid) {
+			base = catalog.LookupOwner(transaction, domain_info->base_domain_oid);
+		}
+		const auto base_collation =
+		    base ? StringType::GetCollation(base->Cast<TypeCatalogEntry>().user_type) : std::string_view();
+		if (const auto collation = StringType::GetCollation(user_type); collation != base_collation) {
+			info.collation = std::string(collation);
+		}
+		info.type = WithoutDomain(user_type);
+		if (!base && info.type.id() == LogicalTypeId::VARCHAR && !info.type.HasAlias()) {
+			info.type = LogicalType::VARCHAR;
+		}
+	} else if (user_type.HasExtensionInfo()) {
+		info.type = WithCatalogOid(user_type, 0);
 	}
-	const auto base_collation =
-	    base ? StringType::GetCollation(base->Cast<TypeCatalogEntry>().user_type) : std::string_view();
-	if (const auto collation = StringType::GetCollation(user_type); collation != base_collation) {
-		info.collation = std::string(collation);
-	}
-	info.type = base ? LogicalType::UNBOUND(std::make_unique<TypeExpression>(QualifiedName(base->ParentSchemaPath(), base->name),
-	                                                                  std::vector<std::unique_ptr<ParsedExpression>>()))
-	                 : WithoutDomain(user_type);
+	NameUserTypes(catalog, transaction, info);
 	return result;
+}
+
+void TypeCatalogEntry::NameUserTypes(Catalog &catalog, CatalogTransaction transaction, CreateInfo &info) {
+	const auto named = [&](const LogicalType &type) {
+		TypeExpression::NamesByOid names;
+		ForEachUserType(type, [&](idx_t oid) {
+			auto entry = catalog.LookupOwner(transaction, oid);
+			if (entry && !entry->internal) {
+				names.emplace(oid, entry->Cast<StandardEntry>().GetQualifiedName(entry->name));
+			}
+		});
+		return names.empty() || !TypeExpression::CanRepresent(type)
+		           ? type
+		           : LogicalType::UNBOUND(TypeExpression::FromLogicalType(type, names));
+	};
+	switch (info.type) {
+	case CatalogType::TABLE_ENTRY: {
+		auto &columns = info.Cast<CreateTableInfo>().columns;
+		for (idx_t i = 0; i < columns.LogicalColumnCount(); i++) {
+			auto &column = columns.GetColumnMutable(LogicalIndex(i));
+			column.SetType(named(column.Type()));
+		}
+		break;
+	}
+	case CatalogType::TYPE_ENTRY: {
+		auto &type = info.Cast<CreateTypeInfo>().type;
+		type = named(type);
+		break;
+	}
+	case CatalogType::MACRO_ENTRY:
+	case CatalogType::TABLE_MACRO_ENTRY:
+		for (auto &macro : info.Cast<CreateMacroInfo>().macros) {
+			absl::c_transform(macro->types, macro->types.begin(), named);
+			absl::c_transform(macro->return_types, macro->return_types.begin(), named);
+		}
+		break;
+	default:
+		break;
+	}
 }
 
 std::unique_ptr<CatalogEntry> TypeCatalogEntry::Copy(ClientContext &context) const {
@@ -291,14 +336,6 @@ std::unique_ptr<CatalogEntry> TypeCatalogEntry::Copy(ClientContext &context) con
 	cast_info.oid = oid;
 	auto result = std::make_unique<TypeCatalogEntry>(catalog, ParentSchema(context), cast_info);
 	return std::move(result);
-}
-
-std::string TypeCatalogEntry::ToSQL() const {
-	// Strip off the potential alias so ToString doesn't just output the alias
-	auto user_type_copy = user_type.WithAlias("");
-	D_ASSERT(user_type_copy.GetAlias().empty());
-
-	return absl::StrCat("CREATE TYPE ", SQLIdentifier::ToString(name), " AS ", user_type_copy.ToString(), ";");
 }
 
 std::vector<idx_t> TypeCatalogEntry::GetSubObjectOids() const {

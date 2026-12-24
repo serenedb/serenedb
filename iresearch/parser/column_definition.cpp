@@ -4,6 +4,7 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
+#include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 
@@ -186,7 +187,8 @@ std::string ColumnDefinition::ToSQLString() const {
 	const bool has_compression = CompressionType() != CompressionType::COMPRESSION_AUTO;
 	const bool has_level = has_compression && compression_level != 0;
 	return absl::StrCat(
-	    SQLIdentifier::ToString(Name()), " ", column_type.id() != LogicalTypeId::ANY ? column_type.ToString() : "",
+	    SQLIdentifier::ToString(Name()), " ",
+	    column_type.id() != LogicalTypeId::ANY ? TypeExpression::ToSQL(column_type) : std::string(),
 	    collation.empty() ? "" : " COLLATE ",
 	    collation.empty() ? std::string() : SQLIdentifier::ToString(collation),
 	    generated ? " GENERATED ALWAYS AS(" : "", generated_sql,

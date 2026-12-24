@@ -16,7 +16,7 @@ std::string ListIndexExpressions(IndexCatalogEntry &index) {
 
 struct ListedIndex {
 	ListedIndex(ClientContext &context, SchemaCatalogEntry &schema, IndexCatalogEntry &index)
-	    : schema(schema), entry(index), expressions(ListIndexExpressions(index)), sql(index.ToSQL()) {
+	    : schema(schema), entry(index), expressions(ListIndexExpressions(index)) {
 		auto table = index.GetRelation(index.catalog.GetCatalogTransaction(context));
 		table_name = table ? table->name : index.GetTableName();
 		if (table && table->type == CatalogType::TABLE_ENTRY) {
@@ -29,7 +29,6 @@ struct ListedIndex {
 	Identifier table_name;
 	std::optional<idx_t> table_oid;
 	std::string expressions;
-	std::string sql;
 };
 
 constexpr std::tuple INDEX_COLUMNS {
@@ -46,7 +45,7 @@ constexpr std::tuple INDEX_COLUMNS {
     Col {"is_unique", [](auto &row) { return row.entry.IsUnique(); }},
     Col {"is_primary", [](auto &row) { return row.entry.IsPrimary(); }},
     Col {"expressions", &ListedIndex::expressions},
-    Col {"sql", [](auto &row) { return NonEmptyText(row.sql); }},
+    Col {"sql", listed::SQL},
 };
 
 ListedRows<ListedIndex> ListIndexes(ClientContext &context, TableFunctionInitInput &input) {

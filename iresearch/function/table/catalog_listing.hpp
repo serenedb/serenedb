@@ -46,7 +46,9 @@ inline constexpr auto COMMENT = [](auto &row) { return TextOf(row.entry.comment)
 inline constexpr auto TAGS = [](auto &row) -> auto & { return row.entry.tags; };
 inline constexpr auto INTERNAL = [](auto &row) { return row.entry.internal; };
 inline constexpr auto TEMPORARY = [](auto &row) { return row.entry.temporary; };
-inline constexpr auto SQL = [](auto &row) { return row.entry.ToSQL(); };
+inline constexpr auto SQL = [](ClientContext &context, auto &row) {
+	return row.entry.ToSQL(row.schema.catalog.GetCatalogTransaction(context));
+};
 
 } // namespace listed
 

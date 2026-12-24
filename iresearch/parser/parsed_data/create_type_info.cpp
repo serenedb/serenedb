@@ -7,6 +7,7 @@
 
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/logical_type_info.hpp"
+#include "iresearch/parser/expression/type_expression.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,8 @@ std::unique_ptr<CreateInfo> CreateTypeInfo::Copy() const {
 
 std::string CreateTypeInfo::ToString() const {
 	if (domain_info) {
-		auto result = absl::StrCat(GetCreatePrefix("DOMAIN"), QualifiedNameToString(), " AS ", type.ToString());
+		auto result =
+		    absl::StrCat(GetCreatePrefix("DOMAIN"), QualifiedNameToString(), " AS ", TypeExpression::ToSQL(type));
 		if (!collation.empty()) {
 			absl::StrAppend(&result, " COLLATE ", SQLQuotedIdentifier::ToString(collation));
 		}
@@ -71,7 +73,7 @@ std::string CreateTypeInfo::ToString() const {
 		D_ASSERT(query);
 		return absl::StrCat(GetCreatePrefix("TYPE"), QualifiedNameToString(), " AS ENUM (", query->ToString(), ");");
 	}
-	return absl::StrCat(GetCreatePrefix("TYPE"), QualifiedNameToString(), " AS ", type.ToString(), ";");
+	return absl::StrCat(GetCreatePrefix("TYPE"), QualifiedNameToString(), " AS ", TypeExpression::ToSQL(type), ";");
 }
 
 } // namespace duckdb

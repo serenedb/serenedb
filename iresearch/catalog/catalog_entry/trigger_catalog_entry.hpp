@@ -41,8 +41,7 @@ public:
 	std::unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
 	std::unique_ptr<CatalogEntry> AlterEntry(CatalogTransaction transaction, AlterInfo &info) override;
 	std::unique_ptr<CreateInfo> GetInfo() const override;
-
-	std::string ToSQL() const override;
+	std::unique_ptr<CreateInfo> GetInfo(CatalogTransaction transaction) const override;
 };
 
 //! The session's session_replication_role, origin when the setting does not exist

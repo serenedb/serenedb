@@ -446,7 +446,7 @@ std::string MacroFunction::ToSQL() const {
 		                                  SQLIdentifierFormatter()(out, param_name);
 		                                  const auto &type = types[param_idx++];
 		                                  if (type != LogicalType::UNKNOWN) {
-			                                  absl::StrAppend(out, " ", type.ToString());
+			                                  absl::StrAppend(out, " ", TypeExpression::ToSQL(type));
 		                                  }
 		                                  auto it = default_parameters.find(param_name);
 		                                  if (it != default_parameters.end()) {

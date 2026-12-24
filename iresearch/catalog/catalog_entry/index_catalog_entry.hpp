@@ -50,8 +50,6 @@ public:
 public:
 	//! Returns the CreateIndexInfo
 	std::unique_ptr<CreateInfo> GetInfo() const override;
-	//! Returns the original CREATE INDEX SQL
-	std::string ToSQL() const override;
 
 	virtual Identifier GetSchemaName() const = 0;
 	virtual Identifier GetTableName() const = 0;

@@ -123,7 +123,6 @@ public:
 
 	//! Returns a list of the constraints of the table
 	DUCKDB_API const std::vector<std::unique_ptr<Constraint>> &GetConstraints() const;
-	DUCKDB_API std::string ToSQL() const override;
 
 	//! Get statistics of a column (physical or virtual) within the table
 	virtual std::unique_ptr<BaseStatistics> GetStatistics(ClientContext &context, column_t column_id) = 0;

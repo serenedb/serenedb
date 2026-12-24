@@ -52,7 +52,6 @@ class SubscriptionCatalogEntry final : public ReplicationLsnEntry {
   std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;
   std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
-  std::string ToSQL() const final { return GetInfo()->ToString(); }
 
  private:
   void FoldSynced(std::span<duckdb::SubscriptionRelation> relations,

@@ -1,6 +1,7 @@
 #include "iresearch/catalog/catalog_entry.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/catalog/standard_entry.hpp"
 #include "iresearch/common/serializer/binary_deserializer.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
@@ -8,6 +9,7 @@
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
+#include "iresearch/planner/database_renamer.hpp"
 
 namespace duckdb {
 
@@ -89,12 +91,16 @@ std::unique_ptr<CreateInfo> CatalogEntry::GetInfo() const {
 }
 
 std::unique_ptr<CreateInfo> CatalogEntry::GetInfo(CatalogTransaction transaction) const {
-	return GetInfo();
+	auto info = GetInfo();
+	TypeCatalogEntry::NameUserTypes(const_cast<CatalogEntry &>(*this).ParentCatalog(), transaction, *info);
+	return info;
 }
 
-std::string CatalogEntry::ToSQL() const {
-	throw InternalException({{"catalog_type", std::string(CatalogTypeToString(type))}},
-	                        "Unsupported catalog type for ToSQL()");
+std::string CatalogEntry::ToSQL(CatalogTransaction transaction) const {
+	auto info = GetInfo(transaction);
+	DatabaseRenamer(transaction.GetContext(), const_cast<CatalogEntry &>(*this).ParentCatalog()).Rename(*info);
+	info->StripCatalogQualification();
+	return info->ToString();
 }
 
 void CatalogEntry::SetChild(std::unique_ptr<CatalogEntry> child_p) {

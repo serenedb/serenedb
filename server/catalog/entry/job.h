@@ -61,7 +61,6 @@ class JobCatalogEntry final : public duckdb::StandardEntry {
   std::unique_ptr<duckdb::CatalogEntry> AlterEntry(
     duckdb::ClientContext& context, duckdb::AlterInfo& info) final;
   std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
-  std::string ToSQL() const final { return GetInfo()->ToString(); }
 
  private:
   duckdb::JobSchedule _schedule;

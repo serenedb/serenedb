@@ -37,8 +37,6 @@ public:
 	PrivilegeTarget OverloadTarget(const MacroFunction &overload) const;
 	const Value &OverloadComment(const MacroFunction &overload) const;
 	optional_ptr<MacroFunction> FindOverload(idx_t overload_oid) const;
-
-	std::string ToSQL() const override;
 };
 
 } // namespace duckdb

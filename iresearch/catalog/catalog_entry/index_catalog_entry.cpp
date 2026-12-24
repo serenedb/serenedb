@@ -66,12 +66,6 @@ optional_ptr<CatalogEntry> IndexCatalogEntry::GetRelation(CatalogTransaction tra
 	return ParentSchema(transaction).GetEntry(transaction, CatalogType::TABLE_ENTRY, GetTableName());
 }
 
-std::string IndexCatalogEntry::ToSQL() const {
-	auto info = GetInfo();
-	info->StripCatalogQualification();
-	return info->ToString();
-}
-
 bool IndexCatalogEntry::IsUnique() const {
 	return (index_constraint_type == IndexConstraintType::UNIQUE ||
 	        index_constraint_type == IndexConstraintType::PRIMARY);

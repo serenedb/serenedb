@@ -75,7 +75,7 @@ public:
 
 	virtual const SelectStatement &GetQuery();
 
-	std::string ToSQL() const override;
+	std::string ToSQL(CatalogTransaction transaction) const override;
 
 private:
 	mutable absl::Mutex bind_lock;

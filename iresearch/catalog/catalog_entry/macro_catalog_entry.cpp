@@ -192,10 +192,4 @@ std::unique_ptr<CatalogEntry> MacroCatalogEntry::AlterEntry(CatalogTransaction t
 	return std::make_unique<TableMacroCatalogEntry>(catalog, ParentSchema(transaction), replaced_macro);
 }
 
-std::string MacroCatalogEntry::ToSQL() const {
-	auto create_info = GetInfo();
-	create_info->StripCatalogQualification();
-	return create_info->ToString();
-}
-
 } // namespace duckdb

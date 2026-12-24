@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/catalog/rest/iceberg_view_entry.hpp"
+#include "iresearch/catalog/catalog_transaction.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 
@@ -24,7 +25,7 @@ std::unique_ptr<CreateInfo> UnsupportedIcebergViewEntry::GetInfo() const {
 	return std::move(info);
 }
 
-std::string UnsupportedIcebergViewEntry::ToSQL() const {
+std::string UnsupportedIcebergViewEntry::ToSQL(CatalogTransaction transaction) const {
 	return sql;
 }
 

@@ -109,6 +109,7 @@ module "runners" {
           runner_extra_labels                  = pool.labels
           runner_name_prefix                   = "aws-build-"
           instance_types                       = pool.instance_types
+          instance_allocation_strategy         = "capacity-optimized-prioritized"
           runners_maximum_count                = pool.maximum_count
           minimum_running_time_in_minutes      = var.build_runner_idle_minutes
           scale_down_idle_confirmation_seconds = var.build_runner_idle_minutes * 60

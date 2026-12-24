@@ -72,8 +72,9 @@ variable "build_pools" {
   description = <<-EOT
     The AWS build VMs of each architecture, which take the build jobs no build box took: their labels (the
     benchmarks of the boxes also ask for lan, so they never land here), 4 GiB per vCPU, since ninja compiles nproc + 2
-    sanitizer translation units at once, three types, since spot has one of them almost always and seldom a single one,
-    and how many may run at once beside a full test pool in the spot vCPU quota.
+    sanitizer translation units at once, three types fastest first, which spot takes in this order where it has
+    capacity, since it has one of them almost always and seldom a single one, and how many may run at once beside a
+    full test pool in the spot vCPU quota.
   EOT
   type = map(object({
     labels         = list(string)

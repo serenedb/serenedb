@@ -238,19 +238,7 @@ static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identif
 	}
 	case ExpressionClass::LAMBDA: {
 		auto &lambda = expr.Cast<LambdaExpression>();
-		std::string error_message;
-		auto parameters = lambda.ExtractColumnRefExpressions(error_message);
-		if (!error_message.empty()) {
-			// the LHS is not a parameter list, so this is the JSON arrow operator: both sides are
-			// ordinary expressions and nothing is bound by the lambda
-			CollectResolvableColumns(*lambda.LeftMutable(), lambda_params, result);
-			CollectResolvableColumns(*lambda.RightMutable(), lambda_params, result);
-			return;
-		}
-		lambda_params.emplace_back();
-		for (auto &parameter : parameters) {
-			lambda_params.back().emplace(parameter.get().Cast<ColumnRefExpression>().GetName());
-		}
+		lambda_params.push_back(lambda.ParameterNames());
 		// only the body can reference anything outside the lambda
 		CollectResolvableColumns(*lambda.RightMutable(), lambda_params, result);
 		lambda_params.pop_back();

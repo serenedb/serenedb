@@ -20,8 +20,9 @@ SeqStartWith <- 'START' 'WITH'? Expression
 SeqCache <- 'CACHE' Expression
 SeqAsType <- 'AS' Type
 SeqOwnedBy <- 'OWNED' 'BY' SeqOwner
-SeqOwner <- SeqOwnerNone / QualifiedName
+SeqOwner <- SeqOwnerNone / CatalogReservedSchemaIdentifier / SchemaReservedIdentifier / SeqOwnerTable
 SeqOwnerNone <- 'NONE'
+SeqOwnerTable <- Identifier
 
 SeqMinOrMax <- MinValue / MaxValue
 MinValue <- 'MINVALUE'

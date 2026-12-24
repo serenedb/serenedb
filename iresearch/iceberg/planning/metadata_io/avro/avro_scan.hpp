@@ -30,7 +30,7 @@ public:
 	                                             const std::string &path, std::vector<IcebergManifestListEntry> &result);
 	static std::unique_ptr<AvroScan> ScanManifest(const IcebergSnapshotScanInfo &snapshot_info,
 	                                         std::vector<IcebergManifestListEntry> &manifest_files,
-	                                         const IcebergOptions &options, FileSystem &fs, const std::string &iceberg_path,
+	                                         const IcebergOptions &options, const std::string &iceberg_path,
 	                                         const IcebergTableMetadata &metadata, ClientContext &context,
 	                                         optional_ptr<ManifestEntryReadState> read_state = nullptr,
 	                                         std::vector<idx_t> manifest_indexes = {});

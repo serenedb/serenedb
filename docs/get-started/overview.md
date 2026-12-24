@@ -24,6 +24,8 @@ It is for applications that search the same data they analyze, such as product c
 
 The server is one program, `serened`, with no other service to run beside it.
 
+[Benchmarks](../resources/benchmarks.md) compares its search speed with Lucene and Tantivy, and measures search and analytics queries over up to a billion log rows.
+
 ## Guarantees
 
 - **Transactions:** statements run in transactions with snapshot isolation, `REPEATABLE READ` by default or `READ COMMITTED` on request. Writers do not wait for each other: when two transactions change the same row, the first to commit wins, and the other fails with `could not serialize access due to concurrent update`. [Isolation level](../reference/sql/statements/transactions.md#isolation-level) has the details.

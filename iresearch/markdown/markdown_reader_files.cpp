@@ -89,8 +89,25 @@ static bool IsMarkdownFileName(const std::string &path) {
 // File Path Resolution
 //===--------------------------------------------------------------------===//
 
-static std::optional<bool> ListedDirectory(const OpenFileInfo &file) {
+namespace {
+
+std::optional<bool> ListedDirectory(const OpenFileInfo &file) {
 	return file.extended_info ? file.extended_info->directory : std::nullopt;
+}
+
+template <auto Probe>
+std::optional<bool> ExistsIfSupported(FileSystem &fs, const std::string &path) {
+	ErrorData error;
+	const auto status = (fs.*Probe)(path, nullptr, &error);
+	if (!error.HasError()) {
+		return status == FileExistence::EXISTS;
+	}
+	if (error.Type() == ExceptionType::NOT_IMPLEMENTED) {
+		return std::nullopt;
+	}
+	error.Throw();
+}
+
 }
 
 std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Value &path_value, bool ignore_errors) {
@@ -129,13 +146,9 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const
 		}
 
 		// Fourth: check if it's a directory (without trailing slash)
-		try {
-			if (fs.DirectoryExists(markdown_path)) {
-				addDirectory(markdown_path);
-				return;
-			}
-		} catch (const NotImplementedException &) {
-			// File system doesn't support directory existence checking
+		if (ExistsIfSupported<&FileSystem::TryDirectoryExists>(fs, markdown_path).value_or(false)) {
+			addDirectory(markdown_path);
+			return;
 		}
 
 		if (ignore_errors) {
@@ -168,21 +181,12 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const
 			context.WarnUser(absl::StrCat("Skipped ", file.path, ", it is not a markdown file"));
 			continue;
 		}
-		if (ListedDirectory(file)) {
+		if (ListedDirectory(file) || ExistsIfSupported<&FileSystem::TryFileExists>(fs, file.path).value_or(true)) {
 			markdown_files.push_back(std::move(file));
-			continue;
-		}
-		try {
-			if (fs.FileExists(file.path)) {
-				markdown_files.push_back(std::move(file));
-			} else if (!ignore_errors) {
-				throw InvalidInputException("File does not exist: %s", file.path);
-			} else {
-				context.WarnUser(absl::StrCat("Skipped ", file.path, ", it does not exist"));
-			}
-		} catch (const NotImplementedException &) {
-			// File system doesn't support file existence checking, assume it exists
-			markdown_files.push_back(std::move(file));
+		} else if (!ignore_errors) {
+			throw InvalidInputException("File does not exist: %s", file.path);
+		} else {
+			context.WarnUser(absl::StrCat("Skipped ", file.path, ", it does not exist"));
 		}
 	}
 	return markdown_files;
@@ -211,11 +215,8 @@ std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(ClientContext &context, c
 		for (auto &file : fs.Glob(pattern)) {
 			auto directory = ListedDirectory(file);
 			if (!directory && supports_directory_exists) {
-				try {
-					directory = fs.DirectoryExists(file.path);
-				} catch (const NotImplementedException &) {
-					supports_directory_exists = false;
-				}
+				directory = ExistsIfSupported<&FileSystem::TryDirectoryExists>(fs, file.path);
+				supports_directory_exists = static_cast<bool>(directory);
 			}
 			if (!directory.value_or(false)) {
 				result.push_back(std::move(file));

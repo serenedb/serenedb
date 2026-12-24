@@ -23,9 +23,7 @@
 
 namespace duckdb {
 
-static std::unique_ptr<SQLStatement> ExtractAndTransformStatement(PEGTransformer &transformer,
-                                                             const TokenIterator &token_iterator, ParseResult &stmt_pr,
-                                                             QueryLocation terminator) {
+static std::unique_ptr<SQLStatement> ExtractAndTransformStatement(PEGTransformer &transformer, ParseResult &stmt_pr) {
 	auto stmt = transformer.Transform<std::unique_ptr<SQLStatement>>(stmt_pr);
 
 	if (!transformer.named_parameter_map.empty()) {
@@ -37,14 +35,6 @@ static std::unique_ptr<SQLStatement> ExtractAndTransformStatement(PEGTransformer
 		stmt->named_param_map = transformer.named_parameter_map;
 	}
 	transformer.Clear();
-
-	// Calculate location and length cleanly
-	if (stmt_pr.location.IsValid()) {
-		idx_t start = stmt_pr.location.Start();
-		idx_t end_index = terminator.IsValid() ? terminator.Start() : token_iterator.EndOffset();
-		stmt->stmt_location = QueryLocation(start, end_index - start);
-	}
-
 	return stmt;
 }
 
@@ -52,10 +42,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformTopLevelStatement(
                                                                            ParserOptions &options,
                                                                            const CompiledGrammar &grammar,
                                                                            ParseResultAllocator &parse_result_allocator,
-                                                                           idx_t &height) {
-	if (!token_iterator.Current()) {
-		return nullptr;
-	}
+                                                                           idx_t &height) try {
 	std::vector<MatcherSuggestion> suggestions;
 	parse_result_allocator.Reset();
 	ParserPackratCache packrat_cache(parse_result_allocator.GetArena(), token_iterator.Position(),
@@ -91,27 +78,18 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformTopLevelStatement(
 
 	// TopLevelStatement <- Statement? (';'+ / EndOfInput)
 	//   child 0: Optional<Statement>
-	//   child 1: bracket-wrapper list around Choice<';'+ | EndOfInput>
 	auto &tls = match_result.GetParseResult()->Cast<ListParseResult>();
 	auto &stmt_opt = tls.Child<OptionalParseResult>(0);
 	if (!stmt_opt.HasResult()) {
 		// separator-only or EOI-only TopLevelStatement — no statement to yield
 		return nullptr;
 	}
-	auto &term_wrapper = tls.Child<ListParseResult>(1);
-	auto &term_inner = term_wrapper.Child<ChoiceParseResult>(0).GetResult();
-	QueryLocation terminator;
-	if (term_inner.type != ParseResultType::END_OF_INPUT) {
-		auto semi_children = term_inner.Cast<RepeatParseResult>().GetChildren();
-		if (!semi_children.empty()) {
-			terminator = semi_children[0].get().location;
-		}
-	}
-
 	PEGTransformer transformer(parse_result_allocator.GetArena(), token_iterator, options, grammar);
-	auto statement = ExtractAndTransformStatement(transformer, token_iterator, stmt_opt.GetResult(), terminator);
+	auto statement = ExtractAndTransformStatement(transformer, stmt_opt.GetResult());
 	height = transformer.StatementHeight();
 	return statement;
+} catch (const OutOfMemoryException &ex) {
+	throw OutOfMemoryException("While parsing SQL: %s", ErrorData(ex).RawMessage());
 }
 
 PEGTransformerFactory::PEGTransformerFactory(ParsedGrammar &grammar_p) : grammar(grammar_p) {
@@ -178,15 +156,22 @@ QualifiedName PEGTransformerFactory::StringToQualifiedName(std::span<const std::
 	if (input.empty()) {
 		throw InternalException("QualifiedName cannot be made with an empty input.");
 	}
-	if (input.size() == 1) {
-		return QualifiedName(Identifier(input[0]));
-	} else if (input.size() == 2) {
-		return QualifiedName({Identifier(input[0])}, Identifier(input[1]));
-	} else if (input.size() == 3) {
-		return QualifiedName(Identifier(input[0]), Identifier(input[1]), Identifier(input[2]));
-	} else {
-		throw ParserException("Too many qualifications found - expected [catalog.schema.name] or [schema.name]");
+	std::vector<Identifier> path;
+	path.reserve(input.size());
+	for (auto &part : input) {
+		path.emplace_back(part);
 	}
+	return QualifiedName::FromPath(std::move(path));
+}
+
+QualifiedName PEGTransformerFactory::QualifyName(const Identifier &catalog, std::span<const Identifier> schemas,
+                                                 const Identifier &name) {
+	std::vector<Identifier> path;
+	path.reserve(schemas.size() + 2);
+	path.push_back(catalog);
+	path.insert(path.end(), schemas.begin(), schemas.end());
+	path.push_back(name);
+	return QualifiedName::FromPath(std::move(path));
 }
 
 QualifiedColumnName PEGTransformerFactory::StringToQualifiedColumnName(const std::vector<std::string> &input) {

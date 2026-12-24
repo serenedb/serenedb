@@ -254,7 +254,7 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
     paths.emplace_back(name, duckdb::Identifier{"$user"});
     paths.emplace_back(name, duckdb::Identifier{"public"});
   }
-  client_data->default_database = name;
+  client_data->SetDefaultDatabase(db, name);
   auto& search_path = *client_data->catalog_search_path;
   search_path.SetDefaultPaths(std::vector{paths});
   search_path.Set(std::move(paths), duckdb::CatalogSetPathType::SET_DIRECTLY);
@@ -387,13 +387,14 @@ void ConnectionContext::RefreshCatalogEpoch() noexcept {
 
 std::shared_ptr<catalog::SessionTransaction>
 ConnectionContext::AcquireTransaction() {
-  const auto owner = duckdb::MetaTransaction::Get(*this).global_transaction_id;
+  auto& meta = duckdb::MetaTransaction::Get(*this);
+  const auto owner = meta.global_transaction_id;
   absl::MutexLock lock{&_transaction_mutex};
   if (!_transaction || _transaction_owner != owner) {
     SDB_PARK_ONCE_ON_FAILURE("session_transaction_before_snapshot");
     ReleaseSnapshot();
     _transaction = std::make_shared<catalog::SessionTransaction>(
-      catalog::Transactions::Get().NextId(), _slot);
+      catalog::Transactions::Get().NextId(), _slot, meta);
     _transaction_owner = owner;
   }
   return _transaction;
@@ -551,6 +552,8 @@ bool ConnectionContext::EmitWarning(const char* message,
     code = ERRCODE_WARNING_PRIVILEGE_NOT_GRANTED;
   } else if (subtype == "PRIVILEGE_NOT_REVOKED") {
     code = ERRCODE_WARNING_PRIVILEGE_NOT_REVOKED;
+  } else if (subtype == "DEPRECATED_FEATURE") {
+    code = ERRCODE_WARNING_DEPRECATED_FEATURE;
   }
   AddNotice(SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(message)));
   return true;

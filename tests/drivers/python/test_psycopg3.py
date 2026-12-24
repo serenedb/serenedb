@@ -1652,6 +1652,31 @@ def test_numeric_text_input_reports_postgresql_sqlstates():
             c.execute(f'DROP TABLE IF EXISTS "{table}"')
 
 
+def test_drop_cascade_reports_a_column_without_its_parts():
+    notices = []
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.add_notice_handler(
+            lambda diag: notices.append((diag.message_primary, diag.message_detail))
+        )
+        c.execute("CREATE TYPE cascade_mood AS ENUM ('sad', 'ok')")
+        c.execute(
+            "CREATE TABLE cascade_parts (a INT, m cascade_mood DEFAULT 'ok'::cascade_mood"
+            " CHECK (m <> 'sad'::cascade_mood),"
+            " t TEXT CHECK (t::cascade_mood = 'ok'::cascade_mood))"
+        )
+        try:
+            c.execute("DROP TYPE cascade_mood CASCADE")
+        finally:
+            c.execute("DROP TABLE cascade_parts")
+    assert notices == [
+        (
+            "drop cascades to 2 other objects",
+            "drop cascades to column m of table cascade_parts\n"
+            "drop cascades to constraint cascade_parts_t_check on table cascade_parts",
+        )
+    ]
+
+
 @pytest.mark.parametrize("fmt", ["%s", "%b"])
 def test_jsonb_parameter(fmt):
     with psycopg.connect(**conn_kwargs(), autocommit=True) as c:

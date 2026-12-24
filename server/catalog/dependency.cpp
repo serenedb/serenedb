@@ -39,6 +39,7 @@
 #include <iresearch/function/table_macro_function.hpp>
 #include <iresearch/main/client_data.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/constraints/check_constraint.hpp>
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
 #include <iresearch/parser/expression/cast_expression.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
@@ -308,14 +309,64 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
   return Sorted(std::move(direct));
 }
 
+bool ReadsColumn(const duckdb::TableCatalogEntry& table,
+                 const duckdb::Constraint& constraint,
+                 const duckdb::Identifier& column) {
+  const auto is_column = [&](const duckdb::Identifier& name) {
+    return table.ColumnExists(name) &&
+           table.GetColumn(name).Logical() == table.GetColumn(column).Logical();
+  };
+  if (constraint.type == duckdb::ConstraintType::FOREIGN_KEY) {
+    return absl::c_any_of(
+      constraint.Cast<duckdb::ForeignKeyConstraint>().fk_columns, is_column);
+  }
+  if (constraint.type != duckdb::ConstraintType::CHECK) {
+    return false;
+  }
+  bool reads = false;
+  duckdb::ParsedExpressionIterator::VisitExpression<
+    duckdb::ColumnRefExpression>(
+    *constraint.Cast<duckdb::CheckConstraint>().expression,
+    [&](const duckdb::ColumnRefExpression& reference) {
+      reads = reads ||
+              is_column(reference.ColumnNames()[ColumnPart(table, reference)]);
+    });
+  return reads;
+}
+
+bool GoesWithColumn(const Edge& edge, const Edge& column) {
+  if (edge.dependent->oid != column.dependent->oid) {
+    return false;
+  }
+  const auto& table = edge.dependent->Cast<duckdb::TableCatalogEntry>();
+  switch (edge.part) {
+    case Part::Default:
+      return edge.name.GetIdentifierName() == column.name.GetIdentifierName();
+    case Part::Constraint:
+      return absl::c_any_of(table.GetConstraints(), [&](const auto& candidate) {
+        return candidate->constraint_name == edge.name.GetIdentifierName() &&
+               ReadsColumn(table, *candidate, column.name);
+      });
+    default:
+      return false;
+  }
+}
+
 class Closure {
  public:
   Closure(duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& root)
     : _transaction{transaction} {
     _seen.insert(root.oid);
     Visit(root);
+    std::vector<Edge> columns;
+    absl::c_copy_if(edges, std::back_inserter(columns),
+                    [](const Edge& edge) { return edge.part == Part::Column; });
     std::erase_if(edges, [&](const Edge& edge) {
-      return edge.part != Part::Whole && _seen.contains(edge.dependent->oid);
+      return edge.part != Part::Whole &&
+             (_seen.contains(edge.dependent->oid) ||
+              absl::c_any_of(columns, [&](const Edge& column) {
+                return GoesWithColumn(edge, column);
+              }));
     });
   }
 
@@ -332,7 +383,9 @@ class Closure {
       if (edge.part != Part::Whole && edge.part != Part::Owned) {
         if (absl::c_none_of(edges, [&](const Edge& known) {
               return known.dependent->oid == edge.dependent->oid &&
-                     known.part == edge.part && known.name == edge.name;
+                     known.part == edge.part &&
+                     known.name.GetIdentifierName() ==
+                       edge.name.GetIdentifierName();
             })) {
           edges.push_back(edge);
         }
@@ -1226,10 +1279,10 @@ std::unique_ptr<duckdb::AlterInfo> DropPart(
         return info;
       }
       return std::make_unique<duckdb::DropConstraintInfo>(
-        data, edge.name.GetIdentifierName(), false, true);
+        data, edge.name.GetIdentifierName(), true, true);
     default:
       return std::make_unique<duckdb::RemoveColumnInfo>(
-        data, edge.name.GetIdentifierName(), false, true);
+        data, edge.name.GetIdentifierName(), true, true);
   }
 }
 

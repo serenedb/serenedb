@@ -3173,3 +3173,113 @@ def test_mget_refuses(conn, body, reason):
     status, response = _request(conn, "POST", "/_mget", body)
     assert status == 400, response
     assert reason in response["error"]["reason"]
+
+
+# --- _delete_by_query --------------------------------------------------------
+
+
+def _delete_by_query(conn, index, body=None, qs=""):
+    return _request(conn, "POST", f"/{index}/_delete_by_query{qs}", body)
+
+
+@pytest.mark.parametrize("query, left", [
+    ({"match": {"title": "quick"}}, "2"),
+    ({"term": {"author": "aesop"}}, "3"),
+    ({"bool": {"must": {"match": {"title": "quick"}},
+               "filter": {"range": {"year": {"lt": 1950}}}}}, "23"),
+    ({"bool": {"must_not": {"exists": {"field": "rating"}}}}, "1"),
+    ({"match_all": {}}, ""),
+    ({"term": {"author": "nobody"}}, "123"),
+])
+def test_delete_by_query(conn, corpus, query, left):
+    deleted = 3 - len(left)
+    status, body = _delete_by_query(conn, corpus, {"query": query},
+                                    "?refresh=true&conflicts=proceed")
+    assert status == 200, body
+    assert body.pop("took") >= 0
+    assert body == {
+        "timed_out": False, "total": deleted, "deleted": deleted,
+        "batches": 1 if deleted else 0, "version_conflicts": 0, "noops": 0,
+        "retries": {"bulk": 0, "search": 0}, "throttled_millis": 0,
+        "requests_per_second": -1.0, "throttled_until_millis": 0,
+        "failures": []}
+    assert _found(conn, corpus, {"match_all": {}}) == left
+    assert _found(conn, corpus, {"prefix": {"title": ""}}) == left
+
+
+def test_delete_by_query_max_docs(conn, corpus):
+    query = {"query": {"match_all": {}}}
+    status, body = _delete_by_query(conn, corpus, query, "?max_docs=1")
+    assert (status, body["deleted"]) == (200, 1), body
+    status, body = _delete_by_query(
+        conn, corpus, {"query": {"prefix": {"title": ""}}, "max_docs": 1,
+                       "conflicts": "abort"}, "?max_docs=1&scroll_size=1")
+    assert (status, body["deleted"], body["batches"]) == (200, 1, 1), body
+    assert _request(conn, "GET", f"/{corpus}/_count")[1]["count"] == 1
+
+
+def test_delete_by_query_client(client, corpus):
+    body = client.delete_by_query(index=corpus, refresh=True,
+                                  query={"term": {"author": "aesop"}})
+    assert body["deleted"] == 2
+
+
+def test_delete_by_query_beside_writes(index):
+    import http.client
+
+    def connect():
+        return _authorize(http.client.HTTPConnection(HOST, PORT, timeout=600))
+
+    def write(worker):
+        own = connect()
+        for n in range(40):
+            status, body = _request(own, "PUT", f"/{index}/_doc/{n % 8}",
+                                    {"year": worker})
+            assert status in (200, 201), body
+
+    def delete(_):
+        own = connect()
+        for _ in range(10):
+            status, body = _delete_by_query(own, index,
+                                            {"query": {"match_all": {}}})
+            assert status == 200, body
+            assert body["version_conflicts"] == 0
+
+    with ThreadPoolExecutor(4) as pool:
+        runs = [pool.submit(write, n) for n in range(2)]
+        runs += [pool.submit(delete, n) for n in range(2)]
+        for run in runs:
+            run.result()
+
+
+@pytest.mark.parametrize("body, qs, reason", [
+    (None, "", "query is missing"),
+    ({}, "", "query is missing"),
+    ({"query": {"match_all": {}}, "max_docs": 3}, "?max_docs=2",
+     "two different values [2] and [3]"),
+    ({"query": {"match_all": {}}, "max_docs": 0}, "", "[max_docs] should be"),
+    ({"query": {"match_all": {}}}, "?max_docs=-1", "cannot be negative"),
+    ({"query": {"match_all": {}}}, "?max_docs=x", "Failed to parse int"),
+    ({"query": {"match_all": {}}}, "?scroll_size=0", "[scroll_size]"),
+    ({"query": {"match_all": {}}}, "?conflicts=bad", "but was [bad]"),
+    ({"query": {"match_all": {}}, "conflicts": "bad"}, "", "but was [bad]"),
+    ({"query": {"match_all": {}}}, "?refresh=wait_for", "[wait_for]"),
+    ({"query": {"match_all": {}}}, "?q=a", "[q]"),
+    ({"query": {"match_all": {}}}, "?wait_for_completion=false",
+     "[wait_for_completion]"),
+    ({"query": {"match_all": {}}, "slice": {"id": 0, "max": 2}}, "", "[slice]"),
+    ({"query": {"match_all": {}}, "size": 1}, "", "[size]"),
+    ({"query": {"fuzzy": {"title": "x"}}}, "", "[fuzzy]"),
+])
+def test_delete_by_query_refuses(conn, corpus, body, qs, reason):
+    status, response = _delete_by_query(conn, corpus, body, qs)
+    assert status == 400, response
+    assert reason in response["error"]["reason"]
+    assert _request(conn, "GET", f"/{corpus}/_count")[1]["count"] == 3
+
+
+def test_delete_by_query_missing_index(conn):
+    status, body = _delete_by_query(conn, "drv_es_missing",
+                                    {"query": {"match_all": {}}})
+    assert status == 404
+    assert body["error"]["type"] == "index_not_found_exception"

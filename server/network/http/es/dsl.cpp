@@ -1283,14 +1283,18 @@ bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
   }
 }
 
+template<typename F>
 bool ParseQueryBody(std::string_view body, const FieldTypes& fields,
                     SearchRequest& out, HttpResponseWriter& writer,
-                    bool required) {
+                    bool required, F&& read) {
   bool given = false;
   const bool ok = ParseBody(body, writer, [&](JsonObject& object) {
     for (auto entry : object) {
       const auto key = Key(entry);
       if (key != "query") {
+        if (read(key, Value(entry))) {
+          continue;
+        }
         Fail(absl::StrCat("request does not support [", key, "]"),
              "parsing_exception");
       }
@@ -1662,12 +1666,43 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
 
 bool ParseCountBody(std::string_view body, const FieldTypes& fields,
                     SearchRequest& out, HttpResponseWriter& writer) {
-  return ParseQueryBody(body, fields, out, writer, false);
+  return ParseQueryBody(body, fields, out, writer, false,
+                        [](std::string_view, JsonValue) { return false; });
+}
+
+std::string ConflictsError(std::string_view conflicts) {
+  return conflicts == "proceed" || conflicts == "abort"
+           ? std::string{}
+           : absl::StrCat(
+               "conflicts may only be \"proceed\" or \"abort\" but "
+               "was [",
+               conflicts, "]");
+}
+
+bool ParseDeleteBody(std::string_view body, const FieldTypes& fields,
+                     SearchRequest& out, std::optional<int64_t>& max_docs,
+                     HttpResponseWriter& writer) {
+  return ParseQueryBody(
+    body, fields, out, writer, true,
+    [&](std::string_view key, JsonValue value) {
+      if (key == "max_docs") {
+        max_docs = Int(value, key);
+      } else if (key == "conflicts") {
+        if (const auto error = ConflictsError(String(value, key));
+            !error.empty()) {
+          Fail(error);
+        }
+      } else {
+        return false;
+      }
+      return true;
+    });
 }
 
 bool ParseExplainBody(std::string_view body, const FieldTypes& fields,
                       SearchRequest& out, HttpResponseWriter& writer) {
-  return ParseQueryBody(body, fields, out, writer, true);
+  return ParseQueryBody(body, fields, out, writer, true,
+                        [](std::string_view, JsonValue) { return false; });
 }
 
 }  // namespace sdb::network::http::es

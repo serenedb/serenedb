@@ -112,6 +112,8 @@ using connector::EsBulkInput;
 using connector::EsResult;
 using connector::EsWriteItem;
 
+constexpr int kWriteAttempts = 256;
+
 class HttpWriter final : public connector::EsWriter {
  public:
   explicit HttpWriter(RequestContext& ctx)
@@ -135,12 +137,11 @@ class HttpWriter final : public connector::EsWriter {
     const absl::Cleanup clear = [&] {
       connection.SetSideChannel<const EsBulkInput>(nullptr);
     };
-    constexpr int kAttempts = 256;
     for (int attempt = 1;; ++attempt) {
       auto result =
         co_await _ctx.RunPrepared(*prepared.statement, statement.Values(input));
-      if (attempt == kAttempts || connector::ResultErrcode(*result) !=
-                                    ERRCODE_T_R_SERIALIZATION_FAILURE) {
+      if (attempt == kWriteAttempts || connector::ResultErrcode(*result) !=
+                                         ERRCODE_T_R_SERIALIZATION_FAILURE) {
         co_return result;
       }
     }
@@ -1358,6 +1359,129 @@ class CountHandler final : public HttpHandler {
   }
 };
 
+// POST /{index}/_delete_by_query: one DELETE, so it either removes every match
+// or none, and a write it collides with makes it run again.
+class DeleteByQueryHandler final : public HttpHandler {
+ public:
+  yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
+                        http::HttpResponseWriter& writer) final {
+    static constexpr std::string_view kParameters[] = {
+      "max_docs", "conflicts",      "refresh",     "scroll_size",
+      "scroll",   "search_timeout", "timeout",     "preference",
+      "pretty",   "human",          "error_trace", "request_cache",
+    };
+    const auto index = request.Param("index");
+    const auto start = std::chrono::steady_clock::now();
+    const auto refuse = [&](std::string_view reason) {
+      WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
+                 reason);
+    };
+    if (RefusesOtherParameters(request, kParameters, writer)) {
+      co_return {};
+    }
+    bool refresh = false;
+    int64_t batch = 1000;
+    std::optional<int64_t> max_docs;
+    for (const auto& [name, value] : request.query) {
+      if (name == "refresh") {
+        refresh = value.empty() || value == "true";
+        if (!refresh && value != "false") {
+          refuse(absl::StrCat("Failed to parse value [", value,
+                              "] as only [true] or [false] are allowed."));
+          co_return {};
+        }
+      } else if (name == "conflicts") {
+        if (const auto error = ConflictsError(value); !error.empty()) {
+          refuse(error);
+          co_return {};
+        }
+      } else if (name == "max_docs" || name == "scroll_size") {
+        int64_t number = 0;
+        if (!absl::SimpleAtoi(value, &number)) {
+          refuse(absl::StrCat("Failed to parse int parameter [", name,
+                              "] with value [", value, "]"));
+          co_return {};
+        }
+        if (name == "max_docs") {
+          max_docs = number;
+        } else if (number <= 0) {
+          refuse("[scroll_size] must be greater than 0");
+          co_return {};
+        } else {
+          batch = number;
+        }
+      }
+    }
+    FieldTypes fields;
+    if (!co_await FetchFieldTypes(ctx, index, fields, writer)) {
+      co_return {};
+    }
+    SearchRequest spec;
+    std::optional<int64_t> body_max_docs;
+    if (!ParseDeleteBody(FlattenBody(request.body), fields, spec, body_max_docs,
+                         writer)) {
+      co_return {};
+    }
+    if (max_docs && body_max_docs && *max_docs != *body_max_docs) {
+      refuse(absl::StrCat("[max_docs] set to two different values [", *max_docs,
+                          "] and [", *body_max_docs, "]"));
+      co_return {};
+    }
+    max_docs = max_docs ? max_docs : body_max_docs;
+    if (max_docs && *max_docs <= 0) {
+      refuse(
+        *max_docs == 0
+          ? "[max_docs] should be >= [slices]"
+          : absl::StrCat("[max_docs] parameter cannot be negative, found [",
+                         *max_docs, "]"));
+      co_return {};
+    }
+
+    const auto where =
+      spec.where.empty() ? std::string{} : absl::StrCat(" WHERE ", spec.where);
+    auto sql = absl::StrCat("DELETE FROM \"es\".", SqlIdentifier(index));
+    if (spec.uses_match || max_docs) {
+      absl::StrAppend(&sql, " WHERE \"_id\" IN (SELECT \"_id\" FROM ",
+                      SearchRelation(index, spec), where);
+      if (max_docs) {
+        absl::StrAppend(&sql, " LIMIT ", *max_docs);
+      }
+      absl::StrAppend(&sql, ")");
+    } else {
+      absl::StrAppend(&sql, where);
+    }
+    std::unique_ptr<duckdb::QueryResult> result;
+    for (int attempt = 1; attempt <= kWriteAttempts; ++attempt) {
+      result = co_await ctx.RunQuery(sql, true);
+      if (connector::ResultErrcode(*result) !=
+          ERRCODE_T_R_SERIALIZATION_FAILURE) {
+        break;
+      }
+    }
+    if (result->HasError()) {
+      WriteSqlError(writer, result->GetErrorObject(), index);
+      co_return {};
+    }
+    const auto deleted = ColumnValues<int64_t>(*result, 0).front();
+    if (refresh &&
+        !co_await RunSql(
+          ctx, absl::StrCat("CALL es_refresh(", SqlLiteral(index), ")"), writer,
+          index)) {
+      co_return {};
+    }
+    WriteJson(writer, HttpStatus::Ok,
+              absl::StrCat(
+                R"({"took":)", TookMs(start), R"(,"timed_out":false,"total":)",
+                deleted, R"(,"deleted":)", deleted, R"(,"batches":)",
+                deleted / batch + (deleted % batch != 0),
+                R"(,"version_conflicts":0,"noops":0,)"
+                R"("retries":{"bulk":0,"search":0},"throttled_millis":0,)"
+                R"("requests_per_second":-1.0,"throttled_until_millis":0,)"
+                R"("failures":[]})"));
+    co_return {};
+  }
+};
+
 class ExplainHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
@@ -1865,6 +1989,8 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
       return std::make_unique<CountHandler>();
     case Endpoint::Explain:
       return std::make_unique<ExplainHandler>();
+    case Endpoint::DeleteByQuery:
+      return std::make_unique<DeleteByQueryHandler>();
     case Endpoint::Msearch:
       return std::make_unique<MsearchHandler>();
     case Endpoint::Search:

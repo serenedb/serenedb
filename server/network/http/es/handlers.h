@@ -48,6 +48,7 @@ enum class Endpoint : uint8_t {
   Doc,
   CreateDoc,
   DeleteDoc,
+  DeleteByQuery,
   UpdateDoc,
   GetDoc,
   ExistsDoc,

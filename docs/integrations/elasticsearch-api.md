@@ -214,6 +214,20 @@ curl -s -u postgres: -X POST http://127.0.0.1:9200/articles/_update/1 \
 - Changes that several requests make to the same document at the same time all apply. An update that keeps losing to other writers fails with `429 es_rejected_execution_exception`. `retry_on_conflict` is accepted and has no effect.
 - Fields the request leaves out keep their exact text in `_source`, including the digits of large numbers.
 
+### Deleting by query
+
+`POST /<index>/_delete_by_query` deletes the documents that match a [query](#query-dsl):
+
+```bash
+curl -s -u postgres: 'http://127.0.0.1:9200/articles/_delete_by_query?refresh=true' \
+  -H 'Content-Type: application/json' -d '{"query": {"term": {"tag": "obsolete"}}}'
+```
+
+- `deleted` in the answer is the number of documents deleted. The request deletes all of them or, if it fails, none.
+- `query` is required. `max_docs`, in the body or in the URL, limits the number of documents.
+- A document that changes meanwhile is checked again, so `version_conflicts` is always `0`, with `conflicts` set to `abort` or `proceed`.
+- `slices`, `requests_per_second`, `wait_for_completion`, `routing`, `q` and other keys and URL parameters that would change the result fail with `400`.
+
 ### Bulk requests
 
 ```bash
@@ -618,7 +632,7 @@ None of them reflects the real state of the server.
 
 ## What is not supported
 
-- Scripted updates, `_update_by_query`, `_delete_by_query` and conditional writes.
+- Scripted updates, `_update_by_query` and conditional writes.
 - Creating an index on first write, dynamic mapping and mapping changes.
 - `object` and `nested` fields, arrays, other field types, analyzers and multi-fields.
 - Searches across several indices, index patterns, aliases, index templates and `_analyze`.

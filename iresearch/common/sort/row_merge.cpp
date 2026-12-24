@@ -168,7 +168,7 @@ void RowMerge::LoadHeldWords(const SortedPiece& piece, size_t at, size_t count,
     });
     return;
   }
-  const uint64_t* const words = piece.words.get() + at;
+  const uint64_t* const words = piece.words.Data() + at;
   for (size_t i = 0; i < count; ++i) {
     to[i].word = words[i];
   }
@@ -590,8 +590,8 @@ RowMerge::PartSource::PartSource(RowMerge& merge, size_t part)
       const size_t block_end = std::min(end, piece.BlockEnd(begin));
       _inputs.push_back({
         .first_row = piece.Row(begin),
-        .addresses = piece.addresses ? piece.addresses.get() + begin : nullptr,
-        .words = merge._holds_words ? piece.words.get() + begin : nullptr,
+        .addresses = piece.addresses ? piece.addresses.Data() + begin : nullptr,
+        .words = merge._holds_words ? piece.words.Data() + begin : nullptr,
         .size = block_end - begin,
         .piece = &piece,
         .number = i,
@@ -889,20 +889,22 @@ SortedPiece RowMerge::Scan::WritePiece() {
                    }));
     return piece;
   }
-  piece.addresses = std::make_unique_for_overwrite<uint64_t[]>(count);
+  piece.addresses = {merge._allocator, count};
   if (merge._holds_words) {
-    piece.words = std::make_unique_for_overwrite<uint64_t[]>(count);
+    piece.words = {merge._allocator, count};
     piece.fields = format.StartFields(piece.ranges);
   }
+  uint64_t* const addresses = piece.addresses.Data();
+  uint64_t* const words = piece.words.Data();
   std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
   for (size_t begin = 0; begin != count;) {
     merge._context.InterruptCheck();
-    const size_t given = piece.words ? NextWords(rows) : Next(rows);
+    const size_t given = words ? NextWords(rows) : Next(rows);
     for (size_t i = 0; i < given; ++i) {
-      piece.addresses[begin + i] = rows[i].row;
+      addresses[begin + i] = rows[i].row;
     }
-    for (size_t i = 0; piece.words && i < given; ++i) {
-      piece.words[begin + i] = rows[i].word;
+    for (size_t i = 0; words && i < given; ++i) {
+      words[begin + i] = rows[i].word;
     }
     begin += given;
   }

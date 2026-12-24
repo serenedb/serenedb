@@ -217,11 +217,12 @@ bool RowGroupPruner::OrderScan(ClientContext &context, LogicalOperator &child, c
 
 namespace {
 
+constexpr idx_t SAMPLED_ROW_GROUPS = 256;
+
 class KeyStatistics {
 public:
 	KeyStatistics(const std::vector<PartitionStatistics> &row_groups, const StorageIndex &storage_index) {
-		static constexpr idx_t MAXIMUM_ROW_GROUPS = 1024;
-		const auto step = row_groups.size() / MAXIMUM_ROW_GROUPS + 1;
+		const auto step = row_groups.size() / SAMPLED_ROW_GROUPS + 1;
 		ranges.reserve(row_groups.size() / step + 1);
 		for (idx_t i = 0; i < row_groups.size(); i += step) {
 			const auto count = static_cast<double>(row_groups[i].count);
@@ -312,12 +313,13 @@ private:
 	idx_t RowGroupsToRead(const OrderType order_type, const double needed_part) const {
 		auto ordered = RangesFrom(order_type);
 		absl::c_sort(ordered, [](const KeyRange &l, const KeyRange &r) { return l.first < r.first; });
+		const auto needed_rows = needed_part * rows;
 		const auto unneeded = absl::c_partition_point(ordered, [&](const KeyRange &range) {
 			double before = 0;
-			for (auto other = ordered.begin(); other->first < range.first; ++other) {
+			for (auto other = ordered.begin(); before < needed_rows && other->first < range.first; ++other) {
 				before += other->RowsBefore(range.first);
 			}
-			return before < needed_part * rows;
+			return before < needed_rows;
 		});
 		return NumericCast<idx_t>(unneeded - ordered.begin());
 	}
@@ -358,8 +360,8 @@ GroupLimitOrder RowGroupPruner::FindGroupLimitOrder(ClientContext &context, Logi
 	GroupLimitOrder best;
 	const auto reads_more_than_needed = [&] {
 		static constexpr double SPARE_ROW_GROUPS = 2;
-		return best.row_groups == 0 ||
-		       (best.part_read - needed_part) * static_cast<double>(best.row_groups) > SPARE_ROW_GROUPS;
+		const auto row_groups = static_cast<double>(std::min(best.row_groups, SAMPLED_ROW_GROUPS));
+		return best.row_groups == 0 || (best.part_read - needed_part) * row_groups > SPARE_ROW_GROUPS;
 	};
 	for (idx_t group = 0; group < aggregate.groups.size() && reads_more_than_needed(); group++) {
 		StorageIndex storage_index;

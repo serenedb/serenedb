@@ -4,6 +4,7 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/execution/perfect_hash_budget.hpp"
+#include "iresearch/optimizer/partitioned_execution.hpp"
 #include "iresearch/optimizer/row_group_pruner.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
@@ -427,8 +428,20 @@ static bool LiftProjectionThroughTopN(LogicalTopN &topn, std::vector<std::unique
 	return true;
 }
 
+static bool SortsInRanges(ClientContext &context, const LogicalLimit &limit) {
+	idx_t rows = limit.limit_val.GetConstantValue();
+	if (limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
+		rows += limit.offset_val.GetConstantValue();
+	}
+	auto child = limit.children[0].get();
+	while (child->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+		child = child->children[0].get();
+	}
+	return PartitionedExecution::SplitsWithin(context, child->Cast<LogicalOrder>(), rows);
+}
+
 std::unique_ptr<LogicalOperator> TopN::Optimize(std::unique_ptr<LogicalOperator> op) {
-	if (CanOptimize(*op)) {
+	if (CanOptimize(*op) && !SortsInRanges(context, op->Cast<LogicalLimit>())) {
 		std::vector<std::unique_ptr<LogicalOperator>> projections;
 
 		// traverse operator tree and collect all projection nodes until we reach

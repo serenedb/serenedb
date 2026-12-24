@@ -168,7 +168,7 @@ public:
 	static optional_ptr<PhysicalHashAggregate> GetLimitable(PhysicalOperator &plan);
 	struct AggregateColumnSource {
 		optional_idx column;
-		bool decompressed = false;
+		bool recoded = false;
 	};
 	static AggregateColumnSource AggregateColumn(PhysicalOperator &plan, idx_t column);
 	bool TryFuseTopN(ClientContext &context, bool needs_order, idx_t offset);

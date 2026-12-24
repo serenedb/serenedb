@@ -118,6 +118,7 @@ BoundTableFunction::BoundTableFunction(std::shared_ptr<const TableFunction> func
 	get_row_id_columns = function.get_row_id_columns;
 	verify_dml_target = function.verify_dml_target;
 	set_scan_order = function.set_scan_order;
+	finds_top_n = function.finds_top_n;
 	consume_top_n = function.consume_top_n;
 	set_partitions_to_scan = function.set_partitions_to_scan;
 	supports_lookup = function.supports_lookup;

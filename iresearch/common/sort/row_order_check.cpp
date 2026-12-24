@@ -98,7 +98,7 @@ void RowOrderCheck::AddTextSteps(const irs::ordering::KeyPart<irs::KeyArrays::So
 			}
 			continue;
 		}
-		const auto order = texts[i].AsView().compare(texts[i + 1].AsView());
+		const auto order = string_t::StringComparisonOperators::Compare(texts[i], texts[i + 1]);
 		if (order) {
 			steps[i] = (order > 0) == (text.flip == 0) ? step : -step;
 		}

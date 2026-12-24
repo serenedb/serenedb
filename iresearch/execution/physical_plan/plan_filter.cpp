@@ -37,7 +37,7 @@ void TrySetMinimum(PhysicalOperator &plan, const std::vector<std::unique_ptr<Exp
 		const Expression &left = BoundComparisonExpression::Left(comparison);
 		const Expression &column = &left == constant.get() ? BoundComparisonExpression::Right(comparison) : left;
 		const auto source = PhysicalHashAggregate::AggregateColumn(plan, column.Cast<BoundReferenceExpression>().Index());
-		if (!source.column.IsValid() || source.decompressed || source.column.GetIndex() < data.groups.size() ||
+		if (!source.column.IsValid() || source.recoded || source.column.GetIndex() < data.groups.size() ||
 		    source.column.GetIndex() >= data.groups.size() + data.aggregates.size()) {
 			continue;
 		}

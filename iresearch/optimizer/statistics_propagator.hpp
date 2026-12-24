@@ -80,6 +80,7 @@ private:
 	std::unique_ptr<NodeStatistics> PropagateStatistics(LogicalCrossProduct &op, std::unique_ptr<LogicalOperator> &node_ptr);
 	std::unique_ptr<NodeStatistics> PropagateStatistics(LogicalLimit &op, std::unique_ptr<LogicalOperator> &node_ptr);
 	std::unique_ptr<NodeStatistics> PropagateStatistics(LogicalOrder &op, std::unique_ptr<LogicalOperator> &node_ptr);
+	std::unique_ptr<NodeStatistics> PropagateStatistics(LogicalTopN &op, std::unique_ptr<LogicalOperator> &node_ptr);
 	std::unique_ptr<NodeStatistics> PropagateStatistics(LogicalWindow &op, std::unique_ptr<LogicalOperator> &node_ptr);
 
 	std::unique_ptr<NodeStatistics> PropagateChildren(LogicalOperator &node, std::unique_ptr<LogicalOperator> &node_ptr);

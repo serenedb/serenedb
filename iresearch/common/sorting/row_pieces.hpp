@@ -23,7 +23,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <span>
 #include <vector>
 
@@ -57,12 +56,29 @@ class RowHeap {
   size_t _expected = 0;
 };
 
+class WordPerRow {
+ public:
+  WordPerRow() = default;
+  WordPerRow(duckdb::Allocator& allocator, size_t rows)
+    : _data{allocator.Allocate(rows * sizeof(uint64_t))} {}
+
+  explicit operator bool() const { return _data.get() != nullptr; }
+  uint64_t* Data() { return reinterpret_cast<uint64_t*>(_data.get()); }
+  const uint64_t* Data() const {
+    return reinterpret_cast<const uint64_t*>(_data.get());
+  }
+  size_t Bytes() const { return _data.GetSize(); }
+
+ private:
+  duckdb::AllocatedData _data;
+};
+
 struct SortedPiece {
   static constexpr uint32_t kOneBlock = 63;
 
   std::vector<duckdb::AllocatedData> rows;
-  std::unique_ptr<uint64_t[]> addresses;
-  std::unique_ptr<uint64_t[]> words;
+  WordPerRow addresses;
+  WordPerRow words;
   size_t size = 0;
   size_t width = 0;
   uint32_t block_bits = kOneBlock;
@@ -72,7 +88,7 @@ struct SortedPiece {
 
   uint64_t Row(size_t at) const {
     return addresses
-             ? addresses[at]
+             ? addresses.Data()[at]
              : reinterpret_cast<uintptr_t>(rows[at >> block_bits].get()) +
                  (at & (BlockRows() - 1)) * width;
   }
@@ -89,7 +105,7 @@ struct SortedPiece {
 
   void Prefetch(size_t at) const {
     if (words) {
-      __builtin_prefetch(words.get() + at);
+      __builtin_prefetch(words.Data() + at);
     } else {
       __builtin_prefetch(RowAt(Row(at)));
     }
@@ -98,7 +114,7 @@ struct SortedPiece {
   template<typename Use>
   void WithWords(const RowValues::Source& source, size_t begin, Use use) const {
     const auto value_of = [&](uint32_t part) {
-      return [packed = words.get() + begin,
+      return [packed = words.Data() + begin,
               field = fields[RowValues::PartOf(source.key, part)]](size_t i) {
         return field.ValueIn(packed[i]);
       };
@@ -115,12 +131,9 @@ struct SortedPiece {
   }
 
   size_t Bytes() const {
-    size_t bytes = texts.Bytes();
+    size_t bytes = texts.Bytes() + addresses.Bytes() + words.Bytes();
     for (const auto& block : rows) {
       bytes += block.GetSize();
-    }
-    for (const auto* beside : {addresses.get(), words.get()}) {
-      bytes += beside ? size * sizeof(uint64_t) : 0;
     }
     return bytes;
   }

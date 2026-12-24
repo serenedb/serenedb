@@ -24,7 +24,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -195,8 +194,7 @@ class KeyColumns {
 
   size_t Rows() const { return _rows; }
   std::vector<KeyRange> Ranges();
-  std::unique_ptr<uint64_t[]> StartWords(std::span<const uint32_t> order,
-                                         bool streams);
+  void StartWords(std::span<const uint32_t> order, bool streams, uint64_t* to);
 
   template<typename Visit>
   void VisitParts(Visit visit) const {

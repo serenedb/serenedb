@@ -695,6 +695,11 @@ void IResearchSetPartitionsToScan(
                                 partition_indices.end());
 }
 
+bool IResearchFindsTopN(const duckdb::FunctionData& bind_data) {
+  const auto& score = bind_data.Cast<ScanBindData>().score;
+  return score.top_k || score.top_k_expr;
+}
+
 bool IResearchConsumeTopN(duckdb::ClientContext&,
                           duckdb::FunctionData& bind_data,
                           const duckdb::BoundLimitNode& limit,
@@ -862,6 +867,7 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.pushdown_remaining_filter = &optimizer::IResearchPushdownRemainingFilter;
   func.set_scan_order = &IResearchSetScanOrder;
   func.set_partitions_to_scan = &IResearchSetPartitionsToScan;
+  func.finds_top_n = &IResearchFindsTopN;
   func.consume_top_n = &IResearchConsumeTopN;
   func.supports_pushdown_extract = &IResearchSupportsPushdownExtract;
   func.supports_pushdown_filter = &IResearchSupportsPushdownFilter;

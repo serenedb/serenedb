@@ -132,8 +132,9 @@ private:
 	template <typename Visit>
 	void GatherSortColumns(data_ptr_t *row_locations, idx_t count, Visit &&visit) const;
 	SortKeys CreateSortKeys(data_ptr_t *row_locations, idx_t count) const;
-	idx_t CountKeyChanges(const DataChunk &chunk) const;
-	bool Check(RowOrderCheck &order_check, const DataChunk &chunk, idx_t partition_steps, bool is_sorted);
+	idx_t CountKeyChanges(const DataChunk &chunk, Vector &orders) const;
+	bool Check(RowOrderCheck &order_check, Vector &key_orders, const DataChunk &chunk, idx_t partition_steps,
+	           bool is_sorted);
 
 	ClientContext &client;
 	const HashedSort &hashed_sort;
@@ -153,6 +154,7 @@ private:
 	std::atomic<bool> sorted_collided {false};
 	std::atomic<bool> unordered {false};
 	bool needs_sort = false;
+	bool sorts_faster = false;
 
 	AllocatedData location_data;
 	AllocatedData group_data;

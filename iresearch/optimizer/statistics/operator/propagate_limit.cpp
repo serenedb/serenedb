@@ -3,6 +3,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
+#include "iresearch/planner/operator/logical_top_n.hpp"
 
 namespace duckdb {
 
@@ -38,6 +39,30 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 		return std::make_unique<NodeStatistics>(constant_limit, constant_limit);
 	}
 	return nullptr;
+}
+
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalTopN &top_n,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
+	auto child_stats = PropagateStatistics(top_n.children[0]);
+	for (auto &order : top_n.orders) {
+		order.stats = PropagateExpression(order.expression);
+	}
+	if (LogicalGet::TopNConsumer(*top_n.children[0], top_n.orders.size(),
+	                             BoundLimitNode::ConstantValue(NumericCast<int64_t>(top_n.limit)),
+	                             BoundLimitNode::ConstantValue(NumericCast<int64_t>(top_n.offset)))) {
+		uncompressed = &top_n;
+	} else if (top_n.offset == 0 && !top_n.unpruned_offset.IsValid() && child_stats &&
+	           child_stats->has_max_cardinality && child_stats->max_cardinality <= top_n.limit) {
+		DropGroupLimit(*top_n.children[0]);
+		auto order = std::make_unique<LogicalOrder>(std::move(top_n.orders));
+		order->projection_map = std::move(top_n.projection_map);
+		order->types = std::move(top_n.types);
+		order->children = std::move(top_n.children);
+		order->SetEstimatedCardinality(top_n.estimated_cardinality);
+		node_ptr = std::move(order);
+		return child_stats;
+	}
+	return std::make_unique<NodeStatistics>(top_n.limit, top_n.limit);
 }
 
 } // namespace duckdb

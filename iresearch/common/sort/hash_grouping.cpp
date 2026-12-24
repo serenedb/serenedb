@@ -85,8 +85,9 @@ bool HashBinTracker::HasSingleHash(const idx_t bin) const {
 	return is_active && bin < bins.size() && bins[bin].all == bins[bin].any;
 }
 
+static constexpr idx_t SHARED_UNIT_ROWS = 15 * STANDARD_VECTOR_SIZE;
+
 static idx_t RowsPerUnit(const idx_t count, const idx_t thread_rows) {
-	constexpr idx_t SHARED_UNIT_ROWS = 15 * STANDARD_VECTOR_SIZE;
 	constexpr idx_t LEAST_SHARED_ROWS = 60 * STANDARD_VECTOR_SIZE;
 	constexpr idx_t BINS_PER_THREAD = 4;
 	return count <= std::max(LEAST_SHARED_ROWS, thread_rows / BINS_PER_THREAD)
@@ -124,8 +125,8 @@ bool HashGrouping::TryGroup() {
 	const auto chunk_units = irs::math::DivCeil64(rows.ChunkCount() * STANDARD_VECTOR_SIZE, unit_rows);
 	steps.Run(ALLOCATE, 1, [&](idx_t) { Allocate(); });
 	steps.Run(LOCATE, chunk_units, [&](const idx_t unit) { Locate(unit); });
-	steps.Run(CHOOSE, 1, [&](idx_t) { needs_sort = SortsFaster(); });
-	if (needs_sort) {
+	steps.Run(CHOOSE, 1, [&](idx_t) { sorts_faster = SortsFaster(); });
+	if (sorts_faster) {
 		return false;
 	}
 	steps.Run(ORDER_BATCHES, 1, [&](idx_t) { OrderBatches(); });
@@ -360,7 +361,7 @@ void HashGrouping::Merge() {
 	sort_units.push_back(0);
 	for (idx_t i = 0; i < partitions.size(); ++i) {
 		auto &partition = partitions[i];
-		if (begin - unit_begin >= unit_rows) {
+		if (begin - unit_begin >= SHARED_UNIT_ROWS) {
 			sort_units.push_back(i);
 			unit_begin = begin;
 		}
@@ -450,11 +451,10 @@ HashGrouping::SortKeys HashGrouping::CreateSortKeys(data_ptr_t *row_locations, c
 	return result;
 }
 
-idx_t HashGrouping::CountKeyChanges(const DataChunk &chunk) const {
+idx_t HashGrouping::CountKeyChanges(const DataChunk &chunk, Vector &orders) const {
 	const auto pairs = chunk.size() - 1;
 	std::array<int8_t, STANDARD_VECTOR_SIZE> changes;
 	std::fill_n(changes.begin(), pairs, int8_t(0));
-	Vector orders(LogicalType::TINYINT, pairs);
 	for (const auto column : std::span(hashed_sort.sort_ids).first(hashed_sort.partition_key_count)) {
 		const auto &keys = chunk.data[column];
 		VectorOperations::DistinctComparatorFill(Vector(keys, 0, pairs), Vector(keys, 1, pairs + 1), orders, pairs);
@@ -470,10 +470,10 @@ idx_t HashGrouping::CountKeyChanges(const DataChunk &chunk) const {
 	return count;
 }
 
-bool HashGrouping::Check(RowOrderCheck &order_check, const DataChunk &chunk, const idx_t partition_steps,
-                         const bool is_sorted) {
+bool HashGrouping::Check(RowOrderCheck &order_check, Vector &key_orders, const DataChunk &chunk,
+                         const idx_t partition_steps, const bool is_sorted) {
 	if (is_sorted || !HasOrder()) {
-		if (CountKeyChanges(chunk) == partition_steps) {
+		if (CountKeyChanges(chunk, key_orders) == partition_steps) {
 			return true;
 		}
 		(is_sorted ? sorted_collided : collided) = true;
@@ -509,6 +509,7 @@ void HashGrouping::Collect(const idx_t unit, const bool is_sorted) {
 
 	RowOrderCheck order_check(HashedSort::KeyTypes(hashed_sort.orders), HashedSort::KeyModifiers(hashed_sort.orders),
 	                          hashed_sort.sort_ids, hashed_sort.partition_key_count);
+	Vector key_orders(LogicalType::TINYINT);
 	const auto begins_before = [](const HashPartition &partition, const idx_t row) { return partition.begin < row; };
 	auto next = absl::c_lower_bound(partitions, begin, begins_before);
 	for (auto row = begin; row < end; row += chunk.size()) {
@@ -516,7 +517,7 @@ void HashGrouping::Collect(const idx_t unit, const bool is_sorted) {
 			++next;
 		} else {
 			Gather(state, ordered + row - 1, 2, chunk);
-			if (!Check(order_check, chunk, 0, is_sorted)) {
+			if (!Check(order_check, key_orders, chunk, 0, is_sorted)) {
 				return;
 			}
 		}
@@ -524,7 +525,7 @@ void HashGrouping::Collect(const idx_t unit, const bool is_sorted) {
 		const auto first = next;
 		next = std::lower_bound(first, partitions.end(), row + chunk_rows, begins_before);
 		Gather(state, ordered + row, chunk_rows, chunk);
-		if (!Check(order_check, chunk, static_cast<idx_t>(next - first), is_sorted)) {
+		if (!Check(order_check, key_orders, chunk, static_cast<idx_t>(next - first), is_sorted)) {
 			return;
 		}
 		collection->Append(append_state, chunk);

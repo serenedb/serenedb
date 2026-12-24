@@ -236,9 +236,10 @@ SortedPiece RowUnit::TakeFirst(size_t count, bool streams, bool in_blocks) {
   SortedPiece piece;
   if (stay) {
     piece.rows = std::exchange(_rows, {});
-    piece.addresses = std::make_unique_for_overwrite<uint64_t[]>(count);
+    piece.addresses = {_allocator, count};
+    uint64_t* const addresses = piece.addresses.Data();
     for (size_t i = 0; i < count; ++i) {
-      piece.addresses[i] = row_of(i);
+      addresses[i] = row_of(i);
     }
   } else if (in_blocks) {
     piece.block_bits = static_cast<uint32_t>(
@@ -258,7 +259,9 @@ SortedPiece RowUnit::TakeFirst(size_t count, bool streams, bool in_blocks) {
   piece.ranges = _keys.Ranges();
   if (holds_words) {
     SDB_ASSERT(!_format.KeysInRows());
-    piece.words = _keys.StartWords(std::span{_order}.first(count), streams);
+    piece.words = {_allocator, count};
+    _keys.StartWords(std::span{_order}.first(count), streams,
+                     piece.words.Data());
     piece.fields = _format.StartFields(piece.ranges);
   }
   if (!moves_texts) {
@@ -284,11 +287,11 @@ void RowUnit::Shorten(SortedPiece& piece, size_t count) {
   piece.rows.clear();
   piece.rows.push_back(std::move(rows));
   piece.block_bits = SortedPiece::kOneBlock;
-  piece.addresses.reset();
+  piece.addresses = {};
   piece.texts = {};
   if (piece.words) {
-    auto words = std::make_unique_for_overwrite<uint64_t[]>(count);
-    std::copy_n(piece.words.get(), count, words.get());
+    WordPerRow words{_allocator, count};
+    std::copy_n(piece.words.Data(), count, words.Data());
     piece.words = std::move(words);
   }
   piece.size = count;

@@ -116,12 +116,6 @@ struct MergeSortTree {
 	using RunHead = std::conditional_t<HAS_WORDS, irs::ordering::InlineWords<2>, RunElement>;
 
 	struct CompareHeads {
-		static uint64_t Word(const RunHead &head)
-		    requires HAS_WORDS
-		{
-			return head.words[0];
-		}
-
 		bool operator()(const RunHead &lhs, const RunHead &rhs) const {
 			if constexpr (HAS_WORDS) {
 				return lhs < rhs;

@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/planner/operator/logical_order.hpp"
 
 namespace duckdb {
 
@@ -20,6 +21,7 @@ public:
 
 public:
 	void Optimize(std::unique_ptr<LogicalOperator> &op);
+	static bool SplitsWithin(ClientContext &context, LogicalOrder &order, idx_t rows);
 
 private:
 	Optimizer &optimizer;

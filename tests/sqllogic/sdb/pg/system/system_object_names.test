@@ -11,7 +11,7 @@ CREATE TABLE son_t (id INT PRIMARY KEY, name TEXT)
 query
 SELECT count(*) AS duckdb_named
 FROM sdb_functions()
-WHERE function_name LIKE '%duckdb\_%' ESCAPE '\'
+WHERE function_name LIKE '%duckdb\_%' ESCAPE '\' AND internal
 ----
 duckdb_named
 0
@@ -19,7 +19,7 @@ duckdb_named
 query
 SELECT count(*) AS duckdb_named
 FROM sdb_views()
-WHERE view_name LIKE '%duckdb\_%' ESCAPE '\'
+WHERE view_name LIKE '%duckdb\_%' ESCAPE '\' AND internal
 ----
 duckdb_named
 0

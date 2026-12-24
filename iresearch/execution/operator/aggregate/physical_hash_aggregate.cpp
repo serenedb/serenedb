@@ -366,15 +366,13 @@ optional_ptr<PhysicalHashAggregate> PhysicalHashAggregate::GetLimitable(Physical
 	return &aggregate;
 }
 
-static optional_idx DecompressedColumn(const Expression &expr) {
+static optional_idx RecodedColumn(const Expression &expr) {
+	const auto keeps_order = [](const LogicalType &type) {
+		return TypeIsIntegral(type.InternalType()) || type.id() == LogicalTypeId::VARCHAR;
+	};
 	const auto input = CMUtils::GetWrappedInput(expr);
-	if (!input || input->GetExpressionType() != ExpressionType::BOUND_REF) {
-		return optional_idx();
-	}
-	const auto &type = expr.GetReturnType();
-	const auto kind = CMUtils::GetExpressionType(expr.Cast<BoundFunctionExpression>());
-	if ((kind != CMExpressionType::CAST && kind != CMExpressionType::DECOMPRESS) ||
-	    (!TypeIsIntegral(type.InternalType()) && type.id() != LogicalTypeId::VARCHAR)) {
+	if (!input || input->GetExpressionType() != ExpressionType::BOUND_REF || !keeps_order(expr.GetReturnType()) ||
+	    !keeps_order(input->GetReturnType())) {
 		return optional_idx();
 	}
 	return input->Cast<BoundReferenceExpression>().Index();
@@ -390,12 +388,12 @@ PhysicalHashAggregate::AggregateColumnSource PhysicalHashAggregate::AggregateCol
 			column = expr.Cast<BoundReferenceExpression>().Index();
 			continue;
 		}
-		const auto source = DecompressedColumn(expr);
+		const auto source = RecodedColumn(expr);
 		if (!source.IsValid()) {
 			return AggregateColumnSource();
 		}
 		column = source.GetIndex();
-		result.decompressed = true;
+		result.recoded = true;
 	}
 	result.column = column;
 	return result;

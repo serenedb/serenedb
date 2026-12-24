@@ -68,7 +68,12 @@ void PhysicalStreamingSample::SystemSamplePercent(DataChunk &input, DataChunk &r
 			state.left_in_vector = STANDARD_VECTOR_SIZE;
 		}
 		const auto count = std::min(state.left_in_vector, input.size() - begin);
+		state.left_in_vector -= count;
 		if (state.takes_vector) {
+			if (count == input.size()) {
+				result.Reference(input);
+				return;
+			}
 			if (!sel.IsSet()) {
 				sel.Initialize(input.size());
 			}
@@ -76,7 +81,6 @@ void PhysicalStreamingSample::SystemSamplePercent(DataChunk &input, DataChunk &r
 				sel.set_index(result_count++, row);
 			}
 		}
-		state.left_in_vector -= count;
 		begin += count;
 	}
 	if (result_count == input.size()) {

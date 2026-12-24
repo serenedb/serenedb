@@ -96,7 +96,7 @@ SinkResultType PhysicalReservoirSample::Sink(ExecutionContext &context, DataChun
 			    std::make_unique<ReservoirSample>(allocator, num_samples, static_cast<int64_t>(options->seed.GetIndex()));
 		}
 	}
-	if (options->repeatable) {
+	if (fills_vectors) {
 		global_state.AddFullVectors(Allocator::Get(context.client), chunk);
 	} else {
 		global_state.sample->AddToReservoir(chunk);

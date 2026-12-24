@@ -1204,8 +1204,13 @@ std::optional<duckdb::ColumnBinding> ScoreSideBinding(
   negated = false;
   const auto strip_casts = [](const duckdb::Expression* x) {
     while (x && duckdb::BoundCastExpression::IsCast(*x)) {
-      x = &duckdb::BoundCastExpression::Child(
+      const auto& child = duckdb::BoundCastExpression::Child(
         x->Cast<duckdb::BoundFunctionExpression>());
+      if (x->GetReturnType().id() != duckdb::LogicalTypeId::DOUBLE ||
+          child.GetReturnType().id() != duckdb::LogicalTypeId::FLOAT) {
+        break;
+      }
+      x = &child;
     }
     return x;
   };
@@ -1222,6 +1227,18 @@ std::optional<duckdb::ColumnBinding> ScoreSideBinding(
     return std::nullopt;
   }
   return e->Cast<duckdb::BoundColumnRefExpression>().Binding();
+}
+
+std::optional<float> RadiusOf(double bound, bool inclusive) {
+  constexpr auto kInfinity = std::numeric_limits<float>::infinity();
+  auto radius = static_cast<float>(bound);
+  if (inclusive ? radius > bound : radius < bound) {
+    radius = std::nextafter(radius, inclusive ? -kInfinity : kInfinity);
+  }
+  if (radius == std::numeric_limits<float>::max()) {
+    return std::nullopt;
+  }
+  return radius;
 }
 
 bool TryClaimAnnRange(std::vector<std::unique_ptr<duckdb::Expression>>& filters,
@@ -1272,17 +1289,13 @@ bool TryClaimAnnRange(std::vector<std::unique_ptr<duckdb::Expression>>& filters,
     if (!TryFoldExpression(context, *const_side, bound_value)) {
       continue;
     }
-    const auto bound = [&] -> std::optional<float> {
-      switch (bound_value.type().id()) {
-        case duckdb::LogicalTypeId::FLOAT:
-          return bound_value.GetValue<float>();
-        case duckdb::LogicalTypeId::DOUBLE:
-          return static_cast<float>(bound_value.GetValue<double>());
-        default:
-          return std::nullopt;
-      }
-    }();
-    if (!bound || std::isnan(*bound)) {
+    const auto bound_type = bound_value.type().id();
+    if (bound_value.IsNull() || (bound_type != duckdb::LogicalTypeId::FLOAT &&
+                                 bound_type != duckdb::LogicalTypeId::DOUBLE)) {
+      continue;
+    }
+    auto bound = bound_value.GetValue<double>();
+    if (std::isnan(bound)) {
       continue;
     }
 
@@ -1290,20 +1303,23 @@ bool TryClaimAnnRange(std::vector<std::unique_ptr<duckdb::Expression>>& filters,
     // the score on the left, then fold away a `-(score)` wrapper. A radius is
     // an upper bound on the distance; a lower bound stays a residual filter
     // (the scan evaluates it in user-facing space).
-    float radius = *bound;
     if (!score_on_left) {
       op = duckdb::FlipComparisonExpression(op);
     }
     if (negated) {
       op = duckdb::FlipComparisonExpression(op);
-      radius = -radius;
+      bound = -bound;
     }
     const bool inclusive =
       op == duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO;
     if (op != duckdb::ExpressionType::COMPARE_LESSTHAN && !inclusive) {
       continue;
     }
-    scan.score.vector->radius = radius;
+    const auto radius = RadiusOf(bound, inclusive);
+    if (!radius) {
+      continue;
+    }
+    scan.score.vector->radius = *radius;
     scan.score.vector->radius_inclusive = inclusive;
     filters.erase(filters.begin() + i);
     return true;

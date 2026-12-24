@@ -1,0 +1,37 @@
+# description: string_agg and list with an ORDER BY over one large group need little more memory than its rows and its result, on one thread and on several
+
+statement ok
+CREATE TABLE names AS SELECT i, 'name of a person ' || (i * 7919 % 1000) AS name FROM range(3000000) r(i);
+
+statement ok
+SET memory_limit = '380MB';
+
+statement ok
+SET threads = 4;
+
+query
+SELECT length(joined) AS letters, md5(joined) AS digest FROM (SELECT string_agg(name, ',' ORDER BY i) AS joined FROM names) q;
+----
+letters	digest
+62669999	e25049382b0d5c05c3422ba14faea18c
+
+statement ok
+SET threads = 1;
+
+query
+SELECT length(joined) AS letters, md5(joined) AS digest FROM (SELECT string_agg(name, ',' ORDER BY i) AS joined FROM names) q;
+----
+letters	digest
+62669999	e25049382b0d5c05c3422ba14faea18c
+
+statement ok
+CREATE TABLE numbers AS SELECT (hash(i) >> 1)::BIGINT AS k, i AS v FROM range(5000000) r(i);
+
+statement ok
+SET memory_limit = '300MB';
+
+query
+SELECT len(l) AS numbers, l[1:3] AS first, l[-1] AS last FROM (SELECT list(v ORDER BY k) AS l FROM numbers) q;
+----
+numbers	first	last
+5000000	{0,1842905,3685810}	1250515

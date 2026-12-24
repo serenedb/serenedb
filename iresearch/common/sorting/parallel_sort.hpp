@@ -48,7 +48,7 @@ class ParallelSort {
   ParallelSort(duckdb::ClientContext& context,
                std::span<const duckdb::LogicalType> types,
                std::vector<Key> keys, std::span<const duckdb::idx_t> output,
-               size_t rows);
+               size_t rows, RowSorter::Reader reader);
 
   ParallelSort(const ParallelSort&) = delete;
   ParallelSort& operator=(const ParallelSort&) = delete;
@@ -74,8 +74,29 @@ class ParallelSort {
   }
 
   template<typename Use>
-  void Read(size_t batch_rows, const Use& use) {
-    const auto merging = _sorter.StartMerge(batch_rows, {});
+  void ReadRows(const Use& use) {
+    const auto merging = _sorter.StartMerge(1, {});
+    Scan(merging, [&](size_t, RowMerge::Scan& scan, const auto& visit) {
+      size_t row = scan.First();
+      visit([&](duckdb::DataChunk& rows) {
+        use(row, rows);
+        row += rows.size();
+      });
+    });
+  }
+
+  template<typename Start, typename ReadPart>
+  void ReadParts(const Start& start, const ReadPart& read_part) {
+    const auto merging = _sorter.StartMerge(0, {});
+    start(merging.merge->Parts());
+    Scan(merging, [&](size_t part, RowMerge::Scan&, const auto& visit) {
+      read_part(part, visit);
+    });
+  }
+
+ private:
+  template<typename ReadPart>
+  void Scan(const RowSorter::Merging& merging, const ReadPart& read_part) {
     Workers workers = QueryWorkers(_context);
     workers.width = std::min(workers.width, merging.threads);
     ParallelFor(workers, merging.merge->Parts(), [&](size_t part) {
@@ -85,18 +106,18 @@ class ParallelSort {
                       _columns.OutputTypes());
       RowMerge::Scan::Buffers buffers;
       RowMerge::Scan scan{*merging.merge, part, buffers};
-      for (size_t row = scan.First(); scan.Next(gatherer, rows) != 0;) {
-        _context.InterruptCheck();
-        use(row, rows);
-        row += rows.size();
-        rows.Reset();
-        scan.Forget();
-      }
+      read_part(part, scan, [&](const auto& use) {
+        while (scan.Next(gatherer, rows) != 0) {
+          _context.InterruptCheck();
+          use(rows);
+          rows.Reset();
+          scan.Forget();
+        }
+      });
       scan.Finish();
     });
   }
 
- private:
   duckdb::ClientContext& _context;
   const std::vector<Key> _keys;
   const KeyedRows _columns;

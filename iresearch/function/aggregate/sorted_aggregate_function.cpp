@@ -377,6 +377,14 @@ struct SortedAggregateFunction {
 		}
 	}
 
+	struct PartStates {
+		explicit PartStates(Allocator &allocator) : arena(allocator, 0) {
+		}
+
+		std::vector<data_t> states;
+		ArenaAllocator arena;
+	};
+
 	static void UpdateInParts(SortedAggregateFinalizeState &finalize_state, AggregateInputData &inner_input,
 	                          const LinkedList &group, const data_ptr_t state) {
 		const auto &order_bind = finalize_state.order_bind;
@@ -390,7 +398,7 @@ struct SortedAggregateFunction {
 		std::vector<idx_t> arguments(order_bind.argument_count);
 		absl::c_iota(arguments, 0);
 		irs::ParallelSort sort(order_bind.context, order_bind.buffered_types, std::move(keys), arguments,
-		                       group.total_capacity);
+		                       group.total_capacity, irs::RowSorter::Reader::KeepsRows);
 
 		std::vector<const ListSegment *> segments;
 		for (const ListSegment *segment = group.first_segment; segment; segment = segment->next) {
@@ -404,39 +412,58 @@ struct SortedAggregateFunction {
 			AppendSegments(order_bind, std::span(segments).subspan(begin, end - begin), append);
 		});
 
-		constexpr auto ROWS_AT_ONCE = SortedAggregateFinalizeState::ROWS_AT_ONCE;
-		const auto parts = irs::math::DivCeil64(group.total_capacity, ROWS_AT_ONCE);
-		std::vector<ArenaAllocator> arenas;
-		arenas.reserve(parts);
-		std::vector<data_t> states(parts * finalize_state.state_size);
-		Vector sources(LogicalType::POINTER, parts);
-		Vector targets(LogicalType::POINTER, parts);
-		auto *const source = FlatVector::GetDataMutable<data_ptr_t>(sources);
-		auto *const target = FlatVector::GetDataMutable<data_ptr_t>(targets);
-		for (idx_t part = 0; part < parts; ++part) {
-			arenas.emplace_back(inner_input.allocator.GetAllocator());
-			source[part] = states.data() + part * finalize_state.state_size;
-			target[part] = state;
-		}
-		FlatVector::SetSize(sources, count_t(parts));
-		FlatVector::SetSize(targets, count_t(parts));
+		const auto state_size = finalize_state.state_size;
+		std::vector<PartStates> parts;
+		const auto states_of_parts = [&] {
+			std::vector<data_ptr_t> states;
+			for (auto &part : parts) {
+				for (idx_t begin = 0; begin < part.states.size(); begin += state_size) {
+					states.push_back(part.states.data() + begin);
+				}
+			}
+			return states;
+		};
 		AggregateInputData combine_input(inner, order_bind.bind_info.get(), inner_input.allocator,
 		                                 AggregateCombineType::ALLOW_DESTRUCTIVE);
-		AggregateStateInput state_input(inner, order_bind.bind_info.get());
-		callbacks.GetStateInitCallback()(state_input, source, parts);
 		absl::Cleanup destroy = [&, destructor = callbacks.GetStateDestructorCallback()] {
-			if (destructor) {
-				destructor(sources, combine_input, parts);
+			if (!destructor) {
+				return;
+			}
+			if (auto states = states_of_parts(); !states.empty()) {
+				Vector sources(LogicalType::POINTER, data_ptr_cast(states.data()), states.size());
+				destructor(sources, combine_input, states.size());
 			}
 		};
-		sort.Read(ROWS_AT_ONCE, [&](const idx_t row, DataChunk &rows) {
-			const auto part = row / ROWS_AT_ONCE;
-			AggregateInputData part_input(inner, order_bind.bind_info.get(), arenas[part]);
-			AggregateRuns::Update(inner, rows, part_input, source[part]);
+		const auto start = [&](const idx_t count) {
+			parts.reserve(count);
+			for (idx_t part = 0; part < count; ++part) {
+				parts.emplace_back(inner_input.allocator.GetAllocator());
+			}
+		};
+		sort.ReadParts(start, [&](const idx_t number, const auto &visit) {
+			auto &part = parts[number];
+			AggregateStateInput state_input(inner, order_bind.bind_info.get());
+			AggregateInputData part_input(inner, order_bind.bind_info.get(), part.arena);
+			visit([&](DataChunk &rows) {
+				const auto used = part.states.size();
+				if (used == 0 || inner.CombineCopies()) {
+					part.states.resize(used + state_size);
+					auto state = part.states.data() + used;
+					callbacks.GetStateInitCallback()(state_input, &state, 1);
+				}
+				AggregateRuns::Update(inner, rows, part_input, part.states.data() + part.states.size() - state_size);
+			});
 		});
-		callbacks.GetStateCombineCallback()(sources, targets, combine_input, parts);
-		for (auto &arena : arenas) {
-			arena.Move(inner_input.allocator);
+		auto source = states_of_parts();
+		std::vector<data_ptr_t> target(source.size(), state);
+		Vector sources(LogicalType::POINTER, data_ptr_cast(source.data()), source.size());
+		Vector targets(LogicalType::POINTER, data_ptr_cast(target.data()), target.size());
+		callbacks.GetStateCombineCallback()(sources, targets, combine_input, source.size());
+		if (inner.CombineCopies()) {
+			return;
+		}
+		for (auto &part : parts) {
+			part.arena.Move(inner_input.allocator);
 		}
 	}
 

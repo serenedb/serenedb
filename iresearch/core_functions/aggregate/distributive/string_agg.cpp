@@ -8,6 +8,8 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 
+#include <string_view>
+
 namespace duckdb {
 
 namespace {
@@ -50,7 +52,7 @@ struct StringAggFunction {
 	}
 
 	static inline void PerformOperation(StringAggState &state, ArenaAllocator &allocator, const char *str,
-	                                    const char *sep, idx_t str_size, idx_t sep_size) {
+	                                    const char *sep, idx_t str_size, idx_t sep_size, idx_t expected_size = 0) {
 		idx_t new_size;
 		auto current_size = state.value.GetSize();
 		if (!state.is_set) {
@@ -64,7 +66,9 @@ struct StringAggFunction {
 			if (new_size > NumericLimits<uint32_t>::Maximum()) {
 				throw ObjectSizeException("string_agg string size exceeds maximum string size");
 			}
-			state.alloc_size = std::min<idx_t>(NextPowerOfTwo(new_size), string_t::MAX_STRING_SIZE);
+			const auto is_known = state.alloc_size == 0 && expected_size >= new_size;
+			state.alloc_size =
+			    std::min<idx_t>(is_known ? expected_size : NextPowerOfTwo(new_size), string_t::MAX_STRING_SIZE);
 			target_data = char_ptr_cast(allocator.Allocate(state.alloc_size));
 			if (current_size > 0) {
 				// copy over the current data
@@ -94,6 +98,28 @@ struct StringAggFunction {
 		PerformOperation(state, allocator, str.GetData(), data.sep.c_str(), str.GetSize(), data.sep.size());
 	}
 
+	static void Update(Vector inputs[], AggregateInputData &input, const idx_t input_count, Vector &states,
+	                   const idx_t count) {
+		if (states.GetVectorType() != VectorType::CONSTANT_VECTOR) {
+			AggregateFunction::UnaryScatterUpdate<StringAggState, string_t, StringAggFunction>(inputs, input,
+			                                                                                   input_count, states, count);
+			return;
+		}
+		auto &state = **ConstantVector::GetData<StringAggState *>(states);
+		const auto texts = inputs[0].Values<string_t>();
+		const std::string_view sep = input.bind_data->Cast<StringAggBindData>().sep;
+		idx_t size = state.value.GetSize();
+		for (idx_t i = 0; i < count; ++i) {
+			size += texts[i].IsValid() ? sep.size() + texts[i].GetValueUnsafe().GetSize() : 0;
+		}
+		for (idx_t i = 0; i < count; ++i) {
+			if (texts[i].IsValid()) {
+				const auto &text = texts[i].GetValueUnsafe();
+				PerformOperation(state, input.allocator, text.GetData(), sep.data(), text.GetSize(), sep.size(), size);
+			}
+		}
+	}
+
 	template <class INPUT_TYPE, class STATE, class OP>
 	static void Operation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &unary_input) {
 		PerformOperation(state, unary_input.input.allocator, input, unary_input.input.bind_data);
@@ -114,6 +140,29 @@ struct StringAggFunction {
 			return;
 		}
 		PerformOperation(target, aggr_input_data.allocator, source.value, aggr_input_data.bind_data);
+	}
+
+	static void CombineStates(Vector &source, Vector &target, AggregateInputData &input, const idx_t count) {
+		if (input.combine_multiplicities) {
+			AggregateFunction::StateCombine<StringAggState, StringAggFunction>(source, target, input, count);
+			return;
+		}
+		const auto sources = source.Values<const StringAggState *>();
+		const auto targets = target.Values<StringAggState *>();
+		const std::string_view sep = input.bind_data->Cast<StringAggBindData>().sep;
+		for (idx_t begin = 0, end = 0; begin < count; begin = end) {
+			auto &into = *targets[begin].GetValueUnsafe();
+			idx_t size = into.value.GetSize();
+			for (end = begin; end < count && targets[end].GetValueUnsafe() == &into; ++end) {
+				size += sep.size() + sources[end].GetValueUnsafe()->value.GetSize();
+			}
+			for (auto i = begin; i < end; ++i) {
+				if (const auto &from = *sources[i].GetValueUnsafe(); from.is_set) {
+					PerformOperation(into, input.allocator, from.value.GetData(), sep.data(), from.value.GetSize(),
+					                 sep.size(), size);
+				}
+			}
+		}
 	}
 };
 
@@ -175,8 +224,7 @@ AggregateFunctionSet StringAggFun::GetFunctions() {
 	    {LogicalType::ANY_PARAMS(LogicalType::VARCHAR)}, LogicalType::VARCHAR,
 	    AggregateFunction::StateSize<StringAggState>,
 	    AggregateFunction::StateInitialize<StringAggState, StringAggFunction>,
-	    AggregateFunction::UnaryScatterUpdate<StringAggState, string_t, StringAggFunction>,
-	    AggregateFunction::StateCombine<StringAggState, StringAggFunction>,
+	    StringAggFunction::Update, StringAggFunction::CombineStates,
 	    AggregateFunction::StateFinalize<StringAggState, string_t, StringAggFunction>,
 	    FunctionNullHandling::DEFAULT_NULL_HANDLING, AggregateFunction::NoClusterUpdate(), StringAggBind);
 
@@ -184,6 +232,7 @@ AggregateFunctionSet StringAggFun::GetFunctions() {
 	string_agg_param.SetSerializeCallback(StringAggSerialize);
 	string_agg_param.SetDeserializeCallback(StringAggDeserialize);
 	string_agg_param.SetStructStateExport(StringAggStateType);
+	string_agg_param.SetCombineCopies(true);
 	string_agg.AddFunction(string_agg_param);
 	string_agg_param.GetSignature().AddParameter("arg", LogicalType::VARCHAR);
 	string_agg.AddFunction(string_agg_param);

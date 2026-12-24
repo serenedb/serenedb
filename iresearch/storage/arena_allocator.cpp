@@ -34,7 +34,8 @@ void ArenaAllocator::AllocateNewBlock(idx_t min_size) {
 	if (capacity < ARENA_ALLOCATOR_MAX_CAPACITY) {
 		capacity *= 2;
 	}
-	capacity = std::max(capacity, std::bit_ceil(min_size));
+	const bool is_exact = initial_capacity == 0 || min_size > ARENA_ALLOCATOR_MAX_CAPACITY;
+	capacity = is_exact ? min_size : std::max(capacity, std::bit_ceil(min_size));
 	if (capacity < min_size + sizeof(ArenaChunk)) {
 		capacity += sizeof(ArenaChunk);
 	}
@@ -114,7 +115,6 @@ void ArenaAllocator::Move(ArenaAllocator &other) {
 		other.position = position;
 		other.end = end;
 		other.head = head;
-		other.initial_capacity = initial_capacity;
 	}
 	head = nullptr;
 	position = EMPTY;

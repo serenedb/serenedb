@@ -246,7 +246,8 @@ void SortLongList(const ListSortBindData &info, const Vector &child, const ListT
 	const auto types = ListSortKeyTypes(info);
 	const auto modifiers = ListSortKeyModifiers(info);
 	const std::array<idx_t, 1> position {1};
-	irs::ParallelSort sort(info.context, types, {{0, modifiers[0]}, {1, modifiers[1]}}, position, list.length);
+	irs::ParallelSort sort(info.context, types, {{0, modifiers[0]}, {1, modifiers[1]}}, position, list.length,
+	                       irs::RowSorter::Reader::PassesRowsOn);
 	sort.Append(TasksFor(list.length), [&](const idx_t task, const auto &append) {
 		ListSortKeys element_keys(info);
 		DataChunk rows;
@@ -262,7 +263,7 @@ void SortLongList(const ListSortBindData &info, const Vector &child, const ListT
 			append(rows);
 		}
 	});
-	sort.Read(1, [&](const idx_t row, const DataChunk &rows) {
+	sort.ReadRows([&](const idx_t row, const DataChunk &rows) {
 		std::copy_n(FlatVector::GetData<uint32_t>(rows.data[0]), rows.size(), order + row);
 	});
 }

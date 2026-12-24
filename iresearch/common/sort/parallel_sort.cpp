@@ -47,11 +47,12 @@ std::vector<duckdb::BoundOrderByNode> OrdersOf(
 ParallelSort::ParallelSort(duckdb::ClientContext& context,
                            std::span<const duckdb::LogicalType> types,
                            std::vector<Key> keys,
-                           std::span<const duckdb::idx_t> output, size_t rows)
+                           std::span<const duckdb::idx_t> output, size_t rows,
+                           RowSorter::Reader reader)
   : _context{context},
     _keys{std::move(keys)},
     _columns{OrdersOf(types, _keys), types, output, KeyedRows::Texts::Whole},
     _format{context, _columns},
-    _sorter{context, _format, nullptr, rows} {}
+    _sorter{context, _format, nullptr, rows, reader} {}
 
 }  // namespace irs

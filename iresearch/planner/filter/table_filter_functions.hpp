@@ -269,15 +269,15 @@ public:
 
 	const ExpressionType comparison_type;
 
-	irs::Published<Value>::Newest Get() const {
-		return constants.Get();
+	const irs::Published<Value> &Constant() const {
+		return constant;
 	}
 	void SetValue(Value val);
 	void Reset();
 
 private:
 	absl::Mutex lock;
-	irs::Published<Value> constants;
+	irs::Published<Value> constant;
 };
 
 //! FunctionData for dynamic filter internal function

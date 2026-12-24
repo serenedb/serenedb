@@ -20,16 +20,16 @@ public:
 	SortKeyBoundary(const LogicalType &first_type, OrderModifiers first_modifiers,
 	                std::shared_ptr<DynamicFilterData> dynamic_filter);
 
-	irs::Published<std::string>::Newest Get() const {
-		return published.Get();
+	const irs::Published<std::string> &Key() const {
+		return key;
 	}
-	void Update(string_t key);
+	void Update(string_t new_key);
 	void Reset();
 
 private:
 	void UpdateFilter() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
-	irs::Published<std::string> published;
+	irs::Published<std::string> key;
 	absl::Mutex lock;
 	std::string tightest ABSL_GUARDED_BY(lock);
 	idx_t updates ABSL_GUARDED_BY(lock) = 0;
@@ -48,7 +48,7 @@ public:
 	bool Slice(const SortKeyBoundary &boundary, DataChunk &keys, DataChunk &rows, SelectionVector &sel);
 
 private:
-	bool Refresh(const SortKeyBoundary &boundary);
+	void Refresh(const SortKeyBoundary &boundary);
 	void Compare(const Vector &input, idx_t col, Vector &result, idx_t count);
 	const int8_t *DictionaryOrders(const Vector &input, idx_t count);
 	void GatherOrders(const int8_t *dictionary, const Vector &input, idx_t count);
@@ -60,12 +60,10 @@ private:
 	VectorCache comparison_cache;
 	Vector comparison;
 	SelectionVector ties;
-	idx_t version = 0;
-	bool is_set = false;
+	irs::Published<std::string>::Reader key;
 	std::unique_ptr<Vector> dictionary_orders;
 	idx_t dictionary_capacity = 0;
 	std::string dictionary_id;
-	idx_t dictionary_version = 0;
 };
 
 } // namespace duckdb

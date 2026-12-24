@@ -735,7 +735,7 @@ TemporaryRunFile::Range TemporaryRunFile::Append(QueryContext context, data_ptr_
 	if (bytes_size <= LZ4_MAX_INPUT_SIZE) {
 		const auto room = bytes_size - bytes_size / LEAST_SAVED;
 		if (compressed.GetSize() < room) {
-			compressed = Allocator::Get(manager.db).Allocate(room);
+			compressed = Allocator::DefaultAllocator().Allocate(room);
 		}
 		if (const auto compressed_size =
 		        LZ4_compress_default(const_char_ptr_cast(bytes), char_ptr_cast(compressed.get()),
@@ -759,7 +759,7 @@ void TemporaryRunFile::Read(QueryContext context, const Range &range, data_ptr_t
 		return;
 	}
 	if (read_compressed.GetSize() < range.stored_size) {
-		read_compressed = Allocator::Get(manager.db).Allocate(range.stored_size);
+		read_compressed = Allocator::DefaultAllocator().Allocate(range.stored_size);
 	}
 	handle->Read(context, read_compressed.get(), range.stored_size, range.offset);
 	const auto read = LZ4_decompress_safe(const_char_ptr_cast(read_compressed.get()), char_ptr_cast(to),

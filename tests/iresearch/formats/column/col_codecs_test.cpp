@@ -3321,7 +3321,7 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
                 ? duckdb::Value::INTEGER(static_cast<int32_t>(next.size()))
                 : duckdb::Value{next});
           }
-          const auto newest = bound->Get().value;
+          const auto newest = bound->Constant().Newest();
           const auto key = shape == Shape::IntegerBound || !newest
                              ? std::string{}
                              : duckdb::StringValue::Get(*newest);
@@ -3429,7 +3429,7 @@ TEST_F(ColCodecsTest, SortedLeafDictionariesFollowAMovingTopNBound) {
         if (vector != 0) {
           bound->SetValue(duckdb::Value{bounds[(vector - 1) % bounds.size()]});
         }
-        const auto newest = bound->Get().value;
+        const auto newest = bound->Constant().Newest();
         const auto key =
           newest ? duckdb::StringValue::Get(*newest) : std::string{};
         const auto span =

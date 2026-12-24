@@ -238,36 +238,47 @@ duckdb::SortKeyBoundary AscendingBoundary() {
           nullptr};
 }
 
-TEST(SortKeyBoundaryTest, ThreadsSeeTighterBoundsAndFewOfThem) {
-  constexpr size_t kThreads = 4;
-  constexpr size_t kKeys = 100000;
-  const auto key_of = [](size_t i) {
-    return absl::StrCat(absl::Dec(i, absl::kZeroPad8));
-  };
+using BoundReader = irs::Published<std::string>::Reader;
+
+constexpr size_t kBounds = 100000;
+
+std::string BoundKey(size_t i) {
+  return absl::StrCat(absl::Dec(i, absl::kZeroPad8));
+}
+
+TEST(SortKeyBoundaryTest, PublishesFewOfManyTighterBounds) {
   auto boundary = AscendingBoundary();
-  EXPECT_EQ(nullptr, boundary.Get().value);
+  BoundReader newest;
+  size_t seen = 0;
+  for (size_t i = kBounds; i != 0; --i) {
+    boundary.Update(duckdb::string_t{BoundKey(i)});
+    seen += newest.Refresh(boundary.Key());
+  }
+  EXPECT_LT(seen, 1000);
+  EXPECT_LT(*newest, BoundKey(kBounds / 32));
+}
+
+TEST(SortKeyBoundaryTest, ThreadsSeeTighterBounds) {
+  constexpr size_t kThreads = 4;
+  auto boundary = AscendingBoundary();
+  EXPECT_EQ(nullptr, boundary.Key().Newest());
   OnThreads(kThreads, [&](size_t worker) {
-    uint64_t version = 0;
+    BoundReader newest;
     std::string last = "~";
-    for (size_t i = worker; i < kKeys; i += kThreads) {
-      const auto key = key_of(kKeys - i);
-      boundary.Update(duckdb::string_t{key});
-      const auto newest = boundary.Get();
-      ASSERT_LE(version, newest.version);
-      ASSERT_LE(*newest.value, last);
-      version = newest.version;
-      last = *newest.value;
+    for (size_t i = worker; i < kBounds; i += kThreads) {
+      boundary.Update(duckdb::string_t{BoundKey(kBounds - i)});
+      newest.Refresh(boundary.Key());
+      ASSERT_TRUE(newest);
+      ASSERT_LE(*newest, last);
+      last = *newest;
     }
   });
-  const auto newest = boundary.Get();
-  EXPECT_LT(newest.version, 1000);
-  EXPECT_LT(*newest.value, key_of(kKeys / 32));
+  EXPECT_LT(*boundary.Key().Newest(), BoundKey(kBounds / 32));
   boundary.Reset();
-  EXPECT_EQ(nullptr, boundary.Get().value);
-  const auto widest = key_of(kKeys);
+  EXPECT_EQ(nullptr, boundary.Key().Newest());
+  const auto widest = BoundKey(kBounds);
   boundary.Update(duckdb::string_t{widest});
-  EXPECT_EQ(widest, *boundary.Get().value);
-  EXPECT_LT(newest.version, boundary.Get().version);
+  EXPECT_EQ(widest, *boundary.Key().Newest());
 }
 
 TEST(KnownRowsTest, TheBoundIsTheFirstKeyWithEnoughRows) {
@@ -276,7 +287,7 @@ TEST(KnownRowsTest, TheBoundIsTheFirstKeyWithEnoughRows) {
   const auto bound_after = [&](std::vector<irs::KnownRows::Point> points) {
     known.Add(points);
     EXPECT_TRUE(points.empty());
-    const auto bound = boundary.Get().value;
+    const auto bound = boundary.Key().Newest();
     return bound ? *bound : "none";
   };
   EXPECT_EQ("none", bound_after({{"m", 9}, {"x", 6}}));

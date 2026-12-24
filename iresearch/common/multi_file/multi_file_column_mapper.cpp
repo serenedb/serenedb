@@ -977,7 +977,7 @@ static RewrittenMappedExpression RewriteMappedValueExpression(const Expression &
 
 static std::unique_ptr<Expression> RewriteDynamicFilterExpression(const std::shared_ptr<DynamicFilterData> &filter_data,
                                                              const LogicalType &target_type) {
-	const auto constant = filter_data ? filter_data->Get().value : nullptr;
+	const auto constant = filter_data ? filter_data->Constant().Newest() : nullptr;
 	if (!constant) {
 		return nullptr;
 	}

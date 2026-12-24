@@ -296,7 +296,7 @@ Kept KeptGroups(const std::vector<int64_t>& keys, size_t limit, size_t threads,
   } else {
     OnThreads(tables, fill_table);
   }
-  const auto last = bound.boundary.Get().value;
+  const auto last = bound.boundary.Key().Newest();
   return {.groups = Joined(kept), .bound = last ? *last : std::string{}};
 }
 

@@ -44,6 +44,7 @@ constexpr size_t kSharedStep = 64;
 constexpr size_t kBatchesPerLimit = 8;
 constexpr size_t kLeastCountedRows = 32;
 constexpr size_t kLeastCountedWords = 8192;
+constexpr size_t kMostSampledLimit = STANDARD_VECTOR_SIZE / 16;
 
 std::vector<duckdb::BoundOrderByNode> OrdersByColumn(
   std::span<const duckdb::LogicalType> types,
@@ -335,7 +336,7 @@ GroupBound::GroupBound(duckdb::Allocator& allocator,
     rows_by_hash{limit, boundary} {}
 
 bool GroupBound::Contains(const std::string& key) const {
-  const auto last = boundary.Get().value;
+  const auto last = boundary.Key().Newest();
   return !last || key <= *last;
 }
 
@@ -492,6 +493,7 @@ BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
   _sample.InitializeEmpty(group_types);
   _new_groups.InitializeEmpty(group_types);
   _new_keys.InitializeEmpty(bound.keys.OrderTypes());
+  bound.keys.Initialize(allocator, _keyed);
   if (threads == 1) {
     _own.emplace(allocator, bound.keys, threads, _own_rows);
   } else {
@@ -501,7 +503,6 @@ BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
 
 void BoundedGroups::StartCounting(Counting counting) {
   _counting = counting;
-  _bound.keys.Initialize(_allocator, _keyed);
   _batch.Initialize(_allocator, _bound.keys.Types(), 2 * STANDARD_VECTOR_SIZE);
 }
 
@@ -509,6 +510,11 @@ bool BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                           duckdb::DataChunk& groups, duckdb::DataChunk& payload,
                           const std::vector<duckdb::idx_t>& filter) {
   size_t count = _filter.Select(groups, _sel);
+  if (std::exchange(_is_first, false) && _bound.limit > kMostSampledLimit &&
+      count >= 2 * _bound.limit) {
+    NarrowFirst(groups, count);
+    count = _filter.Select(groups, _sel);
+  }
   if (_samples_pay && count >= 4 * _sample_rows) {
     AddSample(table, groups, count);
     const size_t left = _filter.Select(groups, _sel);
@@ -541,6 +547,17 @@ bool BoundedGroups::ShouldCount(size_t own_groups, bool drops_rows) const {
                          : _batch_rows;
   return _batch.size() >= least &&
          (_counting == Counting::InRanges || _bound.HasEnoughGroups());
+}
+
+void BoundedGroups::NarrowFirst(duckdb::DataChunk& groups, size_t count) {
+  _new_keys.ReferenceColumns(groups, _bound.columns);
+  if (count != groups.size()) {
+    _new_keys.Slice(_sel, count);
+  }
+  _bound.keys.Fill(_new_keys, _new_keys, _keyed);
+  if (const auto bound = _sorter.BoundOfGroups(_keyed); !bound.empty()) {
+    _bound.boundary.Update(duckdb::string_t{bound});
+  }
 }
 
 void BoundedGroups::AddSample(duckdb::GroupedAggregateHashTable& table,
@@ -622,7 +639,7 @@ void BoundedGroups::CountByHash(const SortedBatch& batch) {
       enough != quantiles.end()) {
     quantiles = {quantiles.begin(), enough + 1};
   }
-  if (const auto last = _bound.boundary.Get().value) {
+  if (const auto last = _bound.boundary.Key().Newest()) {
     quantiles = {quantiles.begin(), std::ranges::upper_bound(
                                       quantiles, *last, {}, &Quantile::key)};
   }
@@ -670,7 +687,7 @@ std::string BoundedGroups::Finish() {
     _own->Cut();
     return {};
   }
-  if (!_bound.boundary.Get().value) {
+  if (!_bound.boundary.Key().Newest()) {
     return {};
   }
   if (_batch.size() != 0) {

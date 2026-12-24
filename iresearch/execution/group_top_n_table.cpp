@@ -38,7 +38,7 @@ struct KeptGroups {
 	std::shared_ptr<ArenaAllocator> allocator;
 	std::unique_ptr<PartitionedTupleData> data;
 	std::string first_key;
-	idx_t bound_version = 0;
+	irs::Published<std::string>::Reader bound;
 	std::vector<data_ptr_t> rows;
 	std::vector<idx_t> partition_ends;
 };
@@ -127,7 +127,7 @@ std::unique_ptr<KeptGroups> GroupTopNRun::Finish() {
 	}
 	auto kept = std::make_unique<KeptGroups>();
 	kept->first_key = std::move(first_key);
-	kept->bound_version = bound.boundary.Get().version;
+	kept->bound.Refresh(bound.boundary.Key());
 	kept->rows = bounded.Filter().RowsOf(*table);
 	kept->allocator = table->GetAggregateAllocator();
 	kept->data = table->TakePinnedData();
@@ -263,10 +263,9 @@ void GroupTopNGlobalSinkState::Sort(ClientContext &context, const GroupTopNTable
 void GroupTopNGlobalSinkState::Split() {
 	static constexpr idx_t ROWS_PER_PART = 8 * STANDARD_VECTOR_SIZE;
 	std::erase_if(runs, [&](const auto &run) { return !bound.Contains(run->first_key); });
-	const auto version = bound.boundary.Get().version;
 	for (const auto &run : runs) {
 		row_count += run->rows.size();
-		may_exceed_bound = may_exceed_bound || run->bound_version != version;
+		may_exceed_bound = may_exceed_bound || !run->bound.IsNewest(bound.boundary.Key());
 	}
 	parts.resize(std::clamp<idx_t>(row_count / ROWS_PER_PART, row_count == 0 ? 0 : 1,
 	                               RadixPartitioning::NumberOfPartitions(radix_bits)));

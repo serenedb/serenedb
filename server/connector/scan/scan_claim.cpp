@@ -309,10 +309,9 @@ const duckdb::RowGroupOrderKey* OrderBound(const ScanGlobalState& g,
     return nullptr;
   }
   auto& bound = l.order_bound;
-  const auto [version, newest] = dyn->Get();
-  if (version != bound.version) {
-    auto constant = newest ? *newest : duckdb::Value{};
-    if (newest && constant.type() != g.order_type) {
+  if (bound.constant.Refresh(dyn->Constant())) {
+    auto constant = bound.constant ? *bound.constant : duckdb::Value{};
+    if (bound.constant && constant.type() != g.order_type) {
       auto cast = constant.DefaultTryCastAs(g.order_type, nullptr, true);
       constant = cast ? std::move(*cast) : duckdb::Value{};
     }
@@ -322,7 +321,6 @@ const duckdb::RowGroupOrderKey* OrderBound(const ScanGlobalState& g,
       bound.key = duckdb::RowGroupOrderKeys::Get(constant, order.order_type,
                                                  order.null_order);
     }
-    bound.version = version;
   }
   return bound.valid ? &bound.key : nullptr;
 }

@@ -74,20 +74,49 @@ void KnownRows::Reset() {
   _unpublished = 0;
 }
 
-SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
-                              size_t quantiles) {
+std::span<ordering::WordRow> BatchSorter::Load(const duckdb::DataChunk& rows,
+                                               size_t begin) {
   SDB_ASSERT(begin < rows.size());
   const auto columns = _columns.Keys();
   for (size_t i = 0; i < columns.size(); ++i) {
     _keys.Set(i, rows.data[columns[i].column]);
   }
-  const auto keys = _keys.SortKeys();
-  size_t count = rows.size() - begin;
-  ordering::WordRow* const items = _items.Start(count);
+  const size_t count = rows.size() - begin;
+  const std::span items{_items.Start(count), count};
   for (size_t i = 0; i < count; ++i) {
     items[i].row = begin + i;
   }
-  keys.Load(items, count, 0);
+  _keys.SortKeys().Load(items.data(), count, 0);
+  return items;
+}
+
+std::string BatchSorter::BoundOfGroups(const duckdb::DataChunk& rows) {
+  constexpr size_t kSpareParts = 8;
+  const size_t count = _limit + _limit / kSpareParts;
+  if (rows.size() <= count) {
+    return {};
+  }
+  const auto items = Load(rows, 0);
+  const auto keys = _keys.SortKeys();
+  ordering::SelectRows(items.data(), items.size(), count - 1, keys);
+  const auto sorted = _items.Sort(count, keys);
+  const auto is_less = keys.LessFrom(0);
+  size_t groups = 1;
+  for (size_t i = 1; i < count; ++i) {
+    groups += is_less(sorted[i - 1], sorted[i]);
+    if (groups == _limit) {
+      return _columns.SortKeyOf(rows, sorted[i].row);
+    }
+  }
+  return {};
+}
+
+SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
+                              size_t quantiles) {
+  const auto loaded = Load(rows, begin);
+  ordering::WordRow* const items = loaded.data();
+  size_t count = loaded.size();
+  const auto keys = _keys.SortKeys();
 
   SortedBatch batch;
   const bool is_in_order =

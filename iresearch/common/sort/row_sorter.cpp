@@ -176,7 +176,7 @@ void RowSorter::AskForMemory() {
 }
 
 const std::string* RowSorter::Bound() const {
-  return _known ? _known->Boundary().Get().value : nullptr;
+  return _known ? _known->Boundary().Key().Newest() : nullptr;
 }
 
 const std::string* RowSorter::BoundToCut() const {

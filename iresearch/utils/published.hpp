@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <atomic>
 #include <cstdint>
 #include <deque>
@@ -28,37 +30,54 @@
 namespace irs {
 
 template<typename T>
-class Published {
+class ABSL_CACHELINE_ALIGNED Published {
  public:
-  struct Newest {
-    uint64_t version = 0;
-    const T* value = nullptr;
-  };
+  class Reader;
 
-  Newest Get() const {
-    const Entry* const entry = _newest.load(std::memory_order_acquire);
-    return entry ? Newest{entry->version, &entry->value} : Newest{};
-  }
+  const T* Newest() const { return _newest.load(std::memory_order_acquire); }
 
   void Add(T value) {
-    const Entry& entry = _entries.emplace_back(++_versions, std::move(value));
-    _newest.store(&entry, std::memory_order_release);
+    _newest.store(&_values.emplace_back(std::move(value)),
+                  std::memory_order_release);
+    _version.fetch_add(1, std::memory_order_release);
   }
 
   void Reset() {
     _newest.store(nullptr, std::memory_order_release);
-    _entries.clear();
+    _version.fetch_add(1, std::memory_order_release);
+    _values.clear();
   }
 
  private:
-  struct Entry {
-    uint64_t version;
-    T value;
-  };
+  std::atomic<uint64_t> _version{0};
+  std::atomic<const T*> _newest{nullptr};
+  std::deque<T> _values;
+};
 
-  std::deque<Entry> _entries;
-  uint64_t _versions = 0;
-  std::atomic<const Entry*> _newest{nullptr};
+template<typename T>
+class Published<T>::Reader {
+ public:
+  bool IsNewest(const Published& published) const {
+    return published._version.load(std::memory_order_acquire) == _version;
+  }
+
+  bool Refresh(const Published& published) {
+    const auto version = published._version.load(std::memory_order_acquire);
+    if (version == _version) {
+      return false;
+    }
+    _version = version;
+    _value = published.Newest();
+    return true;
+  }
+
+  explicit operator bool() const { return _value != nullptr; }
+  const T& operator*() const { return *_value; }
+  const T* operator->() const { return _value; }
+
+ private:
+  uint64_t _version = 0;
+  const T* _value = nullptr;
 };
 
 }  // namespace irs

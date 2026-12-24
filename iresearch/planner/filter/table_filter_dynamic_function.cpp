@@ -26,12 +26,12 @@ void DynamicFilterData::SetValue(Value val) {
 		return;
 	}
 	absl::MutexLock l(lock);
-	constants.Add(std::move(val));
+	constant.Add(std::move(val));
 }
 
 void DynamicFilterData::Reset() {
 	absl::MutexLock l(lock);
-	constants.Reset();
+	constant.Reset();
 }
 
 DynamicFilterFunctionData::DynamicFilterFunctionData(std::shared_ptr<DynamicFilterData> filter_data_p)
@@ -48,7 +48,7 @@ bool DynamicFilterFunctionData::Equals(const FunctionData &other_p) const {
 }
 
 struct DynamicFilterLocalState : public FunctionLocalState {
-	idx_t version = 0;
+	irs::Published<Value>::Reader newest;
 	std::unique_ptr<Vector> constant;
 	SelectionVector result_sel;
 };
@@ -92,11 +92,10 @@ static idx_t DynamicFilterSelect(DataChunk &args, ExpressionState &state, option
 	DynamicFilterLocalState call_state;
 	auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
 	auto &local = local_state_ptr ? local_state_ptr->Cast<DynamicFilterLocalState>() : call_state;
-	if (const auto [version, constant] = filter_data.Get(); version != local.version) {
-		local.version = version;
+	if (local.newest.Refresh(filter_data.Constant())) {
 		local.constant.reset();
-		if (constant && constant->type() == input.GetType()) {
-			local.constant = std::make_unique<Vector>(*constant, count_t(count));
+		if (local.newest && local.newest->type() == input.GetType()) {
+			local.constant = std::make_unique<Vector>(*local.newest, count_t(count));
 		}
 	}
 	if (!local.constant) {
@@ -131,7 +130,7 @@ FilterPropagateResult DynamicFilterScalarFun::FilterPrune(const FunctionStatisti
 	if (!data.filter_data) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
-	const auto constant = data.filter_data->Get().value;
+	const auto constant = data.filter_data->Constant().Newest();
 	if (!constant) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}

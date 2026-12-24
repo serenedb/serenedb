@@ -96,8 +96,12 @@ class BatchSorter {
 
   SortedBatch Sort(const duckdb::DataChunk& rows, size_t begin,
                    size_t quantiles);
+  std::string BoundOfGroups(const duckdb::DataChunk& rows);
 
  private:
+  std::span<ordering::WordRow> Load(const duckdb::DataChunk& rows,
+                                    size_t begin);
+
   const KeyedRows& _columns;
   const size_t _limit;
   KeyVectors _keys;

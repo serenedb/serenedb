@@ -469,16 +469,10 @@ public:
 	}
 
 	FilterPropagateResult Check(const BaseStatistics &stats, optional_ptr<ClientContext> context) const final {
-		const auto [version, constant] = filter_data->Get();
-		if (!constant) {
-			return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-		}
-		if (version != cached_version) {
-			cached_version = version;
-			cached_constant = *constant;
+		if (constant.Refresh(filter_data->Constant())) {
 			compiled.reset();
-			if (cached_constant.type() == column_type) {
-				compiled = CompileComparison(filter_data->comparison_type, cached_constant);
+			if (constant && constant->type() == column_type) {
+				compiled = CompileComparison(filter_data->comparison_type, *constant);
 			}
 		}
 		return compiled ? compiled->Check(stats, context) : FilterPropagateResult::NO_PRUNING_POSSIBLE;
@@ -487,8 +481,7 @@ public:
 private:
 	std::shared_ptr<DynamicFilterData> filter_data;
 	LogicalType column_type;
-	mutable idx_t cached_version = 0;
-	mutable Value cached_constant;
+	mutable irs::Published<Value>::Reader constant;
 	mutable std::unique_ptr<ZonemapChecker> compiled;
 };
 

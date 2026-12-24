@@ -262,6 +262,7 @@ class BoundedGroups {
   };
 
   void StartCounting(Counting counting);
+  void NarrowFirst(duckdb::DataChunk& groups, size_t count);
   void AddSample(duckdb::GroupedAggregateHashTable& table,
                  const duckdb::DataChunk& groups, size_t count);
   void AddNewGroups(duckdb::GroupedAggregateHashTable& table, size_t created,
@@ -284,6 +285,7 @@ class BoundedGroups {
   duckdb::SelectionVector _sel{STANDARD_VECTOR_SIZE};
   SelectedGroups _selected;
 
+  bool _is_first = true;
   const size_t _sample_rows;
   bool _samples_pay = true;
   duckdb::DataChunk _sample;

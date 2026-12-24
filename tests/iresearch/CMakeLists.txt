@@ -311,6 +311,7 @@ add_library(
     utils/object_pool_tests.cpp
     utils/ordering_test.cpp
     utils/pg_errcodes_test.cpp
+    utils/published_test.cpp
     utils/ranked_multiset_test.cpp
     utils/re2_literal_finder_test.cpp
     utils/re2_owned_dfa_test.cpp

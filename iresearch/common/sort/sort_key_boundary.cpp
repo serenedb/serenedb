@@ -15,24 +15,24 @@ SortKeyBoundary::SortKeyBoundary(const LogicalType &first_type, OrderModifiers f
     : dynamic_filter(std::move(dynamic_filter_p)), first_modifiers(first_modifiers_p), first_value(first_type, 1) {
 }
 
-void SortKeyBoundary::Update(string_t key) {
+void SortKeyBoundary::Update(string_t new_key) {
 	constexpr idx_t UPDATES_PER_HELD_BACK = 64;
-	const auto known = Get().value;
-	if (known && !(key < string_t(*known))) {
+	const auto known = key.Newest();
+	if (known && !(new_key < string_t(*known))) {
 		return;
 	}
 	const absl::MutexLock guard {lock};
-	if (updates != 0 && !(key < string_t(tightest))) {
+	if (updates != 0 && !(new_key < string_t(tightest))) {
 		return;
 	}
-	tightest.assign(key.GetData(), key.GetSize());
+	tightest.assign(new_key.GetData(), new_key.GetSize());
 	++updates;
 	++held_back;
 	if (held_back < updates / UPDATES_PER_HELD_BACK) {
 		return;
 	}
 	held_back = 0;
-	published.Add(tightest);
+	key.Add(tightest);
 	if (dynamic_filter) {
 		UpdateFilter();
 	}
@@ -51,7 +51,7 @@ void SortKeyBoundary::UpdateFilter() {
 
 void SortKeyBoundary::Reset() {
 	const absl::MutexLock guard {lock};
-	published.Reset();
+	key.Reset();
 	updates = 0;
 	held_back = 0;
 	dynamic_value = Value();
@@ -69,21 +69,18 @@ SortKeyBoundaryFilter::SortKeyBoundaryFilter(Allocator &allocator, const std::ve
 	boundary_values.Initialize(allocator, types);
 }
 
-bool SortKeyBoundaryFilter::Refresh(const SortKeyBoundary &boundary) {
-	const auto [newest, key] = boundary.Get();
-	if (newest == version) {
-		return is_set;
+void SortKeyBoundaryFilter::Refresh(const SortKeyBoundary &boundary) {
+	if (!key.Refresh(boundary.Key())) {
+		return;
 	}
-	version = newest;
-	is_set = key;
-	if (is_set) {
+	dictionary_id.clear();
+	if (key) {
 		boundary_values.Reset();
 		CreateSortKeyHelpers::DecodeSortKey(string_t(*key), boundary_values, 0, modifiers);
 		for (auto &column : boundary_values.data) {
 			column.SetVectorType(VectorType::CONSTANT_VECTOR);
 		}
 	}
-	return is_set;
 }
 
 void SortKeyBoundaryFilter::Compare(const Vector &input, idx_t col, Vector &result, idx_t count) {
@@ -107,7 +104,7 @@ const int8_t *SortKeyBoundaryFilter::DictionaryOrders(const Vector &input, idx_t
 		return nullptr;
 	}
 	const auto dictionary_size = size.GetIndex();
-	if (id != dictionary_id || version != dictionary_version) {
+	if (id != dictionary_id) {
 		if (dictionary_size > STANDARD_VECTOR_SIZE && 2 * count <= STANDARD_VECTOR_SIZE) {
 			return nullptr;
 		}
@@ -121,7 +118,6 @@ const int8_t *SortKeyBoundaryFilter::DictionaryOrders(const Vector &input, idx_t
 		boundary_values.SetChildCardinality(count);
 		dictionary_orders->Flatten();
 		dictionary_id = id;
-		dictionary_version = version;
 	}
 	return FlatVector::GetData<int8_t>(*dictionary_orders);
 }
@@ -148,7 +144,8 @@ void SortKeyBoundaryFilter::Orders(const Vector &input, idx_t col, idx_t count) 
 idx_t SortKeyBoundaryFilter::Select(const SortKeyBoundary &boundary, DataChunk &keys, const bool inclusive,
                                     SelectionVector &sel) {
 	const auto count = keys.size();
-	if (!Refresh(boundary)) {
+	Refresh(boundary);
+	if (!key) {
 		return count;
 	}
 	boundary_values.SetChildCardinality(count);

@@ -340,7 +340,7 @@ class ScanUnits {
 };
 
 struct ScanOrderBound {
-  uint64_t version = 0;
+  irs::Published<duckdb::Value>::Reader constant;
   bool valid = false;
   duckdb::RowGroupOrderKey key;
 };

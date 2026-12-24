@@ -671,7 +671,8 @@ struct DictionaryScan final : SegmentScanState {
           *fn.GetChildren()[0])) {
       return false;
     }
-    const auto [version, constant] = data->Get();
+    Published<duckdb::Value>::Reader constant;
+    constant.Refresh(data->Constant());
     if (!constant) {
       out = Normalize({{0, entries.header.entry_count}});
     } else if (constant->type().id() != duckdb::LogicalTypeId::VARCHAR) {
@@ -682,12 +683,12 @@ struct DictionaryScan final : SegmentScanState {
       SDB_ASSERT(resolved);
     }
     bound = std::move(data);
-    bound_version = version;
+    bound_constant = constant;
     return true;
   }
 
   bool BoundMoved() const noexcept {
-    return bound && bound->Get().version != bound_version;
+    return bound && !bound_constant.IsNewest(bound->Constant());
   }
 
   bool ResolveConstant(duckdb::ExpressionType comparison,
@@ -952,7 +953,7 @@ struct DictionaryScan final : SegmentScanState {
   RowCodes code_frames;
   FilterVerdicts verdicts;
   std::shared_ptr<duckdb::DynamicFilterData> bound;
-  duckdb::idx_t bound_version = 0;
+  Published<duckdb::Value>::Reader bound_constant;
 };
 
 }  // namespace irs::codecs::text

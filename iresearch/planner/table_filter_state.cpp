@@ -652,7 +652,7 @@ public:
 	}
 
 	bool HasChanged() const override {
-		return filter_data->Get().version != version;
+		return !constant.IsNewest(filter_data->Constant());
 	}
 
 	bool FiltersValues() const override {
@@ -666,11 +666,9 @@ public:
 
 private:
 	void Refresh() {
-		const auto [newest, constant] = filter_data->Get();
-		if (newest == version) {
+		if (!constant.Refresh(filter_data->Constant())) {
 			return;
 		}
-		version = newest;
 		if (!constant || constant->type() != column_type) {
 			comparison.reset();
 		} else if (comparison) {
@@ -682,7 +680,7 @@ private:
 
 	std::shared_ptr<DynamicFilterData> filter_data;
 	LogicalType column_type;
-	idx_t version = 0;
+	irs::Published<Value>::Reader constant;
 	std::unique_ptr<ComparisonFilterExecutor> comparison;
 };
 

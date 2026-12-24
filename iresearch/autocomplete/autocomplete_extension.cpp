@@ -254,13 +254,14 @@ static std::vector<AutoCompleteCandidate> SuggestSettingName(ClientContext &cont
 	std::vector<AutoCompleteCandidate> suggestions;
 	suggestions.reserve(options.size());
 	for (const auto &option : options) {
-		AutoCompleteCandidate candidate(option.name, SuggestionState::SUGGEST_SETTING_NAME, 0);
+		AutoCompleteCandidate candidate(option.name, SuggestionState::SUGGEST_SETTING_NAME, 0, CandidateType::LITERAL);
 		suggestions.push_back(std::move(candidate));
 	}
 	const auto &option_aliases = db_config.GetAliases();
 	irs::containers::ReserveMore(suggestions, option_aliases.size());
 	for (const auto &option_alias : option_aliases) {
-		AutoCompleteCandidate candidate(option_alias.alias, SuggestionState::SUGGEST_SETTING_NAME, 0);
+		AutoCompleteCandidate candidate(option_alias.alias, SuggestionState::SUGGEST_SETTING_NAME, 0,
+		                                CandidateType::LITERAL);
 		suggestions.push_back(std::move(candidate));
 	}
 	return suggestions;

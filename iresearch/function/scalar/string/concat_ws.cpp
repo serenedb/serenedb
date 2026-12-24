@@ -1,4 +1,5 @@
 #include "iresearch/function/scalar/string_functions.hpp"
+#include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 
 #include <string.h>
@@ -136,13 +137,16 @@ static void ConcatWSFunction(DataChunk &args, ExpressionState &state, Vector &re
 static std::unique_ptr<FunctionData> BindConcatWSFunction(BindScalarFunctionInput &input) {
 	auto &args = input.GetArguments();
 	std::vector<bool> is_list(args.size() - 1, false);
+	const auto joins_elements = [](const LogicalType &type) {
+		return type.id() == LogicalTypeId::LIST && irs::pg::IsArrayDimension(type);
+	};
 
 	for (idx_t i = 1; i < args.size(); i++) {
 		auto &arg_type = args[i]->GetReturnType();
-		if (arg_type.id() == LogicalTypeId::LIST) {
+		if (joins_elements(arg_type)) {
 			is_list[i - 1] = true;
 			auto child_type = ListType::GetChildType(arg_type);
-			if (child_type.id() == LogicalTypeId::LIST) {
+			if (joins_elements(child_type)) {
 				throw BinderException("concat_ws() does not support nested lists");
 			}
 			if (child_type.id() != LogicalTypeId::VARCHAR) {

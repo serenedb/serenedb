@@ -23,7 +23,7 @@ SELECT 1;
 
 
 connection after_crash
-statement ok
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT * FROM sdb_es_apply_bulk('esan_new', '{"index":{"_id":"2"}}
 {"t":"Café","f":"Café","later":"Café"}
 ');
@@ -36,7 +36,7 @@ VACUUM (FLUSH_TABLE) es.esan_new;
 
 connection after_crash
 query
-SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new$text" WHERE t @@ 'cafe';
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new\$text" WHERE t @@ 'cafe';
 ----
 ids
 NULL
@@ -44,7 +44,7 @@ NULL
 
 connection after_crash
 query
-SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new$text" WHERE t @@ 'café';
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new\$text" WHERE t @@ 'café';
 ----
 ids
 1,2
@@ -52,7 +52,7 @@ ids
 
 connection after_crash
 query
-SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new$text" WHERE later @@ 'cafe';
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new\$text" WHERE later @@ 'cafe';
 ----
 ids
 NULL
@@ -60,7 +60,7 @@ NULL
 
 connection after_crash
 query
-SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new$text" WHERE later @@ 'café';
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new\$text" WHERE later @@ 'café';
 ----
 ids
 2
@@ -68,7 +68,7 @@ ids
 
 connection after_crash
 query
-SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new$text" WHERE f @@ 'cafe';
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new\$text" WHERE f @@ 'cafe';
 ----
 ids
 1,2
@@ -91,7 +91,7 @@ SELECT error IS NULL AS stored FROM sdb_es_apply_bulk('esan_old', '{"index":{"_i
 ');
 ----
 stored
-true
+t
 
 
 connection after_crash
@@ -101,7 +101,7 @@ SELECT error IS NULL AS stored FROM sdb_es_apply_bulk('esan_dates', '{"index":{"
 ');
 ----
 stored
-false
+f
 
 
 connection after_crash

@@ -21,6 +21,8 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <limits>
 #include <optional>
@@ -95,19 +97,30 @@ struct SortField {
   bool by_millisecond = false;
 };
 
-// A parsed _search/_count request body, translated to SQL fragments. The
-// query subset: match_all, match (operator and/or), match_phrase, term,
-// range, bool (must/filter/should/must_not, minimum_should_match 0/1); plus
-// size, from, sort, _source and flat aggs (terms, date_histogram,
-// min/max/avg/sum/value_count/cardinality).
-//
-// match clauses become @@ ts_tokenize/plainto_tsquery predicates, which only
-// plan on a relation with the inverted index -- the caller must target
-// "<index>$text" when uses_match is set. A should group mixing match and
-// filter clauses is rejected: the planner claims OR groups all-or-nothing,
-// and an unclaimed @@ throws at runtime.
+using LookupRows = std::vector<std::vector<std::string>>;
+
+// Statements whose rows a translation needs. A parse that finds one missing
+// adds it to wanted: run them and parse again.
+struct Lookups {
+  irs::containers::FlatHashMap<std::string, LookupRows> found;
+  irs::containers::FlatHashSet<std::string> wanted;
+};
+
+// A parsed _search/_count request body, translated to SQL fragments. Full-text
+// clauses become @@ predicates, which only plan on a relation with the inverted
+// index: the caller must target "<index>$text" when uses_match is set.
 struct SearchRequest {
+  std::string index;  // set by the caller, before it parses a body
+  Lookups lookups;
+
   std::string where;  // translated query, empty = match_all
+  // A condition every row passes, for the scores of optional clauses.
+  std::string optional;
+  // The score of a hit is BM25 where ranks is set, plus score, plus the SQL.
+  std::string score_sql;
+  double score = 1;
+  bool ranks = false;
+  bool has_min_score = false;
   std::string after;  // search_after as a predicate, empty = none
   // The raw "query" JSON, byte-exact; a scroll id carries it so every page
   // re-translates instead of round-tripping SQL through the client.
@@ -149,17 +162,24 @@ struct Filter {
   bool uses_match = false;
 };
 
-// Translates a JSON array of queries.
+// Translates a JSON array of queries, for the index of the request, which also
+// collects their lookups.
 bool TranslateFilters(std::string_view filters_json, const FieldTypes& fields,
-                      std::vector<Filter>& out, HttpResponseWriter& writer);
+                      SearchRequest& request, std::vector<Filter>& out,
+                      HttpResponseWriter& writer);
 
 // Why the query can't run on an index with the mappings; empty = it can.
 std::string QueryError(std::string_view query, std::string_view mappings);
 
+// The score of a row of the relation, called t.
+std::string TotalScoreSql(bool ranks, std::string_view score);
+std::string WholeScoreSql(const SearchRequest& request);
+
 // Parses a _count body: only {"query": {...}} (or nothing) is legal; fills
 // where/uses_match. On failure writes the error envelope and returns false.
-bool ParseCountBody(std::string_view body, const FieldTypes& fields,
-                    SearchRequest& out, HttpResponseWriter& writer);
+bool ParseCountBody(std::string_view body, std::span<const HttpParam> query,
+                    const FieldTypes& fields, SearchRequest& out,
+                    HttpResponseWriter& writer);
 
 struct MsearchItem {
   std::string index;
@@ -186,14 +206,16 @@ bool ParseMgetBody(std::string_view body, std::string_view index,
 
 // Parses a _delete_by_query body: a query, which is required, max_docs and
 // conflicts.
-bool ParseDeleteBody(std::string_view body, const FieldTypes& fields,
-                     SearchRequest& out, std::optional<int64_t>& max_docs,
+bool ParseDeleteBody(std::string_view body, std::span<const HttpParam> query,
+                     const FieldTypes& fields, SearchRequest& out,
+                     std::optional<int64_t>& max_docs,
                      HttpResponseWriter& writer);
 
 // Empty = valid, else why not.
 std::string ConflictsError(std::string_view conflicts);
 
-bool ParseExplainBody(std::string_view body, const FieldTypes& fields,
-                      SearchRequest& out, HttpResponseWriter& writer);
+bool ParseExplainBody(std::string_view body, std::span<const HttpParam> query,
+                      const FieldTypes& fields, SearchRequest& out,
+                      HttpResponseWriter& writer);
 
 }  // namespace sdb::network::http::es

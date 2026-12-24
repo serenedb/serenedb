@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <initializer_list>
 #include <iresearch/main/query_result.hpp>
 #include <memory>
 #include <string>
@@ -115,6 +116,14 @@ bool ApplyFilters(SearchTarget& target, HttpResponseWriter& writer);
 
 std::string SearchRelation(const SearchTarget& target);
 
+// FROM the relation as t, WHERE all the conditions that aren't empty hold.
+std::string From(const SearchTarget& target,
+                 std::initializer_list<std::string_view> conditions);
+
+// The score of a hit, without the constant part that spec.score has, how
+// it came about, and the part of it that isn't BM25.
+std::string ExplanationColumns(const SearchRequest& spec);
+
 // The targets a statement has to read: not those whose query matches nothing.
 std::vector<const SearchTarget*> Matching(
   const std::vector<SearchTarget>& targets);
@@ -122,6 +131,11 @@ std::vector<const SearchTarget*> Matching(
 // Refuses what the indices can't answer together. True = the error is written.
 bool RefusesTogether(const std::vector<SearchTarget>& targets,
                      HttpResponseWriter& writer);
+
+// Whether the statement orders by a score, which otherwise all hits share, and
+// whether it explains one. Either has the score follow the sort columns.
+bool RanksByScore(const std::vector<SearchTarget>& targets);
+bool Explains(const std::vector<SearchTarget>& targets);
 
 // The rows a ranking statement returns. A page of scored hits is read from the
 // best one on, whose score is max_score.

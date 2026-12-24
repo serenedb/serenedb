@@ -333,7 +333,7 @@ curl -s -u postgres: 'http://127.0.0.1:9200/articles/_delete_by_query?refresh=tr
 - `deleted` in the answer is the number of documents deleted. The request deletes all of them or, if it fails, none. With an [alias or several indices](#searching-several-indices), that holds for each index, one after another.
 - `query` is required. `max_docs`, in the body or in the URL, limits the number of documents.
 - A document that changes meanwhile is checked again, so `version_conflicts` is always `0`, with `conflicts` set to `abort` or `proceed`.
-- `slices`, `requests_per_second`, `wait_for_completion`, `routing`, `sort`, `q` and other keys and URL parameters that would change the result fail with `400`.
+- `slices`, `requests_per_second`, `wait_for_completion`, `routing`, `sort` and other keys and URL parameters that would change the result fail with `400`.
 
 ### Bulk requests
 
@@ -392,7 +392,7 @@ The rest of the statement sees the indices as they were before the function ran.
 
 A parameter Elasticsearch doesn't know fails with `400 illegal_argument_exception`, as in Elasticsearch, and so does a malformed value, such as `refresh=maybe` or `timeout=5` without a unit. Nothing is written then.
 
-Parameters that would change the result in a way this API doesn't support fail with `400` too, for example `q`, `stored_fields`, `terminate_after`, or `require_data_stream=true` on a write. Parameters without an effect here, such as `routing`, `preference` or `wait_for_active_shards`, are accepted. `filter_path` is accepted, and the response stays complete.
+Parameters that would change the result in a way this API doesn't support fail with `400` too, for example `stored_fields`, `terminate_after`, or `require_data_stream=true` on a write. Parameters without an effect here, such as `routing`, `preference` or `wait_for_active_shards`, are accepted. `filter_path` is accepted, and the response stays complete.
 
 ## Reading documents
 
@@ -523,14 +523,27 @@ The path can name several indices, as in `/articles,notes/_search`:
 | `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
 | `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
 | `aggs`, `aggregations` | see [Aggregations](#aggregations) |
+| `min_score` | leaves out the documents that score less, also from the total and `aggs`, and with a `sort` too |
 | `track_total_hits` | `true`, `false` or a number, `10000` by default; see [Counting hits](#counting-hits) |
 | `explain` | `true` or `false`; see [Explaining scores](#explaining-scores) |
 
 Any other key fails with `400 illegal_argument_exception`, for example `highlight`, `fields` or `collapse`.
 
-In the URL, `size`, `from` and `explain` override the body, `_source`, `_source_includes` and `_source_excludes` replace the `_source` of the body, `sort=views:desc,tag` sorts after the fields the body names, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. See [URL parameters](#url-parameters) for the rest.
+In the URL, `size`, `from` and `explain` override the body, `_source`, `_source_includes` and `_source_excludes` replace the `_source` of the body, `sort=views:desc,tag` sorts after the fields the body names, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. See [URL parameters](#url-parameters) for the rest. [`q`](#searching-with-the-url) replaces the `query` of the body.
 
-`_count` accepts only `query` in its body.
+`_count` accepts only `query` in its body and `min_score` in the URL.
+
+### Searching with the URL
+
+`q` takes a query in the [Lucene syntax](#lucene-syntax) in `/<index>/_search`, `/<index>/_count`, `/<index>/_delete_by_query` and `/<index>/_explain/<id>`:
+
+```bash
+curl -s -u postgres: 'http://127.0.0.1:9200/articles/_count?q=title:search%20AND%20views:>100'
+```
+
+- `df` is the field for words without one, as `default_field` in `query_string`. `default_operator`, `lenient` and `analyze_wildcard` are the same as there. Without `q`, these four fail with `400`.
+- `q` replaces the `query` of the body. `_count` takes either a body or `q`, and `_explain` ignores `q` when there is a body.
+- `analyzer` fails with `400`.
 
 #### Counting hits
 
@@ -543,30 +556,60 @@ A scroll counts every match, and so does `rest_total_hits_as_int=true`. Both ref
 | Clause | Form | Matches |
 |---|---|---|
 | `match_all` | `{}` | every document |
-| `match` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "operator": "and"}}` | on a `text` field, documents with any term of the analyzed text, or with all of them for `"operator": "and"`; on other fields, the exact value |
+| `match` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "operator": "and"}}`, with [fuzziness](#fuzziness) | on a `text` field, documents with any term of the analyzed text, or with all of them for `"operator": "and"`; on other fields, the exact value |
 | `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text"}}` | on a `text` field, the terms adjacent and in order; on other fields, the exact value |
-| `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field the value is analyzed first, so `"Quick"` finds `quick` |
+| `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field, documents with that very term, so `"Quick"` and `"quick fox"` find nothing and `"quick"` does |
 | `range` | `{"<field>": {"gte": a, "lt": b}}` with any of `gt`, `gte`, `lt` and `lte` | values inside the bounds; on a `text` field, documents with a term between them, compared as given, so `"gte": "Q"` finds terms that `"gte": "q"` doesn't |
-| `terms` | `{"<field>": [value, ...]}`, up to 65536 values | any of the exact values; on a `text` field, documents with any of the terms as given, so `"Quick"` finds nothing and `"quick"` does |
+| `terms` | `{"<field>": [value, ...]}`, up to 65536 values | any of the exact values; on a `text` field, documents with any of the terms as given |
 | `exists` | `{"field": "<field>"}` | documents with a value in the field |
 | `ids` | `{"values": ["1", "2"]}` | the documents with these IDs |
 | `prefix` | `{"<field>": "te"}` or `{"<field>": {"value": "te", "case_insensitive": true}}` | on a `keyword` field, values that start with the text; on a `text` field, documents with a term that does |
 | `wildcard` | `{"<field>": "t?s*"}` or `{"<field>": {"value": "t?s*", "case_insensitive": true}}` | the same for a whole value or term, where `?` stands for one character, `*` for any number of them and `\` takes the next character literally |
-| `multi_match` | `{"query": "text", "fields": ["<field>", "<field>^2"]}`, with `type` and `operator` | what `match` finds in any of the fields; see [Several fields](#several-fields) |
+| `regexp` | `{"<field>": "te.*"}` or `{"<field>": {"value": "te.*", "flags": "ALL", "case_insensitive": true}}` | the same for a [regular expression](#regular-expressions) |
+| `fuzzy` | `{"<field>": "tset"}` or `{"<field>": {"value": "tset", "fuzziness": 1}}`, with `transpositions` | documents with a term of a `text` field that is close to the text; see [Fuzziness](#fuzziness) |
+| `multi_match` | `{"query": "text", "fields": ["<field>", "<field>^2"]}`, with `type`, `operator` and `fuzziness` | what `match` finds in any of the fields; see [Several fields](#several-fields) |
+| `query_string` | `{"query": "title:search AND views:>100"}` | what a query in the [Lucene syntax](#lucene-syntax) describes |
+| `simple_query_string` | `{"query": "search + engine*", "fields": ["title"]}` | the same for a [simple query](#simple-queries), which has no syntax errors |
+| `constant_score` | `{"filter": {<query>}, "boost": 2}` | what the query in `filter` finds, each document with the `boost` as its score |
 | `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries), and [Elasticsearch bool query in SQL](../get-started/migration/elasticsearch/bool-query.md) for the same queries in SQL |
 
 A clause on a `text` field, other than `exists`, is a full-text clause. The rest of this page uses that name.
 
-- Every clause but `multi_match` names one field. A field that is not in the mapping matches nothing.
+- Every clause but `multi_match`, `query_string`, `simple_query_string`, `constant_score` and `bool` names at most one field. A field that is not in the mapping matches nothing.
 - A clause on a `keyword` subfield, such as `title.keyword`, works as on any `keyword` field. A value that `ignore_above` leaves out of it matches nothing there, not even `exists`.
 - On a `text` or `keyword` field, a number or boolean is compared as its JSON text, so `{"term": {"code": 42}}` matches `"42"` and not `"042"`.
 - On a numeric field, a quoted number is compared as that number, without rounding: `{"term": {"views": "120.5"}}` matches no `long`, and `{"range": {"views": {"gt": "119.5"}}}` starts at 120.
 - Malformed numeric values fail with `400 parsing_exception` for both `_search` and `_count`.
 - A value for a `date` field is an ISO 8601 string, in UTC unless it has an offset, or epoch milliseconds. Date math such as `now-30d` fails with `400`.
 - As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
-- Other clause types fail with `400`, for example `fuzzy`, `regexp`, `query_string` and `nested`. Parameters beyond the ones in the table fail the same way, for example `boost`, `fuzziness`, `slop` and `format`.
-- `prefix` and `wildcard` on a field other than `text` and `keyword` fail with `400 query_shard_exception`, and so does either of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. Accents are folded, as in the index.
+- Every clause, also `match_all` and `bool`, takes a `boost` of `0` or more, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `query_string`, `simple_query_string`, `constant_score` and `bool`.
+- Other clause types fail with `400`, for example `nested`. Parameters beyond the ones in the table fail the same way, for example `slop`, `rewrite` and `format`.
+- A text without a single word, such as `"..."`, matches nothing in a full-text clause.
+- `prefix`, `wildcard` and `regexp` on a field other than `text` and `keyword` fail with `400 query_shard_exception`, and so does any of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. With it, a character after `\` in a `wildcard` keeps its case on a `text` field.
+- Accents are folded in every clause on a `text` field, as in the index, also where the text is not analyzed: `{"term": {"title": "café"}}` finds `Café`, and so does `cafe`.
 - `exists` finds an empty string, but not `null`.
+
+### Fuzziness
+
+`fuzziness` in `match`, `multi_match` and `fuzzy` finds terms a few edits away. An edit adds, removes or replaces a character, or swaps two neighbours.
+
+- `fuzziness` is `0`, `1`, `2` or `"AUTO"`, which allows no edit in terms of up to two characters, one in terms of up to five and two in longer ones. `"AUTO:4,8"` moves these limits to 4 and 8. It is `"AUTO"` by default in `fuzzy`, and off in `match` and `multi_match`.
+- With `"transpositions": false`, called `fuzzy_transpositions` in `match` and `multi_match`, a swap counts as two edits.
+- `prefix_length` is the number of characters at the beginning that have to be equal, `0` by default.
+- A word stands for the `max_expansions` closest terms of the index, `50` by default and at most 1024. Of equally close terms, the alphabetically first count.
+- A closer term scores higher. All terms of a word score by the rarity of the most frequent of them.
+- When two words of a `match` stand for the same term, its score can differ slightly from Elasticsearch, where it depends on the running node.
+- `fuzzy` does not analyze the text, so on a `text` field a capital letter counts as an edit.
+- `fuzziness` on a field other than `text` fails with `400`.
+
+### Regular expressions
+
+`regexp` takes the syntax of Elasticsearch. An expression has to match the whole term, or the whole value of a `keyword` field.
+
+- `.`, `?`, `+`, `*`, `{2}`, `{1,3}`, `|`, `(...)`, `[a-c]`, `[^a]`, `"text"`, `@` for any text, and the classes `\d`, `\D`, `\s`, `\S`, `\w` and `\W` work as in Elasticsearch. `^` and `$` are plain characters.
+- The operators `&`, `~`, `<1-5>` and `#` fail with `400`. Escape them with `\`, or set `"flags": "NONE"`, to match the characters themselves.
+- With `case_insensitive`, a range such as `[a-c]` still matches only what it names.
+- An expression has at most 1000 characters.
 
 ### Several fields
 
@@ -574,16 +617,59 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 
 - With `"type": "best_fields"`, which is the default, a document scores as its best field does. With `"type": "most_fields"`, the scores of its fields add up. Other types and `tie_breaker` fail with `400`.
 - `"operator": "and"` requires all terms in one field.
-- `fields` is required and takes names, without wildcards. The fields are either all `text` or none of them is, and only `text` fields take a `^` factor.
+- `fields` is required and takes names, without wildcards.
+
+### Lucene syntax
+
+`query_string` and the `q` URL parameter take one text that describes the whole query.
+
+| Syntax | Matches |
+|---|---|
+| `quick fox` | any of the words, or all of them with `"default_operator": "AND"` |
+| `"quick fox"` | the phrase |
+| `title:fox`, `title:(quick fox)` | in that field |
+| `quick AND fox`, `quick OR fox`, `NOT fox` | also written `&&`, `\|\|` and `!`; the words are in capitals |
+| `+quick -fox` | `quick` is required and `fox` excluded |
+| `(quick OR lazy) AND fox` | groups |
+| `qu?ck`, `qu*` | terms by [`wildcard` and `prefix`](#query-dsl) |
+| `/qu.*k/` | terms by a [regular expression](#regular-expressions) |
+| `quikc~`, `quikc~1` | terms a few edits away; see [Fuzziness](#fuzziness) |
+| `views:[10 TO 20]`, `views:{10 TO *}`, `views:>=10` | ranges, where `[` and `]` include the bound, `{` and `}` leave it out, and `*` leaves it open |
+| `title:*`, `_exists_:title`, `*:*` | documents with a value in the field, or all |
+| `quick^2` | the same with twice the score, also behind a phrase or a group |
+
+`\` takes the next character literally. It is needed before `+ - ! ( ) : ^ [ ] " { } ~ * ? \ /`.
+
+- As in Lucene, `AND` and `OR` have no precedence: `a OR b AND c` requires `b` and `c`. Use parentheses.
+- Words without a field search `default_field` or `fields`, one of which can be given. `fields` takes names with `*` and a weight, such as `["title^2", "tag*"]`, and a document scores as its best field does, or as their sum with `"type": "most_fields"`. Other types fail with `400`.
+- Without either, they search every field of the mapping.
+- A value that a field can't hold, such as `views:many`, fails with `400`. With `"lenient": true`, which is the default when every field is searched, it matches nothing.
+- Words are analyzed. In a range, `wildcard`, `prefix` or fuzzy term on a `text` field, only capital letters and accents are normalized. `"analyze_wildcard": true` analyzes a `prefix`.
+- `fuzziness`, `fuzzy_prefix_length`, `fuzzy_max_expansions` and `fuzzy_transpositions` apply to the terms with `~`, `minimum_should_match` to the clauses outside of parentheses. `"allow_leading_wildcard": false` refuses `*ck`.
+- A text that breaks the syntax, such as `fox AND`, fails with `400 query_shard_exception`.
+- Phrases with a distance, such as `"quick fox"~2`, date math and parameters not named here fail with `400`.
+
+### Simple queries
+
+`simple_query_string` is for text that users type. It never fails because of the syntax: what isn't an operator in its place is ignored.
+
+| Syntax | Matches |
+|---|---|
+| `quick fox` | any of the words, or all of them with `"default_operator": "AND"` |
+| `quick + fox`, `quick \| fox`, `-fox` | both, any, or documents without the word |
+| `"quick fox"`, `qu*`, `quikc~1`, `(quick \| lazy) + fox` | a phrase, a beginning, a few edits, a group |
+
+- `-fox` matches every document without `fox`, so `quick -fox` finds these in addition to `quick`. Use `quick + -fox`, or the operator `AND`, to exclude.
+- `fields` works as in [`query_string`](#lucene-syntax), but the scores of the fields add up.
+- `flags` names the operators to use, for example `"AND|OR|PREFIX"`: `ALL`, `NONE`, `AND`, `OR`, `NOT`, `PREFIX`, `PHRASE`, `PRECEDENCE`, `ESCAPE`, `WHITESPACE`, `FUZZY`, `NEAR` and `SLOP`.
+- `lenient`, `analyze_wildcard`, `minimum_should_match`, `fuzzy_prefix_length`, `fuzzy_max_expansions` and `fuzzy_transpositions` are the same as in `query_string`. Other parameters fail with `400`.
 
 ### Bool queries
 
-- `must` and `filter` both require all their clauses, and a full-text clause scores in either of them.
+- `must` and `filter` both require all their clauses. The clauses of `must` add to the score, those of `filter` and `must_not` don't.
 - `must_not` excludes the documents that match any of its clauses. A document without the field doesn't match a clause on it, so it stays.
-- Without `must` or `filter`, at least one `should` clause has to match, even when `minimum_should_match` is `0`.
-- With `must` or `filter`, `should` clauses are ignored: they neither filter nor add to the score. Set `minimum_should_match` to `1` to require one of them.
-- `minimum_should_match` accepts only the integers `0` and `1`.
-- A `should` group cannot mix full-text clauses with other clauses, unless it is ignored. The same goes for a `bool` with several clauses inside `must_not`.
+- `should` clauses add to the score of the documents they match. Next to a `must` or `filter` clause they are optional. Without one, at least one `should` clause has to match.
+- `minimum_should_match` sets how many `should` clauses have to match, as in Elasticsearch: a number such as `2`, a number that may be missing such as `-1`, a percentage such as `"75%"` or `"-25%"`, or conditions such as `"2<-25% 9<-3"`. With `0`, at least one still has to match unless there is a `must` or `filter` clause.
 - Each group takes one clause or an array of clauses.
 
 ```bash
@@ -605,14 +691,16 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 ### Scores
 
-- A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md), with the scores Elasticsearch computes on one shard, except that a word repeated in the query counts once: hits come in score order, `_score` is the BM25 score and `max_score` the highest one. As in Elasticsearch, it is 2.2 times what `BM25` returns in SQL.
-- `terms`, `range`, `prefix` and `wildcard` add `1.0` to the score of a document they match.
-- Without a full-text clause, every hit scores `1.0`.
+- A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md), with the scores Elasticsearch computes on one shard: hits come in score order, `_score` is the BM25 score and `max_score` the highest one. As in Elasticsearch, it is 2.2 times what `BM25` returns in SQL.
+- `terms`, `prefix`, `wildcard`, `regexp`, `range`, `exists`, `ids` and `match_all`, and `term` and `match` on numbers, dates and `_id`, add their `boost`, `1.0` by default, to the score of a document they match.
+- `term` and `match` on a `keyword` or `boolean` field add the rarity of the value, as in Elasticsearch, where they can change the order of the hits, such as in `should`. Where every hit matches the clause, it adds its `boost` instead, `1.0` by default, so `_score` differs from Elasticsearch by the same amount in every hit. `min_score` compares with the score Elasticsearch computes.
+- A query with nothing but `filter` and `must_not` clauses scores `0.0`.
+- In a `should` with clauses on fields other than `text`, hits come in score order too, which takes reading all matching documents. In `filter`, the same clauses don't.
 - With a `sort`, `max_score` is `null`, and so is `_score` unless `sort` names `_score`.
 
 ### Explaining scores
 
-With `"explain": true`, each hit carries an `_explanation`: how its BM25 score was computed, clause by clause, in Elasticsearch's layout of `value`, `description` and `details`, as [`ts_explain_json`](../reference/sql/functions/search/scoring.md#ts_explain) returns it. Its `value` equals the hit's `_score`. A query without a full-text clause explains the constant `1.0`, and a query with a `sort` still explains the BM25 score its hits would have. A scroll search cannot have `explain`.
+With `"explain": true`, each hit carries an `_explanation`: how its BM25 score was computed, clause by clause, in Elasticsearch's layout of `value`, `description` and `details`, as [`ts_explain_json`](../reference/sql/functions/search/scoring.md#ts_explain) returns it. Its `value` equals the hit's `_score`. What clauses on fields other than `text` add is one constant, and a query with a `sort` still explains the BM25 score its hits would have. A scroll search cannot have `explain`.
 
 `GET` or `POST` on `/<index>/_explain/<id>` explains one document for the `query` in the body, the only key it accepts:
 
@@ -700,7 +788,7 @@ curl -s -u postgres: 'http://127.0.0.1:9200/articles/_search?scroll=1m&size=2' \
 
 The response carries a `_scroll_id`. Post it to `/_search/scroll`, as `{"scroll_id": "..."}` in the body or `?scroll_id=` in the URL, to get the next page, and repeat until a page comes back without hits. `DELETE /_search/scroll` answers success.
 
-- A scroll search cannot have `sort` (other than `_doc`), `aggs`, `from` or `explain`.
+- A scroll search cannot have `sort` (other than `_doc`), `aggs`, `from`, `min_score` or `explain`.
 - Pages come in `_id` order, with `_score` set to `null`. With `"sort": ["_doc"]`, `sort` holds the position of the hit in the scroll.
 - The scroll ID carries the query and the last `_id` returned, not a snapshot. Documents written during the scroll can appear on later pages, `hits.total` is the count from the first page, the keep-alive is not enforced and an ID can be used again.
 
@@ -786,7 +874,7 @@ None of them reflects the real state of the server.
 - Changing the type of a field.
 - `object` and `nested` fields, arrays, other field types, analyzers and subfields other than `keyword`.
 - Aliases with routing, scrolls over several indices, index templates and `_analyze`.
-- The `q` URL parameter, and query clauses or parameters beyond the ones listed above.
+- Query clauses or parameters beyond the ones listed above.
 - `highlight`, `fields`, `collapse` and other search body keys beyond the ones listed above.
 - Sub-aggregations and other aggregation types.
 

@@ -18,6 +18,8 @@ target_sources(
         http/es/aliases.cpp
         http/es/common.cpp
         http/es/dsl.cpp
+        http/es/lucene_query.cpp
+        http/es/lucene_regexp.cpp
         http/es/handlers.cpp
         http/es/indices.cpp
         http/es/parameters.cpp

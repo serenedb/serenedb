@@ -40,20 +40,6 @@ bool PostgresFilterPushdown::CanPushExpressionDown(ClientContext &, const Logica
 	return !filter.empty();
 }
 
-TableFilterPushdown PostgresFilterPushdown::SupportsPushdownFilter(FunctionData &bind_data, idx_t column_id,
-                                                                   TableFilter &filter) {
-	using namespace dbconnector;
-	if (IsVirtualColumn(column_id) || table_scan::FilterUtil::IsInternalFilter(filter)) {
-		return TableFilterPushdown::BeforeLimit;
-	}
-	auto config = CreatePostgresConfig();
-	auto &names = bind_data.Cast<PostgresBindData>().names;
-	if (table_scan::FilterPushdown::TransformFilter(config, names[column_id], filter, column_id).empty()) {
-		return TableFilterPushdown::Reject;
-	}
-	return TableFilterPushdown::BeforeLimit;
-}
-
 namespace {
 
 std::string CtidLiteral(int64_t rowid) {
@@ -173,6 +159,10 @@ std::string RenderCtidFilter(const Expression &expr) {
 		for (auto &child : conj.GetChildren()) {
 			auto rendered = RenderCtidFilter(*child);
 			if (rendered.empty()) {
+				if (conj.GetExpressionType() == ExpressionType::CONJUNCTION_AND &&
+				    ExpressionFilter::IsRootOptionalExpression(*child)) {
+					continue;
+				}
 				return {};
 			}
 			absl::StrAppend(&out, out.empty() ? "" : join, rendered);
@@ -217,6 +207,25 @@ std::string RenderCtidFilter(const Expression &expr) {
 }
 
 } // namespace
+
+TableFilterPushdown PostgresFilterPushdown::SupportsPushdownFilter(FunctionData &bind_data, idx_t column_id,
+                                                                   TableFilter &filter) {
+	using namespace dbconnector;
+	if (table_scan::FilterUtil::IsInternalFilter(filter)) {
+		return TableFilterPushdown::BeforeLimit;
+	}
+	if (IsVirtualColumn(column_id)) {
+		return RenderCtidFilter(table_scan::FilterUtil::GetExpression(filter, "PostgresFilterPushdown ctid")).empty()
+		           ? TableFilterPushdown::Reject
+		           : TableFilterPushdown::BeforeLimit;
+	}
+	auto config = CreatePostgresConfig();
+	auto &names = bind_data.Cast<PostgresBindData>().names;
+	if (table_scan::FilterPushdown::TransformFilter(config, names[column_id], filter, column_id).empty()) {
+		return TableFilterPushdown::Reject;
+	}
+	return TableFilterPushdown::BeforeLimit;
+}
 
 std::string PostgresFilterPushdown::TransformFilters(const std::vector<column_t> &column_ids,
                                                 optional_ptr<TableFilterSet> filters, const std::vector<std::string> &names) {

@@ -57,3 +57,43 @@ INSERT INTO uesf_case SELECT 1, {'f': 2.6}, 2.6, 0, 0, 0 ON CONFLICT (k) DO UPDA
 ----
 b
 300
+
+
+query
+INSERT INTO uesf_case BY NAME SELECT 1 AS k, 2.6 AS "Val" ON CONFLICT (k)
+DO UPDATE SET a = excluded.val * 10, b = #2 * 10, c = 0 WHERE #2 = 3 RETURNING a, b, c;
+----
+a	b	c
+30	30	0
+
+
+statement ok
+CREATE TABLE uesf_default (k INT PRIMARY KEY, v INT DEFAULT 2.6, n VARCHAR COLLATE nocase DEFAULT 'ABC', a INT, b INT, c BOOLEAN);
+
+
+statement ok
+INSERT INTO uesf_default VALUES (1);
+
+
+query
+INSERT INTO uesf_default (k) SELECT 1 ON CONFLICT (k)
+DO UPDATE SET a = excluded.v * 10, b = #2 * 10, c = excluded.n = 'abc' AND #3 = 'abc' RETURNING a, b, c;
+----
+a	b	c
+30	30	t
+
+
+query
+INSERT INTO uesf_default (k, n) SELECT 1, 'aBC' ON CONFLICT (k)
+DO UPDATE SET a = 0, b = 0, c = excluded.n = 'Abc' WHERE #3 = 'ABc' RETURNING a, b, c;
+----
+a	b	c
+0	0	t
+
+
+query
+INSERT INTO uesf_default BY NAME SELECT 1 AS k, 'aBC' AS n ON CONFLICT (k)
+DO UPDATE SET a = 1, c = excluded.n = 'Abc' WHERE #2 = 'ABc' RETURNING a, b, c;
+----
+a	b	c
+1	0	t

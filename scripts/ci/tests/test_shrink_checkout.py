@@ -225,11 +225,15 @@ def a_branch_its_remote_deleted(lib, fork):
     git("switch", "-q", "--detach", "HEAD^^", cwd=lib)
 
 
-def a_commit_pushed_over(lib, fork):
+def an_old_branch_its_remote_deleted(lib, fork):
+    a_branch_its_remote_deleted(lib, fork)
+    git("reflog", "expire", "--expire=now", "--all", cwd=lib)
+
+
+def a_commit_amended_before_its_push(lib, fork):
     commit(lib, "mine")
-    git("push", "-q", "origin", "HEAD:refs/heads/mine", cwd=lib)
     git("commit", "-q", "--amend", "-m", "mine again", cwd=lib)
-    git("push", "-q", "-f", "origin", "HEAD:refs/heads/mine", cwd=lib)
+    git("push", "-q", "origin", "HEAD:refs/heads/mine", cwd=lib)
 
 
 def another_branch(lib, fork, name):
@@ -299,7 +303,9 @@ def a_link_to_objects_elsewhere(lib, fork):
     (a_branch, "no branch, tag or pull request"), (the_cloned_branch, "no branch, tag or pull request"),
     (the_checked_out_commit, "no branch, tag or pull request"), (a_commit_in_the_reflog, "which only its reflog points at"),
     (a_commit_nothing_points_at, "which nothing here points at"),
-    (a_branch_its_remote_deleted, "no branch, tag or pull request"), (a_commit_pushed_over, "which only its reflog points at"),
+    (a_commit_amended_before_its_push, "which only its reflog points at"),
+    (a_branch_its_remote_deleted, "no branch, tag or pull request"),
+    (an_old_branch_its_remote_deleted, "no branch, tag or pull request"),
     (a_remote_branch_only_it_still_has, "lacks its commit"),
     (a_stash, "it has a stash"), (a_dropped_stash, "which nothing here points at"),
     (a_file_no_longer_staged, "it has 1 objects that no commit has"), (a_tag, "lacks its tag mine"),
@@ -326,6 +332,20 @@ def test_a_pushed_branch_stays_without_its_history(checkout, shrink):
     assert git("rev-parse", "pushed", cwd=lib) == mine
     assert git("for-each-ref", "--format=%(refname:short)", cwd=lib).split() == ["empty", "pushed"]
     assert held(checkout) == 2
+
+
+def test_a_commit_replaced_by_a_force_push_can_go(checkout, fork):
+    lib = checkout / LIB
+    replaced = commit(lib, "mine")
+    git("push", "-q", "origin", "HEAD:refs/heads/mine", cwd=lib)
+    git("commit", "-q", "--amend", "-m", "mine again", cwd=lib)
+    git("push", "-q", "-f", "origin", "HEAD:refs/heads/mine", cwd=lib)
+    before = objects(checkout)
+    age(checkout)
+    result = script("--yes", checkout)
+    assert (result.returncode, result.stderr) == (0, "")
+    assert held(checkout) == 1
+    assert replaced in before - objects(checkout) <= objects_of(fork / ".git")
 
 
 def test_a_commit_a_pull_request_has_can_go(checkout, fork, shrink):

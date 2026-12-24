@@ -14,10 +14,11 @@ worktree. For a worktree that git no longer finds it prints what to run.
 
 Nothing goes that exists only here. A submodule stays as it is, listed with
 the reason, when it has
-  - a commit made here that no branch, tag or pull request of its remote has,
-    also when only a reflog still points at it;
-  - a tag, or any other commit, that its remote lacks, also when nothing
-    points at it any more, as at a dropped stash;
+  - a commit made here, on one of its branches or below the commit it is on,
+    that no branch, tag or pull request of its remote has;
+  - a tag, or any other commit, that its remote lacks, also when only a reflog
+    points at it, or nothing at all, as at a dropped stash. A commit replaced
+    by a force push can go, since the remote still has it;
   - staged versions of files that no commit has, once they are not staged any
     more;
   - a stash, refs of another remote, worktrees of its own, objects it shares
@@ -210,14 +211,15 @@ class Repository:
         checked_out = self.succeeds("symbolic-ref", "-q", "HEAD") and self.git("symbolic-ref", "HEAD") == branch
         return branch if refs.get(branch) == refs.get(default) and not checked_out else None
 
-    def unpushed(self, url, refs, made, served, head):
+    def unpushed(self, url, refs, branches, served, head):
+        made = set()
         for ref in ("HEAD", *refs):
             if self.succeeds("reflog", "exists", ref):
                 for line in self.git("log", "--walk-reflogs", "--format=%H %gs", ref, "--").splitlines():
                     sha, _, message = line.partition(" ")
                     if not NOT_MADE_HERE.match(message):
                         made.add(sha)
-        made -= served
+        made = (made.intersection(self.git("rev-list", *self.keep).splitlines()) | branches) - served
         found = self.git("cat-file", "--batch-check=%(objectname) %(objecttype)",
                          stdin="".join(f"{sha}\n" for sha in sorted(served))).splitlines()
         known = {line.split()[0] for line in found if line.endswith(" commit")} | ({head} - made)

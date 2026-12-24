@@ -41,6 +41,7 @@ Statement <-
 	ListenStatement /
 	NotifyStatement /
 	UnlistenStatement /
+	VariableAssignment /
 	ExpressionStatement
 
 AnalyzeKeyword <- 'ANALYZE' / 'ANALYSE'

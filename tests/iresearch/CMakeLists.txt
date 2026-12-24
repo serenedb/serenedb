@@ -105,6 +105,7 @@ add_library(
     duckdb/text_parse_tests.cpp
     duckdb/utf8_tests.cpp
     duckdb/adaptive_filter_tests.cpp
+    duckdb/async_write_queue_tests.cpp
     duckdb/buffer_manager_pins_tests.cpp
     duckdb/caching_file_system_wrapper_tests.cpp
     duckdb/gzip_file_system_tests.cpp
@@ -216,6 +217,7 @@ add_library(
     parser/lucene_parser_test.cpp
     parser/owner_role_tests.cpp
     parser/query_completeness_tests.cpp
+    parser/statement_tests.cpp
     search/all_filter_tests.cpp
     search/bitset_docs_test.cpp
     search/block_scoring_test.cpp

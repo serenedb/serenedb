@@ -554,6 +554,7 @@ SettingLookupResult ClientContext::TryGetFileSetting(std::string_view name,
 ParserOptions ClientContext::GetParserOptions() {
   return {
     .integer_division = Settings::Get<IntegerDivisionSetting>(*this),
+    .context = *this,
   };
 }
 

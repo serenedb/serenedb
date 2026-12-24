@@ -215,7 +215,8 @@ void CheckResult(ClientContext& context, const FunctionDefinition& function,
   };
   const auto fits = [&](const LogicalType& type, const LogicalType& wanted) {
     GetCastFunctionInput input{context};
-    return !ResultNeedsCast(type, wanted) ||
+    return type.id() == LogicalTypeId::UNKNOWN ||
+           !ResultNeedsCast(type, wanted) ||
            !CastFunctionSet::Get()
               .GetCastFunction(type, wanted, input)
               .IsNullCast();

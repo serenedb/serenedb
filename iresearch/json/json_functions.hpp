@@ -29,8 +29,6 @@ struct CastLocalStateParameters;
 struct JSONScanInfo;
 class BuiltinFunctions;
 
-void WriteErrorObject(JSONStringWriter &writer, const ErrorData &error);
-
 // Scalar function stuff
 struct JSONReadFunctionData : public FunctionData {
 public:

@@ -47,24 +47,21 @@ bool ParseIterator::Peek() {
   if (_statement) {
     return true;
   }
-  _parser.SetOptions(_context.GetParserOptions());
+  if (!_parser) {
+    return false;
+  }
+  _parser->SetOptions(_context.GetParserOptions());
   Profiler timer;
   timer.Start();
-  while (!_statement && !_next.AtEnd()) {
-    _statement = _parser.ParseTopLevelStatement(_next);
+  _statement = _parser->ParseNextStatement(_next, _sql, _next_offset);
+  if (_next.AtEnd()) {
+    _parser.reset();
   }
   if (!_statement) {
     return false;
   }
   timer.End();
   _context.parser_timer = timer;
-  const auto start = _statement->stmt_location.offset;
-  const auto next = _next.Current();
-  const auto end = next && next->type != TokenType::END_OF_INPUT
-                     ? next->offset
-                     : _sql.size();
-  _statement->query = _sql.substr(start, end - start);
-  _statement->stmt_location = QueryLocation{0, _statement->query.size()};
   return true;
 }
 

@@ -360,8 +360,9 @@ constexpr std::tuple kSuggestionColumns{
 };
 
 struct Recognized {
-  explicit Recognized(std::vector<MatcherToken>& tokens)
-    : iterator{tokens},
+  Recognized(ClientContext& context, std::vector<MatcherToken>& tokens)
+    : allocator{BufferAllocator::Get(context)},
+      iterator{tokens},
       match{suggestions, allocator, max_token, MatchMode::RECOGNIZE_ONLY},
       state{iterator, match} {}
 
@@ -373,14 +374,14 @@ struct Recognized {
   MatchState state;
 };
 
-ListedRows<MatcherToken> ListTokens(ClientContext&,
+ListedRows<MatcherToken> ListTokens(ClientContext& context,
                                     TableFunctionInitInput& input) {
   const auto& grammar = CompiledGrammar::Base();
   std::vector<MatcherToken> tokens;
   HighlightTokenizerBehavior behavior{
     input.bind_data->Cast<StatementBindData>().sql, tokens};
   grammar.GetTokenizer().TokenizeInput(behavior);
-  Recognized recognized{tokens};
+  Recognized recognized{context, tokens};
   recognized.match.annotate_tokens = true;
   grammar.ProgramMatcher().MatchParseResult(recognized.state);
   std::erase_if(tokens, [](const MatcherToken& token) {
@@ -398,7 +399,7 @@ constexpr std::tuple kTokenColumns{
   Col{"word", &MatcherToken::text},
 };
 
-std::unique_ptr<FunctionData> CheckStatement(ClientContext&,
+std::unique_ptr<FunctionData> CheckStatement(ClientContext& context,
                                              TableFunctionBindInput& input) {
   const auto& sql = SqlArgument(input);
   const auto& grammar = CompiledGrammar::Base();
@@ -406,10 +407,8 @@ std::unique_ptr<FunctionData> CheckStatement(ClientContext&,
   std::vector<char> clean_sql;
   ParserTokenizerBehavior behavior{Parser::StripUnicodeSpaces(sql, clean_sql),
                                    tokens};
-  if (!grammar.GetTokenizer().TokenizeInput(behavior) || tokens.empty()) {
-    return nullptr;
-  }
-  Recognized recognized{tokens};
+  grammar.GetTokenizer().TokenizeInput(behavior);
+  Recognized recognized{context, tokens};
   const auto matched =
     grammar.ProgramMatcher().MatchParseResult(recognized.state);
   const auto& position = recognized.state.token_iterator;

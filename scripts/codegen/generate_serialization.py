@@ -33,6 +33,7 @@ CLASS_KEYS = {
     "copied",
     "functions",
     "text",
+    "verify",
 }
 
 TEXT_KEYS = {
@@ -193,6 +194,7 @@ class Class:
         self.is_generated = "members" in entry and not entry.get("custom_implementation", False)
         self.constructor = entry.get("constructor", [])
         self.switch_code = entry.get("custom_switch_code")
+        self.verify = entry.get("verify")
         self.children = {}
 
         inherited = self.base or Class.ROOT
@@ -285,6 +287,8 @@ class Class:
             code += f"\tauto result = std::{self.pointer_type}<{self.name}>(new {self.name}({arguments}));\n"
             result = "result->"
         returned = "\treturn std::move(result);\n" if self.base else "\treturn result;\n"
+        if self.verify:
+            returned = f"\t{result}{self.verify}();\n{returned}"
         if self.text:
             if self.constructor:
                 raise ValueError(f"{self.name}: a class with a text form is made without arguments")

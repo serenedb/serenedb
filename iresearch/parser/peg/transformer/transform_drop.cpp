@@ -71,8 +71,10 @@ ObjectType PEGTransformerFactory::TransformTableOrView(
 
 DropInfo PEGTransformerFactory::TransformDropMacroTable(
   PEGTransformer& transformer, const std::optional<bool>& if_exists,
-  const std::vector<QualifiedName>& names) {
-  return Drop(ObjectType::TableMacro, if_exists, names);
+  const std::vector<ObjectName>& macros) {
+  return {.type = ObjectType::TableMacro,
+          .objects = macros,
+          .if_exists = if_exists.value_or(false)};
 }
 
 DropInfo PEGTransformerFactory::TransformDropFunction(

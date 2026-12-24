@@ -20,10 +20,15 @@
 
 #pragma once
 
+#include "iresearch/common/optional_ptr.hpp"
+
 namespace duckdb {
+
+class ClientContext;
 
 struct ParserOptions {
   bool integer_division = false;
+  optional_ptr<ClientContext> context;
 };
 
 }  // namespace duckdb

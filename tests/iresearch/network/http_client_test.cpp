@@ -47,6 +47,7 @@
 #include <vector>
 
 #include "network/http_server.hpp"
+#include "test_resources.hpp"
 
 namespace irs::http {
 namespace {
@@ -548,10 +549,13 @@ TEST(HttpClientTest, ReadsOptionsFromSettings) {
     return Reply{Ok(head)};
   }};
   options = Fast();
-  options.extra_headers = {{"X-One", "1"}, {"X-Two", ""}};
+  options.extra_headers = {
+    {"Accept", "text/csv"}, {"X-One", "1"}, {"X-Two", ""}};
   const Header own[] = {{"X-Two", "mine"}};
   auto response = Fetch({.url = server.Url("/"), .headers = own}, options);
   ASSERT_EQ(response.status, 200) << response.error;
+  EXPECT_TRUE(absl::StrContains(response.body, "\r\nAccept: text/csv\r\n"));
+  EXPECT_FALSE(absl::StrContains(response.body, "*/*"));
   EXPECT_TRUE(absl::StrContains(response.body, "\r\nX-One: 1\r\n"));
   EXPECT_TRUE(absl::StrContains(response.body, "\r\nX-Two: mine\r\n"));
   EXPECT_FALSE(absl::StrContains(response.body, "X-Two:\r\n"));
@@ -577,6 +581,27 @@ TEST(HttpClientTest, TakesLimitsLongerThanTheClock) {
   const auto response = Fetch({.url = server.Url("/")}, options);
   ASSERT_EQ(response.status, 200) << response.error;
   EXPECT_EQ(response.body, "hello");
+}
+
+TEST(HttpClientTest, LogsTheUserAgentItSends) {
+  Server server{[](const std::string& head, const std::string&) {
+    return Reply{Ok(head)};
+  }};
+  duckdb::Connection connection;
+  ASSERT_FALSE(connection.Query("CALL enable_logging('HTTP')")->HasError());
+  auto options = Fast();
+  options.logger = connection.context->logger;
+  auto response = Fetch({.url = server.Url("/none")}, options);
+  EXPECT_FALSE(absl::StrContains(response.body, "User-Agent"));
+  options.extra_headers = {{"user-agent", ""}};
+  response = Fetch({.url = server.Url("/empty")}, options);
+  EXPECT_TRUE(absl::StrContains(response.body, "\r\nUser-Agent:\r\n"));
+  const auto logged = connection.Query(
+    "SELECT list(request.headers['User-Agent'] ORDER BY request.url) "
+    "FROM sdb_logs_parsed('HTTP')");
+  connection.Query("CALL disable_logging()");
+  ASSERT_FALSE(logged->HasError()) << logged->GetError();
+  EXPECT_EQ(logged->Fetch()->GetValue(0, 0).ToString(), "['', NULL]");
 }
 
 TEST(HttpClientTest, KeepsCredentialsOnlyWithinTheOrigin) {

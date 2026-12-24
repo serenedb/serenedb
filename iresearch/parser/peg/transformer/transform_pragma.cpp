@@ -18,6 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -55,6 +58,12 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformPragmaAssign(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("PRAGMA statement with assignment should contain "
                             "exactly one parameter"));
+  }
+  if (transformer.options.context) {
+    transformer.options.context->WarnUser(
+      absl::StrCat("PRAGMA ", setting_name, " = ... is deprecated, use SET ",
+                   setting_name, " = ... instead"),
+      ERRCODE_WARNING_DEPRECATED_FEATURE);
   }
   return std::make_unique<SetVariableStatement>(
     setting_name, NameAsText(std::move(variable_list.front())),

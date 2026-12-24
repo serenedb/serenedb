@@ -75,6 +75,8 @@ A `DROP` statement may name several objects of one kind, separated by commas. Th
 
 <SqlLogicTest id="reference/sql/statements/drop/example_016" />
 
+An argument list after the name of a function or macro, scalar or table, drops one of its [overloads](./create-macro.md#overloading).
+
 The following dependencies are tracked and thus will raise an error if the user tries to drop the object in the first column without the `CASCADE` modifier:
 
 | Dropped object | What depends on it | What `CASCADE` drops with it |

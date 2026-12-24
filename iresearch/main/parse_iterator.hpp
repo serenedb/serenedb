@@ -21,6 +21,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -51,9 +52,10 @@ class ParseIterator final {
   ClientContext& _context;
   std::vector<char> _stripped;
   std::string_view _sql;
-  Parser _parser;
+  std::optional<Parser> _parser;
   std::vector<MatcherToken> _tokens;
   TokenIterator _next;
+  idx_t _next_offset = 0;
   std::unique_ptr<SQLStatement> _statement;
 };
 

@@ -46,8 +46,10 @@ RoutineKind <- 'FUNCTION' / 'ROUTINE' / 'PROCEDURE'
 RoutineSignature <- QualifiedName FuncArgSignature?
 FuncArgSignature <- Parens(List(FuncArg)?)
 FuncArg <- NamedFuncArg / UnnamedFuncArg
-NamedFuncArg <- FuncArgMode? FunctionName Type
-UnnamedFuncArg <- FuncArgMode? Type
+NamedFuncArg <- FuncArgMode? FunctionName FuncArgType
+UnnamedFuncArg <- FuncArgMode? FuncArgType
+FuncArgType <- UntypedFuncArg / Type
+UntypedFuncArg <- 'ANY'
 FuncArgMode <- InArgMode / OutArgMode / InoutArgMode / VariadicArgMode
 InArgMode <- 'IN'
 OutArgMode <- 'OUT'

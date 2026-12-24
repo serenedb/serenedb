@@ -61,6 +61,10 @@ Create a macro with a typed parameter:
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_009" />
 
+Declare the type of the result with `RETURNS`. The value of the expression is cast to it:
+
+<SqlLogicTest id="reference/sql/statements/create-macro/example_050" />
+
 ### Table Macros
 
 Create a table macro without parameters:
@@ -123,7 +127,7 @@ Without `SETOF`, the function returns the first row of the body, also when its r
 
 A function can return a composite type, such as the rows of a table. Its body returns one value of that type or one column for each field:
 
-<SqlLogicTest id="reference/sql/statements/create-macro/example_049" />
+<SqlLogicTest id="reference/sql/statements/create-macro/example_051" />
 
 `RETURNS TABLE` names and types the columns:
 
@@ -148,6 +152,10 @@ It is possible to overload a macro based on the types or the number of its param
 A procedure runs with [`CALL`](./call.md), a function from a query. Functions and procedures share one set of signatures: `CREATE`, `RENAME TO` and `SET SCHEMA` refuse to give a function the name and arguments of a procedure in the same schema, and the other way round.
 
 `DROP`, `ALTER`, [`COMMENT ON`](./comment-on.md), `GRANT` and `REVOKE` name the kind of routine they act on: the `PROCEDURE` forms refuse a function with `name(...) is not a procedure`, the `FUNCTION` forms refuse a procedure with `name(...) is not a function`, and the `ROUTINE` forms take either. A routine that doesn't exist is reported as `function name(...) does not exist`, or `could not find a function named "..."` when the statement gives no argument list, with `procedure` for the `PROCEDURE` forms.
+
+An argument list after the name picks one overload. A parameter declared without a type is `ANY` in that list, or `unknown`, the name the catalog shows for it. `DROP` with a list keeps the other overloads:
+
+<SqlLogicTest id="reference/sql/statements/create-macro/example_049" />
 
 `ALTER FUNCTION`, `ALTER PROCEDURE` and `ALTER ROUTINE` rename a function with `RENAME TO` and change its owner with `OWNER TO`, for the overload the argument list after the name names, or for the function's only overload when the list is left out; with several overloads and no list, the statement fails with `function name "..." is not unique`. A renamed overload joins the overloads of its new name, and `RENAME TO` fails with `function name(...) already exists in schema "..."` when the new name has an overload with the same arguments. A renamed overload keeps its `oid`, and what calls it follows the new name.
 

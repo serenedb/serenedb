@@ -391,7 +391,7 @@ evens
 4
 6
 
-# DOCS_TEST: example_049
+# DOCS_TEST: example_051
 
 statement ok
 CREATE TABLE towns (name text, country text);
@@ -615,3 +615,37 @@ SELECT archive.times_two(21) AS n;
 ----
 n
 42
+
+# DOCS_TEST: example_049
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE MACRO kind_of
+    (a) AS 'one value',
+    (a INTEGER) AS 'an integer',
+    (a, b) AS 'two values';
+
+statement ok
+DROP MACRO kind_of(ANY);
+
+query
+SELECT
+    kind_of(1) AS one,
+    kind_of(1, 2) AS two;
+----
+one	two
+an integer	two values
+
+# DOCS_TEST: example_050
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE MACRO percentage(part, total) RETURNS INTEGER AS 100.0 * part / total;
+
+query
+SELECT percentage(2, 3) AS share;
+----
+share
+67

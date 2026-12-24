@@ -151,6 +151,9 @@ struct MatcherSuggestion {
 
 class MatchProcessArena {
 public:
+	explicit MatchProcessArena(ParseResultAllocator &results_p) : results(results_p) {
+	}
+
 	template <class PROCESS, class... ARGS>
 	PROCESS *Make(ARGS &&... args) {
 		static_assert(alignof(PROCESS) <= sizeof(idx_t), "match processes are allocated with 8-byte alignment");
@@ -183,6 +186,7 @@ private:
 	}
 	data_ptr_t AllocateInNewChunk(idx_t size);
 
+	ParseResultAllocator &results;
 	std::vector<AllocatedData> chunks;
 	idx_t chunk_index = 0;
 	idx_t position = 0;
@@ -191,7 +195,7 @@ private:
 struct MatchContext {
 	MatchContext(std::vector<MatcherSuggestion> &suggestions_p, ParseResultAllocator &allocator_p, idx_t &max_token_index_p,
 	             MatchMode mode_p = MatchMode::BUILD_PARSE_RESULT, ParserPackratCache *packrat_cache_p = nullptr)
-	    : suggestions(suggestions_p), allocator(allocator_p), max_token_index(max_token_index_p),
+	    : suggestions(suggestions_p), allocator(allocator_p), processes(allocator_p), max_token_index(max_token_index_p),
 	      packrat_cache(packrat_cache_p), mode(mode_p) {
 	}
 
@@ -538,11 +542,14 @@ class ParseResultAllocator {
 public:
 	static constexpr idx_t INITIAL_ARENA_CAPACITY = 16384;
 
-	ParseResultAllocator();
+	explicit ParseResultAllocator(Allocator &allocator);
 
 	ParseResultAllocator(const ParseResultAllocator &) = delete;
 	ParseResultAllocator &operator=(const ParseResultAllocator &) = delete;
 
+	Allocator &GetAllocator() {
+		return allocator;
+	}
 	ArenaAllocator &GetArena() {
 		return arena;
 	}
@@ -584,6 +591,7 @@ public:
 	std::span<std::reference_wrapper<ParseResult>> TakeChildren(idx_t begin);
 
 private:
+	Allocator &allocator;
 	ArenaAllocator arena;
 	std::vector<std::reference_wrapper<ParseResult>> children;
 };

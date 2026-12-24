@@ -460,6 +460,15 @@ HINT: Write a lambda as "lambda x: x + 1".
 
 
 statement ok
+CREATE TEXT SEARCH DICTIONARY expr_json_arrow AS split_text_csv(trim((row(',') -> 0)::VARCHAR, '"'));
+
+query
+SELECT ts_lexize('expr_json_arrow', 'red,green');
+----
+ts_lexize
+{red,green}
+
+statement ok
 CREATE TEXT SEARCH DICTIONARY opt_list AS remove_stopwords(['the', 'a']);
 
 query

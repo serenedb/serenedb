@@ -250,5 +250,9 @@ k	v
 2	12
 
 
+statement error nosuch
+INSERT INTO ocp (k, v) VALUES (1, 1) ON CONFLICT (k) DO UPDATE SET nosuch = excluded.nosuch;
+
+
 statement ok
 DROP TABLE ocp;

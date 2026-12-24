@@ -78,6 +78,25 @@ SELECT current_query();
 current_query
 SELECT current_query();
 
+query
+/* leading */ SELECT current_query();
+----
+current_query
+/* leading */ SELECT current_query();
+
+query
+SELECT current_query() /* trailing */;
+----
+current_query
+SELECT current_query() /* trailing */;
+
+query
+-- tag
+SELECT replace(current_query(), chr(10), '|');
+----
+replace
+-- tag|SELECT replace(current_query(), chr(10), '|');
+
 
 skipif serenedb
 query

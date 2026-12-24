@@ -69,9 +69,7 @@ const ParsedExpression& WithoutPlus(const ParsedExpression& expression) {
 
 }  // namespace
 
-static std::unique_ptr<SQLStatement> ExtractAndTransformStatement(PEGTransformer &transformer,
-                                                             const TokenIterator &token_iterator, ParseResult &stmt_pr,
-                                                             QueryLocation terminator) {
+static std::unique_ptr<SQLStatement> ExtractAndTransformStatement(PEGTransformer &transformer, ParseResult &stmt_pr) {
 	auto stmt = transformer.Transform<std::unique_ptr<SQLStatement>>(stmt_pr);
 	transformer.RequireNoInto();
 
@@ -79,14 +77,6 @@ static std::unique_ptr<SQLStatement> ExtractAndTransformStatement(PEGTransformer
 		stmt->named_param_map = transformer.named_parameter_map;
 	}
 	transformer.Clear();
-
-	// Calculate location and length cleanly
-	if (stmt_pr.location.IsValid()) {
-		idx_t start = stmt_pr.location.Start();
-		idx_t end_index = terminator.IsValid() ? terminator.Start() : token_iterator.EndOffset();
-		stmt->stmt_location = QueryLocation(start, end_index - start);
-	}
-
 	return stmt;
 }
 
@@ -94,10 +84,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformTopLevelStatement(
                                                                            ParserOptions &options,
                                                                            const CompiledGrammar &grammar,
                                                                            ParseResultAllocator &parse_result_allocator,
-                                                                           idx_t &height) {
-	if (!token_iterator.Current()) {
-		return nullptr;
-	}
+                                                                           idx_t &height) try {
 	std::vector<MatcherSuggestion> suggestions;
 	parse_result_allocator.Reset();
 	ParserPackratCache packrat_cache(parse_result_allocator.GetArena(), token_iterator.Position(),
@@ -133,27 +120,18 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformTopLevelStatement(
 
 	// TopLevelStatement <- Statement? (';'+ / EndOfInput)
 	//   child 0: Optional<Statement>
-	//   child 1: bracket-wrapper list around Choice<';'+ | EndOfInput>
 	auto &tls = match_result.GetParseResult()->Cast<ListParseResult>();
 	auto &stmt_opt = tls.Child<OptionalParseResult>(0);
 	if (!stmt_opt.HasResult()) {
 		// separator-only or EOI-only TopLevelStatement — no statement to yield
 		return nullptr;
 	}
-	auto &term_wrapper = tls.Child<ListParseResult>(1);
-	auto &term_inner = term_wrapper.Child<ChoiceParseResult>(0).GetResult();
-	QueryLocation terminator;
-	if (term_inner.type != ParseResultType::END_OF_INPUT) {
-		auto semi_children = term_inner.Cast<RepeatParseResult>().GetChildren();
-		if (!semi_children.empty()) {
-			terminator = semi_children[0].get().location;
-		}
-	}
-
 	PEGTransformer transformer(parse_result_allocator.GetArena(), token_iterator, options, grammar);
-	auto statement = ExtractAndTransformStatement(transformer, token_iterator, stmt_opt.GetResult(), terminator);
+	auto statement = ExtractAndTransformStatement(transformer, stmt_opt.GetResult());
 	height = transformer.StatementHeight();
 	return statement;
+} catch (const OutOfMemoryException &ex) {
+	throw OutOfMemoryException("While parsing SQL: %s", ErrorData(ex).RawMessage());
 }
 
 PEGTransformerFactory::PEGTransformerFactory(ParsedGrammar &grammar_p) : grammar(grammar_p) {

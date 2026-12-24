@@ -167,6 +167,16 @@ i	j	k
 7	42	NULL
 8	42	merged
 
+# More rows than one chunk holds.
+statement count 5000
+INSERT INTO pg.${__DATABASE__}.t(i) SELECT * FROM range(100, 5100);
+
+query
+SELECT count(*) AS rows, sum(i) AS total, sum(j) AS filled FROM pg.${__DATABASE__}.t WHERE i >= 100;
+----
+rows	total	filled
+5000	12997500	210000
+
 statement ok
 INSERT INTO pg.${__DATABASE__}.serial VALUES (DEFAULT, DEFAULT, 1), (DEFAULT, DEFAULT, 2);
 
@@ -445,6 +455,49 @@ SELECT i, j, k, tenant, id, v FROM pg.${__DATABASE__}.two_keys, pg.${__DATABASE_
 i	j	k	tenant	id	v
 1	42	old	1	5	named
 
+# Only PostgreSQL knows the value of an identity key, so a row without one is new. The other keys are still checked here.
+statement ok
+CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.users(id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, email TEXT UNIQUE)');
+
+statement ok
+CALL pg_clear_cache();
+
+statement count 1
+INSERT INTO pg.${__DATABASE__}.users(email) VALUES ('a') ON CONFLICT (id) DO NOTHING;
+
+statement count 1
+INSERT INTO pg.${__DATABASE__}.users(email) VALUES ('a'), ('b'), ('b') ON CONFLICT DO NOTHING;
+
+query
+SELECT email FROM pg.${__DATABASE__}.users ORDER BY id;
+----
+email
+a
+b
+
+# No column of the key has a default: it is NULL, which equals no other row's.
+statement ok
+CREATE TABLE pg.${__DATABASE__}.pair(a INT, b INT, v TEXT, UNIQUE (a, b));
+
+statement count 2
+INSERT INTO pg.${__DATABASE__}.pair(v) VALUES ('one'), ('two') ON CONFLICT (a, b) DO NOTHING;
+
+# The table itself is called excluded.
+statement count 1
+INSERT INTO pg.${__DATABASE__}.t AS excluded VALUES (1, 2, 'dup'), (9, 3, 'b'), (9, 3, 'b') ON CONFLICT (i) DO NOTHING;
+
+# BY NAME leaves out the columns that the query doesn't name.
+statement count 2
+INSERT INTO pg.${__DATABASE__}.t BY NAME SELECT 'by name' AS k, i FROM (VALUES (8), (10)) s(i) ON CONFLICT (i) DO UPDATE SET k = excluded.k;
+
+query
+SELECT i, j, k FROM pg.${__DATABASE__}.t WHERE i > 7 ORDER BY i;
+----
+i	j	k
+8	42	by name
+9	3	b
+10	42	by name
+
 # The key stands behind a virtual column.
 statement ok
 CREATE TABLE pg.${__DATABASE__}.virtual_key(a INT, g INT GENERATED ALWAYS AS (a * 2) VIRTUAL, k INT PRIMARY KEY, v TEXT);
@@ -514,7 +567,7 @@ i	j	k
 statement ok
 CALL postgres_execute('pg', 'DROP VIEW ${__DATABASE__}.t_view');
 
-foreach dropped t serial two_keys tenants virtual_key null_keys
+foreach dropped t serial two_keys tenants users pair virtual_key null_keys
 
 statement ok
 DROP TABLE pg.${__DATABASE__}.${dropped};

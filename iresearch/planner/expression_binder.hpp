@@ -196,7 +196,7 @@ public:
 	static void QualifyColumnNames(HavingBinder &having_binder, std::unique_ptr<ParsedExpression> &expr);
 
 	static constexpr const char *LAMBDA_SYNTAX_HINT = "Write a lambda as \"lambda x: x + 1\".";
-	static void RejectArrowLambda(const ParsedExpression &expr);
+	static void RejectArrowLambda(const ParsedExpression &expr, bool takes_value = true);
 	//! Whether the expression is a lambda, or a list literal holding one at any depth
 	static bool HoldsLambda(const ParsedExpression &expr);
 

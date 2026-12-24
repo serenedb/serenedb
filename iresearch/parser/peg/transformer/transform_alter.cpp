@@ -21,6 +21,7 @@
 #include <iterator>
 #include <type_traits>
 
+#include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/parsed_data/alter_object_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
@@ -41,6 +42,19 @@ void ApplyOptions(TableActionClause& change, ParsedOptions& set,
   }
   reset =
     std::move(std::get<AlterTableInfo::ResetOptions>(change.action).names);
+}
+
+bool IsUntyped(const LogicalType& type) {
+  if (!type.IsUnbound()) {
+    return false;
+  }
+  const auto& written = *UnboundType::GetTypeExpression(type);
+  if (written.GetExpressionClass() != ExpressionClass::TYPE) {
+    return false;
+  }
+  const auto& name = written.Cast<TypeExpression>();
+  return name.GetChildren().empty() && !name.GetQualifiedName().IsQualified() &&
+         name.GetTypeName() == "unknown";
 }
 
 }  // namespace
@@ -175,11 +189,17 @@ std::vector<LogicalType> PEGTransformerFactory::TransformFuncArgSignature(
     types.reserve(arguments->size());
     for (auto& argument : *arguments) {
       if (argument.mode != ParameterMode::Out) {
-        types.push_back(std::move(*argument.type));
+        types.push_back(IsUntyped(*argument.type) ? LogicalType::UNKNOWN
+                                                  : std::move(*argument.type));
       }
     }
   }
   return types;
+}
+
+LogicalType PEGTransformerFactory::TransformUntypedFuncArg(
+  PEGTransformer& transformer) {
+  return LogicalType::UNKNOWN;
 }
 
 ParameterClause PEGTransformerFactory::TransformNamedFuncArg(

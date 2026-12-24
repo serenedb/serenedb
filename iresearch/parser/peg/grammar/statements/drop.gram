@@ -19,7 +19,7 @@ DropEntries <-
 
 DropTable <- TableOrView IfExists? List(BaseTableName)
 TableOrView <- 'TABLE' / 'VIEW'
-DropMacroTable <- 'MACRO' 'TABLE' IfExists? List(QualifiedName)
+DropMacroTable <- 'MACRO' 'TABLE' IfExists? List(RoutineSignature)
 DropFunction <- RoutineOrMacro IfExists? List(RoutineSignature)
 RoutineOrMacro <- 'MACRO' / 'FUNCTION' / 'PROCEDURE' / 'ROUTINE'
 DropSchema <- 'SCHEMA' IfExists? List(QualifiedName)

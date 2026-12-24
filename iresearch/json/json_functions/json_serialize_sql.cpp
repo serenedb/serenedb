@@ -114,8 +114,10 @@ static void JsonSerializeFunction(DataChunk &args, ExpressionState &state, Vecto
 				}
 				writer.EndArray();
 				writer.EndObject();
+			} catch (const OutOfMemoryException &) {
+				throw;
 			} catch (const std::exception &ex) {
-				WriteErrorObject(writer, ErrorData(ex));
+				WriteJSONError(writer, ex);
 			}
 		});
 	});

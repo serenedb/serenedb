@@ -37,6 +37,12 @@ std::string OperatorExpression::ToString() const {
 	return absl::StrCat("struct_extract(", children[0]->ToString(), ", ", field.ToString(), ")");
 }
 
+void OperatorExpression::VerifyChildCount() const {
+	if (GetExpressionType() == ExpressionType::ARROW && children.size() != 2) {
+		throw SerializationException("The -> operator must have two operands");
+	}
+}
+
 std::unique_ptr<ParsedExpression> OperatorExpression::EmptySliceBound() {
 	return std::make_unique<FunctionExpression>("list_value", std::vector<std::unique_ptr<ParsedExpression>>());
 }

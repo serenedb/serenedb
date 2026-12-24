@@ -38,6 +38,7 @@ inline constexpr std::string_view kEsSourceColumn = "_source";
 struct EsIndexBindData final : duckdb::TableFunctionData {
   std::string index;
   std::string body;
+  bool internal = false;
 };
 
 struct EsOnceState final : duckdb::GlobalTableFunctionState {

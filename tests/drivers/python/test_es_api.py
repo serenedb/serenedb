@@ -3456,6 +3456,10 @@ def test_default_analyzer_refused(conn, settings):
              "this default analyzer is not supported yet")
 
 
+NOON = 1774519872000  # 2026-03-26T10:11:12Z
+DAY = 1774483200000
+
+
 FOLDING = {"analysis": {"analyzer": {
     "folding": {"tokenizer": "standard", "filter": ["lowercase", "asciifolding"]}}}}
 
@@ -3513,6 +3517,78 @@ def test_old_and_new_indices_in_one_statement(conn, analyzed):
             assert sorted(r[0] for r in pg.execute(both, {"q": "café"}).fetchall()) == sorted([old, analyzed])
     finally:
         _request(conn, "DELETE", f"/{old}")
+
+
+@pytest.fixture()
+def old_and_new(conn, analyzed):
+    old = analyzed + "_old"
+    _request(conn, "DELETE", f"/{old}")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"CREATE TABLE es.{old} (_id TEXT PRIMARY KEY, _source TEXT)")
+    assert _request(conn, "PUT", f"/{analyzed}")[0] == 200
+    fields = {"d": {"type": "date"}, "s": SLASH, "e": {"type": "date", "format": "dd/MM/yyyy"}}
+    for name in (old, analyzed):
+        assert _request(conn, "PUT", f"/{name}/_mapping", {"dynamic": True, "properties": fields})[0] == 200
+    yield old, analyzed
+    _request(conn, "DELETE", f"/{old}")
+
+
+MIDNIGHT = "2026-03-26T00:00:00"
+SPACED = "2026-03-26T10:11:12"
+
+
+@pytest.mark.parametrize("field, value, old, new", [
+    ("d", "2026-03-26 10:11:12", SPACED, 400),
+    ("d", "2026/03/26 10:11:12", SPACED, 400),
+    ("d", "", None, 400),
+    ("d", 2026, "1970-01-01T00:00:02.026", "2026-01-01T00:00:00"),
+    ("d", "2026", 400, "2026-01-01T00:00:00"),
+    ("d", str(NOON), 400, SPACED),
+    ("d", 1.5, 400, "1970-01-01T00:00:00.001"),
+    ("d", NOON, SPACED, SPACED),
+    ("d", "2026-03-26T12:11:12+02:00", SPACED, SPACED),
+    ("d", "x", 400, 400),
+    ("s", "2026-03-26", MIDNIGHT, 400),
+    ("s", "2026/03/26", MIDNIGHT, MIDNIGHT),
+    ("s", "", None, 400),
+    ("e", "26/03/2026", MIDNIGHT, MIDNIGHT),
+    ("e", "2026-03-26", 400, 400),
+    ("late", "2026-03-26", MIDNIGHT, MIDNIGHT),
+])
+def test_old_indices_read_dates_leniently(conn, old_and_new, field, value, old, new):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        for name, expected in zip(old_and_new, (old, new)):
+            status, body = _request(conn, "PUT", f"/{name}/_doc/1?refresh=true", {field: value})
+            assert status == (400 if expected == 400 else 201), body
+            if status == 201:
+                stored = pg.execute(f'SELECT "{field}" FROM es.{name}').fetchone()[0]
+                assert (stored and stored.isoformat().removesuffix("000")) == expected
+
+
+@pytest.mark.parametrize("query, old, new", [
+    ({"range": {"d": {"gte": "2026-03-26 10:11:12"}}}, 1, 400),
+    ({"range": {"d": {"lte": "2026-03-26"}}}, 0, 1),
+    ({"range": {"d": {"gt": "2026-03-26"}}}, 1, 0),
+    ({"range": {"s": {"lte": "2026-03-26"}}}, 0, 400),
+    ({"term": {"d": "2026-03-26 10:11:12"}}, 1, 400),
+    ({"term": {"d": "2026-03-26"}}, 0, 1),
+    ({"term": {"d": "2026-03-26T10:11:12"}}, 1, 1),
+    ({"range": {"d": {"gte": ""}}}, 400, 400),
+    ({"range": {"d": {"lte": "26/03/2026", "format": "dd/MM/yyyy"}}}, 1, 1),
+    ({"range": {"d": {"gte": NOON, "lte": NOON}}}, 1, 1),
+    ({"range": {"e": {"lte": "26/03/2026"}}}, 1, 1),
+])
+def test_old_indices_compare_dates_as_instants(conn, old_and_new, query, old, new):
+    for name, expected in zip(old_and_new, (old, new)):
+        document = {"d": "2026-03-26T10:11:12Z", "s": "2026/03/26 10:11:12", "e": "26/03/2026"}
+        assert _request(conn, "PUT", f"/{name}/_doc/1?refresh=true", document)[0] == 201
+        status, body = _request(conn, "POST", f"/{name}/_count", {"query": query})
+        assert (body["count"] if status == 200 else status) == expected, body
+
+
+def test_old_indices_do_not_show_it(conn, old_and_new):
+    old, new = (_request(conn, "GET", f"/{name}/_mapping")[1][name] for name in old_and_new)
+    assert old == new
 
 
 @pytest.mark.parametrize("analyzer, found, missed", [
@@ -3775,8 +3851,6 @@ def test_duplicate_fields_refused(conn, client, fresh_indices, document):
     assert client.count(index=name, query={"term": {"n": 1}})["count"] == 2
 
 
-NOON = 1774519872000  # 2026-03-26T10:11:12Z
-DAY = 1774483200000
 
 
 @pytest.mark.parametrize("format, accepted, refused", [

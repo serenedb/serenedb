@@ -231,21 +231,37 @@ IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
     case duckdb::LogicalTypeId::TIMESTAMP: {
       duckdb::timestamp_t ts;
       const EsDateFormat* const custom = format();
-      if (int64_t ms = 0; read.type == JsonType::number && !custom &&
-                          value.get_int64().get(ms) == simdjson::SUCCESS &&
-                          (ms < kFirstDateYear || ms > kLastDateYear))
-        [[likely]] {
+      const auto from_epoch = [&](int64_t ms) {
         if (!duckdb::Timestamp::TryFromEpochUnits(
               ms, duckdb::Interval::MICROS_PER_MSEC, ts.value)) {
           ThrowFieldParseError(index, field, "epoch milliseconds");
         }
+      };
+      if (int64_t ms = 0; read.type == JsonType::number && !custom &&
+                          value.get_int64().get(ms) == simdjson::SUCCESS &&
+                          (ms < kFirstDateYear || ms > kLastDateYear))
+        [[likely]] {
+        from_epoch(ms);
       } else {
         const auto text =
           read.type == JsonType::string ? read.text
           : read.type == JsonType::number
             ? absl::StripTrailingAsciiWhitespace(value.raw_json_token())
             : std::string_view{};
-        if (!(custom ? custom->Read(text, ts) : ReadEsDate(text, ts))) {
+        if (custom && custom->IsOld()) {
+          if (read.type == JsonType::string && text.empty()) {
+            return false;
+          }
+          if (read.type == JsonType::number) {
+            if (value.get_int64().get(ms) != simdjson::SUCCESS) {
+              ThrowFieldParseError(index, field, "epoch milliseconds");
+            }
+            from_epoch(ms);
+          } else if (!custom->Read(text, ts)) {
+            ThrowFieldParseError(index, field,
+                                 "an ISO-8601 date or epoch milliseconds");
+          }
+        } else if (!(custom ? custom->Read(text, ts) : ReadEsDate(text, ts))) {
           ThrowFieldParseError(index, field, "a date in its [format]");
         }
       }
@@ -356,6 +372,7 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   irs::containers::ReserveMore(return_types,
                                table->GetColumns().LogicalColumnCount());
   irs::containers::ReserveMore(names, table->GetColumns().LogicalColumnCount());
+  const bool old_index = IsOldEsIndex(*table);
   size_t i = 0;
   std::optional<size_t> id;
   std::optional<size_t> source;
@@ -370,8 +387,11 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
       source = i;
     } else {
       data->field_columns.emplace(name, i);
-      if (const auto format = EsTag(column, kEsFormatTag); !format.empty()) {
-        data->date_formats.emplace(i, EsDateFormat{format});
+      if (column.Type().id() == duckdb::LogicalTypeId::TIMESTAMP) {
+        if (auto format =
+              EsDateFormat::OfField(EsTag(column, kEsFormatTag), old_index)) {
+          data->date_formats.emplace(i, *std::move(format));
+        }
       }
     }
     ++i;

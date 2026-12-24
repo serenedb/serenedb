@@ -203,6 +203,11 @@ A table that was created with SQL, or by a version without dynamic mapping, beha
 
 `format` in a `range` query applies to its bounds, and in a `sort` to the `sort` values of the hits.
 
+An index created by a version without these formats, or as a table with SQL, keeps reading dates the way it did, also in fields added later:
+
+- A field with the default format, or with the format of slash dates, also takes `2026-09-01 10:00:00`, takes both the ISO and the slash form, stores an empty string as NULL and reads every JSON number as epoch milliseconds.
+- A string in a `term` or a `range` without `format` is compared as an instant: `"2026-09-01"` means midnight, not the whole day.
+
 ### Objects and arrays
 
 Objects and arrays cannot be searched yet. A document that has one in a new field is stored completely, the document's other new fields are mapped, and the field appears in the mapping as an object that is not enabled:

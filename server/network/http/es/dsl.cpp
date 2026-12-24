@@ -177,7 +177,7 @@ std::string FieldSql(const FieldTypes& fields, std::string_view name) {
   if (it == fields.end() || it->second.column.empty()) {
     return SqlIdentifier(name);
   }
-  const auto& [_, column, ignore_above, format] = it->second;
+  const auto& [_, column, ignore_above, format, old_date] = it->second;
   return ignore_above.empty()
            ? SqlIdentifier(column)
            : absl::StrCat("sdb_es_keyword(", SqlIdentifier(column), ", ",
@@ -190,7 +190,7 @@ std::string EqualitySql(const FieldTypes& fields, std::string_view name,
   if (it == fields.end() || it->second.column.empty()) {
     return absl::StrCat(SqlIdentifier(name), " = ", literal);
   }
-  const auto& [_, column, ignore_above, format] = it->second;
+  const auto& [_, column, ignore_above, format, old_date] = it->second;
   auto sql = absl::StrCat(SqlIdentifier(column), " = ", literal);
   if (!ignore_above.empty()) {
     absl::StrAppend(&sql, " AND sdb_es_keyword(", literal, ", ", ignore_above,
@@ -223,6 +223,10 @@ DateLiterals DateOf(JsonValue value, const FieldType& field,
   std::optional<connector::EsDate> date;
   if (type == simdjson::ondemand::json_type::string) {
     text = String(value, "date");
+    if (field.old_date && format.empty()) {
+      const auto literal = SqlLiteral(text);
+      return {literal, literal};
+    }
   } else if (type == simdjson::ondemand::json_type::number) {
     text = absl::StripTrailingAsciiWhitespace(value.raw_json_token());
   } else {
@@ -877,11 +881,13 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
     if (json.Document().get_object().get(root) != simdjson::SUCCESS) {
       return false;
     }
+    bool old = false;
     for (auto section : root) {
       std::string_view section_key;
       if (section.unescaped_key().get(section_key) != simdjson::SUCCESS) {
         return false;
       }
+      old |= section_key == "old";
       if (section_key != "properties") {
         continue;
       }
@@ -931,6 +937,13 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
               out.insert_or_assign(path, std::move(alias));
             }
           }
+        }
+        if (auto& field = out[name];
+            old && field.type == "date" &&
+            (field.format.empty() ||
+             field.format == connector::kEsSlashDateFormat)) {
+          field.old_date = true;
+          field.format.clear();
         }
       }
     }

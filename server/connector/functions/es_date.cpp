@@ -318,11 +318,144 @@ bool ReadEpoch(std::string_view text, int64_t unit, int64_t& step,
   return true;
 }
 
+enum class OldForm : uint8_t {
+  None,
+  Iso,
+  Slash,
+};
+
+struct OldDate {
+  OldForm form = OldForm::None;
+  duckdb::timestamp_t value;
+};
+
+// What date fields read before formats were supported.
+OldDate ParseOldDate(std::string_view text) {
+  const auto digits = [&](size_t count, int32_t& out) {
+    if (text.size() < count ||
+        !absl::c_all_of(text.substr(0, count), absl::ascii_isdigit)) {
+      return false;
+    }
+    out = 0;
+    for (const char c : text.substr(0, count)) {
+      out = out * 10 + (c - '0');
+    }
+    text.remove_prefix(count);
+    return true;
+  };
+  const bool negative = absl::ConsumePrefix(&text, "-");
+  int32_t year = 0;
+  int32_t month = 0;
+  int32_t day = 1;
+  if (!digits(4, year) || text.empty()) {
+    return {};
+  }
+  const bool slash = text.front() == '/';
+  const std::string_view separator = slash ? "/" : "-";
+  if ((slash && negative) || !absl::ConsumePrefix(&text, separator) ||
+      !digits(2, month)) {
+    return {};
+  }
+  const bool has_day = absl::ConsumePrefix(&text, separator);
+  if ((slash && !has_day) || (has_day && !digits(2, day))) {
+    return {};
+  }
+  year = negative ? -year : year;
+  if (!duckdb::Date::IsValid(year, month, day)) {
+    return {};
+  }
+  int32_t hour = 0;
+  int32_t minute = 0;
+  int32_t second = 0;
+  int32_t micros = 0;
+  int32_t offset = 0;
+  if (!text.empty()) {
+    if (!has_day || !absl::ConsumePrefix(&text, slash ? " " : "T")) {
+      return {};
+    }
+    if (slash || !text.empty()) {
+      if (!digits(2, hour)) {
+        return {};
+      }
+      const bool has_minute = absl::ConsumePrefix(&text, ":");
+      if (has_minute && !digits(2, minute)) {
+        return {};
+      }
+      const bool has_second = has_minute && absl::ConsumePrefix(&text, ":");
+      if ((slash && !has_second) || (has_second && !digits(2, second))) {
+        return {};
+      }
+      if (has_second && !slash &&
+          (absl::ConsumePrefix(&text, ".") ||
+           absl::ConsumePrefix(&text, ","))) {
+        constexpr size_t kMaxFraction = 9;
+        size_t given = 0;
+        for (int32_t digit = 0; given < kMaxFraction && digits(1, digit);
+             ++given) {
+          if (given < 6) {
+            micros = micros * 10 + digit;
+          }
+        }
+        if (given == 0) {
+          return {};
+        }
+        for (; given < 6; ++given) {
+          micros *= 10;
+        }
+      }
+      if (!slash && !absl::ConsumePrefix(&text, "Z") && !text.empty()) {
+        const bool west = text.front() == '-';
+        int32_t hours = 0;
+        int32_t minutes = 0;
+        if ((!west && text.front() != '+') ||
+            (text.remove_prefix(1), !digits(2, hours))) {
+          return {};
+        }
+        if (!text.empty()) {
+          absl::ConsumePrefix(&text, ":");
+          if (!digits(2, minutes)) {
+            return {};
+          }
+        }
+        offset = hours * 60 + minutes;
+        if (minutes > 59 || offset > 18 * 60) {
+          return {};
+        }
+        offset = west ? -offset : offset;
+      }
+    }
+  }
+  if (!text.empty() || hour > 23 || minute > 59 || second > 59) {
+    return {};
+  }
+  const auto local = duckdb::Timestamp::FromDatetime(
+    duckdb::Date::FromDate(year, month, day),
+    duckdb::Time::FromTime(hour, minute, second, micros));
+  return {.form = slash ? OldForm::Slash : OldForm::Iso,
+          .value = duckdb::timestamp_t{
+            local.value - offset * duckdb::Interval::MICROS_PER_MINUTE}};
+}
+
+bool ReadOldDate(std::string_view text, duckdb::timestamp_t& out) {
+  bool has_offset = false;
+  duckdb::string_t zone{nullptr, 0};
+  if (duckdb::Timestamp::TryConvertTimestampTZ(
+        text.data(), text.size(), out, /*use_offset=*/true, has_offset, zone) ==
+      duckdb::TimestampCastResult::SUCCESS) [[likely]] {
+    return zone.GetSize() == 0;
+  }
+  const auto date = ParseOldDate(text);
+  out = date.value;
+  return date.form != OldForm::None;
+}
+
 bool ReadOption(const Option& option, std::string_view text, Fields& fields,
                 duckdb::timestamp_t& out) {
   switch (option.kind) {
     case Option::Kind::Iso:
       return ReadIso(text, fields) && ToInstant(fields, out);
+    case Option::Kind::Old:
+      return ReadOldDate(text, out);
     case Option::Kind::EpochMillis:
       return ReadEpoch(text, Interval::MICROS_PER_MSEC, fields.step, out);
     case Option::Kind::EpochSecond:
@@ -578,6 +711,20 @@ EsDateFormat::EsDateFormat(std::string_view format) {
   }
 }
 
+std::optional<EsDateFormat> EsDateFormat::OfField(std::string_view format,
+                                                  bool old_index) {
+  if (old_index && (format.empty() || format == kEsSlashDateFormat)) {
+    EsDateFormat result;
+    result._options.push_back({.kind = Option::Kind::Old});
+    return result;
+  }
+  return format.empty() ? std::nullopt : std::optional{EsDateFormat{format}};
+}
+
+bool EsDateFormat::IsOld() const {
+  return _options.front().kind == Option::Kind::Old;
+}
+
 bool EsDateFormat::Read(std::string_view text, duckdb::timestamp_t& out) const {
   return absl::c_any_of(_options, [&](const Option& option) {
     Fields fields;
@@ -695,7 +842,14 @@ bool ReadEsDate(std::string_view text, duckdb::timestamp_t& out) {
   return ReadEpoch(text, Interval::MICROS_PER_MSEC, fields.step, out);
 }
 
-std::optional<std::string_view> DetectEsDate(std::string_view text) {
+std::optional<std::string_view> DetectEsDate(std::string_view text,
+                                             bool old_index) {
+  if (old_index) {
+    const auto form = ParseOldDate(text).form;
+    return form == OldForm::None    ? std::nullopt
+           : form == OldForm::Slash ? std::optional{kEsSlashDateFormat}
+                                    : std::optional{std::string_view{}};
+  }
   constexpr std::string_view kYear = "0000";
   Fields fields;
   duckdb::timestamp_t value;

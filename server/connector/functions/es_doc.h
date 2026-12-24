@@ -55,7 +55,7 @@ struct EsWriteBindData final : duckdb::TableFunctionData {
   EsDynamic dynamic = EsDynamic::False;
   const EsBulkInput* group = nullptr;
   EsFieldColumns field_columns;
-  // By column, for the dates whose format isn't the default one.
+  // By column, for the dates that aren't read with the default format.
   irs::containers::FlatHashMap<size_t, EsDateFormat> date_formats;
   irs::containers::FlatHashSet<std::string> disabled_fields;
   size_t id_column = 0;

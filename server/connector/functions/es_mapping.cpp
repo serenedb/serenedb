@@ -669,10 +669,12 @@ class FieldDiscovery {
     if (!table) {
       return;
     }
+    _old = IsOldEsIndex(*table);
     for (const auto& column : table->GetColumns().Logical()) {
       const auto name = column.Name().GetIdentifierName();
       if (name != kEsIdColumn && name != kEsSourceColumn) {
-        _known.try_emplace(name, column.Type(), EsTag(column, kEsFormatTag));
+        _known.try_emplace(name, column.Type(), EsTag(column, kEsFormatTag),
+                           _old);
         _count += 1 + absl::c_count_if(column.Tags(), [](const auto& tag) {
                     return absl::StartsWith(tag.first, kEsFieldsTag);
                   });
@@ -745,10 +747,10 @@ class FieldDiscovery {
           added.try_emplace(std::string{top}, std::move(field));
           continue;
         }
-        known =
-          _known
-            .try_emplace(name, EsTypeToLogical(name, field.type), field.format)
-            .first;
+        known = _known
+                  .try_emplace(name, EsTypeToLogical(name, field.type),
+                               field.format, _old)
+                  .first;
         added.try_emplace(std::string{name}, std::move(field));
       }
       if (known->second.value.GetType().id() !=
@@ -779,12 +781,9 @@ class FieldDiscovery {
 
  private:
   struct Known {
-    Known(const duckdb::LogicalType& type, std::string_view date_format)
-      : value{type, 1} {
-      if (!date_format.empty()) {
-        format.emplace(date_format);
-      }
-    }
+    Known(const duckdb::LogicalType& type, std::string_view date_format,
+          bool old_index)
+      : value{type, 1}, format{EsDateFormat::OfField(date_format, old_index)} {}
 
     duckdb::Vector value;
     std::optional<EsDateFormat> format;
@@ -797,7 +796,7 @@ class FieldDiscovery {
       return {.type = std::string{kEsDisabledType}};
     }
     const auto format = read.type == JsonType::string && _detects_dates
-                          ? DetectEsDate(read.text)
+                          ? DetectEsDate(read.text, _old)
                           : std::nullopt;
     const std::string_view matched =
       read.type == JsonType::boolean        ? "boolean"
@@ -838,6 +837,7 @@ class FieldDiscovery {
   EsTypeMapping _mapping;
   std::optional<DynamicTemplates> _templates;
   bool _detects_dates = true;
+  bool _old = false;
   size_t _count = 0;
 };
 
@@ -890,6 +890,10 @@ irs::containers::FlatHashSet<std::string> EsDisabledFields(
     }
   }
   return fields;
+}
+
+bool IsOldEsIndex(const duckdb::TableCatalogEntry& table) {
+  return !table.tags.contains(std::string{kEsAnalyzerTag});
 }
 
 EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table) {

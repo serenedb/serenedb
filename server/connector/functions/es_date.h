@@ -48,6 +48,13 @@ class EsDateFormat {
  public:
   explicit EsDateFormat(std::string_view format);
 
+  // The format to read the documents of a date field with, nullopt = the
+  // default one. `format` is what the field was declared with. An old index
+  // reads all but the formats it didn't have the way it always did.
+  static std::optional<EsDateFormat> OfField(std::string_view format,
+                                             bool old_index);
+
+  bool IsOld() const;
   bool Read(std::string_view text, duckdb::timestamp_t& out) const;
   std::optional<EsDate> ReadQuery(std::string_view text) const;
   std::string Write(duckdb::timestamp_t value) const;
@@ -65,12 +72,15 @@ class EsDateFormat {
       EpochMillis,
       EpochSecond,
       Pattern,
+      Old,
     };
     Kind kind;
     std::vector<Piece> pieces;
   };
 
  private:
+  EsDateFormat() = default;
+
   std::vector<Option> _options;
 };
 
@@ -78,6 +88,7 @@ class EsDateFormat {
 bool ReadEsDate(std::string_view text, duckdb::timestamp_t& out);
 
 // The format that dynamic mapping gives to a string; nullopt = it is no date.
-std::optional<std::string_view> DetectEsDate(std::string_view text);
+std::optional<std::string_view> DetectEsDate(std::string_view text,
+                                             bool old_index);
 
 }  // namespace sdb::connector

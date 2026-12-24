@@ -79,6 +79,9 @@ inline constexpr std::string_view kEsFormatTag = "es.format";
 
 irs::containers::FlatHashSet<std::string> EsDisabledFields(
   const duckdb::TableCatalogEntry& table);
+// Made by a version without analyzers, or with SQL. Such an index keeps folding
+// accents and reading dates leniently.
+bool IsOldEsIndex(const duckdb::TableCatalogEntry& table);
 EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table);
 std::string_view EsTag(const duckdb::ColumnDefinition& column,
                        std::string_view name);

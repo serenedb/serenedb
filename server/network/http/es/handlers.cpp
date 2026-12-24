@@ -899,14 +899,14 @@ yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
 }
 
 // Type-aware query translation needs the index's field types; one catalog
-// read per request (es_mapping doubles as the existence check -> 404).
+// read per request (it doubles as the existence check -> 404).
 // false = the error response is already written.
 yaclib::Task<bool> FetchFieldTypes(RequestContext& ctx, std::string_view index,
                                    FieldTypes& fields,
                                    http::HttpResponseWriter& writer) {
   auto result = co_await RunSql(
-    ctx, absl::StrCat("CALL es_mapping(", SqlLiteral(index), ")"), writer,
-    index);
+    ctx, absl::StrCat("CALL sdb_es_field_types(", SqlLiteral(index), ")"),
+    writer, index);
   if (!result) {
     co_return false;
   }

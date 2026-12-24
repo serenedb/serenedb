@@ -68,6 +68,7 @@
 #include "connector/functions/es.h"
 #include "connector/functions/es_analyzer.h"
 #include "connector/functions/es_common.h"
+#include "connector/functions/es_date.h"
 #include "connector/functions/es_mapping.h"
 #include "connector/functions/es_settings.h"
 #include "connector/inverted_index_bind.h"
@@ -392,6 +393,15 @@ std::unique_ptr<duckdb::FunctionData> EsMappingBind(
   return data;
 }
 
+std::unique_ptr<duckdb::FunctionData> EsFieldTypesBind(
+  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
+  auto data = EsMappingBind(context, input, return_types, names);
+  data->Cast<EsIndexBindData>().internal = true;
+  return data;
+}
+
 void EsMappingExecute(duckdb::ClientContext& context,
                       duckdb::TableFunctionInput& input,
                       duckdb::DataChunk& output) {
@@ -413,8 +423,14 @@ void EsMappingExecute(duckdb::ClientContext& context,
   const auto inverted_columns = InvertedColumns(context, *table);
   sdb::utils::JsonBuilder sb;
   sb.StartObject();
+  if (data.internal && IsOldEsIndex(*table)) {
+    sb.AppendRaw(R"("old":true)");
+  }
   if (const auto tag = table->tags.find(kEsDynamicTag);
       tag == table->tags.end() || !tag->second.empty()) {
+    if (sb.View().size() > 1) {
+      sb.Comma();
+    }
     sb.AppendRaw(R"("dynamic":)");
     sb.AppendQuoted(tag == table->tags.end() ? "false" : tag->second);
   }
@@ -707,6 +723,7 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
   const auto inverted = InvertedColumns(context, *table);
   const auto disabled = EsDisabledFields(*table);
   const EsAnalyzers analyzers{*table};
+  const bool old_index = IsOldEsIndex(*table);
   std::unique_ptr<duckdb::CreateInfo> changed;
   const auto definition = [&]() -> duckdb::CreateTableInfo& {
     if (!changed) {
@@ -760,7 +777,11 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
                   parameter, "]"));
       }
     };
-    keep("format", kEsFormatTag, field.format);
+    // An old index accepted other formats without remembering them.
+    if (!old_index || field.format == kEsSlashDateFormat ||
+        !EsTag(column, kEsFormatTag).empty()) {
+      keep("format", kEsFormatTag, field.format);
+    }
     if (type == "text") {
       analyzers.DictionaryOf(name, field);
       keep("analyzer", kEsAnalyzerTag, analyzers.NameOf(field));
@@ -838,6 +859,12 @@ void RegisterEsIndexFunctions(duckdb::BuiltinFunctions& loader) {
                                            {kVarchar},
                                            EsMappingExecute,
                                            EsMappingBind,
+                                           EsOnceState::Init});
+  // What a search needs to know of the mapping, for the HTTP handlers.
+  loader.AddFunction(duckdb::TableFunction{"sdb_es_field_types",
+                                           {kVarchar},
+                                           EsMappingExecute,
+                                           EsFieldTypesBind,
                                            EsOnceState::Init});
   loader.AddFunction(duckdb::TableFunction{"es_cat_indices",
                                            {},

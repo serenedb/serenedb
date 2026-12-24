@@ -44,11 +44,14 @@ struct FieldType {
   std::string column;
   std::string ignore_above;
   std::string format;
+  // A date of an old index: a string is compared as SQL reads it.
+  bool old_date = false;
 };
 
 using FieldTypes = irs::containers::NodeHashMap<std::string, FieldType>;
 
-// Parses es_mapping() output ({"properties":{"f":{"type":"text"},...}}).
+// Parses sdb_es_field_types() output
+// ({"old":true,"properties":{"f":{"type":"text"},...}}).
 bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out);
 
 // One aggregation request; sub-aggregations are not supported.

@@ -41,8 +41,8 @@
 namespace sdb::connector {
 namespace {
 
-// A table with this tag names the dictionary of its fields without `analyzer`.
-// One without it is from before the tag: its fields use kFoldingDictionary.
+// Names the dictionary of the fields without `analyzer`. An old index has none:
+// its fields use kFoldingDictionary.
 constexpr std::string_view kAnalyzerTag = kEsAnalyzerTag;
 // Numbered; "<dictionary> <analyzer>".
 constexpr std::string_view kAnalyzersTag = "es.analyzers.";
@@ -260,8 +260,7 @@ EsAnalyzers::EsAnalyzers(const std::map<std::string, std::string>& configured)
 }
 
 EsAnalyzers::EsAnalyzers(const duckdb::TableCatalogEntry& table)
-  : _folds_accents{!table.tags.contains(std::string{kAnalyzerTag})},
-    _default{kFoldingDictionary} {
+  : _folds_accents{IsOldEsIndex(table)}, _default{kFoldingDictionary} {
   for (const auto& [tag, value] : table.tags) {
     if (tag == kAnalyzerTag) {
       _default = value;

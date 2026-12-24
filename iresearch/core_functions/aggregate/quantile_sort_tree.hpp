@@ -440,8 +440,12 @@ private:
 			run(LevelStep(level), [&](const idx_t chunk, const idx_t begin, const idx_t end) {
 				chunk_zeros[chunk] = wavelet.CountZeros(level, data.AtLevel(level), begin, end);
 			});
+			idx_t counted = 0;
+			idx_t zeros_before = 0;
 			run(LevelStep(level) + 1, [&](const idx_t chunk, const idx_t begin, const idx_t end) {
-				const auto zeros_before = std::accumulate(chunk_zeros.begin(), chunk_zeros.begin() + chunk, idx_t(0));
+				zeros_before =
+				    std::accumulate(chunk_zeros.begin() + counted, chunk_zeros.begin() + chunk, zeros_before);
+				counted = chunk;
 				wavelet.Partition(level, data.AtLevel(level), data.AfterLevel(level), begin, end, zeros_before);
 			});
 		}

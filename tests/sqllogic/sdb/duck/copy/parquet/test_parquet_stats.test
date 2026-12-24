@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test statistic propagation for parquet reader
@@ -85,7 +82,7 @@ statement ok
 SET parquet_metadata_cache=true;
 
 # we no longer gather stats with parquet_metadata_cache=true (for now?)
-mode skip instable
+
 # no stats since there are two files and the cache is on but we have not read all files yet
 query nosort nostats
 explain select "Time" from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where "Time" > '2020-10-06'
@@ -95,6 +92,6 @@ statement ok
 select "Time" from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where "Time" > '2020-10-06'
 
 # but now we should have them
-query nosort empty
+query nosort nostats
 explain select "Time" from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/timestamp*.parquet') where "Time" > '2020-10-06'
 ----

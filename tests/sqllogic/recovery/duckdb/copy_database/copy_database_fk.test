@@ -1,10 +1,9 @@
-show-column-names false
-control comparemode duckdb
+control substitution on
 
 # description: Test COPY DATABASE with foreign key constraint
 
 # FIXME - this is not working right now - we need to correctly take dependencies into account for COPY FROM DATABASE
-mode skip instable
+
 statement ok
 CREATE TABLE pk_integers(i INTEGER PRIMARY KEY)
 
@@ -22,7 +21,7 @@ statement ok
 CREATE DATABASE db1;
 
 statement ok
-COPY FROM DATABASE memory TO db1
+COPY FROM DATABASE ${__DATABASE__} TO db1
 
 statement ok
 USE db1

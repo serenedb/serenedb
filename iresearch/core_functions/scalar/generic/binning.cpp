@@ -10,6 +10,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <cmath>
+
 namespace duckdb {
 
 namespace {
@@ -60,7 +62,7 @@ hugeint_t MakeNumberNice(hugeint_t input, hugeint_t step, NiceRounding rounding)
 	hugeint_t round_to_two = RoundToNumber(input, two, rounding);
 	hugeint_t round_to_five = RoundToNumber(input, five, rounding);
 	// now pick the closest number of the two (i.e. for 147 we pick 150, not 140)
-	if (AbsValue(input - round_to_two) < AbsValue(input - round_to_five)) {
+	if (Hugeint::Abs(input - round_to_two) < Hugeint::Abs(input - round_to_five)) {
 		return round_to_two;
 	} else {
 		return round_to_five;
@@ -114,7 +116,7 @@ double MakeNumberNice(double input, const double step, NiceRounding rounding) {
 	double round_to_two = RoundToNumber(input, two, rounding);
 	double round_to_five = RoundToNumber(input, five, rounding);
 	// now pick the closest number of the two (i.e. for 147 we pick 150, not 140)
-	if (AbsValue(input - round_to_two) < AbsValue(input - round_to_five)) {
+	if (std::abs(input - round_to_two) < std::abs(input - round_to_five)) {
 		return round_to_two;
 	} else {
 		return round_to_five;

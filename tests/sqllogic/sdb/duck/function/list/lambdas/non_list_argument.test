@@ -1,0 +1,62 @@
+# A list function whose list argument isn't a list fails with the same binder
+# error whatever that argument is made of: a value, a subquery or a JSON ->
+# inside it, also when a later argument is a lambda too.
+
+statement ok
+CREATE TABLE lambda_non_list (n INT, j JSON);
+
+
+statement ok
+INSERT INTO lambda_non_list VALUES (1, '{"a": [1, 2]}');
+
+
+statement error
+SELECT list_transform(1, lambda x: x);
+----
+db error: ERROR: Invalid LIST argument during lambda function binding!
+
+
+statement error
+SELECT list_transform((SELECT 1), lambda x: x);
+----
+db error: ERROR: Invalid LIST argument during lambda function binding!
+
+
+statement error
+SELECT list_transform((SELECT n), lambda x: x) FROM lambda_non_list;
+----
+db error: ERROR: Invalid LIST argument during lambda function binding!
+
+
+statement error
+SELECT list_transform(json_extract(j, 'a')::JSON, lambda x: x) FROM lambda_non_list;
+----
+db error: ERROR: Invalid LIST argument during lambda function binding!
+
+
+statement error
+SELECT list_transform((j -> 'a')::JSON, lambda x: x) FROM lambda_non_list;
+----
+db error: ERROR: Invalid LIST argument during lambda function binding!
+
+
+statement error
+SELECT list_transform(CASE WHEN n = 1 THEN j -> 'a' END, lambda x: x) FROM lambda_non_list;
+----
+db error: ERROR: Invalid LIST argument during lambda function binding!
+
+
+statement error
+SELECT list_filter(coalesce(j -> 'a', '[]'), lambda x: x) FROM lambda_non_list;
+----
+db error: ERROR: Invalid LIST argument during lambda function binding!
+
+
+statement error
+SELECT list_reduce((j -> 'a')::JSON, lambda x: x, lambda y: y) FROM lambda_non_list;
+----
+db error: ERROR: No function matches the given name and argument types: 'list_reduce(CAST((<slt:ignore>.public.lambda_non_list.j -> 'a') AS "json"), (lambda x: x), (lambda y: y))'. You might need to add explicit type casts.
+
+
+statement ok
+DROP TABLE lambda_non_list;

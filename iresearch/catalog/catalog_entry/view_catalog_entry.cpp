@@ -189,9 +189,10 @@ Identifier ViewCatalogEntry::ResolveColumnName(const Identifier &column_name) co
 		return column_name;
 	}
 	auto &names = view_columns->names;
+	const IdentifierEquality same_name {ParentCatalog().IsCaseSensitive()};
 	for (idx_t i = 0; i < names.size(); i++) {
 		auto &visible_name = i < aliases.size() ? aliases[i] : names[i];
-		if (visible_name == column_name) {
+		if (same_name(visible_name, column_name)) {
 			return names[i];
 		}
 	}

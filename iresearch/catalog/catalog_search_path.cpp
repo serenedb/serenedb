@@ -105,7 +105,7 @@ normal:
 separator:
 	entry.resize(quoted_size + absl::StripTrailingAsciiWhitespace(std::string_view(entry).substr(quoted_size)).size());
 	if (entry.empty()) {
-		throw ParserException("Unexpected dot - empty CatalogSearchEntry");
+		throw ParserException("Empty schema name in \"%s\"", input);
 	}
 	if (schema.empty()) {
 		// if we parse one entry it is the schema
@@ -125,9 +125,6 @@ separator:
 	}
 	goto normal;
 final:
-	if (schema.empty()) {
-		throw ParserException("Unexpected end of entry - empty CatalogSearchEntry");
-	}
 	return CatalogSearchEntry(Identifier(std::move(catalog)), Identifier(std::move(schema)));
 }
 

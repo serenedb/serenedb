@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/database_connector/attached.hpp"
 
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
@@ -69,7 +71,7 @@ public:
 
 	//! Get the copy format (text or binary) that should be used when writing data to this table
 	PostgresCopyFormat GetCopyFormat(ClientContext &context);
-	std::vector<irs::pg::RemoteType> GetRemoteTypes() const;
+	std::vector<irs::pg::RemoteType> GetRemoteTypes(std::span<const PhysicalIndex> written) const;
 
 	static dbconnector::attached::AttachedTable Lookup(ClientContext &ctx, QualifiedName name);
 

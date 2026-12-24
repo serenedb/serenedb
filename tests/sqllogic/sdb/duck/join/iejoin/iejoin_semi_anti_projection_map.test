@@ -1,0 +1,68 @@
+# description: A SEMI or ANTI IE join over an outer join with a subquery in its ON clause returns the columns the outer join selects
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+SET explain_output_format = 'CLI';
+
+statement ok
+CREATE TABLE t(i INT, j INT);
+
+statement ok
+INSERT INTO t VALUES (1,1),(2,2),(3,3),(4,4),(5,5),(6,6);
+
+query II
+EXPLAIN SELECT count(*) FROM t x1 LEFT JOIN t x2 ON ((SELECT 3) = x1.i) ANTI JOIN t x3 ON (x1.j < x3.j AND x2.i < x3.i);
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*IE_JOIN.*
+
+query I
+SELECT count(*) FROM t x1 LEFT JOIN t x2 ON ((SELECT 3) = x1.i) ANTI JOIN t x3 ON (x1.j < x3.j AND x2.i < x3.i);
+----
+count
+6
+
+query II
+SELECT x1.i, x2.i FROM t x1 LEFT JOIN t x2 ON ((SELECT 3) = x1.i) ANTI JOIN t x3 ON (x1.j < x3.j AND x2.i < x3.i) ORDER BY 1, 2;
+----
+i	i
+1	NULL
+2	NULL
+3	6
+4	NULL
+5	NULL
+6	NULL
+
+query I
+SELECT count(*) FROM t x1 LEFT JOIN t x2 ON ((SELECT 3) = x1.i) SEMI JOIN t x3 ON (x1.j < x3.j AND x2.i < x3.i);
+----
+count
+5
+
+query II
+SELECT x1.i, x2.i FROM t x1 LEFT JOIN t x2 ON ((SELECT 3) = x1.i) SEMI JOIN t x3 ON (x1.j < x3.j AND x2.i < x3.i) ORDER BY 1, 2;
+----
+i	i
+3	1
+3	2
+3	3
+3	4
+3	5
+
+# Rows with a NULL key never enter the join: the ANTI join emits them in a stage of their own
+statement ok
+CREATE TABLE big AS SELECT g AS i, CASE WHEN g % 7 = 0 THEN NULL ELSE g % 50 END AS j FROM generate_series(1, 2000) AS s(g);
+
+query I
+SELECT count(*) FROM big x1 LEFT JOIN big x2 ON ((SELECT 3) = x1.i) ANTI JOIN big x3 ON (x1.j < x3.j AND x2.i < x3.i);
+----
+count
+2001
+
+query I
+SELECT count(*) FROM big x1 LEFT JOIN big x2 ON ((SELECT 3) = x1.i) SEMI JOIN big x3 ON (x1.j < x3.j AND x2.i < x3.i);
+----
+count
+1998

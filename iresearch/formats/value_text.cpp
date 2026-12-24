@@ -17,41 +17,23 @@
 #include <charconv>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace duckdb {
 
-char *WritePostgresDate(date_t date, char *out) {
-	if (date.days >= CIVIL_FOUR_DIGIT_MIN_DAYS && date.days <= CIVIL_FOUR_DIGIT_MAX_DAYS) {
-		return out + FormatCivilDate(out, date.days);
-	}
-	if (!date.IsFinite()) {
-		const auto text = Date::ToInfinity(date);
-		memcpy(out, text.data(), text.size());
-		return out + text.size();
-	}
-	int32_t year;
-	int32_t month;
-	int32_t day;
-	Date::Convert(date, year, month, day);
-	*out = '-';
-	out += year < 0;
-	const uint64_t magnitude = NumberText::Magnitude(year);
-	const uint32_t digits = NumberText::Digits(magnitude);
-	for (uint32_t pad = digits; pad < 4; pad++) {
-		*out++ = '0';
-	}
-	out = NumberText::Default::WriteUnsignedExact(magnitude, digits, out);
-	*out++ = '-';
-	out = WriteDigitPair(out, static_cast<uint32_t>(month));
-	*out++ = '-';
-	return WriteDigitPair(out, static_cast<uint32_t>(day));
-}
-
-char *WritePostgresTimestamp(timestamp_t timestamp, char *out) {
-	return out + TimestampToStringCast::Write(timestamp, out);
-}
-
 namespace {
+
+int32_t EraYear(int32_t year) {
+	return year > 0 ? year : 1 - year;
+}
+
+char *WriteEra(int32_t year, char *out) {
+	if (year > 0) {
+		return out;
+	}
+	memcpy(out, " BC", 3);
+	return out + 3;
+}
 
 char *WriteUtcSuffix(char *out) {
 	memcpy(out, "+00", 3);
@@ -99,31 +81,68 @@ char *WriteTimestampFields(TimestampComponents fields, char *out) {
 	return out + time_length;
 }
 
+char *WritePostgresTimestampTzFields(TimestampComponents fields, int32_t offset_secs, char *out) {
+	const auto year = std::exchange(fields.year, EraYear(fields.year));
+	out = WriteTimestampFields(fields, out);
+	out += Time::WriteUTCOffset(offset_secs, true, out);
+	return WriteEra(year, out);
+}
+
 } // namespace
+
+char *WritePostgresDate(date_t date, char *out) {
+	if (date.days >= CIVIL_FOUR_DIGIT_MIN_DAYS && date.days <= CIVIL_FOUR_DIGIT_MAX_DAYS) {
+		return out + FormatCivilDate(out, date.days);
+	}
+	if (!date.IsFinite()) {
+		return out + DateToStringCast::Write(date, out);
+	}
+	int32_t year = 0;
+	int32_t month = 0;
+	int32_t day = 0;
+	Date::Convert(date, year, month, day);
+	out += DateToStringCast::WriteFields(EraYear(year), month, day, out);
+	return WriteEra(year, out);
+}
+
+char *WritePostgresTimestamp(timestamp_t timestamp, char *out) {
+	if (const auto size = FormatCivilMicros(out, timestamp.value)) {
+		return out + size;
+	}
+	if (!timestamp.IsFinite()) {
+		return out + TimestampToStringCast::Write(timestamp, out);
+	}
+	auto fields = CivilFields(timestamp.value, 0, CIVIL_MICROS_PER_DAY);
+	const auto year = std::exchange(fields.year, EraYear(fields.year));
+	return WriteEra(year, WriteTimestampFields(fields, out));
+}
 
 char *WritePostgresTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zone, char *out) {
 	const timestamp_t timestamp(instant.value);
-	if (!zone || !timestamp.IsFinite()) {
-		out = WritePostgresTimestamp(timestamp, out);
-		return timestamp.IsFinite() ? WriteUtcSuffix(out) : out;
+	if (!timestamp.IsFinite()) {
+		return out + TimestampToStringCast::Write(timestamp, out);
+	}
+	if (!zone) {
+		if (const auto size = FormatCivilMicros(out, instant.value)) {
+			return WriteUtcSuffix(out + size);
+		}
+		return WritePostgresTimestampTzFields(CivilFields(instant.value, 0, CIVIL_MICROS_PER_DAY), 0, out);
 	}
 	if (!zone->Gregorian()) {
 		TimestampComponents fields;
 		const auto offset_secs = zone->LocalFields(instant, fields);
-		out = WriteTimestampFields(fields, out);
-		return out + Time::WriteUTCOffset(offset_secs, true, out);
+		return WritePostgresTimestampTzFields(fields, offset_secs, out);
 	}
 	const auto offset_secs = static_cast<int32_t>(zone->Offset(instant.value) / Interval::MICROS_PER_SEC);
+	const auto offset = int64_t(offset_secs) * Interval::MICROS_PER_SEC;
 	int64_t days = 0;
 	int64_t time = 0;
-	SplitCivilDays<CIVIL_MICROS_PER_DAY>(instant.value, int64_t(offset_secs) * Interval::MICROS_PER_SEC, days, time);
+	SplitCivilDays<CIVIL_MICROS_PER_DAY>(instant.value, offset, days, time);
 	if (const auto size = FormatCivilTimestamp<6>(out, days, static_cast<uint64_t>(time))) {
 		out += size;
-	} else {
-		out = WriteTimestampFields(
-		    CivilFields(instant.value, int64_t(offset_secs) * Interval::MICROS_PER_SEC, CIVIL_MICROS_PER_DAY), out);
+		return out + Time::WriteUTCOffset(offset_secs, true, out);
 	}
-	return out + Time::WriteUTCOffset(offset_secs, true, out);
+	return WritePostgresTimestampTzFields(CivilFields(instant.value, offset, CIVIL_MICROS_PER_DAY), offset_secs, out);
 }
 
 char *WriteDuckDBTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zone, char *out) {
@@ -377,7 +396,7 @@ struct FloatText : Unprepared<T> {
 			if constexpr (IS_POSTGRES<FORM>) {
 				return NumberText::WriteFloat<NumberText::Postgres>(value, out);
 			} else if constexpr (IS_JSON<FORM>) {
-				return NumberText::WriteFloat<NumberText::Json>(static_cast<double>(value), out);
+				return NumberText::WriteFloat<NumberText::Json>(value, out);
 			} else {
 				return NumberText::WriteFloat<NumberText::DuckDB>(value, out);
 			}
@@ -719,7 +738,7 @@ struct ValueBinder {
 			return column;
 		} else {
 			const idx_t bound =
-			    MaxValue<idx_t>(CORE::MAX_BYTES + 2 * state.framing.wrap.size(), state.framing.null_text.size());
+			    std::max<idx_t>(CORE::MAX_BYTES + 2 * state.framing.wrap.size(), state.framing.null_text.size());
 			return rendered.Bind(RenderBounded<CORE>, bound, &state);
 		}
 	}

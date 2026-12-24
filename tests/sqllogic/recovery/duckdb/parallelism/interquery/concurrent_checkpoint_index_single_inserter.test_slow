@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3031
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test concurrent appends to persistent while checkpointing with an index
@@ -48,6 +44,7 @@ onlyif threadid=1
 query
 SELECT COUNT(*) FROM concurrent_checkpoint_wal.integers WHERE i >= ${x} * 100 AND i < (${x} + 1) * 100
 ----
+count
 100
 
 endloop
@@ -57,20 +54,27 @@ endloop
 query
 SELECT COUNT(*), SUM(i) FROM concurrent_checkpoint_wal.integers
 ----
+count	sum
 50000	1249975000
 
 query
 SELECT COUNT(*), SUM(i) FROM concurrent_checkpoint_wal.integers
 ----
+count	sum
 50000	1249975000
 
 query
 SELECT COUNT(*), SUM(i) FROM concurrent_checkpoint_wal.integers WHERE i <= 49995
 ----
+count	sum
 49996	1249775010
 
-statement error Duplicate key
+statement error
 INSERT INTO concurrent_checkpoint_wal.integers VALUES ((random() * 50_000)::UBIGINT)
+----
+db error: ERROR: duplicate key value violates unique constraint "integers_pkey"
+DETAIL: Key (i)=(<slt:ignore>) already exists.
+
 
 statement ok
 DROP DATABASE concurrent_checkpoint_wal;

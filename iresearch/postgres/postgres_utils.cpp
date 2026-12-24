@@ -73,6 +73,8 @@ std::string PostgresUtils::TypeToString(const LogicalType &input) {
 		return "FLOAT";
 	case LogicalTypeId::BLOB:
 		return "BYTEA";
+	case LogicalTypeId::BIT:
+		return "VARBIT";
 	case LogicalTypeId::LIST:
 		return absl::StrCat(PostgresUtils::TypeToString(ListType::GetChildType(input)), "[]");
 	case LogicalTypeId::ENUM:
@@ -272,10 +274,10 @@ LogicalType NumericType(int64_t type_modifier) {
 	const auto typmod = static_cast<int32_t>(type_modifier);
 	const auto precision = irs::pg::NumericTypmodPrecision(typmod);
 	const auto scale = irs::pg::NumericTypmodScale(typmod);
-	const int64_t fraction = MaxValue<int32_t>(scale, 0);
-	const int64_t width = MaxValue<int64_t>(precision - scale, 0) + fraction;
-	const auto capped = MinValue<int64_t>(width, Decimal::MAX_WIDTH_DECIMAL);
-	return LogicalType::DECIMAL(static_cast<uint8_t>(capped), static_cast<uint8_t>(MinValue<int64_t>(fraction, capped)));
+	const int64_t fraction = std::max<int32_t>(scale, 0);
+	const int64_t width = std::max<int64_t>(precision - scale, 0) + fraction;
+	const auto capped = std::min<int64_t>(width, Decimal::MAX_WIDTH_DECIMAL);
+	return LogicalType::DECIMAL(static_cast<uint8_t>(capped), static_cast<uint8_t>(std::min<int64_t>(fraction, capped)));
 }
 
 } // namespace
@@ -287,7 +289,7 @@ LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<PostgresTransaction> t
 	const auto *builtin = FindBuiltin(type_info);
 
 	if ((builtin && builtin->IsArray()) || (!builtin && absl::StartsWith(pgtypename, "_"))) {
-		idx_t dimensions = MaxValue<idx_t>(type_info.array_dimensions, 1);
+		idx_t dimensions = std::max<idx_t>(type_info.array_dimensions, 1);
 		PostgresTypeData child_type_info;
 		child_type_info.type_oid = builtin ? builtin->elem : 0;
 		child_type_info.type_name = pgtypename.empty() ? std::string() : pgtypename.substr(1);
@@ -499,7 +501,6 @@ bool PostgresUtils::SupportedPostgresOid(const LogicalType &input) {
 	case LogicalTypeId::INTERVAL:
 	case LogicalTypeId::TIME_TZ:
 	case LogicalTypeId::TIMESTAMP_TZ:
-	case LogicalTypeId::BIT:
 	case LogicalTypeId::UUID:
 		return true;
 	default:
@@ -576,8 +577,6 @@ uint32_t PostgresUtils::ToPostgresOid(const LogicalType &input) {
 		return TIMETZOID;
 	case LogicalTypeId::TIMESTAMP_TZ:
 		return TIMESTAMPTZOID;
-	case LogicalTypeId::BIT:
-		return BITOID;
 	case LogicalTypeId::UUID:
 		return UUIDOID;
 	case LogicalTypeId::LIST:

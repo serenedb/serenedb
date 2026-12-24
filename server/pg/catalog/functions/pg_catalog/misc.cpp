@@ -35,6 +35,7 @@
 #include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/helper.hpp>
 #include <iresearch/common/operator/comparison_operators.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/bit.hpp>
@@ -1182,10 +1183,6 @@ constexpr int64_t kArrayDimensionSize = 8;
 constexpr int64_t kTupleHeaderSize = 23;
 constexpr int64_t kInetHeaderSize = 2;
 
-int64_t AlignUp(int64_t offset, int64_t alignment) {
-  return (offset + alignment - 1) / alignment * alignment;
-}
-
 int64_t Alignment(char align) {
   if (align == 'd') {
     return 8;
@@ -1257,16 +1254,17 @@ int64_t ArrayDatumSize(const duckdb::Value& value) {
         nulls = true;
         continue;
       }
-      data = AlignUp(data + DatumSize(child), alignment);
+      data = duckdb::AlignValue(data + DatumSize(child), alignment);
     }
   };
   visit(value, 0);
   if (items == 0) {
     return kArrayHeaderSize;
   }
-  return AlignUp(kArrayHeaderSize + kArrayDimensionSize * dimensions +
-                   (nulls ? BitmapSize(items) : 0),
-                 kMaxAlign) +
+  return duckdb::AlignValue(kArrayHeaderSize +
+                              kArrayDimensionSize * dimensions +
+                              (nulls ? BitmapSize(items) : 0),
+                            kMaxAlign) +
          data;
 }
 
@@ -1274,10 +1272,10 @@ int64_t TupleDatumSize(const duckdb::Value& value) {
   const auto& fields = duckdb::StructValue::GetChildren(value);
   const bool nulls = absl::c_any_of(
     fields, [](const duckdb::Value& field) { return field.IsNull(); });
-  auto size =
-    AlignUp(kTupleHeaderSize +
-              (nulls ? BitmapSize(static_cast<int64_t>(fields.size())) : 0),
-            kMaxAlign);
+  auto size = duckdb::AlignValue(
+    kTupleHeaderSize +
+      (nulls ? BitmapSize(static_cast<int64_t>(fields.size())) : 0),
+    kMaxAlign);
   for (const auto& field : fields) {
     if (field.IsNull()) {
       continue;
@@ -1288,7 +1286,7 @@ int64_t TupleDatumSize(const duckdb::Value& value) {
         datum - kVarHdrSz + 1 <= kShortVarlenaMax) {
       size += datum - kVarHdrSz + 1;
     } else {
-      size = AlignUp(size, Alignment(column.align)) + datum;
+      size = duckdb::AlignValue(size, Alignment(column.align)) + datum;
     }
   }
   return size;

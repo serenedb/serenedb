@@ -274,6 +274,24 @@ struct ParserContext {
   }
 
   void SetGap(size_t min, size_t max) {
+    if (has_gap) {
+      const auto join = [](size_t before, size_t after) -> size_t {
+        if (irs::pos_limits::IsOpenGap(before) ||
+            irs::pos_limits::IsOpenGap(after)) {
+          return irs::pos_limits::kOpenGap;
+        }
+        const auto gap = std::max<size_t>(before + after, 1) - 1;
+        if (gap > irs::pos_limits::max()) {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("phrase gaps around a word without tokens "
+                                  "add up to more than ",
+                                  irs::pos_limits::max()));
+        }
+        return gap;
+      };
+      min = join(offs_min, min);
+      max = join(offs_max, max);
+    }
     offs_min = min;
     offs_max = max;
     has_gap = true;

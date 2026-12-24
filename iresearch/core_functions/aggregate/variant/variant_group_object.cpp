@@ -186,6 +186,7 @@ AggregateFunction VariantGroupObjectFun::GetFunction() {
 	function.GetSignature().GetParameter(0).SetName("key");
 	function.GetSignature().GetParameter(1).SetName("value");
 	function.SetStructStateExport(VariantObjStateLayout);
+	function.SetConcatenation(AggregateConcatenation::LINKS);
 	return function;
 }
 

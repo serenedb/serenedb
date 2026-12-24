@@ -1,0 +1,51 @@
+# description: a sum of floats with an ORDER BY adds them in that order, so its last digits are the same with any number of threads
+
+statement ok
+CREATE TABLE measured AS
+SELECT i, i % 2 AS g, (hash(i) % 1000003)::DOUBLE * CASE i % 4 WHEN 0 THEN 0.000001 WHEN 1 THEN -0.1 WHEN 2 THEN 100000 ELSE -100000 END AS x
+FROM range(600000) r(i)
+
+statement ok
+SET threads = 1
+
+query
+SELECT sum(x ORDER BY x, i) AS up, sum(x ORDER BY i DESC) AS back, avg(x ORDER BY x, i) AS middle FROM measured
+----
+up	back	middle
+-6144191433138	-6144191432745.678	-10240319.05523
+
+query
+SELECT g, sum(x ORDER BY x DESC, i) AS down FROM measured GROUP BY g ORDER BY g
+----
+g	down
+0	7.503043617475007e+15
+1	-7.509187808907721e+15
+
+statement ok
+SET threads = 16
+
+query
+SELECT sum(x ORDER BY x, i) AS up, sum(x ORDER BY i DESC) AS back, avg(x ORDER BY x, i) AS middle FROM measured
+----
+up	back	middle
+-6144191433138	-6144191432745.678	-10240319.05523
+
+query
+SELECT g, sum(x ORDER BY x DESC, i) AS down FROM measured GROUP BY g ORDER BY g
+----
+g	down
+0	7.503043617475007e+15
+1	-7.509187808907721e+15
+
+query
+SELECT sum(x ORDER BY x, i) AS up, sum(x ORDER BY i DESC) AS back, avg(x ORDER BY x, i) AS middle FROM measured
+----
+up	back	middle
+-6144191433138	-6144191432745.678	-10240319.05523
+
+query
+SELECT g, sum(x ORDER BY x DESC, i) AS down FROM measured GROUP BY g ORDER BY g
+----
+g	down
+0	7.503043617475007e+15
+1	-7.509187808907721e+15

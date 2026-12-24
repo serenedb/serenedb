@@ -351,8 +351,8 @@ public:
 	//! Whether an aggregate is holistic (e.g., don't use it for window segment trees...)
 	bool is_holistic = false;
 
-	//! Whether a combined state keeps nothing in the memory of the state it was combined with
-	bool combine_copies = false;
+	//! Whether states of rows that follow each other can be combined into the state of all of them
+	AggregateConcatenation concatenation = AggregateConcatenation::NONE;
 
 	bool operator==(const AggregateFunctionProperties &rhs) const;
 };
@@ -403,9 +403,9 @@ public: // Properties
 	auto IsHolistic() const -> bool { return properties.is_holistic; }
 	auto SetIsHolistic(bool value) -> void { properties.is_holistic = value; }
 
-	//! Whether a combined state keeps nothing in the memory of the state it was combined with
-	auto CombineCopies() const -> bool { return properties.combine_copies; }
-	auto SetCombineCopies(bool value) -> void { properties.combine_copies = value; }
+	//! Whether states of rows that follow each other can be combined into the state of all of them
+	auto GetConcatenation() const -> AggregateConcatenation { return properties.concatenation; }
+	auto SetConcatenation(AggregateConcatenation value) -> void { properties.concatenation = value; }
 
 	// Derived properties
 	bool CanAggregate() const { return callbacks.update || callbacks.combine || callbacks.finalize; }

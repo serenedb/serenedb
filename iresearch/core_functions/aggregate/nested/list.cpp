@@ -30,6 +30,7 @@ AggregateFunction ListFun::GetFunction() {
 	    AggregateFunction::StateInitialize<ListAggState, ListFunction>, ListUpdateFunction<>,
 	    ListCombineFunction<ListFunction>, ListFinalize, ListClusterUpdate<>, nullptr, nullptr, nullptr);
 	func.GetSignature().AddParameter("arg", LogicalType::TEMPLATE("T"));
+	func.SetConcatenation(AggregateConcatenation::LINKS);
 	AggregateFunction::WireStructStateType<ListAggState>(func);
 
 	return func;

@@ -184,8 +184,8 @@ struct SortedAggregateBindData : public FunctionData {
 struct SortedAggregateState : ListAggState {};
 
 struct SortedAggregateFinalizeState : FunctionLocalState {
-	static constexpr idx_t ROWS_AT_ONCE = idx_t(1) << 16;
-	static constexpr idx_t ROWS_IN_PARTS = 2 * ROWS_AT_ONCE;
+	static constexpr idx_t ROWS_OF_TASK = idx_t(1) << 16;
+	static constexpr idx_t ROWS_OF_LARGE_GROUP = 2 * ROWS_OF_TASK;
 
 	explicit SortedAggregateFinalizeState(const SortedAggregateBindData &order_bind_p)
 	    : order_bind(order_bind_p), state_size(InnerStateSize(order_bind)),
@@ -385,11 +385,11 @@ struct SortedAggregateFunction {
 		ArenaAllocator arena;
 	};
 
-	static void UpdateInParts(SortedAggregateFinalizeState &finalize_state, AggregateInputData &inner_input,
-	                          const LinkedList &group, const data_ptr_t state) {
+	static void UpdateLargeGroup(SortedAggregateFinalizeState &finalize_state, AggregateInputData &inner_input,
+	                             const LinkedList &group, const data_ptr_t state) {
 		const auto &order_bind = finalize_state.order_bind;
 		const auto &inner = order_bind.function;
-		const auto &callbacks = inner.GetCallbacks();
+		const auto has_parts = inner.GetConcatenation() != AggregateConcatenation::NONE;
 		std::vector<irs::ParallelSort::Key> keys;
 		keys.reserve(order_bind.orders.size());
 		for (const auto &order : order_bind.orders) {
@@ -398,20 +398,33 @@ struct SortedAggregateFunction {
 		std::vector<idx_t> arguments(order_bind.argument_count);
 		absl::c_iota(arguments, 0);
 		irs::ParallelSort sort(order_bind.context, order_bind.buffered_types, std::move(keys), arguments,
-		                       group.total_capacity, irs::RowSorter::Reader::KeepsRows);
+		                       group.total_capacity,
+		                       has_parts ? irs::RowSorter::Reader::KeepsRows : irs::RowSorter::Reader::PassesRowsOn);
 
 		std::vector<const ListSegment *> segments;
 		for (const ListSegment *segment = group.first_segment; segment; segment = segment->next) {
 			segments.push_back(segment);
 		}
 		const auto tasks =
-		    std::min<idx_t>(group.total_capacity / SortedAggregateFinalizeState::ROWS_AT_ONCE, segments.size());
+		    std::min<idx_t>(group.total_capacity / SortedAggregateFinalizeState::ROWS_OF_TASK, segments.size());
 		sort.Append(tasks, [&](const idx_t task, const auto &append) {
 			const auto begin = task * segments.size() / tasks;
 			const auto end = (task + 1) * segments.size() / tasks;
 			AppendSegments(order_bind, std::span(segments).subspan(begin, end - begin), append);
 		});
+		if (has_parts) {
+			UpdateInParts(finalize_state, inner_input, sort, state);
+			return;
+		}
+		sort.ReadInOrder([&](DataChunk &rows) { AggregateRuns::Update(inner, rows, inner_input, state); });
+	}
 
+	static void UpdateInParts(SortedAggregateFinalizeState &finalize_state, AggregateInputData &inner_input,
+	                          irs::ParallelSort &sort, const data_ptr_t state) {
+		const auto &order_bind = finalize_state.order_bind;
+		const auto &inner = order_bind.function;
+		const auto &callbacks = inner.GetCallbacks();
+		const auto copies = inner.GetConcatenation() == AggregateConcatenation::COPIES;
 		const auto state_size = finalize_state.state_size;
 		std::vector<PartStates> parts;
 		const auto states_of_parts = [&] {
@@ -446,7 +459,7 @@ struct SortedAggregateFunction {
 			AggregateInputData part_input(inner, order_bind.bind_info.get(), part.arena);
 			visit([&](DataChunk &rows) {
 				const auto used = part.states.size();
-				if (used == 0 || inner.CombineCopies()) {
+				if (used == 0 || copies) {
 					part.states.resize(used + state_size);
 					auto state = part.states.data() + used;
 					callbacks.GetStateInitCallback()(state_input, &state, 1);
@@ -459,7 +472,7 @@ struct SortedAggregateFunction {
 		Vector sources(LogicalType::POINTER, data_ptr_cast(source.data()), source.size());
 		Vector targets(LogicalType::POINTER, data_ptr_cast(target.data()), target.size());
 		callbacks.GetStateCombineCallback()(sources, targets, combine_input, source.size());
-		if (inner.CombineCopies()) {
+		if (copies) {
 			return;
 		}
 		for (auto &part : parts) {
@@ -505,9 +518,8 @@ struct SortedAggregateFunction {
 		}
 		for (idx_t begin = 0; begin < count;) {
 			order_bind.context.InterruptCheck();
-			if (callbacks.HasStateCombineCallback() &&
-			    groups[begin]->total_capacity >= SortedAggregateFinalizeState::ROWS_IN_PARTS) {
-				UpdateInParts(finalize_state, inner_input, *groups[begin], pointers[begin]);
+			if (groups[begin]->total_capacity >= SortedAggregateFinalizeState::ROWS_OF_LARGE_GROUP) {
+				UpdateLargeGroup(finalize_state, inner_input, *groups[begin], pointers[begin]);
 				++begin;
 				continue;
 			}

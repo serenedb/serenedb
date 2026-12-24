@@ -22,11 +22,14 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <vector>
 
 #include "iresearch/common/allocator.hpp"
+#include "iresearch/common/enums/operator_result_type.hpp"
 #include "iresearch/common/sorting/keyed_rows.hpp"
+#include "iresearch/common/sorting/parts_ahead.hpp"
 #include "iresearch/common/sorting/row_format.hpp"
 #include "iresearch/common/sorting/row_merge.hpp"
 #include "iresearch/common/sorting/row_sorter.hpp"
@@ -34,6 +37,7 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
@@ -83,6 +87,31 @@ class ParallelSort {
         row += rows.size();
       });
     });
+  }
+
+  template<typename Use>
+  void ReadInOrder(const Use& use) {
+    auto merging = _sorter.StartMerge(0, {});
+    const size_t held_parts = merging.SplitForOneReader(_context);
+    duckdb::StateWithBlockableTasks reader;
+    PartsAhead ahead{_context, reader, *merging.merge, _format,
+                     std::max<size_t>(held_parts, 1)};
+    const auto filled = std::make_shared<duckdb::InterruptDoneSignalState>();
+    const duckdb::InterruptState interrupt{std::weak_ptr{filled}};
+    duckdb::DataChunk rows;
+    rows.Initialize(duckdb::BufferAllocator::Get(_context),
+                    _columns.OutputTypes());
+    for (auto result = duckdb::SourceResultType::HAVE_MORE_OUTPUT;
+         result != duckdb::SourceResultType::FINISHED;) {
+      _context.InterruptCheck();
+      rows.Reset();
+      result = ahead.Next(rows, interrupt);
+      if (result == duckdb::SourceResultType::BLOCKED) {
+        filled->Await();
+      } else if (result == duckdb::SourceResultType::HAVE_MORE_OUTPUT) {
+        use(rows);
+      }
+    }
   }
 
   template<typename Start, typename ReadPart>

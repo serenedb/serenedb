@@ -61,10 +61,6 @@ public:
 
 	//! Get the buffer manager
 	BufferManager &GetBufferManager();
-	//! Get the query context used to attribute eviction/spill I/O
-	QueryContext GetContext() const {
-		return context;
-	}
 	//! Get the buffer allocator
 	Allocator &GetAllocator();
 	//! Get the STL allocator

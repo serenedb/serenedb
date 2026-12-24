@@ -352,14 +352,17 @@ bool Listed(const std::vector<duckdb::idx_t>& list, size_t& at,
 
 std::shared_ptr<RowGroupPartitions> BuildRowGroupPartitions(
   const ScanBindData& bind, std::span<const irs::SegmentView> reader,
-  std::vector<duckdb::PartitionStatistics>& stats) {
+  size_t step, std::vector<duckdb::PartitionStatistics>& stats) {
   auto holder = std::make_shared<RowGroupPartitions>();
   auto& parts = holder->parts;
-  parts.reserve(RowGroupCount(bind, reader));
+  parts.reserve(RowGroupCount(bind, reader) / step + 1);
+  size_t next = 0;
   ForEachPartition(
     bind, reader,
     [&](ScanRowGroup position, uint64_t begin, uint64_t end, uint64_t live) {
-      parts.emplace_back(bind, reader[position.seg], begin, end, live);
+      if (next++ % step == 0) {
+        parts.emplace_back(bind, reader[position.seg], begin, end, live);
+      }
     });
   stats.reserve(parts.size());
   for (auto& part : parts) {
@@ -386,7 +389,7 @@ std::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
   }
   const auto& reader = *bind.Read(context).version;
   if (input.row_groups) {
-    BuildRowGroupPartitions(bind, reader.Segments(), result);
+    BuildRowGroupPartitions(bind, reader.Segments(), input.step, result);
     return result;
   }
   auto& stats = result.emplace_back();

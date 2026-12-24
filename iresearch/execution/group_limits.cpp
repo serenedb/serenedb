@@ -574,7 +574,7 @@ void BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
   if (reaches_limit || HasEnoughNewGroups(table)) {
     ReadNewGroups(table);
   }
-  if (reaches_limit && !_own) {
+  if (reaches_limit && !_own && _knows_last_key) {
     _bound.boundary.Update(duckdb::string_t{_last_key});
   }
 }

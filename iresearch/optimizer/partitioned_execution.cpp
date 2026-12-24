@@ -577,13 +577,20 @@ bool PartitionedExecution::SplitsWithin(ClientContext &context, LogicalOrder &or
 	    Optimizer::OptimizerDisabled(context, OptimizerType::PARTITIONED_EXECUTION)) {
 		return false;
 	}
-	const auto split = PartitionedExecutionFindSplit(context, order, TaskScheduler::QueryThreads(context));
-	return split.ranges.size() > 1 && split.ranges[0].count < rows;
+	if (!order.first_range_rows.IsValid()) {
+		const auto split = PartitionedExecutionFindSplit(context, order, TaskScheduler::QueryThreads(context));
+		order.first_range_rows = split.ranges.size() > 1 ? split.ranges[0].count : 0;
+	}
+	const auto first = order.first_range_rows.GetIndex();
+	return first != 0 && first < rows;
 }
 
 void PartitionedExecution::Optimize(std::unique_ptr<LogicalOperator> &op) {
 	for (auto &child : op->children) {
 		Optimize(child); // Depth-first
+	}
+	if (op->type == LogicalOperatorType::LOGICAL_ORDER_BY && op->Cast<LogicalOrder>().first_range_rows == 0) {
+		return;
 	}
 
 	const auto split = PartitionedExecutionFindSplit(optimizer.context, *op, num_threads);

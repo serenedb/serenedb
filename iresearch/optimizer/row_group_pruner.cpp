@@ -15,6 +15,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>
 
+#include <algorithm>
 #include <utility>
 
 namespace duckdb {
@@ -330,10 +331,22 @@ private:
 	double unknown_rows = 0;
 };
 
-std::vector<PartitionStatistics> RowGroupsOf(ClientContext &context, const LogicalGet &scan) {
+struct SampledRowGroups {
+	std::vector<PartitionStatistics> listed;
+	idx_t count;
+};
+
+SampledRowGroups SampleRowGroups(ClientContext &context, const LogicalGet &scan) {
+	const auto table = scan.function.cardinality ? scan.function.cardinality(context, scan.bind_data.get()) : nullptr;
+	const auto rows = table && table->has_estimated_cardinality ? table->estimated_cardinality : 0;
 	GetPartitionStatsInput input(scan.function, scan.bind_data.get());
 	input.row_groups = true;
-	return scan.function.get_partition_stats(context, input);
+	input.step = rows / (SAMPLED_ROW_GROUPS * DEFAULT_ROW_GROUP_SIZE) + 1;
+	auto listed = scan.function.get_partition_stats(context, input);
+	const auto listed_rows = absl::c_accumulate(
+	    listed, idx_t(0), [](const idx_t sum, const PartitionStatistics &stats) { return sum + stats.count; });
+	const auto count = listed_rows == 0 ? listed.size() : listed.size() * std::max(rows, listed_rows) / listed_rows;
+	return {std::move(listed), count};
 }
 
 } // namespace
@@ -354,7 +367,7 @@ optional_ptr<LogicalGet> RowGroupPruner::FindGroupScan(LogicalOperator &groups, 
 
 GroupLimitOrder RowGroupPruner::FindGroupLimitOrder(ClientContext &context, LogicalAggregate &aggregate,
                                                     const double needed_part) {
-	std::vector<std::pair<optional_ptr<LogicalGet>, std::vector<PartitionStatistics>>> scans;
+	std::vector<std::pair<optional_ptr<LogicalGet>, SampledRowGroups>> scans;
 	GroupLimitOrder best;
 	const auto reads_more_than_needed = [&] {
 		static constexpr double SPARE_ROW_GROUPS = 2;
@@ -370,14 +383,14 @@ GroupLimitOrder RowGroupPruner::FindGroupLimitOrder(ClientContext &context, Logi
 		}
 		auto known = absl::c_find_if(scans, [&](const auto &entry) { return entry.first == scan; });
 		if (known == scans.end()) {
-			known = scans.emplace(known, scan, RowGroupsOf(context, *scan));
+			known = scans.emplace(known, scan, SampleRowGroups(context, *scan));
 		}
 		const auto &row_groups = known->second;
-		const KeyStatistics statistics(row_groups, storage_index);
+		const KeyStatistics statistics(row_groups.listed, storage_index);
 		const OrderModifiers modifiers(statistics.CheaperEnd(needed_part), OrderByNullType::NULLS_LAST);
 		const auto part_read = statistics.PartRead(modifiers, needed_part);
 		if (best.row_groups == 0 || part_read < best.part_read) {
-			best = {group, modifiers, part_read, row_groups.size()};
+			best = {group, modifiers, part_read, row_groups.count};
 		}
 	}
 	return best;
@@ -389,9 +402,9 @@ GroupLimitOrder RowGroupPruner::EstimateGroupLimitOrder(ClientContext &context, 
 	GroupLimitOrder result {.modifiers = modifiers};
 	StorageIndex storage_index;
 	if (const auto scan = FindGroupScan(groups, key, type, storage_index)) {
-		const auto row_groups = RowGroupsOf(context, *scan);
-		result.part_read = KeyStatistics(row_groups, storage_index).PartRead(modifiers, needed_part);
-		result.row_groups = row_groups.size();
+		const auto row_groups = SampleRowGroups(context, *scan);
+		result.part_read = KeyStatistics(row_groups.listed, storage_index).PartRead(modifiers, needed_part);
+		result.row_groups = row_groups.count;
 	}
 	return result;
 }

@@ -482,6 +482,10 @@ class BoundedTable {
   }
   std::vector<int64_t> Groups() { return Distinct(Rows()); }
   void SkipLookups() { _table.SkipLookups(); }
+  void Abandon() {
+    _groups.ForgetTable(_table);
+    _table.Abandon();
+  }
 
   static duckdb::GroupLimit FirstKeys(size_t limit) {
     duckdb::GroupLimit group_limit;
@@ -554,6 +558,24 @@ TEST(BoundedGroupsTest, MoreNewGroupsThanTheLimitAreCutByTheirOwnBound) {
   table.Finish();
   keys.resize(20);
   EXPECT_EQ(keys, table.Groups());
+}
+
+TEST(BoundedGroupsTest, ABoundCoversTheLimitWhereATableHoldsGroupsTwice) {
+  using Keys = std::vector<int64_t>;
+  constexpr size_t kLimit = 20;
+  irs::GroupBound bound{duckdb::Allocator::DefaultAllocator(),
+                        BoundedTable::kTypes,
+                        {},
+                        BoundedTable::FirstKeys(kLimit)};
+  BoundedTable table{bound, 4};
+  const Keys even{0, 2, 4, 6, 8, 10, 12, 14, 16, 18};
+  table.Add(even);
+  table.Abandon();
+  table.Add(even);
+  table.Add(Keys{1, 3, 5, 7, 9});
+  table.Add(Keys{100, 101, 102, 103, 104, 105, 106});
+  table.Finish();
+  EXPECT_GE(table.Groups().size(), kLimit);
 }
 
 TEST(BoundedGroupsTest, ABoundThatComesWhileATableFinishesCutsItsGroups) {

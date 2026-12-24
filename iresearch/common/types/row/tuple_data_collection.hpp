@@ -67,9 +67,6 @@ public:
 
 	~TupleDataCollection();
 
-	//! Create a TupleDataCollection with the same layout
-	std::unique_ptr<TupleDataCollection> CreateUnique() const;
-
 public:
 	//! Get the layout (shared pointer) of the rows
 	std::shared_ptr<TupleDataLayout> GetLayoutPtr() const;
@@ -91,10 +88,6 @@ public:
 	void SetPartitionIndex(idx_t index);
 	//! Get chunk ranges that belong to a specific partition index
 	std::vector<std::pair<idx_t, idx_t>> GetChunkRangesForPartition(idx_t partition_idx) const;
-	//! Gets the pointers to the start of every block
-	std::vector<data_ptr_t> GetRowBlockPointers();
-	//! Destroy the blocks corresponding to the chunk indices
-	void DestroyChunks(idx_t chunk_idx_begin, idx_t chunk_idx_end);
 	void RemoveFirstChunks(idx_t chunk_count);
 
 	//! Gets the scatter function for the given type

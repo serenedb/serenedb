@@ -28,6 +28,7 @@ public:
 
 	std::vector<BoundOrderByNode> orders;
 	std::vector<ProjectionIndex> projection_map;
+	optional_idx first_range_rows;
 
 public:
 	std::vector<ColumnBinding> GetColumnBindings() override;

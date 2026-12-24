@@ -29,6 +29,7 @@
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -137,13 +138,26 @@ bool PEGTransformerFactory::TransformProcedureKeyword(PEGTransformer &transforme
 	return true;
 }
 
+static bool ApplyReturnsClause(PEGTransformer &transformer, ParseResult &returns_clause,
+                               MacroFunction &macro_function) {
+	auto &returned =
+	    returns_clause.Cast<ListParseResult>().Child<ListParseResult>(1).Child<ChoiceParseResult>(0).GetResult();
+	if (returned.Name() != "ReturnsTable") {
+		macro_function.return_types.push_back(transformer.Transform<LogicalType>(returned));
+		return returned.Name() == "SetofType";
+	}
+	auto &columns =
+	    PEGTransformerFactory::ExtractResultFromParens(returned.Cast<ListParseResult>().Child<ListParseResult>(1));
+	for (auto &column : PEGTransformerFactory::ExtractParseResultsFromList(columns)) {
+		auto entry = transformer.Transform<std::pair<Identifier, LogicalType>>(column);
+		macro_function.return_names.push_back(entry.first.GetIdentifierName());
+		macro_function.return_types.push_back(std::move(entry.second));
+	}
+	return true;
+}
+
 struct FunctionDecoratorInfo {
-	bool has_language = false;
-	bool returns_set = false;
-	bool has_returns = false;
-	bool has_strict = false;
-	bool has_security = false;
-	bool has_stability = false;
+	irs::containers::FlatHashSet<std::string_view> given;
 	bool has_config = false;
 };
 
@@ -154,41 +168,17 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 		auto &decorator_list = child_ref.get().Cast<ListParseResult>();
 		auto &decorator_choice = decorator_list.Child<ChoiceParseResult>(0).GetResult();
 		auto decorator_name = decorator_choice.Name();
-		if (decorator_name == "ReturnsClause") {
-			auto &returns_list = decorator_choice.Cast<ListParseResult>();
-			auto &inner_group = returns_list.Child<ListParseResult>(1);
-			auto &returns_choice = inner_group.Child<ChoiceParseResult>(0).GetResult();
-			auto returns_name = returns_choice.Name();
-			if (returns_name == "ReturnsTable") {
-				auto &ret_table_list = returns_choice.Cast<ListParseResult>();
-				auto &inner_list =
-				    PEGTransformerFactory::ExtractResultFromParens(ret_table_list.Child<ListParseResult>(1));
-				auto colid_type_list = PEGTransformerFactory::ExtractParseResultsFromList(inner_list);
-				for (auto colid_type : colid_type_list) {
-					auto entry = transformer.Transform<std::pair<Identifier, LogicalType>>(colid_type);
-					macro_function.return_names.push_back(entry.first.GetIdentifierName());
-					macro_function.return_types.push_back(std::move(entry.second));
-				}
-				info.returns_set = true;
-				info.has_returns = true;
-			} else if (returns_name == "ReturnsNull") {
-				macro_function.strict = true;
-				info.has_strict = true;
-			} else {
-				info.returns_set = returns_name == "SetofType";
-				info.has_returns = true;
-				macro_function.return_types.push_back(transformer.Transform<LogicalType>(returns_choice));
-			}
-		} else if (decorator_name == "LanguageClause") {
+		if (decorator_name != "AlterRoleConfig" && !info.given.insert(decorator_name).second) {
+			throw ParserException("conflicting or redundant options");
+		}
+		if (decorator_name == "LanguageClause") {
 			const std::string language = decorator_choice.Cast<ListParseResult>().Child<IdentifierParseResult>(1).identifier;
 			if (!absl::EqualsIgnoreCase(language, "sql")) {
 				throw NotImplementedException("language \"%s\" is not supported", language);
 			}
-			info.has_language = true;
 		} else if (decorator_name == "StrictClause") {
 			auto &strict_choice = decorator_choice.Cast<ListParseResult>().Child<ChoiceParseResult>(0).GetResult();
-			macro_function.strict = strict_choice.type == ParseResultType::KEYWORD;
-			info.has_strict = true;
+			macro_function.strict = strict_choice.Name() != "CalledOnNull";
 		} else if (decorator_name == "SecurityClause") {
 			auto &security = decorator_choice.Cast<ListParseResult>()
 			                     .Child<ListParseResult>(2)
@@ -196,9 +186,7 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 			                     .GetResult();
 			macro_function.security_definer =
 			    absl::EqualsIgnoreCase(security.Cast<KeywordParseResult>().keyword, "DEFINER");
-			info.has_security = true;
 		} else if (decorator_name == "VolatilityKeyword") {
-			info.has_stability = true;
 			auto keyword = decorator_choice.Cast<ListParseResult>()
 			                   .Child<ChoiceParseResult>(0)
 			                   .GetResult()
@@ -335,11 +323,7 @@ std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(P
                                                                           ParseResult &parse_result) {
 	auto &list_pr = parse_result.Cast<ListParseResult>();
 
-	// MacroDefinition <- Parens(MacroParameters?) FunctionDecorator* (AsMacroBody / AtomicMacroBody / ReturnMacroBody)
-	//                    FunctionDecorator*
-	// children: 0 = Parens(MacroParameters?), 1 = FunctionDecorator* (Repeat), 2 = body choice group, 3 =
-	// FunctionDecorator* (Repeat).
-	auto &body_pr = list_pr.Child<ListParseResult>(2);
+	auto &body_pr = list_pr.Child<ListParseResult>(3);
 	auto &body_choice = body_pr.Child<ChoiceParseResult>(0);
 	auto macro_function = transformer.Transform<std::unique_ptr<MacroFunction>>(body_choice.GetResult());
 	auto &parameters_pr = ExtractResultFromParens(list_pr.Child<ListParseResult>(0)).Cast<OptionalParseResult>();
@@ -359,9 +343,13 @@ std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(P
 			ApplyFunctionDecorators(transformer, decorators_pr, *macro_function, decorator_info);
 		}
 	};
-	apply_decorators_at(1);
-	apply_decorators_at(3);
-	const bool sql_body = decorator_info.has_language || body_choice.Name() != "AsMacroBody";
+	apply_decorators_at(2);
+	apply_decorators_at(4);
+	auto &returns_clause = list_pr.Child<OptionalParseResult>(1);
+	const bool returns_set = returns_clause.HasResult() &&
+	                         ApplyReturnsClause(transformer, returns_clause.GetResult(), *macro_function);
+	const bool has_language = decorator_info.given.contains("LanguageClause");
+	const bool sql_body = has_language || body_choice.Name() != "AsMacroBody";
 
 	if (!parameters.empty()) {
 		bool default_value_found = false;
@@ -428,8 +416,7 @@ std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(P
 
 	// PG-style SQL body: when LANGUAGE was specified AND the body is a string constant scalar macro (parsed via
 	// `AS 'SELECT ...'`), re-parse the string as SQL and replace the scalar body with the parsed query node.
-	if (decorator_info.has_language && macro_function->type == MacroType::SCALAR_MACRO &&
-	    body_choice.Name() == "AsMacroBody") {
+	if (has_language && macro_function->type == MacroType::SCALAR_MACRO && body_choice.Name() == "AsMacroBody") {
 		auto &scalar = macro_function->Cast<ScalarMacroFunction>();
 		if (scalar.expression && scalar.expression->GetExpressionClass() == ExpressionClass::CONSTANT) {
 			auto &literal = scalar.expression->Cast<ConstantExpression>().GetLiteral();
@@ -465,7 +452,7 @@ std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(P
 		}
 	}
 
-	if (decorator_info.returns_set && macro_function->type == MacroType::SCALAR_MACRO) {
+	if (returns_set && macro_function->type == MacroType::SCALAR_MACRO) {
 		auto &scalar = macro_function->Cast<ScalarMacroFunction>();
 		auto row = std::make_unique<SelectNode>();
 		if (scalar.return_names.size() > 1) {
@@ -487,7 +474,7 @@ std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(P
 		transformer.ClearParameters();
 	}
 
-	const bool is_scalar_returns = !macro_function->return_types.empty() && !decorator_info.returns_set;
+	const bool is_scalar_returns = !macro_function->return_types.empty() && !returns_set;
 	if (is_scalar_returns && macro_function->type == MacroType::TABLE_MACRO) {
 		auto &table_macro = macro_function->Cast<TableMacroFunction>();
 		if (table_macro.query_node) {
@@ -655,14 +642,14 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterFunctionAttribut
 	ScalarMacroFunction attributes;
 	FunctionDecoratorInfo info;
 	ApplyFunctionDecorators(transformer, list_pr.Child<RepeatParseResult>(3), attributes, info);
-	if (info.has_language || info.has_returns) {
-		throw ParserException("syntax error at or near \"%s\"", info.has_language ? "LANGUAGE" : "RETURNS");
+	if (info.given.contains("LanguageClause")) {
+		throw ParserException("syntax error at or near \"LANGUAGE\"");
 	}
-	result->set_security = info.has_security;
+	result->set_security = info.given.contains("SecurityClause");
 	result->security_definer = attributes.security_definer;
-	result->set_stability = info.has_stability;
+	result->set_stability = info.given.contains("VolatilityKeyword");
 	result->stability = attributes.stability;
-	result->set_strict = info.has_strict;
+	result->set_strict = info.given.contains("StrictClause");
 	result->strict = attributes.strict;
 	result->replace_config = info.has_config;
 	result->config = std::move(attributes.config);

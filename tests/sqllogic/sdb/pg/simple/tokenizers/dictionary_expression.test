@@ -448,7 +448,15 @@ ts_lexize
 statement error
 CREATE TEXT SEARCH DICTIONARY expr_lambda_arrow AS split_text_csv(',') | (x -> upper(x));
 ----
-db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
+
+
+statement error
+CREATE TEXT SEARCH DICTIONARY expr_lambda_arrow AS filter_tokens(x -> length(x) > 2);
+----
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
 
 
 statement ok

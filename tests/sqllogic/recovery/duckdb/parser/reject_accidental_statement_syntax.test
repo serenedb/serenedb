@@ -1,0 +1,146 @@
+control substitution on
+
+# description: Statement syntax the PEG grammar accepted by accident is rejected
+
+# PERSISTENT only applies to secrets
+statement error PERSISTENT is only supported for CREATE SECRET
+CREATE PERSISTENT TABLE x (a INTEGER);
+
+statement error PERSISTENT is only supported for CREATE SECRET
+CREATE PERSISTENT MACRO m() AS 1;
+
+statement ok
+SET secret_directory='${__TEST_DIR__}/reject_accidental_statement_syntax';
+
+statement ok
+CREATE TEMPORARY TABLE x (a INTEGER);
+
+statement ok
+CREATE TEMPORARY SECRET s (TYPE http);
+
+statement ok
+CREATE PERSISTENT SECRET p (TYPE http);
+
+query
+SELECT name, persistent FROM sdb_secrets() WHERE name = 'p';
+----
+name	persistent
+p	t
+
+statement ok
+DROP PERSISTENT SECRET p;
+
+statement error not supported for DROP SECRET
+DROP SECRET s CASCADE;
+
+statement error not supported for DROP SECRET
+DROP SECRET s RESTRICT;
+
+statement ok
+DROP SECRET s;
+
+# a recursive view needs a column list
+statement error requires a column list
+CREATE RECURSIVE VIEW v AS SELECT 1;
+
+statement ok
+CREATE RECURSIVE VIEW v(n) AS SELECT 1 UNION ALL SELECT n + 1 FROM v WHERE n < 3;
+
+query
+SELECT count(*) FROM v;
+----
+count
+3
+
+# PIVOT needs ON, USING or GROUP BY
+statement ok
+CREATE TABLE t (a INTEGER);
+
+statement ok
+INSERT INTO t VALUES (1), (2), (3);
+
+statement error PIVOT requires an ON, USING or GROUP BY clause
+PIVOT t;
+
+query
+PIVOT t USING count(*);
+----
+count
+3
+
+query
+PIVOT t GROUP BY a ORDER BY a;
+----
+a
+1
+2
+3
+
+# a constraint name needs a constraint
+statement error
+CREATE TABLE y (a INTEGER CONSTRAINT c);
+----
+<slt:ignore>syntax error at or near ")"<slt:ignore>
+
+
+statement ok
+CREATE TABLE y (a INTEGER CONSTRAINT c NOT NULL, b INTEGER CONSTRAINT d CHECK (b > 0));
+
+# TABLESAMPLE belongs to a table, USING SAMPLE to the whole SELECT
+statement error syntax error at or near "TABLESAMPLE"
+SELECT * FROM t WHERE a > 0 TABLESAMPLE 1 ROWS;
+
+statement error syntax error at or near "TABLESAMPLE"
+SELECT a FROM t GROUP BY a TABLESAMPLE 1;
+
+statement error syntax error at or near "USING"
+SELECT a FROM t USING SAMPLE 1 USING SAMPLE 1;
+
+query
+SELECT count(*) FROM t TABLESAMPLE 2 ROWS;
+----
+count
+2
+
+query
+SELECT count(*) FROM t WHERE a > 0 USING SAMPLE 1 ROWS;
+----
+count
+1
+
+query
+SELECT count(*) FROM range(100) TABLESAMPLE 10 ROWS;
+----
+count
+10
+
+query
+SELECT count(*) FROM (SELECT * FROM range(100)) TABLESAMPLE 10 ROWS;
+----
+count
+10
+
+query
+SELECT count(*) FROM VALUES (1), (2), (3) v(x) TABLESAMPLE 1 ROWS;
+----
+count
+1
+
+query
+SELECT count(*) FROM VALUES (1), (2), (3) TABLESAMPLE 2 ROWS;
+----
+count
+2
+
+# a LATERAL reference cannot be sampled
+statement error TABLESAMPLE cannot be applied to a LATERAL subquery
+SELECT count(*) FROM range(3) t, LATERAL (SELECT t.range) s TABLESAMPLE 1 ROWS;
+
+statement error TABLESAMPLE cannot be applied to a LATERAL table function
+SELECT count(*) FROM range(3) t, LATERAL range(t.range) s TABLESAMPLE 1 ROWS;
+
+query
+SELECT count(*) FROM range(3) t, LATERAL (SELECT t.range) s;
+----
+count
+3

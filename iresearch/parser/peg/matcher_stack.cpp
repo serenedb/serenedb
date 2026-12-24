@@ -30,7 +30,7 @@ std::optional<MatcherResult> PackratMatchState::TryLoadCachedResult(const Matche
 	}
 
 	state.token_iterator.SetPosition(cached_result->token_index_after);
-	state.context.max_token_index = MaxValue(state.context.max_token_index, cached_result->max_token_index_seen);
+	state.context.max_token_index = std::max(state.context.max_token_index, cached_result->max_token_index_seen);
 	if (cached_result->success) {
 		return MatcherResult::Success(cached_result->result);
 	}
@@ -44,7 +44,7 @@ void PackratMatchState::StoreResult(const Matcher &matcher, MatchState &state, c
 	ParserPackratEntry cache_entry;
 	cache_entry.success = result.IsSuccess();
 	cache_entry.token_index_after = state.token_iterator.Position();
-	cache_entry.max_token_index_seen = MaxValue(max_token_index_before, state.GetMaxTokenIndex());
+	cache_entry.max_token_index_seen = std::max(max_token_index_before, state.GetMaxTokenIndex());
 	cache_entry.result = result.GetParseResult();
 	state.context.packrat_cache->Store(matcher.GetPackratSlot().GetIndex(), token_index_before.GetIndex(), cache_entry);
 }
@@ -146,6 +146,10 @@ MatcherResult MatchStack::MatchList(const ListMatcher &matcher, MatchState &stat
 	return ContinueList(matcher, state, list_state, state.context.allocator.ChildCount(), 0);
 }
 
+[[gnu::always_inline]] static inline const Matcher &ChainCore(const ListMatcher &level) {
+	return level.matchers[level.chain_core.GetIndex()].get();
+}
+
 [[gnu::always_inline]] static inline bool PrefixesEmpty(const ListMatcher &matcher, MatchState &state) {
 	auto &children = matcher.matchers;
 	auto core_index = matcher.chain_core.GetIndex();
@@ -186,46 +190,44 @@ MatcherResult MatchStack::CloseChainLevel(const ListMatcher &matcher, MatchState
 }
 
 MatcherResult MatchStack::MatchChainLevel(const ListMatcher &matcher, MatchState &state) {
-	auto edges = matcher.chain_edges;
-	auto prefixes_empty = edges && edges->prefixes.NoneCanStartAt(state);
-	if (!prefixes_empty && !PrefixesEmpty(matcher, state)) {
-		MatchState list_state(state);
-		return ContinueList(matcher, state, list_state, state.context.allocator.ChildCount(), 0);
-	}
 	MatchState list_state(state);
-	const ListMatcher *outer_levels[MAX_CHAIN_LEVELS];
-	idx_t nesting = 0;
-	auto level = &matcher;
-	while (nesting < MAX_CHAIN_LEVELS) {
-		auto nested_level = level->nested_chain_level;
-		if (!nested_level) {
-			break;
-		}
-		if (!nested_level->CanStartAt(list_state)) {
-			return MatcherResult::Failure();
-		}
-		list_state.rule = nested_level->GetRule();
-		if (!prefixes_empty && !PrefixesEmpty(*nested_level, list_state)) {
-			break;
-		}
-		outer_levels[nesting++] = level;
-		level = nested_level.get();
+	const std::reference_wrapper<const ListMatcher> single_level[] = {matcher};
+	std::span<const std::reference_wrapper<const ListMatcher>> levels = single_level;
+	auto edges = matcher.chain_edges;
+	if (edges) {
+		levels = edges->levels;
 	}
-	auto result = MatchChild(level->matchers[level->chain_core.GetIndex()], list_state);
-	auto suffixes_empty = edges && result.IsSuccess() && edges->suffixes.NoneCanStartAt(list_state);
-	while (true) {
+	if (!edges || !edges->prefixes.NoneCanStartAt(state)) {
+		if (!PrefixesEmpty(matcher, state)) {
+			return ContinueList(matcher, state, list_state, state.context.allocator.ChildCount(), 0);
+		}
+		idx_t folded = 1;
+		while (folded < levels.size() && ChainCore(levels[folded - 1]).Type() == MatcherType::LIST &&
+		       PrefixesEmpty(levels[folded], list_state)) {
+			folded++;
+		}
+		levels = levels.first(folded);
+	}
+	auto result = MatchChild(ChainCore(levels.back()), list_state);
+	if (!result.IsSuccess()) {
+		return MatcherResult::Failure();
+	}
+	auto suffixes_empty = edges && edges->suffixes.NoneCanStartAt(list_state);
+	for (auto level = levels.size(); level > 0; level--) {
+		if (suffixes_empty && result.HasParseResult() && result.GetParseResult()->GetRule()) {
+			result.GetParseResult()->collapsed = true;
+			break;
+		}
+		auto position = list_state.token_iterator.Position();
+		result = CloseChainLevel(levels[level - 1], state, list_state, result, level > 1, suffixes_empty);
 		if (!result.IsSuccess()) {
 			return MatcherResult::Failure();
 		}
-		result = CloseChainLevel(*level, state, list_state, result, nesting > 0, suffixes_empty);
-		if (nesting == 0) {
-			break;
+		if (edges && !suffixes_empty && list_state.token_iterator.Position() != position) {
+			suffixes_empty = edges->suffixes.NoneCanStartAt(list_state);
 		}
-		level = outer_levels[--nesting];
 	}
-	if (result.IsSuccess()) {
-		state.token_iterator.SetPosition(list_state.token_iterator);
-	}
+	state.token_iterator.SetPosition(list_state.token_iterator);
 	return result;
 }
 
@@ -280,7 +282,7 @@ MatcherResult MatchStack::MatchChoice(const ChoiceMatcher &matcher, MatchState &
 	idx_t child_end = matcher.matchers.size();
 	if (matcher.dispatch_on_literal) {
 		child_index = static_cast<const LiteralChoiceMatcher &>(matcher).SelectChild(state.token_iterator);
-		child_end = MinValue(child_index + 1, child_end);
+		child_end = std::min(child_index + 1, child_end);
 	}
 	for (; child_index < child_end; child_index++) {
 		auto &child = matcher.matchers[child_index].get();

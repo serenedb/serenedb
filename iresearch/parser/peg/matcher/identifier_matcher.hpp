@@ -35,20 +35,11 @@ public:
 		return text.substr(1, text.size() - 2);
 	}
 
-	bool IsIdentifier(std::string_view text) const {
-		if (text.empty()) {
-			return false;
-		}
-		if (IsSingleQuoted(text) && SupportsStringLiteral()) {
+	bool IsIdentifier(const MatcherToken &token) const {
+		if (token.token_classes & MatcherTokenClass::WORD) {
 			return true;
 		}
-		if (IsQuoted(text)) {
-			return true;
-		}
-		if (Tokenizer::CharacterIsInitialNumber(text[0])) {
-			return false;
-		}
-		return Tokenizer::CharacterIsKeyword(text[0]);
+		return (token.token_classes & MatcherTokenClass::SINGLE_QUOTED) && SupportsStringLiteral();
 	}
 
 	MatcherResult MatchAtomic(MatchState &state) const override {
@@ -169,8 +160,7 @@ private:
 		if (!token) {
 			return false;
 		}
-		auto &token_text = token->text;
-		if (!IsAllowedKeyword(state.token_iterator) || !IsIdentifier(token_text)) {
+		if (!IsAllowedKeyword(state.token_iterator) || !IsIdentifier(*token)) {
 			return false;
 		}
 		state.token_iterator.Advance();
@@ -207,15 +197,13 @@ public:
 		if (!state.BuildParseResult()) {
 			return MatcherResult::Success();
 		}
-		std::string_view result_text = token_text;
-		// unlike IdentifierMatcher this rule does not unwrap path literals, it only has to avoid folding them
-		const bool is_path_literal = IsSingleQuoted(token_text) && SupportsStringLiteral();
-		if (IsQuoted(token_text)) {
-			result_text = state.context.allocator.Unquote(Body(token_text), '"');
-		} else if (!is_path_literal) {
-			result_text = state.FoldIdentifier(token_text);
-		}
+		const auto result_text = IsQuoted(token_text) ? state.context.allocator.Unquote(Body(token_text), '"')
+		                                              : state.FoldIdentifier(token_text);
 		return state.AllocateParseResult<IdentifierParseResult>(result_text, start_offset, token_length);
+	}
+
+	uint8_t FirstTokenClasses() const override {
+		return MatcherTokenClass::WORD;
 	}
 
 	keyword_categories_t FirstWordCategories() const override {
@@ -228,8 +216,7 @@ private:
 		if (!token) {
 			return false;
 		}
-		auto &token_text = token->text;
-		if (!IsIdentifier(token_text)) {
+		if (!(token->token_classes & MatcherTokenClass::WORD)) {
 			return false;
 		}
 		state.token_iterator.Advance();

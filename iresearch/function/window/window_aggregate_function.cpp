@@ -2,6 +2,7 @@
 #include "iresearch/function/window/window_aggregate_function.hpp"
 
 #include "iresearch/common/enums/window_aggregation_mode.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/function/window/window_constant_aggregator.hpp"
 #include "iresearch/function/window/window_count_aggregator.hpp"
 #include "iresearch/function/window/window_custom_aggregator.hpp"
@@ -57,7 +58,9 @@ static BoundWindowExpression &SimplifyWindowedAggregate(BoundWindowExpression &w
 WindowAggregateExecutor::WindowAggregateExecutor(BoundWindowExpression &wexpr, ClientContext &client,
                                                  WindowSharedExpressions &shared)
     : WindowExecutor(SimplifyWindowedAggregate(wexpr, client), shared),
-      mode(Settings::Get<DebugWindowModeSetting>(client)) {
+      mode(SDB_FAILURE_ARMED("window_mode_separate")  ? WindowAggregationMode::SEPARATE
+           : SDB_FAILURE_ARMED("window_mode_combine") ? WindowAggregationMode::COMBINE
+                                                      : WindowAggregationMode::WINDOW) {
 	// Force naive for SEPARATE mode or for (currently!) unsupported functionality
 	if (!Settings::Get<EnableOptimizerSetting>(client) || mode == WindowAggregationMode::SEPARATE) {
 		if (!WindowNaiveAggregator::CanAggregate(wexpr)) {

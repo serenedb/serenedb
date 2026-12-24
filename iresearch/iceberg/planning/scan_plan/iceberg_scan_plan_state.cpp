@@ -23,6 +23,9 @@ void IcebergScanPlanState::RequireConfigurable() const {
 
 void IcebergScanPlanState::SetScanInfo(std::shared_ptr<IcebergScanInfo> scan_info) {
 	RequireConfigurable();
+	if (configuration.options.allow_moved_paths) {
+		configuration.path = scan_info->metadata_path;
+	}
 	configuration.scan_info = std::move(scan_info);
 }
 

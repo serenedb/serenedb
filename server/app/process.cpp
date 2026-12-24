@@ -25,10 +25,13 @@
 #include <absl/flags/usage_config.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
+#include <absl/time/clock.h>
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
 #include <tuple>
@@ -128,6 +131,12 @@ void WaitForShutdown() {
 #ifdef SDB_FAULT_INJECTION
   SDB_PARK_ONCE_ON_FAILURE("hold_shutdown");
   SDB_IF_FAILURE("handover_at_stop") { lifecycle::BeginHandover(); }
+  SDB_IF_FAILURE("io_handler_outlives_sessions") {
+    irs::Runtime::Get().Delay(std::chrono::hours{1}).DetachInline([] {
+      absl::SleepFor(absl::Seconds(1));
+      std::ignore = irs::Runtime::Get().Db().GetScheduler().NumberOfThreads();
+    });
+  }
   duckdb::FaultPoints::Clear();
 #endif
 }

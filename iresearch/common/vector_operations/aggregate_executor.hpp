@@ -71,7 +71,7 @@ private:
 			auto entry_count = ValidityMask::EntryCount(count);
 			for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
 				auto validity_entry = mask.GetValidityEntry(entry_idx);
-				idx_t next = MinValue<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
+				idx_t next = std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
 				if (ValidityMask::AllValid(validity_entry)) {
 					// all valid: perform operation
 					for (; base_idx < next; base_idx++) {
@@ -135,7 +135,7 @@ private:
 		auto entry_count = ValidityMask::EntryCount(count);
 		for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
 			auto validity_entry = mask.GetValidityEntry(entry_idx);
-			idx_t next = MinValue<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
+			idx_t next = std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
 			if (!OP::IgnoreNull() || ValidityMask::AllValid(validity_entry)) {
 				// all valid: perform operation
 				for (; base_idx < next; base_idx++) {
@@ -1027,8 +1027,8 @@ public:
 
 	template <typename OP>
 	static void IntersectFrames(const SubFrames &lefts, const SubFrames &rights, OP &op) {
-		const auto cover_start = MinValue(rights[0].start, lefts[0].start);
-		const auto cover_end = MaxValue(rights.back().end, lefts.back().end);
+		const auto cover_start = std::min(rights[0].start, lefts[0].start);
+		const auto cover_end = std::max(rights.back().end, lefts.back().end);
 		const FrameBounds last(cover_end, cover_end);
 
 		//	Subframe indices
@@ -1055,24 +1055,24 @@ public:
 			switch (overlap) {
 			case 0x00:
 				// i ∉ F U P
-				limit = MinValue(right->start, left->start);
+				limit = std::min(right->start, left->start);
 				op.Neither(i, limit);
 				break;
 			case 0x01:
 				// i ∈ P \ F
-				limit = MinValue(left->end, right->start);
+				limit = std::min(left->end, right->start);
 				op.Left(i, limit);
 				break;
 			case 0x02:
 				// i ∈ F \ P
-				limit = MinValue(right->end, left->start);
+				limit = std::min(right->end, left->start);
 				op.Right(i, limit);
 				break;
 			case 0x03:
 			default:
 				D_ASSERT(overlap == 0x03);
 				// i ∈ F ∩ P
-				limit = MinValue(right->end, left->end);
+				limit = std::min(right->end, left->end);
 				op.Both(i, limit);
 				break;
 			}

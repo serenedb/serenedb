@@ -252,7 +252,7 @@ std::unique_ptr<CreateInfo> PhysicalExport::IndexCopyInfo(CatalogTransaction tra
 	if (!info) {
 		if (auto notices = transaction.GetContext().registered_state->Get<CopyNotices>(CopyNotices::NAME)) {
 			notices->Notice(absl::StrCat("index \"", index.name.GetIdentifierName(),
-			                             "\" is not copied, SereneDB has no such index: ", index.ToSQL()));
+			                             "\" is not copied because SereneDB cannot create it: ", index.ToSQL()));
 		}
 	}
 	return info;

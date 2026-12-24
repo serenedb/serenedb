@@ -233,6 +233,64 @@ FROM products;
 products
 4
 
+# DOCS_TEST: copy_database
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'CREATE DATABASE pgdocs_shop_${__DATABASE__}', use_transaction := false);
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=pgdocs_shop_${__DATABASE__} user=${PGUSER}' AS pgdocs_shop_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CREATE SCHEMA pgdocs_shop_${__DATABASE__}.shop;
+
+statement ok
+CREATE TABLE pgdocs_shop_${__DATABASE__}.shop.products AS
+SELECT * FROM products;
+
+statement ok
+CREATE INDEX products_price ON pgdocs_shop_${__DATABASE__}.shop.products (price);
+
+# DOCS_TEST_RAW
+#| CREATE DATABASE shop_copy;
+#|
+#| COPY FROM DATABASE pg TO shop_copy;
+#|
+#| SELECT count(*) AS products
+#| FROM shop_copy.shop.products;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE DATABASE pgdocs_copy_${__DATABASE__};
+
+statement ok
+COPY FROM DATABASE pgdocs_shop_${__DATABASE__} TO pgdocs_copy_${__DATABASE__};
+
+query
+SELECT count(*) AS products
+FROM pgdocs_copy_${__DATABASE__}.shop.products;
+----
+products
+4
+
+# DOCS_TEST_END
+
+query
+SELECT index_name FROM sdb_indexes() WHERE database_name = 'pgdocs_copy_${__DATABASE__}';
+----
+index_name
+products_price
+
+statement ok
+DROP DATABASE pgdocs_copy_${__DATABASE__};
+
+statement ok
+DETACH pgdocs_shop_${__DATABASE__};
+
+statement ok
+CALL postgres_execute('pg_${__DATABASE__}', 'DROP DATABASE pgdocs_shop_${__DATABASE__}', use_transaction := false);
+
 # DOCS_TEST: publication
 
 statement ok

@@ -96,7 +96,7 @@ A `numeric` value with more digits after the point than its `DECIMAL` is rounded
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/write" />
 
-`DESCRIBE` and `sdb_columns()` show the default expressions reported by PostgreSQL. Those expressions may include PostgreSQL casts and functions. A table you copy with `COPY FROM DATABASE` keeps its rows but not these defaults.
+`DESCRIBE` and `sdb_columns()` show the default expressions reported by PostgreSQL. Those expressions may include PostgreSQL casts and functions.
 
 PostgreSQL fills in the columns that an `INSERT`, `MERGE` or `INSERT … ON CONFLICT` leaves out, and those given as `DEFAULT`, also in `UPDATE … SET c = DEFAULT`: with the default, identity or stored generated value that it computes for each row. An explicit `NULL` stays `NULL`. In a `VALUES` list, `DEFAULT` for a column with a default must be in every row or in none. `ON CONFLICT DO UPDATE SET c = excluded.c` sets the default when the `INSERT` leaves `c` out; any other expression that reads the `excluded.c` of a column with a default then fails. `ON CONFLICT` can't check a unique key when the `INSERT` leaves out one of its columns. The row then counts as new, also for `DO NOTHING`, and the statement fails with PostgreSQL's duplicate key error if the table already has the key with that default. Give the column a value to skip or update such a row.
 
@@ -144,6 +144,14 @@ The `remote` option of `ATTACH` overrides the choice: `(TYPE postgres, remote tr
 `CREATE TABLE ... AS` copies the rows of a PostgreSQL table into a SereneDB table. The copy stays as it is when the PostgreSQL table changes later:
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/copy_table" />
+
+`COPY FROM DATABASE` copies all schemas and tables of the attached database:
+
+<SqlLogicTest id="integrations/databases/postgresql_pgscan/copy_database" />
+
+- Tables keep their rows, `NOT NULL`, primary key and unique constraints. Views and materialized views become tables.
+- `btree` and `hash` indexes become SereneDB indexes, without their operator classes and storage parameters. A notice names each index that SereneDB cannot create, such as a `gin` index.
+- Defaults, `CHECK` and foreign key constraints, sequences and functions are not copied.
 
 To keep the copy in sync with PostgreSQL, [subscribe to a publication](#subscribe-to-a-postgresql-publication) instead.
 

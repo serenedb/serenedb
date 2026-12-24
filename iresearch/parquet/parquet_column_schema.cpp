@@ -94,6 +94,8 @@ ParquetColumnSchema ParquetColumnSchema::FromSchemaElement(const duckdb_parquet:
 	res.column_index = column_index;
 	res.schema_type = schema_type;
 	res.type = ParquetReader::DeriveLogicalType(element, options, res);
+	res.repairs_text = res.type.id() == LogicalTypeId::VARCHAR &&
+	                   options.utf8_validation_option != Utf8Validation::STRICT_UTF8;
 	return res;
 }
 

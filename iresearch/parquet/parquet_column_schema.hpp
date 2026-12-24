@@ -153,6 +153,7 @@ public:
 	duckdb_parquet::FieldRepetitionType::type repetition_type = duckdb_parquet::FieldRepetitionType::OPTIONAL;
 	//! Whether the column can be recognized as a GEOMETRY type
 	bool allow_geometry = false;
+	bool repairs_text = false;
 };
 
 } // namespace duckdb

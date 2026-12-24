@@ -1875,7 +1875,8 @@ struct ParquetPartitionRowGroup : public PartitionRowGroup {
 		}
 		// row_group.columns is indexed by leaf column, so only leaf columns map to a column chunk
 		auto &leaf_schema = column_schema.get();
-		if (leaf_schema.schema_type != ParquetColumnSchemaType::COLUMN || !leaf_schema.children.empty()) {
+		if (leaf_schema.schema_type != ParquetColumnSchemaType::COLUMN || !leaf_schema.children.empty() ||
+		    leaf_schema.repairs_text) {
 			return false;
 		}
 

@@ -489,6 +489,9 @@ ParquetStatisticsUtils::TransformParquetStatistics(const LogicalType &type, cons
 		break;
 	case LogicalTypeId::BLOB:
 	case LogicalTypeId::VARCHAR: {
+		if (schema.repairs_text) {
+			break;
+		}
 		const bool is_varchar = type.id() == LogicalTypeId::VARCHAR;
 		auto min_stats_type = parquet_stats.__isset.is_min_value_exact && parquet_stats.is_min_value_exact
 		                          ? StringStatsType::EXACT_STATS
@@ -1033,6 +1036,9 @@ ParquetStatisticsUtils::GetIntervalBloomFilterVersion(const duckdb_parquet::File
 std::optional<ParquetBloomFilterHashStrategy>
 ParquetStatisticsUtils::GetBloomFilterHashStrategy(const ParquetColumnSchema &schema,
                                                    ParquetIntervalBloomFilterVersion interval_bloom_filter_version) {
+	if (schema.repairs_text) {
+		return std::nullopt;
+	}
 	switch (schema.type.id()) {
 	case LogicalTypeId::TINYINT:
 	case LogicalTypeId::UTINYINT:

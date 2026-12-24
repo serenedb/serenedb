@@ -359,6 +359,9 @@ bool EnumTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 	}
 	auto other_vector_ptr = FlatVector::GetData<string_t>(other.values_insert_order);
 	auto this_vector_ptr = FlatVector::GetData<string_t>(values_insert_order);
+	if (this_vector_ptr == other_vector_ptr) {
+		return true;
+	}
 
 	// Now we must check if all strings are the same
 	for (idx_t i = 0; i < dict_size; i++) {

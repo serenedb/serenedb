@@ -139,7 +139,7 @@ A
 query
 SELECT count(*) FROM (SELECT 1 AS "a") x JOIN (SELECT 1 AS "a") y USING (A, "a");
 ----
-COUNT
+count
 1
 
 statement ok

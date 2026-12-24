@@ -103,7 +103,6 @@ private:
 	bool IsCompoundColonToken(std::string_view sql, idx_t pos, idx_t &token_length) const;
 	static bool IsHashOperatorToken(std::string_view sql, idx_t pos, idx_t &token_length);
 	static const std::array<StandardByteClass, 256> &StandardByteClasses();
-	void TokenizeWord(TokenizerBehavior &behavior, idx_t &i, idx_t &last_pos, TokenizeState &state) const;
 	static bool IsExponent(std::string_view sql, idx_t pos);
 
 public:

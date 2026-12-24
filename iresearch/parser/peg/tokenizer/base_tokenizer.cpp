@@ -292,15 +292,15 @@ static void FinishWord(TokenizerBehavior &behavior, idx_t end, idx_t &i, idx_t &
 	i = end - 1;
 }
 
-static IRS_NO_INLINE void TokenizeUnicodeSpaceOrWord(TokenizerBehavior &behavior, idx_t &i, idx_t &last_pos,
-                                                     TokenizeState &state) {
+static IRS_NO_INLINE void TokenizeUnicodeSpaceOrWord(TokenizerBehavior &behavior,
+                                                     const std::array<bool, 256> &word_characters, idx_t &i,
+                                                     idx_t &last_pos, TokenizeState &state) {
 	auto &sql = behavior.sql;
 	if (const auto length = UnicodeSpaceLength(sql, i)) {
 		last_pos = i + length;
 		i = last_pos - 1;
 		return;
 	}
-	auto &word_characters = WordCharacters();
 	auto end = i + 1;
 	while (end < sql.size() && (word_characters[static_cast<uint8_t>(sql[end])] ||
 	                            (!absl::ascii_isascii(sql[end]) && !UnicodeSpaceLength(sql, end)))) {
@@ -309,15 +309,15 @@ static IRS_NO_INLINE void TokenizeUnicodeSpaceOrWord(TokenizerBehavior &behavior
 	FinishWord(behavior, end, i, last_pos, state);
 }
 
-void Tokenizer::TokenizeWord(TokenizerBehavior &behavior, idx_t &i, idx_t &last_pos, TokenizeState &state) const {
+static void TokenizeWord(TokenizerBehavior &behavior, const std::array<bool, 256> &word_characters, idx_t &i,
+                         idx_t &last_pos, TokenizeState &state) {
 	auto &sql = behavior.sql;
-	auto &word_characters = WordCharacters();
 	auto end = i + 1;
 	while (end < sql.size() && word_characters[static_cast<uint8_t>(sql[end])]) {
 		end++;
 	}
 	if (end < sql.size() && !absl::ascii_isascii(sql[end])) [[unlikely]] {
-		return TokenizeUnicodeSpaceOrWord(behavior, i, last_pos, state);
+		return TokenizeUnicodeSpaceOrWord(behavior, word_characters, i, last_pos, state);
 	}
 	FinishWord(behavior, end, i, last_pos, state);
 }
@@ -327,30 +327,40 @@ static idx_t SkipToSpecial(std::string_view sql, idx_t pos, const MATCH &match) 
 	return std::min(FindSpecial(sql, pos, match), sql.size() - 1);
 }
 
-static idx_t FindStringContinuation(std::string_view sql, idx_t pos) {
+static bool ContinuesString(const TokenizerBehavior &behavior, idx_t string_end, idx_t pos) {
+	if (behavior.tokens.empty()) {
+		return false;
+	}
+	const auto previous = behavior.tokens.back().type;
+	if (previous != TokenType::STRING_LITERAL && previous != TokenType::COMMENT) {
+		return false;
+	}
+	auto &sql = behavior.sql;
 	bool newline = false;
-	while (pos < sql.size()) {
-		if (absl::ascii_isspace(sql[pos])) {
-			newline |= StringUtil::CharacterIsNewline(sql[pos]);
-			pos++;
-		} else if (const auto length = UnicodeSpaceLength(sql, pos)) {
-			pos += length;
-		} else if (sql.substr(pos).starts_with("--")) {
-			pos = FindSpecial(sql, pos, MatchAny('\n', '\r'));
+	while (string_end < pos) {
+		if (absl::ascii_isspace(sql[string_end])) {
+			newline |= StringUtil::CharacterIsNewline(sql[string_end]);
+			string_end++;
+		} else if (const auto length = UnicodeSpaceLength(sql, string_end)) {
+			string_end += length;
+		} else if (sql.substr(string_end).starts_with("--")) {
+			string_end = FindSpecial(sql, string_end, MatchAny('\n', '\r'));
 		} else {
-			return newline && sql[pos] == '\'' ? pos : sql.size();
+			return false;
 		}
 	}
-	return sql.size();
+	return newline;
 }
 
 bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 	auto &byte_classes = StandardByteClasses();
+	auto &word_characters = WordCharacters();
 	auto &sql = behavior.sql;
 	auto state = TokenizeState::STANDARD;
 	idx_t last_pos = 0;
 	bool escape_string = false;
-	idx_t string_continuation = sql.size();
+	bool continues_string = false;
+	idx_t string_end = sql.size();
 	char quoted_identifier_delimiter = '"';
 	std::string_view dollar_quote_marker;
 	idx_t dollar_marker_start = 0;
@@ -369,7 +379,8 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 			case StandardByteClass::STRING_QUOTE:
 				state = TokenizeState::STRING_LITERAL;
 				last_pos = i;
-				escape_string &= i == string_continuation;
+				continues_string = ContinuesString(behavior, string_end, i);
+				escape_string &= continues_string;
 				break;
 			case StandardByteClass::QUOTED_IDENTIFIER:
 				state = TokenizeState::QUOTED_IDENTIFIER;
@@ -471,7 +482,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 			}
 			case StandardByteClass::SINGLE_BYTE_OPERATOR:
 				// single-byte operator - directly push the token
-				behavior.AddOperator(sql.substr(i, 1), last_pos);
+				behavior.AddToken(sql.substr(i, 1), last_pos, TokenType::OPERATOR, TokenClass::OTHER);
 				last_pos = i + 1;
 				break;
 			case StandardByteClass::NUMBER:
@@ -489,21 +500,22 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				if (i + 1 < sql.size() && sql[i + 1] == '\'') {
 					state = TokenizeState::STRING_LITERAL;
 					last_pos = i;
+					continues_string = false;
 					escape_string = c == 'E' || c == 'e';
 					i++;
 					break;
 				}
-				TokenizeWord(behavior, i, last_pos, state);
+				TokenizeWord(behavior, word_characters, i, last_pos, state);
 				break;
 			case StandardByteClass::OPERATOR:
 				state = TokenizeState::OPERATOR;
 				last_pos = i;
 				break;
 			case StandardByteClass::UNICODE_SPACE:
-				TokenizeUnicodeSpaceOrWord(behavior, i, last_pos, state);
+				TokenizeUnicodeSpaceOrWord(behavior, word_characters, i, last_pos, state);
 				break;
 			case StandardByteClass::WORD:
-				TokenizeWord(behavior, i, last_pos, state);
+				TokenizeWord(behavior, word_characters, i, last_pos, state);
 				break;
 			}
 			break;
@@ -624,9 +636,9 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 					i++;
 				} else {
 					behavior.PushToken(last_pos, i + 1, TokenType::STRING_LITERAL);
-					behavior.tokens.back().continues_string = last_pos == string_continuation;
+					behavior.tokens.back().continues_string = continues_string;
 					last_pos = i + 1;
-					string_continuation = FindStringContinuation(sql, last_pos);
+					string_end = last_pos;
 					state = TokenizeState::STANDARD;
 				}
 			}

@@ -101,6 +101,12 @@ statement error unterminated
 SELECT E'a'
 'b\';
 
+# A string with a prefix starts anew, also after one that continues another
+statement error syntax error at or near "E'c'"
+SELECT 'a'
+'b'
+E'c';
+
 onlyif postgres
 query
 SELECT X'48656C6C6F'

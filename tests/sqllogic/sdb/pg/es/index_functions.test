@@ -60,7 +60,7 @@ query
 CALL es_mapping('slt_es_empty');
 ----
 mappings
-{"properties":{}}
+{}
 
 query
 SELECT index FROM es_cat_indices() WHERE index LIKE 'slt_es_%' ORDER BY index;

@@ -1,0 +1,110 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/functional/function_ref.h>
+#include <simdjson.h>
+
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/column_definition.hpp>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "connector/functions/es_bulk.h"
+
+namespace sdb::connector {
+
+enum class EsDynamic : uint8_t {
+  False,
+  True,
+  Strict,
+};
+
+struct EsFieldMapping {
+  std::string type;
+  // The `keyword` subfields and their ignore_above, empty = no limit.
+  std::map<std::string, std::string, std::less<>> fields;
+  std::string format;
+};
+
+struct EsTypeMapping {
+  std::map<std::string, EsFieldMapping, std::less<>> properties;
+  std::optional<std::string> dynamic;
+  std::string unsupported;
+};
+
+inline constexpr std::string_view kEsDynamicTag = "es.dynamic";
+inline constexpr std::string_view kEsFieldsTag = "es.fields.";
+inline constexpr std::string_view kEsFormatTag = "es.format";
+inline constexpr std::string_view kEsSlashDateFormat =
+  "yyyy/MM/dd HH:mm:ss||yyyy/MM/dd||epoch_millis";
+
+EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table);
+std::string_view EsTag(const duckdb::ColumnDefinition& column,
+                       std::string_view name);
+
+EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping);
+
+bool HasEsValue(simdjson::ondemand::value value);
+
+void ValidateEsFieldName(std::string_view index, std::string_view name);
+
+duckdb::LogicalType EsTypeToLogical(std::string_view index,
+                                    std::string_view field,
+                                    std::string_view es_type);
+
+void CreateEsIndex(duckdb::ClientContext& context,
+                   const duckdb::RoleAccess& role, std::string_view index,
+                   const EsTypeMapping& mapping);
+
+void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
+                 std::string_view index, const EsTypeMapping& mapping);
+
+struct EsUnmappedDoc {
+  EsWriteItem* item;
+  std::string_view source;
+  const char* limit;
+  bool update = false;
+};
+
+// Creates the index if it is missing and maps the fields the documents
+// introduce, in their order. A document that cannot be stored gets its error
+// and maps nothing.
+void MapEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
+                 std::string_view index, std::span<const EsUnmappedDoc> docs);
+
+void PutEsMapping(duckdb::ClientContext& context, std::string_view index,
+                  std::string_view body);
+
+void ChangeEsMapping(duckdb::ClientContext& context, std::string_view index,
+                     absl::FunctionRef<void(const duckdb::RoleAccess&)> change);
+
+// Waits for a mapping change of the index that is under way.
+void AwaitEsMapping(duckdb::ClientContext& context, std::string_view index);
+
+bool IsEsMappingRace(int errcode) noexcept;
+
+}  // namespace sdb::connector

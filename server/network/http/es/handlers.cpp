@@ -49,6 +49,7 @@
 
 #include "connector/functions/es.h"
 #include "connector/functions/es_bulk.h"
+#include "connector/functions/es_mapping.h"
 #include "connector/functions/es_write.h"
 #include "network/http/common.h"
 #include "network/http/es/common.h"
@@ -130,7 +131,14 @@ class HttpWriter final : public connector::EsWriter {
                                     ERRCODE_T_R_SERIALIZATION_FAILURE) {
         co_return result;
       }
+      connector::AwaitEsMapping(*_ctx.Connection().context, statement.index);
     }
+  }
+
+  void ChangeMapping(
+    std::string_view index,
+    absl::FunctionRef<void(const duckdb::RoleAccess&)> change) final {
+    connector::ChangeEsMapping(*_ctx.Connection().context, index, change);
   }
 
   RequestContext& _ctx;
@@ -663,7 +671,7 @@ yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
                                   std::string_view index,
                                   sdb::utils::JsonBuilder& sb,
                                   http::HttpResponseWriter& writer) {
-  const auto field = SqlIdentifier(agg.field);
+  const auto& field = agg.field;
   const std::string_view filter =
     where.empty() ? std::string_view{"TRUE"} : std::string_view{where};
   std::string sql;
@@ -872,7 +880,7 @@ class SearchHandler final : public HttpHandler {
     std::string sql = "SELECT \"_id\"";
     const duckdb::idx_t sort_base = 1;
     for (const auto& field : spec.sort_fields) {
-      absl::StrAppend(&sql, ", ", SqlIdentifier(field));
+      absl::StrAppend(&sql, ", ", field);
     }
     if (relevance) {
       absl::StrAppend(&sql, ", BM25(t.tableoid) AS \"_score\"");
@@ -1370,6 +1378,35 @@ class MappingHandler final : public HttpHandler {
   }
 };
 
+class PutMappingHandler final : public HttpHandler {
+ public:
+  yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
+                        http::HttpResponseWriter& writer) final {
+    const auto index = request.Param("index");
+    const auto body = FlattenBody(request.body);
+    if (body.empty()) {
+      WriteError(writer, HttpStatus::BadRequest, "parse_exception",
+                 "request body is required");
+      co_return {};
+    }
+    if (index == "_all" ||
+        absl::c_any_of(index, [](char c) { return c == ',' || c == '*'; })) {
+      WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
+                 "changing the mapping of several indices at once is not "
+                 "supported yet");
+      co_return {};
+    }
+    try {
+      connector::PutEsMapping(*ctx.Connection().context, index, body);
+    } catch (const std::exception& ex) {
+      WriteSqlError(writer, duckdb::ErrorData{ex}, index);
+      co_return {};
+    }
+    WriteJson(writer, HttpStatus::Ok, R"({"acknowledged":true})");
+    co_return {};
+  }
+};
+
 // GET /_cat/indices -- the _cat text table by default, ?format=json for the
 // structured variant (all values strings, matching ES).
 class CatIndicesHandler final : public HttpHandler {
@@ -1753,6 +1790,8 @@ std::unique_ptr<HttpHandler> Make(Endpoint endpoint) {
       return std::make_unique<IndexInfoHandler>();
     case Endpoint::Mapping:
       return std::make_unique<MappingHandler>();
+    case Endpoint::PutMapping:
+      return std::make_unique<PutMappingHandler>();
     case Endpoint::Doc:
       return std::make_unique<DocHandler>(EsAction::Index);
     case Endpoint::CreateDoc:

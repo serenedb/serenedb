@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <array>
 #include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/main/query_result.hpp>
@@ -117,8 +119,10 @@ class EsWriter {
  public:
   using Query = yaclib::Task<std::unique_ptr<duckdb::QueryResult>>;
 
-  explicit EsWriter(duckdb::ClientContext& context, bool insert_first)
-    : _context{context}, _insert_first{insert_first} {}
+  EsWriter(duckdb::ClientContext& context, bool own_transactions)
+    : _context{context},
+      _own_transactions{own_transactions},
+      _insert_first{own_transactions} {}
   virtual ~EsWriter() = default;
 
   yaclib::Task<> ApplyBulk(std::string_view index,
@@ -129,13 +133,25 @@ class EsWriter {
 
  private:
   virtual Query Execute(EsStatement statement, const EsBulkInput& input) = 0;
+  virtual void ChangeMapping(
+    std::string_view index,
+    absl::FunctionRef<void(const duckdb::RoleAccess&)> change) = 0;
+  yaclib::Task<> ApplyParts(std::span<EsWriteGroup::Part> parts,
+                            const EsItemsById& ids, const char* limit);
+  yaclib::Task<> MapAndRetry(std::vector<EsWriteItem*> items,
+                             const EsItemsById& ids, const char* limit);
+  void MapFields(std::span<EsWriteItem*> items, const char* limit, bool last);
   yaclib::Task<> Apply(EsBulkInput input);
+  void Fail(std::span<EsWriteItem*> items, const duckdb::ErrorData& error);
   yaclib::Task<> ApplyInserts(const EsBulkInput& input);
   yaclib::Task<> ApplyDeletes(const EsBulkInput& input);
   yaclib::Task<> ApplyUpdates(const EsBulkInput& input);
 
   duckdb::ClientContext& _context;
   std::shared_ptr<const std::string> _body;
+  std::span<const EsWriteItem> _items;
+  EsUnmapped _unmapped;
+  const bool _own_transactions;
   bool _insert_first;
 };
 

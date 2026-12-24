@@ -146,7 +146,7 @@ struct Clause {
   bool uses_match = false;
 };
 
-std::string_view FieldType(const FieldTypes& fields, std::string_view name) {
+std::string_view TypeOf(const FieldTypes& fields, std::string_view name) {
   if (name == "_id") {
     return "keyword";
   }
@@ -154,7 +154,34 @@ std::string_view FieldType(const FieldTypes& fields, std::string_view name) {
   if (it == fields.end()) {
     return {};
   }
-  return it->second;
+  return it->second.type;
+}
+
+std::string FieldSql(const FieldTypes& fields, std::string_view name) {
+  const auto it = fields.find(name);
+  if (it == fields.end() || it->second.column.empty()) {
+    return SqlIdentifier(name);
+  }
+  const auto& [_, column, ignore_above] = it->second;
+  return ignore_above.empty()
+           ? SqlIdentifier(column)
+           : absl::StrCat("sdb_es_keyword(", SqlIdentifier(column), ", ",
+                          ignore_above, ")");
+}
+
+std::string EqualitySql(const FieldTypes& fields, std::string_view name,
+                        std::string_view literal) {
+  const auto it = fields.find(name);
+  if (it == fields.end() || it->second.column.empty()) {
+    return absl::StrCat(SqlIdentifier(name), " = ", literal);
+  }
+  const auto& [_, column, ignore_above] = it->second;
+  auto sql = absl::StrCat(SqlIdentifier(column), " = ", literal);
+  if (!ignore_above.empty()) {
+    absl::StrAppend(&sql, " AND sdb_es_keyword(", literal, ", ", ignore_above,
+                    ") IS NOT NULL");
+  }
+  return sql;
 }
 
 constexpr std::string_view kMatchNone = "FALSE";
@@ -205,15 +232,14 @@ Clause TranslateMatch(JsonValue value, const FieldTypes& fields, bool phrase) {
   if (field.empty()) {
     Fail(absl::StrCat("[", what, "] requires a field"));
   }
-  const auto type = FieldType(fields, field);
+  const auto type = TypeOf(fields, field);
   if (type.data() == nullptr) {
     return {std::string{kMatchNone}, false};
   }
   if (type != "text") {
     // ES analyzes the match needle with the field's analyzer; for keyword
     // (and other exact) fields that is the identity, i.e. equality.
-    return {absl::StrCat(SqlIdentifier(field), " = ", SqlLiteral(query)),
-            false};
+    return {EqualitySql(fields, field, SqlLiteral(query)), false};
   }
   const std::string_view ts_query = phrase        ? "ts_phrase("
                                     : conjunction ? "plainto_tsquery("
@@ -235,7 +261,7 @@ Clause TranslateTerm(JsonValue value, const FieldTypes& fields) {
       Fail("[term] supports exactly one field");
     }
     const auto field = Key(entry);
-    const auto field_type = FieldType(fields, field);
+    const auto field_type = TypeOf(fields, field);
     const bool as_text = field_type == "text" || field_type == "keyword";
     auto body = Value(entry);
     simdjson::ondemand::json_type type;
@@ -265,7 +291,7 @@ Clause TranslateTerm(JsonValue value, const FieldTypes& fields) {
         absl::StrCat(SqlIdentifier(field), " @@ ts_tokenize(", literal, ")");
       out.uses_match = true;
     } else {
-      out.sql = absl::StrCat(SqlIdentifier(field), " = ", literal);
+      out.sql = EqualitySql(fields, field, literal);
     }
   }
   if (out.sql.empty()) {
@@ -284,10 +310,10 @@ Clause TranslateRange(JsonValue value, const FieldTypes& fields) {
       Fail("[range] supports exactly one field");
     }
     const auto field = Key(entry);
-    const auto field_type = FieldType(fields, field);
+    const auto field_type = TypeOf(fields, field);
     unmapped = field_type.data() == nullptr;
     const bool as_text = field_type == "text" || field_type == "keyword";
-    const auto ident = SqlIdentifier(field);
+    const auto ident = FieldSql(fields, field);
     std::vector<std::string> parts;
     for (auto param : Object(Value(entry), "range")) {
       const auto key = Key(param);
@@ -442,7 +468,8 @@ Clause TranslateQuery(JsonValue value, const FieldTypes& fields) {
 
 // "field" | {"field": "desc"} | {"field": {"order": "desc"}}; _score and
 // _doc orders are no-ops here (scores are constant).
-void TranslateSort(JsonValue value, SearchRequest& out) {
+void TranslateSort(JsonValue value, const FieldTypes& fields,
+                   SearchRequest& out) {
   auto add = [&](std::string_view field, std::string_view order) {
     if (field == "_score" || field == "_doc") {
       return;
@@ -450,10 +477,9 @@ void TranslateSort(JsonValue value, SearchRequest& out) {
     if (order != "asc" && order != "desc") {
       Fail(absl::StrCat("unknown sort order [", order, "]"));
     }
-    absl::StrAppend(&out.order_by, out.order_by.empty() ? "" : ", ",
-                    SqlIdentifier(field), order == "desc" ? " DESC" : " ASC",
-                    " NULLS LAST");
-    out.sort_fields.emplace_back(field);
+    const auto& sql = out.sort_fields.emplace_back(FieldSql(fields, field));
+    absl::StrAppend(&out.order_by, out.order_by.empty() ? "" : ", ", sql,
+                    order == "desc" ? " DESC" : " ASC", " NULLS LAST");
   };
   auto add_entry = [&](JsonValue entry) {
     simdjson::ondemand::json_type type;
@@ -535,10 +561,12 @@ std::string_view TruncUnit(std::string_view interval) {
   Fail(absl::StrCat("calendar_interval [", interval, "] is not supported yet"));
 }
 
-Aggregation TranslateAggregation(std::string_view name, JsonValue value) {
+Aggregation TranslateAggregation(std::string_view name, JsonValue value,
+                                 const FieldTypes& fields) {
   Aggregation agg;
   agg.name = name;
   bool has_kind = false;
+  std::string_view type;
   for (auto entry : Object(value, "aggs")) {
     const auto key = Key(entry);
     if (key == "aggs" || key == "aggregations") {
@@ -570,7 +598,11 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value) {
     for (auto param : Object(Value(entry), key)) {
       const auto param_key = Key(param);
       if (param_key == "field") {
-        agg.field = String(Value(param), "field");
+        const auto field = String(Value(param), "field");
+        if (!field.empty()) {
+          agg.field = FieldSql(fields, field);
+          type = TypeOf(fields, field);
+        }
       } else if (param_key == "calendar_interval" &&
                  agg.kind == Aggregation::Kind::kDateHistogram) {
         agg.interval = TruncUnit(String(Value(param), "calendar_interval"));
@@ -590,6 +622,13 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value) {
   }
   if (agg.field.empty()) {
     Fail(absl::StrCat("aggregation [", name, "] requires a field"));
+  }
+  if ((type == "text" || type == "keyword") &&
+      agg.kind != Aggregation::Kind::kTerms &&
+      agg.kind != Aggregation::Kind::kValueCount &&
+      agg.kind != Aggregation::Kind::kCardinality) {
+    Fail(absl::StrCat("aggregation [", name, "] does not support a field of ",
+                      "the type [", type, "]"));
   }
   if (agg.kind == Aggregation::Kind::kDateHistogram && agg.interval.empty()) {
     Fail(absl::StrCat("aggregation [", name, "] requires calendar_interval"));
@@ -696,7 +735,21 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
             if (param.value().get_string().get(type) != simdjson::SUCCESS) {
               return false;
             }
-            out.emplace(name, type);
+            out[name].type = type;
+          } else if (key == "fields") {
+            for (auto sub : param.value().get_object()) {
+              FieldType alias{.type = "keyword", .column = std::string{name}};
+              const auto path =
+                absl::StrCat(name, ".", std::string_view{sub.unescaped_key()});
+              for (auto option : sub.value().get_object()) {
+                if (std::string_view{option.unescaped_key()} ==
+                    "ignore_above") {
+                  alias.ignore_above =
+                    absl::StrCat(int64_t{option.value().get_int64()});
+                }
+              }
+              out.insert_or_assign(path, std::move(alias));
+            }
           }
         }
       }
@@ -732,14 +785,15 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
         out.uses_match = clause.uses_match;
       } else if (key == "aggs" || key == "aggregations") {
         for (auto agg : Object(Value(entry), key)) {
-          out.aggs.push_back(TranslateAggregation(Key(agg), Value(agg)));
+          out.aggs.push_back(
+            TranslateAggregation(Key(agg), Value(agg), fields));
         }
       } else if (key == "size") {
         out.size = Int(Value(entry), "size");
       } else if (key == "from") {
         out.from = Int(Value(entry), "from");
       } else if (key == "sort") {
-        TranslateSort(Value(entry), out);
+        TranslateSort(Value(entry), fields, out);
       } else if (key == "_source") {
         bool include = true;
         if (Value(entry).get_bool().get(include) != simdjson::SUCCESS) {

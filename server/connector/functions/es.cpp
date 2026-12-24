@@ -62,6 +62,7 @@ std::unique_ptr<duckdb::FunctionData> BindEsIndexArgs(
 void RegisterEsFunctions(duckdb::DatabaseInstance& db) {
   duckdb::BuiltinFunctions loader{db};
   RegisterEsIndexFunctions(loader);
+  RegisterEsKeyword(loader);
   RegisterEsDoc(loader);
   RegisterEsBulk(loader);
   RegisterEsActions(loader);

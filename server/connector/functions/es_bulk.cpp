@@ -378,7 +378,7 @@ std::unique_ptr<duckdb::FunctionData> EsBulkBind(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("es_bulk body cannot be NULL"));
   }
-  const auto& value = data->sql_body.emplace(input.inputs[1]);
+  const auto& value = data->SetSqlBody(input.inputs[1]);
   const auto& body = duckdb::StringValue::Get(value);
   if (body.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -547,10 +547,16 @@ void WriteGroupedRows(EsBulkState& state, EsBulkLocalState& local,
                         state.grouped->body, output, row);
         ++row;
       } catch (const irs::SqlException& error) {
-        if (error.error().errcode != ERRCODE_INVALID_TEXT_REPRESENTATION) {
+        const auto code = error.error().errcode;
+        if (code != ERRCODE_INVALID_TEXT_REPRESENTATION &&
+            code != ERRCODE_INVALID_COLUMN_DEFINITION &&
+            code != ERRCODE_UNDEFINED_COLUMN) {
           throw;
         }
         FailEsDocRow(data, item, error, output, row);
+        if (code == ERRCODE_UNDEFINED_COLUMN) {
+          state.grouped->unmapped->Add(item);
+        }
       }
     }
   }
@@ -717,6 +723,15 @@ void EsBulkExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
 }
 
 }  // namespace
+
+const std::shared_ptr<const duckdb::ErrorData>& EsUnmapped::Error() {
+  static const std::shared_ptr<const duckdb::ErrorData> kError =
+    std::make_shared<duckdb::ErrorData>(irs::SqlException{
+      SQL_ERROR_DATA(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+                     ERR_MSG("the mapping is being changed by other writes")),
+      std::source_location::current()});
+  return kError;
+}
 
 void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
                     std::string_view body, size_t capacity) {

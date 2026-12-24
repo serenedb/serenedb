@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,7 +33,15 @@ namespace sdb::network::http::es {
 // text fields query through the inverted index, everything else through
 // plain predicates, unmapped fields match nothing (like ES). "_id" is
 // implicitly a keyword.
-using FieldTypes = irs::containers::FlatHashMap<std::string, std::string>;
+struct FieldType {
+  std::string type;
+  // Set for a `keyword` subfield, which has no column of its own: the field's
+  // column and the subfield's ignore_above.
+  std::string column;
+  std::string ignore_above;
+};
+
+using FieldTypes = irs::containers::NodeHashMap<std::string, FieldType>;
 
 // Parses es_mapping() output ({"properties":{"f":{"type":"text"},...}}).
 bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out);
@@ -52,6 +60,7 @@ struct Aggregation {
   };
   std::string name;
   Kind kind;
+  // The SQL expression of the field.
   std::string field;
   // date_histogram: the date_trunc unit resolved from calendar_interval.
   std::string interval;
@@ -76,7 +85,7 @@ struct SearchRequest {
   // The raw "query" JSON, byte-exact; a scroll id carries it so every page
   // re-translates instead of round-tripping SQL through the client.
   std::string query_raw;
-  // Sort columns, in order; also appended to the SELECT list so the handler
+  // Sort expressions, in order; also appended to the SELECT list so the handler
   // can emit per-hit "sort" arrays.
   std::vector<std::string> sort_fields;
   std::vector<Aggregation> aggs;

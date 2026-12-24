@@ -414,16 +414,34 @@ bool BufferPool::EvictAny(QueryContext context, idx_t bytes, EvictionGenerations
                           const GlobalObjectCache::Handle &requester, idx_t reuse_size,
                           std::unique_ptr<FileBuffer> *buffer) {
 	EvictionRequest request {context, reuse_size, buffer, {}};
-	if (EvictQueues(request, bytes) || block_progress.Await(seen.blocks)) {
-		return true;
-	}
-	if (GlobalObjectCache::Get().EvictToReduceMemory(bytes, requester) || cache_progress.Await(seen.cache)) {
+	if (TryEvict(request, bytes, seen, requester)) {
 		return true;
 	}
 	if (request.spill_error) {
 		std::rethrow_exception(request.spill_error);
 	}
 	return false;
+}
+
+bool BufferPool::TryEvict(EvictionRequest &request, const idx_t bytes, const EvictionGenerations seen,
+                          const GlobalObjectCache::Handle &requester) {
+	return EvictQueues(request, bytes) || block_progress.Await(seen.blocks) ||
+	       GlobalObjectCache::Get().EvictToReduceMemory(bytes, requester) || cache_progress.Await(seen.cache);
+}
+
+bool BufferPool::MakeRoom(const idx_t bytes) {
+	const auto fits = [&]() -> SharedBudget::Failure {
+		const auto wanted = root.Used() + bytes;
+		const auto limit = root.Limit();
+		if (wanted <= limit) {
+			return {};
+		}
+		return {&root, wanted - limit};
+	};
+	EvictionRequest request {};
+	return !EvictUntil(fits, [&](const idx_t missing, const EvictionGenerations seen) {
+		return TryEvict(request, missing, seen, {});
+	});
 }
 
 idx_t BufferPool::EvictQueues(EvictionRequest &request, idx_t bytes) {

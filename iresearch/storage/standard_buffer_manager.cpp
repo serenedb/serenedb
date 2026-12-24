@@ -850,12 +850,12 @@ std::unique_ptr<TemporaryRunFile> StandardBufferManager::CreateTemporaryRunFile(
 	return temporary_directory.handle->GetTempFile().CreateRunFile(buffer_pool.evicted_data_per_tag[uint8_t(tag)]);
 }
 
-bool StandardBufferManager::MakeRoomOnDisk(const idx_t bytes) {
+idx_t StandardBufferManager::RoomOnDisk() {
 	if (!HasTemporaryDirectory()) {
-		return false;
+		return 0;
 	}
 	RequireTemporaryDirectory();
-	return temporary_directory.handle->GetTempFile().MakeRoom(bytes);
+	return temporary_directory.handle->GetTempFile().Room();
 }
 
 bool StandardBufferManager::HasTemporaryDirectory() const {

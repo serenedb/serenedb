@@ -167,8 +167,8 @@ class RowSorter {
   void JoinRuns() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  bool MakeRoomOnDisk(size_t bytes) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  bool HasMemoryForUnit() const;
+  size_t RoomOnDisk() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  bool HasMemoryForUnits() const;
   std::shared_ptr<RunFiles> FilesFor(size_t bytes)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   std::optional<SpillPart> TakePart() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);

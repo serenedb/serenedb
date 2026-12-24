@@ -601,15 +601,10 @@ To get usage information of the temp_directory, use 'CALL sdb_temporary_files();
 	max_swap_space = new_limit;
 }
 
-bool TemporaryFileManager::MakeRoom(const idx_t bytes) {
-	if (GetTotalUsedSpaceInBytes() + bytes <= max_swap_space) {
-		return true;
-	}
-	if (!copies || !copies->TryMakeRoom(bytes)) {
-		return false;
-	}
-	DecreaseSizeOnDisk(bytes);
-	return true;
+idx_t TemporaryFileManager::Room() const {
+	const auto droppable = copies ? copies->Bytes() : 0;
+	const auto used = GetTotalUsedSpaceInBytes();
+	return max_swap_space - std::min(max_swap_space, used - std::min(used, droppable));
 }
 
 void TemporaryFileManager::IncreaseSizeOnDisk(idx_t bytes) {

@@ -20,6 +20,7 @@
 
 #include <atomic>
 #include <cstring>
+#include <filesystem>
 #include <iresearch/common/file_buffer.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/duckdb.hpp>
@@ -35,40 +36,73 @@
 
 namespace {
 
+constexpr size_t kBytes = size_t{1} << 12;
+
+struct Copies {
+  explicit Copies(const std::filesystem::path& root, size_t space)
+    : directory{(root / "copies").string()} {
+    duckdb::FileSystem::GetFileSystem(*db.instance).CreateDirectory(directory);
+    files.SetMaxSwapSpace(space);
+    files.SetCopies(&store);
+  }
+
+  bool Write(const duckdb::BlockCopyName& name, size_t limit) {
+    duckdb::FileBuffer buffer{duckdb::BlockAllocator::Get(),
+                              duckdb::FileBufferType::MANAGED_BUFFER, kBytes,
+                              0};
+    std::memset(buffer.InternalBuffer(), 0, buffer.AllocSize());
+    if (!store.TryWrite({}, name, buffer, limit)) {
+      return false;
+    }
+    store.Release(name);
+    return true;
+  }
+
+  duckdb::DuckDB db = tests::NewInstance();
+  std::string directory;
+  std::atomic<duckdb::idx_t> used = 0;
+  duckdb::TemporaryFileManager files{*db.instance, directory, used, "copies_"};
+  duckdb::BlockCopyStore store{*db.instance, directory, files, "copies_"};
+};
+
 class BlockCopyStoreTest : public TestBase {};
 
 TEST_F(BlockCopyStoreTest, DiskSpaceOfCopiesServesAllThreads) {
   constexpr size_t kThreads = 4;
-  constexpr size_t kBytes = size_t{1} << 12;
   constexpr size_t kSpace = 4 * kThreads * kBytes;
-  auto db = tests::NewInstance();
-  const auto directory = (test_dir() / "copies").string();
-  duckdb::FileSystem::GetFileSystem(*db.instance).CreateDirectory(directory);
-  std::atomic<duckdb::idx_t> used = 0;
-  duckdb::TemporaryFileManager files{*db.instance, directory, used, "copies_"};
-  duckdb::BlockCopyStore copies{*db.instance, directory, files, "copies_"};
-  files.SetMaxSwapSpace(kSpace);
-  files.SetCopies(&copies);
+  Copies copies{test_dir(), kSpace};
   std::vector<std::thread> threads;
   for (size_t thread = 0; thread < kThreads; ++thread) {
     threads.emplace_back([&, thread] {
-      duckdb::FileBuffer buffer{duckdb::BlockAllocator::Get(),
-                                duckdb::FileBufferType::MANAGED_BUFFER, kBytes,
-                                0};
-      std::memset(buffer.InternalBuffer(), 0, buffer.AllocSize());
       for (size_t round = 0; round < 50000; ++round) {
-        const duckdb::BlockCopyName name{thread + 1, round % 8};
-        if (copies.TryWrite({}, name, buffer, kSpace)) {
-          copies.Release(name);
-        }
-        ASSERT_NO_THROW(files.IncreaseSizeOnDisk(kBytes)) << "round " << round;
-        files.DecreaseSizeOnDisk(kBytes);
+        copies.Write({thread + 1, round % 8}, kSpace);
+        ASSERT_NO_THROW(copies.files.IncreaseSizeOnDisk(kBytes))
+          << "round " << round;
+        copies.files.DecreaseSizeOnDisk(kBytes);
       }
     });
   }
   for (auto& thread : threads) {
     thread.join();
   }
+}
+
+TEST_F(BlockCopyStoreTest, CopiesGoOnlyWhereThatMakesEnoughRoom) {
+  constexpr size_t kSpace = 8 * kBytes;
+  Copies copies{test_dir(), kSpace};
+  ASSERT_TRUE(copies.Write({1, 1}, kSpace));
+  const size_t kept = copies.store.Bytes();
+  ASSERT_GT(kept, 0);
+  copies.files.IncreaseSizeOnDisk(5 * kBytes);
+
+  EXPECT_EQ(copies.files.Room(), 3 * kBytes);
+  EXPECT_THROW(copies.files.IncreaseSizeOnDisk(4 * kBytes),
+               duckdb::OutOfMemoryException);
+  EXPECT_EQ(copies.store.Bytes(), kept);
+
+  copies.files.IncreaseSizeOnDisk(3 * kBytes);
+  EXPECT_EQ(copies.store.Bytes(), 0);
+  EXPECT_EQ(copies.files.Room(), 0);
 }
 
 }  // namespace

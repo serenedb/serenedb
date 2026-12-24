@@ -30,6 +30,7 @@
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/lower_bound.hpp"
@@ -414,20 +415,17 @@ void RowSorter::JoinPieces(Local& local, SortedPieces pieces) {
   std::swap(_pieces[_joined++], _pieces.back());
 }
 
-bool RowSorter::MakeRoomOnDisk(size_t bytes) {
-  return duckdb::BufferManager::GetBufferManager(_context).MakeRoomOnDisk(
-    _spilling + bytes);
+size_t RowSorter::RoomOnDisk() const {
+  const size_t room =
+    duckdb::BufferManager::GetBufferManager(_context).RoomOnDisk();
+  return room - std::min(room, _spilling);
 }
 
-bool RowSorter::HasMemoryForUnit() const {
-  try {
-    _allocator.Allocate(
-      std::max<size_t>(NextUnit().rows, STANDARD_VECTOR_SIZE) *
-      HeldRowBytes());
-    return true;
-  } catch (const duckdb::OutOfMemoryException&) {
-    return false;
-  }
+bool RowSorter::HasMemoryForUnits() const {
+  constexpr size_t kPerThread = 2;
+  const size_t rows = std::max<size_t>(NextUnit().rows, STANDARD_VECTOR_SIZE);
+  return duckdb::BufferPool::Get().MakeRoom(kPerThread * _threads * rows *
+                                            HeldRowBytes());
 }
 
 void RowSorter::StartSpill(size_t wanted) {
@@ -439,11 +437,12 @@ void RowSorter::StartSpill(size_t wanted) {
   if (bytes < wanted) {
     return;
   }
-  while (count != 0 && !MakeRoomOnDisk(bytes)) {
+  const size_t room = RoomOnDisk();
+  while (count != 0 && bytes > room) {
     bytes -= _pieces[--count].Bytes();
   }
   if (count == 0) {
-    if (HasMemoryForUnit()) {
+    if (HasMemoryForUnits()) {
       return;
     }
     bytes = _pieces[count++].Bytes();
@@ -466,7 +465,7 @@ void RowSorter::JoinRuns() {
   for (const SpilledRun& run : std::span{_runs}.first(count)) {
     bytes += run.bytes;
   }
-  if (!MakeRoomOnDisk(bytes)) {
+  if (bytes > RoomOnDisk()) {
     return;
   }
   const auto end = _runs.begin() + static_cast<ptrdiff_t>(count);

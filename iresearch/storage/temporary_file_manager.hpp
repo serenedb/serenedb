@@ -331,7 +331,7 @@ public:
 	//! Register temporary file size growth
 	void IncreaseSizeOnDisk(idx_t amount);
 	bool TryIncreaseSizeOnDisk(idx_t amount);
-	bool MakeRoom(idx_t bytes);
+	idx_t Room() const;
 	//! Register temporary file size decrease
 	void DecreaseSizeOnDisk(idx_t amount);
 	void SetCopies(optional_ptr<BlockCopyStore> copies);

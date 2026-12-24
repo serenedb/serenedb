@@ -179,8 +179,8 @@ public:
 	std::unique_ptr<TemporaryRunFile> CreateTemporaryRunFile(MemoryTag tag) override {
 		return buffer_manager.CreateTemporaryRunFile(tag);
 	}
-	bool MakeRoomOnDisk(const idx_t bytes) override {
-		return buffer_manager.MakeRoomOnDisk(bytes);
+	idx_t RoomOnDisk() override {
+		return buffer_manager.RoomOnDisk();
 	}
 	bool HasTemporaryDirectory() const override {
 		return buffer_manager.HasTemporaryDirectory();

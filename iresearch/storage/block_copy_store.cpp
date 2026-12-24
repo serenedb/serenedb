@@ -137,6 +137,9 @@ bool BlockCopyStore::MakeRoomLocked(const RESERVES &reserves) {
 bool BlockCopyStore::TryMakeRoom(idx_t needed) {
 	auto &fs = FileSystem::GetFileSystem(db);
 	absl::MutexLock guard(lock);
+	if (files.GetTotalUsedSpaceInBytes() + needed > files.GetMaxSwapSpace().GetIndex() + bytes) {
+		return false;
+	}
 	const auto reserves = [&] {
 		return files.TryIncreaseSizeOnDisk(needed);
 	};

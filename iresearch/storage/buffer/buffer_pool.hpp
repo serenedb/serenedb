@@ -75,6 +75,7 @@ public:
 	using TryChargeFunction = absl::FunctionRef<SharedBudget::Failure()>;
 	[[nodiscard]] SharedBudget::Failure Reclaim(TryChargeFunction charge, const GlobalObjectCache::Handle &requester = {});
 	void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes, TryChargeFunction charge);
+	bool MakeRoom(idx_t bytes);
 	void Free(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept;
 	idx_t GetTagMemory(MemoryTag tag) const noexcept;
 	Allocator &GetBufferAllocator(MemoryTag tag = MemoryTag::ALLOCATOR) {
@@ -138,6 +139,8 @@ private:
 		std::unique_ptr<FileBuffer> *buffer;
 		std::exception_ptr spill_error;
 	};
+	bool TryEvict(EvictionRequest &request, idx_t bytes, EvictionGenerations seen,
+	              const GlobalObjectCache::Handle &requester);
 	idx_t EvictQueues(EvictionRequest &request, idx_t bytes);
 	idx_t EvictQueue(EvictionRequest &request, EvictionQueue &queue, idx_t bytes, idx_t keep);
 	void ChangeLimit(idx_t limit, const char *exception_postscript) ABSL_EXCLUSIVE_LOCKS_REQUIRED(limit_lock);

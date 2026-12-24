@@ -134,7 +134,7 @@ public:
 	//! Returns true, if the path to the temporary file directory is not empty.
 	virtual bool HasTemporaryDirectory() const;
 	virtual std::unique_ptr<TemporaryRunFile> CreateTemporaryRunFile(MemoryTag tag) = 0;
-	virtual bool MakeRoomOnDisk(idx_t bytes) = 0;
+	virtual idx_t RoomOnDisk() = 0;
 
 	//! Construct a managed buffer.
 	virtual std::unique_ptr<FileBuffer> ConstructManagedBuffer(idx_t size, idx_t block_header_size,

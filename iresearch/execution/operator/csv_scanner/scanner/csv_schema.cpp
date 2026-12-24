@@ -1,5 +1,6 @@
 #include "iresearch/execution/operator/csv_scanner/csv_schema.hpp"
 
+#include <algorithm>
 #include <array>
 
 #include <absl/algorithm/container.h>
@@ -64,7 +65,7 @@ void CSVSchema::MergeSchemas(CSVSchema &other, bool null_padding) {
 	                                                         LogicalType::DOUBLE,  LogicalType::VARCHAR};
 	const bool by_name =
 	    absl::c_all_of(columns, [&](const auto &column) { return other.name_idx_map.contains(column.name); });
-	const auto shared = by_name ? columns.size() : MinValue(columns.size(), other.columns.size());
+	const auto shared = by_name ? columns.size() : std::min(columns.size(), other.columns.size());
 	for (idx_t i = 0; i < shared; i++) {
 		const auto &other_column = other.columns[by_name ? other.name_idx_map.find(columns[i].name)->second : i];
 		auto this_type = columns[i].type.id();

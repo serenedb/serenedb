@@ -411,10 +411,9 @@ bool ApplyFilters(SearchTarget& target, HttpResponseWriter& writer) {
       })) {
     return true;
   }
-  const auto any =
-    absl::StrJoin(filters, " OR ", [&](std::string* out, const Filter& filter) {
-      absl::StrAppend(out, "(", FilterSql(target, filter), ")");
-    });
+  const auto any = AnyFilterSql(
+    filters, target.spec.ranks,
+    [&](const Filter& filter) { return FilterSql(target, filter); });
   where = Both(where, any);
   for (auto& group : target.spec.score_groups) {
     group.where = Both(group.where, any);

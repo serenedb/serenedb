@@ -134,15 +134,28 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 - Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `nested`.
 - An `object` can only be declared with `"enabled": false`, see [Objects and arrays](#objects-and-arrays). A field with `properties` of its own is rejected.
 - A field name cannot contain `.` and cannot be the name of a metadata field, such as `_id` or `_index`.
-- A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type, one under a field of another type and any parameter of a subfield other than `ignore_above` fail with `400 mapper_parsing_exception`.
+- A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type and one under a field of another type fail with `400 mapper_parsing_exception`.
 - `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
 - `numeric_detection` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
-- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, and an analyzer that is not [supported](#text-analysis). The others that Elasticsearch has for the type, such as `index` or `norms`, are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
+- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, and an analyzer that is not [supported](#text-analysis). The others that Elasticsearch has for the type, such as `norms`, are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
 - `_routing` with `required`, `_source` with `enabled: false`, `includes` or `excludes`, and `runtime` fields fail with `400 mapper_parsing_exception`. `_meta` is kept and returned.
 - `settings` are accepted and ignored if they don't change what is stored, found or allowed. A setting that does, such as `index.blocks.write`, fails with `400 illegal_argument_exception`, and so do an unknown setting and a malformed value.
 - A field that appears twice in a document fails the document with `400 document_parsing_exception`. Inside objects, in fields that are not mapped, and where the first value is `null`, the second one is not noticed.
 - A `PUT` without a body creates an index with no fields.
 - An index name uses lowercase letters, digits, `-`, `_`, `+` and `.`, is at most 255 characters long and cannot start with `-`, `_` or `+`.
+
+### Indexed fields
+
+Every field is in the [inverted index](../search/index.md) of its index, so a query on it reads only the documents that match: `text` by the terms of its analyzer, and the values of the other types as a whole. `"index": false` leaves a field out:
+
+```json
+{"mappings": {"properties": {"tag": {"type": "keyword"}, "trace": {"type": "keyword", "index": false}}}}
+```
+
+- Writes are faster and the index is smaller without the field. Queries, sorts and aggregations on it still work and give the same documents, but a query reads the whole column. In a ranked query, every match of a `keyword` or `boolean` field without the index scores `1.0`, as in Elasticsearch.
+- A `text` field with `"index": false` cannot be searched.
+- `doc_values` is kept and returned. Every field has a column to sort and aggregate by, also with `"doc_values": false`.
+- `index` and `doc_values` cannot change for a field that exists.
 
 ### Dynamic mapping
 
@@ -171,8 +184,6 @@ An index does not have to be declared. The first write creates a missing index, 
 | `true`, the default | is added to the mapping |
 | `false` | is kept in `_source` and returned with the document, but queries, sorts and aggregations cannot use it |
 | `"strict"` | fails the document with `400 strict_dynamic_mapping_exception` |
-
-A table that was created with SQL, or by a version without dynamic mapping, behaves as with `false`.
 
 `"date_detection": false` in `mappings` maps every new string as text. `dynamic_templates` picks the mapping of new fields by their name and value. The first template that matches wins:
 
@@ -204,11 +215,6 @@ A table that was created with SQL, or by a version without dynamic mapping, beha
 
 `format` in a `range` query applies to its bounds, and in a `sort` to the `sort` values of the hits.
 
-An index created by a version without these formats, or as a table with SQL, keeps reading dates the way it did, also in fields added later:
-
-- A field with the default format, or with the format of slash dates, also takes `2026-09-01 10:00:00`, takes both the ISO and the slash form, stores an empty string as NULL and reads every JSON number as epoch milliseconds.
-- A string in a query without `format` is compared as an instant: `"2026-09-01"` means midnight, not the whole day.
-
 ### Objects and arrays
 
 Objects and arrays cannot be searched yet. A document that has one in a new field is stored completely, the document's other new fields are mapped, and the field appears in the mapping as an object that is not enabled:
@@ -230,7 +236,7 @@ A `keyword` subfield reads the same value under another name. Dynamic mapping ad
 {"mappings": {"properties": {"title": {"type": "text", "fields": {"raw": {"type": "keyword", "ignore_above": 256}}}}}}
 ```
 
-Use `match` on `title` to search for words, and `term`, `range`, `sort` or an aggregation on `title.raw` to work with the whole value. `ignore_above` is a number of UTF-16 units: a longer value counts as missing in that subfield. A subfield takes no space and does not slow down writes, so one that is added later covers the documents that exist already.
+Use `match` on `title` to search for words, and `term`, `range`, `sort` or an aggregation on `title.raw` to work with the whole value. `ignore_above` is a number of UTF-16 units: a longer value counts as missing in that subfield. A subfield is in the inverted index like a field of its own; `"index": false` leaves it out. One that is added to a field later, or gets another `ignore_above`, covers the documents that exist already, and its queries read the column instead of the index.
 
 ```bash
 curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
@@ -283,8 +289,6 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/places \
 - `search_analyzer` and `search_quote_analyzer` have to do the same as the `analyzer` of the field.
 - Other analyzers, tokenizers, filters and options, such as `english` or `stop`, are not supported. An index can define them, but a field that uses one fails with `400 mapper_parsing_exception`.
 - Emoji and scripts written without spaces, such as Thai, are split differently than in Elasticsearch, and a word longer than 255 characters stays in one piece.
-
-An index created by a version that ignored accents in every `text` field keeps doing so, also in fields added later and in fields with the `standard` analyzer. So does a table you create with SQL in the `es` schema. Create a new index and write the documents again to search with accents.
 
 ### Index endpoints
 
@@ -513,7 +517,7 @@ Fields that are not in the mapping are left out. A name or pattern that reaches 
 
 ## Indices in SQL
 
-An index is a table in the `es` schema of the listener's database. The table has `_id` as its primary key, one column per mapped field and `_source`, which holds the full document. Fields added after the index was created come after `_source`. A `keyword` subfield has no column. The `text` fields are indexed together in an [inverted index](../search/index.md) named `<index>$text`.
+An index is a table in the `es` schema of the listener's database. The table has `_id` as its primary key, one column per mapped field and `_source`, which holds the full document. Fields added after the index was created come after `_source`. A `keyword` subfield has no column. The fields are indexed together in an [inverted index](../search/index.md) named `<index>$text`.
 
 ```text
 postgres=# \d es.articles
@@ -548,6 +552,8 @@ ORDER BY score DESC;
  2   | Search with BM25 ranking       |  0.2268983
  3   | Hybrid search in one SQL query | 0.19128051
 ```
+
+A table that you create with SQL in the `es` schema is an index too if it has the columns `_id` and `_source`. Its mapping follows from its columns and inverted indexes: a text column that an inverted index covers with a dictionary is a `text` field, any other text column a `keyword`, and a column that no inverted index covers has `"index": false`. New fields in documents are not added to it until its mapping says `"dynamic": true`. Everything else works as in an index made with this API.
 
 Quote index names that contain `-`, `.` or `+`, as in `es."app-logs.v1"`. A row inserted with SQL needs the document JSON in `_source`, since that column is what the API returns as the document.
 

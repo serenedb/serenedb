@@ -73,12 +73,8 @@ std::u32string CaseVariants(char32_t cp) {
 
 class RegexpParser {
  public:
-  RegexpParser(std::string_view pattern, uint8_t flags, bool any_case,
-               absl::FunctionRef<std::string(std::string_view)> normalize)
-    : _pattern{ToCodePoints(pattern)},
-      _flags{flags},
-      _any_case{any_case},
-      _normalize{normalize} {}
+  RegexpParser(std::string_view pattern, uint8_t flags, bool any_case)
+    : _pattern{ToCodePoints(pattern)}, _flags{flags}, _any_case{any_case} {}
 
   std::string Parse() {
     const auto length =
@@ -253,9 +249,7 @@ class RegexpParser {
       }
       const auto from = Escaped();
       if (!Match(U'-')) {
-        for (const auto cp : ToCodePoints(Normalized(from))) {
-          out += Variants(cp);
-        }
+        out += Variants(from);
         continue;
       }
       const auto to = Escaped();
@@ -309,12 +303,6 @@ class RegexpParser {
     return Next();
   }
 
-  std::string Normalized(char32_t cp) const {
-    std::string text;
-    AppendCodePoint(text, cp);
-    return _normalize(text);
-  }
-
   std::string Variants(char32_t cp) const {
     if (!_any_case) {
       return Quoted(cp);
@@ -327,11 +315,7 @@ class RegexpParser {
   }
 
   std::string Character(char32_t cp) const {
-    std::string out;
-    for (const auto mapped : ToCodePoints(Normalized(cp))) {
-      absl::StrAppend(&out, "[", Variants(mapped), "]");
-    }
-    return out;
+    return absl::StrCat("[", Variants(cp), "]");
   }
 
   [[noreturn]] void FailUnsupported(std::string_view op) const {
@@ -343,7 +327,6 @@ class RegexpParser {
   std::u32string _pattern;
   uint8_t _flags;
   bool _any_case;
-  absl::FunctionRef<std::string(std::string_view)> _normalize;
   size_t _pos = 0;
 };
 
@@ -375,11 +358,10 @@ uint8_t ParseRegexpFlags(std::string_view flags) {
   return out;
 }
 
-std::string RegexpToRe2(
-  std::string_view pattern, uint8_t flags, bool any_case,
-  absl::FunctionRef<std::string(std::string_view)> normalize) {
-  auto out = absl::StrCat(
-    "(?s)", RegexpParser{pattern, flags, any_case, normalize}.Parse());
+std::string RegexpToRe2(std::string_view pattern, uint8_t flags,
+                        bool any_case) {
+  auto out =
+    absl::StrCat("(?s)", RegexpParser{pattern, flags, any_case}.Parse());
   if (const re2::RE2 regexp{out, re2::RE2::Quiet}; !regexp.ok()) {
     FailRegexp(regexp.error());
   }

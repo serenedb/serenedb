@@ -1,0 +1,67 @@
+control substitution on
+
+statement ok
+SELECT * FROM es_create_index('esif', '{"mappings":{"properties":{"k":{"type":"keyword"},"i":{"type":"keyword","ignore_above":3},"t":{"type":"text","fields":{"raw":{"type":"keyword","ignore_above":3}}},"n":{"type":"long"},"b":{"type":"boolean"},"off":{"type":"keyword","index":false}}}}');
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esif', '{"index":{"_id":"1"}}
+{"k":"abc","i":"abc","t":"abc","n":7,"b":true,"off":"abc"}
+');
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT * FROM sdb_es_apply_bulk('esif', '{"index":{"_id":"2"}}
+{"k":"abc","i":"abcd","t":"abcd","n":7,"b":true,"off":"abc","late":"abc"}
+');
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) es.esif;
+
+
+connection after_crash
+query
+CALL sdb_es_field_types('esif');
+----
+mappings
+{"dynamic":"true","properties":{"b":{"type":"boolean","indexed":true},"i":{"type":"keyword","ignore_above":3,"indexed":true},"k":{"type":"keyword","indexed":true},"n":{"type":"long","indexed":true},"off":{"type":"keyword","index":false},"t":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"raw":{"type":"keyword","ignore_above":3,"indexed":true}}},"late":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"keyword":{"type":"keyword","ignore_above":256,"indexed":true}}}}}
+
+
+connection after_crash
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esif\$text" WHERE k = 'abc' AND n = 7 AND b::text = 'true';
+----
+ids
+1,2
+
+
+connection after_crash
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esif\$text" WHERE sdb_es_keyword(i, 3) = 'abc' AND sdb_es_keyword(t, 3) = 'abc';
+----
+ids
+1
+
+
+connection after_crash
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esif\$text" WHERE sdb_es_keyword(late, 256) = 'abc';
+----
+ids
+2
+
+
+connection after_crash
+statement ok
+CALL es_drop_index('esif');

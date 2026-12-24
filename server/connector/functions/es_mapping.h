@@ -36,6 +36,7 @@
 
 #include "connector/functions/es_alias.h"
 #include "connector/functions/es_bulk.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector {
 
@@ -47,14 +48,15 @@ enum class EsDynamic : uint8_t {
 
 struct EsFieldMapping {
   std::string type;
-  // The `keyword` subfields and their ignore_above, empty = no limit.
-  std::map<std::string, std::string, std::less<>> fields;
-  std::string ignore_above;
-  std::string format;
-  std::string meta;
-  std::string analyzer;
-  // By parameter: search_analyzer and search_quote_analyzer.
-  std::map<std::string, std::string> search_analyzers;
+  // The parameters that aren't at their default: text without its quotes,
+  // anything else as JSON.
+  std::map<std::string, std::string, std::less<>> parameters;
+  // The subfields.
+  std::map<std::string, EsFieldMapping, std::less<>> fields;
+
+  std::string_view Get(std::string_view parameter) const;
+  // Whether the inverted index has the field.
+  bool Indexed() const { return Get("index") != "false"; }
 };
 
 struct EsTypeMapping {
@@ -72,22 +74,35 @@ inline constexpr std::string_view kEsDisabledTag = "es.disabled.";
 inline constexpr std::string_view kEsDateDetectionTag = "es.date_detection";
 inline constexpr std::string_view kEsTemplatesTag = "es.dynamic_templates";
 inline constexpr std::string_view kEsDisabledType = "object";
+// Of a column: its parameters by name, and its subfields as JSON. The type only
+// if the column and its index don't tell.
+inline constexpr std::string_view kEsParameterTag = "es.";
 inline constexpr std::string_view kEsFieldsTag = "es.fields.";
+inline constexpr std::string_view kEsTypeTag = "es.type";
+inline constexpr std::string_view kEsFormatTag = "es.format";
 inline constexpr std::string_view kEsIgnoreAboveTag = "es.ignore_above";
 inline constexpr std::string_view kEsMetaTag = "es.meta";
 inline constexpr std::string_view kEsAnalyzerTag = "es.analyzer";
-inline constexpr std::string_view kEsFormatTag = "es.format";
+
+// How the inverted index has a `keyword` that isn't the plain column: a
+// subfield or a field with an ignore_above. Predicates have to use the same
+// expression.
+inline constexpr std::string_view kEsKeywordFunction = "sdb_es_keyword";
+inline constexpr std::string_view kEsNoIgnoreAbove = "2147483647";
 
 irs::containers::FlatHashSet<std::string> EsDisabledFields(
   const duckdb::TableCatalogEntry& table);
-// Made by a version without analyzers, or with SQL. Such an index keeps folding
-// accents and reading dates leniently.
-bool IsOldEsIndex(const duckdb::TableCatalogEntry& table);
 EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table);
 std::string_view EsTag(const duckdb::ColumnDefinition& column,
                        std::string_view name);
 
 [[noreturn]] void RefuseEsMapping(std::string_view reason);
+
+// `,"name":value` as a mapping shows it.
+void AppendEsParameter(sdb::utils::JsonBuilder& sb, std::string_view name,
+                       std::string_view value);
+std::string EsFieldJson(const EsFieldMapping& field);
+EsFieldMapping ParseEsField(std::string_view name, std::string_view json);
 
 EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping);
 

@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstdint>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -54,21 +56,21 @@ struct FieldType {
   std::string column;
   std::string ignore_above;
   std::string format;
-  // A date of an old index, which also reads what such indices accept.
-  bool old_date = false;
   std::string dictionary;  // of a text field
+  bool indexed = false;
 };
 
 using FieldTypes = irs::containers::NodeHashMap<std::string, FieldType>;
 
 // Parses sdb_es_field_types() output
-// ({"old":true,"properties":{"f":{"type":"text"},...}}).
+// ({"properties":{"f":{"type":"text"},...}}).
 bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out);
 
 // A query that only selects documents.
 struct Filter {
   std::string where;
   bool uses_match = false;
+  bool indexed = false;  // the index would score it, though it is over columns
 };
 
 // One aggregation request; sub-aggregations are not supported.
@@ -232,6 +234,10 @@ std::string QueryError(std::string_view query, std::string_view mappings);
 
 // The score of a row of the relation, called t.
 std::string TotalScoreSql(bool ranks, std::string_view score);
+
+// Any of the filters, without a part in the score of a query that ranks.
+std::string AnyFilterSql(std::span<const Filter> filters, bool ranks,
+                         absl::FunctionRef<std::string(const Filter&)> sql);
 std::string WholeScoreSql(const SearchRequest& request);
 
 // A query without the boosts of its full-text clauses.

@@ -41,8 +41,7 @@
 namespace sdb::connector {
 namespace {
 
-// Names the dictionary of the fields without `analyzer`. An old index has none:
-// its fields use kEsFoldingDictionary.
+// Names the dictionary of the fields without `analyzer`.
 constexpr std::string_view kAnalyzerTag = kEsAnalyzerTag;
 // Numbered; "<dictionary> <analyzer>".
 constexpr std::string_view kAnalyzersTag = "es.analyzers.";
@@ -125,10 +124,6 @@ std::string Utf8(char32_t c) {
 }
 
 std::string DefinitionOf(std::string_view dictionary) {
-  if (dictionary == kEsFoldingDictionary) {
-    return "split_text(case := 'lower') | "
-           "normalize_tokens('en_US.UTF-8', accent := false)";
-  }
   const std::vector<std::string_view> parts = absl::StrSplit(dictionary, '_');
   std::string definition;
   if (parts.front() == "whitespace") {
@@ -259,7 +254,7 @@ EsAnalyzers::EsAnalyzers(const std::map<std::string, std::string>& configured)
 }
 
 EsAnalyzers::EsAnalyzers(const duckdb::TableCatalogEntry& table)
-  : _folds_accents{IsOldEsIndex(table)}, _default{kEsFoldingDictionary} {
+  : _default{kEsStandardDictionary} {
   for (const auto& [tag, value] : table.tags) {
     if (tag == kAnalyzerTag) {
       _default = value;
@@ -279,12 +274,6 @@ void EsAnalyzers::Store(EsTags& tags) const {
   }
 }
 
-std::string EsAnalyzers::NameOf(const EsFieldMapping& field) const {
-  const bool implied = field.analyzer == "default" ||
-                       (_folds_accents && field.analyzer == "standard");
-  return implied ? std::string{} : field.analyzer;
-}
-
 std::string EsAnalyzers::Find(std::string_view field,
                               std::string_view parameter,
                               std::string_view analyzer) const {
@@ -300,9 +289,7 @@ std::string EsAnalyzers::Find(std::string_view field,
   }
   std::string dictionary{configured != _configured.end() ? configured->second
                          : !built_in                     ? std::string_view{}
-                         : _folds_accents && analyzer == "standard"
-                           ? kEsFoldingDictionary
-                           : built_in->stage};
+                                                         : built_in->stage};
   if (dictionary.empty()) {
     RefuseEsMapping(absl::StrCat("[", parameter, "] on field [", field,
                                  "] is not supported yet: analyzer [", analyzer,
@@ -313,9 +300,10 @@ std::string EsAnalyzers::Find(std::string_view field,
 
 std::string EsAnalyzers::DictionaryOf(std::string_view name,
                                       const EsFieldMapping& field) const {
-  auto dictionary = Find(name, "analyzer", field.analyzer);
-  for (const auto& [parameter, analyzer] : field.search_analyzers) {
-    if (Find(name, parameter, analyzer) != dictionary) {
+  auto dictionary = Find(name, "analyzer", field.Get("analyzer"));
+  for (const auto& [parameter, analyzer] : field.parameters) {
+    if (parameter.ends_with("_analyzer") &&
+        Find(name, parameter, analyzer) != dictionary) {
       RefuseEsMapping(absl::StrCat("[", parameter, "] on field [", name,
                                    "] is not supported yet: it differs from "
                                    "the [analyzer]"));

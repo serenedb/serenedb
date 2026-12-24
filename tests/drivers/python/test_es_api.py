@@ -1537,12 +1537,10 @@ def test_es9_change_subfields(client, fresh_indices):
     ({"type": "text", "fields": {"n": {}}}, "No type specified for field [t.n]"),
     ({"type": "text", "fields": {"n": "keyword"}}, "Failed to parse mapping"),
     ({"type": "text", "fields": {"n.m": {"type": "keyword"}}}, "cannot contain '.'"),
-    ({"type": "text", "fields": {"en": {"type": "text", "analyzer": "english"}}}, "[analyzer] on field [t.en]"),
+    ({"type": "text", "fields": {"en": {"type": "text", "analyzer": "english"}}}, "type [text] on field [t.en]"),
     ({"type": "text", "fields": {"n": {"type": "keyword", "normalizer": "lowercase"}}}, "[normalizer] on field [t.n]"),
     ({"type": "text", "fields": {"n": {"type": "keyword", "null_value": "x"}}}, "[null_value] on field [t.n]"),
-    ({"type": "text", "fields": {"n": {"type": "keyword", "index": False}}}, "[index] on field [t.n]"),
-    ({"type": "text", "fields": {"n": {"type": "keyword", "doc_values": False}}}, "[doc_values] on field [t.n]"),
-    ({"type": "text", "fields": {"n": {"type": "keyword", "fields": {}}}}, "[fields] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "fields": {}}}}, "Encountered a multi-field [n] which itself contains a multi-field"),
     ({"type": "text", "fields": {"n": {"type": "keyword", "ignore_above": -1}}}, "[ignore_above] of field [t.n]"),
     ({"type": "long", "fields": {"n": {"type": "keyword"}}}, "field [t.n] under a field of type [long]")])
 def test_subfields_refused(conn, client, fresh_indices, mapping, reason):
@@ -1703,7 +1701,7 @@ def test_sql_table_keeps_its_columns(conn):
         try:
             assert _request(conn, "PUT", "/drv_es_sql/_doc/1", {"n": 1, "m": 2})[0] == 201
             assert _request(conn, "GET", "/drv_es_sql/_mapping")[1]["drv_es_sql"]["mappings"] == {
-                "dynamic": "false", "properties": {"n": {"type": "long"}}}
+                "dynamic": "false", "properties": {"n": {"type": "long", "index": False}}}
         finally:
             pg.execute("DROP TABLE es.drv_es_sql")
 
@@ -5778,76 +5776,46 @@ def test_accents_count_in_new_indices(conn, analyzed):
     assert _finds(conn, analyzed, "late", "uber", "über") == [0, 1]
 
 
-def test_an_index_without_the_tag_keeps_folding_accents(conn, analyzed):
-    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
-        pg.execute(f"CREATE TABLE es.{analyzed} (_id TEXT PRIMARY KEY, _source TEXT)")
-    fields = {"t": {"type": "text"}, "s": {"type": "text", "analyzer": "standard"},
-              "w": {"type": "text", "analyzer": "whitespace"}}
-    assert _request(conn, "PUT", f"/{analyzed}/_mapping", {"dynamic": True, "properties": fields})[0] == 200
-    assert _request(conn, "PUT", f"/{analyzed}/_doc/1?refresh=true",
-                    {"t": "Café", "s": "Café", "w": "Café", "late": "Café"})[0] == 201
-    for field in ("t", "s", "late"):
-        assert _finds(conn, analyzed, field, "cafe", "café") == [1, 1]
-    assert _finds(conn, analyzed, "w", "cafe", "café", "Café") == [0, 0, 1]
-
-
-def test_old_and_new_indices_in_one_statement(conn, analyzed):
-    old = analyzed + "_old"
-    _request(conn, "DELETE", f"/{old}")
-    try:
-        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
-            pg.execute(f"CREATE TABLE es.{old} (_id TEXT PRIMARY KEY, _source TEXT)")
-            assert _request(conn, "PUT", f"/{old}/_mapping", {"dynamic": True})[0] == 200
-            for index in (old, analyzed):
-                assert _request(conn, "PUT", f"/{index}/_doc/1?refresh=true", {"t": "Café"})[0] == 201
-            both = " UNION ALL ".join(
-                f"""SELECT '{index}' FROM es."{index}$text" WHERE t @@ plainto_tsquery(%(q)s)"""
-                for index in (old, analyzed))
-            assert [r[0] for r in pg.execute(both, {"q": "cafe"}).fetchall()] == [old]
-            assert sorted(r[0] for r in pg.execute(both, {"q": "café"}).fetchall()) == sorted([old, analyzed])
-    finally:
-        _request(conn, "DELETE", f"/{old}")
-
-
 @pytest.fixture()
-def old_and_new(conn, analyzed):
-    old = analyzed + "_old"
-    _request(conn, "DELETE", f"/{old}")
+def made_both_ways(conn, analyzed):
+    """An index made with SQL and one made with the API, which behave alike."""
+    table = analyzed + "_sql"
+    _request(conn, "DELETE", f"/{table}")
     with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
-        pg.execute(f"CREATE TABLE es.{old} (_id TEXT PRIMARY KEY, _source TEXT)")
+        pg.execute(f"CREATE TABLE es.{table} (_id TEXT PRIMARY KEY, _source TEXT)")
     assert _request(conn, "PUT", f"/{analyzed}")[0] == 200
     fields = {"d": {"type": "date"}, "s": SLASH, "e": {"type": "date", "format": "dd/MM/yyyy"}}
-    for name in (old, analyzed):
+    for name in (table, analyzed):
         assert _request(conn, "PUT", f"/{name}/_mapping", {"dynamic": True, "properties": fields})[0] == 200
-    yield old, analyzed
-    _request(conn, "DELETE", f"/{old}")
+    yield table, analyzed
+    _request(conn, "DELETE", f"/{table}")
 
 
 MIDNIGHT = "2026-03-26T00:00:00"
 SPACED = "2026-03-26T10:11:12"
 
 
-@pytest.mark.parametrize("field, value, old, new", [
-    ("d", "2026-03-26 10:11:12", SPACED, 400),
-    ("d", "2026/03/26 10:11:12", SPACED, 400),
-    ("d", "", None, 400),
-    ("d", 2026, "1970-01-01T00:00:02.026", "2026-01-01T00:00:00"),
-    ("d", "2026", 400, "2026-01-01T00:00:00"),
-    ("d", str(NOON), 400, SPACED),
-    ("d", 1.5, 400, "1970-01-01T00:00:00.001"),
-    ("d", NOON, SPACED, SPACED),
-    ("d", "2026-03-26T12:11:12+02:00", SPACED, SPACED),
-    ("d", "x", 400, 400),
-    ("s", "2026-03-26", MIDNIGHT, 400),
-    ("s", "2026/03/26", MIDNIGHT, MIDNIGHT),
-    ("s", "", None, 400),
-    ("e", "26/03/2026", MIDNIGHT, MIDNIGHT),
-    ("e", "2026-03-26", 400, 400),
-    ("late", "2026-03-26", MIDNIGHT, MIDNIGHT),
+@pytest.mark.parametrize("field, value, expected", [
+    ("d", "2026-03-26 10:11:12", 400),
+    ("d", "2026/03/26 10:11:12", 400),
+    ("d", "", 400),
+    ("d", 2026, "2026-01-01T00:00:00"),
+    ("d", "2026", "2026-01-01T00:00:00"),
+    ("d", str(NOON), SPACED),
+    ("d", 1.5, "1970-01-01T00:00:00.001"),
+    ("d", NOON, SPACED),
+    ("d", "2026-03-26T12:11:12+02:00", SPACED),
+    ("d", "x", 400),
+    ("s", "2026-03-26", 400),
+    ("s", "2026/03/26", MIDNIGHT),
+    ("s", "", 400),
+    ("e", "26/03/2026", MIDNIGHT),
+    ("e", "2026-03-26", 400),
+    ("late", "2026-03-26", MIDNIGHT),
 ])
-def test_old_indices_read_dates_leniently(conn, old_and_new, field, value, old, new):
+def test_dates_are_read_as_in_elasticsearch(conn, made_both_ways, field, value, expected):
     with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
-        for name, expected in zip(old_and_new, (old, new)):
+        for name in made_both_ways:
             status, body = _request(conn, "PUT", f"/{name}/_doc/1?refresh=true", {field: value})
             assert status == (400 if expected == 400 else 201), body
             if status == 201:
@@ -5855,30 +5823,139 @@ def test_old_indices_read_dates_leniently(conn, old_and_new, field, value, old, 
                 assert (stored and stored.isoformat().removesuffix("000")) == expected
 
 
-@pytest.mark.parametrize("query, old, new", [
-    ({"range": {"d": {"gte": "2026-03-26 10:11:12"}}}, 1, 400),
-    ({"range": {"d": {"lte": "2026-03-26"}}}, 0, 1),
-    ({"range": {"d": {"gt": "2026-03-26"}}}, 1, 0),
-    ({"range": {"s": {"lte": "2026-03-26"}}}, 0, 400),
-    ({"term": {"d": "2026-03-26 10:11:12"}}, 1, 400),
-    ({"term": {"d": "2026-03-26"}}, 0, 1),
-    ({"term": {"d": "2026-03-26T10:11:12"}}, 1, 1),
-    ({"range": {"d": {"gte": ""}}}, 400, 400),
-    ({"range": {"d": {"lte": "26/03/2026", "format": "dd/MM/yyyy"}}}, 1, 1),
-    ({"range": {"d": {"gte": NOON, "lte": NOON}}}, 1, 1),
-    ({"range": {"e": {"lte": "26/03/2026"}}}, 1, 1),
+@pytest.mark.parametrize("query, expected", [
+    ({"range": {"d": {"gte": "2026-03-26 10:11:12"}}}, 400),
+    ({"range": {"d": {"lte": "2026-03-26"}}}, 1),
+    ({"range": {"d": {"gt": "2026-03-26"}}}, 0),
+    ({"range": {"s": {"lte": "2026-03-26"}}}, 400),
+    ({"term": {"d": "2026-03-26 10:11:12"}}, 400),
+    ({"term": {"d": "2026-03-26"}}, 1),
+    ({"term": {"d": "2026-03-26T10:11:12"}}, 1),
+    ({"range": {"d": {"gte": ""}}}, 400),
+    ({"range": {"d": {"lte": "26/03/2026", "format": "dd/MM/yyyy"}}}, 1),
+    ({"range": {"d": {"gte": NOON, "lte": NOON}}}, 1),
+    ({"range": {"e": {"lte": "26/03/2026"}}}, 1),
 ])
-def test_old_indices_compare_dates_as_instants(conn, old_and_new, query, old, new):
-    for name, expected in zip(old_and_new, (old, new)):
+def test_dates_compare_as_in_elasticsearch(conn, made_both_ways, query, expected):
+    for name in made_both_ways:
         document = {"d": "2026-03-26T10:11:12Z", "s": "2026/03/26 10:11:12", "e": "26/03/2026"}
         assert _request(conn, "PUT", f"/{name}/_doc/1?refresh=true", document)[0] == 201
         status, body = _request(conn, "POST", f"/{name}/_count", {"query": query})
         assert (body["count"] if status == 200 else status) == expected, body
 
 
-def test_old_indices_do_not_show_it(conn, old_and_new):
-    old, new = (_request(conn, "GET", f"/{name}/_mapping")[1][name] for name in old_and_new)
-    assert old == new
+INDEXED = {
+    "keyword": ("a", "b"), "text": ("a", "b"), "long": (5, 7), "integer": (5, 7), "double": (1.5, 2.5),
+    "float": (1.5, 2.5), "boolean": (True, False), "date": ("2024-01-01", "2025-01-01"),
+}
+
+
+def _field_types(name):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        return json.loads(pg.execute("SELECT * FROM sdb_es_field_types(%s)", (name,)).fetchone()[0])["properties"]
+
+
+@pytest.mark.parametrize("kind", INDEXED)
+def test_index_parameter(conn, fresh_indices, kind):
+    name = fresh_indices("indexed")
+    fields = {"on": {"type": kind}, "off": {"type": kind, "index": False}, "said": {"type": kind, "index": "true"}}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": fields}})[0] == 200
+    later = {"later_on": {"type": kind}, "later_off": {"type": kind, "index": "false"}}
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": later})[0] == 200
+    shown = _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"]
+    assert shown == {**dict.fromkeys(("on", "said", "later_on"), {"type": kind}),
+                     **dict.fromkeys(("off", "later_off"), {"type": kind, "index": False})}
+    inside = _field_types(name)
+    assert {field for field in inside if inside[field].get("indexed")} == {"on", "said", "later_on"}
+    assert inside["on"].get("dictionary") == ("words_lowercase" if kind == "text" else None)
+    for field, value in (("on", False), ("off", True), ("on", None)):
+        change = {"type": kind} | ({} if value is None else {"index": value})
+        status, body = _request(conn, "PUT", f"/{name}/_mapping", {"properties": {field: change}})
+        if value is None:
+            assert status == 200, body
+        else:
+            _refused((status, body), f"Cannot update parameter [index] from [{str(not value).lower()}] to "
+                                     f"[{str(value).lower()}]")
+    first, second = INDEXED[kind]
+    for i, value in enumerate((first, first, second, None)):
+        document = dict.fromkeys((*fields, *later), value)
+        assert _request(conn, "PUT", f"/{name}/_doc/{i}?refresh=true", document)[0] == 201
+    for field in (*fields, *later):
+        if kind != "text" or "off" not in field:
+            assert _found(conn, name, {"term": {field: first}}) == "01", field
+            if kind != "boolean":
+                assert _found(conn, name, {"range": {field: {"gte": second}}}) == "2", field
+
+
+def test_index_parameter_takes_a_boolean(conn, fresh_indices):
+    name = fresh_indices("indexed")
+    for value in ("no", 1, "TRUE"):
+        _refused(_request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"f": {"type": "long", "index": value}}}}),
+                 f"Failed to parse value [{value}] as only [true] or [false] are allowed.", kind="mapper_parsing_exception")
+
+
+def test_doc_values_are_shown_and_kept(conn, fresh_indices):
+    name = fresh_indices("doc_values")
+    fields = {"k": {"type": "keyword", "doc_values": False}, "n": {"type": "long", "doc_values": True},
+              "t": {"type": "text", "doc_values": True}, "u": {"type": "text", "doc_values": False}}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": fields}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == {
+        "k": {"type": "keyword", "doc_values": False}, "n": {"type": "long"}, "t": {"type": "text", "doc_values": True},
+        "u": {"type": "text"}}
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"k": {"type": "keyword"}}}),
+             "Cannot update parameter [doc_values]")
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {"t": {"type": "text"}}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"]["t"] == {"type": "text"}
+
+
+def test_keyword_subfields_are_indexed(conn, fresh_indices):
+    name = fresh_indices("subfields")
+    raw = {"type": "keyword", "ignore_above": 3}
+    fields = {"t": {"type": "text", "fields": {"raw": raw, "all": {"type": "keyword"},
+                                               "off": {"type": "keyword", "index": False}}},
+              "k": {"type": "keyword", "ignore_above": 3}, "o": {"type": "keyword", "ignore_above": 3, "index": False}}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": fields}})[0] == 200
+    assert _request(conn, "PUT", f"/{name}/_doc/1?refresh=true",
+                    {"t": "abc", "k": "abc", "o": "abc", "late": "abc"})[0] == 201
+    assert _request(conn, "PUT", f"/{name}/_doc/2?refresh=true",
+                    {"t": "abcd", "k": "abcd", "o": "abcd", "late": "abcd"})[0] == 201
+    fields["late"] = {"type": "text", "fields": {"keyword": {"type": "keyword", "ignore_above": 256}}}
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == fields
+
+    def indexed():
+        inside = _field_types(name)
+        return {path for field, own in inside.items()
+                for path, it in ((field, own), *((f"{field}.{sub}", it) for sub, it in own.get("fields", {}).items()))
+                if it.get("indexed")}
+
+    assert indexed() == {"t", "t.raw", "t.all", "k", "late", "late.keyword"}
+    for field in ("t.raw", "t.all", "t.off", "k", "o", "late.keyword"):
+        short = field in ("t.raw", "k", "o")
+        assert _found(conn, name, {"term": {field: "abc"}}) == "1", field
+        assert _found(conn, name, {"term": {field: "abcd"}}) == ("" if short else "2"), field
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"t": {
+        "type": "text", "fields": {"raw": raw | {"index": False}}}}}),
+             "Mapper for [t.raw] conflicts with existing mapper: Cannot update parameter [index] from [true] to [false]")
+    changed = {"t": {"type": "text", "fields": {"raw": {"type": "keyword", "ignore_above": 4}, "new": {"type": "keyword"}}},
+               "k": {"type": "keyword", "ignore_above": 4}}
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": changed})[0] == 200
+    assert indexed() == {"t", "t.all", "t.new", "late", "late.keyword"}
+    for field in ("t.raw", "t.new", "k"):
+        assert _found(conn, name, {"term": {field: "abcd"}}) == "2", field
+
+
+def test_tables_made_with_sql_show_their_index(conn, fresh_indices):
+    name = fresh_indices("sql_made")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"CREATE TABLE es.{name} (_id TEXT PRIMARY KEY, t TEXT, k TEXT, u TEXT, n BIGINT, _source TEXT)")
+        pg.execute(f"CREATE TEXT SEARCH DICTIONARY es.{name}_words AS split_text(case := 'lower') WITH (frequency, position)")
+        pg.execute(f"CREATE INDEX {name}_idx ON es.{name} USING inverted (t {name}_words, k)")
+        assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"] == {"dynamic": "false", "properties": {
+            "t": {"type": "text"}, "k": {"type": "keyword"}, "u": {"type": "keyword", "index": False},
+            "n": {"type": "long", "index": False}}}
+        assert _field_types(name)["t"] == {"type": "text", "indexed": True, "dictionary": f"{name}_words"}
+        pg.execute(f"DROP TABLE es.{name}")
+        pg.execute(f"DROP TEXT SEARCH DICTIONARY es.{name}_words")
 
 
 @pytest.mark.parametrize("analyzer, found, missed", [
@@ -7111,13 +7188,10 @@ def test_bulk_lists_executed_pipelines(conn, index, payload, lists):
 
 @pytest.fixture()
 def by_analyzer(conn, analyzed):
-    """The same words behind an old index, a new one and one that folds."""
-    names = {"old": analyzed + "_old", "new": analyzed, "folding": analyzed + "_fold"}
+    """The same words behind the standard analyzer and one that folds."""
+    names = {"new": analyzed, "folding": analyzed + "_fold"}
     for name in names.values():
         _request(conn, "DELETE", f"/{name}")
-    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
-        pg.execute(f"CREATE TABLE es.{names['old']} (_id TEXT PRIMARY KEY, _source TEXT)")
-    assert _request(conn, "PUT", f"/{names['old']}/_mapping", {"properties": {"t": {"type": "text"}}})[0] == 200
     assert _request(conn, "PUT", f"/{names['new']}", {"mappings": {"properties": {"t": {"type": "text"}}}})[0] == 200
     assert _request(conn, "PUT", f"/{names['folding']}", {"settings": FOLDING, "mappings": {
         "properties": {"t": {"type": "text", "analyzer": "folding"}}}})[0] == 200
@@ -7129,28 +7203,28 @@ def by_analyzer(conn, analyzed):
         _request(conn, "DELETE", f"/{name}")
 
 
-@pytest.mark.parametrize("query, old, new, folding", [
-    ({"match": {"t": "Café"}}, "12", "1", "12"),
-    ({"match": {"t": "CAFE"}}, "12", "2", "12"),
-    ({"match": {"t": {"query": "café noir", "operator": "and"}}}, "12", "1", "12"),
-    ({"match": {"t": {"query": "cafés", "fuzziness": 1}}}, "12", "1", "12"),
-    ({"match_phrase": {"t": "le café"}}, "12", "1", "12"),
-    ({"multi_match": {"query": "café", "fields": ["t"]}}, "12", "1", "12"),
-    ({"term": {"t": "café"}}, "12", "1", ""),
-    ({"term": {"t": "cafe"}}, "12", "2", "12"),
-    ({"terms": {"t": ["café", "x"]}}, "12", "1", ""),
-    ({"prefix": {"t": "café"}}, "12", "1", ""),
-    ({"wildcard": {"t": "*fé"}}, "12", "1", ""),
-    ({"regexp": {"t": "c.fé"}}, "12", "1", ""),
-    ({"fuzzy": {"t": {"value": "café", "fuzziness": 0}}}, "12", "1", ""),
-    ({"range": {"t": {"gte": "café", "lte": "cafézz"}}}, "12", "1", ""),
-    ({"query_string": {"query": "t:Café"}}, "12", "1", "12"),
-    ({"query_string": {"query": "t:Café*"}}, "12", "1", "12"),
-    ({"query_string": {"query": "t:[Café TO Cafézz]"}}, "12", "1", "12"),
-    ({"simple_query_string": {"query": "\"le Café\"", "fields": ["t"]}}, "12", "1", "12"),
+@pytest.mark.parametrize("query, new, folding", [
+    ({"match": {"t": "Café"}}, "1", "12"),
+    ({"match": {"t": "CAFE"}}, "2", "12"),
+    ({"match": {"t": {"query": "café noir", "operator": "and"}}}, "1", "12"),
+    ({"match": {"t": {"query": "cafés", "fuzziness": 1}}}, "1", "12"),
+    ({"match_phrase": {"t": "le café"}}, "1", "12"),
+    ({"multi_match": {"query": "café", "fields": ["t"]}}, "1", "12"),
+    ({"term": {"t": "café"}}, "1", ""),
+    ({"term": {"t": "cafe"}}, "2", "12"),
+    ({"terms": {"t": ["café", "x"]}}, "1", ""),
+    ({"prefix": {"t": "café"}}, "1", ""),
+    ({"wildcard": {"t": "*fé"}}, "1", ""),
+    ({"regexp": {"t": "c.fé"}}, "1", ""),
+    ({"fuzzy": {"t": {"value": "café", "fuzziness": 0}}}, "1", ""),
+    ({"range": {"t": {"gte": "café", "lte": "cafézz"}}}, "1", ""),
+    ({"query_string": {"query": "t:Café"}}, "1", "12"),
+    ({"query_string": {"query": "t:Café*"}}, "1", "12"),
+    ({"query_string": {"query": "t:[Café TO Cafézz]"}}, "1", "12"),
+    ({"simple_query_string": {"query": "\"le Café\"", "fields": ["t"]}}, "1", "12"),
 ])
-def test_queries_follow_the_analyzer(conn, by_analyzer, query, old, new, folding):
-    wanted = {by_analyzer["old"]: old, by_analyzer["new"]: new, by_analyzer["folding"]: folding}
+def test_queries_follow_the_analyzer(conn, by_analyzer, query, new, folding):
+    wanted = {by_analyzer["new"]: new, by_analyzer["folding"]: folding}
     for name, expected in wanted.items():
         assert _found(conn, name, query) == expected, name
         status, body = _request(conn, "POST", f"/{name}/_count", {"query": query})
@@ -7161,7 +7235,7 @@ def test_queries_follow_the_analyzer(conn, by_analyzer, query, old, new, folding
         (name, key) for name, keys in wanted.items() for key in keys)
     alias = {"actions": [{"add": {"index": name, "alias": "drv_accents", "filter": query}} for name in wanted]}
     assert _request(conn, "POST", "/_aliases", alias)[0] == 200
-    assert _request(conn, "GET", "/drv_accents/_count")[1]["count"] == len(old + new + folding)
+    assert _request(conn, "GET", "/drv_accents/_count")[1]["count"] == len(new + folding)
 
 
 @pytest.mark.parametrize("name", ["o", "o.p", "o*", "*"])
@@ -7283,8 +7357,8 @@ def test_search_after_reads_the_sort_values_it_got(conn, fresh_indices, format, 
     _refused(_search(conn, names[0], refused), "Failed to parse search_after value for field [d]")
 
 
-def test_numbers_are_epoch_milliseconds_in_queries(conn, old_and_new):
-    for name in old_and_new:
+def test_numbers_are_epoch_milliseconds_in_queries(conn, made_both_ways):
+    for name in made_both_ways:
         assert _request(conn, "PUT", f"/{name}/_doc/1?refresh=true", {"d": 5, "e": "26/03/2026"})[0] == 201
         for query, expected in (({"term": {"d": 5}}, "1"), ({"terms": {"d": [5, 2026]}}, "1"), ({"term": {"d": 2026}}, ""),
                                 ({"term": {"e": DAY}}, "1"), ({"range": {"e": {"gte": DAY}}}, "1"),
@@ -7292,17 +7366,17 @@ def test_numbers_are_epoch_milliseconds_in_queries(conn, old_and_new):
             assert _found(conn, name, query) == expected, (name, query)
 
 
-@pytest.mark.parametrize("asked, old, new, own", [
-    ("d", "2026-03-26T10:11:12.000Z", "2026-03-26T10:11:12.000Z", "26/03/2026"),
-    ({"field": "d", "format": "yyyy"}, "2026", "2026", "2026"),
-    ({"field": "d", "format": "epoch_millis"}, str(NOON), str(NOON), None),
-    ("d*", "2026-03-26T10:11:12.000Z", "2026-03-26T10:11:12.000Z", "26/03/2026"),
+@pytest.mark.parametrize("asked, default, own", [
+    ("d", "2026-03-26T10:11:12.000Z", "26/03/2026"),
+    ({"field": "d", "format": "yyyy"}, "2026", "2026"),
+    ({"field": "d", "format": "epoch_millis"}, str(NOON), None),
+    ("d*", "2026-03-26T10:11:12.000Z", "26/03/2026"),
 ])
-def test_hits_show_dates_in_the_format_of_the_field(conn, old_and_new, fresh_indices, asked, old, new, own):
+def test_hits_show_dates_in_the_format_of_the_field(conn, made_both_ways, fresh_indices, asked, default, own):
     third = fresh_indices("own_format")
     assert _request(conn, "PUT", f"/{third}", {"mappings": {"properties": {
         "d": {"type": "date", "format": "dd/MM/yyyy"}}}})[0] == 200
-    wanted = dict(zip((*old_and_new, third), (old, new, own)))
+    wanted = {**dict.fromkeys(made_both_ways, default), third: own}
     for name in wanted:
         value = "26/03/2026" if name == third else "2026-03-26T10:11:12Z"
         assert _request(conn, "PUT", f"/{name}/_doc/1?refresh=true", {"d": value})[0] == 201
@@ -7333,14 +7407,14 @@ def test_hits_do_not_show_a_part_of_an_object(conn, fresh_indices, name):
 def test_aggregation_filters_follow_the_analyzer(conn, by_analyzer):
     clauses = [{"match": {"t": "CAFÉ"}}, {"term": {"t": "café"}}, {"match": {"t": {"query": "cafés", "fuzziness": 1}}},
                {"query_string": {"query": "t:Café*"}}, {"bool": {"must_not": {"prefix": {"t": "café"}}}}]
-    counts = {"old": [2, 2, 2, 2, 0], "new": [1, 1, 1, 1, 1], "folding": [2, 0, 2, 2, 2]}
+    counts = {"new": [1, 1, 1, 1, 1], "folding": [2, 0, 2, 2, 2]}
     for name, wanted in counts.items():
         for clause, count in zip(clauses, wanted):
             assert _aggregate(conn, by_analyzer[name], {"filter": clause}) == {"doc_count": count}, (name, clause)
         assert _aggregate(conn, by_analyzer[name], {"filters": {"filters": clauses}}) == {
             "buckets": [{"doc_count": count} for count in wanted]}
-    both = _aggregate(conn, f"{by_analyzer['old']},{by_analyzer['new']}", {"filters": {"filters": clauses}})
-    assert [bucket["doc_count"] for bucket in both["buckets"]] == [3, 3, 3, 3, 1]
+    both = _aggregate(conn, f"{by_analyzer['folding']},{by_analyzer['new']}", {"filters": {"filters": clauses}})
+    assert [bucket["doc_count"] for bucket in both["buckets"]] == [3, 1, 3, 3, 3]
 
 
 def test_the_lowercase_tokenizer_does_not_lowercase_prefixes(conn, analyzed):

@@ -31,10 +31,8 @@
 
 namespace sdb::connector {
 
-// The analyzer of text fields: in new indices, and in old ones, where it also
-// folds accents.
+// The analyzer of text fields.
 inline constexpr std::string_view kEsStandardDictionary = "words_lowercase";
-inline constexpr std::string_view kEsFoldingDictionary = "standard";
 
 using EsTags = decltype(duckdb::CreateInfo::tags);
 
@@ -52,16 +50,12 @@ class EsAnalyzers {
   // Throws if the index doesn't have the analyzers of the field.
   std::string DictionaryOf(std::string_view name,
                            const EsFieldMapping& field) const;
-  // The analyzer as a mapping shows it, empty for the default one.
-  std::string NameOf(const EsFieldMapping& field) const;
-
   void Store(EsTags& tags) const;
 
  private:
   std::string Find(std::string_view field, std::string_view parameter,
                    std::string_view analyzer) const;
 
-  bool _folds_accents = false;
   std::string _default;
   std::map<std::string, std::string, std::less<>> _configured;
 };

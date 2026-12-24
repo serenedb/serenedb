@@ -1080,6 +1080,9 @@ void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
     return;
   }
   for (const auto& indexed_expr : sink.IndexedExpressions()) {
+    if (!HasColumnsOf(*indexed_expr.normalized_expr, column_ids)) {
+      continue;
+    }
     EvaluatedExpression evaluated{*indexed_expr.normalized_expr, chunk,
                                   table_id, column_ids, context};
     auto& result = evaluated.Result();

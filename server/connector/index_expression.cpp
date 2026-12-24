@@ -122,6 +122,19 @@ std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
     stream, context, params);
 }
 
+bool HasColumnsOf(const duckdb::Expression& bound_expr,
+                  std::span<const ColumnId> column_ids) {
+  bool found = true;
+  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
+    bound_expr, [&](const duckdb::BoundColumnRefExpression& column) {
+      found =
+        found && absl::c_linear_search(
+                   column_ids, static_cast<ColumnId>(
+                                 column.Binding().column_index.GetIndex()));
+    });
+  return found;
+}
+
 EvaluatedExpression::EvaluatedExpression(
   const duckdb::Expression& bound_expr, duckdb::DataChunk& chunk,
   duckdb::idx_t table_id, std::span<const ColumnId> slot_to_col_id,

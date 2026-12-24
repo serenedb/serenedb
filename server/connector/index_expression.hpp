@@ -48,6 +48,10 @@ std::unique_ptr<duckdb::Expression> ResolveOverChunk(
   const duckdb::Expression& bound_expr, const duckdb::DataChunk& chunk,
   duckdb::idx_t table_id, std::span<const ColumnId> slot_to_col_id);
 
+// Rows logged before a column was added come without it.
+bool HasColumnsOf(const duckdb::Expression& bound_expr,
+                  std::span<const ColumnId> column_ids);
+
 class EvaluatedExpression {
  public:
   EvaluatedExpression(const duckdb::Expression& bound_expr,

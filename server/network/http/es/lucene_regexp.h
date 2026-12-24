@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -42,11 +40,8 @@ enum RegexpFlags : uint8_t {
 // "INTERSECTION|EMPTY", in any case.
 uint8_t ParseRegexpFlags(std::string_view flags);
 
-// A Lucene regular expression in RE2 syntax, to match a whole term. normalize
-// gives a character as the terms have it.
-std::string RegexpToRe2(
-  std::string_view pattern, uint8_t flags, bool any_case,
-  absl::FunctionRef<std::string(std::string_view)> normalize);
+// A Lucene regular expression in RE2 syntax, to match a whole term.
+std::string RegexpToRe2(std::string_view pattern, uint8_t flags, bool any_case);
 
 std::u32string ToCodePoints(std::string_view text);
 void AppendCodePoint(std::string& out, char32_t cp);

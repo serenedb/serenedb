@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/expression_nullability.hpp"
@@ -929,7 +930,7 @@ static void MergeBindingExpressionReplacements(BindingReplacementGraph &replacem
 	}
 }
 
-static bool ExpressionReferencesBinding(Expression &expr, const std::vector<ColumnBinding> &bindings) {
+static bool ExpressionReferencesBinding(const Expression &expr, const std::vector<ColumnBinding> &bindings) {
 	bool found = false;
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(expr, [&](const BoundColumnRefExpression &colref) {
 		if (colref.Depth() == 0 && FindBindingIndex(bindings, colref.Binding()).IsValid()) {
@@ -1038,7 +1039,7 @@ static optional_idx FindDomainOutput(const Expression &expression, const Generat
 	                                                     : optional_idx();
 }
 
-static bool ReferencesDomain(Expression &expression, const GeneratedDomainRef &domain) {
+static bool ReferencesDomain(const Expression &expression, const GeneratedDomainRef &domain) {
 	return ExpressionReferencesBinding(expression, domain.output_bindings) ||
 	       ExpressionReferencesBinding(expression, domain.source_bindings);
 }
@@ -1181,6 +1182,21 @@ static bool CanSubstituteKeys(const GeneratedDomainRef &domain, LogicalOperator 
 			}
 			break;
 		}
+		case LogicalOperatorType::LOGICAL_WINDOW:
+			if (!only_floating) {
+				return false;
+			}
+			for (auto &expression : op.expressions) {
+				auto observed = expression->Copy();
+				std::erase_if(observed->Cast<BoundWindowExpression>().PartitionsMutable(),
+				              [](const std::unique_ptr<Expression> &partition) {
+					              return partition->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF;
+				              });
+				if (!DoesNotObserveKeys(*observed, keys)) {
+					return false;
+				}
+			}
+			break;
 		case LogicalOperatorType::LOGICAL_FILTER:
 		case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
 			for (auto &expression : op.expressions) {
@@ -1874,11 +1890,13 @@ bool GeneratedDedupRefEliminator::RewriteJoin(std::unique_ptr<LogicalOperator> &
 			auto &comparison = expression.Cast<BoundFunctionExpression>();
 			auto &left = BoundComparisonExpression::Left(comparison);
 			auto &right = BoundComparisonExpression::Right(comparison);
-			if (FindDomainOutput(left, *domain).IsValid() == FindDomainOutput(right, *domain).IsValid()) {
+			const bool left_is_key = FindDomainOutput(left, *domain).IsValid();
+			if (left_is_key == FindDomainOutput(right, *domain).IsValid() ||
+			    ReferencesDomain(left_is_key ? right : left, *domain)) {
 				continue;
 			}
 			conditions.emplace_back(left.Copy(), right.Copy(), expression.GetExpressionType());
-			if (FindDomainOutput(left, *domain).IsValid() != (domain_side == 0)) {
+			if (left_is_key != (domain_side == 0)) {
 				conditions.back().Swap();
 			}
 			consumed[index] = true;

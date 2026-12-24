@@ -1120,7 +1120,11 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownAggregate(s
 		propagate_null_values &= !aggr_expr.IsVolatile() && aggr_expr.PropagatesNullValues();
 	}
 	// the aggregate observes child row presence through groups, grouping sets and GROUPING()
-	const bool skips_null_rows = aggr.groups.empty() && aggr.grouping_sets.size() <= 1 &&
+	const bool is_distinct = propagate_null_values && aggr.expressions.empty() &&
+	                         absl::c_all_of(aggr.groups, [](const std::unique_ptr<Expression> &group) {
+		                         return group->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF;
+	                         });
+	const bool skips_null_rows = (aggr.groups.empty() || is_distinct) && aggr.grouping_sets.size() <= 1 &&
 	                             aggr.grouping_functions.empty() && ExpressionsBecomeNull(binder.context, *plan);
 	auto result = PushDownChild(plan, skips_null_rows, std::move(state));
 

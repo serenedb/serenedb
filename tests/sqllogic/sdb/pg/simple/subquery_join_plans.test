@@ -675,5 +675,35 @@ statement ok
 DROP TABLE sj_texts, sj_flags;
 
 
+# A DISTINCT over an aggregate is planned like the aggregate, and a floating-point key below a LIMIT is read from the join.
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, (SELECT DISTINCT max(p.v) FROM sj_plain p WHERE p.grp = f.grp) AS m FROM sj_few f;
+----
+QUERY PLAN
+HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
+  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
+  PERFECT_HASH_GROUP_BY (est=94916) Groups: #0, #1
+    PROJECTION (est=100000) Projections: max(v), grp
+      PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: max(#1)
+        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v
+
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, x.v FROM (SELECT id, ref::FLOAT8 AS d FROM sj_few) f LEFT JOIN LATERAL (SELECT p.v FROM (SELECT v, id::FLOAT8 AS d FROM sj_plain) p WHERE p.d = f.d ORDER BY p.v LIMIT 1) x ON true;
+----
+QUERY PLAN
+PROJECTION (est=126424) Projections: id, v
+  HASH_JOIN (est=126424) Join Type: RIGHT; Conditions: d IS NOT DISTINCT FROM d
+    PROJECTION (est=200000) Projections: #1, #0
+      HASH_GROUP_BY (est=200000) Groups: #0; Aggregates: min(#1)
+        PROJECTION (est=200000) Projections: d, v
+          PROJECTION (est=200000) Projections: v, d
+            IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, id
+    PROJECTION (est=2000) Projections: id, d
+      IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, ref
+
+
+
 statement ok
 DROP TABLE sj_few, sj_keyed, sj_plain, sj_struct, sj_wide;

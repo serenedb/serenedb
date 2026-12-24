@@ -25,8 +25,8 @@ NULL
 query
 SELECT [s, '08']::VARIANT::INTEGER[] FROM (VALUES ('+1'), ('2.0')) t(s);
 ----
-[1, 8]
-[2, 8]
+{1,8}
+{2,8}
 
 
 statement error

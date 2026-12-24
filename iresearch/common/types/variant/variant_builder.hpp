@@ -14,7 +14,7 @@
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/variant_vector.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
-#include "iresearch/common/serializer/varint.hpp"
+#include "iresearch/common/serializer/encoding_util.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/datetime.hpp"
@@ -48,10 +48,10 @@ namespace duckdb {
 constexpr uint32_t VARIANT_INVALID_KEY = NumericLimits<uint32_t>::Maximum();
 
 inline void VariantBuilderAppendVarint(std::string &blob, uint32_t value) {
-	auto size = GetVarintSize(value);
+	auto size = EncodingUtil::LEB128Size(value);
 	auto pos = blob.size();
 	blob.resize(pos + size);
-	VarintEncode<uint32_t>(value, data_ptr_cast(blob.data()) + pos);
+	EncodingUtil::EncodeUnsignedLEB128<uint32_t>(data_ptr_cast(blob.data()) + pos, value);
 }
 
 template <class T>

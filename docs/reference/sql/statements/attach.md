@@ -39,11 +39,13 @@ The `TYPE` option says what kind of database to attach. A connection string can 
 
 `ATTACH` opens a database for reading and writing by default. With `READ_ONLY`, the database can only be read, and a write to it fails.
 
-With `IF NOT EXISTS`, `ATTACH` does nothing when the alias is already taken. With `OR REPLACE`, it detaches the database under that alias and attaches the given one in its place. Without either, a taken alias fails with `database with name "..." already exists`.
+With `IF NOT EXISTS`, `ATTACH` does nothing when the alias is already taken. With `OR REPLACE`, it detaches the database attached under that alias and attaches the given one in its place. Without either, a taken alias fails with `database with name "..." already exists`, and so does `OR REPLACE` over one of the server's own databases, such as `postgres` or one created with [`CREATE DATABASE`](./create-database.md).
 
 `AS` gives the database its alias. Without `AS`, the alias is the last part of the attached path, up to its first dot: `/mnt/snapshots/shop` attaches as `shop`. A connection string such as `host=127.0.0.1 port=5432` attaches as `host=127`, so give a connection string an alias.
 
-In a transaction, `ATTACH` takes effect at once. When the transaction rolls back, the database is detached again, and after `OR REPLACE` the database it replaced is back. SereneDB closes the replaced database only when the transaction commits.
+In a transaction, `ATTACH` takes effect at once, also for other sessions. When the transaction rolls back, the database is detached again, and after `OR REPLACE` the database it replaced is back. SereneDB closes the replaced database when the transaction commits. If another session has detached the new database and attached one of its own under the alias, a rollback leaves that one in place and closes the replaced database, as a commit does.
+
+An attachment created with `ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE` owns its resource. `DETACH`, rolling back the attachment and committing a replacement call the resource's destroy function. If the transaction has used the attachment, SereneDB calls the function when the transaction ends, after closing its connections to the resource. A failure of that function is a warning in the server log and doesn't change the outcome of the transaction; `DETACH` outside such a transaction reports it as an error. An attachment to an existing resource leaves the resource intact.
 
 ## `DETACH`
 

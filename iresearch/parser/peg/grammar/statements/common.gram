@@ -69,6 +69,7 @@ Statement <-
 	ListenStatement /
 	NotifyStatement /
 	UnlistenStatement /
+	VariableAssignment /
 	ExpressionStatement
 
 AnalyzeKeyword <- 'ANALYZE' / 'ANALYSE'
@@ -93,6 +94,7 @@ FunctionName <- Identifier
 ReservedFunctionName <- Identifier
 ReservedTypeName <- Identifier
 TableFunctionName <- Identifier
+ReservedTableFunctionName <- Identifier
 ConstraintName <- ColIdOrString
 SequenceName <- Identifier
 CollationName <- Identifier

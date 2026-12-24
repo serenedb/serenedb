@@ -32,7 +32,6 @@
 #include <iresearch/common/sorting/loser_tree.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -376,8 +375,6 @@ MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
     _doc_map{doc_map},
     _scorer{options.scorer},
     _db{_directory->Db()},
-    _cache{_db.GetObjectCache().GetMaxMemory(),
-           duckdb::BufferManager::GetBufferManager(_db).GetBufferPool()},
     _field_options{options.field_options},
     _serial{options.workers
               ? std::nullopt

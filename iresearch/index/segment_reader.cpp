@@ -21,6 +21,7 @@
 #include "iresearch/index/segment_reader.hpp"
 
 #include <atomic>
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <span>
 #include <string_view>
@@ -258,7 +259,9 @@ std::unique_ptr<SegmentReader::FieldGroup> SegmentReader::LoadFields(
   if (group->ends.size() != fields) {
     term_dict::Corrupted("field order", *id);
   }
-  _store.Account(group->MemoryBytes());
+  group->reservation = {duckdb::BufferAllocator::Get().Budget(),
+                        duckdb::MemoryTag::EXTENSION};
+  group->reservation.Resize(group->MemoryBytes());
   return group;
 }
 
@@ -301,10 +304,10 @@ void SegmentReader::SealPiece(PieceTermReader& reader, uint64_t docs,
                               uint64_t total_freq) {
   SDB_ASSERT(&reader == &_pieces.back() && reader.size() != 0);
   reader.Seal(docs, total_freq);
-  auto& [keyed, singles, dicts, ends] = _fields.Append(reader.meta().id);
-  dicts.push_back(&reader);
-  ends.resize(_fields.Ids().size());
-  ends.back() = static_cast<uint32_t>(dicts.size());
+  auto& group = _fields.Append(reader.meta().id);
+  group.dicts.push_back(&reader);
+  group.ends.resize(_fields.Ids().size());
+  group.ends.back() = static_cast<uint32_t>(group.dicts.size());
 }
 
 size_t SegmentReader::PieceBytes() const noexcept {

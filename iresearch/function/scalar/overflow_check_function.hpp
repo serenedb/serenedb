@@ -147,7 +147,7 @@ bool OverflowCheckFlatLoop(const T *__restrict left_data, const T *__restrict ri
 	for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
 		auto validity_entry = mask.GetValidityEntry(entry_idx);
 		auto entry_start = row;
-		auto entry_end = MinValue<idx_t>(entry_start + ValidityMask::BITS_PER_VALUE, count);
+		auto entry_end = std::min<idx_t>(entry_start + ValidityMask::BITS_PER_VALUE, count);
 		if (ValidityMask::AllValid(validity_entry)) {
 			for (; row < entry_end; row++) {
 				compute_row(row);

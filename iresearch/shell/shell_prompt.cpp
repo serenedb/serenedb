@@ -230,8 +230,8 @@ std::string Prompt::HandleSetting(ShellState &state, const PromptComponent &comp
 	auto &con = GetConnection(state);
 	auto &context = *con.context;
 	if (component.literal == "memory_limit") {
-		auto &config = duckdb::DBConfig::GetConfig(context);
-		return StringUtil::BytesToHumanReadableString(config.options.maximum_memory, 1000);
+		auto &buffer_manager = duckdb::BufferManager::GetBufferManager(context);
+		return StringUtil::BytesToHumanReadableString(buffer_manager.GetMaxMemory(), 1000);
 	}
 	if (component.literal == "memory_usage") {
 		auto &buffer_manager = duckdb::BufferManager::GetBufferManager(context);

@@ -29,6 +29,7 @@
 #include <condition_variable>
 #include <fstream>
 #include <iresearch/common/file_system.hpp>
+#include <iresearch/httpfs/http_file_system.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/runtime/runtime.hpp>
@@ -109,8 +110,7 @@ class Objects {
       const auto copy = head.find("\r\nx-amz-copy-source: ");
       if (copy == std::string::npos) {
         _objects[path] = body;
-        return Reply{
-          "HTTP/1.1 200 OK\r\nETag: \"put\"\r\nContent-Length: 0\r\n\r\n"};
+        return Reply{"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"};
       }
       const auto begin =
         copy + std::string_view{"\r\nx-amz-copy-source: "}.size();
@@ -195,6 +195,20 @@ std::string Execute(duckdb::Connection& connection, const std::string& sql) {
     }
   }
   return out;
+}
+
+void CreateAzureSecret(duckdb::Connection& connection, std::string_view name,
+                       std::string_view key, std::string_view proxy,
+                       std::string_view scope) {
+  Execute(connection,
+          absl::StrCat("CREATE OR REPLACE SECRET ", name,
+                       " (TYPE azure, CONNECTION_STRING "
+                       "'DefaultEndpointsProtocol=http;AccountName=account;"
+                       "AccountKey=",
+                       key,
+                       ";BlobEndpoint=http://files.invalid/account;', "
+                       "HTTP_PROXY '",
+                       proxy, "', SCOPE '", scope, "')"));
 }
 
 bool Has(const Seen& seen, std::string_view header) {
@@ -560,6 +574,18 @@ TEST(HttpfsTest, DownloadsWholeFilesWhenRangesAreIgnored) {
   }
 }
 
+TEST(HttpfsTest, ReadsWithoutAnOpener) {
+  Objects store;
+  store.Add("/files/read.txt", "read");
+  HttpFileSystem fs;
+  auto handle = fs.OpenFile(store.Url("/files/read.txt"),
+                            duckdb::FileFlags::FILE_FLAGS_READ);
+  std::string data(4, '\0');
+  handle->Read(data.data(), data.size(), 0);
+  EXPECT_EQ(data, "read");
+  handle->Close();
+}
+
 TEST(HttpfsTest, MovesObjectsWithAServerSideCopy) {
   Objects store;
   store.Add("/bucket/dir/from.txt", "moved");
@@ -627,6 +653,57 @@ TEST(HttpfsTest, ReadsRangesOfAnAzureBlobAtOnce) {
                                   }),
             2);
   EXPECT_FALSE(store.apart);
+}
+
+TEST(HttpfsTest, DeletesAzureBlobsThroughTheProxyOfEachSecret) {
+  Objects first;
+  Objects second;
+  auto connection = Runtime::Get().CreateConnection();
+  CreateAzureSecret(*connection, "httpfs_first", "a2V5", first.Url(""),
+                    "az://bucket/first/");
+  CreateAzureSecret(*connection, "httpfs_second", "a2V5", second.Url(""),
+                    "az://bucket/second/");
+  auto& context = *connection->context;
+  context.RunFunctionInTransaction([&] {
+    duckdb::FileSystem::GetFileSystem(context).RemoveFiles(
+      {"az://bucket/first/a.txt", "az://bucket/second/b.txt"});
+  });
+  Execute(*connection, "DROP SECRET httpfs_first");
+  Execute(*connection, "DROP SECRET httpfs_second");
+  auto deleted = [](Objects& proxy) {
+    std::vector<std::string> targets;
+    for (const auto& seen : proxy.Requests()) {
+      targets.push_back(absl::StrCat(seen.method, " ", seen.target));
+    }
+    return targets;
+  };
+  EXPECT_EQ(deleted(first),
+            (std::vector<std::string>{
+              "DELETE http://files.invalid/account/bucket/first/a.txt"}));
+  EXPECT_EQ(deleted(second),
+            (std::vector<std::string>{
+              "DELETE http://files.invalid/account/bucket/second/b.txt"}));
+}
+
+TEST(HttpfsTest, RetriesAnAzureReadThroughTheProxyOfTheReplacedSecret) {
+  Objects fresh;
+  fresh.Add("http://files.invalid/account/bucket/data.txt", "fresh");
+  auto connection = Runtime::Get().CreateConnection();
+  auto other = Runtime::Get().CreateConnection();
+  std::atomic<bool> replaced = false;
+  Server stale{[&](const std::string&, const std::string&) {
+    if (!replaced.exchange(true)) {
+      CreateAzureSecret(*other, "httpfs_replaced", "bmV3", fresh.Url(""),
+                        "az://bucket/");
+    }
+    return Reply{"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"};
+  }};
+  CreateAzureSecret(*connection, "httpfs_replaced", "b2xk", stale.Url(""),
+                    "az://bucket/");
+  const auto output = Execute(
+    *connection, "SELECT content FROM read_text('az://bucket/data.txt')");
+  Execute(*connection, "DROP SECRET httpfs_replaced");
+  EXPECT_EQ(output, "fresh\t\n");
 }
 
 TEST(HttpfsTest, SendsRequestsThroughTheProxy) {

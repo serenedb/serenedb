@@ -195,20 +195,11 @@ id
 1
 2
 
-# The -> form returns JSON; the binder rejects it because @@ requires the
-# column-side argument to be a TEXT (or TSQUERY-coercible) expression. The
-# user must use ->> (which returns VARCHAR) instead.
 query error
 SELECT id FROM jonly_idx WHERE content->'host' @@ ts_like('server-0_') ORDER BY id;
 ----
-db error: ERROR: No function matches the given name and argument types 'json_extract(JSON, BOOLEAN)'. You might need to add explicit type casts.
-	Candidate functions:
-	json_extract("json" VARCHAR, "index" BIGINT) -> JSON
-	json_extract("json" VARCHAR, path VARCHAR) -> JSON
-	json_extract("json" VARCHAR, path VARCHAR[]) -> JSON[]
-	json_extract(col0 JSON, col1 BIGINT, /) -> JSON
-	json_extract(col0 JSON, col1 VARCHAR, /) -> JSON
-	json_extract("json" JSON, path VARCHAR[]) -> JSON[]
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
 
 
 # `->` (JSON-typed leaf) is accepted as an indexed expression; the sink emits
@@ -635,6 +626,12 @@ id
 # leaves and coincidental adjacency starts matching).
 query
 SELECT id FROM json_text_idx WHERE (content->'v') @@ ts_phrase('quick brown fox');
+----
+id
+2
+
+query
+SELECT id FROM json_text_idx WHERE content->'v' @@ ts_phrase('quick brown fox');
 ----
 id
 2

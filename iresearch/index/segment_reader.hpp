@@ -24,6 +24,7 @@
 #include <deque>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/main/database.hpp>
+#include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
@@ -122,6 +123,7 @@ class SegmentReader final {
     std::vector<term_dict::SingleTermReader> singles;
     std::vector<const TermReader*> dicts;
     std::vector<uint32_t> ends;
+    duckdb::BufferPoolReservation reservation;
   };
 
   void AddColumn(std::unique_ptr<const ColumnReader> column);

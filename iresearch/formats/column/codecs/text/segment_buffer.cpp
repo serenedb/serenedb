@@ -35,19 +35,17 @@ constexpr size_t kMinCapacity = 64 * 1024;
 }  // namespace
 
 void SegmentBuffer::Grow(size_t need) {
-  const size_t capacity = std::max({need, 2 * _capacity, kMinCapacity});
-  _buffers->ReserveMemory(capacity - _capacity);
-  absl::Cleanup release = [&] {
-    _buffers->FreeReservedMemory(capacity - _capacity);
-  };
+  const size_t previous = _reservation.Size();
+  const size_t capacity = std::max({need, 2 * previous, kMinCapacity});
+  _reservation.Resize(capacity);
+  absl::Cleanup rollback = [&] { _reservation.Resize(previous); };
   SDB_IF_FAILURE("irs::SegmentBufferCannotAllocate") { throw std::bad_alloc{}; }
   auto data = std::make_unique_for_overwrite<char[]>(capacity);
-  std::move(release).Cancel();
   if (_size != 0) {
     std::memcpy(data.get(), _data.get(), _size);
   }
   _data = std::move(data);
-  _capacity = capacity;
+  std::move(rollback).Cancel();
 }
 
 }  // namespace irs::codecs::text

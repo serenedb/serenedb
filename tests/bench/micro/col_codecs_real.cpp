@@ -1110,7 +1110,7 @@ void Register() {
 static int Main(int argc, char** argv) {
   sdb::bench::InitEngine();
   if (std::getenv("SDB_BENCH_NO_DICT_CACHE") || Cold()) {
-    CsDb().GetObjectCache().SetMaxMemory(0);
+    duckdb::GlobalObjectCache::Get().SetMaxMemory(0);
   }
   Register();
   benchmark::Initialize(&argc, argv);

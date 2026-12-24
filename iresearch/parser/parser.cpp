@@ -41,12 +41,22 @@
 
 namespace duckdb {
 
-Parser::Parser(const ParserOptions &options_p) : options(options_p) {
+namespace {
+
+Allocator &ArenaMemory(ParserOptions &options) {
+	return options.context ? BufferAllocator::Get(*options.context) : Allocator::DefaultAllocator();
+}
+
+idx_t SkipWhitespace(std::string_view query, idx_t offset) {
+	return query.size() - absl::StripLeadingAsciiWhitespace(query.substr(offset)).size();
+}
+
+} // namespace
+
+Parser::Parser(const ParserOptions &options_p) : options(options_p), parse_results(ArenaMemory(options)) {
 }
 
 Parser::~Parser() = default;
-Parser::Parser(Parser &&other) noexcept : statements(std::move(other.statements)), options(other.options) {
-}
 
 ParserOptions ParserOptions::Builtin() {
 	return ParserOptions();
@@ -69,7 +79,7 @@ static std::string_view ReplaceUnicodeSpaces(std::string_view query, std::vector
 	idx_t prev = 0;
 	for (auto &usp : unicode_spaces) {
 		new_query.append_range(query.substr(prev, usp.pos - prev));
-		new_query.push_back(' ');
+		new_query.insert(new_query.end(), usp.bytes, ' ');
 		prev = usp.pos + usp.bytes;
 	}
 	new_query.append_range(query.substr(prev, query.size() - prev));
@@ -256,28 +266,9 @@ void Parser::ParseQuery(std::string_view query_p) {
 	auto &tokenizer = GetGrammar().GetTokenizer();
 	tokenizer.TokenizeInput(behavior);
 	auto token_iterator = TokenIterator::FromTokenizer(tokens);
-	while (token_iterator.Current()) {
-		auto stmt = ParseTopLevelStatement(token_iterator);
-		if (stmt) {
-			statements.push_back(std::move(stmt));
-		}
-	}
-
-	if (!statements.empty()) {
-		for (idx_t i = 0; i + 1 < statements.size(); i++) {
-			auto start = statements[i]->stmt_location.offset;
-			statements[i]->stmt_location = QueryLocation(start, statements[i + 1]->stmt_location.offset - start);
-		}
-		statements.back()->stmt_location = QueryLocation(statements.back()->stmt_location.offset,
-		                                                 query.size() - statements.back()->stmt_location.offset);
-		for (auto &statement : statements) {
-			statement->query.assign(query.substr(statement->stmt_location.offset, statement->stmt_location.length));
-			statement->stmt_location = QueryLocation(0, statement->query.size());
-			if (statement->type == StatementType::CREATE_STATEMENT) {
-				auto &create = statement->Cast<CreateStatement>();
-				create.info->sql = statement->query;
-			}
-		}
+	idx_t next_statement_offset = 0;
+	while (auto statement = ParseNextStatement(token_iterator, query, next_statement_offset)) {
+		statements.push_back(std::move(statement));
 	}
 }
 
@@ -383,30 +374,39 @@ static void VerifyStatementDepth(SQLStatement &statement, ExpressionDepthCheck &
 	}
 }
 
-std::unique_ptr<SQLStatement> Parser::ParseTopLevelStatement(TokenIterator &token_iterator) {
-	if (!token_iterator.Current()) {
-		return nullptr;
-	}
+std::unique_ptr<SQLStatement> Parser::ParseNextStatement(TokenIterator &token_iterator, std::string_view query,
+                                                         idx_t &next_statement_offset) {
 	auto &compiled_grammar = GetGrammar();
-	idx_t height = 0;
-	auto statement = PEGTransformerFactory::TransformTopLevelStatement(token_iterator, options, compiled_grammar,
-	                                                                   parse_results, height);
-	if (!statement) {
+	while (!token_iterator.AtEnd()) {
+		idx_t height = 0;
+		auto statement = PEGTransformerFactory::TransformTopLevelStatement(token_iterator, options, compiled_grammar,
+		                                                                   parse_results, height);
+		const auto statement_offset = SkipWhitespace(query, next_statement_offset);
+		next_statement_offset =
+		    token_iterator.AtEnd() ? query.size() : SkipWhitespace(query, token_iterator.ConsumedEndOffset());
+		if (!statement) {
+			continue;
+		}
+		if (height > SHALLOW_STATEMENT_HEIGHT) {
+			ExpressionDepthCheck check;
+			VerifyStatementDepth(*statement, check);
+		} else {
+#ifdef D_ASSERT_IS_ENABLED
+			if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
+				ExpressionDepthCheck measure;
+				VerifyStatementDepth(*statement, measure);
+				D_ASSERT(measure.deepest <= height);
+			}
+#endif
+		}
+		statement->query = query.substr(statement_offset, next_statement_offset - statement_offset);
+		statement->stmt_location = QueryLocation(0, statement->query.size());
+		if (statement->type == StatementType::CREATE_STATEMENT) {
+			statement->Cast<CreateStatement>().info->sql = statement->query;
+		}
 		return statement;
 	}
-	if (height > SHALLOW_STATEMENT_HEIGHT) {
-		ExpressionDepthCheck check;
-		VerifyStatementDepth(*statement, check);
-	} else {
-#ifdef D_ASSERT_IS_ENABLED
-		if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
-			ExpressionDepthCheck measure;
-			VerifyStatementDepth(*statement, measure);
-			D_ASSERT(measure.deepest <= height);
-		}
-#endif
-	}
-	return statement;
+	return nullptr;
 }
 
 QueryCompleteness Parser::CheckCompleteness(std::string_view query) {
@@ -467,6 +467,10 @@ std::vector<SimplifiedToken> Parser::Tokenize(std::string_view query) {
 		switch (token.type) {
 		case TokenType::KEYWORD:
 			simplified.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_KEYWORD;
+			break;
+		case TokenType::IDENTIFIER:
+			simplified.type = keyword_helper.IsGrammarWord(token.text) ? SimplifiedTokenType::SIMPLIFIED_TOKEN_KEYWORD
+			                                                           : SimplifiedTokenType::SIMPLIFIED_TOKEN_IDENTIFIER;
 			break;
 		case TokenType::STRING_LITERAL:
 			simplified.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_STRING_CONSTANT;

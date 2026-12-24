@@ -20,22 +20,16 @@
 
 #include "iresearch/formats/index/term_dict_store.hpp"
 
+#include <iresearch/common/allocator.hpp>
 #include <limits>
-#include <string_view>
-#include <utility>
 
 namespace irs::term_dict {
-
-BlockStore::~BlockStore() {
-  if (const auto reserved = _reserved.load(std::memory_order_relaxed)) {
-    _buffers->FreeReservedMemory(reserved);
-  }
-}
 
 void BlockStore::Open(const duckdb::InputFile* in,
                       duckdb::BufferManager& buffers) {
   _in = in;
-  _buffers = &buffers;
+  _reservation = {buffers.GetBufferAllocator().Budget(),
+                  duckdb::MemoryTag::EXTENSION};
   if (_in) {
     _base = _in->Data();
   }
@@ -74,7 +68,7 @@ void BlockStore::Bind(const TermsMeta& terms) {
                       BlockOffset(blocks - 1) >= _blocks_end)) {
     Corrupted("block directory");
   }
-  Account(_pages.capacity() * sizeof(uint32_t));
+  _reservation.Resize(_pages.capacity() * sizeof(uint32_t));
 }
 
 }  // namespace irs::term_dict

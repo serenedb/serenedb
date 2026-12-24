@@ -99,7 +99,7 @@ AsyncWriteQueue::AsyncWriteQueue(ClientContext &client_context_p, AsyncWriteTarg
                                  bool concurrent)
     : client_context(client_context_p), target(target_p) {
 	auto async_threads = TaskScheduler::QueryAsyncThreads(client_context);
-	max_active_tasks = concurrent ? MaxValue<idx_t>(async_threads, 1) : 1;
+	max_active_tasks = concurrent ? std::max<idx_t>(async_threads, 1) : 1;
 	if (!async || async_threads == 0) {
 		return;
 	}
@@ -505,7 +505,7 @@ ManagedAsyncWriteQueue::ManagedAsyncWriteQueue(ClientContext &client_context_p, 
                                                bool concurrent)
     : client_context(client_context_p), target(target_p), memory_governor(client_context_p) {
 	auto async_threads = TaskScheduler::QueryAsyncThreads(client_context);
-	max_active_drain_tasks = concurrent ? MaxValue<idx_t>(async_threads, 1) : 1;
+	max_active_drain_tasks = concurrent ? std::max<idx_t>(async_threads, 1) : 1;
 
 	AsyncWriteTarget &async_target = *this;
 	write_queue = std::make_unique<AsyncWriteQueue>(client_context, async_target, async, concurrent);
@@ -637,7 +637,7 @@ idx_t ManagedAsyncWriteQueue::SubmittedByteWindow() const {
 	if (task_budget == 0) {
 		return NumericLimits<idx_t>::Maximum();
 	}
-	auto max_tasks = MaxValue<idx_t>(max_active_drain_tasks, 1);
+	auto max_tasks = std::max<idx_t>(max_active_drain_tasks, 1);
 	if (max_tasks > NumericLimits<idx_t>::Maximum() / task_budget) {
 		return NumericLimits<idx_t>::Maximum();
 	}
@@ -982,7 +982,7 @@ ManagedAsyncWriteStreamQueue::ManagedAsyncWriteStreamQueue(ClientContext &client
 	coalesce_threshold =
 	    local_file ? AsyncWriteConfig::LOCAL_COALESCE_THRESHOLD : AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD;
 	first_task_schedule_threshold = local_file ? 1 : coalesce_threshold;
-	drain_task_byte_budget = MaxValue(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET, coalesce_threshold);
+	drain_task_byte_budget = std::max(AsyncWriteConfig::DRAIN_TASK_BYTE_BUDGET, coalesce_threshold);
 	limit_coalesced_write_size = local_file;
 
 	auto async_threads = TaskScheduler::QueryAsyncThreads(client_context);
@@ -993,7 +993,7 @@ ManagedAsyncWriteStreamQueue::ManagedAsyncWriteStreamQueue(ClientContext &client
 	// because its file system serializes the writes to one file: more writers only spin on its lock.
 	const auto concurrent = write_mode != FileWriteMode::SEQUENTIAL && !local_file;
 	if (concurrent) {
-		max_active_drain_tasks = MaxValue<idx_t>(async_threads, 1);
+		max_active_drain_tasks = std::max<idx_t>(async_threads, 1);
 	}
 
 	AsyncWriteTarget &async_target = *this;
@@ -1135,6 +1135,16 @@ void ManagedAsyncWriteStreamQueue::SchedulePendingWritesInternal(SchedulePolicy 
 			RethrowTaskError();
 		}
 
+		SDB_IF_FAILURE("async_write_fails_during_handover") {
+			const auto others_finished = [&] {
+				absl::MutexLock guard(lock);
+				return submitted_requests == 1 && (!local_error || write_queue->HasError());
+			};
+			while (!others_finished()) {
+				TaskScheduler::YieldThread();
+			}
+		}
+
 		auto request_size = request.Size();
 		ErrorData adoption_error;
 		auto adoption = write_queue->TryAdoptAccountedWrite(request, adoption_error);
@@ -1153,7 +1163,7 @@ void ManagedAsyncWriteStreamQueue::SchedulePendingWritesInternal(SchedulePolicy 
 }
 
 idx_t ManagedAsyncWriteStreamQueue::DrainTaskByteBudget() const {
-	return MaxValue(drain_task_byte_budget, coalesce_threshold);
+	return std::max(drain_task_byte_budget, coalesce_threshold);
 }
 
 idx_t ManagedAsyncWriteStreamQueue::TotalPendingBytes() const {
@@ -1240,7 +1250,7 @@ idx_t ManagedAsyncWriteStreamQueue::SubmittedByteWindow() const {
 	if (task_budget == 0) {
 		return NumericLimits<idx_t>::Maximum();
 	}
-	auto max_tasks = MaxValue<idx_t>(max_active_drain_tasks, 1);
+	auto max_tasks = std::max<idx_t>(max_active_drain_tasks, 1);
 	if (max_tasks > NumericLimits<idx_t>::Maximum() / task_budget) {
 		return NumericLimits<idx_t>::Maximum();
 	}
@@ -1353,6 +1363,15 @@ std::unique_ptr<AsyncWritePayload> ManagedAsyncWriteStreamQueue::CreateMateriali
 void ManagedAsyncWriteStreamQueue::CompleteSubmittedWrite(idx_t offset, idx_t size,
                                                           optional_ptr<const ErrorData> error) {
 	(void)offset;
+	SDB_IF_FAILURE("async_write_fails_during_handover") {
+		const auto last_taken = [&] {
+			absl::MutexLock guard(lock);
+			return submitted_requests == 1;
+		};
+		while (error && last_taken()) {
+			TaskScheduler::YieldThread();
+		}
+	}
 	bool refill = false;
 	auto refill_policy = SchedulePolicy::THRESHOLD;
 	idx_t discarded_bytes = 0;
@@ -1389,19 +1408,18 @@ idx_t ManagedAsyncWriteStreamQueue::LatchError(std::shared_ptr<const ErrorData> 
 
 void ManagedAsyncWriteStreamQueue::FailLocalScheduling(ErrorData error, idx_t unaccepted_size) {
 	auto new_error = std::make_shared<ErrorData>(std::move(error));
-	idx_t discarded_bytes = 0;
+	auto discarded_bytes = unaccepted_size;
 	{
 		absl::MutexLock guard(lock);
-		if (local_error) {
-			return;
-		}
 		if (unaccepted_size > 0) {
 			D_ASSERT(submitted_requests > 0);
 			submitted_requests--;
 			D_ASSERT(submitted_bytes >= unaccepted_size);
 			submitted_bytes -= unaccepted_size;
 		}
-		discarded_bytes = LatchError(std::move(new_error)) + unaccepted_size;
+		if (!local_error) {
+			discarded_bytes += LatchError(std::move(new_error));
+		}
 	}
 	write_queue->DiscardExternalPendingBytes(discarded_bytes);
 }

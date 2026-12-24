@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -20,6 +15,8 @@ set enable_logging=true
 statement ok
 set logging_level='debug'
 
+# A failed ALTER aborts a SereneDB transaction. Check rejected conversions against the
+# same committed column types on a second connection so the promotions commit together.
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.schema_evolution_table;
 
@@ -48,9 +45,11 @@ insert into my_datalake.default_${__DATABASE__}.schema_evolution_table VALUES
 query
 select * from my_datalake.default_${__DATABASE__}.schema_evolution_table;
 ----
-23123425	1983-05-21	1934-11-05	9007199000000000.0	23456.34
+evolve_to_long	evolve_to_timestamp	evolve_to_timestamp_ns	evolve_to_double	evolve_precision
+23123425	1983-05-21	1934-11-05	9.007199e+15	23456.34
 
 # Can't downgrade from INTEGER to SMALLINT
+connection rejected
 statement error Column 'evolve_to_long' of type 'INTEGER' can't be altered to type 'SMALLINT'
 ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_long TYPE SMALLINT;
 
@@ -62,6 +61,7 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evo
 query
 select evolve_to_long from my_datalake.default_${__DATABASE__}.schema_evolution_table;
 ----
+evolve_to_long
 23123425
 
 statement ok
@@ -73,6 +73,7 @@ insert into my_datalake.default_${__DATABASE__}.schema_evolution_table(evolve_to
 query rowsort
 select evolve_to_long from my_datalake.default_${__DATABASE__}.schema_evolution_table;
 ----
+evolve_to_long
 23123425
 9223372036854775807
 
@@ -80,6 +81,7 @@ select evolve_to_long from my_datalake.default_${__DATABASE__}.schema_evolution_
 
 # date -> timestamp is a V3 type promotion (see the Iceberg spec's type
 # promotion table), so it must be rejected on a V2 table.
+connection rejected
 statement error
 ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_timestamp TYPE TIMESTAMP;
 ----
@@ -89,6 +91,7 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evo
 # ---- DATE -> TIMESTAMP_NS (V2) ----
 
 # With a V2 table this fails
+connection rejected
 statement error
 ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_timestamp_ns TYPE TIMESTAMP_NS;
 ----
@@ -103,7 +106,8 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evo
 query
 select evolve_to_double from my_datalake.default_${__DATABASE__}.schema_evolution_table where evolve_to_double IS NOT NULL;
 ----
-9007199000000000.0
+evolve_to_double
+9.007199254740992e+15
 
 statement ok
 insert into my_datalake.default_${__DATABASE__}.schema_evolution_table(evolve_to_double) VALUES
@@ -114,17 +118,28 @@ insert into my_datalake.default_${__DATABASE__}.schema_evolution_table(evolve_to
 query
 select evolve_to_double from my_datalake.default_${__DATABASE__}.schema_evolution_table where evolve_to_double IS NOT NULL order by all;
 ----
-9007199000000000.0
-9007199254740993.0
+evolve_to_double
+9.007199254740992e+15
+9.007199254740992e+15
+
+# The two casts round to the same power of two. Floating-point tolerances could hide a lost bit.
+query
+SELECT count(*), bool_and(evolve_to_double::BIGINT = 9007199254740992)
+FROM my_datalake.default_${__DATABASE__}.schema_evolution_table WHERE evolve_to_double IS NOT NULL;
+----
+count	bool_and
+2	t
 
 # ---- DECIMAL -> DECIMAL ----
 
+connection rejected
 statement error
 ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_precision TYPE DECIMAL(5, 2);
 ----
 <slt:ignore>Column 'evolve_precision' of type 'DECIMAL(7,2)' can't be altered to type 'DECIMAL(5,2)'(DECIMAL evolution can only increase the width, not lower it, for reference: DECIMAL(width, scale))<slt:ignore>
 
 
+connection rejected
 statement error
 ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_precision TYPE DECIMAL(8, 4);
 ----
@@ -137,6 +152,7 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evo
 query
 select evolve_precision from my_datalake.default_${__DATABASE__}.schema_evolution_table where evolve_precision IS NOT NULL;
 ----
+evolve_precision
 23456.34
 
 statement ok
@@ -148,6 +164,7 @@ insert into my_datalake.default_${__DATABASE__}.schema_evolution_table(evolve_pr
 query
 select evolve_precision from my_datalake.default_${__DATABASE__}.schema_evolution_table where evolve_precision IS NOT NULL order by all;
 ----
+evolve_precision
 23456.34
 12345123451234.99
 
@@ -176,6 +193,7 @@ insert into my_datalake.default_${__DATABASE__}.schema_evolution_table VALUES
 query
 select evolve_to_timestamp_partitioned from my_datalake.default_${__DATABASE__}.schema_evolution_table
 ----
+evolve_to_timestamp_partitioned
 1934-11-05
 
 statement error

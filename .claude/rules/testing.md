@@ -21,6 +21,7 @@ paths:
 - `third_party/re2/re2/testing/`: the re2 fork's own suites, whose exhaustive and random tests check every matching engine against a backtracking reference; CI runs them when `third_party/re2` or what it builds against changes.
 - `third_party/croaring/tests/`: the CRoaring fork's own cmocka tests, built against upstream cmocka in `third_party/cmocka`; CI checks cmocka out and runs them only when `third_party/croaring` or its wiring changes.
 - `scripts/ci/tests/`: pytest tests of the CI scripts, which pre-commit runs when those scripts change.
+- `tests/resources`: the data files that only tests read, in a submodule of our own that nothing clones by default. `test.py` downloads and checks out only the top-level directories that the units of the run read (in CI everything, since branches share a machine's checkout, also ones whose `test.py` expects all of it), so a test names its directory right after the variable, `${TEST_RESOURCES}/<directory>/` in a sqllogic test and `{TEST_RESOURCES}/<directory>/` in a python driver test, and data that few tests read gets a directory of its own. Before running such a test by hand: `git submodule update --init --checkout --depth 1 tests/resources`, which brings everything, or `git -C tests/resources sparse-checkout add <directory>` in a checkout `test.py` made. What a benchmark compares between two revisions stays in this repository, since a side reads its queries from its own commit.
 
 ## When a change needs one
 
@@ -31,6 +32,7 @@ paths:
 - Anything checked by hand (a crash loop, a driver check) becomes a committed recovery or driver test.
 - Never edit a test or an expectation to make a failure go away.
 - After a port from upstream DuckDB, a changed error text is fine (update the test); an internal error, an assertion or ok -> error is a regression; for error -> ok, find out why before changing the expectation.
+- An imported DuckDB test ([tests/sqllogic/README.md](../../tests/sqllogic/README.md), "DuckDB's tests") is adapted, never removed, and keeps DuckDB's expected values: one changes only when PostgreSQL's behaviour, which wins where the two differ, or its wire format forces it, and only after a cast in the query can't keep it. The adapted test reads as our own do, with PostgreSQL's column names and an exact comparison: `control comparemode duckdb` and `show-column-names false` go, except that DuckDB's answer files (`<FILE>:`) need the first. A test only SereneDB passes moves out of the `duck` and `duckdb*` folders.
 - Removed code takes its gtests with it; a sqllogic test changes only when the behaviour it pins changes. No tests that only assert something is gone.
 
 ## Running
@@ -47,7 +49,7 @@ paths:
 - Drivers: `tests/drivers/run.sh --port <port> --lang <lang>`, only for languages whose toolchain is installed; a skipped language is not a pass.
 - DuckDB's and the extensions' SQL tests are sqllogic and recovery tests ([tests/sqllogic/README.md](../../tests/sqllogic/README.md), "DuckDB's tests").
 - re2 fork suites, in a build with `SDB_GTEST`: `test.py --suite re2`.
-- CRoaring fork tests, in a build with `SDB_GTEST`: `git submodule update --init --checkout third_party/cmocka` (`git submodule update` skips it otherwise, and a build without it leaves CRoaring's tests out; run it again after a cmocka bump), then `ninja croaring-tests` and `test.py --suite croaring`. Their data paths are relative to `third_party/croaring`, so a binary run by hand runs from there.
+- CRoaring fork tests, in a build with `SDB_GTEST`: `git submodule update --init --checkout third_party/cmocka` (`git submodule update` skips it otherwise, and a build without it leaves CRoaring's tests out; run it again after a cmocka bump), then `ninja croaring-tests` and `test.py --suite croaring`. Their data paths, to their own data and to `tests/resources`, are relative to `third_party/croaring`, so a binary run by hand runs from there.
 - Coverage of a change, as CI's `dev` reports it: a build with `-DSDB_COVERAGE=On` (`cmake --preset clangd -B build_cov -DSDB_COVERAGE=On`), the tests through `test.py --build-dir build_cov`, then `scripts/coverage/diff.py --build-dir build_cov --profiles out/test/profiles --out out/coverage`; `--html` also renders the changed files. What the whole system leaves uncovered comes from the nightly ([ci.md](ci.md)): `scripts/coverage/nightly.py show <component or path>`.
 
 ```bash

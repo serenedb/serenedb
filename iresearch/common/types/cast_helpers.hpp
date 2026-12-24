@@ -44,7 +44,7 @@ public:
 	template <class SIGNED, class UNSIGNED>
 	static int SignedLength(SIGNED value) {
 		int sign = -(value < 0);
-		UNSIGNED unsigned_value = UNSIGNED(value ^ sign) + UNSIGNED(AbsValue(sign));
+		UNSIGNED unsigned_value = UNSIGNED(value ^ sign) + UNSIGNED(-sign);
 		return UnsignedLength(unsigned_value) - sign;
 	}
 

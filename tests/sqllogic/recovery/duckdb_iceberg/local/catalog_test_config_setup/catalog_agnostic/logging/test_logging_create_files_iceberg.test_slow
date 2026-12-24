@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -13,8 +9,9 @@ ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password
 statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
 
+# Keep Iceberg write logs in memory so sdb_logs can count the files.
 statement ok
-call enable_logging('Iceberg');
+call enable_logging('Iceberg', storage='memory');
 
 # To guarantee that files have more consistent characteristics both on
 # CI and locally
@@ -53,6 +50,7 @@ as select range a from range(10000);
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and regexp_matches(message, 'Iceberg INSERT, wrote data_file.*record_count=.*');
 ----
+count
 1
 
 statement ok
@@ -67,6 +65,7 @@ as select range a from range(10000000);
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and regexp_matches(message, 'Iceberg INSERT, wrote data_file.*record_count=.*');
 ----
+count
 11
 
 statement ok
@@ -84,4 +83,5 @@ as select range a from range(100000000);
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and regexp_matches(message, 'Iceberg INSERT, wrote data_file.*record_count=.*');
 ----
+count
 101

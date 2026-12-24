@@ -56,10 +56,11 @@ public:
 // Set Comment
 //===--------------------------------------------------------------------===//
 struct SetCommentInfo : public AlterInfo, public RoutineReference {
-	SetCommentInfo(CatalogType entry_catalog_type, Identifier entry_catalog, Identifier entry_schema,
-	               Identifier entry_name, Value new_comment_value_p, OnEntryNotFound if_not_found);
+	SetCommentInfo(CatalogType entry_catalog_type, QualifiedName qualified_name, Value new_comment_value_p,
+	               OnEntryNotFound if_not_found);
 
 	CatalogType entry_catalog_type;
+	bool is_domain = false;
 	Value comment_value;
 
 public:

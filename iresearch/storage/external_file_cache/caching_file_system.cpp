@@ -269,7 +269,7 @@ bool CachingFileHandle::ReadAhead(const idx_t nr_bytes, const idx_t location) {
 	if (location >= size || nr_bytes == 0) {
 		return true;
 	}
-	const auto count = MinValue(nr_bytes, size - location);
+	const auto count = std::min(nr_bytes, size - location);
 	if (!file->HasSource()) {
 		if (file->GetCache().IsHeld(*file, location, count)) {
 			return true;

@@ -77,6 +77,7 @@ std::unique_ptr<MergeIntoOperator> PlanAction(ClickHouseCatalog& catalog,
     case MergeActionType::MERGE_INSERT: {
       LogicalInsert insert{op.table, TableIndex{0}};
       insert.bound_constraints = std::move(constraints);
+      insert.columns = std::move(action.columns);
       irs::containers::ReserveMore(insert.bound_defaults,
                                    op.bound_defaults.size());
       for (const auto& value : op.bound_defaults) {

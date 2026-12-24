@@ -2,6 +2,7 @@
 
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -53,7 +54,20 @@ static optional_ptr<Pipeline> GetExternalInputConsumer(const PipelineSchedule &s
 
 enum class CycleVisitState : uint8_t { UNVISITED, VISITING, VISITED };
 
-std::vector<PipelineScheduleEdge> PipelineSchedule::GetCycle() const {
+std::vector<PipelineScheduleEdge> PipelineSchedule::GetCycle(PipelineScheduleGraph graph) const {
+	auto dependency_count = [&](const PipelineScheduleStage &stage) {
+		auto count = stage.dependencies.size();
+		if (graph == PipelineScheduleGraph::WITH_ANALYSIS) {
+			count += stage.analysis_dependencies.size();
+		}
+		return count;
+	};
+	auto get_dependency = [&](const PipelineScheduleStage &stage, idx_t dependency_idx) {
+		if (dependency_idx < stage.dependencies.size()) {
+			return stage.dependencies[dependency_idx];
+		}
+		return stage.analysis_dependencies[dependency_idx - stage.dependencies.size()];
+	};
 	std::vector<CycleVisitState> states(stages.size(), CycleVisitState::UNVISITED);
 	for (idx_t stage_idx = 0; stage_idx < stages.size(); stage_idx++) {
 		if (states[stage_idx] != CycleVisitState::UNVISITED) {
@@ -64,13 +78,13 @@ std::vector<PipelineScheduleEdge> PipelineSchedule::GetCycle() const {
 		states[stage_idx] = CycleVisitState::VISITING;
 		while (!stack.empty()) {
 			auto &entry = stack.back();
-			auto &dependencies = stages[entry.first].dependencies;
-			if (entry.second == dependencies.size()) {
+			auto &stage = stages[entry.first];
+			if (entry.second == dependency_count(stage)) {
 				states[entry.first] = CycleVisitState::VISITED;
 				stack.pop_back();
 				continue;
 			}
-			auto dependency = dependencies[entry.second++];
+			auto dependency = get_dependency(stage, entry.second++);
 			D_ASSERT(dependency < stages.size());
 			if (states[dependency] == CycleVisitState::UNVISITED) {
 				states[dependency] = CycleVisitState::VISITING;
@@ -89,7 +103,7 @@ std::vector<PipelineScheduleEdge> PipelineSchedule::GetCycle() const {
 			for (idx_t path_idx = cycle_start; path_idx + 1 < stack.size(); path_idx++) {
 				auto dependent = stack[path_idx].first;
 				auto dependency_idx = stack[path_idx].second - 1;
-				result.emplace_back(dependent, stages[dependent].dependencies[dependency_idx],
+				result.emplace_back(dependent, get_dependency(stages[dependent], dependency_idx),
 				                    GetExternalInputConsumer(*this, dependent, dependency_idx));
 			}
 			auto dependent = stack.back().first;
@@ -101,39 +115,8 @@ std::vector<PipelineScheduleEdge> PipelineSchedule::GetCycle() const {
 	return {};
 }
 
-bool PipelineSchedule::HasCycle() const {
-	return !GetCycle().empty();
-}
-
-bool PipelineSchedule::DependsOn(idx_t dependent, idx_t dependency) const {
-	D_ASSERT(dependent < stages.size() && dependency < stages.size());
-	std::vector<bool> visited(stages.size(), false);
-	std::vector<idx_t> pending {dependent};
-	while (!pending.empty()) {
-		auto current = pending.back();
-		pending.pop_back();
-		if (current == dependency) {
-			return true;
-		}
-		if (visited[current]) {
-			continue;
-		}
-		visited[current] = true;
-		for (auto child : stages[current].dependencies) {
-			pending.push_back(child);
-		}
-	}
-	return false;
-}
-
-bool PipelineSchedule::TryAddDependency(idx_t dependent, idx_t dependency) {
-	if (dependent == dependency || DependsOn(dependency, dependent)) {
-		return false;
-	}
-	if (!DependsOn(dependent, dependency)) {
-		stages[dependent].dependencies.push_back(dependency);
-	}
-	return true;
+bool PipelineSchedule::HasCycle(PipelineScheduleGraph graph) const {
+	return !GetCycle(graph).empty();
 }
 
 static PipelineScheduleStageStack AddBasePipeline(PipelineSchedule &result, const std::shared_ptr<Pipeline> &pipeline) {
@@ -348,6 +331,33 @@ std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(const std::vector<std::s
 			}
 			AddExternalInputDependency(*result, entry.second.execute, producer_entry->second.execute, consumer);
 			AddExternalInputDependency(*result, entry.second.prepare_finish, producer_entry->second.execute, consumer);
+		}
+	}
+
+	irs::containers::FlatHashMap<idx_t, std::vector<idx_t>> dataflow_finish_stages;
+	for (auto &entry : stage_map) {
+		for (auto &dependency : entry.first.get().GetDataflowDependencies()) {
+			auto dep = dependency.lock();
+			D_ASSERT(dep);
+			auto dep_entry = stage_map.find(*dep);
+			if (dep_entry != stage_map.end()) {
+				dataflow_finish_stages[entry.second.execute].push_back(dep_entry->second.finish);
+			}
+		}
+	}
+	if (!dataflow_finish_stages.empty()) {
+		for (idx_t stage_idx = 0; stage_idx < result->stages.size(); stage_idx++) {
+			for (auto dependency : result->stages[stage_idx].dependencies) {
+				auto finish_entry = dataflow_finish_stages.find(dependency);
+				if (finish_entry == dataflow_finish_stages.end()) {
+					continue;
+				}
+				for (auto finish_stage : finish_entry->second) {
+					if (finish_stage != stage_idx) {
+						result->stages[stage_idx].analysis_dependencies.push_back(finish_stage);
+					}
+				}
+			}
 		}
 	}
 

@@ -57,7 +57,7 @@ using Entries = std::vector<std::shared_ptr<const StoreEntry>>;
 
 size_t PieceTier(uint32_t docs) noexcept {
   SDB_ASSERT(docs != 0);
-  return (std::bit_width(docs | 1) - 1) / kPieceTierBits;
+  return (std::bit_width(docs) - 1) / kPieceTierBits;
 }
 
 bool Adjacent(const StoreEntry& lhs, const StoreEntry& rhs) noexcept {

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test parallel CSV reader with union by name
@@ -17,6 +14,7 @@ SELECT id, value, a, part
 FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/union-by-name/part=[ab]/*',HIVE_PARTITIONING=TRUE ,UNION_BY_NAME=TRUE)
 ORDER BY id
 ----
+id	value	a	part
 1	value1	aaa	a
 2	value2	NULL	b
 
@@ -25,6 +23,7 @@ SELECT k, c, ts, parse_filename(filename)
 FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/union-by-name/ubn[!1-2].csv',FILENAME=TRUE ,UNION_BY_NAME=TRUE)
 ORDER BY c
 ----
+k	c	ts	parse_filename
 6	3	2003-06-30 12:03:10	ubn3.csv
 6	5	2003-06-30 12:03:10	ubn3.csv
 6	6	2003-06-30 12:03:10	ubn3.csv
@@ -37,6 +36,7 @@ SELECT  a, b, c, ts, k
 FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/union-by-name/ubn*.csv',UNION_BY_NAME=TRUE)
 ORDER BY a, c, ts
 ----
+a	b	c	ts	k
 NULL	NULL	3	2003-06-30 12:03:10	6
 NULL	NULL	5	2003-06-30 12:03:10	6
 NULL	NULL	6	2003-06-30 12:03:10	6
@@ -56,15 +56,16 @@ SELECT  typeof(a), typeof(b), typeof(c), typeof(ts), typeof(k)
 FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/union-by-name/ubn*.csv',UNION_BY_NAME=TRUE)
 LIMIT 1;
 ----
+typeof	typeof	typeof	typeof	typeof
 VARCHAR	BIGINT	BIGINT	VARCHAR	BIGINT
 
-mode skip flaky
 # projection pushdown
 query
 SELECT  c, k
 FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/union-by-name/ubn*.csv',UNION_BY_NAME=TRUE)
 ORDER BY c NULLS LAST, k NULLS LAST
 ----
+c	k
 3	6
 3	NULL
 5	6
@@ -85,6 +86,7 @@ SELECT  ts
 FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/union-by-name/ubn*.csv',UNION_BY_NAME=TRUE)
 ORDER BY ts NULLS LAST
 ----
+ts
 2003-06-30 12:03:10
 2003-06-30 12:03:10
 2003-06-30 12:03:10

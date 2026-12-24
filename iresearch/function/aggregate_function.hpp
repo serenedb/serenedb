@@ -673,7 +673,7 @@ public:
 		if constexpr (OperationHasDestroy<STATE, OP>::value) {
 			result.callbacks.destructor = AggregateFunction::StateDestroy<STATE, OP>;
 		}
-		WireUnaryFrameKernels<STATE, INPUT_TYPE, RESULT_TYPE, OP>(result);
+		WireFrameKernels<AggregateUnaryFrameReader<STATE, INPUT_TYPE, OP>, STATE, RESULT_TYPE, OP>(result);
 		WireStructStateType<STATE>(result);
 		return result;
 	}
@@ -687,18 +687,14 @@ public:
 		                         AggregateFunction::BinaryScatterUpdate<STATE, A_TYPE, B_TYPE, OP>,
 		                         AggregateFunction::StateCombine<STATE, OP>,
 		                         AggregateFunction::StateFinalize<STATE, RESULT_TYPE, OP>, nullptr);
-		if constexpr (AggregateHasPlainState<OP>) {
-			using READER = AggregateBinaryFrameReader<STATE, A_TYPE, B_TYPE, OP>;
-			result.SetFrameKernels(AggregateFrameKernel<STATE, RESULT_TYPE, OP, READER>::KERNELS);
-		}
+		WireFrameKernels<AggregateBinaryFrameReader<STATE, A_TYPE, B_TYPE, OP>, STATE, RESULT_TYPE, OP>(result);
 		WireStructStateType<STATE>(result);
 		return result;
 	}
 
-	template <class STATE, class INPUT_TYPE, class RESULT_TYPE, class OP>
-	static void WireUnaryFrameKernels(AggregateFunction &result) {
+	template <typename READER, typename STATE, typename RESULT_TYPE, typename OP>
+	static void WireFrameKernels(AggregateFunction &result) {
 		if constexpr (AggregateHasPlainState<OP>) {
-			using READER = AggregateUnaryFrameReader<STATE, INPUT_TYPE, OP>;
 			result.SetFrameKernels(AggregateFrameKernel<STATE, RESULT_TYPE, OP, READER>::KERNELS);
 		}
 	}

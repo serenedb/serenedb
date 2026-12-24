@@ -288,7 +288,7 @@ struct FirstFunctionString : FirstFunctionStringBase<LAST, SKIP_NULLS> {
 		if (!state.is_set || !state.value_is_valid) {
 			finalize_data.ReturnNull();
 		} else {
-			target = StringVector::AddStringOrBlob(finalize_data.result, state.value);
+			target = StringVector::CopyBlob(finalize_data.result, state.value);
 		}
 	}
 };
@@ -399,7 +399,8 @@ AggregateFunction GetFirstAggregateTemplated(const LogicalType &type) {
 	                      AggregateFunction::StateCombine<FirstState<T>, FirstFunction<LAST, SKIP_NULLS>>,
 	                      AggregateFunction::StateFinalize<FirstState<T>, T, FirstFunction<LAST, SKIP_NULLS>>,
 	                      FunctionNullHandling::DEFAULT_NULL_HANDLING, FirstFunctionClusterUpdate<T, LAST, SKIP_NULLS>);
-	AggregateFunction::WireUnaryFrameKernels<FirstState<T>, T, T, FirstFunction<LAST, SKIP_NULLS>>(result);
+	using OP = FirstFunction<LAST, SKIP_NULLS>;
+	AggregateFunction::WireFrameKernels<AggregateUnaryFrameReader<FirstState<T>, T, OP>, FirstState<T>, T, OP>(result);
 	AggregateFunction::WireStructStateType<FirstState<T>>(result);
 	return result;
 }

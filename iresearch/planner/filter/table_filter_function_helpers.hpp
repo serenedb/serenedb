@@ -35,12 +35,13 @@ struct SelectivityTrackingLocalState : public FunctionLocalState {
 	SelectivityOptionalFilterState::SelectivityStats stats;
 };
 
-inline std::unique_ptr<FunctionLocalState> InitSelectivityTrackingLocalState(idx_t n_vectors_to_check,
-                                                                        float selectivity_threshold) {
-	if (n_vectors_to_check == 0) {
-		return nullptr;
+template <class FUNCTION>
+void SetPropertiesOfFilter(FUNCTION &function, const std::unique_ptr<Expression> &filter) {
+	function.SetErrorMode(filter && filter->CanThrow() ? FunctionErrors::CAN_THROW_RUNTIME_ERROR
+	                                                   : FunctionErrors::CANNOT_ERROR);
+	if (filter && filter->IsVolatile()) {
+		function.SetVolatile();
 	}
-	return std::make_unique<SelectivityTrackingLocalState>(n_vectors_to_check, selectivity_threshold);
 }
 
 inline idx_t SetAllTrueSelection(idx_t count, optional_ptr<SelectionVector> true_sel,
@@ -124,49 +125,6 @@ inline idx_t TranslateSelection(idx_t count, optional_ptr<const SelectionVector>
 		}
 	}
 	return local_true_count;
-}
-
-inline void SetConstantBooleanResult(Vector &result, bool value) {
-	result.SetVectorType(VectorType::CONSTANT_VECTOR);
-	ConstantVector::GetData<bool>(result)[0] = value;
-}
-
-inline void SelectionToBooleanResult(idx_t count, const SelectionVector &sel, idx_t sel_count, Vector &result) {
-	if (count == 0 || sel_count == 0) {
-		SetConstantBooleanResult(result, false);
-		return;
-	}
-	if (sel_count == count) {
-		SetConstantBooleanResult(result, true);
-		return;
-	}
-	result.SetVectorType(VectorType::FLAT_VECTOR);
-	FlatVector::ValidityMutable(result).SetAllValid(count);
-	auto result_data = FlatVector::GetDataMutable<bool>(result);
-	for (idx_t i = 0; i < count; i++) {
-		result_data[i] = false;
-	}
-	for (idx_t i = 0; i < sel_count; i++) {
-		result_data[sel.get_index(i)] = true;
-	}
-}
-
-inline void SetAllTrue(DataChunk &args, Vector &result) {
-	SetConstantBooleanResult(result, true);
-}
-
-template <class TRACKING_STATE, class EXECUTOR>
-inline void ExecuteWithSelectivityTracking(DataChunk &args, Vector &result, TRACKING_STATE *tracking_state,
-                                           EXECUTOR &&execute) {
-	if (tracking_state && !tracking_state->IsActive()) {
-		SetAllTrue(args, result);
-		tracking_state->Update(0, 0);
-		return;
-	}
-	auto approved_count = execute();
-	if (tracking_state) {
-		tracking_state->Update(approved_count, args.size());
-	}
 }
 
 void TableFilterFunctionSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,

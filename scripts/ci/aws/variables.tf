@@ -63,9 +63,21 @@ variable "runner_disk_gb" {
 }
 
 variable "runner_idle_minutes" {
-  description = "An idle runner that has run this long is terminated."
+  description = "A runner is terminated once it has run and stayed idle this long: GitHub's busy flag lags a job's assignment, so one idle reading is no proof."
   type        = number
   default     = 3
+}
+
+variable "bench_runners_maximum_count" {
+  description = "Benchmark VMs of one machine type of scripts/ci/bench_machines.json that may run at once."
+  type        = number
+  default     = 2
+}
+
+variable "bench_runner_boot_minutes" {
+  description = "How long a benchmark VM may take to register before it counts as an orphan: a metal one takes minutes to boot."
+  type        = number
+  default     = 15
 }
 
 variable "lambda_dir" {

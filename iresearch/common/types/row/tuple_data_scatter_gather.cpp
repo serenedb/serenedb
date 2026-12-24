@@ -1,5 +1,4 @@
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/null_value.hpp"
@@ -127,20 +126,12 @@ static idx_t StringHeapSize(const string_t &val) {
 	return !val.IsInlined() * val.GetSize();
 }
 
-#if !DUCKDB_SMALLER_BINARY(tuple_data_heap_sizes)
 template <bool ALL_VALID, bool HAS_APPEND_SEL, bool HAS_SOURCE_SEL>
-#endif
 void ComputeStringHeapSizesInternal(idx_t *const heap_sizes, const UnifiedVectorFormat &source_vector_data,
                                     const SelectionVector &append_sel, const idx_t append_count) {
 	const auto source_data = UnifiedVectorFormat::GetData<string_t>(source_vector_data);
 	const auto &source_sel = *source_vector_data.sel;
 	const auto &source_validity = source_vector_data.validity;
-
-#if DUCKDB_SMALLER_BINARY(tuple_data_heap_sizes)
-	const auto ALL_VALID = source_validity.CannotHaveNull();
-	const auto HAS_APPEND_SEL = append_sel.IsSet();
-	const auto HAS_SOURCE_SEL = source_sel.IsSet();
-#endif
 
 	// Fully branchless loop
 	const auto null_string_size = StringHeapSize(NullValue<string_t>());
@@ -171,9 +162,6 @@ void TupleDataCollection::ComputeHeapSizes(Vector &heap_sizes_v, const Vector &s
 	switch (type) {
 	case PhysicalType::VARCHAR: {
 		// Only non-inlined strings are stored in the heap
-#if DUCKDB_SMALLER_BINARY(tuple_data_heap_sizes)
-		ComputeStringHeapSizesInternal(heap_sizes, source_vector_data, append_sel, append_count);
-#else
 		if (source_validity.CannotHaveNull()) {
 			if (append_sel.IsSet()) {
 				if (source_sel.IsSet()) {
@@ -211,7 +199,6 @@ void TupleDataCollection::ComputeHeapSizes(Vector &heap_sizes_v, const Vector &s
 				}
 			}
 		}
-#endif
 		break;
 	}
 	case PhysicalType::STRUCT: {
@@ -518,7 +505,7 @@ void TupleDataCollection::CollectionWithinCollectionComputeHeapSizes(Vector &hea
 		}
 	}
 
-	const auto child_list_child_count = MaxValue<idx_t>(
+	const auto child_list_child_count = std::max<idx_t>(
 	    sum_of_sizes, source_v.GetType().InternalType() == PhysicalType::LIST ? ListVector::GetListSize(source_v)
 	                                                                          : ArrayVector::GetTotalSize(source_v));
 
@@ -718,11 +705,7 @@ void TupleDataCollection::Scatter(TupleDataChunkState &chunk_state, const Vector
 	                          chunk_state.vector_data[column_id].unified, scatter_function.child_functions);
 }
 
-#if DUCKDB_SMALLER_BINARY(tuple_data_scatter)
-template <class T>
-#else
 template <class T, bool HAS_APPEND_SEL, bool HAS_SOURCE_SEL, bool ALL_VALID>
-#endif
 static void TupleDataTemplatedScatterInternal(const Vector &, const TupleDataVectorFormat &source_format,
                                               const SelectionVector &append_sel, const idx_t append_count,
                                               const TupleDataLayout &layout, Vector &row_locations,
@@ -733,12 +716,6 @@ static void TupleDataTemplatedScatterInternal(const Vector &, const TupleDataVec
 	const auto &source_sel = *source_data.sel;
 	const auto data = UnifiedVectorFormat::GetData<T>(source_data);
 	const auto &validity = source_data.validity;
-
-#if DUCKDB_SMALLER_BINARY(tuple_data_scatter)
-	const auto HAS_APPEND_SEL = append_sel.IsSet();
-	const auto HAS_SOURCE_SEL = source_sel.IsSet();
-	const auto ALL_VALID = validity.CannotHaveNull();
-#endif
 
 	// Target
 	const auto target_locations = FlatVector::GetData<data_ptr_t>(row_locations);
@@ -773,10 +750,6 @@ static void TupleDataTemplatedScatter(const Vector &source, const TupleDataVecto
                                       const TupleDataLayout &layout, Vector &row_locations, Vector &heap_locations,
                                       const idx_t col_idx, const UnifiedVectorFormat &dummy_arg,
                                       const std::vector<TupleDataScatterFunction> &child_functions) {
-#if DUCKDB_SMALLER_BINARY(tuple_data_scatter)
-	TupleDataTemplatedScatterInternal<T>(source, source_format, append_sel, append_count, layout, row_locations,
-	                                     heap_locations, col_idx, dummy_arg, child_functions);
-#else
 	if (append_sel.IsSet()) {
 		if (source_format.unified.sel->IsSet()) {
 			if (source_format.unified.validity.CannotHaveNull()) {
@@ -822,7 +795,6 @@ static void TupleDataTemplatedScatter(const Vector &source, const TupleDataVecto
 			}
 		}
 	}
-#endif
 }
 
 template <class T, SortKeyType SORT_KEY_TYPE>
@@ -1356,20 +1328,11 @@ void TupleDataGatherFunction::Gather(const TupleDataLayout &layout, Vector &row_
 	function(layout, row_locations, col_idx, scan_sel, scan_count, target, target_sel, list_vector, child_functions);
 }
 
-#if DUCKDB_SMALLER_BINARY(tuple_data_gather)
-template <class T>
-#else
 template <class T, bool HAS_SCAN_SEL, bool HAS_TARGET_SEL, bool ALL_VALID>
-#endif
 static void TupleDataTemplatedGatherInternal(const TupleDataLayout &layout, Vector &row_locations, const idx_t col_idx,
                                              const SelectionVector &scan_sel, const idx_t scan_count, Vector &target,
                                              const SelectionVector &target_sel, optional_ptr<Vector>,
                                              const std::vector<TupleDataGatherFunction> &) {
-#if DUCKDB_SMALLER_BINARY(tuple_data_gather)
-	const bool HAS_SCAN_SEL = scan_sel.IsSet();
-	const bool HAS_TARGET_SEL = target_sel.IsSet();
-	const bool ALL_VALID = layout.CannotHaveNull();
-#endif
 	// Source
 	const auto source_locations = FlatVector::GetData<data_ptr_t>(row_locations);
 
@@ -1404,10 +1367,6 @@ static void TupleDataTemplatedGather(const TupleDataLayout &layout, Vector &row_
                                      const SelectionVector &scan_sel, const idx_t scan_count, Vector &target,
                                      const SelectionVector &target_sel, optional_ptr<Vector> list_vector,
                                      const std::vector<TupleDataGatherFunction> &child_functions) {
-#if DUCKDB_SMALLER_BINARY(tuple_data_gather)
-	TupleDataTemplatedGatherInternal<T>(layout, row_locations, col_idx, scan_sel, scan_count, target, target_sel,
-	                                    list_vector, child_functions);
-#else
 	if (scan_sel.IsSet()) {
 		if (target_sel.IsSet()) {
 			if (layout.CannotHaveNull()) {
@@ -1453,7 +1412,6 @@ static void TupleDataTemplatedGather(const TupleDataLayout &layout, Vector &row_
 			}
 		}
 	}
-#endif
 }
 
 template <class T, SortKeyType SORT_KEY_TYPE>

@@ -15,9 +15,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [OpenSSL](https://www.openssl.org): `third_party/openssl/LICENSE.txt`
 * [S2 Geometry](https://s2geometry.io): `third_party/s2geometry/LICENSE`, `third_party/s2geometry/NOTICE`
 * [SereneDB](https://github.com/serenedb/serenedb): `LICENSE`, `NOTICE.md`
-* [StringZilla](https://github.com/ashvardanian/StringZilla): `third_party/stringzilla/LICENSE`
 * [t-digest](https://github.com/duckdb/duckdb/tree/main/third_party/tdigest): `third_party/tdigest/LICENSE`
-* [TCMalloc](https://github.com/google/tcmalloc): `third_party/tcmalloc/LICENSE`
 
 ### Apache-2.0 OR BSL-1.0 OR MIT
 
@@ -38,7 +36,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 * [cmark-gfm](https://github.com/github/cmark-gfm): `third_party/cmark-gfm/COPYING`
 * [jemalloc](https://jemalloc.net): `third_party/jemalloc/COPYING`
-* [linenoise](https://github.com/antirez/linenoise): `iresearch/shell/linenoise/LICENSE`
+* [linenoise](https://github.com/antirez/linenoise): `third_party/linenoise/LICENSE`
 * [LZ4](https://lz4.org): `third_party/lz4/lib/LICENSE`
 
 ### BSD-2-Clause OR BSL-1.0
@@ -69,8 +67,8 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 ### LicenseRef-TPC-EULA
 
-* [TPC-DS dsdgen](https://www.tpc.org/tpcds): `resources/licenses/tpcds/LICENSE`
-* [TPC-H dbgen](https://www.tpc.org/tpch): `iresearch/tpch/dbgen/LICENSE`
+* [TPC-DS dsdgen](https://www.tpc.org/tpcds): `third_party/dbgen/LICENSE`
+* [TPC-H dbgen](https://www.tpc.org/tpch): `third_party/dbgen/LICENSE`
 
 ### MIT
 
@@ -87,23 +85,14 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [duckdb-nanoarrow](https://github.com/duckdb/duckdb-nanoarrow): `iresearch/arrow/LICENSE`
 * [duckdb-postgres](https://github.com/duckdb/duckdb-postgres): `iresearch/postgres/LICENSE`
 * [duckdb-spatial](https://github.com/duckdb/duckdb-spatial): `iresearch/spatial/LICENSE`
-* [Faiss](https://github.com/facebookresearch/faiss): `third_party/faiss/LICENSE`
-* [fastText](https://github.com/facebookresearch/fastText): `third_party/fastText/LICENSE`
 * [fmt](https://fmt.dev): `third_party/fmt/LICENSE`
-* [FSST](https://github.com/cwida/fsst): `third_party/fsst/LICENSE`
+* [FSST](https://github.com/cwida/fsst): `iresearch/utils/LICENSE.fsst`
 * [GeographicLib](https://geographiclib.sourceforge.io): `third_party/geographiclib-c/LICENSE.txt`
-* [Jaro-Winkler](https://github.com/maxbachmann/jarowinkler-cpp): `third_party/jaro_winkler/LICENSE`
 * [libxml2](https://gitlab.gnome.org/GNOME/libxml2): `third_party/libxml2/Copyright`
 * [llhttp](https://github.com/nodejs/llhttp): `third_party/llhttp/LICENSE`
 * [magic_enum](https://github.com/Neargye/magic_enum): `third_party/magic_enum/LICENSE`
-* [PCG](https://www.pcg-random.org): `third_party/pcg/LICENSE`
-* [shapelib](https://github.com/OSGeo/shapelib): `third_party/shapelib/LICENSE-MIT`
 * [vergesort](https://github.com/Morwenn/vergesort): `third_party/vergesort/LICENSE`
 * [YACLib](https://github.com/YACLib/YACLib): `third_party/yaclib/LICENSE`
-
-### MIT AND Unicode-DFS-2015
-
-* [utf8proc](https://github.com/JuliaStrings/utf8proc): `third_party/utf8proc/LICENSE`
 
 ### PostgreSQL
 

@@ -11,6 +11,7 @@
 
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/subtract.hpp"
+#include "iresearch/common/type_util.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/vector_size.hpp"
@@ -19,9 +20,10 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <bitset>
+#include <bit>
 #include <cmath>
 
 namespace duckdb {
@@ -51,9 +53,9 @@ void BloomFilter::Initialize(ClientContext &context_p, idx_t number_of_rows, idx
 	// a capped filter stays complete - fewer sectors only raise the false positive rate, and Seal drops a
 	// filter that ended up too dense to reject anything
 	const idx_t min_sectors = MIN_NUM_BITS >> LOG_SECTOR_SIZE;
-	const idx_t budget_bytes = MinValue(buffer_manager.GetMaxMemory() / MAX_MEMORY_FRACTION, max_bitmap_bytes);
-	const idx_t budget_sectors = MaxValue(PreviousPowerOfTwo(budget_bytes / sizeof(uint64_t)), min_sectors);
-	num_sectors = MinValue(GetNumberOfSectors(number_of_rows), budget_sectors);
+	const idx_t budget_bytes = std::min(buffer_manager.GetMaxMemory() / MAX_MEMORY_FRACTION, max_bitmap_bytes);
+	const idx_t budget_sectors = std::max(PreviousPowerOfTwo(budget_bytes / sizeof(uint64_t)), min_sectors);
+	num_sectors = std::min(GetNumberOfSectors(number_of_rows), budget_sectors);
 	bitmask = num_sectors - 1;
 
 	const auto allocation_size = 64 + GetBitmapSize();
@@ -103,7 +105,7 @@ double BloomFilter::Density() const {
 	D_ASSERT(initialized);
 	idx_t bits_set = 0;
 	for (idx_t i = 0; i < num_sectors; i++) {
-		bits_set += static_cast<idx_t>(std::bitset<BITS_PER_SECTOR>(bf[i]).count());
+		bits_set += static_cast<idx_t>(std::popcount(bf[i]));
 	}
 	return static_cast<double>(bits_set) / static_cast<double>(num_sectors * BITS_PER_SECTOR);
 }
@@ -166,8 +168,8 @@ BloomFilter::ReadView BloomFilter::GetReadView() const {
 }
 
 idx_t BloomFilter::GetNumberOfSectors(idx_t number_of_rows) {
-	const idx_t min_bits = MaxValue(MIN_NUM_BITS, number_of_rows * MIN_NUM_BITS_PER_KEY);
-	return MinValue(NextPowerOfTwo(min_bits) >> LOG_SECTOR_SIZE, MAX_NUM_SECTORS);
+	const idx_t min_bits = std::max(MIN_NUM_BITS, number_of_rows * MIN_NUM_BITS_PER_KEY);
+	return std::min(NextPowerOfTwo(min_bits) >> LOG_SECTOR_SIZE, MAX_NUM_SECTORS);
 }
 
 static inline idx_t GetBloomSectorIndex(const hash_t hash, const uint64_t bitmask) {
@@ -215,43 +217,28 @@ void BloomFilter::InsertHashes(const Vector &hashes_v) {
 	}
 }
 
-idx_t BloomFilter::ReadView::LookupHashes(const Vector &hashes_v, SelectionVector &result_sel,
-                                          const idx_t count) const {
-	D_ASSERT(hashes_v.GetVectorType() == VectorType::FLAT_VECTOR);
-	D_ASSERT(hashes_v.GetType() == LogicalType::HASH);
-
-	const auto hashes = FlatVector::GetData<uint64_t>(hashes_v);
-	const bool prefetch = count >= 128 && (bitmask + 1) * sizeof(uint64_t) >= 1024ULL * 1024ULL;
-	idx_t found_count = 0;
-	for (idx_t i = 0; i < count; i++) {
-		result_sel.set_index(found_count, i);
-		found_count += LookupBloomBuffer(buffer, hashes[i], bitmask);
-		if (prefetch) {
-			PrefetchHashTableEntry(
-			    i, count, [&](idx_t next_idx) { return &buffer[GetBloomSectorIndex(hashes[next_idx], bitmask)]; });
-		}
-	}
-	return found_count;
-}
-
-idx_t BloomFilter::ReadView::LookupHashes(const Vector &hashes_v, const SelectionVector &sel,
+idx_t BloomFilter::ReadView::LookupHashes(const Vector &hashes_v, optional_ptr<const SelectionVector> sel,
                                           SelectionVector &result_sel, const idx_t count) const {
 	D_ASSERT(hashes_v.GetVectorType() == VectorType::FLAT_VECTOR);
 	D_ASSERT(hashes_v.GetType() == LogicalType::HASH);
 
 	const auto hashes = FlatVector::GetData<uint64_t>(hashes_v);
-	const bool prefetch = count >= 128 && (bitmask + 1) * sizeof(uint64_t) >= 1024ULL * 1024ULL;
-	idx_t found_count = 0;
-	for (idx_t i = 0; i < count; i++) {
-		result_sel.set_index(found_count, i);
-		found_count += LookupBloomBuffer(buffer, hashes[sel.get_index_unsafe(i)], bitmask);
-		if (prefetch) {
-			PrefetchHashTableEntry(i, count, [&](idx_t next_idx) {
-				return &buffer[GetBloomSectorIndex(hashes[sel.get_index_unsafe(next_idx)], bitmask)];
-			});
-		}
-	}
-	return found_count;
+	const auto sectors = buffer;
+	const auto mask = bitmask;
+	const auto prefetch = count >= PREFETCH_MIN_COUNT && (mask + 1) * sizeof(uint64_t) >= PREFETCH_MIN_BYTES;
+	return irs::Resolve(sel && sel->IsSet(), [&]<bool HAS_SEL> {
+		const auto rows = HAS_SEL ? sel->data() : nullptr;
+		const auto result = result_sel.data();
+		const auto get_hash = [&](idx_t i) { return hashes[HAS_SEL ? rows[i] : i]; };
+		idx_t found_count = 0;
+		VisitPrefetched(
+		    count, prefetch, [&](idx_t i) { return &sectors[GetBloomSectorIndex(get_hash(i), mask)]; },
+		    [&](idx_t i) {
+			    result[found_count] = UnsafeNumericCast<sel_t>(i);
+			    found_count += LookupBloomBuffer(sectors, get_hash(i), mask);
+		    });
+		return found_count;
+	});
 }
 
 inline void BloomFilter::InsertOne(const hash_t hash) {
@@ -270,19 +257,6 @@ inline void BloomFilter::InsertOne(const hash_t hash) {
 
 bool BloomFilter::ReadView::LookupOne(const uint64_t hash) const {
 	return LookupBloomBuffer(buffer, hash, bitmask);
-}
-
-bool BloomFilter::LookupOne(const uint64_t hash) const {
-	return GetReadView().LookupOne(hash);
-}
-
-idx_t BloomFilter::LookupHashes(const Vector &hashes, SelectionVector &result, idx_t count) const {
-	return GetReadView().LookupHashes(hashes, result, count);
-}
-
-idx_t BloomFilter::LookupHashes(const Vector &hashes, const SelectionVector &sel, SelectionVector &result,
-                                idx_t count) const {
-	return GetReadView().LookupHashes(hashes, sel, result, count);
 }
 
 BloomFilterFunctionData::BloomFilterFunctionData(std::shared_ptr<const BloomFilter> filter_p, bool filters_null_values_p,
@@ -339,7 +313,7 @@ static idx_t SelectBloomFilter(Vector &input, const BloomFilterFunctionData &fun
 			bloom_sel.set_index(i, i);
 		}
 	} else {
-		bloom_count = view.LookupHashes(hashes, bloom_sel, count);
+		bloom_count = view.LookupHashes(hashes, nullptr, bloom_sel, count);
 	}
 
 	if (validity.CannotHaveNull()) {
@@ -476,33 +450,17 @@ FilterPropagateResult BloomFilterScalarFun::FilterPrune(const FunctionStatistics
 	if (!column_stats) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
-	auto &stats = *column_stats;
-	const auto view = data.filter->GetReadView();
-
-	switch (data.key_type.InternalType()) {
-	case PhysicalType::UINT8:
-		return TemplatedBloomFilterPrune<uint8_t>(view, stats);
-	case PhysicalType::UINT16:
-		return TemplatedBloomFilterPrune<uint16_t>(view, stats);
-	case PhysicalType::UINT32:
-		return TemplatedBloomFilterPrune<uint32_t>(view, stats);
-	case PhysicalType::UINT64:
-		return TemplatedBloomFilterPrune<uint64_t>(view, stats);
-	case PhysicalType::UINT128:
-		return TemplatedBloomFilterPrune<uhugeint_t>(view, stats);
-	case PhysicalType::INT8:
-		return TemplatedBloomFilterPrune<int8_t>(view, stats);
-	case PhysicalType::INT16:
-		return TemplatedBloomFilterPrune<int16_t>(view, stats);
-	case PhysicalType::INT32:
-		return TemplatedBloomFilterPrune<int32_t>(view, stats);
-	case PhysicalType::INT64:
-		return TemplatedBloomFilterPrune<int64_t>(view, stats);
-	case PhysicalType::INT128:
-		return TemplatedBloomFilterPrune<hugeint_t>(view, stats);
-	default:
+	const auto key_type = data.key_type.InternalType();
+	if (!TypeIsIntegral(key_type)) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
+	return VisitPhysicalType(key_type, [&]<class T>() {
+		if constexpr (NumericLimits<T>::IsIntegral() && !std::is_same_v<T, bool>) {
+			return TemplatedBloomFilterPrune<T>(data.filter->GetReadView(), *column_stats);
+		} else {
+			return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+		}
+	});
 }
 
 ScalarFunction TableFilterBloomFilterFun::GetFunction() {

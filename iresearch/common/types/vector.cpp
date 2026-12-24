@@ -10,7 +10,6 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/fsst.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
@@ -176,7 +175,9 @@ void Vector::Reinterpret(const Vector &other) {
 }
 
 void Vector::ConstReference(const Vector &other) const {
-	AssignSharedPointer(buffer, other.buffer);
+	if (buffer != other.buffer) {
+		buffer = other.buffer;
+	}
 }
 
 void Vector::ResetFromCache(const VectorCache &cache) {
@@ -719,7 +720,7 @@ void Vector::Deserialize(Deserializer &deserializer, idx_t count) {
 	}
 
 	auto &validity = FlatVector::ValidityMutable(*this);
-	auto validity_count = MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE);
+	auto validity_count = std::max<idx_t>(count, STANDARD_VECTOR_SIZE);
 	validity.Reset(validity_count);
 	const auto has_validity_mask = deserializer.ReadProperty<bool>(100, "has_validity_mask");
 	if (has_validity_mask) {

@@ -71,7 +71,7 @@ class PostingFill : public PostingLeaf<InputType, kFillShape> {
       this->SetInline(meta);
       _len = meta.docs_count;
       _at = kBlock - _len;
-      _kind = ShapeOf(meta) == PostingShape::Range ? Kind::Run : Kind::DocsTail;
+      _kind = InlineKindOf(meta);
     }
   }
 

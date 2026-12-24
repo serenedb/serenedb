@@ -20,6 +20,7 @@
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include <memory>
+#include <optional>
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -56,13 +57,6 @@ public:
 	}
 
 private:
-	struct DictionaryOwner {
-		explicit DictionaryOwner(const buffer_ptr<DictionaryEntry> &entry) : entry(entry) {
-		}
-
-		buffer_ptr<DictionaryEntry> entry;
-	};
-
 	const idx_t column_count;
 	//! Allocated once on first use; resetting owners does not invalidate references to these slots.
 	std::unique_ptr<buffer_ptr<DictionaryEntry>[]> entries;
@@ -153,7 +147,21 @@ struct DictSurvivingInfo {
 	static LogicalType IndexType(uint8_t index_width);
 };
 
-struct JoinBuildSelection;
+//! Maps matched build rows to output positions; remaining output positions contain NULL.
+struct JoinBuildSelection {
+	JoinBuildSelection(const SelectionVector &rows, idx_t count)
+	    : JoinBuildSelection(rows, count, *FlatVector::IncrementalSelectionVector(), count) {
+	}
+	JoinBuildSelection(const SelectionVector &rows, idx_t match_count, const SelectionVector &output, idx_t count)
+	    : rows(rows), match_count(match_count), output(output), count(count) {
+		D_ASSERT(match_count <= count);
+	}
+
+	const SelectionVector &rows;
+	idx_t match_count;
+	const SelectionVector &output;
+	idx_t count;
+};
 
 class JoinHashTable {
 public:
@@ -198,7 +206,7 @@ public:
 		SelectionVector chain_match_sel_vector;
 		SelectionVector chain_no_match_sel_vector;
 		//! Direct columnar lookup produces dictionary positions instead of row pointers.
-		std::unique_ptr<SelectionVector> dictionary_selection;
+		SelectionVector dictionary_selection;
 
 		// whether or not the given tuple has found a match
 		std::unique_ptr<bool[]> found_match;
@@ -286,7 +294,7 @@ public:
 
 		//! The current dictionary vector id (if any)
 		std::string dictionary_id;
-		//! Row pointers, membership bits or one-based dictionary positions; zero marks a miss.
+		//! Row pointers; zero marks a miss.
 		std::unique_ptr<uint64_t[]> dictionary_results;
 		std::unique_ptr<bool[]> found_entry;
 		idx_t capacity = 0;
@@ -309,9 +317,9 @@ public:
 		SelectionVector rows_found_sel;
 		//! Loaded ht entry and probe flags per dense row
 		std::unique_ptr<ht_entry_t[]> dense_entries;
-		Vector is_match_v;
-		Vector needs_next_v;
-		std::unique_ptr<DataChunk> spill_hashes;
+		std::unique_ptr<bool[]> is_match;
+		std::unique_ptr<bool[]> needs_next;
+		DataChunk spill_hashes;
 		SelectionVector spill_false_sel;
 		SelectionVector probe_filter_sel;
 		std::unique_ptr<SelectivityOptionalFilterState::SelectivityStats> probe_filter_stats;
@@ -435,7 +443,8 @@ public:
 	//! Choose direct lookup from the completed in-memory build.
 	bool TryInitializePerfectHashTable();
 
-	idx_t GetTotalProbeMatches() const;
+	//! Number of matches from completed probe chunks.
+	ShardedCounter probe_matches;
 
 	ClientContext &context;
 	const PhysicalOperator &op;
@@ -536,10 +545,8 @@ private:
 	//! Emit RHS dictionaries using selected row pointers.
 	void EmitDictVectors(const data_ptr_t *row_ptrs, const JoinBuildSelection &selection, DataChunk &result,
 	                     idx_t rhs_col_offset, DictionaryOwnershipCache &dictionary_state) const;
-	//! Emit RHS output columns for matched rows row_ptrs[ptr_sel[0..count)] into result starting at
+	//! Emit RHS output columns for the selected rows into result starting at
 	//! result column rhs_col_offset, preserving prepared or surviving dictionaries where possible.
-	void GatherRHS(Vector &row_ptrs, const SelectionVector &ptr_sel, const idx_t count, DataChunk &result,
-	               idx_t rhs_col_offset, DictionaryOwnershipCache &dictionary_state) const;
 	void GatherRHS(Vector &row_ptrs, const JoinBuildSelection &selection, DataChunk &result, idx_t rhs_col_offset,
 	               DictionaryOwnershipCache &dictionary_state) const;
 	//! Advance selected equality chains, compacting the surviving probe positions.
@@ -551,7 +558,9 @@ private:
 
 	void InitializeScanStructure(ScanStructure &scan_structure, DataChunk &keys, TupleDataChunkState &key_state,
 	                             optional_ptr<const SelectionVector> &current_sel);
-	void Hash(DataChunk &keys, const SelectionVector &sel, idx_t count, Vector &hashes);
+	void Hash(DataChunk &keys, const SelectionVector &sel, idx_t count, Vector &hashes) const;
+	//! Combine the hashes of all equality keys after the first into the hashes of the first
+	void CombineKeyHashes(DataChunk &keys, const SelectionVector &sel, idx_t count, Vector &hashes) const;
 
 	bool TryProbePerfectHashTable(ScanStructure &scan_structure, DataChunk &keys);
 	bool CanUsePerfectDictionaryLookup() const;
@@ -564,7 +573,6 @@ private:
 	//! Constant-vector variant of Probe. Returns false if the LHS keys are not a constant vector.
 	bool TryProbeConstant(ScanStructure &scan_structure, DataChunk &keys, TupleDataChunkState &key_state,
 	                      ProbeState &probe_state);
-	PerfectHashJoinTable::Type GetProbeResultType() const;
 	void ResolveProbeKeys(ScanStructure &scan, DataChunk &keys, ProbeState &state, array_ptr<uint64_t> results,
 	                      const SelectionVector &result_sel);
 	template <bool CONSTANT>
@@ -599,26 +607,22 @@ private:
 		return reinterpret_cast<std::atomic<ht_entry_t> *>(hash_map.get());
 	}
 
-	void InitializeMatchFlags(const Vector &rows) const;
 	idx_t SelectBuildMatches(array_ptr<const data_ptr_t> rows, idx_t &offset, array_ptr<data_ptr_t> result,
 	                         bool matched) const;
 
-	template <bool DICTIONARY>
-	data_ptr_t GetNextPointer(data_ptr_t row) const;
-	template <bool DICTIONARY>
-	idx_t AdvancePointers(Vector &pointers, SelectionVector &out_sel, const SelectionVector &sel, idx_t count) const;
-	template <bool DICTIONARY>
-	void MarkMatchedChains(Vector &pointers, const SelectionVector &sel, idx_t count) const;
-
 	struct MaterializedDictionary {
+		const data_ptr_t *Links() const {
+			return reinterpret_cast<const data_ptr_t *>(next_pointers.get());
+		}
+
 		std::vector<buffer_ptr<DictionaryEntry>> columns;
 		//! Original chain links, indexed by the dictionary position embedded in each row.
 		AllocatedData next_pointers;
+		bool has_nested = false;
 	};
+	//! Whether the materialized dictionary of a column needs one entry more than the build has rows, for NULL
+	bool DictionaryNeedsNull(const LogicalType &type) const;
 	std::unique_ptr<MaterializedDictionary> materialized_dictionary;
-
-	//! Number of matches from completed probe chunks.
-	ShardedCounter probe_matches;
 
 	//! Lock for combining data_collection when merging HTs
 	absl::Mutex data_lock;
@@ -653,10 +657,10 @@ private:
 	//! Prefix-range filters, indexed by key column
 	std::vector<std::unique_ptr<PrefixRangeFilter>> prefix_range_filters;
 	//! An exact first-key filter is only usable for membership after finalize proves the join eligible.
-	enum class MembershipLookup { DISABLED, CANDIDATE, ENABLED };
+	enum class MembershipLookup : uint8_t { DISABLED, CANDIDATE, ENABLED };
 	MembershipLookup membership_lookup = MembershipLookup::DISABLED;
 	bool should_build_prefix_range_filter = false;
-	enum class ProbeFilterType { NONE, BF, PRF };
+	enum class ProbeFilterType : uint8_t { NONE, BLOOM_FILTER, PREFIX_RANGE };
 	ProbeFilterType probe_filter_type = ProbeFilterType::NONE;
 	//! Uses the stored combined join hash, unlike the per-key filters published to scans.
 	std::unique_ptr<BloomFilter> probe_bloom_filter;
@@ -735,7 +739,7 @@ public:
 	//! Capacity of the pointer table given the ht count
 	idx_t PointerTableCapacity(idx_t count) const {
 		const auto capacity = NextPowerOfTwo(LossyNumericCast<idx_t>(static_cast<double>(count) * load_factor));
-		return MaxValue<idx_t>(capacity, MINIMUM_CAPACITY);
+		return std::max<idx_t>(capacity, MINIMUM_CAPACITY);
 	}
 	//! Size of the pointer table (in bytes)
 	idx_t PointerTableSize(idx_t count) const {
@@ -807,7 +811,7 @@ public:
 	void MergePrefixRangeBuildState(PrefixRangeBuildStates &states);
 
 	void MergePerfectHashBounds(const std::vector<std::reference_wrapper<JoinHashTable>> &local_hts);
-	enum class LookupSizing { SELECTED, HASH_ONLY };
+	enum class LookupSizing : uint8_t { SELECTED, HASH_ONLY };
 	//! Cost the whole build using the selected lookup representation.
 	idx_t GetTotalSize(const std::vector<std::reference_wrapper<JoinHashTable>> &local_hts, idx_t &max_partition_size,
 	                   idx_t &max_partition_count, LookupSizing lookup_sizing = LookupSizing::SELECTED) const;
@@ -868,10 +872,16 @@ private:
 	                               idx_t count, Vector &result);
 
 private:
+	struct BuildState {
+		explicit BuildState(JoinHashTable &ht);
+
+		DataChunk source;
+		DataChunk hashes;
+		DataChunk dictionary_indices;
+		SelectionVector selection;
+	};
 	//! Build is local to this table; its buffers are initialized on the first nonempty chunk.
-	struct BuildState;
-	BuildState &GetBuildState();
-	std::unique_ptr<BuildState> build_state;
+	std::optional<BuildState> build_state;
 
 	//! The current number of radix bits used to partition
 	idx_t radix_bits;

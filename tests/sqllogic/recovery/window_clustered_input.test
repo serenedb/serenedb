@@ -1,0 +1,411 @@
+control substitution on
+
+
+statement ok
+SET threads = 8;
+
+
+statement ok
+CREATE TABLE clustered AS
+SELECT
+  i,
+  i // 1000 AS p,
+  'partition number ' || lpad((i // 1000)::VARCHAR, 6, '0') AS name,
+  CASE WHEN i // 1000 % 7 <> 3 THEN i // 1000 END AS n,
+  i // 4 AS k,
+  (i * 7919) % 1009 AS v,
+  TIMESTAMP '2026-01-01' + i * INTERVAL '10 seconds' AS ts
+FROM range(600000) t(i);
+
+
+statement ok
+CREATE TABLE scrambled AS SELECT * FROM clustered ORDER BY (i * 7919) % 600011;
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE before IS DISTINCT FROM CASE WHEN i % 1000 > 0 THEN i - 1 END) AS mismatches
+FROM (SELECT i, lag(i) OVER (PARTITION BY p ORDER BY i) AS before FROM clustered);
+----
+rows	mismatches
+600000	0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE before IS DISTINCT FROM CASE WHEN i % 8640 > 0 THEN i - 1 END) AS mismatches
+FROM (SELECT i, lag(i) OVER (PARTITION BY date_trunc('day', ts) ORDER BY ts) AS before FROM clustered);
+----
+rows	mismatches
+600000	0
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  SELECT
+    i, row_number() OVER w, rank() OVER (PARTITION BY p ORDER BY k), sum(v) OVER w, max(v) OVER (PARTITION BY p),
+    sum(v) OVER (w ROWS BETWEEN 5 PRECEDING AND 2 FOLLOWING), count(DISTINCT v) OVER w,
+    median(v) OVER (w ROWS 20 PRECEDING)
+  FROM clustered
+  WINDOW w AS (PARTITION BY p ORDER BY i)
+  EXCEPT
+  SELECT
+    i, row_number() OVER w, rank() OVER (PARTITION BY p ORDER BY k), sum(v) OVER w, max(v) OVER (PARTITION BY p),
+    sum(v) OVER (w ROWS BETWEEN 5 PRECEDING AND 2 FOLLOWING), count(DISTINCT v) OVER w,
+    median(v) OVER (w ROWS 20 PRECEDING)
+  FROM scrambled
+  WINDOW w AS (PARTITION BY p ORDER BY i)
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  SELECT
+    i, lag(i) OVER (PARTITION BY name ORDER BY i), lag(i) OVER (PARTITION BY n ORDER BY i),
+    lag(i) OVER (PARTITION BY p ORDER BY i DESC), sum(v) OVER (PARTITION BY p, k ORDER BY i),
+    sum(v) OVER (PARTITION BY k ORDER BY i)
+  FROM clustered
+  EXCEPT
+  SELECT
+    i, lag(i) OVER (PARTITION BY name ORDER BY i), lag(i) OVER (PARTITION BY n ORDER BY i),
+    lag(i) OVER (PARTITION BY p ORDER BY i DESC), sum(v) OVER (PARTITION BY p, k ORDER BY i),
+    sum(v) OVER (PARTITION BY k ORDER BY i)
+  FROM scrambled
+);
+----
+mismatches
+0
+
+
+query
+SELECT
+  count(*) AS rows,
+  count(*) FILTER (WHERE seven IS DISTINCT FROM CASE WHEN i >= 7 THEN i - 7 END) AS seven,
+  count(*) FILTER (WHERE seven_desc IS DISTINCT FROM CASE WHEN i >= 7 THEN i - 7 END) AS seven_desc,
+  count(*) FILTER (WHERE sixty IS DISTINCT FROM CASE WHEN i >= 60 THEN i - 60 END) AS sixty,
+  count(*) FILTER (WHERE seventy IS DISTINCT FROM CASE WHEN i >= 70 THEN i - 70 END) AS seventy,
+  count(*) FILTER (WHERE two_keys IS DISTINCT FROM CASE WHEN i >= 12 THEN i - 12 END) AS two_keys
+FROM (
+  SELECT
+    i,
+    lag(i) OVER (PARTITION BY i % 7 ORDER BY i) AS seven,
+    lead(i) OVER (PARTITION BY i % 7 ORDER BY i DESC) AS seven_desc,
+    lag(i) OVER (PARTITION BY i % 60 ORDER BY i) AS sixty,
+    lag(i) OVER (PARTITION BY i % 70 ORDER BY i) AS seventy,
+    lag(i) OVER (PARTITION BY i % 3, 'key ' || i % 4 ORDER BY ts) AS two_keys
+  FROM clustered
+);
+----
+rows	seven	seven_desc	sixty	seventy	two_keys
+600000	0	0	0	0	0
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  SELECT
+    i, lag(i) OVER (PARTITION BY nullif(i % 7, 3) ORDER BY i), sum(v) OVER (PARTITION BY nullif(i % 7, 3) ORDER BY k),
+    max(name) OVER (PARTITION BY nullif(i % 7, 3) ORDER BY i ROWS 30 PRECEDING), lag(i) OVER (PARTITION BY i % 7 ORDER BY v, i)
+  FROM clustered
+  EXCEPT
+  SELECT
+    i, lag(i) OVER (PARTITION BY nullif(i % 7, 3) ORDER BY i), sum(v) OVER (PARTITION BY nullif(i % 7, 3) ORDER BY k),
+    max(name) OVER (PARTITION BY nullif(i % 7, 3) ORDER BY i ROWS 30 PRECEDING), lag(i) OVER (PARTITION BY i % 7 ORDER BY v, i)
+  FROM scrambled
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  SELECT
+    i, row_number() OVER w, sum(v) OVER w, sum(v) OVER (w ROWS BETWEEN 5 PRECEDING AND 2 FOLLOWING),
+    rank() OVER (ORDER BY k DESC), max(name) OVER (ORDER BY ts DESC ROWS 30 PRECEDING),
+    lag(i) OVER (PARTITION BY i % 3 ORDER BY i DESC), lag(i) OVER (PARTITION BY n ORDER BY i DESC)
+  FROM clustered
+  WINDOW w AS (ORDER BY i DESC)
+  EXCEPT
+  SELECT
+    i, row_number() OVER w, sum(v) OVER w, sum(v) OVER (w ROWS BETWEEN 5 PRECEDING AND 2 FOLLOWING),
+    rank() OVER (ORDER BY k DESC), max(name) OVER (ORDER BY ts DESC ROWS 30 PRECEDING),
+    lag(i) OVER (PARTITION BY i % 3 ORDER BY i DESC), lag(i) OVER (PARTITION BY n ORDER BY i DESC)
+  FROM scrambled
+  WINDOW w AS (ORDER BY i DESC)
+);
+----
+mismatches
+0
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT (p, r)) AS numbered, max(r) AS largest, min(c) AS smallest
+FROM (SELECT p, row_number() OVER (PARTITION BY p) AS r, count(*) OVER (PARTITION BY p) AS c FROM clustered);
+----
+rows	numbered	largest	smallest
+600000	600000	1000	1000
+
+
+statement ok
+CREATE TABLE late AS SELECT * REPLACE (CASE WHEN i % 100000 BETWEEN 99000 AND 99009 THEN i % 13 ELSE p END AS p) FROM clustered;
+
+
+statement ok
+CREATE TABLE overlapping AS SELECT * FROM clustered WHERE i % 2 = 0;
+
+
+statement ok
+INSERT INTO overlapping SELECT * FROM clustered WHERE i % 2 = 1;
+
+
+query
+SELECT
+  (SELECT count(*) FROM (
+    SELECT i, lag(i) OVER (PARTITION BY p ORDER BY i), sum(v) OVER (PARTITION BY p ORDER BY i) FROM late
+    EXCEPT
+    SELECT i, lag(i) OVER (PARTITION BY p ORDER BY i), sum(v) OVER (PARTITION BY p ORDER BY i)
+    FROM (SELECT * FROM late ORDER BY (i * 7919) % 600011)
+  )) AS late,
+  (SELECT count(*) FROM (
+    SELECT i, lag(i) OVER (PARTITION BY p ORDER BY i) AS before FROM overlapping
+  ) WHERE before IS DISTINCT FROM CASE WHEN i % 1000 > 0 THEN i - 1 END) AS overlapping,
+  (SELECT count(*) FROM (
+    SELECT i, lag(i) OVER (PARTITION BY i % 7 ORDER BY i) AS before FROM overlapping
+  ) WHERE before IS DISTINCT FROM CASE WHEN i >= 7 THEN i - 7 END) AS overlapping_few,
+  (SELECT count(*) FROM (
+    SELECT i, lag(i) OVER (ORDER BY i DESC) AS before, lag(i) OVER (PARTITION BY i % 7 ORDER BY i DESC) AS before_few
+    FROM overlapping
+  ) WHERE before IS DISTINCT FROM nullif(i + 1, 600000)
+      OR before_few IS DISTINCT FROM CASE WHEN i + 7 < 600000 THEN i + 7 END) AS overlapping_desc,
+  (SELECT count(*) FROM (
+    SELECT i, lag(i) OVER (PARTITION BY p % 2 ORDER BY i) FROM late
+    EXCEPT
+    SELECT i, lag(i) OVER (PARTITION BY p % 2 ORDER BY i) FROM (SELECT * FROM late ORDER BY (i * 7919) % 600011)
+  )) AS late_few,
+  (SELECT count(*) FROM (
+    SELECT i, lag(i) OVER (PARTITION BY i % 2 ORDER BY CASE WHEN i % 100000 = 99000 THEN -i ELSE i END) FROM clustered
+    EXCEPT
+    SELECT i, lag(i) OVER (PARTITION BY i % 2 ORDER BY CASE WHEN i % 100000 = 99000 THEN -i ELSE i END) FROM scrambled
+  )) AS late_order;
+----
+late	overlapping	overlapping_few	overlapping_desc	late_few	late_order
+0	0	0	0	0	0
+
+
+statement ok
+CREATE TABLE stored_together AS
+SELECT
+  i,
+  i // 1500 AS large,
+  i // 600 AS small,
+  -(i // 600) AS falling,
+  (i // 1500 * 7919) % 601 AS shuffled_large,
+  (i // 600 * 7919) % 1511 AS shuffled_small,
+  CASE WHEN i < 880000 THEN i // 1000 END AS nulls_last
+FROM range(900000) t(i);
+
+
+foreach threads 1 2 8
+
+
+statement ok
+SET threads = ${threads};
+
+
+query
+SELECT
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (PARTITION BY large ORDER BY i DESC) AS before FROM stored_together)
+   WHERE before IS DISTINCT FROM CASE WHEN i % 1500 < 1499 THEN i + 1 END) AS large,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (PARTITION BY small ORDER BY i DESC) AS before FROM stored_together)
+   WHERE before IS DISTINCT FROM CASE WHEN i % 600 < 599 THEN i + 1 END) AS small,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (PARTITION BY falling ORDER BY i) AS before FROM stored_together)
+   WHERE before IS DISTINCT FROM CASE WHEN i % 600 > 0 THEN i - 1 END) AS falling,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (PARTITION BY falling ORDER BY i DESC) AS before FROM stored_together)
+   WHERE before IS DISTINCT FROM CASE WHEN i % 600 < 599 THEN i + 1 END) AS falling_desc,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (PARTITION BY shuffled_large ORDER BY i DESC) AS before FROM stored_together)
+   WHERE before IS DISTINCT FROM CASE WHEN i % 1500 < 1499 THEN i + 1 END) AS shuffled_large,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (PARTITION BY shuffled_small ORDER BY i DESC) AS before FROM stored_together)
+   WHERE before IS DISTINCT FROM CASE WHEN i % 600 < 599 THEN i + 1 END) AS shuffled_small,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (PARTITION BY nulls_last ORDER BY i DESC) AS before FROM stored_together)
+   WHERE before IS DISTINCT FROM CASE WHEN i >= 880000 THEN nullif(i + 1, 900000) WHEN i % 1000 < 999 THEN i + 1 END) AS nulls_last,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (PARTITION BY large, small ORDER BY i DESC) AS before FROM stored_together)
+   WHERE before IS DISTINCT FROM CASE WHEN i % 1500 < 1499 AND i % 600 < 599 THEN i + 1 END) AS two_keys,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (PARTITION BY i // 20000, i % 10 ORDER BY i) AS before FROM stored_together)
+   WHERE before IS DISTINCT FROM CASE WHEN i % 20000 >= 10 THEN i - 10 END) AS ten_at_a_time;
+----
+large	small	falling	falling_desc	shuffled_large	shuffled_small	nulls_last	two_keys	ten_at_a_time
+0	0	0	0	0	0	0	0	0
+
+
+endloop
+
+
+statement ok
+CREATE TABLE late_disorder (p INTEGER, i INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+INSERT INTO late_disorder SELECT CASE WHEN i < 118000 THEN i // 1000 ELSE (i * 7919) % 100003 END, i FROM range(120000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) late_disorder;
+
+
+loop s 2 9
+
+
+statement ok
+INSERT INTO late_disorder SELECT i // 1000, i FROM range(${s} * 100000, ${s} * 100000 + 3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) late_disorder;
+
+
+endloop
+
+
+statement ok
+SET threads = 8;
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  SELECT i, lag(i) OVER (PARTITION BY p ORDER BY i), count(*) OVER (PARTITION BY p) FROM late_disorder
+  EXCEPT
+  SELECT i, lag(i) OVER (PARTITION BY p ORDER BY i), count(*) OVER (PARTITION BY p)
+  FROM (SELECT * FROM late_disorder ORDER BY (i::BIGINT * 7919) % 900001)
+);
+----
+mismatches
+0
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET sdb_faults = 'verify_progress';
+
+
+statement ok
+SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN';
+
+
+query
+SELECT count(one) AS one, count(few) AS few, count(together) AS together, count(many) AS many
+FROM (
+  SELECT
+    lag(i) OVER (ORDER BY i) AS one, lag(i) OVER (PARTITION BY i % 7 ORDER BY i) AS few,
+    lag(i) OVER (PARTITION BY small ORDER BY i) AS together, lag(i) OVER (PARTITION BY i % 5003 ORDER BY i) AS many
+  FROM stored_together
+);
+----
+one	few	together	many
+899999	899993	898500	894997
+
+
+statement ok
+SET sdb_faults = '-verify_progress';
+
+
+statement ok
+SET sdb_faults = '-verify_progress_ignore';
+
+
+statement ok
+SET threads = 8;
+
+
+statement ok
+SET operator_memory_limit = '16MB';
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE before IS DISTINCT FROM CASE WHEN i % 1000 > 0 THEN i - 1 END) AS mismatches
+FROM (SELECT i, name, lag(i) OVER (PARTITION BY p ORDER BY i) AS before FROM clustered)
+WHERE name IS NOT NULL;
+----
+rows	mismatches
+600000	0
+
+
+statement ok
+RESET operator_memory_limit;
+
+
+statement ok
+SET sdb_faults = 'force_external';
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE before IS DISTINCT FROM CASE WHEN i % 1000 > 0 THEN i - 1 END) AS mismatches
+FROM (SELECT i, lag(i) OVER (PARTITION BY p ORDER BY i) AS before FROM clustered);
+----
+rows	mismatches
+600000	0
+
+
+statement ok
+SET sdb_faults = '-force_external';
+
+
+statement ok
+SET threads = 1;
+
+
+query
+SELECT
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (PARTITION BY p ORDER BY i) AS before FROM clustered)
+   WHERE before IS DISTINCT FROM CASE WHEN i % 1000 > 0 THEN i - 1 END) AS clustered,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (PARTITION BY p ORDER BY i) AS before FROM scrambled)
+   WHERE before IS DISTINCT FROM CASE WHEN i % 1000 > 0 THEN i - 1 END) AS scrambled,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (PARTITION BY p ORDER BY i) AS before FROM overlapping)
+   WHERE before IS DISTINCT FROM CASE WHEN i % 1000 > 0 THEN i - 1 END) AS overlapping,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (ORDER BY i DESC) AS before FROM clustered)
+   WHERE before IS DISTINCT FROM nullif(i + 1, 600000)) AS backwards,
+  (SELECT count(*) FROM (SELECT i, lag(i) OVER (PARTITION BY i % 3 ORDER BY i DESC) AS before FROM clustered)
+   WHERE before IS DISTINCT FROM CASE WHEN i + 3 < 600000 THEN i + 3 END) AS few_backwards;
+----
+clustered	scrambled	overlapping	backwards	few_backwards
+0	0	0	0	0
+
+
+query
+SELECT k, i, row_number() OVER (ORDER BY k DESC) AS r, lag(i) OVER (PARTITION BY k % 2 ORDER BY k DESC) AS before
+FROM (VALUES (1, 1), (1, 2), (2, 3), (3, 4), (3, 5), (3, 6)) t(k, i)
+ORDER BY r;
+----
+k	i	r	before
+3	4	1	NULL
+3	5	2	4
+3	6	3	5
+2	3	4	NULL
+1	1	5	6
+1	2	6	1
+
+
+query
+SELECT p, i, row_number() OVER (PARTITION BY p ORDER BY i) AS r
+FROM (VALUES (2, 1), (1, 5), (2, 0), (1, 4), (3, 9)) t(p, i)
+ORDER BY p, i;
+----
+p	i	r
+1	4	1
+1	5	2
+2	0	1
+2	1	2
+3	9	1
+
+
+query
+SELECT p, row_number() OVER (PARTITION BY p ORDER BY i) AS r FROM clustered WHERE i < 0;
+----
+p	r

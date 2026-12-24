@@ -1,0 +1,43 @@
+statement ok
+SET TimeZone = 'America/New_York';
+
+query
+SELECT 'infinity'::timestamp::time AS t, '-infinity'::timestamp::time AS nt,
+  'infinity'::timestamptz::time AS z, '-infinity'::timestamptz::time AS nz,
+  'infinity'::timestamptz::timetz AS ztz;
+----
+t	nt	z	nz	ztz
+NULL	NULL	NULL	NULL	NULL
+
+statement ok
+CREATE TABLE infinite_to_time (id INT, ts TIMESTAMP NOT NULL, tz TIMESTAMPTZ NOT NULL);
+
+statement ok
+INSERT INTO infinite_to_time VALUES (1, 'infinity', 'infinity'), (2, '2024-01-15 23:30:00', '2024-01-15 23:30:00-05'),
+  (3, '-infinity', '-infinity'), (4, '2024-01-16 01:15:00', '2024-01-16 01:15:00-05');
+
+query
+SELECT id, ts::time AS t, tz::time AS z, tz::timetz AS ztz FROM infinite_to_time ORDER BY id;
+----
+id	t	z	ztz
+1	NULL	NULL	NULL
+2	23:30:00	23:30:00	23:30:00-05
+3	NULL	NULL	NULL
+4	01:15:00	01:15:00	01:15:00-05
+
+query
+SELECT count(*) AS n, count(ts::time) AS t, count(tz::time) AS z, count(tz::timetz) AS ztz,
+  min(ts::time) AS lo, max(tz::time) AS hi FROM infinite_to_time;
+----
+n	t	z	ztz	lo	hi
+4	2	2	2	01:15:00	23:30:00
+
+query
+SELECT id FROM infinite_to_time WHERE ts::time IS NULL AND tz::time IS NULL ORDER BY id;
+----
+id
+1
+3
+
+statement ok
+RESET TimeZone;

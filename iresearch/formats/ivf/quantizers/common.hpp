@@ -20,10 +20,6 @@
 
 #pragma once
 
-#include <faiss/impl/fast_scan/fast_scan.h>
-#include <faiss/utils/AlignedTable.h>
-#include <faiss/utils/quantize_lut.h>
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -41,6 +37,7 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 
@@ -170,29 +167,7 @@ inline std::vector<FastScanChunk> MakeFastScanChunks(uint32_t m) {
 class FastScanLut {
  public:
   void Build(const float* table, std::span<const FastScanChunk> chunks,
-             size_t ksub) {
-    size_t total = 0;
-    for (const auto& c : chunks) {
-      total += size_t{c.nsq} * ksub;
-    }
-    _packed.resize(total);
-    _step.resize(chunks.size());
-    _bias.resize(chunks.size());
-    std::vector<uint8_t> codes;
-    size_t moff = 0;
-    for (size_t i = 0; i != chunks.size(); ++i) {
-      const FastScanChunk& c = chunks[i];
-      codes.assign(size_t{c.nsq} * ksub, 0);
-      float a = 0.f;
-      faiss::quantize_lut::quantize_LUT_and_bias(
-        1, c.m, ksub, false, table + moff * ksub, nullptr, codes.data(), c.nsq,
-        nullptr, &a, &_bias[i]);
-      _step[i] = (std::isfinite(a) && a > 0.f) ? 1.f / a : 0.f;
-      faiss::pq4_pack_LUT(1, static_cast<int>(c.nsq), codes.data(),
-                          _packed.data() + c.lut_off);
-      moff += c.m;
-    }
-  }
+             size_t ksub);
 
   void Build(const float* table, size_t m, size_t ksub) {
     const FastScanChunk c{.m = static_cast<uint32_t>(m),
@@ -212,10 +187,16 @@ class FastScanLut {
   float Step(size_t c) const noexcept { return _step[c]; }
 
  private:
-  faiss::AlignedTable<uint8_t> _packed;
+  ScratchVector<uint8_t> _packed;
   std::vector<float> _step;
   std::vector<float> _bias;
 };
+
+void SetPackedNibble(uint8_t* data, uint8_t code, size_t vector_id,
+                     size_t sq) noexcept;
+
+void AccumulateFastScan(const uint8_t* codes, const uint8_t* lut, size_t nsq,
+                        uint16_t* accu) noexcept;
 
 inline constexpr size_t kGatherAhead = 4;
 inline constexpr uintptr_t kCacheLine = 64;

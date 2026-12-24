@@ -1,0 +1,45 @@
+statement ok
+CREATE TABLE star_rows (id INT, val TEXT);
+
+
+statement ok
+CREATE TABLE star_audit (id INT, val TEXT);
+
+
+# NEW.* and OLD.* stand for the whole row, with and without a FROM clause around them.
+statement ok
+CREATE TRIGGER star_new AFTER INSERT ON star_rows FOR EACH ROW
+    INSERT INTO star_audit SELECT NEW.*;
+
+
+statement ok
+CREATE TRIGGER star_old AFTER DELETE ON star_rows FOR EACH ROW
+    INSERT INTO star_audit SELECT OLD.* FROM generate_series(1, 2);
+
+
+statement ok
+INSERT INTO star_rows VALUES (1, 'a'), (2, NULL);
+
+
+query
+SELECT * FROM star_audit ORDER BY id;
+----
+id	val
+1	a
+2	NULL
+
+
+statement ok
+TRUNCATE star_audit;
+
+
+statement ok
+DELETE FROM star_rows WHERE id = 1;
+
+
+query
+SELECT * FROM star_audit;
+----
+id	val
+1	a
+1	a

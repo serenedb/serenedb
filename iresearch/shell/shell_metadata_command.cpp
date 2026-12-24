@@ -1,4 +1,3 @@
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/shell/shell_state.hpp"
 
 #include <absl/algorithm/container.h>
@@ -13,8 +12,8 @@
 #include "iresearch/shell/shell_renderer.hpp"
 
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/linenoise.h"
-#include "iresearch/shell/linenoise/shortcuts.hpp"
+#include "linenoise/linenoise.h"
+#include "linenoise/shortcuts.hpp"
 #endif
 
 namespace duckdb_shell {
@@ -191,7 +190,6 @@ MetadataResult ExitProcess(ShellState &state, const std::vector<std::string> &ar
 	}
 	int rc = 0;
 	if (args.size() > 1 && (rc = (int)ShellState::StringToInt(args[1])) != 0) {
-		// exit immediately if a custom error code is provided
 		ShellState::Exit(rc);
 	}
 	return MetadataResult::EXIT;
@@ -378,10 +376,11 @@ MetadataResult SetMaxRows(ShellState &state, const std::vector<std::string> &arg
 		state.Print(absl::StrCat("current max rows: ", state.max_rows, "\n"));
 		return MetadataResult::SUCCESS;
 	}
-	state.max_rows = (size_t)ShellState::StringToInt(args[1]);
+	const auto max_rows = static_cast<size_t>(ShellState::StringToInt(args[1]));
 	if (args.size() > 2) {
 		state.max_analyze_rows = (size_t)ShellState::StringToInt(args[2]);
 	}
+	state.max_rows = max_rows;
 	return MetadataResult::SUCCESS;
 }
 
@@ -518,27 +517,20 @@ MetadataResult DisplaySchemas(ShellState &state, const std::vector<std::string> 
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult RunShellCommand(ShellState &state, const std::vector<std::string> &args) {
+MetadataResult EditQuery(ShellState &state, const std::vector<std::string> &args) {
 	if (state.safe_mode) {
-		state.Print(PrintOutput::STDERR, ".sh/.system cannot be used in -safe mode\n");
+		state.Print(PrintOutput::STDERR, ".edit cannot be used in -safe mode\n");
 		return MetadataResult::FAIL;
 	}
-	int x;
+	state.Print(PrintOutput::STDERR, "Command \"edit\" is unsupported in the current version of the CLI\n");
+	return MetadataResult::FAIL;
+}
+
+MetadataResult RunShellCommand(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() < 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
-	const auto zCmd = absl::StrJoin(args.begin() + 1, args.end(), " ", [](std::string *out, const std::string &arg) {
-		if (absl::StrContains(arg, ' ')) {
-			absl::StrAppend(out, arg);
-		} else {
-			absl::StrAppend(out, "\"", arg, "\"");
-		}
-	});
-	x = system(zCmd.c_str());
-	if (x) {
-		state.Print(PrintOutput::STDERR, absl::StrCat("System command returns ", x, "\n"));
-	}
-	return MetadataResult::SUCCESS;
+	return state.RunSystemCommand(args[1]) ? MetadataResult::FAIL : MetadataResult::SUCCESS;
 }
 
 MetadataResult ShowConfiguration(ShellState &state, const std::vector<std::string> &args) {
@@ -584,11 +576,12 @@ MetadataResult ShowVersion(ShellState &state, const std::vector<std::string> &ar
 }
 
 MetadataResult SetWidths(ShellState &state, const std::vector<std::string> &args) {
-	state.colWidth.clear();
-	irs::containers::ReserveMore(state.colWidth, args.size() - 1);
+	std::vector<int> widths;
+	widths.reserve(args.size() - 1);
 	for (idx_t j = 1; j < args.size(); j++) {
-		state.colWidth.push_back((int)ShellState::StringToInt(args[j]));
+		widths.push_back((int)ShellState::StringToInt(args[j]));
 	}
+	state.colWidth = std::move(widths);
 	return MetadataResult::SUCCESS;
 }
 
@@ -840,6 +833,10 @@ MetadataResult SetPager(ShellState &state, const std::vector<std::string> &args)
 	} else if (args[1] == "automatic") {
 		state.pager_mode = PagerMode::PAGER_AUTOMATIC;
 	} else {
+		if (state.safe_mode) {
+			state.Print(PrintOutput::STDERR, ".pager cannot be used in -safe mode\n");
+			return MetadataResult::FAIL;
+		}
 		state.pager_command = args[1];
 	}
 	return MetadataResult::SUCCESS;
@@ -879,7 +876,7 @@ static const MetadataCommand metadata_commands[] = {
     },
     {"display_colors", 0, DisplayColors, "[bold|underline]", "Display all terminal colors and their names", 0, ""},
     {"echo", 2, ToggleEcho, "on|off", "Turn command echo on or off", 3, ""},
-    {"edit", 0, nullptr, "", "Opens an external text editor to edit a query.", 0,
+    {"edit", 0, EditQuery, "", "Opens an external text editor to edit a query.", 0,
      "Notes:\n\t* The editor is read from the environment variables\n\t  {ENV}EDITOR, EDITOR, VISUAL in-order\n\t* "
      "If "
      "none of these are set, the default editor is vi\n\t* \\e can be used as an alias for .edit"},
@@ -970,14 +967,16 @@ static const MetadataCommand metadata_commands[] = {
      "By default the schema is pretty-printed using the SQL formatter.\nOptions:\n\t--no-indent\tPrint the schema as "
      "it is stored, without formatting\n\t--no-format\tAlias for --no-indent\n\t--indent\tForce pretty-printing (the "
      "default)\n\t--format\tAlias for --indent"},
-    {"shell", 0, RunShellCommand, "CMD ARGS...", "Run CMD ARGS... in a system shell", 0, ""},
+    {"shell", 0, RunShellCommand, "CMD ARGS...", "Run CMD ARGS... in a system shell (shorthand: !CMD ARGS...)", 0, "",
+     true},
     {"show", 1, ShowConfiguration, "", "Show the current values for various settings", 0, ""},
 #ifdef HAVE_LINENOISE
     {"singleline", 1, ToggleSingleLine, "", "Sets the render mode to single-line", 0, ""},
 #endif
     {"startup_text", 2, SetStartupText, "none|version|all",
      "Start-up text to display. Set this as the first line in {RC}", 0, ""},
-    {"system", 0, RunShellCommand, "CMD ARGS...", "Run CMD ARGS... in a system shell", 0, ""},
+    {"system", 0, RunShellCommand, "CMD ARGS...", "Run CMD ARGS... in a system shell (shorthand: !CMD ARGS...)", 0, "",
+     true},
     {"tables", 0, ShowTables, "?TABLE?", "List names of tables matching LIKE pattern TABLE", 2, ""},
     {"thousand_sep", 0, SetThousandSep, "SEP",
      "Sets the thousand separator used when rendering numbers. Only for duckbox mode.", 4, ""},

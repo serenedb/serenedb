@@ -4,7 +4,6 @@
 #include "iresearch/common/operator/abs.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/planner/expression.hpp"
 
@@ -104,7 +103,7 @@ static void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, bool ne
 	// range.
 	idx_t lo = k + 1 > right_count ? k + 1 - right_count : 0;
 	// Upper bound: the left range cannot contribute more elements than it contains.
-	idx_t hi = MinValue(k + 1, left_count);
+	idx_t hi = std::min(k + 1, left_count);
 
 	// The partition size for the left range is too small when the next unselected value from the left range precedes
 	// the last selected value from the right range, so that left value belongs in the combined lower partition.
@@ -126,11 +125,11 @@ static void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, bool ne
 	};
 
 	const auto even = int64_t(k + 1) / 2;
-	auto probe = idx_t(MinValue<int64_t>(MaxValue<int64_t>(even + hint, int64_t(lo)), int64_t(hi)));
+	auto probe = idx_t(std::min<int64_t>(std::max<int64_t>(even + hint, int64_t(lo)), int64_t(hi)));
 	if (probe < hi && too_small(probe)) {
 		lo = probe + 1;
 		for (idx_t step = 1; lo < hi; step *= 2) {
-			probe = MinValue(lo + step, hi) - 1;
+			probe = std::min(lo + step, hi) - 1;
 			if (!too_small(probe)) {
 				hi = probe;
 				break;
@@ -140,7 +139,7 @@ static void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, bool ne
 	} else {
 		hi = probe;
 		for (idx_t step = 1; lo < hi; step *= 2) {
-			probe = hi - MinValue(step, hi - lo);
+			probe = hi - std::min(step, hi - lo);
 			if (too_small(probe)) {
 				lo = probe + 1;
 				break;
@@ -326,10 +325,8 @@ AggregateFunction GetTypedMedianAbsoluteDeviationAggregateFunction(const Logical
 	fun.SetStructStateExport(QuantileStateLayout<STATE>);
 	fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 	fun.SetIsHolistic(true);
-#if !DUCKDB_SMALLER_BINARY(mad_window)
 	fun.SetWindowBatchCallback(OP::template Window<STATE, INPUT_TYPE, TARGET_TYPE>);
 	fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-#endif
 	return fun;
 }
 

@@ -1055,8 +1055,7 @@ static bool ReadWKB(const string_t &wkb, string_t &result, StringHeap &heap, boo
 		return true;
 	}
 
-	// Copy the WKB as-is
-	result = wkb_in_heap ? wkb : heap.AddBlob(wkb.GetData(), wkb.GetSize());
+	result = wkb_in_heap ? wkb : heap.CopyBlob(wkb);
 	return true;
 }
 
@@ -1194,20 +1193,8 @@ static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent,
 
 	// Issue a single .Reserve() for all vertices, to minimize bounds checking overhead
 	const auto ptr = const_data_ptr_cast(reader.Reserve(vert_count * sizeof(VERTEX_TYPE)));
-#if DUCKDB_IS_BIG_ENDIAN
-	double be_buffer[sizeof(VERTEX_TYPE)];
-	auto be_ptr = reinterpret_cast<const_data_ptr_t>(be_buffer);
-#endif
 	for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-#if DUCKDB_IS_BIG_ENDIAN
-		auto vert_ofs = vert_idx * sizeof(VERTEX_TYPE);
-		for (idx_t i = 0; i < sizeof(VERTEX_TYPE) / sizeof(double); ++i) {
-			be_buffer[i] = LoadLE<double>(ptr + vert_ofs + i * sizeof(double));
-		}
-		VERTEX_TYPE vertex = Load<VERTEX_TYPE>(be_ptr);
-#else
-		VERTEX_TYPE vertex = Load<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
-#endif
+		const auto vertex = LoadLE<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
 		if (check_nan && vertex.AllNan()) {
 			continue;
 		}

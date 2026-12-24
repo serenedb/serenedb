@@ -109,11 +109,7 @@ static bool TryGetRecursiveKeyProbe(ClientContext &context, LogicalComparisonJoi
 
 	std::vector<RecursiveKeyProbe> key_probes;
 	for (auto &condition : op.conditions) {
-		if (!condition.IsComparison()) {
-			return false;
-		}
-		const auto comparison = condition.GetComparisonType();
-		if (comparison != ExpressionType::COMPARE_EQUAL && comparison != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+		if (!condition.IsEquality()) {
 			return false;
 		}
 		auto &state_expr = state_on_left ? condition.GetLHS() : condition.GetRHS();
@@ -140,7 +136,7 @@ static bool TryGetRecursiveKeyProbe(ClientContext &context, LogicalComparisonJoi
 		if (key_type.IsNested()) {
 			return false;
 		}
-		key_probes.push_back({key_idx, probe_key_idx.GetIndex(), comparison});
+		key_probes.push_back({key_idx, probe_key_idx.GetIndex(), condition.GetComparisonType()});
 	}
 	absl::c_sort(key_probes, [](const RecursiveKeyProbe &left, const RecursiveKeyProbe &right) {
 		return left.state_key_idx < right.state_key_idx;
@@ -250,8 +246,8 @@ PhysicalOperator &PhysicalPlanGenerator::PlanComparisonJoin(LogicalComparisonJoi
 		return join;
 	}
 
-	// the IE join applies both projection maps, the nested loop join only applies the left one of a MARK join,
-	// and the piecewise merge and blockwise joins emit full child layouts
+	// the IE join applies both projection maps of an inner or outer join, the nested loop join only applies the left
+	// one of a MARK join, and the piecewise merge and blockwise joins emit full child layouts
 	idx_t nested_loop_join_threshold = Settings::Get<NestedLoopJoinThresholdSetting>(context);
 	if (left.estimated_cardinality < nested_loop_join_threshold ||
 	    right.estimated_cardinality < nested_loop_join_threshold) {
@@ -267,8 +263,12 @@ PhysicalOperator &PhysicalPlanGenerator::PlanComparisonJoin(LogicalComparisonJoi
 	}
 
 	if (can_iejoin) {
-		return Make<PhysicalIEJoin>(op, left, right, std::move(op.conditions), op.join_type, op.estimated_cardinality,
-		                            std::move(op.filter_pushdown));
+		const bool emits_full_left =
+		    op.join_type == JoinType::SEMI || op.join_type == JoinType::ANTI || op.join_type == JoinType::MARK;
+		auto pruned = ExtractPrunedJoinProjection(op, left, right, emits_full_left, false);
+		auto &join = Make<PhysicalIEJoin>(op, left, right, std::move(op.conditions), op.join_type,
+		                                  op.estimated_cardinality, std::move(op.filter_pushdown));
+		return RestorePrunedJoinProjection(op, join, std::move(pruned));
 	}
 	if (can_merge) {
 		// range join: use piecewise merge join, which emits full child layouts

@@ -62,7 +62,7 @@ private:
 	void Allocate(idx_t width);
 	void BuildRows(WindowCursor &cursor, ArenaAllocator &arena, idx_t begin, idx_t end);
 	void BuildLevel(ArenaAllocator &arena, idx_t level, idx_t begin, idx_t end);
-	template <class OP>
+	template <typename OP>
 	void ForEachNodeRange(idx_t begin, idx_t end, idx_t node_rows, OP &&operation) const;
 
 	enum BuildStep : uint8_t { BUILD_SUBTREES, BUILD_TOP, BUILD_STEPS };
@@ -92,7 +92,7 @@ void WindowSlidingGlobalState::Allocate(const idx_t width) {
 	} while (nodes > FANOUT && node_rows <= width);
 }
 
-template <class OP>
+template <typename OP>
 void WindowSlidingGlobalState::ForEachNodeRange(idx_t begin, const idx_t end, const idx_t node_rows,
                                                 OP &&operation) const {
 	while (begin < end) {
@@ -116,7 +116,7 @@ void WindowSlidingGlobalState::BuildRows(WindowCursor &cursor, ArenaAllocator &a
 		while (row < stop) {
 			cursor.Seek(row);
 			const auto rows = Rows(cursor);
-			const auto next = MinValue(stop, rows.end);
+			const auto next = std::min(stop, rows.end);
 			kernels.update(aggr_input, rows, row, next, FANOUT, Node(0, row / FANOUT));
 			row = next;
 		}
@@ -146,9 +146,9 @@ void WindowSlidingGlobalState::Build(WindowCursor &cursor, ArenaAllocator &arena
 	constexpr idx_t SUBTREE_LEVELS = 3;
 	steps.Run(BUILD_SUBTREES, (count + BUILD_ROWS - 1) / BUILD_ROWS, [&](const idx_t unit) {
 		const auto begin = unit * BUILD_ROWS;
-		const auto end = MinValue(begin + BUILD_ROWS, count);
+		const auto end = std::min(begin + BUILD_ROWS, count);
 		BuildRows(cursor, arena, begin, end);
-		for (idx_t level = 1; level < MinValue<idx_t>(SUBTREE_LEVELS, levels.size()); ++level) {
+		for (idx_t level = 1; level < std::min<idx_t>(SUBTREE_LEVELS, levels.size()); ++level) {
 			BuildLevel(arena, level, begin, end);
 		}
 	});
@@ -185,7 +185,7 @@ private:
 	AggregateInputData borrower;
 	std::unique_ptr<WindowCursor> suffix_cursor;
 	std::unique_ptr<WindowCursor> rest_cursor;
-	std::vector<data_t> states;
+	std::unique_ptr<data_t[]> states;
 	data_ptr_t spare;
 	AggregateFrameSlide slide;
 	idx_t suffix_count = FANOUT;
@@ -194,9 +194,9 @@ private:
 WindowFrameSlider::WindowFrameSlider(const WindowSlidingGlobalState &gstate, const WindowCursor &cursor)
     : gstate(gstate), kernels(gstate.kernels), arena(BufferAllocator::Get(gstate.client)), owner(gstate.aggr, arena),
       borrower(gstate.aggr, arena), suffix_cursor(cursor.Copy()), rest_cursor(cursor.Copy()),
-      states((MAX_SUFFIXES + 2) * gstate.aggregator.state_size) {
+      states(std::make_unique_for_overwrite<data_t[]>((MAX_SUFFIXES + 2) * gstate.aggregator.state_size)) {
 	borrower.borrow_strings = true;
-	slide.suffixes = states.data();
+	slide.suffixes = states.get();
 	slide.rest = slide.suffixes + MAX_SUFFIXES * gstate.aggregator.state_size;
 	spare = slide.rest + gstate.aggregator.state_size;
 	kernels.initialize(slide.rest, 1);
@@ -218,7 +218,7 @@ void WindowFrameSlider::AddRows(idx_t begin, const idx_t end) {
 	while (begin < end) {
 		SeekRest(begin);
 		const auto rows = gstate.Rows(*rest_cursor);
-		const auto stop = MinValue(end, rows.end);
+		const auto stop = std::min(end, rows.end);
 		kernels.update(borrower, rows, begin, stop, NumericLimits<idx_t>::Maximum(), slide.rest);
 		begin = stop;
 	}
@@ -267,11 +267,11 @@ void WindowFrameSlider::Restart(const idx_t begin, const idx_t end) {
 	}
 
 	const auto follows = begin >= slide.middle && begin - slide.middle < suffix_count;
-	suffix_count = follows ? MinValue(2 * suffix_count, MAX_SUFFIXES) : FANOUT;
+	suffix_count = follows ? std::min(2 * suffix_count, MAX_SUFFIXES) : FANOUT;
 
 	suffix_cursor->Seek(begin);
 	const auto rows = gstate.Rows(*suffix_cursor);
-	auto middle = MinValue(MinValue(begin + suffix_count, rows.end), end);
+	auto middle = std::min(std::min(begin + suffix_count, rows.end), end);
 	if (middle < end && begin < middle - middle % FANOUT) {
 		middle -= middle % FANOUT;
 	}
@@ -303,7 +303,7 @@ void WindowFrameSlider::Evaluate(const idx_t *begins, const idx_t *ends, const i
 		} else {
 			Restart(begin, end);
 		}
-		SeekRest(MinValue(end, rest_cursor->Count() - 1));
+		SeekRest(std::min(end, rest_cursor->Count() - 1));
 	}
 }
 
@@ -338,7 +338,7 @@ private:
 	ArenaAllocator arena;
 	std::array<idx_t, STANDARD_VECTOR_SIZE> part_begins;
 	std::array<idx_t, STANDARD_VECTOR_SIZE> part_ends;
-	std::vector<data_t> targets;
+	std::unique_ptr<data_t[]> targets;
 	std::unique_ptr<Vector> target_pointers;
 };
 
@@ -368,14 +368,14 @@ void WindowSlidingLocalState::EvaluateParts(const WindowSlidingGlobalState &gsta
                                             Vector &result, const idx_t count, const idx_t row_idx) {
 	if (!target_pointers) {
 		const auto state_size = gstate.aggregator.state_size;
-		targets.resize(STANDARD_VECTOR_SIZE * state_size);
+		targets = std::make_unique_for_overwrite<data_t[]>(STANDARD_VECTOR_SIZE * state_size);
 		target_pointers = std::make_unique<Vector>(LogicalType::POINTER);
 		auto pointers = FlatVector::GetDataMutable<data_ptr_t>(*target_pointers);
 		for (idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
-			pointers[i] = targets.data() + i * state_size;
+			pointers[i] = targets.get() + i * state_size;
 		}
 	}
-	gstate.kernels.initialize(targets.data(), count);
+	gstate.kernels.initialize(targets.get(), count);
 
 	const auto begins = FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
 	const auto ends = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
@@ -385,23 +385,23 @@ void WindowSlidingLocalState::EvaluateParts(const WindowSlidingGlobalState &gsta
 
 	AggregateInputData target_input(gstate.aggr, arena);
 	const auto evaluate = [&](const idx_t part) {
-		Slider(gstate, part).Evaluate(part_begins.data(), part_ends.data(), count, targets.data(), target_input);
+		Slider(gstate, part).Evaluate(part_begins.data(), part_ends.data(), count, targets.get(), target_input);
 	};
 	for (idx_t i = 0; i < count; ++i) {
 		part_begins[i] = begins[i];
-		part_ends[i] = MinValue(ends[i], exclude_mode == WindowExcludeMode::CURRENT_ROW ? row_idx + i : peer_begins[i]);
+		part_ends[i] = std::min(ends[i], exclude_mode == WindowExcludeMode::CURRENT_ROW ? row_idx + i : peer_begins[i]);
 	}
 	evaluate(0);
 	if (exclude_mode == WindowExcludeMode::TIES) {
 		for (idx_t i = 0; i < count; ++i) {
-			part_begins[i] = MaxValue(begins[i], row_idx + i);
-			part_ends[i] = MinValue(ends[i], row_idx + i + 1);
+			part_begins[i] = std::max(begins[i], row_idx + i);
+			part_ends[i] = std::min(ends[i], row_idx + i + 1);
 		}
 		evaluate(1);
 	}
 	for (idx_t i = 0; i < count; ++i) {
 		part_begins[i] =
-		    MaxValue(begins[i], exclude_mode == WindowExcludeMode::CURRENT_ROW ? row_idx + i + 1 : peer_ends[i]);
+		    std::max(begins[i], exclude_mode == WindowExcludeMode::CURRENT_ROW ? row_idx + i + 1 : peer_ends[i]);
 		part_ends[i] = ends[i];
 	}
 	evaluate(2);
@@ -437,7 +437,7 @@ void WindowSlidingAggregator::Finalize(ExecutionContext &context, CollectionPtr 
 
 	auto &gstate = sink.global_state.Cast<WindowSlidingGlobalState>();
 	auto &lstate = sink.local_state.Cast<WindowSlidingLocalState>();
-	const auto widest = MinValue(stats[1].end - stats[0].begin + 1, NumericCast<int64_t>(collection->size()));
+	const auto widest = std::min(stats[1].end - stats[0].begin + 1, NumericCast<int64_t>(collection->size()));
 	if (widest > int64_t(WindowSlidingGlobalState::MAX_SUFFIXES)) {
 		gstate.Build(*lstate.cursor, lstate.allocator, idx_t(widest));
 	}

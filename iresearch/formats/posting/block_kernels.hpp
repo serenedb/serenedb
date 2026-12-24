@@ -196,6 +196,15 @@ inline IRS_FORCE_INLINE void ScanBlockGaps(U32x16& gaps,
   simd::AddCarry(gaps, carry);
 }
 
+inline IRS_FORCE_INLINE void ScanTail(doc_id_t* IRS_RESTRICT docs,
+                                      uint32_t from, uint32_t len,
+                                      uint32_t prev) noexcept {
+  for (uint32_t i = from; i != len; ++i) {
+    prev += static_cast<uint32_t>(docs[i]) + 1;
+    docs[i] = static_cast<doc_id_t>(prev);
+  }
+}
+
 inline IRS_FORCE_INLINE void ScanDocs(doc_id_t* IRS_RESTRICT docs, uint32_t len,
                                       doc_id_t prev) noexcept {
   U32x8 carry = U32x8{} + prev;
@@ -205,11 +214,7 @@ inline IRS_FORCE_INLINE void ScanDocs(doc_id_t* IRS_RESTRICT docs, uint32_t len,
     ScanGaps(v, carry);
     simd::Store(docs + i, v);
   }
-  prev = carry[0];
-  for (; i != len; ++i) {
-    prev += docs[i] + 1;
-    docs[i] = prev;
-  }
+  ScanTail(docs, i, len, carry[0]);
 }
 
 template<uint32_t B>
@@ -241,11 +246,7 @@ void UnpackHorizontalDelta(const byte_type* IRS_RESTRICT in, uint32_t len,
     if constexpr (B > kMaxWholeWindowWidth) {
       const uint32_t from = groups * bitpack::kWindow;
       UnpackRest<B, 0>(in, from, len, reinterpret_cast<uint32_t*>(out));
-      prev = carry[0];
-      for (uint32_t i = from; i != len; ++i) {
-        prev += out[i] + 1;
-        out[i] = prev;
-      }
+      ScanTail(out, from, len, carry[0]);
     }
   } else {
     UnpackHorizontal<B, 0>(in, len, reinterpret_cast<uint32_t*>(out));

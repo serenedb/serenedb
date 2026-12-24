@@ -7,7 +7,9 @@
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/catalog/catalog_entry/pragma_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/parser/parsed_data/alter_domain_info.hpp"
 #include "iresearch/parser/parsed_data/alter_sequence_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_sequence_info.hpp"
@@ -36,6 +38,7 @@
 #include "iresearch/parser/statement/set_statement.hpp"
 #include "iresearch/common/enums/current_transaction_state.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include "iresearch/utils/down_cast.hpp"
 
@@ -267,6 +270,7 @@ void StatementPreprocessor::ResolveAddColumn(MultiStatement &multi_statement) co
 
 void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLStatement>> &statements) const {
 	std::vector<std::unique_ptr<SQLStatement>> expanded;
+	std::vector<std::unique_ptr<SQLStatement>> not_valid_constraint_alters;
 	for (auto &statement : statements) {
 		expanded.push_back(std::move(statement));
 		if (expanded.back()->type != StatementType::COPY_DATABASE_STATEMENT) {
@@ -304,6 +308,16 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 				expanded.push_back(std::move(alter));
 				continue;
 			}
+			if (entry.get().type == CatalogType::TYPE_ENTRY) {
+				for (auto &alter_info :
+				     PhysicalExport::CollectNotValidatedConstraints(entry.get().Cast<TypeCatalogEntry>(), target)) {
+					auto alter = std::make_unique<AlterStatement>();
+					alter->info = std::move(alter_info);
+					alter->query = alter->ToString();
+					not_valid_constraint_alters.push_back(std::move(alter));
+				}
+				continue;
+			}
 			if (entry.get().type != CatalogType::INDEX_ENTRY) {
 				continue;
 			}
@@ -316,6 +330,7 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 			}
 		}
 	}
+	absl::c_move(not_valid_constraint_alters, std::back_inserter(expanded));
 	statements = std::move(expanded);
 }
 

@@ -1622,12 +1622,6 @@
         "type": "TransactionModifierType"
       },
       {
-        "id": 202,
-        "name": "invalidation_policy",
-        "type": "uint8_t",
-        "status": "deleted"
-      },
-      {
         "id": 203,
         "name": "auto_rollback",
         "type": "bool"

@@ -47,7 +47,7 @@ void PopulateChildFallback(DataChunk &args, Vector &result) {
 	const auto row_count = args.size();
 	const auto column_count = args.ColumnCount();
 	const auto total = row_count * column_count;
-	Vector staged(child_type, MaxValue<idx_t>(total, 1));
+	Vector staged(child_type, std::max<idx_t>(total, 1));
 	for (auto &column : args.data) {
 		if (column.GetType() == child_type) {
 			staged.Append(column, row_count, VectorAppendMode::ALLOW_RESIZE);
@@ -60,7 +60,7 @@ void PopulateChildFallback(DataChunk &args, Vector &result) {
 			staged.Append(cast, row_count, VectorAppendMode::ALLOW_RESIZE);
 		}
 	}
-	SelectionVector interleave(MaxValue<idx_t>(total, 1));
+	SelectionVector interleave(std::max<idx_t>(total, 1));
 	for (idx_t row = 0; row < row_count; row++) {
 		for (idx_t col = 0; col < column_count; col++) {
 			interleave.set_index(row * column_count + col, col * row_count + row);

@@ -3,7 +3,6 @@
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/common/enums/debug_statement_verification.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/delete_statement.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
@@ -14,16 +13,33 @@
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/types/uuid.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/parameter_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/statement/execute_statement.hpp"
 #include "iresearch/parser/statement/prepare_statement.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+namespace {
+
+std::unique_ptr<ParsedExpression> *MatchRecognizeNavigationOffset(FunctionExpression &function) {
+	if (function.GetArguments().size() != 2 || function.GetQualifiedName().Path().size() > 1) {
+		return nullptr;
+	}
+	const auto &name = function.FunctionName().GetIdentifierName();
+	if (!absl::EqualsIgnoreCase(name, "first") && !absl::EqualsIgnoreCase(name, "last") &&
+	    !absl::EqualsIgnoreCase(name, "prev") && !absl::EqualsIgnoreCase(name, "next")) {
+		return nullptr;
+	}
+	return &function.GetArgumentsMutable()[1].GetExpressionMutable();
+}
+
+} // namespace
 
 struct PreparedStatementVerification {
 	PreparedStatementVerification() {
@@ -66,8 +82,15 @@ void PreparedStatementVerification::ConvertConstants(std::unique_ptr<ParsedExpre
 		expr = std::move(parameter);
 		return;
 	}
-	ParsedExpressionIterator::EnumerateChildren(*expr,
-	                                            [&](std::unique_ptr<ParsedExpression> &child) { ConvertConstants(child); });
+	std::unique_ptr<ParsedExpression> *constant_child = nullptr;
+	if (expr->GetExpressionClass() == ExpressionClass::FUNCTION) {
+		constant_child = MatchRecognizeNavigationOffset(expr->Cast<FunctionExpression>());
+	}
+	ParsedExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<ParsedExpression> &child) {
+		if (&child != constant_child) {
+			ConvertConstants(child);
+		}
+	});
 }
 
 //! Swap in a statement produced by verification, carrying over the source text of the statement the user
@@ -79,7 +102,17 @@ static void ReplaceStatement(std::unique_ptr<SQLStatement> &statement, std::uniq
 
 void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_ptr<SQLStatement> &statement,
                                           QueryParameters query_parameters) {
-	auto verification = Settings::Get<DebugVerifyStatementSetting>(*this);
+	const auto verification = ArmedDebugStatementVerification();
+	auto run_internal = [&](std::unique_ptr<SQLStatement> internal, bool verify) {
+		auto &client_config = ClientConfig::GetConfig(*this);
+		auto collector = client_config.get_result_collector;
+		ScopedConfigSetting default_collector(
+		    client_config, [](ClientConfig &settings) { settings.get_result_collector = nullptr; },
+		    [collector](ClientConfig &settings) { settings.get_result_collector = collector; });
+		QueryParameters parameters;
+		parameters.result_eagerness = ResultEagerness::FORCED;
+		return RunStatementInternal(lock, std::move(internal), parameters, verify);
+	};
 	if (verification == DebugStatementVerification::COPY_STATEMENT) {
 		if (statement->type == StatementType::LOGICAL_PLAN_STATEMENT) {
 			// COPY verification not supported for plan statements
@@ -212,7 +245,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_p
 		// execute the PREPARE
 		ErrorData error;
 		try {
-			auto prepare_result = RunStatementInternal(lock, std::move(prepare), query_parameters);
+			auto prepare_result = run_internal(std::move(prepare), true);
 			if (prepare_result->HasError()) {
 				error = prepare_result->GetErrorObject();
 			}
@@ -267,7 +300,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_p
 			ScopedConfigSetting suppress_profiling(
 			    client_config, [](ClientConfig &config) { config.enable_profiler = false; },
 			    [saved_profiler](ClientConfig &config) { config.enable_profiler = saved_profiler; });
-			auto explain_result = RunStatementInternal(lock, std::move(explain_stmt), query_parameters, false);
+			auto explain_result = run_internal(std::move(explain_stmt), false);
 			explain_result->ThrowIfError();
 			if (!export_sql) {
 				return;
@@ -277,8 +310,8 @@ void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_p
 				D_ASSERT(verification == DebugStatementVerification::EXPLAIN_SQL);
 				return;
 			}
-			D_ASSERT(chunk && chunk->size() == 1 && chunk->ColumnCount() == 2);
-			auto sql = chunk->GetValue(1, 0).GetValue<std::string>();
+			D_ASSERT(chunk->size() == 1);
+			auto sql = chunk->GetValue(chunk->ColumnCount() - 1, 0).GetValue<std::string>();
 			auto parser_options = GetParserOptions();
 			parser_options.identifier_case_mode = IdentifierCaseMode::PRESERVE_CASE;
 			Parser parser(parser_options);

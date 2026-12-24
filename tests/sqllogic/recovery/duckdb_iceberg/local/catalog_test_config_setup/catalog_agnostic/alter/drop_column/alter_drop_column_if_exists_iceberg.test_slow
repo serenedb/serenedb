@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -20,6 +15,8 @@ set enable_logging=true
 statement ok
 set logging_level='debug'
 
+# A failed lookup aborts the transaction in SereneDB. Check the surviving columns
+# before COMMIT and attempt to read the missing columns afterwards.
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.many_column_tbl;
 
@@ -43,9 +40,12 @@ insert into my_datalake.default_${__DATABASE__}.many_column_tbl VALUES
 query
 select c from my_datalake.default_${__DATABASE__}.many_column_tbl;
 ----
+c
 1983-05-21
 
 # Drop a COLUMN that never existed
+# Reject the missing column in a separate transaction to keep the pending insert.
+connection rejected
 statement error
 ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN e;
 ----
@@ -63,6 +63,7 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN IF E
 query
 select d from my_datalake.default_${__DATABASE__}.many_column_tbl
 ----
+d
 2324
 
 statement ok
@@ -73,6 +74,7 @@ abort
 query
 select d from my_datalake.default_${__DATABASE__}.many_column_tbl;
 ----
+d
 
 # Perform the same DROP in a transaction, but COMMIT this time
 
@@ -86,6 +88,7 @@ insert into my_datalake.default_${__DATABASE__}.many_column_tbl VALUES
 query
 select c from my_datalake.default_${__DATABASE__}.many_column_tbl;
 ----
+c
 1983-05-21
 
 # Drop a COLUMN that never existed, but use IF EXISTS
@@ -96,18 +99,26 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN IF E
 statement ok
 ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN IF EXISTS c;
 
-statement error Referenced column "c" not found in FROM clause!
-select c from my_datalake.default_${__DATABASE__}.many_column_tbl;
+query
+select * from my_datalake.default_${__DATABASE__}.many_column_tbl
+----
+a	b	d
+test	t	2324
 
 query
 select d from my_datalake.default_${__DATABASE__}.many_column_tbl
 ----
+d
 2324
 
 statement ok
 commit
 
+statement error Referenced column "c" not found in FROM clause!
+select c from my_datalake.default_${__DATABASE__}.many_column_tbl;
+
 query
 select * from my_datalake.default_${__DATABASE__}.many_column_tbl
 ----
+a	b	d
 test	t	2324

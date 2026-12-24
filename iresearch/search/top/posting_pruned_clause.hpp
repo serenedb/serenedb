@@ -43,7 +43,6 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
   using Base::_walk;
   using Base::DecodeLazyFreqs;
   using Base::Matches;
-  using Base::Members;
   using Base::ReadFill;
   using Base::Tests;
 
@@ -59,10 +58,10 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
                const TermReader& field, const detail::ScoreArgs& args) {
     _lazy = nullptr;
     if (Base::PrepareCommon(meta, doc_in, layout, segment, field, args)) {
-      _leaf.Inline(meta.docs_count, ShapeOf(meta) == PostingShape::Range);
+      _leaf.Inline(meta.docs_count, detail::InlineKindOf(meta));
       _doc = meta.first;
     } else {
-      _leaf.Inline(1, false);
+      _leaf.Inline(1, block_io::FillLeaf::Kind::DocsTail);
     }
   }
 

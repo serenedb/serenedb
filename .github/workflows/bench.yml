@@ -9,7 +9,7 @@ on:
         required: false
         default: "origin/main"
       BENCHMARKS:
-        description: "Benchmarks to run, separated by spaces (all = every benchmark of tests/bench)"
+        description: "Benchmarks to run, separated by spaces (all = every benchmark of tests/bench but tpch and tpcds, which run only when named)"
         type: string
         required: false
         default: "all"
@@ -106,8 +106,6 @@ jobs:
           BENCH_NAMES: ${{ inputs.BENCHMARKS }}
           BENCH_SCALES: ${{ inputs.SCALE }}
           SDB_BENCH_LATEST: ${{ inputs.LATEST }}
-          SEARCHBENCH_S3_KEY_ID: ${{ secrets.SEARCHBENCH_S3_KEY_ID }}
-          SEARCHBENCH_S3_SECRET: ${{ secrets.SEARCHBENCH_S3_SECRET }}
         run: |
           set -f
           args=()

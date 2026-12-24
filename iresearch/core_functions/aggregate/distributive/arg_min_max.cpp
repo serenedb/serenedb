@@ -1,7 +1,6 @@
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/aggregate/minmax_n_helpers.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
@@ -57,7 +56,7 @@ inline void ArgMinMaxReadValue(Vector &result, T &arg, T &target) {
 
 template <>
 inline void ArgMinMaxReadValue(Vector &result, string_t &arg, string_t &target) {
-	target = StringVector::AddStringOrBlob(result, arg);
+	target = StringVector::CopyBlob(result, arg);
 }
 
 //! The aggregate state of arg_min/arg_max is nullable on two levels: the state itself is NULL when no row has been
@@ -423,7 +422,6 @@ AggregateFunction GetGenericArgMinMaxFunction(const ArgMinMaxNullHandling null_h
 template <class OP, class ARG_TYPE, class BY_TYPE>
 AggregateFunction GetVectorArgMinMaxFunctionInternal(const LogicalType &by_type, const LogicalType &type,
                                                      const ArgMinMaxNullHandling null_handling) {
-#if !DUCKDB_SMALLER_BINARY(arg_min_max_types)
 	using STATE = ArgMinMaxVectorState<OP::ORDER, BY_TYPE>;
 	auto bind = GetBindFunction<OP>(null_handling);
 	auto function =
@@ -434,16 +432,8 @@ AggregateFunction GetVectorArgMinMaxFunctionInternal(const LogicalType &by_type,
 	AggregateFunction::WireStructStateType<STATE>(function);
 	function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
 	return function;
-#else
-	auto function = GetGenericArgMinMaxFunction<OP>(null_handling);
-	function.GetSignature().GetParameter(0).SetType(type);
-	function.GetSignature().GetParameter(1).SetType(by_type);
-	function.SetReturnType(type);
-	return function;
-#endif
 }
 
-#if !DUCKDB_SMALLER_BINARY(arg_min_max_types)
 template <class OP, class ARG_TYPE>
 AggregateFunction GetVectorArgMinMaxFunctionBy(const LogicalType &by_type, const LogicalType &type,
                                                const ArgMinMaxNullHandling null_handling) {
@@ -462,7 +452,6 @@ AggregateFunction GetVectorArgMinMaxFunctionBy(const LogicalType &by_type, const
 		throw InternalException("Unimplemented arg_min/arg_max aggregate");
 	}
 }
-#endif
 
 const std::vector<LogicalType> ArgMaxByTypes() {
 	std::vector<LogicalType> types = {LogicalType::INTEGER,   LogicalType::BIGINT,       LogicalType::HUGEINT,
@@ -476,34 +465,22 @@ void AddVectorArgMinMaxFunctionBy(AggregateFunctionSet &fun, const LogicalType &
                                   const ArgMinMaxNullHandling null_handling) {
 	auto by_types = ArgMaxByTypes();
 	for (const auto &by_type : by_types) {
-#if !DUCKDB_SMALLER_BINARY(arg_min_max_types)
 		fun.AddFunction(GetVectorArgMinMaxFunctionBy<OP, ARG_TYPE>(by_type, type, null_handling));
-#else
-		fun.AddFunction(GetVectorArgMinMaxFunctionInternal<OP, string_t, string_t>(by_type, type, null_handling));
-#endif
 	}
 }
 
 template <class OP, class ARG_TYPE, class BY_TYPE>
 AggregateFunction GetArgMinMaxFunctionInternal(const LogicalType &by_type, const LogicalType &type,
                                                const ArgMinMaxNullHandling null_handling) {
-#if !DUCKDB_SMALLER_BINARY(arg_min_max_types)
 	using STATE = ArgMinMaxState<ARG_TYPE, BY_TYPE>;
 	auto function = AggregateFunction::BinaryAggregate<STATE, ARG_TYPE, BY_TYPE, ARG_TYPE, OP>(type, by_type, type);
 	function.GetSignature().GetParameter(0).SetName("arg");
 	function.GetSignature().GetParameter(1).SetName("val");
 	function.SetBindCallback(GetBindFunction<OP>(null_handling));
 	function.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
-#else
-	auto function = GetGenericArgMinMaxFunction<OP>(null_handling);
-	function.GetSignature().GetParameter(0).SetType(type);
-	function.GetSignature().GetParameter(1).SetType(by_type);
-	function.SetReturnType(type);
-#endif
 	return function;
 }
 
-#if !DUCKDB_SMALLER_BINARY(arg_min_max_types)
 template <class OP, class ARG_TYPE>
 AggregateFunction GetArgMinMaxFunctionBy(const LogicalType &by_type, const LogicalType &type,
                                          const ArgMinMaxNullHandling null_handling) {
@@ -522,17 +499,12 @@ AggregateFunction GetArgMinMaxFunctionBy(const LogicalType &by_type, const Logic
 		throw InternalException("Unimplemented arg_min/arg_max by aggregate");
 	}
 }
-#endif
 
 template <class OP, class ARG_TYPE>
 void AddArgMinMaxFunctionBy(AggregateFunctionSet &fun, const LogicalType &type, ArgMinMaxNullHandling null_handling) {
 	auto by_types = ArgMaxByTypes();
 	for (const auto &by_type : by_types) {
-#if !DUCKDB_SMALLER_BINARY(arg_min_max_types)
 		fun.AddFunction(GetArgMinMaxFunctionBy<OP, ARG_TYPE>(by_type, type, null_handling));
-#else
-		fun.AddFunction(GetArgMinMaxFunctionInternal<OP, string_t, string_t>(by_type, type, null_handling));
-#endif
 	}
 }
 
@@ -540,7 +512,6 @@ template <class OP>
 AggregateFunction GetDecimalArgMinMaxFunction(const LogicalType &by_type, const LogicalType &type,
                                               ArgMinMaxNullHandling null_handling) {
 	D_ASSERT(type.id() == LogicalTypeId::DECIMAL);
-#if !DUCKDB_SMALLER_BINARY(arg_min_max_types)
 	switch (type.InternalType()) {
 	case PhysicalType::INT16:
 		return GetArgMinMaxFunctionBy<OP, int16_t>(by_type, type, null_handling);
@@ -551,9 +522,6 @@ AggregateFunction GetDecimalArgMinMaxFunction(const LogicalType &by_type, const 
 	default:
 		return GetArgMinMaxFunctionBy<OP, hugeint_t>(by_type, type, null_handling);
 	}
-#else
-	return GetArgMinMaxFunctionInternal<OP, string_t, string_t>(by_type, type, null_handling);
-#endif
 }
 
 template <class OP, ArgMinMaxNullHandling NULL_HANDLING>
@@ -627,13 +595,8 @@ void AddGenericArgMinMaxFunction(AggregateFunctionSet &fun, const ArgMinMaxNullH
 template <class COMPARATOR, OrderType ORDER_TYPE>
 void AddArgMinMaxFunctions(AggregateFunctionSet &fun, const ArgMinMaxNullHandling null_handling) {
 	using GENERIC_VECTOR_OP = VectorArgMinMaxBase<LessThan, ORDER_TYPE, GenericArgMinMaxState<ORDER_TYPE>>;
-#if !DUCKDB_SMALLER_BINARY(arg_min_max_types)
 	using OP = ArgMinMaxBase<COMPARATOR>;
 	using VECTOR_OP = VectorArgMinMaxBase<COMPARATOR, ORDER_TYPE>;
-#else
-	using OP = GENERIC_VECTOR_OP;
-	using VECTOR_OP = GENERIC_VECTOR_OP;
-#endif
 	AddArgMinMaxFunctionBy<OP, int32_t>(fun, LogicalType::INTEGER, null_handling);
 	AddArgMinMaxFunctionBy<OP, int64_t>(fun, LogicalType::BIGINT, null_handling);
 	AddArgMinMaxFunctionBy<OP, double>(fun, LogicalType::DOUBLE, null_handling);
@@ -769,7 +732,6 @@ void SpecializeArgMinMaxNFunction(BoundAggregateFunction &function) {
 template <class VAL_TYPE, class COMPARATOR>
 void SpecializeArgMinMaxNFunction(PhysicalType arg_type, BoundAggregateFunction &function) {
 	switch (arg_type) {
-#if !DUCKDB_SMALLER_BINARY(arg_min_max_n_types)
 	case PhysicalType::VARCHAR:
 		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxStringValue, COMPARATOR>(function);
 		break;
@@ -794,7 +756,6 @@ void SpecializeArgMinMaxNFunction(PhysicalType arg_type, BoundAggregateFunction 
 	case PhysicalType::INTERVAL:
 		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValue<interval_t>, COMPARATOR>(function);
 		break;
-#endif
 	default:
 		if (MinMaxWidenedValue::CanWiden(arg_type)) {
 			SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxWidenedValue, COMPARATOR>(function);
@@ -808,7 +769,6 @@ void SpecializeArgMinMaxNFunction(PhysicalType arg_type, BoundAggregateFunction 
 template <class COMPARATOR>
 void SpecializeArgMinMaxNFunction(PhysicalType val_type, PhysicalType arg_type, BoundAggregateFunction &function) {
 	switch (val_type) {
-#if !DUCKDB_SMALLER_BINARY(arg_min_max_n_types)
 	case PhysicalType::VARCHAR:
 		SpecializeArgMinMaxNFunction<MinMaxStringValue, COMPARATOR>(arg_type, function);
 		break;
@@ -824,7 +784,6 @@ void SpecializeArgMinMaxNFunction(PhysicalType val_type, PhysicalType arg_type, 
 	case PhysicalType::DOUBLE:
 		SpecializeArgMinMaxNFunction<MinMaxFixedValue<double>, COMPARATOR>(arg_type, function);
 		break;
-#endif
 	default:
 		SpecializeArgMinMaxNFunction<MinMaxFallbackValue, COMPARATOR>(arg_type, function);
 		break;
@@ -847,7 +806,6 @@ void SpecializeArgMinMaxNullNFunction(BoundAggregateFunction &function) {
 template <class VAL_TYPE, bool NULLS_LAST, class COMPARATOR>
 void SpecializeArgMinMaxNullNFunction(PhysicalType arg_type, BoundAggregateFunction &function) {
 	switch (arg_type) {
-#if !DUCKDB_SMALLER_BINARY(arg_min_max_n_types)
 	case PhysicalType::VARCHAR:
 		SpecializeArgMinMaxNullNFunction<VAL_TYPE, MinMaxFallbackValue, COMPARATOR>(function);
 		break;
@@ -874,7 +832,6 @@ void SpecializeArgMinMaxNullNFunction(PhysicalType arg_type, BoundAggregateFunct
 		SpecializeArgMinMaxNullNFunction<VAL_TYPE, MinMaxFixedValueOrNull<interval_t, NULLS_LAST>, COMPARATOR>(
 		    function);
 		break;
-#endif
 	default:
 		if (MinMaxWidenedValue::CanWiden(arg_type)) {
 			SpecializeArgMinMaxNullNFunction<VAL_TYPE, MinMaxWidenedValueOrNull<NULLS_LAST>, COMPARATOR>(function);
@@ -888,7 +845,6 @@ void SpecializeArgMinMaxNullNFunction(PhysicalType arg_type, BoundAggregateFunct
 template <bool NULLS_LAST, class COMPARATOR>
 void SpecializeArgMinMaxNullNFunction(PhysicalType val_type, PhysicalType arg_type, BoundAggregateFunction &function) {
 	switch (val_type) {
-#if !DUCKDB_SMALLER_BINARY(arg_min_max_n_types)
 	case PhysicalType::VARCHAR:
 		SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue, NULLS_LAST, COMPARATOR>(arg_type, function);
 		break;
@@ -908,7 +864,6 @@ void SpecializeArgMinMaxNullNFunction(PhysicalType val_type, PhysicalType arg_ty
 		SpecializeArgMinMaxNullNFunction<MinMaxFixedValueOrNull<double, NULLS_LAST>, NULLS_LAST, COMPARATOR>(arg_type,
 		                                                                                                     function);
 		break;
-#endif
 	default:
 		SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue, NULLS_LAST, COMPARATOR>(arg_type, function);
 		break;

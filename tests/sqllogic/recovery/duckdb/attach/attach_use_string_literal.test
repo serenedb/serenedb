@@ -1,0 +1,155 @@
+# description: USE accepts a quoted identifier or a string literal as its target
+
+statement ok
+CREATE DATABASE db2;
+
+statement ok
+CREATE SCHEMA db2.s2;
+
+statement ok
+CREATE DATABASE "my db";
+
+statement ok
+CREATE DATABASE "it's";
+
+statement ok
+CREATE DATABASE "my""db";
+
+statement ok
+CREATE DATABASE db3;
+
+# string literal naming a catalog
+statement ok
+USE 'db2'
+
+query
+SELECT current_catalog(), current_schema()
+----
+current_catalog	current_schema
+db2	public
+
+# string literal naming a schema in the current catalog
+statement ok
+USE 's2'
+
+query
+SELECT current_catalog(), current_schema()
+----
+current_catalog	current_schema
+db2	s2
+
+# switching from a schema back to a different catalog
+statement ok
+USE 'db3'
+
+query
+SELECT current_catalog(), current_schema()
+----
+current_catalog	current_schema
+db3	public
+
+# quoted identifiers
+statement ok
+USE "db2"
+
+query
+SELECT current_catalog(), current_schema()
+----
+current_catalog	current_schema
+db2	public
+
+statement ok
+USE "db2"."s2"
+
+query
+SELECT current_catalog(), current_schema()
+----
+current_catalog	current_schema
+db2	s2
+
+# names that require quoting
+statement ok
+USE 'my db'
+
+query
+SELECT current_catalog(), current_schema()
+----
+current_catalog	current_schema
+my db	public
+
+statement ok
+USE "it's"
+
+query
+SELECT current_catalog(), current_schema()
+----
+current_catalog	current_schema
+it's	public
+
+statement ok
+USE 'it''s'
+
+query
+SELECT current_catalog(), current_schema()
+----
+current_catalog	current_schema
+it's	public
+
+# a double quote inside a string literal is a plain character
+statement ok
+USE 'my"db'
+
+query
+SELECT current_catalog(), current_schema()
+----
+current_catalog	current_schema
+my"db	public
+
+statement ok
+USE "my""db"
+
+query
+SELECT current_database()
+----
+current_database
+my"db
+
+# a string literal is a single name, a dot inside it is not a separator
+statement error
+USE 'db2.s2'
+----
+<slt:ignore>SET schema: No catalog + schema named ""db2.s2"" found.<slt:ignore>
+
+
+# string literals are not accepted in the catalog.schema form
+statement error
+USE 'db2'.s2
+----
+<slt:ignore>syntax error at or near "."<slt:ignore>
+
+
+statement error
+USE 'db2'.'s2'
+----
+<slt:ignore>syntax error at or near "."<slt:ignore>
+
+
+statement error syntax error at or near "'s2'"
+USE db2.'s2'
+
+statement error syntax error at or near "'x'"
+USE db2.s2.'x'
+
+statement error
+USE ''
+----
+db error: ERROR: Empty schema name in """"
+
+
+statement error SET schema cannot be set to internal schema "temp"
+USE 'temp'
+
+statement error
+USE 'nonexistent'
+----
+<slt:ignore>SET schema: No catalog + schema named "nonexistent" found.<slt:ignore>

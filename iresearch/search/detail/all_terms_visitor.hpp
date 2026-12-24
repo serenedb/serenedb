@@ -36,7 +36,7 @@ class AllTermsVisitor : public FilterVisitor, util::Noncopyable {
  public:
   AllTermsVisitor(State& state, BlendedTermsCollector* collector,
                   uint32_t thread, const byte_type* stats,
-                  bool positions = false) noexcept
+                  bool positions) noexcept
     : _state{state},
       _collector{collector},
       _stats{stats},

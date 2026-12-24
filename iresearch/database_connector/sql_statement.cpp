@@ -30,6 +30,7 @@
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/expression/star_expression.hpp>
+#include <iresearch/parser/expression/type_expression.hpp>
 #include <iresearch/parser/expression/window_expression.hpp>
 #include <iresearch/parser/parsed_data/alter_info.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
@@ -151,7 +152,6 @@ class Localizer final {
   }
 
  private:
-
   template<typename Function>
   void LocalizeCall(Function& function) const {
     auto& name = function.GetQualifiedNameMutable();
@@ -170,6 +170,10 @@ class Localizer final {
         return;
       case duckdb::ExpressionClass::WINDOW:
         LocalizeCall(node.Cast<duckdb::WindowExpression>());
+        return;
+      case duckdb::ExpressionClass::TYPE:
+        Localize(_call.server,
+                 node.Cast<duckdb::TypeExpression>().GetQualifiedNameMutable());
         return;
       case duckdb::ExpressionClass::COLUMN_REF:
         if (auto& names =

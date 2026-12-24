@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
@@ -56,6 +57,7 @@ class BaseTableRef final : public TableRef {
 
   Reference reference;
   SeenRelation seen;
+  uint32_t of_caller = 0;
   std::unique_ptr<AtClause> at_clause;
 
  private:

@@ -731,7 +731,7 @@ public:
 				auto omitted = row_count - head_rows - tail_rows;
 				if (omitted > 0) {
 					// a one-cell row is a valid table row (the missing cells read as empty) and stands out
-					out.Print(absl::StrCat(GetRowStart(), "… ", omitted, " rows omitted …", GetRowSeparator()));
+					out.Print(absl::StrCat(GetRowStart(), "... ", omitted, " rows omitted ...", GetRowSeparator()));
 				}
 				for (idx_t i = tail_rows; i > 0; i--) {
 					out.Print(tail_lines[i - 1]);
@@ -843,7 +843,7 @@ public:
 		const std::string_view text(value, str_len);
 		auto result = absl::StrReplaceAll(text, {{"|", "\\|"}});
 		if (exceeds) {
-			absl::StrAppend(&result, "…(+", char_count - max_cell_width, " chars)");
+			absl::StrAppend(&result, "...(+", char_count - max_cell_width, " chars)");
 		}
 		return result;
 	}

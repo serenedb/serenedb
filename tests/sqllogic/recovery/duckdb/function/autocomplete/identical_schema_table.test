@@ -24,6 +24,6 @@ SELECT suggestion, suggestion_start, suggestion_type FROM sql_auto_complete('USE
 my_catalog_entry.	4	schema
 
 query
-SELECT suggestion, suggestion_start, suggestion_type FROM sql_auto_complete('USE te') LIMIT 1;
+SELECT suggestion, suggestion_start, suggestion_type FROM sql_auto_complete('USE postg') LIMIT 1;
 ----
-"temp".	4	catalog
+postgres.	4	catalog

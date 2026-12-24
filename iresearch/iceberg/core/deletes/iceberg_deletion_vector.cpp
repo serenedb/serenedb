@@ -148,7 +148,7 @@ void IcebergDeletionVectorData::AddTo(roaring::api::roaring64_bitmap_t &rows) co
 }
 
 IcebergPuffinFile IcebergDeletionVectorData::ToPuffinFile(const roaring::api::roaring64_bitmap_t &rows,
-                                                          const std::string &referenced_data_file) {
+                                                          std::string_view referenced_data_file) {
 	constexpr std::string_view PUFFIN_MAGIC = "PFA1";
 	constexpr std::string_view VECTOR_MAGIC = "\xD1\xD3\x39\x64";
 	const auto vector_size = VECTOR_MAGIC.size() + roaring::api::roaring64_bitmap_portable_size_in_bytes(&rows);

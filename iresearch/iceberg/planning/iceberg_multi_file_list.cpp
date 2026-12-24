@@ -46,7 +46,7 @@ void IcebergMultiFileList::Bind(std::vector<LogicalType> &return_types, std::vec
 	QueryResult::DeduplicateColumns(names);
 }
 
-std::shared_ptr<IcebergDeleteData> IcebergMultiFileList::GetExistingPositionalDeleteData(const std::string &file_path) const {
+std::shared_ptr<IcebergDeleteData> IcebergMultiFileList::GetExistingPositionalDeleteData(std::string_view file_path) const {
 	return delete_execution->GetExistingPositionalDeleteData(file_path);
 }
 

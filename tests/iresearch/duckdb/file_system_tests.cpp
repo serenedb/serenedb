@@ -329,7 +329,7 @@ class WithoutExternalAccess {
   duckdb::GlobalUserSettings& _settings =
     irs::Runtime::Get().Config().user_settings;
   const uint32_t _index =
-    duckdb::DBConfig::GetOptionByName("enable_external_access")->index;
+    duckdb::RuntimeConfig::GetOptionByName("enable_external_access")->index;
 };
 
 TEST_F(FileSystemTest, RecursiveCreationChecksEveryAncestor) {

@@ -39,7 +39,7 @@ namespace duckdb {
 namespace {
 
 const ConfigurationOption& StoredAs(const ConfigurationOption& option) {
-  return option.to_stored ? DBConfig::GetOptions()[option.stored_as] : option;
+  return option.to_stored ? RuntimeConfig::GetOptions()[option.stored_as] : option;
 }
 
 void CheckLock(const ConfigurationOption* option, std::string_view name) {
@@ -171,12 +171,12 @@ void ResetOption(ClientContext& context, const ConfigurationOption& option,
 }  // namespace
 
 uint32_t Settings::IndexOf(std::string_view name) {
-  const auto* option = DBConfig::GetOptionByName(name);
+  const auto* option = RuntimeConfig::GetOptionByName(name);
   SDB_ASSERT(option, name);
   return option->index;
 }
 
-const StoredSetting& Settings::Find(const DBConfig& config, uint32_t index) {
+const StoredSetting& Settings::Find(const RuntimeConfig& config, uint32_t index) {
   return config.user_settings.Get(index);
 }
 
@@ -287,7 +287,7 @@ SetScope Settings::ScopeOf(const ConfigurationOption& option,
 void Settings::Change(ClientContext& context, std::string_view name,
                       SetScope scope, const Value& value,
                       const sdb::catalog::RoleAccess* check_as) {
-  const auto* option = DBConfig::GetOptionByName(name);
+  const auto* option = RuntimeConfig::GetOptionByName(name);
   if (!option) {
     StoreCustom(context, name, scope, value);
     return;
@@ -310,7 +310,7 @@ void Settings::Change(ClientContext& context, std::string_view name,
 
 void Settings::Reset(ClientContext& context, std::string_view name,
                      SetScope scope, const sdb::catalog::RoleAccess* check_as) {
-  const auto* option = DBConfig::GetOptionByName(name);
+  const auto* option = RuntimeConfig::GetOptionByName(name);
   if (!option) {
     const auto& defaults = context.config.custom_defaults;
     const auto kept = defaults.find(name);
@@ -334,7 +334,7 @@ void Settings::ResetAll(ClientContext& context, SetScope scope, bool discard) {
   if (scope == SetScope::AUTOMATIC) {
     scope = SetScope::SESSION;
   }
-  for (const auto& option : DBConfig::GetOptions()) {
+  for (const auto& option : RuntimeConfig::GetOptions()) {
     const bool skipped =
       option.no_reset_all && !(discard && option.access.session_identity);
     if (!skipped && !option.to_stored &&
@@ -354,7 +354,7 @@ void Settings::ResetAll(ClientContext& context, SetScope scope, bool discard) {
 
 void Settings::KeepAsDefault(ClientContext& context, std::string_view name) {
   auto& session = context.config;
-  if (const auto* option = DBConfig::GetOptionByName(name)) {
+  if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
     const auto& stored = StoredAs(*option);
     session.session_defaults.insert_or_assign(stored.index,
                                               OwnValue(context, stored));
@@ -367,7 +367,7 @@ void Settings::KeepAsDefault(ClientContext& context, std::string_view name) {
 void Settings::Restore(ClientContext& context, std::string_view name,
                        const Value& previous) {
   auto& session = context.config;
-  const auto* option = DBConfig::GetOptionByName(name);
+  const auto* option = RuntimeConfig::GetOptionByName(name);
   if (!option) {
     session.custom_settings.insert_or_assign(
       name, previous.IsNull() ? Value{""} : previous);
@@ -439,7 +439,7 @@ bool Settings::IsCustomName(std::string_view name) {
 }
 
 std::optional<SettingAccess> Settings::GetAccess(std::string_view name) {
-  if (const auto* option = DBConfig::GetOptionByName(name)) {
+  if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
     return option->access;
   }
   if (IsValidCustomName(name)) {
@@ -452,7 +452,7 @@ void Settings::ThrowUnrecognized(ClientContext& context,
                                  std::string_view name) {
   std::vector<std::string> visible;
   if (!IsValidCustomName(name)) {
-    for (const auto& option : DBConfig::GetOptionNames()) {
+    for (const auto& option : RuntimeConfig::GetOptionNames()) {
       if (IsVisible(context.Role(), option)) {
         visible.emplace_back(option);
       }

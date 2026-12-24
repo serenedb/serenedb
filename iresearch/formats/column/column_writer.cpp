@@ -96,7 +96,7 @@ void ZeroNullArrays(duckdb::Vector& arrays, duckdb::idx_t from,
   }
 }
 
-duckdb::CompressionType ForcedBySetting(const duckdb::DBConfig& config) {
+duckdb::CompressionType ForcedBySetting(const duckdb::RuntimeConfig& config) {
   const auto type =
     duckdb::Settings::Get<duckdb::ForceCompressionSetting>(config);
   return codecs::IsCodec(type) ? type : COMPRESSION_AUTO;

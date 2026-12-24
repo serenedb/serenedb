@@ -515,7 +515,7 @@ bool ClientContext::InterruptPending() const {
 
 SettingLookupResult ClientContext::TryGetCurrentSetting(std::string_view name,
                                                         Value& result) const {
-  if (const auto* option = DBConfig::GetOptionByName(name)) {
+  if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
     return Settings::Read(*this, *option, result);
   }
   const auto custom = config.custom_settings.find(name);
@@ -528,7 +528,7 @@ SettingLookupResult ClientContext::TryGetCurrentSetting(std::string_view name,
 
 SettingLookupResult ClientContext::TryGetCurrentSetting(
   const sdb::catalog::RunScope* scope, std::string_view name, Value& result) {
-  if (const auto* option = DBConfig::GetOptionByName(name)) {
+  if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
     Settings::CheckRead(sdb::catalog::RunRole(*this, scope), name);
     return Settings::Read(*this, scope, *option, result);
   }
@@ -541,7 +541,7 @@ SettingLookupResult ClientContext::TryGetCurrentSetting(
 
 SettingLookupResult ClientContext::TryGetFileSetting(std::string_view name,
                                                      Value& result) const {
-  const auto* option = DBConfig::GetOptionByName(name);
+  const auto* option = RuntimeConfig::GetOptionByName(name);
   if (!option || (option->access.secret && HidesSecrets())) {
     return {};
   }

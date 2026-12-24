@@ -6,7 +6,6 @@
 #include "iresearch/common/numeric_utils.hpp"
 
 namespace duckdb_shell {
-
 namespace {
 
 constexpr const char *COPY_STDIN_PATH = "/dev/stdin";

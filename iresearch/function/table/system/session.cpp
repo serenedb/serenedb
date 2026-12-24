@@ -216,8 +216,8 @@ ListedRows<ListedSecretParameter> ListSecretParameters(
 }
 
 struct ListedStatement {
-  const std::string* name = nullptr;
-  const PreparedStatementData* plan = nullptr;
+  std::string name;
+  std::shared_ptr<const PreparedStatementData> plan;
 };
 
 std::optional<std::vector<std::string>> ParametersOf(
@@ -259,7 +259,7 @@ ListedRows<ListedStatement> ListStatements(ClientContext& context,
   std::vector<ListedStatement> rows;
   for (const auto& [name, statement] :
        context.client_data->prepared_statements) {
-    rows.push_back({&name, statement->plan.get()});
+    rows.push_back({name, statement->plan});
   }
   return rows;
 }
@@ -310,11 +310,11 @@ ListedRows<ListedSetting> ListSettings(ClientContext& context,
   const auto& role = catalog::RunRole(context, input.scope);
   irs::containers::FlatHashMap<std::string_view, std::vector<std::string_view>>
     aliases;
-  for (const auto& [alias, name] : DBConfig::GetAliases()) {
+  for (const auto& [alias, name] : RuntimeConfig::GetAliases()) {
     aliases[name].push_back(alias);
   }
   std::vector<ListedSetting> rows;
-  for (const auto& option : DBConfig::GetOptions()) {
+  for (const auto& option : RuntimeConfig::GetOptions()) {
     if (data.debug != option.is_debug ||
         data.deprecated != option.is_deprecated ||
         !Settings::IsVisible(role, option.name)) {

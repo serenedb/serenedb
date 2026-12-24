@@ -1,4 +1,3 @@
-#include "catalog/view.h"
 #include "iresearch/formats/row_input.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -10,13 +9,10 @@
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/formats/csv_scan.hpp"
 #include "iresearch/function/table/read_csv.hpp"
-#include "iresearch/main/appender.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
-#include <ranges>
 
 namespace duckdb {
 
@@ -399,40 +395,6 @@ static std::unique_ptr<LocalTableFunctionState> ReadSingleCSVFileInitLocal(Execu
 	return std::move(result);
 }
 
-static void AppendScan(InternalAppender &appender, uint64_t scan, uint64_t number, CSVFileScan &file) {
-	auto &options = file.options;
-	auto &dialect = options.dialect_options;
-	appender.Append(scan);
-	appender.Append(number);
-	appender.Append(string_t(file.GetFileName()));
-	appender.Append(string_t(dialect.state_machine_options.delimiter.FormatValue()));
-	appender.Append(string_t(dialect.state_machine_options.quote.FormatValue()));
-	appender.Append(string_t(dialect.state_machine_options.escape.FormatValue()));
-	appender.Append(string_t(options.NewLineIdentifierToString()));
-	appender.Append(Value::UINTEGER(NumericCast<uint32_t>(dialect.skip_rows.GetValue())));
-	appender.Append(Value::BOOLEAN(dialect.header.GetValue()));
-	auto &types = file.GetTypes();
-	auto &names = file.GetNames();
-	const auto columns = absl::StrCat("{",
-	                                  absl::StrJoin(std::views::iota(size_t {0}, types.size()), ",",
-	                                                [&](std::string *out, size_t i) {
-		                                                absl::StrAppend(out, "'", names[i], "': '",
-		                                                                types[i].ToString(), "'");
-	                                                }),
-	                                  "}");
-	appender.Append(string_t(columns));
-	for (auto type : {LogicalTypeId::DATE, LogicalTypeId::TIMESTAMP}) {
-		auto format = dialect.date_format[type].GetValue();
-		if (format.Empty()) {
-			appender.Append(Value());
-		} else {
-			appender.Append(string_t(format.format_specifier));
-		}
-	}
-	appender.Append(string_t(options.GetUserDefinedParameters()));
-	appender.EndRow();
-}
-
 static void StoreRejected(ReadSingleCSVFileGlobalState &gstate, CSVFileScan &file) {
 	const auto &data = gstate.csv_data;
 	if (!data.options.store_rejects.GetValue()) {
@@ -443,15 +405,10 @@ static void StoreRejected(ReadSingleCSVFileGlobalState &gstate, CSVFileScan &fil
 	const auto files = gstate.files ? gstate.files->GetTotalFileCount() : 1;
 	const auto number =
 	    RejectedFiles::Of(context).FirstNumber(scan, gstate.scan_op.get(), files) + file.GetFileIndex();
-	const auto &view = context.View();
-	InternalAppender errors {context, view.Get(data.rejects.errors)};
-	if (file.error_handler->AppendRejected(errors, scan, number, data.csv_names, data.options.rejects_limit) == 0) {
-		return;
+	const auto rows = file.error_handler->Rejected(data.options.rejects_limit);
+	if (!rows.empty()) {
+		StoreRejects(context, data.rejects, rows, data.csv_names, file, scan, number);
 	}
-	errors.Flush();
-	InternalAppender scans {context, view.Get(data.rejects.scans)};
-	AppendScan(scans, scan, number, file);
-	scans.Flush();
 }
 
 static void NoticeSkippedRows(ClientContext &context, const CSVReaderOptions &options, CSVErrorHandler &handler) {

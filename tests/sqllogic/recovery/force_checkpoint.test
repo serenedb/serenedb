@@ -28,7 +28,7 @@ count
 statement error
 FORCE CHECKPOINT fcf_missing;
 ----
-db error: ERROR: Database "fcf_missing" not found
+db error: ERROR: database "fcf_missing" does not exist
 
 
 statement ok

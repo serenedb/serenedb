@@ -192,7 +192,7 @@ static void ProjectCopySelect(Binder &binder, BoundStatement &select_node, std::
 
 static idx_t ParseBytesArg(const Identifier &name, Value &arg) {
 	if (arg.type().id() == LogicalTypeId::VARCHAR) {
-		return DBConfig::ParseMemoryLimit(arg.ToString());
+		return RuntimeConfig::ParseMemoryLimit(arg.ToString());
 	}
 	auto cast_arg = arg.DefaultTryCastAs(LogicalType::UBIGINT);
 	if (!cast_arg) {

@@ -87,15 +87,10 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformDescribeSelect(
 std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(
   PEGTransformer& transformer, const ShowType& type,
   const QualifiedName& target) {
-  if (target.name.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("Empty schema name not supported"));
-  }
   if (!target.place.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG("Expected \"SHOW TABLES FROM database\", \"SHOW TABLES FROM "
-              "schema\", or \"SHOW TABLES FROM database.schema\""));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Expected \"SHOW TABLES FROM database\" or \"SHOW "
+                            "TABLES FROM database.schema\""));
   }
   return Show(ShowType::SHOW_FROM,
               QualifiedName::SchemaFromParts(target.Parts()));

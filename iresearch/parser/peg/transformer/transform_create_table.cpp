@@ -79,10 +79,9 @@ bool CanBeTemporary(Kind kind) noexcept {
   }
 }
 
-[[noreturn]] void ThrowCannotCreate(std::string_view how, Kind kind) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                  ERR_MSG(how, " is not supported for a ",
-                          sdb::catalog::NounOf(kind)));
+std::string PluralOf(Kind kind) {
+  const auto noun = sdb::catalog::NounOf(kind);
+  return absl::StrCat(noun, noun.ends_with('x') ? "es" : "s");
 }
 
 ParsedConstraint KeyOf(ConstraintType type,
@@ -327,18 +326,24 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateStatement(
                 "single create statement"));
     }
     if (!CanReplace(info->kind)) {
-      ThrowCannotCreate("CREATE OR REPLACE", info->kind);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("CREATE OR REPLACE is not supported for ",
+                              PluralOf(info->kind)));
     }
     info->on_conflict = OnCreateConflict::REPLACE_ON_CONFLICT;
   }
   if (persistent && *persistent) {
     if (info->kind != Kind::Secret) {
-      ThrowCannotCreate("CREATE PERSISTENT", info->kind);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("PERSISTENT is only supported for CREATE SECRET"));
     }
     info->Cast<CreateSecretInfo>().persistent = true;
   } else if (persistent) {
     if (!CanBeTemporary(info->kind)) {
-      ThrowCannotCreate("CREATE TEMPORARY", info->kind);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Temporary ", PluralOf(info->kind), " are not supported"));
     }
     info->temporary = true;
   }
@@ -722,6 +727,7 @@ PartitionAndSort PEGTransformerFactory::TransformSortedOptPartitionOptions(
 
 QualifiedName PEGTransformerFactory::TransformIdentifierOrStringLiteral(
   PEGTransformer&, std::string name) {
+  RequireName(name);
   return QualifiedName{Identifier{std::move(name)}};
 }
 

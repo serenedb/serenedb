@@ -27,7 +27,7 @@
 #include <iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <memory>
-#include <string>
+#include <string_view>
 #include <vector>
 
 #include "catalog/source.h"
@@ -38,7 +38,7 @@ void CheckWrite(const catalog::RemoteObject& table,
                 const catalog::WriteRequest& request);
 uint64_t AddWrittenFiles(duckdb::ClientContext& context,
                          const duckdb::IcebergTableMetadata& metadata,
-                         const std::string& table, duckdb::DataChunk& written,
+                         std::string_view table, duckdb::DataChunk& written,
                          std::vector<duckdb::IcebergManifestEntry>& files);
 std::unique_ptr<catalog::RemoteSink> WriteIceberg(
   duckdb::ClientContext& context, IcebergSession& session,

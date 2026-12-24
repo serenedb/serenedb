@@ -148,14 +148,6 @@
         "is_debug": true
     },
     {
-        "name": "debug_force_commit_failure",
-        "description": "Force transaction commit to fail after the undo buffer has been committed. Can be used for testing commit error recovery.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
         "name": "debug_local_file_system_delay_ms",
         "description": "Time to sleep before local file system open/read/write operations.",
         "type": "UBIGINT",
@@ -837,12 +829,6 @@
         "type": "ENUM<StorageBlockPrefetch>",
         "scope": "global",
         "default_value": "REMOTE_ONLY"
-    },
-    {
-        "name": "storage_compatibility_version",
-        "description": "The storage version whose format json_serialize_sql writes, such as sdb_v1; sdb_latest writes every field.",
-        "type": "VARCHAR",
-        "scope": "global"
     },
     {
         "name": "temp_directory",

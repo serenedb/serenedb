@@ -21,7 +21,6 @@
 #include "iresearch/postgres/postgres_transaction.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -31,6 +30,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <mutex>
 #include <string_view>
 #include <utility>
 
@@ -186,9 +186,8 @@ PostgresPool::Lease PostgresTransaction::Fetcher(
 void PostgresTransaction::Fetch(
   duckdb::ClientContext& context, const catalog::RemoteObject& object,
   absl::FunctionRef<void(PostgresConnection&)> run) {
-  if (_mutex.TryLock()) {
-    const absl::Cleanup unlock =
-      [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) { _mutex.Unlock(); };
+  if (const std::unique_lock lock{_mutex, std::try_to_lock}) {
+    _mutex.AssertHeld();
     if (!_user) {
       run(Use(context, nullptr));
       return;

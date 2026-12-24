@@ -389,7 +389,7 @@ static void CompleteDeleteFileLoads(const std::vector<std::shared_ptr<IcebergDel
 } // namespace
 
 std::shared_ptr<IcebergDeleteData>
-IcebergDeleteExecutionState::GetExistingPositionalDeleteData(const std::string &file_path) const {
+IcebergDeleteExecutionState::GetExistingPositionalDeleteData(std::string_view file_path) const {
 	absl::MutexLock guard(lock);
 	auto entry = positional_delete_data.find(file_path);
 	return entry == positional_delete_data.end() ? nullptr : entry->second;

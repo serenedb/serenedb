@@ -78,7 +78,7 @@ statement ok
 drop table integers cascade;
 
 # The macro was dropped by the CASCADE
-statement error Scalar Function with name my_macro2 does not exist!
+statement error function "my_macro2" does not exist
 select my_macro2(5);
 
 statement ok

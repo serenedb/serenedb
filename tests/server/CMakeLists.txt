@@ -69,6 +69,8 @@ add_library(
     catalog/search_path_test.cpp
     catalog/sequence_test.cpp
     catalog/shared_map_test.cpp
+    catalog/source_test.cpp
+    catalog/test_source.cpp
     catalog/transaction_test.cpp
     catalog/version_test.cpp
     connector/ai_functions_test.cpp

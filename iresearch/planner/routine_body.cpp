@@ -135,15 +135,13 @@ std::unique_ptr<ParsedExpression> ScalarSubquery(
 
 std::unique_ptr<QueryNode> RowOf(std::unique_ptr<ParsedExpression> expression,
                                  bool record) {
-  auto row = std::make_unique<SelectNode>();
   if (record) {
     auto fields = std::make_unique<StarExpression>();
     fields->ExpressionMutable() = std::move(expression);
     expression = std::move(fields);
   }
-  row->select_list.push_back(std::move(expression));
-  row->from_table = std::make_unique<EmptyTableRef>();
-  return row;
+  return SelectNode::Of(std::move(expression),
+                        std::make_unique<EmptyTableRef>());
 }
 
 std::unique_ptr<QueryNode> RecordOf(
@@ -161,11 +159,9 @@ std::unique_ptr<QueryNode> RecordOf(
     fields.push_back(std::move(field));
     from->column_name_alias.emplace_back(column.name);
   }
-  auto record = std::make_unique<SelectNode>();
-  record->select_list.push_back(
-    FunctionExpression::Builtin("struct_pack", std::move(fields)));
-  record->from_table = std::move(from);
-  return record;
+  return SelectNode::Of(
+    FunctionExpression::Builtin("struct_pack", std::move(fields)),
+    std::move(from));
 }
 
 std::unique_ptr<ParsedExpression> NullOf(const LogicalType& type) {
@@ -188,11 +184,10 @@ std::unique_ptr<QueryNode> RunForNothing(std::unique_ptr<QueryNode> body,
     .then_expr = NullOf(type),
   });
   all_rows_read->ElseMutable() = NullOf(type);
-  auto node = std::make_unique<SelectNode>();
-  node->select_list.push_back(std::move(all_rows_read));
-  node->from_table = std::make_unique<SubqueryRef>(
-    std::make_unique<SelectStatement>(std::move(body)), alias);
-  return node;
+  return SelectNode::Of(
+    std::move(all_rows_read),
+    std::make_unique<SubqueryRef>(
+      std::make_unique<SelectStatement>(std::move(body)), alias));
 }
 
 std::unique_ptr<ParsedExpression> HasNullArgument(
@@ -248,11 +243,7 @@ RoutineBody::RoutineBody(const FunctionDefinition& definition) {
     return;
   }
 
-  std::vector<Identifier> names;
-  names.reserve(definition.parameters.size());
-  for (const auto& parameter : InputsOf(definition)) {
-    names.push_back(NameOf(parameter, names.size()));
-  }
+  const auto names = InputNamesOf(definition);
   if (query) {
     ParsedExpressionIterator::EnumerateQueryNodeChildren(
       *query, [&](std::unique_ptr<ParsedExpression>& child) {

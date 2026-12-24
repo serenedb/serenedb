@@ -12,7 +12,7 @@ CREATE DATABASE IF NOT EXISTS db_name;
 
 # as above
 statement ok
-create table IF NOT EXISTS db_name.integers(i integer);
+create table IF NOT EXISTS db_name.public.integers(i integer);
 
 endloop
 

@@ -208,9 +208,9 @@ uint32_t WriteTarget::Get(std::string_view column) const {
     ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
     ERR_MSG("column \"", column, "\" of relation \"", name,
             "\" does not exist"),
-    ERR_HINT(near.empty() ? std::string{}
-                          : absl::StrCat("Perhaps you meant the column \"",
-                                         near.front(), "\".")));
+    ERR_HINT(near.empty()
+               ? std::string{}
+               : absl::StrCat("Did you mean \"", near.front(), "\"?")));
 }
 
 void WriteTarget::RefuseInsert(uint32_t column) const {

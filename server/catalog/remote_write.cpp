@@ -73,10 +73,15 @@ struct WriteTarget {
     };
   }
 
-  const RemoteObject& Create(duckdb::ClientContext& context) const {
-    const auto& at = Server(context);
-    ChangeRemote(context, at, *creation->statement, creation->target);
-    return *GetRemote(context, at, creation->target);
+  void Create(duckdb::ClientContext& context) const {
+    ChangeRemote(context, Server(context), *creation->statement,
+                 creation->target);
+  }
+
+  const RemoteObject& Into(duckdb::ClientContext& context) const {
+    return creation
+             ? *GetRemote(context, Server(context), creation->target)
+             : *object;
   }
 
   std::unique_ptr<FileLayout> Layout(duckdb::ClientContext& context,
@@ -126,18 +131,15 @@ class CopyToRemoteFiles final : public CopyToFiles {
   std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const final {
     if (_target.creation) {
-      auto& self = const_cast<CopyToRemoteFiles&>(*this);
-      self._into = &_target.Create(context);
-      self.Set(*_target.Layout(context, *_into));
+      _target.Create(context);
+      const_cast<CopyToRemoteFiles*>(this)->Set(
+        *_target.Layout(context, _target.Into(context)));
     }
     return CopyToFiles::GetGlobalSinkState(context);
   }
 
-  const RemoteObject& Into() const noexcept { return *_into; }
-
  private:
   const WriteTarget& _target;
-  const RemoteObject* _into = _target.object.get();
 };
 
 class PassToRemote final : public duckdb::PhysicalOperator {
@@ -231,7 +233,6 @@ class WriteToRemote final : public WriteSink {
   }
 
   WriteTarget target;
-  const CopyToRemoteFiles* files = nullptr;
   const PassToRemote* passed = nullptr;
 
  private:
@@ -240,9 +241,10 @@ class WriteToRemote final : public WriteSink {
     if (passed) {
       return passed->Sink();
     }
-    own = target.Open(context, files             ? files->Into()
-                               : target.creation ? target.Create(context)
-                                                 : *target.object);
+    if (target.creation && !takes_files) {
+      target.Create(context);
+    }
+    own = target.Open(context, target.Into(context));
     return *own;
   }
 };
@@ -339,7 +341,6 @@ duckdb::PhysicalOperator& Fill(duckdb::ClientContext& context,
                                rows.estimated_cardinality)
       .Cast<CopyToRemoteFiles>();
   PlanFiles(context, planner, write, copy, *layout, rows);
-  write.files = &copy;
   return write;
 }
 

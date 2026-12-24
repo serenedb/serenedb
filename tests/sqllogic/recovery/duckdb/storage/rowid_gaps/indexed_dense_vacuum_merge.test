@@ -11,7 +11,7 @@ statement ok
 INSERT INTO rowid_gap_dense_vacuum.public.t SELECT i FROM range(1000) tbl(i);
 
 statement ok
-VACUUM (FLUSH_TABLE) rowid_gap_dense_vacuum.t;
+VACUUM (FLUSH_TABLE) rowid_gap_dense_vacuum.public.t;
 
 statement ok
 CHECKPOINT rowid_gap_dense_vacuum;
@@ -20,7 +20,7 @@ statement ok
 INSERT INTO rowid_gap_dense_vacuum.public.t SELECT i FROM range(1000, 2000) tbl(i);
 
 statement ok
-VACUUM (FLUSH_TABLE) rowid_gap_dense_vacuum.t;
+VACUUM (FLUSH_TABLE) rowid_gap_dense_vacuum.public.t;
 
 statement ok
 CHECKPOINT rowid_gap_dense_vacuum;
@@ -29,7 +29,7 @@ statement ok
 INSERT INTO rowid_gap_dense_vacuum.public.t SELECT i FROM range(2000, 3000) tbl(i);
 
 statement ok
-VACUUM (FLUSH_TABLE) rowid_gap_dense_vacuum.t;
+VACUUM (FLUSH_TABLE) rowid_gap_dense_vacuum.public.t;
 
 statement ok
 CHECKPOINT rowid_gap_dense_vacuum;
@@ -38,17 +38,17 @@ statement ok
 CREATE INDEX t_i_idx ON rowid_gap_dense_vacuum.public.t(i);
 
 query
-SELECT count(DISTINCT rowid >> 32) AS segments FROM rowid_gap_dense_vacuum.t;
+SELECT count(DISTINCT rowid >> 32) AS segments FROM rowid_gap_dense_vacuum.public.t;
 ----
 segments
 3
 
 statement ok
-VACUUM (COMPACT_TABLE) rowid_gap_dense_vacuum.t;
+VACUUM (COMPACT_TABLE) rowid_gap_dense_vacuum.public.t;
 
 query
 SELECT count(*) AS rows_total, count(DISTINCT rowid) AS ids, min(rowid) AS first_id, max(rowid) AS last_id
-FROM rowid_gap_dense_vacuum.t;
+FROM rowid_gap_dense_vacuum.public.t;
 ----
 rows_total	ids	first_id	last_id
 3000	3000	0	2999

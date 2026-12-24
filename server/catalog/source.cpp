@@ -450,9 +450,9 @@ Described Descriptions::Get(RemoteCall& call, RemoteSession& session,
       }
     }
     if (asked.question == 0) {
+      absl::MutexLock wait{&duckdb::ClientContext::AwaitMutex()};
       call.session.Await(
         [&] { return !entry->asking.load(std::memory_order_acquire); });
-      call.session.InterruptCheck();
       continue;
     }
     const absl::Cleanup answered = [&] {
@@ -725,7 +725,12 @@ void SetSourceOption(const SourceKind& kind, Options& options,
       duckdb::ListType::GetChildType(option.type))});
   }
   auto converted = value.DefaultTryCastAs(option.type);
-  if (!converted) {
+  int64_t micros = 0;
+  if (!converted ||
+      (option.type.id() == duckdb::LogicalTypeId::INTERVAL &&
+       (!duckdb::Interval::TryGetMicro(
+          converted->GetValue<duckdb::interval_t>(), micros) ||
+        micros < 0))) {
     ThrowInvalidOption(option.name, value.ToString());
   }
   options.insert_or_assign(std::string{option.name}, std::move(*converted));

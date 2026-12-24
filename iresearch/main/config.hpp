@@ -37,7 +37,6 @@
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/storage_compatibility.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/main/user_settings.hpp"
@@ -48,7 +47,7 @@ namespace duckdb {
 
 class ClientContext;
 
-struct DBConfigOptions {
+struct RuntimeOptions {
   static constexpr idx_t kBulkDeallocationFlushThreshold = 512ULL << 20;
   static constexpr std::string_view kTemporaryDirectory = ".tmp";
 
@@ -64,8 +63,6 @@ struct DBConfigOptions {
   idx_t http_client_pool_capacity = DConstants::INVALID_INDEX;
   idx_t allocator_bulk_deallocation_flush_threshold =
     kBulkDeallocationFlushThreshold;
-  StorageCompatibility storage_compatibility =
-    StorageCompatibility::SereneDBLatest();
   irs::containers::FlatHashSet<uint32_t> allowed_configs;
 
   inline static bool debug_print_bindings = false;
@@ -73,11 +70,11 @@ struct DBConfigOptions {
     DebugVerificationMode::NONE;
 };
 
-struct DBConfig {
+struct RuntimeConfig {
  public:
-  explicit DBConfig(void (*configure)(DBConfig&) = nullptr);
+  explicit RuntimeConfig(void (*configure)(RuntimeConfig&) = nullptr);
 
-  static DBConfig& GetConfig(const ClientContext& context);
+  static RuntimeConfig& GetConfig(const ClientContext& context);
 
   static std::span<const ConfigurationOption> GetOptions();
   static std::span<const ConfigurationAlias> GetAliases();
@@ -121,7 +118,7 @@ struct DBConfig {
   std::vector<std::string> GetAllowedPaths() const;
 
   std::unique_ptr<FileSystem> file_system;
-  DBConfigOptions options;
+  RuntimeOptions options;
   GlobalUserSettings user_settings;
 
  private:

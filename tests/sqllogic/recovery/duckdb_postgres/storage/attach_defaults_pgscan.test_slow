@@ -46,8 +46,8 @@ SELECT * FROM s1.public.test
 3	NULL
 42	84
 
-statement error does not have a column with name "zzz"
+statement error column "zzz" of relation "test" does not exist
 INSERT INTO s1.public.test (zzz) VALUES (3)
 
-statement error Duplicate column name "j"
+statement error column "j" specified more than once
 INSERT INTO s1.public.test (j, j, j) VALUES (1, 2, 3)

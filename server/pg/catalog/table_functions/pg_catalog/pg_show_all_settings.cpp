@@ -57,7 +57,7 @@ std::optional<std::string> Display(duckdb::ClientContext& context,
 
 SystemRows<duckdb::Identifier> LoadSettings(SystemScan&) {
   static const auto names = [] {
-    auto result = duckdb::DBConfig::GetOptionNames();
+    auto result = duckdb::RuntimeConfig::GetOptionNames();
     absl::c_sort(result);
     return result;
   }();
@@ -111,9 +111,9 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
     Col<"source">([](const auto& row) {
       return std::string_view{row.IsOfSession() ? "session" : "default"};
     }),
-    Col<"pending_restart">(kAlways<false>),
-    Col<"setting">(
-      [](const auto& row) { return Display(row.context, row.Current()); }),
+    Col<"pending_restart">(kAlways<false>), Col<"setting">([](const auto& row) {
+      return Display(row.context, row.Current());
+    }),
     Col<"boot_val">([](const auto& row) {
       return Display(row.context,
                      duckdb::Settings::StartValue(row.context, row.option));
@@ -138,7 +138,7 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
     Col<"vartype">([](const auto& row) { return VarType(row.option.type); }));
 
   void Row(const duckdb::Identifier& name) {
-    const auto* option = duckdb::DBConfig::GetOptionByName(name);
+    const auto* option = duckdb::RuntimeConfig::GetOptionByName(name);
     if (!option || option->is_debug || option->is_deprecated ||
         !duckdb::Settings::IsVisible(Role(), name)) {
       return;

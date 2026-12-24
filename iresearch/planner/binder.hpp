@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -262,6 +263,7 @@ struct BodyScope {
   std::shared_ptr<const sdb::catalog::RunScope> run;
   std::shared_ptr<const sdb::catalog::InstanceDirectory> directory;
   const sdb::catalog::Object* server = nullptr;
+  uint32_t number = 0;
   sdb::catalog::SecretsOf secrets = sdb::catalog::SecretsOf::Session;
   bool unchecked = false;
   bool trusted = false;
@@ -285,9 +287,12 @@ struct ViewOutput {
 };
 
 struct NamedText {
+  static constexpr uint16_t kFarScope = std::numeric_limits<uint16_t>::max();
+
   std::string text;
   ObjectMark reference;
   uint32_t node = 0;
+  uint16_t scope = 0;
 };
 
 struct WriteTarget {
@@ -348,6 +353,12 @@ struct TriggerBase {
 };
 
 struct GlobalBinderState {
+  BodyScope& AddScope(sdb::catalog::Lookup lookup) {
+    auto& added = scopes.emplace_back(std::move(lookup));
+    added.number = static_cast<uint32_t>(scopes.size());
+    return added;
+  }
+
   idx_t bound_tables = 0;
   idx_t shared_macro_arguments = 0;
   identifier_map_t<BoundMacroArgument> bound_macro_arguments;
@@ -369,6 +380,7 @@ struct GlobalBinderState {
   std::deque<BodyScope> scopes;
   optional_ptr<DefinitionRecorder> recorder;
   std::vector<NamedText> named_texts;
+  std::vector<sdb::catalog::Relation> relations_of_callers;
   bool tracks_sources = false;
 };
 
@@ -495,9 +507,11 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                        std::string_view text,
                                        sdb::catalog::AclMode use);
   std::optional<sdb::catalog::Relation> FindNamedRelation(
-    std::string_view text, sdb::catalog::AclMode use);
+    std::string_view text, sdb::catalog::AclMode use,
+    const NamedText* constant = nullptr);
   sdb::catalog::Relation GetNamedRelation(std::string_view text,
-                                          sdb::catalog::AclMode use);
+                                          sdb::catalog::AclMode use,
+                                          const NamedText* constant = nullptr);
   void AllowLocation(std::string_view location);
   LogicalType GetNamedType(std::string_view text);
   std::unique_ptr<Expression> BindName(std::string_view text,
@@ -508,6 +522,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     sdb::catalog::AclMode target = sdb::catalog::AclMode::NoRights);
 
   void NoteText(const ConstantExpression& constant);
+  void NoteCaller(ParsedExpression& argument) const;
   [[nodiscard]] auto TextsOfCall() {
     return absl::Cleanup{[&texts = global_binder_state->named_texts,
                           outermost = global_binder_state->named_texts.empty()] {
@@ -800,6 +815,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                    const sdb::catalog::Object& function);
   CallArguments BindArguments(const sdb::catalog::Object& function,
                               std::vector<FunctionArgument>& arguments);
+  void FindTablesOfCallers(const Value& names, SubqueryRef& tables);
   ColumnNames NamesOfCall(const TableFunctionRef& ref,
                           std::vector<Identifier> names,
                           std::span<const LogicalType> types,

@@ -17,7 +17,7 @@ static void CheckSetAccess(ClientContext& context,
                            const sdb::catalog::RoleAccess& role,
                            std::string_view name, SetScope scope,
                            std::string_view statement) {
-  const auto* option = DBConfig::GetOptionByName(name);
+  const auto* option = RuntimeConfig::GetOptionByName(name);
   if (!option) {
     return;
   }

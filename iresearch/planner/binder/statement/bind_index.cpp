@@ -522,10 +522,6 @@ void BuildAgain(Change& change, Oid table, std::span<const Oid> indexes) {
 }  // namespace
 
 BoundStatement BindCreateIndex(Binder& binder, CreateIndexInfo& info) {
-  if (info.temporary) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("Temporary indexes are not supported"));
-  }
   const ObjectName name{info.relation};
   auto found = FindTarget(binder, {
                                     .type = ObjectType::Table,

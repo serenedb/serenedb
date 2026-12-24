@@ -501,7 +501,7 @@ void RemoteFileSystem::Configure(
     handle.pin_versions && Setting(opener, "s3_version_id_pinning", false);
   handle.ignore_freshness =
     context &&
-    duckdb::DBConfig::GetConfig(*context).user_settings.IsSet(
+    duckdb::RuntimeConfig::GetConfig(*context).user_settings.IsSet(
       duckdb::EnableExternalFileCacheSetting::SettingIndex) &&
     duckdb::Settings::Get<duckdb::EnableExternalFileCacheSetting>(*context);
   if (opener) {

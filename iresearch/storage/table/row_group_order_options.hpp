@@ -13,6 +13,7 @@
 #include "iresearch/storage/storage_index.hpp"
 
 namespace duckdb {
+
 class Serializer;
 class Expression;
 

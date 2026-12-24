@@ -11,6 +11,8 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
@@ -51,8 +53,8 @@ rest_api_objects::PlanTableScanRequest BuildRequest(const IcebergScanPlanContext
 	for (auto &filter : table_filters) {
 		auto primary_index = filter.first.GetPrimaryIndex();
 		if (primary_index < columns.size()) {
-			request.filter = IcebergExpression::AndExpression(
-			    std::move(request.filter),
+			request.filter = IcebergExpression::JoinExpressions(
+			    "and", std::move(request.filter),
 			    IcebergExpression::TryConvertFilter(*filter.second->expr, columns[primary_index]->name));
 		}
 	}
@@ -77,9 +79,9 @@ void RequireRowIds(const IcebergServerSideScanPlan &plan) {
 	for (auto &manifest : plan.data_manifests) {
 		for (auto &entry : manifest.GetManifestEntries()) {
 			if (!entry.data_file.HasFirstRowId()) {
-				throw InvalidInputException("Server scan plan is missing first-row-id for file '%s', but this scan "
-				                            "requires row IDs",
-				                            entry.data_file.file_path);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_ERROR),
+				                ERR_MSG("Server scan plan is missing first-row-id for file '", entry.data_file.file_path,
+				                        "', but this scan requires row IDs"));
 			}
 		}
 	}

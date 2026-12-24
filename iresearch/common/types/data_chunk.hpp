@@ -14,7 +14,7 @@
 #include "iresearch/common/winapi.hpp"
 
 namespace duckdb {
-struct DBConfig;
+struct RuntimeConfig;
 class Allocator;
 class ClientContext;
 class ExecutionContext;

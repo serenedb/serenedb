@@ -16,7 +16,6 @@
 #include "iresearch/json/json_serializer.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/runtime/runtime.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -117,10 +116,8 @@ static void JsonSerializeFunction(DataChunk &args, ExpressionState &state, Vecto
 					}
 					auto &select = statement->Cast<SelectStatement>();
 
-					SerializationOptions options;
-					options.storage_compatibility = irs::Runtime::Get().Config().options.storage_compatibility;
 					auto json = JsonSerializer::Serialize(select, builder, info.skip_if_null, info.skip_if_empty,
-					                                      info.skip_if_default, options);
+					                                      info.skip_if_default);
 
 					writer.Value(*json);
 				}

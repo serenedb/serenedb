@@ -6,6 +6,9 @@
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/blob.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include "iresearch/iceberg/rest_catalog/objects/list_type.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/map_type.hpp"
@@ -32,7 +35,8 @@ std::string IcebergTypeHelper::LogicalTypeToIcebergType(const LogicalType &type)
 		return "boolean";
 	case LogicalTypeId::VARCHAR: {
 		if (type.IsJSONType()) {
-			throw InvalidTypeException("Type JSON is not a valid Iceberg Type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Type JSON is not a valid Iceberg Type"));
 		}
 		return "string";
 	}
@@ -87,7 +91,8 @@ std::string IcebergTypeHelper::LogicalTypeToIcebergType(const LogicalType &type)
 		return "unknown";
 	}
 	default:
-		throw InvalidInputException("Column type %s is not a valid Iceberg Type.", magic_enum::enum_name(type.id()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Column type ", magic_enum::enum_name(type.id()), " is not a valid Iceberg Type."));
 	}
 }
 
@@ -144,13 +149,12 @@ JSONMutableValue IcebergTypeHelper::PrimitiveTypeValueToJSON(JSONWriter &writer,
 rest_api_objects::PrimitiveTypeValue IcebergTypeHelper::PrimitiveTypeFromValue(const Value &value) {
 	rest_api_objects::PrimitiveTypeValue result;
 
-	if (value.IsNull()) {
-		throw InternalException("Can't produce a PrimitiveTypeValue from NULL");
-	}
+	SDB_ASSERT(!value.IsNull());
 	auto &type = value.type();
 	switch (type.id()) {
 	case LogicalTypeId::VARIANT: {
-		throw NotImplementedException("DEFAULT values for VARIANT are not supported yet");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("DEFAULT values for VARIANT are not supported yet"));
 	}
 	//! BooleanTypeValue
 	case LogicalTypeId::BOOLEAN: {
@@ -231,7 +235,8 @@ rest_api_objects::PrimitiveTypeValue IcebergTypeHelper::PrimitiveTypeFromValue(c
 		return result;
 	}
 	default:
-		throw NotImplementedException("DEFAULT values for nested types (like %s) not implemented", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("DEFAULT values for nested types (like ", type.ToString(), ") not implemented"));
 	}
 }
 
@@ -259,19 +264,15 @@ int32_t IcebergTypeHelper::MinimumFormatVersion(const LogicalType &type) {
 	}
 }
 
-rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(const std::string &name, const LogicalType &type,
-                                                                       bool required, const std::string &doc,
-                                                                       const Value &default_val,
-                                                                       const std::function<idx_t()> &get_next_id,
+rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(std::string_view name, const LogicalType &type,
+                                                                       bool required, const Value &default_val,
+                                                                       absl::FunctionRef<idx_t()> get_next_id,
                                                                        idx_t iceberg_version) {
 	rest_api_objects::StructField result;
 	result.id = static_cast<int32_t>(get_next_id());
 	result.name = name;
 	result.type = std::make_unique<rest_api_objects::Type>();
 	result.required = required;
-	if (!doc.empty()) {
-		result._doc = doc;
-	}
 
 	if (!default_val.IsNull() && type.id() != LogicalTypeId::STRUCT) {
 		result.initial_default = IcebergTypeHelper::PrimitiveTypeFromValue(default_val);
@@ -286,18 +287,13 @@ rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(const std
 		rest_type.map_type = rest_api_objects::MapType();
 		rest_type.map_type->type = "map";
 
-		//! Key
-		auto key_type = MapType::KeyType(type);
-		auto key_field = IcebergTypeHelper::CreateIcebergRestType("key", key_type, true, "",
-		                                                          Value(), //! FIXME: extract from parent
-		                                                          get_next_id, iceberg_version);
+		auto key_field =
+		    CreateIcebergRestType("key", MapType::KeyType(type), true, Value(), get_next_id, iceberg_version);
 		rest_type.map_type->key_id = key_field.id;
 		rest_type.map_type->key = std::move(key_field.type);
 
-		//! Value
-		auto value_type = MapType::ValueType(type);
-		auto value_field = IcebergTypeHelper::CreateIcebergRestType("value", value_type, false, "", Value(),
-		                                                            get_next_id, iceberg_version);
+		auto value_field =
+		    CreateIcebergRestType("value", MapType::ValueType(type), false, Value(), get_next_id, iceberg_version);
 		rest_type.map_type->value_id = value_field.id;
 		rest_type.map_type->value = std::move(value_field.type);
 		rest_type.map_type->value_required = value_field.required;
@@ -311,24 +307,18 @@ rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(const std
 
 		irs::containers::ReserveMore(rest_type.struct_type->fields, children.size());
 		for (idx_t i = 0; i < children.size(); i++) {
-			auto &child = children[i];
-			auto &child_name = child.first;
-			auto &child_type = child.second;
-			auto child_default = !default_val.IsNull() ? StructValue::GetChildren(default_val)[i] : Value();
-			auto struct_child = std::make_unique<rest_api_objects::StructField>(IcebergTypeHelper::CreateIcebergRestType(
-			    child_name.GetIdentifierName(), child_type, false, "", child_default, get_next_id, iceberg_version));
-			rest_type.struct_type->fields.push_back(std::move(struct_child));
+			const auto &[child_name, child_type] = children[i];
+			const auto child_default = default_val.IsNull() ? Value() : StructValue::GetChildren(default_val)[i];
+			rest_type.struct_type->fields.push_back(std::make_unique<rest_api_objects::StructField>(
+			    CreateIcebergRestType(child_name, child_type, false, child_default, get_next_id, iceberg_version)));
 		}
 		return result;
 	}
 	case LogicalTypeId::LIST: {
 		rest_type.list_type = rest_api_objects::ListType();
 
-		//! Element
-		const auto &element_type = ListType::GetChildType(type);
-		auto element_field = IcebergTypeHelper::CreateIcebergRestType("element", element_type, false, "",
-		                                                              Value(), //! FIXME: extract default from parent
-		                                                              get_next_id, iceberg_version);
+		auto element_field = CreateIcebergRestType("element", ListType::GetChildType(type), false, Value(), get_next_id,
+		                                           iceberg_version);
 		rest_type.list_type->type = "list";
 		rest_type.list_type->element_id = element_field.id;
 		rest_type.list_type->element = std::move(element_field.type);
@@ -336,7 +326,8 @@ rest_api_objects::StructField IcebergTypeHelper::CreateIcebergRestType(const std
 		return result;
 	}
 	case LogicalTypeId::ARRAY: {
-		throw InvalidConfigurationException("Array type not supported in Iceberg type. Please cast to LIST");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Array type not supported in Iceberg type. Please cast to LIST"));
 	}
 	default:
 		rest_type.primitive_type = rest_api_objects::PrimitiveType();

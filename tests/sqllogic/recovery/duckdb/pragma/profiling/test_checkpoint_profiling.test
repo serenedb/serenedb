@@ -7,8 +7,7 @@ control substitution on
 statement error
 PRAGMA disable_checkpoint_on_shutdown;
 ----
-db error: ERROR: Pragma Function with name disable_checkpoint_on_shutdown does not exist!
-Did you mean "disable_optimizer"?
+db error: ERROR: pragma "disable_checkpoint_on_shutdown" does not exist
 
 
 statement ok

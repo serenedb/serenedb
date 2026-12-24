@@ -17,6 +17,7 @@
 #include "iresearch/parser/qualified_name.hpp"
 
 namespace duckdb {
+
 class Deserializer;
 class ParsedExpression;
 class Serializer;
@@ -104,6 +105,7 @@ public:
 	static bool ListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &left,
 	                       const std::vector<std::unique_ptr<ParsedExpression>> &right);
 
+	uint16_t scope = 0;
 	uint32_t node = 0;
 
 protected:

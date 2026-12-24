@@ -20,7 +20,9 @@
 
 #pragma once
 
-#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <absl/functional/function_ref.h>
+
+#include <iresearch/common/types/data_chunk.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -35,7 +37,7 @@
 namespace sdb::connector {
 
 void AppendRows(duckdb::ClientContext& context, const catalog::Object& table,
-                duckdb::ColumnDataCollection& rows);
+                absl::FunctionRef<bool(duckdb::DataChunk&)> fill);
 
 class SereneDBSearchInsert : public TableWrite {
  public:

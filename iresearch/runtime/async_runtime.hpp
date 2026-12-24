@@ -36,7 +36,7 @@ class AsyncRuntime final : public Runtime {
     return static_cast<AsyncRuntime&>(Runtime::Get());
   }
 
-  explicit AsyncRuntime(void (*configure)(duckdb::DBConfig&) = nullptr);
+  explicit AsyncRuntime(void (*configure)(duckdb::RuntimeConfig&) = nullptr);
   ~AsyncRuntime();
 
   network::IoThreadPool& IoPool() noexcept { return _io; }

@@ -24,7 +24,10 @@
 
 #include <atomic>
 #include <chrono>
+#include <initializer_list>
 #include <iresearch/main/connection.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/tableref/emptytableref.hpp>
 #include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -32,6 +35,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -115,13 +119,42 @@ ObjectPtr Renamed(const Object& object, std::string name) {
   return renamed;
 }
 
-ObjectPtr Stepping(const Object& sequence, int64_t increment) {
-  auto definition =
-    std::make_shared<SequenceDefinition>(sequence.As<SequenceDefinition>());
-  definition->increment = increment;
-  auto changed = std::make_shared<Object>(sequence);
-  changed->definition = std::move(definition);
+template<typename D>
+ObjectPtr Changed(const Object& object, D definition) {
+  auto changed = std::make_shared<Object>(object);
+  changed->definition = std::make_shared<const D>(std::move(definition));
   return changed;
+}
+
+ObjectPtr Stepping(const Object& sequence, int64_t increment) {
+  auto definition = sequence.As<SequenceDefinition>();
+  definition.increment = increment;
+  return Changed(sequence, std::move(definition));
+}
+
+ObjectPtr Without(const Object& view, size_t column) {
+  auto definition = view.As<ViewDefinition>();
+  definition.columns.erase(definition.columns.begin() + column);
+  return Changed(view, std::move(definition));
+}
+
+ViewDefinition Selecting(
+  std::vector<std::unique_ptr<duckdb::ParsedExpression>> outputs,
+  std::unique_ptr<duckdb::TableRef> from,
+  std::initializer_list<std::string_view> names) {
+  ViewDefinition view;
+  view.query = test::Select(std::move(outputs), std::move(from));
+  for (const auto name : names) {
+    view.columns.push_back({
+      .oid = NewOid(),
+      .name = std::string{name},
+      .type = duckdb::LogicalType::INTEGER,
+    });
+  }
+  view.rule = NewOid();
+  view.row_type = NewOid();
+  view.array_type = NewOid();
+  return view;
 }
 
 class TransactionTest : public ::testing::Test {
@@ -270,6 +303,51 @@ TEST_F(TransactionTest, ASchemaWithSomethingNewIsNotDropped) {
   EXPECT_EQ(dropper.CommitError(), ERRCODE_T_R_SERIALIZATION_FAILURE);
   Client after;
   EXPECT_TRUE(after.Begin().Find(_schema));
+}
+
+TEST_F(TransactionTest, AViewLosesOnlyToAChangeOfAColumnItNames) {
+  const auto commit = [&](std::string name, const auto& meanwhile) {
+    const auto relation = NewOid();
+    Client setup;
+    setup.Begin();
+    setup.Put(test::Make<ViewDefinition>(
+      relation, _schema, name,
+      Selecting(test::Listed(duckdb::ConstantExpression::Integer(1),
+                             duckdb::ConstantExpression::Integer(2)),
+                std::make_unique<duckdb::EmptyTableRef>(), {"a", "b"})));
+    setup.Commit();
+    Client maker;
+    Client other;
+    const auto& seen = maker.Begin().Get(relation);
+    const auto column = seen.As<ViewDefinition>().columns.front().oid;
+    maker.Put(test::Make<ViewDefinition>(
+      NewOid(), _schema, absl::StrCat("over_", name),
+      Selecting(
+        test::Listed(test::ColumnRef(
+          {duckdb::Identifier{name}, duckdb::Identifier{"a"}}, column, 1)),
+        test::TableOf(seen, "transactions",
+                      {{
+                        .name = "a",
+                        .column = column,
+                        .type = duckdb::LogicalType::INTEGER,
+                      }}),
+        {"a"})));
+    other.Put(meanwhile(other.Begin().Get(relation)));
+    EXPECT_EQ(other.CommitError(), 0);
+    return maker.CommitError();
+  };
+  EXPECT_EQ(commit("untouched",
+                   [&](const Object&) {
+                     return test::Make<SequenceDefinition>(NewOid(), _schema,
+                                                           "s", Numbers());
+                   }),
+            0);
+  EXPECT_EQ(
+    commit("without_b", [](const Object& view) { return Without(view, 1); }),
+    0);
+  EXPECT_EQ(
+    commit("without_a", [](const Object& view) { return Without(view, 0); }),
+    ERRCODE_T_R_SERIALIZATION_FAILURE);
 }
 
 TEST_F(TransactionTest, ObjectsOfASessionAreItsOwn) {

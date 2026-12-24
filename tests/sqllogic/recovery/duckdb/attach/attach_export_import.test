@@ -51,8 +51,7 @@ SELECT * FROM integers
 statement error
 drop view integers_view;
 ----
-db error: ERROR: View with name integers_view does not exist!
-Did you mean "pg_event_trigger"?
+db error: ERROR: view "integers_view" does not exist
 
 
 statement ok
@@ -70,5 +69,5 @@ query nosort q1
 SELECT * FROM integers_view order by i NULLS LAST;
 ----
 
-statement error Table with name dont_export_me does not exist!
+statement error relation "other.public.dont_export_me" does not exist
 SELECT * FROM other.public.dont_export_me;

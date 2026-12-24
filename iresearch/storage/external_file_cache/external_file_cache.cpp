@@ -19,7 +19,6 @@
 #include <cstring>
 
 namespace duckdb {
-
 namespace {
 
 constexpr idx_t MAX_IN_FLIGHT = 16 * ExternalFileCache::MAX_FILE_IN_FLIGHT;

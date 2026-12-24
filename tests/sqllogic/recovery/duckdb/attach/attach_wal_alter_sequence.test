@@ -12,8 +12,9 @@ CREATE DATABASE db1;
 statement ok
 CREATE SEQUENCE db1.public.seq;
 
+# serened looks the names of a definition up where it is written, so the sequence of db1 is named in full
 statement ok
-CREATE TABLE db1.public.test (a INTEGER DEFAULT nextval('seq'), b INTEGER, c INTEGER DEFAULT currval('seq'));
+CREATE TABLE db1.public.test (a INTEGER DEFAULT nextval('db1.public.seq'), b INTEGER, c INTEGER DEFAULT currval('db1.public.seq'));
 
 statement ok
 INSERT INTO db1.public.test (b) VALUES (1);
@@ -42,7 +43,7 @@ SELECT 1;
 
 # as above
 statement ok
-INSERT INTO db1.blubb (b) VALUES (100);
+INSERT INTO db1.public.blubb (b) VALUES (100);
 
 # as above, and a clean restart skips the 32 values the sequence reserved ahead: https://github.com/serenedb/serenedb/issues/3600
 query rowsort

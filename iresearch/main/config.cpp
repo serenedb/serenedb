@@ -72,14 +72,14 @@ std::string AsDirectory(std::string path) {
 
 }  // namespace
 
-DBConfig::DBConfig(void (*configure)(DBConfig&))
+RuntimeConfig::RuntimeConfig(void (*configure)(RuntimeConfig&))
   : file_system{
       std::make_unique<VirtualFileSystem>(FileSystem::CreateLocal())} {
   if (configure) {
     configure(*this);
   }
   if (options.temporary_directory.empty() && options.use_temporary_directory) {
-    options.temporary_directory = DBConfigOptions::kTemporaryDirectory;
+    options.temporary_directory = RuntimeOptions::kTemporaryDirectory;
   }
   if (options.maximum_threads == DConstants::INVALID_INDEX) {
     options.maximum_threads = std::min<idx_t>(GetSystemMaxThreads(*file_system),
@@ -89,11 +89,11 @@ DBConfig::DBConfig(void (*configure)(DBConfig&))
     GetHTTPPoolCapacity(Settings::Get<AsyncThreadsSetting>(*this)));
 }
 
-DBConfig& DBConfig::GetConfig(const ClientContext&) {
+RuntimeConfig& RuntimeConfig::GetConfig(const ClientContext&) {
   return irs::Runtime::Get().Config();
 }
 
-std::span<const ConfigurationOption> DBConfig::GetOptions() {
+std::span<const ConfigurationOption> RuntimeConfig::GetOptions() {
   static const auto kOptions = [] {
     std::vector<ConfigurationOption> options{
 #include "iresearch/main/config_options.gen.inc"
@@ -117,9 +117,9 @@ std::span<const ConfigurationOption> DBConfig::GetOptions() {
   return kOptions;
 }
 
-std::span<const ConfigurationAlias> DBConfig::GetAliases() { return kAliases; }
+std::span<const ConfigurationAlias> RuntimeConfig::GetAliases() { return kAliases; }
 
-std::vector<Identifier> DBConfig::GetOptionNames() {
+std::vector<Identifier> RuntimeConfig::GetOptionNames() {
   std::vector<Identifier> names;
   names.reserve(GetOptions().size() + std::size(kAliases));
   for (const auto& option : GetOptions()) {
@@ -131,7 +131,7 @@ std::vector<Identifier> DBConfig::GetOptionNames() {
   return names;
 }
 
-const ConfigurationOption* DBConfig::GetOptionByName(std::string_view name) {
+const ConfigurationOption* RuntimeConfig::GetOptionByName(std::string_view name) {
   static const auto kByName = [] {
     irs::containers::FlatHashMap<std::string, const ConfigurationOption*>
       result;
@@ -154,7 +154,7 @@ const ConfigurationOption* DBConfig::GetOptionByName(std::string_view name) {
   return found == kByName.end() ? nullptr : found->second;
 }
 
-void DBConfig::SetOption(const ConfigurationOption& option, const Value& value,
+void RuntimeConfig::SetOption(const ConfigurationOption& option, const Value& value,
                          ClientContext* context) {
   auto input = value.DefaultCastAs(option.type);
   if (!option.IsGeneric()) {
@@ -176,7 +176,7 @@ void DBConfig::SetOption(const ConfigurationOption& option, const Value& value,
   user_settings.Set(option.index, std::move(input));
 }
 
-void DBConfig::ResetOption(const ConfigurationOption& option,
+void RuntimeConfig::ResetOption(const ConfigurationOption& option,
                            ClientContext* context) {
   std::optional<Value> start;
   {
@@ -210,7 +210,7 @@ void DBConfig::ResetOption(const ConfigurationOption& option,
   user_settings.Clear(option.index);
 }
 
-void DBConfig::SetOptionByName(std::string_view name, const Value& value) {
+void RuntimeConfig::SetOptionByName(std::string_view name, const Value& value) {
   const auto* option = GetOptionByName(name);
   SDB_ENSURE(option, "unknown setting ", name);
   {
@@ -221,12 +221,12 @@ void DBConfig::SetOptionByName(std::string_view name, const Value& value) {
   SetOption(*option, value);
 }
 
-Value DBConfig::CustomStart(const ConfigurationOption& option) const {
+Value RuntimeConfig::CustomStart(const ConfigurationOption& option) const {
   return option.initial.value.IsNull() ? option.get_global(*this)
                                        : option.initial.value;
 }
 
-Value DBConfig::StartValue(const ConfigurationOption& option) const {
+Value RuntimeConfig::StartValue(const ConfigurationOption& option) const {
   absl::ReaderMutexLock lock{_set_mutex};
   if (const auto start = _start_values.find(option.index);
       start != _start_values.end()) {
@@ -236,7 +236,7 @@ Value DBConfig::StartValue(const ConfigurationOption& option) const {
                                                    : option.initial.value;
 }
 
-SettingLookupResult DBConfig::TryGetCurrentSetting(std::string_view name,
+SettingLookupResult RuntimeConfig::TryGetCurrentSetting(std::string_view name,
                                                    Value& result) const {
   const auto* option = GetOptionByName(name);
   if (!option || !option->IsGeneric()) {
@@ -250,7 +250,7 @@ SettingLookupResult DBConfig::TryGetCurrentSetting(std::string_view name,
   return {SettingScope::GLOBAL};
 }
 
-LogicalType DBConfig::ParseLogicalType(std::string_view type) {
+LogicalType RuntimeConfig::ParseLogicalType(std::string_view type) {
   type = absl::StripAsciiWhitespace(type);
   if (absl::ConsumeSuffix(&type, "[]")) {
     return LogicalType::LIST(ParseLogicalType(type));
@@ -298,7 +298,7 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
   return id;
 }
 
-idx_t DBConfig::ParseMemoryLimit(const std::string& text) {
+idx_t RuntimeConfig::ParseMemoryLimit(const std::string& text) {
   const auto trimmed = absl::StripAsciiWhitespace(text);
   if (trimmed.starts_with('-') || trimmed == "null" || trimmed == "none") {
     return std::numeric_limits<idx_t>::max();
@@ -311,7 +311,7 @@ idx_t DBConfig::ParseMemoryLimit(const std::string& text) {
   return bytes;
 }
 
-optional_idx DBConfig::ParseMemoryLimitSlurm(std::string_view text) {
+optional_idx RuntimeConfig::ParseMemoryLimitSlurm(std::string_view text) {
   if (text.empty()) {
     return {};
   }
@@ -346,7 +346,7 @@ optional_idx DBConfig::ParseMemoryLimitSlurm(std::string_view text) {
   return static_cast<idx_t>(bytes);
 }
 
-idx_t DBConfig::GetSystemMaxThreads(FileSystem& files) {
+idx_t RuntimeConfig::GetSystemMaxThreads(FileSystem& files) {
   const idx_t cores = std::thread::hardware_concurrency();
 #ifdef __linux__
   if (const char* slurm = std::getenv("SLURM_CPUS_ON_NODE")) {
@@ -360,11 +360,11 @@ idx_t DBConfig::GetSystemMaxThreads(FileSystem& files) {
 #endif
 }
 
-idx_t DBConfig::GetSystemMaxAsyncThreads(FileSystem& files) {
+idx_t RuntimeConfig::GetSystemMaxAsyncThreads(FileSystem& files) {
   return std::min<idx_t>(4 * GetSystemMaxThreads(files), 256);
 }
 
-idx_t DBConfig::GetSystemAvailableMemory(FileSystem& files) {
+idx_t RuntimeConfig::GetSystemAvailableMemory(FileSystem& files) {
   const auto memory = FileSystem::GetAvailableMemory();
   const auto available =
     memory.IsValid() ? memory.GetIndex() : DConstants::INVALID_INDEX;
@@ -385,12 +385,12 @@ idx_t DBConfig::GetSystemAvailableMemory(FileSystem& files) {
   return available;
 }
 
-idx_t DBConfig::DefaultMaxMemory(FileSystem& files) {
+idx_t RuntimeConfig::DefaultMaxMemory(FileSystem& files) {
   const auto memory = GetSystemAvailableMemory(files);
   return memory == DConstants::INVALID_INDEX ? memory : memory * 8 / 10;
 }
 
-idx_t DBConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
+idx_t RuntimeConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
   if (options.http_client_pool_capacity != DConstants::INVALID_INDEX) {
     return options.http_client_pool_capacity;
   }
@@ -408,14 +408,14 @@ idx_t DBConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
   return std::min<idx_t>(capacity, std::max<idx_t>(limit.rlim_cur / 8, 1));
 }
 
-OrderType DBConfig::ResolveOrder(const ClientContext& context,
+OrderType RuntimeConfig::ResolveOrder(const ClientContext& context,
                                  OrderType order) {
   return order == OrderType::ORDER_DEFAULT
            ? Settings::Get<DefaultOrderSetting>(context)
            : order;
 }
 
-OrderByNullType DBConfig::ResolveNullOrder(const ClientContext& context,
+OrderByNullType RuntimeConfig::ResolveNullOrder(const ClientContext& context,
                                            OrderType order,
                                            OrderByNullType nulls) {
   if (nulls != OrderByNullType::ORDER_DEFAULT) {
@@ -439,27 +439,27 @@ OrderByNullType DBConfig::ResolveNullOrder(const ClientContext& context,
   return first ? OrderByNullType::NULLS_FIRST : OrderByNullType::NULLS_LAST;
 }
 
-std::string DBConfig::UserAgent() const {
+std::string RuntimeConfig::UserAgent() const {
   return absl::StrCat("serenedb/", irs::build::Version(), "(",
                       irs::build::Platform(), ") ", options.client_name);
 }
 
-std::vector<CompressionType> DBConfig::GetDisabledCompressionMethods() const {
+std::vector<CompressionType> RuntimeConfig::GetDisabledCompressionMethods() const {
   absl::MutexLock lock{_mutex};
   return _disabled_compression;
 }
 
-void DBConfig::SetDisabledCompressionMethods(
+void RuntimeConfig::SetDisabledCompressionMethods(
   std::vector<CompressionType> methods) {
   absl::MutexLock lock{_mutex};
   _disabled_compression = std::move(methods);
 }
 
-std::string DBConfig::SanitizeAllowedPath(const std::string& path) const {
+std::string RuntimeConfig::SanitizeAllowedPath(const std::string& path) const {
   return file_system->CanonicalizePath(path);
 }
 
-std::string DBConfig::AllowedDirectory(const std::string& path) const {
+std::string RuntimeConfig::AllowedDirectory(const std::string& path) const {
   auto directory = SanitizeAllowedPath(path);
   if (directory.empty()) {
     THROW_SQL_ERROR(
@@ -469,7 +469,7 @@ std::string DBConfig::AllowedDirectory(const std::string& path) const {
   return AsDirectory(std::move(directory));
 }
 
-void DBConfig::SetAllowedDirectories(std::span<const Value> directories) {
+void RuntimeConfig::SetAllowedDirectories(std::span<const Value> directories) {
   std::vector<std::string> allowed;
   allowed.reserve(directories.size());
   for (const auto& directory : directories) {
@@ -479,13 +479,13 @@ void DBConfig::SetAllowedDirectories(std::span<const Value> directories) {
   _allowed_directories = std::move(allowed);
 }
 
-void DBConfig::AddAllowedDirectory(const std::string& path) {
+void RuntimeConfig::AddAllowedDirectory(const std::string& path) {
   auto directory = AllowedDirectory(path);
   absl::MutexLock lock{_mutex};
   _allowed_directories.push_back(std::move(directory));
 }
 
-void DBConfig::SetAllowedPaths(std::span<const Value> paths) {
+void RuntimeConfig::SetAllowedPaths(std::span<const Value> paths) {
   irs::containers::FlatHashSet<std::string> allowed;
   allowed.reserve(paths.size());
   for (const auto& path : paths) {
@@ -495,17 +495,17 @@ void DBConfig::SetAllowedPaths(std::span<const Value> paths) {
   _allowed_paths = std::move(allowed);
 }
 
-std::vector<std::string> DBConfig::GetAllowedDirectories() const {
+std::vector<std::string> RuntimeConfig::GetAllowedDirectories() const {
   absl::MutexLock lock{_mutex};
   return _allowed_directories;
 }
 
-std::vector<std::string> DBConfig::GetAllowedPaths() const {
+std::vector<std::string> RuntimeConfig::GetAllowedPaths() const {
   absl::MutexLock lock{_mutex};
   return {_allowed_paths.begin(), _allowed_paths.end()};
 }
 
-bool DBConfig::CanAccessFile(const std::string& path, FileType type) const {
+bool RuntimeConfig::CanAccessFile(const std::string& path, FileType type) const {
   if (Settings::Get<EnableExternalAccessSetting>(*this)) {
     return true;
   }

@@ -12,7 +12,7 @@ CREATE TABLE new_database.public.integers(i INTEGER)
 
 # serened has no PRAGMA table_info: DESCRIBE lists the columns of a table, as its docs say
 query rowsort table_info
-DESCRIBE new_database.integers;
+DESCRIBE new_database.public.integers;
 ----
 
 # mixed with a schema

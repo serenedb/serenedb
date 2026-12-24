@@ -454,8 +454,9 @@ void Transaction::Commitment::CheckCounters() const {
 void Transaction::Commitment::CheckUses(const Changes& changes,
                                         const CatalogVersion& after,
                                         const Object& object) const {
-  irs::containers::FlatHashMap<Oid, Oids> changed;
-  const auto fits = [&](const Object& seen, const Object& now, Oid used) {
+  Oids compared;
+  irs::containers::FlatHashMap<Oid, const Object*> relation_of_changed;
+  const auto fits = [&](const Object& seen, const Object& now) {
     if (seen.header.kind != now.header.kind) {
       return false;
     }
@@ -466,26 +467,36 @@ void Transaction::Commitment::CheckUses(const Changes& changes,
         return SameSignature(seen.As<FunctionDefinition>(),
                              now.As<FunctionDefinition>());
       case Kind::Table:
-      case Kind::View: {
-        const auto [it, added] = changed.try_emplace(now.header.oid);
-        if (added) {
-          it->second = ChangedColumns(seen, now);
+      case Kind::View:
+        if (compared.insert(now.header.oid).second) {
+          for (const auto column : ChangedColumns(seen, now)) {
+            relation_of_changed.emplace(column, &seen);
+          }
         }
-        return !it->second.contains(used);
-      }
+        return true;
       default:
         return true;
     }
   };
-  for (const auto& use : UsesOf(object)) {
+  const auto uses = UsesOf(object);
+  for (const auto& use : uses) {
     if (IsSession(use.referenced) != IsSession(object.header.oid)) {
       continue;
     }
     const auto& seen = changes.own->Holding(use.referenced);
     const auto& now = after.Holding(use.referenced);
-    if (!now || (seen && seen->definition != now->definition &&
-                 !fits(*seen, *now, use.referenced))) {
+    if (!seen && !now) {
+      continue;
+    }
+    if (!now ||
+        (seen && seen->definition != now->definition && !fits(*seen, *now))) {
       Lose(seen ? *seen : object);
+    }
+  }
+  for (const auto& use : uses) {
+    if (const auto it = relation_of_changed.find(use.referenced);
+        it != relation_of_changed.end()) {
+      Lose(*it->second);
     }
   }
 }

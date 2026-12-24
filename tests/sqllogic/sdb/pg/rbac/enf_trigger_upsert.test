@@ -1,0 +1,75 @@
+# INSERT ... ON CONFLICT DO UPDATE needs the rights that PostgreSQL asks for, also when the table has a trigger: SELECT
+# on the columns that it reads, and on no others.
+
+statement ok
+DROP ROLE IF EXISTS etu_writer;
+
+
+statement ok
+CREATE ROLE etu_writer LOGIN PASSWORD 'etu_pw';
+
+
+statement ok
+CREATE TABLE etu_t (k INTEGER PRIMARY KEY, v INTEGER, secret INTEGER);
+
+
+statement ok
+CREATE TABLE etu_log (k INTEGER);
+
+
+statement ok
+INSERT INTO etu_t VALUES (1, 10, 100);
+
+
+statement ok
+CREATE TRIGGER etu_trigger AFTER INSERT ON etu_t REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT INSERT INTO etu_log SELECT k FROM new_rows;
+
+
+statement ok
+GRANT INSERT, SELECT (k, v), UPDATE (v) ON etu_t TO etu_writer;
+
+
+statement ok
+GRANT INSERT ON etu_log TO etu_writer;
+
+
+connection c_etu user=etu_writer password=etu_pw
+statement ok
+INSERT INTO etu_t (k, v) VALUES (1, 11), (2, 20) ON CONFLICT (k) DO UPDATE SET v = excluded.v;
+
+
+connection c_etu user=etu_writer password=etu_pw
+statement error permission denied for table etu_t
+INSERT INTO etu_t (k, v) VALUES (1, 12) ON CONFLICT (k) DO UPDATE SET v = etu_t.secret;
+
+
+connection c_etu user=etu_writer password=etu_pw
+statement error permission denied for table etu_t
+INSERT INTO etu_t (k, v) VALUES (1, 12) ON CONFLICT (k) DO UPDATE SET secret = excluded.v;
+
+
+query
+SELECT k, v, secret FROM etu_t ORDER BY k;
+----
+k	v	secret
+1	11	100
+2	20	NULL
+
+
+query
+SELECT k FROM etu_log ORDER BY k;
+----
+k
+2
+
+
+statement ok
+DROP TABLE etu_t;
+
+
+statement ok
+DROP TABLE etu_log;
+
+
+statement ok
+DROP ROLE etu_writer;

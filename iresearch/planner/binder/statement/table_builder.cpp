@@ -361,11 +361,9 @@ void TableBuilder::AddConstraint(const ParsedConstraint& parsed) {
 }
 
 void TableBuilder::AddCheck(const ParsedConstraint& parsed) {
-  auto stored = Store(_binder,
-                      {.place = StoredPlace::TableCheck,
-                       .holder = _table,
-                       .target = LogicalType::BOOLEAN},
-                      *parsed.check);
+  auto stored =
+    Store(_binder, {.place = StoredPlace::TableCheck, .holder = _table},
+          *parsed.check);
   if (!session_object) {
     session_object = stored.session_object.get();
   }

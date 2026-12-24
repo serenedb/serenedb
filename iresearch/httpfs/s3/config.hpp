@@ -38,6 +38,7 @@ namespace irs::httpfs::s3 {
 
 inline constexpr const char* kUrlParameters =
   "s3_enable_deprecated_url_parameters";
+inline constexpr const char* kSecretTypes[] = {"s3", "r2", "gcs", "aws"};
 
 enum class Kind : uint8_t {
   S3,
@@ -59,7 +60,7 @@ struct Route {
 std::optional<Route> MatchBuiltin(std::string_view url);
 std::optional<Route> Match(std::string_view url,
                            std::span<const std::string> aliases);
-std::vector<std::string> AliasPrefixes(const duckdb::DBConfig& config);
+std::vector<std::string> AliasPrefixes(const duckdb::RuntimeConfig& config);
 duckdb::Value NormalizeAliases(const duckdb::Value& aliases);
 Style ParseStyle(std::string_view style);
 

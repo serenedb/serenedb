@@ -405,7 +405,7 @@ std::vector<TableIndex> LogicalGet::GetTableIndex() const {
 
 std::string LogicalGet::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return absl::StrCat(absl::AsciiStrToUpper(function.GetName().GetIdentifierName()), " #", table_index.index);
 	}
 #endif

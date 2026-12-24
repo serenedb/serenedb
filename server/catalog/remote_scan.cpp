@@ -492,10 +492,21 @@ void ColumnsOf(const RemoteObject& object,
   }
 }
 
+void RequireArguments(const duckdb::TableFunctionBindInput& input) {
+  if (absl::c_any_of(input.inputs, [](const duckdb::Value& argument) {
+        return argument.IsNull();
+      })) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG("the arguments of ", input.table_function.GetName(),
+                            "() must not be null"));
+  }
+}
+
 std::unique_ptr<duckdb::FunctionData> BindScan(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
   std::vector<duckdb::LogicalType>& types,
   std::vector<duckdb::Identifier>& names) {
+  RequireArguments(input);
   const auto& info = input.info->Cast<RemoteFunctionInfo>();
   auto server = UnnamedServer(
     context, info.kind, duckdb::StringValue::Get(input.inputs[0]), true);
@@ -512,10 +523,7 @@ std::unique_ptr<duckdb::FunctionData> BindQuery(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
   std::vector<duckdb::LogicalType>& types,
   std::vector<duckdb::Identifier>& names) {
-  if (input.inputs[0].IsNull() || input.inputs[1].IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                    ERR_MSG("the server and the statement must not be null"));
-  }
+  RequireArguments(input);
   const auto& info = input.info->Cast<RemoteFunctionInfo>();
   const std::string_view name = duckdb::StringValue::Get(input.inputs[0]);
   auto unnamed = NamesNoServer(name)
@@ -630,12 +638,13 @@ void RegisterRemoteFunctions(duckdb::BuiltinFunctions& loader,
   signature.AddPositionalOnly("dsn", duckdb::LogicalType::VARCHAR)
     .AddPositionalOnly("schema_name", duckdb::LogicalType::VARCHAR)
     .AddPositionalOnly("table_name", duckdb::LogicalType::VARCHAR);
+  const auto reads = std::make_shared<RemoteFunctionInfo>(kind, false);
   auto scan = ScanFunction(kind, std::move(signature));
-  scan.function_info = std::make_shared<RemoteFunctionInfo>(kind, false);
+  scan.function_info = reads;
   loader.AddFunction(std::move(scan));
   auto query = Reading(absl::StrCat(kind.name, "_query"), QuerySignature(),
                        BindQuery);
-  query.function_info = std::make_shared<RemoteFunctionInfo>(kind, false);
+  query.function_info = reads;
   loader.AddFunction(std::move(query));
   auto execute = Reading(absl::StrCat(kind.name, "_execute"), QuerySignature(),
                          BindQuery);

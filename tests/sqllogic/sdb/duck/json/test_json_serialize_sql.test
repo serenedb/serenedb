@@ -18,7 +18,7 @@ statement ok
 SELECT json_serialize_sql('SELECT * FROM (SELECT 1 + 2)', skip_default := true, skip_empty := true, skip_null := true, format := true);
 
 # Legacy serialized constants exercise all primitive numeric deserializers.
-# serened's json_serialize_sql writes no legacy format (storage_compatibility_version in docs/reference/settings.md), and its format() is PostgreSQL's, which takes %s, so the edited text names the literal kind {}
+# serened's json_serialize_sql writes no legacy format, and its format() is PostgreSQL's, which takes %s, so the edited text names the literal kind {}
 statement error
 WITH base AS (
 	SELECT json_serialize_sql('SELECT 1')::VARCHAR AS serialized
@@ -108,7 +108,7 @@ SELECT json_deserialize_sql('{"statements":{}}');
 statement error Error parsing json: no statements
 SELECT json_deserialize_sql('{"statements":[]}');
 
-# serened's json_serialize_sql writes no legacy format (storage_compatibility_version in docs/reference/settings.md): a replace of "INTEGER" renames the literal's kind, an unknown kind fails to read, and "value" is never there
+# serened's json_serialize_sql writes no legacy format: a replace of "INTEGER" renames the literal's kind, an unknown kind fails to read, and "value" is never there
 statement ok
 SELECT json_deserialize_sql(replace(replace(json_serialize_sql('SELECT 1')::VARCHAR, '"INTEGER"', '"BOOLEAN"'), '"value":1}', '"value":"x"}'));
 
@@ -215,7 +215,7 @@ db error: ERROR: Enum value: unrecognized value "DOUBLE" for enum "LiteralKind"
 Candidates: "BOOLEAN", "NULL_LITERAL", "NUMERIC", "POINTER"
 
 
-# serened's json_serialize_sql writes no legacy format (storage_compatibility_version in docs/reference/settings.md), so a literal has a kind and a text in place of is_null and value
+# serened's json_serialize_sql writes no legacy format, so a literal has a kind and a text in place of is_null and value
 query
 SELECT json_serialize_sql('SELECT ''''', skip_empty := true) LIKE '%"is_null":false,"value":""%';
 ----

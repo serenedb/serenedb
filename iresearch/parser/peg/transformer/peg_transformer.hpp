@@ -523,6 +523,7 @@ public:
 	static LogicalType GetIntervalTargetType(DatePartSpecifier date_part);
 
 	[[noreturn]] static void ThrowRedundantOptions();
+	static void RequireName(std::string_view name);
 	static std::string KeywordsOf(ParseResult &parse_result);
 	static ObjectType ObjectTypeOf(ParseResult &parse_result);
 	static std::string_view AliasedSetting(ParseResult &alias);

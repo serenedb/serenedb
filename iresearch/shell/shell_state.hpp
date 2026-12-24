@@ -27,6 +27,7 @@
 #include "iresearch/shell/duckdb_shell.hpp"
 
 namespace duckdb_shell {
+
 using duckdb::QueryResult;
 using duckdb::StringUtil;
 class ShellRenderer;

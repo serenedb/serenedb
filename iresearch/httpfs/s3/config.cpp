@@ -53,7 +53,6 @@ constexpr std::array<std::pair<std::string_view, Kind>, 7> kBuiltin{{
   {"r2://", Kind::R2},
 }};
 
-constexpr const char* kSecretTypes[] = {"s3", "r2", "gcs", "aws"};
 constexpr const char* kRequestSecretTypes[] = {"s3", "r2", "gcs", "aws",
                                                "http"};
 
@@ -556,7 +555,7 @@ std::optional<Route> Match(std::string_view url,
   return std::nullopt;
 }
 
-std::vector<std::string> AliasPrefixes(const duckdb::DBConfig& config) {
+std::vector<std::string> AliasPrefixes(const duckdb::RuntimeConfig& config) {
   duckdb::Value value;
   if (!config.TryGetCurrentSetting("s3_url_scheme_aliases", value) ||
       value.IsNull() || value.type().id() != duckdb::LogicalTypeId::LIST) {

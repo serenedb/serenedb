@@ -52,7 +52,7 @@ public:
 	idx_t GetTotalFileCount() const;
 	std::unique_ptr<NodeStatistics> GetCardinality() const;
 	void GetStatistics(std::vector<PartitionStatistics> &result) const;
-	IcebergPartition GetPartitionForDataFile(const std::string &file_path) const;
+	IcebergPartition GetPartitionForDataFile(std::string_view file_path) const;
 
 private:
 	explicit IcebergScanPlanner(std::shared_ptr<IcebergScanPlanState> shared_state);

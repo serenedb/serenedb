@@ -32,10 +32,12 @@ SELECT * FROM db1.s1.t, db2.s1.t
 ----
 42	84
 
-query
+# serened names a table by the end of its full name, so the database stands in front of the schema only
+statement error
 SELECT db1.t.c, db2.t.c FROM db1.s1.t, db2.s1.t
 ----
-42	84
+<REGEX>:.*Referenced table "db1.*" not found.*
+
 
 query
 SELECT db1.s1.t.c, db2.s1.t.c FROM db1.s1.t, db2.s1.t
@@ -79,10 +81,12 @@ SELECT db1.s1.t, db2.s1.t FROM db1.s1.t, db2.s1.t
 ----
 (42)	(84)
 
-query
-SELECT db1.t, db2.public.t FROM db1.s1.t, db2.s1.t
+# as above
+statement error
+SELECT db1.t, db2.t FROM db1.s1.t, db2.s1.t
 ----
-(42)	(84)
+<REGEX>:.*Referenced table "db1.*" not found.*
+
 
 # conflicting identifiers
 statement error

@@ -7,7 +7,7 @@
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -290,13 +290,7 @@ bool IcebergVariantBoundsReader::Deserialize(ClientContext &context, const strin
 	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::make_unique<BoundConstantExpression>(Value::BLOB_RAW(blob.AsView())));
 
-	ErrorData error;
-	FunctionBinder binder(context);
-	auto expr = binder.BindScalarFunction(DEFAULT_SCHEMA, "variant_bytes_to_variant", std::move(children), error);
-	if (!expr) {
-		return false;
-	}
-
+	const auto expr = BindBuiltinScalarExpression(context, "variant_bytes_to_variant", std::move(children));
 	Value variant_value;
 	if (!ExpressionExecutor::TryEvaluateFoldable(context, *expr, variant_value) || variant_value.IsNull()) {
 		return false;

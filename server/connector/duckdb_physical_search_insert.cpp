@@ -80,14 +80,18 @@ void AppendChunk(duckdb::ExecutionContext& context,
 }  // namespace
 
 void AppendRows(duckdb::ClientContext& context, const catalog::Object& table,
-                duckdb::ColumnDataCollection& rows) {
+                absl::FunctionRef<bool(duckdb::DataChunk&)> fill) {
   const RowRules rules{context, table};
   RowChecker checker{context, rules};
   SearchSinkTable target{context, table};
   SearchSinkRows sink;
-  for (auto& chunk : rows.Chunks()) {
-    checker.Check(chunk);
-    sink.Append(context, target, chunk);
+  duckdb::DataChunk rows;
+  rows.Initialize(context, target.types);
+  for (bool more = true; more;) {
+    rows.Reset();
+    more = fill(rows);
+    checker.Check(rows);
+    sink.Append(context, target, rows);
   }
   sink.Combine(context, target);
   FinishSearchSink(context, target);

@@ -47,7 +47,7 @@ void AtLeastOne(const duckdb::Value& value, std::string_view setting) {
   }
 }
 
-void SetFromEnvironment(duckdb::DBConfig& config, const char* setting,
+void SetFromEnvironment(duckdb::RuntimeConfig& config, const char* setting,
                         const char* variable) {
   const char* value = std::getenv(variable);
   if (!value) {
@@ -90,7 +90,7 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
   return options;
 }
 
-void ApplyEnvironment(duckdb::DBConfig& config) {
+void ApplyEnvironment(duckdb::RuntimeConfig& config) {
   SetFromEnvironment(config, "s3_region", "AWS_DEFAULT_REGION");
   SetFromEnvironment(config, "s3_region", "AWS_REGION");
   SetFromEnvironment(config, "s3_endpoint", "SDB_S3_ENDPOINT");

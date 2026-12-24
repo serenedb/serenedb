@@ -66,7 +66,7 @@ duckdb::LogLevel ParseLogLevel(std::string_view raw) {
   return duckdb::LogConfig::DEFAULT_LOG_LEVEL;
 }
 
-duckdb::MemoryFileSystem& AddMemoryFiles(duckdb::DBConfig& config) {
+duckdb::MemoryFileSystem& AddMemoryFiles(duckdb::RuntimeConfig& config) {
   auto files = std::make_unique<duckdb::MemoryFileSystem>(
     duckdb::MemoryFileBacking::BLOCKS);
   auto& result = *files;
@@ -95,7 +95,7 @@ void OpenLog(duckdb::LogManager& logs) {
 
 }  // namespace
 
-Runtime::Runtime(void (*configure)(duckdb::DBConfig&))
+Runtime::Runtime(void (*configure)(duckdb::RuntimeConfig&))
   : _config{configure},
     _memory_files{AddMemoryFiles(_config)},
     _buffers{_config.options.temporary_directory} {
@@ -106,7 +106,7 @@ Runtime::Runtime(void (*configure)(duckdb::DBConfig&))
     _config.options.maximum_threads,
     duckdb::Settings::Get<duckdb::ExternalThreadsSetting>(_config));
   _scheduler.SetAsyncThreads(
-    duckdb::DBConfig::GetSystemMaxAsyncThreads(*_config.file_system));
+    duckdb::RuntimeConfig::GetSystemMaxAsyncThreads(*_config.file_system));
   gStarted = this;
   _scheduler.RelaunchThreads();
 }

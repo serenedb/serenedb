@@ -83,10 +83,10 @@ struct ModeAttr {
 
 template <class T>
 struct ModeStandard {
-	using MAP_TYPE = sql_value_map_t<T, ModeAttr>;
+	using Map = sql_value_map_t<T, ModeAttr>;
 
-	static MAP_TYPE *CreateEmpty(AllocatorBase &) {
-		return new MAP_TYPE();
+	static Map *CreateEmpty(AllocatorBase &) {
+		return new Map();
 	}
 
 	template <class INPUT_TYPE, class RESULT_TYPE>
@@ -109,10 +109,10 @@ struct ModeStandard {
 };
 
 struct ModeString {
-	using MAP_TYPE = OwningStringMap<ModeAttr>;
+	using Map = OwningStringMap<ModeAttr>;
 
-	static MAP_TYPE *CreateEmpty(auto &allocator) {
-		return new MAP_TYPE(allocator);
+	static Map *CreateEmpty(auto &allocator) {
+		return new Map(allocator);
 	}
 
 	template <class INPUT_TYPE, class RESULT_TYPE>
@@ -157,7 +157,7 @@ struct ModeString {
 
 template <class KEY_TYPE, class TYPE_OP>
 struct ModeState {
-	using Counts = typename TYPE_OP::MAP_TYPE;
+	using Counts = typename TYPE_OP::Map;
 
 	ModeState() {
 	}

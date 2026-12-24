@@ -1,6 +1,6 @@
 # Temporary objects follow the rules of every other schema: one namespace for
 # relations, names matched as written once unquoted ones are folded, the same
-# table options, and only temporary objects in temp.
+# table options, and only temporary objects in pg_temp.
 
 statement ok
 CREATE TEMP TABLE temp_rel (a INT, b TEXT);
@@ -50,8 +50,8 @@ mixed	folded
 statement error
 SELECT * FROM tempmixed;
 ----
-db error: ERROR: Table with name tempmixed does not exist!
-Did you mean "TempMixed"?
+db error: ERROR: relation "tempmixed" does not exist
+HINT: Did you mean "TempMixed"?
 
 
 statement ok
@@ -95,16 +95,41 @@ sorted
 one,two
 
 
-statement error
-CREATE TEXT SEARCH DICTIONARY temp.main.temp_words AS split_text(case := 'lower');
-----
-db error: ERROR: Only TEMPORARY table names can use the "temp" catalog
+# What is created with a name in pg_temp is temporary, with or without TEMPORARY.
+statement ok
+CREATE TEXT SEARCH DICTIONARY pg_temp.temp_words AS split_text(case := 'lower');
 
 
-statement error
-CREATE JOB temp.main.temp_job EVERY 1 HOUR AS SELECT 1;
+query
+SELECT ts_lexize('pg_temp.temp_words', 'Ahoy Mates') AS words;
 ----
-db error: ERROR: Only TEMPORARY table names can use the "temp" catalog
+words
+{ahoy,mates}
+
+
+statement ok
+CREATE JOB pg_temp.temp_job AFTER 1 HOUR AS SELECT 1;
+
+
+query
+SELECT schema_name, temporary FROM sdb_jobs() WHERE job_name = 'temp_job';
+----
+schema_name	temporary
+pg_temp	t
+
+
+connection other
+statement error
+DROP JOB temp_job;
+----
+db error: ERROR: job "temp_job" does not exist<slt:ignore>
+
+
+connection other
+statement error
+SELECT ts_lexize('pg_temp.temp_words', 'Ahoy Mates');
+----
+db error: ERROR: text search dictionary "pg_temp.temp_words" does not exist<slt:ignore>
 
 
 statement ok

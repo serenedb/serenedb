@@ -563,7 +563,7 @@ BoundStatement Binder::BindRemoteView(const sdb::catalog::Object& server,
 BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
                             sdb::catalog::AclMode target) {
   optional_ptr<CTEBinding> cte;
-  if (!ref.reference && use == TableRefUse::READ) {
+  if (!ref.reference && ref.of_caller == 0 && use == TableRefUse::READ) {
     cte = GetCTEBinding(ref.GetQualifiedName());
     if (cte && cte->CanBeReferenced()) {
       return BindReference(ref, *cte);
@@ -572,12 +572,19 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
   const auto bound_at = BindAtClause(ref.at_clause.get());
   const auto* at = bound_at ? bound_at.get() : at_clause;
   const auto& name = ref.GetQualifiedName();
-  auto found = ref.reference ? std::nullopt
-                             : FindRelation({
-                                 .name = name,
-                                 .location = ref.query_location,
-                                 .at = at,
-                               });
+  auto found = [&] -> std::optional<Relation> {
+    if (ref.of_caller != 0) {
+      return global_binder_state->relations_of_callers[ref.of_caller - 1];
+    }
+    if (ref.reference) {
+      return std::nullopt;
+    }
+    return FindRelation({
+      .name = name,
+      .location = ref.query_location,
+      .at = at,
+    });
+  }();
   if (!found && cte) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_TABLE),

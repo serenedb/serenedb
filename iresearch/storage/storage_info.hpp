@@ -9,17 +9,9 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/limits.hpp"
-#include <string>
 #include "iresearch/common/vector_size.hpp"
-#include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/query_context.hpp"
-#include "iresearch/storage/versions/storage_version.hpp"
 
 namespace duckdb {
-
-class QueryContext;
 
 //! The standard row group size
 #define DEFAULT_ROW_GROUP_SIZE 122880ULL
@@ -50,28 +42,6 @@ struct Storage {
 	//! Ensures that a user-provided block allocation size matches all requirements.
 	static void VerifyBlockAllocSize(const idx_t block_alloc_size);
 };
-
-struct StorageVersionInfo {
-	const char *version_name;
-	StorageVersion storage_version;
-
-	static std::string_view GetStorageVersionString(const StorageVersion &version);
-
-	static constexpr StorageVersion Invalid() {
-		return StorageVersion::INVALID;
-	};
-};
-
-constexpr idx_t StorageVersionToDisk(StorageVersion version) {
-	return static_cast<idx_t>(version);
-}
-constexpr StorageVersion StorageVersionFromDisk(idx_t on_disk) {
-	return static_cast<StorageVersion>(on_disk);
-}
-bool IsReadableStorageVersion(StorageVersion version);
-
-StorageVersion GetStorageVersion(const char *version_string);
-std::vector<std::string_view> GetStorageCandidates();
 
 //! Detect mismatching constant values when compiling
 

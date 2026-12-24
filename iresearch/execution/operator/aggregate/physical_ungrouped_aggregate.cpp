@@ -743,7 +743,7 @@ ProgressData PhysicalUngroupedAggregate::GetProgress(ClientContext &context, Glo
 
 void VerifyNullHandling(DataChunk &chunk, UngroupedAggregateState &state,
                         const std::vector<std::unique_ptr<Expression>> &aggregates) {
-	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_FUNCTIONS) {
+	if (RuntimeOptions::global_verification_mode != DebugVerificationMode::VERIFY_FUNCTIONS) {
 		return;
 	}
 	for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {

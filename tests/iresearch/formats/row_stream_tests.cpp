@@ -505,7 +505,7 @@ TEST_F(RowStreamTest, HostStreamRowWindowCountsAgainstTheMemoryLimit) {
   _connection.Query("SET SESSION threads = 1")->ThrowIfError();
   // memory_limit is global. The embedded database may start with a non-default
   // limit, and a failed assertion must leave that limit intact too.
-  const auto& config = duckdb::DBConfig::GetConfig(*_connection.context);
+  const auto& config = duckdb::RuntimeConfig::GetConfig(*_connection.context);
   const auto previous = config.options.maximum_memory;
   absl::Cleanup restore = [&] {
     if (config.options.maximum_memory != previous) {

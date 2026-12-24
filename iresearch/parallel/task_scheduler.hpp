@@ -24,7 +24,7 @@
 namespace duckdb {
 
 class ClientContext;
-struct DBConfig;
+struct RuntimeConfig;
 class TaskScheduler;
 class TaskSchedulerPool;
 struct SchedulerWorker;

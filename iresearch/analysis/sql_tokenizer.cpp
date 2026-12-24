@@ -420,17 +420,19 @@ const duckdb::Expression& BoundSqlExpression::Get(std::string_view owner) {
   if (!_expr) {
     duckdb::MemoryStream stream{
       reinterpret_cast<duckdb::data_ptr_t>(_bytes.data()), _bytes.size()};
-    duckdb::bound_parameter_map_t params;
     const auto session =
       std::make_shared<duckdb::ClientContext>(catalog::Login{});
+    duckdb::BinaryDeserializer deserializer{stream};
+    deserializer.Set<duckdb::ClientContext&>(*session);
+    std::unique_ptr<duckdb::Expression> expression;
     session->RunFunctionInTransaction([&] {
       try {
-        _expr = duckdb::BinaryDeserializer::Deserialize<duckdb::Expression>(
-          stream, *session, params);
+        expression = deserializer.Deserialize<duckdb::Expression>();
       } catch (const std::exception& e) {
         irs::pg::ThrowWithContext(owner, e);
       }
     });
+    _expr = std::move(expression);
   }
   return *_expr;
 }

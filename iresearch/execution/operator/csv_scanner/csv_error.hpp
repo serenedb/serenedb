@@ -16,10 +16,10 @@
 #include "iresearch/execution/operator/csv_scanner/header_value.hpp"
 #include "iresearch/execution/operator/csv_scanner/set_columns.hpp"
 #include "iresearch/formats/range_lines.hpp"
-#include "iresearch/main/appender.hpp"
 
-#include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace duckdb {
 class CSVFileScan;
@@ -122,6 +122,12 @@ public:
 	std::string copy_value;
 };
 
+struct RejectedRow {
+	const CSVError *error = nullptr;
+	std::string_view kind;
+	idx_t line = 0;
+};
+
 class CSVErrorHandler {
 public:
 	explicit CSVErrorHandler(bool ignore_errors = false, idx_t reject_tolerance = 0);
@@ -144,8 +150,7 @@ public:
 	void SetIgnoreErrors(bool ignore_errors);
 	idx_t GetSize();
 
-	uint64_t AppendRejected(InternalAppender &appender, uint64_t scan, uint64_t file, std::span<const Identifier> names,
-	                        uint64_t limit);
+	std::vector<RejectedRow> Rejected(idx_t limit);
 
 private:
 	//! Private methods should always be locked by parent method.

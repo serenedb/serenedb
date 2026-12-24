@@ -57,6 +57,12 @@ namespace {
 
 constexpr int64_t kShortestMonthDays = 28;
 
+[[noreturn]] void ThrowInterrupted() {
+  duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
+                    duckdb::InterruptException::INTERRUPT_MESSAGE}
+    .Throw();
+}
+
 bool IsNegative(const duckdb::interval_t& value) {
   return value.months < 0 || value.days < 0 || value.micros < 0;
 }
@@ -439,7 +445,7 @@ void JobState::RunWork(const Work& work, duckdb::ClientContext* caller,
   if (catalog::IsSession(_job)) {
     login.objects = _session.lock();
     if (!login.objects) {
-      throw duckdb::InterruptException();
+      ThrowInterrupted();
     }
     if (in_database && definition.place != _login) {
       RequireConnect(stored, *stored->Roles().Find(work.owner, _login),
@@ -449,7 +455,7 @@ void JobState::RunWork(const Work& work, duckdb::ClientContext* caller,
     const auto& database =
       in_database ? place : stored->Find(work.run.place_oid);
     if (!database) {
-      throw duckdb::InterruptException();
+      ThrowInterrupted();
     }
     login.database = database->header.oid;
     RequireConnect(stored, *stored->Roles().Find(work.owner, login.database),
@@ -465,7 +471,7 @@ void JobState::RunWork(const Work& work, duckdb::ClientContext* caller,
   {
     absl::MutexLock lock{_mutex};
     if (_ended) {
-      throw duckdb::InterruptException();
+      ThrowInterrupted();
     }
     context = connection.conn->context;
     _contexts.push_back(context);
@@ -483,7 +489,7 @@ void JobState::RunWork(const Work& work, duckdb::ClientContext* caller,
   parser.ParseQuery(std::get<std::string>(definition.work));
   for (auto& statement : parser.statements) {
     if (Ended()) {
-      throw duckdb::InterruptException();
+      ThrowInterrupted();
     }
     context->Query(std::move(statement), parameters)->ThrowIfError();
     if (Ended()) {

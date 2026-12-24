@@ -92,8 +92,8 @@ LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname) {
   return {
     .login = {.role = role->header.oid,
               .database = database->header.oid,
-              .path = LoginPath(*stored, role->header.oid,
-                                database->header.oid)},
+              .path =
+                LoginPath(*stored, role->header.oid, database->header.oid)},
     .superuser = Has(of_role.options, catalog::RoleOption::Superuser),
     .role_conn_limit = of_role.connection_limit,
     .database_conn_limit = of_database.connection_limit,
@@ -215,17 +215,16 @@ void ConnectionContext::PublishSuperuser() {
     const auto* access = stored.Roles().Find(role);
     return access && access->superuser;
   };
-  SetSetting("is_superuser",
-             duckdb::Value{Session().HasTransaction()
-                             ? is_superuser(View().Stored())
-                             : is_superuser(
-                                 *catalog::Transactions::Get().Published())});
+  SetSetting(
+    "is_superuser",
+    duckdb::Value{Session().HasTransaction()
+                    ? is_superuser(View().Stored())
+                    : is_superuser(*catalog::Transactions::Get().Published())});
 }
 
 void ConnectionContext::PublishApplicationName() {
-  const auto number =
-    Session().SettingsNumber() +
-    irs::Runtime::Get().Config().user_settings.Version();
+  const auto number = Session().SettingsNumber() +
+                      irs::Runtime::Get().Config().user_settings.Version();
   if (number == _published_settings) {
     return;
   }
@@ -273,7 +272,7 @@ std::optional<std::string> ConnectionContext::Get(std::string_view key) {
 }
 
 void ConnectionContext::SetSetting(std::string_view key, duckdb::Value value) {
-  const auto* option = duckdb::DBConfig::GetOptionByName(key);
+  const auto* option = duckdb::RuntimeConfig::GetOptionByName(key);
   SDB_ASSERT(option);
   config.user_settings.Set(option->index, std::move(value));
   Session().SettingChanged();

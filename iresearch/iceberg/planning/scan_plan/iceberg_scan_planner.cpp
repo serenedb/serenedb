@@ -349,7 +349,7 @@ void IcebergScanPlanner::GetStatistics(std::vector<PartitionStatistics> &result)
 	result.push_back(stats);
 }
 
-IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(const std::string &file_path) const {
+IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(std::string_view file_path) const {
 	absl::MutexLock guard(shared_state->lock);
 	auto entry = shared_state->data_file_partitions.find(file_path);
 	if (entry != shared_state->data_file_partitions.end()) {

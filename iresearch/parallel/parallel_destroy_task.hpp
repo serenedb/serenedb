@@ -12,6 +12,7 @@
 #include "iresearch/parallel/task_executor.hpp"
 
 namespace duckdb {
+
 template <class ITERABLE>
 class ParallelDestroyTask : public BaseExecutorTask {
 	using ITERATOR = typename ITERABLE::iterator;

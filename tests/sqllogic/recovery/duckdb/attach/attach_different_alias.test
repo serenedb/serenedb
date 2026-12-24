@@ -21,5 +21,4 @@ CREATE DATABASE alias2;
 statement error
 FROM alias2.public.tbl1
 ----
-db error: ERROR: Table with name tbl1 does not exist!
-Did you mean "information_schema.tables or temp.information_schema.tables"?
+db error: ERROR: relation "alias2.public.tbl1" does not exist<slt:ignore>

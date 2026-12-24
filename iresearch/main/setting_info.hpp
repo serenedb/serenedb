@@ -32,7 +32,7 @@ namespace duckdb {
 
 class ClientContext;
 struct ConfigurationOption;
-struct DBConfig;
+struct RuntimeConfig;
 
 enum class SettingScope : uint8_t {
   GLOBAL,
@@ -78,7 +78,7 @@ struct StoredSetting {
 };
 
 struct SettingCallbackInfo {
-  DBConfig& config;
+  RuntimeConfig& config;
   const ConfigurationOption& option;
   ClientContext* context = nullptr;
   SetScope scope = SetScope::GLOBAL;
@@ -103,9 +103,9 @@ struct ConfigurationOption {
   StoredSetting initial;
   uint64_t (*number)(const Value& value) = nullptr;
   void (*set_callback)(SettingCallbackInfo& info, Value& input) = nullptr;
-  Value (*get_global)(const DBConfig& config) = nullptr;
-  void (*set_global)(DBConfig& config, const Value& input) = nullptr;
-  void (*reset_global)(DBConfig& config) = nullptr;
+  Value (*get_global)(const RuntimeConfig& config) = nullptr;
+  void (*set_global)(RuntimeConfig& config, const Value& input) = nullptr;
+  void (*reset_global)(RuntimeConfig& config) = nullptr;
   Value (*get_local)(const ClientContext& context) = nullptr;
   void (*set_local)(ClientContext& context, const Value& input,
                     SetScope scope) = nullptr;

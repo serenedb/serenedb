@@ -368,6 +368,17 @@ SELECT NULL::dom_alt_nn IS NULL AS n;
 n
 t
 
+# Without a NOT NULL there is nothing to drop
+
+statement ok
+ALTER DOMAIN dom_alt_nn DROP NOT NULL;
+
+query
+SELECT NULL::dom_alt_nn IS NULL AS n;
+----
+n
+t
+
 statement ok
 CREATE DOMAIN dom_alt_old AS int4;
 

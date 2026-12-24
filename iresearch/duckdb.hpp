@@ -12,4 +12,3 @@
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/main/query_result_stream.hpp"
-#include "iresearch/main/appender.hpp"

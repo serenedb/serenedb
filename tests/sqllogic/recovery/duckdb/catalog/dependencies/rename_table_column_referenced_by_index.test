@@ -40,7 +40,7 @@ insert into db.public.tbl values ('y');
 
 # the column is b since the rename above
 query
-select b from db.tbl where b = 'x';
+select b from db.public.tbl where b = 'x';
 ----
 x
 

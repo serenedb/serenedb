@@ -264,7 +264,9 @@ void Push(duckdb::ClientContext& context, duckdb::LogicalOperator& root,
 
 void PushOrderAndLimit(duckdb::OptimizerPassInput& input,
                        std::unique_ptr<duckdb::LogicalOperator>& plan) {
-  Push(input.context, *plan, plan);
+  if (catalog::Sources::Get().Any()) {
+    Push(input.context, *plan, plan);
+  }
 }
 
 }  // namespace sdb::remote

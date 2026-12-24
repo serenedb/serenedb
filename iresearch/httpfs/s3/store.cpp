@@ -42,6 +42,8 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/secret.h"
+
 namespace irs::httpfs::s3 {
 namespace {
 
@@ -284,11 +286,13 @@ S3Store::S3Store(Config config, std::string bucket, http::Options options,
     _refresh_path{std::move(refresh_path)} {
   _options = std::move(options);
   _extra = TakeHeaders(_options, _config->route.kind);
-  if (_config->refresh) {
-    if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
-      _context = context->shared_from_this();
-      _has_client = true;
-    }
+  auto* context =
+    duckdb::FileOpener::TryGetClientContext(opener).get_mutable();
+  _unused_secret =
+    sdb::catalog::WhySecretIsUnused(context, kSecretTypes, _refresh_path);
+  if (_config->refresh && context) {
+    _context = context->shared_from_this();
+    _has_client = true;
   }
 }
 
@@ -567,6 +571,7 @@ std::string S3Store::Explain(const Call& call, const Failure& failure) const {
         "\n* Configure credentials with CREATE SECRET (TYPE S3, key_id "
         "'your-key', secret 'your-secret', region 'your-region').";
     }
+    result += _unused_secret;
   }
   result += LegacyUrlHint(*config, call.key);
   return result + Store::Explain(call, failure);

@@ -101,17 +101,15 @@ Candidate bindings: "HeLlO"
 statement error
 UPDATE test SET hello=3
 ----
-db error: ERROR: Referenced update column hello not found in table!
-
-Did you mean: "HeLlO"
+db error: ERROR: column "hello" of relation "test" does not exist
+HINT: Did you mean "HeLlO"?
 
 
 statement error
 UPDATE test SET HeLlO=3
 ----
-db error: ERROR: Referenced update column hello not found in table!
-
-Did you mean: "HeLlO"
+db error: ERROR: column "hello" of relation "test" does not exist
+HINT: Did you mean "HeLlO"?
 
 
 statement ok

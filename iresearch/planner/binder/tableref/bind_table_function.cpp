@@ -43,7 +43,9 @@
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
+#include "iresearch/parser/query_node/set_operation_node.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
@@ -158,6 +160,49 @@ Identifier NameByAlias(const BaseTableFunction& function,
 
 }  // namespace
 
+void Binder::FindTablesOfCallers(const Value& names, SubqueryRef& tables) {
+  std::span<const NamedText> texts{global_binder_state->named_texts};
+  const auto find = [&](const Value& name, QueryNode& rows) {
+    const auto& text = StringValue::Get(name);
+    const auto known =
+      std::ranges::find_last(texts, text, &NamedText::text).begin();
+    if (known == texts.end()) {
+      return;
+    }
+    texts = {texts.begin(), known};
+    auto& from = *rows.Cast<SelectNode>().from_table;
+    if (known->scope == 0 || known->scope == scope->number ||
+        from.type != TableReferenceType::BASE_TABLE) {
+      return;
+    }
+    if (known->scope == NamedText::kFarScope) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),
+        ERR_MSG("query_table() cannot find \"", text,
+                "\": the statement uses too many functions and views"));
+    }
+    const auto inside = Inside(global_binder_state->scopes[known->scope - 1]);
+    auto& found = global_binder_state->relations_of_callers;
+    found.push_back(
+      GetNamedRelation(text, sdb::catalog::AclMode::NoRights, &*known));
+    from.Cast<BaseTableRef>().of_caller = static_cast<uint32_t>(found.size());
+  };
+  auto& query = *tables.subquery->node;
+  if (names.type().id() == LogicalTypeId::VARCHAR) {
+    find(names, query);
+    return;
+  }
+  const auto& each = ListValue::GetChildren(names);
+  if (each.size() == 1) {
+    find(each.front(), query);
+    return;
+  }
+  auto& children = query.Cast<SetOperationNode>().children;
+  for (auto i = each.size(); i-- > 0;) {
+    find(each[i], *children[i]);
+  }
+}
+
 ColumnNames Binder::NamesOfCall(const TableFunctionRef& ref,
                                 std::vector<Identifier> names,
                                 std::span<const LogicalType> types,
@@ -267,14 +312,17 @@ BoundStatement Binder::BindCall(
       if (!ref.column_name_alias.empty()) {
         relation->column_name_alias = ref.column_name_alias;
       }
-      if (auto recorder = GetRecorder();
-          recorder && ref.node != 0 && function.GetName() == "query_table") {
-        recorder->Number(*relation->Cast<SubqueryRef>().subquery->node);
-        auto stored = relation->Copy();
-        if (ref.sample) {
-          stored->sample = ref.sample->Copy();
+      if (function.GetName() == "query_table") {
+        auto& tables = relation->Cast<SubqueryRef>();
+        if (auto recorder = GetRecorder(); recorder && ref.node != 0) {
+          recorder->Number(*tables.subquery->node);
+          auto stored = relation->Copy();
+          if (ref.sample) {
+            stored->sample = ref.sample->Copy();
+          }
+          recorder->Replace(ref.node, std::move(stored));
         }
-        recorder->Replace(ref.node, std::move(stored));
+        FindTablesOfCallers(parameters.front(), tables);
       }
       return Bind(*relation);
     }

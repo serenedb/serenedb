@@ -71,10 +71,9 @@ constexpr auto kTableOptions = std::to_array<TableOption>({
 });
 
 const TableOption* FindOption(std::string_view name) noexcept {
-  const auto it =
-    absl::c_find_if(kTableOptions, [&](const TableOption& option) {
-      return option.name == name;
-    });
+  const auto it = absl::c_find_if(
+    kTableOptions,
+    [&](const TableOption& option) { return option.name == name; });
   return it == kTableOptions.end() ? nullptr : &*it;
 }
 
@@ -96,8 +95,7 @@ void RequireAlterable(const TableOption& option) {
 }
 
 duckdb::Value CheckedOption(duckdb::ClientContext& context,
-                            std::string_view name,
-                            const duckdb::Value& value) {
+                            std::string_view name, const duckdb::Value& value) {
   if (name == kOptimizeTopKSetting) {
     auto scorer = value.CastAs(context, duckdb::LogicalType::VARCHAR);
     search::ParseScorerExpression(nullptr, scorer.GetValue<std::string>());
@@ -227,11 +225,9 @@ const Constraint& RequireConstraint(const Object& table,
 }
 
 const Constraint& ConstraintOfIndex(const Object& table, Oid index) {
-  const auto it =
-    absl::c_find_if(table.As<TableDefinition>().constraints,
-                    [&](const Constraint& constraint) {
-                      return constraint.index == index;
-                    });
+  const auto it = absl::c_find_if(
+    table.As<TableDefinition>().constraints,
+    [&](const Constraint& constraint) { return constraint.index == index; });
   SDB_ASSERT(it != table.As<TableDefinition>().constraints.end());
   return *it;
 }
@@ -249,9 +245,9 @@ void CheckCodec(std::string_view column, const duckdb::LogicalType& type,
   const auto name =
     absl::AsciiStrToLower(duckdb::CompressionTypeToString(codec));
   if (!irs::codecs::IsCodec(codec)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Column \"", column, "\": unknown compression '",
-                            name, "'"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Column \"", column, "\": unknown compression '", name, "'"));
   }
   if (const uint32_t max = irs::codecs::MaxLevel(codec); level > max) {
     if (max == 0) {
@@ -272,13 +268,12 @@ void CheckCodec(std::string_view column, const duckdb::LogicalType& type,
       !absl::c_all_of(leaves, [&](duckdb::PhysicalType physical) {
         return irs::codecs::Writes(codec, physical);
       })) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-      ERR_MSG("Can't compress column \"", column, "\" with type '",
-              type.ToString(),
-              "' (physical: ", magic_enum::enum_name(type.InternalType()),
-              ") using compression type '",
-              duckdb::CompressionTypeToString(codec), "'"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("Can't compress column \"", column,
+                            "\" with type '", type.ToString(), "' (physical: ",
+                            magic_enum::enum_name(type.InternalType()),
+                            ") using compression type '",
+                            duckdb::CompressionTypeToString(codec), "'"));
   }
 }
 
@@ -310,20 +305,18 @@ void NameConstraints(const Change& change, const Header& header,
     if (!constraint.name.empty()) {
       continue;
     }
-    constraint.name =
-      FirstFree(DefaultConstraintName(header, columns, constraint),
-                [&](std::string_view name) {
-                  if (names.contains(name)) {
-                    return true;
-                  }
-                  const auto holder = constraint.IsKey()
-                                        ? version.Find(NameView{
-                                            header.parent, NameSet::Relations,
-                                            name})
-                                        : 0;
-                  return holder != 0 &&
-                         version.ObjectOfPart(holder) != header.oid;
-                });
+    constraint.name = FirstFree(
+      DefaultConstraintName(header, columns, constraint),
+      [&](std::string_view name) {
+        if (names.contains(name)) {
+          return true;
+        }
+        const auto holder =
+          constraint.IsKey()
+            ? version.Find(NameView{header.parent, NameSet::Relations, name})
+            : 0;
+        return holder != 0 && version.ObjectOfPart(holder) != header.oid;
+      });
     names.insert(constraint.name);
   }
 }
@@ -354,10 +347,9 @@ void RenameConstraint(Change& change, const Object& table,
   auto definition =
     std::make_shared<TableDefinition>(table.As<TableDefinition>());
   if (ConstraintNamed(*definition, new_name)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
-      ERR_MSG("constraint \"", new_name, "\" for relation \"",
-              table.header.name, "\" already exists"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+                    ERR_MSG("constraint \"", new_name, "\" for relation \"",
+                            table.header.name, "\" already exists"));
   }
   for (auto& other : definition->constraints) {
     if (other.oid == constraint.oid) {
@@ -382,11 +374,10 @@ void RefuseUsedRowType(const Change& change, const Object& table) {
         definition ? ColumnOf(*definition, key.part) : nullptr;
       if (column && column->content != Column::Content::Virtual &&
           Uses(view, column->type, table.header.oid)) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("cannot alter table \"", table.header.name,
-                  "\" because column \"", user->header.name, ".", column->name,
-                  "\" uses its row type"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("cannot alter table \"", table.header.name,
+                                "\" because column \"", user->header.name, ".",
+                                column->name, "\" uses its row type"));
       }
     });
   };
@@ -396,9 +387,8 @@ void RefuseUsedRowType(const Change& change, const Object& table) {
 
 void TakeSessionValue(duckdb::ClientContext& context, Options& options,
                       std::string_view name) {
-  const auto setting =
-    name == kBlockSizeSetting ? "default_block_size" : name;
-  const auto* option = duckdb::DBConfig::GetOptionByName(setting);
+  const auto setting = name == kBlockSizeSetting ? "default_block_size" : name;
+  const auto* option = duckdb::RuntimeConfig::GetOptionByName(setting);
   duckdb::Value value;
   if (option && name != kOptimizeTopKSetting &&
       context.TryGetCurrentSetting(setting, value) &&

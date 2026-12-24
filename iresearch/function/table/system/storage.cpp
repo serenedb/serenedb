@@ -55,11 +55,25 @@ class ListedSegments : public ListedRows<ListedSegment> {
   std::vector<std::string> _names;
 };
 
+void RequireStorage(const sdb::catalog::Relation& relation) {
+  using sdb::catalog::Kind;
+  const auto* local = std::get_if<sdb::catalog::LocalRelation>(&relation);
+  if (!local) {
+    return;
+  }
+  const auto& header = local->object->header;
+  if (header.kind != Kind::Table && header.kind != Kind::Index) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                    ERR_MSG("\"", header.name, "\" is not a table"));
+  }
+}
+
 std::unique_ptr<FunctionData> BindStorage(ClientContext&,
                                           TableFunctionBindInput& input) {
   auto result =
     std::make_unique<StorageBindData>(input.binder->GetNamedRelation(
       StringValue::Get(input.inputs[0]), sdb::catalog::AclMode::NoRights));
+  RequireStorage(result->relation);
   const auto it = input.named_parameters.find("include_segment_info");
   if (it != input.named_parameters.end()) {
     if (it->second.IsNull()) {

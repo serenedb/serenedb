@@ -25,32 +25,16 @@
 #include "iresearch/common/optionally_owned_ptr.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/storage_compatibility.hpp"
 
 namespace duckdb {
 
-class SerializationOptions {
-public:
-	bool serialize_enum_as_string = false;
-	bool serialize_default_values = false;
-	StorageCompatibility storage_compatibility = StorageCompatibility::SereneDBLatest();
-};
-
 class Serializer {
 protected:
-	SerializationOptions options;
+	bool serialize_enum_as_string = false;
+	bool serialize_default_values = false;
 
 public:
-	virtual ~Serializer() {
-	}
-
-	bool ShouldSerializeInternal(StorageVersion version_added) const {
-		return options.storage_compatibility.Compare(version_added);
-	}
-
-	bool ShouldSerialize(StorageVersion version_added) const {
-		return ShouldSerializeInternal(version_added);
-	}
+	virtual ~Serializer() = default;
 
 	class List {
 		friend Serializer;
@@ -97,10 +81,6 @@ public:
 	};
 
 public:
-	SerializationOptions GetOptions() {
-		return options;
-	}
-
 	// Serialize a value
 	template <class T>
 	void WriteProperty(this auto &self, const field_id_t field_id, const char *tag, const T &value) {
@@ -113,7 +93,7 @@ public:
 	template <class T>
 	void WritePropertyWithDefault(this auto &self, const field_id_t field_id, const char *tag, const T &value) {
 		// If current value is default, don't write it
-		if (!self.options.serialize_default_values && SerializationDefaultValue::IsDefault<T>(value)) {
+		if (!self.serialize_default_values && SerializationDefaultValue::IsDefault<T>(value)) {
 			self.OnOptionalPropertyBegin(field_id, tag, false);
 			self.OnOptionalPropertyEnd(false);
 			return;
@@ -134,7 +114,7 @@ public:
 		} else {
 			is_default = value == default_value;
 		}
-		if (!self.options.serialize_default_values && is_default) {
+		if (!self.serialize_default_values && is_default) {
 			self.OnOptionalPropertyBegin(field_id, tag, false);
 			self.OnOptionalPropertyEnd(false);
 			return;
@@ -230,7 +210,7 @@ public:
 protected:
 	template <typename T>
 	typename std::enable_if<std::is_enum<T>::value, void>::type WriteValue(this auto &self, const T value) {
-		if (self.options.serialize_enum_as_string) {
+		if (self.serialize_enum_as_string) {
 			const auto name = magic_enum::enum_name(value);
 			if (name.empty()) {
 				throw NotImplementedException("Enum value: unrecognized enum value \"%d\" for enum \"%s\"",

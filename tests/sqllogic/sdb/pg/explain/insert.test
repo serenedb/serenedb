@@ -28,7 +28,7 @@ EXPLAIN (FORMAT compact) INSERT INTO t VALUES ('text');
 statement error
 INSERT INTO t (c2, c2) VALUES (1, 4);
 ----
-db error: ERROR: Duplicate column name "c2" in INSERT
+db error: ERROR: column "c2" specified more than once
 
 
 query

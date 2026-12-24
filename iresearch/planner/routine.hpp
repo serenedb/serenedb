@@ -92,7 +92,8 @@ inline bool ReturnsSet(
          function.type == sdb::catalog::FunctionDefinition::Type::TableMacro;
 }
 
-Identifier NameOf(const sdb::catalog::Parameter& parameter, idx_t position);
+std::vector<Identifier> InputNamesOf(
+  const sdb::catalog::FunctionDefinition& function);
 std::vector<LogicalType> InputTypesOf(
   const sdb::catalog::FunctionDefinition& function);
 bool TakesTypes(std::span<const sdb::catalog::Object* const> overloads);

@@ -207,7 +207,7 @@ std::optional<std::string> CurrentSetting(const Session& session,
 
 [[noreturn]] void ThrowCannotSet(std::string_view name,
                                  std::string_view where) {
-  const auto* option = duckdb::DBConfig::GetOptionByName(name);
+  const auto* option = duckdb::RuntimeConfig::GetOptionByName(name);
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                   ERR_MSG("cannot set parameter \"",
                           option ? option->name : name, "\" within ", where));

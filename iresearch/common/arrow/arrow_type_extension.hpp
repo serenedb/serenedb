@@ -17,7 +17,7 @@ namespace duckdb {
 class ArrowSchemaMetadata;
 struct DuckDBArrowSchemaHolder;
 
-struct DBConfig;
+struct RuntimeConfig;
 struct ArrowExtensionMetadata {
 public:
 	ArrowExtensionMetadata() {

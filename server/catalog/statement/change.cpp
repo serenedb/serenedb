@@ -28,9 +28,9 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <ranges>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "catalog/names.h"
 #include "catalog/session.h"
@@ -45,16 +45,16 @@ namespace sdb::catalog {
 namespace {
 
 bool SameLayout(const TableDefinition& before, const TableDefinition& after) {
-  const auto keys = [](const TableDefinition& table) {
-    return table.constraints |
-           std::views::filter([](const Constraint& constraint) {
-             return constraint.IsKey() ||
-                    constraint.type == Constraint::Type::Foreign;
-           }) |
-           std::views::transform(
-             [](const Constraint& constraint) { return constraint.oid; });
+  const auto keys_of = [](const TableDefinition& table) {
+    std::vector<Oid> keys;
+    for (const auto& constraint : table.constraints) {
+      if (constraint.IsKey() || constraint.type == Constraint::Type::Foreign) {
+        keys.push_back(constraint.oid);
+      }
+    }
+    return keys;
   };
-  return std::ranges::equal(keys(before), keys(after)) &&
+  return keys_of(before) == keys_of(after) &&
          absl::c_equal(before.columns, after.columns,
                        [](const Column& a, const Column& b) {
                          return a.storage == b.storage && a.type == b.type &&

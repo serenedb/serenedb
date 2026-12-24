@@ -13,7 +13,6 @@ set(ALL_OBJECT_FILES ${ALL_OBJECT_FILES}
 add_library_unity(
   duckdb_main
   OBJECT
-  appender.cpp
   client_config.cpp
   client_context_file_opener.cpp
   client_context.cpp

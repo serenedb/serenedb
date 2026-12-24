@@ -14,58 +14,34 @@ SELECT 1;
 ----
 1
 
-# serened has no schema main: its default schema is public, as in PostgreSQL
-statement error
+# serened has no schema main: its default schema is public, as in PostgreSQL, and USE takes a database
+statement error database "main" does not exist
 USE main
-----
-db error: ERROR: SET schema: No catalog + schema named "main" found.
 
-
-# serened has no schema main: its default schema is public, as in PostgreSQL
-statement error
+statement error database "main" does not exist
 USE MAIN
-----
-db error: ERROR: SET schema: No catalog + schema named "main" found.
 
-
-# serened has no schema main: its default schema is public, as in PostgreSQL
-statement error
+statement error database "main" does not exist
 USE "main"
-----
-db error: ERROR: SET schema: No catalog + schema named "main" found.
 
+statement ok
+USE trampoline_use_catalog.public
 
-# serened has no schema main: its default schema is public, as in PostgreSQL
-statement error
-USE trampoline_use_catalog.main
-----
-db error: ERROR: SET schema: No catalog + schema named "trampoline_use_catalog.main" found.
-
-
-# serened has no schema main: its default schema is public, as in PostgreSQL
-statement error
+statement ok
 USE "trampoline_use_catalog".public
-----
-db error: ERROR: SET schema: No catalog + schema named "trampoline_use_catalog.main" found.
-
 
 statement ok
 USE "my""db"
 
-statement error SET schema cannot be set to internal schema "temp"
+# serened's temporary objects are in the schema pg_temp, and it has no database temp
+statement error database "temp" does not exist
 USE temp
 
-statement error
+statement error schema "main.temp" does not exist
 USE main.temp
-----
-<slt:ignore>SET schema: No catalog + schema named "main.temp" found.<slt:ignore>
 
-
-statement error
+statement error schema "main.extra" does not exist
 USE main.extra
-----
-<slt:ignore>SET schema: No catalog + schema named "main.extra" found.<slt:ignore>
-
 
 statement error
 USE main.main.extra

@@ -5,7 +5,7 @@ CAUSES = {
     "client_serial": "pg_stat_ssl.client_serial is a text, because the serial number of a certificate can have more "
                      "digits than a numeric",
     "deparse": "Deparsed definitions differ: defaults lose their casts, checks print IN and BETWEEN, views "
-               "print count_star()",
+               "print qualified names",
     "sdb_types": "SereneDB has types PostgreSQL lacks: geometry, union, variant",
     "group_by": "GROUP BY a table alias that is also an output column name is rejected",
     "index_am": "SereneDB indexes use access methods of their own",

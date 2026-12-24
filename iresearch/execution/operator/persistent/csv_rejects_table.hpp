@@ -24,10 +24,13 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 #include "catalog/oid.h"
+#include "iresearch/common/identifier.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
+#include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_context_state.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -40,6 +43,11 @@ struct RejectsTables {
 };
 
 std::string_view RejectedErrorName(CSVErrorType type) noexcept;
+
+void StoreRejects(ClientContext& context, const RejectsTables& tables,
+                  std::span<const RejectedRow> errors,
+                  std::span<const Identifier> names, CSVFileScan& file,
+                  uint64_t scan, uint64_t number);
 
 class RejectedFiles final : public ClientContextState {
  public:

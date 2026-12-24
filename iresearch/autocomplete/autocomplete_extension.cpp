@@ -184,8 +184,8 @@ class SessionCatalogProvider final : public AutoCompleteCatalogProvider {
   }
 
   Candidates SuggestSettingName() final {
-    const auto options = DBConfig::GetOptions();
-    const auto aliases = DBConfig::GetAliases();
+    const auto options = RuntimeConfig::GetOptions();
+    const auto aliases = RuntimeConfig::GetAliases();
     Candidates found;
     found.reserve(options.size() + aliases.size());
     for (const auto& option : options) {

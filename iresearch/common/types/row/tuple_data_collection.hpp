@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/likely.hpp"
+#include "iresearch/common/query_context.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/row/tuple_data_segment.hpp"
 #include "iresearch/common/types/row/tuple_data_states.hpp"

@@ -282,16 +282,8 @@ ALTER FUNCTION afa_read(int) SET search_path = 1 + 1;
 db error: ERROR: SET search_path: expected identifier or string literal
 
 
-onlyif postgres
 statement ok
 ALTER FUNCTION afa_ov(int) STRICT;
-
-
-skipif postgres
-statement error
-ALTER FUNCTION afa_ov(int) STRICT;
-----
-db error: ERROR: ALTER FUNCTION cannot change whether a function is strict
 
 
 statement ok

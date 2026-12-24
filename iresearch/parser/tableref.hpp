@@ -76,4 +76,5 @@ protected:
 	std::string AliasToString(const std::vector<Identifier> &column_name_alias) const;
 	std::string SampleToString() const;
 };
+
 } // namespace duckdb

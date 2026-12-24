@@ -356,7 +356,7 @@ static std::unique_ptr<FunctionData> ListGradeUpBind(BindScalarFunctionInput &in
 	if (arguments.size() == 3) {
 		null_order = GetOrder<OrderByNullType>(input.GetConstant(2));
 	}
-	auto &config = DBConfig::GetConfig(context);
+	auto &config = RuntimeConfig::GetConfig(context);
 	order = config.ResolveOrder(context, order);
 	null_order = config.ResolveNullOrder(context, order, null_order);
 
@@ -394,7 +394,7 @@ static std::unique_ptr<FunctionData> ListNormalSortBind(BindScalarFunctionInput 
 	if (arguments.size() == 3) {
 		null_order = GetOrder<OrderByNullType>(input.GetConstant(2));
 	}
-	auto &config = DBConfig::GetConfig(context);
+	auto &config = RuntimeConfig::GetConfig(context);
 	order = config.ResolveOrder(context, order);
 	null_order = config.ResolveNullOrder(context, order, null_order);
 	return ListSortBind(context, bound_function, arguments, order, null_order);
@@ -410,7 +410,7 @@ static std::unique_ptr<FunctionData> ListReverseSortBind(BindScalarFunctionInput
 	if (arguments.size() == 2) {
 		null_order = GetOrder<OrderByNullType>(input.GetConstant(1));
 	}
-	auto &config = DBConfig::GetConfig(context);
+	auto &config = RuntimeConfig::GetConfig(context);
 	order = config.ResolveOrder(context, order);
 	switch (order) {
 	case OrderType::ASCENDING:

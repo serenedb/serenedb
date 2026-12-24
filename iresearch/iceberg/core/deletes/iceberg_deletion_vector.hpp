@@ -25,7 +25,7 @@ public:
 	static std::shared_ptr<IcebergDeletionVectorData> FromBlob(const IcebergFileIdentity &file, const_data_ptr_t blob_start,
 	                                                      idx_t blob_length);
 	static IcebergPuffinFile ToPuffinFile(const roaring::api::roaring64_bitmap_t &rows,
-	                                      const std::string &referenced_data_file);
+	                                      std::string_view referenced_data_file);
 
 public:
 	std::unique_ptr<DeleteFilter> ToFilter() const override;

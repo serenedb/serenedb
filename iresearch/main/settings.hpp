@@ -76,7 +76,7 @@ struct Settings {
   }
 
   static uint32_t IndexOf(std::string_view name);
-  static const StoredSetting& Find(const DBConfig& config, uint32_t index);
+  static const StoredSetting& Find(const RuntimeConfig& config, uint32_t index);
   static const StoredSetting& Find(const ClientContext& context,
                                    uint32_t index);
   static SettingLookupResult Read(const ClientContext& context,

@@ -20,6 +20,7 @@
 #include <functional>
 
 namespace duckdb {
+
 class Executor;
 
 //! The result of executing a PipelineExecutor

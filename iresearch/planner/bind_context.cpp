@@ -381,7 +381,7 @@ void BindContext::ThrowAmbiguous(const QualifiedNameView& table) const {
         continue;
       }
       if (*tables[i] == *tables[k]) {
-        const auto text = alias.ToString();
+        const auto text = table.ToString();
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_AMBIGUOUS_ALIAS),
           ERR_MSG("Ambiguous reference to table \"", text,

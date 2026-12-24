@@ -66,21 +66,14 @@ std::unique_ptr<SubqueryRef> TableOf(std::unique_ptr<QueryNode> node,
     std::make_unique<SelectStatement>(std::move(node)), std::move(alias));
 }
 
-std::unique_ptr<SelectNode> SelectFrom(std::unique_ptr<ParsedExpression> item,
-                                       std::unique_ptr<TableRef> from) {
-  auto node = std::make_unique<SelectNode>();
-  node->select_list.push_back(std::move(item));
-  node->from_table = std::move(from);
-  return node;
-}
-
 std::unique_ptr<QueryNode> RowsBeside(std::unique_ptr<TableRef> values,
                                       std::unique_ptr<TableRef> rows,
                                       const Identifier& alias) {
   auto join = std::make_unique<JoinRef>(JoinRefType::CROSS);
   join->left = std::move(values);
   join->right = std::move(rows);
-  return SelectFrom(std::make_unique<StarExpression>(alias), std::move(join));
+  return SelectNode::Of(std::make_unique<StarExpression>(alias),
+                        std::move(join));
 }
 
 std::unique_ptr<QueryNode> OneRowOf(std::unique_ptr<QueryNode> rows) {
@@ -164,8 +157,8 @@ BoundStatement Binder::BindBody(const Object& function, RoutineBody body) {
   }
   auto node = body.query
                 ? std::move(body.query)
-                : SelectFrom(std::move(body.expression),
-                             std::make_unique<EmptyTableRef>());
+                : SelectNode::Of(std::move(body.expression),
+                                 std::make_unique<EmptyTableRef>());
   const auto child = CreateBinder(context, this);
   child->macro_binding = parameters.get();
   ExpressionBinder binder{*child, context};
@@ -263,7 +256,7 @@ UnfoldedQuery Binder::UnfoldRoutine(
       value->SetAlias(is_named ? definition.result.front().name
                                : function.header.name);
     }
-    node = SelectFrom(std::move(value), std::make_unique<EmptyTableRef>());
+    node = SelectNode::Of(std::move(value), std::make_unique<EmptyTableRef>());
     if (body.from_query) {
       return result;
     }

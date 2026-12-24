@@ -43,13 +43,13 @@ class Runtime {
   }
   static Runtime* Find() noexcept { return gStarted; }
 
-  explicit Runtime(void (*configure)(duckdb::DBConfig&) = nullptr);
+  explicit Runtime(void (*configure)(duckdb::RuntimeConfig&) = nullptr);
   ~Runtime();
 
   Runtime(const Runtime&) = delete;
   Runtime& operator=(const Runtime&) = delete;
 
-  duckdb::DBConfig& Config() noexcept { return _config; }
+  duckdb::RuntimeConfig& Config() noexcept { return _config; }
   const duckdb::GlobalObjectCache::Handle& Objects() const noexcept {
     return _objects;
   }
@@ -77,7 +77,7 @@ class Runtime {
   };
 
   struct PoolLimits {
-    explicit PoolLimits(duckdb::DBConfig& config) {
+    explicit PoolLimits(duckdb::RuntimeConfig& config) {
       duckdb::BufferPool::Get().Open(config);
     }
     ~PoolLimits() { duckdb::BufferPool::Get().Close(); }
@@ -87,7 +87,7 @@ class Runtime {
   inline static Runtime* gStarted = nullptr;
 
   Registration _registration{*this};
-  duckdb::DBConfig _config;
+  duckdb::RuntimeConfig _config;
   duckdb::GlobalObjectCache::Scope _object_cache;
   duckdb::GlobalObjectCache::Handle _objects{_object_cache};
   duckdb::MemoryFileSystem& _memory_files;

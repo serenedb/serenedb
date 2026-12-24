@@ -8,6 +8,7 @@
 #include "iresearch/shell/shell_state.hpp"
 
 namespace duckdb_shell {
+
 using duckdb::OutputStream;
 using duckdb::Printer;
 

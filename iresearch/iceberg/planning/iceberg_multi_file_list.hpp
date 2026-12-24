@@ -32,7 +32,7 @@ public:
 	OpenFileInfo GetFile(idx_t i) const override;
 
 	void Bind(std::vector<LogicalType> &return_types, std::vector<Identifier> &names) const;
-	std::shared_ptr<IcebergDeleteData> GetExistingPositionalDeleteData(const std::string &file_path) const;
+	std::shared_ptr<IcebergDeleteData> GetExistingPositionalDeleteData(std::string_view file_path) const;
 	IcebergDeletePlan ProcessDeletes(const IcebergFileScanTask &task) const;
 	IcebergScanPlanner &GetScanPlanner();
 	const IcebergScanPlanner &GetScanPlanner() const;

@@ -51,6 +51,13 @@
         "hash_skip": true
       },
       {
+        "name": "scope",
+        "type": "uint16_t",
+        "serialize_skip": true,
+        "equals_skip": true,
+        "hash_skip": true
+      },
+      {
         "name": "node",
         "type": "uint32_t",
         "serialize_skip": true,

@@ -29,9 +29,7 @@
 #include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
-#include <limits>
 #include <string_view>
-#include <tuple>
 
 namespace tests {
 
@@ -44,15 +42,10 @@ inline irs::analysis::MakeContext MakeCtx(
   return {.input = input, .cache = Cache()};
 }
 
-inline void EvictFor(uint64_t bytes,
-                     const duckdb::GlobalObjectCache::Handle& requester = {}) {
-  auto& pool = duckdb::BufferPool::Get();
-  std::ignore = pool.Reclaim(
-    [&] { return duckdb::SharedBudget::Failure{&pool.Root(), bytes}; },
-    requester);
-}
+void EvictFor(uint64_t bytes,
+              const duckdb::GlobalObjectCache::Handle& requester = {});
 
-inline void EvictEverything() { EvictFor(std::numeric_limits<int64_t>::max()); }
+void EvictEverything();
 
 class [[nodiscard]] MemoryLimit {
  public:
@@ -77,7 +70,7 @@ void CloseEngineContext();
 class [[nodiscard]] ScopedSetting {
  public:
   explicit ScopedSetting(std::string_view name)
-    : _option{*duckdb::DBConfig::GetOptionByName(name)} {}
+    : _option{*duckdb::RuntimeConfig::GetOptionByName(name)} {}
   ScopedSetting(std::string_view name, const duckdb::Value& value)
     : ScopedSetting{name} {
     irs::Runtime::Get().Config().SetOption(_option, value);
@@ -90,10 +83,5 @@ class [[nodiscard]] ScopedSetting {
  private:
   const duckdb::ConfigurationOption& _option;
 };
-
-void EvictFor(uint64_t bytes,
-              const duckdb::GlobalObjectCache::Handle& requester = {});
-
-void EvictEverything();
 
 }  // namespace tests

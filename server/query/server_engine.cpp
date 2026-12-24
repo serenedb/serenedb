@@ -43,7 +43,7 @@ ABSL_DECLARE_FLAG(std::string, max_temp_directory_size);
 namespace sdb::server::query {
 namespace {
 
-void Configure(duckdb::DBConfig& config, std::string_view client,
+void Configure(duckdb::RuntimeConfig& config, std::string_view client,
                const catalog::ServerDirectory& layout) {
   config.options.client_name = client;
   config.SetOptionByName("data_directory", duckdb::Value{layout.directory});
@@ -61,11 +61,11 @@ uint64_t ReadThreads() {
 
 }  // namespace
 
-void ConfigureShell(duckdb::DBConfig& config) {
+void ConfigureShell(duckdb::RuntimeConfig& config) {
   Configure(config, "shell", {});
 }
 
-void ConfigureServer(duckdb::DBConfig& config) {
+void ConfigureServer(duckdb::RuntimeConfig& config) {
   const auto layout = ReadServerDirectory();
   Configure(config, "server", layout);
   config.SetOptionByName("temp_directory", duckdb::Value{layout.temp});

@@ -345,7 +345,7 @@ class Creation final {
           {Identifier{"value"}},
           {in.holder.As<TypeDefinition>().type.WithoutDomain()});
         RowBinder row{*binder, binder->context, kCheck};
-        return Bind(row, copy)->GetReturnType();
+        return RequireCondition(*Bind(row, copy));
       }
       case StoredPlace::StoredColumn:
         return BindOwnRow(kGenerated, copy)->GetReturnType();
@@ -355,7 +355,7 @@ class Creation final {
         return bound->GetReturnType();
       }
       case StoredPlace::TableCheck:
-        return BindOwnRow(kCheck, copy)->GetReturnType();
+        return RequireCondition(*BindOwnRow(kCheck, copy));
       default: {
         const auto bound =
           BindRow(view.Get(in.holder.header.parent), kIndex, copy);
@@ -477,6 +477,17 @@ class Creation final {
       }
     }
     return bound;
+  }
+
+  static LogicalType RequireCondition(const Expression& bound) {
+    const auto& type = bound.GetReturnType();
+    if (type.id() != LogicalTypeId::BOOLEAN && !bound.IsFoldable()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG("argument of CHECK must be type boolean, not "
+                              "type ",
+                              type.ToString()));
+    }
+    return type;
   }
 
   bool DependsOnSession() const {

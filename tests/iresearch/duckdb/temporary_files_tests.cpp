@@ -62,7 +62,7 @@ namespace {
 class TemporaryFilesTest : public TestBase {};
 
 std::shared_ptr<duckdb::DuckDB> OpenDatabase(const std::filesystem::path& dir) {
-  duckdb::DBConfig config;
+  duckdb::RuntimeConfig config;
   config.options.temporary_directory = (dir / "temp").string();
   return duckdb::DuckDB::CreateEmpty(&config);
 }

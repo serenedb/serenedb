@@ -167,7 +167,7 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 
 Identifier BaseExpression::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return Identifier(ToString());
 	}
 #endif

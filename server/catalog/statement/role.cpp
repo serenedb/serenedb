@@ -202,7 +202,6 @@ void RevokeMembership(Change& change, const MembershipChange& membership) {
 }
 
 void GrantMembership(Change& change, const MembershipChange& membership) {
-  const auto& view = change.View();
   const auto role = membership.role.header.oid;
   const auto member = membership.member.header.oid;
   const auto after = change.After();

@@ -1162,13 +1162,24 @@ def test_a_thread_count_the_test_sets_is_kept_and_a_verification_mode_dropped(co
 @pytest.mark.parametrize("sql,converted", [
     ("SET debug_force_external=true", "SET sdb_faults = 'force_external'"),
     ("PRAGMA debug_force_external='true';", "SET sdb_faults = 'force_external';"),
-    ("SET debug_force_external TO false", "RESET sdb_faults"),
-    ("RESET debug_force_external;", "RESET sdb_faults;"),
+    ("SET debug_force_external TO false", "SET sdb_faults = '-force_external'"),
+    ("RESET debug_force_external;", "SET sdb_faults = '-force_external';"),
+    ("SET debug_force_commit_failure=true;", "SET sdb_faults = 'catalog_append_fails';"),
+    ("SET debug_force_commit_failure=false;", "SET sdb_faults = '-catalog_append_fails';"),
 ])
-def test_a_forced_spill_arms_the_fault_point_on_a_server_of_its_own(conv, tmp_path, sql, converted):
+def test_a_forced_spill_or_failure_arms_the_fault_point_on_a_server_of_its_own(conv, tmp_path, sql, converted):
     out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
     assert [o.sql for o in out.records if o.kind == "statement"] == [converted]
     assert out.isolated
+
+
+def test_a_forced_commit_failure_has_the_text_of_the_fault_point(conv, tmp_path):
+    out = convert_text(conv, tmp_path, "statement ok\nCREATE TABLE t(i INTEGER)\n\n"
+                                       "statement error\nCOMMIT\n----\nForced commit failure\n\n"
+                                       "statement error\nCOMMIT\n----\n<REGEX>:.*Forced commit failure.*\n")
+    texts = [o.header + "\n".join(o.results or []) for o in out.records if o.kind == "statement"]
+    assert texts[1] == "statement error could not append the transaction"
+    assert texts[2] == "statement error<REGEX>:.*could not append the transaction.*"
 
 
 def test_an_echoed_input_in_a_long_error_is_cut_to_its_ends(conv):

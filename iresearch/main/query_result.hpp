@@ -28,6 +28,7 @@
 #include <type_traits>
 
 namespace duckdb {
+
 class BoxRendererContext;
 struct BoxRendererConfig;
 class BufferedData;

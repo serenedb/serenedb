@@ -142,7 +142,7 @@ std::unique_ptr<QueryNode> ShowSetting(const Identifier& name) {
   arguments.push_back(ConstantExpression::String(name.GetIdentifierName()));
   auto call =
     FunctionExpression::Builtin("current_setting", std::move(arguments));
-  const auto option = DBConfig::GetOptionByName(name);
+  const auto option = RuntimeConfig::GetOptionByName(name);
   call->SetAlias(option ? Identifier{option->name} : name);
   auto select = std::make_unique<SelectNode>();
   select->select_list.push_back(std::move(call));

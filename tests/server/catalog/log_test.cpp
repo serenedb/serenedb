@@ -31,7 +31,7 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/local_file_system.hpp>
-#include <iresearch/storage/storage_info.hpp>
+#include <iresearch/storage/versions/storage_version.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
 #include <memory>
@@ -176,10 +176,10 @@ class LogTest : public ::testing::Test {
   }
 
   duckdb::StorageVersion WalVersion(uint64_t number) const {
-    uint64_t version = 0;
+    auto version = duckdb::StorageVersion::INVALID;
     const auto bytes = ReadBytes(number, 0, sizeof(version));
     std::memcpy(&version, bytes.data(), sizeof(version));
-    return duckdb::StorageVersionFromDisk(version);
+    return version;
   }
 
   std::string Refusal() {

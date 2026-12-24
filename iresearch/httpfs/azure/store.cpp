@@ -36,9 +36,12 @@
 #include <iresearch/common/types/uuid.hpp>
 #include <iresearch/runtime/runtime_files.hpp>
 
+#include "catalog/secret.h"
+
 namespace irs::httpfs::azure {
 namespace {
 
+constexpr const char* kSecretTypes[] = {"azure"};
 constexpr std::string_view kVersion = "2023-11-03";
 constexpr std::string_view kCreateId = "x-ms-meta-duckdb_create_id";
 constexpr uint64_t kMaxBlock = uint64_t{4000} << 20;
@@ -133,6 +136,9 @@ AzureStore::AzureStore(Config config, Service service, Url url,
     _url{std::move(url)},
     _root{_url.Root()},
     _refresh_path{std::move(refresh_path)},
+    _unused_secret{sdb::catalog::WhySecretIsUnused(
+      duckdb::FileOpener::TryGetClientContext(opener).get_mutable(),
+      kSecretTypes, _refresh_path)},
     _layout{layout} {
   _options = _config->options;
   _options.follow_redirects = false;
@@ -339,6 +345,9 @@ std::string AzureStore::Explain(const Call& call,
     if (!message.empty()) {
       absl::StrAppend(&result, ": ", message);
     }
+  }
+  if (failure.status == 401 || failure.status == 403) {
+    result += _unused_secret;
   }
   return result + Store::Explain(call, failure);
 }

@@ -46,6 +46,6 @@ T Setting(duckdb::optional_ptr<duckdb::FileOpener> opener, const char* name,
   return fallback;
 }
 
-void ApplyEnvironment(duckdb::DBConfig& config);
+void ApplyEnvironment(duckdb::RuntimeConfig& config);
 
 }  // namespace irs::httpfs

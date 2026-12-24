@@ -28,7 +28,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <functional>
 #include <iresearch/common/enums/role_capability.hpp>
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/common/types/timestamp.hpp>
@@ -73,9 +72,7 @@ class FieldIds final {
   explicit FieldIds(uint64_t last) noexcept : _last{last} {}
 
   uint64_t Last() const noexcept { return _last; }
-  std::function<duckdb::idx_t()> Next() {
-    return [this] { return ++_last; };
-  }
+  uint64_t operator()() noexcept { return ++_last; }
 
  private:
   uint64_t _last;
@@ -141,8 +138,8 @@ std::unique_ptr<IcebergColumnDefinition> NewColumn(
   }
   return IcebergColumnDefinition::ParseStructField(
     duckdb::IcebergTypeHelper::CreateIcebergRestType(
-      column.name.GetIdentifierName(), column.type, required, "", value,
-      ids.Next(), static_cast<duckdb::idx_t>(format)));
+      column.name, column.type, required, value, ids,
+      static_cast<duckdb::idx_t>(format)));
 }
 
 const IcebergColumnDefinition& SourceOf(
@@ -184,11 +181,11 @@ duckdb::IcebergSortOrder SortOf(
     auto& field = order.fields.emplace_back();
     field.source_id =
       SourceOf(*key.expression, schema, field.transform).id;
-    const auto direction = duckdb::DBConfig::ResolveOrder(context, key.order);
+    const auto direction = duckdb::RuntimeConfig::ResolveOrder(context, key.order);
     field.direction =
       direction == duckdb::OrderType::ASCENDING ? "asc" : "desc";
     field.null_order =
-      duckdb::DBConfig::ResolveNullOrder(context, direction, key.nulls) ==
+      duckdb::RuntimeConfig::ResolveNullOrder(context, direction, key.nulls) ==
           duckdb::OrderByNullType::NULLS_FIRST
         ? "nulls-first"
         : "nulls-last";
@@ -582,7 +579,7 @@ class Alteration final {
   }
 
   void DropField(IcebergTableSchema& schema, Info::Path path,
-                 const std::string& name) const {
+                 std::string_view name) const {
     const auto whole = absl::StrJoin(path, ".");
     path.pop_back();
     auto& parent = *Find(schema, path);
@@ -594,7 +591,7 @@ class Alteration final {
       Refuse(ERRCODE_FEATURE_NOT_SUPPORTED, "Can't drop field '", whole,
              "' because it's the last field of the STRUCT!");
     }
-    parent.RemoveChild(std::string{name});
+    parent.RemoveChild(name);
   }
 
   uint64_t FillUnknown(IcebergColumnDefinition& column,
@@ -603,9 +600,9 @@ class Alteration final {
     bool root = true;
     const auto filled = IcebergColumnDefinition::ParseStructField(
       duckdb::IcebergTypeHelper::CreateIcebergRestType(
-        column.name, type, column.required, "", duckdb::Value{},
-        [&, next = ids.Next()]() -> duckdb::idx_t {
-          return std::exchange(root, false) ? column.id : next();
+        column.name, type, column.required, duckdb::Value{},
+        [&]() -> duckdb::idx_t {
+          return std::exchange(root, false) ? column.id : ids();
         },
         static_cast<duckdb::idx_t>(_metadata.iceberg_version)));
     column.type = filled->type;
@@ -780,7 +777,7 @@ std::string CreateViewBody(const catalog::RemoteObject& view) {
   for (const auto& column : view.columns) {
     fields.push_back(std::make_unique<api::StructField>(
       duckdb::IcebergTypeHelper::CreateIcebergRestType(
-        column.name, column.type, false, "", duckdb::Value{}, ids.Next(),
+        column.name, column.type, false, duckdb::Value{}, ids,
         duckdb::kIcebergV2)));
   }
   auto& version = request.view_version;

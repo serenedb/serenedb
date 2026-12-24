@@ -95,6 +95,7 @@ class AzureStore final : public Store {
   const Url _url;
   const std::string _root;
   const std::string _refresh_path;
+  const std::string _unused_secret;
   const Layout _layout;
 };
 

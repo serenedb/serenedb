@@ -11,11 +11,16 @@ SelectNode::SelectNode()
     : QueryNode(QueryNodeType::SELECT_NODE), aggregate_handling(AggregateHandling::STANDARD_HANDLING) {
 }
 
+std::unique_ptr<SelectNode> SelectNode::Of(
+  std::unique_ptr<ParsedExpression> item, std::unique_ptr<TableRef> from) {
+  auto node = std::make_unique<SelectNode>();
+  node->select_list.push_back(std::move(item));
+  node->from_table = std::move(from);
+  return node;
+}
+
 std::unique_ptr<SelectNode> SelectNode::AllOf(std::unique_ptr<TableRef> from) {
-  auto rows = std::make_unique<SelectNode>();
-  rows->select_list.push_back(std::make_unique<StarExpression>());
-  rows->from_table = std::move(from);
-  return rows;
+  return Of(std::make_unique<StarExpression>(), std::move(from));
 }
 
 std::string SelectNode::ToString() const {

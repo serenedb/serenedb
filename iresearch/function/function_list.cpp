@@ -110,7 +110,7 @@ FunctionDescription Describe(const StaticFunction& function,
     result.parameter_names.emplace_back(parts.first);
     result.parameter_types.push_back(
       parts.second.empty() ? LogicalType::ANY
-                           : DBConfig::ParseLogicalType(parts.second));
+                           : RuntimeConfig::ParseLogicalType(parts.second));
   }
   result.description = PartOf(SplitParts(function.description, '\1'), variant);
   result.examples = ExamplesOf(

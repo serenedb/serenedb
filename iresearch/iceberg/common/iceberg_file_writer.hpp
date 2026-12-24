@@ -21,7 +21,7 @@
 #pragma once
 
 #include <memory>
-#include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/common/identifier.hpp"
@@ -35,7 +35,7 @@
 
 namespace duckdb {
 
-const CopyFunction& WriterOf(const std::string& format);
+const CopyFunction& WriterOf(std::string_view format);
 
 class IcebergFileWriter final {
  public:

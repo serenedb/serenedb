@@ -242,20 +242,21 @@ ObjectPtr GetSecretByName(duckdb::ClientContext& context, SecretsOf whose,
                   ERR_HINT(kPersistentHint));
 }
 
-std::string WhySecretIsUnused(duckdb::ClientContext& context,
+std::string WhySecretIsUnused(duckdb::ClientContext* context,
                               std::span<const char* const> types,
                               std::string_view path) {
-  if (context.SecretsFor(path) != SecretsOf::InstanceOnly) {
+  if (!context || context->SecretsFor(path) != SecretsOf::InstanceOnly) {
     return {};
   }
   const bool has_own = absl::c_any_of(types, [&](std::string_view type) {
-    const auto secret = FindSecret(&context, SecretsOf::Session, type, path);
+    const auto secret = FindSecret(context, SecretsOf::Session, type, path);
     return secret && IsSession(secret->header.oid);
   });
-  return has_own ? absl::StrCat("What runs with the rights of its owner, such "
-                                "as a view, uses only persistent secrets. ",
-                                kPersistentHint)
-                 : std::string{};
+  return has_own
+           ? absl::StrCat("\n* What runs with the rights of its owner, such as "
+                          "a view, uses only persistent secrets. ",
+                          kPersistentHint)
+           : std::string{};
 }
 
 SecretValues::Ptr ValuesOf(duckdb::ClientContext* context,

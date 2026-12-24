@@ -723,17 +723,6 @@ bool IResearchConsumeTopN(duckdb::ClientContext&,
 
 namespace {
 
-void ScanVerifyDmlTarget(duckdb::ClientContext&,
-                         duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
-  const auto& bind = bind_data->Cast<ScanBindData>();
-  if (bind.relation.IsIndex()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-      ERR_MSG("cannot open relation \"", bind.relation.name, "\""),
-      ERR_DETAIL("This operation is not supported for indexes."));
-  }
-}
-
 std::unique_ptr<duckdb::NodeStatistics> ScanCardinality(
   duckdb::ClientContext& context, const duckdb::FunctionData* bind_data) {
   if (!bind_data) {
@@ -806,7 +795,6 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.get_partition_data = &IResearchGetPartitionData;
   func.get_virtual_columns = ScanGetVirtualColumns;
   func.get_row_id_columns = IResearchGetRowIdColumns;
-  func.verify_dml_target = ScanVerifyDmlTarget;
   func.supports_lookup = &IResearchSupportsLookup;
   func.get_lookup_function = &IResearchGetLookupFunction;
   func.get_lookup_source = &IResearchGetLookupSource;

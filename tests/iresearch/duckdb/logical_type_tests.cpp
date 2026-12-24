@@ -35,9 +35,9 @@
 
 namespace {
 
-using duckdb::DBConfig;
 using duckdb::LogicalType;
 using duckdb::LogicalTypeId;
+using duckdb::RuntimeConfig;
 
 constexpr sdb::catalog::Oid kOid = 70001;
 constexpr sdb::catalog::Oid kOtherOid = 70002;
@@ -216,37 +216,38 @@ TEST(logical_type_test, concrete_types_are_complete_and_placeholders_are_not) {
 
 TEST(logical_type_test, parses_config_scalars_lists_and_arrays) {
   EXPECT_EQ(LogicalType{LogicalType::INTEGER},
-            DBConfig::ParseLogicalType("integer"));
-  EXPECT_EQ(LogicalType{LogicalType::ANY}, DBConfig::ParseLogicalType("any"));
+            RuntimeConfig::ParseLogicalType("integer"));
+  EXPECT_EQ(LogicalType{LogicalType::ANY},
+            RuntimeConfig::ParseLogicalType("any"));
   EXPECT_EQ(LogicalType::LIST(LogicalType::ANY),
-            DBConfig::ParseLogicalType("ANY[]"));
+            RuntimeConfig::ParseLogicalType("ANY[]"));
   EXPECT_EQ(LogicalType::LIST(LogicalType::VARCHAR),
-            DBConfig::ParseLogicalType("VARCHAR[]"));
+            RuntimeConfig::ParseLogicalType("VARCHAR[]"));
   EXPECT_EQ(LogicalType::ARRAY(LogicalType::ANY, 3),
-            DBConfig::ParseLogicalType("ANY[3]"));
+            RuntimeConfig::ParseLogicalType("ANY[3]"));
   EXPECT_EQ(LogicalType::ARRAY(LogicalType::FLOAT, 42),
-            DBConfig::ParseLogicalType("FLOAT[42]"));
+            RuntimeConfig::ParseLogicalType("FLOAT[42]"));
   EXPECT_EQ(
     LogicalType::ARRAY(LogicalType::VARCHAR, duckdb::ArrayType::MAX_ARRAY_SIZE),
-    DBConfig::ParseLogicalType("VARCHAR[100000]"));
+    RuntimeConfig::ParseLogicalType("VARCHAR[100000]"));
 }
 
 TEST(logical_type_test, parses_config_maps_and_unions) {
   EXPECT_EQ(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR),
-            DBConfig::ParseLogicalType("MAP(VARCHAR, VARCHAR)"));
+            RuntimeConfig::ParseLogicalType("MAP(VARCHAR, VARCHAR)"));
   EXPECT_EQ(LogicalType::MAP(LogicalType::ANY, LogicalType::ANY),
-            DBConfig::ParseLogicalType("MAP(ANY,ANY)"));
+            RuntimeConfig::ParseLogicalType("MAP(ANY,ANY)"));
   EXPECT_EQ(LogicalType::MAP(LogicalType::INTEGER, LogicalType::ANY),
-            DBConfig::ParseLogicalType("MAP(INTEGER,ANY)"));
+            RuntimeConfig::ParseLogicalType("MAP(INTEGER,ANY)"));
   EXPECT_EQ(LogicalType::MAP(LogicalType::ANY, LogicalType::DOUBLE),
-            DBConfig::ParseLogicalType("MAP(ANY, DOUBLE)"));
+            RuntimeConfig::ParseLogicalType("MAP(ANY, DOUBLE)"));
   EXPECT_EQ(
     LogicalType::UNION({
       {"num", LogicalType::INTEGER},
       {"v", LogicalType::VARCHAR},
       {"f", LogicalType::FLOAT},
     }),
-    DBConfig::ParseLogicalType("UNION(num INTEGER, v VARCHAR, f FLOAT)"));
+    RuntimeConfig::ParseLogicalType("UNION(num INTEGER, v VARCHAR, f FLOAT)"));
 }
 
 TEST(logical_type_test, parses_nested_config_types) {
@@ -255,26 +256,26 @@ TEST(logical_type_test, parses_nested_config_types) {
     {"month", LogicalType::BIGINT},
     {"day", LogicalType::BIGINT},
   });
-  EXPECT_EQ(date, DBConfig::ParseLogicalType(
+  EXPECT_EQ(date, RuntimeConfig::ParseLogicalType(
                     "STRUCT(year BIGINT, month BIGINT, day BIGINT)"));
   EXPECT_EQ(LogicalType::LIST(date),
-            DBConfig::ParseLogicalType(
+            RuntimeConfig::ParseLogicalType(
               "STRUCT(year BIGINT, month BIGINT, day BIGINT)[]"));
 
   const auto strings = LogicalType::LIST(LogicalType::VARCHAR);
   EXPECT_EQ(LogicalType::LIST(strings),
-            DBConfig::ParseLogicalType("VARCHAR[][]"));
+            RuntimeConfig::ParseLogicalType("VARCHAR[][]"));
   EXPECT_EQ(LogicalType::ARRAY(strings, 3),
-            DBConfig::ParseLogicalType("VARCHAR[][3]"));
+            RuntimeConfig::ParseLogicalType("VARCHAR[][3]"));
   EXPECT_EQ(LogicalType::MAP(strings, LogicalType::FLOAT),
-            DBConfig::ParseLogicalType("MAP(VARCHAR[],FLOAT)"));
+            RuntimeConfig::ParseLogicalType("MAP(VARCHAR[],FLOAT)"));
 
   const auto mixed = LogicalType::STRUCT({
     {"my_list", LogicalType::LIST(LogicalType::ANY)},
     {"my_array", LogicalType::ARRAY(LogicalType::VARCHAR, 2)},
     {"my_map", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)},
   });
-  EXPECT_EQ(mixed, DBConfig::ParseLogicalType(
+  EXPECT_EQ(mixed, RuntimeConfig::ParseLogicalType(
                      "STRUCT(my_list ANY[], my_array VARCHAR[2], my_map "
                      "MAP(VARCHAR,VARCHAR))"));
 }

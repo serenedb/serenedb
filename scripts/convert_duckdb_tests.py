@@ -932,8 +932,9 @@ TEST_CONFIGS = re.compile(
     r"debug_verify_aggregate_state_export|immediate_transaction_mode|"
     r"(?:default|current)_transaction_invalidation_policy)\b[^;]*;?\s*$",
     re.I | re.S)
-FORCE_EXTERNAL = re.compile(
-    r"^(\s*)(?:RESET|SET|PRAGMA)\s+(?:(?:GLOBAL|SESSION|LOCAL)\s+)?debug_force_external\b"
+FAULT_POINTS = {"debug_force_external": "force_external", "debug_force_commit_failure": "catalog_append_fails"}
+FAULT_SETTING = re.compile(
+    rf"^(\s*)(?:RESET|SET|PRAGMA)\s+(?:(?:GLOBAL|SESSION|LOCAL)\s+)?({'|'.join(FAULT_POINTS)})\b"
     r"(?:\s*(?:=|\bTO\b)\s*'?(?:(true|on|1)|false|off|0)\b'?)?(?=\s*;?\s*$)", re.I)
 SERENED_DUCKDB = ROOT / "iresearch"
 DUCKDB_CORE = None
@@ -1512,8 +1513,8 @@ def log_in_memory(m):
     return m.group(0)[:-1] + (", " if m.group(1).strip() else "") + "storage='memory')"
 
 
-def force_external(m):
-    return m.group(1) + ("SET sdb_faults = 'force_external'" if m.group(2) else "RESET sdb_faults")
+def arm_fault_point(m):
+    return f"{m.group(1)}SET sdb_faults = '{'' if m.group(3) else '-'}{FAULT_POINTS[m.group(2).lower()]}'"
 
 
 @functools.cache
@@ -2339,12 +2340,12 @@ class Converter:
         if logged != text:
             self.change(line, "the log the file reads stays in memory, DuckDB's default storage: serened logs to stdout "
                               "by default")
-        forced = FORCE_EXTERNAL.sub(force_external, logged)
-        if forced != logged:
+        if setting := FAULT_SETTING.match(logged):
             self.out.isolated = True
-            self.change(line, "`debug_force_external` is serened's fault point `force_external`, which is server-wide: "
+            name = setting.group(2).lower()
+            self.change(line, f"`{name}` is serened's fault point `{FAULT_POINTS[name]}`, which is server-wide: "
                               "the file runs on a server of its own")
-        text = forced
+        text = FAULT_SETTING.sub(arm_fault_point, logged)
         renamed = SYSTEM_FUNCTIONS.sub(r"\1sdb_\2", text)
         if renamed != text:
             self.change(line, "DuckDB's duckdb_* system functions are serened's sdb_*")
@@ -2402,7 +2403,7 @@ class Converter:
         raise ParseError(f"line {r.line}: statement {mode}")
 
     def error_expectation(self, r, lines, head):
-        text = "\n".join(lines)
+        text = "\n".join(lines).replace("Forced commit failure", "could not append the transaction")
         if not text:
             return head, None
         if text.startswith("<!REGEX>:"):

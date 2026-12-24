@@ -296,7 +296,7 @@ void AddHttp(catalog::RemoteCall& call, const IcebergSettings& settings,
 
 void CompleteUnnamed(catalog::RemoteCall& call,
                      const IcebergSettings& settings, Storage storage,
-                     const std::string& location, Values& values) {
+                     std::string_view location, Values& values) {
   if (const auto own = FindOwn(call, KindOf(storage).type, location)) {
     Complete(*own, values);
   }

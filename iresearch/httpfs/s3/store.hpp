@@ -91,6 +91,7 @@ class S3Store final : public Store {
   absl::Mutex _refresh;
   std::string _bucket;
   std::string _refresh_path;
+  std::string _unused_secret;
   std::weak_ptr<duckdb::ClientContext> _context;
   bool _has_client = false;
   std::vector<std::pair<std::string, std::string>> _extra;

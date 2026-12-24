@@ -75,6 +75,7 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterOwnerStmt(
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRenameStmt(
   PEGTransformer& transformer, AlterTarget target, const Identifier& name) {
+  RequireName(name);
   auto info = std::make_unique<RenameInfo>();
   info->target = std::move(target);
   info->new_name = name;
@@ -375,6 +376,7 @@ TableActionClause PEGTransformerFactory::TransformAlterColumn(
 TableActionClause PEGTransformerFactory::TransformRenameColumn(
   PEGTransformer& transformer, const bool& column_keyword,
   const std::vector<Identifier>& column, const Identifier& name) {
+  RequireName(name);
   return AlterTableInfo::RenameColumn{.column = column, .new_name = name};
 }
 

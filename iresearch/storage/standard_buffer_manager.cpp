@@ -23,7 +23,6 @@
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
-
 namespace {
 
 struct BlockFileSizes {

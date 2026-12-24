@@ -130,7 +130,7 @@ ListedRows<std::string> ListOptimizers(ClientContext&,
 constexpr std::tuple kUserAgentColumns{
   Col{"user_agent",
       [](ClientContext& context, const auto&) {
-        return DBConfig::GetConfig(context).UserAgent();
+        return RuntimeConfig::GetConfig(context).UserAgent();
       }},
 };
 

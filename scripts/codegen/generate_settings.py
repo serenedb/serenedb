@@ -83,10 +83,10 @@ class Setting:
             return result
         resets = spec.get("resets", [])
         if "global" in spec["scope"]:
-            result.append(("get_global", "GetGlobal", "Value", "const DBConfig& config"))
-            result.append(("set_global", "SetGlobal", "void", "DBConfig& config, const Value& input"))
+            result.append(("get_global", "GetGlobal", "Value", "const RuntimeConfig& config"))
+            result.append(("set_global", "SetGlobal", "void", "RuntimeConfig& config, const Value& input"))
             if "global" in resets:
-                result.append(("reset_global", "ResetGlobal", "void", "DBConfig& config"))
+                result.append(("reset_global", "ResetGlobal", "void", "RuntimeConfig& config"))
         if "local" in spec["scope"]:
             result.append(("get_local", "GetLocal", "Value", "const ClientContext& context"))
             result.append(

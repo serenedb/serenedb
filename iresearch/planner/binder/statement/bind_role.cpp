@@ -140,7 +140,7 @@ std::vector<Oid> OidsOf(Binder& binder, const std::vector<RoleSpec>& roles) {
 
 std::string CheckedName(ClientContext& context, const RoleAccess& role,
                         std::string_view name) {
-  const auto* option = DBConfig::GetOptionByName(name);
+  const auto* option = RuntimeConfig::GetOptionByName(name);
   if (!option && !Settings::IsCustomName(name)) {
     Settings::ThrowUnrecognized(context, name);
   }
@@ -151,7 +151,7 @@ std::string CheckedName(ClientContext& context, const RoleAccess& role,
 
 void CheckValue(ClientContext& context, std::string_view name,
                 std::string_view value) {
-  if (const auto* option = DBConfig::GetOptionByName(name)) {
+  if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
     static_cast<void>(
       Value{std::string{value}}.CastAs(context, option->type));
   }

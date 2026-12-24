@@ -105,12 +105,13 @@ optional_idx CostOf(CastFunctionSet& casts,
 std::string CandidateOf(const catalog::CatalogView& view,
                         const catalog::Object& function) {
   const catalog::Printer printer{view, view.PlaceOf(function)};
+  const auto& definition = function.As<catalog::FunctionDefinition>();
+  const auto names = InputNamesOf(definition);
   auto text = absl::StrCat(SQLIdentifier::ToString(function.header.name), "(");
   idx_t position = 0;
-  for (const auto& parameter :
-       InputsOf(function.As<catalog::FunctionDefinition>())) {
+  for (const auto& parameter : InputsOf(definition)) {
     absl::StrAppend(&text, position == 0 ? "" : ", ",
-                    NameOf(parameter, position).GetIdentifierName());
+                    names[position].GetIdentifierName());
     ++position;
     if (parameter.type) {
       absl::StrAppend(&text, " ", parameter.type->ToString());
@@ -155,9 +156,16 @@ WrittenArguments::WrittenArguments(std::span<const FunctionArgument> arguments,
   }
 }
 
-Identifier NameOf(const catalog::Parameter& parameter, idx_t position) {
-  return parameter.name.empty() ? Identifier{absl::StrCat("$", position + 1)}
-                                : Identifier{parameter.name};
+std::vector<Identifier> InputNamesOf(
+  const catalog::FunctionDefinition& function) {
+  std::vector<Identifier> names;
+  names.reserve(function.parameters.size());
+  for (const auto& parameter : InputsOf(function)) {
+    names.emplace_back(parameter.name.empty()
+                         ? absl::StrCat("$", names.size() + 1)
+                         : parameter.name);
+  }
+  return names;
 }
 
 std::vector<LogicalType> InputTypesOf(
@@ -348,6 +356,9 @@ RoutineCall ChooseRoutine(Binder& binder,
     }();
     auto expression = argument ? std::move(argument->expression)
                                : parameter.default_value->Copy();
+    if (argument) {
+      binder.NoteCaller(*expression);
+    }
     auto bound = argument ? std::move(argument->bound) : nullptr;
     if (parameter.type) {
       expression = std::make_unique<CastExpression>(*parameter.type,
@@ -367,13 +378,9 @@ std::unique_ptr<DummyBinding> BindParameters(
   const catalog::Object& function,
   std::vector<std::unique_ptr<ParsedExpression>>& arguments) {
   const auto& definition = function.As<catalog::FunctionDefinition>();
-  std::vector<Identifier> names;
-  names.reserve(definition.parameters.size());
-  for (const auto& parameter : InputsOf(definition)) {
-    names.push_back(NameOf(parameter, names.size()));
-  }
-  auto binding = std::make_unique<DummyBinding>(
-    InputTypesOf(definition), std::move(names), function.header.name);
+  auto binding = std::make_unique<DummyBinding>(InputTypesOf(definition),
+                                                InputNamesOf(definition),
+                                                function.header.name);
   binding->arguments = &arguments;
   binding->function = function.header.oid;
   return binding;

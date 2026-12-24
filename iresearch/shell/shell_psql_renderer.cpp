@@ -14,7 +14,6 @@
 #include <cstring>
 
 namespace duckdb_shell {
-
 namespace {
 
 struct PsqlLine {

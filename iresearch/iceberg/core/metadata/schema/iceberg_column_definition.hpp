@@ -35,8 +35,8 @@ public:
 
 public:
 	void AddChild(std::unique_ptr<IcebergColumnDefinition> &&child);
-	void RemoveChild(const std::string &name);
-	optional_ptr<const IcebergColumnDefinition> GetChild(const std::string &name) const;
+	void RemoveChild(std::string_view name);
+	optional_ptr<const IcebergColumnDefinition> GetChild(std::string_view name) const;
 	optional_ptr<const IcebergColumnDefinition> GetChild(idx_t index) const;
 	const std::vector<std::unique_ptr<IcebergColumnDefinition>> &GetChildren() const;
 	idx_t GetChildCount() const;

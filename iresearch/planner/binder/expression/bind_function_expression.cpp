@@ -64,8 +64,8 @@ void NoteOrder(const ClientContext &context, DefinitionRecorder &recorder, const
 		order = EnumFromString<OrderType>(
 		    absl::AsciiStrToUpper(written.Cast<ConstantExpression>().GetLiteral().text));
 	}
-	order = DBConfig::ResolveOrder(context, order);
-	const auto nulls = DBConfig::ResolveNullOrder(context, order, OrderByNullType::ORDER_DEFAULT);
+	order = RuntimeConfig::ResolveOrder(context, order);
+	const auto nulls = RuntimeConfig::ResolveNullOrder(context, order, OrderByNullType::ORDER_DEFAULT);
 	std::vector<std::unique_ptr<ParsedExpression>> rest;
 	if (arguments.size() == 1) {
 		rest.push_back(ConstantExpression::String(order == OrderType::ASCENDING ? "ASC" : "DESC"));
@@ -314,18 +314,12 @@ bool TakesLambdaSource(const FunctionExpression &function, const ScalarFunctionS
 	return source;
 }
 
-std::unique_ptr<SelectStatement> StatementOver(std::unique_ptr<ParsedExpression> item, std::unique_ptr<TableRef> from) {
-	auto node = std::make_unique<SelectNode>();
-	node->select_list.push_back(std::move(item));
-	node->from_table = std::move(from);
-	return std::make_unique<SelectStatement>(std::move(node));
-}
-
 std::unique_ptr<ParsedExpression> ListOfRows(std::unique_ptr<ParsedExpression> call, bool whole_row) {
 	auto rows = std::make_unique<TableFunctionRef>();
 	rows->function = std::move(call);
 	const Identifier alias("0_rows");
-	auto from = std::make_unique<SubqueryRef>(StatementOver(std::make_unique<StarExpression>(), std::move(rows)), alias);
+	auto from =
+	    std::make_unique<SubqueryRef>(std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(rows))), alias);
 	Identifier value = alias;
 	if (!whole_row) {
 		value = Identifier("0_value");
@@ -334,8 +328,8 @@ std::unique_ptr<ParsedExpression> ListOfRows(std::unique_ptr<ParsedExpression> c
 	std::vector<std::unique_ptr<ParsedExpression>> values;
 	values.push_back(std::make_unique<ColumnRefExpression>(std::move(value)));
 	auto result = std::make_unique<SubqueryExpression>();
-	result->SubqueryMutable() =
-	    StatementOver(FunctionExpression::Builtin("list", std::move(values), Kind::Aggregate), std::move(from));
+	result->SubqueryMutable() = std::make_unique<SelectStatement>(
+	    SelectNode::Of(FunctionExpression::Builtin("list", std::move(values), Kind::Aggregate), std::move(from)));
 	result->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
 	return result;
 }

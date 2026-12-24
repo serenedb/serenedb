@@ -12,7 +12,6 @@
 #include <algorithm>
 
 namespace duckdb_shell {
-
 namespace {
 
 DocsBackend &Backend() {

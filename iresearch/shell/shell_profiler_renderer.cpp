@@ -18,7 +18,6 @@
 #include <cstdlib>
 
 namespace duckdb_shell {
-
 namespace {
 
 //! Maps the renderer-agnostic TreeRenderType categories onto the shell's highlight elements.

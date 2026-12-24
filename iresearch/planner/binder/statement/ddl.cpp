@@ -381,6 +381,7 @@ BoundStatement BindRedefine(
 BoundStatement BindDropPart(Binder& binder, std::string_view name,
                             const Object& object, Oid part,
                             bool default_only) {
+  SDB_ASSERT(part != 0);
   const auto oid = object.header.oid;
   Writes(binder, oid);
   return BindChange(

@@ -102,9 +102,7 @@ void AddConstraint(Binder& binder, const Object& type, Domain& domain, Oid oid,
     .oid = oid,
     .name = std::move(name),
     .expression = StoreTree(binder,
-                            {.place = StoredPlace::DomainCheck,
-                             .holder = type,
-                             .target = LogicalType::BOOLEAN},
+                            {.place = StoredPlace::DomainCheck, .holder = type},
                             *parsed.check, session_object)
                     .tree,
     .validated = parsed.validated,
@@ -290,6 +288,9 @@ BoundStatement BindAlterDomain(Binder& binder, AlterDomainInfo& info) {
         return std::nullopt;
       },
       [&](const AlterDomainInfo::DropNotNull&) -> Finished {
+        if (!domain.not_null) {
+          return BindChange(binder, kAlterDomain, [](Change&) {});
+        }
         return BindDropPart(binder, kAlterDomain, object, domain.not_null_oid);
       },
       [&](const AlterDomainInfo::AddConstraint& add) -> Finished {

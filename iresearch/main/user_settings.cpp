@@ -31,7 +31,7 @@ namespace duckdb {
 namespace {
 
 const ConfigurationOption& OptionAt(uint32_t index) {
-  return DBConfig::GetOptions()[index];
+  return RuntimeConfig::GetOptions()[index];
 }
 
 StoredSetting Typed(const ConfigurationOption& option, Value value) {
@@ -48,9 +48,9 @@ StoredSetting Typed(const ConfigurationOption& option, Value value) {
 }  // namespace
 
 GlobalUserSettings::GlobalUserSettings()
-  : _current(DBConfig::GetOptions().size()), _used(_current.size()) {
+  : _current(RuntimeConfig::GetOptions().size()), _used(_current.size()) {
   SDB_ASSERT(_current.size() <= kMaxSettings);
-  for (const auto& option : DBConfig::GetOptions()) {
+  for (const auto& option : RuntimeConfig::GetOptions()) {
     _current[option.index].store(&option.initial, std::memory_order_relaxed);
   }
 }

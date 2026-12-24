@@ -5,7 +5,6 @@
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
-#include "iresearch/main/appender.hpp"
 #include "iresearch/formats/copy_fields.hpp"
 
 #include <absl/algorithm/container.h>
@@ -238,46 +237,20 @@ idx_t CSVErrorHandler::GetSize() {
 	return errors.size();
 }
 
-uint64_t CSVErrorHandler::AppendRejected(InternalAppender &appender, uint64_t scan, uint64_t file,
-                                         std::span<const Identifier> names, uint64_t limit) {
+std::vector<RejectedRow> CSVErrorHandler::Rejected(idx_t limit) {
 	absl::MutexLock lock {&main_mutex};
-	uint64_t count = 0;
-	const auto append_number = [&](bool known, uint64_t number) {
-		if (known) {
-			appender.Append(number);
-		} else {
-			appender.Append(Value {});
-		}
-	};
+	std::vector<RejectedRow> rows;
 	for (const auto &error : errors) {
-		const auto type = RejectedErrorName(error.type);
-		if (type.empty()) {
+		const auto kind = RejectedErrorName(error.type);
+		if (kind.empty()) {
 			continue;
 		}
-		if (limit != 0 && count == limit) {
+		if (limit != 0 && rows.size() == limit) {
 			break;
 		}
-		++count;
-		const bool of_line = error.type == CSVErrorType::MAXIMUM_LINE_SIZE;
-		const auto column = error.column_idx + (error.type == CSVErrorType::TOO_FEW_COLUMNS ? 1 : 0);
-		appender.Append(scan);
-		appender.Append(file);
-		appender.Append(GetLineInternal(error.error_info));
-		appender.Append(error.row_byte_position + 1);
-		const bool known = error.byte_position.IsValid();
-		append_number(known, known ? error.byte_position.GetIndex() + 1 : 0);
-		append_number(!of_line, error.column_idx + 1);
-		if (!of_line && error.type != CSVErrorType::TOO_MANY_COLUMNS && column < names.size()) {
-			appender.Append(string_t {names[column]});
-		} else {
-			appender.Append(Value {});
-		}
-		appender.Append(string_t {type});
-		appender.Append(string_t {error.csv_row});
-		appender.Append(string_t {error.error_message});
-		appender.EndRow();
+		rows.emplace_back(&error, kind, GetLineInternal(error.error_info));
 	}
-	return count;
+	return rows;
 }
 
 void CSVErrorHandler::SetIgnoreErrors(bool ignore_errors_p) {

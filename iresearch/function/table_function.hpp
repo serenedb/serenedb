@@ -315,8 +315,6 @@ using table_function_get_virtual_columns_t = virtual_column_map_t (*)(
   ClientContext& context, optional_ptr<FunctionData> bind_data);
 using table_function_get_row_id_columns = std::vector<column_t> (*)(
   ClientContext& context, optional_ptr<FunctionData> bind_data);
-using table_function_verify_dml_target_t =
-  void (*)(ClientContext& context, optional_ptr<FunctionData> bind_data);
 using table_function_set_scan_order =
   void (*)(ClientContext& context,
            std::unique_ptr<RowGroupOrderOptions> order_options,
@@ -381,7 +379,6 @@ class BaseTableFunction {
   table_function_get_partition_stats_t get_partition_stats = nullptr;
   table_function_get_virtual_columns_t get_virtual_columns = nullptr;
   table_function_get_row_id_columns get_row_id_columns = nullptr;
-  table_function_verify_dml_target_t verify_dml_target = nullptr;
   table_function_set_scan_order set_scan_order = nullptr;
   table_function_consume_top_n_t consume_top_n = nullptr;
   table_function_set_partitions_to_scan_t set_partitions_to_scan = nullptr;

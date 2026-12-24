@@ -53,7 +53,7 @@ class BufferPool {
 public:
 	static BufferPool &Get();
 
-	void Open(DBConfig &config);
+	void Open(RuntimeConfig &config);
 	void Close();
 
 	//! Set a new memory limit to the buffer pool, throws an exception if the new limit is too low and not enough

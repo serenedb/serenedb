@@ -1021,7 +1021,9 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::LiteralOf(const Expression &
 	    !ExpressionExecutor::TryEvaluateFoldable(context, bound, value, MAX_ARGUMENT_LITERAL_SIZE)) {
 		return nullptr;
 	}
-	return ConstantExpression::FromValue(value);
+	auto literal = ConstantExpression::FromValue(value);
+	binder.NoteCaller(*literal);
+	return literal;
 }
 
 std::unique_ptr<ParsedExpression> ExpressionBinder::KeepBound(std::unique_ptr<Expression> bound) {

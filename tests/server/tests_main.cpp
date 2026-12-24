@@ -26,6 +26,7 @@
 #include <memory>
 
 #include "app/embedded.h"
+#include "catalog/test_source.h"
 #include "engine_context.h"
 #include "gtest_command.h"
 
@@ -43,6 +44,7 @@ int RunTests(int argc, char** argv) {
       })) {
     return EXIT_FAILURE;
   }
+  catalog::test::AddTestSource();
   app::StartEmbedded(true);
   auto connection = std::make_unique<duckdb::Connection>();
   gEngineConnection = connection.get();

@@ -101,9 +101,13 @@ WHERE trigger_name IN ('tfd_upd', 'tfd_ups', 'tfd_del')
 ORDER BY trigger_name;
 ----
 trigger_name	sql
-tfd_del	CREATE TRIGGER tfd_del AFTER INSERT ON tfd_ev FOR EACH STATEMENT DELETE FROM public.tfd_log USING public.tfd_kk WHERE ((tfd_kk.id = tfd_log.id) AND (tfd_log.amount > tfd_kk.step)) RETURNING amount;
-tfd_upd	CREATE TRIGGER tfd_upd AFTER INSERT ON tfd_ev FOR EACH STATEMENT UPDATE public.tfd_cnt SET total = (tfd_cnt.total + kk.step) FROM public.tfd_kk AS kk WHERE (kk.id = tfd_cnt.id) RETURNING total;
-tfd_ups	CREATE TRIGGER tfd_ups AFTER INSERT ON tfd_ev FOR EACH STATEMENT INSERT INTO public.tfd_up SELECT id, step AS inc FROM public.tfd_kk ON CONFLICT ("key") DO UPDATE SET acc = (tfd_up.acc + excluded.acc) WHERE (tfd_up.acc < 1000) RETURNING acc;
+tfd_del	CREATE TRIGGER tfd_del AFTER INSERT ON public.tfd_ev FOR EACH STATEMENT DELETE FROM public.tfd_log USING public.tfd_kk WHERE ((tfd_kk.id = tfd_log.id) AND (tfd_log.amount > tfd_kk.step)) RETURNING amount AS n;
+tfd_upd	CREATE TRIGGER tfd_upd AFTER INSERT ON public.tfd_ev FOR EACH STATEMENT UPDATE public.tfd_cnt SET total = (tfd_cnt.total + kk.step) FROM public.tfd_kk AS kk WHERE (kk.id = tfd_cnt.id) RETURNING total AS cnt;
+tfd_ups	CREATE TRIGGER tfd_ups AFTER INSERT ON public.tfd_ev FOR EACH STATEMENT INSERT INTO public.tfd_up SELECT id, step AS inc FROM public.tfd_kk ON CONFLICT (key) DO UPDATE SET acc = (tfd_up.acc + excluded.acc) WHERE (tfd_up.acc < 1000) RETURNING acc AS n;
+
+
+statement ok
+INSERT INTO tfd_log VALUES (3, 60);
 
 
 statement ok
@@ -115,15 +119,39 @@ CREATE TABLE tfd_nb (id INT, k INT);
 
 
 statement ok
+INSERT INTO tfd_na VALUES (2, 7), (3, 1);
+
+
+statement ok
+INSERT INTO tfd_nb VALUES (2, 7), (3, 2);
+
+
+statement ok
 CREATE TRIGGER tfd_nat AFTER INSERT ON tfd_ev FOR EACH STATEMENT
   UPDATE tfd_log SET amount = 0 FROM tfd_na JOIN tfd_nb USING (k) WHERE tfd_na.id = tfd_log.id;
 
 
-statement error
+statement ok
 ALTER TABLE tfd_na RENAME COLUMN k TO k2;
+
+
+statement ok
+INSERT INTO tfd_ev VALUES (3, 9);
+
+
+query
+SELECT id, amount FROM tfd_log ORDER BY id;
 ----
-db error: ERROR: cannot rename column k of table tfd_na because other objects depend on it
-DETAIL: trigger tfd_nat on table tfd_ev refers to the column where its rename cannot be followed
+id	amount
+2	0
+3	60
+
+
+query
+SELECT sql FROM sdb_triggers() WHERE trigger_name = 'tfd_nat';
+----
+sql
+CREATE TRIGGER tfd_nat AFTER INSERT ON public.tfd_ev FOR EACH STATEMENT UPDATE public.tfd_log SET amount = 0 FROM ((SELECT id, k2 AS k FROM public.tfd_na) AS tfd_na INNER JOIN public.tfd_nb USING (k)) WHERE (tfd_na.id = tfd_log.id);
 
 
 statement ok
@@ -131,15 +159,34 @@ DROP TRIGGER tfd_nat ON tfd_ev;
 
 
 statement ok
+ALTER TABLE tfd_na RENAME COLUMN k2 TO k;
+
+
+statement ok
 CREATE TRIGGER tfd_natd AFTER INSERT ON tfd_ev FOR EACH STATEMENT
   DELETE FROM tfd_log USING tfd_na NATURAL JOIN tfd_nb WHERE tfd_na.id = tfd_log.id;
 
 
-statement error
+statement ok
 ALTER TABLE tfd_nb RENAME COLUMN k TO k2;
+
+
+statement ok
+INSERT INTO tfd_ev VALUES (4, 11);
+
+
+query
+SELECT id, amount FROM tfd_log ORDER BY id;
 ----
-db error: ERROR: cannot rename column k of table tfd_nb because other objects depend on it
-DETAIL: trigger tfd_natd on table tfd_ev refers to the column where its rename cannot be followed
+id	amount
+3	60
+
+
+query
+SELECT sql FROM sdb_triggers() WHERE trigger_name = 'tfd_natd';
+----
+sql
+CREATE TRIGGER tfd_natd AFTER INSERT ON public.tfd_ev FOR EACH STATEMENT DELETE FROM public.tfd_log USING (public.tfd_na NATURAL INNER JOIN (SELECT id, k2 AS k FROM public.tfd_nb) AS tfd_nb) WHERE (tfd_na.id = tfd_log.id);
 
 
 statement ok
@@ -159,15 +206,31 @@ CREATE TABLE tfd_ob (id INT, k INT);
 
 
 statement ok
+INSERT INTO tfd_oa VALUES (1, 5);
+
+
+statement ok
+INSERT INTO tfd_ob VALUES (9, 5);
+
+
+statement ok
 CREATE TRIGGER tfd_own AFTER INSERT ON tfd_oa FOR EACH ROW
   DELETE FROM tfd_log USING tfd_oa JOIN tfd_ob USING (k) WHERE tfd_log.id = NEW.id;
 
 
-statement error
+statement ok
 ALTER TABLE tfd_oa RENAME COLUMN k TO k2;
+
+
+statement ok
+INSERT INTO tfd_oa VALUES (3, 6);
+
+
+query
+SELECT count(*) AS n FROM tfd_log;
 ----
-db error: ERROR: cannot rename column k of table tfd_oa because other objects depend on it
-DETAIL: trigger tfd_own on table tfd_oa refers to the column where its rename cannot be followed
+n
+0
 
 
 statement ok
@@ -179,14 +242,26 @@ CREATE TABLE tfd_mb (id INT, k INT);
 
 
 statement ok
+INSERT INTO tfd_ma VALUES (1, 10), (2, 20);
+
+
+statement ok
+INSERT INTO tfd_mb VALUES (3, 10), (4, 30);
+
+
+statement ok
 CREATE MACRO tfd_mac() AS TABLE SELECT * FROM tfd_ma JOIN tfd_mb USING (k);
 
 
-statement error
+statement ok
 ALTER TABLE tfd_ma RENAME COLUMN k TO k2;
+
+
+query
+SELECT count(*) AS n FROM tfd_mac();
 ----
-db error: ERROR: cannot rename column k of table tfd_ma because other objects depend on it
-DETAIL: function tfd_mac() refers to the column where its rename cannot be followed
+n
+1
 
 
 statement ok
@@ -223,8 +298,8 @@ query
 SELECT trigger_name, sql FROM sdb_triggers() WHERE trigger_name IN ('tfd_jupd', 'tfd_jdel') ORDER BY trigger_name;
 ----
 trigger_name	sql
-tfd_jdel	CREATE TRIGGER tfd_jdel AFTER INSERT ON tfd_jev FOR EACH STATEMENT DELETE FROM public.tfd_jlog USING (public.tfd_ja INNER JOIN public.tfd_jb ON ((tfd_ja.k2 = tfd_jb.k))) WHERE ((tfd_jb.id = tfd_jlog.id) AND (tfd_jlog.amount = 0));
-tfd_jupd	CREATE TRIGGER tfd_jupd AFTER INSERT ON tfd_jev FOR EACH STATEMENT UPDATE public.tfd_jlog SET amount = 1 FROM (public.tfd_ja INNER JOIN public.tfd_jb ON ((tfd_ja.k2 = tfd_jb.k))) WHERE (tfd_ja.id = tfd_jlog.id);
+tfd_jdel	CREATE TRIGGER tfd_jdel AFTER INSERT ON public.tfd_jev FOR EACH STATEMENT DELETE FROM public.tfd_jlog USING (public.tfd_ja INNER JOIN public.tfd_jb ON ((tfd_ja.k2 = tfd_jb.k))) WHERE ((tfd_jb.id = tfd_jlog.id) AND (tfd_jlog.amount = 0));
+tfd_jupd	CREATE TRIGGER tfd_jupd AFTER INSERT ON public.tfd_jev FOR EACH STATEMENT UPDATE public.tfd_jlog SET amount = 1 FROM (public.tfd_ja INNER JOIN public.tfd_jb ON ((tfd_ja.k2 = tfd_jb.k))) WHERE (tfd_ja.id = tfd_jlog.id);
 
 
 statement ok

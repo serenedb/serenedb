@@ -229,7 +229,7 @@ class IcebergSink final : public catalog::RemoteSink {
                    "-deletes.", format));
   }
 
-  void AddKnownDeletes(IcebergChange& change, const std::string& file,
+  void AddKnownDeletes(IcebergChange& change, std::string_view file,
                        roaring::api::roaring64_bitmap_t& rows) {
     const auto known = change.Vectors().find(file);
     if (known != change.Vectors().end()) {
@@ -247,7 +247,7 @@ class IcebergSink final : public catalog::RemoteSink {
     }
   }
 
-  void WriteVector(const std::string& file,
+  void WriteVector(std::string_view file,
                    const roaring::api::roaring64_bitmap_t& rows,
                    duckdb::IcebergDataFile& deletes) {
     auto puffin = duckdb::IcebergDeletionVectorData::ToPuffinFile(rows, file);
@@ -267,7 +267,7 @@ class IcebergSink final : public catalog::RemoteSink {
                deletes.file_size_in_bytes);
   }
 
-  void WritePositions(const std::string& file,
+  void WritePositions(std::string_view file,
                       const roaring::api::roaring64_bitmap_t& rows,
                       duckdb::IcebergDataFile& deletes) {
     duckdb::child_list_t<Value> ids;
@@ -284,7 +284,7 @@ class IcebergSink final : public catalog::RemoteSink {
       _context, info, {"file_path", "pos"}, types};
     duckdb::DataChunk chunk;
     chunk.Initialize(_context, types);
-    chunk.data[0].Reference(Value{file},
+    chunk.data[0].Reference(Value{std::string{file}},
                             duckdb::count_t{STANDARD_VECTOR_SIZE});
     const std::unique_ptr<roaring::api::roaring64_iterator_t, IteratorFree>
       iterator{roaring::api::roaring64_iterator_create(&rows)};
@@ -378,10 +378,10 @@ void CheckWrite(const catalog::RemoteObject& table,
   if (request.kind == WriteKind::Insert) {
     return;
   }
-  const auto& mode = request.in_merge ? duckdb::WRITE_MERGE_MODE
-                     : request.kind == WriteKind::Update
-                       ? duckdb::WRITE_UPDATE_MODE
-                       : duckdb::WRITE_DELETE_MODE;
+  const auto mode = request.in_merge ? duckdb::WRITE_MERGE_MODE
+                    : request.kind == WriteKind::Update
+                      ? duckdb::WRITE_UPDATE_MODE
+                      : duckdb::WRITE_DELETE_MODE;
   if (!metadata.AllowsMergeOnRead(mode)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -396,7 +396,7 @@ void CheckWrite(const catalog::RemoteObject& table,
 
 uint64_t AddWrittenFiles(duckdb::ClientContext& context,
                          const IcebergTableMetadata& metadata,
-                         const std::string& table, duckdb::DataChunk& written,
+                         std::string_view table, duckdb::DataChunk& written,
                          std::vector<IcebergManifestEntry>& files) {
   const auto& schema = metadata.GetLatestSchema();
   const auto& spec = metadata.GetLatestPartitionSpec();

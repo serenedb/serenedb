@@ -45,6 +45,7 @@ std::unique_ptr<TableRef> BaseTableRef::Copy() {
   auto copy = std::make_unique<BaseTableRef>(qualified_name);
   copy->reference = reference;
   copy->seen = seen;
+  copy->of_caller = of_caller;
   copy->column_name_alias = column_name_alias;
   copy->at_clause = at_clause ? at_clause->Copy() : nullptr;
   CopyProperties(*copy);

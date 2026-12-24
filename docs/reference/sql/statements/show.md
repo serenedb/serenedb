@@ -42,7 +42,7 @@ A name after `SHOW` is read as a setting, even if a table of that name exists: `
 
 <SqlLogicTest id="reference/sql/statements/show/list_tables_004" />
 
-`SHOW TABLES FROM <schema>` lists the tables of a schema of the current database, such as `SHOW TABLES FROM public`.
+A single name always means a database. To list a schema of the current database, write the database in front of it.
 
 A table of a fresh database, listed with `SHOW TABLES`:
 

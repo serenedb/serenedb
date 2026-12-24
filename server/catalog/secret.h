@@ -80,7 +80,7 @@ ObjectPtr FindSecretByName(duckdb::ClientContext& context, SecretsOf whose,
                            std::string_view name);
 ObjectPtr GetSecretByName(duckdb::ClientContext& context, SecretsOf whose,
                           std::string_view name);
-std::string WhySecretIsUnused(duckdb::ClientContext& context,
+std::string WhySecretIsUnused(duckdb::ClientContext* context,
                               std::span<const char* const> types,
                               std::string_view path);
 

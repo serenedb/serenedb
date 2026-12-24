@@ -35,6 +35,13 @@
 #include "catalog/definition.h"
 #include "catalog/lookup.h"
 #include "catalog/relation.h"
+#include "catalog/view.h"
+#include "connector/duckdb_physical_search_insert.h"
+#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
@@ -123,7 +130,8 @@ bool HasColumns(const Object& relation, std::span<const RejectsColumn> columns) 
                        [](const sdb::catalog::Column& own,
                           const RejectsColumn& column) {
                          return own.name == column.name &&
-                                own.type.id() == column.type;
+                                own.type.id() == column.type &&
+                                !own.IsGenerated();
                        });
 }
 
@@ -162,6 +170,90 @@ void MakeTable(ClientContext& context, std::string_view name,
   RunStatement(context, nullptr, CreateStatement{std::move(info)});
 }
 
+void SetText(Vector& column, size_t row, std::string_view text) {
+  FlatVector::GetDataMutable<string_t>(column)[row] =
+    StringVector::AddString(column, text);
+}
+
+void FillErrors(DataChunk& rows, std::span<const RejectedRow> errors,
+                std::span<const Identifier> names, uint64_t scan,
+                uint64_t number) {
+  const count_t count{errors.size()};
+  rows.data[0].Reference(Value::UBIGINT(scan), count);
+  rows.data[1].Reference(Value::UBIGINT(number), count);
+  auto* lines = FlatVector::GetDataMutable<uint64_t>(rows.data[2]);
+  auto* line_positions = FlatVector::GetDataMutable<uint64_t>(rows.data[3]);
+  auto* positions = FlatVector::GetDataMutable<uint64_t>(rows.data[4]);
+  auto* columns = FlatVector::GetDataMutable<uint64_t>(rows.data[5]);
+  for (size_t row = 0; row < errors.size(); ++row) {
+    const auto& [error, kind, line] = errors[row];
+    lines[row] = line;
+    line_positions[row] = error->row_byte_position + 1;
+    if (error->byte_position.IsValid()) {
+      positions[row] = error->byte_position.GetIndex() + 1;
+    } else {
+      FlatVector::SetNull(rows.data[4], row, true);
+    }
+    const bool of_line = error->type == CSVErrorType::MAXIMUM_LINE_SIZE;
+    if (of_line) {
+      FlatVector::SetNull(rows.data[5], row, true);
+    } else {
+      columns[row] = error->column_idx + 1;
+    }
+    const auto column = error->type == CSVErrorType::TOO_FEW_COLUMNS
+                          ? error->column_idx + 1
+                          : error->column_idx;
+    if (of_line || error->type == CSVErrorType::TOO_MANY_COLUMNS ||
+        column >= names.size()) {
+      FlatVector::SetNull(rows.data[6], row, true);
+    } else {
+      SetText(rows.data[6], row, names[column]);
+    }
+    rows.data[7].SetValue(row, Value{kind});
+    SetText(rows.data[8], row, error->csv_row);
+    SetText(rows.data[9], row, error->error_message);
+  }
+  rows.SetChildCardinality(count);
+}
+
+void FillScan(DataChunk& rows, CSVFileScan& file, uint64_t scan,
+              uint64_t number) {
+  const auto& options = file.options;
+  const auto& dialect = options.dialect_options;
+  const auto& marks = dialect.state_machine_options;
+  const auto& types = file.GetTypes();
+  const auto& names = file.GetNames();
+  std::string columns = "{";
+  for (size_t i = 0; i < types.size(); ++i) {
+    absl::StrAppend(&columns, i == 0 ? "'" : ",'", names[i], "': '",
+                    types[i].ToString(), "'");
+  }
+  columns += '}';
+  const auto set_format = [&](Vector& column, LogicalTypeId type) {
+    const auto& format = dialect.date_format.at(type).GetValue();
+    if (format.Empty()) {
+      FlatVector::SetNull(column, 0, true);
+    } else {
+      SetText(column, 0, format.format_specifier);
+    }
+  };
+  rows.data[0].SetValue(0, Value::UBIGINT(scan));
+  rows.data[1].SetValue(0, Value::UBIGINT(number));
+  SetText(rows.data[2], 0, file.GetFileName());
+  SetText(rows.data[3], 0, marks.delimiter.FormatValue());
+  SetText(rows.data[4], 0, marks.quote.FormatValue());
+  SetText(rows.data[5], 0, marks.escape.FormatValue());
+  SetText(rows.data[6], 0, options.NewLineIdentifierToString());
+  rows.data[7].SetValue(0, Value::UINTEGER(NumericCast<uint32_t>(
+                             dialect.skip_rows.GetValue())));
+  rows.data[8].SetValue(0, Value::BOOLEAN(dialect.header.GetValue()));
+  SetText(rows.data[9], 0, columns);
+  set_format(rows.data[10], LogicalTypeId::DATE);
+  set_format(rows.data[11], LogicalTypeId::TIMESTAMP);
+  SetText(rows.data[12], 0, options.GetUserDefinedParameters());
+  rows.SetChildCardinality(1);
+}
+
 }  // namespace
 
 std::string_view RejectedErrorName(CSVErrorType type) noexcept {
@@ -170,6 +262,26 @@ std::string_view RejectedErrorName(CSVErrorType type) noexcept {
       return error.type == type;
     });
   return it == kRejectedErrors.end() ? std::string_view{} : it->name;
+}
+
+void StoreRejects(ClientContext& context, const RejectsTables& tables,
+                  std::span<const RejectedRow> errors,
+                  std::span<const Identifier> names, CSVFileScan& file,
+                  uint64_t scan, uint64_t number) {
+  const auto& view = context.View();
+  sdb::connector::AppendRows(
+    context, view.Get(tables.errors), [&](DataChunk& rows) {
+      const auto count =
+        std::min<size_t>(errors.size(), STANDARD_VECTOR_SIZE);
+      FillErrors(rows, errors.first(count), names, scan, number);
+      errors = errors.subspan(count);
+      return !errors.empty();
+    });
+  sdb::connector::AppendRows(context, view.Get(tables.scans),
+                             [&](DataChunk& rows) {
+                               FillScan(rows, file, scan, number);
+                               return false;
+                             });
 }
 
 RejectedFiles& RejectedFiles::Of(ClientContext& context) {

@@ -24,7 +24,7 @@
 
 namespace duckdb {
 
-const CopyFunction& WriterOf(const std::string& format) {
+const CopyFunction& WriterOf(std::string_view format) {
   return sdb::catalog::Builtins::Get()
     .Get<sdb::catalog::CopyFormatDefinition>(format)
     .function;

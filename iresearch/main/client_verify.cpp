@@ -111,10 +111,8 @@ template<typename Statement, typename Node>
 std::unique_ptr<SQLStatement> RoundTrip(SQLStatement& statement) {
   Allocator allocator;
   MemoryStream stream{allocator};
-  SerializationOptions options;
-  options.storage_compatibility = StorageCompatibility::SereneDBLatest();
   const QueryNode& node = *statement.Cast<Statement>().node;
-  BinarySerializer::Serialize(node, stream, options);
+  BinarySerializer::Serialize(node, stream);
   stream.Rewind();
   auto result = std::make_unique<Statement>();
   result->node = irs::utils::downCast<Node>(

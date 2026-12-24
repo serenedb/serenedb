@@ -27,8 +27,8 @@
 
 namespace sdb::server::query {
 
-void ConfigureServer(duckdb::DBConfig& config);
-void ConfigureShell(duckdb::DBConfig& config);
+void ConfigureServer(duckdb::RuntimeConfig& config);
+void ConfigureShell(duckdb::RuntimeConfig& config);
 
 struct SqlFunctions {
   static constexpr std::string_view kKind = "sql functions";

@@ -30,7 +30,7 @@ db2	public
 
 # string literal naming a schema in the current catalog
 statement ok
-USE 's2'
+SET search_path = 's2'
 
 query
 SELECT current_catalog(), current_schema()
@@ -118,7 +118,7 @@ my"db
 statement error
 USE 'db2.s2'
 ----
-<slt:ignore>SET schema: No catalog + schema named ""db2.s2"" found.<slt:ignore>
+db error: ERROR: database "db2.s2" does not exist<slt:ignore>
 
 
 # string literals are not accepted in the catalog.schema form
@@ -143,13 +143,13 @@ USE db2.s2.'x'
 statement error
 USE ''
 ----
-db error: ERROR: Empty schema name in """"
+db error: ERROR: database "" does not exist<slt:ignore>
 
 
-statement error SET schema cannot be set to internal schema "temp"
+statement error database "temp" does not exist
 USE 'temp'
 
 statement error
 USE 'nonexistent'
 ----
-<slt:ignore>SET schema: No catalog + schema named "nonexistent" found.<slt:ignore>
+db error: ERROR: database "nonexistent" does not exist<slt:ignore>

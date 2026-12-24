@@ -11,6 +11,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
+#include <fast_float/fast_float.h>
 
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -199,6 +200,13 @@ void PEGTransformerFactory::ThrowRedundantOptions() {
                   ERR_MSG("conflicting or redundant options"));
 }
 
+void PEGTransformerFactory::RequireName(std::string_view name) {
+  if (name.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("zero-length delimited identifier"));
+  }
+}
+
 std::string PEGTransformerFactory::KeywordsOf(ParseResult& parse_result) {
   std::string keywords;
   AppendKeywords(parse_result, keywords);
@@ -245,22 +253,26 @@ std::string PEGTransformerFactory::ConstantText(
 }
 
 int64_t PEGTransformerFactory::IntegerOf(const ParsedExpression& expression) {
-  int64_t value = 0;
   if (expression.GetExpressionClass() != ExpressionClass::CONSTANT) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("Expected an integer constant instead of ",
                             expression.ToString()));
   }
   const auto& literal = expression.Cast<ConstantExpression>().GetLiteral();
-  if (literal.kind != LiteralKind::INTEGER) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                    ERR_MSG("invalid input syntax for type bigint: \"",
-                            expression.ToString(), "\""));
+  const auto text =
+    literal.kind == LiteralKind::STRING ? literal.text : literal.ToString();
+  int64_t value = 0;
+  const auto* end = text.data() + text.size();
+  const auto [parsed, error] = fast_float::from_chars(text.data(), end, value);
+  if (error == std::errc::result_out_of_range) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("value \"", text, "\" is out of range for type bigint"));
   }
-  if (!literal.TryGetInt64(value)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("value \"", expression.ToString(),
-                            "\" is out of range for type bigint"));
+  if (error != std::errc{} || parsed != end) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("invalid input syntax for type bigint: \"", text, "\""));
   }
   return value;
 }

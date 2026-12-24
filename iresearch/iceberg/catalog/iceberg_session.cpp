@@ -98,12 +98,11 @@ struct OwnFiles {
 
 [[noreturn]] void ThrowDroppedHere(const RemoteCall& call,
                                    std::string_view noun,
-                                   const RemotePath& path) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("Cannot create ", noun,
-                          " deleted within a transaction: ",
-                          call.server.header.name, ".",
-                          absl::StrJoin(path, ".")));
+                                   std::string_view name) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("Cannot create ", noun, " deleted within a transaction: ",
+            call.server.header.name, ".", name));
 }
 
 const RemoteObject& TableToChange(RemoteCall& call, const RemotePath& path) {
@@ -162,7 +161,7 @@ void IcebergSession::List(RemoteCall& call, const RemotePath& parent,
   absl::c_for_each(created, add);
 }
 
-void IcebergSession::ListSchema(RemoteCall& call, const std::string& schema,
+void IcebergSession::ListSchema(RemoteCall& call, std::string_view schema,
                                 Found found) {
   std::vector<RemoteObject> own;
   {
@@ -197,7 +196,7 @@ void IcebergSession::ListSchema(RemoteCall& call, const std::string& schema,
   std::vector<RemotePath> tables;
   const auto list = [&](std::string_view names, RemoteKind kind) {
     _rest.Names(call, schema, names, [&](std::string name) {
-      RemotePath path{schema, std::move(name)};
+      RemotePath path{std::string{schema}, std::move(name)};
       if (is_own(path)) {
         return;
       }
@@ -265,7 +264,7 @@ std::optional<RemoteObject> IcebergSession::Describe(
 }
 
 std::optional<bool> IcebergSession::KnowsSchema(
-  const std::string& schema) const {
+  std::string_view schema) const {
   absl::MutexLock lock{&_mutex};
   if (absl::c_linear_search(_created_schemas, schema)) {
     return true;
@@ -276,7 +275,7 @@ std::optional<bool> IcebergSession::KnowsSchema(
   return std::nullopt;
 }
 
-bool IcebergSession::HasSchema(RemoteCall& call, const std::string& schema) {
+bool IcebergSession::HasSchema(RemoteCall& call, std::string_view schema) {
   const auto known = KnowsSchema(schema);
   return known ? *known : _rest.HasSchema(call, schema);
 }
@@ -462,7 +461,7 @@ void IcebergSession::ChangeTable(
 }
 
 IcebergProperties IcebergSession::PropertiesOf(RemoteCall& call,
-                                               const std::string& schema) {
+                                               std::string_view schema) {
   auto properties = KnowsSchema(schema).value_or(false)
                       ? IcebergProperties{}
                       : _rest.PropertiesOf(call, schema);
@@ -481,7 +480,7 @@ IcebergProperties IcebergSession::PropertiesOf(RemoteCall& call,
 }
 
 size_t IcebergSession::ChangeProperties(RemoteCall& call,
-                                        const std::string& schema,
+                                        std::string_view schema,
                                         const IcebergProperties& updates,
                                         std::span<const std::string> removals) {
   catalog::RequireWritable(*this);
@@ -494,7 +493,7 @@ size_t IcebergSession::ChangeProperties(RemoteCall& call,
       return known.name == schema;
     });
     if (it == _changed_schemas.end()) {
-      it = _changed_schemas.insert(it, {.name = schema});
+      it = _changed_schemas.insert(it, {.name = std::string{schema}});
     }
     for (const auto& [name, value] : updates) {
       std::erase(it->removals, name);
@@ -574,7 +573,7 @@ void IcebergSession::Create(RemoteCall& call, const duckdb::CreateInfo& info,
     return _moved && _moved->from == target;
   }();
   if (gone) {
-    ThrowDroppedHere(call, "table", target);
+    ThrowDroppedHere(call, "table", absl::StrJoin(target, "."));
   }
   if (!view) {
     CreateTable(call, info.Cast<duckdb::CreateTableInfo>(), target);
@@ -590,22 +589,22 @@ void IcebergSession::Create(RemoteCall& call, const duckdb::CreateInfo& info,
 
 void IcebergSession::CreateSchema(RemoteCall& call,
                                   const duckdb::CreateSchemaInfo& info,
-                                  const std::string& name) {
+                                  std::string_view name) {
   if (!info.owner.empty()) {
     catalog::ThrowRemoteCannot(call.server, "create a schema for a role");
   }
   if (!KnowsSchema(name).value_or(true)) {
-    ThrowDroppedHere(call, "schema", {name});
+    ThrowDroppedHere(call, "schema", name);
   }
   auto properties = PropertiesFrom(call.session, info.options);
   absl::MutexLock lock{&_mutex};
   if (!properties.empty()) {
     _changed_schemas.push_back({
-      .name = name,
+      .name = std::string{name},
       .updates = std::move(properties),
     });
   }
-  _created_schemas.push_back(name);
+  _created_schemas.emplace_back(name);
 }
 
 void IcebergSession::CreateTable(RemoteCall& call,
@@ -663,7 +662,7 @@ void IcebergSession::Drop(RemoteCall& call, const duckdb::DropInfo& info,
 }
 
 void IcebergSession::DropSchema(RemoteCall& call, const duckdb::DropInfo& info,
-                                const std::string& name) {
+                                std::string_view name) {
   if (info.cascade) {
     catalog::ThrowRemoteCannot(call.server, "drop a schema with its tables");
   }
@@ -688,7 +687,7 @@ void IcebergSession::DropSchema(RemoteCall& call, const duckdb::DropInfo& info,
   std::erase_if(_changed_schemas,
                 [&](const auto& known) { return known.name == name; });
   if (std::erase(_created_schemas, name) == 0) {
-    _dropped_schemas.push_back(name);
+    _dropped_schemas.emplace_back(name);
   }
 }
 
@@ -937,7 +936,7 @@ catalog::CommitResult IcebergSession::Commit(RemoteCall& call) {
 
 IcebergOutcome IcebergSession::Send(RemoteCall& call, bool& sent) {
   const auto ask = [&](Method method, std::string path,
-                       const std::string& body = {}, std::string query = {}) {
+                       std::string_view body = {}, std::string query = {}) {
     const auto outcome = _rest.Change(call, {
                                               .method = method,
                                               .path = std::move(path),

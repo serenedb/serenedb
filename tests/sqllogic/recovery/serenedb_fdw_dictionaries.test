@@ -70,7 +70,8 @@ ATTACH '${__TEST_DIR__}/sfdc_copy' AS sfdc_snap (TYPE serenedb, READ_ONLY, DATAB
 statement error
 CREATE TEXT SEARCH DICTIONARY sfdc_snap.public.feel_more AS split_text();
 ----
-db error: ERROR: Cannot execute statement of type "CREATE" on database "sfdc_snap" which is attached in read-only mode!
+db error: ERROR: cannot create objects on server "sfdc_snap"
+DETAIL: Foreign-data wrapper serenedb_fdw does not support this.
 
 
 query
@@ -107,22 +108,23 @@ statement ok
 SET search_path TO public, sfdc_snap.public;
 
 
-statement error
-SELECT ts_lexize(split_text() | 'feel_dict', 'ok');
+query
+SELECT ts_lexize(split_text() | 'feel_dict', 'happy ok') AS words;
 ----
-db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
+words
+{happy,ok}
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY public.sfdc_wrap AS split_text() | feel_dict;
 ----
-db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
+db error: ERROR: cannot create a permanent text search dictionary over temporary <slt:ignore>
 
 
 statement error
 CREATE INDEX sfdc_notes_idx ON public.sfdc_notes USING inverted (id, w feel_dict);
 ----
-db error: ERROR: cross-database references are not implemented: "sfdc_snap.public.feel_dict"
+db error: ERROR: cannot use temporary <slt:ignore> in permanent index "sfdc_notes_idx"<slt:ignore>
 
 
 statement ok

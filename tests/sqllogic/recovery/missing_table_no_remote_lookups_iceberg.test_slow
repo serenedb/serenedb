@@ -35,7 +35,7 @@ connection fresh
 statement error
 SELECT * FROM mtr_pudg;
 ----
-db error: ERROR: Table with name mtr_pudg does not exist!<slt:ignore>
+db error: ERROR: relation "mtr_pudg" does not exist
 
 
 connection fresh

@@ -29,7 +29,7 @@ CREATE TABLE my_datalake.missing_schema_${__DATABASE__}.target (
 	data VARCHAR
 );
 ----
-db error: ERROR: Schema with name "missing_schema_<slt:ignore>" does not exist
+db error: ERROR: schema "<slt:ignore>missing_schema_<slt:ignore>" does not exist<slt:ignore>
 
 
 # Create the schema
@@ -134,6 +134,14 @@ count
 # publish the same entry to that connection.
 statement ok
 drop schema if exists my_datalake.connection_schema_${__DATABASE__};
+
+connection con1
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con1
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 connection con1
 statement ok

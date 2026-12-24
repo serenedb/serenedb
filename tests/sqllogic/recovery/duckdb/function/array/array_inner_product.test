@@ -59,7 +59,7 @@ FROM range(6144) tbl(i)
 # serened writes a table's rows out a few seconds after its last write, and the optimizer's statistics before that are
 # less exact (https://github.com/serenedb/serenedb/issues/3745), so the file writes the table out before it reads it
 statement ok
-VACUUM (FLUSH_TABLE) array_fold_db.inputs;
+VACUUM (FLUSH_TABLE) array_fold_db.public.inputs;
 
 query
 SELECT count(*) FROM array_fold_db.public.inputs WHERE array_inner_product(a, b) IS NOT NULL;

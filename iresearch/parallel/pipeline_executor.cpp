@@ -145,7 +145,7 @@ void PipelineExecutor::Reset() {
 	}
 
 	// Recreate intermediate operator states (finalized in previous execution)
-	// Keep intermediate_chunks — reuse their allocated memory
+	// Keep intermediate_chunks -- reuse their allocated memory
 	for (idx_t i = 0; i < pipeline.operators.size(); i++) {
 		auto &current_operator = pipeline.operators[i].get();
 		if (i < intermediate_states.size()) {

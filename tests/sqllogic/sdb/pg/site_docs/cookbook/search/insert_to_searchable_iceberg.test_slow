@@ -39,7 +39,7 @@ SET s3_use_ssl=false;
 #|     warehouse '⟨warehouse⟩',
 #|     endpoint '⟨https://your-rest-catalog/iceberg/v1/restcatalog⟩',
 #|     authorization_type '⟨oauth2⟩', token '⟨...⟩',
-#|     max_table_staleness '10 minutes'
+#|     max_staleness '10 minutes'
 #| );
 
 # DOCS_TEST_BODY
@@ -49,7 +49,7 @@ CREATE SERVER its_srv_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
   warehouse '${ICEBERG_WAREHOUSE}',
   uri '${ICEBERG_REST_URL}',
   authorization_type 'none',
-  max_table_staleness '10 minutes'
+  max_staleness '10 minutes'
 );
 
 # DOCS_TEST: example_table

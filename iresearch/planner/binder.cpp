@@ -24,6 +24,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 #include <string>
@@ -41,6 +42,8 @@
 #include "iresearch/parser/statement/list.hpp"
 #include "iresearch/parser/tableref/list.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
@@ -94,9 +97,8 @@ std::shared_ptr<Binder> Binder::CreateBinder(
   ClientContext& context, const sdb::catalog::CatalogView& view) {
   auto binder = CreateBinder(context);
   const auto& session = binder->GetLookup();
-  binder->global_binder_state->scopes.emplace_back(
-    sdb::catalog::Lookup{context, view, session.Scope(), session.ActsAs()});
-  binder->Enter(binder->global_binder_state->scopes.back());
+  binder->Enter(binder->global_binder_state->AddScope(
+    {context, view, session.Scope(), session.ActsAs()}));
   return binder;
 }
 
@@ -109,8 +111,8 @@ Binder::Binder(ClientContext& context, std::shared_ptr<Binder> parent_binder,
     global_binder_state(parent ? parent->global_binder_state
                                : std::make_shared<GlobalBinderState>()) {
   if (!parent) {
-    scope = &global_binder_state->scopes.emplace_back(
-      sdb::catalog::SessionLookup(context));
+    scope =
+      &global_binder_state->AddScope(sdb::catalog::SessionLookup(context));
     return;
   }
   scope = parent->scope;
@@ -323,7 +325,7 @@ void Binder::RestoreScopes(
 }
 
 SortOrder Binder::ResolveOrder(const OrderByNode& order) const {
-  const auto& config = DBConfig::GetConfig(context);
+  const auto& config = RuntimeConfig::GetConfig(context);
   const auto type = config.ResolveOrder(context, order.type);
   const SortOrder result{
     .type = type,
@@ -498,9 +500,21 @@ void Binder::NoteText(const ConstantExpression& constant) {
   const auto& literal = constant.GetLiteral();
   const auto reference = constant.Reference();
   if (literal.kind == LiteralKind::STRING &&
-      (reference || GetRecorder() || !texts.empty())) {
-    texts.push_back({literal.text, reference, constant.node});
+      (reference || constant.scope != 0 || GetRecorder() || !texts.empty())) {
+    texts.push_back({literal.text, reference, constant.node, constant.scope});
   }
+}
+
+void Binder::NoteCaller(ParsedExpression& argument) const {
+  const auto number = static_cast<uint16_t>(
+    std::min<uint32_t>(scope->number, NamedText::kFarScope));
+  ParsedExpressionIterator::VisitExpressionMutable<ConstantExpression>(
+    argument, [&](ConstantExpression& constant) {
+      if (constant.scope == 0 &&
+          constant.GetLiteral().kind == LiteralKind::STRING) {
+        constant.scope = number;
+      }
+    });
 }
 
 const NamedText* Binder::KnownText(std::string_view text,
@@ -554,8 +568,10 @@ const Object& Binder::GetNamed(NameSet set, std::string_view text,
 }
 
 std::optional<sdb::catalog::Relation> Binder::FindNamedRelation(
-  std::string_view text, sdb::catalog::AclMode use) {
-  const auto* constant = KnownText(text);
+  std::string_view text, sdb::catalog::AclMode use, const NamedText* constant) {
+  if (!constant) {
+    constant = KnownText(text);
+  }
   if (constant && constant->reference) {
     const auto& [oid, builtin] = constant->reference;
     SeenRelation seen;
@@ -592,8 +608,9 @@ std::optional<sdb::catalog::Relation> Binder::FindNamedRelation(
 }
 
 sdb::catalog::Relation Binder::GetNamedRelation(std::string_view text,
-                                                sdb::catalog::AclMode use) {
-  auto relation = FindNamedRelation(text, use);
+                                                sdb::catalog::AclMode use,
+                                                const NamedText* constant) {
+  auto relation = FindNamedRelation(text, use, constant);
   return relation ? std::move(*relation)
                   : scope->lookup.GetRelation(
                       {.name = QualifiedName::Parse(text), .use = use});

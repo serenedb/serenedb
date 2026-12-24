@@ -455,9 +455,9 @@ static bool DefaultsAreEqual(const std::unique_ptr<Value> &a, const std::unique_
 	return ValueOperations::NotDistinctFrom(*a, *b);
 }
 
-void IcebergColumnDefinition::RemoveChild(const std::string &name) {
+void IcebergColumnDefinition::RemoveChild(std::string_view name) {
 	auto it = absl::c_find_if(
-	    children, [&name](const std::unique_ptr<IcebergColumnDefinition> &child) { return child->name == name; });
+	    children, [&](const std::unique_ptr<IcebergColumnDefinition> &child) { return child->name == name; });
 	if (it == children.end()) {
 		throw InternalException("Can't delete child by name '%s', no child by that name exists", name);
 	}
@@ -511,9 +511,9 @@ void IcebergColumnDefinition::RewriteType() {
 	}
 }
 
-optional_ptr<const IcebergColumnDefinition> IcebergColumnDefinition::GetChild(const std::string &name) const {
+optional_ptr<const IcebergColumnDefinition> IcebergColumnDefinition::GetChild(std::string_view name) const {
 	auto it = absl::c_find_if(
-	    children, [&name](const std::unique_ptr<IcebergColumnDefinition> &child) { return child->name == name; });
+	    children, [&](const std::unique_ptr<IcebergColumnDefinition> &child) { return child->name == name; });
 	if (it == children.end()) {
 		return nullptr;
 	}

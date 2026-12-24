@@ -186,7 +186,7 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const Bound
 }
 
 static void VerifyNullHandling(const BoundFunctionExpression &expr, DataChunk &args, Vector &result) {
-	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_FUNCTIONS) {
+	if (RuntimeOptions::global_verification_mode != DebugVerificationMode::VERIFY_FUNCTIONS) {
 		return;
 	}
 	if (args.data.empty() || expr.Function().GetNullHandling() != FunctionNullHandling::DEFAULT_NULL_HANDLING) {

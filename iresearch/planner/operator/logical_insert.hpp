@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "iresearch/common/index_vector.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
+#include "iresearch/parser/parsed_data/write_info.hpp"
 #include "iresearch/planner/operator/logical_write.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 

@@ -30,7 +30,7 @@ create table my_datalake.default_${__DATABASE__}.test_logging_create_table WITH
 	('write.target-file-size-bytes'='sdfvs', 'write.parquet.compression-codec'='zstd')
 as select range a from range(10000);
 ----
-<slt:ignore>Invalid format for 'write.target-file-size-bytes' (sdfvs), error: Memory must have a number (e.g. 1GB)<slt:ignore>
+db error: ERROR: invalid 'write.target-file-size-bytes': Memory must have a number (e.g. 1GB)
 
 
 statement error

@@ -164,7 +164,7 @@ BodyScope& Binder::NewScope(sdb::catalog::Lookup lookup) {
     lookup.Scope(),
     &role == &context.Role() || role.IsSystem() ? Oid{0} : role.role,
     role.database, acting.security_definer);
-  auto& created = global_binder_state->scopes.emplace_back(std::move(lookup));
+  auto& created = global_binder_state->AddScope(std::move(lookup));
   created.run = std::move(run);
   created.directory = scope->directory;
   created.server = scope->server;

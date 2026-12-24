@@ -14,7 +14,7 @@ CHECKPOINT db;
 
 query
 SELECT count(DISTINCT row_group_id)
-FROM pragma_storage_info('db.t')
+FROM pragma_storage_info('db.public.t')
 WHERE column_name = 's'
   AND compression = 'FSST';
 ----

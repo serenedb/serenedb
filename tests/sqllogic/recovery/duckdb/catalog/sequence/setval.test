@@ -336,7 +336,7 @@ SELECT 1;
 statement error
 SELECT currval('persisted_seq');
 ----
-db error: ERROR: currval: sequence is not yet defined in this session
+db error: ERROR: currval of sequence "persisted_seq" is not yet defined in this session
 
 
 query

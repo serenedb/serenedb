@@ -103,8 +103,10 @@ const std::vector<ViewColumn>& Binder::WorkOutColumns(ClientContext& context,
                       .lookups = &role,
                       .privileges = &role,
                       .current_user = &role,
+                      .security_definer = true,
                     });
   body.unchecked = true;
+  body.restricted = true;
   binder->TrackSources();
   const auto bound = binder->BindBody(view, body, nullptr);
   auto output = OutputOf(definition, bound);

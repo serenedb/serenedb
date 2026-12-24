@@ -17,7 +17,7 @@
 namespace duckdb {
 
 namespace {
-template <class MAP_TYPE>
+template <typename Map>
 struct HistogramFunction {
 	template <class STATE>
 	static void Destroy(STATE &state, AggregateInputData &) {
@@ -36,7 +36,7 @@ struct HistogramFunction {
 			return;
 		}
 		if (!target.hist) {
-			target.hist = MAP_TYPE::CreateEmpty(input_data.allocator);
+			target.hist = Map::CreateEmpty(input_data.allocator);
 		}
 		for (auto &entry : *source.hist) {
 			(*target.hist)[entry.first] += entry.second;
@@ -46,7 +46,7 @@ struct HistogramFunction {
 
 template <class TYPE>
 struct DefaultMapType {
-	using MAP_TYPE = TYPE;
+	using Type = TYPE;
 
 	static TYPE *CreateEmpty(ArenaAllocator &) {
 		return new TYPE();
@@ -55,14 +55,14 @@ struct DefaultMapType {
 
 template <class TYPE>
 struct StringMapType {
-	using MAP_TYPE = TYPE;
+	using Type = TYPE;
 
 	static TYPE *CreateEmpty(ArenaAllocator &allocator) {
 		return new TYPE(allocator);
 	}
 };
 
-template <class OP, class T, class MAP_TYPE>
+template <typename OP, typename T, typename Map>
 void HistogramUpdateFunction(Vector inputs[], AggregateInputData &aggr_input, idx_t input_count, Vector &state_vector,
                              idx_t count) {
 	D_ASSERT(input_count == 1);
@@ -73,7 +73,7 @@ void HistogramUpdateFunction(Vector inputs[], AggregateInputData &aggr_input, id
 	UnifiedVectorFormat input_data;
 	OP::PrepareData(input, extra_state, input_data);
 
-	auto states = state_vector.Values<HistogramAggState<T, typename MAP_TYPE::MAP_TYPE> *>();
+	auto states = state_vector.Values<HistogramAggState<T, typename Map::Type> *>();
 	auto input_values = UnifiedVectorFormat::GetData<T>(input_data);
 	for (idx_t i = 0; i < count; i++) {
 		auto idx = input_data.sel->get_index(i);
@@ -82,17 +82,17 @@ void HistogramUpdateFunction(Vector inputs[], AggregateInputData &aggr_input, id
 		}
 		auto &state = *states[i].GetValue();
 		if (!state.hist) {
-			state.hist = MAP_TYPE::CreateEmpty(aggr_input.allocator);
+			state.hist = Map::CreateEmpty(aggr_input.allocator);
 		}
 		auto &input_value = input_values[idx];
 		++(*state.hist)[input_value];
 	}
 }
 
-template <class OP, class T, class MAP_TYPE>
+template <typename OP, typename T, typename Map>
 void HistogramFinalizeFunction(Vector &state_vector, AggregateFinalizeInputData &, Vector &result, idx_t count,
                                idx_t offset) {
-	using HIST_STATE = HistogramAggState<T, typename MAP_TYPE::MAP_TYPE>;
+	using HIST_STATE = HistogramAggState<T, typename Map::Type>;
 
 	auto states = state_vector.Values<HIST_STATE *>();
 
@@ -137,41 +137,36 @@ void HistogramFinalizeFunction(Vector &state_vector, AggregateFinalizeInputData 
 	result.Verify();
 }
 
-template <class OP, class T, class MAP_TYPE>
+template <typename OP, typename T, typename Map>
 AggregateFunction GetHistogramFunction(const LogicalType &type) {
-	using STATE_TYPE = HistogramAggState<T, typename MAP_TYPE::MAP_TYPE>;
-	using HIST_FUNC = HistogramFunction<MAP_TYPE>;
+	using STATE_TYPE = HistogramAggState<T, typename Map::Type>;
+	using HIST_FUNC = HistogramFunction<Map>;
 
 	auto struct_type = LogicalType::MAP(type, LogicalType::UBIGINT);
 	auto function = AggregateFunction(
 	    "histogram", {}, struct_type, AggregateFunction::StateSize<STATE_TYPE>,
-	    AggregateFunction::StateInitialize<STATE_TYPE, HIST_FUNC>, HistogramUpdateFunction<OP, T, MAP_TYPE>,
-	    AggregateFunction::StateCombine<STATE_TYPE, HIST_FUNC>, HistogramFinalizeFunction<OP, T, MAP_TYPE>, nullptr,
+	    AggregateFunction::StateInitialize<STATE_TYPE, HIST_FUNC>, HistogramUpdateFunction<OP, T, Map>,
+	    AggregateFunction::StateCombine<STATE_TYPE, HIST_FUNC>, HistogramFinalizeFunction<OP, T, Map>, nullptr,
 	    nullptr, AggregateFunction::StateDestroy<STATE_TYPE, HIST_FUNC>);
 	function.GetSignature().AddParameter("arg", type);
 	function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 	return function;
 }
 
-template <class OP, class T, class MAP_TYPE>
-AggregateFunction GetMapTypeInternal(const LogicalType &type) {
-	return GetHistogramFunction<OP, T, MAP_TYPE>(type);
-}
-
 template <class OP, class T, bool IS_ORDERED>
 AggregateFunction GetMapType(const LogicalType &type) {
 	if (IS_ORDERED) {
-		return GetMapTypeInternal<OP, T, DefaultMapType<sql_value_ordered_map_t<T, idx_t>>>(type);
+		return GetHistogramFunction<OP, T, DefaultMapType<sql_value_ordered_map_t<T, idx_t>>>(type);
 	}
-	return GetMapTypeInternal<OP, T, DefaultMapType<sql_value_map_t<T, idx_t>>>(type);
+	return GetHistogramFunction<OP, T, DefaultMapType<sql_value_map_t<T, idx_t>>>(type);
 }
 
 template <class OP, bool IS_ORDERED>
 AggregateFunction GetStringMapType(const LogicalType &type) {
 	if (IS_ORDERED) {
-		return GetMapTypeInternal<OP, string_t, StringMapType<OrderedOwningStringMap<idx_t>>>(type);
+		return GetHistogramFunction<OP, string_t, StringMapType<OrderedOwningStringMap<idx_t>>>(type);
 	} else {
-		return GetMapTypeInternal<OP, string_t, StringMapType<OwningStringMap<idx_t>>>(type);
+		return GetHistogramFunction<OP, string_t, StringMapType<OwningStringMap<idx_t>>>(type);
 	}
 }
 

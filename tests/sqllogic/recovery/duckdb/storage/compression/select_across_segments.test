@@ -29,27 +29,23 @@ CREATE OR REPLACE TEMP MACRO intact(id, n, d, body) AS
 
 loop fetch_row 0 2
 
-# serened, as PostgreSQL, finds a temporary function only by its schema pg_temp
 query
-SELECT count(*), count(*) FILTER (WHERE pg_temp.intact(id, n, d, body)) FROM db.wide WHERE k = 5;
+SELECT count(*), count(*) FILTER (WHERE intact(id, n, d, body)) FROM db.public.wide WHERE k = 5;
 ----
 310	310
 
-# as above
 query
-SELECT count(*), count(*) FILTER (WHERE pg_temp.intact(id, n, d, body)) FROM db.wide WHERE id % 500 < 3;
+SELECT count(*), count(*) FILTER (WHERE intact(id, n, d, body)) FROM db.public.wide WHERE id % 500 < 3;
 ----
 180	180
 
-# as above
 query
-SELECT count(*), count(*) FILTER (WHERE pg_temp.intact(id, n, d, body)) FROM db.wide WHERE k <> 5;
+SELECT count(*), count(*) FILTER (WHERE intact(id, n, d, body)) FROM db.public.wide WHERE k <> 5;
 ----
 29690	29690
 
-# as above
 query
-SELECT count(*), count(*) FILTER (WHERE pg_temp.intact(id, n, d, body)) FROM (SELECT * FROM db.wide ORDER BY k DESC, id LIMIT 300);
+SELECT count(*), count(*) FILTER (WHERE intact(id, n, d, body)) FROM (SELECT * FROM db.public.wide ORDER BY k DESC, id LIMIT 300);
 ----
 300	300
 
@@ -66,24 +62,21 @@ physical_plan	<REGEX>:.*LOOKUP_JOIN.*
 statement ok
 DELETE FROM db.public.wide WHERE id % 11 = 0;
 
-# as above
 query
-SELECT count(*), count(*) FILTER (WHERE pg_temp.intact(id, n, d, body)) FROM db.wide WHERE k = 5;
+SELECT count(*), count(*) FILTER (WHERE intact(id, n, d, body)) FROM db.public.wide WHERE k = 5;
 ----
 282	282
 
-# as above
 query
-SELECT count(*), count(*) FILTER (WHERE pg_temp.intact(id, n, d, body)) FROM (SELECT * FROM db.wide ORDER BY k DESC, id LIMIT 300);
+SELECT count(*), count(*) FILTER (WHERE intact(id, n, d, body)) FROM (SELECT * FROM db.public.wide ORDER BY k DESC, id LIMIT 300);
 ----
 300	300
 
 statement ok
 UPDATE db.public.wide SET body = 'updated-' || id WHERE k = 5 AND id % 2 = 0;
 
-# as above
 query
-SELECT count(*), count(*) FILTER (WHERE body = 'updated-' || id), count(*) FILTER (WHERE pg_temp.intact(id, n, d, body)) FROM db.wide WHERE k = 5;
+SELECT count(*), count(*) FILTER (WHERE body = 'updated-' || id), count(*) FILTER (WHERE intact(id, n, d, body)) FROM db.public.wide WHERE k = 5;
 ----
 282	141	141
 

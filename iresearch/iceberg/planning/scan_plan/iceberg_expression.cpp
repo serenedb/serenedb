@@ -5,12 +5,12 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/iceberg/core/metadata/schema/iceberg_type.hpp"
 
 namespace duckdb {
 
-rest_api_objects::Term IcebergExpression::ReferenceExpression(const std::string &column_name) {
+rest_api_objects::Term IcebergExpression::ReferenceExpression(std::string_view column_name) {
 	rest_api_objects::Term result;
 	result.reference.emplace();
 	result.reference->value = column_name;
@@ -18,7 +18,7 @@ rest_api_objects::Term IcebergExpression::ReferenceExpression(const std::string 
 }
 
 std::unique_ptr<rest_api_objects::Expression>
-IcebergExpression::LiteralExpression(const std::string &type, const std::string &column_name, const Value &value) {
+IcebergExpression::LiteralExpression(std::string_view type, std::string_view column_name, const Value &value) {
 	if (value.IsNull()) {
 		return nullptr;
 	}
@@ -34,8 +34,8 @@ IcebergExpression::LiteralExpression(const std::string &type, const std::string 
 	return result;
 }
 
-std::unique_ptr<rest_api_objects::Expression> IcebergExpression::UnaryExpression(const std::string &type,
-                                                                            const std::string &column_name) {
+std::unique_ptr<rest_api_objects::Expression> IcebergExpression::UnaryExpression(std::string_view type,
+                                                                            std::string_view column_name) {
 	auto result = std::make_unique<rest_api_objects::Expression>();
 	result->unary_expression.emplace();
 	result->unary_expression->type.value = type;
@@ -44,7 +44,7 @@ std::unique_ptr<rest_api_objects::Expression> IcebergExpression::UnaryExpression
 }
 
 std::unique_ptr<rest_api_objects::Expression>
-IcebergExpression::SetExpression(const std::string &type, const std::string &column_name,
+IcebergExpression::SetExpression(std::string_view type, std::string_view column_name,
                                  const std::vector<std::reference_wrapper<const Value>> &values) {
 	auto result = std::make_unique<rest_api_objects::Expression>();
 	result->set_expression.emplace();
@@ -62,8 +62,8 @@ IcebergExpression::SetExpression(const std::string &type, const std::string &col
 }
 
 std::unique_ptr<rest_api_objects::Expression>
-IcebergExpression::AndExpression(std::unique_ptr<rest_api_objects::Expression> left,
-                                 std::unique_ptr<rest_api_objects::Expression> right) {
+IcebergExpression::JoinExpressions(std::string_view type, std::unique_ptr<rest_api_objects::Expression> left,
+                                   std::unique_ptr<rest_api_objects::Expression> right) {
 	if (!left) {
 		return right;
 	}
@@ -72,13 +72,13 @@ IcebergExpression::AndExpression(std::unique_ptr<rest_api_objects::Expression> l
 	}
 	auto result = std::make_unique<rest_api_objects::Expression>();
 	result->and_or_expression.emplace();
-	result->and_or_expression->type.value = "and";
+	result->and_or_expression->type.value = type;
 	result->and_or_expression->left = std::move(left);
 	result->and_or_expression->right = std::move(right);
 	return result;
 }
 
-std::optional<std::string> IcebergExpression::GetComparisonType(ExpressionType type, bool flip) {
+std::string_view IcebergExpression::GetComparisonType(ExpressionType type, bool flip) {
 	switch (type) {
 	case ExpressionType::COMPARE_EQUAL:
 		return "eq";
@@ -93,25 +93,16 @@ std::optional<std::string> IcebergExpression::GetComparisonType(ExpressionType t
 	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
 		return flip ? "lt-eq" : "gt-eq";
 	default:
-		return std::nullopt;
+		return {};
 	}
 }
 
 std::unique_ptr<rest_api_objects::Expression> IcebergExpression::TryConvertFilter(const Expression &expr,
-                                                                             const std::string &column_name) {
-	if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-		//! An optional filter wraps a predicate the scan may skip for performance but that the query
-		//! still implies, so the wrapped predicate is safe to send. IN lists arrive in this shape.
-		auto &func = expr.Cast<BoundFunctionExpression>();
-		auto &function_name = func.Function().GetName();
-		if (function_name == OptionalFilterScalarFun::NAME && func.BindInfo()) {
-			auto &data = func.BindInfo()->Cast<OptionalFilterFunctionData>();
-			return data.child_filter_expr ? TryConvertFilter(*data.child_filter_expr, column_name) : nullptr;
-		}
-		if (function_name == SelectivityOptionalFilterScalarFun::NAME && func.BindInfo()) {
-			auto &data = func.BindInfo()->Cast<SelectivityOptionalFilterFunctionData>();
-			return data.child_filter_expr ? TryConvertFilter(*data.child_filter_expr, column_name) : nullptr;
-		}
+                                                                             std::string_view column_name) {
+	//! An optional filter wraps a predicate the scan may skip for performance but that the query
+	//! still implies, so the wrapped predicate is safe to send. IN lists arrive in this shape.
+	if (const auto child = ExpressionFilter::GetOptionalFilterChild(expr)) {
+		return TryConvertFilter(*child, column_name);
 	}
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
 		auto &conjunction = expr.Cast<BoundConjunctionExpression>();
@@ -126,16 +117,7 @@ std::unique_ptr<rest_api_objects::Expression> IcebergExpression::TryConvertFilte
 				}
 				continue;
 			}
-			if (!result) {
-				result = std::move(converted);
-				continue;
-			}
-			auto combined = std::make_unique<rest_api_objects::Expression>();
-			combined->and_or_expression.emplace();
-			combined->and_or_expression->type.value = is_and ? "and" : "or";
-			combined->and_or_expression->left = std::move(result);
-			combined->and_or_expression->right = std::move(converted);
-			result = std::move(combined);
+			result = JoinExpressions(is_and ? "and" : "or", std::move(result), std::move(converted));
 		}
 		return result;
 	}
@@ -155,8 +137,8 @@ std::unique_ptr<rest_api_objects::Expression> IcebergExpression::TryConvertFilte
 		} else {
 			return nullptr;
 		}
-		auto type = GetComparisonType(expr.GetExpressionType(), flip);
-		return type ? LiteralExpression(*type, column_name, constant->GetValue()) : nullptr;
+		const auto type = GetComparisonType(expr.GetExpressionType(), flip);
+		return type.empty() ? nullptr : LiteralExpression(type, column_name, constant->GetValue());
 	}
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_OPERATOR) {
 		auto &op = expr.Cast<BoundOperatorExpression>();

@@ -24,6 +24,7 @@ public:
 
 public:
 	DUCKDB_API SelectNode();
+	static std::unique_ptr<SelectNode> Of(std::unique_ptr<ParsedExpression> item, std::unique_ptr<TableRef> from);
 	static std::unique_ptr<SelectNode> AllOf(std::unique_ptr<TableRef> from);
 
 	//! The projection list

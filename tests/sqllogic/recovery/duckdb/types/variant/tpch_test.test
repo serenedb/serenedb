@@ -21,7 +21,7 @@ SET variant_minimum_shredding_size = 0;
 
 # write the rows out before any read: serened shreds a VARIANT only when it writes a table's rows out (https://github.com/serenedb/serenedb/issues/3745)
 statement ok
-VACUUM (FLUSH_TABLE) foo.variant_lineitem
+VACUUM (FLUSH_TABLE) foo.public.variant_lineitem
 
 statement ok
 checkpoint;

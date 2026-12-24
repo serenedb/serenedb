@@ -29,7 +29,7 @@ CREATE VIEW v1 AS SELECT 42
 
 # Without the internal catalog tables, as above.
 query rowsort
-SELECT database_name = current_database() OR database_name = 'temp'
+SELECT database_name = current_database() OR database_name = 'pg_temp'
 FROM sdb_tables() WHERE NOT internal;
 ----
 t
@@ -41,5 +41,4 @@ t
 statement error
 SELECT * FROM pg_temp.sdb_tables
 ----
-db error: ERROR: Table with name sdb_tables does not exist!
-Did you mean "pg_catalog.sdb_tables"?
+db error: ERROR: relation "pg_temp.sdb_tables" does not exist<slt:ignore>

@@ -130,7 +130,8 @@ connection after_crash
 statement error
 INSERT INTO arrow_docs (id, doc) VALUES (3, '{"n": {"x": "v"}}');
 ----
-db error: ERROR: CHECK constraint failed on table "arrow_docs" with expression CHECK(((doc -> 'a') IS NOT NULL))
+db error: ERROR: new row for relation "arrow_docs" violates check constraint "arrow_docs_doc_check"
+DETAIL: Failing row contains (3, {"n": {"x": "v"}}, null).
 
 
 connection after_crash
@@ -167,7 +168,8 @@ connection after_shutdown
 statement error
 INSERT INTO arrow_docs (id, doc) VALUES (5, '{"n": {"x": "v"}}');
 ----
-db error: ERROR: CHECK constraint failed on table "arrow_docs" with expression CHECK(((doc -> 'a') IS NOT NULL))
+db error: ERROR: new row for relation "arrow_docs" violates check constraint "arrow_docs_doc_check"
+DETAIL: Failing row contains (5, {"n": {"x": "v"}}, null).
 
 
 connection after_shutdown

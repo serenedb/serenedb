@@ -92,7 +92,7 @@ i	j	k
 4	99	994
 
 # duplicates in SET statements
-statement error Multiple assignments to same column
+statement error multiple assignments to same column "j"
 UPDATE s1.test SET j=k, j=i
 
 # RETURNING statement

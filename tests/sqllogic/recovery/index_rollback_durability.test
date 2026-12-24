@@ -4,21 +4,14 @@ control substitution on
 # Rolled-back index DDL must not be durable, and the indexes it did not
 # touch must come back whole.
 #
-# ddl_rollback_durability.test covers this for every object kind that has
-# a plain catalog record. An index is the one kind that does not: its
-# create runs a physical build (an ART over the relation's rows, or an
-# iresearch directory), its drop and its metadata alters reach a list on
-# the relation that is not MVCC state, and its rolled-back versions are
-# compensated by two different mechanisms -- the backfill's
-# transaction_abort_cleanup and duckdb's DuckIndexEntry::Rollback. A
-# rolled-back CREATE INDEX therefore has two ways to leave something
-# behind: the record and the physical half.
+# ddl_rollback_durability.test covers this for the objects that are only
+# a definition. A rolled-back CREATE INDEX has two ways to leave
+# something behind: the definition and what the build wrote.
 #
 # Everything here is asserted twice, once in memory and once against a
-# serened that read the catalog log back, because only the second answers
-# whether the record was appended. Committed pairs sit beside every
-# rolled-back one, so a frame that is dropped rather than deferred fails
-# just as loudly.
+# serened that read the log back, because only the second answers
+# whether something was written. Committed pairs sit beside every
+# rolled-back one.
 #
 # The in-memory-only halves of the same story (that a rolled-back
 # COMMENT ON INDEX leaves the ART enforcing, that a rolled-back DROP
@@ -43,8 +36,7 @@ VALUES (1, 10, 'alpha bravo', 'note one'), (2, 20, 'charlie delta', 'note two');
 
 
 # ----------------------------------------------------------------------
-# Rolled back: one index per transaction, because each CREATE INDEX
-# registers its own abort compensation.
+# Rolled back: one index per transaction.
 # ----------------------------------------------------------------------
 
 statement ok

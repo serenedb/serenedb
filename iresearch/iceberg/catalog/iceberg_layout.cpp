@@ -157,7 +157,7 @@ duckdb::ColumnIndex SourceOf(const duckdb::IcebergTableSchema& schema,
   return std::move(*index);
 }
 
-duckdb::OrderType DirectionOf(const std::string& direction) {
+duckdb::OrderType DirectionOf(std::string_view direction) {
   if (absl::EqualsIgnoreCase(direction, "asc")) {
     return duckdb::OrderType::ASCENDING;
   }
@@ -169,7 +169,7 @@ duckdb::OrderType DirectionOf(const std::string& direction) {
     ERR_MSG("Unsupported Iceberg sort direction '", direction, "'"));
 }
 
-duckdb::OrderByNullType NullsOf(const std::string& order) {
+duckdb::OrderByNullType NullsOf(std::string_view order) {
   if (absl::EqualsIgnoreCase(order, "nulls-first")) {
     return duckdb::OrderByNullType::NULLS_FIRST;
   }

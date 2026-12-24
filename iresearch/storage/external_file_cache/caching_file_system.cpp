@@ -11,7 +11,6 @@
 #include "iresearch/storage/external_file_cache/external_file_cache_util.hpp"
 
 namespace duckdb {
-
 namespace {
 
 FileBufferHandleGroup OnePin(FilePin pin) {

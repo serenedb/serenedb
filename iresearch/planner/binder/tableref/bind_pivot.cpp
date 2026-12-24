@@ -119,7 +119,9 @@ static void ReplacePivotAggregateExpression(Binder &binder, std::unique_ptr<Pars
                                             std::unique_ptr<ParsedExpression> &replacement_expr) {
 	VisitPivotAggregates(binder, expr, [&](std::unique_ptr<ParsedExpression> &aggregate) {
 		if (replacement_expr->GetExpressionType() != ExpressionType::COLUMN_REF) {
-			throw BinderException(*aggregate, "Pivot expression can only have one aggregate");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Pivot expression can only have one aggregate"),
+			                CURSOR_POS(aggregate->GetQueryLocation().CursorPosition()));
 		}
 		std::swap(aggregate, replacement_expr);
 	});
@@ -606,7 +608,8 @@ void Binder::AddValuesInData(PivotColumn &pivot) {
 	const auto child_binder = CreateBinder(context, this);
 	auto values = child_binder->BindNode(*pivot.subquery);
 	if (!child_binder->correlated_columns.empty()) {
-		throw BinderException("PIVOT is not supported in correlated subqueries yet");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("PIVOT is not supported in correlated subqueries yet"));
 	}
 	const std::vector<LogicalType> texts(values.types.size(), LogicalType::VARCHAR);
 	values.plan = CastLogicalOperatorToTypes(values.types, texts, std::move(values.plan));

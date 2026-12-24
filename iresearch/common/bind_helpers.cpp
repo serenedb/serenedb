@@ -200,7 +200,7 @@ std::vector<BoundOrderByNode> ParseOrderByColumns(Binder &binder, const std::vec
 	child_binder->bind_context.AddGenericBinding(binder.GenerateTableIndex(), "__copy_input", bound_statement.names,
 	                                             bound_statement.types);
 	ExpressionBinder expression_binder(*child_binder, binder.context);
-	auto &config = DBConfig::GetConfig(binder.context);
+	auto &config = RuntimeConfig::GetConfig(binder.context);
 	std::vector<BoundOrderByNode> bound_orders;
 	bound_orders.reserve(orders.size());
 	for (auto &order : orders) {

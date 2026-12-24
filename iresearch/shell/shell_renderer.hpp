@@ -14,6 +14,7 @@
 #include "iresearch/shell/shell_highlight.hpp"
 
 namespace duckdb_shell {
+
 struct ShellState;
 struct RenderingResultIterator;
 

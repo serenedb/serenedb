@@ -63,7 +63,7 @@ class IcebergDeleteExecutionState {
 public:
 	IcebergDeletePlan ProcessDeletes(const IcebergDeleteExecutionContext &context, const std::string &data_file_path,
 	                                 const std::vector<IcebergDeleteFile> &descriptors);
-	std::shared_ptr<IcebergDeleteData> GetExistingPositionalDeleteData(const std::string &file_path) const;
+	std::shared_ptr<IcebergDeleteData> GetExistingPositionalDeleteData(std::string_view file_path) const;
 
 private:
 	mutable absl::Mutex lock;

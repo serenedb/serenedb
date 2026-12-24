@@ -120,7 +120,7 @@ void CheckFunction(Change& change, const Object& old,
       ERR_MSG("cannot change return type of existing function"),
       ERR_HINT(drop_first));
   }
-  for (const auto& [was, now] :
+  for (const auto [was, now] :
        std::views::zip(before.parameters, after.parameters)) {
     if (!was.name.empty() && was.name != now.name) {
       THROW_SQL_ERROR(

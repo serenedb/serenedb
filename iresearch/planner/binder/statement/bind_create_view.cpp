@@ -18,7 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+
 #include <memory>
 #include <ranges>
 #include <span>
@@ -85,7 +86,7 @@ void RequireOldColumns(Binder& binder, std::span<const ViewColumn> before,
   }
   const sdb::catalog::Printer printer{binder.View(),
                                       binder.GetLookup().Scope().place};
-  for (const auto& [old, now] : std::views::zip(before, after)) {
+  for (const auto [old, now] : std::views::zip(before, after)) {
     if (old.name != now.name) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
@@ -131,7 +132,7 @@ NewObject MakeView(Binder& binder, const CreateViewInfo& info,
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("CREATE VIEW specifies more column names than columns"));
   }
-  std::ranges::copy(info.columns, stored.names.begin());
+  absl::c_copy(info.columns, stored.names.begin());
   CheckColumnNames(stored.names);
   definition->query = std::move(stored.tree);
   definition->names = IdentifiersToStrings(info.columns);

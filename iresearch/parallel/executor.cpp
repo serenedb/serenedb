@@ -367,7 +367,7 @@ void Executor::CancelTasks() {
 		inline_to_destroy = std::move(inline_task);
 	}
 	inline_to_destroy.reset();
-	// Drain all tasks first — they hold references to pipelines/events/states,
+	// Drain all tasks first -- they hold references to pipelines/events/states,
 	// so those must stay alive until all tasks have completed
 	if (producer) {
 		auto &scheduler = TaskScheduler::GetScheduler(context);
@@ -389,7 +389,7 @@ void Executor::CancelTasks() {
 			task_from_producer.reset();
 		}
 	}
-	// Now safe to destroy pipelines, events and states — no tasks reference them
+	// Now safe to destroy pipelines, events and states -- no tasks reference them
 	std::vector<std::shared_ptr<Pipeline>> finished;
 	{
 		absl::MutexLock elock(executor_lock);
@@ -531,7 +531,7 @@ void Executor::AddToBeRescheduled(std::shared_ptr<Task> &task_p) {
 			if (to_be_rescheduled_tasks.find(*task_p) != to_be_rescheduled_tasks.end()) {
 				return;
 			}
-			// Save the reference before move — evaluation order of operator[] key and assignment value is unspecified pre-C++17
+			// Save the reference before move -- evaluation order of operator[] key and assignment value is unspecified pre-C++17
 			auto &task_ref = *task_p;
 			to_be_rescheduled_tasks[task_ref] = std::move(task_p);
 			// Only a result-sink park needs the consumer, so only a store that can park wakes it

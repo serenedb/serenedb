@@ -13,7 +13,6 @@
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
-
 namespace {
 
 //! What a copy starts with; the buffer's allocation follows, and the checksum covers it

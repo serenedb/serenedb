@@ -18,8 +18,6 @@
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/binary_deserializer.hpp"
-#include "iresearch/runtime/runtime.hpp"
-#include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/main/config.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -437,7 +435,7 @@ void DataChunk::VerifyInternal(DebugVerificationMode mode) {
 #ifdef D_ASSERT_IS_ENABLED
 	DUCKDB_DEBUG_VERIFY_GUARD();
 	if (mode == DebugVerificationMode::DEFAULT) {
-		mode = DBConfigOptions::global_verification_mode;
+		mode = RuntimeOptions::global_verification_mode;
 	}
 	if (mode == DebugVerificationMode::NONE) {
 		return;
@@ -468,21 +466,7 @@ void DataChunk::VerifyInternal(DebugVerificationMode mode) {
 		Allocator allocator;
 		MemoryStream mem_stream(allocator);
 
-		// this is the way we can ensure that the `Serialize` and `Deserialize` methods of a `DataChunk` are consistent
-		// with each other within the current and previous versions of the code. This is an internal round-trip sanity
-		// check performed in memory. It does not write to a persistent database file. Therefore, when a version is not
-		// indicated (latest), it should always use the full set of capabilities currently supported by the engine to
-		// ensure that all valid in-memory states can be verified.
-
-		SerializationOptions options;
-		options.storage_compatibility = StorageCompatibility::SereneDBLatest();
-
-		if (auto *runtime = irs::Runtime::Find();
-		    runtime && runtime->Config().options.storage_compatibility.manually_set) {
-			options.storage_compatibility = runtime->Config().options.storage_compatibility;
-		}
-
-		BinarySerializer serializer(mem_stream, options);
+		BinarySerializer serializer(mem_stream);
 
 		serializer.Begin();
 		Serialize(serializer);

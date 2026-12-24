@@ -19,7 +19,7 @@ SELECT * REPLACE (bignum::VARCHAR AS bignum) FROM test_all_types()
 
 # as above
 query rowsort all_types
-SELECT * REPLACE (bignum::VARCHAR AS bignum) FROM db1.all_types
+SELECT * REPLACE (bignum::VARCHAR AS bignum) FROM db1.public.all_types
 ----
 
 statement ok
@@ -33,5 +33,5 @@ SELECT 1;
 
 # as above
 query rowsort all_types
-SELECT * REPLACE (bignum::VARCHAR AS bignum) FROM db1.all_types
+SELECT * REPLACE (bignum::VARCHAR AS bignum) FROM db1.public.all_types
 ----

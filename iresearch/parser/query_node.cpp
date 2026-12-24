@@ -10,6 +10,7 @@
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/stack_depth.hpp"
+
 namespace duckdb {
 
 void CommonTableExpressionMap::PutFirst(CommonTableExpressionMap others) {

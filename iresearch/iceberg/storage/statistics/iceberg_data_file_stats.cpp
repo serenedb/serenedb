@@ -78,7 +78,7 @@ static std::vector<std::string> ParseQuotedList(const std::string &input, char l
 void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, IcebergDataFile &data_file,
                                                    const Value &column_stats,
                                                    const IcebergTableMetadata &table_metadata,
-                                                   const std::string &table_name) {
+                                                   std::string_view table_name) {
 	if (column_stats.IsNull()) {
 		return;
 	}

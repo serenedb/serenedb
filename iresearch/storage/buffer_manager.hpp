@@ -11,12 +11,14 @@
 #include "iresearch/common/enums/destroy_buffer_upon.hpp"
 #include "iresearch/common/enums/memory_tag.hpp"
 #include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/query_context.hpp"
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
 
 namespace duckdb {
+
 class BlockMemory;
 class Allocator;
 class AsyncTask;

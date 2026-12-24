@@ -12,10 +12,10 @@ statement error syntax error
 COMMENT ON TABLE test IS 1337
 
 # Catalog entry not found is error
-statement error Table with name hahahoehoe does not exist!
+statement error relation "hahahoehoe" does not exist
 COMMENT ON TABLE hahahoehoe IS 'blablabloebloe'
 
-statement error Can not comment on System Catalog entries
+statement error permission denied for function add
 COMMENT ON FUNCTION add IS 'foobar'
 
 ### Comment on Tables
@@ -445,7 +445,7 @@ statement ok
 COMMENT ON DATABASE blabla IS 'bloebloe'
 
 ### Comment on schemas
-statement error Adding comments to schemas is not implemented
+statement error schema "blabla" does not exist
 COMMENT ON SCHEMA blabla IS 'bloebloe'
 
 statement ok

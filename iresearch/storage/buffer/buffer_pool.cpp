@@ -20,7 +20,6 @@
 #include <utility>
 
 namespace duckdb {
-
 namespace {
 
 struct QueueGroup {
@@ -188,9 +187,9 @@ Allocator &BufferAllocator::Get() {
 }
 
 BufferPool::BufferPool()
-    : root(DBConfig::DefaultMaxMemory(*FileSystem::CreateLocal())),
+    : root(RuntimeConfig::DefaultMaxMemory(*FileSystem::CreateLocal())),
       buffer_allocator(&root),
-      allocator_bulk_deallocation_flush_threshold(DBConfigOptions::kBulkDeallocationFlushThreshold),
+      allocator_bulk_deallocation_flush_threshold(RuntimeOptions::kBulkDeallocationFlushThreshold),
       external_file_cache_min_memory(DConstants::INVALID_INDEX),
       temporary_memory_manager(std::make_unique<TemporaryMemoryManager>()), block_allocator(BlockAllocator::Get()) {
 	queues.reserve(kQueueGroups.back().End());
@@ -202,11 +201,11 @@ BufferPool::BufferPool()
 	}
 }
 
-void BufferPool::Open(DBConfig &config) {
+void BufferPool::Open(RuntimeConfig &config) {
 	auto &options = config.options;
 	block_allocator.ValidateSize(options.block_allocator_size);
 	if (options.maximum_memory == DConstants::INVALID_INDEX) {
-		options.maximum_memory = DBConfig::DefaultMaxMemory(*config.file_system);
+		options.maximum_memory = RuntimeConfig::DefaultMaxMemory(*config.file_system);
 	}
 	SetLimit(options.maximum_memory, "");
 	SetAllocatorBulkDeallocationFlushThreshold(options.allocator_bulk_deallocation_flush_threshold);

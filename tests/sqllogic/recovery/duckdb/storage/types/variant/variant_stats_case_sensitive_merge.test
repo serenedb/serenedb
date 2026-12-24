@@ -21,7 +21,7 @@ INSERT INTO db.public.tbl SELECT {'Foo': i::INTEGER}::VARIANT FROM range(2048) t
 # serened shreds a VARIANT and has its exact statistics only once it writes the rows out, a few seconds after the last
 # write (https://github.com/serenedb/serenedb/issues/3745), so the file writes each insert out before it reads the table
 statement ok
-VACUUM (FLUSH_TABLE) db.tbl;
+VACUUM (FLUSH_TABLE) db.public.tbl;
 
 statement ok
 CHECKPOINT db;
@@ -31,7 +31,7 @@ INSERT INTO db.public.tbl SELECT {'foo': i::INTEGER}::VARIANT FROM range(2048) t
 
 # as above
 statement ok
-VACUUM (FLUSH_TABLE) db.tbl;
+VACUUM (FLUSH_TABLE) db.public.tbl;
 
 statement ok
 CHECKPOINT db;

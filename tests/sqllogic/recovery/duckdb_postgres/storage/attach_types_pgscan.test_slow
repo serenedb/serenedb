@@ -12,7 +12,7 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL false)
 
 statement ok
 DROP TABLE IF EXISTS s.public.types
@@ -31,7 +31,7 @@ SELECT * FROM s.public.types
 
 # Sort the all-NULL row last to compare each name with its original column value.
 query
-SELECT * FROM s.types ORDER BY i NULLS LAST
+SELECT * FROM s.public.types ORDER BY i NULLS LAST
 ----
 i	j	k	l
 42	84	0.5	hello world this is my string
@@ -64,9 +64,9 @@ CREATE OR REPLACE TABLE s.public.all_types AS FROM all_types_tbl
 foreach plain FALSE TRUE
 
 statement ok
-SET pg_use_text_protocol = ${plain}
+ALTER SERVER s OPTIONS (SET use_text_protocol '${plain}')
 
-foreach source all_types_tbl s.all_types
+foreach source all_types_tbl s.public.all_types
 
 query
 SELECT COLUMNS(*)::VARCHAR FROM ${source} ORDER BY bool NULLS FIRST
@@ -90,7 +90,7 @@ endloop
 endloop
 
 statement ok
-RESET pg_use_text_protocol
+ALTER SERVER s OPTIONS (SET use_text_protocol 'auto')
 
 # filter pushdown
 # The same minimum can occur twice. Check the match count against the local table for every type, including time_ns.
@@ -102,7 +102,7 @@ SET VARIABLE minimum_value=(SELECT MIN(${column_name}) min_val FROM s.public.all
 query
 SELECT ANY_VALUE(${column_name})=getvariable('minimum_value') AS matches,
        count(*)=(SELECT count(*) FROM all_types_tbl WHERE ${column_name}=getvariable('minimum_value')) AS same_count
-FROM s.all_types
+FROM s.public.all_types
 WHERE ${column_name}=getvariable('minimum_value')
 ----
 matches	same_count
@@ -112,10 +112,10 @@ endloop
 
 # Both non-NULL arrays contain NULL, so use null-safe equality to match both copies.
 statement ok
-SET VARIABLE minimum_value=(SELECT MIN(varchar_array) FROM s.all_types);
+SET VARIABLE minimum_value=(SELECT MIN(varchar_array) FROM s.public.all_types);
 
 query
-SELECT COUNT(*) FROM s.all_types WHERE varchar_array IS NOT DISTINCT FROM getvariable('minimum_value')
+SELECT COUNT(*) FROM s.public.all_types WHERE varchar_array IS NOT DISTINCT FROM getvariable('minimum_value')
 ----
 count
 2

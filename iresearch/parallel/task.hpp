@@ -12,6 +12,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 
 namespace duckdb {
+
 class ClientContext;
 class Executor;
 class Task;

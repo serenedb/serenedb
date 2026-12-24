@@ -77,7 +77,7 @@ Value Size(idx_t bytes) {
 }
 
 idx_t ParseSize(const Value& input) {
-  return DBConfig::ParseMemoryLimit(StringValue::Get(input));
+  return RuntimeConfig::ParseMemoryLimit(StringValue::Get(input));
 }
 
 idx_t ParseSizeOrZero(const Value& input) {
@@ -118,7 +118,7 @@ Value TextList(std::span<const std::string> texts) {
 
 LogManager& Logs() { return irs::Runtime::Get().Logs(); }
 
-void RequireExternalAccess(const DBConfig& config, std::string_view name) {
+void RequireExternalAccess(const RuntimeConfig& config, std::string_view name) {
   if (!Settings::Get<EnableExternalAccessSetting>(config)) {
     ThrowInvalid("Cannot change ", name,
                  " when enable_external_access is disabled");
@@ -179,12 +179,12 @@ void AllocatorBackgroundThreadsSetting::OnSet(SettingCallbackInfo&,
 }
 
 Value AllocatorBulkDeallocationFlushThresholdSetting::GetGlobal(
-  const DBConfig&) {
+  const RuntimeConfig&) {
   return Size(BufferPool::Get().GetAllocatorBulkDeallocationFlushThreshold());
 }
 
 void AllocatorBulkDeallocationFlushThresholdSetting::SetGlobal(
-  DBConfig& config, const Value& input) {
+  RuntimeConfig& config, const Value& input) {
   const auto bytes = ParseSize(input);
   config.options.allocator_bulk_deallocation_flush_threshold = bytes;
   BufferPool::Get().SetAllocatorBulkDeallocationFlushThreshold(bytes);
@@ -202,24 +202,24 @@ void AllowUnredactedSecretsSetting::OnSet(SettingCallbackInfo&, Value& input) {
   }
 }
 
-Value AllowedConfigsSetting::GetGlobal(const DBConfig& config) {
+Value AllowedConfigsSetting::GetGlobal(const RuntimeConfig& config) {
   std::vector<std::string> names;
   names.reserve(config.options.allowed_configs.size());
   for (const auto index : config.options.allowed_configs) {
-    names.emplace_back(DBConfig::GetOptions()[index].name);
+    names.emplace_back(RuntimeConfig::GetOptions()[index].name);
   }
   absl::c_sort(names);
   return TextList(names);
 }
 
-void AllowedConfigsSetting::SetGlobal(DBConfig& config, const Value& input) {
+void AllowedConfigsSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   irs::containers::FlatHashSet<uint32_t> allowed;
   for (const auto& child : ListValue::GetChildren(input)) {
     const auto name = child.ToString();
     if (name.empty()) {
       ThrowInvalid("Cannot provide an empty string for allowed_configs");
     }
-    const auto* option = DBConfig::GetOptionByName(name);
+    const auto* option = RuntimeConfig::GetOptionByName(name);
     if (!option) {
       ThrowInvalid("Unknown configuration option \"", name,
                    "\" in allowed_configs");
@@ -232,21 +232,21 @@ void AllowedConfigsSetting::SetGlobal(DBConfig& config, const Value& input) {
   config.options.allowed_configs = std::move(allowed);
 }
 
-Value AllowedDirectoriesSetting::GetGlobal(const DBConfig& config) {
+Value AllowedDirectoriesSetting::GetGlobal(const RuntimeConfig& config) {
   return TextList(config.GetAllowedDirectories());
 }
 
-void AllowedDirectoriesSetting::SetGlobal(DBConfig& config,
+void AllowedDirectoriesSetting::SetGlobal(RuntimeConfig& config,
                                           const Value& input) {
   RequireExternalAccess(config, Name);
   config.SetAllowedDirectories(ListValue::GetChildren(input));
 }
 
-Value AllowedPathsSetting::GetGlobal(const DBConfig& config) {
+Value AllowedPathsSetting::GetGlobal(const RuntimeConfig& config) {
   return TextList(config.GetAllowedPaths());
 }
 
-void AllowedPathsSetting::SetGlobal(DBConfig& config, const Value& input) {
+void AllowedPathsSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   RequireExternalAccess(config, Name);
   config.SetAllowedPaths(ListValue::GetChildren(input));
 }
@@ -261,11 +261,11 @@ void AsyncThreadsSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   }
 }
 
-Value BlockAllocatorMemorySetting::GetGlobal(const DBConfig&) {
+Value BlockAllocatorMemorySetting::GetGlobal(const RuntimeConfig&) {
   return Size(BlockAllocator::Get().GetPhysicalMemorySize());
 }
 
-void BlockAllocatorMemorySetting::SetGlobal(DBConfig& config,
+void BlockAllocatorMemorySetting::SetGlobal(RuntimeConfig& config,
                                             const Value& input) {
   const bool started = irs::Runtime::Find();
   const auto bytes = ParseSizeOrShare(input, [&] {
@@ -280,11 +280,11 @@ void BlockAllocatorMemorySetting::SetGlobal(DBConfig& config,
   config.options.block_allocator_size = bytes;
 }
 
-Value DebugVerificationModeSetting::GetGlobal(const DBConfig& config) {
+Value DebugVerificationModeSetting::GetGlobal(const RuntimeConfig& config) {
   return Value{magic_enum::enum_name(config.options.global_verification_mode)};
 }
 
-void DebugVerificationModeSetting::SetGlobal(DBConfig& config,
+void DebugVerificationModeSetting::SetGlobal(RuntimeConfig& config,
                                              const Value& input) {
   config.options.global_verification_mode =
     EnumFromString<DebugVerificationMode>(StringValue::Get(input));
@@ -348,7 +348,7 @@ void DefaultTransactionIsolationSetting::OnSet(SettingCallbackInfo&,
     EnumFromString<TransactionIsolationLevel>(StringValue::Get(input)));
 }
 
-Value DisabledCompressionMethodsSetting::GetGlobal(const DBConfig& config) {
+Value DisabledCompressionMethodsSetting::GetGlobal(const RuntimeConfig& config) {
   return Value{absl::StrJoin(config.GetDisabledCompressionMethods(), ",",
                              [](std::string* out, CompressionType type) {
                                absl::StrAppend(out,
@@ -356,7 +356,7 @@ Value DisabledCompressionMethodsSetting::GetGlobal(const DBConfig& config) {
                              })};
 }
 
-void DisabledCompressionMethodsSetting::SetGlobal(DBConfig& config,
+void DisabledCompressionMethodsSetting::SetGlobal(RuntimeConfig& config,
                                                   const Value& input) {
   std::vector<CompressionType> disabled;
   for (const auto& name : SplitList(input)) {
@@ -380,19 +380,19 @@ void DisabledCompressionMethodsSetting::SetGlobal(DBConfig& config,
   config.SetDisabledCompressionMethods(std::move(disabled));
 }
 
-Value DisabledFilesystemsSetting::GetGlobal(const DBConfig&) {
+Value DisabledFilesystemsSetting::GetGlobal(const RuntimeConfig&) {
   return Value{""};
 }
 
-void DisabledFilesystemsSetting::SetGlobal(DBConfig&, const Value& input) {
+void DisabledFilesystemsSetting::SetGlobal(RuntimeConfig&, const Value& input) {
   irs::Runtime::Get().Files().SetDisabledFileSystems(SplitList(input));
 }
 
-Value DisabledLogTypes::GetGlobal(const DBConfig&) {
+Value DisabledLogTypes::GetGlobal(const RuntimeConfig&) {
   return Value{absl::StrJoin(Logs().GetConfig().disabled_log_types, ",")};
 }
 
-void DisabledLogTypes::SetGlobal(DBConfig&, const Value& input) {
+void DisabledLogTypes::SetGlobal(RuntimeConfig&, const Value& input) {
   Logs().SetDisabledLogTypes(SplitList(input));
 }
 
@@ -437,11 +437,11 @@ void EnableExternalFileCacheSetting::OnSet(SettingCallbackInfo&, Value& input) {
   }
 }
 
-Value EnableLogging::GetGlobal(const DBConfig&) {
+Value EnableLogging::GetGlobal(const RuntimeConfig&) {
   return Value::BOOLEAN(Logs().GetConfig().enabled);
 }
 
-void EnableLogging::SetGlobal(DBConfig&, const Value& input) {
+void EnableLogging::SetGlobal(RuntimeConfig&, const Value& input) {
   Logs().SetEnableLogging(BooleanValue::Get(input));
 }
 
@@ -491,11 +491,11 @@ void EnableProgressBarPrintSetting::SetLocal(ClientContext& context,
   context.config.print_progress_bar = BooleanValue::Get(input);
 }
 
-Value EnabledLogTypes::GetGlobal(const DBConfig&) {
+Value EnabledLogTypes::GetGlobal(const RuntimeConfig&) {
   return Value{absl::StrJoin(Logs().GetConfig().enabled_log_types, ",")};
 }
 
-void EnabledLogTypes::SetGlobal(DBConfig&, const Value& input) {
+void EnabledLogTypes::SetGlobal(RuntimeConfig&, const Value& input) {
   Logs().SetEnabledLogTypes(SplitList(input));
 }
 
@@ -522,23 +522,23 @@ void ExternalFileCacheRemoteMinBlockSizeSetting::OnSet(SettingCallbackInfo&,
   }
 }
 
-Value ExternalFileCacheMinMemorySetting::GetGlobal(const DBConfig&) {
+Value ExternalFileCacheMinMemorySetting::GetGlobal(const RuntimeConfig&) {
   return Size(BufferPool::Get().GetExternalFileCacheMinMemory());
 }
 
-void ExternalFileCacheMinMemorySetting::SetGlobal(DBConfig& config,
+void ExternalFileCacheMinMemorySetting::SetGlobal(RuntimeConfig& config,
                                                   const Value& input) {
   const auto bytes = ParseSizeOrZero(input);
   config.options.external_file_cache_min_memory = bytes;
   BufferPool::Get().SetExternalFileCacheMinMemory(bytes);
 }
 
-void ExternalFileCacheMinMemorySetting::ResetGlobal(DBConfig& config) {
+void ExternalFileCacheMinMemorySetting::ResetGlobal(RuntimeConfig& config) {
   config.options.external_file_cache_min_memory = DConstants::INVALID_INDEX;
   BufferPool::Get().SetExternalFileCacheMinMemory(DConstants::INVALID_INDEX);
 }
 
-Value ExternalFileCacheSpillSizeSetting::GetGlobal(const DBConfig& config) {
+Value ExternalFileCacheSpillSizeSetting::GetGlobal(const RuntimeConfig& config) {
   if (const auto bytes = config.options.external_file_cache_spill_size;
       bytes != DConstants::INVALID_INDEX) {
     return Size(bytes);
@@ -548,7 +548,7 @@ Value ExternalFileCacheSpillSizeSetting::GetGlobal(const DBConfig& config) {
                         : Value{MaxTempDirectorySizeSetting::Name};
 }
 
-void ExternalFileCacheSpillSizeSetting::SetGlobal(DBConfig& config,
+void ExternalFileCacheSpillSizeSetting::SetGlobal(RuntimeConfig& config,
                                                   const Value& input) {
   config.options.external_file_cache_spill_size =
     StringValue::Get(input) == MaxTempDirectorySizeSetting::Name
@@ -582,11 +582,11 @@ void HomeDirectorySetting::OnSet(SettingCallbackInfo& info, Value& input) {
   }
 }
 
-Value HTTPClientPoolCapacitySetting::GetGlobal(const DBConfig&) {
+Value HTTPClientPoolCapacitySetting::GetGlobal(const RuntimeConfig&) {
   return Value::BIGINT(static_cast<int64_t>(irs::http::PoolCapacity()));
 }
 
-void HTTPClientPoolCapacitySetting::SetGlobal(DBConfig& config,
+void HTTPClientPoolCapacitySetting::SetGlobal(RuntimeConfig& config,
                                               const Value& input) {
   const auto capacity = BigIntValue::Get(input);
   if (capacity <= 0) {
@@ -598,7 +598,7 @@ void HTTPClientPoolCapacitySetting::SetGlobal(DBConfig& config,
   irs::http::SetPoolCapacity(static_cast<size_t>(capacity));
 }
 
-void HTTPClientPoolCapacitySetting::ResetGlobal(DBConfig& config) {
+void HTTPClientPoolCapacitySetting::ResetGlobal(RuntimeConfig& config) {
   config.options.http_client_pool_capacity = DConstants::INVALID_INDEX;
   irs::http::SetPoolCapacity(
     config.GetHTTPPoolCapacity(Settings::Get<AsyncThreadsSetting>(config)));
@@ -608,37 +608,37 @@ Value HTTPProxySetting::GetDefault() {
   return Value{FileSystem::GetEnvVariable("HTTP_PROXY")};
 }
 
-Value LoggingLevel::GetGlobal(const DBConfig&) {
+Value LoggingLevel::GetGlobal(const RuntimeConfig&) {
   return Value{magic_enum::enum_name(Logs().GetConfig().level)};
 }
 
-void LoggingLevel::SetGlobal(DBConfig&, const Value& input) {
+void LoggingLevel::SetGlobal(RuntimeConfig&, const Value& input) {
   Logs().SetLogLevel(EnumFromString<LogLevel>(StringValue::Get(input)));
 }
 
-Value LoggingMode::GetGlobal(const DBConfig&) {
+Value LoggingMode::GetGlobal(const RuntimeConfig&) {
   return Value{magic_enum::enum_name(Logs().GetConfig().mode)};
 }
 
-void LoggingMode::SetGlobal(DBConfig&, const Value& input) {
+void LoggingMode::SetGlobal(RuntimeConfig&, const Value& input) {
   Logs().SetLogMode(EnumFromString<LogMode>(StringValue::Get(input)));
 }
 
-Value LoggingStorage::GetGlobal(const DBConfig&) {
+Value LoggingStorage::GetGlobal(const RuntimeConfig&) {
   return Value{Logs().GetConfig().storage};
 }
 
-void LoggingStorage::SetGlobal(DBConfig&, const Value& input) {
+void LoggingStorage::SetGlobal(RuntimeConfig&, const Value& input) {
   Logs().SetLogStorage(StringValue::Get(input));
 }
 
-Value MaxMemorySetting::GetGlobal(const DBConfig&) {
+Value MaxMemorySetting::GetGlobal(const RuntimeConfig&) {
   return Size(BufferPool::Get().GetMaxMemory());
 }
 
-void MaxMemorySetting::SetGlobal(DBConfig& config, const Value& input) {
+void MaxMemorySetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   const auto bytes = ParseSizeOrShare(input, [&] {
-    return DBConfig::GetSystemAvailableMemory(*config.file_system);
+    return RuntimeConfig::GetSystemAvailableMemory(*config.file_system);
   });
   if (auto* runtime = irs::Runtime::Find()) {
     runtime->Buffers().SetMemoryLimit(bytes);
@@ -655,7 +655,7 @@ void MaxStreamingBufferSizeSetting::SetLocal(ClientContext& context,
   context.config.max_streaming_buffer_size = ParseSize(input);
 }
 
-Value MaxTempDirectorySizeSetting::GetGlobal(const DBConfig& config) {
+Value MaxTempDirectorySizeSetting::GetGlobal(const RuntimeConfig& config) {
   if (const auto bytes = config.options.maximum_swap_space;
       bytes != DConstants::INVALID_INDEX) {
     return Size(bytes);
@@ -664,7 +664,7 @@ Value MaxTempDirectorySizeSetting::GetGlobal(const DBConfig& config) {
   return swap.IsValid() ? Size(swap.GetIndex()) : Value{kSwapOfDisk};
 }
 
-void MaxTempDirectorySizeSetting::SetGlobal(DBConfig& config,
+void MaxTempDirectorySizeSetting::SetGlobal(RuntimeConfig& config,
                                             const Value& input) {
   const auto bytes =
     StringValue::Get(input) == kSwapOfDisk
@@ -855,21 +855,11 @@ Value StatementTimeoutSetting::ToShown(const Value& stored) {
   return Value{sdb::FormatDuration(BigIntValue::Get(stored))};
 }
 
-Value StorageCompatibilityVersionSetting::GetGlobal(const DBConfig& config) {
-  return Value{config.options.storage_compatibility.version_name};
-}
-
-void StorageCompatibilityVersionSetting::SetGlobal(DBConfig& config,
-                                                   const Value& input) {
-  config.options.storage_compatibility =
-    StorageCompatibility::FromString(StringValue::Get(input));
-}
-
-Value TempDirectorySetting::GetGlobal(const DBConfig& config) {
+Value TempDirectorySetting::GetGlobal(const RuntimeConfig& config) {
   return Value{config.options.temporary_directory};
 }
 
-void TempDirectorySetting::SetGlobal(DBConfig& config, const Value& input) {
+void TempDirectorySetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   if (!Settings::Get<EnableExternalAccessSetting>(config)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     ERR_MSG("Modifying the temp_directory has been disabled by "
@@ -883,11 +873,11 @@ void TempDirectorySetting::SetGlobal(DBConfig& config, const Value& input) {
   config.options.temporary_directory = std::move(directory);
 }
 
-Value ThreadsSetting::GetGlobal(const DBConfig& config) {
+Value ThreadsSetting::GetGlobal(const RuntimeConfig& config) {
   return Value::BIGINT(static_cast<int64_t>(config.options.maximum_threads));
 }
 
-void ThreadsSetting::SetGlobal(DBConfig& config, const Value& input) {
+void ThreadsSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   const auto threads = PositiveThreads(input);
   SetWorkers(threads, Settings::Get<ExternalThreadsSetting>(config));
   config.options.maximum_threads = threads;

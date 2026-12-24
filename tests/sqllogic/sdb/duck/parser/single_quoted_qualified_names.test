@@ -28,7 +28,7 @@ m
 43
 
 query
-SELECT count(*) FROM (SHOW TABLES FROM 'public');
+SELECT count(*) FROM (SHOW TABLES FROM '${__DATABASE__}');
 ----
 count
 2
@@ -185,10 +185,22 @@ count
 statement error
 SHOW TABLES FROM '';
 ----
-db error: ERROR: Empty schema name not supported
+db error: ERROR: zero-length delimited identifier
 
 
 statement error
 SHOW TABLES FROM "";
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+CREATE SCHEMA '';
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+ALTER TABLE t1 RENAME TO '';
 ----
 db error: ERROR: zero-length delimited identifier

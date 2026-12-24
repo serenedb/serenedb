@@ -96,9 +96,9 @@ class IcebergSession final : public catalog::RemoteSession {
                    absl::FunctionRef<void(IcebergChange&)> edit)
     ABSL_LOCKS_EXCLUDED(_changing, _mutex);
   IcebergProperties PropertiesOf(catalog::RemoteCall& call,
-                                 const std::string& schema)
+                                 std::string_view schema)
     ABSL_LOCKS_EXCLUDED(_mutex);
-  size_t ChangeProperties(catalog::RemoteCall& call, const std::string& schema,
+  size_t ChangeProperties(catalog::RemoteCall& call, std::string_view schema,
                           const IcebergProperties& updates,
                           std::span<const std::string> removals)
     ABSL_LOCKS_EXCLUDED(_mutex);
@@ -143,9 +143,9 @@ class IcebergSession final : public catalog::RemoteSession {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   bool Hides(const catalog::RemotePath& path) const noexcept
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  std::optional<bool> KnowsSchema(const std::string& schema) const
+  std::optional<bool> KnowsSchema(std::string_view schema) const
     ABSL_LOCKS_EXCLUDED(_mutex);
-  bool HasSchema(catalog::RemoteCall& call, const std::string& schema)
+  bool HasSchema(catalog::RemoteCall& call, std::string_view schema)
     ABSL_LOCKS_EXCLUDED(_mutex);
   std::unique_ptr<IcebergTable> LoadTable(catalog::RemoteCall& call,
                                           const catalog::RemotePath& path)
@@ -156,7 +156,7 @@ class IcebergSession final : public catalog::RemoteSession {
   void DescribeAll(catalog::RemoteCall& call,
                    std::span<const catalog::RemotePath> tables, Found found)
     ABSL_LOCKS_EXCLUDED(_asking, _mutex);
-  void ListSchema(catalog::RemoteCall& call, const std::string& schema,
+  void ListSchema(catalog::RemoteCall& call, std::string_view schema,
                   Found found) ABSL_LOCKS_EXCLUDED(_asking, _mutex);
 
   void Create(catalog::RemoteCall& call, const duckdb::CreateInfo& info,
@@ -164,7 +164,7 @@ class IcebergSession final : public catalog::RemoteSession {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_changing) ABSL_LOCKS_EXCLUDED(_mutex);
   void CreateSchema(catalog::RemoteCall& call,
                     const duckdb::CreateSchemaInfo& info,
-                    const std::string& name)
+                    std::string_view name)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_changing) ABSL_LOCKS_EXCLUDED(_mutex);
   void CreateTable(catalog::RemoteCall& call,
                    const duckdb::CreateTableInfo& info,
@@ -175,7 +175,7 @@ class IcebergSession final : public catalog::RemoteSession {
             const catalog::RemotePath& target)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_changing) ABSL_LOCKS_EXCLUDED(_mutex);
   void DropSchema(catalog::RemoteCall& call, const duckdb::DropInfo& info,
-                  const std::string& name)
+                  std::string_view name)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_changing) ABSL_LOCKS_EXCLUDED(_mutex);
   void DropTable(const catalog::RemotePath& target)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_changing) ABSL_LOCKS_EXCLUDED(_mutex);

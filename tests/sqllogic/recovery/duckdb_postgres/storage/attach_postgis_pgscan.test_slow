@@ -45,7 +45,7 @@ SELECT geom FROM s.public.my_points;
 
 # text copy
 statement ok
-SET pg_use_binary_copy=false;
+ALTER SERVER s OPTIONS (ADD use_binary_copy 'false');
 
 statement ok
 INSERT INTO s.public.my_points VALUES ('POINT (2 2)'::GEOMETRY);
@@ -63,7 +63,7 @@ SELECT geom from s.public.my_points;
 0101000000000000000000F03F000000000000F03F
 
 statement ok
-set pg_use_text_protocol=true;
+ALTER SERVER s OPTIONS (ADD use_text_protocol 'true');
 
 query rowsort
 SELECT geom from s.public.my_points;
@@ -72,7 +72,7 @@ SELECT geom from s.public.my_points;
 0101000000000000000000F03F000000000000F03F
 
 statement ok
-set pg_use_text_protocol=false
+ALTER SERVER s OPTIONS (SET use_text_protocol 'false')
 
 # make sure Postgres itself can read the values
 query rowsort
@@ -139,10 +139,10 @@ statement ok
 CALL postgres_execute('s', 'CREATE TABLE srid_points (g geometry(Point, 4326))');
 
 statement ok
-INSERT INTO s.srid_points SELECT g FROM s.srid_src;
+INSERT INTO s.public.srid_points SELECT g FROM s.public.srid_src;
 
 statement ok
-CREATE TABLE s.srid_made AS SELECT g FROM s.srid_src;
+CREATE TABLE s.public.srid_made AS SELECT g FROM s.public.srid_src;
 
 query rowsort
 SELECT * FROM postgres_query('s', 'SELECT ST_SRID(g), ST_AsText(g), format_type(atttypid, atttypmod) FROM srid_points, pg_attribute WHERE attrelid = ''srid_points''::regclass AND attname = ''g'' UNION ALL SELECT ST_SRID(g), ST_AsText(g), format_type(atttypid, atttypmod) FROM srid_made, pg_attribute WHERE attrelid = ''srid_made''::regclass AND attname = ''g''')
@@ -151,13 +151,13 @@ SELECT * FROM postgres_query('s', 'SELECT ST_SRID(g), ST_AsText(g), format_type(
 4326	POINT(1 2)	geometry(Point,4326)
 
 statement ok
-DROP TABLE s.srid_src;
+DROP TABLE s.public.srid_src;
 
 statement ok
-DROP TABLE s.srid_points;
+DROP TABLE s.public.srid_points;
 
 statement ok
-DROP TABLE s.srid_made;
+DROP TABLE s.public.srid_made;
 
 # Cleanup
 statement ok

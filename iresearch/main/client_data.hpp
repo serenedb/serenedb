@@ -10,6 +10,7 @@
 
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/common.hpp"
+#include "iresearch/storage/object_cache.hpp"
 
 namespace duckdb {
 

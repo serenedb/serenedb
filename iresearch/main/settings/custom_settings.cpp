@@ -15,6 +15,7 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enum_util.hpp"
+#include "iresearch/common/heap.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -36,7 +37,6 @@
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/storage/object_cache.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/storage/block_allocator.hpp"
@@ -127,7 +127,7 @@ bool AccessModeSetting::OnGlobalSet(DatabaseInstance *db, DBConfig &config, cons
 //===----------------------------------------------------------------------===//
 void AllocatorBackgroundThreadsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	RefuseNull(Name, input);
-	Allocator::SetBackgroundThreads(input.GetValue<bool>());
+	Heap::SetBackgroundThreads(input.GetValue<bool>());
 }
 
 //===----------------------------------------------------------------------===//
@@ -137,7 +137,7 @@ void AllocatorBulkDeallocationFlushThresholdSetting::SetGlobal(DatabaseInstance 
                                                                const Value &input) {
 	config.options.allocator_bulk_deallocation_flush_threshold = DBConfig::ParseMemoryLimit(input.ToString());
 	if (db) {
-		BufferManager::GetBufferManager(*db).GetBufferPool().SetAllocatorBulkDeallocationFlushThreshold(
+		BufferPool::Get().SetAllocatorBulkDeallocationFlushThreshold(
 		    config.options.allocator_bulk_deallocation_flush_threshold);
 	}
 }
@@ -146,14 +146,13 @@ void AllocatorBulkDeallocationFlushThresholdSetting::ResetGlobal(DatabaseInstanc
 	config.options.allocator_bulk_deallocation_flush_threshold =
 	    DBConfigOptions().allocator_bulk_deallocation_flush_threshold;
 	if (db) {
-		BufferManager::GetBufferManager(*db).GetBufferPool().SetAllocatorBulkDeallocationFlushThreshold(
+		BufferPool::Get().SetAllocatorBulkDeallocationFlushThreshold(
 		    config.options.allocator_bulk_deallocation_flush_threshold);
 	}
 }
 
-Value AllocatorBulkDeallocationFlushThresholdSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value(StringUtil::BytesToHumanReadableString(config.options.allocator_bulk_deallocation_flush_threshold));
+Value AllocatorBulkDeallocationFlushThresholdSetting::GetSetting(const ClientContext &) {
+	return Value(StringUtil::BytesToHumanReadableString(BufferPool::Get().GetAllocatorBulkDeallocationFlushThreshold()));
 }
 
 //===----------------------------------------------------------------------===//
@@ -298,9 +297,14 @@ Value AllowedPathsSetting::GetSetting(const ClientContext &context) {
 // Block Allocator Memory
 //===----------------------------------------------------------------------===//
 void BlockAllocatorMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	const auto size = ParseMemoryLimitOrPercentage(input.ToString(), [&]() { return config.options.maximum_memory; });
+	const auto size = ParseMemoryLimitOrPercentage(input.ToString(), [&]() {
+		if (!db && config.options.maximum_memory != DConstants::INVALID_INDEX) {
+			return config.options.maximum_memory;
+		}
+		return BufferPool::Get().GetMaxMemory();
+	});
 	if (db) {
-		BlockAllocator::Get(*db).Resize(size);
+		BlockAllocator::Get().Resize(size);
 	}
 	config.options.block_allocator_size = size;
 }
@@ -308,14 +312,13 @@ void BlockAllocatorMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &conf
 void BlockAllocatorMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	const auto size = DBConfigOptions().block_allocator_size;
 	if (db) {
-		BlockAllocator::Get(*db).Resize(size);
+		BlockAllocator::Get().Resize(size);
 	}
 	config.options.block_allocator_size = size;
 }
 
-Value BlockAllocatorMemorySetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return StringUtil::BytesToHumanReadableString(config.options.block_allocator_size);
+Value BlockAllocatorMemorySetting::GetSetting(const ClientContext &) {
+	return StringUtil::BytesToHumanReadableString(BlockAllocator::Get().GetPhysicalMemorySize());
 }
 
 //===----------------------------------------------------------------------===//
@@ -634,22 +637,19 @@ void ExternalFileCacheRemoteMinBlockSizeSetting::OnSet(SettingCallbackInfo &info
 void ExternalFileCacheMinMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	config.options.external_file_cache_min_memory = ParseSizeOrZero(input);
 	if (db) {
-		BufferManager::GetBufferManager(*db).GetBufferPool().SetExternalFileCacheMinMemory(
-		    config.options.external_file_cache_min_memory);
+		BufferPool::Get().SetExternalFileCacheMinMemory(config.options.external_file_cache_min_memory);
 	}
 }
 
 void ExternalFileCacheMinMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	config.options.external_file_cache_min_memory = DConstants::INVALID_INDEX;
 	if (db) {
-		BufferManager::GetBufferManager(*db).GetBufferPool().SetExternalFileCacheMinMemory(
-		    config.options.external_file_cache_min_memory);
+		BufferPool::Get().SetExternalFileCacheMinMemory(config.options.external_file_cache_min_memory);
 	}
 }
 
-Value ExternalFileCacheMinMemorySetting::GetSetting(const ClientContext &context) {
-	return Value(StringUtil::BytesToHumanReadableString(
-	    BufferManager::GetBufferManager(context).GetBufferPool().GetExternalFileCacheMinMemory()));
+Value ExternalFileCacheMinMemorySetting::GetSetting(const ClientContext &) {
+	return Value(StringUtil::BytesToHumanReadableString(BufferPool::Get().GetExternalFileCacheMinMemory()));
 }
 
 //===----------------------------------------------------------------------===//
@@ -950,26 +950,22 @@ void MaxMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const V
 	    ParseMemoryLimitOrPercentage(input.ToString(), [&]() { return GetAvailableSystemMemory(config); });
 	if (db) {
 		BufferManager::GetBufferManager(*db).SetMemoryLimit(maximum_memory);
-		db->GetObjectCache().FollowMemoryLimit(maximum_memory);
 	}
 	config.options.maximum_memory = maximum_memory;
 }
 
 void MaxMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	auto old_memory = config.options.maximum_memory;
-	config.SetDefaultMaxMemory();
-	auto new_memory = config.options.maximum_memory;
-	config.options.maximum_memory = old_memory;
-	if (db) {
-		BufferManager::GetBufferManager(*db).SetMemoryLimit(new_memory);
-		db->GetObjectCache().FollowMemoryLimit(new_memory);
+	if (!db) {
+		config.options.maximum_memory = DBConfigOptions().maximum_memory;
+		return;
 	}
-	config.options.maximum_memory = new_memory;
+	const auto maximum_memory = DBConfig::DefaultMaxMemory(*config.file_system);
+	BufferManager::GetBufferManager(*db).SetMemoryLimit(maximum_memory);
+	config.options.maximum_memory = maximum_memory;
 }
 
-Value MaxMemorySetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value(StringUtil::BytesToHumanReadableString(config.options.maximum_memory));
+Value MaxMemorySetting::GetSetting(const ClientContext &) {
+	return Value(StringUtil::BytesToHumanReadableString(BufferPool::Get().GetMaxMemory()));
 }
 
 //===----------------------------------------------------------------------===//

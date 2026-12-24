@@ -12,6 +12,8 @@
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/valid_checker.hpp"
+#include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/storage/object_cache.hpp"
 
 namespace duckdb {
 class LocalDatabaseFileSystem;
@@ -20,6 +22,7 @@ class BufferManager;
 class ConnectionManager;
 class FileSystem;
 class TaskScheduler;
+class GlobalObjectCache;
 class ObjectCache;
 class SharedObjectCache;
 class DatabaseFileSystem;
@@ -31,6 +34,7 @@ class ResultSetManager;
 
 class DatabaseInstance : public std::enable_shared_from_this<DatabaseInstance> {
 	friend class DuckDB;
+	friend class GlobalObjectCache;
 
 public:
 	DUCKDB_API DatabaseInstance();
@@ -50,7 +54,6 @@ public:
 	DUCKDB_API ExternalFileCache &GetExternalFileCache();
 	DUCKDB_API ResultSetManager &GetResultSetManager();
 	DUCKDB_API TaskScheduler &GetScheduler();
-	DUCKDB_API ObjectCache &GetObjectCache();
 	DUCKDB_API SharedObjectCache &GetSharedObjectCache();
 	DUCKDB_API ConnectionManager &GetConnectionManager();
 	DUCKDB_API ValidChecker &GetValidChecker();
@@ -70,7 +73,7 @@ private:
 private:
 	std::shared_ptr<BufferManager> buffer_manager;
 	std::unique_ptr<TaskScheduler> scheduler;
-	std::unique_ptr<ObjectCache> object_cache;
+	GlobalObjectCache::Scope object_cache;
 	std::unique_ptr<SharedObjectCache> shared_object_cache;
 	std::unique_ptr<ConnectionManager> connection_manager;
 	ValidChecker db_validity;

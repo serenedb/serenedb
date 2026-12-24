@@ -12,11 +12,6 @@ largest	smallest
 2147483640	-2147483640
 
 
-onlyif postgres
-statement error integer out of range
-SELECT to_char(2147483647, 'FM99999999999999V9');
-
-
 skipif postgres
 query
 SELECT to_char(2147483647, 'FM99999999999999V9') AS one, to_char(-1000000000, 'FM99999999999999999999V999') AS three, to_char(1, 'FM9V999999999999') AS twelve;

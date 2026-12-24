@@ -843,8 +843,13 @@ bool IsValid(const BoostGeometry &geom) {
 }
 
 bool IsSimple(const BoostGeometry &geom) {
-	return absl::c_all_of(geom.Parts(), [](const BoostSingle &part) {
-		return boost::variant2::visit([](const auto &g) { return bg::is_simple(WithoutRepeatedPoints(g)); }, part);
+	return absl::c_all_of(geom.Parts(), [](BoostSingle part) {
+		return boost::variant2::visit(
+		    [](auto &g) {
+			    bg::unique(g);
+			    return bg::is_simple(g);
+		    },
+		    part);
 	});
 }
 

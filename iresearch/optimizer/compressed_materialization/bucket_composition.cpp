@@ -362,10 +362,10 @@ bool IntegerValued(const Folder &folder, const Expression &expr) {
 	}
 	auto &children = expr.Cast<BoundFunctionExpression>().GetChildren();
 	const auto &name = FunctionName(expr);
-	if (NameIn(name, {"floor", "ceil", "ceiling", "trunc", "sign"})) {
+	if (NameIn(name, {"floor", "ceil", "ceiling", "sign"})) {
 		return true;
 	}
-	if (name == "round") {
+	if (NameIn(name, {"round", "trunc"})) {
 		if (children.size() == 1) {
 			return true;
 		}

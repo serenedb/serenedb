@@ -26,6 +26,7 @@
 namespace duckdb {
 class ClientContext;
 class PEGTransformerFactory;
+class ListMatcher;
 class ParseResultAllocator;
 class Matcher;
 class MatcherAllocator;
@@ -45,7 +46,8 @@ enum class SuggestionState : uint8_t {
 	SUGGEST_TABLE_FUNCTION_NAME,
 	SUGGEST_PRAGMA_NAME,
 	SUGGEST_SETTING_NAME,
-	SUGGEST_RESERVED_VARIABLE
+	SUGGEST_RESERVED_VARIABLE,
+	SUGGEST_BARE_LABEL
 };
 
 enum class CandidateType { KEYWORD, IDENTIFIER, LITERAL };
@@ -150,6 +152,9 @@ struct MatcherSuggestion {
 
 class MatchProcessArena {
 public:
+	explicit MatchProcessArena(ParseResultAllocator &results_p) : results(results_p) {
+	}
+
 	template <class PROCESS, class... ARGS>
 	PROCESS *Make(ARGS &&... args) {
 		static_assert(alignof(PROCESS) <= sizeof(idx_t), "match processes are allocated with 8-byte alignment");
@@ -182,6 +187,7 @@ private:
 	}
 	data_ptr_t AllocateInNewChunk(idx_t size);
 
+	ParseResultAllocator &results;
 	std::vector<AllocatedData> chunks;
 	idx_t chunk_index = 0;
 	idx_t position = 0;
@@ -192,7 +198,7 @@ struct MatchContext {
 	             MatchMode mode_p = MatchMode::BUILD_PARSE_RESULT,
 	             IdentifierCaseMode identifier_case_mode_p = IdentifierCaseMode::PRESERVE_CASE,
 	             ParserPackratCache *packrat_cache_p = nullptr)
-	    : suggestions(suggestions_p), allocator(allocator_p), max_token_index(max_token_index_p),
+	    : suggestions(suggestions_p), allocator(allocator_p), processes(allocator_p), max_token_index(max_token_index_p),
 	      packrat_cache(packrat_cache_p), identifier_case_mode(identifier_case_mode_p), mode(mode_p) {
 	}
 
@@ -318,31 +324,16 @@ struct MatcherFirstSet {
 		auto word = literal_id / 64;
 		return word < literals.size() && (literals[word] >> (literal_id % 64)) & 1;
 	}
-	bool MergeChanged(const MatcherFirstSet &other) {
-		bool changed = false;
-		if (other.any_token && !any_token) {
-			any_token = true;
-			changed = true;
-		}
-		if ((token_classes | other.token_classes) != token_classes) {
-			token_classes |= other.token_classes;
-			changed = true;
-		}
-		if ((word_categories | other.word_categories) != word_categories) {
-			word_categories |= other.word_categories;
-			changed = true;
-		}
+	void Merge(const MatcherFirstSet &other) {
+		any_token |= other.any_token;
+		token_classes |= other.token_classes;
+		word_categories |= other.word_categories;
 		if (other.literals.size() > literals.size()) {
 			literals.resize(other.literals.size(), 0);
 		}
 		for (idx_t i = 0; i < other.literals.size(); i++) {
-			auto merged = literals[i] | other.literals[i];
-			if (merged != literals[i]) {
-				literals[i] = merged;
-				changed = true;
-			}
+			literals[i] |= other.literals[i];
 		}
-		return changed;
 	}
 };
 
@@ -378,6 +369,7 @@ struct ChainEdgeSet {
 struct ChainEdges {
 	ChainEdgeSet prefixes;
 	ChainEdgeSet suffixes;
+	std::vector<std::reference_wrapper<const ListMatcher>> levels;
 };
 
 enum class MatcherType {
@@ -540,8 +532,11 @@ public:
 	}
 
 private:
-	void ComputeAfterWordSets(const std::vector<idx_t> &parent_begin, const std::vector<idx_t> &parents);
-	optional_ptr<const ChainEdges> ComputeChainEdges(Matcher &matcher, const GrammarLiteralTable &table);
+	void ComputeFirstSet(Matcher &matcher, std::vector<bool> &visited,
+	                     std::vector<std::reference_wrapper<Matcher>> &children_first);
+	static void ComputeAfterWordSet(Matcher &matcher);
+	static optional_ptr<ListMatcher> NestedChainLevel(Matcher &core, ChainEdgeSet &other_alternatives);
+	optional_ptr<const ChainEdges> ComputeChainEdges(ListMatcher &list, const GrammarLiteralTable &table);
 
 private:
 	std::vector<std::unique_ptr<Matcher>> matchers;
@@ -553,11 +548,14 @@ class ParseResultAllocator {
 public:
 	static constexpr idx_t INITIAL_ARENA_CAPACITY = 16384;
 
-	ParseResultAllocator();
+	explicit ParseResultAllocator(Allocator &allocator);
 
 	ParseResultAllocator(const ParseResultAllocator &) = delete;
 	ParseResultAllocator &operator=(const ParseResultAllocator &) = delete;
 
+	Allocator &GetAllocator() {
+		return allocator;
+	}
 	ArenaAllocator &GetArena() {
 		return arena;
 	}
@@ -575,6 +573,7 @@ public:
 	std::string_view Lower(std::string_view text);
 	std::string_view Upper(std::string_view text);
 	std::string_view Unquote(std::string_view body, char quote);
+	std::string_view Unescape(std::string_view body);
 	char *AllocateText(idx_t capacity) {
 		return char_ptr_cast(arena.Allocate(capacity));
 	}
@@ -599,6 +598,7 @@ public:
 	std::span<std::reference_wrapper<ParseResult>> TakeChildren(idx_t begin);
 
 private:
+	Allocator &allocator;
 	ArenaAllocator arena;
 	std::vector<std::reference_wrapper<ParseResult>> children;
 };

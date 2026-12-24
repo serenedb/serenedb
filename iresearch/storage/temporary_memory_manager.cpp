@@ -4,7 +4,7 @@
 #include <set>
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection_manager.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
@@ -80,14 +80,6 @@ idx_t TemporaryMemoryManager::DefaultMinimumReservation() const {
 	                memory_limit / MINIMUM_RESERVATION_MEMORY_LIMIT_DIVISOR);
 }
 
-idx_t TemporaryMemoryManager::CapReservation(idx_t reservation) const {
-	return std::min(reservation, memory_limit);
-}
-
-idx_t TemporaryMemoryManager::MinimumReservation(const TemporaryMemoryState &temporary_memory_state) const {
-	return CapReservation(temporary_memory_state.GetMinimumReservation());
-}
-
 void TemporaryMemoryManager::Unregister(TemporaryMemoryState &temporary_memory_state) {
 	const absl::MutexLock guard(lock);
 
@@ -118,8 +110,8 @@ std::unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(ClientCon
 	UpdateConfiguration(context);
 
 	auto result = std::unique_ptr<TemporaryMemoryState>(new TemporaryMemoryState(*this, DefaultMinimumReservation()));
-	SetRemainingSize(*result, MinimumReservation(*result));
-	SetReservation(*result, MinimumReservation(*result));
+	SetRemainingSize(*result, result->GetMinimumReservation());
+	SetReservation(*result, result->GetMinimumReservation());
 	active_states.insert(*result);
 
 	Verify();
@@ -131,12 +123,12 @@ void TemporaryMemoryManager::UpdateState(ClientContext &context, TemporaryMemory
 
 	// The lower bound for the reservation of this state is either the minimum reservation or the remaining size
 	const auto lower_bound =
-	    std::min(MinimumReservation(temporary_memory_state), temporary_memory_state.GetRemainingSize());
+	    std::min(temporary_memory_state.GetMinimumReservation(), temporary_memory_state.GetRemainingSize());
 
 	if (temporary_memory_state.GetRemainingSize() == 0) {
 		// Sometimes set to 0 to denote end of state (before actually deleting the state)
 		SetReservation(temporary_memory_state, 0);
-	} else if (Settings::Get<DebugForceExternalSetting>(context)) {
+	} else if (SDB_FAILURE_ARMED("force_external")) {
 		// We're forcing external processing. Give it the minimum
 		SetReservation(temporary_memory_state, lower_bound);
 	} else if (!has_temporary_directory) {
@@ -177,21 +169,19 @@ void TemporaryMemoryManager::SetRemainingSize(TemporaryMemoryState &temporary_me
 }
 
 void TemporaryMemoryManager::SetReservation(TemporaryMemoryState &temporary_memory_state, idx_t new_reservation) {
-	new_reservation = CapReservation(new_reservation);
 	D_ASSERT(this->reservation >= temporary_memory_state.GetReservation());
 	this->reservation -= temporary_memory_state.GetReservation();
 	temporary_memory_state.reservation = new_reservation;
 	this->reservation += temporary_memory_state.GetReservation();
 }
 
-idx_t TemporaryMemoryManager::ComputeInitialReservation(const TemporaryMemoryState &temporary_memory_state) const {
+static idx_t ComputeInitialReservation(const TemporaryMemoryState &temporary_memory_state) {
 	// Maximum of minimum reservation and the current reservation
-	auto result =
-	    std::max(MinimumReservation(temporary_memory_state), CapReservation(temporary_memory_state.GetReservation()));
+	auto result = std::max(temporary_memory_state.GetMinimumReservation(), temporary_memory_state.GetReservation());
 	// Bounded by the remaining size
 	result = std::min(result, temporary_memory_state.GetRemainingSize());
 	// At least 1
-	return std::max<idx_t>(result, std::min<idx_t>(memory_limit, 1));
+	return std::max<idx_t>(result, 1);
 }
 
 static void ComputeDerivatives(const std::vector<std::reference_wrapper<const TemporaryMemoryState>> &states, const std::vector<idx_t> &res,

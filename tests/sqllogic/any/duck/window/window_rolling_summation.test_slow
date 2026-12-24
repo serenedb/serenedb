@@ -1,14 +1,11 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
-show-column-names false
-
 # description: Rolling summation (issue #965)
 
 statement ok
-create table temp as select * from range(0, 10000) temp(x);
+create table temp as select unnest(range(0, 10000)) as x;
 
 query
 SELECT *,
-       expected=x_roll
+       expected=x_roll AS result
 FROM
   (SELECT x,
           rowid,
@@ -20,6 +17,7 @@ FROM
 WHERE x BETWEEN 892 AND 902
 ORDER BY x;
 ----
+x	rowid	expected	x_roll	result
 892	892	1783	1783	t
 893	893	1785	1785	t
 894	894	1787	1787	t

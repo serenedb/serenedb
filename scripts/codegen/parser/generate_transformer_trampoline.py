@@ -84,6 +84,7 @@ IDENTIFIER_OR_KEYWORD_RULES = (
     "ColumnNameKeyword",
     "FuncNameKeyword",
     "TypeNameKeyword",
+    "BareLabelKeyword",
     "SettingName",
 )
 
@@ -817,6 +818,38 @@ class UseGramPreviewEmitter:
             lines.append("\t}")
         return lines
 
+    def emit_repeat_items(self, repeat_child):
+        var_name = repeat_child.var_name
+        return [
+            f"\tauto &{var_name}_opt = {repeat_child.parse_expr}.Cast<OptionalParseResult>();",
+            f"\tstd::span<std::reference_wrapper<ParseResult>> {var_name}_items;",
+            f"\tif ({var_name}_opt.HasResult()) {{",
+            f"\t\t{var_name}_items = {var_name}_opt.GetResult().Cast<RepeatParseResult>().GetChildren();",
+            "\t}",
+        ]
+
+    def several_repeats_slots(self, plan):
+        return [
+            arg for arg in plan.finalize_args if isinstance(arg, (StackChild, OptionalStackChild, RepeatStackChild))
+        ]
+
+    def emit_several_repeats_initialize(self, plan):
+        lines = ["\tauto &list_pr = process.parse_result.Cast<ListParseResult>();"]
+        for repeat_child in plan.repeat_children:
+            lines.extend(self.emit_repeat_items(repeat_child))
+        children = self.several_repeats_slots(plan)
+        item_counts = " + ".join(f"{repeat_child.var_name}_items.size()" for repeat_child in plan.repeat_children)
+        lines.append(f"\tidx_t repeat_slot_idx = {len(children)} + {item_counts};")
+        lines.append("\tprocess.ReserveChildSlots(repeat_slot_idx);")
+        for child in reversed(children):
+            if isinstance(child, RepeatStackChild):
+                lines.append(f"\tfor (idx_t i = {child.var_name}_items.size(); i > 0; i--) {{")
+                lines.append(f"\t\tprocess.PushChild({{{child.var_name}_items[i - 1].get()}}, --repeat_slot_idx);")
+                lines.append("\t}")
+            else:
+                self.emit_stack_child_push(lines, plan, child)
+        return lines
+
     def sequence_forward_child(self, rule_name, plan):
         semantic_args = [arg for arg in plan.finalize_args if isinstance(arg, StackChild)]
         if len(plan.finalize_args) != 1 or len(semantic_args) != 1:
@@ -1148,6 +1181,8 @@ class UseGramPreviewEmitter:
         if needs_list_pr:
             lines.append("\tauto &list_pr = process.parse_result.Cast<ListParseResult>();")
         lines.extend(self.emit_dynamic_child_count(plan))
+        if plan.has_several_repeats:
+            lines.append(f"\tidx_t repeat_slot_idx = {len(self.several_repeats_slots(plan))};")
         arg_names = []
         for arg in plan.finalize_args:
             if isinstance(arg, DirectParseArg):
@@ -1262,6 +1297,20 @@ class UseGramPreviewEmitter:
                 lines.append(f"\t\t{var_name} = {value_expr};")
                 lines.append("\t}")
                 arg_names.append(self.transform_arg_expr(arg.rule_name, var_name))
+            elif isinstance(arg, RepeatStackChild) and plan.has_several_repeats:
+                var_name = arg.var_name
+                element_cpp_type = self.cpp_type(arg.rule_name)
+                lines.extend(self.emit_repeat_items(arg))
+                lines.append(f"\tstd::optional<std::vector<{element_cpp_type}>> {var_name} {{}};")
+                lines.append(f"\tif (!{var_name}_items.empty()) {{")
+                lines.append(f"\t\t{var_name}.emplace();")
+                lines.append(f"\t\tfor (idx_t i = 0; i < {var_name}_items.size(); i++) {{")
+                lines.append(
+                    f"\t\t\t{var_name}->push_back(process.TakeResult<{element_cpp_type}>(repeat_slot_idx++));"
+                )
+                lines.append("\t\t}")
+                lines.append("\t}")
+                arg_names.append(self.transform_arg_expr(arg.rule_name, var_name))
             elif isinstance(arg, RepeatStackChild):
                 var_name = arg.var_name
                 lines.append(f"\tstd::optional<std::vector<{self.cpp_type(arg.rule_name)}>> {var_name} {{}};")
@@ -1330,6 +1379,10 @@ class UseGramPreviewEmitter:
             f"void PEGTransformerFactory::{init_name(rule_name)}(PEGTransformer &transformer, "
             f"GeneratedTransformProcess &process) {{"
         )
+        if plan.has_several_repeats:
+            lines.extend(self.emit_several_repeats_initialize(plan))
+            lines.append("}")
+            return lines
         frame_children = [arg for arg in plan.finalize_args if isinstance(arg, (StackChild, OptionalStackChild))]
         fixed_child_slots = max([arg.slot_idx + 1 for arg in frame_children], default=0)
         trailing_optional = plan.trailing_optional_stack_child

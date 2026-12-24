@@ -192,7 +192,7 @@ private:
 	//! Reports the last source chunk to the progress verifier (if any), once it has been fully processed
 	void SampleProgress();
 
-	void FinishProcessing(int32_t operator_idx = -1);
+	void FinishProcessing(int32_t operator_idx);
 	void NotifySourceFinished();
 	bool IsFinished() const;
 

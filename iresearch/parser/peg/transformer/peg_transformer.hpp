@@ -541,6 +541,7 @@ public:
 	static std::vector<std::reference_wrapper<ParseResult>> ExtractParseResultsFromList(ParseResult &parse_result);
 	static bool ExpressionIsEmptyStar(const ParsedExpression &expr);
 	static QualifiedName StringToQualifiedName(std::span<const std::string> input);
+	static QualifiedName QualifyName(const Identifier &catalog, std::span<const Identifier> schemas, const Identifier &name);
 	static QualifiedColumnName StringToQualifiedColumnName(const std::vector<std::string> &input);
 	static LogicalType GetIntervalTargetType(DatePartSpecifier date_part);
 	static LogicalType ApplyColumnCollation(const std::optional<LogicalType> &type, std::unique_ptr<ParsedExpression> collation);
@@ -560,6 +561,7 @@ public:
 	static void AddPivotEntry(PEGTransformer &transformer, std::string enum_name, std::unique_ptr<SelectNode> base,
 	                          std::unique_ptr<ParsedExpression> column, std::unique_ptr<QueryNode> subquery, bool has_parameters);
 	static Value GetConstantExpressionValue(std::unique_ptr<ParsedExpression> &expr);
+	static Value ConstantOptionValue(const ParsedExpression &value, std::string_view option_kind);
 	static void SplitGenericOptions(const std::vector<GenericCopyOption> &options_in,
 	                                case_insensitive_map_t<std::unique_ptr<ParsedExpression>> &parsed_options,
 	                                irs::containers::NodeHashMap<std::string, Value> &options, const char *statement_name);
@@ -573,6 +575,7 @@ public:
 	static std::unique_ptr<DropStatement> MakeDropStatement(std::unique_ptr<DropInfo> info, std::vector<QualifiedName> names);
 	static bool TransformFunctionArgumentTypes(PEGTransformer &transformer, OptionalParseResult &signature,
 	                                           std::vector<LogicalType> &types);
+	static ObjectReference TransformRoutineReference(PEGTransformer &transformer, ParseResult &routine);
 	static void TransformRoutineKind(ParseResult &kind, bool &include_functions, bool &include_procedures);
 	static void AddUpdateToMultiStatement(const std::unique_ptr<MultiStatement> &multi_statement, const std::string &column_name,
 	                                      const AlterEntryData &table_data,
@@ -599,6 +602,8 @@ public:
 	static void InitializePrefixExpressionTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
 	static arena_ptr<TransformResultValue> FinalizePrefixExpressionTrampoline(PEGTransformer &transformer,
 	                                                                          GeneratedTransformProcess &process);
+	static arena_ptr<TransformResultValue> FinalizePrefixedCustomExpressionTrampoline(PEGTransformer &transformer,
+	                                                                                  GeneratedTransformProcess &process);
 	static void InitializeOverClauseTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
 	static arena_ptr<TransformResultValue> FinalizeOverClauseTrampoline(PEGTransformer &transformer,
 	                                                                    GeneratedTransformProcess &process);

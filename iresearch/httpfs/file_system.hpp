@@ -62,10 +62,7 @@ class FileState {
  public:
   Download download;
 
-  Ranges Support() const noexcept {
-    return _support.load(std::memory_order_acquire);
-  }
-  bool Probe();
+  Ranges Probe();
   void Resolve(Ranges result);
   void Abandon();
 
@@ -138,6 +135,7 @@ class RemoteHandle : public duckdb::FileHandle {
   ~RemoteHandle() override;
 
   void Close() override;
+  void LogClose();
 
   RemoteFileSystem& Fs() const noexcept;
 

@@ -751,17 +751,24 @@ BoostGeometry PointOnSurface(const BoostGeometry &geom) {
 
 namespace {
 
-BoostMultiPoint PointsOfOddCount(BoostMultiPoint points) {
-	absl::c_sort(points, [](const BoostPoint &left, const BoostPoint &right) { return ComparePoints(left, right) < 0; });
-	BoostMultiPoint odd;
-	for (const auto &same : points | std::views::chunk_by([](const BoostPoint &left, const BoostPoint &right) {
-		                        return ComparePoints(left, right) == 0;
-	                        })) {
+BoostMultiPoint PointsOfOddCount(const BoostMultiPoint &points) {
+	auto order = std::views::iota(size_t {0}, points.size()) | std::ranges::to<std::vector>();
+	absl::c_stable_sort(order, [&](const size_t left, const size_t right) {
+		return ComparePoints(points[left], points[right]) < 0;
+	});
+	std::vector<size_t> odd;
+	for (const auto same : order | std::views::chunk_by([&](const size_t left, const size_t right) {
+		                       return ComparePoints(points[left], points[right]) == 0;
+	                       })) {
 		if (std::ranges::distance(same) % 2 != 0) {
-			odd.push_back(same.front());
+			odd.push_back(same.back());
 		}
 	}
-	return odd;
+	absl::c_sort(odd);
+	BoostMultiPoint result;
+	result.reserve(odd.size());
+	absl::c_transform(odd, std::back_inserter(result), [&](const size_t at) { return points[at]; });
+	return result;
 }
 
 } // namespace
@@ -792,7 +799,7 @@ BoostGeometry Boundary(const BoostGeometry &geom) {
 			    } else {
 				    absl::c_for_each(g, add_ends);
 			    }
-			    return BoostGeometry(BoostSingle {PointsOfOddCount(std::move(ends))});
+			    return BoostGeometry(BoostSingle {PointsOfOddCount(ends)});
 		    } else {
 			    return BoostGeometry(EmptyPart<G>());
 		    }

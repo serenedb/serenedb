@@ -135,12 +135,12 @@ class RowMerge {
     std::shared_ptr<const Edge> edge ABSL_GUARDED_BY(mutex);
     std::map<size_t, std::shared_ptr<const Edge>> later ABSL_GUARDED_BY(mutex);
     size_t searches ABSL_GUARDED_BY(mutex) = 0;
-    std::vector<size_t> freed_pages ABSL_GUARDED_BY(mutex);
+    std::vector<size_t> passed_pages ABSL_GUARDED_BY(mutex);
   };
 
   struct Unneeded {
     std::vector<duckdb::AllocatedData> blocks;
-    std::vector<std::span<const SpilledPage>> pages;
+    std::vector<std::shared_ptr<duckdb::TemporaryRunFile>> files;
   };
 
   class PartSource {

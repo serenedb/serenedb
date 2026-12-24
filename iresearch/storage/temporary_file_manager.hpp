@@ -397,24 +397,19 @@ public:
 	                 std::atomic<idx_t> &evicted_data);
 	~TemporaryRunFile();
 
-	Range Append(QueryContext context, data_ptr_t bytes, idx_t size);
+	Range Append(QueryContext context, data_ptr_t bytes, idx_t size, AllocatedData &compressed);
 	void Read(QueryContext context, const Range &range, data_ptr_t to, AllocatedData &compressed) const;
 	void HintRead(const Range &range) const;
-	void Free(idx_t offset, idx_t stored_size);
 
 	TemporaryFileInformation GetTemporaryFile() const;
 
 private:
 	static constexpr idx_t LEAST_SAVED = 8;
 
-	void Forget(idx_t stored_size);
-
 	TemporaryFileManager &manager;
-	const std::unique_ptr<FileHandle> handle;
+	std::unique_ptr<FileHandle> handle;
 	std::atomic<idx_t> &evicted_data;
 	std::atomic<idx_t> stored {0};
-	idx_t end = 0;
-	AllocatedData compressed;
 };
 
 //===--------------------------------------------------------------------===//

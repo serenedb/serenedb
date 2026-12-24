@@ -23,11 +23,11 @@
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 #include <gtest/gtest.h>
-#include <sys/stat.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iresearch/common/exception.hpp>
@@ -953,7 +953,9 @@ TEST_F(SortTest, ADamagedTemporaryFileIsNotRead) {
   for (size_t i = 0; i != page.size(); ++i) {
     page[i] = static_cast<duckdb::data_t>(i / 1000);
   }
-  const auto range = file->Append(context, page.data(), page.size());
+  duckdb::AllocatedData compressed;
+  const auto range =
+    file->Append(context, page.data(), page.size(), compressed);
   const auto listed = manager.GetTemporaryFiles();
   const auto path = file->GetTemporaryFile().path;
   const auto found = absl::c_find_if(
@@ -962,7 +964,6 @@ TEST_F(SortTest, ADamagedTemporaryFileIsNotRead) {
   ASSERT_EQ(range.stored_size, found->size);
 
   std::vector<duckdb::data_t> read(page.size() + 1);
-  duckdb::AllocatedData compressed;
   file->Read(context, range, read.data(), compressed);
   ASSERT_TRUE(std::equal(page.begin(), page.end(), read.begin()));
   auto longer = range;
@@ -987,16 +988,17 @@ TEST_F(SortTest, OnlyPagesThatDontShrinkAreStoredAsTheyAre) {
   std::vector<uint64_t> stays(4096);
   absl::c_iota(shrinks, uint64_t{1} << 40);
   absl::c_generate(stays, std::ref(rng));
+  duckdb::AllocatedData compressed;
   for (size_t round = 0; round != 200; ++round) {
     SCOPED_TRACE(round);
     for (auto* const page : {&shrinks, &stays}) {
       const size_t bytes = page->size() * sizeof(uint64_t);
       const auto range = file->Append(
-        context, reinterpret_cast<duckdb::data_ptr_t>(page->data()), bytes);
+        context, reinterpret_cast<duckdb::data_ptr_t>(page->data()), bytes,
+        compressed);
       ASSERT_EQ(page == &shrinks, range.IsCompressed());
       ASSERT_LE(range.stored_size, bytes);
       std::vector<uint64_t> read(page->size());
-      duckdb::AllocatedData compressed;
       file->Read(context, range,
                  reinterpret_cast<duckdb::data_ptr_t>(read.data()), compressed);
       ASSERT_EQ(*page, read);
@@ -1004,49 +1006,71 @@ TEST_F(SortTest, OnlyPagesThatDontShrinkAreStoredAsTheyAre) {
   }
 }
 
-TEST_F(SortTest, FreedPagesGiveTheirSpaceBack) {
+TEST_F(SortTest, AFileGoesWithItsLastPage) {
   constexpr size_t kPages = 8;
   constexpr size_t kValues = size_t{1} << 14;
   constexpr size_t kPageBytes = kValues * sizeof(uint64_t);
   auto& context = *_connection.context;
-  auto& manager = duckdb::BufferManager::GetBufferManager(context);
-  const std::shared_ptr<duckdb::TemporaryRunFile> file =
-    manager.CreateTemporaryRunFile(duckdb::MemoryTag::ORDER_BY);
+  irs::RunFiles files{context, 2};
   std::mt19937_64 rng{22};
+  duckdb::AllocatedData compressed;
   std::vector<std::vector<uint64_t>> written(kPages);
   std::vector<irs::SpilledPage> pages(kPages);
+  const auto write = [&](size_t i) {
+    auto file = files.FileOf(i, kPages);
+    pages[i].range = file->Append(
+      context, reinterpret_cast<duckdb::data_ptr_t>(written[i].data()),
+      kPageBytes, compressed);
+    pages[i].file = std::move(file);
+  };
   for (size_t i = 0; i != kPages; ++i) {
     written[i].resize(kValues);
     absl::c_generate(written[i], std::ref(rng));
-    pages[i].file = file;
-    pages[i].range = file->Append(
-      context, reinterpret_cast<duckdb::data_ptr_t>(written[i].data()),
-      kPageBytes);
+    write(i);
   }
-  const auto stored = [&] { return file->GetTemporaryFile().size; };
-  const auto on_disk = [&] {
-    struct stat status;
-    EXPECT_EQ(0, stat(file->GetTemporaryFile().path.c_str(), &status));
-    return static_cast<size_t>(status.st_blocks) * 512;
-  };
-  ASSERT_EQ(kPages * kPageBytes, stored());
-  ASSERT_LE(kPages * kPageBytes, on_disk());
-  irs::FreePages(std::span{pages}.subspan(1, 3));
-  irs::FreePages(std::span{pages}.subspan(6, 1));
-  EXPECT_EQ(4 * kPageBytes, stored());
-  EXPECT_GE(5 * kPageBytes, on_disk());
-  for (const size_t i : {0, 4, 5, 7}) {
+  EXPECT_EQ(pages[0].file, pages[3].file);
+  EXPECT_NE(pages[3].file, pages[4].file);
+  EXPECT_EQ(pages[4].file, files.FileOf(0, 1));
+  const auto path = pages[0].file->GetTemporaryFile().path;
+  EXPECT_EQ(kPages * kPageBytes, StoredBytes());
+  for (const size_t i : {0, 1, 3}) {
+    pages[i].file.reset();
+  }
+  EXPECT_EQ(kPages * kPageBytes, StoredBytes());
+  EXPECT_TRUE(std::filesystem::exists(path));
+  pages[2].file.reset();
+  EXPECT_EQ(kPages / 2 * kPageBytes, StoredBytes());
+  EXPECT_FALSE(std::filesystem::exists(path));
+  write(1);
+  EXPECT_NE(path, pages[1].file->GetTemporaryFile().path);
+  EXPECT_EQ((kPages / 2 + 1) * kPageBytes, StoredBytes());
+  for (const size_t i : {1, 4, 5, 6, 7}) {
     std::vector<uint64_t> read(kValues);
-    duckdb::AllocatedData compressed;
-    file->Read(context, pages[i].range,
-               reinterpret_cast<duckdb::data_ptr_t>(read.data()), compressed);
+    pages[i].file->Read(context, pages[i].range,
+                        reinterpret_cast<duckdb::data_ptr_t>(read.data()),
+                        compressed);
     EXPECT_EQ(written[i], read);
   }
-  const auto last = file->Append(
-    context, reinterpret_cast<duckdb::data_ptr_t>(written[0].data()),
-    kPageBytes);
-  EXPECT_EQ(kPages * kPageBytes, last.offset);
-  EXPECT_EQ(5 * kPageBytes, stored());
+}
+
+TEST_F(SortTest, SmallRunsShareTheirFiles) {
+  std::mt19937_64 rng{31};
+  Run("SET threads = 4");
+  _connection.context->config.verify_parallelism = true;
+  AlwaysSpill(true);
+  const auto table = MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT},
+                               200 * STANDARD_VECTOR_SIZE, rng);
+  const auto sorted = SortTable(
+    table,
+    {{1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}},
+    {0, 1}, 4);
+  if (StoredBytes() == 0) {
+    GTEST_SKIP() << "needs fault points";
+  }
+  const auto files =
+    duckdb::BufferManager::GetBufferManager(*_connection.context)
+      .GetTemporaryFiles();
+  EXPECT_LE(files.size(), 16);
 }
 
 TEST_F(SortTest, ReadRowsGiveTheirDiskSpaceBack) {

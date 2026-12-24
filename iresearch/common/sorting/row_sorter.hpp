@@ -64,7 +64,6 @@ class RowSorter {
     std::vector<KnownRows::Point> points;
     SortedPieces pieces;
     size_t pieces_bytes = 0;
-    std::shared_ptr<duckdb::TemporaryRunFile> file;
     RowMerge::Scan::Buffers buffers;
   };
 
@@ -102,6 +101,7 @@ class RowSorter {
  private:
   struct SpillJob {
     std::unique_ptr<RowMerge> merge;
+    std::shared_ptr<RunFiles> files;
     size_t page_bytes;
     size_t bytes;
     size_t held_bytes;
@@ -142,7 +142,7 @@ class RowSorter {
   size_t MostRuns() const;
   size_t RowBytes() const;
   size_t PartRows(size_t pieces, size_t runs) const;
-  size_t CountParts(size_t rows, size_t part_rows) const;
+  size_t CountParts(size_t rows, size_t part_rows, size_t per_thread) const;
 
   bool IsFull(const Local& local, size_t chunk_bytes) const;
   void SortUnit(Local& local);
@@ -166,6 +166,8 @@ class RowSorter {
   void StartSpill(size_t wanted) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void JoinRuns() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  std::shared_ptr<RunFiles> FilesFor(size_t bytes)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   std::optional<SpillPart> TakePart() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void Help(Local& local);
@@ -194,6 +196,8 @@ class RowSorter {
   size_t _joined ABSL_GUARDED_BY(_mutex) = 0;
   SpilledRuns _runs ABSL_GUARDED_BY(_mutex);
   std::list<std::shared_ptr<SpillJob>> _jobs ABSL_GUARDED_BY(_mutex);
+  std::shared_ptr<RunFiles> _files ABSL_GUARDED_BY(_mutex);
+  size_t _in_files ABSL_GUARDED_BY(_mutex) = 0;
   size_t _used ABSL_GUARDED_BY(_mutex) = 0;
   size_t _spilling ABSL_GUARDED_BY(_mutex) = 0;
   size_t _spilled ABSL_GUARDED_BY(_mutex) = 0;

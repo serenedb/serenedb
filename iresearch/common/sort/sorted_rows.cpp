@@ -137,7 +137,7 @@ class SortedRows::Writer final : public PageWriter {
       _file = _sorted._buffers.CreateTemporaryRunFile(kTag);
     }
     const auto range =
-      _file->Append(_sorted._context, bytes.data(), bytes.size());
+      _file->Append(_sorted._context, bytes.data(), bytes.size(), _compressed);
     _stored += range.stored_size;
     _pages.push_back({{std::move(page), _file, range},
                       _sorted._buffers.RegisterUnloadedMemory(
@@ -146,6 +146,7 @@ class SortedRows::Writer final : public PageWriter {
 
   SortedRows& _sorted;
   std::shared_ptr<duckdb::TemporaryRunFile>& _file;
+  duckdb::AllocatedData _compressed;
   std::vector<Page> _pages;
   size_t _stored = 0;
 };

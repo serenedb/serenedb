@@ -149,10 +149,10 @@ size_t RowSorter::PartRows(size_t pieces, size_t runs) const {
   return std::max<size_t>({in_memory, in_pages, 1});
 }
 
-size_t RowSorter::CountParts(size_t rows, size_t part_rows) const {
-  constexpr size_t kMostPerThread = 8;
+size_t RowSorter::CountParts(size_t rows, size_t part_rows,
+                             size_t per_thread) const {
   constexpr size_t kLeastFreed = 32;
-  size_t most = _threads == 1 ? 1 : kMostPerThread * _threads;
+  size_t most = _threads == 1 ? 1 : per_thread * _threads;
   if (TakesBlocks()) {
     most = std::max(most, kLeastFreed);
   }
@@ -468,13 +468,17 @@ void RowSorter::StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes) {
     _sorted_bytes.fetch_sub(held_bytes, std::memory_order_relaxed);
     return;
   }
+  constexpr size_t kPartsPerThread = 2;
+  _has_spilled.store(true, std::memory_order_relaxed);
   const size_t part_rows = PartRows(pieces.size(), runs.size() + 1);
   auto merge = std::make_unique<RowMerge>(
     _context, _format, std::move(pieces), std::move(runs),
-    MergeParts{.count = CountParts(rows, part_rows), .range = {0, rows}});
+    MergeParts{.count = CountParts(rows, part_rows, kPartsPerThread),
+               .range = {0, rows}});
   const size_t left = merge->Parts();
   _jobs.push_back(std::make_shared<SpillJob>(SpillJob{
     .merge = std::move(merge),
+    .files = FilesFor(held_bytes),
     .page_bytes = PageBytes(),
     .bytes = bytes,
     .held_bytes = held_bytes,
@@ -484,7 +488,20 @@ void RowSorter::StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes) {
   }));
   _spilling += bytes;
   _spilled += bytes;
-  _has_spilled.store(true, std::memory_order_relaxed);
+}
+
+std::shared_ptr<RunFiles> RowSorter::FilesFor(size_t bytes) {
+  constexpr size_t kLeast = 16;
+  constexpr size_t kLeastBytes = size_t{1} << 22;
+  constexpr size_t kShareOfSpilled = 16;
+  const size_t count = std::max(kLeast, _threads);
+  if (!_files || _known ||
+      _in_files >= std::max(count * kLeastBytes, _spilled / kShareOfSpilled)) {
+    _files = std::make_shared<RunFiles>(_context, count);
+    _in_files = 0;
+  }
+  _in_files += bytes;
+  return _files;
 }
 
 std::optional<RowSorter::SpillPart> RowSorter::TakePart() {
@@ -515,12 +532,10 @@ void RowSorter::WritePart(Local& local, const SpillPart& part) {
     const absl::MutexLock lock{&_mutex};
     _failed = true;
   };
-  if (!local.file) {
-    local.file =
-      duckdb::BufferManager::GetBufferManager(_context).CreateTemporaryRunFile(
-        duckdb::MemoryTag::ORDER_BY);
-  }
-  RunWriter writer{_context, _format, local.file, part.job->page_bytes};
+  RunWriter writer{
+    _context, _format,
+    part.job->files->FileOf(part.part, part.job->merge->Parts()),
+    part.job->page_bytes};
   RowMerge::Scan scan{*part.job->merge, part.part, local.buffers};
   scan.WritePages(writer);
   scan.Finish();
@@ -561,7 +576,6 @@ void RowSorter::FinishJob(const std::shared_ptr<SpillJob>& job) {
       JoinRuns();
     }
   }
-  FreePages(unneeded);
 }
 
 void RowSorter::CutRuns(std::vector<SpilledPage>& cut) {
@@ -591,11 +605,12 @@ void RowSorter::CutRuns(std::vector<SpilledPage>& cut) {
 RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
   const absl::MutexLock lock{&_mutex};
   SDB_ASSERT(_jobs.empty());
+  constexpr size_t kPartsPerThread = 8;
   const size_t part_rows = PartRows(_pieces.size(), _runs.size());
   MergeParts parts{.range = range};
   if (batch_rows == 0) {
     const size_t rows = std::min(range.end, SortedRows()) - range.begin;
-    parts.count = CountParts(rows, part_rows);
+    parts.count = CountParts(rows, part_rows, kPartsPerThread);
   } else {
     parts.exact_rows = math::DivCeil64(part_rows, batch_rows) * batch_rows;
   }

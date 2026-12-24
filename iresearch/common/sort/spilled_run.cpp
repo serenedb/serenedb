@@ -48,23 +48,25 @@ void SpilledRun::CutPages(size_t count, std::vector<SpilledPage>& cut) {
   pages.resize(count);
 }
 
-void FreePages(std::span<const SpilledPage> pages) {
-  for (auto page = pages.begin(); page != pages.end();) {
-    const SpilledPage& first = *page;
-    const size_t begin = first.range.offset;
-    size_t end = begin;
-    do {
-      end += page->range.stored_size;
-      ++page;
-    } while (page != pages.end() && page->file == first.file &&
-             page->range.offset == end);
-    first.file->Free(begin, end - begin);
+std::shared_ptr<duckdb::TemporaryRunFile> RunFiles::FileOf(size_t part,
+                                                           size_t parts) {
+  SDB_ASSERT(part < parts);
+  File& of_part = _files[((part + 1) * _files.size() - 1) / parts];
+  const absl::MutexLock lock{&of_part.mutex};
+  auto file = of_part.file.lock();
+  if (!file) {
+    file =
+      duckdb::BufferManager::GetBufferManager(_context).CreateTemporaryRunFile(
+        duckdb::MemoryTag::ORDER_BY);
+    of_part.file = file;
   }
+  return file;
 }
 
 void RunWriter::Store(RowPage page, std::span<duckdb::data_t> bytes) {
-  _pages.push_back({std::move(page), _file,
-                    _file->Append(_context, bytes.data(), bytes.size())});
+  _pages.push_back(
+    {std::move(page), _file,
+     _file->Append(_context, bytes.data(), bytes.size(), _compressed)});
 }
 
 void PageReader::Read(const SpilledPage& page, duckdb::AllocatedData& memory) {

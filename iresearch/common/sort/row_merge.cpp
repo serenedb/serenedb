@@ -548,9 +548,6 @@ void RowMerge::FinishPart(size_t part, std::shared_ptr<const Edge> until) {
       unneeded = TakeUnneeded(finished);
     }
   }
-  for (const auto pages : unneeded.pages) {
-    FreePages(pages);
-  }
   for (auto& block : unneeded.blocks) {
     const size_t bytes = block.GetSize();
     block.Reset();
@@ -559,7 +556,6 @@ void RowMerge::FinishPart(size_t part, std::shared_ptr<const Edge> until) {
 }
 
 RowMerge::Unneeded RowMerge::TakeUnneeded(Finished& finished) {
-  constexpr size_t kLeastShare = 16;
   const bool are_all = finished.parts == _parts;
   Unneeded unneeded;
   for (size_t i = 0; i < _pieces.size() && !are_all; ++i) {
@@ -569,16 +565,17 @@ RowMerge::Unneeded RowMerge::TakeUnneeded(Finished& finished) {
       }
     }
   }
-  finished.freed_pages.resize(_runs.size());
+  finished.passed_pages.resize(_runs.size());
   for (size_t i = 0; i < _runs.size(); ++i) {
-    const std::span pages{_runs[i].pages};
+    auto& pages = _runs[i].pages;
     const size_t end =
       are_all ? pages.size()
               : FirstPage(_runs[i], _pieces.size() + i, finished.edge.get());
-    size_t& freed = finished.freed_pages[i];
-    if (end > freed && (are_all || end - freed >= pages.size() / kLeastShare)) {
-      unneeded.pages.push_back(pages.subspan(freed, end - freed));
-      freed = end;
+    for (size_t& page = finished.passed_pages[i]; page < end; ++page) {
+      auto file = std::move(pages[page].file);
+      if (unneeded.files.empty() || unneeded.files.back() != file) {
+        unneeded.files.push_back(std::move(file));
+      }
     }
   }
   return unneeded;

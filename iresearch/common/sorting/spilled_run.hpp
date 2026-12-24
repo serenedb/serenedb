@@ -20,6 +20,9 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -52,7 +55,22 @@ struct SpilledRun {
   size_t PageOf(size_t row) const { return irs::PageOf(pages, row); }
 };
 
-void FreePages(std::span<const SpilledPage> pages);
+class RunFiles {
+ public:
+  RunFiles(duckdb::ClientContext& context, size_t count)
+    : _context{context}, _files(count) {}
+
+  std::shared_ptr<duckdb::TemporaryRunFile> FileOf(size_t part, size_t parts);
+
+ private:
+  struct File {
+    absl::Mutex mutex;
+    std::weak_ptr<duckdb::TemporaryRunFile> file ABSL_GUARDED_BY(mutex);
+  };
+
+  duckdb::ClientContext& _context;
+  std::vector<File> _files;
+};
 
 class RunWriter final : public PageWriter {
  public:
@@ -69,6 +87,7 @@ class RunWriter final : public PageWriter {
 
   duckdb::ClientContext& _context;
   const std::shared_ptr<duckdb::TemporaryRunFile> _file;
+  duckdb::AllocatedData _compressed;
   std::vector<SpilledPage> _pages;
 };
 

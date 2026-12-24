@@ -585,3 +585,46 @@ n
 
 statement ok
 DROP ROLE dropl_fkowner;
+
+
+statement ok
+CREATE ROLE dropl_ixowner;
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO dropl_ixowner;
+
+
+statement ok
+SET ROLE dropl_ixowner;
+
+
+statement ok
+CREATE FUNCTION dropl_dbl(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x * 2';
+
+
+statement ok
+CREATE TABLE dropl_ix (a INT);
+
+
+statement ok
+CREATE INDEX dropl_ix_dbl ON dropl_ix (dropl_dbl(a));
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP OWNED BY dropl_ixowner;
+
+
+query
+SELECT (SELECT count(*) FROM pg_class WHERE relname LIKE 'dropl\_ix%') AS relations, (SELECT count(*) FROM pg_proc WHERE proname = 'dropl_dbl') AS functions;
+----
+relations	functions
+0	0
+
+
+statement ok
+DROP ROLE dropl_ixowner;

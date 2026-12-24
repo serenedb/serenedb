@@ -1,5 +1,3 @@
-control substitution on
-
 statement ok
 CREATE TABLE dto_orders (a INT);
 
@@ -38,46 +36,3 @@ CREATE TRIGGER dto_trg AFTER INSERT ON dto_orders FOR EACH ROW INSERT INTO dto_l
 
 statement ok
 DROP TABLE dto_log, dto_orders;
-
-
-statement ok
-CREATE ROLE dto_owner_${__DATABASE__};
-
-
-statement ok
-GRANT CREATE ON SCHEMA public TO dto_owner_${__DATABASE__};
-
-
-statement ok
-SET ROLE dto_owner_${__DATABASE__};
-
-
-statement ok
-CREATE FUNCTION dto_dbl(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x * 2';
-
-
-statement ok
-CREATE TABLE dto_t (a INT);
-
-
-statement ok
-CREATE INDEX dto_t_i ON dto_t (dto_dbl(a));
-
-
-statement ok
-RESET ROLE;
-
-
-statement ok
-DROP OWNED BY dto_owner_${__DATABASE__};
-
-
-query
-SELECT count(*) AS n FROM pg_class WHERE relname LIKE 'dto\_%';
-----
-n
-0
-
-
-statement ok
-DROP ROLE dto_owner_${__DATABASE__};

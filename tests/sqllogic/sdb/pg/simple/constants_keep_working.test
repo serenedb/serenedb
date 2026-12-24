@@ -49,19 +49,10 @@ text	9
 
 
 query
-SELECT pg_typeof(x) AS kind, x FROM (SELECT 'pg_class'::regclass AS x UNION ALL SELECT 'pg_type') s ORDER BY x::text;
+SELECT '[1,2]'::FLOAT[2] <-> '[4,6]' AS distance, array_inner_product('[4,6]', [1, 2]::FLOAT[2]) AS product, array_distance([1, 2]::FLOAT[2], '{4,6}') AS braces;
 ----
-kind	x
-regclass	pg_class
-regclass	pg_type
-
-
-query
-SELECT pg_typeof(x) AS kind, x FROM (SELECT 'pg_class'::regclass AS x UNION ALL SELECT '(none)') s ORDER BY x;
-----
-kind	x
-text	(none)
-text	pg_class
+distance	product	braces
+5	16	5
 
 
 query

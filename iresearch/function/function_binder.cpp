@@ -540,7 +540,8 @@ optional_idx SelectForConstants(ClientContext &context, const FunctionSet<T> &fu
 		}
 		return true;
 	};
-	if (functions.functions.size() < 2 || (selected.IsValid() && reads_constants(selected.GetIndex()))) {
+	if (functions.functions.size() < 2 || !absl::c_linear_search(constants, nullptr) ||
+	    (selected.IsValid() && reads_constants(selected.GetIndex()))) {
 		return selected;
 	}
 	std::vector<idx_t> readable;
@@ -551,7 +552,7 @@ optional_idx SelectForConstants(ClientContext &context, const FunctionSet<T> &fu
 		}
 	}
 	auto best = CheapestCandidate(context, functions, readable, arguments, named_arguments);
-	if (!best.IsValid() && absl::c_linear_search(constants, nullptr)) {
+	if (!best.IsValid()) {
 		auto untyped = arguments;
 		for (idx_t i = 0; i < constants.size(); i++) {
 			if (constants[i]) {

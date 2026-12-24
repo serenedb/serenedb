@@ -73,10 +73,22 @@ id	day
 
 
 query
-SELECT div('7.5', '2') AS quotient, point '(1,2)' <-> '(4,6)' AS distance;
+SELECT point '(1,2)' <-> '(4,6)' AS distance, '10.1.0.0/16'::inet << '10.0.0.0/8' AS inside;
 ----
-quotient	distance
-3	5
+distance	inside
+5	t
+
+
+statement error
+SELECT '10.1.0.0/16' << '10.0.0.0/8';
+----
+<REGEX>:(?s).*(is not unique|Could not choose a best candidate function).*
+
+
+statement error
+SELECT '1 day' + '2 days';
+----
+<REGEX>:(?s).*(is not unique|Could not choose a best candidate function).*
 
 
 statement error

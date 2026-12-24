@@ -337,7 +337,7 @@ A function or an operator with versions for several types takes one whose type c
 
 <SqlLogicTest id="reference/sql/expressions/casting/literal_places" />
 
-When several versions can read the constant and no other argument decides, the call fails. Put the type name before the constant:
+When every argument is a string constant, nothing decides between the versions, and the call fails. Put the type name before the constant:
 
 <SqlLogicTest id="reference/sql/expressions/casting/literal_overloads" />
 

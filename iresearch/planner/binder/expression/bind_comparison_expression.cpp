@@ -172,8 +172,11 @@ optional_ptr<const Value> ExpressionBinder::UntypedConstant(const BoundStatement
 }
 
 bool ExpressionBinder::ReadsAs(ClientContext &context, const Value &constant, const LogicalType &type) {
-	return constant.IsNull() || type == LogicalTypeId::VARCHAR || !type.IsComplete() ||
-	       constant.TryCastAs(context, type);
+	if (constant.IsNull() || type == LogicalTypeId::VARCHAR || !type.IsComplete()) {
+		return true;
+	}
+	const bool any_size = type.id() == LogicalTypeId::ARRAY && ArrayType::IsAnySize(type);
+	return constant.TryCastAs(context, any_size ? ArrayType::ConvertToList(type) : type).has_value();
 }
 
 LogicalType ExpressionBinder::GetExpressionReturnType(const Expression &expr) {

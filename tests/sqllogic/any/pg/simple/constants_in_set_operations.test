@@ -94,6 +94,20 @@ integer	1
 integer	NULL
 
 
+query
+SELECT pg_typeof(x) AS kind, x::text AS x FROM (SELECT 'pg_class'::regclass AS x UNION ALL SELECT 'pg_type') s ORDER BY x::text;
+----
+kind	x
+regclass	pg_class
+regclass	pg_type
+
+
+statement error
+SELECT 'pg_class'::regclass UNION ALL SELECT '(none)';
+----
+<REGEX>:(?s)db error: ERROR: relation "\(none\)" does not exist.*
+
+
 statement ok
 CREATE VIEW ciso_v AS SELECT d, 'row' AS origin FROM ciso_t UNION ALL SELECT '2022-12-31', 'extra';
 

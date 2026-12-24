@@ -21,10 +21,12 @@
 #pragma once
 
 #include <compare>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "catalog/kind.h"
 #include "catalog/object.h"
@@ -72,9 +74,11 @@ class CatalogVersion final {
  public:
   CatalogVersion();
 
+  uint64_t Number() const noexcept { return _number; }
   const ObjectPtr& Find(Oid oid) const noexcept;
   Oid Find(const NameView& name) const noexcept;
   Oid ObjectOfPart(Oid part) const noexcept;
+  Oid SchemaOf(const Object& object) const noexcept;
   const RoleGraph& Roles() const noexcept { return *_roles; }
 
   template<typename Each>
@@ -89,7 +93,24 @@ class CatalogVersion final {
                          if (key.scope != scope || key.set != set) {
                            return false;
                          }
-                         each(std::string_view{key.name}, Find(oid));
+                         if (const auto& object = Find(oid)) {
+                           each(std::string_view{object->header.name}, object);
+                         }
+                         return true;
+                       });
+  }
+
+  template<typename Each>
+  void ForEachFunction(Oid schema, std::string_view name, Each&& each) const {
+    _names.ForEachFrom(NameView{schema, NameSet::Functions, name},
+                       [&](const NameKey& key, Oid oid) {
+                         if (key.scope != schema ||
+                             key.set != NameSet::Functions ||
+                             !key.name.starts_with(name) ||
+                             key.name[name.size()] != '\0') {
+                           return false;
+                         }
+                         each(Find(oid));
                          return true;
                        });
   }
@@ -108,10 +129,21 @@ class CatalogVersion final {
 
   std::shared_ptr<const CatalogVersion> With(
     std::span<const Operation> operations) const;
+  std::shared_ptr<const CatalogVersion> With(
+    std::span<const Operation> operations, const CatalogVersion& base) const;
 
  private:
   struct Empty {};
+  struct Change {
+    Oid oid = 0;
+    ObjectPtr after;
+  };
 
+  static std::vector<Change> Newest(std::span<const Operation> operations);
+  std::shared_ptr<const CatalogVersion> With(std::vector<Change> changes,
+                                             bool concurrent) const;
+
+  uint64_t _number = 0;
   SharedMap<Oid, ObjectPtr> _objects;
   SharedMap<NameKey, Oid, NameLess> _names;
   SharedMap<Oid, Oid> _parts;

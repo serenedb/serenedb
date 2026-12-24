@@ -1700,9 +1700,7 @@ bool LikePatternEndsWithEscape(std::string_view pattern) {
   return (pattern.size() - escapes_begin) % 2 == 1;
 }
 
-void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
+void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunction initcap{
     "initcap",
     {duckdb::LogicalType::VARCHAR},

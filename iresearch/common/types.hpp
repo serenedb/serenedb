@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "catalog/oid.h"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/identifier.hpp"
@@ -24,7 +25,6 @@ namespace duckdb {
 class Serializer;
 class Deserializer;
 class Value;
-class TypeCatalogEntry;
 class Vector;
 class ClientContext;
 class ParsedExpression;
@@ -262,6 +262,7 @@ enum class LogicalTypeId : uint8_t {
 };
 
 struct ExtensionTypeInfo;
+struct LogicalType;
 
 //! The kind of a LogicalTypeInfo
 enum class LogicalTypeInfoType : uint8_t {
@@ -284,7 +285,6 @@ enum class LogicalTypeInfoType : uint8_t {
 //! Once adopted by a LogicalType the info is shared and only ever accessed as const.
 struct LogicalTypeInfo {
 	explicit LogicalTypeInfo(LogicalTypeInfoType type) noexcept;
-	explicit LogicalTypeInfo(LogicalTypeInfoType type, std::string alias);
 	virtual ~LogicalTypeInfo();
 
 	// the 1-byte fields and the ref count are declared first so they pack into one word after the vtable pointer
@@ -301,7 +301,11 @@ private:
 	mutable std::atomic<uint32_t> ref_count {0};
 
 public:
-	std::string alias;
+	sdb::catalog::Oid oid = 0;
+	sdb::catalog::Oid array_oid = 0;
+	sdb::catalog::Oid server = 0;
+	std::string name;
+	std::unique_ptr<const LogicalType> domain_base;
 	std::unique_ptr<ExtensionTypeInfo> extension_info;
 
 protected:
@@ -336,8 +340,6 @@ public:
 	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
 	//! Creates an unshared copy of the info - nested types are shared with the original
 	virtual std::unique_ptr<LogicalTypeInfo> Copy() const;
-	//! Copy the base fields (alias, extension info) into "target" - used by Copy implementations that
-	//! reconstruct the type info instead of copy-constructing it
 	void CopyBaseInfo(LogicalTypeInfo &target) const;
 
 	template <class TARGET>
@@ -444,10 +446,38 @@ struct LogicalType {
 	DUCKDB_API static bool IsNumeric(LogicalTypeId type);
 	DUCKDB_API bool IsTemporal() const;
 	DUCKDB_API hash_t Hash() const;
-	//! Returns a copy of this type with "alias" as its alias - never modifies types that share our type info
-	DUCKDB_API LogicalType WithAlias(std::string alias) const;
-	DUCKDB_API bool HasAlias() const;
-	DUCKDB_API std::string GetAlias() const;
+
+	bool IsNamed() const {
+		auto &info = type_info_.get();
+		return info.oid != 0 || info.server != 0;
+	}
+	sdb::catalog::Oid Oid() const {
+		return type_info_.get().oid;
+	}
+	sdb::catalog::Oid ArrayOid() const {
+		return type_info_.get().array_oid;
+	}
+	const std::string &Name() const {
+		return type_info_.get().name;
+	}
+	bool IsDomain() const {
+		return type_info_.get().domain_base != nullptr;
+	}
+	bool HasSameName(const LogicalType &other) const {
+		auto &info = type_info_.get();
+		auto &other_info = other.type_info_.get();
+		return info.oid == other_info.oid && info.server == other_info.server &&
+		       (info.server == 0 || info.name == other_info.name);
+	}
+	bool ContainsNamed() const;
+	bool ContainsDomain() const;
+	LogicalType WithOid(sdb::catalog::Oid oid, std::string name, sdb::catalog::Oid array_oid = 0) const;
+	LogicalType WithServer(sdb::catalog::Oid server, std::string name) const;
+	LogicalType AsDomain(sdb::catalog::Oid oid, std::string name, sdb::catalog::Oid array_oid) const;
+	LogicalType WithoutDomain() const;
+	LogicalType WithoutDomains() const;
+	LogicalType WithoutName() const;
+	static LogicalType Builtin(const LogicalType &structure, sdb::catalog::Oid oid, std::string name);
 
 	DUCKDB_API bool HasExtensionInfo() const;
 	DUCKDB_API optional_ptr<const ExtensionTypeInfo> GetExtensionInfo() const;

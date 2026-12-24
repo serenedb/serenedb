@@ -89,6 +89,7 @@ public:
 	std::vector<OrderByNode> ParseOrderList(std::string_view select_list);
 	//! Parses a column list (i.e. as found in a CREATE TABLE statement)
 	ColumnList ParseColumnList(std::string_view column_list);
+	LogicalType ParseType(std::string_view type);
 
 	static std::string_view StripUnicodeSpaces(std::string_view query_str, std::vector<char> &new_query);
 

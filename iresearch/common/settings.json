@@ -1,14 +1,5 @@
 [
     {
-        "name": "access_mode",
-        "description": "Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE).",
-        "type": "ENUM<AccessMode>",
-        "scope": "global",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
         "name": "allocator_background_threads",
         "description": "Whether to enable the allocator background threads.",
         "type": "BOOLEAN",
@@ -34,13 +25,6 @@
         "on_callbacks": [
             "set"
         ]
-    },
-    {
-        "name": "allow_persistent_secrets",
-        "description": "Allow the creation of persistent secrets that are stored and loaded on restarts.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "custom_implementation": true
     },
     {
         "name": "allow_unredacted_secrets",
@@ -168,17 +152,6 @@
         "default_value": "2048"
     },
     {
-        "name": "current_transaction_invalidation_policy",
-        "description": "Which types of exceptions invalidate the database for the current transaction.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true,
-        "default_value": "STANDARD_POLICY",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
         "name": "custom_user_agent",
         "description": "HTTP request metadata that can be set by callers/wrappers to tag their own traffic in the requests the database makes.",
         "type": "VARCHAR",
@@ -239,7 +212,6 @@
         "on_callbacks": [
             "set"
         ],
-        "rebind": true,
         "context": "user"
     },
     {
@@ -251,7 +223,6 @@
         "custom_implementation": [
             "set"
         ],
-        "rebind": true,
         "context": "user"
     },
     {
@@ -263,22 +234,6 @@
         "custom_implementation": [
             "set"
         ],
-        "rebind": true,
-        "context": "user"
-    },
-    {
-        "name": "default_secret_storage",
-        "description": "Allows switching the default storage for secrets.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true
-    },
-    {
-        "name": "default_transaction_invalidation_policy",
-        "description": "When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.",
-        "type": "ENUM<TransactionInvalidationPolicy>",
-        "default_scope": "global",
-        "default_value": "ALL_ERRORS_INVALIDATE_TRANSACTION",
         "context": "user"
     },
     {
@@ -636,14 +591,6 @@
         "context": "user"
     },
     {
-        "name": "immediate_transaction_mode",
-        "description": "Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "context": "user"
-    },
-    {
         "name": "integer_division",
         "description": "Whether or not the / operator defaults to integer division, or to floating point division.",
         "type": "BOOLEAN",
@@ -657,7 +604,6 @@
         "type": "ENUM<IntegerOverflowMode>",
         "default_scope": "local",
         "default_value": "ERROR",
-        "rebind": true,
         "context": "user"
     },
     {
@@ -925,14 +871,6 @@
         "scope": "local",
         "custom_implementation": true,
         "context": "user"
-    },
-    {
-        "name": "secret_directory",
-        "description": "Set the directory in which persistent secrets are stored.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true,
-        "superuser_read": true
     },
     {
         "name": "standard_vector_size",

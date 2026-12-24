@@ -202,10 +202,11 @@ std::shared_ptr<const irs::DocumentMask> PatchedRows::Rows() const {
 StoreVersion::StoreVersion(const StoreVersion& other)
   : entries{other.entries},
     moved{other.moved},
+    layout{other.layout},
     config{other.config},
     manifest{other.manifest},
     tick{other.tick},
-    layout{other.layout},
+    written{other.written},
     memory_end{other.memory_end} {}
 
 void StoreVersion::SealView() {

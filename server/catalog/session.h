@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-
 #pragma once
 
 #include <cstdint>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -29,9 +29,10 @@
 #include "catalog/login.h"
 #include "catalog/oid.h"
 #include "catalog/search_path.h"
+#include "catalog/sequence.h"
 #include "catalog/transaction.h"
+#include "catalog/transactions.h"
 #include "catalog/version.h"
-#include "search/version_chain.h"
 
 namespace sdb::catalog {
 
@@ -44,6 +45,8 @@ class Session final {
   Session& operator=(const Session&) = delete;
 
   const Login& LoggedIn() const noexcept { return _login; }
+  uint64_t Number() const noexcept { return _slot.number; }
+  SessionSlot& Slot() const noexcept { return _slot; }
 
   Oid Place() const noexcept { return _current.place; }
   const SearchPathPtr& Path() const noexcept { return _current.path; }
@@ -59,8 +62,12 @@ class Session final {
   void SettingChanged() noexcept { ++_settings; }
 
   Oid NextOid();
-  search::VersionChain<CatalogVersion>& Objects() noexcept { return _objects; }
+  const std::shared_ptr<SessionObjects>& Objects() const noexcept {
+    return _objects;
+  }
+  void OwnObjects();
   void Discard(duckdb::ClientContext& context);
+  SequenceCache& Sequences() noexcept { return _sequences; }
 
   bool AutoCommit() const noexcept { return _auto_commit; }
   void SetAutoCommit(bool on) noexcept { _auto_commit = on; }
@@ -77,7 +84,11 @@ class Session final {
   void Abort(duckdb::ClientContext& context, std::string error) noexcept;
 
  private:
+  void Enter(CurrentPlace current);
+  void EndTransaction(bool committed) noexcept;
+
   Login _login;
+  SessionSlot& _slot;
   CurrentPlace _current;
   CurrentPlace _before;
   Oid _session_role = 0;
@@ -85,10 +96,12 @@ class Session final {
   uint64_t _settings = 0;
   std::vector<Oid> _oid_blocks;
   Oid _next_oid = 0;
-  search::VersionChain<CatalogVersion> _objects;
+  bool _moved = false;
+  bool _auto_commit = true;
+  std::shared_ptr<SessionObjects> _objects;
+  SequenceCache _sequences;
   std::unique_ptr<Transaction> _transaction;
   std::string _aborted_by;
-  bool _auto_commit = true;
 };
 
 }  // namespace sdb::catalog

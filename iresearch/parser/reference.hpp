@@ -32,6 +32,19 @@ namespace duckdb {
 class Deserializer;
 class Serializer;
 
+struct ObjectMark {
+  sdb::catalog::Oid oid = 0;
+  sdb::catalog::Kind builtin = sdb::catalog::Kind::None;
+
+  explicit operator bool() const noexcept {
+    return oid != 0 || builtin != sdb::catalog::Kind::None;
+  }
+  bool operator==(const ObjectMark&) const = default;
+
+  void Serialize(Serializer& serializer) const;
+  static ObjectMark Deserialize(Deserializer& deserializer);
+};
+
 struct Reference {
   sdb::catalog::Oid oid = 0;
   sdb::catalog::Kind builtin = sdb::catalog::Kind::None;

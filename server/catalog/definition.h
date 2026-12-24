@@ -22,6 +22,7 @@
 
 #include <absl/container/btree_map.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <iresearch/common/enums/compression_type.hpp>
 #include <iresearch/common/enums/job_schedule_kind.hpp>
@@ -34,9 +35,13 @@
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/parser/query_node.hpp>
 #include <iresearch/parser/reference.hpp>
+#include <iresearch/utils/dispatch.hpp>
+#include <iresearch/utils/system_compiler.hpp>
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -280,6 +285,7 @@ struct IndexDefinition : Definition {
   StoredExpression predicate;
   Options options;
   duckdb::SeenRelation seen;
+  std::vector<Oid> used;
   std::shared_ptr<const search::IndexForm> form;
   Oid tablespace = 0;
   bool unique = false;
@@ -406,5 +412,32 @@ struct JobDefinition : Definition {
   std::string search_path;
   bool suspended = false;
 };
+
+template<typename... D>
+struct DefinitionAxis : irs::Axis<D::kKind...> {
+  static constexpr Kind Of(Kind kind) noexcept { return kind; }
+
+  template<Kind K, typename F>
+  IRS_FORCE_INLINE static decltype(auto) Call(F&& f) {
+    constexpr auto kIndex = [] {
+      size_t index = 0;
+      static_cast<void>(((D::kKind == K || (++index, false)) || ...));
+      return index;
+    }();
+    return std::forward<F>(f)
+      .template
+      operator()<std::tuple_element_t<kIndex, std::tuple<D...>>>();
+  }
+};
+
+using StoredDefinition =
+  DefinitionAxis<RoleDefinition, MembershipDefinition, SettingDefinition,
+                 DefaultPrivilegesDefinition, TablespaceDefinition,
+                 SecretDefinition, DatabaseDefinition, ServerDefinition,
+                 WrapperGrantsDefinition, OriginDefinition, SchemaDefinition,
+                 SubscriptionDefinition, TableDefinition, ViewDefinition,
+                 SequenceDefinition, TypeDefinition, FunctionDefinition,
+                 DictionaryDefinition, JobDefinition, IndexDefinition,
+                 TriggerDefinition>;
 
 }  // namespace sdb::catalog

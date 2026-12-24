@@ -137,8 +137,7 @@ void HashCity64Function(duckdb::DataChunk& args, duckdb::ExpressionState&,
 
 }  // namespace
 
-void RegisterHashFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterHashFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunction func{"hash_city64",
                               {duckdb::LogicalType::ANY},
                               duckdb::LogicalType::UBIGINT,

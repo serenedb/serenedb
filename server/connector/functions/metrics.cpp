@@ -1640,9 +1640,7 @@ duckdb::AggregateFunctionSet HistogramFunctions() {
 
 }  // namespace
 
-void RegisterMetricsFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
+void RegisterMetricsFunctions(duckdb::BuiltinFunctions& loader) {
   auto increase = CounterFunctions<Counter::Increase>("otel_increase");
   for (const auto id : kTimestamps) {
     const duckdb::LogicalType ts{id};

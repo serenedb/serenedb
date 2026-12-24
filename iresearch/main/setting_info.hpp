@@ -110,7 +110,6 @@ struct ConfigurationOption {
 	bool is_debug = false;
 	bool is_deprecated = false;
 	bool no_reset_all = false;
-	bool rebind = false;
 	SettingAccess access;
 	get_default_function_t get_default = nullptr;
 	bool refuses_null = false;

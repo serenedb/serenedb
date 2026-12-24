@@ -856,13 +856,8 @@ public:
 	const std::shared_ptr<const AggregateFunction> &GetDefinition() const {
 		return definition;
 	}
-	//! Restore the definition after the bound function has been replaced wholesale, together with the
-	//! qualification it carries - the replacement is a specialized implementation, not a different function
 	void SetDefinition(std::shared_ptr<const AggregateFunction> definition_p) {
 		definition = std::move(definition_p);
-		if (definition) {
-			qualified_name = definition->GetQualifiedName().WithName(GetName());
-		}
 	}
 	const std::vector<LogicalType> &GetLogicalArguments() const {
 		return logical_arguments;

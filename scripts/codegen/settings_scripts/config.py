@@ -61,7 +61,6 @@ class Setting:
         is_debug: bool = False,
         is_deprecated: bool = False,
         no_reset_all: bool = False,
-        rebind: bool = False,
         context: str = "superuser",
         superuser_read: bool = False,
         no_show_all: bool = False,
@@ -98,7 +97,6 @@ class Setting:
         self.is_debug = is_debug
         self.is_deprecated = is_deprecated
         self.no_reset_all = no_reset_all
-        self.rebind = rebind
         if context not in ("user", "superuser", "internal"):
             raise ValueError(f"Setting {self.name} - context must be user, superuser or internal, got {context}")
         self.context = context.upper()

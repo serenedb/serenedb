@@ -39,11 +39,11 @@ bool TableRef::Equals(const TableRef &other) const {
 }
 
 void TableRef::CopyProperties(TableRef &target) const {
-	D_ASSERT(type == target.type);
+	SDB_ASSERT(type == target.type);
+	target.node = node;
 	target.alias = alias;
 	target.query_location = query_location;
 	target.sample = sample ? sample->Copy() : nullptr;
-	target.external_dependency = external_dependency;
 }
 
 bool TableRef::Equals(const std::unique_ptr<TableRef> &left, const std::unique_ptr<TableRef> &right) {

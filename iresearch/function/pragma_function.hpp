@@ -9,11 +9,11 @@
 #pragma once
 
 #include "iresearch/function/function.hpp"
-#include "iresearch/parser/parsed_data/pragma_info.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 class ClientContext;
+
+enum class PragmaType : uint8_t { PRAGMA_STATEMENT, PRAGMA_CALL };
 
 //! Return a substitute query to execute instead of this pragma statement
 typedef std::string (*pragma_query_t)(ClientContext &context, const FunctionParameters &parameters);

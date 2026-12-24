@@ -16,7 +16,6 @@ def extract_declarations(setting) -> str:
         f"    static constexpr bool IsDebug = {'true' if setting.is_debug else 'false'};\n"
         f"    static constexpr bool IsDeprecated = {'true' if setting.is_deprecated else 'false'};\n"
         f"    static constexpr bool NoResetAll = {'true' if setting.no_reset_all else 'false'};\n"
-        f"    static constexpr bool Rebind = {'true' if setting.rebind else 'false'};\n"
         f"    static constexpr SettingAccess Access = {{SettingContext::{setting.context}, "
         f"{'true' if setting.superuser_read else 'false'}, {'true' if setting.no_show_all else 'false'}}};\n"
     )

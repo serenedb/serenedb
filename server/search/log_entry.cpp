@@ -283,11 +283,10 @@ std::unique_ptr<duckdb::DataChunk> ReadChunk(
 
 class RowsReader {
  public:
-  RowsReader(duckdb::ClientContext& context, StoreReplay* replay,
-             duckdb::Catalog* catalog, duckdb::MemoryStream& stream)
+  RowsReader(duckdb::ClientContext& context, StoreReplay& replay,
+             duckdb::MemoryStream& stream)
     : _context{context},
       _replay{replay},
-      _catalog{catalog},
       _stream{stream},
       _window{
         std::max<size_t>(1, duckdb::TaskScheduler::QueryThreads(context))} {}
@@ -304,11 +303,8 @@ class RowsReader {
     const auto plain = object.ReadOptionalList(
       102, "chunks",
       [&](duckdb::BinaryDeserializer::List& chunks, duckdb::idx_t) {
-        auto chunk = ReadChunk(chunks);
-        if (_replay) {
-          Flush();
-          Append(row, run.columns, std::move(chunk));
-        }
+        Flush();
+        Append(row, run.columns, ReadChunk(chunks));
       });
     if (plain) {
       return;
@@ -317,9 +313,6 @@ class RowsReader {
       103, "packed_chunks", [&](duckdb::BinaryDeserializer& packed) {
         run.packed = irs::compression::ReadPacked(packed, _stream);
       });
-    if (!_replay) {
-      return;
-    }
     _pending.push_back(std::move(run));
     if (_pending.size() >= _window) {
       Flush();
@@ -363,13 +356,12 @@ class RowsReader {
               const std::shared_ptr<std::vector<connector::ColumnId>>& columns,
               std::unique_ptr<duckdb::DataChunk> chunk) {
     const auto size = chunk->size();
-    _replay->Append(*_catalog, row, columns, std::move(chunk));
+    _replay.Append(row, columns, std::move(chunk));
     row += size;
   }
 
   duckdb::ClientContext& _context;
-  StoreReplay* _replay;
-  duckdb::Catalog* _catalog;
+  StoreReplay& _replay;
   duckdb::MemoryStream& _stream;
   size_t _window;
   std::vector<Run> _pending;
@@ -448,8 +440,8 @@ void ReadPatchGroup(duckdb::BinaryDeserializer& group,
 template<typename Apply>
 void ReadDeltas(duckdb::BinaryDeserializer& object,
                 duckdb::MemoryStream& stream, duckdb::field_id_t field,
-                const char* tag, bool piece, const StoreReplay* replay,
-                irs::Parallel parallel, const Apply& apply) {
+                const char* tag, bool piece, irs::Parallel parallel,
+                const Apply& apply) {
   object.ReadOptionalList(
     field, tag, [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& delta) {
@@ -469,9 +461,6 @@ void ReadDeltas(duckdb::BinaryDeserializer& object,
               ReadPatchGroup(group, stream, piece ? id : 0, patches, packed);
             });
           });
-        if (!replay) {
-          return;
-        }
         parallel(packed.size(), [&](size_t p) {
           const auto& column = packed[p];
           const auto raw =
@@ -551,8 +540,7 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
   }
 }
 
-void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
-                      duckdb::Catalog* catalog,
+void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
                       duckdb::BinaryDeserializer& object,
                       duckdb::MemoryStream& stream,
                       duckdb::StorageVersion version) {
@@ -563,55 +551,50 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
     });
   const auto drop_memory =
     object.ReadPropertyWithExplicitDefault<uint64_t>(101, "drop_memory", 0);
-  if (replay && (!drop.empty() || drop_memory != 0)) {
-    replay->Drop(drop, drop_memory);
+  if (!drop.empty() || drop_memory != 0) {
+    replay.Drop(drop, drop_memory);
   }
   object.ReadOptionalList(
     102, "add", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& segment) {
         const auto added =
           irs::ReadSegmentEntry(segment, version, "search WAL");
-        if (replay) {
-          irs::CheckStorageVersion(
-            [&] { return absl::StrCat("segment ", irs::FileName(added.Id())); },
-            added.version);
-          replay->Add(added);
-        }
+        irs::CheckStorageVersion(
+          [&] { return absl::StrCat("segment ", irs::FileName(added.Id())); },
+          added.version);
+        replay.Add(added);
       });
     });
-  RowsReader rows{context, replay, catalog, stream};
+  RowsReader rows{context, replay, stream};
   object.ReadOptionalList(
     103, "rows", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& run) { rows.Read(run); });
     });
   rows.Flush();
   const auto parallel = irs::On(context);
-  ReadDeltas(object, stream, 104, "segments", false, replay, parallel,
+  ReadDeltas(object, stream, 104, "segments", false, parallel,
              [&](uint64_t segment, const irs::DocumentMask* deleted,
                  std::span<const irs::FieldPatch> patches) {
                if (deleted) {
-                 replay->Delete(segment, *deleted);
+                 replay.Delete(segment, *deleted);
                }
                if (!patches.empty()) {
-                 replay->Update(segment, patches);
+                 replay.Update(segment, patches);
                }
              });
-  ReadDeltas(object, stream, 105, "pieces", true, replay, parallel,
+  ReadDeltas(object, stream, 105, "pieces", true, parallel,
              [&](uint64_t first, const irs::DocumentMask* deleted,
                  std::span<const irs::FieldPatch> patches) {
                if (deleted) {
-                 replay->DeleteMemory(first, *deleted);
+                 replay.DeleteMemory(first, *deleted);
                }
                if (!patches.empty()) {
-                 replay->UpdateMemory(patches);
+                 replay.UpdateMemory(patches);
                }
              });
   const auto has_manifest = object.OnOptionalPropertyBegin(106, "manifest");
   if (has_manifest) {
-    auto manifest = FileManifest::Read(object);
-    if (replay) {
-      replay->SetManifest(std::move(manifest));
-    }
+    replay.SetManifest(FileManifest::Read(object));
   }
   object.OnOptionalPropertyEnd(has_manifest);
 }

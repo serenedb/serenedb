@@ -3,7 +3,6 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 
@@ -15,17 +14,10 @@ namespace duckdb {
 // Extension Type Info
 //===--------------------------------------------------------------------===//
 
-static bool HasBaseOid(optional_ptr<ExtensionTypeInfo> info) {
-	return info && info->properties.contains(ExtensionTypeInfo::BASE_OID_PROPERTY);
-}
-
 bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs, optional_ptr<ExtensionTypeInfo> rhs) {
 	// Either both are null, or both are the same, so they are equal
 	if (lhs.get() == rhs.get()) {
 		return true;
-	}
-	if (HasBaseOid(lhs) != HasBaseOid(rhs)) {
-		return false;
 	}
 	// If one is null, then we cant compare them
 	if (lhs == nullptr || rhs == nullptr) {
@@ -83,40 +75,16 @@ bool ExtensionTypeInfo::Equals(optional_ptr<ExtensionTypeInfo> lhs, optional_ptr
 	return true;
 }
 
-static optional_idx GetOidProperty(const LogicalType &type, const char *name) {
-	auto info = type.GetExtensionInfo();
-	if (!info) {
-		return optional_idx();
-	}
-	auto entry = info->properties.find(name);
-	if (entry == info->properties.end()) {
-		return optional_idx();
-	}
-	return entry->second.GetValue<idx_t>();
-}
-
-optional_idx ExtensionTypeInfo::GetCatalogOid(const LogicalType &type) {
-	return GetOidProperty(type, CATALOG_OID_PROPERTY);
-}
-
-optional_idx ExtensionTypeInfo::GetBaseOid(const LogicalType &type) {
-	return GetOidProperty(type, BASE_OID_PROPERTY);
-}
-
 //===--------------------------------------------------------------------===//
 // Extra Type Info
 //===--------------------------------------------------------------------===//
 LogicalTypeInfo::LogicalTypeInfo(LogicalTypeInfoType type) noexcept : type(type) {
 }
-LogicalTypeInfo::LogicalTypeInfo(LogicalTypeInfoType type, std::string alias) : type(type), alias(std::move(alias)) {
-}
 LogicalTypeInfo::~LogicalTypeInfo() {
 }
 
-LogicalTypeInfo::LogicalTypeInfo(const LogicalTypeInfo &other) : type(other.type), alias(other.alias) {
-	if (other.extension_info) {
-		extension_info = std::make_unique<ExtensionTypeInfo>(*other.extension_info);
-	}
+LogicalTypeInfo::LogicalTypeInfo(const LogicalTypeInfo &other) : type(other.type) {
+	other.CopyBaseInfo(*this);
 }
 
 std::unique_ptr<LogicalTypeInfo> LogicalTypeInfo::Copy() const {
@@ -124,10 +92,12 @@ std::unique_ptr<LogicalTypeInfo> LogicalTypeInfo::Copy() const {
 }
 
 void LogicalTypeInfo::CopyBaseInfo(LogicalTypeInfo &target) const {
-	target.alias = alias;
-	if (extension_info) {
-		target.extension_info = std::make_unique<ExtensionTypeInfo>(*extension_info);
-	}
+	target.oid = oid;
+	target.array_oid = array_oid;
+	target.server = server;
+	target.name = name;
+	target.domain_base = domain_base ? std::make_unique<const LogicalType>(*domain_base) : nullptr;
+	target.extension_info = extension_info ? std::make_unique<ExtensionTypeInfo>(*extension_info) : nullptr;
 }
 
 //! Infos that carry no parameters that affect equality - collations do not affect equality
@@ -137,8 +107,11 @@ static bool HasNoEqualityParameters(LogicalTypeInfoType type) {
 }
 
 bool LogicalTypeInfo::Equals(const LogicalTypeInfo &other) const {
-	if (alias != other.alias) {
+	if (oid != other.oid || server != other.server || (server != 0 && name != other.name)) {
 		return false;
+	}
+	if (!sdb::catalog::IsBuiltin(oid)) {
+		return true;
 	}
 	if (!ExtensionTypeInfo::Equals(extension_info, other.extension_info)) {
 		return false;
@@ -452,12 +425,12 @@ TemplateTypeInfo::TemplateTypeInfo() : LogicalTypeInfo(LogicalTypeInfoType::TEMP
 }
 
 TemplateTypeInfo::TemplateTypeInfo(std::string name_p)
-    : LogicalTypeInfo(LogicalTypeInfoType::TEMPLATE_TYPE_INFO), name(std::move(name_p)) {
+    : LogicalTypeInfo(LogicalTypeInfoType::TEMPLATE_TYPE_INFO), template_name(std::move(name_p)) {
 }
 
 bool TemplateTypeInfo::EqualsInternal(const LogicalTypeInfo *other_p) const {
 	auto &other = other_p->Cast<TemplateTypeInfo>();
-	return name == other.name;
+	return template_name == other.template_name;
 }
 
 std::unique_ptr<LogicalTypeInfo> TemplateTypeInfo::Copy() const {

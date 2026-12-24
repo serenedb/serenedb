@@ -11,9 +11,7 @@
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enums/cache_validation_mode.hpp"
 #include "iresearch/common/enums/thread_pin_mode.hpp"
 #include "iresearch/common/enums/compression_type.hpp"
@@ -25,9 +23,6 @@
 #include "iresearch/common/types/value.hpp"
 #include <vector>
 #include "iresearch/common/winapi.hpp"
-#include "iresearch/function/cast/default_casts.hpp"
-#include "iresearch/function/replacement_scan.hpp"
-#include "iresearch/function/encoding_function.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/user_settings.hpp"
@@ -43,45 +38,15 @@ class CastFunctionSet;
 class ClientContext;
 class DuckDB;
 
-class ErrorManager;
-class TableFunctionRef;
-class OperatorExtension;
-class StorageExtension;
-class SecretManager;
-class TypeManager;
-class AttachedDatabase;
-class Catalog;
 class DatabaseInstance;
-class SecretStorage;
-class TransactionManager;
 
 struct DBConfig;
 struct SettingLookupResult;
-
-struct InternalCatalog {
-	std::unique_ptr<Catalog> catalog;
-	std::unique_ptr<TransactionManager> transaction_manager;
-};
-
-typedef std::function<InternalCatalog(AttachedDatabase &db)> create_internal_catalog_t;
-
-typedef std::shared_ptr<ClientContext> (*create_client_context_t)(DatabaseInstance &db);
-
-typedef std::unique_ptr<SecretStorage> (*create_secret_storage_t)(DatabaseInstance &db, const std::string &name, bool persistent);
-typedef LogicalType (*copy_to_written_type_t)(const LogicalType &type);
-class ValueDecoder;
-typedef std::unique_ptr<ValueDecoder> (*create_postgres_decoder_t)(ClientContext &context, const LogicalType &type);
 
 //! NOTE: DBConfigOptions is mostly deprecated.
 //! If you want to add a setting that can be set by the user, add it as a generic setting to `settings.json`.
 //! See e.g. "http_proxy" (HTTPProxySetting) as an example
 struct DBConfigOptions {
-	//! Database file path. May be empty for in-memory mode
-	std::string database_path;
-	//! Database type. If empty, automatically extracted from `database_path`, where a `type:path` syntax is expected
-	std::string database_type;
-	//! Access mode of the database (AUTOMATIC, READ_ONLY or READ_WRITE)
-	AccessMode access_mode = AccessMode::AUTOMATIC;
 	//! The maximum memory used by the database system (in bytes). Default: 80% of System available memory
 	idx_t maximum_memory = DConstants::INVALID_INDEX;
 	//! The maximum size of the 'temp_directory' folder when set (in bytes). Default: 90% of available disk space.
@@ -99,19 +64,12 @@ struct DBConfigOptions {
 	//! Directory to store temporary structures that do not fit in memory
 	std::string temporary_directory;
 	StorageCompatibility storage_compatibility = StorageCompatibility::SereneDBLatest();
-	//! Initialize the database with the standard set of DuckDB functions
-	//! You should probably not touch this unless you know what you are doing
-	bool initialize_default_database = true;
-	//! Attached database names compare case-sensitively
-	bool case_sensitive_database_names = false;
 	//! The set of disabled optimizers (default empty)
 	std::set<OptimizerType> disabled_optimizers;
-	//! Database configuration variable default values;
-	case_insensitive_map_t<Value> set_variable_defaults;
 	//! Debug setting - how to initialize  blocks in the storage layer when allocating
 	DebugInitialize debug_initialize = DebugInitialize::NO_INITIALIZE;
 	//! The set of user-provided options
-	identifier_map_t<Value> user_options;
+	case_insensitive_map_t<Value> user_options;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations (1 << 30, ~1GB)
 	idx_t allocator_bulk_deallocation_flush_threshold = 536870912ULL;
 	//! Metadata from DuckDB callers
@@ -124,7 +82,7 @@ struct DBConfigOptions {
 	//! Directories that are explicitly allowed, even if enable_external_access is false
 	std::set<std::string> allowed_directories;
 	//! Additional configuration options that are allowed to be changed even when the configuration is locked
-	identifier_set_t allowed_configs;
+	case_insensitive_set_t allowed_configs;
 	//! The log configuration
 	LogConfig log_config = LogConfig();
 	//! Physical memory that the block allocator is allowed to use (this memory is never freed and cannot be reduced)
@@ -145,31 +103,21 @@ public:
 	//! The FileSystem to use, can be overwritten to allow for injecting custom file systems for testing purposes (e.g.
 	//! RamFS or something similar)
 	std::unique_ptr<FileSystem> file_system;
-	//! Secret manager
-	std::unique_ptr<SecretManager> secret_manager;
 	//! The allocator used by the system
 	std::unique_ptr<Allocator> allocator;
 	//! The block allocator used by the system
 	std::unique_ptr<BlockAllocator> block_allocator;
 	//! Database configuration options
 	DBConfigOptions options;
-	//! Error manager
-	std::unique_ptr<ErrorManager> error_manager;
 	//! A reference to the (shared) default allocator (Allocator::DefaultAllocator)
 	std::shared_ptr<Allocator> default_allocator;
 	//! A buffer pool can be shared across multiple databases (if desired).
 	std::shared_ptr<BufferPool> buffer_pool;
 	//! Provide a custom buffer manager implementation (if desired).
 	std::shared_ptr<BufferManager> buffer_manager;
-	create_internal_catalog_t create_internal_catalog;
-	create_client_context_t create_client_context = nullptr;
-	create_secret_storage_t create_secret_storage = nullptr;
-	copy_to_written_type_t copy_to_written_type = nullptr;
-	create_postgres_decoder_t create_postgres_decoder = nullptr;
 	//! Database configuration variables as controlled by SET
 	GlobalUserSettings user_settings;
-	identifier_set_t hidden_settings;
-	identifier_set_t credential_settings;
+	case_insensitive_set_t credential_settings;
 
 public:
 	DUCKDB_API static DBConfig &GetConfig(ClientContext &context);
@@ -235,9 +183,6 @@ public:
 	void AddAllowedConfig(const Identifier &config_name);
 	void AddAllowedDirectory(const std::string &path);
 	void AddAllowedPath(const std::string &path);
-	//! Allows a database file and its WAL files, so a database can be opened while external access is disabled.
-	//! Only possible through API calls, not SQL calls.
-	void AddAllowedDatabasePath(const std::string &database_path);
 	std::vector<std::string> GetAllowedDirectories() const;
 	std::vector<std::string> GetAllowedPaths() const;
 	std::string SanitizeAllowedPath(const std::string &path) const;

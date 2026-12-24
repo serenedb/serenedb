@@ -45,54 +45,52 @@
     "members": [
       {
         "id": 200,
-        "name": "schema_name",
-        "serialize_property": "qualified_name.Schema()",
-        "type": "Identifier"
+        "name": "qualified_name",
+        "type": "QualifiedName"
       },
       {
         "id": 201,
-        "name": "table_name",
-        "serialize_property": "qualified_name.Name()",
-        "type": "Identifier"
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()"
       },
       {
         "id": 202,
-        "name": "column_name_alias",
-        "type": "std::vector<Identifier>"
+        "name": "seen",
+        "type": "SeenRelation",
+        "default": "SeenRelation()"
       },
       {
         "id": 203,
-        "name": "catalog_name",
-        "serialize_property": "qualified_name.Catalog()",
-        "type": "Identifier"
+        "name": "column_name_alias",
+        "type": "std::vector<Identifier>"
       },
       {
         "id": 204,
         "name": "at_clause",
         "type": "AtClause*"
+      }
+    ]
+  },
+  {
+    "class": "FileRef",
+    "base": "TableRef",
+    "enum": "FILE",
+    "members": [
+      {
+        "id": 200,
+        "name": "path",
+        "type": "std::string"
       },
       {
-        "id": 205,
-        "name": "qualified_name",
-        "serialize_property": "qualified_name",
-        "deserialize_property": "qualified_name",
-        "type": "QualifiedName",
-        "deserialize_default": "QualifiedName()",
-        "deserialize_skip_assign": true
+        "id": 201,
+        "name": "column_name_alias",
+        "type": "std::vector<Identifier>"
       }
     ],
-    "finalize_deserialization": [
-      "if (!qualified_name.Path().empty()) {",
-      "\tresult->SetQualifiedName(std::move(qualified_name));",
-      "}"
-    ],
-    "methods": {
-      "SetQualifiedName": [
-        "catalog_name",
-        "schema_name",
-        "table_name"
-      ]
-    }
+    "constructor": [
+      "path"
+    ]
   },
   {
     "class": "JoinRef",
@@ -231,6 +229,12 @@
         "name": "with_ordinality",
         "type": "OrdinalityType",
         "default": "OrdinalityType::WITHOUT_ORDINALITY"
+      },
+      {
+        "id": 203,
+        "name": "seen",
+        "type": "SeenRelation",
+        "default": "SeenRelation()"
       }
     ]
   },
@@ -332,54 +336,21 @@
     "members": [
       {
         "id": 200,
-        "name": "table_name",
-        "serialize_property": "qualified_name.Name()",
-        "type": "Identifier"
-      },
-      {
-        "id": 201,
-        "name": "query",
-        "type": "QueryNode*"
-      },
-      {
-        "id": 202,
         "name": "show_type",
         "type": "ShowType"
       },
       {
-        "id": 203,
-        "name": "catalog_name",
-        "serialize_property": "qualified_name.Catalog()",
-        "type": "Identifier"
-      },
-      {
-        "id": 204,
-        "name": "schema_name",
-        "serialize_property": "qualified_name.Schema()",
-        "type": "Identifier"
-      },
-      {
-        "id": 205,
-        "name": "qualified_name",
-        "serialize_property": "qualified_name",
-        "deserialize_property": "qualified_name",
+        "id": 201,
+        "name": "name",
         "type": "QualifiedName",
-        "deserialize_default": "QualifiedName()",
-        "deserialize_skip_assign": true
+        "default": "QualifiedName()"
+      },
+      {
+        "id": 202,
+        "name": "query",
+        "type": "QueryNode*"
       }
-    ],
-    "finalize_deserialization": [
-      "if (!qualified_name.Path().empty()) {",
-      "\tresult->qualified_name = std::move(qualified_name);",
-      "}"
-    ],
-    "methods": {
-      "SetQualifiedName": [
-        "catalog_name",
-        "schema_name",
-        "table_name"
-      ]
-    }
+    ]
   },
   {
     "class": "AtClause",

@@ -8,26 +8,19 @@
 
 #pragma once
 
-#include "iresearch/common/exception/transaction_exception.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/main/valid_checker.hpp"
-#include "iresearch/planner/expression/bound_parameter_data.hpp"
-#include <mutex>
+#include "iresearch/common/helper.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
+
+#include <absl/synchronization/mutex.h>
+
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace duckdb {
 class ClientContext;
-class ErrorData;
-class MetaTransaction;
-class PreparedStatementData;
-class RegisteredStateManager;
-
-enum class RebindQueryInfo { DO_NOT_REBIND, ATTEMPT_TO_REBIND };
-
-struct BindPreparedStatementCallbackInfo {
-	PreparedStatementData &prepared_statement;
-	optional_ptr<identifier_map_t<BoundParameterData>> parameters;
-};
 
 //! ClientContextState is virtual base class for ClientContext-local (or Query-Local, using QueryEnd callback) state
 //! e.g. caches that need to live as long as a ClientContext or Query.
@@ -36,27 +29,7 @@ public:
 	virtual ~ClientContextState() = default;
 	virtual void QueryBegin(ClientContext &context) {
 	}
-	virtual void QueryEnd() {
-	}
 	virtual void QueryEnd(ClientContext &context) {
-		QueryEnd();
-	}
-	virtual void QueryEnd(ClientContext &context, optional_ptr<ErrorData> error) {
-		QueryEnd(context);
-	}
-	virtual void TransactionBegin(MetaTransaction &transaction, ClientContext &context) {
-	}
-	virtual void TransactionCommit(MetaTransaction &transaction, ClientContext &context) {
-	}
-	virtual void TransactionRollback(MetaTransaction &transaction, ClientContext &context) {
-	}
-	virtual void TransactionRollback(MetaTransaction &transaction, ClientContext &context,
-	                                 optional_ptr<ErrorData> error) {
-		TransactionRollback(transaction, context);
-	}
-	virtual RebindQueryInfo OnRebindPreparedStatement(ClientContext &context, BindPreparedStatementCallbackInfo &info,
-	                                                  RebindQueryInfo current_rebind) {
-		return RebindQueryInfo::DO_NOT_REBIND;
 	}
 	virtual void WriteProfilingInformation(std::string *out) {
 	}

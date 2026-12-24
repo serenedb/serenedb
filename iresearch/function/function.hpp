@@ -440,49 +440,17 @@ public:
 	auto SetName(Identifier name_p) -> void {
 		name = std::move(name_p);
 	}
-	auto SetSchemaName(Identifier schema_name_p) -> void {
-		qualified_name = QualifiedName(GetCatalogName(), std::move(schema_name_p), name);
-	}
-	auto SetCatalogName(Identifier catalog_name_p) -> void {
-		auto path = qualified_name.Path();
-		if (path.size() < 3) {
-			qualified_name = QualifiedName(std::move(catalog_name_p), GetSchemaName(), name);
-		} else {
-			path.pop_back();
-			path[0] = std::move(catalog_name_p);
-			qualified_name = QualifiedName(std::move(path), name);
-		}
-	}
-	void SetQualifiedName(QualifiedName name_p) {
-		name = name_p.Name();
-		qualified_name = std::move(name_p);
-	}
-	QualifiedName GetQualifiedName() const {
-		return qualified_name.WithName(name);
-	}
-
 	const Identifier &GetName() const {
 		return name;
 	}
-	const Identifier &GetSchemaName() const {
-		return qualified_name.Schema();
-	}
-	const Identifier &GetCatalogName() const {
-		return qualified_name.Catalog();
-	}
 
 	//! Returns the formatted string name(arg1, arg2, ...)
-	DUCKDB_API static std::string CallToString(const Identifier &catalog_name, const Identifier &schema_name,
-	                                      const Identifier &name, const std::vector<LogicalType> &arguments,
+	DUCKDB_API static std::string CallToString(const Identifier &name, const std::vector<LogicalType> &arguments,
 	                                      const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
 	                                      const LogicalType &varargs = LogicalType::INVALID);
 	//! Returns the formatted string name(arg1, arg2..) -> return_type
-	DUCKDB_API static std::string CallToString(const Identifier &catalog_name, const Identifier &schema_name,
-	                                      const Identifier &name, const std::vector<LogicalType> &arguments,
+	DUCKDB_API static std::string CallToString(const Identifier &name, const std::vector<LogicalType> &arguments,
 	                                      const LogicalType &varargs, const LogicalType &return_type);
-
-private:
-	QualifiedName qualified_name;
 };
 
 class SimpleFunction : public Function {
@@ -604,7 +572,7 @@ public:
 
 class BoundSimpleFunction {
 protected:
-	QualifiedName qualified_name;
+	Identifier name;
 	std::string extra_info;
 
 	//! The set of arguments of the function
@@ -618,24 +586,11 @@ protected:
 
 public:
 	void SetName(Identifier name_p) {
-		qualified_name = qualified_name.WithName(std::move(name_p));
+		name = std::move(name_p);
 	}
 
 	const Identifier &GetName() const {
-		return qualified_name.Name();
-	}
-	const Identifier &GetSchemaName() const {
-		return qualified_name.Schema();
-	}
-	const Identifier &GetCatalogName() const {
-		return qualified_name.Catalog();
-	}
-
-	const QualifiedName &GetQualifiedName() const {
-		return qualified_name;
-	}
-	void SetQualifiedName(QualifiedName name_p) {
-		qualified_name = std::move(name_p);
+		return name;
 	}
 
 	const std::string &GetExtraInfo() const {

@@ -55,10 +55,6 @@ uint64_t PreviousPowerOfTwo(uint64_t v) {
 	return NextPowerOfTwo((v / 2) + 1);
 }
 
-bool IsInvalidCatalog(const std::string &str) {
-	return str.empty();
-}
-
 bool IsVirtualColumn(column_t column_id) {
 	return column_id >= VIRTUAL_COLUMN_START;
 }

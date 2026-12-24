@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_search_path.hpp"
+#include "catalog/search_path.h"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/helper.hpp"
@@ -111,7 +111,7 @@ struct CastLocalStateParameters {
 	//! The bound cast data (if any)
 	optional_ptr<BoundCastData> cast_data;
 	optional_idx bound_role;
-	optional_ptr<const std::vector<CatalogSearchEntry>> search_path;
+	optional_ptr<const sdb::catalog::SearchPath> search_path;
 };
 
 typedef bool (*cast_function_t)(Vector &source, Vector &result, idx_t count, CastParameters &parameters);

@@ -1742,9 +1742,7 @@ void JsonObjectFromKeysFunction(duckdb::DataChunk& args,
 
 }  // namespace
 
-void RegisterPgJsonFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
+void RegisterPgJsonFunctions(duckdb::BuiltinFunctions& loader) {
   auto JSON = duckdb::LogicalType::JSON();
   auto VARCHAR = duckdb::LogicalType::VARCHAR;
   auto BIGINT = duckdb::LogicalType::BIGINT;

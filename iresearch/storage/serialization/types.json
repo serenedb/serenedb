@@ -54,11 +54,26 @@
       },
       {
         "id": 101,
-        "name": "alias",
-        "type": "std::string"
+        "name": "oid",
+        "type": "uint32_t"
+      },
+      {
+        "id": 102,
+        "name": "array_oid",
+        "type": "uint32_t"
       },
       {
         "id": 103,
+        "name": "server",
+        "type": "uint32_t"
+      },
+      {
+        "id": 104,
+        "name": "name",
+        "type": "std::string"
+      },
+      {
+        "id": 105,
         "name": "extension_info",
         "type": "std::unique_ptr<ExtensionTypeInfo>"
       }
@@ -192,7 +207,7 @@
     "members": [
       {
         "id": 200,
-        "name": "name",
+        "name": "template_name",
         "type": "std::string"
       }
     ]

@@ -33,7 +33,9 @@ inline constexpr Oid kFirstStoredOid = 262'144;
 inline constexpr Oid kFirstSessionOid = Oid{1} << 31;
 inline constexpr Oid kSessionOidBlock = 4'096;
 
-constexpr bool IsBuiltin(Oid oid) noexcept { return oid < kFirstStoredOid; }
+constexpr bool IsBuiltin(Oid oid) noexcept {
+  return oid < kFirstStoredOid && oid != kBootstrapRole;
+}
 
 constexpr bool IsSession(Oid oid) noexcept { return oid >= kFirstSessionOid; }
 

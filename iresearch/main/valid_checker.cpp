@@ -1,30 +1,38 @@
 #include "iresearch/main/valid_checker.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
-ValidChecker::ValidChecker(DatabaseInstance &db, Scope scope) : is_invalidated(false), db(db), scope(scope) {
+ValidChecker::ValidChecker(DatabaseInstance &db) : db(db), is_invalidated(false) {
 }
 
-void ValidChecker::Invalidate(std::string error) {
-	absl::MutexLock l(invalidate_lock);
-	is_invalidated = true;
-	invalidated_msg = std::move(error);
-}
-
-bool ValidChecker::IsInvalidated() {
-	if (!is_invalidated) {
-		return false;
+void ValidChecker::Failed(ExceptionType type, std::string_view error) {
+	if (!Exception::InvalidatesDatabase(type) && type != ExceptionType::INTERNAL) {
+		return;
 	}
-	// disable_database_invalidation only suppresses DB-level invalidation; the
-	// per-transaction aborted bit must still be honored so PG-style
-	// "aborted transaction" semantics can work independently.
-	return !(scope == Scope::DATABASE && Settings::Get<DisableDatabaseInvalidationSetting>(db));
+	absl::MutexLock l(invalidate_lock);
+	invalidated_msg = error;
+	is_invalidated = true;
 }
 
-std::string ValidChecker::InvalidatedMessage() {
+bool ValidChecker::IsInvalidated() const {
+	return is_invalidated && !Settings::Get<DisableDatabaseInvalidationSetting>(db);
+}
+
+void ValidChecker::Check() {
+	if (!IsInvalidated()) {
+		return;
+	}
+	static constexpr std::string_view REFUSED = "Failed: database has been invalidated because of a previous fatal "
+	                                            "error. The database must be restarted prior to being used again.\n";
 	absl::MutexLock l(invalidate_lock);
-	return invalidated_msg;
+	if (absl::StrContains(invalidated_msg, REFUSED)) {
+		throw FatalException(invalidated_msg);
+	}
+	throw FatalException(absl::StrCat(REFUSED, "Original error: \"", invalidated_msg, "\""));
 }
 
 } // namespace duckdb

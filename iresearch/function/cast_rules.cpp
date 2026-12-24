@@ -418,6 +418,9 @@ int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) 
 		// parameter expression can be cast to anything for no cost
 		return 0;
 	}
+	if (from.IsDomain() || to.IsDomain()) {
+		return CastRules::ImplicitCast(from.WithoutDomain(), to.WithoutDomain());
+	}
 	if (from.id() == LogicalTypeId::STRING_LITERAL) {
 		// string literals can be cast to any type for low cost as long as the type is valid
 		// i.e. we cannot cast to LIST(ANY) as we don't know what "ANY" should be
@@ -425,7 +428,7 @@ int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) 
 		if (!LogicalTypeIsValid(to)) {
 			return -1;
 		}
-		if (to.id() == LogicalTypeId::VARCHAR && to.GetAlias().empty()) {
+		if (to.id() == LogicalTypeId::VARCHAR && !to.IsNamed()) {
 			return 1;
 		}
 		// Prefer numeric types over date/time types for string literals,
@@ -468,17 +471,12 @@ int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) 
 		return CastRules::ImplicitCast(IntegerLiteral::GetType(from), to);
 	}
 
-	if (from.GetAlias() != to.GetAlias()) {
-		// if aliases are different, an implicit cast is not possible
-
+	if (!from.HasSameName(to)) {
 		// Special case: Anything can be cast to a union if the source type is a member of the union
 		if (to.id() == LogicalTypeId::UNION) {
 			return ImplicitCastToUnionMember(from, to);
 		}
-
-		// If the target has no alias, allow casting from an aliased type
-		// to its base type (e.g. pg_statistic -> STRUCT).
-		if (!to.GetAlias().empty()) {
+		if (to.IsNamed()) {
 			return -1;
 		}
 		auto cost = ImplicitCastBaseType(from, to);

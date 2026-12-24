@@ -4,11 +4,12 @@
 #include <array>
 #include <bitset>
 #include <utility>
+#include "catalog/builtin.h"
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/type_map.hpp"
 #include "iresearch/function/cast_rules.hpp"
-#include "iresearch/main/config.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -32,16 +33,8 @@ CastFunctionSet::CastFunctionSet()
       map_info(nullptr) {
 }
 
-CastFunctionSet &CastFunctionSet::Get(ClientContext &context) {
-	return DBConfig::GetConfig(context).GetCastFunctions();
-}
-
-const CastFunctionSet &CastFunctionSet::Get(const ClientContext &context) {
-	return DBConfig::GetConfig(context).GetCastFunctions();
-}
-
-CastFunctionSet &CastFunctionSet::Get(DatabaseInstance &db) {
-	return DBConfig::GetConfig(db).GetCastFunctions();
+CastFunctionSet &CastFunctionSet::Get() {
+	return sdb::catalog::Builtins::Get().Casts();
 }
 
 BoundCastInfo CastFunctionSet::GetCastFunction(const LogicalType &source, const LogicalType &target,
@@ -96,20 +89,8 @@ struct MapCastNode {
 	int64_t implicit_cast_cost;
 };
 
-struct MapCastTypeHash {
-	uint64_t operator()(const LogicalType &type) const {
-		auto &alias = type.GetTypeInfo().alias;
-		auto hash = type.Hash();
-		return alias.empty() ? hash : CombineHash(hash, Hash(alias.c_str(), alias.size()));
-	}
-};
-
 template <class T>
-using cast_type_map_t = irs::containers::NodeHashMap<LogicalType, T, MapCastTypeHash, LogicalTypeEquality>;
-
-static bool ContainsAlias(const LogicalType &type) {
-	return TypeVisitor::Contains(type, [](const LogicalType &child) { return !child.GetTypeInfo().alias.empty(); });
-}
+using cast_type_map_t = irs::containers::NodeHashMap<LogicalType, T, LogicalTypeHashFunction, LogicalTypeEquality>;
 
 static bool HasFamilyKey(LogicalTypeId id) {
 	switch (id) {
@@ -247,12 +228,11 @@ public:
 		auto target_id = static_cast<uint8_t>(target.id());
 		source_ids.set(source_id);
 		target_ids[source_id].set(target_id);
-		auto &alias = target.GetTypeInfo().alias;
-		if (!alias.empty()) {
-			target_aliases[source_id].insert(alias);
+		if (target.Oid() != 0) {
+			target_oids[source_id].insert(target.Oid());
 		}
-		if (!ContainsAlias(target)) {
-			unaliased_target_ids[source_id].set(target_id);
+		if (!target.ContainsNamed()) {
+			unnamed_target_ids[source_id].set(target_id);
 		}
 	}
 
@@ -273,21 +253,20 @@ private:
 		if (!targets[target_id]) {
 			return false;
 		}
-		if (target.id() == LogicalTypeId::MAP || unaliased_target_ids[source_id][target_id]) {
+		if (target.id() == LogicalTypeId::MAP || unnamed_target_ids[source_id][target_id]) {
 			return true;
 		}
-		auto &alias = target.GetTypeInfo().alias;
-		if (!alias.empty()) {
-			return target_aliases[source_id].contains(alias);
+		if (target.Oid() != 0) {
+			return target_oids[source_id].contains(target.Oid());
 		}
-		return target.IsNested() && ContainsAlias(target);
+		return target.IsNested() && target.ContainsNamed();
 	}
 
 	type_id_map_t<cast_type_map_t<type_id_map_t<cast_type_map_t<MapCastNode>>>> casts;
 	std::bitset<256> source_ids;
 	std::array<std::bitset<256>, 256> target_ids;
-	std::array<std::bitset<256>, 256> unaliased_target_ids;
-	std::array<irs::containers::NodeHashSet<std::string>, 256> target_aliases;
+	std::array<std::bitset<256>, 256> unnamed_target_ids;
+	std::array<irs::containers::FlatHashSet<sdb::catalog::Oid>, 256> target_oids;
 };
 
 bool CastFunctionSet::HasRegisteredCast(const LogicalType &source, const LogicalType &target) const {
@@ -316,7 +295,7 @@ int64_t CastFunctionSet::ImplicitCastCost(const LogicalType &source, const Logic
 	if (registration_probe && registration_probe->HasRegisteredCast(source, target)) {
 		registered_cast_found = true;
 	}
-	if (source.HasExtensionInfo() && source.WithExtensionInfo(nullptr) == target) {
+	if (source.IsDomain() && source.WithoutDomain() == target) {
 		return 0;
 	}
 	// check if a cast has been registered - a type never casts to itself, so none applies to it
@@ -328,15 +307,6 @@ int64_t CastFunctionSet::ImplicitCastCost(const LogicalType &source, const Logic
 	}
 	// if not, fallback to the default implicit cast rules
 	return CastRules::ImplicitCast(source, target);
-}
-
-int64_t CastFunctionSet::ImplicitCastCost(ClientContext &context, const LogicalType &source,
-                                          const LogicalType &target) {
-	return CastFunctionSet::Get(context).ImplicitCastCost(source, target);
-}
-
-int64_t CastFunctionSet::ImplicitCastCost(DatabaseInstance &db, const LogicalType &source, const LogicalType &target) {
-	return CastFunctionSet::Get(db).ImplicitCastCost(source, target);
 }
 
 static BoundCastInfo MapCastFunction(BindCastInput &input, const LogicalType &source, const LogicalType &target) {

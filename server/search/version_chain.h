@@ -26,16 +26,16 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/common/constants.hpp>
 #include <memory>
 #include <span>
 #include <vector>
 
+#include "catalog/oid.h"
 #include "catalog/walk.h"
 
 namespace sdb::search {
 
-using Tick = duckdb::transaction_t;
+using catalog::Tick;
 
 template<typename State>
 struct Version {
@@ -58,20 +58,18 @@ class VersionChain final {
 
   const Version<State>& At(Tick snapshot, catalog::WalkCounters& walks) const {
     const catalog::WalkGuard guard{walks};
-    const auto* version = _head.load(std::memory_order_acquire);
-    while (version->tick > snapshot) {
-      const auto* older = version->prev.load(std::memory_order_acquire);
-      if (!older) {
-        break;
-      }
-      version = older;
-    }
-    return *version;
+    return Seen(snapshot);
   }
 
   std::shared_ptr<const State> Latest(catalog::WalkCounters& walks) const {
     const catalog::WalkGuard guard{walks};
     return _head.load(std::memory_order_acquire)->state;
+  }
+
+  std::shared_ptr<const State> Shared(Tick snapshot,
+                                      catalog::WalkCounters& walks) const {
+    const catalog::WalkGuard guard{walks};
+    return Seen(snapshot).state;
   }
 
   const Version<State>& Head() const noexcept {
@@ -94,6 +92,17 @@ class VersionChain final {
 
   static constexpr size_t kMinGarbageBytes = size_t{1} << 20;
 
+  const Version<State>& Seen(Tick snapshot) const noexcept {
+    const auto* version = _head.load(std::memory_order_acquire);
+    while (version->tick > snapshot) {
+      const auto* older = version->prev.load(std::memory_order_acquire);
+      if (!older) {
+        break;
+      }
+      version = older;
+    }
+    return *version;
+  }
   static size_t Bytes(const Version<State>& version) noexcept;
   void Unlink(Version<State>* version) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void Retire(Version<State>* version) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);

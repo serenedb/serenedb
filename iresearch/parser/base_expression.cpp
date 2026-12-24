@@ -35,7 +35,7 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 			// don't produce column names
 			return 0;
 		}
-		name = absl::AsciiStrToLower(function.FunctionName().GetIdentifierName());
+		name = function.FunctionName();
 		if (name == "count_star") {
 			name = "count";
 		} else if (name == "trim") {
@@ -47,13 +47,12 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 		auto &cast = expr.Cast<CastExpression>();
 		int strength = FigureColnameInternal(cast.Child(), name);
 		if (strength <= 1) {
-			name = absl::AsciiStrToLower(cast.TargetType().ToString());
-			while (name.ends_with("[]")) {
-				name = name.substr(0, name.size() - 2);
+			auto type = &cast.TargetType();
+			while (type->GetTypeName() == "list" && type->GetChildren().size() == 1) {
+				type = &type->GetChildren()[0]->Cast<TypeExpression>();
 			}
-			if (name.starts_with('"') && name.ends_with('"')) {
-				name = name.substr(1, name.size() - 2);
-			}
+			name = type->GetChildren().empty() ? type->GetTypeName().GetIdentifierName()
+			                                   : absl::AsciiStrToLower(type->ToString());
 			if (name == "varchar") {
 				name = "text";
 			} else if (name == "integer") {
@@ -147,7 +146,7 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 			    op.GetChildren()[1]->GetExpressionClass() == ExpressionClass::CONSTANT) {
 				auto &literal = op.GetChildren()[1]->Cast<ConstantExpression>().GetLiteral();
 				if (literal.kind == LiteralKind::STRING) {
-					name = absl::AsciiStrToLower(literal.text);
+					name = literal.text;
 					return 2;
 				}
 			}
@@ -158,7 +157,7 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 	}
 	case ExpressionClass::WINDOW: {
 		auto &window = expr.Cast<WindowExpression>();
-		name = absl::AsciiStrToLower(window.FunctionName().GetIdentifierName());
+		name = window.FunctionName();
 		return 2;
 	}
 	default:

@@ -26,15 +26,7 @@ class ReadStream;
 using std::move;
 #endif
 
-// NOTE: there is a copy of this in the Postgres' parser grammar (gram.y)
-#define DEFAULT_SCHEMA  "main"
-#define INVALID_SCHEMA  ""
-#define INVALID_CATALOG ""
-#define SYSTEM_CATALOG  "system"
-#define TEMP_CATALOG    "temp"
 #define IN_MEMORY_PATH  ":memory:"
-
-DUCKDB_API bool IsInvalidCatalog(const std::string &str);
 
 //! Special value used to signify the ROW ID of a table
 DUCKDB_API extern const column_t COLUMN_IDENTIFIER_ROW_ID;

@@ -22,6 +22,7 @@
 
 #include <iresearch/parser/sql_statement.hpp>
 #include <memory>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -41,6 +42,7 @@ struct Drop {
 struct RemoteChange {
   Oid server = 0;
   std::shared_ptr<const duckdb::SQLStatement> statement;
+  std::vector<std::string> target;
 };
 
 using Operation = std::variant<Put, Drop, RemoteChange>;

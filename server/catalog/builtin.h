@@ -22,10 +22,12 @@
 #pragma once
 
 #include <iresearch/common/enums/role_capability.hpp>
+#include <iresearch/function/cast/cast_function_set.hpp>
 #include <iresearch/function/copy_function.hpp>
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/function/type_constructor.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <memory>
 #include <string>
@@ -69,6 +71,14 @@ using TableFunctionDefinition =
   BuiltinFunction<Kind::TableFunction, duckdb::TableFunctionSet>;
 using PragmaFunctionDefinition =
   BuiltinFunction<Kind::PragmaFunction, duckdb::PragmaFunctionSet>;
+
+struct BuiltinMacroDefinition : FunctionDefinition {
+  FunctionDescription description;
+};
+
+struct BuiltinTypeDefinition : TypeDefinition {
+  duckdb::TypeConstructorSet constructors;
+};
 
 struct CopyFormatDefinition : Definition {
   static constexpr auto kKind = Kind::CopyFormat;
@@ -124,6 +134,8 @@ class Builtins final {
   const Object* Find(NameSet set, std::string_view name) const noexcept;
   const Object* Find(Kind kind, std::string_view name) const noexcept;
 
+  duckdb::CastFunctionSet& Casts() noexcept { return _casts; }
+
   template<typename D>
   const D& Get(std::string_view name) const {
     const auto* object = Find(D::kKind, name);
@@ -134,6 +146,7 @@ class Builtins final {
  private:
   Operations _added;
   VersionPtr _version;
+  duckdb::CastFunctionSet _casts;
   Oid _next = 0;
 };
 

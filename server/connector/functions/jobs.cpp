@@ -251,8 +251,7 @@ void JobRunsExecute(duckdb::ClientContext& context,
 
 }  // namespace
 
-void RegisterJobFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterJobFunctions(duckdb::BuiltinFunctions& loader) {
   loader.AddFunction(
     duckdb::TableFunction{"sdb_jobs", {}, JobsExecute, JobsBind, JobsInit});
   loader.AddFunction(duckdb::TableFunction{

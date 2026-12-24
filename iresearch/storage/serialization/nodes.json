@@ -1627,6 +1627,35 @@
     "pointer_type": "none"
   },
   {
+    "class": "QualifiedName",
+    "includes": [
+      "iresearch/parser/qualified_name.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "temporary",
+        "type": "bool"
+      },
+      {
+        "id": 101,
+        "name": "place",
+        "type": "Identifier"
+      },
+      {
+        "id": 102,
+        "name": "schema",
+        "type": "Identifier"
+      },
+      {
+        "id": 103,
+        "name": "name",
+        "type": "Identifier"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
     "class": "QualifiedColumnName",
     "includes": [
       "iresearch/parser/qualified_name.hpp"
@@ -1634,23 +1663,116 @@
     "members": [
       {
         "id": 100,
-        "name": "catalog",
+        "name": "table",
+        "type": "QualifiedName",
+        "default": "QualifiedName()"
+      },
+      {
+        "id": 101,
+        "name": "column",
         "type": "Identifier"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "ObjectMark",
+    "includes": [
+      "iresearch/parser/reference.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "oid",
+        "type": "sdb::catalog::Oid",
+        "default": "0"
+      },
+      {
+        "id": 101,
+        "name": "builtin",
+        "type": "sdb::catalog::Kind",
+        "default": "sdb::catalog::Kind::None"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "Reference",
+    "includes": [
+      "iresearch/parser/reference.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "oid",
+        "type": "sdb::catalog::Oid",
+        "default": "0"
+      },
+      {
+        "id": 101,
+        "name": "builtin",
+        "type": "sdb::catalog::Kind",
+        "default": "sdb::catalog::Kind::None"
+      },
+      {
+        "id": 102,
+        "name": "remote",
+        "type": "std::vector<std::string>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "SeenColumn",
+    "includes": [
+      "iresearch/parser/reference.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "name",
+        "type": "std::string"
+      },
+      {
+        "id": 101,
+        "name": "column",
+        "type": "sdb::catalog::Oid",
+        "default": "0"
+      },
+      {
+        "id": 102,
+        "name": "type",
+        "type": "LogicalType",
+        "default": "LogicalType()"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "SeenRelation",
+    "includes": [
+      "iresearch/parser/reference.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "place",
+        "type": "std::string"
       },
       {
         "id": 101,
         "name": "schema",
-        "type": "Identifier"
+        "type": "std::string"
       },
       {
         "id": 102,
-        "name": "table",
-        "type": "Identifier"
+        "name": "name",
+        "type": "std::string"
       },
       {
         "id": 103,
-        "name": "column",
-        "type": "Identifier"
+        "name": "columns",
+        "type": "std::vector<SeenColumn>"
       }
     ],
     "pointer_type": "none"

@@ -32,6 +32,7 @@ const std::unique_ptr<ParsedExpression> &TableFunctionRef::SerializableFunction(
 std::unique_ptr<TableRef> TableFunctionRef::Copy() {
 	auto copy = std::make_unique<TableFunctionRef>();
 
+	copy->seen = seen;
 	copy->function = function->Copy();
 	copy->bind_info = bind_info;
 	copy->column_name_alias = column_name_alias;

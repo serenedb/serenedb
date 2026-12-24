@@ -1,50 +1,510 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/parsed_data/create_info.hpp"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
+#include <magic_enum/magic_enum.hpp>
+
+#include "iresearch/common/logical_type_info.hpp"
+#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/parser/parsed_data/create_database_info.hpp"
+#include "iresearch/parser/parsed_data/create_dictionary_info.hpp"
 #include "iresearch/parser/parsed_data/create_index_info.hpp"
-#include "iresearch/parser/parsed_data/alter_info.hpp"
-#include "iresearch/parser/parsed_data/create_macro_info.hpp"
+#include "iresearch/parser/parsed_data/create_job_info.hpp"
+#include "iresearch/parser/parsed_data/create_role_info.hpp"
+#include "iresearch/parser/parsed_data/create_schema_info.hpp"
+#include "iresearch/parser/parsed_data/create_secret_info.hpp"
+#include "iresearch/parser/parsed_data/create_sequence_info.hpp"
+#include "iresearch/parser/parsed_data/create_server_info.hpp"
+#include "iresearch/parser/parsed_data/create_subscription_info.hpp"
+#include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/parser/parsed_data/create_tablespace_info.hpp"
+#include "iresearch/parser/parsed_data/create_trigger_info.hpp"
+#include "iresearch/parser/parsed_data/create_type_info.hpp"
+#include "iresearch/parser/parsed_data/create_view_info.hpp"
 
 namespace duckdb {
+namespace {
 
-void CreateInfo::CopyProperties(CreateInfo &other) const {
-	other.type = type;
-	other.SetQualifiedName(GetQualifiedName());
-	other.on_conflict = on_conflict;
-	other.temporary = temporary;
-	other.internal = internal;
-	other.sql = sql;
-	other.dependencies = dependencies;
-	other.comment = comment;
-	other.tags = tags;
-	other.permissions = permissions;
-	other.tablespace = tablespace;
-	other.tablespace_oid = tablespace_oid;
+std::string Names(const std::vector<Identifier>& names) {
+  return absl::StrJoin(names, ", ", SQLIdentifierFormatter{});
 }
 
-std::unique_ptr<AlterInfo> CreateInfo::GetAlterInfo() const {
-	throw NotImplementedException("GetAlterInfo not implemented for this type");
+std::string TypeWithCollation(const LogicalType& type, bool serial) {
+  if (serial) {
+    return type.id() == LogicalTypeId::BIGINT     ? "bigserial"
+           : type.id() == LogicalTypeId::SMALLINT ? "smallserial"
+                                                  : "serial";
+  }
+  auto sql = type.ToString();
+  const auto& info = type.GetTypeInfo();
+  if (info.type == LogicalTypeInfoType::STRING_TYPE_INFO) {
+    if (const auto& collation = info.Cast<StringTypeInfo>().collation;
+        !collation.empty()) {
+      absl::StrAppend(&sql, " COLLATE ",
+                      SQLQuotedIdentifier::ToString(collation));
+    }
+  }
+  return sql;
 }
 
-void CreateInfo::StripCatalogQualification() {
-	qualified_name.StripCatalog();
+std::string With(const sdb::catalog::Options& options) {
+  if (options.empty()) {
+    return {};
+  }
+  return absl::StrCat(
+    " WITH (",
+    absl::StrJoin(options, ", ",
+                  [](std::string* out, const auto& option) {
+                    absl::StrAppend(out, SQLIdentifier::ToString(option.first));
+                    if (!option.second.IsNull()) {
+                      absl::StrAppend(out, " = ", option.second.ToSQLString());
+                    }
+                  }),
+    ")");
 }
 
-std::string CreateInfo::QualifiedNameToString() const {
-	if (!temporary) {
-		return qualified_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
-	}
-	// for temporary entries the catalog is implied, so it is omitted from the rendered name
-	auto name = qualified_name;
-	name.StripCatalog();
-	return name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA);
+std::string With(const ParsedOptions& options) {
+  return options.empty() ? std::string{}
+                         : absl::StrCat(" WITH (", ToString(options), ")");
 }
 
-std::string CreateInfo::GetCreatePrefix(std::string_view entry) const {
-	return absl::StrCat("CREATE", on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? " OR REPLACE" : "",
-	                    temporary ? " TEMP" : "", " ", entry, " ",
-	                    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? " IF NOT EXISTS " : "");
+std::string Clause(std::string_view keyword, const Identifier& name) {
+  return name.empty()
+           ? std::string{}
+           : absl::StrCat(" ", keyword, " ", SQLIdentifier::ToString(name));
 }
 
-} // namespace duckdb
+std::string Clause(std::string_view keyword, const RoleSpec& role) {
+  return role.empty() ? std::string{}
+                      : absl::StrCat(" ", keyword, " ", role.ToString());
+}
+
+std::string Clause(std::string_view keyword,
+                   const std::shared_ptr<const ParsedExpression>& expression) {
+  return expression ? absl::StrCat(" ", keyword, " ", expression->ToString())
+                    : std::string{};
+}
+
+}  // namespace
+
+std::string ToString(const ParsedOptions& options) {
+  return absl::StrJoin(
+    options, ", ", [](std::string* out, const auto& option) {
+      absl::StrAppend(out, SQLString::ToString(option.first));
+      if (option.second) {
+        absl::StrAppend(out, " = ", option.second->ToString());
+      }
+    });
+}
+
+std::string CreateInfo::Head(std::string_view noun) const {
+  return absl::StrCat(
+    "CREATE ",
+    on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? "OR REPLACE " : "",
+    temporary ? "TEMPORARY " : "", noun,
+    on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ? " IF NOT EXISTS" : "",
+    name.empty() ? "" : " ", name.empty() ? std::string{} : name.ToString());
+}
+
+std::string ParsedColumn::ToString() const {
+  using Content = sdb::catalog::Column::Content;
+  auto sql = SQLIdentifier::ToString(name);
+  if (type.id() != LogicalTypeId::ANY) {
+    absl::StrAppend(&sql, " ", TypeWithCollation(type, serial));
+  }
+  if (content == Content::Default) {
+    absl::StrAppend(&sql, " DEFAULT ", value->ToString());
+  } else if (content != Content::Plain) {
+    absl::StrAppend(&sql, " GENERATED ALWAYS AS (", value->ToString(), ")",
+                    content == Content::Stored ? " STORED" : "");
+  }
+  if (compression != CompressionType::COMPRESSION_AUTO) {
+    absl::StrAppend(&sql, " USING COMPRESSION ",
+                    CompressionTypeToString(compression));
+    if (compression_level != 0) {
+      absl::StrAppend(&sql, "(compression_level = ", compression_level, ")");
+    }
+  }
+  return sql;
+}
+
+std::string ParsedConstraint::ToString() const {
+  using Type = sdb::catalog::Constraint::Type;
+  const auto body = [&] -> std::string {
+    switch (type) {
+      case Type::NotNull:
+        return "NOT NULL";
+      case Type::Check:
+        return absl::StrCat("CHECK (", check->ToString(), ")");
+      case Type::Unique:
+        return absl::StrCat("UNIQUE (", Names(columns), ")",
+                            deferred ? " DEFERRED" : "");
+      case Type::Primary:
+        return absl::StrCat("PRIMARY KEY (", Names(columns), ")",
+                            deferred ? " DEFERRED" : "");
+      case Type::Foreign:
+        return absl::StrCat(
+          "FOREIGN KEY (", Names(columns), ") REFERENCES ",
+          referenced_table.ToString(), referenced_columns.empty() ? "" : " (",
+          Names(referenced_columns), referenced_columns.empty() ? "" : ")");
+    }
+  }();
+  return absl::StrCat(name.empty() ? "" : "CONSTRAINT ",
+                      name.empty() ? "" : SQLIdentifier::ToString(name),
+                      name.empty() ? "" : " ", body,
+                      validated ? "" : " NOT VALID");
+}
+
+std::string ParsedSortKey::ToString() const {
+  return absl::StrCat(
+    expression->ToString(),
+    order == OrderType::ASCENDING    ? " ASC"
+    : order == OrderType::DESCENDING ? " DESC"
+                                     : "",
+    nulls == OrderByNullType::ORDER_DEFAULT ? "" : " ",
+    nulls == OrderByNullType::ORDER_DEFAULT ? std::string_view{}
+                                            : magic_enum::enum_name(nulls));
+}
+
+std::string CreateTableInfo::ToString() const {
+  using Type = sdb::catalog::Constraint::Type;
+  std::vector<std::string> elements;
+  elements.reserve(columns.size() + constraints.size());
+  for (const auto& column : columns) {
+    if (query) {
+      elements.push_back(SQLIdentifier::ToString(column.name));
+      continue;
+    }
+    auto element = column.ToString();
+    for (const auto& constraint : constraints) {
+      if (constraint.type == Type::NotNull && !column.serial &&
+          constraint.columns.front() == column.name) {
+        absl::StrAppend(&element, " ", constraint.ToString());
+      }
+    }
+    elements.push_back(std::move(element));
+  }
+  for (const auto& constraint : constraints) {
+    if (constraint.type != Type::NotNull) {
+      elements.push_back(constraint.ToString());
+    }
+  }
+  auto sql = Head("TABLE");
+  if (!query || !elements.empty()) {
+    absl::StrAppend(&sql, " (", absl::StrJoin(elements, ", "), ")");
+  }
+  if (!partition.empty()) {
+    absl::StrAppend(&sql, " PARTITIONED BY (",
+                    absl::StrJoin(partition, ", ", ToStringFormatter{}), ")");
+  }
+  if (!sort.empty()) {
+    absl::StrAppend(&sql, " SORTED BY (",
+                    absl::StrJoin(sort, ", ", ToStringFormatter{}), ")");
+  }
+  absl::StrAppend(&sql, With(options), Clause("TABLESPACE", tablespace));
+  if (query) {
+    absl::StrAppend(&sql, " AS ", query->ToString(),
+                    with_data ? "" : " WITH NO DATA");
+  }
+  return absl::StrCat(sql, ";");
+}
+
+std::string CreateViewInfo::ToString() const {
+  return absl::StrCat(
+    Head(secure ? "SECURE VIEW" : "VIEW"), columns.empty() ? "" : " (",
+    Names(columns), columns.empty() ? "" : ")",
+    security_invoker ? " WITH (security_invoker = true)" : "", " AS ",
+    query->ToString(), ";");
+}
+
+std::string ParsedIndexKey::ToString() const {
+  const bool column =
+    expression->GetExpressionType() == ExpressionType::COLUMN_REF;
+  auto sql =
+    absl::StrCat(column ? "" : "(", expression->ToString(), column ? "" : ")");
+  if (opclass) {
+    absl::StrAppend(&sql, " ", opclass->ToString());
+  }
+  if (options) {
+    absl::StrAppend(
+      &sql, " (",
+      absl::StrJoin(*options, ", ",
+                    [](std::string* out, const auto& option) {
+                      absl::StrAppend(
+                        out, SQLIdentifier::ToString(option.first), " = ",
+                        option.second.ToSQLString());
+                    }),
+      ")");
+  }
+  absl::StrAppend(&sql,
+                  order == OrderType::ASCENDING    ? " ASC"
+                  : order == OrderType::DESCENDING ? " DESC"
+                                                   : "");
+  if (nulls != OrderByNullType::ORDER_DEFAULT) {
+    absl::StrAppend(&sql, " ", magic_enum::enum_name(nulls));
+  }
+  return sql;
+}
+
+std::string CreateIndexInfo::ToString() const {
+  auto sql = absl::StrCat(Head(unique ? "UNIQUE INDEX" : "INDEX"), " ON ",
+                          relation.ToString());
+  if (!method.empty()) {
+    absl::StrAppend(&sql, " USING ", SQLIdentifier::ToString(method));
+  }
+  if (!keys.empty()) {
+    absl::StrAppend(&sql, " (", absl::StrJoin(keys, ", ", ToStringFormatter{}),
+                    ")");
+  }
+  if (!included.empty()) {
+    absl::StrAppend(&sql, " INCLUDE (",
+                    absl::StrJoin(included, ", ", ToStringFormatter{}), ")");
+  }
+  return absl::StrCat(sql, With(options), Clause("TABLESPACE", tablespace),
+                      Clause("WHERE", predicate), ";");
+}
+
+std::string SequenceOptions::ToString() const {
+  std::string sql;
+  if (type) {
+    absl::StrAppend(&sql, " AS ", type->ToString());
+  }
+  if (increment) {
+    absl::StrAppend(&sql, " INCREMENT BY ", *increment);
+  }
+  if (min) {
+    absl::StrAppend(&sql, " MINVALUE ", *min);
+  } else if (no_min) {
+    absl::StrAppend(&sql, " NO MINVALUE");
+  }
+  if (max) {
+    absl::StrAppend(&sql, " MAXVALUE ", *max);
+  } else if (no_max) {
+    absl::StrAppend(&sql, " NO MAXVALUE");
+  }
+  if (start) {
+    absl::StrAppend(&sql, " START WITH ", *start);
+  }
+  if (cache) {
+    absl::StrAppend(&sql, " CACHE ", *cache);
+  }
+  if (cycle) {
+    absl::StrAppend(&sql, *cycle ? " CYCLE" : " NO CYCLE");
+  }
+  if (owned_by) {
+    absl::StrAppend(&sql, " OWNED BY ",
+                    owned_by->empty() ? "NONE" : owned_by->ToString());
+  }
+  return sql;
+}
+
+std::string CreateSequenceInfo::ToString() const {
+  return absl::StrCat(Head("SEQUENCE"), options.ToString(), ";");
+}
+
+std::string CreateTypeInfo::ToString() const {
+  if (values) {
+    return absl::StrCat(Head("TYPE"), " AS ENUM (", values->ToString(), ");");
+  }
+  if (!domain) {
+    return absl::StrCat(Head("TYPE"), " AS ", type.ToString(), ";");
+  }
+  auto sql = absl::StrCat(Head("DOMAIN"), " AS ",
+                          TypeWithCollation(type, /*serial=*/false),
+                          Clause("DEFAULT", domain->default_value));
+  for (const auto& constraint : domain->constraints) {
+    absl::StrAppend(&sql, " ", constraint.ToString());
+  }
+  return absl::StrCat(sql, ";");
+}
+
+std::string CreateTriggerInfo::ToString() const {
+  auto sql = absl::StrCat(Head("TRIGGER"), " ", magic_enum::enum_name(timing),
+                          " ", magic_enum::enum_name(event));
+  if (!columns.empty()) {
+    absl::StrAppend(&sql, " OF ", Names(columns));
+  }
+  absl::StrAppend(&sql, " ON ", table.ToString());
+  if (!new_table.empty() || !old_table.empty()) {
+    absl::StrAppend(&sql, " REFERENCING", Clause("NEW TABLE AS", new_table),
+                    Clause("OLD TABLE AS", old_table));
+  }
+  return absl::StrCat(sql, " FOR EACH ", magic_enum::enum_name(for_each), " ",
+                      body->ToString(), ";");
+}
+
+std::string CreateSchemaInfo::ToString() const {
+  return absl::StrCat(Head("SCHEMA"), Clause("AUTHORIZATION", owner),
+                      With(options), ";");
+}
+
+std::string DatabaseOptions::ToString() const {
+  std::string sql;
+  if (allow_connections) {
+    absl::StrAppend(&sql, " ALLOW_CONNECTIONS ",
+                    *allow_connections ? "TRUE" : "FALSE");
+  }
+  if (connection_limit) {
+    absl::StrAppend(&sql, " CONNECTION LIMIT ", *connection_limit);
+  }
+  return sql;
+}
+
+std::string CreateDatabaseInfo::ToString() const {
+  return absl::StrCat(Head("DATABASE"), Clause("OWNER", owner),
+                      limits.ToString(), With(options),
+                      Clause("TABLESPACE =", tablespace), ";");
+}
+
+std::string CreateServerInfo::ToString() const {
+  auto sql = Head("SERVER");
+  if (!type.empty()) {
+    absl::StrAppend(&sql, " TYPE ", SQLString::ToString(type));
+  }
+  if (!version.empty()) {
+    absl::StrAppend(&sql, " VERSION ", SQLString::ToString(version));
+  }
+  absl::StrAppend(&sql, " FOREIGN DATA WRAPPER ",
+                  SQLIdentifier::ToString(wrapper));
+  if (!options.empty()) {
+    absl::StrAppend(
+      &sql, " OPTIONS (",
+      absl::StrJoin(options, ", ",
+                    [](std::string* out, const ServerOption& option) {
+                      absl::StrAppend(out, SQLIdentifier::ToString(option.name),
+                                      " ", SQLString::ToString(option.value));
+                    }),
+      ")");
+  }
+  return absl::StrCat(sql, ";");
+}
+
+std::string ParsedSchedule::ToString() const {
+  auto sql = absl::StrCat(magic_enum::enum_name(kind), " (",
+                          interval->ToString(), ")");
+  if (offset) {
+    absl::StrAppend(&sql, " OFFSET (", offset->ToString(), ")");
+  }
+  if (randomize) {
+    absl::StrAppend(&sql, " RANDOMIZE FOR (", randomize->ToString(), ")");
+  }
+  return absl::StrCat(sql, concurrent ? " CONCURRENT" : "");
+}
+
+std::string CreateJobInfo::ToString() const {
+  return absl::StrCat(Head("JOB"), " ", schedule.ToString(),
+                      suspended ? " SUSPENDED" : "", " AS ",
+                      SQLString::ToString(script), ";");
+}
+
+std::string RoleAttributes::ToString() const {
+  std::string sql;
+  for (const auto& [option, keyword] : sdb::catalog::kRoleOptions) {
+    if (Has(set, option)) {
+      absl::StrAppend(&sql, " ", keyword);
+    } else if (Has(clear, option)) {
+      absl::StrAppend(&sql, " NO", keyword);
+    }
+  }
+  if (connection_limit) {
+    absl::StrAppend(&sql, " CONNECTION LIMIT ", *connection_limit);
+  }
+  if (valid_until) {
+    absl::StrAppend(
+      &sql, " VALID UNTIL ",
+      SQLString::ToString(Value::TIMESTAMPTZ(*valid_until).ToString()));
+  }
+  if (password) {
+    absl::StrAppend(&sql, " PASSWORD ",
+                    password->empty() ? "NULL" : SQLString::ToString(*password));
+  }
+  return sql;
+}
+
+std::string CreateRoleInfo::ToString() const {
+  auto sql = absl::StrCat(Head("ROLE"), " WITH", attributes.ToString());
+  if (!in_roles.empty()) {
+    absl::StrAppend(&sql, " IN ROLE ", RoleSpec::ToString(in_roles));
+  }
+  if (!members.empty()) {
+    absl::StrAppend(&sql, " ROLE ", RoleSpec::ToString(members));
+  }
+  if (!admins.empty()) {
+    absl::StrAppend(&sql, " ADMIN ", RoleSpec::ToString(admins));
+  }
+  return absl::StrCat(sql, ";");
+}
+
+std::string CreateSecretInfo::ToString() const {
+  std::vector<std::string> elements;
+  const auto add = [&](std::string_view keyword,
+                       const std::shared_ptr<const ParsedExpression>& value) {
+    if (value) {
+      elements.push_back(absl::StrCat(keyword, " ", value->ToString()));
+    }
+  };
+  add("TYPE", type);
+  add("PROVIDER", provider);
+  add("SCOPE", scope);
+  for (const auto& [option, value] : options) {
+    add(SQLIdentifier::ToString(option), value);
+  }
+  return absl::StrCat(Head(persistent ? "PERSISTENT SECRET" : "SECRET"), " (",
+                      absl::StrJoin(elements, ", "), ");");
+}
+
+std::string SubscriptionOptionsToString(const sdb::catalog::Options& options) {
+  return absl::StrCat(
+    "(",
+    absl::StrJoin(options, ", ",
+                  [](std::string* out, const auto& option) {
+                    absl::StrAppend(out, option.first, " = ",
+                                    option.second.ToSQLString());
+                  }),
+    ")");
+}
+
+std::string CreateSubscriptionInfo::ToString() const {
+  return absl::StrCat(
+    Head("SUBSCRIPTION"), " CONNECTION ", SQLString::ToString(connection),
+    " PUBLICATION ",
+    absl::StrJoin(publications, ", ", SQLIdentifierFormatter{}),
+    options.empty() ? "" : " WITH ",
+    options.empty() ? std::string{} : SubscriptionOptionsToString(options),
+    ";");
+}
+
+std::string CreateTablespaceInfo::ToString() const {
+  return absl::StrCat(Head("TABLESPACE"), Clause("OWNER", owner), " LOCATION ",
+                      SQLString::ToString(location), ";");
+}
+
+std::string CreateDictionaryInfo::ToString() const {
+  return absl::StrCat(Head("TEXT SEARCH DICTIONARY"), " AS ",
+                      stages->ToString(), With(options), ";");
+}
+
+}  // namespace duckdb

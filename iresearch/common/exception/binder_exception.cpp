@@ -30,20 +30,13 @@ BinderException BinderException::ColumnNotFound(const Identifier &name, const st
 	                                                "\" was not found because the FROM clause is missing"));
 }
 
-BinderException BinderException::NoMatchingFunction(const Identifier &catalog_name, const Identifier &schema_name,
-                                                    const Identifier &name, const std::vector<LogicalType> &arguments,
+BinderException BinderException::NoMatchingFunction(const Identifier &name, const std::vector<LogicalType> &arguments,
                                                     const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
                                                     const std::vector<std::string> &candidates) {
 	auto extra_info = Exception::InitializeExtraInfo("NO_MATCHING_FUNCTION", QueryLocation());
 	// no matching function was found, throw an error
-	std::string call_str = Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments);
+	std::string call_str = Function::CallToString(name, arguments, named_arguments);
 	extra_info["name"] = name.GetIdentifierName();
-	if (!catalog_name.empty()) {
-		extra_info["catalog"] = catalog_name.GetIdentifierName();
-	}
-	if (!schema_name.empty()) {
-		extra_info["schema"] = schema_name.GetIdentifierName();
-	}
 	extra_info["call"] = call_str;
 	if (!candidates.empty()) {
 		extra_info["candidates"] = absl::StrJoin(candidates, ",");

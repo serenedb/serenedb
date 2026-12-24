@@ -6,7 +6,9 @@
       "type"
     ],
     "includes": [
-      "iresearch/parser/expression/list.hpp"
+      "iresearch/parser/expression/list.hpp",
+      "iresearch/parser/result_modifier.hpp",
+      "iresearch/utils/down_cast.hpp"
     ],
     "functions": [
       "Equals",
@@ -51,6 +53,13 @@
       {
         "name": "is_named_parameter",
         "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true,
+        "hash_skip": true
+      },
+      {
+        "name": "node",
+        "type": "uint32_t",
         "serialize_skip": true,
         "equals_skip": true,
         "hash_skip": true
@@ -170,6 +179,20 @@
         "type": "std::vector<Identifier>"
       },
       {
+        "id": 201,
+        "name": "column",
+        "type": "sdb::catalog::Oid",
+        "default": "0",
+        "equals_skip": true
+      },
+      {
+        "id": 202,
+        "name": "column_part",
+        "type": "uint32_t",
+        "default": "0",
+        "equals_skip": true
+      },
+      {
         "name": "macro_parameter",
         "type": "optional_idx",
         "serialize_skip": true,
@@ -251,6 +274,13 @@
     "enum": "CONSTANT",
     "members": [
       {
+        "id": 200,
+        "name": "reference",
+        "type": "ObjectMark",
+        "default": "ObjectMark()",
+        "equals_skip": true
+      },
+      {
         "id": 201,
         "name": "literal",
         "type": "Literal"
@@ -306,21 +336,19 @@
         "accessor": "IsOperator()"
       },
       {
-        "id": 16584,
+        "id": 201,
         "name": "from_operator",
         "type": "bool",
-        "version": "sdb_v1",
         "equals_skip": true,
         "accessor_mut": "FromOperatorMutable()",
         "accessor": "IsFromOperator()"
       },
       {
-        "id": 16585,
-        "name": "builtin",
-        "type": "bool",
-        "version": "sdb_v1",
-        "accessor_mut": "BuiltinMutable()",
-        "accessor": "IsBuiltin()"
+        "id": 202,
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()",
+        "equals_skip": true
       },
       {
         "id": 207,
@@ -336,8 +364,7 @@
         "accessor_mut": "GetArgumentsMutable()",
         "accessor": "GetArguments()"
       }
-    ],
-    "custom_implementation": true
+    ]
   },
   {
     "class": "LambdaExpression",
@@ -509,6 +536,13 @@
         "type": "QualifiedName"
       },
       {
+        "id": 201,
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()",
+        "equals_skip": true
+      },
+      {
         "id": 204,
         "name": "partitions",
         "type": "std::vector<ParsedExpression*>",
@@ -591,8 +625,7 @@
         "accessor_mut": "GetArgumentsMutable()",
         "accessor": "GetArguments()"
       }
-    ],
-    "custom_implementation": true
+    ]
   },
   {
     "class": "TypeExpression",
@@ -601,62 +634,29 @@
     "members": [
       {
         "id": 200,
-        "name": "catalog",
-        "serialize_property": "qualified_name.Catalog()",
-        "type": "Identifier",
-        "equals_skip": true,
-        "hash_skip": true
+        "name": "qualified_name",
+        "type": "QualifiedName"
       },
       {
         "id": 201,
-        "name": "schema",
-        "serialize_property": "qualified_name.Schema()",
-        "type": "Identifier",
-        "equals_skip": true,
-        "hash_skip": true
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()",
+        "equals_skip": true
       },
       {
         "id": 202,
-        "name": "type_name",
-        "serialize_property": "qualified_name.Name()",
-        "type": "Identifier",
-        "equals_skip": true,
-        "hash_skip": true
-      },
-      {
-        "id": 203,
         "name": "children",
         "type": "std::vector<std::unique_ptr<ParsedExpression>>",
         "accessor_mut": "GetChildren()"
       },
       {
-        "id": 204,
-        "name": "qualified_name",
-        "serialize_property": "qualified_name",
-        "deserialize_property": "qualified_name",
-        "type": "QualifiedName",
-        "deserialize_default": "QualifiedName()",
-        "deserialize_skip_assign": true
-      },
-      {
-        "id": 205,
+        "id": 203,
         "name": "bound_type",
         "type": "LogicalType",
         "default": "LogicalType::INVALID",
         "hash_skip": true
       }
-    ],
-    "finalize_deserialization": [
-      "if (!qualified_name.Path().empty()) {",
-      "\tresult->SetQualifiedName(std::move(qualified_name));",
-      "}"
-    ],
-    "methods": {
-      "SetQualifiedName": [
-        "catalog",
-        "schema",
-        "type_name"
-      ]
-    }
+    ]
   }
 ]

@@ -32,18 +32,16 @@
 #include <iresearch/utils/string.hpp>
 #include <vector>
 
-#include "catalog/entry/search_table.h"
 #include "connector/constraint_keys.h"
 #include "connector/scan/scan_bind.h"
 #include "connector/scan/scan_function.h"
-#include "search/key_spec.h"
 
 namespace sdb::connector {
 namespace {
 
 bool StoresColumnStats(const ScanBindData& bind, ColumnId col_id) {
-  if (bind.relation.IsInvertedIndex()) {
-    const auto* info = bind.relation.ScannedIndex().FindColumnInfo(col_id);
+  if (bind.relation.IsIndex()) {
+    const auto* info = bind.relation.config->FindColumnInfo(col_id);
     return info && info->store_values;
   }
   return col_id <= kMaxRealColumnIdValue;
@@ -88,11 +86,10 @@ bool ExactBounds(const duckdb::BaseStatistics& stats) {
 std::unique_ptr<duckdb::BaseStatistics> KeywordBounds(
   const ScanBindData& bind, const search::StoreVersion& reader,
   duckdb::idx_t column_index, uint64_t& distinct) {
-  if (!bind.relation.inverted_config ||
-      bind.columns.types[column_index] != duckdb::LogicalType::VARCHAR) {
+  if (bind.columns.types[column_index] != duckdb::LogicalType::VARCHAR) {
     return nullptr;
   }
-  const auto& index = bind.relation.ScannedIndex();
+  const auto& index = *bind.relation.config;
   const auto column = bind.columns.ids[column_index];
   const auto field_id = index.TermField(column);
   if (!index.IsKeywordField(field_id)) {
@@ -125,19 +122,17 @@ std::unique_ptr<duckdb::BaseStatistics> KeywordBounds(
 
 uint64_t KeyDistinct(const ScanBindData& bind,
                      const search::StoreVersion& reader, ColumnId column) {
-  if (!bind.relation.IsSearchTable() || !bind.relation.inverted_config) {
+  if (!bind.relation.OnTable()) {
     return 0;
   }
-  const auto& specs =
-    bind.relation.table_entry->Cast<catalog::SearchTableEntry>().KeySpecs();
-  for (const auto& key : bind.relation.ScannedIndex().constraint_keys) {
+  const auto& constraints = bind.relation.table->constraints;
+  for (const auto& key : bind.relation.config->constraint_keys) {
     if (key.columns.size() != 1 || key.columns.front() != column) {
       continue;
     }
-    const auto spec = absl::c_find_if(specs, [&](const search::KeySpec& spec) {
-      return spec.key.field == key.field;
-    });
-    if (spec == specs.end() || spec->kind == search::KeyKind::Unique) {
+    if (absl::c_none_of(constraints, [&](const auto& constraint) {
+          return constraint.oid == key.field && !constraint.IsKey();
+        })) {
       return reader.LiveDocs();
     }
     if (const auto* terms = reader.TermRange(key.field, kConstraintKeyDict)) {

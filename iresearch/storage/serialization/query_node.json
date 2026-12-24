@@ -252,21 +252,20 @@
       },
       {
         "id": 202,
-        "name": "table",
-        "type": "Identifier",
-        "serialize_property": "qualified_name.Name()"
+        "name": "qualified_name",
+        "type": "QualifiedName"
       },
       {
         "id": 203,
-        "name": "schema",
-        "type": "Identifier",
-        "serialize_property": "qualified_name.Schema()"
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()"
       },
       {
         "id": 204,
-        "name": "catalog",
-        "type": "Identifier",
-        "serialize_property": "qualified_name.Catalog()"
+        "name": "seen",
+        "type": "SeenRelation",
+        "default": "SeenRelation()"
       },
       {
         "id": 205,
@@ -294,29 +293,8 @@
         "name": "column_order",
         "type": "InsertColumnOrder",
         "default": "InsertColumnOrder::INSERT_BY_POSITION"
-      },
-      {
-        "id": 210,
-        "name": "qualified_name",
-        "serialize_property": "qualified_name",
-        "deserialize_property": "qualified_name",
-        "type": "QualifiedName",
-        "deserialize_default": "QualifiedName()",
-        "deserialize_skip_assign": true
       }
-    ],
-    "finalize_deserialization": [
-      "if (!qualified_name.Path().empty()) {",
-      "\tresult->qualified_name = std::move(qualified_name);",
-      "}"
-    ],
-    "methods": {
-      "SetQualifiedName": [
-        "catalog",
-        "schema",
-        "table"
-      ]
-    }
+    ]
   },
   {
     "class": "MergeQueryNode",

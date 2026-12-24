@@ -37,15 +37,7 @@ bool TypeExpression::CanRepresent(const LogicalType &type) {
 TypeExpression::TypeExpression(QualifiedName qualified_name_p, std::vector<std::unique_ptr<ParsedExpression>> children_p)
     : ParsedExpression(ExpressionType::TYPE, ExpressionClass::TYPE), qualified_name(std::move(qualified_name_p)),
       children(std::move(children_p)) {
-	D_ASSERT(!qualified_name.Name().empty());
-}
-
-TypeExpression::TypeExpression(Identifier type_name, std::vector<std::unique_ptr<ParsedExpression>> children)
-    : TypeExpression(QualifiedName(std::move(type_name)), std::move(children)) {
-}
-
-TypeExpression::TypeExpression(const std::string &type_name, std::vector<std::unique_ptr<ParsedExpression>> children)
-    : TypeExpression(Identifier(type_name), std::move(children)) {
+	SDB_ASSERT(!qualified_name.name.empty());
 }
 
 TypeExpression::TypeExpression() : ParsedExpression(ExpressionType::TYPE, ExpressionClass::TYPE) {
@@ -77,22 +69,22 @@ std::string TypeExpression::ToString() const {
 			output += item.text;
 		} else {
 			auto &node = *item.node;
-			auto &type_name = node.qualified_name.Name();
-			auto qual = node.qualified_name.QualificationToString();
+			auto &type_name = node.qualified_name.name;
+			const bool plain = !node.qualified_name.IsQualified();
 			auto &params = node.children;
 
 			// LIST and ARRAY have special syntax
-			if (qual.empty() && type_name == "LIST" && params.size() == 1) {
+			if (plain && type_name == "list" && params.size() == 1) {
 				stack.push_back(StackItem {nullptr, "[]"});
 				PushChild(stack, *params[0]);
-			} else if (qual.empty() && type_name == "ARRAY" && params.size() == 2) {
+			} else if (plain && type_name == "array" && params.size() == 2) {
 				stack.push_back(StackItem {nullptr, "]"});
 				PushChild(stack, *params[1]);
 				stack.push_back(StackItem {nullptr, "["});
 				PushChild(stack, *params[0]);
-			} else if (qual.empty() && (type_name == "STRUCT" || type_name == "UNION")) {
+			} else if (plain && (type_name == "struct" || type_name == "union")) {
 				// STRUCT and UNION share the NAME(alias type, ...) syntax
-				std::string head = type_name == "STRUCT" ? "STRUCT" : "UNION";
+				std::string head = type_name == "struct" ? "STRUCT" : "UNION";
 				if (params.empty()) {
 					stack.push_back(StackItem {nullptr, head});
 					continue;
@@ -107,31 +99,28 @@ std::string TypeExpression::ToString() const {
 					}
 				}
 				stack.push_back(StackItem {nullptr, absl::StrCat(head, "(")});
-			} else if (qual.empty() && type_name == "MAP" && params.size() == 2) {
+			} else if (plain && type_name == "map" && params.size() == 2) {
 				stack.push_back(StackItem {nullptr, ")"});
 				PushChild(stack, *params[1]);
 				stack.push_back(StackItem {nullptr, ", "});
 				PushChild(stack, *params[0]);
 				stack.push_back(StackItem {nullptr, "MAP("});
-			} else if (qual.empty() && type_name == "VARCHAR" && !params.empty() && params.back()->HasAlias() &&
+			} else if (plain && type_name == "varchar" && !params.empty() && params.back()->HasAlias() &&
 			           params.back()->GetAlias() == "collation") {
 				// Special case for VARCHAR with collation
 				auto &collate_expr = params.back()->Cast<ConstantExpression>();
 				stack.push_back(StackItem {
 				    nullptr, absl::StrCat("VARCHAR COLLATE ",
 				                          SQLIdentifier::ToString(collate_expr.GetLiteral().ToValue().ToString()))});
-			} else if (qual.empty() && type_name == "INTERVAL" && !params.empty()) {
+			} else if (plain && type_name == "interval" && !params.empty()) {
 				// We ignore interval types parameters.
 				stack.push_back(StackItem {nullptr, "INTERVAL"});
 			} else {
-				auto result = std::move(qual);
-				auto type_id = TransformStringToLogicalTypeId(type_name.GetIdentifierName());
-				if (type_id != LogicalTypeId::UNBOUND && type_id != LogicalTypeId::SQLNULL) {
-					// Built-in type name
-					result += type_name.GetIdentifierName();
-				} else {
-					result += SQLIdentifier::ToString(type_name);
-				}
+				const auto type_id = plain ? TransformStringToLogicalTypeId(type_name.GetIdentifierName())
+				                           : LogicalTypeId::UNBOUND;
+				auto result = type_id != LogicalTypeId::UNBOUND && type_id != LogicalTypeId::SQLNULL
+				                  ? type_name.GetIdentifierName()
+				                  : node.qualified_name.ToString();
 				if (params.empty()) {
 					stack.push_back(StackItem {nullptr, std::move(result)});
 					continue;
@@ -173,91 +162,90 @@ std::unique_ptr<ParsedExpression> LiteralChild(std::unique_ptr<ConstantExpressio
 	return std::move(child);
 }
 
-//! The name a built-in type is spelled with. Must be a name DefaultTypeGenerator knows.
 const char *BuiltinTypeName(LogicalTypeId id) {
 	switch (id) {
 	case LogicalTypeId::BOOLEAN:
-		return "BOOLEAN";
+		return "boolean";
 	case LogicalTypeId::TINYINT:
-		return "TINYINT";
+		return "tinyint";
 	case LogicalTypeId::SMALLINT:
-		return "SMALLINT";
+		return "smallint";
 	case LogicalTypeId::INTEGER:
-		return "INTEGER";
+		return "integer";
 	case LogicalTypeId::BIGINT:
-		return "BIGINT";
+		return "bigint";
 	case LogicalTypeId::HUGEINT:
-		return "HUGEINT";
+		return "hugeint";
 	case LogicalTypeId::UTINYINT:
-		return "UTINYINT";
+		return "utinyint";
 	case LogicalTypeId::USMALLINT:
-		return "USMALLINT";
+		return "usmallint";
 	case LogicalTypeId::UINTEGER:
-		return "UINTEGER";
+		return "uinteger";
 	case LogicalTypeId::UBIGINT:
-		return "UBIGINT";
+		return "ubigint";
 	case LogicalTypeId::UHUGEINT:
-		return "UHUGEINT";
+		return "uhugeint";
 	case LogicalTypeId::FLOAT:
-		return "FLOAT";
+		return "float";
 	case LogicalTypeId::DOUBLE:
-		return "DOUBLE";
+		return "double";
 	case LogicalTypeId::BIGNUM:
-		return "BIGNUM";
+		return "bignum";
 	case LogicalTypeId::DATE:
-		return "DATE";
+		return "date";
 	case LogicalTypeId::TIME:
-		return "TIME";
+		return "time";
 	case LogicalTypeId::TIME_NS:
-		return "TIME_NS";
+		return "time_ns";
 	case LogicalTypeId::TIME_TZ:
-		return "TIMETZ";
+		return "timetz";
 	case LogicalTypeId::TIMESTAMP:
-		return "TIMESTAMP_US";
+		return "timestamp_us";
 	case LogicalTypeId::TIMESTAMP_SEC:
-		return "TIMESTAMP_S";
+		return "timestamp_s";
 	case LogicalTypeId::TIMESTAMP_MS:
-		return "TIMESTAMP_MS";
+		return "timestamp_ms";
 	case LogicalTypeId::TIMESTAMP_NS:
-		return "TIMESTAMP_NS";
+		return "timestamp_ns";
 	case LogicalTypeId::TIMESTAMP_TZ:
-		return "TIMESTAMPTZ";
+		return "timestamptz";
 	case LogicalTypeId::TIMESTAMP_TZ_NS:
-		return "TIMESTAMPTZ_NS";
+		return "timestamptz_ns";
 	case LogicalTypeId::INTERVAL:
-		return "INTERVAL";
+		return "interval";
 	case LogicalTypeId::VARCHAR:
-		return "VARCHAR";
+		return "varchar";
 	case LogicalTypeId::BLOB:
-		return "BLOB";
+		return "blob";
 	case LogicalTypeId::BIT:
-		return "BIT";
+		return "bit";
 	case LogicalTypeId::UUID:
-		return "UUID";
+		return "uuid";
 	case LogicalTypeId::SQLNULL:
-		return "NULL";
+		return "null";
 	case LogicalTypeId::TYPE:
-		return "TYPE";
+		return "type";
 	case LogicalTypeId::VARIANT:
-		return "VARIANT";
+		return "variant";
 	case LogicalTypeId::GEOMETRY:
-		return "GEOMETRY";
+		return "geometry";
 	case LogicalTypeId::DECIMAL:
-		return "DECIMAL";
+		return "decimal";
 	case LogicalTypeId::ENUM:
-		return "ENUM";
+		return "enum";
 	case LogicalTypeId::LIST:
-		return "LIST";
+		return "list";
 	case LogicalTypeId::ARRAY:
-		return "ARRAY";
+		return "array";
 	case LogicalTypeId::STRUCT:
-		return "STRUCT";
+		return "struct";
 	case LogicalTypeId::TUPLE:
-		return "TUPLE";
+		return "tuple";
 	case LogicalTypeId::MAP:
-		return "MAP";
+		return "map";
 	case LogicalTypeId::UNION:
-		return "UNION";
+		return "union";
 	default:
 		return nullptr;
 	}
@@ -275,26 +263,18 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalTyp
 		return irs::utils::downCast<TypeExpression>(expr->Copy());
 	}
 
-	if (type.HasExtensionInfo() && type.GetExtensionInfo()->properties.count(ExtensionTypeInfo::CATALOG_OID_PROPERTY)) {
-		auto extension_info = std::make_unique<ExtensionTypeInfo>(*type.GetExtensionInfo());
-		extension_info->properties.erase(ExtensionTypeInfo::CATALOG_OID_PROPERTY);
-		extension_info->properties.erase(ExtensionTypeInfo::BASE_OID_PROPERTY);
-		auto result = FromLogicalType(type.WithExtensionInfo(std::move(extension_info)));
-		result->bound_type = type;
-		return result;
-	}
-
 	std::vector<std::unique_ptr<ParsedExpression>> children;
 
-	// A type that carries an alias is a user-defined type: name it, and let the binder resolve it again.
-	auto alias = type.GetAlias();
-	if (!alias.empty()) {
+	if (type.IsNamed()) {
 		if (type.HasExtensionInfo()) {
 			for (auto &modifier : type.GetExtensionInfo()->modifiers) {
 				children.push_back(ConstantExpression::FromValue(modifier.value));
 			}
 		}
-		return std::make_unique<TypeExpression>(Identifier(alias), std::move(children));
+		auto result = std::make_unique<TypeExpression>(type.Name(), std::move(children));
+		result->reference.oid = type.Oid();
+		result->bound_type = type;
+		return result;
 	}
 
 	auto name = BuiltinTypeName(type.id());
@@ -359,17 +339,13 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalTyp
 		break;
 	}
 
-	return std::make_unique<TypeExpression>(Identifier(name), std::move(children));
+	return std::make_unique<TypeExpression>(name, std::move(children));
 }
 
 std::unique_ptr<TypeExpression> TypeExpression::Bound(const LogicalType &type) {
 	auto result = FromLogicalType(type);
 	result->bound_type = type;
 	return result;
-}
-
-void TypeExpression::Verify() const {
-	D_ASSERT(!qualified_name.Name().empty());
 }
 
 } // namespace duckdb

@@ -8,10 +8,9 @@
 
 #pragma once
 
-#include "iresearch/catalog/role_graph.hpp"
+#include "catalog/role_graph.h"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/common/enum_util.hpp"
-#include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enums/arrow_format_version.hpp"
 #include "iresearch/common/enums/cache_validation_mode.hpp"
 #include "iresearch/common/enums/checkpoint_abort.hpp"
@@ -116,12 +115,15 @@ struct Settings {
 	DUCKDB_API static bool IsCustomName(const Identifier &name);
 	DUCKDB_API static std::optional<SettingAccess> GetAccess(ClientContext &context, const Identifier &name);
 	DUCKDB_API static void CheckValue(ClientContext &context, const Identifier &name, const Value &value);
-	DUCKDB_API static bool MayChange(const RoleAccess &role, const SettingAccess &access, SetScope scope);
-	DUCKDB_API static void CheckChange(const RoleAccess &role, const Identifier &name, const SettingAccess &access,
-	                                   SetScope scope);
-	DUCKDB_API static bool CanRead(const RoleAccess &role, const SettingAccess &access);
-	DUCKDB_API static void CheckRead(ClientContext &context, const Identifier &name, const RoleAccess &role);
-	DUCKDB_API static bool IsVisible(ClientContext &context, const RoleAccess &role, const Identifier &name);
+	[[noreturn]] DUCKDB_API static void ThrowUnrecognized(ClientContext &context, const Identifier &name);
+	DUCKDB_API static bool MayChange(const sdb::catalog::RoleAccess &role, const SettingAccess &access, SetScope scope);
+	DUCKDB_API static void CheckChange(const sdb::catalog::RoleAccess &role, const Identifier &name,
+	                                   const SettingAccess &access, SetScope scope);
+	DUCKDB_API static bool CanRead(const sdb::catalog::RoleAccess &role, const SettingAccess &access);
+	DUCKDB_API static void CheckRead(ClientContext &context, const Identifier &name,
+	                                 const sdb::catalog::RoleAccess &role);
+	DUCKDB_API static bool IsVisible(ClientContext &context, const sdb::catalog::RoleAccess &role,
+	                                 const Identifier &name);
 
 private:
 	static bool TryGetSettingInternal(const DatabaseInstance &db, idx_t setting_index, Value &result);

@@ -23,19 +23,17 @@
 #include <absl/functional/function_ref.h>
 
 #include <functional>
-#include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/index/index_source.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <ranges>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
-#include "catalog/entry/search_table.h"
 #include "connector/column_id.h"
 #include "connector/view_fast_path.h"
 
@@ -54,7 +52,7 @@ class SourceColumns {
   duckdb::idx_t operator()(std::string_view name) const;
 
  private:
-  duckdb::case_insensitive_map_t<duckdb::idx_t> _by_name;
+  irs::containers::FlatHashMap<std::string_view, duckdb::idx_t> _by_name;
 };
 
 class ViewIndexSourceBase : public irs::IndexSource {

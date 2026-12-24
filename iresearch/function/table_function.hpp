@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "catalog/object.h"
 #include "iresearch/common/enums/operator_result_type.hpp"
 #include "iresearch/common/explain_value.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -42,14 +43,12 @@ enum class TableFunctionParallelism : uint8_t {
 
 class BaseStatistics;
 struct BoundLimitNode;
-class LogicalDependencyList;
 class LogicalGet;
 class TableFunction;
 class BoundTableFunction;
 class TableFilterSet;
 class AdaptiveFilter;
 class TableFunctionRef;
-class TableCatalogEntry;
 class SampleOptions;
 struct MultiFileReader;
 struct OperatorPartitionData;
@@ -338,12 +337,13 @@ public:
 enum class ScanType : uint8_t { TABLE, PARQUET, EXTERNAL };
 
 struct BindInfo {
-public:
-	explicit BindInfo(ScanType type_p) : type(type_p) {};
-	explicit BindInfo(TableCatalogEntry &table) : type(ScanType::TABLE), table(&table) {};
+	explicit BindInfo(ScanType type) : type(type) {
+	}
+	explicit BindInfo(const sdb::catalog::Object &object) : type(ScanType::TABLE), object(object) {
+	}
 
 	ScanType type;
-	optional_ptr<TableCatalogEntry> table;
+	optional_ptr<const sdb::catalog::Object> object;
 };
 
 typedef std::unique_ptr<FunctionData> (*table_function_bind_t)(ClientContext &context, TableFunctionBindInput &input,
@@ -398,7 +398,6 @@ typedef bool (*table_function_is_repeatable_t)(optional_ptr<const FunctionData> 
 
 typedef double (*table_function_progress_t)(ClientContext &context, const FunctionData *bind_data,
                                             const GlobalTableFunctionState *global_state);
-typedef void (*table_function_dependency_t)(LogicalDependencyList &dependencies, const FunctionData *bind_data);
 typedef std::unique_ptr<NodeStatistics> (*table_function_cardinality_t)(ClientContext &context,
                                                                    const FunctionData *bind_data);
 typedef void (*table_function_get_metrics_t)(TableFunctionGetMetricsInput &input);
@@ -543,9 +542,6 @@ public:
 	//! (Optional) statistics function fed a ColumnIndex instead of a column_t
 	//! Returns the statistics of a specified column
 	table_statistics_extended_t statistics_extended;
-	//! (Optional) dependency function
-	//! Sets up which catalog entries this table function depend on
-	table_function_dependency_t dependency;
 	//! (Optional) cardinality function
 	//! Returns the expected cardinality of this scan
 	table_function_cardinality_t cardinality;

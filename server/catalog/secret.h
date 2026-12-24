@@ -18,30 +18,70 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-
 #pragma once
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
+#include <cstdint>
+#include <iresearch/common/named_parameter_map.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/secret/secret.hpp>
+#include <memory>
+#include <string>
 #include <string_view>
+#include <vector>
 
+#include "catalog/definition.h"
+#include "catalog/kind.h"
 #include "catalog/object.h"
-#include "catalog/role_graph.h"
-#include "catalog/view.h"
+#include "catalog/secrets_of.h"
 
-namespace duckdb {
-
-class ClientContext;
-
-}  // namespace duckdb
 namespace sdb::catalog {
 
-enum class SecretsOf : uint8_t {
-  Session,
-  InstanceOnly,
+struct SecretProvider {
+  std::string name;
+  std::unique_ptr<duckdb::KeyValueSecret> (*create)(
+    duckdb::ClientContext& context, duckdb::CreateSecretInput& input) = nullptr;
+  duckdb::named_parameter_type_map_t parameters;
 };
 
-ObjectPtr FindSecret(duckdb::ClientContext& context, SecretsOf whose,
+struct SecretTypeDefinition : Definition {
+  static constexpr auto kKind = Kind::SecretType;
+
+  std::string module;
+  std::vector<SecretProvider> providers;
+};
+
+class SecretValues final : public Running {
+ public:
+  using Ptr = std::shared_ptr<const duckdb::KeyValueSecret>;
+
+  explicit SecretValues(Ptr values = nullptr) : _values{std::move(values)} {}
+
+  Ptr Known() const ABSL_LOCKS_EXCLUDED(_mutex);
+  Ptr Get(duckdb::ClientContext* context, const Object& secret)
+    ABSL_LOCKS_EXCLUDED(_mutex);
+  Ptr Renew(duckdb::ClientContext* context, const Object& secret,
+            const duckdb::KeyValueSecret& seen) ABSL_LOCKS_EXCLUDED(_mutex);
+
+ private:
+  mutable absl::Mutex _mutex;
+  Ptr _values ABSL_GUARDED_BY(_mutex);
+};
+
+ObjectPtr FindSecret(duckdb::ClientContext* context, SecretsOf whose,
                      std::string_view type, std::string_view path);
 ObjectPtr FindSecretByName(duckdb::ClientContext& context, SecretsOf whose,
                            std::string_view name);
+
+SecretValues::Ptr ValuesOf(duckdb::ClientContext* context,
+                           const Object& secret);
+
+SecretDefinition BindSecret(std::string_view type, std::string_view provider,
+                            std::vector<std::string> scope,
+                            const Options& options);
+ObjectPtr MakeSecret(duckdb::ClientContext& context, Header header,
+                     SecretDefinition definition);
 
 }  // namespace sdb::catalog

@@ -375,6 +375,7 @@ def generate_subclass_copy(entry):
             'std::unique_ptr<ParsedExpression> ConstantExpression::Copy() const {',
             '\tStackDepth::Check();',
             '\tauto copy = std::make_unique<ConstantExpression>(std::in_place, [&] { return literal; });',
+            '\tcopy->reference = reference;',
             '\tcopy->CopyBase(*this);',
             '\treturn std::move(copy);',
             '}',
@@ -463,7 +464,7 @@ def generate_member_hash(member, indent='\t'):
     if type_str == 'LogicalType':
         return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
     if type_str == 'QualifiedName':
-        return [f'{indent}hash = CombineHash(hash, {field_name}.Hash());']
+        return [f'{indent}hash = CombineHash(hash, absl::HashOf({field_name}));']
     if type_str == 'bool':
         return [f'{indent}hash = CombineHash(hash, duckdb::Hash<bool>({field_name}));']
     if type_str == 'idx_t':

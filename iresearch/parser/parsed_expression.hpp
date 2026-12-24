@@ -222,6 +222,9 @@ protected:
 	//! syntax. Not serialized: the flag is consumed during binding (macro and
 	//! scalar-function argument classification) and irrelevant after.
 	bool is_named_parameter = false;
+
+public:
+	uint32_t node = 0;
 };
 
 } // namespace duckdb

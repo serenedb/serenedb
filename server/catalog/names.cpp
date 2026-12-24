@@ -1,0 +1,409 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "catalog/names.h"
+
+#include <absl/base/internal/endian.h>
+#include <absl/strings/str_cat.h>
+
+#include <iresearch/common/type_visitor.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <utility>
+
+#include "catalog/builtin.h"
+#include "catalog/print.h"
+#include "catalog/search_path.h"
+
+namespace sdb::catalog {
+namespace {
+
+void AppendOid(std::string& out, Oid oid) {
+  char bytes[sizeof(Oid)];
+  absl::big_endian::Store32(bytes, oid);
+  out.append(bytes, sizeof(bytes));
+}
+
+void AppendField(std::string& out, std::string_view name) {
+  absl::StrAppend(&out, name.size(), ":", name);
+}
+
+void AppendType(std::string& out, const duckdb::LogicalType& type) {
+  if (const auto oid = type.Oid()) {
+    absl::StrAppend(&out, "#", oid, ";");
+    return;
+  }
+  absl::StrAppend(&out, static_cast<uint32_t>(type.id()));
+  if (type.id() == duckdb::LogicalTypeId::ENUM) {
+    AppendField(out, type.ToString());
+  }
+  duckdb::TypeVisitor::AnyChild(
+    type, [&](std::string_view name, const duckdb::LogicalType& child) {
+      AppendField(out, name);
+      AppendType(out, child);
+      return false;
+    });
+  out.push_back(';');
+}
+
+bool IsComposite(const TypeDefinition& type) {
+  return !type.domain && type.type.id() == duckdb::LogicalTypeId::STRUCT;
+}
+
+std::string_view NounOf(Kind kind) {
+  switch (kind) {
+    case Kind::Server:
+      return "server";
+    case Kind::Role:
+      return "role";
+    case Kind::Job:
+      return "job";
+    case Kind::Secret:
+      return "secret";
+    case Kind::Origin:
+      return "replication origin";
+    case Kind::Trigger:
+      return "trigger";
+    default:
+      return RightsOf(kind).noun;
+  }
+}
+
+[[noreturn]] void ThrowNameTaken(const CatalogView& view, const Object& object,
+                                 const ObjectName& name, Oid holder) {
+  const auto& header = object.header;
+  switch (name.key.set) {
+    case NameSet::Relations:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_TABLE),
+        ERR_MSG("relation \"", name.key.name, "\" already exists"));
+    case NameSet::Types:
+      if (IsRelation(header.kind)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+          ERR_MSG("type \"", name.key.name, "\" already exists"),
+          ERR_HINT("A relation has an associated type of the same name, so you "
+                   "must use a name that doesn't conflict with any existing "
+                   "type."));
+      }
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+                      ERR_MSG("type \"", name.key.name, "\" already exists"));
+    case NameSet::Functions:
+      if (!view.Find(header.oid)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_FUNCTION),
+                        ERR_MSG("function \"", header.name,
+                                "\" already exists with same argument types"));
+      }
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_FUNCTION),
+        ERR_MSG("function ", header.name, "(",
+                Printer{view, view.PlaceOf(object)}.Arguments(object, false),
+                ") already exists in schema \"",
+                view.Get(header.parent).header.name, "\""));
+    case NameSet::Triggers:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+        ERR_MSG("trigger \"", header.name, "\" for relation \"",
+                view.Get(header.parent).header.name, "\" already exists"));
+    case NameSet::Schemas:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_SCHEMA),
+        ERR_MSG("schema \"", header.name, "\" already exists"));
+    default:
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+                      ERR_MSG(NounOf(view.Get(holder).header.kind), " \"",
+                              header.name, "\" already exists"));
+  }
+}
+
+[[noreturn]] void ThrowReserved(Kind kind, std::string_view name,
+                                std::string_view what) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_RESERVED_NAME),
+    ERR_MSG("unacceptable ", NounOf(kind), " name \"", name, "\""),
+    ERR_DETAIL("The prefix \"pg_\" is reserved for system ", what, "."));
+}
+
+void CheckReserved(const Header& header) {
+  const std::string_view name = header.name;
+  switch (header.kind) {
+    case Kind::Schema:
+      if (name.starts_with("pg_")) {
+        ThrowReserved(header.kind, name, "schemas");
+      }
+      if (Builtins::Get().Find(NameSet::Schemas, name)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+                        ERR_MSG("unacceptable schema name \"", name, "\""),
+                        ERR_DETAIL("\"", name, "\" is a system schema."));
+      }
+      return;
+    case Kind::Tablespace:
+      if (name.starts_with("pg_")) {
+        ThrowReserved(header.kind, name, "tablespaces");
+      }
+      return;
+    case Kind::Database:
+    case Kind::Server:
+      if (name == kTemporarySchema) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_RESERVED_NAME),
+          ERR_MSG("unacceptable ", NounOf(header.kind), " name \"", name, "\""),
+          ERR_DETAIL("\"", name,
+                     "\" stands for the temporary objects of a session."));
+      }
+      return;
+    case Kind::Role:
+      if (name == kPublicSchema || name == "none") {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+                        ERR_MSG("role name \"", name, "\" is reserved"));
+      }
+      if (name.starts_with("pg_")) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_RESERVED_NAME),
+          ERR_MSG("role name \"", name, "\" is reserved"),
+          ERR_DETAIL("Role names starting with \"pg_\" are reserved."));
+      }
+      return;
+    default:
+      return;
+  }
+}
+
+}  // namespace
+
+NameSet SetOf(Kind kind) noexcept {
+  switch (kind) {
+    case Kind::Table:
+    case Kind::View:
+    case Kind::Sequence:
+    case Kind::Index:
+    case Kind::SystemTable:
+      return NameSet::Relations;
+    case Kind::Type:
+      return NameSet::Types;
+    case Kind::Function:
+    case Kind::ScalarFunction:
+    case Kind::Aggregate:
+    case Kind::WindowFunction:
+    case Kind::TableFunction:
+      return NameSet::Functions;
+    case Kind::Dictionary:
+      return NameSet::Dictionaries;
+    case Kind::Job:
+      return NameSet::Jobs;
+    case Kind::Trigger:
+      return NameSet::Triggers;
+    case Kind::Schema:
+      return NameSet::Schemas;
+    case Kind::Subscription:
+      return NameSet::Subscriptions;
+    case Kind::Database:
+    case Kind::Server:
+      return NameSet::Places;
+    case Kind::Role:
+      return NameSet::Roles;
+    case Kind::Tablespace:
+      return NameSet::Tablespaces;
+    case Kind::Secret:
+      return NameSet::Secrets;
+    case Kind::Origin:
+      return NameSet::Origins;
+    case Kind::Membership:
+      return NameSet::Memberships;
+    case Kind::Setting:
+      return NameSet::Settings;
+    case Kind::DefaultPrivileges:
+      return NameSet::DefaultPrivileges;
+    case Kind::WrapperGrants:
+      return NameSet::WrapperGrants;
+    case Kind::Collation:
+      return NameSet::Collations;
+    case Kind::CopyFormat:
+      return NameSet::CopyFormats;
+    case Kind::PragmaFunction:
+      return NameSet::Pragmas;
+    case Kind::CoordinateSystem:
+      return NameSet::CoordinateSystems;
+    case Kind::SecretType:
+    case Kind::SecretProvider:
+      return NameSet::SecretTypes;
+    case Kind::Wrapper:
+      return NameSet::Wrappers;
+    case Kind::Language:
+      return NameSet::Languages;
+    case Kind::AccessMethod:
+      return NameSet::AccessMethods;
+    case Kind::None:
+      break;
+  }
+  SDB_ASSERT(false);
+  return NameSet::Relations;
+}
+
+std::string FunctionName(std::string_view name,
+                         std::span<const Parameter> parameters) {
+  std::string key{name};
+  key.push_back('\0');
+  for (const auto& parameter : parameters) {
+    if (parameter.mode == Parameter::Mode::Out ||
+        parameter.mode == Parameter::Mode::Table) {
+      continue;
+    }
+    if (parameter.type) {
+      AppendType(key, *parameter.type);
+    } else {
+      key.push_back('?');
+    }
+  }
+  return key;
+}
+
+std::string MembershipName(Oid role, Oid member, Oid grantor) {
+  std::string name;
+  AppendOid(name, role);
+  AppendOid(name, member);
+  AppendOid(name, grantor);
+  return name;
+}
+
+std::string SettingName(Oid role) {
+  std::string name;
+  AppendOid(name, role);
+  return name;
+}
+
+std::string DefaultPrivilegesName(Oid role, Oid schema, Kind objects) {
+  std::string name;
+  AppendOid(name, role);
+  AppendOid(name, schema);
+  name.push_back(static_cast<char>(objects));
+  return name;
+}
+
+std::string WrapperGrantsName(Oid wrapper) {
+  std::string name;
+  AppendOid(name, wrapper);
+  return name;
+}
+
+std::vector<ObjectName> NamesOf(const Object& object, Oid schema) {
+  const auto& header = object.header;
+  const auto set = SetOf(header.kind);
+  std::vector<ObjectName> names;
+  const auto add = [&](Oid scope, NameSet in, std::string name, Oid oid) {
+    names.emplace_back(NameKey{scope, in, std::move(name)}, oid);
+  };
+  switch (header.kind) {
+    case Kind::Membership: {
+      const auto& definition = object.As<MembershipDefinition>();
+      add(0, set,
+          MembershipName(definition.role, definition.member,
+                         definition.grantor),
+          header.oid);
+      break;
+    }
+    case Kind::Setting: {
+      const auto& definition = object.As<SettingDefinition>();
+      add(definition.database, set, SettingName(definition.role), header.oid);
+      break;
+    }
+    case Kind::DefaultPrivileges: {
+      const auto& definition = object.As<DefaultPrivilegesDefinition>();
+      add(header.parent, set,
+          DefaultPrivilegesName(definition.role, definition.schema,
+                                definition.objects),
+          header.oid);
+      break;
+    }
+    case Kind::WrapperGrants:
+      add(0, set,
+          WrapperGrantsName(object.As<WrapperGrantsDefinition>().wrapper),
+          header.oid);
+      break;
+    case Kind::Function:
+      add(header.parent, set,
+          FunctionName(header.name,
+                       object.As<FunctionDefinition>().parameters),
+          header.oid);
+      break;
+    case Kind::ScalarFunction:
+    case Kind::Aggregate:
+    case Kind::WindowFunction:
+    case Kind::TableFunction: {
+      auto name = header.name;
+      name.push_back('\0');
+      name.push_back(static_cast<char>(header.kind));
+      add(header.parent, set, std::move(name), header.oid);
+      break;
+    }
+    case Kind::Index:
+      add(schema, set, header.name, header.oid);
+      break;
+    case Kind::Table: {
+      const auto& definition = object.As<TableDefinition>();
+      add(header.parent, set, header.name, header.oid);
+      if (definition.row_type) {
+        add(header.parent, NameSet::Types, header.name, definition.row_type);
+      }
+      for (const auto& constraint : definition.constraints) {
+        if (constraint.IsKey() && constraint.index) {
+          add(header.parent, set, constraint.name, constraint.index);
+        }
+      }
+      break;
+    }
+    case Kind::View: {
+      add(header.parent, set, header.name, header.oid);
+      if (const auto row_type = object.As<ViewDefinition>().row_type) {
+        add(header.parent, NameSet::Types, header.name, row_type);
+      }
+      break;
+    }
+    case Kind::Type:
+      add(header.parent, set, header.name, header.oid);
+      if (!IsBuiltin(header.oid) && IsComposite(object.As<TypeDefinition>())) {
+        add(header.parent, NameSet::Relations, header.name, header.oid);
+      }
+      break;
+    default:
+      add(header.parent, set, header.name, header.oid);
+      break;
+  }
+  return names;
+}
+
+void CheckNewNames(const CatalogView& view, const Object& object) {
+  const auto& header = object.header;
+  const auto& before = view.Find(header.oid);
+  if (!before || before->header.name != header.name) {
+    CheckReserved(header);
+  }
+  const auto& version = view.VersionOf(header.oid);
+  for (const auto& name : NamesOf(object, view.SchemaOf(object))) {
+    const auto holder = version.Find(name.key);
+    if (holder != 0 && holder != name.oid) {
+      ThrowNameTaken(view, object, name, holder);
+    }
+  }
+}
+
+}  // namespace sdb::catalog

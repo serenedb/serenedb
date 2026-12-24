@@ -25,7 +25,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/time_point.hpp>
@@ -47,8 +46,10 @@
 #include <iresearch/utils/settings.hpp>
 #include <magic_enum/magic_enum.hpp>
 
+#include "catalog/view.h"
 #include "connector/column_id.h"
 #include "connector/optimizer/iresearch_plan.h"
+#include "connector/relation_plan.hpp"
 #include "connector/scan/scan_state.h"
 #include "query/config.h"
 #include "search/scorer_options.h"
@@ -287,7 +288,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("ts_explain() requires a scorer function on the same index in "
               "the query"),
-      ERR_HINT("Add a scorer such as BM25(", ss.RelationName(),
+      ERR_HINT("Add a scorer such as BM25(", ss.relation.name,
                ".tableoid) to the select list or ORDER BY."));
   }
   state->scan = &ss;
@@ -299,7 +300,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
       *input.sample_options, state->view.version->LiveDocs());
     state->sample_seed = input.sample_options->seed;
   }
-  if (ss.score.text && ss.relation.kind == ScanEntryKind::SearchTable &&
+  if (ss.score.text && ss.relation.kind == ScanKind::Table &&
       !state->ClaimedWhere()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -361,18 +362,17 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     return state;
   }
 
-  if (state->needs_lookup && ss.relation.IsInvertedIndex()) {
-    const auto pk_kind = ss.relation.ScannedIndex().pk;
-    if (pk_kind == catalog::PkColumnKind::None) {
+  if (state->needs_lookup) {
+    const auto pk_kind = ss.relation.config->pk;
+    if (pk_kind == search::PkColumnKind::None) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("inverted index \"",
-                ss.relation.inverted_index->name.GetIdentifierName(),
+        ERR_MSG("inverted index \"", ss.relation.name,
                 "\" was created WITH (store_pk = 'none'), so it does not store "
                 "row PKs and hits cannot be mapped back to source rows; select "
                 "only INCLUDE'd columns, counts or scores through this index"));
     }
-    if (pk_kind == catalog::PkColumnKind::Unable) {
+    if (pk_kind == search::PkColumnKind::Unable) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("materialising real columns from this view-backed inverted "
@@ -727,22 +727,19 @@ namespace {
 void ScanVerifyDmlTarget(duckdb::ClientContext&,
                          duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
   const auto& bind = bind_data->Cast<ScanBindData>();
-  if (bind.relation.IsInvertedIndex()) {
+  if (bind.relation.IsIndex()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-      ERR_MSG("cannot open relation \"",
-              bind.relation.inverted_index->name.GetIdentifierName(), "\""),
+      ERR_MSG("cannot open relation \"", bind.relation.name, "\""),
       ERR_DETAIL("This operation is not supported for indexes."));
   }
 }
 
 duckdb::BindInfo ScanGetBindInfo(
   const duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
-  auto& bind = const_cast<ScanBindData&>(bind_data->Cast<ScanBindData>());
-  if (bind.relation.table_entry) {
-    return duckdb::BindInfo(*bind.relation.table_entry);
-  }
-  return duckdb::BindInfo(duckdb::ScanType::TABLE);
+  const auto* table = bind_data->Cast<ScanBindData>().relation.planned_table;
+  return table ? duckdb::BindInfo{*table}
+               : duckdb::BindInfo{duckdb::ScanType::TABLE};
 }
 
 std::unique_ptr<duckdb::NodeStatistics> ScanCardinality(
@@ -754,41 +751,8 @@ std::unique_ptr<duckdb::NodeStatistics> ScanCardinality(
 }
 
 duckdb::virtual_column_map_t ScanGetVirtualColumns(
-  duckdb::ClientContext&, duckdb::optional_ptr<duckdb::FunctionData> bind_p) {
-  duckdb::virtual_column_map_t result;
-  if (!bind_p) {
-    return result;
-  }
-  const auto& bind = bind_p->Cast<ScanBindData>();
-  if (bind.relation.table_entry) {
-    result = bind.relation.table_entry->GetVirtualColumns();
-  }
-  if (bind.IsViewBacked()) {
-    result.insert(
-      {duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX,
-       duckdb::TableColumn("file_index", duckdb::LogicalType::UBIGINT)});
-    result.insert(
-      {kColumnIdentifierPkRowNumber,
-       duckdb::TableColumn("row_number", duckdb::LogicalType::BIGINT)});
-  }
-  if (LooksUpByPk(bind)) {
-    result.insert({kColumnIdentifierGeneratedPk,
-                   duckdb::TableColumn("pk", *GeneratedPkTypeOf(bind))});
-  }
-  result.insert(
-    {kColumnIdentifierDocAddress,
-     duckdb::TableColumn("iresearch_pk", duckdb::LogicalType::BIGINT)});
-  result.insert({kColumnIdentifierTableOid,
-                 duckdb::TableColumn("tableoid", duckdb::LogicalType::BIGINT)});
-  if (bind.relation.kind == ScanEntryKind::SearchTable &&
-      !bind.HasPushdowns()) {
-    result.insert(
-      {duckdb::COLUMN_IDENTIFIER_ROW_NUMBER,
-       duckdb::TableColumn("row_number", duckdb::LogicalType::BIGINT)});
-  }
-  result.insert({duckdb::COLUMN_IDENTIFIER_EMPTY,
-                 duckdb::TableColumn("", duckdb::LogicalType::BOOLEAN)});
-  return result;
+  duckdb::ClientContext&, duckdb::optional_ptr<duckdb::FunctionData> bind) {
+  return ScanVirtualColumns(bind->Cast<ScanBindData>());
 }
 
 void ScanSerialize(duckdb::Serializer& serializer,
@@ -799,49 +763,55 @@ void ScanSerialize(duckdb::Serializer& serializer,
     throw duckdb::NotImplementedException(
       "iresearch_scan serialization of pushed-down search not implemented");
   }
-  const auto& relation = bind.relation;
-  const duckdb::InCatalogEntry& entry =
-    relation.inverted_index
-      ? static_cast<const duckdb::InCatalogEntry&>(*relation.inverted_index)
-      : *relation.table_entry;
-  serializer.WriteProperty(100, "relation", std::string{bind.RelationName()});
-  serializer.WriteProperty(101, "catalog", entry.catalog.GetName());
-  serializer.WriteProperty(102, "oid", entry.oid);
-  serializer.WriteProperty(103, "kind",
-                           std::string{magic_enum::enum_name(relation.kind)});
-  serializer.WriteList(104, "columns", bind.columns.ids.size(),
-                       [&](auto& list, duckdb::idx_t i) {
-                         list.WriteElement(bind.columns.ids[i]);
-                       });
+  serializer.WriteProperty(100, "oid", bind.relation.scanned);
 }
 
 std::unique_ptr<duckdb::FunctionData> ScanDeserialize(
   duckdb::Deserializer& deserializer, duckdb::BoundTableFunction&) {
-  deserializer.ReadProperty<std::string>(100, "relation");
-  const auto catalog =
-    deserializer.ReadProperty<duckdb::Identifier>(101, "catalog");
-  const auto oid = deserializer.ReadProperty<duckdb::idx_t>(102, "oid");
-  const auto kind = magic_enum::enum_cast<ScanEntryKind>(
-    deserializer.ReadProperty<std::string>(103, "kind"));
-  std::vector<ColumnId> columns;
-  deserializer.ReadList(104, "columns", [&](auto& list, duckdb::idx_t) {
-    columns.push_back(list.template ReadElement<ColumnId>());
-  });
-  SDB_ASSERT(kind);
-  auto bind =
-    RebindScan(deserializer.Get<duckdb::ClientContext&>(), catalog, oid, *kind);
-  SDB_ASSERT(bind->columns.ids == columns);
-  return bind;
+  auto& context = deserializer.Get<duckdb::ClientContext&>();
+  const auto& view = context.View();
+  const auto oid = deserializer.ReadProperty<catalog::Oid>(100, "oid");
+  return BindScan(context, view.VersionOf(oid), view.Get(oid));
 }
 
 }  // namespace
 
+duckdb::virtual_column_map_t ScanVirtualColumns(const ScanBindData& bind) {
+  duckdb::virtual_column_map_t result;
+  if (bind.relation.OnTable()) {
+    result = TableVirtualColumns();
+  } else {
+    result.insert(
+      {duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX,
+       duckdb::TableColumn("file_index", duckdb::LogicalType::UBIGINT)});
+    result.insert(
+      {kColumnIdentifierPkRowNumber,
+       duckdb::TableColumn("row_number", duckdb::LogicalType::BIGINT)});
+    if (auto type = GeneratedPkTypeOf(bind)) {
+      result.insert({kColumnIdentifierGeneratedPk,
+                     duckdb::TableColumn("pk", std::move(*type))});
+    }
+    result.insert(
+      {kColumnIdentifierDocAddress,
+       duckdb::TableColumn("iresearch_pk", duckdb::LogicalType::BIGINT)});
+    result.insert(
+      {kColumnIdentifierTableOid,
+       duckdb::TableColumn("tableoid", duckdb::LogicalType::BIGINT)});
+  }
+  if (bind.relation.kind == ScanKind::Table && !bind.HasPushdowns()) {
+    result.insert(
+      {duckdb::COLUMN_IDENTIFIER_ROW_NUMBER,
+       duckdb::TableColumn("row_number", duckdb::LogicalType::BIGINT)});
+  }
+  result.insert({duckdb::COLUMN_IDENTIFIER_EMPTY,
+                 duckdb::TableColumn("", duckdb::LogicalType::BOOLEAN)});
+  return result;
+}
+
 duckdb::TableFunction CreateIResearchScanFunction() {
-  duckdb::FunctionSignature signature;
-  signature.AddArgs("path", duckdb::LogicalType::VARCHAR);
   duckdb::TableFunction func{
-    "iresearch_scan", std::move(signature),    IResearchScanFunction,
-    ScanBind,         IResearchScanInitGlobal,
+    "iresearch_scan", {}, IResearchScanFunction, nullptr,
+    IResearchScanInitGlobal,
   };
   func.init_local = IResearchScanInitLocal;
   func.cardinality = ScanCardinality;
@@ -878,8 +848,7 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   return func;
 }
 
-void RegisterIResearchScanFunction(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader(db);
+void RegisterIResearchScanFunction(duckdb::BuiltinFunctions& loader) {
   loader.AddFunction(CreateIResearchScanFunction());
   loader.AddMetric({
     .name = std::string{kIndexProfileMetric},

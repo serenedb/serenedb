@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/function/table_function.hpp>
@@ -44,7 +43,6 @@ namespace sdb::connector {
 class NativeIndexSource final : public ViewIndexSourceBase {
  public:
   NativeIndexSource(duckdb::ClientContext& context, ViewFastPath fast_path,
-                    duckdb::optional_ptr<duckdb::TableCatalogEntry> table,
                     const search::FileManifest* file_manifest,
                     std::span<const duckdb::idx_t> projected_columns,
                     std::span<const duckdb::LogicalType> projected_types,
@@ -73,11 +71,6 @@ class NativeIndexSource final : public ViewIndexSourceBase {
     bool match = true;
   };
 
-  void BindTable(duckdb::ClientContext& context,
-                 duckdb::TableCatalogEntry& table,
-                 std::span<const duckdb::idx_t> projected_columns,
-                 std::span<const duckdb::LogicalType> projected_types,
-                 std::span<const ColumnId> bind_column_ids);
   void BindFiles(duckdb::ClientContext& context,
                  const search::FileManifest* file_manifest,
                  std::span<const duckdb::idx_t> projected_columns,
@@ -105,7 +98,6 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   // pruning + native FilterSelection); the lookup scan compacts to survivors.
   // Null when none.
   std::unique_ptr<duckdb::TableFilterSet> _pushed_filters;
-  bool _by_file = false;
   bool _no_files = false;
   std::vector<duckdb::idx_t> _lookup_columns;
   std::vector<FileConstant> _file_constants;

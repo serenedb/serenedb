@@ -41,7 +41,6 @@ add_library_unity(
   path.cpp
   gzip_file_system.cpp
   handle_file_writer.cpp
-  identifier.cpp
   memory_safety.cpp
   hive_partitioning.cpp
   json_document.cpp

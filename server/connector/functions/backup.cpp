@@ -149,8 +149,7 @@ void PgBackupStopExecute(duckdb::ClientContext& context,
 
 }  // namespace
 
-void RegisterBackupFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterBackupFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunction start{duckdb::Identifier{kPgBackupStart},
                                {},
                                irs::pg::PG_LSN(),

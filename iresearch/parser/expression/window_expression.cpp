@@ -1,129 +1,48 @@
-#include "iresearch/parser/expression/window_expression.hpp"
-#include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/container/flat_hash_map.h>
-#include <absl/strings/ascii.h>
+#include "iresearch/parser/expression/window_expression.hpp"
+
+#include "iresearch/common/sql_identifier.hpp"
 
 namespace duckdb {
 
-WindowExpression::WindowExpression() : ParsedExpression(ExpressionType::INVALID, ExpressionClass::WINDOW) {
+WindowExpression::WindowExpression()
+  : ParsedExpression{ExpressionType::WINDOW_FUNCTION, ExpressionClass::WINDOW} {
 }
 
-WindowExpression::WindowExpression(const std::string &catalog_name, const std::string &schema, const std::string &function_name)
-    : ParsedExpression(WindowToExpressionType(function_name), ExpressionClass::WINDOW),
-      qualified_name {Identifier(catalog_name), Identifier(schema), Identifier(absl::AsciiStrToLower(function_name))},
-      ignore_nulls(false), distinct(false) {
-}
+WindowExpression::WindowExpression(QualifiedName function_name)
+  : ParsedExpression{ExpressionType::WINDOW_FUNCTION, ExpressionClass::WINDOW},
+    qualified_name{std::move(function_name)} {}
 
-struct WindowFunctionDefinition {
-	const char *name;
-	ExpressionType expression_type;
-};
-
-static const WindowFunctionDefinition internal_window_functions[] = {
-    {"rank", ExpressionType::WINDOW_RANK},
-    {"rank_dense", ExpressionType::WINDOW_RANK_DENSE},
-    {"dense_rank", ExpressionType::WINDOW_RANK_DENSE},
-    {"percent_rank", ExpressionType::WINDOW_PERCENT_RANK},
-    {"row_number", ExpressionType::WINDOW_ROW_NUMBER},
-    {"first_value", ExpressionType::WINDOW_FIRST_VALUE},
-    {"last_value", ExpressionType::WINDOW_LAST_VALUE},
-    {"nth_value", ExpressionType::WINDOW_NTH_VALUE},
-    {"cume_dist", ExpressionType::WINDOW_CUME_DIST},
-    {"lead", ExpressionType::WINDOW_LEAD},
-    {"lag", ExpressionType::WINDOW_LAG},
-    {"ntile", ExpressionType::WINDOW_NTILE},
-    {"fill", ExpressionType::WINDOW_FILL},
-    {nullptr, ExpressionType::INVALID}};
-
-ExpressionType WindowExpression::WindowToExpressionType(const std::string &fun_name) {
-	D_ASSERT(StringUtil::IsLower(fun_name));
-	// fun_name is already lowercase (asserted) and the keys are lowercase literals,
-	// so a plain (case-sensitive) lookup over internal_window_functions suffices.
-	static const absl::flat_hash_map<std::string_view, ExpressionType> functions = [] {
-		absl::flat_hash_map<std::string_view, ExpressionType> m;
-		for (idx_t i = 0; internal_window_functions[i].name != nullptr; i++) {
-			m.emplace(internal_window_functions[i].name, internal_window_functions[i].expression_type);
-		}
-		return m;
-	}();
-	auto it = functions.find(fun_name);
-	return it != functions.end() ? it->second : ExpressionType::WINDOW_AGGREGATE;
-}
-
-std::string WindowExpression::ExpressionTypeToWindow(ExpressionType expression_type) {
-	auto functions = internal_window_functions;
-	for (idx_t i = 0; functions[i].name != nullptr; i++) {
-		if (expression_type == functions[i].expression_type) {
-			return functions[i].name;
-		}
-	}
-	return "";
-}
-
-void WindowExpression::SetFunctionName(const std::string &function_name_p) {
-	qualified_name = qualified_name.WithName(Identifier(function_name_p));
-	type = WindowToExpressionType(qualified_name.Name().GetIdentifierName());
+std::unique_ptr<WindowExpression> WindowExpression::Builtin(
+  Identifier name, sdb::catalog::Kind kind) {
+  auto result = std::make_unique<WindowExpression>(std::move(name));
+  result->reference.builtin = kind;
+  return result;
 }
 
 std::string WindowExpression::ToString() const {
-	// the name of the function can be a keyword, which only reads back as a name if it is quoted
-	return ToString<WindowExpression>(*this, qualified_name.QualificationToString(),
-	                                  SQLIdentifier::ToString(qualified_name.Name()));
+  return ToString<WindowExpression>(
+    *this, IsBuiltin() ? SQLIdentifier::ToString(qualified_name.name)
+                       : qualified_name.ToString());
 }
 
-void WindowExpression::Serialize(Serializer &serializer) const {
-	ParsedExpression::Serialize(serializer);
-	serializer.WritePropertyWithDefault<Identifier>(200, "function_name", qualified_name.Name());
-	serializer.WritePropertyWithDefault<Identifier>(201, "schema", qualified_name.Schema());
-	serializer.WritePropertyWithDefault<Identifier>(202, "catalog", qualified_name.Catalog());
-	serializer.WritePropertyWithDefault<std::vector<std::unique_ptr<ParsedExpression>>>(204, "partitions", partitions);
-	serializer.WritePropertyWithDefault<std::vector<OrderByNode>>(205, "orders", orders);
-	serializer.WriteProperty<WindowBoundary>(206, "start", start);
-	serializer.WriteProperty<WindowBoundary>(207, "end", end);
-	serializer.WritePropertyWithDefault<std::unique_ptr<ParsedExpression>>(208, "start_expr", start_expr);
-	serializer.WritePropertyWithDefault<std::unique_ptr<ParsedExpression>>(209, "end_expr", end_expr);
-	serializer.WritePropertyWithDefault<bool>(212, "ignore_nulls", ignore_nulls);
-	serializer.WritePropertyWithDefault<std::unique_ptr<ParsedExpression>>(213, "filter_expr", filter_expr);
-	serializer.WritePropertyWithDefault<WindowExcludeMode>(214, "exclude_clause", exclude_clause,
-	                                                       WindowExcludeMode::NO_OTHER);
-	serializer.WritePropertyWithDefault<bool>(215, "distinct", distinct);
-	serializer.WritePropertyWithDefault<std::vector<OrderByNode>>(216, "arg_orders", arg_orders);
-	serializer.WritePropertyWithDefault<bool>(217, "has_ignore_nulls", has_ignore_nulls);
-	serializer.WritePropertyWithDefault<std::vector<FunctionArgument>>(218, "arguments", arguments);
-	serializer.WriteProperty<QualifiedName>(219, "qualified_name", qualified_name);
-}
-
-std::unique_ptr<ParsedExpression> WindowExpression::Deserialize(Deserializer &deserializer) {
-	auto result = std::unique_ptr<WindowExpression>(new WindowExpression());
-	auto function_name = deserializer.ReadPropertyWithDefault<Identifier>(200, "function_name");
-	auto schema = deserializer.ReadPropertyWithDefault<Identifier>(201, "schema");
-	auto catalog = deserializer.ReadPropertyWithDefault<Identifier>(202, "catalog");
-	result->SetQualifiedName(std::move(catalog), std::move(schema), std::move(function_name));
-	deserializer.ReadPropertyWithDefault<std::vector<std::unique_ptr<ParsedExpression>>>(204, "partitions", result->partitions);
-	deserializer.ReadPropertyWithDefault<std::vector<OrderByNode>>(205, "orders", result->orders);
-	deserializer.ReadProperty<WindowBoundary>(206, "start", result->start);
-	deserializer.ReadProperty<WindowBoundary>(207, "end", result->end);
-	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(208, "start_expr", result->start_expr);
-	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(209, "end_expr", result->end_expr);
-	deserializer.ReadPropertyWithDefault<bool>(212, "ignore_nulls", result->ignore_nulls);
-	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(213, "filter_expr", result->filter_expr);
-	deserializer.ReadPropertyWithExplicitDefault<WindowExcludeMode>(214, "exclude_clause", result->exclude_clause,
-	                                                                WindowExcludeMode::NO_OTHER);
-	deserializer.ReadPropertyWithDefault<bool>(215, "distinct", result->distinct);
-	deserializer.ReadPropertyWithDefault<std::vector<OrderByNode>>(216, "arg_orders", result->arg_orders);
-	deserializer.ReadPropertyWithDefault<bool>(217, "has_ignore_nulls", result->has_ignore_nulls);
-	deserializer.ReadPropertyWithDefault<std::vector<FunctionArgument>>(218, "arguments", result->arguments);
-
-	auto qualified_name =
-	    deserializer.ReadPropertyWithExplicitDefault<QualifiedName>(219, "qualified_name", QualifiedName());
-	if (!qualified_name.Path().empty()) {
-		result->SetQualifiedName(std::move(qualified_name));
-	}
-
-	return std::move(result);
-}
-
-} // namespace duckdb
+}  // namespace duckdb

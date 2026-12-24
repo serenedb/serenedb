@@ -10,6 +10,7 @@
 
 #include "iresearch/parser/literal.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/reference.hpp"
 
 #include <utility>
 
@@ -61,6 +62,8 @@ public:
 
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+
+	ObjectMark reference;
 
 private:
 	ConstantExpression();

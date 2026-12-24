@@ -27,7 +27,7 @@
 #include <array>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/token_type.hpp>
-#include <iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp>
+#include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/function/function_binder.hpp>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/main/config.hpp>
@@ -76,7 +76,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
+#include "catalog/builtin.h"
 #include "connector/functions/search.h"
 #include "connector/functions/ts_query_codec.h"
 #include "connector/index_expression.hpp"
@@ -85,7 +85,7 @@
 #include "connector/scan/scan_bind.h"
 #include "connector/search_filter_builder.hpp"
 #include "connector/term_dict.h"
-#include "pg/connection_context.h"
+#include "search/index_form.h"
 
 namespace sdb::optimizer {
 namespace {
@@ -226,16 +226,15 @@ std::unique_ptr<duckdb::Expression> BuildTsDictAggregate(
   duckdb::ClientContext& context, std::string_view agg_name,
   std::unique_ptr<duckdb::Expression> child,
   std::unique_ptr<duckdb::Expression> filter = nullptr) {
-  auto& entry =
-    duckdb::Catalog::GetBuiltinEntry<duckdb::AggregateFunctionCatalogEntry>(
-      context, duckdb::Identifier{agg_name});
+  const auto& function =
+    *catalog::Builtins::Get().Find(catalog::Kind::Aggregate, agg_name);
   std::vector<
     std::pair<duckdb::Identifier, std::unique_ptr<duckdb::Expression>>>
     args;
   args.emplace_back(duckdb::Identifier{}, std::move(child));
   duckdb::ErrorData error;
   auto result = duckdb::FunctionBinder{context}.BindAggregateFunction(
-    entry, std::move(args), error, std::move(filter));
+    function, std::move(args), error, std::move(filter));
   if (!result) {
     error.Throw();
   }
@@ -335,7 +334,7 @@ std::unique_ptr<duckdb::Expression> PushdownTsDictCall(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(fn, "(): column not found in index"));
   }
-  const auto& index = scan.Bind().relation.inverted_config;
+  const auto& index = scan.Bind().relation.config;
   const auto* info = index->FindColumnInfo(col_id);
   const auto& col_type = col_ref->GetReturnType();
   const auto element = irs::analysis::ElementType(col_type).id();
@@ -834,7 +833,7 @@ struct EnumFieldRefs {
 };
 
 bool DenotesTerm(const duckdb::LogicalType& type,
-                 const catalog::InvertedIndexField* info) {
+                 const search::FormField* info) {
   const auto layout =
     connector::term_dict::LayoutOf(type, info && info->HasJsonLeafFields());
   return !irs::IsList(layout) && !irs::IsJson(layout);
@@ -853,7 +852,7 @@ void CollectEnumFieldRefs(
         return;
       }
       if (col_id != connector::kInvalidColumnId) {
-        const auto& index = *scan.Bind().relation.inverted_config;
+        const auto& index = *scan.Bind().relation.config;
         const auto it = key_by_field.find(index.TermField(col_id));
         if (it != key_by_field.end() &&
             DenotesTerm(ref.GetReturnType(), index.FindColumnInfo(col_id))) {
@@ -923,7 +922,7 @@ const duckdb::BoundColumnRefExpression* OnlyColumn(
 }
 
 bool IsIncludedColumn(connector::ColumnId col, const PlannedScan& scan) {
-  const auto* info = scan.Bind().relation.inverted_config->FindColumnInfo(col);
+  const auto* info = scan.Bind().relation.config->FindColumnInfo(col);
   return info && info->IsStored();
 }
 
@@ -960,7 +959,7 @@ bool ComputesOverColumn(const duckdb::Expression& expr) {
 struct TsDictFacetKey {
   irs::field_id field_id = irs::field_limits::invalid();
   connector::ColumnId col_id = connector::kInvalidColumnId;
-  const catalog::InvertedIndexConfig* index = nullptr;
+  const search::IndexConfig* index = nullptr;
   duckdb::TableIndex anchor;
   bool nullable = false;
 };
@@ -1002,7 +1001,7 @@ class TsDictFacetPushdown {
 
   bool ShapeOk() const;
   bool AdoptScan(PlannedScan* here);
-  const catalog::InvertedIndexConfig* ColumnIndex() const { return _index; }
+  const search::IndexConfig* ColumnIndex() const { return _index; }
   bool ResolveExpressionKey(const duckdb::Expression& expr,
                             TsDictFacetKey& key);
   bool ResolveKeys();
@@ -1033,7 +1032,7 @@ class TsDictFacetPushdown {
   PlannedScan* _found = nullptr;
   // Read straight off the scan's bind data: the key shape is the entry's, and
   // only the two expression lookups below need the bound index.
-  const catalog::InvertedIndexConfig* _index = nullptr;
+  const search::IndexConfig* _index = nullptr;
   std::vector<TsDictFacetKey> _keys;
   std::vector<FacetCols> _cols;
   std::vector<duckdb::LogicalType> _old_types;
@@ -1168,7 +1167,7 @@ std::optional<KeywordDictAgg> ClassifyKeywordDictAgg(
   if (col_id == connector::kInvalidColumnId) {
     return std::nullopt;
   }
-  const auto& index = target.Bind().relation.inverted_config;
+  const auto& index = target.Bind().relation.config;
   const auto field_id = index->TermField(col_id);
   if (!index->IsKeywordField(field_id)) {
     return std::nullopt;
@@ -1219,7 +1218,7 @@ bool TsDictFacetPushdown::AdoptScan(PlannedScan* here) {
   if (_found) {
     return true;
   }
-  _index = here->Bind().relation.inverted_config.get();
+  _index = here->Bind().relation.config.get();
   _found = here;
   return true;
 }
@@ -1238,13 +1237,13 @@ bool TsDictFacetPushdown::ResolveExpressionKey(const duckdb::Expression& expr,
   const auto* term =
     index
       .FindExpressionKeys(connector::NormalizedExpression(
-        expr, _found->Bind().RelationId(), _found->Ids(), _context))
+        expr, _found->Bind().relation.oid, _found->Ids(), _context))
       .term;
   if (!term) {
     return false;
   }
-  SDB_ASSERT(index.FindEntry(term->field_id));
-  key.field_id = term->field_id;
+  SDB_ASSERT(index.FindEntry(term->field));
+  key.field_id = term->field;
   key.nullable = true;
   key.index = &index;
   key.anchor = _found->Get().table_index;
@@ -1801,7 +1800,7 @@ void RewriteFieldRefsToTerm(std::unique_ptr<duckdb::Expression>& expr,
       auto& ref = ref_expr->Cast<duckdb::BoundColumnRefExpression>();
       const auto col_id = scan.IdOf(ref.Binding());
       if (col_id != connector::kInvalidColumnId &&
-          bind_data.relation.inverted_config->TermField(col_id) == field_id) {
+          bind_data.relation.config->TermField(col_id) == field_id) {
         ref_expr = std::make_unique<duckdb::BoundColumnRefExpression>(
           duckdb::Identifier{TsDictColName(bind_data, field_id, kind)},
           duckdb::LogicalType{SpecOf(kind).type},
@@ -2123,7 +2122,7 @@ class TsDictFilterClaim {
       const auto col_id = _scan.IdOf(ref.Binding());
       if (IsTermColumn(col_id)) {
         if (const auto term_ref = _owners.Find(_scan, ref.Binding())) {
-          multi_tok |= !_bind_data.relation.inverted_config->IsKeywordField(
+          multi_tok |= !_bind_data.relation.config->IsKeywordField(
             _bind_data.ts_dict.requests[term_ref->request].field_id);
         }
         return true;
@@ -2131,13 +2130,13 @@ class TsDictFilterClaim {
       if (col_id == connector::kInvalidColumnId) {
         return false;
       }
-      const auto field = _bind_data.relation.inverted_config->TermField(col_id);
+      const auto field = _bind_data.relation.config->TermField(col_id);
       if (!Enumerated(field)) {
         return false;
       }
       const auto type = _bind_data.ColumnTypeById(col_id).id();
       const bool analyzed =
-        !_bind_data.relation.inverted_config->IsKeywordField(field) ||
+        !_bind_data.relation.config->IsKeywordField(field) ||
         type == duckdb::LogicalTypeId::LIST ||
         type == duckdb::LogicalTypeId::ARRAY;
       source_analyzed |= analyzed;
@@ -2165,7 +2164,7 @@ class TsDictFilterClaim {
     if (info->tokenizer.analyzer && info->tokenizer.analyzer->type() !=
                                       irs::Type<irs::KeywordTokenizer>::id()) {
       info->tokenizer.analyzer =
-        catalog::Tokenizer::TokenizerWrapper{new irs::KeywordTokenizer(), {}};
+        irs::analysis::TokenizerPool::Lease{new irs::KeywordTokenizer(), {}};
     }
     return info;
   }
@@ -2189,9 +2188,8 @@ class TsDictFilterClaim {
     }
     const auto field = _bind_data.ts_dict.requests[term_ref->request].field_id;
     auto info = MakeSearchColumnInfo(
-      field, _bind_data.relation.inverted_config->FindEntry(field),
-      ref.GetReturnType(),
-      {.analyzer = catalog::Tokenizer::TokenizerWrapper{
+      field, _bind_data.relation.config->FindEntry(field), ref.GetReturnType(),
+      {.analyzer = irs::analysis::TokenizerPool::Lease{
          new irs::KeywordTokenizer(), {}}});
     info.nullable = false;
     return info;
@@ -2262,7 +2260,7 @@ class TsDictFilterClaim {
   }
 
   void RouteUnclaimed() {
-    const auto& index = *_bind_data.relation.inverted_config;
+    const auto& index = *_bind_data.relation.config;
     auto& requests = _bind_data.ts_dict.requests;
     for (size_t i = 0; i < _filters.size(); ++i) {
       const auto& filter = *_filters[i];
@@ -2377,7 +2375,7 @@ class TsDictFilterClaim {
     }
     auto& req = _bind_data.ts_dict.requests.front();
     if (!req.bytes) {
-      const auto output = _bind_data.relation.inverted_config->ResolveTermType(
+      const auto output = _bind_data.relation.config->ResolveTermType(
         req.field_id, duckdb::LogicalTypeId::VARCHAR);
       if (output != duckdb::LogicalTypeId::VARCHAR) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

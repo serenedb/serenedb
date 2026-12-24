@@ -1033,9 +1033,7 @@ std::unique_ptr<duckdb::FunctionData> ParseBind(
 
 }  // namespace
 
-void RegisterOtelFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
+void RegisterOtelFunctions(duckdb::BuiltinFunctions& loader) {
   const auto add = [&]<typename Source>(const char* name) {
     for (auto arguments :
          {std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},

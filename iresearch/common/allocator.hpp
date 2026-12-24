@@ -16,7 +16,6 @@
 
 namespace duckdb {
 class Allocator;
-class AttachedDatabase;
 class ClientContext;
 class DatabaseInstance;
 class ExecutionContext;

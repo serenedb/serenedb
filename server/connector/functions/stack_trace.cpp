@@ -105,8 +105,7 @@ void StackTraceExecute(duckdb::ClientContext& context,
 
 }  // namespace
 
-void RegisterStackTraceFunction(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterStackTraceFunction(duckdb::BuiltinFunctions& loader) {
   duckdb::TableFunction function{
     kSdbStackTrace, {}, StackTraceExecute, StackTraceBind, StackTraceInit};
   function.required_capability = duckdb::RoleCapability::Superuser;

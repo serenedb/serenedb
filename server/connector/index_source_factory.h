@@ -26,9 +26,8 @@
 #include <memory>
 #include <span>
 
-#include "catalog/entry/search_table.h"
 #include "connector/column_id.h"
-#include "search/store.h"
+#include "connector/file_manifest.h"
 
 namespace duckdb {
 

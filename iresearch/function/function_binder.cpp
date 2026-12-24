@@ -1,11 +1,8 @@
 #include "iresearch/function/function_binder.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/window_function_catalog_entry.hpp"
-#include "iresearch/catalog/permissions.hpp"
-#include "iresearch/common/extension_type_info.hpp"
+#include "catalog/builtin.h"
+#include "catalog/rights.h"
+#include "catalog/view.h"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -36,11 +33,11 @@ FunctionBinder::FunctionBinder(ClientContext &context_p) : binder(nullptr), cont
 FunctionBinder::FunctionBinder(Binder &binder_p) : binder(&binder_p), context(binder_p.context) {
 }
 
-static void Execute(optional_ptr<Binder> binder, ClientContext &context, const CatalogEntry &function) {
+static void Execute(optional_ptr<Binder> binder, ClientContext &context, const sdb::catalog::Object &function) {
 	if (binder) {
 		binder->Execute(function);
 	} else {
-		Check<AclMode::Execute>(context, Role(context), function).Require();
+		sdb::catalog::Check(context.View(), context.Role(), function, AclMode::Execute).Require();
 	}
 }
 
@@ -89,14 +86,6 @@ static auto SplitArguments(std::vector<std::pair<Identifier, std::unique_ptr<Exp
 	return {std::move(regular_args), std::move(keyword_args)};
 }
 
-int64_t FunctionOverloads::ImplicitCastCost(optional_ptr<ClientContext> context, const LogicalType &source,
-                                            const LogicalType &target) {
-	if (context) {
-		return CastFunctionSet::ImplicitCastCost(*context, source, target);
-	}
-	// without a context we can only consider the built-in cast rules - no registered casts are reachable
-	return CastRules::ImplicitCast(source, target);
-}
 
 optional_idx FunctionOverloads::Cost(optional_ptr<ClientContext> context, const SimpleFunction &func,
                                      const std::vector<LogicalType> &arguments,

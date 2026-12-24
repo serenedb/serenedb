@@ -18,18 +18,24 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-
 #pragma once
+
+#include <cstdint>
+#include <memory>
 
 #include "catalog/oid.h"
 #include "catalog/search_path.h"
 
 namespace sdb::catalog {
 
+struct SessionObjects;
+
 struct Login {
   Oid role = 0;
   Oid database = 0;
   SearchPathPtr path;
+  int32_t process = 0;
+  std::shared_ptr<SessionObjects> objects;
 };
 
 struct CurrentPlace {

@@ -901,9 +901,7 @@ std::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
 
 }  // namespace
 
-void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
+void RegisterPgArrayFunctions(duckdb::BuiltinFunctions& loader) {
   auto list_any = duckdb::LogicalType::LIST(duckdb::LogicalType::ANY);
 
   duckdb::ScalarFunction array_ndims{

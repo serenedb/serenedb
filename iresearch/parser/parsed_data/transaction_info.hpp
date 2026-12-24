@@ -1,92 +1,78 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/parsed_data/transaction_info.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/parse_info.hpp"
-
+#include <cstdint>
 #include <magic_enum/magic_enum.hpp>
+#include <string>
 
 namespace duckdb {
 
-enum class TransactionType : uint8_t { INVALID, BEGIN_TRANSACTION, COMMIT, ROLLBACK };
+enum class TransactionType : uint8_t {
+  INVALID,
+  BEGIN_TRANSACTION,
+  COMMIT,
+  ROLLBACK,
+};
 
 enum class TransactionModifierType : uint8_t {
-	TRANSACTION_DEFAULT_MODIFIER,
-	TRANSACTION_READ_ONLY,
-	TRANSACTION_READ_WRITE
+  TRANSACTION_DEFAULT_MODIFIER,
+  TRANSACTION_READ_ONLY,
+  TRANSACTION_READ_WRITE,
 };
 
 enum class TransactionIsolationLevel : uint8_t {
-	TRANSACTION_DEFAULT_ISOLATION,
-	READ_UNCOMMITTED,
-	READ_COMMITTED,
-	REPEATABLE_READ,
-	SERIALIZABLE
+  TRANSACTION_DEFAULT_ISOLATION,
+  READ_UNCOMMITTED,
+  READ_COMMITTED,
+  REPEATABLE_READ,
+  SERIALIZABLE,
 };
 
-enum class TransactionInvalidationPolicy : uint8_t {
-	STANDARD_POLICY,
-	SYNTACTIC_ERRORS_DO_NOT_INVALIDATE,
-	ALL_ERRORS_INVALIDATE_TRANSACTION
+struct TransactionInfo {
+  std::string ToString() const;
+
+  TransactionType type = TransactionType::INVALID;
+  TransactionModifierType modifier =
+    TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER;
+  TransactionIsolationLevel isolation_level =
+    TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION;
 };
 
-struct TransactionInfo : public ParseInfo {
-public:
-	static constexpr const ParseInfoType TYPE = ParseInfoType::TRANSACTION_INFO;
+}  // namespace duckdb
 
-public:
-	explicit TransactionInfo(
-	    TransactionType type,
-	    TransactionInvalidationPolicy invalidation_policy = TransactionInvalidationPolicy::STANDARD_POLICY,
-	    bool auto_rollback = false);
-
-	//! The type of transaction statement
-	TransactionType type;
-	//! Whether or not a transaction can make modifications to the database
-	TransactionModifierType modifier;
-	//! Which types of exceptions invalidate the database
-	TransactionInvalidationPolicy invalidation_policy;
-	//! If transaction fails, automatically do a ROLLBACK;
-	bool auto_rollback;
-	//! Isolation level from BEGIN/START TRANSACTION ISOLATION LEVEL
-	TransactionIsolationLevel isolation_level = TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION;
-
-public:
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
-
-	std::string ToString() const;
-	std::unique_ptr<TransactionInfo> Copy() const;
-
-private:
-	TransactionInfo();
-};
-
-} // namespace duckdb
-
-namespace magic_enum {
-
-template <>
-constexpr customize::customize_t
-customize::enum_name<duckdb::TransactionIsolationLevel>(duckdb::TransactionIsolationLevel value) noexcept {
-	switch (value) {
-	case duckdb::TransactionIsolationLevel::READ_UNCOMMITTED:
-		return "read uncommitted";
-	case duckdb::TransactionIsolationLevel::READ_COMMITTED:
-		return "read committed";
-	case duckdb::TransactionIsolationLevel::REPEATABLE_READ:
-		return "repeatable read";
-	case duckdb::TransactionIsolationLevel::SERIALIZABLE:
-		return "serializable";
-	default:
-		return default_tag;
-	}
+template<>
+constexpr magic_enum::customize::customize_t
+magic_enum::customize::enum_name<duckdb::TransactionIsolationLevel>(
+  duckdb::TransactionIsolationLevel value) noexcept {
+  switch (value) {
+    case duckdb::TransactionIsolationLevel::READ_UNCOMMITTED:
+      return "read uncommitted";
+    case duckdb::TransactionIsolationLevel::READ_COMMITTED:
+      return "read committed";
+    case duckdb::TransactionIsolationLevel::REPEATABLE_READ:
+      return "repeatable read";
+    case duckdb::TransactionIsolationLevel::SERIALIZABLE:
+      return "serializable";
+    default:
+      return default_tag;
+  }
 }
-
-} // namespace magic_enum

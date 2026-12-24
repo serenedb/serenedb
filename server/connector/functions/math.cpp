@@ -1162,9 +1162,7 @@ std::unique_ptr<duckdb::FunctionData> ClampBind(
 
 }  // namespace
 
-void RegisterPgMathFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
+void RegisterPgMathFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterScalarAlias(loader, "xor", "#");
   RegisterScalarAlias(loader, "sqrt", "|/");
   RegisterScalarAlias(loader, "cbrt", "||/");

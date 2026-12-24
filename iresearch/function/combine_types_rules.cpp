@@ -5,22 +5,14 @@
 
 namespace duckdb {
 
-// ===========================================
-// ================== ALIASES ================
-// ===========================================
-static bool CombineNoAliasTypes(LogicalTypeResolver &logical_type_resolver, const LogicalType &left,
-                                const LogicalType &right, LogicalType &result) {
-	// we always prefer aliased types
-	if (!left.GetAlias().empty()) {
-		result = left;
-		return true;
-	}
-	result = right;
+static bool CombineNamedTypes(LogicalTypeResolver &logical_type_resolver, const LogicalType &left,
+                              const LogicalType &right, LogicalType &result) {
+	result = left.IsNamed() ? left : right;
 	return true;
 }
 
-static bool MatchesNoAlias(const LogicalType &left, const LogicalType &right) {
-	return !left.GetAlias().empty() || !right.GetAlias().empty();
+static bool MatchesNamed(const LogicalType &left, const LogicalType &right) {
+	return left.IsNamed() || right.IsNamed();
 }
 
 // ===========================================
@@ -352,7 +344,7 @@ static bool UnequalMatchesStringLiteral(const LogicalType &left, const LogicalTy
 // Rules are matched in order, so the first matching rule wins
 const std::vector<CombineTypesRule> &DefaultCombineTypesRules() {
 	static const std::vector<CombineTypesRule> rules = {
-	    {MatchesNoAlias, CombineNoAliasTypes},
+	    {MatchesNamed, CombineNamedTypes},
 	    {UnequalMatchesVariant, CombineVariant},
 	    {UnequalMatchesNullOrUnknown, CombineNullOrUnknown},
 	    {UnequalMatchesEnum, CombineEnum},

@@ -1,0 +1,536 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "catalog/references.h"
+
+#include <absl/algorithm/container.h>
+#include <absl/functional/overload.h>
+
+#include <algorithm>
+#include <concepts>
+#include <iresearch/common/type_visitor.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/expression/type_expression.hpp>
+#include <iresearch/parser/expression/window_expression.hpp>
+#include <iresearch/parser/query_node/insert_query_node.hpp>
+#include <iresearch/parser/tableref/basetableref.hpp>
+#include <iresearch/parser/tableref/expressionlistref.hpp>
+#include <iresearch/parser/tableref/showref.hpp>
+#include <iresearch/parser/tableref/table_function_ref.hpp>
+#include <iresearch/utils/dispatch.hpp>
+#include <ranges>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <variant>
+
+#include "catalog/definition.h"
+#include "catalog/tree.h"
+#include "search/index_form.h"
+
+namespace sdb::catalog {
+namespace {
+
+template<typename T, typename D>
+concept Is = std::same_as<std::remove_const_t<T>, D>;
+
+void VisitNode(auto& expression, auto& visitor) {
+  switch (expression.GetExpressionClass()) {
+    case duckdb::ExpressionClass::FUNCTION:
+      visitor.Refer(
+        expression.template Cast<duckdb::FunctionExpression>().reference.oid);
+      break;
+    case duckdb::ExpressionClass::WINDOW:
+      visitor.Refer(
+        expression.template Cast<duckdb::WindowExpression>().reference.oid);
+      break;
+    case duckdb::ExpressionClass::CONSTANT:
+      visitor.Refer(
+        expression.template Cast<duckdb::ConstantExpression>().reference.oid);
+      break;
+    case duckdb::ExpressionClass::COLUMN_REF:
+      visitor.Refer(
+        expression.template Cast<duckdb::ColumnRefExpression>().column);
+      break;
+    case duckdb::ExpressionClass::TYPE: {
+      auto& type = expression.template Cast<duckdb::TypeExpression>();
+      visitor.Refer(type.reference.oid);
+      visitor.Type(type.BoundType());
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+void VisitSeen(auto& seen, auto& visitor) {
+  for (auto& column : seen.columns) {
+    visitor.Refer(column.column);
+    visitor.TypeOfDay(column.type);
+  }
+}
+
+void VisitRelation(auto& relation, auto& visitor) {
+  switch (relation.type) {
+    using enum duckdb::TableReferenceType;
+    case BASE_TABLE: {
+      auto& table = relation.template Cast<duckdb::BaseTableRef>();
+      visitor.Refer(table.reference.oid);
+      VisitSeen(table.seen, visitor);
+      break;
+    }
+    case SHOW_REF: {
+      auto& show = relation.template Cast<duckdb::ShowRef>();
+      visitor.Refer(show.reference.oid);
+      VisitSeen(show.seen, visitor);
+      break;
+    }
+    case TABLE_FUNCTION:
+      VisitSeen(relation.template Cast<duckdb::TableFunctionRef>().seen,
+                visitor);
+      break;
+    case EXPRESSION_LIST:
+      for (auto& type :
+           relation.template Cast<duckdb::ExpressionListRef>().expected_types) {
+        visitor.TypeOfDay(type);
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+void VisitQuery(auto& query, auto& visitor) {
+  if (query.type == duckdb::QueryNodeType::INSERT_QUERY_NODE) {
+    auto& insert = query.template Cast<duckdb::InsertQueryNode>();
+    visitor.Refer(insert.reference.oid);
+    VisitSeen(insert.seen, visitor);
+  }
+}
+
+void VisitGrants(auto& grants, auto& visitor) {
+  for (auto& grant : grants) {
+    visitor.Refer(grant.role);
+    visitor.Refer(grant.grantor);
+  }
+}
+
+void VisitHeader(auto& header, auto& visitor) {
+  visitor.Refer(header.parent);
+  visitor.Refer(header.owner);
+  VisitGrants(header.grants, visitor);
+  for (auto& part : header.parts) {
+    visitor.NumberOnly(part.oid);
+    visitor.In(part.oid);
+    VisitGrants(part.grants, visitor);
+  }
+  visitor.In(0);
+}
+
+void Visit(Is<RoleDefinition> auto&, auto&) {}
+void Visit(Is<TablespaceDefinition> auto&, auto&) {}
+void Visit(Is<SecretDefinition> auto&, auto&) {}
+void Visit(Is<OriginDefinition> auto&, auto&) {}
+void Visit(Is<SchemaDefinition> auto&, auto&) {}
+void Visit(Is<SubscriptionDefinition> auto&, auto&) {}
+
+void Visit(Is<MembershipDefinition> auto& membership, auto& visitor) {
+  visitor.Refer(membership.role);
+  visitor.Refer(membership.member);
+  visitor.Refer(membership.grantor);
+}
+
+void Visit(Is<SettingDefinition> auto& setting, auto& visitor) {
+  visitor.Refer(setting.database);
+  visitor.Refer(setting.role);
+}
+
+void Visit(Is<DefaultPrivilegesDefinition> auto& privileges, auto& visitor) {
+  visitor.Refer(privileges.role);
+  visitor.Refer(privileges.schema);
+}
+
+void Visit(Is<DatabaseDefinition> auto& database, auto& visitor) {
+  visitor.Refer(database.tablespace);
+}
+
+void Visit(Is<ServerDefinition> auto& server, auto& visitor) {
+  visitor.Refer(server.wrapper);
+  visitor.Refer(server.secret);
+}
+
+void Visit(Is<WrapperGrantsDefinition> auto& grants, auto& visitor) {
+  visitor.Refer(grants.wrapper);
+}
+
+void Visit(Is<TableDefinition> auto& table, auto& visitor) {
+  visitor.Refer(table.tablespace);
+  visitor.Part(table.row_type);
+  visitor.Part(table.array_type);
+  for (auto& column : table.columns) {
+    visitor.Column(column.oid);
+    visitor.In(column.oid);
+    visitor.Type(column.type);
+    visitor.Tree(column.value);
+  }
+  for (auto& constraint : table.constraints) {
+    visitor.Part(constraint.oid);
+    visitor.Part(constraint.index);
+    visitor.In(constraint.oid);
+    for (auto& column : constraint.columns) {
+      visitor.Refer(column);
+    }
+    visitor.Refer(constraint.referenced_table);
+    visitor.Refer(constraint.referenced_key);
+    for (auto& column : constraint.referenced_columns) {
+      visitor.Refer(column);
+    }
+    visitor.Tree(constraint.check);
+  }
+  visitor.In(0);
+  for (auto& key : table.sort) {
+    visitor.Tree(key.expression);
+  }
+}
+
+void Visit(Is<ViewDefinition> auto& view, auto& visitor) {
+  visitor.Part(view.rule);
+  visitor.Part(view.row_type);
+  visitor.Part(view.array_type);
+  for (auto& column : view.columns) {
+    visitor.NumberOnly(column.oid);
+    visitor.TypeOfDay(column.type);
+  }
+  visitor.Tree(view.query);
+}
+
+void Visit(Is<IndexDefinition> auto& index, auto& visitor) {
+  visitor.Refer(index.tablespace);
+  for (auto& key : index.keys) {
+    visitor.Refer(key.column);
+    visitor.Refer(key.dictionary);
+    visitor.Tree(key.expression);
+  }
+  for (auto& column : index.included) {
+    visitor.Refer(column.column);
+    visitor.Tree(column.expression);
+  }
+  visitor.Tree(index.predicate);
+  VisitSeen(index.seen, visitor);
+  for (auto& used : index.used) {
+    visitor.Refer(used);
+  }
+  visitor.Form(index.form);
+}
+
+void Visit(Is<SequenceDefinition> auto& sequence, auto& visitor) {
+  visitor.Type(sequence.type);
+  visitor.Refer(sequence.table);
+  visitor.Refer(sequence.column);
+  visitor.NumberOnly(sequence.counter);
+}
+
+void Visit(Is<TypeDefinition> auto& type, auto& visitor) {
+  visitor.Part(type.array_type);
+  if (!type.domain) {
+    visitor.Structure(type.type);
+    return;
+  }
+  visitor.Type(type.type);
+  visitor.Tree(type.domain->default_value);
+  for (auto& check : type.domain->checks) {
+    visitor.Part(check.oid);
+    visitor.In(check.oid);
+    visitor.Tree(check.expression);
+  }
+  visitor.In(0);
+}
+
+void Visit(Is<FunctionDefinition> auto& function, auto& visitor) {
+  for (auto& parameter : function.parameters) {
+    if (parameter.type) {
+      visitor.Type(*parameter.type);
+    }
+    visitor.Tree(parameter.default_value);
+  }
+  for (auto& column : function.result) {
+    visitor.Type(column.type);
+  }
+  std::visit(absl::Overload{
+               [](const std::string&) {},
+               [&](Is<StoredExpression> auto& body) { visitor.Tree(body); },
+               [&](Is<std::vector<StoredQuery>> auto& body) {
+                 for (auto& query : body) {
+                   visitor.Tree(query);
+                 }
+               },
+             },
+             function.body);
+}
+
+void Visit(Is<DictionaryDefinition> auto& dictionary, auto& visitor) {
+  visitor.Tree(dictionary.stages);
+}
+
+void Visit(Is<TriggerDefinition> auto& trigger, auto& visitor) {
+  for (auto& column : trigger.columns) {
+    visitor.Refer(column);
+  }
+  VisitSeen(trigger.seen, visitor);
+  visitor.Tree(trigger.body);
+}
+
+void Visit(Is<JobDefinition> auto& job, auto& visitor) {
+  visitor.Refer(job.place);
+  if (auto* index = std::get_if<Oid>(&job.work)) {
+    visitor.Refer(*index);
+  }
+}
+
+class PartReader {
+ public:
+  explicit PartReader(std::vector<Oid>& parts) : _parts{parts} {}
+
+  void Refer(Oid) {}
+  void Column(Oid) {}
+  void NumberOnly(Oid) {}
+  void In(Oid) {}
+  void Type(const duckdb::LogicalType&) {}
+  void TypeOfDay(const duckdb::LogicalType&) {}
+  void Structure(const duckdb::LogicalType&) {}
+  void Tree(const auto&) {}
+  void Form(const auto&) {}
+  void Part(Oid part) {
+    if (part != 0) {
+      _parts.push_back(part);
+    }
+  }
+
+ private:
+  std::vector<Oid>& _parts;
+};
+
+class UseReader {
+ public:
+  explicit UseReader(std::vector<Use>& uses) : _uses{uses} {}
+
+  void Refer(Oid oid) {
+    if (!IsBuiltin(oid) && oid != kBootstrapRole) {
+      _uses.push_back({oid, _part});
+    }
+  }
+  void Column(Oid oid) { own.push_back(oid); }
+  void Part(Oid oid) { own.push_back(oid); }
+  void NumberOnly(Oid) {}
+  void In(Oid part) { _part = part; }
+
+  void Type(const duckdb::LogicalType& type) {
+    if (type.IsNamed()) {
+      Refer(type.Oid());
+    } else {
+      Structure(type);
+    }
+  }
+  void TypeOfDay(const duckdb::LogicalType&) {}
+  void Structure(const duckdb::LogicalType& type) {
+    duckdb::TypeVisitor::AnyChild(
+      type, [&](std::string_view, const duckdb::LogicalType& child) {
+        Type(child);
+        return false;
+      });
+  }
+
+  void Tree(const auto& tree) {
+    if (tree) {
+      Read(*tree);
+    }
+  }
+  void Read(const auto& tree) {
+    VisitTree(
+      tree,
+      TreeReader{
+        .expression =
+          [&](const duckdb::ParsedExpression& node) { VisitNode(node, *this); },
+        .relation =
+          [&](const duckdb::TableRef& node) { VisitRelation(node, *this); },
+        .query =
+          [&](const duckdb::QueryNode& node) { VisitQuery(node, *this); },
+      });
+  }
+  void Form(const auto&) {}
+
+  std::vector<Oid> own;
+
+ private:
+  std::vector<Use>& _uses;
+  Oid _part = 0;
+};
+
+class Renumber {
+ public:
+  explicit Renumber(absl::FunctionRef<Oid(Oid)> number) : _number{number} {}
+
+  void Refer(Oid& oid) const {
+    if (!IsBuiltin(oid)) {
+      oid = _number(oid);
+    }
+  }
+  void Column(Oid& oid) const { Refer(oid); }
+  void Part(Oid& oid) const { Refer(oid); }
+  void NumberOnly(Oid& oid) const { Refer(oid); }
+  void In(Oid) const {}
+
+  void Type(duckdb::LogicalType& type) const { type = Numbered(type); }
+  void TypeOfDay(duckdb::LogicalType& type) const { Type(type); }
+  void Structure(duckdb::LogicalType& type) const { Type(type); }
+
+  template<typename T>
+  void Tree(std::shared_ptr<const T>& tree) const {
+    if (!tree) {
+      return;
+    }
+    auto copy = tree->Copy();
+    VisitTree(
+      *copy,
+      TreeVisitor{
+        .expression =
+          [&](duckdb::ParsedExpression& node) { VisitNode(node, *this); },
+        .relation =
+          [&](std::unique_ptr<duckdb::TableRef>& node) {
+            VisitRelation(*node, *this);
+          },
+        .query = [&](duckdb::QueryNode& node) { VisitQuery(node, *this); },
+      });
+    tree = std::move(copy);
+  }
+
+  void Form(std::shared_ptr<const search::IndexForm>& form) const {
+    if (!form) {
+      return;
+    }
+    auto copy = std::make_shared<search::IndexForm>(*form);
+    for (auto& key : copy->keys) {
+      Type(key.type);
+    }
+    form = std::move(copy);
+  }
+
+ private:
+  duckdb::LogicalType Numbered(const duckdb::LogicalType& type) const {
+    if (!type.ContainsNamed()) {
+      return type;
+    }
+    auto oid = type.Oid();
+    auto array_oid = type.ArrayOid();
+    Refer(oid);
+    Refer(array_oid);
+    if (type.IsDomain()) {
+      return Numbered(type.WithoutDomain())
+        .AsDomain(oid, type.Name(), array_oid);
+    }
+    auto structure = duckdb::TypeVisitor::ReplaceChildren(
+      type, [&](const duckdb::LogicalType& child) { return Numbered(child); });
+    return oid == 0 ? structure
+                    : structure.WithOid(oid, type.Name(), array_oid);
+  }
+
+  absl::FunctionRef<Oid(Oid)> _number;
+};
+
+template<typename T>
+void SortUnique(std::vector<T>& values) {
+  absl::c_sort(values);
+  const auto repeated = std::ranges::unique(values);
+  values.erase(repeated.begin(), repeated.end());
+}
+
+std::vector<Oid> Referenced(const std::vector<Use>& uses) {
+  std::vector<Oid> referenced;
+  referenced.reserve(uses.size());
+  for (const auto& use : uses) {
+    referenced.push_back(use.referenced);
+  }
+  SortUnique(referenced);
+  return referenced;
+}
+
+}  // namespace
+
+std::vector<Use> UsesOf(const Object& object) {
+  std::vector<Use> uses;
+  UseReader reader{uses};
+  reader.own.push_back(object.header.oid);
+  VisitHeader(object.header, reader);
+  irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
+    Visit(object.As<D>(), reader);
+  });
+  absl::c_sort(reader.own);
+  std::erase_if(uses, [&](const Use& use) {
+    return absl::c_binary_search(reader.own, use.referenced);
+  });
+  SortUnique(uses);
+  return uses;
+}
+
+std::vector<Oid> PartsOf(const Object& object) {
+  std::vector<Oid> parts;
+  irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
+    PartReader reader{parts};
+    Visit(object.As<D>(), reader);
+  });
+  absl::c_sort(parts);
+  return parts;
+}
+
+std::vector<Oid> UsesOf(const duckdb::ParsedExpression& expression) {
+  std::vector<Use> uses;
+  UseReader{uses}.Read(expression);
+  return Referenced(uses);
+}
+
+std::vector<Oid> UsesOf(const duckdb::QueryNode& query) {
+  std::vector<Use> uses;
+  UseReader{uses}.Read(query);
+  return Referenced(uses);
+}
+
+std::vector<Oid> UsesOf(const duckdb::LogicalType& type) {
+  std::vector<Use> uses;
+  UseReader{uses}.Type(type);
+  return Referenced(uses);
+}
+
+ObjectPtr Renumbered(const Object& object, absl::FunctionRef<Oid(Oid)> number) {
+  auto copy = std::make_shared<Object>(object);
+  Renumber renumber{number};
+  renumber.Refer(copy->header.oid);
+  VisitHeader(copy->header, renumber);
+  irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
+    auto definition = std::make_shared<D>(object.As<D>());
+    Visit(*definition, renumber);
+    copy->definition = std::move(definition);
+  });
+  return copy;
+}
+
+}  // namespace sdb::catalog

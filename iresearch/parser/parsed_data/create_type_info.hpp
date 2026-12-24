@@ -1,50 +1,50 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/parsed_data/create_type_info.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/parser/parsed_data/domain_info.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
 
-#include "iresearch/common/identifier.hpp"
-#include "iresearch/function/type_constructor.hpp"
+#include "iresearch/common/types.hpp"
+#include "iresearch/parser/parsed_data/create_info.hpp"
+#include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/query_node.hpp"
 
 namespace duckdb {
 
-struct CreateTypeInfo : public CreateInfo {
-	CreateTypeInfo();
-	CreateTypeInfo(std::string name_p, LogicalType type_p, bind_logical_type_function_t bind_function_p = nullptr);
-	CreateTypeInfo(std::string name_p, LogicalType type_p, TypeConstructorSet constructors_p);
-
-	//! Name of the Type
-	const Identifier &GetTypeName() const {
-		return qualified_name.Name();
-	}
-	void SetTypeName(Identifier name) {
-		qualified_name = qualified_name.WithName(std::move(name));
-	}
-	//! Logical Type
-	LogicalType type;
-	//! Used by create enum from query
-	std::unique_ptr<SQLStatement> query;
-	//! The constructors used to bind type modifiers to the type
-	TypeConstructorSet constructors;
-	std::unique_ptr<DomainInfo> domain_info;
-	std::string collation;
-
-public:
-	std::unique_ptr<CreateInfo> Copy() const override;
-
-	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
-
-	std::string ToString() const override;
+struct ParsedDomain {
+  std::shared_ptr<const ParsedExpression> default_value;
+  std::vector<ParsedConstraint> constraints;
 };
 
-} // namespace duckdb
+struct CreateTypeInfo final
+  : CreateInfoOf<CreateTypeInfo, sdb::catalog::Kind::Type> {
+  std::string ToString() const final;
+
+  LogicalType type;
+  std::shared_ptr<const QueryNode> values;
+  std::optional<ParsedDomain> domain;
+};
+
+}  // namespace duckdb

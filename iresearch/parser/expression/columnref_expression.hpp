@@ -1,81 +1,87 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/expression/columnref_expression.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include <cstdint>
+#include <memory>
+#include <string>
 #include <vector>
 
+#include "catalog/oid.h"
+#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/qualified_name.hpp"
+
 namespace duckdb {
-struct BindingAlias;
 
-//! Represents a reference to a column from either the FROM clause or from an
-//! alias
 class ColumnRefExpression : public ParsedExpression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::COLUMN_REF;
+ public:
+  static constexpr auto TYPE = ExpressionClass::COLUMN_REF;
 
-public:
-	//! Specify both the column and table name
-	ColumnRefExpression(Identifier column_name, Identifier table_name);
-	//! Specify both the column and table alias
-	ColumnRefExpression(Identifier column_name, const BindingAlias &alias);
-	//! Only specify the column name, the table name will be derived later
-	explicit ColumnRefExpression(Identifier column_name);
-	//! Specify a set of names
-	explicit ColumnRefExpression(std::vector<Identifier> column_names);
+  ColumnRefExpression(Identifier column_name, const QualifiedName& table);
+  explicit ColumnRefExpression(Identifier column_name);
+  explicit ColumnRefExpression(std::vector<Identifier> column_names);
 
-	static std::unique_ptr<ColumnRefExpression> MacroArgument(Identifier column_name);
-	static std::unique_ptr<ColumnRefExpression> MacroArgument(Identifier column_name, Identifier table_name);
+  static std::unique_ptr<ColumnRefExpression> MacroArgument(
+    Identifier column_name);
+  static std::unique_ptr<ColumnRefExpression> MacroArgument(
+    Identifier column_name, Identifier table_name);
 
-public:
-	const std::vector<Identifier> &ColumnNames() const {
-		return column_names;
-	}
-	std::vector<Identifier> &ColumnNamesMutable() {
-		return column_names;
-	}
+  const std::vector<Identifier>& ColumnNames() const noexcept {
+    return column_names;
+  }
+  std::vector<Identifier>& ColumnNamesMutable() noexcept {
+    return column_names;
+  }
 
-	optional_idx MacroParameter() const {
-		return macro_parameter;
-	}
-	void SetMacroParameter(optional_idx parameter) {
-		macro_parameter = parameter;
-	}
-	bool IsMacroArgument() const {
-		return macro_argument;
-	}
+  optional_idx MacroParameter() const noexcept { return macro_parameter; }
+  void SetMacroParameter(optional_idx parameter) noexcept {
+    macro_parameter = parameter;
+  }
+  bool IsMacroArgument() const noexcept { return macro_argument; }
 
-	bool IsQualified() const;
-	const Identifier &GetColumnName() const;
-	bool IsScalar() const override {
-		return false;
-	}
+  bool IsQualified() const;
+  const Identifier& GetColumnName() const;
+  bool IsScalar() const final { return false; }
 
-	Identifier GetName() const override;
-	std::string ToString() const override;
+  Identifier GetName() const final;
+  std::string ToString() const final;
 
-	bool Equals(const ParsedExpression &other) const override;
-	hash_t NodeHash() const override;
+  bool Equals(const ParsedExpression& other) const final;
+  hash_t NodeHash() const final;
+  std::unique_ptr<ParsedExpression> Copy() const final;
 
-	std::unique_ptr<ParsedExpression> Copy() const override;
+  void Serialize(Serializer& serializer) const final;
+  static std::unique_ptr<ParsedExpression> Deserialize(
+    Deserializer& deserializer);
 
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+  sdb::catalog::Oid column = 0;
+  uint32_t column_part = 0;
 
-private:
-	bool macro_argument = false;
-	//! The stack of names in order of which they appear (column_names[0].column_names[1].column_names[2]....)
-	std::vector<Identifier> column_names;
-	optional_idx macro_parameter;
+ private:
+  ColumnRefExpression();
 
-private:
-	ColumnRefExpression();
+  bool macro_argument = false;
+  std::vector<Identifier> column_names;
+  optional_idx macro_parameter;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

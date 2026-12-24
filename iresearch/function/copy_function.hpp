@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "catalog/relation.h"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/table_function.hpp"
@@ -99,13 +100,9 @@ struct CopyFunctionBindInput {
 };
 
 struct CopyFromFunctionBindInput {
-	CopyFromFunctionBindInput(const CopyInfo &info_p, TableFunction &tf_p, TableCatalogEntry &table_p)
-	    : info(info_p), tf(tf_p), table(table_p) {
-	}
-
 	const CopyInfo &info;
 	TableFunction &tf;
-	TableCatalogEntry &table;
+	const sdb::catalog::Relation &relation;
 };
 
 struct CopyToSelectInput {
@@ -199,7 +196,7 @@ struct CopyFunctionFileStatistics {
 	//! Format-specific statistics (e.g. row_group_count for Parquet)
 	InsertionOrderPreservingMap<Value> extra_info;
 	//! map of column name -> statistics name -> statistics value
-	case_insensitive_map_t<case_insensitive_map_t<Value>> column_statistics;
+	irs::containers::NodeHashMap<std::string, case_insensitive_map_t<Value>> column_statistics;
 };
 
 enum class CopyFunctionFlushBatchReason : uint8_t {

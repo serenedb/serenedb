@@ -1,56 +1,48 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
+
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
-#include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
 
-TransactionInfo::TransactionInfo() : ParseInfo(TYPE) {
-}
-
-TransactionInfo::TransactionInfo(TransactionType type, TransactionInvalidationPolicy invalidation_policy,
-                                 bool auto_rollback)
-    : ParseInfo(TYPE), type(type), modifier(TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER),
-      invalidation_policy(invalidation_policy), auto_rollback(auto_rollback) {
-}
-
 std::string TransactionInfo::ToString() const {
-	const auto statement = [&]() -> std::string_view {
-		switch (type) {
-		case TransactionType::BEGIN_TRANSACTION:
-			return "BEGIN";
-		case TransactionType::COMMIT:
-			return "COMMIT";
-		case TransactionType::ROLLBACK:
-			return "ROLLBACK";
-		default: {
-			throw InternalException("ToString for TransactionStatement with type: %s not implemented",
-			                        magic_enum::enum_name(type));
-		}
-		}
-	}();
-	const auto access_mode = [&]() -> std::string_view {
-		switch (modifier) {
-		case TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER:
-			return {};
-		case TransactionModifierType::TRANSACTION_READ_ONLY:
-			return " READ ONLY";
-		case TransactionModifierType::TRANSACTION_READ_WRITE:
-			return " READ WRITE";
-		default:
-			throw InternalException("ToString for TransactionStatement with modifier type: %s not implemented",
-			                        magic_enum::enum_name(modifier));
-		}
-	}();
-	return absl::StrCat(statement, access_mode, ";");
+  if (type != TransactionType::BEGIN_TRANSACTION) {
+    return type == TransactionType::COMMIT ? "COMMIT;" : "ROLLBACK;";
+  }
+  auto sql = std::string{"BEGIN"};
+  if (isolation_level !=
+      TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION) {
+    absl::StrAppend(
+      &sql, " ISOLATION LEVEL ",
+      absl::AsciiStrToUpper(magic_enum::enum_name(isolation_level)));
+  }
+  if (modifier != TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER) {
+    absl::StrAppend(&sql,
+                    modifier == TransactionModifierType::TRANSACTION_READ_ONLY
+                      ? " READ ONLY"
+                      : " READ WRITE");
+  }
+  return absl::StrCat(sql, ";");
 }
 
-std::unique_ptr<TransactionInfo> TransactionInfo::Copy() const {
-	auto result = std::make_unique<TransactionInfo>(type);
-	result->modifier = modifier;
-	result->invalidation_policy = invalidation_policy;
-	result->auto_rollback = auto_rollback;
-	result->isolation_level = isolation_level;
-	return result;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

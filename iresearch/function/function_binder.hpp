@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "catalog/object.h"
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/function/aggregate_function.hpp"
@@ -17,9 +18,6 @@
 #include "iresearch/common/enums/order_type.hpp"
 
 namespace duckdb {
-class AggregateFunctionCatalogEntry;
-
-class WindowFunctionCatalogEntry;
 
 //! One ORDER BY key of an exported ordered aggregate state: the buffered struct column it sorts on and the modifiers.
 struct SortedAggregateStateOrder {
@@ -135,18 +133,16 @@ public:
 	                                     std::vector<Value> &parameters, named_argument_map_t &named_parameters,
 	                                     ErrorData &error);
 
-	DUCKDB_API std::unique_ptr<Expression> BindScalarFunction(const Identifier &schema, const Identifier &name,
-	                                                     std::vector<std::unique_ptr<Expression>> children, ErrorData &error,
-	                                                     bool is_operator = false,
-	                                                     optional_ptr<Binder> binder = nullptr);
+	std::unique_ptr<Expression> BindScalarFunction(std::string_view builtin,
+	                                               std::vector<std::unique_ptr<Expression>> children, ErrorData &error,
+	                                               bool is_operator = false, optional_ptr<Binder> binder = nullptr);
 
 	//! Throws the binding error instead of returning nullptr
-	DUCKDB_API std::unique_ptr<Expression> BindScalarFunction(const Identifier &schema, const Identifier &name,
-	                                                     std::vector<std::unique_ptr<Expression>> children,
-	                                                     bool is_operator = false,
-	                                                     optional_ptr<Binder> binder = nullptr);
+	std::unique_ptr<Expression> BindScalarFunction(std::string_view builtin,
+	                                               std::vector<std::unique_ptr<Expression>> children,
+	                                               bool is_operator = false, optional_ptr<Binder> binder = nullptr);
 
-	DUCKDB_API std::unique_ptr<Expression> BindScalarFunction(const ScalarFunctionCatalogEntry &function,
+	DUCKDB_API std::unique_ptr<Expression> BindScalarFunction(const sdb::catalog::Object &function,
 	                                                     std::vector<std::unique_ptr<Expression>> children, ErrorData &error,
 	                                                     bool is_operator = false,
 	                                                     optional_ptr<Binder> binder = nullptr);
@@ -162,10 +158,9 @@ public:
 	                                                     bool is_operator = false,
 	                                                     optional_ptr<Binder> binder = nullptr);
 
-	//! Bind a scalar function from a catalog entry given the full list of (maybe-named) bound arguments. The
-	//! positional/named split is resolved per candidate overload (overloads flagged to capture argument aliases
+	//! The positional/named split is resolved per candidate overload (overloads flagged to capture argument aliases
 	//! treat every argument as positional and keep its alias).
-	DUCKDB_API std::unique_ptr<Expression> BindScalarFunction(const ScalarFunctionCatalogEntry &function,
+	DUCKDB_API std::unique_ptr<Expression> BindScalarFunction(const sdb::catalog::Object &function,
 	                                                     std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
 	                                                     ErrorData &error, bool is_operator = false,
 	                                                     optional_ptr<Binder> binder = nullptr);
@@ -193,7 +188,7 @@ public:
 	                      AggregateType aggr_type);
 
 	DUCKDB_API std::unique_ptr<BoundAggregateExpression>
-	BindAggregateFunction(const AggregateFunctionCatalogEntry &function,
+	BindAggregateFunction(const sdb::catalog::Object &function,
 	                      std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments, ErrorData &error,
 	                      std::unique_ptr<Expression> filter = nullptr,
 	                      AggregateType aggr_type = AggregateType::NON_DISTINCT);
@@ -229,7 +224,7 @@ public:
 	                                                                std::vector<LogicalType> &arg_order_types);
 
 	DUCKDB_API std::unique_ptr<BoundWindowExpression>
-	BindWindowFunction(const WindowFunctionCatalogEntry &function,
+	BindWindowFunction(const sdb::catalog::Object &function,
 	                   std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments, ErrorData &error,
 	                   std::vector<LogicalType> &order_types, std::vector<LogicalType> &arg_order_types);
 

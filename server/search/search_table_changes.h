@@ -43,11 +43,6 @@
 #include "search/store_commit.h"
 #include "search/store_version.h"
 
-namespace duckdb {
-
-class Catalog;
-
-}  // namespace duckdb
 namespace sdb::search {
 
 inline void AddRowPositions(irs::DocRemovalBuilder& positions,
@@ -120,16 +115,10 @@ inline void AppendRows(std::unique_ptr<duckdb::ColumnDataCollection>& into,
   }
 }
 
-// Per-search-table, per-transaction write buffer.
 struct LocalTableChangesEntry {
   std::unique_ptr<duckdb::ColumnDataCollection> collection;
   uint64_t bytes = 0;
-  // The shard's stored columns, in chunk order, and the catalog its sink is
-  // built against -- both captured with the first buffered chunk so the rows
-  // can be replayed into iresearch later, from a commit that never saw the
-  // operator that wrote them.
   std::vector<connector::ColumnId> column_ids;
-  duckdb::Catalog* catalog = nullptr;
 
   std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
   std::vector<SegmentPatch> patches;
@@ -137,12 +126,10 @@ struct LocalTableChangesEntry {
 
   void AppendInsertRows(std::unique_ptr<duckdb::ColumnDataCollection> rows,
                         uint64_t row_bytes,
-                        std::span<const connector::ColumnId> cols,
-                        duckdb::Catalog& cat) {
+                        std::span<const connector::ColumnId> cols) {
     bytes += row_bytes;
-    if (collection == nullptr) {
+    if (!collection) {
       column_ids.assign(cols.begin(), cols.end());
-      catalog = &cat;
     }
     AppendRows(collection, std::move(rows));
   }
@@ -158,24 +145,16 @@ struct LocalTableChangesEntry {
   }
 
   bool HasBufferedRows() const noexcept {
-    return collection != nullptr && collection->Count() > 0;
+    return collection && collection->Count() > 0;
   }
 
-  // Bytes a flush would reclaim. Deletes are deliberately not counted: a flush
-  // frees none of them (the record carries them to commit either way), so
-  // counting them would fire the threshold on memory it cannot release.
-  uint64_t BufferedBytes() const noexcept { return bytes; }
-
-  // Drops the buffered rows once a flush has taken ownership of them. The
-  // removals stay: the record has to carry them to commit.
   void ClearBufferedRows() {
     collection.reset();
     bytes = 0;
   }
 
   bool Empty() const noexcept {
-    return collection == nullptr && removals.empty() && patches.empty() &&
-           !truncate;
+    return !collection && removals.empty() && patches.empty() && !truncate;
   }
 };
 

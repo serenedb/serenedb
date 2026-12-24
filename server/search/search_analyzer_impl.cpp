@@ -32,13 +32,10 @@
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/index/norm.hpp>
-#include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/serializer.hpp>
-
-#include "catalog/catalog.h"
 
 namespace sdb::search {
 namespace {

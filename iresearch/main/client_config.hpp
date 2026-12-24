@@ -86,10 +86,10 @@ struct ClientConfig {
 	LocalUserSettings user_settings;
 
 	//! Variables set by the user
-	identifier_map_t<Value> user_variables;
+	case_insensitive_map_t<Value> user_variables;
 	case_insensitive_map_t<Value> custom_settings;
 
-	identifier_map_t<Value> session_defaults;
+	case_insensitive_map_t<Value> session_defaults;
 
 	//! Function that is used to create the result collector for a materialized result.
 	get_result_collector_t get_result_collector = nullptr;
@@ -98,7 +98,7 @@ public:
 	static ClientConfig &GetConfig(ClientContext &context);
 	static const ClientConfig &GetConfig(const ClientContext &context);
 
-	bool GetUserVariable(const auto &name, Value &result) const {
+	bool GetUserVariable(std::string_view name, Value &result) const {
 		const auto entry = user_variables.find(name);
 		if (entry == user_variables.end()) {
 			return false;

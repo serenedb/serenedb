@@ -1,59 +1,88 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/parsed_data/create_table_info.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/parser/parsed_data/create_info.hpp"
-#include "iresearch/parser/constraint.hpp"
-#include "iresearch/parser/result_modifier.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/parser/column_list.hpp"
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
 
+#include "catalog/definition.h"
+#include "iresearch/common/enums/compression_type.hpp"
+#include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/types.hpp"
+#include "iresearch/parser/parsed_data/create_info.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/parser/query_node.hpp"
+
 namespace duckdb {
-class SchemaCatalogEntry;
 
-struct CreateTableInfo : public CreateInfo {
-	DUCKDB_API CreateTableInfo();
-	DUCKDB_API explicit CreateTableInfo(QualifiedName qualified_name);
-	DUCKDB_API CreateTableInfo(SchemaCatalogEntry &schema, const Identifier &name);
+struct ParsedColumn {
+  std::string ToString() const;
 
-	//! Table name to insert to
-	const Identifier &GetTableName() const {
-		return qualified_name.Name();
-	}
-	void SetTableName(Identifier name) {
-		qualified_name = qualified_name.WithName(std::move(name));
-	}
-	//! List of columns of the table
-	ColumnList columns;
-	//! List of constraints on the table
-	std::vector<std::unique_ptr<Constraint>> constraints;
-	//! CREATE TABLE as QUERY
-	std::unique_ptr<SelectStatement> query;
-	//! Table Partition definitions
-	std::vector<std::unique_ptr<ParsedExpression>> partition_keys;
-	//! Table Sort definitions
-	std::vector<OrderByNode> sort_keys;
-	//! Extra Table options if any
-	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> options;
-	std::vector<Identifier> serial_columns;
-	idx_t row_type_oid = 0;
-
-public:
-	DUCKDB_API std::unique_ptr<CreateInfo> Copy() const override;
-
-	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
-
-	std::string ExtraOptionsToString() const;
-	std::string ToString() const override;
+  Identifier name;
+  LogicalType type;
+  std::shared_ptr<const ParsedExpression> value;
+  sdb::catalog::Column::Content content =
+    sdb::catalog::Column::Content::Plain;
+  bool serial = false;
+  uint8_t compression_level = 0;
+  CompressionType compression = CompressionType::COMPRESSION_AUTO;
 };
 
-} // namespace duckdb
+struct ParsedConstraint {
+  std::string ToString() const;
+
+  sdb::catalog::Constraint::Type type = sdb::catalog::Constraint::Type::NotNull;
+  bool deferred = false;
+  bool validated = true;
+  Identifier name;
+  std::vector<Identifier> columns;
+  std::shared_ptr<const ParsedExpression> check;
+  QualifiedName referenced_table;
+  std::vector<Identifier> referenced_columns;
+};
+
+struct ParsedSortKey {
+  std::string ToString() const;
+
+  std::shared_ptr<const ParsedExpression> expression;
+  OrderType order = OrderType::ORDER_DEFAULT;
+  OrderByNullType nulls = OrderByNullType::ORDER_DEFAULT;
+};
+
+struct CreateTableInfo final
+  : CreateInfoOf<CreateTableInfo, sdb::catalog::Kind::Table> {
+  std::string ToString() const final;
+
+  std::vector<ParsedColumn> columns;
+  std::vector<ParsedConstraint> constraints;
+  std::vector<ParsedSortKey> sort;
+  std::vector<std::shared_ptr<const ParsedExpression>> partition;
+  ParsedOptions options;
+  Identifier tablespace;
+  std::shared_ptr<const QueryNode> query;
+  bool with_data = true;
+};
+
+}  // namespace duckdb

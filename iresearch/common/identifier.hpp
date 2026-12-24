@@ -24,49 +24,23 @@
 
 namespace duckdb {
 
-//! An Identifier represents a SQL identifier (e.g. a column name, table name, alias, ...).
-//! Internally the identifier is stored as-is (preserving the original casing), but all comparisons,
-//! hashing and ordering are case-insensitive.
 class Identifier {
 public:
 	Identifier() = default;
-	//! Construction from a string literal is implicit: literals in the source are identifiers by intent.
-	Identifier(const char *str) : value(str) { // NOLINT: implicit conversion from literals is intentional
+	Identifier(const char *str) : value(str) { // NOLINT
 	}
-	//! Construction from a runtime string is explicit: an Identifier carries case-insensitive semantics, so
-	//! promoting a runtime string must be a deliberate choice at the call site.
-	explicit Identifier(const std::string &str) : value(str) {
+	Identifier(std::string str) noexcept : value(std::move(str)) { // NOLINT
 	}
-	explicit Identifier(std::string &&str) : value(std::move(str)) {
-	}
-	//! Construction from a string view is also explicit to be safe
-	explicit Identifier(const std::string_view str) : value(str) {
+	Identifier(std::string_view str) : value(str) { // NOLINT
 	}
 
-	//! Named constructors for well-known identifiers
-	static Identifier DefaultSchema() {
-		return Identifier(DEFAULT_SCHEMA);
+	operator std::string_view() const noexcept { // NOLINT
+		return value;
 	}
-	static Identifier InvalidSchema() {
-		return Identifier(INVALID_SCHEMA);
-	}
-	static Identifier InvalidCatalog() {
-		return Identifier(INVALID_CATALOG);
-	}
-	static Identifier SystemCatalog() {
-		return Identifier(SYSTEM_CATALOG);
-	}
-	static Identifier TempCatalog() {
-		return Identifier(TEMP_CATALOG);
-	}
-
-	//! Conversion back to a string is explicit: it discards the case-insensitive semantics, so callers must opt in
-	//! (use GetIdentifierName() for the raw value). Keeping this explicit is what makes the Identifier type safe.
 	explicit operator const std::string &() const {
 		return value;
 	}
 
-	//! The raw underlying string (preserving original casing)
 	const std::string &GetIdentifierName() const {
 		return value;
 	}
@@ -84,32 +58,27 @@ public:
 		return value.c_str();
 	}
 
-	//! Whether the identifier starts with the given prefix (case-insensitive)
 	bool StartsWith(std::string_view prefix) const {
-		return absl::StartsWithIgnoreCase(value, prefix);
+		return value.starts_with(prefix);
 	}
 
-	//! Whether the identifier ends with the given suffix (case-insensitive)
 	bool EndsWith(std::string_view suffix) const {
-		return absl::EndsWithIgnoreCase(value, suffix);
+		return value.ends_with(suffix);
 	}
 
-	//! Case-insensitive hash of the identifier
 	hash_t Hash() const {
-		return StringUtil::CIHash(value);
+		return absl::Hash<std::string_view>()(value);
 	}
 
-	//! Equality (case-insensitive)
-	friend bool operator==(const Identifier &a, const Identifier &b) {
-		return absl::EqualsIgnoreCase(a.value, b.value);
-	}
+	friend bool operator==(const Identifier &a, const Identifier &b) = default;
+	friend auto operator<=>(const Identifier &a, const Identifier &b) = default;
 	friend bool operator==(const Identifier &a, const std::convertible_to<std::string_view> auto &b) {
-		return absl::EqualsIgnoreCase(a.value, b);
+		return a.value == std::string_view(b);
 	}
 
-	//! Ordering (case-insensitive)
-	friend bool operator<(const Identifier &a, const Identifier &b) {
-		return StringUtil::CILessThan(a.value, b.value);
+	template <typename H>
+	friend H AbslHashValue(H state, const Identifier &identifier) {
+		return H::combine(std::move(state), identifier.value);
 	}
 
 private:
@@ -148,9 +117,6 @@ private:
 	std::string_view value;
 };
 
-//! Generate an internal name: the given prefix followed by a random UUID
-Identifier GenerateInternalName(const char *prefix);
-
 //! String concatenation (std::operator+ is a template and cannot use the implicit conversion, so we provide our own)
 inline std::string operator+(const Identifier &a, const std::string &b) {
 	return absl::StrCat(a.GetIdentifierName(), b);
@@ -180,56 +146,28 @@ inline std::string &operator+=(std::string &a, const Identifier &b) {
 	return a;
 }
 
-inline std::string_view IdentifierView(const Identifier &id) {
-	return id.GetIdentifierName();
-}
-inline std::string_view IdentifierView(const std::convertible_to<std::string_view> auto &name) {
-	return name;
-}
-
 struct IdentifierHashFunction {
 	using is_transparent = void;
 
-	IdentifierHashFunction() = default;
-	explicit IdentifierHashFunction(bool case_sensitive_p) : case_sensitive(case_sensitive_p) {
+	uint64_t operator()(std::string_view name) const {
+		return absl::Hash<std::string_view>()(name);
 	}
-
-	uint64_t operator()(const auto &id) const {
-		const auto name = IdentifierView(id);
-		return case_sensitive ? absl::Hash<std::string_view>()(name) : StringUtil::CIHash(name);
-	}
-
-	bool case_sensitive = false;
 };
 
 struct IdentifierEquality {
 	using is_transparent = void;
 
-	IdentifierEquality() = default;
-	explicit IdentifierEquality(bool case_sensitive_p) : case_sensitive(case_sensitive_p) {
+	bool operator()(std::string_view a, std::string_view b) const {
+		return a == b;
 	}
-
-	bool operator()(const auto &a, const auto &b) const {
-		return case_sensitive ? IdentifierView(a) == IdentifierView(b)
-		                      : absl::EqualsIgnoreCase(IdentifierView(a), IdentifierView(b));
-	}
-
-	bool case_sensitive = false;
 };
 
 struct IdentifierCompare {
 	using is_transparent = void;
 
-	IdentifierCompare() = default;
-	explicit IdentifierCompare(bool case_sensitive_p) : case_sensitive(case_sensitive_p) {
+	bool operator()(std::string_view a, std::string_view b) const {
+		return a < b;
 	}
-
-	bool operator()(const auto &a, const auto &b) const {
-		return case_sensitive ? IdentifierView(a) < IdentifierView(b)
-		                      : StringUtil::CILessThan(IdentifierView(a), IdentifierView(b));
-	}
-
-	bool case_sensitive = false;
 };
 
 template <typename T>
@@ -250,7 +188,6 @@ inline std::vector<std::string> IdentifiersToStrings(const std::vector<Identifie
 	return result;
 }
 
-//! Helper to convert a vector of (raw) strings to a vector of identifiers (to be removed at the end of the rework)
 inline std::vector<Identifier> StringsToIdentifiers(const std::vector<std::string> &strings) {
 	std::vector<Identifier> result;
 	result.reserve(strings.size());
@@ -258,15 +195,6 @@ inline std::vector<Identifier> StringsToIdentifiers(const std::vector<std::strin
 		result.emplace_back(str);
 	}
 	return result;
-}
-
-//! Identifier-aware overloads of the invalid-catalog/schema checks. These live here (rather than next to the
-//! string versions in constants.hpp) because constants.hpp is a dependency of this header.
-inline bool IsInvalidCatalog(const Identifier &catalog) {
-	return catalog.empty();
-}
-inline bool IsInvalidSchema(const Identifier &schema) {
-	return schema.empty();
 }
 
 } // namespace duckdb

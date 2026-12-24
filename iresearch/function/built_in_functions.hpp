@@ -1,108 +1,151 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/function/built_in_functions.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_transaction.hpp"
-#include "iresearch/common/constants.hpp"
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "catalog/builtin.h"
+#include "catalog/kind.h"
+#include "catalog/oid.h"
+#include "iresearch/common/types.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
-#include "iresearch/function/function.hpp"
 #include "iresearch/function/function_set.hpp"
-#include "iresearch/main/profiler/metric_info.hpp"
-#include "iresearch/main/secret/secret.hpp"
-#include "iresearch/parser/parsed_data/create_type_info.hpp"
+#include "iresearch/function/type_constructor.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
-class DatabaseInstance;
-class TableFunctionCatalogEntry;
-struct CreateAggregateFunctionInfo;
-struct CreateCollationInfo;
-struct CreateMacroInfo;
-struct CreateScalarFunctionInfo;
-struct CreateTableFunctionInfo;
-struct CreateWindowFunctionInfo;
 
-class BuiltinFunctions {
-public:
-	BuiltinFunctions(CatalogTransaction transaction, Catalog &catalog);
-	explicit BuiltinFunctions(DatabaseInstance &db);
-	~BuiltinFunctions();
+class BuiltinFunctions final {
+ public:
+  explicit BuiltinFunctions(sdb::catalog::Builtins& builtins);
 
-	//! Initialize a catalog with all built-in functions
-	void Initialize();
+  BuiltinFunctions InSchema(sdb::catalog::Oid schema) const {
+    auto other = *this;
+    other._schema = schema;
+    return other;
+  }
 
-	DatabaseInstance &GetDatabaseInstance() const;
+  CastFunctionSet& Casts() const noexcept { return _state->builtins.Casts(); }
 
-public:
-	void AddFunction(ScalarFunction function);
-	void AddFunction(ScalarFunctionSet function);
-	void AddFunction(CreateScalarFunctionInfo info);
-	void AddFunction(AggregateFunction function);
-	void AddFunction(AggregateFunctionSet function);
-	void AddFunction(CreateAggregateFunctionInfo info);
-	void AddFunction(CreateWindowFunctionInfo info);
-	void AddFunction(TableFunction function);
-	void AddFunction(TableFunctionSet function);
-	void AddFunction(CreateTableFunctionInfo info);
-	void AddFunction(PragmaFunction function);
-	void AddFunction(PragmaFunctionSet function);
-	void AddFunction(const std::string &name, PragmaFunctionSet functions);
-	void AddFunction(CreateSecretFunction function);
-	void AddFunction(CopyFunction function);
-	void AddFunction(CreateMacroInfo &info);
+  sdb::catalog::ScalarFunctionDefinition& AddFunction(ScalarFunction function);
+  sdb::catalog::ScalarFunctionDefinition& AddFunction(
+    ScalarFunctionSet functions);
+  sdb::catalog::AggregateDefinition& AddFunction(AggregateFunction function);
+  sdb::catalog::AggregateDefinition& AddFunction(
+    AggregateFunctionSet functions);
+  sdb::catalog::WindowFunctionDefinition& AddFunction(
+    WindowFunctionSet functions);
+  sdb::catalog::TableFunctionDefinition& AddFunction(TableFunction function);
+  sdb::catalog::TableFunctionDefinition& AddFunction(
+    TableFunctionSet functions);
+  sdb::catalog::PragmaFunctionDefinition& AddFunction(PragmaFunction function);
+  sdb::catalog::PragmaFunctionDefinition& AddFunction(
+    PragmaFunctionSet functions);
+  void AddFunction(CopyFunction function);
 
-	void AddCollation(CreateCollationInfo &info);
-	void AddCollation(std::string name, ScalarFunction function, bool combinable = false,
-	                  bool not_required_for_equality = false);
+  sdb::catalog::ScalarFunctionDefinition& ReplaceFunction(
+    ScalarFunctionSet functions);
+  sdb::catalog::TableFunctionDefinition& ReplaceFunction(
+    TableFunctionSet functions);
 
-	ScalarFunctionCatalogEntry &GetFunction(const Identifier &name);
-	TableFunctionCatalogEntry &GetTableFunction(const Identifier &name);
-	AggregateFunctionCatalogEntry &GetAggregateFunction(const Identifier &name);
-	optional_ptr<CatalogEntry> TryGetFunction(const Identifier &name);
-	optional_ptr<CatalogEntry> TryGetTableFunction(const Identifier &name);
-	optional_ptr<CatalogEntry> TryGetAggregateFunction(const Identifier &name);
+  std::vector<sdb::catalog::BuiltinMacroDefinition*> AddMacro(
+    std::string_view name, std::string_view definition);
+  void AddAlias(std::string_view alias, std::string_view name);
 
-	void AddFunctionOverload(ScalarFunction function);
-	void AddFunctionOverload(ScalarFunctionSet function);
-	void AddFunctionOverload(AggregateFunction function);
+  sdb::catalog::ScalarFunctionDefinition* FindFunction(std::string_view name);
+  sdb::catalog::ScalarFunctionDefinition& GetFunction(std::string_view name);
+  sdb::catalog::AggregateDefinition* FindAggregate(std::string_view name);
+  sdb::catalog::TableFunctionDefinition& GetTableFunction(
+    std::string_view name);
 
-	void AddType(std::string type_name, LogicalType type, bind_logical_type_function_t bind_function = nullptr);
-	void AddSecretType(SecretType secret_type);
-	void AddCastFunction(const LogicalType &source, const LogicalType &target, bind_cast_function_t function,
-	                     int64_t implicit_cast_cost = -1);
-	void AddCastFunction(const LogicalType &source, const LogicalType &target, BoundCastInfo function,
-	                     int64_t implicit_cast_cost = -1);
-	void AddCombineTypesRule(CombineTypesRule rule);
-	void AddMetric(MetricInfo info);
+  void AddType(std::string_view name, LogicalType type, sdb::catalog::Oid oid,
+               bind_logical_type_function_t bind = nullptr);
+  void AddType(std::string_view name, sdb::catalog::Oid oid,
+               std::shared_ptr<const sdb::catalog::BuiltinTypeDefinition> type);
+  void AddCollation(std::string_view name, ScalarFunction function,
+                    bool combinable = false,
+                    bool not_required_for_equality = false);
+  void AddCastFunction(const LogicalType& source, const LogicalType& target,
+                       bind_cast_function_t function,
+                       int64_t implicit_cast_cost = -1) {
+    Casts().RegisterCastFunction(source, target, function, implicit_cast_cost);
+  }
+  void AddCastFunction(const LogicalType& source, const LogicalType& target,
+                       BoundCastInfo function,
+                       int64_t implicit_cast_cost = -1) {
+    Casts().RegisterCastFunction(source, target, std::move(function),
+                                 implicit_cast_cost);
+  }
+  void AddCombineTypesRule(CombineTypesRule rule) {
+    Casts().RegisterCombineTypesRule(rule);
+  }
+  void Add(sdb::catalog::Kind kind, std::string_view name,
+           std::shared_ptr<const sdb::catalog::Definition> definition,
+           sdb::catalog::Oid oid = 0);
 
-private:
-	optional_ptr<CatalogEntry> TryGetEntry(const Identifier &name, CatalogType type);
+  void Close();
 
-	CatalogTransaction transaction;
-	Catalog &catalog;
+ private:
+  struct Key {
+    bool operator==(const Key&) const = default;
 
-private:
-	template <class T>
-	void Register() {
-		T::RegisterFunction(*this);
-	}
+    template<typename H>
+    friend H AbslHashValue(H state, const Key& key) {
+      return H::combine(std::move(state), key.schema, key.kind, key.name);
+    }
 
-	// table-producing functions
-	void RegisterSQLiteFunctions();
-	void RegisterReadFunctions();
-	void RegisterTableFunctions();
-	void RegisterArrowFunctions();
-	void RegisterSnifferFunction();
-	void RegisterCopyFunctions();
+    sdb::catalog::Oid schema = 0;
+    sdb::catalog::Kind kind = sdb::catalog::Kind::None;
+    std::string name;
+  };
 
-	// pragmas
-	void RegisterPragmaFunctions();
+  struct State {
+    sdb::catalog::Builtins& builtins;
+    irs::containers::FlatHashMap<Key, std::shared_ptr<sdb::catalog::Definition>>
+      definitions;
+    std::vector<std::shared_ptr<sdb::catalog::BuiltinMacroDefinition>> macros;
+  };
+
+  template<typename D>
+  D* Find(std::string_view name);
+  template<typename D, typename Set>
+  D& Merge(Set functions, bool replace);
+
+  std::shared_ptr<State> _state;
+  sdb::catalog::Oid _schema;
 };
 
-} // namespace duckdb
+void RegisterDefaultFunctions(BuiltinFunctions& builtins);
+
+void RegisterReadFunctions(BuiltinFunctions& builtins);
+void RegisterRangeFunctions(BuiltinFunctions& builtins);
+void RegisterArrowFunctions(BuiltinFunctions& builtins);
+void RegisterSystemFunctions(BuiltinFunctions& builtins);
+void RegisterCopyFunctions(BuiltinFunctions& builtins);
+void RegisterPragmaFunctions(BuiltinFunctions& builtins);
+void RegisterDefaultMacros(BuiltinFunctions& builtins);
+void RegisterCoordinateSystems(BuiltinFunctions& builtins);
+
+}  // namespace duckdb

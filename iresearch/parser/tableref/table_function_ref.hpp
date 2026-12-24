@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/reference.hpp"
 #include "iresearch/parser/tableref.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/common/enums/ordinality_request_type.hpp"
@@ -23,6 +24,8 @@ public:
 
 public:
 	DUCKDB_API TableFunctionRef();
+
+	SeenRelation seen;
 
 	std::unique_ptr<ParsedExpression> function;
 

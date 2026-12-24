@@ -1,0 +1,100 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include "catalog/definition.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+
+namespace sdb::catalog {
+
+struct TableProgress {
+  bool operator==(const TableProgress&) const = default;
+
+  PublishedTable table;
+  uint64_t position = 0;
+  char state = 'i';
+  bool gone = false;
+};
+
+struct ProgressValue {
+  const TableProgress* Find(const PublishedTable& table) const noexcept;
+
+  uint64_t position = 0;
+  uint64_t skip = 0;
+  std::shared_ptr<const std::vector<TableProgress>> tables;
+  bool enabled = true;
+};
+
+template<typename T>
+struct ProgressSwap {
+  std::optional<T> expected;
+  T value;
+};
+
+struct ProgressChange {
+  void Merge(ProgressChange&& later);
+
+  std::optional<uint64_t> position;
+  std::optional<ProgressSwap<uint64_t>> skip;
+  std::optional<ProgressSwap<bool>> enabled;
+  std::vector<TableProgress> tables;
+  bool assign = false;
+};
+
+ProgressValue Apply(const ProgressValue& value, const ProgressChange& change);
+
+class Progress : public Running {
+ public:
+  explicit Progress(ProgressValue value);
+
+  ProgressValue Newest() const ABSL_LOCKS_EXCLUDED(_mutex);
+  ProgressValue At(Tick commit) const ABSL_LOCKS_EXCLUDED(_mutex);
+
+  absl::Mutex& Mutex() const noexcept ABSL_LOCK_RETURNED(_mutex) {
+    return _mutex;
+  }
+  const ProgressValue& Head() const noexcept
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
+    return _versions.back().value;
+  }
+  void Install(Tick commit, Tick published, ProgressValue value)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+
+ private:
+  struct Version {
+    Tick commit = 0;
+    ProgressValue value;
+  };
+
+  mutable absl::Mutex _mutex;
+  std::vector<Version> _versions ABSL_GUARDED_BY(_mutex);
+};
+
+}  // namespace sdb::catalog

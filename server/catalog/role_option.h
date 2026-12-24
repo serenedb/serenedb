@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <magic_enum/magic_enum.hpp>
 #include <string_view>
 
 namespace sdb::catalog {
@@ -67,3 +68,8 @@ inline constexpr RoleOptionKeyword kRoleOptions[] = {
 };
 
 }  // namespace sdb::catalog
+
+template<>
+struct magic_enum::customize::enum_range<sdb::catalog::RoleOption> {
+  static constexpr bool is_flags = true;
+};

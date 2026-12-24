@@ -11,14 +11,12 @@
 #include "iresearch/common/common.hpp"
 #include <stack>
 #include "iresearch/planner/bound_parameter_map.hpp"
-#include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/common/enums/compression_type.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/logical_operator_type.hpp"
 
 namespace duckdb {
 class ClientContext;
-class Catalog;
 class DatabaseInstance;
 class Expression;
 using const_expression_list_t = std::vector<std::reference_wrapper<const Expression>>;
@@ -31,7 +29,6 @@ struct SerializationData {
 
 	std::stack<std::reference_wrapper<ClientContext>> contexts;
 	std::stack<std::reference_wrapper<DatabaseInstance>> databases;
-	std::stack<std::reference_wrapper<Catalog>> catalogs;
 	std::stack<idx_t> enums;
 	std::stack<std::reference_wrapper<bound_parameter_map_t>> parameter_data;
 	std::stack<std::reference_wrapper<const LogicalType>> types;
@@ -136,23 +133,6 @@ inline void SerializationData::Unset<CompressionType>() {
 }
 
 template <>
-inline void SerializationData::Set(CatalogType type) {
-	enums.push(idx_t(type));
-}
-
-template <>
-inline CatalogType SerializationData::Get() {
-	AssertNotEmpty(enums);
-	return CatalogType(enums.top());
-}
-
-template <>
-inline void SerializationData::Unset<CatalogType>() {
-	AssertNotEmpty(enums);
-	enums.pop();
-}
-
-template <>
 inline void SerializationData::Set(ClientContext &context) {
 	contexts.emplace(context);
 }
@@ -169,27 +149,6 @@ inline void SerializationData::Unset<ClientContext>() {
 	contexts.pop();
 }
 
-template <>
-inline void SerializationData::Set(Catalog &catalog) {
-	catalogs.emplace(catalog);
-}
-
-template <>
-inline Catalog &SerializationData::Get() {
-	AssertNotEmpty(catalogs);
-	return catalogs.top();
-}
-
-template <>
-inline optional_ptr<Catalog> SerializationData::TryGet() {
-	return catalogs.empty() ? nullptr : &catalogs.top().get();
-}
-
-template <>
-inline void SerializationData::Unset<Catalog>() {
-	AssertNotEmpty(catalogs);
-	catalogs.pop();
-}
 template <>
 inline void SerializationData::Set(DatabaseInstance &db) {
 	databases.emplace(db);

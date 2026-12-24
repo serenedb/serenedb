@@ -5,7 +5,6 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -15,8 +14,7 @@
 namespace duckdb {
 
 InsertQueryNode::InsertQueryNode()
-    : QueryNode(QueryNodeType::INSERT_QUERY_NODE), qualified_name({Identifier::DefaultSchema()}, Identifier()),
-      column_order(InsertColumnOrder::INSERT_BY_POSITION) {
+    : QueryNode(QueryNodeType::INSERT_QUERY_NODE), column_order(InsertColumnOrder::INSERT_BY_POSITION) {
 }
 
 namespace {
@@ -29,16 +27,13 @@ std::string OnConflictToString(const OnConflictInfo &conflict_info) {
 	const bool has_set_condition = set_info && set_info->condition;
 	return absl::StrCat(
 	    " ON CONFLICT ", has_target ? "(" : "",
-	    absl::StrJoin(conflict_info.indexed_columns, ", ",
-	                  [](std::string *out, const Identifier &column) {
-		                  out->append(absl::AsciiStrToLower(column.GetIdentifierName()));
-	                  }),
-	    has_target ? " )" : "", conflict_info.condition ? " WHERE " : "",
+	    absl::StrJoin(conflict_info.indexed_columns, ", ", SQLIdentifierFormatter()), has_target ? " )" : "",
+	    conflict_info.condition ? " WHERE " : "",
 	    conflict_info.condition ? conflict_info.condition->ToString() : std::string(), " ",
 	    OnConflictInfo::ActionToString(conflict_info.action_type), set_info ? " SET " : "",
 	    absl::StrJoin(std::views::iota(size_t {0}, set_info ? set_info->columns.size() : 0), ", ",
 	                  [&](std::string *out, size_t i) {
-		                  absl::StrAppend(out, absl::AsciiStrToLower(set_info->columns[i].GetIdentifierName()), " = ",
+		                  absl::StrAppend(out, SQLIdentifier::ToString(set_info->columns[i]), " = ",
 		                                  set_info->expressions[i]->ToString());
 	                  }),
 	    has_set_condition ? " WHERE " : "", has_set_condition ? set_info->condition->ToString() : std::string());
@@ -114,6 +109,9 @@ bool InsertQueryNode::Equals(const QueryNode *other_p) const {
 std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
 	auto result = std::make_unique<InsertQueryNode>();
 	result->qualified_name = qualified_name;
+	result->reference = reference;
+	result->seen = seen;
+	result->node = node;
 	result->columns = columns;
 	result->default_values = default_values;
 	result->column_order = column_order;

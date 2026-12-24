@@ -35,8 +35,9 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/entry/inverted_index.h"
 #include "connector/file_manifest.h"
+#include "search/index_form.h"
+#include "search/layout.h"
 #include "search/version_chain.h"
 
 namespace sdb::search {
@@ -65,6 +66,7 @@ struct StoreEntry {
   std::shared_ptr<const irs::Segment> segment;
   std::shared_ptr<const irs::DocumentMask> deleted;
   std::shared_ptr<const irs::SegmentPatches> patches;
+  NumbersPtr holds;
   std::vector<PatchedRows> patched;
   uint64_t first = 0;
   uint64_t deleted_bytes = 0;
@@ -110,10 +112,11 @@ class StoreVersion {
 
   std::vector<std::shared_ptr<const StoreEntry>> entries;
   std::shared_ptr<const MovedSegments> moved;
-  std::shared_ptr<const catalog::InvertedIndexConfig> config;
+  LayoutPtr layout;
+  std::shared_ptr<const IndexConfig> config;
   std::shared_ptr<const FileManifest> manifest;
   Tick tick = 0;
-  Tick layout = 0;
+  Tick written = 0;
   uint64_t memory_end = 0;
 
  private:

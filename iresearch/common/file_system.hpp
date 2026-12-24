@@ -36,7 +36,6 @@
 
 namespace duckdb {
 
-class AttachedDatabase;
 class DatabaseInstance;
 class FileOpener;
 class FileSystem;

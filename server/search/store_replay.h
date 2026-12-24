@@ -23,7 +23,6 @@
 #include <absl/container/btree_map.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/document_mask.hpp>
@@ -65,7 +64,7 @@ class StoreReplay {
 
   void Drop(std::span<const uint64_t> segments, uint64_t memory_below);
   void Add(const irs::SegmentEntry& segment);
-  void Append(duckdb::Catalog& catalog, uint64_t first,
+  void Append(uint64_t first,
               std::shared_ptr<const std::vector<connector::ColumnId>> columns,
               std::unique_ptr<duckdb::DataChunk> rows);
   void Delete(uint64_t segment, const irs::DocumentMask& docs);
@@ -83,13 +82,13 @@ class StoreReplay {
   const std::shared_ptr<const FileManifest>& Manifest() const noexcept {
     return _manifest;
   }
-  duckdb::Catalog& RowsCatalog() const noexcept { return *_catalog; }
-  absl::btree_map<uint64_t, Segment>& Segments() noexcept { return _segments; }
+  auto& Segments(this auto& self) noexcept { return self._segments; }
   std::vector<Piece>& Cut();
   std::span<Chunk> Chunks(const Piece& piece) noexcept {
     return std::span{_chunks}.subspan(piece.begin, piece.end - piece.begin);
   }
-  std::vector<std::shared_ptr<StoreEntry>> Entries(const Store& store) &&;
+  std::vector<std::shared_ptr<StoreEntry>> Entries(const Store& store,
+                                                   const NumbersPtr& holds) &&;
 
  private:
   Segment& Find(uint64_t id);
@@ -99,7 +98,6 @@ class StoreReplay {
   std::vector<irs::FieldPatch> _memory_patches;
   std::vector<Piece> _pieces;
   std::shared_ptr<const FileManifest> _manifest;
-  duckdb::Catalog* _catalog = nullptr;
   uint64_t _memory_end = 0;
   uint64_t _top = 0;
   bool _replayed = false;

@@ -1499,8 +1499,7 @@ bool EsBulkIsParallel(size_t body_size) noexcept {
   return body_size / kInsertBytesPerWorker >= 2;
 }
 
-void RegisterEsFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterEsFunctions(duckdb::BuiltinFunctions& loader) {
   const auto kVarchar = duckdb::LogicalType::VARCHAR;
 
   loader.AddFunction(duckdb::TableFunction{"es_create_index",

@@ -41,7 +41,7 @@ struct SelectionVector {
 		Initialize(count);
 	}
 	SelectionVector(idx_t start, idx_t count) {
-		Initialize(MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+		Initialize(std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 		for (idx_t i = 0; i < count; i++) {
 			set_index(i, start + i);
 		}
@@ -67,7 +67,7 @@ struct SelectionVector {
 public:
 	//! Generate an incremental selection vector with start "start" going up to "count"
 	static SelectionVector Incremental(idx_t start, idx_t count) {
-		SelectionVector result(MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+		SelectionVector result(std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 		for (idx_t i = 0; i < count; i++) {
 			result.set_index(i, start + i);
 		}

@@ -143,7 +143,7 @@ SetScope PhysicalSet::GetSettingScope(const ConfigurationOption &option, SetScop
 SourceResultType PhysicalSet::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
                                               OperatorSourceInput &input) const {
 	WarnOutsideTransaction(context.client, scope, "SET LOCAL");
-	SetVariable(context.client, Identifier(std::string_view(name.data(), name.size())), scope, value, false);
+	SetVariable(context.client, Identifier{name.AsView()}, scope, value, false);
 	return SourceResultType::FINISHED;
 }
 

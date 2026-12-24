@@ -88,7 +88,7 @@ idx_t CSVFileHandle::Read(void *buffer, idx_t nr_bytes) {
 	// the data that is written after opening the file. This can be useful, for example when reading a duckdb log file
 	// in csv format while logging is enabled
 	if (HasKnownBufferRanges()) {
-		nr_bytes = MinValue<idx_t>(nr_bytes, file_size - file_handle->SeekPosition());
+		nr_bytes = std::min<idx_t>(nr_bytes, file_size - file_handle->SeekPosition());
 	}
 
 	requested_bytes += nr_bytes;

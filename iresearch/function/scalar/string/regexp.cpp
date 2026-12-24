@@ -278,7 +278,7 @@ static bool RegexpGlobalReplace(ExpressionState &state, duckdb_re2::StringPiece 
 		count++;
 		if (vec[0].empty()) {
 			if (re.options().encoding() == RE2::Options::EncodingUTF8 &&
-			    duckdb_re2::fullrune(p, static_cast<int>(MinValue<ptrdiff_t>(4, ep - p)))) {
+			    duckdb_re2::fullrune(p, static_cast<int>(std::min<ptrdiff_t>(4, ep - p)))) {
 				duckdb_re2::Rune r;
 				int n = duckdb_re2::chartorune(&r, p);
 				if (r > duckdb_re2::Runemax) {

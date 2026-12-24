@@ -169,7 +169,8 @@ public:
 	                               optional_ptr<ColumnAliasBinder> alias_binder = nullptr);
 	static void QualifyColumnNames(HavingBinder &having_binder, std::unique_ptr<ParsedExpression> &expr);
 
-	static void VerifyLambdaSyntax(LambdaSyntaxType syntax_type);
+	static constexpr const char *LAMBDA_SYNTAX_HINT = "Write a lambda as \"lambda x: x + 1\".";
+	static void RejectArrowLambda(const ParsedExpression &expr);
 	//! Whether the expression is a lambda, or a list literal holding one at any depth
 	static bool HoldsLambda(const ParsedExpression &expr);
 
@@ -385,8 +386,6 @@ protected:
 	bool whole_row_call = false;
 	bool binding_subquery_argument = false;
 
-	BindResult TryBindLambdaOrJson(FunctionExpression &function, idx_t depth, CatalogEntry &func,
-	                               const LambdaSyntaxType syntax_type);
 	//! Binds a lambda as its source text, a value of FunctionSignature::LambdaSourceType(), and a list literal as a
 	//! list whose lambdas are bound so
 	std::unique_ptr<Expression> BindLambdaSource(std::unique_ptr<ParsedExpression> &expr, idx_t depth, ErrorData &error);

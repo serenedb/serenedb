@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: Test recursive macros
 
 statement ok
-set enable_macro_dependencies=true
-
-statement ok
 CREATE MACRO "sum"(x) AS (CASE WHEN sum(x) IS NULL THEN 0 ELSE sum(x) END);
 
 # sum is the built-in aggregate: serened looks up pg_catalog's functions before the macro (docs/reference/sql/statements/use.md)

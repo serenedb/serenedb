@@ -11,7 +11,7 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/function/scalar/system_functions.hpp"
 #include "iresearch/function/function_binder.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -26,7 +26,7 @@ std::unique_ptr<LogicalOperator> Binder::PlanFilter(std::unique_ptr<Expression> 
 }
 
 bool Binder::DebugAggregateStateExportVerify(BoundSelectNode &statement, std::unique_ptr<LogicalOperator> &root) {
-	if (!Settings::Get<DebugVerifyAggregateStateExportSetting>(context)) {
+	if (!SDB_FAILURE_ARMED("verify_aggregate_state_export")) {
 		return false;
 	}
 	if (statement.groups.grouping_sets.size() > 1 || !statement.grouping_functions.empty()) {
@@ -177,8 +177,8 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralAliases(BoundSelectNode &sta
 			}
 			const auto source = reference.binding.column_index.GetIndex();
 			referenced[source] = true;
-			levels[i] = MaxValue(levels[i], levels[source] + 1);
-			level_count = MaxValue(level_count, levels[source] + 1);
+			levels[i] = std::max(levels[i], levels[source] + 1);
+			level_count = std::max(level_count, levels[source] + 1);
 		}
 	}
 

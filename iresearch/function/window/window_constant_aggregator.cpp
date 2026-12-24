@@ -218,7 +218,7 @@ void WindowConstantAggregatorLocalState::Sink(ExecutionContext &context, DataChu
 			++partition;
 			partition_end = partition_offsets[partition + 1];
 		}
-		partition_end = MinValue(partition_end, chunk_end);
+		partition_end = std::min(partition_end, chunk_end);
 		auto end = partition_end - chunk_begin;
 
 		inputs.Reset();

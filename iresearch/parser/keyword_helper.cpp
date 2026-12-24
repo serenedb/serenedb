@@ -4,6 +4,7 @@
 #include "iresearch/common/identifier.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -98,6 +99,10 @@ void SQLIdentifierFormatter::operator()(std::string *out, std::string_view ident
 
 void SQLIdentifierFormatter::operator()(std::string *out, const Identifier &identifier) const {
 	(*this)(out, identifier.GetIdentifierName());
+}
+
+std::string IdentifierPathToSQL(const std::vector<Identifier> &path) {
+	return absl::StrJoin(path, ".", SQLIdentifierFormatter());
 }
 
 void SQLStringFormatter::operator()(std::string *out, std::string_view literal) const {

@@ -23,7 +23,8 @@ rc=$?
 if [[ -f "$out/bench/summary.json" && "${GITHUB_ACTIONS:-false}" == true && -n "${SDB_STORE_S3:-${SDB_STORE_HOST:-}}" ]]; then
 	latest=()
 	[[ "${SDB_BENCH_LATEST:-false}" != true ]] || latest=(--latest)
-	python3 scripts/ci/ci.py bench-results --dir "$out/bench" --run "$SDB_RUN_ID" "${latest[@]}" ||
+	python3 scripts/ci/ci.py bench-results --dir "$out/bench" --run "$SDB_RUN_ID" --prefix "${SDB_BENCH_PREFIX:-bench}" \
+		"${latest[@]}" ||
 		echo "warning: the benchmark results did not reach the store" >&2
 fi
 exit $rc

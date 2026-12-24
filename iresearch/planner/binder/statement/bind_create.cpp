@@ -422,17 +422,24 @@ NameKind KindOf(CatalogType type) {
 
 class NameQualifier {
 public:
-	explicit NameQualifier(const ResolvedNames &resolved) : resolved(resolved) {
+	explicit NameQualifier(const ResolvedNames &resolved, std::vector<Identifier> outer_relations = {})
+	    : resolved(resolved), scopes {std::move(outer_relations)} {
 	}
 
 	void Visit(QueryNode &node) {
 		auto &relations = scopes.emplace_back();
 		absl::Cleanup leave = [&] { scopes.pop_back(); };
 		if (node.type == QueryNodeType::INSERT_QUERY_NODE) {
-			Qualify(node.Cast<InsertQueryNode>().qualified_name, NameKind::RELATION, QueryLocation());
-		} else if (node.type == QueryNodeType::SELECT_NODE && node.Cast<SelectNode>().from_table) {
+			auto &insert = node.Cast<InsertQueryNode>();
+			const bool aliased = insert.table_ref && !insert.table_ref->alias.empty();
+			relations.push_back(aliased ? insert.table_ref->alias : insert.qualified_name.Name());
+			relations.emplace_back("excluded");
+			Qualify(insert.qualified_name, NameKind::RELATION, QueryLocation());
+		} else {
 			idx_t unnamed_subqueries = 0;
-			AddRelations(*node.Cast<SelectNode>().from_table, relations, unnamed_subqueries);
+			ParsedExpressionIterator::EnumerateChildren(
+			    node, {[](std::unique_ptr<ParsedExpression> &) {},
+			           [&](TableRef &child) { AddRelations(child, relations, unnamed_subqueries); }, [](QueryNode &) {}});
 		}
 		VisitChildren(node);
 	}
@@ -1351,7 +1358,11 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 		SDB_IF_FAILURE("trigger_unqualified_names") {
 			return schema;
 		}
-		NameQualifier(resolved).Visit(*create_trigger_info.trigger_action);
+		std::vector<Identifier> row;
+		if (create_trigger_info.for_each == TriggerForEach::ROW) {
+			row.emplace_back(Binder::RowScopeName(create_trigger_info.event_type));
+		}
+		NameQualifier(resolved, std::move(row)).Visit(*create_trigger_info.trigger_action);
 	}
 	return schema;
 }

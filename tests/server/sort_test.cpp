@@ -62,6 +62,7 @@
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/temporary_file_manager.hpp>
+#include <iresearch/storage/temporary_memory_manager.hpp>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -1570,6 +1571,26 @@ TEST_F(SortTest, AllThreadsMergeASortThatFits) {
     {0, 1}, 3);
   EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*_connection.context),
             sorted.source->MaxThreads());
+}
+
+TEST_F(SortTest, AllThreadsMergeASortThatFitsWhileOthersTakeTheMemory) {
+  Run("SET threads = 8");
+  Run("SET memory_limit = '100MB'");
+  auto& context = *_connection.context;
+  std::mt19937_64 rng{7};
+  const auto table =
+    MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT}, 300000, rng);
+  const auto sorted = SinkTable(
+    table,
+    {{1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}},
+    {0, 1}, 3);
+  auto& memory = duckdb::TemporaryMemoryManager::Get(context);
+  const auto limit = memory.GetMemoryLimit(context);
+  const auto other = memory.Register(context);
+  other->SetMinimumReservation(limit);
+  other->SetRemainingSizeAndUpdateReservation(context, limit);
+  EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(context),
+            sorted.sort->GetBatchedSourceState(*sorted.sink, {})->MaxThreads());
 }
 
 TEST_F(SortTest, AllThreadsMergeAFewLongRows) {

@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/geometry.hpp>
@@ -828,8 +829,10 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     _deferred{deferred},
     _min_shred_size{MinShredSize(owner.Database(), _type)} {
   if (_type.id() == duckdb::LogicalTypeId::VARIANT) {
-    _force_variant_shredding = duckdb::DBConfig::GetConfig(owner.Database())
-                                 .options.force_variant_shredding;
+    if (const auto forced = SDB_FAILURE_VALUE("force_variant_shredding")) {
+      _force_variant_shredding =
+        duckdb::VariantShredding::ForcedShreddingType(*forced);
+    }
   }
   _meta.id = _id;
   _meta.type = _type;
@@ -928,7 +931,7 @@ WriteChunk& ColumnWriter::OpenChunk(duckdb::GeometryShape shape) {
       }
       return IngestsList() ? duckdb::LogicalType::BOOLEAN : _type;
     }();
-    auto& alloc = duckdb::Allocator::Get(_owner->Database());
+    auto& alloc = duckdb::Allocator::DefaultAllocator();
     auto& cache =
       _staged_caches.emplace_back(alloc, type, STANDARD_VECTOR_SIZE);
     _staged.push_back(WriteChunk{duckdb::Vector{cache}, 0, shape});

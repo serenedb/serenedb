@@ -15,6 +15,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <span>
+#include <string_view>
 
 namespace duckdb {
 
@@ -647,8 +648,8 @@ private:
 		return hash;
 	}
 
-	String GetSignature() const {
-		return String(char_ptr_cast(stream.GetData() + offset), NumericCast<uint32_t>(length));
+	std::string_view GetSignature() const {
+		return {const_char_ptr_cast(stream.GetData() + offset), length};
 	}
 
 	static bool OperatorIsSupported(const LogicalOperator &op) {
@@ -803,7 +804,7 @@ private:
 		void Combine(const SubplanStats &other) {
 			this->base_table_count += other.base_table_count;
 			this->max_base_table_cardinality =
-			    MaxValue(this->max_base_table_cardinality, other.max_base_table_cardinality);
+			    std::max(this->max_base_table_cardinality, other.max_base_table_cardinality);
 		}
 	};
 

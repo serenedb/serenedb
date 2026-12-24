@@ -160,15 +160,15 @@ public:
 	}
 
 	void Merge(const GeometryExtent &other) {
-		x_min = MinValue(x_min, other.x_min);
-		y_min = MinValue(y_min, other.y_min);
-		z_min = MinValue(z_min, other.z_min);
-		m_min = MinValue(m_min, other.m_min);
+		x_min = std::min(other.x_min, x_min);
+		y_min = std::min(other.y_min, y_min);
+		z_min = std::min(other.z_min, z_min);
+		m_min = std::min(other.m_min, m_min);
 
-		x_max = MaxValue(x_max, other.x_max);
-		y_max = MaxValue(y_max, other.y_max);
-		z_max = MaxValue(z_max, other.z_max);
-		m_max = MaxValue(m_max, other.m_max);
+		x_max = std::max(other.x_max, x_max);
+		y_max = std::max(other.y_max, y_max);
+		z_max = std::max(other.z_max, z_max);
+		m_max = std::max(other.m_max, m_max);
 	}
 
 	bool IntersectsXY(const GeometryExtent &other) const {

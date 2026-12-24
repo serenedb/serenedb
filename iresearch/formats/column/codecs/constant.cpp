@@ -133,9 +133,8 @@ T ValueOf(const ColumnSegment& segment, const duckdb::BufferHandle* bytes,
     }
     const T value{duckdb::const_char_ptr_cast(bytes->Ptr()),
                   static_cast<uint32_t>(segment.size)};
-    return value.IsInlined()
-             ? value
-             : duckdb::StringVector::AddStringOrBlob(result, value);
+    return value.IsInlined() ? value
+                             : duckdb::StringVector::CopyBlob(result, value);
   } else {
     return duckdb::NumericStats::GetMinUnsafe<T>(segment.stats);
   }

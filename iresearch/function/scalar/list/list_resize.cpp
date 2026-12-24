@@ -66,7 +66,7 @@ static void ListResizeFunction(DataChunk &args, ExpressionState &state, Vector &
 		// If new_size >= length, then we copy [0, length) values.
 		// If new_size < length, then we copy [0, new_size) values.
 		const auto &source_list = list_entry.GetValue();
-		const auto copy_count = MinValue<idx_t>(source_list.length, new_size);
+		const auto copy_count = std::min<idx_t>(source_list.length, new_size);
 
 		auto list = result_entries.WriteDynamicList();
 		list.Append(child_vector, *FlatVector::IncrementalSelectionVector(), source_list.offset + copy_count,
@@ -80,14 +80,14 @@ static void ListResizeFunction(DataChunk &args, ExpressionState &state, Vector &
 
 		// if a default value is provided fill the list with the default value
 		if (has_default_vector) {
-			const auto batch_size = MinValue(remaining, LIST_RESIZE_BATCH);
+			const auto batch_size = std::min(remaining, LIST_RESIZE_BATCH);
 			SelectionVector sel(batch_size);
 			for (idx_t j = 0; j < batch_size; j++) {
 				sel.set_index(j, row_idx);
 			}
 			const auto &default_vector = args.data[2];
 			while (remaining > 0) {
-				const auto batch = MinValue(remaining, LIST_RESIZE_BATCH);
+				const auto batch = std::min(remaining, LIST_RESIZE_BATCH);
 				list.Append(default_vector, sel, args.size(), 0, batch);
 				remaining -= batch;
 				check_interrupt(batch);
@@ -97,7 +97,7 @@ static void ListResizeFunction(DataChunk &args, ExpressionState &state, Vector &
 
 		// Fill the remaining space with NULL.
 		while (remaining > 0) {
-			const auto batch = MinValue(remaining, LIST_RESIZE_BATCH);
+			const auto batch = std::min(remaining, LIST_RESIZE_BATCH);
 			list.AppendNulls(batch);
 			remaining -= batch;
 			check_interrupt(batch);

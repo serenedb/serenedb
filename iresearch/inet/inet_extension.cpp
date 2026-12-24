@@ -559,7 +559,7 @@ static INET_T AddImplementation(const INET_T &lhs, const hugeint_t &rhs) {
 	}
 	if (lhs.a_val == INET_IP_ADDRESS_V4) {
 		// Check if overflow ipv4
-		if (address_out.lower > 0xffffffff) {
+		if (address_out > uhugeint_t(0xffffffff)) {
 			throw OutOfRangeException("Cannot add to IPv4 Address: result out of range");
 		}
 	}
@@ -681,7 +681,7 @@ static void BitwiseBinaryFunction(DataChunk &args, ExpressionState &state, Vecto
 		    uhugeint_t address;
 		    address.upper = IS_AND ? left.upper & right.upper : left.upper | right.upper;
 		    address.lower = IS_AND ? left.lower & right.lower : left.lower | right.lower;
-		    return WithAddress(lhs, address, MaxValue(lhs.c_val, rhs.c_val));
+		    return WithAddress(lhs, address, std::max(lhs.c_val, rhs.c_val));
 	    });
 }
 
@@ -740,7 +740,7 @@ static void MergeFunction(DataChunk &args, ExpressionState &state, Vector &resul
 		    } else {
 			    common = 64 + CountZeros<uint64_t>::Leading(left.lower ^ right.lower);
 		    }
-		    lhs.c_val = static_cast<uint16_t>(MinValue<idx_t>(common, MinValue(lhs.c_val, rhs.c_val)));
+		    lhs.c_val = static_cast<uint16_t>(std::min<idx_t>(common, std::min(lhs.c_val, rhs.c_val)));
 		    return NetworkOf(lhs);
 	    });
 }
@@ -795,7 +795,7 @@ static void AppendCidrAbbrevV6(const uint8_t bytes[16], int bits, std::string &o
 	if (const int b = bits % 8; b != 0) {
 		s[length - 1] &= (uint8_t)(0xFF << (8 - b));
 	}
-	const int words = MaxValue((bits + 15) / 16, 2);
+	const int words = std::max((bits + 15) / 16, 2);
 	int zero_start = 0;
 	int zero_length = 0;
 	int run_start = 0;
@@ -1032,7 +1032,7 @@ static void HtmlUnescapeFunction(DataChunk &args, ExpressionState &state, Vector
 		auto result_data = buffer.GetData();
 		inet_html_unescape(input_data, input_size, result_data, result_size);
 
-		return StringVector::AddString(result, string_t(result_data, result_size));
+		return StringVector::AddString(result, result_data, result_size);
 	});
 }
 

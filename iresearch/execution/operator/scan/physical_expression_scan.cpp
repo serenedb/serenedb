@@ -11,7 +11,7 @@ static constexpr idx_t EXPRESSION_SCAN_CACHED_EXECUTORS = 64;
 class ExpressionScanState : public OperatorState {
 public:
 	explicit ExpressionScanState(Allocator &allocator, const PhysicalExpressionScan &op)
-	    : executors(MinValue<idx_t>(op.expressions.size(), EXPRESSION_SCAN_CACHED_EXECUTORS)) {
+	    : executors(std::min<idx_t>(op.expressions.size(), EXPRESSION_SCAN_CACHED_EXECUTORS)) {
 		temp_chunk.Initialize(allocator, op.GetTypes());
 		ResetState();
 	}

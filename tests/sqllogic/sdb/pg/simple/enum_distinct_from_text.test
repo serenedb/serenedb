@@ -47,6 +47,30 @@ Moe	Moe
 
 
 statement ok
+CREATE TYPE edf_other AS ENUM ('happy', 'anxious');
+
+
+query
+SELECT name FROM edf WHERE m IS NOT DISTINCT FROM 'anxious'::edf_other;
+----
+name
+
+
+query
+SELECT name, m IS DISTINCT FROM 'anxious'::edf_other AS anxious, m IS NOT DISTINCT FROM 'happy'::edf_other AS happy, 'anxious'::edf_other IS DISTINCT FROM m AS swapped, m IS NOT DISTINCT FROM NULL::edf_other AS missing
+FROM edf ORDER BY name;
+----
+name	anxious	happy	swapped	missing
+Larry	t	f	t	f
+Mark	t	f	t	t
+Moe	t	t	t	f
+
+
+statement ok
+DROP TYPE edf_other;
+
+
+statement ok
 DROP TABLE edf;
 
 

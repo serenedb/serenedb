@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/search/tokenizers/classify_text
     - /docs/sql/statements/create_text_search_dictionary/classification
-title: "classify_text"
+title: "classify_text: label text with fastText"
+sidebar_label: classify_text
 description: "Classify text with a fastText model and index each document under the predicted labels, such as topic or language. Set top_k and a probability threshold."
 split: headings
 sidebar_position: 1
@@ -10,7 +11,7 @@ sidebar_position: 1
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# classify_text
+# classify_text: label text with fastText
 
 The `classify_text` template runs a pre-trained text-classification model over the input and emits its predicted category labels as tokens. This lets you index documents by an inferred property — topic, language, sentiment — and then query them by label like any other term, without storing the label yourself.
 

@@ -1,10 +1,11 @@
 #include "iresearch/parallel/pipeline_executor.hpp"
 
 #include "iresearch/common/limits.hpp"
+#include "iresearch/common/numeric_utils.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/main/client_context.hpp"
 
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/progress_verifier.hpp"
 
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
@@ -60,12 +61,12 @@ PipelineExecutor::PipelineExecutor(ClientContext &context_p, Pipeline &pipeline_
 		pipeline.source->InitializeOutputChunk(BufferAllocator::Get(context.client), *chunk);
 		intermediate_chunks.push_back(std::move(chunk));
 	}
-	for (auto &op : pipeline.operators) {
-		auto &current_operator = op.get();
+	for (idx_t i = 0; i < pipeline.operators.size(); i++) {
+		auto &current_operator = pipeline.operators[i].get();
 		if (current_operator.IsSink() && current_operator.sink_state->state == SinkFinalizeType::NO_OUTPUT_POSSIBLE) {
 			// one of the operators has already figured out no output is possible
 			// we can skip executing the pipeline
-			FinishProcessing();
+			FinishProcessing(UnsafeNumericCast<int32_t>(i + 1));
 		}
 	}
 	InitializeChunk(final_chunk);
@@ -89,9 +90,10 @@ void PipelineExecutor::InitializeOperators() {
 }
 
 void PipelineExecutor::Reset() {
-	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(context.client);
+	const auto allow_reuse = !SDB_FAILURE_ARMED("disable_caching_operators");
 
 	// Reset execution flags
+	exhausted_source = false;
 	exhausted_pipeline = false;
 	finalized = false;
 	started_flushing = false;
@@ -155,7 +157,7 @@ void PipelineExecutor::Reset() {
 		}
 
 		if (current_operator.IsSink() && current_operator.sink_state->state == SinkFinalizeType::NO_OUTPUT_POSSIBLE) {
-			FinishProcessing();
+			FinishProcessing(UnsafeNumericCast<int32_t>(i + 1));
 		}
 	}
 
@@ -551,7 +553,8 @@ bool PipelineExecutor::IsFinishedProcessing() const {
 }
 
 void PipelineExecutor::FinishProcessing(int32_t operator_idx) {
-	finished_processing_idx = operator_idx < 0 ? NumericLimits<int32_t>::Maximum() : operator_idx;
+	finished_processing_idx = operator_idx;
+	exhausted_pipeline = true;
 	in_process_operators = std::stack<idx_t>();
 
 	pipeline.PreventBlocking();
@@ -613,7 +616,7 @@ OperatorResultType PipelineExecutor::ExecutePushInternal(DataChunk &input, Execu
 			if (sink_result == SinkResultType::BLOCKED) {
 				return OperatorResultType::BLOCKED;
 			} else if (sink_result == SinkResultType::FINISHED) {
-				FinishProcessing();
+				FinishProcessing(NumericLimits<int32_t>::Maximum());
 				return OperatorResultType::FINISHED;
 			}
 		}

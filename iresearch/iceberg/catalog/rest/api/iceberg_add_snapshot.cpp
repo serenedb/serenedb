@@ -31,14 +31,13 @@ bool IcebergAddSnapshot::IsRetryable() const {
 	return operation == IcebergSnapshotOperationType::APPEND || operation == IcebergSnapshotOperationType::DELETE;
 }
 
-static rest_api_objects::TableUpdate CreateAddSnapshotUpdate(const IcebergTable &table_info,
-                                                             const IcebergSnapshot &snapshot) {
+static rest_api_objects::TableUpdate CreateAddSnapshotUpdate(const IcebergSnapshot &snapshot) {
 	rest_api_objects::TableUpdate table_update;
 
 	table_update.add_snapshot_update = rest_api_objects::AddSnapshotUpdate();
 	auto &update = *table_update.add_snapshot_update;
 	update.base_update.action = "add-snapshot";
-	update.snapshot = snapshot.ToRESTObject(table_info.table_metadata);
+	update.snapshot = snapshot.ToRESTObject();
 	return table_update;
 }
 
@@ -238,8 +237,7 @@ void IcebergAddSnapshot::CreateUpdate(DatabaseInstance &db, ClientContext &conte
 	commit_state.latest_snapshot = commit_state.created_snapshots.back();
 
 	//! Finally add a Iceberg REST Catalog 'TableUpdate' to commit
-	commit_state.table_change.updates.push_back(
-	    CreateAddSnapshotUpdate(commit_state.table_info, *commit_state.latest_snapshot));
+	commit_state.table_change.updates.push_back(CreateAddSnapshotUpdate(*commit_state.latest_snapshot));
 }
 
 void IcebergAddSnapshot::AddPendingManifest(IcebergPendingManifest manifest) {

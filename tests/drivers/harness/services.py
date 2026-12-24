@@ -44,7 +44,8 @@ SUFFIX_SERVICES = {
 DEPENDS = {"iceberg": ("minio",)}
 ICEBERG_DATA = "${RESOURCES}/tests/iceberg"
 TEST_RESOURCES = "tests/resources"
-TEST_RESOURCES_DIRECTORY = re.compile(r"\{TEST_RESOURCES\}/(\w+)")
+TEST_RESOURCES_USE = re.compile(r"""[${]TEST_RESOURCES\b|\bTEST_RESOURCES\s*(?:[+/]|,\s*f?["'])""")
+TEST_RESOURCES_DIRECTORY = re.compile(r"""\bTEST_RESOURCES\}?(?:\s*\+\s*f?["'])?/(\w+)""")
 DUCKDB_S3_BUCKETS = ("test-bucket", "test-bucket-2", "test-bucket-public")
 DUCKDB_S3_PRESIGNED = {
     "S3_SMALL_CSV_PRESIGNED_URL": ("phonenumbers.csv", "duckdb/data/csv/phonenumbers.csv"),
@@ -86,8 +87,12 @@ def _cloned(git, submodule):
     return Path(git_dir).exists()
 
 
-def resources_read_in(text):
-    return [f"resources/{directory}" for directory in sorted(set(TEST_RESOURCES_DIRECTORY.findall(text)))]
+def resources_read_in(path, text):
+    directories = TEST_RESOURCES_DIRECTORY.findall(text)
+    if len(directories) != len(TEST_RESOURCES_USE.findall(text)):
+        raise ValueError(f"{path}: a test names the directory of tests/resources it reads right after the variable: "
+                         "${TEST_RESOURCES}/<directory>/ in SQL, {TEST_RESOURCES}/<directory>/ in python")
+    return [f"resources/{directory}" for directory in sorted(set(directories))]
 
 
 def fixture_image_tag(name):
@@ -111,7 +116,7 @@ def services_for_test(path):
         text = Path(path).read_text(errors="replace")
     except OSError:
         return found
-    return found + (["iceberg-data"] if ICEBERG_DATA in text else []) + resources_read_in(text)
+    return found + (["iceberg-data"] if ICEBERG_DATA in text else []) + resources_read_in(path, text)
 
 
 def with_dependencies(names):

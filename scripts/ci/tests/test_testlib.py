@@ -519,7 +519,7 @@ def test_a_python_driver_test_that_reads_the_test_resources_checks_them_out_firs
     base.mkdir(parents=True)
     (base / "test_reads.py").write_text(
         "f'{TEST_RESOURCES}/duckdb/a.csv {TEST_RESOURCES}/duckdb/b.csv {TEST_RESOURCES}/duckdb_spatial/c'\n")
-    (base / "test_plain.py").write_text("from shell_harness import TEST_RESOURCES\n")
+    (base / "test_plain.py").write_text("from shell_harness import TEST_RESOURCES  # noqa: F401\n")
     monkeypatch.setattr(drivers, "_python_files", lambda ctx: ["test_reads", "test_plain"])
     monkeypatch.setattr(drivers, "LANGS", ("python",))
     ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
@@ -528,6 +528,23 @@ def test_a_python_driver_test_that_reads_the_test_resources_checks_them_out_firs
     assert {u.id: u.fixtures for u in units if u.id.startswith("drivers:")} == {
         "drivers:python:test_reads": ("driver-servers", "svc:resources/duckdb", "svc:resources/duckdb_spatial"),
         "drivers:python:test_plain": ("driver-servers",)}
+
+
+@pytest.mark.parametrize("text", [
+    "SELECT * FROM '${TEST_RESOURCES}/duckdb/a.csv'", 'gzip -dc "$TEST_RESOURCES/duckdb/a.gz"',
+    "f'{TEST_RESOURCES}/duckdb/a.csv'", "'FROM ' + TEST_RESOURCES + \"/duckdb/a.csv'\"", "TEST_RESOURCES+f'/duckdb/{name}'",
+    "from shell_harness import ShellTest, TEST_RESOURCES, shell\nf'{TEST_RESOURCES}/duckdb/a.csv'"])
+def test_the_directory_a_test_reads_is_found_however_the_path_is_written(text):
+    assert services.resources_read_in("a.test", text) == ["resources/duckdb"]
+
+
+@pytest.mark.parametrize("text", [
+    "SET VARIABLE data = '${TEST_RESOURCES}'", 'cp -R "$TEST_RESOURCES" .', "f'{TEST_RESOURCES}/{name}'",
+    "TEST_RESOURCES + directory", "TEST_RESOURCES / 'duckdb'", "os.path.join(TEST_RESOURCES, 'duckdb')",
+    "f'{TEST_RESOURCES}/duckdb/a.csv' + TEST_RESOURCES + directory"])
+def test_a_path_that_hides_its_directory_is_refused(text):
+    with pytest.raises(ValueError, match="a.test: a test names the directory"):
+        services.resources_read_in("a.test", text)
 
 
 def test_only_the_changed_postgres_tests_run_beside_every_other_suite(monkeypatch, tmp_path):

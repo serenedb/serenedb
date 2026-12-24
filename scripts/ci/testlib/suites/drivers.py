@@ -56,7 +56,7 @@ def _python_files(ctx):
 
 def _resources(ctx, name):
     path = ctx.root / "tests" / "drivers" / "python" / f"{name}.py"
-    return tuple(f"svc:{n}" for n in services.resources_read_in(path.read_text())) if path.is_file() else ()
+    return tuple(f"svc:{n}" for n in services.resources_read_in(path, path.read_text())) if path.is_file() else ()
 
 
 def _summary_line(text, lang):

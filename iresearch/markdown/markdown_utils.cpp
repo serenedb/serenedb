@@ -1158,7 +1158,7 @@ static bool IsLineBreak(cmark_node *node) {
 	       absl::EqualsIgnoreCase(tag, "<br />");
 }
 
-enum class InlineText : uint8_t { PLAIN, WITH_LINKS, LINK_LABEL };
+enum class InlineText : uint8_t { Plain, WithLinks, LinkLabel };
 
 // Flatten a node's inline children to a string.
 //
@@ -1186,18 +1186,18 @@ static std::string GetInlineText(cmark_node *node, InlineText form, int depth = 
 		if (type == CMARK_NODE_TEXT || type == CMARK_NODE_CODE) {
 			const char *literal = cmark_node_get_literal(child);
 			if (literal) {
-				result += form == InlineText::LINK_LABEL ? EscapeMarkdownText(literal, false) : literal;
+				result += form == InlineText::LinkLabel ? EscapeMarkdownText(literal, false) : literal;
 			}
 		} else if (type == CMARK_NODE_SOFTBREAK) {
 			result += " ";
 		} else if (IsLineBreak(child)) {
 			result += "\n";
-		} else if (form != InlineText::PLAIN && (type == CMARK_NODE_LINK || type == CMARK_NODE_IMAGE)) {
+		} else if (form != InlineText::Plain && (type == CMARK_NODE_LINK || type == CMARK_NODE_IMAGE)) {
 			const char *url_c = cmark_node_get_url(child);
 			const char *title_c = cmark_node_get_title(child);
 			const std::string_view url = url_c ? url_c : "";
 			const std::string_view title = title_c ? title_c : "";
-			const std::string label = GetInlineText(child, InlineText::LINK_LABEL, depth + 1);
+			const std::string label = GetInlineText(child, InlineText::LinkLabel, depth + 1);
 			result += type == CMARK_NODE_IMAGE ? ImageToMarkdown(label, url, title) : LinkToMarkdown(label, url, title);
 		} else {
 			// Emphasis, strong, strikethrough, and anything else whose text is
@@ -1210,7 +1210,7 @@ static std::string GetInlineText(cmark_node *node, InlineText form, int depth = 
 }
 
 static std::string CellText(cmark_node *cell) {
-	return GetInlineText(cell, InlineText::WITH_LINKS);
+	return GetInlineText(cell, InlineText::WithLinks);
 }
 
 static MarkdownTable ReadGfmTable(cmark_node *node,
@@ -1280,13 +1280,13 @@ static MarkdownTable ReadGfmTable(cmark_node *node,
 	return table;
 }
 
-static constexpr std::string_view BLANKS = " \t";
+static constexpr std::string_view kBlanks = " \t";
 
-static const ByteSet LINE_ENDS("\r\n");
-static const ByteSet TEXT_MARKUP("\\`*_[]<&\r\n");
-static const ByteSet ADDRESS_MARKUP("\\&\r\n");
-static const ByteSet ENCLOSED_ADDRESS_MARKUP("\\&<>\r\n");
-static const ByteSet TITLE_MARKUP("\\&\"\r\n");
+static const ByteSet kLineEnds("\r\n");
+static const ByteSet kTextMarkup("\\`*_[]<&\r\n");
+static const ByteSet kAddressMarkup("\\&\r\n");
+static const ByteSet kEnclosedAddressMarkup("\\&<>\r\n");
+static const ByteSet kTitleMarkup("\\&\"\r\n");
 
 static bool IsBalanced(std::string_view text, char open, char close) {
 	int64_t depth = 0;
@@ -1324,7 +1324,7 @@ static bool IsTextMarkup(std::string_view text, idx_t at, bool brackets) {
 
 static idx_t FindBlockMarker(std::string_view text) {
 	const auto line = text.substr(0, text.find_first_of("\r\n"));
-	const auto word = line.substr(0, line.find_first_of(BLANKS));
+	const auto word = line.substr(0, line.find_first_of(kBlanks));
 	const auto digits = std::min(word.find_first_not_of("0123456789"), word.size());
 	const auto after_digits = word.substr(digits);
 	if (digits > 0 && digits < 10 && (after_digits == "." || after_digits == ")")) {
@@ -1339,7 +1339,7 @@ static idx_t FindBlockMarker(std::string_view text) {
 }
 
 static idx_t WriteLineStart(char *&out, std::string_view text) {
-	const auto indent = text.substr(0, std::min(text.find_first_not_of(BLANKS), text.size()));
+	const auto indent = text.substr(0, std::min(text.find_first_not_of(kBlanks), text.size()));
 	const bool is_code = indent.size() > 3 || indent.contains('\t');
 	out = std::ranges::copy(is_code ? std::string_view(" ") : indent, out).out;
 	const auto line = text.substr(indent.size());
@@ -1362,15 +1362,15 @@ static idx_t JoinLines(std::string_view text, idx_t at, const char *begin, char 
 }
 
 static void AppendEscaped(std::string &out, std::string_view text, const ByteSet &markup) {
-	static constexpr std::string_view AMPERSAND = "&amp;";
+	static constexpr std::string_view kAmpersand = "&amp;";
 	const auto at = out.size();
-	out.resize_and_overwrite(at + AMPERSAND.size() * text.size(), [&](char *data, size_t) {
+	out.resize_and_overwrite(at + kAmpersand.size() * text.size(), [&](char *data, size_t) {
 		const char *end = RewriteSpecials(data + at, text, markup, [&](char *&cursor, idx_t i) {
 			if (text[i] == '\r' || text[i] == '\n') {
 				return JoinLines(text, i, data + at, cursor, ' ');
 			}
 			if (text[i] == '&') {
-				cursor = std::ranges::copy(IsEntity(text, i) ? AMPERSAND : text.substr(i, 1), cursor).out;
+				cursor = std::ranges::copy(IsEntity(text, i) ? kAmpersand : text.substr(i, 1), cursor).out;
 			} else {
 				*cursor++ = '\\';
 				*cursor++ = text[i];
@@ -1397,13 +1397,13 @@ static std::string LabelAndTarget(std::string_view label, std::string_view addre
 		                      return absl::ascii_isspace(c) || absl::ascii_iscntrl(c);
 	                      });
 	std::string out = absl::StrCat("[", label, enclosed ? "](<" : "](");
-	AppendEscaped(out, address, enclosed ? ENCLOSED_ADDRESS_MARKUP : ADDRESS_MARKUP);
+	AppendEscaped(out, address, enclosed ? kEnclosedAddressMarkup : kAddressMarkup);
 	if (enclosed) {
 		out += '>';
 	}
 	if (!title.empty()) {
 		out += " \"";
-		AppendEscaped(out, title, TITLE_MARKUP);
+		AppendEscaped(out, title, kTitleMarkup);
 		out += '"';
 	}
 	out += ')';
@@ -1427,7 +1427,7 @@ std::string CodeSpanToMarkdown(std::string_view code) {
 	const bool padded = fence.size() > 1 || (!is_blank && code.front() == ' ' && code.back() == ' ');
 	const std::string_view padding = padded ? " " : "";
 	std::string out = absl::StrCat(fence, padding);
-	AppendEscaped(out, code, LINE_ENDS);
+	AppendEscaped(out, code, kLineEnds);
 	absl::StrAppend(&out, padding, fence);
 	return out;
 }
@@ -1436,7 +1436,7 @@ std::string CodeBlockToMarkdown(std::string_view info, std::string_view code) {
 	const bool tildes = info.contains('`');
 	const auto fence = MarkdownFence(code, tildes ? '~' : '`', 3);
 	std::string out = absl::StrCat(fence, tildes ? " " : "");
-	AppendEscaped(out, info, ADDRESS_MARKUP);
+	AppendEscaped(out, info, kAddressMarkup);
 	absl::StrAppend(&out, "\n", code, code.empty() ? "" : "\n", fence);
 	return out;
 }
@@ -1444,7 +1444,7 @@ std::string CodeBlockToMarkdown(std::string_view info, std::string_view code) {
 std::string HeadingToMarkdown(idx_t level, std::string_view content) {
 	std::string out(level, '#');
 	out += ' ';
-	AppendEscaped(out, absl::StripTrailingAsciiWhitespace(content), LINE_ENDS);
+	AppendEscaped(out, absl::StripTrailingAsciiWhitespace(content), kLineEnds);
 	const auto text_end = out.find_last_not_of('#');
 	if (text_end + 1 < out.size() && absl::ascii_isblank(out[text_end])) {
 		out.insert(out.size() - 1, 1, '\\');
@@ -1479,7 +1479,7 @@ std::string EscapeMarkdownText(std::string_view text, bool line_start) {
 		if (line_start) {
 			text.remove_prefix(WriteLineStart(begin, text));
 		}
-		const char *end = RewriteSpecials(begin, text, TEXT_MARKUP, [&](char *&cursor, idx_t at) {
+		const char *end = RewriteSpecials(begin, text, kTextMarkup, [&](char *&cursor, idx_t at) {
 			if (text[at] == '\r' || text[at] == '\n') {
 				const auto next = JoinLines(text, at, data, cursor, '\n');
 				return next + WriteLineStart(cursor, text.substr(next));
@@ -1662,7 +1662,7 @@ static void WalkInlines(cmark_node *container, int level, int32_t &order, std::v
 			}
 			if (is_image) {
 				// image label is alt text; keep it in content, no children walked
-				ib.content = GetInlineText(c, InlineText::PLAIN);
+				ib.content = GetInlineText(c, InlineText::Plain);
 				out.push_back(ib);
 			} else {
 				std::string simple;
@@ -1698,7 +1698,7 @@ static void WalkInlines(cmark_node *container, int level, int32_t &order, std::v
 		default:
 			// Unknown inline node: fall back to its flattened text.
 			ib.block_type = "text";
-			ib.content = GetInlineText(c, InlineText::PLAIN);
+			ib.content = GetInlineText(c, InlineText::Plain);
 			out.push_back(ib);
 			break;
 		}
@@ -1947,7 +1947,7 @@ static void EmitBlock(cmark_node *c, int level, int32_t &order, std::vector<Mark
 	switch (t) {
 	case CMARK_NODE_HEADING: {
 		b.block_type = Vocab::TYPE_HEADING;
-		b.content = GetInlineText(c, InlineText::WITH_LINKS);
+		b.content = GetInlineText(c, InlineText::WithLinks);
 		std::string simple;
 		walk = !SingleTextChild(c, simple, false);
 		b.attributes[Vocab::ATTR_HEADING_LEVEL] = absl::StrCat(cmark_node_get_heading_level(c));
@@ -1982,7 +1982,7 @@ static void EmitBlock(cmark_node *c, int level, int32_t &order, std::vector<Mark
 			const bool is_aligned =
 			    absl::c_any_of(table.alignments, [](std::string_view alignment) { return alignment != "left"; });
 			if (is_aligned || formatted.headers != table.headers || formatted.rows != table.rows) {
-				b.attributes[std::string(TABLE_MARKDOWN)] =
+				b.attributes[std::string(kTableMarkdown)] =
 				    TableToMarkdown(formatted.headers, formatted.rows, formatted.alignments);
 			}
 			break;

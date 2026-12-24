@@ -276,7 +276,7 @@ void AppendTableSeparator(std::string &out, idx_t columns, const std::vector<std
 std::string TableToMarkdown(const std::vector<std::string> &headers, const std::vector<std::vector<std::string>> &rows,
                             const std::vector<std::string> &alignments);
 
-constexpr std::string_view TABLE_MARKDOWN = "markdown";
+constexpr std::string_view kTableMarkdown = "markdown";
 
 void RestoreTableFormatting(std::string_view markdown, std::vector<std::string> &headers,
                             std::vector<std::vector<std::string>> &rows, std::vector<std::string> &alignments);

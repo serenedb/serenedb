@@ -847,7 +847,7 @@ std::string MdBlockFunctions::RenderBlockElementToMarkdown(JSONTreeParser &parse
 				headers.resize(std::max(headers.size(), row.size()));
 			}
 			std::vector<std::string> alignments;
-			markdown_utils::RestoreTableFormatting(GetAttribute(attributes, markdown_utils::TABLE_MARKDOWN), headers,
+			markdown_utils::RestoreTableFormatting(GetAttribute(attributes, markdown_utils::kTableMarkdown), headers,
 			                                       rows, alignments);
 			result = absl::StrCat(markdown_utils::TableToMarkdown(headers, rows, alignments), "\n");
 		} else {
@@ -1168,13 +1168,13 @@ static std::string IndentContinuation(std::string_view text, std::string_view ma
 	return out;
 }
 
-enum class MdBlockPlace : uint8_t { PAGE, TIGHT_ITEM, LINE };
+enum class MdBlockPlace : uint8_t { Page, TightItem, Line };
 
 // Render [begin, end) of a md_block list. Recursive, because a `caption` has to
 // be rendered as a unit before it can be decorated -- markdown has no caption
 // syntax, so the alternative is prose no reader can tell from body text.
 static std::string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_children, idx_t begin, idx_t end, int depth,
-                                      MdBlockPlace place = MdBlockPlace::PAGE) {
+                                      MdBlockPlace place = MdBlockPlace::Page) {
 	std::string result;
 	std::string_view previous_type;
 	idx_t previous_list_end = end;
@@ -1202,7 +1202,7 @@ static std::string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_c
 		const int32_t level = block_value.level;
 		const std::string_view encoding = block_value.encoding;
 		const auto &attributes = block_value.attributes;
-		if (place == MdBlockPlace::TIGHT_ITEM && kind == Vocab::KIND_BLOCK && result.ends_with("\n\n") &&
+		if (place == MdBlockPlace::TightItem && kind == Vocab::KIND_BLOCK && result.ends_with("\n\n") &&
 		    !NeedsBlankLine(previous_type, block_value)) {
 			result.pop_back();
 		}
@@ -1321,7 +1321,7 @@ static std::string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_c
 						// directly, which is the shape the live producer emits.
 						std::string inner = item_end > j + 1
 						                   ? RenderMdBlockRange(parser, list_children, j + 1, item_end, depth + 1,
-						                                        loose ? MdBlockPlace::PAGE : MdBlockPlace::TIGHT_ITEM)
+						                                        loose ? MdBlockPlace::Page : MdBlockPlace::TightItem)
 						                   : MdBlockContent(list_children[j]);
 						absl::StripAsciiWhitespace(&inner);
 						const std::string item_marker =
@@ -1480,15 +1480,15 @@ static std::string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_c
 		const bool heading_with_children = element_type == Vocab::TYPE_HEADING && i + 1 < end &&
 		                                   MdBlockLevel(list_children[i + 1]) > MdBlockLevel(list_children[i]);
 		bool is_inline = (kind == Vocab::KIND_INLINE);
-		const bool line_start = result.empty() ? place != MdBlockPlace::LINE : result.back() == '\n';
+		const bool line_start = result.empty() ? place != MdBlockPlace::Line : result.back() == '\n';
 		const auto emphasis = is_inline ? EmphasisWidth(element_type) : 0;
 		if ((content.empty() || heading_with_children) && scope_end > i + 1 && depth < MAX_DUCK_BLOCK_NESTING &&
 		    MdBlockKind(list_children[i + 1]) == Vocab::KIND_INLINE) {
 			const bool writes_marker = is_inline ? element_type != Vocab::INLINE_SPAN && element_type != Vocab::INLINE_GENERIC
 			                                     : element_type == Vocab::TYPE_HEADING;
 			rendered = RenderMdBlockRange(parser, list_children, i + 1, scope_end, depth + 1,
-			                              writes_marker || (is_inline && !line_start) ? MdBlockPlace::LINE
-			                                                                          : MdBlockPlace::PAGE);
+			                              writes_marker || (is_inline && !line_start) ? MdBlockPlace::Line
+			                                                                          : MdBlockPlace::Page);
 			content = rendered;
 			consumed_children = true;
 		} else {
@@ -1501,7 +1501,7 @@ static std::string RenderMdBlockRange(JSONTreeParser &parser, MdBlockSpan list_c
 		if (last_was_inline && !is_inline) {
 			result += "\n\n";
 		}
-		if (element_type == Vocab::TYPE_HR && (result.empty() || place == MdBlockPlace::TIGHT_ITEM)) {
+		if (element_type == Vocab::TYPE_HR && (result.empty() || place == MdBlockPlace::TightItem)) {
 			result += "***\n\n";
 		} else {
 			auto markdown = MdBlockFunctions::RenderMdBlockToMarkdown(parser, kind, element_type, content, level,
@@ -1544,7 +1544,7 @@ std::string markdown_utils::RenderInlinesToMarkdown(JSONTreeParser &parser, cons
 		                 .attributes = {next_attribute, element.attributes.size()}});
 		next_attribute += element.attributes.size();
 	}
-	return RenderMdBlockRange(parser, views, 0, views.size(), 0, MdBlockPlace::LINE);
+	return RenderMdBlockRange(parser, views, 0, views.size(), 0, MdBlockPlace::Line);
 }
 
 //===--------------------------------------------------------------------===//

@@ -200,6 +200,7 @@ struct StrpTimeFunction {
 		Value format_value = input.GetConstant(1);
 		std::string format_string;
 		StrpTimeFormat format;
+		bound_function.SetReturnType(LogicalType::TIMESTAMP);
 		if (format_value.IsNull()) {
 			return std::make_unique<StrpTimeBindData>(format, format_string);
 		} else if (format_value.type().id() == LogicalTypeId::VARCHAR) {
@@ -352,13 +353,13 @@ ScalarFunctionSet StrpTimeFun::GetFunctions() {
 	ScalarFunctionSet strptime("strptime");
 
 	const auto list_type = LogicalType::LIST(LogicalType::VARCHAR);
-	auto fun = ScalarFunction({}, LogicalType::TIMESTAMP, StrpTimeFunction::Parse<timestamp_t>, StrpTimeFunction::Bind);
+	auto fun = ScalarFunction({}, LogicalType::ANY, StrpTimeFunction::Parse<timestamp_t>, StrpTimeFunction::Bind);
 	fun.GetSignature().AddParameter("text", LogicalType::VARCHAR).AddParameter("format", LogicalType::VARCHAR);
 	fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	fun.SetFallible();
 	strptime.AddFunction(fun);
 
-	fun = ScalarFunction({}, LogicalType::TIMESTAMP, StrpTimeFunction::Parse<timestamp_t>, StrpTimeFunction::Bind);
+	fun = ScalarFunction({}, LogicalType::ANY, StrpTimeFunction::Parse<timestamp_t>, StrpTimeFunction::Bind);
 	fun.GetSignature().AddParameter("text", LogicalType::VARCHAR).AddParameter("format-list", list_type);
 	fun.SetFallible();
 	fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
@@ -370,13 +371,12 @@ ScalarFunctionSet TryStrpTimeFun::GetFunctions() {
 	ScalarFunctionSet try_strptime("try_strptime");
 
 	const auto list_type = LogicalType::LIST(LogicalType::VARCHAR);
-	auto fun =
-	    ScalarFunction({}, LogicalType::TIMESTAMP, StrpTimeFunction::TryParse<timestamp_t>, StrpTimeFunction::Bind);
+	auto fun = ScalarFunction({}, LogicalType::ANY, StrpTimeFunction::TryParse<timestamp_t>, StrpTimeFunction::Bind);
 	fun.GetSignature().AddParameter("text", LogicalType::VARCHAR).AddParameter("format", LogicalType::VARCHAR);
 	fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	try_strptime.AddFunction(fun);
 
-	fun = ScalarFunction({}, LogicalType::TIMESTAMP, StrpTimeFunction::TryParse<timestamp_t>, StrpTimeFunction::Bind);
+	fun = ScalarFunction({}, LogicalType::ANY, StrpTimeFunction::TryParse<timestamp_t>, StrpTimeFunction::Bind);
 	fun.GetSignature().AddParameter("text", LogicalType::VARCHAR).AddParameter("format", list_type);
 	fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	try_strptime.AddFunction(fun);

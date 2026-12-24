@@ -1758,7 +1758,7 @@ std::unique_ptr<duckdb::FunctionData> DeserializeLexize(
 duckdb::ScalarFunction MakeTokenizerLexize(duckdb::LogicalType tokenizer) {
   duckdb::ScalarFunction fn{
     {std::move(tokenizer), duckdb::LogicalType::ANY},
-    duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
+    duckdb::LogicalType::LIST(duckdb::LogicalType::ANY),
     TokenizeValues<1>,
     BindTokenizerLexize,
     nullptr,
@@ -1830,7 +1830,7 @@ void RegisterTokenizerFunctions(duckdb::BuiltinFunctions& loader) {
           set.AddFunction(MakeLambdaFunction());
         }
         set.AddFunction(MakeFunction(group, duckdb::LogicalType::ANY,
-                                     duckdb::LogicalType::VARCHAR));
+                                     duckdb::LogicalType::ANY));
         break;
     }
     set.AddFunction(MakeConstructor(group));

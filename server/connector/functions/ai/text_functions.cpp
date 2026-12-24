@@ -322,6 +322,7 @@ void BindExtract(TextBindData& bind, duckdb::BoundScalarFunction& fn,
   bind.chat.response_format =
     StrictJsonSchema("extraction", "result", R"({"type":["string","null"]})");
   system = absl::Substitute(kExtractPrompt, instruction);
+  fn.SetReturnType(duckdb::LogicalType::VARCHAR);
 }
 
 std::unique_ptr<duckdb::FunctionData> TextBind(
@@ -661,10 +662,11 @@ duckdb::LogicalType ResultType(TextKind kind) {
   switch (kind) {
     case TextKind::Generate:
     case TextKind::Classify:
-    case TextKind::Extract:
     case TextKind::Translate:
     case TextKind::Redact:
       return duckdb::LogicalType::VARCHAR;
+    case TextKind::Extract:
+      return duckdb::LogicalType::ANY;
     case TextKind::ClassifyLabels:
       return duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
     case TextKind::Filter:

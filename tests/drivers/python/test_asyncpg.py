@@ -246,3 +246,19 @@ async def test_a_statement_that_reads_a_parameter_keeps_its_columns(conn):
             0.5,
         )
     ] == [(2, 1.5)]
+
+
+@pytest.mark.asyncio
+async def test_a_result_whose_type_depends_on_a_value_is_read_as_text(conn):
+    await conn.execute("SET TimeZone TO 'UTC'")
+    statement = await conn.prepare("SELECT strptime($1, $2) AS at")
+    assert [(a.name, a.type.name) for a in statement.get_attributes()] == [
+        ("at", "unknown")
+    ]
+    assert (
+        await statement.fetchval("2024-01-02", "%Y-%m-%d") == "2024-01-02 00:00:00"
+    )
+    assert (
+        await statement.fetchval("2024-01-02 +02", "%Y-%m-%d %z")
+        == "2024-01-01 22:00:00+00"
+    )

@@ -386,6 +386,9 @@ LogicalType MacroFunction::WithoutTypmod(const LogicalType &type, optional_ptr<C
 	    type.id() == LogicalTypeId::TIMESTAMP_NS) {
 		return LogicalType::TIMESTAMP;
 	}
+	if (!type.HasParameters()) {
+		return type;
+	}
 	if (type.id() == LogicalTypeId::LIST) {
 		return LogicalType::LIST(WithoutTypmod(ListType::GetChildType(type), context));
 	}

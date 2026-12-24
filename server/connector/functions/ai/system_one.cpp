@@ -711,7 +711,7 @@ std::unique_ptr<ScalarWork> SystemOneBindData::Start(
 }  // namespace
 
 void RegisterSystemOneFunction(duckdb::BuiltinFunctions& loader) {
-  auto fn = MakeAIFunction(kFn, duckdb::LogicalType::DOUBLE, SystemOneBind);
+  auto fn = MakeAIFunction(kFn, duckdb::LogicalType::ANY, SystemOneBind);
   auto& signature = fn.GetSignature();
   signature.AddParameter(duckdb::Identifier{"input"},
                          duckdb::LogicalType::VARCHAR);

@@ -1737,3 +1737,17 @@ def test_a_statement_that_refuses_a_parameter_value_can_run_again():
         with pytest.raises(psycopg.errors.UndefinedFunction):
             c.execute(query, ("no_such_aggregate",), prepare=True)
         assert c.execute(query, ("max",), prepare=True).fetchall() == [(1, 2)]
+
+
+def test_a_result_has_the_type_its_parameters_give_it():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        query = "SELECT strptime(%s, %s) AS at"
+        for text, form, value in [
+            ("2024-01-02", "%Y-%m-%d", datetime(2024, 1, 2)),
+            (
+                "2024-01-02 +02",
+                "%Y-%m-%d %z",
+                datetime(2024, 1, 1, 22, tzinfo=timezone.utc),
+            ),
+        ]:
+            assert c.execute(query, (text, form), prepare=True).fetchone() == (value,)

@@ -44,7 +44,8 @@ std::string PostgresIndexEntry::ToSQL() const {
 
 std::unique_ptr<CreateInfo> PostgresIndexEntry::GetCopyInfo(CatalogTransaction transaction) const {
 	auto info = irs::utils::downCast<CreateIndexInfo>(GetInfo(transaction));
-	const bool has_local_method = info->index_type == "btree" || info->index_type == "hash";
+	const bool has_local_method =
+	    info->index_type == "ART" || info->index_type == "btree" || info->index_type == "hash";
 	if (!has_local_method || (IsUnique() && info->where_clause)) {
 		return nullptr;
 	}

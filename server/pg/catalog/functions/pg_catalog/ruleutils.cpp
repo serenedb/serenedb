@@ -48,6 +48,7 @@
 #include <iresearch/parser/query_node/set_operation_node.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/planner/expression_binder.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <optional>
 #include <span>
@@ -184,7 +185,7 @@ bool UsesOutputNames(duckdb::QueryNode& query, duckdb::SelectNode& select,
       duckdb::ParsedExpressionIterator::VisitExpressionMutable<
         duckdb::ColumnRefExpression>(
         *expression, [&](duckdb::ColumnRefExpression& column) {
-          if (!column.IsQualified()) {
+          if (duckdb::ExpressionBinder::IsPotentialAlias(column)) {
             references.insert(column.GetColumnName());
           }
         });

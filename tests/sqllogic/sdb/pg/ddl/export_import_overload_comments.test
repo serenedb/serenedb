@@ -1,0 +1,143 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE eioc_src_${__DATABASE__};
+
+
+statement ok
+USE eioc_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA s;
+
+
+statement ok
+CREATE TYPE s.mood AS ENUM ('ok');
+
+
+statement ok
+CREATE FUNCTION f(int) RETURNS int LANGUAGE sql AS 'SELECT $1';
+
+
+statement ok
+CREATE FUNCTION f(text) RETURNS text LANGUAGE sql AS 'SELECT $1';
+
+
+statement ok
+CREATE FUNCTION f(s.mood, "char") RETURNS int LANGUAGE sql AS 'SELECT 1';
+
+
+statement ok
+CREATE FUNCTION s.rows(int) RETURNS TABLE (n int) LANGUAGE sql AS 'SELECT $1';
+
+
+statement ok
+CREATE FUNCTION s.rows(text) RETURNS TABLE (n text) LANGUAGE sql AS 'SELECT $1';
+
+
+statement ok
+CREATE PROCEDURE p(int) LANGUAGE sql AS 'SELECT $1';
+
+
+statement ok
+CREATE PROCEDURE p(text) LANGUAGE sql AS 'SELECT $1';
+
+
+statement ok
+CREATE FUNCTION alone(int) RETURNS int LANGUAGE sql AS 'SELECT $1';
+
+
+statement ok
+CREATE MACRO untyped(a) AS a, (a, b) AS a + b;
+
+
+statement ok
+COMMENT ON FUNCTION f(int) IS 'takes a number';
+
+
+statement ok
+COMMENT ON FUNCTION f(s.mood, "char") IS 'it''s a mood';
+
+
+statement ok
+COMMENT ON FUNCTION s.rows(text) IS 'rows of text';
+
+
+statement ok
+COMMENT ON PROCEDURE p(text) IS 'a procedure';
+
+
+statement ok
+COMMENT ON FUNCTION alone(int) IS 'the only one';
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eioc';
+
+
+statement ok
+CREATE DATABASE eioc_imported_${__DATABASE__};
+
+
+statement ok
+USE eioc_imported_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eioc';
+
+
+statement ok
+USE eioc_src_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE eioc_copied_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE eioc_src_${__DATABASE__} TO eioc_copied_${__DATABASE__};
+
+
+foreach db eioc_src eioc_imported eioc_copied
+
+
+statement ok
+USE ${db}_${__DATABASE__};
+
+
+query
+SELECT p.oid::regprocedure::text AS routine, obj_description(p.oid, 'pg_proc') AS comment FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname IN ('public', 's') ORDER BY 1;
+----
+routine	comment
+alone(integer)	the only one
+f(integer)	takes a number
+f(s.mood,"char")	it's a mood
+f(text)	NULL
+p(integer)	NULL
+p(text)	a procedure
+s.rows(integer)	NULL
+s.rows(text)	rows of text
+untyped(unknown)	NULL
+untyped(unknown,unknown)	NULL
+
+
+endloop
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eioc_copied_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eioc_imported_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eioc_src_${__DATABASE__};

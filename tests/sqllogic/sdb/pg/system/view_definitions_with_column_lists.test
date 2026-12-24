@@ -1,0 +1,97 @@
+statement ok
+CREATE TABLE vdc_t (a int, b int, c int);
+
+
+statement ok
+INSERT INTO vdc_t VALUES (1, 20, 7), (2, 10, 8), (3, 15, 9);
+
+
+statement ok
+CREATE VIEW vdc_plain (x) AS SELECT a FROM vdc_t WHERE a > 1 ORDER BY a;
+
+
+statement ok
+CREATE VIEW vdc_alias (x) AS SELECT a AS b FROM vdc_t ORDER BY b LIMIT 1;
+
+
+statement ok
+CREATE VIEW vdc_captured (b) AS SELECT a FROM vdc_t ORDER BY b LIMIT 1;
+
+
+statement ok
+CREATE VIEW vdc_grouped (kind, n) AS SELECT a % 2 AS odd, count(*) FROM vdc_t GROUP BY odd ORDER BY odd;
+
+
+statement ok
+CREATE VIEW vdc_swapped (b, a) AS SELECT a, b FROM vdc_t;
+
+
+statement ok
+CREATE VIEW vdc_union (n) AS SELECT a FROM vdc_t UNION ALL SELECT c FROM vdc_t ORDER BY a DESC LIMIT 2;
+
+
+statement ok
+CREATE VIEW vdc_count (n) AS SELECT count(*) FROM vdc_t GROUP BY a ORDER BY count;
+
+
+statement ok
+CREATE VIEW vdc_same (a, d) AS SELECT a, b + c AS d FROM vdc_t ORDER BY d;
+
+
+statement ok
+CREATE VIEW vdc_where (x) AS SELECT a AS n FROM vdc_t WHERE alias.n > 1;
+
+
+query
+SELECT relname, pg_get_viewdef(oid) AS definition FROM pg_class WHERE relname LIKE 'vdc\_%' AND relkind = 'v' ORDER BY relname;
+----
+relname	definition
+vdc_alias	SELECT * FROM (SELECT a AS b FROM public.vdc_t ORDER BY b LIMIT 1) AS vdc_alias(x);
+vdc_captured	SELECT * FROM (SELECT a FROM public.vdc_t ORDER BY b LIMIT 1) AS vdc_captured(b);
+vdc_count	SELECT * FROM (SELECT count(*) FROM public.vdc_t GROUP BY a ORDER BY count) AS vdc_count(n);
+vdc_grouped	SELECT * FROM (SELECT (a % 2) AS odd, count(*) FROM public.vdc_t GROUP BY odd ORDER BY odd) AS vdc_grouped(kind, n);
+vdc_plain	SELECT a AS x FROM public.vdc_t WHERE (a > 1) ORDER BY a;
+vdc_same	SELECT a, (b + c) AS d FROM public.vdc_t ORDER BY d;
+vdc_swapped	SELECT a AS b, b AS a FROM public.vdc_t;
+vdc_union	SELECT * FROM ((SELECT a FROM public.vdc_t) UNION ALL (SELECT c FROM public.vdc_t) ORDER BY a DESC LIMIT 2) AS vdc_union(n);
+vdc_where	SELECT * FROM (SELECT a AS n FROM public.vdc_t WHERE (alias.n > 1)) AS vdc_where(x);
+
+
+query
+SELECT * FROM vdc_alias;
+----
+x
+1
+
+
+query
+SELECT * FROM (SELECT a AS b FROM public.vdc_t ORDER BY b LIMIT 1) AS vdc_alias(x);
+----
+x
+1
+
+
+query
+SELECT * FROM vdc_captured;
+----
+b
+2
+
+
+query
+SELECT * FROM (SELECT a FROM public.vdc_t ORDER BY b LIMIT 1) AS vdc_captured(b);
+----
+b
+2
+
+
+query
+SELECT * FROM vdc_union;
+----
+n
+9
+8
+
+
+statement ok
+DROP TABLE vdc_t CASCADE;

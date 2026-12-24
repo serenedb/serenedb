@@ -1,0 +1,160 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE dnt_src_${__DATABASE__};
+
+
+statement ok
+USE dnt_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA s;
+
+
+statement ok
+CREATE TYPE s."My Type" AS ENUM ('x', 'y');
+
+
+statement ok
+CREATE TYPE s."text" AS ENUM ('t');
+
+
+statement ok
+CREATE DOMAIN s.code AS text COLLATE "C" CHECK (length(VALUE) < 5);
+
+
+statement ok
+CREATE DOMAIN s.short_code AS s.code;
+
+
+statement ok
+CREATE DOMAIN flag AS "char";
+
+
+statement ok
+CREATE TYPE s.pair AS (a int, b s."My Type");
+
+
+statement ok
+CREATE TABLE t (c "char", cs "char"[], m s."My Type", ms s."My Type"[], x s."text", d s.short_code, p s.pair, g struct(a s."My Type", b s.code), h map(s.code, s.pair), n numeric(5, 2)[], k text COLLATE "C", f flag);
+
+
+statement ok
+INSERT INTO t (c, cs, m, ms, x, d, f) VALUES ('a', '{b,c}', 'x', '{x,y}', 't', 'abc', 'z');
+
+
+statement ok
+CREATE FUNCTION pick(one s."My Type", two s.code[], three "char") RETURNS s.pair LANGUAGE sql AS 'SELECT ROW(1, one)::s.pair';
+
+
+query
+SELECT sql FROM sdb_tables() WHERE database_name = current_database() AND NOT internal;
+----
+sql
+CREATE TABLE public.t(c "char", cs "char"[], m s."My Type", ms s."My Type"[], x s.text, d s.short_code, p s.pair, g STRUCT(a s."My Type", b s.code), h MAP(s.code, s.pair), n DECIMAL(5,2)[], k VARCHAR COLLATE "C", f flag);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/dnt';
+
+
+query
+SELECT line FROM (SELECT unnest(string_split(content, E'\n')) AS line FROM read_text('${__TEST_DIR__}/dnt/schema.sql')) WHERE line LIKE 'CREATE DOMAIN%' OR line LIKE 'CREATE TYPE%' ORDER BY line;
+----
+line
+CREATE DOMAIN public.flag AS "char";
+CREATE DOMAIN s.code AS VARCHAR COLLATE "C" CONSTRAINT code_check CHECK((length(VALUE) < 5));
+CREATE DOMAIN s.short_code AS s.code;
+CREATE TYPE s."My Type" AS ENUM ( 'x', 'y' );
+CREATE TYPE s.pair AS STRUCT(a INTEGER, b s."My Type");
+CREATE TYPE s.text AS ENUM ( 't' );
+
+
+statement ok
+CREATE DATABASE dnt_imported_${__DATABASE__};
+
+
+statement ok
+USE dnt_imported_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/dnt';
+
+
+statement ok
+USE dnt_src_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE dnt_copied_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE dnt_src_${__DATABASE__} TO dnt_copied_${__DATABASE__};
+
+
+foreach db dnt_src dnt_imported dnt_copied
+
+
+statement ok
+USE ${db}_${__DATABASE__};
+
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 't'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname	type
+c	"char"
+cs	"char"[]
+m	s."My Type"
+ms	s."My Type"[]
+x	s.text
+d	text
+p	s.pair
+g	record
+h	record[]
+n	numeric(5,2)[]
+k	text
+f	"char"
+
+
+query
+SELECT sql FROM sdb_tables() WHERE database_name = current_database() AND NOT internal;
+----
+sql
+CREATE TABLE public.t(c "char", cs "char"[], m s."My Type", ms s."My Type"[], x s.text, d s.short_code, p s.pair, g STRUCT(a s."My Type", b s.code), h MAP(s.code, s.pair), n DECIMAL(5,2)[], k VARCHAR COLLATE "C", f flag);
+
+
+query
+SELECT c, cs, m, ms, x, d, f, pick('y', '{q}', 'w') AS picked FROM t;
+----
+c	cs	m	ms	x	d	f	picked
+a	{b,c}	x	{x,y}	t	abc	z	(1,y)
+
+
+statement error
+INSERT INTO t (d) VALUES ('too long');
+----
+<REGEX>:.*value for domain .*code violates check constraint "code_check".*
+
+
+endloop
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE dnt_copied_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE dnt_imported_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE dnt_src_${__DATABASE__};

@@ -2,6 +2,7 @@
 
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/exception/catalog_exception.hpp"
+#include "iresearch/function/scalar/struct_utils.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
@@ -51,14 +52,14 @@ child_list_t<LogicalType> GetChildList(const LogicalType &type) {
 }
 
 Value ConstructMapping(const Identifier &name, const LogicalType &type) {
-	if (!type.IsNested()) {
+	if (!HasMappedChildren(type)) {
 		return Value(name);
 	}
 	child_list_t<Value> child_mapping;
 	auto child_types = GetChildList(type);
 	for (auto &entry : child_types) {
 		auto mapping_value = ConstructMapping(entry.first, entry.second);
-		if (entry.second.IsNested()) {
+		if (HasMappedChildren(entry.second)) {
 			std::vector<Value> child_values;
 			child_values.push_back(Value(entry.first));
 			child_values.push_back(std::move(mapping_value));
@@ -71,7 +72,7 @@ Value ConstructMapping(const Identifier &name, const LogicalType &type) {
 
 StructMappingInfo AddFieldToStruct(const LogicalType &type, const std::vector<Identifier> &column_path,
                                    const ColumnDefinition &new_field, idx_t depth = 0) {
-	if (!type.IsNested()) {
+	if (!HasMappedChildren(type)) {
 		throw BinderException("Column %s is not a nested type, ADD COLUMN can only be used on nested types",
 		                      column_path[depth]);
 	}
@@ -138,7 +139,7 @@ StructMappingInfo AddFieldToStruct(const LogicalType &type, const std::vector<Id
 }
 
 DroppedFieldMapping DropFieldFromStruct(const LogicalType &type, const std::vector<Identifier> &column_path, idx_t depth) {
-	if (!type.IsNested()) {
+	if (!HasMappedChildren(type)) {
 		throw CatalogException("Cannot drop field from column %s - not a nested type", column_path[0]);
 	}
 	auto &dropped_entry = column_path[depth];
@@ -183,7 +184,7 @@ DroppedFieldMapping DropFieldFromStruct(const LogicalType &type, const std::vect
 			type_value = entry.second;
 		}
 
-		if (entry.second.IsNested()) {
+		if (HasMappedChildren(entry.second)) {
 			std::vector<Value> child_values;
 			child_values.push_back(Value(entry.first));
 			child_values.push_back(std::move(mapping_value));
@@ -204,7 +205,7 @@ DroppedFieldMapping DropFieldFromStruct(const LogicalType &type, const std::vect
 
 DroppedFieldMapping RenameFieldFromStruct(const LogicalType &type, const std::vector<Identifier> &column_path,
                                           const std::string &new_name, idx_t depth) {
-	if (!type.IsNested()) {
+	if (!HasMappedChildren(type)) {
 		throw CatalogException("Cannot rename field from column %s - not a nested type", column_path[0]);
 	}
 	auto &rename_entry = column_path[depth];
@@ -253,7 +254,7 @@ DroppedFieldMapping RenameFieldFromStruct(const LogicalType &type, const std::ve
 			mapping_value = ConstructMapping(entry.first, entry.second);
 			type_value = entry.second;
 		}
-		if (entry.second.IsNested()) {
+		if (HasMappedChildren(entry.second)) {
 			std::vector<Value> child_values;
 			child_values.push_back(Value(entry.first));
 			child_values.push_back(std::move(mapping_value));

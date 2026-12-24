@@ -83,28 +83,44 @@ TEST_F(AdaptiveFilterTrial, ATieIsRejectedOnlyWhenItsBudgetIsExhausted) {
   EXPECT_EQ(0, First());
 }
 
-TEST(OptionalFilterTest, AFilterThatChangesButDropsNothingIsTriedLessAndLess) {
-  constexpr duckdb::idx_t kRows = 2048;
-  duckdb::SelectivityOptionalFilterState::SelectivityStats stats{1, 0.5F};
-  const auto count_trials = [&](size_t vectors, duckdb::idx_t accepted) {
+class OptionalFilterTest : public ::testing::Test {
+ protected:
+  static constexpr duckdb::idx_t kRows = 2048;
+
+  size_t CountTrials(size_t vectors, duckdb::idx_t accepted) {
     size_t trials = 0;
     for (size_t i = 0; i != vectors; ++i) {
-      if (!stats.IsActive()) {
-        stats.FilterChanged();
+      if (!_stats.IsActive()) {
+        _stats.FilterChanged();
       }
-      if (stats.IsActive()) {
+      if (_stats.IsActive()) {
         ++trials;
-        stats.Update(accepted, kRows);
+        _stats.Update(accepted, kRows);
       } else {
-        stats.Update(0, 0);
+        _stats.Update(0, 0);
       }
     }
     return trials;
-  };
-  EXPECT_EQ(4, count_trials(4, kRows));
-  const size_t useless = count_trials(100, kRows);
+  }
+
+  duckdb::SelectivityOptionalFilterState::SelectivityStats _stats{1, 0.5F};
+};
+
+TEST_F(OptionalFilterTest,
+       AFilterThatChangesButDropsNothingIsTriedLessAndLess) {
+  EXPECT_EQ(4, CountTrials(4, kRows));
+  const size_t useless = CountTrials(100, kRows);
   EXPECT_GE(useless, 10);
   EXPECT_LE(useless, 30);
-  count_trials(5, kRows / 10);
-  EXPECT_EQ(50, count_trials(50, kRows / 10));
+  CountTrials(5, kRows / 10);
+  EXPECT_EQ(50, CountTrials(50, kRows / 10));
+}
+
+TEST_F(OptionalFilterTest, AFilterThatStoppedChangingIsTriedSoon) {
+  CountTrials(5000, kRows);
+  size_t waited = 0;
+  while (!_stats.IsActive()) {
+    _stats.Update(0, 0);
+    ASSERT_LE(++waited, 100);
+  }
 }

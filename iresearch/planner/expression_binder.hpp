@@ -141,6 +141,7 @@ public:
 public:
 	std::unique_ptr<Expression> Bind(std::unique_ptr<ParsedExpression> &expr, optional_ptr<LogicalType> result_type = nullptr,
 	                            bool root_expression = true);
+	LogicalType BindTypeExpression(TypeExpression &type_expr);
 
 	//! Returns whether or not any columns have been bound by the expression binder
 	bool HasBoundColumns() {
@@ -284,7 +285,6 @@ protected:
 	BindResult BindExpression(ConstantExpression &expr, idx_t depth);
 	BindResult BindExpression(FunctionExpression &expr, idx_t depth, std::unique_ptr<ParsedExpression> &expr_ptr);
 	BindResult BindExpression(TypeExpression &expr, idx_t depth);
-	LogicalType BindTypeExpression(TypeExpression &type_expr);
 
 	BindResult BindExpression(LambdaExpression &expr, idx_t depth, const std::vector<LogicalType> &function_child_types,
 	                          optional_ptr<bind_lambda_function_t> bind_lambda_function,

@@ -1037,6 +1037,9 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 LogicalType Binder::BindLogicalType(const ParsedExpression &type_expr) {
 	ConstantBinder binder(*this, context, "Type binding");
 	auto copy = type_expr.Copy();
+	if (copy->GetExpressionClass() == ExpressionClass::TYPE) {
+		return binder.BindTypeExpression(copy->Cast<TypeExpression>());
+	}
 	auto expr = binder.Bind(copy);
 
 	if (!expr->IsFoldable()) {

@@ -399,6 +399,7 @@ NameKind KindOf(CatalogType type) {
 	switch (type) {
 	case CatalogType::TABLE_ENTRY:
 	case CatalogType::VIEW_ENTRY:
+	case CatalogType::INDEX_ENTRY:
 		return NameKind::RELATION;
 	case CatalogType::SCALAR_FUNCTION_ENTRY:
 	case CatalogType::AGGREGATE_FUNCTION_ENTRY:

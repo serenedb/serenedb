@@ -35,7 +35,7 @@ BoundStatement Binder::BindWithReplacementScan(ClientContext &context, BaseTable
 	if (!context.config.use_replacement_scans) {
 		return BoundStatement();
 	}
-	ReplacementScanInput input(ref.GetQualifiedName(), entry_retriever);
+	ReplacementScanInput input(ref.GetQualifiedName(), entry_retriever, ref.query_location);
 	auto replacement_function = ReplaceTableRef(context, input);
 	if (!replacement_function) {
 		return BoundStatement();

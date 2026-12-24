@@ -47,7 +47,8 @@ std::unique_ptr<duckdb::TableRef> IResearchReplacementScan(
     duckdb::AclMode::NoRights,
     duckdb::EntryLookupInfo{
       duckdb::CatalogType::INDEX_ENTRY,
-      duckdb::Binder::BindTableName(input.retriever, input.name)},
+      duckdb::Binder::BindTableName(input.retriever, input.name),
+      duckdb::QueryErrorContext{input.location}},
     duckdb::OnEntryNotFound::RETURN_NULL);
   if (!found || found->type != duckdb::CatalogType::INDEX_ENTRY ||
       !catalog::IsInvertedIndex(found->Cast<duckdb::IndexCatalogEntry>())) {

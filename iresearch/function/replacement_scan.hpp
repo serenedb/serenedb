@@ -28,14 +28,15 @@ class TableRef;
 
 struct ReplacementScanInput {
 public:
-	ReplacementScanInput(QualifiedName name_p, CatalogEntryRetriever &retriever_p)
-	    : name(std::move(name_p)), retriever(retriever_p) {
+	ReplacementScanInput(QualifiedName name_p, CatalogEntryRetriever &retriever_p, QueryLocation location_p)
+	    : name(std::move(name_p)), retriever(retriever_p), location(location_p) {
 	}
 
 public:
 	//! The (optionally qualified) name being looked up
 	QualifiedName name;
 	CatalogEntryRetriever &retriever;
+	QueryLocation location;
 };
 
 typedef std::unique_ptr<TableRef> (*replacement_scan_t)(ClientContext &context, ReplacementScanInput &input);

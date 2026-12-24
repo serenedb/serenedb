@@ -83,6 +83,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "catalog/base_catalog.h"
@@ -371,6 +372,7 @@ std::optional<Kind> KindOf(duckdb::CatalogType type) {
   switch (type) {
     case duckdb::CatalogType::TABLE_ENTRY:
     case duckdb::CatalogType::VIEW_ENTRY:
+    case duckdb::CatalogType::INDEX_ENTRY:
       return Kind::Relation;
     case duckdb::CatalogType::SEQUENCE_ENTRY:
       return Kind::Sequence;
@@ -436,6 +438,41 @@ bool IsSequenceFunction(const duckdb::Identifier& name) {
   return name == "nextval" || name == "currval" || name == "setval";
 }
 
+bool IsIndexOf(const duckdb::CatalogEntry& entry,
+               const duckdb::CatalogEntry& table) {
+  return entry.type == duckdb::CatalogType::INDEX_ENTRY &&
+         entry.Cast<duckdb::IndexCatalogEntry>().table_oid == table.oid;
+}
+
+bool HasBody(const duckdb::CatalogEntry& entry) {
+  return entry.type == duckdb::CatalogType::VIEW_ENTRY ||
+         entry.type == duckdb::CatalogType::MACRO_ENTRY ||
+         entry.type == duckdb::CatalogType::TABLE_MACRO_ENTRY;
+}
+
+template<typename Visitor>
+void VisitBody(duckdb::CreateInfo& info, Visitor& visitor) {
+  if (info.type == duckdb::CatalogType::VIEW_ENTRY) {
+    visitor.Visit(*info.Cast<duckdb::CreateViewInfo>().query->node);
+    return;
+  }
+  for (auto& macro : info.Cast<duckdb::CreateMacroInfo>().macros) {
+    const bool changed = std::exchange(visitor.changed, false);
+    if (macro->type == duckdb::MacroType::SCALAR_MACRO) {
+      visitor.Visit(*macro->Cast<duckdb::ScalarMacroFunction>().expression);
+    } else {
+      visitor.Visit(*macro->Cast<duckdb::TableMacroFunction>().query_node);
+    }
+    for (auto& [parameter, value] : macro->default_parameters) {
+      visitor.Visit(*value);
+    }
+    if (visitor.changed) {
+      macro->source.clear();
+    }
+    visitor.changed = visitor.changed || changed;
+  }
+}
+
 // The table a statement writes to, which a WITH query of its name can't be
 duckdb::TableRef* TargetOf(duckdb::QueryNode& node) {
   switch (node.type) {
@@ -475,8 +512,15 @@ class Rewriter {
   }
 
   void Visit(duckdb::QueryNode& node) {
+    if (_scopes.empty() && _kind == Kind::Relation) {
+      _by_schema = _by_schema || NamesSchema(node);
+    }
     const auto outer_ctes = _ctes.size();
-    absl::Cleanup leave = [&] { _ctes.resize(outer_ctes); };
+    _scopes.emplace_back();
+    absl::Cleanup leave = [&] {
+      _ctes.resize(outer_ctes);
+      _scopes.pop_back();
+    };
     irs::containers::FlatHashSet<const duckdb::QueryNode*> cte_bodies;
     for (const auto& [name, cte] : node.cte_map.map) {
       cte_bodies.insert(cte->query_node.get());
@@ -489,6 +533,9 @@ class Rewriter {
       if (!recursive) {
         _ctes.push_back(name);
       }
+    }
+    if (_kind == Kind::Relation) {
+      AddItems(node);
     }
     if (node.type == duckdb::QueryNodeType::INSERT_QUERY_NODE) {
       VisitTarget(node.Cast<duckdb::InsertQueryNode>().qualified_name);
@@ -529,6 +576,13 @@ class Rewriter {
       case duckdb::ExpressionClass::CAST:
         Visit(expr.Cast<duckdb::CastExpression>().TargetTypeMutable());
         break;
+      case duckdb::ExpressionClass::COLUMN_REF:
+        RenameQualifier(
+          expr.Cast<duckdb::ColumnRefExpression>().ColumnNamesMutable());
+        break;
+      case duckdb::ExpressionClass::STAR:
+        RenameItem(expr.Cast<duckdb::StarExpression>().RelationNameMutable());
+        break;
       default:
         break;
     }
@@ -537,6 +591,116 @@ class Rewriter {
   }
 
  private:
+  struct Item {
+    duckdb::Identifier name;
+    bool renamed;
+  };
+
+  template<typename Tree>
+  bool NamesSchema(Tree& tree) {
+    bool found = false;
+    const auto look = [&](auto& child) { found = found || NamesSchema(child); };
+    duckdb::ParsedExpressionIterator::EnumerateChildren(
+      tree,
+      {[&](std::unique_ptr<duckdb::ParsedExpression>& child) { look(*child); },
+       look, look});
+    return found;
+  }
+
+  bool NamesSchema(duckdb::ParsedExpression& expr) {
+    if (expr.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
+      return SubjectAt(
+               expr.Cast<duckdb::ColumnRefExpression>().ColumnNames()) != 0;
+    }
+    bool found =
+      expr.GetExpressionClass() == duckdb::ExpressionClass::SUBQUERY &&
+      NamesSchema(
+        *expr.Cast<duckdb::SubqueryExpression>().SubqueryMutable()->node);
+    duckdb::ParsedExpressionIterator::EnumerateChildren(
+      expr, [&](duckdb::ParsedExpression& child) {
+        found = found || NamesSchema(child);
+      });
+    return found;
+  }
+
+  size_t SubjectAt(const std::vector<duckdb::Identifier>& names) const {
+    constexpr size_t kLongestQualifier = 2;
+    for (size_t at = 1; at <= kLongestQualifier && at + 1 < names.size();
+         ++at) {
+      if (IsSubject({at == 1 ? duckdb::Identifier{} : names[at - 2],
+                     names[at - 1], names[at]})) {
+        return at;
+      }
+    }
+    return 0;
+  }
+
+  void RenameQualifier(std::vector<duckdb::Identifier>& names) {
+    if (const auto at = _by_schema ? SubjectAt(names) : 0; at != 0) {
+      names[at - 1] = _new_schema;
+      names[at] = _new_name;
+      changed = true;
+    } else if (names.size() > 1) {
+      RenameItem(names[0]);
+    }
+  }
+
+  void RenameItem(duckdb::Identifier& name) {
+    for (const auto& items : _scopes | std::views::reverse) {
+      const auto item = absl::c_find_if(items, [&](const Item& candidate) {
+        return _equals(candidate.name, name);
+      });
+      if (item == items.end()) {
+        continue;
+      }
+      if (item->renamed) {
+        name = _new_name;
+        changed = true;
+      }
+      return;
+    }
+  }
+
+  void AddItems(duckdb::QueryNode& node) {
+    if (node.type == duckdb::QueryNodeType::INSERT_QUERY_NODE) {
+      const auto& insert = node.Cast<duckdb::InsertQueryNode>();
+      const bool aliased = insert.table_ref && !insert.table_ref->alias.empty();
+      _scopes.back().push_back(
+        {aliased ? insert.table_ref->alias : insert.qualified_name.Name(),
+         !aliased && IsSubject(insert.qualified_name)});
+    }
+    const auto* target = TargetOf(node);
+    duckdb::ParsedExpressionIterator::EnumerateChildren(
+      node, {[](std::unique_ptr<duckdb::ParsedExpression>&) {},
+             [&](duckdb::TableRef& child) { AddItem(child, &child == target); },
+             [](duckdb::QueryNode&) {}});
+  }
+
+  void AddItem(duckdb::TableRef& ref, bool target) {
+    if (ref.type == duckdb::TableReferenceType::JOIN) {
+      duckdb::ParsedExpressionIterator::EnumerateChildren(
+        ref, {[](std::unique_ptr<duckdb::ParsedExpression>&) {},
+              [&](duckdb::TableRef& child) { AddItem(child, false); },
+              [](duckdb::QueryNode&) {}});
+      return;
+    }
+    if (ref.type != duckdb::TableReferenceType::BASE_TABLE ||
+        !ref.alias.empty()) {
+      _scopes.back().push_back({ref.alias, false});
+      return;
+    }
+    const auto& name = ref.Cast<duckdb::BaseTableRef>().GetQualifiedName();
+    _scopes.back().push_back(
+      {name.Name(), _by_schema && (target || !IsCte(name)) && IsSubject(name)});
+  }
+
+  bool IsCte(const duckdb::QualifiedName& name) const {
+    return name.Schema().empty() &&
+           absl::c_any_of(_ctes, [&](const duckdb::Identifier& cte) {
+             return _equals(cte, name.Name());
+           });
+  }
+
   void Visit(duckdb::TableRef& ref) {
     duckdb::ParsedExpressionIterator::EnumerateChildren(
       ref,
@@ -546,11 +710,7 @@ class Rewriter {
     if (ref.type != duckdb::TableReferenceType::BASE_TABLE) {
       return;
     }
-    const auto& name = ref.Cast<duckdb::BaseTableRef>().GetQualifiedName();
-    if (!name.Schema().empty() ||
-        absl::c_none_of(_ctes, [&](const duckdb::Identifier& cte) {
-          return _equals(cte, name.Name());
-        })) {
+    if (!IsCte(ref.Cast<duckdb::BaseTableRef>().GetQualifiedName())) {
       RenameRef(ref);
     }
   }
@@ -561,7 +721,8 @@ class Rewriter {
       return;
     }
     if (Rename(ref.Cast<duckdb::BaseTableRef>().GetQualifiedNameMutable()) &&
-        ref.alias.empty() && !_equals(_new_name, _subject.name)) {
+        !_by_schema && ref.alias.empty() &&
+        !_equals(_new_name, _subject.name)) {
       ref.alias = _subject.name;
     }
   }
@@ -595,12 +756,16 @@ class Rewriter {
     }
   }
 
-  bool Rename(duckdb::QualifiedName& name) {
+  bool IsSubject(const duckdb::QualifiedName& name) const {
     if (!_equals(name.Name(), _subject.name)) {
       return false;
     }
     const auto found = Resolve(_transaction, _dependent, _subject.type, name);
-    if (!found || found->oid != _subject.oid) {
+    return found && found->oid == _subject.oid;
+  }
+
+  bool Rename(duckdb::QualifiedName& name) {
+    if (!IsSubject(name)) {
       return false;
     }
     if (name.Schema().empty() && !_qualify) {
@@ -623,7 +788,9 @@ class Rewriter {
   const duckdb::Identifier& _new_schema;
   const duckdb::Identifier& _new_name;
   bool _qualify;
+  bool _by_schema = false;
   std::vector<duckdb::Identifier> _ctes;
+  std::vector<std::vector<Item>> _scopes;
 };
 
 class ColumnRewriter {
@@ -669,6 +836,8 @@ class ColumnRewriter {
     absl::Cleanup pop = [&] { _scopes.pop_back(); };
     Visit(*trigger.trigger_action);
   }
+
+  void Visit(duckdb::ParsedExpression& expr) { Rewrite(expr); }
 
   // Returns whether the output still has the column under the table's name for
   // it
@@ -894,6 +1063,13 @@ class ColumnRewriter {
     }
     auto found =
       Resolve(_transaction, _dependent, duckdb::CatalogType::TABLE_ENTRY, name);
+    if (!found) {
+      const auto index = Resolve(_transaction, _dependent,
+                                 duckdb::CatalogType::INDEX_ENTRY, name);
+      if (index && IsIndexOf(*index, _table)) {
+        found = &_table;
+      }
+    }
     if (!found && !name.Catalog().empty() && !name.Schema().empty() &&
         _equals(name.Catalog(), _table.ParentCatalog().GetName()) &&
         _equals(name.Schema(), _table.ParentSchema(_transaction).name) &&
@@ -1340,27 +1516,9 @@ void Rewrite(duckdb::CatalogTransaction transaction, const Edge& edge,
   Rewriter rewriter{transaction, dependent, *edge.subject, kind,
                     new_schema,  new_name,  qualify};
   auto& schema = dependent.ParentSchema(transaction).Cast<Schema>();
-  if (dependent.type == duckdb::CatalogType::VIEW_ENTRY) {
+  if (HasBody(dependent)) {
     auto info = dependent.GetInfo();
-    rewriter.Visit(*info->Cast<duckdb::CreateViewInfo>().query->node);
-    if (rewriter.changed) {
-      schema.Alter(transaction, *info->GetAlterInfo());
-    }
-    return;
-  }
-  if (dependent.type == duckdb::CatalogType::MACRO_ENTRY ||
-      dependent.type == duckdb::CatalogType::TABLE_MACRO_ENTRY) {
-    auto info = dependent.GetInfo();
-    for (auto& macro : info->Cast<duckdb::CreateMacroInfo>().macros) {
-      if (macro->type == duckdb::MacroType::SCALAR_MACRO) {
-        rewriter.Visit(*macro->Cast<duckdb::ScalarMacroFunction>().expression);
-      } else {
-        rewriter.Visit(*macro->Cast<duckdb::TableMacroFunction>().query_node);
-      }
-      for (auto& [parameter, value] : macro->default_parameters) {
-        rewriter.Visit(*value);
-      }
-    }
+    VisitBody(*info, rewriter);
     if (rewriter.changed) {
       schema.Alter(transaction, *info->GetAlterInfo());
     }
@@ -1403,6 +1561,18 @@ void Rewrite(duckdb::CatalogTransaction transaction, const Edge& edge,
   if (rewriter.changed) {
     defaults.push_back({table.oid, column.Name(), std::move(value)});
   }
+}
+
+std::vector<Edge> ColumnReaders(duckdb::CatalogTransaction transaction,
+                                duckdb::CatalogEntry& table) {
+  auto readers = DirectDependents(transaction, table);
+  for (size_t i = 0, direct = readers.size(); i < direct; ++i) {
+    if (IsIndexOf(*readers[i].dependent, table)) {
+      absl::c_move(DirectDependents(transaction, *readers[i].dependent),
+                   std::back_inserter(readers));
+    }
+  }
+  return readers;
 }
 
 std::string DependsLine(const duckdb::CatalogEntry& dependent,
@@ -2048,7 +2218,7 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
                         const duckdb::Identifier& old_column,
                         const duckdb::Identifier& new_column) {
   irs::containers::FlatHashSet<duckdb::idx_t> seen;
-  for (const auto& edge : DirectDependents(transaction, table)) {
+  for (const auto& edge : ColumnReaders(transaction, table)) {
     auto& dependent = *edge.dependent;
     if (!seen.insert(dependent.oid).second) {
       continue;
@@ -2102,39 +2272,29 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
       }
       continue;
     }
+    if (!HasBody(dependent)) {
+      continue;
+    }
+    auto info = dependent.GetInfo();
+    VisitBody(*info, rewriter);
+    if (rewriter.uncertain) {
+      RefuseColumnRename(transaction, table, old_column, dependent);
+    }
+    bool renames_output = false;
     if (dependent.type == duckdb::CatalogType::VIEW_ENTRY) {
-      auto info = dependent.GetInfo();
       auto& view = info->Cast<duckdb::CreateViewInfo>();
-      rewriter.Visit(*view.query->node);
-      if (rewriter.uncertain) {
-        RefuseColumnRename(transaction, table, old_column, dependent);
-      }
       const duckdb::IdentifierEquality equals{
         table.ParentCatalog().IsCaseSensitive()};
-      const bool renames_output =
+      renames_output =
         view.aliases.empty() &&
         absl::c_any_of(view.names, [&](const duckdb::Identifier& name) {
           return equals(name, old_column);
         });
-      if (rewriter.changed || renames_output) {
-        if (view.aliases.empty()) {
-          view.aliases = view.names;
-        }
-        schema.Alter(transaction, *info->GetAlterInfo());
+      if (view.aliases.empty()) {
+        view.aliases = view.names;
       }
-      continue;
     }
-    if (dependent.type != duckdb::CatalogType::TABLE_MACRO_ENTRY) {
-      continue;
-    }
-    auto info = dependent.GetInfo();
-    for (auto& macro : info->Cast<duckdb::CreateMacroInfo>().macros) {
-      rewriter.Visit(*macro->Cast<duckdb::TableMacroFunction>().query_node);
-    }
-    if (rewriter.uncertain) {
-      RefuseColumnRename(transaction, table, old_column, dependent);
-    }
-    if (rewriter.changed) {
+    if (rewriter.changed || renames_output) {
       schema.Alter(transaction, *info->GetAlterInfo());
     }
   }
@@ -2165,20 +2325,15 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
   for (const auto column : columns) {
     const auto& name = table.GetColumns().GetColumn(column).Name();
     irs::containers::FlatHashSet<duckdb::idx_t> seen;
-    for (const auto& edge : DirectDependents(transaction, table)) {
+    for (const auto& edge : ColumnReaders(transaction, table)) {
       auto& dependent = *edge.dependent;
       if (!seen.insert(dependent.oid).second) {
         continue;
       }
       ColumnRewriter reads{transaction, dependent, table, name, name};
-      if (dependent.type == duckdb::CatalogType::VIEW_ENTRY) {
+      if (HasBody(dependent)) {
         auto info = dependent.GetInfo();
-        reads.Visit(*info->Cast<duckdb::CreateViewInfo>().query->node);
-      } else if (dependent.type == duckdb::CatalogType::TABLE_MACRO_ENTRY) {
-        auto info = dependent.GetInfo();
-        for (auto& macro : info->Cast<duckdb::CreateMacroInfo>().macros) {
-          reads.Visit(*macro->Cast<duckdb::TableMacroFunction>().query_node);
-        }
+        VisitBody(*info, reads);
       } else if (dependent.type == duckdb::CatalogType::TRIGGER_ENTRY) {
         auto info = dependent.GetInfo();
         reads.VisitTrigger(info->Cast<duckdb::CreateTriggerInfo>(),

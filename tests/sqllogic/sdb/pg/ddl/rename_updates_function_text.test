@@ -1,0 +1,64 @@
+statement ok
+CREATE TABLE ruft (x INT, y INT);
+
+
+statement ok
+CREATE SEQUENCE ruft_seq;
+
+
+statement ok
+CREATE FUNCTION ruft_count() RETURNS BIGINT LANGUAGE sql AS 'select count(*) from ruft';
+
+
+statement ok
+CREATE FUNCTION ruft_rows() RETURNS TABLE (a INT) LANGUAGE sql AS 'select x from ruft';
+
+
+statement ok
+CREATE FUNCTION ruft_next() RETURNS BIGINT LANGUAGE sql AS 'select nextval(''ruft_seq'')';
+
+
+statement ok
+CREATE FUNCTION ruft_other() RETURNS INT LANGUAGE sql AS 'select   1';
+
+
+statement ok
+ALTER TABLE ruft RENAME TO ruft_new;
+
+
+statement ok
+ALTER TABLE ruft_new RENAME COLUMN x TO xx;
+
+
+statement ok
+ALTER SEQUENCE ruft_seq RENAME TO ruft_seq_new;
+
+
+query
+SELECT proname, prosrc LIKE '%ruft_new%' AS new_table, prosrc LIKE '%xx%' AS new_column, prosrc LIKE '%ruft_seq_new%' AS new_sequence, prosrc = 'select   1' AS untouched
+FROM pg_proc WHERE proname LIKE 'ruft%' ORDER BY proname;
+----
+proname	new_table	new_column	new_sequence	untouched
+ruft_count	t	f	f	f
+ruft_next	f	f	t	f
+ruft_other	f	f	f	t
+ruft_rows	t	t	f	f
+
+
+query
+SELECT ruft_count() AS counted, ruft_next() AS next, ruft_other() AS other;
+----
+counted	next	other
+0	1	1
+
+
+statement ok
+DROP FUNCTION ruft_count(), ruft_rows(), ruft_next(), ruft_other();
+
+
+statement ok
+DROP TABLE ruft_new;
+
+
+statement ok
+DROP SEQUENCE ruft_seq_new;

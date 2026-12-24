@@ -37,12 +37,28 @@ CREATE TABLE erhd_tb (c integer CHECK (erhd_f(c)));
 
 
 connection c_a user=erhd_a password=erhd_pw
-statement error
+statement ok
 ALTER FUNCTION erhd_f(integer) RENAME TO erhd_g;
+
+
+connection c_b user=erhd_b password=erhd_pw
+statement error
+INSERT INTO erhd_tb VALUES (-1);
 ----
-db error: ERROR: Cannot alter entry "erhd_f" because there are entries that depend on it.
-1 other object depends on macro function "erhd_f".
-Drop the dependent entries first and recreate them after the change.
+db error: ERROR: CHECK constraint failed on table "erhd_tb" with expression CHECK(erhd_g(c))
+
+
+connection c_b user=erhd_b password=erhd_pw
+statement ok
+CREATE INDEX erhd_idx ON erhd_tb (erhd_g(c));
+
+
+connection c_a user=erhd_a password=erhd_pw
+statement error
+ALTER FUNCTION erhd_g(integer) RENAME TO erhd_f;
+----
+db error: ERROR: cannot rename macro function "erhd_g" because other objects depend on it
+DETAIL: another index depends on it by name
 
 
 statement ok
@@ -50,7 +66,7 @@ DROP TABLE erhd_tb;
 
 
 statement ok
-DROP FUNCTION erhd_f(integer);
+DROP FUNCTION erhd_g(integer);
 
 
 statement ok

@@ -17,7 +17,6 @@
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/parser/parsed_data/exported_table_data.hpp"
 #include "iresearch/catalog/catalog_entry_map.hpp"
-#include "iresearch/catalog/catalog_entry/index_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
@@ -75,7 +74,6 @@ public:
 	static void RemoveNotValidatedConstraints(CreateTypeInfo &info);
 	static std::vector<std::unique_ptr<AlterDomainInfo>> CollectNotValidatedConstraints(const TypeCatalogEntry &type,
 	                                                                               const Identifier &target_catalog);
-	static std::unique_ptr<CreateInfo> IndexCopyInfo(CatalogTransaction transaction, const IndexCatalogEntry &index);
 
 public:
 	// Sink interface

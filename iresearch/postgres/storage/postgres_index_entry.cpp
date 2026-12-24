@@ -4,8 +4,11 @@
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
+#include "iresearch/formats/copy_from.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
+#include "iresearch/postgres/postgres_utils.hpp"
+#include "iresearch/postgres/storage/postgres_transaction.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -28,27 +31,31 @@ PostgresIndexEntry::PostgresIndexEntry(Catalog &catalog, SchemaCatalogEntry &sch
     : IndexCatalogEntry(catalog, schema, info), table_name(std::move(table_name_p)) {
 }
 
-std::unique_ptr<CreateInfo> PostgresIndexEntry::GetInfo() const {
-	auto info = ParseDefinition(sql);
-	if (!info) {
-		return IndexCatalogEntry::GetInfo();
+std::unique_ptr<CreateInfo> PostgresIndexEntry::GetCopyInfo(CatalogTransaction transaction) const {
+	auto &context = transaction.GetContext();
+	const auto result = PostgresTransaction::Get(context, catalog)
+	                        .Query(absl::StrCat("SELECT indexdef FROM pg_indexes WHERE schemaname=",
+	                                            PostgresUtils::WriteLiteral(ParentSchemaName().GetIdentifierName()),
+	                                            " AND indexname=", PostgresUtils::WriteLiteral(name.GetIdentifierName()),
+	                                            " AND NOT EXISTS (SELECT 1 FROM pg_constraint JOIN pg_namespace"
+	                                            " ON connamespace=pg_namespace.oid WHERE nspname=schemaname"
+	                                            " AND conname=indexname AND contype IN ('p', 'u', 'x'))"));
+	if (result->Count() == 0) {
+		return nullptr;
+	}
+	const auto definition = result->GetString(0, 0);
+	auto info = ParseDefinition(definition);
+	const bool has_local_method =
+	    info && (info->index_type == "ART" || info->index_type == "btree" || info->index_type == "hash");
+	if (!has_local_method || (info->constraint_type == IndexConstraintType::UNIQUE && info->where_clause)) {
+		if (auto notices = context.registered_state->Get<CopyNotices>(CopyNotices::NAME)) {
+			notices->Notice(absl::StrCat("index \"", name.GetIdentifierName(),
+			                             "\" is not copied because SereneDB cannot create it: ", definition, ";"));
+		}
+		return nullptr;
 	}
 	info->SetQualifiedName(GetQualifiedName(name));
 	info->table = GetTableName();
-	return info;
-}
-
-std::string PostgresIndexEntry::ToSQL() const {
-	return absl::StrCat(sql, ";");
-}
-
-std::unique_ptr<CreateInfo> PostgresIndexEntry::GetCopyInfo(CatalogTransaction transaction) const {
-	auto info = irs::utils::downCast<CreateIndexInfo>(GetInfo(transaction));
-	const bool has_local_method =
-	    info->index_type == "ART" || info->index_type == "btree" || info->index_type == "hash";
-	if (!has_local_method || (IsUnique() && info->where_clause)) {
-		return nullptr;
-	}
 	info->index_type = "ART";
 	info->options.clear();
 	for (idx_t i = 0; i < info->parsed_expressions.size(); i++) {

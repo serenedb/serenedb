@@ -21,9 +21,6 @@ public:
 	std::string table_name;
 
 public:
-	using IndexCatalogEntry::GetInfo;
-	std::unique_ptr<CreateInfo> GetInfo() const final;
-	std::string ToSQL() const final;
 	std::unique_ptr<CreateInfo> GetCopyInfo(CatalogTransaction transaction) const final;
 
 	Identifier GetSchemaName() const override;

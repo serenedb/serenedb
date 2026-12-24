@@ -5,6 +5,7 @@
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/permissions.hpp"
+#include "iresearch/catalog/catalog_entry/index_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/pragma_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
@@ -342,7 +343,7 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 			if (entry.get().type != CatalogType::INDEX_ENTRY) {
 				continue;
 			}
-			auto info = PhysicalExport::IndexCopyInfo(transaction, entry.get().Cast<IndexCatalogEntry>());
+			auto info = entry.get().Cast<IndexCatalogEntry>().GetCopyInfo(transaction);
 			if (!info) {
 				continue;
 			}

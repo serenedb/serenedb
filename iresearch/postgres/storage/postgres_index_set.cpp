@@ -28,10 +28,9 @@ PostgresIndexSet::PostgresIndexSet(PostgresSchemaEntry &schema, std::unique_ptr<
 
 std::string PostgresIndexSet::GetInitializeQuery(const std::vector<std::string> &schemas, std::string_view index_name) {
 	constexpr std::string_view base_query = R"(
-SELECT pg_namespace.oid, tablename, indexname, indexdef, contype
+SELECT pg_namespace.oid, tablename, indexname
 FROM pg_indexes
 JOIN pg_namespace ON (schemaname=nspname)
-LEFT JOIN pg_constraint ON (connamespace=pg_namespace.oid AND conname=indexname AND contype IN ('p', 'u', 'x'))
 ${CONDITION}
 ORDER BY pg_namespace.oid;
 )";
@@ -48,21 +47,13 @@ optional_ptr<CatalogEntry> PostgresIndexSet::CreateIndexEntry(PostgresTransactio
                                                               idx_t row) {
 	auto table_name = result.GetString(row, 1);
 	auto index_name = result.GetString(row, 2);
-	const bool backs_constraint = !result.IsNull(row, 4);
 	CreateIndexInfo info;
-	info.sql = result.GetString(row, 3);
-	info.constraint_type = [&] {
-		if (backs_constraint && result.GetString(row, 4) == "p") {
-			return IndexConstraintType::PRIMARY;
-		}
-		return info.sql.starts_with("CREATE UNIQUE ") ? IndexConstraintType::UNIQUE : IndexConstraintType::NONE;
-	}();
+	info.constraint_type = IndexConstraintType::NONE;
 	info.SetQualifiedName(
 	    QualifiedName(info.GetQualifiedName().Catalog(), schema.name, info.GetQualifiedName().Name()));
 	info.table = Identifier(table_name);
 	info.SetIndexName(Identifier(index_name));
 	auto index_entry = std::make_shared<PostgresIndexEntry>(catalog, schema, info, table_name);
-	index_entry->backs_constraint = backs_constraint;
 	return CreateEntry(transaction, std::move(index_entry));
 }
 
@@ -148,8 +139,7 @@ std::string PGGetCreateIndexSQL(CreateIndexInfo &info, TableCatalogEntry &tbl) {
 
 optional_ptr<CatalogEntry> PostgresIndexSet::CreateIndex(PostgresTransaction &transaction, CreateIndexInfo &info,
                                                          TableCatalogEntry &table) {
-	info.sql = PGGetCreateIndexSQL(info, table);
-	transaction.Query(info.sql);
+	transaction.Query(PGGetCreateIndexSQL(info, table));
 	auto index_entry =
 	    std::make_shared<PostgresIndexEntry>(schema.ParentCatalog(), schema, info, table.name.GetIdentifierName());
 	transaction.StageCatalogChange(*this);

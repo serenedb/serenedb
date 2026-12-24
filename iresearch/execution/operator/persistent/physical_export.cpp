@@ -1,6 +1,7 @@
 #include "iresearch/execution/operator/persistent/physical_export.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/catalog/catalog_entry/index_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
@@ -8,7 +9,6 @@
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/formats/copy_from.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
@@ -247,17 +247,6 @@ PhysicalExport::CollectNotValidatedConstraints(const TypeCatalogEntry &type, con
 	return result;
 }
 
-std::unique_ptr<CreateInfo> PhysicalExport::IndexCopyInfo(CatalogTransaction transaction, const IndexCatalogEntry &index) {
-	auto info = index.GetCopyInfo(transaction);
-	if (!info) {
-		if (auto notices = transaction.GetContext().registered_state->Get<CopyNotices>(CopyNotices::NAME)) {
-			notices->Notice(absl::StrCat("index \"", index.name.GetIdentifierName(),
-			                             "\" is not copied because SereneDB cannot create it: ", index.ToSQL()));
-		}
-	}
-	return info;
-}
-
 static void WriteOwnedBy(std::string &out, CatalogTransaction transaction, const TableCatalogEntry &table,
                          const CatalogEntry &owned) {
 	if (table.ParentCatalog().Compatibility() != SqlCompatibility::POSTGRES || owned.internal) {
@@ -301,7 +290,7 @@ static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTrans
 			continue;
 		}
 		auto create_info = entry.get().type == CatalogType::INDEX_ENTRY
-		                       ? PhysicalExport::IndexCopyInfo(transaction, entry.get().Cast<IndexCatalogEntry>())
+		                       ? entry.get().Cast<IndexCatalogEntry>().GetCopyInfo(transaction)
 		                       : entry.get().GetInfo(transaction);
 		if (!create_info) {
 			continue;
@@ -481,7 +470,7 @@ void PhysicalExport::ExtractEntries(ClientContext &context, std::vector<std::ref
 			result.custom_types.push_back(entry);
 		});
 		schema.Scan(context, CatalogType::INDEX_ENTRY, [&](CatalogEntry &entry) {
-			if (entry.internal || entry.Cast<IndexCatalogEntry>().backs_constraint) {
+			if (entry.internal) {
 				return;
 			}
 			result.indexes.push_back(entry);

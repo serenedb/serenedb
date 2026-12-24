@@ -65,23 +65,6 @@ statement ok
 CALL pg_clear_cache();
 
 
-query
-SELECT index_name, is_unique, is_primary, expressions, sql FROM sdb_indexes() WHERE database_name = 'cpi_pg' AND schema_name = 'shop' ORDER BY 1;
-----
-index_name	is_unique	is_primary	expressions	sql
-Order_Total	f	f	<REGEX>:.*Total.*	CREATE INDEX "Order_Total" ON shop."Order" USING btree ("Total") WHERE paid;
-Order_pkey	t	t	[id]	CREATE UNIQUE INDEX "Order_pkey" ON shop."Order" USING btree (id);
-apart	f	f	[during]	CREATE INDEX apart ON shop.customer USING gist (during);
-customer_doc	f	f	[doc jsonb_path_ops]	CREATE INDEX customer_doc ON shop.customer USING gin (doc jsonb_path_ops);
-customer_email	t	f	['(lower(CAST(email AS text)))', '"name" included ()']	CREATE UNIQUE INDEX customer_email ON shop.customer USING btree (lower((email)::text)) INCLUDE (name);
-customer_email_key	t	f	[email]	CREATE UNIQUE INDEX customer_email_key ON shop.customer USING btree (email);
-customer_name	f	f	['"name" text_pattern_ops DESC']	CREATE INDEX customer_name ON shop.customer USING btree (name text_pattern_ops DESC) WITH (fillfactor='70');
-customer_pkey	t	t	[id]	CREATE UNIQUE INDEX customer_pkey ON shop.customer USING btree (id);
-order_customer	f	f	[customer]	CREATE INDEX order_customer ON shop."Order" USING hash (customer);
-order_null	t	f	[]	CREATE UNIQUE INDEX order_null ON shop."Order" USING btree (customer, id) NULLS NOT DISTINCT;
-order_once	t	f	[customer]	CREATE UNIQUE INDEX order_once ON shop."Order" USING btree (customer) WHERE paid;
-
-
 statement ok
 CREATE DATABASE cpi_copy_${__DATABASE__};
 

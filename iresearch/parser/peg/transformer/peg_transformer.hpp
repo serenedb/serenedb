@@ -305,6 +305,8 @@ public:
 	static QualifiedColumnName StringToQualifiedColumnName(const std::vector<std::string> &input);
 	static LogicalType GetIntervalTargetType(DatePartSpecifier date_part);
 	static LogicalType ApplyColumnCollation(const std::optional<LogicalType> &type, std::unique_ptr<ParsedExpression> collation);
+	static std::unique_ptr<ParsedExpression> NestedType(Identifier name,
+	                                                    child_list_t<std::unique_ptr<ParsedExpression>> children);
 	static void AddGroupByExpression(std::unique_ptr<ParsedExpression> expression, GroupingExpressionMap &map,
 	                                 GroupByNode &result, std::vector<ProjectionIndex> &result_set);
 	static std::vector<GroupingSet> GroupByExpressionUnfolding(GroupByExpressionInfo &group_by_expr,

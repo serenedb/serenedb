@@ -572,6 +572,7 @@ Expression:
     - DefArgStringLiteral
     - NoneLiteral
     - NumberLiteral
+    - TypeExpression
     - TypeVariations
     - TimeType
     - NumericType
@@ -1702,8 +1703,8 @@ BinaryExpressionTail:
 
 overrides:
   # common.gram
-  ColIdType: "std::pair<Identifier, LogicalType>"
-  ColIdTypeList: "child_list_t<LogicalType>"
+  ColIdType: "std::pair<Identifier, std::unique_ptr<ParsedExpression>>"
+  ColIdTypeList: "std::vector<std::pair<Identifier, std::unique_ptr<ParsedExpression>>>"
   # create_database.gram
   CreateDatabaseOptions: "case_insensitive_map_t<Value>"
   CreateDatabaseOption: "std::pair<std::string, Value>"

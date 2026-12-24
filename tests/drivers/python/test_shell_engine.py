@@ -281,6 +281,24 @@ def test_ai_functions_call_the_provider() -> None:
     assert rows[-2:] == [["answer"], ["done"]]
 
 
+def test_the_oldest_database_takes_over_from_a_dropped_default() -> None:
+    create = "SELECT attached_db_type AS ran_in FROM create_external_resource('r@local');\n"
+    rows = _rows(
+        "CREATE DATABASE second;\n"
+        + "".join(f"CREATE DATABASE later_{i};\n" for i in range(6))
+        + "USE later_0;\n"
+        "CREATE MACRO second.public.made(p) AS TABLE SELECT MAP {'id': 'r'} AS handle;\n"
+        "CREATE MACRO second.public.ready(h) AS TABLE SELECT 'ready' AS state,"
+        " MAP {'uri': 'x', 'attached_db_type': current_database()} AS result;\n"
+        "CALL register_external_resource_type('r@local', kind := 'catalog',"
+        " create_function := 'second.public.made', status_function := 'second.public.ready');\n"
+        + create
+        + "CREATE JOB second.public.drop_it EVERY INTERVAL '1 day' SUSPENDED AS DROP DATABASE postgres;\n"
+        "EXECUTE JOB second.public.drop_it;\n"
+        + create)
+    assert [row for name, row in zip(rows, rows[1:]) if name == ["ran_in"]] == [["postgres"], ["second"]]
+
+
 def test_a_database_named_like_a_schema_leaves_the_schema_reachable() -> None:
     assert _rows(
         "CREATE DATABASE pg_catalog; CREATE DATABASE information_schema; CREATE DATABASE public;\n"

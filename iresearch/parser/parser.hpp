@@ -69,6 +69,10 @@ public:
 	//! using `stmt->stmt_location` if needed.
 	DUCKDB_API std::unique_ptr<SQLStatement> ParseTopLevelStatement(TokenIterator &token_iterator);
 
+	void SetOptions(const ParserOptions &options_p) {
+		options = options_p;
+	}
+
 	QueryCompleteness CheckCompleteness(std::string_view query);
 
 	//! Tokenize a query, returning the raw tokens together with their locations

@@ -124,10 +124,10 @@ SELECT finalize(string_agg(x, '&' ORDER BY x) EXPORT_STATE) FROM string_values;
 ----
 a&b
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query
 SELECT sum(DISTINCT i) FILTER (WHERE i>1) FROM aggregate_values;

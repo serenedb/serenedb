@@ -2,6 +2,24 @@ control substitution on
 
 # DOCS_TEST: setup
 
+# DOCS_TEST_RAW
+#| CREATE TEXT SEARCH DICTIONARY view_en AS
+#|     split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false)
+#|     WITH (frequency, position);
+#|
+#| COPY (
+#|     SELECT *
+#|     FROM (VALUES
+#|         (1, 'quick brown fox', 'alpha'),
+#|         (2, 'lazy dog sleeps', 'beta'),
+#|         (3, 'quick red fox', 'gamma')) t(id, body, extra)
+#| ) TO '/data/docs.parquet' (FORMAT PARQUET);
+#|
+#| CREATE VIEW v_docs AS
+#|     SELECT id, body, extra FROM read_parquet('/data/docs.parquet');
+#|
+#| CREATE INDEX v_docs_idx ON v_docs USING inverted (id, body view_en) INCLUDE (id);
+
 # DOCS_TEST_BODY
 
 statement ok
@@ -59,6 +77,77 @@ id	extra
 1	alpha
 3	gamma
 
+# DOCS_TEST: deleted_source_row
+
+# DOCS_TEST_RAW
+#| COPY (
+#|     SELECT *
+#|     FROM (VALUES
+#|         (1, 'quick brown fox'),
+#|         (2, 'lazy dog sleeps'),
+#|         (3, 'quick red fox')) t(id, body)
+#| ) TO '/data/notes.parquet' (FORMAT PARQUET);
+#|
+#| CREATE VIEW v_notes AS
+#|     SELECT id, body FROM read_parquet('/data/notes.parquet');
+#|
+#| CREATE INDEX v_notes_idx ON v_notes USING inverted (id, body view_en);
+#|
+#| COPY (
+#|     SELECT *
+#|     FROM (VALUES
+#|         (1, 'quick brown fox'),
+#|         (2, 'lazy dog sleeps')) t(id, body)
+#| ) TO '/data/notes.parquet' (FORMAT PARQUET);
+#|
+#| SELECT count(*) FROM v_notes_idx WHERE body @@ ts_phrase('quick');
+#|
+#| SELECT id, body
+#| FROM v_notes_idx
+#| WHERE body @@ ts_phrase('quick')
+#| ORDER BY id;
+
+# DOCS_TEST_BODY
+
+statement count 3
+COPY (
+    SELECT *
+    FROM (VALUES
+        (1, 'quick brown fox'),
+        (2, 'lazy dog sleeps'),
+        (3, 'quick red fox')) t(id, body)
+) TO '${__TEST_DIR__}/notes.parquet' (FORMAT PARQUET);
+
+statement ok
+CREATE VIEW v_notes AS
+    SELECT id, body FROM read_parquet('${__TEST_DIR__}/notes.parquet');
+
+statement ok
+CREATE INDEX v_notes_idx ON v_notes USING inverted (id, body view_en);
+
+statement count 2
+COPY (
+    SELECT *
+    FROM (VALUES
+        (1, 'quick brown fox'),
+        (2, 'lazy dog sleeps')) t(id, body)
+) TO '${__TEST_DIR__}/notes.parquet' (FORMAT PARQUET);
+
+query
+SELECT count(*) FROM v_notes_idx WHERE body @@ ts_phrase('quick');
+----
+count
+2
+
+query
+SELECT id, body
+FROM v_notes_idx
+WHERE body @@ ts_phrase('quick')
+ORDER BY id;
+----
+id	body
+1	quick brown fox
+
 # DOCS_TEST: generic_pk
 
 # DOCS_TEST_BODY
@@ -89,6 +178,16 @@ db error: ERROR: materialising real columns from this view-backed inverted index
 
 # DOCS_TEST: reindex_setup
 
+# DOCS_TEST_RAW
+#| COPY (SELECT 1 AS id, 'error timeout connecting to shard' AS message
+#|       UNION ALL SELECT 2, 'checkpoint completed')
+#| TO '/data/app_logs_1.parquet' (FORMAT PARQUET);
+#|
+#| CREATE VIEW app_logs AS
+#|     SELECT * FROM read_parquet('/data/app_logs_*.parquet');
+#|
+#| CREATE INDEX app_logs_idx ON app_logs USING inverted (id, message view_en);
+
 # DOCS_TEST_BODY
 
 statement count 2
@@ -104,6 +203,14 @@ statement ok
 CREATE INDEX app_logs_idx ON app_logs USING inverted (id, message view_en);
 
 # DOCS_TEST: reindex_manual
+
+# DOCS_TEST_RAW
+#| COPY (SELECT 3 AS id, 'error disk full on node-7' AS message)
+#| TO '/data/app_logs_2.parquet' (FORMAT PARQUET);
+#|
+#| REINDEX INDEX app_logs_idx;
+#|
+#| SELECT count(*) FROM app_logs_idx WHERE message @@ ts_phrase('error');
 
 # DOCS_TEST_BODY
 

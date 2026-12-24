@@ -54,6 +54,7 @@
 #include "network/http/common.h"
 #include "network/http/es/common.h"
 #include "network/http/es/dsl.h"
+#include "network/http/es/source_filter.h"
 #include "network/http/handler.h"
 #include "network/http/prepared_source.h"
 #include "network/http/result_texts.h"
@@ -459,9 +460,13 @@ class GetDocHandler final : public HttpHandler {
       co_return {};
     }
     const ColumnTexts source{*result, 0, CellText::kSqlText};
-    sb.AppendRaw(R"(,"_version":1,"_seq_no":0,"_primary_term":1,)"
-                 R"("found":true,"_source":)");
-    sb.AppendRaw(source[0]);
+    sb.AppendRaw(R"(,"_version":1,"_seq_no":0,"_primary_term":1,"found":true)");
+    SourceFilter filter;
+    ReadSourceFilter(request, filter);
+    if (filter.fetch) {
+      sb.AppendRaw(R"(,"_source":)");
+      SourceWriter{filter}.Append(source[0], sb);
+    }
     sb.AppendRaw("}");
     WriteJson(writer, HttpStatus::Ok, std::string_view{sb.View()});
     co_return {};
@@ -476,6 +481,14 @@ class GetSourceHandler final : public HttpHandler {
                         http::HttpResponseWriter& writer) override {
     const auto index = request.Param("index");
     const auto id = request.Param("id");
+    SourceFilter filter;
+    ReadSourceFilter(request, filter);
+    if (!filter.fetch) {
+      WriteError(writer, HttpStatus::BadRequest,
+                 "action_request_validation_exception",
+                 "Validation Failed: 1: fetching source can not be disabled;");
+      co_return {};
+    }
     auto result = co_await RunSql(
       ctx,
       absl::StrCat("SELECT \"_source\" FROM \"es\".", SqlIdentifier(index),
@@ -490,10 +503,42 @@ class GetSourceHandler final : public HttpHandler {
       co_return {};
     }
     const ColumnTexts source{*result, 0, CellText::kSqlText};
-    WriteJson(writer, HttpStatus::Ok, source[0]);
+    if (filter.includes.empty() && filter.excludes.empty()) {
+      WriteJson(writer, HttpStatus::Ok, source[0]);
+      co_return {};
+    }
+    sdb::utils::JsonBuilder sb;
+    SourceWriter{filter}.Append(source[0], sb);
+    WriteJson(writer, HttpStatus::Ok, std::string_view{sb.View()});
     co_return {};
   }
 };
+
+struct FetchedSources {
+  std::optional<ColumnTexts> ids;
+  std::optional<ColumnTexts> texts;
+  irs::containers::FlatHashMap<std::string_view, std::string_view> by_id;
+};
+
+yaclib::Task<bool> FetchSources(RequestContext& ctx, std::string_view index,
+                                std::string_view ids, FetchedSources& out,
+                                http::HttpResponseWriter& writer) {
+  auto result = co_await RunSql(
+    ctx,
+    absl::StrCat("SELECT \"_id\", \"_source\" FROM \"es\".",
+                 SqlIdentifier(index), " WHERE \"_id\" IN (", ids, ")"),
+    writer, index);
+  if (!result) {
+    co_return false;
+  }
+  out.ids.emplace(*result, 0, CellText::kSqlText);
+  out.texts.emplace(*result, 1, CellText::kSqlText);
+  out.by_id.reserve(out.ids->size());
+  for (size_t row = 0; row < out.ids->size(); ++row) {
+    out.by_id.emplace((*out.ids)[row], (*out.texts)[row]);
+  }
+  co_return true;
+}
 
 // match queries plan only against the inverted index relation; the index
 // snapshot also gives them ES refresh visibility. Filter-only queries scan
@@ -524,7 +569,7 @@ struct ScrollState {
   std::string last_id;
   int64_t size = 0;
   int64_t total = 0;
-  bool include_source = true;
+  SourceFilter source;
   bool done = false;
 };
 
@@ -541,7 +586,7 @@ std::string EncodeScrollId(const ScrollState& state) {
   sb.AppendRaw(R"(,"t":)");
   sb.Append(state.total);
   sb.AppendRaw(R"(,"src":)");
-  sb.AppendRaw(state.include_source ? "true" : "false");
+  AppendSourceFilter(state.source, sb);
   sb.AppendRaw(R"(,"d":)");
   sb.AppendRaw(state.done ? "true" : "false");
   sb.AppendRaw("}");
@@ -586,7 +631,11 @@ bool DecodeScrollId(std::string_view id, ScrollState& state) {
       } else if (key == "t") {
         ok = value.get_int64().get(state.total) == simdjson::SUCCESS;
       } else if (key == "src") {
-        ok = value.get_bool().get(state.include_source) == simdjson::SUCCESS;
+        simdjson::ondemand::value v;
+        ok = std::move(value).get(v) == simdjson::SUCCESS;
+        if (ok) {
+          ReadSourceFilter(v, state.source);
+        }
       } else if (key == "d") {
         ok = value.get_bool().get(state.done) == simdjson::SUCCESS;
       }
@@ -608,7 +657,7 @@ void WriteScrollPage(http::HttpResponseWriter& writer, ScrollState& state,
   std::optional<ColumnTexts> sources;
   if (result) {
     ids.emplace(*result, 0, CellText::kSqlText);
-    if (state.include_source) {
+    if (state.source.fetch) {
       sources.emplace(*result, 1, CellText::kSqlText);
     }
   }
@@ -621,6 +670,7 @@ void WriteScrollPage(http::HttpResponseWriter& writer, ScrollState& state,
       state.last_id = (*ids)[rows - 1];
     }
   }
+  SourceWriter source_writer{state.source};
   sdb::utils::JsonBuilder sb;
   sb.AppendRaw("{\"_scroll_id\":");
   sb.AppendQuoted(std::string_view{EncodeScrollId(state)});
@@ -641,7 +691,7 @@ void WriteScrollPage(http::HttpResponseWriter& writer, ScrollState& state,
     sb.AppendRaw(",\"_score\":null");
     if (sources) {
       sb.AppendRaw(",\"_source\":");
-      sb.AppendRaw((*sources)[row]);
+      source_writer.Append((*sources)[row], sb);
     }
     sb.AppendRaw("}");
   }
@@ -654,7 +704,7 @@ void WriteScrollPage(http::HttpResponseWriter& writer, ScrollState& state,
 std::string ScrollPageSql(const std::string& relation,
                           const SearchRequest& spec, const ScrollState& state) {
   std::string sql = "SELECT \"_id\"";
-  if (state.include_source) {
+  if (state.source.fetch) {
     absl::StrAppend(&sql, ", \"_source\"");
   }
   absl::StrAppend(&sql, " FROM ", relation, " WHERE ",
@@ -866,6 +916,7 @@ class SearchHandler final : public HttpHandler {
     if (!ParseSearchBody(FlattenBody(request.body), fields, spec, writer)) {
       co_return {};
     }
+    ReadSourceFilter(request, spec.source);
 
     if (WantsScroll(request)) {
       co_await HandleScroll(ctx, request, writer, index, spec, start);
@@ -914,28 +965,14 @@ class SearchHandler final : public HttpHandler {
     const auto rows = ids.size();
 
     // Fetch _source for just this page, by PK -- point lookups, not a scan.
-    std::optional<ColumnTexts> source_ids;
-    std::optional<ColumnTexts> sources;
-    irs::containers::FlatHashMap<std::string_view, std::string_view>
-      source_by_id;
-    if (spec.include_source && rows > 0) {
+    FetchedSources sources;
+    if (spec.source.fetch && rows > 0) {
       std::string in;
       for (duckdb::idx_t row = 0; row < rows; ++row) {
         absl::StrAppend(&in, row > 0 ? "," : "", SqlLiteral(ids[row]));
       }
-      auto source_result = co_await RunSql(
-        ctx,
-        absl::StrCat("SELECT \"_id\", \"_source\" FROM \"es\".",
-                     SqlIdentifier(index), " WHERE \"_id\" IN (", in, ")"),
-        writer, index);
-      if (!source_result) {
+      if (!co_await FetchSources(ctx, index, in, sources, writer)) {
         co_return {};
-      }
-      source_ids.emplace(*source_result, 0, CellText::kSqlText);
-      sources.emplace(*source_result, 1, CellText::kSqlText);
-      source_by_id.reserve(sources->size());
-      for (size_t row = 0; row < sources->size(); ++row) {
-        source_by_id.emplace((*source_ids)[row], (*sources)[row]);
       }
     }
 
@@ -971,6 +1008,7 @@ class SearchHandler final : public HttpHandler {
     for (size_t i = 0; i < spec.sort_fields.size(); ++i) {
       sorts.emplace_back(*result, sort_base + i, CellText::kEsJson);
     }
+    SourceWriter source_writer{spec.source};
     sdb::utils::JsonBuilder sb;
     sb.AppendRaw("{\"took\":");
     sb.Append(TookMs(start));
@@ -1017,12 +1055,12 @@ class SearchHandler final : public HttpHandler {
           sb.AppendRaw(kConstantExplanation);
         }
       }
-      if (spec.include_source) {
+      if (spec.source.fetch) {
         sb.AppendRaw(",\"_source\":");
-        const auto it = source_by_id.find(ids[row]);
+        const auto it = sources.by_id.find(ids[row]);
         // A doc deleted between rank and fetch leaves an empty object.
-        sb.AppendRaw(it != source_by_id.end() ? it->second
-                                              : std::string_view{"{}"});
+        source_writer.Append(
+          it != sources.by_id.end() ? it->second : std::string_view{"{}"}, sb);
       }
       if (!sorts.empty()) {
         sb.AppendRaw(",\"sort\":[");
@@ -1091,7 +1129,7 @@ class SearchHandler final : public HttpHandler {
       .query = std::move(spec.query_raw),
       .size = spec.size,
       .total = ColumnValues<int64_t>(*count_result, 0).front(),
-      .include_source = spec.include_source,
+      .source = std::move(spec.source),
     };
     auto result =
       co_await RunSql(ctx, ScrollPageSql(relation, spec, state), writer, index);
@@ -1136,7 +1174,6 @@ class ScrollHandler final : public HttpHandler {
     if (!TranslateStoredQuery(state.query, fields, spec, writer)) {
       co_return {};
     }
-    spec.include_source = state.include_source;
     auto result = co_await RunSql(
       ctx, ScrollPageSql(SearchRelation(state.index, spec), spec, state),
       writer, state.index);
@@ -1505,22 +1542,13 @@ class MgetHandler final : public HttpHandler {
     for (size_t i = 0; i < ids.size(); ++i) {
       absl::StrAppend(&in, i > 0 ? "," : "", SqlLiteral(ids[i]));
     }
-    auto result = co_await RunSql(
-      ctx,
-      absl::StrCat("SELECT \"_id\", \"_source\" FROM \"es\".",
-                   SqlIdentifier(index), " WHERE \"_id\" IN (", in, ")"),
-      writer, index);
-    if (!result) {
+    FetchedSources sources;
+    if (!co_await FetchSources(ctx, index, in, sources, writer)) {
       co_return {};
     }
-    const ColumnTexts found_ids{*result, 0, CellText::kSqlText};
-    const ColumnTexts sources{*result, 1, CellText::kSqlText};
-    irs::containers::FlatHashMap<std::string_view, std::string_view>
-      source_by_id;
-    source_by_id.reserve(found_ids.size());
-    for (size_t row = 0; row < found_ids.size(); ++row) {
-      source_by_id.emplace(found_ids[row], sources[row]);
-    }
+    SourceFilter filter;
+    ReadSourceFilter(request, filter);
+    SourceWriter source_writer{filter};
     sdb::utils::JsonBuilder sb;
     sb.AppendRaw(R"({"docs":[)");
     for (size_t i = 0; i < ids.size(); ++i) {
@@ -1531,13 +1559,16 @@ class MgetHandler final : public HttpHandler {
       sb.AppendQuoted(index);
       sb.AppendRaw(R"(,"_id":)");
       sb.AppendQuoted(std::string_view{ids[i]});
-      const auto it = source_by_id.find(ids[i]);
-      if (it == source_by_id.end()) {
+      const auto it = sources.by_id.find(ids[i]);
+      if (it == sources.by_id.end()) {
         sb.AppendRaw(R"(,"found":false})");
       } else {
-        sb.AppendRaw(R"(,"_version":1,"_seq_no":0,"_primary_term":1,)"
-                     R"("found":true,"_source":)");
-        sb.AppendRaw(std::string_view{it->second});
+        sb.AppendRaw(
+          R"(,"_version":1,"_seq_no":0,"_primary_term":1,"found":true)");
+        if (filter.fetch) {
+          sb.AppendRaw(R"(,"_source":)");
+          source_writer.Append(it->second, sb);
+        }
         sb.AppendRaw("}");
       }
     }

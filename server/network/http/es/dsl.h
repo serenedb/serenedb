@@ -25,6 +25,7 @@
 #include <string_view>
 #include <vector>
 
+#include "network/http/es/source_filter.h"
 #include "network/http/response_writer.h"
 
 namespace sdb::network::http::es {
@@ -62,7 +63,7 @@ struct Aggregation {
 // A parsed _search/_count request body, translated to SQL fragments. The
 // query subset: match_all, match (operator and/or), match_phrase, term,
 // range, bool (must/filter/should/must_not, minimum_should_match 0/1); plus
-// size, from, sort, boolean _source and flat aggs (terms, date_histogram,
+// size, from, sort, _source and flat aggs (terms, date_histogram,
 // min/max/avg/sum/value_count/cardinality).
 //
 // match clauses become @@ ts_tokenize/plainto_tsquery predicates, which only
@@ -82,7 +83,7 @@ struct SearchRequest {
   std::vector<Aggregation> aggs;
   int64_t size = 10;
   int64_t from = 0;
-  bool include_source = true;
+  SourceFilter source;
   bool uses_match = false;
   bool explain = false;
 };

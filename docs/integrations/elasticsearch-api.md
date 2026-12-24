@@ -278,6 +278,23 @@ The rest of the statement sees the indices as they were before the function ran.
 
 `_source` is the document as sent for an index or create request and the full merged document after an update. The fields `_version` and `_seq_no` are fixed at `1` and `0`. Do not use them for concurrency control.
 
+### Choosing fields
+
+Searches, `_doc`, `_source` and `_mget` can return a part of the document. The values keep their exact text.
+
+| Where | Form | Returns |
+|---|---|---|
+| body | `"_source": true`, `"_source": false` | the whole document, or no `_source` |
+| body | `"_source": "title"`, `"_source": ["title", "author.*"]` | only these fields |
+| body | `"_source": {"includes": [...], "excludes": [...]}` | the included fields, or all of them, without the excluded ones |
+| URL | `_source=true`, `_source=false`, `_source=title,author.*` | the same as in the body |
+| URL | `_source_includes=...`, `_source_excludes=...` | the included fields, or all of them, without the excluded ones |
+
+- A dot leads into an object or into the objects of an array, and a name covers everything below it. `*` stands for any characters within a name and `**` for one or more names.
+- When an excluded field has a wildcard, `*` also crosses dots, and an object left without fields stays as `{}`. Otherwise it is left out.
+- An entry of `docs` in `_mget` can have its own `_source`, which counts instead of the one in the URL.
+- `GET /<index>/_source/<id>` with `_source=false` fails with `400`.
+
 ## Indices in SQL
 
 An index is a table in the `es` schema of the listener's database. The table has `_id` as its primary key, one column per mapped field in alphabetical order and `_source`, which holds the full document. The `text` fields are indexed together in an [inverted index](../search/index.md) named `<index>$text`.
@@ -351,14 +368,14 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 | `query` | the clauses below; without it every document matches |
 | `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000 |
 | `sort` | see [Sorting and paging](#sorting-and-paging) |
-| `_source` | `true` or `false` |
+| `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
 | `aggs`, `aggregations` | see [Aggregations](#aggregations) |
 | `track_total_hits` | accepted and ignored, since totals are always exact |
 | `explain` | `true` or `false`; see [Explaining scores](#explaining-scores) |
 
 Any other key fails with `400 illegal_argument_exception`, for example `highlight`, `search_after`, `fields` or `collapse`.
 
-In the URL, `size` and `from` apply unless the body sets them, `explain=true` explains each hit unless the body sets `explain`, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. Every other URL parameter is ignored, `q` and `sort` included: `/articles/_search?q=title:wire` returns every document.
+In the URL, `size` and `from` apply unless the body sets them, `_source`, `_source_includes` and `_source_excludes` replace the `_source` of the body, `explain=true` explains each hit unless the body sets `explain`, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. Every other URL parameter is ignored, `q` and `sort` included: `/articles/_search?q=title:wire` returns every document.
 
 `_count` accepts only `query` in its body.
 

@@ -1246,11 +1246,7 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
       } else if (key == "sort") {
         TranslateSort(Value(entry), out);
       } else if (key == "_source") {
-        bool include = true;
-        if (Value(entry).get_bool().get(include) != simdjson::SUCCESS) {
-          Fail("only boolean [_source] is supported yet");
-        }
-        out.include_source = include;
+        ReadSourceFilter(Value(entry), out.source);
       } else if (key == "track_total_hits") {
         // Totals are exact; the tracking hint has nothing to change.
       } else if (key == "explain") {

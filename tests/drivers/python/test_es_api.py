@@ -2841,3 +2841,116 @@ def test_multi_match_scores(conn):
         assert scores({"terms": {"t": ["fox", "quick"]}}) == {"1": 1.0, "3": 1.0}
     finally:
         _request(conn, "DELETE", f"/{name}")
+
+
+# --- _source filtering -------------------------------------------------------
+
+
+SOURCE_TEXT = ('{"a":1.50,"o":{"b":12345678901234567890,"c":[{"d":1},{"e":2},3],'
+               '"x":{}},"p.q":"\\u00e9","tags":["x",{"b":[]}]}')
+
+SOURCE_FILTERS = [
+    ("true", SOURCE_TEXT),
+    ("[]", SOURCE_TEXT),
+    ('"a"', '{"a":1.50}'),
+    ('["a","p.q"]', '{"a":1.50,"p.q":"\\u00e9"}'),
+    ('["o.b"]', '{"o":{"b":12345678901234567890}}'),
+    ('["o.c.d"]', '{"o":{"c":[{"d":1}]}}'),
+    ('["*.b"]', '{"o":{"b":12345678901234567890},"tags":[{"b":[]}]}'),
+    ('["p"]', '{"p.q":"\\u00e9"}'),
+    ('["nope"]', "{}"),
+    ('{"includes":["o"],"excludes":["*.c"]}',
+     '{"o":{"b":12345678901234567890,"x":{}}}'),
+    ('{"excludes":["o.*","tags"]}', '{"a":1.50,"o":{},"p.q":"\\u00e9"}'),
+    ('{"include":"a","exclude":"a"}', "{}"),
+    ('"*c"', "{}"),
+    ('"**.d"', '{"o":{"c":[{"d":1}]}}'),
+    ('"p.*"', '{"p.q":"\\u00e9"}'),
+    ('{"includes":"o","excludes":"o.c.d"}',
+     '{"o":{"b":12345678901234567890,"c":[{"e":2},3],"x":{}}}'),
+    ('{"excludes":["a","o.b","o.c","o.x","p","tags.b"]}', '{"tags":["x"]}'),
+]
+
+
+def _raw(conn, method, path, body=None):
+    conn.request(method, path, body=body,
+                 headers={"Content-Type": "application/json"})
+    response = conn.getresponse()
+    return response.status, response.read().decode()
+
+
+@pytest.fixture()
+def nested_source(conn, index):
+    status, body = _raw(conn, "PUT", f"/{index}/_doc/1?refresh=true", SOURCE_TEXT)
+    assert status == 201, body
+    return index
+
+
+@pytest.mark.parametrize("source, expected", SOURCE_FILTERS)
+def test_source_filter(conn, nested_source, source, expected):
+    status, raw = _raw(conn, "POST", f"/{nested_source}/_search",
+                       '{"_source":%s}' % source)
+    assert status == 200, raw
+    assert f'"_source":{expected}}}' in raw
+    status, raw = _raw(conn, "POST", f"/{nested_source}/_search?scroll=1m&size=1",
+                       '{"_source":%s}' % source)
+    assert status == 200, raw
+    assert f'"_source":{expected}}}' in raw
+
+
+def test_source_filter_in_scroll_pages(conn, corpus):
+    status, body = _request(conn, "POST", f"/{corpus}/_search?scroll=1m&size=1",
+                            {"_source": {"excludes": ["title", "p*"]}})
+    for _ in range(2):
+        assert set(body["hits"]["hits"][0]["_source"]) <= {"author", "year",
+                                                           "rating"}
+        status, body = _request(conn, "POST", "/_search/scroll",
+                                {"scroll_id": body["_scroll_id"]})
+        assert status == 200, body
+    status, body = _request(conn, "POST", f"/{corpus}/_search?scroll=1m&size=1",
+                            {"_source": False})
+    status, body = _request(conn, "POST", "/_search/scroll",
+                            {"scroll_id": body["_scroll_id"]})
+    assert "_source" not in body["hits"]["hits"][0]
+
+
+@pytest.mark.parametrize("params, expected", [
+    ("", SOURCE_TEXT),
+    ("_source=true", SOURCE_TEXT),
+    ("_source=a,%20p.q", '{"a":1.50,"p.q":"\\u00e9"}'),
+    ("_source_includes=o.b", '{"o":{"b":12345678901234567890}}'),
+    ("_source=a&_source_includes=o.b", '{"o":{"b":12345678901234567890}}'),
+    ("_source_excludes=o,tags,p*", '{"a":1.50}'),
+    ("_source=a,o.b&_source_excludes=a", '{"o":{"b":12345678901234567890}}'),
+    ("_source=false", None),
+    ("_source=false&_source_includes=a", None),
+])
+def test_source_filter_in_url(conn, nested_source, params, expected):
+    index = nested_source
+    paths = [("GET", f"/{index}/_doc/1?{params}", None),
+             ("POST", f"/{index}/_search?{params}", None),
+             ("POST", f"/{index}/_mget?{params}", '{"ids":["1"]}')]
+    if params:
+        paths.append(("POST", f"/{index}/_search?{params}", '{"_source":"tags"}'))
+    for method, path, body in paths:
+        status, raw = _raw(conn, method, path, body)
+        assert status == 200, raw
+        if expected is None:
+            assert "_source" not in raw
+        else:
+            assert f'"_source":{expected}}}' in raw, path
+    status, raw = _raw(conn, "GET", f"/{index}/_source/1?{params}")
+    if expected is None:
+        assert status == 400
+        assert "fetching source can not be disabled" in raw
+    else:
+        assert (status, raw) == (200, expected)
+
+
+@pytest.mark.parametrize("source", [
+    None, 1, [1], [None], [["a"]], {"fields": ["a"]}, {"includes": None},
+    {"includes": 1}, {"excludes": {"a": 1}},
+])
+def test_source_filter_refuses(conn, corpus, source):
+    status, body = _search(conn, corpus, {"_source": source})
+    assert status == 400, body

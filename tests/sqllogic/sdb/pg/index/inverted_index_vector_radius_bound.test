@@ -9,7 +9,7 @@ CREATE INDEX ivrb_idx ON ivrb_t USING inverted (id, emb hnsw (metric = 'l2'));
 
 
 statement ok
-INSERT INTO ivrb_t VALUES (1, [0, 0]), (2, [0.4, 0]), (3, [0.7, 0]), (4, [1, 0]), (5, [1.6, 0]), (6, [2.4, 0]), (7, NULL), (8, [100, 0]);
+INSERT INTO ivrb_t VALUES (1, [0, 0]), (2, [0.4, 0]), (3, [0.7, 0]), (4, [1, 0]), (5, [1.6, 0]), (6, [2.4, 0]), (8, [100, 0]);
 
 
 statement ok

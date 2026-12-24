@@ -331,6 +331,14 @@ EsFieldMapping ParseField(std::string_view name,
       field.meta = token;
     } else if (key == "analyzer") {
       field.analyzer = Unquoted(token);
+    } else if (key == "store") {
+      const auto store = Unquoted(token);
+      if (store != "true" && store != "false") {
+        RefuseEsMapping(absl::StrCat("Failed to parse value [", store,
+                                     "] as only [true] or [false] are "
+                                     "allowed."));
+      }
+      field.store = store == "true";
     } else if (key.ends_with("analyzer")) {
       field.search_analyzers.emplace(key, Unquoted(token));
     }

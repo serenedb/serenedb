@@ -187,6 +187,9 @@ duckdb::ColumnDefinition FieldColumn(std::string_view name,
   if (!field.format.empty()) {
     column.TagsMutable()[std::string{kEsFormatTag}] = field.format;
   }
+  if (field.store) {
+    column.TagsMutable()[std::string{kEsStoreTag}] = "true";
+  }
   return column;
 }
 
@@ -636,6 +639,9 @@ std::string EsMappings(duckdb::ClientContext& context,
       sb.AppendRaw(R"(,"meta":)");
       sb.AppendRaw(meta);
     }
+    if (!EsTag(column, kEsStoreTag).empty()) {
+      sb.AppendRaw(R"(,"store":true)");
+    }
     std::string_view separator = R"(,"fields":{)";
     for (const auto& [tag, ignore_above] : column.Tags()) {
       std::string_view sub = tag;
@@ -806,10 +812,14 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
                   parameter, "]"));
       }
     };
-    // An old index accepted other formats without remembering them.
+    // An old index accepted other formats, and `store`, without remembering
+    // them.
     if (!old_index || field.format == kEsSlashDateFormat ||
         !EsTag(column, kEsFormatTag).empty()) {
       keep("format", kEsFormatTag, field.format);
+    }
+    if (!old_index) {
+      keep("store", kEsStoreTag, field.store ? "true" : "");
     }
     if (type == "text") {
       analyzers.DictionaryOf(name, field);

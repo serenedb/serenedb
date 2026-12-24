@@ -592,6 +592,39 @@ class RefreshHandler final : public HttpHandler {
   }
 };
 
+// True = the names include a field the index stores by itself, which is
+// answered with an error.
+yaclib::Task<bool> RefusesStoredFields(RequestContext& ctx, std::string index,
+                                       std::vector<std::string> names,
+                                       http::HttpResponseWriter& writer) {
+  std::erase_if(names, [](std::string_view name) {
+    return name.empty() || name.front() == '_';
+  });
+  if (names.empty()) {
+    co_return false;
+  }
+  const auto result =
+    co_await QueryIndex(ctx, index, [](std::string_view name) {
+      return absl::StrCat("CALL sdb_es_field_types(", SqlLiteral(name), ")");
+    });
+  FieldTypes fields;
+  if (result->HasError() ||
+      !ParseFieldTypes(ColumnTexts{*result, 0, CellText::kSqlText}[0],
+                       fields)) {
+    co_return false;
+  }
+  for (const auto& name : names) {
+    if (const auto it = fields.find(name);
+        it != fields.end() && it->second.store) {
+      WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
+                 absl::StrCat("the stored field [", name,
+                              "] is only supported in a search yet"));
+      co_return true;
+    }
+  }
+  co_return false;
+}
+
 // What the parameters of _doc and _mget return of a document.
 SourceFilter ReadDocumentFilter(const HttpRequest& request) {
   SourceFilter filter;
@@ -612,6 +645,11 @@ class GetDocHandler final : public HttpHandler {
                         http::HttpResponseWriter& writer) override {
     std::string index{request.Param("index")};
     const auto id = request.Param("id");
+    if (const auto stored = request.Query("stored_fields");
+        !stored.empty() &&
+        co_await RefusesStoredFields(ctx, index, SplitPaths(stored), writer)) {
+      co_return {};
+    }
     auto result =
       co_await RunOnIndex(ctx, index, writer, [&](std::string_view name) {
         return absl::StrCat("SELECT \"_source\" FROM \"es\".",
@@ -2397,6 +2435,7 @@ class MgetHandler final : public HttpHandler {
     struct IndexDocs {
       std::string index;  // what the name stands for
       std::string ids;
+      std::vector<std::string> stored_fields;
       FetchedSources sources;
       std::optional<EsError> error;
     };
@@ -2406,8 +2445,19 @@ class MgetHandler final : public HttpHandler {
       found.index = doc.index;
       auto& ids = found.ids;
       absl::StrAppend(&ids, ids.empty() ? "" : ",", SqlLiteral(doc.id));
+      if (doc.stored_fields) {
+        found.stored_fields.append_range(*doc.stored_fields);
+      } else if (const auto url = request.Query("stored_fields");
+                 !url.empty()) {
+        found.stored_fields.append_range(SplitPaths(url));
+      }
     }
     for (auto& [_, found] : indexes) {
+      if (!found.stored_fields.empty() &&
+          co_await RefusesStoredFields(
+            ctx, found.index, std::move(found.stored_fields), writer)) {
+        co_return {};
+      }
       const auto result = co_await QueryIndex(
         ctx, found.index,
         [&](std::string_view name) { return SourcesSql(name, found.ids); });
@@ -2425,7 +2475,7 @@ class MgetHandler final : public HttpHandler {
       if (&doc != docs.data()) {
         sb.Comma();
       }
-      const auto& [index, ids, sources, error] =
+      const auto& [index, ids, _, sources, error] =
         indexes.find(doc.index)->second;
       sb.AppendRaw(R"({"_index":)");
       sb.AppendQuoted(std::string_view{error ? doc.index : index});

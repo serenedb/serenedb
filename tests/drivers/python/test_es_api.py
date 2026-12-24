@@ -6897,6 +6897,49 @@ def test_hit_fields_refuse_scroll(conn, combined):
         assert _search(conn, combined[0], body, "?scroll=1m")[0] == 400
 
 
+def test_values_of_stored_fields(conn, fresh_indices):
+    index = fresh_indices("store")
+    fields = {"t": "text", "k": "keyword", "n": "long", "f": "float", "b": "boolean", "d": "date"}
+    properties = {name: {"type": kind, "store": True} for name, kind in fields.items()}
+    properties["i"] = {"type": "keyword", "ignore_above": 2, "store": True}
+    properties["s"] = {"type": "date", "format": "yyyy/MM/dd", "store": True}
+    mappings = {"properties": properties | {"u": {"type": "keyword"}}}
+    assert _request(conn, "PUT", f"/{index}", {"mappings": mappings})[0] == 200
+    assert _request(conn, "GET", f"/{index}/_mapping")[1][index]["mappings"] == mappings
+    assert _request(conn, "PUT", f"/{index}/_mapping", mappings)[0] == 200
+    for field, store in (("u", True), ("k", False)):
+        status, body = _request(conn, "PUT", f"/{index}/_mapping", {"properties": {
+            field: {"type": "keyword", "store": store}}})
+        assert status == 400 and "Cannot update parameter [store]" in body["error"]["reason"], body
+    assert _request(conn, "PUT", f"/{index}/_mapping", {"properties": {
+        "x": {"type": "keyword", "store": "maybe"}}})[0] == 400
+    doc = {"t": "A Fox", "k": "K", "n": "5", "f": 0.1, "b": "true", "d": "2024-01-02",
+           "i": "long", "s": "2024/01/02", "u": "U"}
+    assert _request(conn, "PUT", f"/{index}/_doc/1?refresh=true", doc)[0] == 201
+    values = {"t": ["A Fox"], "k": ["K"], "n": [5], "f": [0.1], "b": [True],
+              "d": ["2024-01-02T00:00:00.000Z"], "s": ["2024/01/02"]}
+
+    def hit(body, qs=""):
+        status, answer = _search(conn, index, body, qs)
+        assert status == 200, answer
+        found = answer["hits"]["hits"][0]
+        assert "ignored_field_values" not in found
+        return found.get("fields"), found.get("_source")
+
+    assert hit({"stored_fields": "*"}) == (values, None)
+    assert hit({}, "?stored_fields=t,k,i,u,zz") == ({"t": ["A Fox"], "k": ["K"]}, None)
+    assert hit({"stored_fields": ["u", "i"]}) == (None, None)
+    assert hit({"stored_fields": ["_source", "n"]}) == ({"n": [5]}, doc)
+    assert hit({"stored_fields": ["n"], "fields": ["u"]}) == ({"n": [5], "u": ["U"]}, None)
+    assert _search(conn, index, {"stored_fields": ["n"]}, "?scroll=1m")[0] == 400
+    for method, path, body in (("GET", "_doc/1?stored_fields=u,n", None),
+                               ("POST", "_mget", {"docs": [{"_id": "1", "stored_fields": ["n"]}]}),
+                               ("POST", "_mget?stored_fields=n", {"ids": ["1"]})):
+        status, answer = _request(conn, method, f"/{index}/{path}", body)
+        assert status == 400 and "[n]" in answer["error"]["reason"], answer
+    assert _request(conn, "GET", f"/{index}/_doc/1?stored_fields=u")[0] == 200
+
+
 def test_stored_fields(conn, combined):
     a, _ = combined
     for body, qs, source in (

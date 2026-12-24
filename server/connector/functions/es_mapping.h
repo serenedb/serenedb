@@ -53,6 +53,7 @@ struct EsFieldMapping {
   std::string format;
   std::string meta;
   std::string analyzer;
+  bool store = false;
   // By parameter: search_analyzer and search_quote_analyzer.
   std::map<std::string, std::string> search_analyzers;
 };
@@ -77,6 +78,7 @@ inline constexpr std::string_view kEsIgnoreAboveTag = "es.ignore_above";
 inline constexpr std::string_view kEsMetaTag = "es.meta";
 inline constexpr std::string_view kEsAnalyzerTag = "es.analyzer";
 inline constexpr std::string_view kEsFormatTag = "es.format";
+inline constexpr std::string_view kEsStoreTag = "es.store";
 
 irs::containers::FlatHashSet<std::string> EsDisabledFields(
   const duckdb::TableCatalogEntry& table);

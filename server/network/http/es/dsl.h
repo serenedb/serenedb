@@ -56,6 +56,7 @@ struct FieldType {
   std::string format;
   // A date of an old index, which also reads what such indices accept.
   bool old_date = false;
+  bool store = false;
   std::string dictionary;  // of a text field
 };
 

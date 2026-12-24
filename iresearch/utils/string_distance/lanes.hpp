@@ -559,7 +559,6 @@ class LaneRun {
   static constexpr size_t kAloneStepCost = 8;
   static constexpr size_t kAloneRowCost = 128;
   static constexpr int32_t kMiddlePays = 4;
-  static constexpr size_t kLeastUncounted = 256;
 
   using Tables = SharedPattern::Tables;
 
@@ -845,28 +844,6 @@ class LaneRun {
                                 [&] { return LikelyNeedsCodes(a, b); });
   }
 
-  IRS_NO_INLINE bool StartsExceedLimit(std::string_view a, std::string_view b,
-                                       size_t head, uint32_t at) {
-    using Units = std::array<char16_t, kLeastUncounted + kDecodeMargin>;
-    Units a_units;
-    Units b_units;
-    const auto decode = [&](std::string_view text, Units& units) {
-      const auto window = TakeWindow(_batch.unit, text, 3 * head);
-      const size_t size =
-        window.size() <= kLeastUncounted
-          ? DecodeCharacters<char16_t>(window, units.data(), {})
-          : 0;
-      return std::span<const char16_t>{units.data(), size};
-    };
-    const auto a_head =
-      _shared ? std::span<const char16_t>{_head_units, _pattern.size()}
-              : decode(a, a_units);
-    const auto b_head = decode(b, b_units);
-    return a_head.size() >= head && b_head.size() >= head &&
-           _kernel.ExceedsLimit(a_head.first(head), b_head.first(head), at,
-                                [] { return false; });
-  }
-
   bool LikelyNeedsCodes(std::string_view a, std::string_view b) const noexcept {
     const auto starts_with_one = [](std::string_view text) {
       return HasSupplementary(text.substr(0, 2 * kWordBits));
@@ -914,15 +891,6 @@ class LaneRun {
   }
 
   bool SettlesLong(std::string_view a, std::string_view b, uint32_t at) {
-    size_t head = 0;
-    if constexpr (Kernel::kHasLimits) {
-      if (std::min(a.size(), b.size()) >= kLeastUncounted) {
-        head = _kernel.UncountedHead(at);
-        if (head != 0 && StartsExceedLimit(a, b, head, at)) {
-          return true;
-        }
-      }
-    }
     const size_t a_units =
       _shared ? _pattern.size() : CountUnits(_batch.unit, a);
     const size_t b_units = CountUnits(_batch.unit, b);
@@ -933,7 +901,8 @@ class LaneRun {
           SettlesMiddle(a, b, at)) {
         return true;
       }
-      while ((head = _kernel.NextHead(shorter, head, at)) != 0) {
+      for (size_t head = 0;
+           (head = _kernel.NextHead(shorter, head, at)) != 0;) {
         if (HeadExceedsLimit(a, a_units, b, b_units, head, at)) {
           return true;
         }

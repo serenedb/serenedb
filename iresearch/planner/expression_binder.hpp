@@ -183,6 +183,10 @@ public:
 	//! though qualification cannot resolve it, and it is the one that reports any error.
 	virtual bool ClaimsAlias(ColumnRefExpression &colref);
 
+	virtual bool KeepsUnknownType() const {
+		return false;
+	}
+
 	//! Unify the types of two bound operands and build the bound comparison over them
 	std::unique_ptr<Expression> CreateBoundComparison(ExpressionType comparison_type, std::unique_ptr<Expression> left,
 	                                             std::unique_ptr<Expression> right, ErrorData &error);

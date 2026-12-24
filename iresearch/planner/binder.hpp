@@ -588,6 +588,9 @@ public:
 	void AdoptStatementProperties(Binder &other);
 	void SetInsideSubquery();
 	bool IsInsideSubquery() const;
+	bool IsRoot() const {
+		return !parent;
+	}
 
 	StatementProperties &GetStatementProperties();
 	static void ReplaceStarExpression(std::unique_ptr<ParsedExpression> &expr, std::unique_ptr<ParsedExpression> &replacement);

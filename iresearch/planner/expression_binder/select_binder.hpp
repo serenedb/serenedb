@@ -19,6 +19,7 @@ public:
 
 	bool TryResolveAliasReference(ColumnRefExpression &colref, idx_t depth, bool root_expression, BindResult &result,
 	                              std::unique_ptr<ParsedExpression> &expr_ptr) override;
+	bool KeepsUnknownType() const final;
 
 protected:
 	void ThrowIfUnnestInLambda(const ColumnBinding &column_binding) override;

@@ -996,8 +996,7 @@ bool ConstraintUsesColumn(duckdb::ClientContext& context,
   }
 }
 
-bool DependsOn(const duckdb::ColumnList& columns,
-               const duckdb::ColumnDefinition& generated,
+bool DependsOn(const duckdb::ColumnDefinition& generated,
                const duckdb::ColumnDefinition& column) {
   if (!generated.Generated() || generated.Logical() == column.Logical()) {
     return false;
@@ -1013,7 +1012,7 @@ bool DependsOn(const duckdb::ColumnList& columns,
 duckdb::optional_ptr<const duckdb::ColumnDefinition> GeneratedDependent(
   const duckdb::ColumnList& columns, const duckdb::ColumnDefinition& column) {
   for (const auto& generated : columns.Logical()) {
-    if (DependsOn(columns, generated, column)) {
+    if (DependsOn(generated, column)) {
       return &generated;
     }
   }
@@ -1027,7 +1026,7 @@ std::vector<duckdb::LogicalIndex> WithGeneratedDependents(
     const auto& source = columns.GetColumn(result[i]);
     for (const auto& generated : columns.Logical()) {
       if (!absl::c_linear_search(result, generated.Logical()) &&
-          DependsOn(columns, generated, source)) {
+          DependsOn(generated, source)) {
         result.push_back(generated.Logical());
       }
     }
@@ -1037,8 +1036,8 @@ std::vector<duckdb::LogicalIndex> WithGeneratedDependents(
 
 bool ReferencesColumn(const duckdb::TableCatalogEntry& table,
                       const duckdb::ParsedExpression& expression,
-                      const duckdb::Identifier& column,
-                      const duckdb::IdentifierEquality& same_name) {
+                      const duckdb::Identifier& column) {
+  const duckdb::IdentifierEquality same_name{true};
   bool references = false;
   duckdb::ParsedExpressionIterator::VisitExpression<
     duckdb::ColumnRefExpression>(
@@ -1056,9 +1055,8 @@ void ForEachIndexOn(
   duckdb::ClientContext& context, const duckdb::TableCatalogEntry& table,
   const duckdb::ColumnDefinition& column,
   absl::FunctionRef<void(const duckdb::IndexCatalogEntry&)> visit) {
-  const duckdb::IdentifierEquality same_name{true};
   const auto uses_column = [&](const auto& expression) {
-    return ReferencesColumn(table, *expression, column.Name(), same_name);
+    return ReferencesColumn(table, *expression, column.Name());
   };
   table.ParentSchema(context).Scan(
     context, duckdb::CatalogType::INDEX_ENTRY,

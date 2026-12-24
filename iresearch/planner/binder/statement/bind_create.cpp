@@ -1270,7 +1270,7 @@ std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<Creat
 	auto &dependencies = info.dependencies;
 	if (info.domain_info) {
 		if (!catalog.IsSereneDBCatalog()) {
-			throw NotImplementedException("domains are supported only in a PostgreSQL-compatible database");
+			throw NotImplementedException("domains are supported only in SereneDB databases");
 		}
 		QualifyUserFunctions(schema, *info.domain_info);
 	}

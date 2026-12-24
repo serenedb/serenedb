@@ -92,6 +92,7 @@ public:
 
 protected:
 	void Initialize();
+	optional_ptr<const std::pair<const Identifier, column_t>> FindColumn(const Identifier &column_name) const;
 	//! Set the alias of the column reference to the name under which the column is registered in this binding
 	void SetBoundColumnAlias(ColumnRefExpression &colref);
 
@@ -109,6 +110,7 @@ protected:
 	std::vector<Identifier> display_names;
 	//! Name -> index for the names
 	identifier_map_t<column_t> name_map;
+	identifier_map_t<column_t> exact_name_map {0, IdentifierHashFunction(true), IdentifierEquality(true)};
 	//! Whether rows of this binding can be NULL-extended by an outer join
 	bool null_extended = false;
 

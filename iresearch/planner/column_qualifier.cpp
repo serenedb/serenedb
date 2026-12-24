@@ -126,15 +126,17 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const Parse
 		// we are referencing a USING column
 		// check if we can refer to one of the base columns directly
 		std::unique_ptr<Expression> expression;
-		if (using_binding->primary_binding.IsSet()) {
+		if (using_binding->primary.binding.IsSet()) {
 			// we can! just assign the table name and re-bind
-			return binder.bind_context.CreateColumnReference(using_binding->primary_binding, column_name);
+			return binder.bind_context.CreateColumnReference(using_binding->primary.binding,
+			                                                 using_binding->primary.name);
 		} else {
 			// we cannot! we need to bind this as COALESCE between all the relevant columns
 			auto coalesce = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
-			coalesce->GetChildrenMutable().reserve(using_binding->bindings.size());
-			for (auto &entry : using_binding->bindings) {
-				coalesce->GetChildrenMutable().push_back(std::make_unique<ColumnRefExpression>(column_name, entry));
+			coalesce->GetChildrenMutable().reserve(using_binding->columns.size());
+			for (auto &column : using_binding->columns) {
+				coalesce->GetChildrenMutable().push_back(
+				    std::make_unique<ColumnRefExpression>(column.name, column.binding));
 			}
 			return std::move(coalesce);
 		}

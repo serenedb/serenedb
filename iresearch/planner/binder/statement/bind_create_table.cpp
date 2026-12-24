@@ -806,7 +806,7 @@ static void ExpressionContainsGeneratedColumn(const ParsedExpression &root_expr,
 }
 
 static bool AnyConstraintReferencesGeneratedColumn(CreateTableInfo &table_info) {
-	identifier_set_t generated_columns;
+	identifier_set_t generated_columns(0, IdentifierHashFunction(true), IdentifierEquality(true));
 	for (auto &col : table_info.columns.Logical()) {
 		if (col.Category() != TableColumnType::GENERATED_VIRTUAL) {
 			continue;
@@ -1081,8 +1081,7 @@ Identifier Binder::FreeSequenceName(CatalogTransaction transaction, SchemaCatalo
 	return candidate;
 }
 
-bool Binder::DefaultNamesSequence(const ColumnDefinition &column, const QualifiedName &sequence,
-                                  const IdentifierEquality &equals) {
+bool Binder::DefaultNamesSequence(const ColumnDefinition &column, const QualifiedName &sequence) {
 	if (!column.HasDefaultValue() || column.DefaultValue().GetExpressionClass() != ExpressionClass::FUNCTION) {
 		return false;
 	}
@@ -1103,6 +1102,7 @@ bool Binder::DefaultNamesSequence(const ColumnDefinition &column, const Qualifie
 		return false;
 	}
 	auto named = QualifiedName::Parse(literal.ToValue().ToString());
+	const IdentifierEquality equals(true);
 	return (named.Catalog().empty() || equals(named.Catalog(), sequence.Catalog())) &&
 	       (named.Schema().empty() || equals(named.Schema(), sequence.Schema())) &&
 	       equals(named.Name(), sequence.Name());
@@ -1112,7 +1112,6 @@ static void BindSerialSequences(ClientContext &context, SchemaCatalogEntry &sche
 	auto &table = result.Base();
 	auto &catalog = schema.ParentCatalog();
 	auto transaction = catalog.GetCatalogTransaction(context);
-	IdentifierEquality equals(true);
 	for (auto &serial_column : table.serial_columns) {
 		BoundSerialSequence serial;
 		serial.column = serial_column;
@@ -1124,7 +1123,7 @@ static void BindSerialSequences(ClientContext &context, SchemaCatalogEntry &sche
 		table.columns.GetColumnMutable(serial_column)
 		    .SetDefaultValue(std::make_unique<FunctionExpression>(Identifier("nextval"), std::move(arguments)));
 		for (auto &column : table.columns.Physical()) {
-			if (Binder::DefaultNamesSequence(column, sequence, equals)) {
+			if (Binder::DefaultNamesSequence(column, sequence)) {
 				serial.dependents.push_back(column.Name());
 			}
 		}

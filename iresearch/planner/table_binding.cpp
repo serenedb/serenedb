@@ -34,10 +34,12 @@ Binding::Binding(BindingType binding_type, BindingAlias alias_p, std::vector<Log
 
 void Binding::Initialize() {
 	D_ASSERT(types.size() == names.size());
+	const IdentifierEquality same_name(true);
 	std::vector<idx_t> repeated;
 	for (idx_t i = 0; i < names.size(); i++) {
 		D_ASSERT(!names[i].empty());
-		if (!name_map.emplace(names[i], i).second) {
+		const auto [entry, inserted] = name_map.emplace(names[i], i);
+		if (!inserted && (same_name(entry->first, names[i]) || !exact_name_map.emplace(names[i], i).second)) {
 			repeated.push_back(i);
 		}
 	}
@@ -100,13 +102,23 @@ const Identifier &Binding::GetAlias() const {
 	return alias.GetAlias();
 }
 
-bool Binding::TryGetBindingIndex(const Identifier &column_name, column_t &result) {
+optional_ptr<const std::pair<const Identifier, column_t>> Binding::FindColumn(const Identifier &column_name) const {
+	if (!exact_name_map.empty()) {
+		auto exact = exact_name_map.find(column_name);
+		if (exact != exact_name_map.end()) {
+			return &*exact;
+		}
+	}
 	auto entry = name_map.find(column_name);
-	if (entry == name_map.end()) {
+	return entry == name_map.end() ? nullptr : &*entry;
+}
+
+bool Binding::TryGetBindingIndex(const Identifier &column_name, column_t &result) {
+	auto entry = FindColumn(column_name);
+	if (!entry) {
 		return false;
 	}
-	auto column_info = entry->second;
-	result = column_info;
+	result = entry->second;
 	return true;
 }
 
@@ -133,8 +145,8 @@ void Binding::AddColumnAlias(const Identifier &column_alias, column_t column_ind
 }
 
 const Identifier &Binding::GetRegisteredColumnName(const Identifier &column_name) {
-	auto entry = name_map.find(column_name);
-	return entry == name_map.end() ? column_name : entry->first;
+	auto entry = FindColumn(column_name);
+	return entry ? entry->first : column_name;
 }
 
 void Binding::SetBoundColumnAlias(ColumnRefExpression &colref) {

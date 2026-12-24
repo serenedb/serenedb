@@ -66,8 +66,7 @@ create view base as select 99 as i;
 statement error
 drop view if exists base;
 ----
-db error: ERROR: "base" is not a view
-HINT: Use DROP TABLE to remove a table.
+<REGEX>:.*trying to drop type View.*
 
 
 statement ok
@@ -76,8 +75,7 @@ create view duplicate_names as select i as a, i + 1 as a from base;
 statement error
 drop table if exists duplicate_names;
 ----
-db error: ERROR: "duplicate_names" is not a table
-HINT: Use DROP VIEW to remove a view.
+<REGEX>:.*trying to drop type Table.*
 
 
 statement ok

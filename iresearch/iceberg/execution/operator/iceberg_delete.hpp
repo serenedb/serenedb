@@ -14,12 +14,12 @@
 
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
+#include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
 
 namespace duckdb {
 
 class PhysicalTableScan;
-struct IcebergDeleteData;
 struct IcebergMultiFileList;
 
 struct WrittenColumnInfo {

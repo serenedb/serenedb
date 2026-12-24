@@ -428,7 +428,7 @@ static identifier_set_t GetConflictColumnNames(const TableStorageInfo &storage_i
 			conflict_column_ids.insert(col_id);
 		}
 	}
-	identifier_set_t conflict_column_names;
+	identifier_set_t conflict_column_names(0, IdentifierHashFunction(true), IdentifierEquality(true));
 	for (auto &col : table.GetColumns().Physical()) {
 		if (conflict_column_ids.count(col.Physical().index)) {
 			conflict_column_names.insert(col.Name());
@@ -457,10 +457,9 @@ static std::vector<irs::containers::NodeHashSet<column_t>> ConflictArbiters(OnCo
 		return arbiters;
 	}
 	auto &columns = table.GetColumns();
-	identifier_map_t<idx_t> specified_columns;
-	for (idx_t i = 0; i < on_conflict_info.indexed_columns.size(); i++) {
-		specified_columns[on_conflict_info.indexed_columns[i]] = i;
-		auto column_index = table.GetColumnIndex(on_conflict_info.indexed_columns[i]);
+	irs::containers::NodeHashSet<column_t> on_conflict_filter;
+	for (auto &name : on_conflict_info.indexed_columns) {
+		auto column_index = table.GetColumnIndex(name);
 		if (column_index.index == COLUMN_IDENTIFIER_ROW_ID) {
 			throw BinderException("Cannot specify ROWID as ON CONFLICT target");
 		}
@@ -468,13 +467,7 @@ static std::vector<irs::containers::NodeHashSet<column_t>> ConflictArbiters(OnCo
 		if (col.Generated()) {
 			throw BinderException("Cannot specify a generated column as ON CONFLICT target");
 		}
-	}
-	irs::containers::NodeHashSet<column_t> on_conflict_filter;
-	for (auto &col : columns.Physical()) {
-		auto entry = specified_columns.find(col.Name());
-		if (entry != specified_columns.end()) {
-			on_conflict_filter.insert(col.Physical().index);
-		}
+		on_conflict_filter.insert(col.Physical().index);
 	}
 	bool deferred_index_matches = false;
 	for (auto &index : storage_info.index_info) {
@@ -702,7 +695,7 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 			// now push another subquery that adds the default columns
 			auto select_stmt = std::make_unique<SelectStatement>();
 			auto select_node = std::make_unique<SelectNode>();
-			identifier_set_t set_columns;
+			identifier_set_t set_columns(0, IdentifierHashFunction(true), IdentifierEquality(true));
 			for (auto &set_col : node.columns) {
 				set_columns.insert(set_col);
 			}

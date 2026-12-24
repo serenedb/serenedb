@@ -209,10 +209,9 @@ optional_ptr<const ColumnDefinition> PhysicalExport::OwningColumn(CatalogTransac
 	}
 	auto &owner = owned.Cast<SequenceCatalogEntry>().owner_column;
 	auto sequence = owned.ParentSchema(transaction).GetQualifiedName(owned.name);
-	IdentifierEquality equals(true);
 	for (auto &column : table.GetColumns().Logical()) {
 		if (owner.IsValid() ? owner.GetIndex() == column.CatalogOid()
-		                    : Binder::DefaultNamesSequence(column, sequence, equals)) {
+		                    : Binder::DefaultNamesSequence(column, sequence)) {
 			return column;
 		}
 	}

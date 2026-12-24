@@ -34,9 +34,14 @@ class StarExpression;
 class TableCatalogEntry;
 class TableFunctionCatalogEntry;
 
+struct UsingColumn {
+	BindingAlias binding;
+	Identifier name;
+};
+
 struct UsingColumnSet {
-	BindingAlias primary_binding;
-	std::vector<BindingAlias> bindings;
+	UsingColumn primary;
+	std::vector<UsingColumn> columns;
 };
 
 enum class ColumnBindType { EXPAND_GENERATED_COLUMNS, DO_NOT_EXPAND_GENERATED_COLUMNS };
@@ -122,7 +127,7 @@ public:
 	void AddCTEBinding(std::unique_ptr<CTEBinding> binding);
 
 	//! Add an implicit join condition (e.g. USING (x))
-	void AddUsingBinding(const Identifier &column_name, UsingColumnSet &set);
+	void AddUsingBinding(UsingColumnSet &set);
 
 	void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set);
 
@@ -130,18 +135,14 @@ public:
 	//! column sets with the same name) throw an exception.
 	optional_ptr<UsingColumnSet> GetUsingBinding(const Identifier &column_name);
 	//! Returns any using column set for the given column name, or nullptr if there is none
-	optional_ptr<UsingColumnSet> GetUsingBinding(const Identifier &column_name, const BindingAlias &binding);
+	optional_ptr<UsingColumnSet> GetUsingBinding(const Identifier &column_name, Binding &binding);
 	//! Erase a using binding from the set of using bindings
-	void RemoveUsingBinding(const Identifier &column_name, UsingColumnSet &set);
+	void RemoveUsingBinding(UsingColumnSet &set);
 	//! Transfer a using binding from one bind context to this bind context
 	void TransferUsingBinding(BindContext &current_context, optional_ptr<UsingColumnSet> current_set,
-	                          UsingColumnSet &new_set, const Identifier &using_column);
+	                          UsingColumnSet &new_set);
 
-	//! Fetch the actual column name from the given binding, or throws if none exists
-	//! This can be different from "column_name" because of case insensitivity
-	//! (e.g. "column_name" might return "COLUMN_NAME")
-	std::string GetActualColumnName(const BindingAlias &binding_alias, const Identifier &column_name);
-	std::string GetActualColumnName(Binding &binding, const Identifier &column_name);
+	const Identifier &GetRegisteredColumnName(const Identifier &column_name);
 
 	//! Alias a set of column names for the specified table, using the original names if there are not enough aliases
 	//! specified.
@@ -191,7 +192,7 @@ private:
 	idx_t from_item_counter = 0;
 	//! The set of columns used in USING join conditions, in USING clause order
 	InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier> using_columns {
-	    IdentifierHashFunction(case_sensitive_columns), IdentifierEquality(case_sensitive_columns)};
+	    IdentifierHashFunction(true), IdentifierEquality(true)};
 	//! The set of CTE bindings
 	std::vector<std::unique_ptr<CTEBinding>> cte_bindings;
 };

@@ -79,7 +79,7 @@ std::unique_ptr<BoundStatement> Binder::TryExpandTriggers(QueryNode &node, Table
 	// Triggers without an OF list are unrestricted and always fire.
 	if (event_type == TriggerEventType::UPDATE_EVENT && node.type == QueryNodeType::UPDATE_QUERY_NODE) {
 		auto &update_node = node.Cast<UpdateQueryNode>();
-		identifier_set_t updated_columns;
+		identifier_set_t updated_columns(0, IdentifierHashFunction(true), IdentifierEquality(true));
 		if (update_node.set_info) {
 			updated_columns.insert(update_node.set_info->columns.begin(), update_node.set_info->columns.end());
 		}

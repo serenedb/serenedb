@@ -75,7 +75,7 @@ optional_ptr<CatalogEntry> SchemaCatalogEntry::GetEntry(CatalogTransaction trans
 optional_ptr<CatalogEntry> SchemaCatalogEntry::GetNameHolder(CatalogTransaction transaction, CatalogType type,
                                                              const Identifier &name) {
 	auto entry = GetEntry(transaction, type, name);
-	if (entry) {
+	if (entry || !ParentCatalog().IsSereneDBCatalog()) {
 		return entry;
 	}
 	for (const auto relation : {CatalogType::TABLE_ENTRY, CatalogType::INDEX_ENTRY, CatalogType::SEQUENCE_ENTRY}) {

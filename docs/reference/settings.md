@@ -123,7 +123,7 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-`max_memory`, also named `memory_limit`, caps the memory that queries reserve: by default 80% of the memory available to the server, which is the machine's memory, or the memory limit of the server's container or `systemd` unit when that is lower. Some operations use memory beyond it, such as the data a query is working on and its results. It takes a size, such as `10GB`, or a share of the available memory, such as `50%`. Its scope is `GLOBAL`:
+`max_memory`, also named `memory_limit`, caps the memory that queries reserve: by default 80% of the memory available to the server, which is the machine's memory, or the memory limit of the server's container or `systemd` unit when that is lower. The `SLURM_MEM_PER_NODE` environment variable, or `SLURM_MEM_PER_CPU` times the number of cores, replaces both. Some operations use memory beyond it, such as the data a query is working on and its results. It takes a size, such as `10GB`, or a share of the available memory, such as `50%`. Its scope is `GLOBAL`:
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 

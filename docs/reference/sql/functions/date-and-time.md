@@ -460,7 +460,7 @@ Centuries and millennia start in the years that end in 01:
 
 #### year(value) {#yeardate}
 
-Returns the year. 1 BC is the year 0 and 44 BC the year -43.
+Returns the year.
 
 #### quarter(value) {#quarterdate}
 

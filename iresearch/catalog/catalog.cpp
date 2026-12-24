@@ -1169,7 +1169,7 @@ CatalogEntryLookup Catalog::TryLookupEntry(CatalogEntryRetriever &retriever, con
 		}
 		if (result.schema) {
 			schemas.insert(*result.schema);
-			if (lookup_info.GetCatalogType() == CatalogType::TABLE_ENTRY) {
+			if (lookup_info.GetCatalogType() == CatalogType::TABLE_ENTRY && lookup.catalog.IsSereneDBCatalog()) {
 				auto index = result.schema->LookupEntry(
 				    transaction,
 				    EntryLookupInfo(CatalogType::INDEX_ENTRY, QualifiedName(lookup_info.GetEntryIdentifier())));

@@ -933,7 +933,9 @@ The rule works both ways: a table created with a quoted name is not found under 
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_006" />
 
-Case insensitivity therefore only works if you never quote identifiers with different cases. Column names and aliases follow the same rule, the output columns of a subquery or a file included.
+Case insensitivity therefore only works if you never quote identifiers with different cases. Column names follow the same rule, the output columns of a subquery or a file included.
+
+Some names match in any case even when they are quoted, where PostgreSQL tells the cases apart: the table name or alias that qualifies a column (`"T".a`), an output column name in `GROUP BY` and `ORDER BY`, the fields of a `STRUCT`, and the names of built-in functions and types.
 
 `serenedb shell` follows the same rules. With the [`preserve_identifier_case` option](../settings.md) set to `'preserve_case'`, unquoted names keep the case they are written in and match only in that case, so the scripts above complete successfully:
 

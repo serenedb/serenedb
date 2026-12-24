@@ -22,13 +22,12 @@
 
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/formats/value_text.hpp"
 #include "iresearch/function/scalar_function.hpp"
 
 #include <vector>
 
 namespace duckdb {
-
-class TimestampTzZone;
 
 struct ZonedDatePart {
 	static scalar_function_t Function(DatePartSpecifier part);

@@ -459,7 +459,7 @@ std::vector<EntrySet*> Schema::SiblingSets(duckdb::CatalogType type) {
 duckdb::optional_ptr<duckdb::CatalogEntry> Schema::SiblingEntry(
   duckdb::CatalogTransaction transaction, duckdb::CatalogType type,
   const duckdb::Identifier& name, bool types) {
-  if (!catalog.Cast<BaseCatalog>().IsCaseSensitive() || !IsRelation(type)) {
+  if (!catalog.IsSereneDBCatalog() || !IsRelation(type)) {
     return nullptr;
   }
   for (auto* set : SiblingSets(type)) {
@@ -489,7 +489,7 @@ void Schema::CheckRelationName(duckdb::CatalogTransaction transaction,
     ThrowEntryExists(
       type == duckdb::CatalogType::TYPE_ENTRY ? type : taken->type, entry_name);
   }
-  if (!catalog.Cast<BaseCatalog>().IsCaseSensitive() || !IsRelation(type)) {
+  if (!catalog.IsSereneDBCatalog() || !IsRelation(type)) {
     return;
   }
   for (auto* set : SiblingSets(type)) {
@@ -502,8 +502,7 @@ void Schema::CheckRoutineName(
   const duckdb::Identifier& name,
   const std::vector<std::unique_ptr<duckdb::MacroFunction>>& overloads) {
   using enum duckdb::CatalogType;
-  if (!catalog.Cast<BaseCatalog>().IsCaseSensitive() ||
-      Transactions::Get().Replaying()) {
+  if (!catalog.IsSereneDBCatalog() || Transactions::Get().Replaying()) {
     return;
   }
   SDB_IF_FAILURE("routine_signature_clash_unchecked") { return; }

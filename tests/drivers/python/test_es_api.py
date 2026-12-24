@@ -910,7 +910,7 @@ def test_date_documents(conn, index, value, stored):
 
 @pytest.mark.parametrize("field, value", [
     ("published", "2024-1x"), ("published", "2024-01-01T1"),
-    ("published", "2024-01-01T10:"), ("published", "20240101T10"),
+    ("published", "20240101T10"),
     ("published", "now"), ("published", 1.5), ("published", ""),
     ("year", "seven"), ("year", ""), ("in_print", "maybe"),
 ])

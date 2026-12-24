@@ -205,7 +205,7 @@ void Optimizer::RunOptimizer(OptimizerType type, const std::function<void()> &ca
 }
 
 void Optimizer::Verify(LogicalOperator &op) {
-	LogicalPlanVerifier::Verify(context, op);
+	LogicalPlanVerifier::Verify(op);
 }
 
 // RemoveUnusedColumns renumbers bindings, so RemapProjectionMap can match a stale binding to a

@@ -25,7 +25,7 @@ public:
 	MergeActionType action_type;
 	//! Condition - or NULL if this should always be performed for the given action
 	std::unique_ptr<Expression> condition;
-	//! The set of referenced physical columns (for UPDATE)
+	//! The physical columns that an INSERT or UPDATE sets
 	std::vector<PhysicalIndex> columns;
 	//! Set of expressions for INSERT or UPDATE
 	std::vector<std::unique_ptr<Expression>> expressions;

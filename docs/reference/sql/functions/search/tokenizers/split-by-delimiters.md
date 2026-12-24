@@ -3,7 +3,8 @@ redirect_from:
     - /docs/sql/functions/search/tokenizers/split_by_delimiters
     - /docs/sql/statements/create_text_search_dictionary/delimiter
     - /docs/sql/statements/create_text_search_dictionary/multi-delimiter
-title: "split_by_delimiters"
+title: "split_by_delimiters: split at delimiters"
+sidebar_label: split_by_delimiters
 description: "Split text into tokens at any of several delimiters, such as colon, semicolon and space, for full-text search. Delimiters can be multi-character strings."
 split: headings
 sidebar_position: 17
@@ -11,7 +12,7 @@ sidebar_position: 17
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# split_by_delimiters
+# split_by_delimiters: split at delimiters
 
 The `split_by_delimiters` template cuts the input at every occurrence of any delimiter in the `DELIMITERS` list and emits the pieces as tokens. Each entry is a byte string, not a regular expression: a single character and a multi-character string such as `"foo"` both work, and matching is byte-exact. It suits fields that mix separators — for example splitting `key:value; key2:value2` on `:`, `;` and space yields the individual keys and values.
 

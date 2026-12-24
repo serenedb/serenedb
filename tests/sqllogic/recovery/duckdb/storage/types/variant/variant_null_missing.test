@@ -7,9 +7,8 @@ statement ok
 SET variant_minimum_shredding_size = 0;
 
 # basic struct
-# DuckDB's force_variant_shredding, which serened names debug_force_variant_shredding
 statement ok
-SET debug_force_variant_shredding = 'STRUCT(a INT, b INT)';
+SET sdb_faults = 'force_variant_shredding=STRUCT(a INT, b INT)';
 
 statement ok
 create table shredded_values (col VARIANT)
@@ -42,7 +41,7 @@ FROM shredded_values
 # nested struct
 # as above
 statement ok
-SET debug_force_variant_shredding = 'STRUCT(id INT, s STRUCT(a INT, b INT))';
+SET sdb_faults = 'force_variant_shredding=STRUCT(id INT, s STRUCT(a INT, b INT))';
 
 statement ok
 create table nested_shredded_values (col VARIANT)
@@ -78,7 +77,7 @@ FROM nested_shredded_values
 # arrays
 # as above
 statement ok
-SET debug_force_variant_shredding = 'STRUCT(a INT, b INT)[]';
+SET sdb_faults = 'force_variant_shredding=STRUCT(a INT, b INT)[]';
 
 statement ok
 create table shredded_array (col VARIANT)

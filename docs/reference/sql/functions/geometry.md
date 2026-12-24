@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/geometry
-title: "Geometry Functions: build, measure and test geometries"
+title: "Geometry functions: build, measure, test"
 sidebar_label: Geometry Functions
 description: "Build shapes, test relations such as ST_Intersects and measure distances with ST_ functions on GEOMETRY values. Lists the differences from PostGIS."
 split: headings

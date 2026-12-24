@@ -1,6 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-show-column-names false
-
 control substitution on
 
 skipif postgres
@@ -18,26 +15,31 @@ COPY (
 query
 select * from iceberg_scan('${__TEST_DIR__}/iceberg_table')
 ----
+a	b
 42	this is a long string
 
 query
 select a from iceberg_scan('${__TEST_DIR__}/iceberg_table')
 ----
+a
 42
 
 query
 select b from iceberg_scan('${__TEST_DIR__}/iceberg_table')
 ----
+b
 this is a long string
 
 query
-select typeof(a) from iceberg_scan('${__TEST_DIR__}/iceberg_table')
+select typeof(a) AS typeof from iceberg_scan('${__TEST_DIR__}/iceberg_table')
 ----
+typeof
 BIGINT
 
 query
-select typeof(b) from iceberg_scan('${__TEST_DIR__}/iceberg_table')
+select typeof(b) AS typeof from iceberg_scan('${__TEST_DIR__}/iceberg_table')
 ----
+typeof
 VARCHAR
 
 # Snapshot file-size metrics are derived from the content-file size stored in the manifest.
@@ -48,7 +50,7 @@ set variable metadata_file = (
 
 statement ok
 set variable metadata_json = (
-	select content::JSON from read_text(getvariable('metadata_file'))
+	select content from read_text(getvariable('metadata_file'))
 )
 
 statement ok
@@ -71,20 +73,22 @@ set variable content_file_size = (
 query
 select
 	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."added-files-size"')::BIGINT =
-		getvariable('content_file_size'),
+		getvariable('content_file_size') AS result1,
 	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."total-files-size"')::BIGINT =
-		getvariable('content_file_size')
+		getvariable('content_file_size') AS result2
 ----
+result1	result2
 t	t
 
 query
 select
-	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."added-data-files"')::BIGINT,
-	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."total-data-files"')::BIGINT,
-	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."added-records"')::BIGINT,
-	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."total-records"')::BIGINT,
-	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."total-delete-files"')::BIGINT,
-	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."total-position-deletes"')::BIGINT,
-	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."total-equality-deletes"')::BIGINT
+	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."added-data-files"')::BIGINT AS json_extract_string,
+	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."total-data-files"')::BIGINT AS json_extract_string,
+	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."added-records"')::BIGINT AS json_extract_string,
+	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."total-records"')::BIGINT AS json_extract_string,
+	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."total-delete-files"')::BIGINT AS json_extract_string,
+	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."total-position-deletes"')::BIGINT AS json_extract_string,
+	json_extract_string(getvariable('metadata_json'), '$.snapshots[0].summary."total-equality-deletes"')::BIGINT AS json_extract_string
 ----
+json_extract_string	json_extract_string	json_extract_string	json_extract_string	json_extract_string	json_extract_string	json_extract_string
 1	1	1	1	0	0	0

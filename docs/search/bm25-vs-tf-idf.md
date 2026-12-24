@@ -16,7 +16,34 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 SereneDB has both as SQL functions: [`BM25`](../reference/sql/functions/search/scoring.md#bm25) and [`TFIDF`](../reference/sql/functions/search/scoring.md#tfidf).
 
+Both rank the matches of a [full-text search database](https://serenedb.com/use-cases/full-text-search-database) that filters with `@@` and sorts by score in one SQL query.
+
 See [Setup](./recipes/index.md#setup) for the shared dataset used in all examples.
+
+## What is BM25
+
+Okapi BM25 is a ranking function that scores a row for a text query by term frequency with saturation, inverse document frequency and length normalization: each query word adds more when it is rare in the column, adds less with every repeat, and counts for less in a long value than in a short one.
+
+It is a sparse, lexical method: it scores the words a row and a query share, not their meaning, and needs no model or embeddings. For each query word that occurs `tf` times in a row of length `dl`, in a column whose average length is `avgdl`, SereneDB's `BM25` adds:
+
+```
+score = idf × tf / (tf + k1 × (1 - b + b × dl / avgdl))
+```
+
+- `k1` (default `1.2`) sets how quickly repeats of a word stop adding to the score.
+- `b` (default `0.75`) sets how strongly the row's length scales the score, from `0` (off) to `1` (full).
+
+The classic Okapi BM25 formula also multiplies the numerator by `k1 + 1`. SereneDB leaves that factor out, as Lucene does ([LUCENE-8563](https://issues.apache.org/jira/browse/LUCENE-8563)), so its scores are comparable with Lucene's. The factor is the same for every term, so leaving it out does not change the order of results.
+
+[How IDF is calculated](#how-idf-is-calculated) and [how TF and IDF combine](#how-tf-idf-and-bm25-combine-tf-and-idf) work through both parts, and [Custom parameters](#custom-parameters) shows how to tune `k1` and `b`.
+
+### BM25 in one SQL query
+
+Filter with `@@` and order by `BM25` of the index's `tableoid`. The description that holds all three words ranks above the one that holds two:
+
+<SqlLogicTest id="search/bm25-vs-tf-idf/what_is_bm25" />
+
+[BM25 search in SQL](./relevance.md#scoring-with-bm25) covers boosts, the other scorers and fast top-k queries.
 
 ## How ranking works
 

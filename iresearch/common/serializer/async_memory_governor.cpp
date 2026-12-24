@@ -3,6 +3,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
 
 namespace duckdb {
@@ -11,9 +12,12 @@ ManagedAsyncMemoryGovernor::ManagedAsyncMemoryGovernor(ClientContext &client_con
     : client_context(client_context_p) {
 	auto regular_threads = std::max<idx_t>(TaskScheduler::QueryThreads(client_context), 1);
 	auto async_threads = TaskScheduler::QueryAsyncThreads(client_context);
-	max_pending_bytes = ManagedAsyncMemoryConfig::MAX_PENDING_BYTES_PER_THREAD * regular_threads;
+	auto max_memory = BufferManager::GetBufferManager(client_context).GetMaxMemory();
+	max_pending_bytes = std::min(ManagedAsyncMemoryConfig::MAX_PENDING_BYTES_PER_THREAD * regular_threads,
+	                             max_memory / ManagedAsyncMemoryConfig::MAX_PENDING_MEMORY_LIMIT_DIVISOR);
 	min_pending_bytes =
-	    std::min(max_pending_bytes, ManagedAsyncMemoryConfig::MIN_PENDING_BYTES_PER_THREAD * regular_threads);
+	    std::min(max_pending_bytes, std::min(ManagedAsyncMemoryConfig::MIN_PENDING_BYTES_PER_THREAD * regular_threads,
+	                                         max_memory / ManagedAsyncMemoryConfig::MIN_PENDING_MEMORY_LIMIT_DIVISOR));
 	// A reservation is only useful when drain tasks run asynchronously; synchronous draining bounds itself.
 	if (async_threads > 0 && max_pending_bytes > 0) {
 		memory_state = TemporaryMemoryManager::Get(client_context).Register(client_context);

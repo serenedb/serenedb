@@ -1,0 +1,47 @@
+control substitution on
+
+statement ok
+CALL enable_logging(storage = 'memory');
+
+statement error Cannot log to 's3://bucket/log\.csv': log files must be on a local disk
+CALL enable_logging('FileSystem', level = 'trace', storage_path = 's3://bucket/log.csv');
+
+statement ok
+SET GLOBAL s3_url_scheme_aliases = ['oss'];
+
+foreach path s3://bucket/logs S3://bucket/log.csv oss://bucket/log.csv az://container/log.csv https://example.com/log.csv
+
+statement error log files must be on a local disk
+CALL enable_logging(storage = 'file', storage_config = {'path': '${path}'});
+
+endloop
+
+statement ok
+RESET GLOBAL s3_url_scheme_aliases;
+
+query
+SELECT value FROM sdb_settings() WHERE name = 'logging_storage';
+----
+value
+memory
+
+statement ok
+CALL enable_logging('QueryLog', storage_path = '${__TEST_DIR__}/kept.csv');
+
+statement error log files must be on a local disk
+CALL enable_logging('QueryLog', storage_path = 's3://bucket/log.csv');
+
+statement error The 'file' log storage needs a path
+CALL enable_logging('QueryLog', storage_path = '');
+
+statement ok
+SELECT 'logged to the kept file';
+
+query
+SELECT count(*) > 0 AS kept FROM sdb_logs WHERE message LIKE '%logged to the kept file%';
+----
+kept
+t
+
+statement ok
+CALL disable_logging();

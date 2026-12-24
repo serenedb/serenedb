@@ -1,5 +1,4 @@
 mode skip https://github.com/serenedb/serenedb/issues/2208
-show-column-names false
 
 # description: Test concurrent writes during index creation
 
@@ -23,11 +22,13 @@ endloop
 endloop
 
 query
-SELECT i, COUNT(*) FROM integers GROUP BY i ORDER BY i LIMIT 1 OFFSET 1
+SELECT i, COUNT(*) AS count FROM integers GROUP BY i ORDER BY i LIMIT 1 OFFSET 1
 ----
+i	count
 1	20001
 
 query
-SELECT COUNT(*) FROM integers WHERE i = 1
+SELECT COUNT(*) AS count FROM integers WHERE i = 1
 ----
+count
 20001

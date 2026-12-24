@@ -232,11 +232,13 @@ std::string GetCreateTypeSQL(CreateTypeInfo &info) {
 optional_ptr<CatalogEntry> PostgresTypeSet::CreateType(PostgresTransaction &transaction, CreateTypeInfo &info) {
 	auto &conn = transaction.GetConnection();
 
+	info.type = PostgresUtils::ToPostgresType(info.type);
 	auto create_sql = GetCreateTypeSQL(info);
 	conn.Execute(transaction.GetContext(), create_sql);
 	info.type = info.type.WithAlias(info.GetTypeName().GetIdentifierName());
 	auto pg_type = PostgresUtils::CreateEmptyPostgresType(info.type);
 	auto type_entry = std::make_shared<PostgresTypeEntry>(catalog, schema, info, pg_type);
+	transaction.StageCatalogChange(*this);
 	return CreateEntry(transaction, std::move(type_entry));
 }
 

@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/search/tokenizers/normalize_tokens
     - /docs/sql/statements/create_text_search_dictionary/norm
-title: "normalize_tokens"
+title: "normalize_tokens: case and accent folding"
+sidebar_label: normalize_tokens
 description: "Normalize a whole value into one token for case- and accent-insensitive matching of tags, codes or names, with Unicode forms like NFKC and case folding."
 split: headings
 sidebar_position: 15
@@ -10,7 +11,7 @@ sidebar_position: 15
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# normalize_tokens
+# normalize_tokens: case and accent folding
 
 The `normalize_tokens` template normalizes the whole input and returns it as a single token without splitting it into words. Normalization to the Unicode form named by `FORM` always happens; on top of it `CASE` folds case and `ACCENT = false` strips accent marks; the defaults do neither. Because the entire value becomes one token, it behaves like a normalized keyword: two strings match only if they are equal after normalization.
 

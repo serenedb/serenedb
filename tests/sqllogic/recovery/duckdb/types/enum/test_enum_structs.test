@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: ENUM types used inside structs
@@ -32,14 +29,18 @@ INSERT INTO person VALUES (
 query
 FROM person
 ----
+id	c
 1	(Mark,happy)
 
 # FIXME: dependencies between enums and tables are currently disabled
-mode skip unsupported
-statement error Dependency
-DROP TYPE mood
 
-mode unskip
+statement error
+DROP TYPE mood
+----
+db error: ERROR: cannot drop type mood because other objects depend on it
+DETAIL: column c of table person depends on type mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -53,6 +54,7 @@ SELECT 1;
 query
 FROM person
 ----
+id	c
 1	(Mark,happy)
 
 # after dropping the column we can drop the type
@@ -72,12 +74,15 @@ ALTER TABLE person ADD COLUMN c STRUCT(
     )
 
 # FIXME: dependencies between enums and tables are currently disabled
-mode skip unsupported
-# we cannot drop the type after adding it back
-statement error Dependency
-DROP TYPE mood
 
-mode unskip
+# we cannot drop the type after adding it back
+statement error
+DROP TYPE mood
+----
+db error: ERROR: cannot drop type mood because other objects depend on it
+DETAIL: column c of table person depends on type mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
 
 statement ok
 ALTER TABLE person DROP COLUMN c
@@ -100,15 +105,19 @@ ALTER TABLE person ALTER c SET DATA TYPE STRUCT(
 query
 FROM person
 ----
+id	c
 1	NULL
 
 # FIXME: dependencies between enums and tables are currently disabled
-mode skip unsupported
-# we cannot drop the type after adding it using an alter type
-statement error Dependency
-DROP TYPE mood
 
-mode unskip
+# we cannot drop the type after adding it using an alter type
+statement error
+DROP TYPE mood
+----
+db error: ERROR: cannot drop type mood because other objects depend on it
+DETAIL: column c of table person depends on type mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
 
 statement ok
 UPDATE person SET c=ROW('Mark', 'happy')
@@ -116,6 +125,7 @@ UPDATE person SET c=ROW('Mark', 'happy')
 query
 FROM person
 ----
+id	c
 1	(Mark,happy)
 
 statement ok

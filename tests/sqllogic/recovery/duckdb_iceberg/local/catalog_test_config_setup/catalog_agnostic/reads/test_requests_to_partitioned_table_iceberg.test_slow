@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -85,12 +80,13 @@ statement ok
 SET TimeZone = 'UTC';
 
 statement ok
-call enable_logging(level='debug');
+call enable_logging(level='debug', storage='memory');
 
 # partitioning was evolved, so make sure we get all tuples inserted in both partitioning schemes
 query
 select * from my_datalake.default_${__DATABASE__}.complicated_partitioned_table where ts <= '2020-01-30 00:00:00'::TIMESTAMP and ts >= '2020-01-01 00:00:00'::TIMESTAMP order by all;
 ----
+id	ts	customer	amount
 1000	2020-01-01 00:00:00+00	C01-00	16
 1001	2020-01-01 00:00:00+00	C01-01	80
 1002	2020-01-01 00:00:00+00	C01-02	49
@@ -103,6 +99,7 @@ select * from my_datalake.default_${__DATABASE__}.complicated_partitioned_table 
 query
 select count(*) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
+count
 2
 
 statement ok
@@ -111,6 +108,7 @@ call truncate_sdb_logs();
 query
 select * from my_datalake.default_${__DATABASE__}.complicated_partitioned_table where ts is null order by id;
 ----
+id	ts	customer	amount
 6005	NULL	C06-04	40
 6006	NULL	C06-04	41
 6007	NULL	C06-04	42
@@ -118,6 +116,7 @@ select * from my_datalake.default_${__DATABASE__}.complicated_partitioned_table 
 query
 select count(*) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
+count
 1
 
 statement ok
@@ -126,10 +125,12 @@ call truncate_sdb_logs();
 query
 select id from my_datalake.default_${__DATABASE__}.complicated_partitioned_table where ts >= '2021-01-25 00:00:00'::TIMESTAMP and ts <= '2021-01-30 00:00:00'::TIMESTAMP;
 ----
+id
 
 # skips the partitions/data files that match the partiition (2021 & 2021-01) but do not match on upper/lower bounds
 query
 select count(*) from sdb_logs where type = 'Iceberg'
 and message like '%skipped%data_file%column ''ts'' with bounds%2021-01%';
 ----
+count
 2

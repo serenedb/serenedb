@@ -36,26 +36,15 @@ struct HistogramFunctor {
 struct HistogramStringFunctorBase {
 	template <class T>
 	static T ExtractValue(UnifiedVectorFormat &bin_data, idx_t offset, AggregateInputData &aggr_input) {
-		auto &input_str = UnifiedVectorFormat::GetData<T>(bin_data)[bin_data.sel->get_index(offset)];
-		if (input_str.IsInlined()) {
-			// inlined strings can be inserted directly
-			return input_str;
-		}
-		// if the string is not inlined we need to allocate space for it
-		auto input_str_size = UnsafeNumericCast<uint32_t>(input_str.GetSize());
-		auto string_memory = aggr_input.allocator.Allocate(input_str_size);
-		// copy over the string
-		memcpy(string_memory, input_str.GetData(), input_str_size);
-		// now insert it into the histogram
-		string_t histogram_str(char_ptr_cast(string_memory), input_str_size);
-		return histogram_str;
+		const auto &value = UnifiedVectorFormat::GetData<T>(bin_data)[bin_data.sel->get_index(offset)];
+		return aggr_input.allocator.CopyString(value);
 	}
 };
 
 struct HistogramStringFunctor : HistogramStringFunctorBase {
 	template <class T>
 	static void HistogramFinalize(T value, Vector &result, idx_t offset) {
-		FlatVector::GetDataMutable<string_t>(result)[offset] = StringVector::AddStringOrBlob(result, value);
+		FlatVector::GetDataMutable<string_t>(result)[offset] = StringVector::CopyBlob(result, value);
 	}
 
 	static bool CreateExtraState() {

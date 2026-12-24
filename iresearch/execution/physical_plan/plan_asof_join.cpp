@@ -1,4 +1,5 @@
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/aggregate/physical_streaming_window.hpp"
 #include "iresearch/execution/operator/aggregate/physical_window.hpp"
@@ -365,7 +366,7 @@ PhysicalOperator &PhysicalPlanGenerator::PlanAsOfJoin(LogicalComparisonJoin &op)
 
 	// If there is a non-comparison predicate, we have to use NLJ.
 	const bool has_predicate = op.HasArbitraryConditions();
-	const bool force_asof_join = Settings::Get<DebugAsofIejoinSetting>(context);
+	const bool force_asof_join = SDB_FAILURE_ARMED("asof_iejoin");
 	if (!force_asof_join || has_predicate) {
 		const idx_t asof_join_threshold = Settings::Get<AsofLoopJoinThresholdSetting>(context);
 		if (has_predicate || (op.children[0]->has_estimated_cardinality && lhs_cardinality < asof_join_threshold)) {

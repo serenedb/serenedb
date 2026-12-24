@@ -1,5 +1,6 @@
 ---
-title: ClickHouse
+title: "Query ClickHouse tables from SereneDB"
+sidebar_label: ClickHouse
 description: "Query, join and write ClickHouse tables from SereneDB through a foreign server or ATTACH, and see which parts of a query run in ClickHouse."
 sidebar_position: 2
 split: headings
@@ -178,7 +179,11 @@ These statements work on ClickHouse tables:
 | `STRUCT` | `Tuple` with named fields |
 | `MAP` | `Map` |
 
-`UPDATE` and `DELETE` need a primary key on one column of an integer type that fits in `BIGINT`, such as `id BIGINT PRIMARY KEY` above. For a table created in ClickHouse, its ClickHouse primary key counts. Without such a key, they fail with an error such as `Cannot UPDATE ClickHouse table "<table>": it has no single integer PRIMARY KEY to use as a row identifier`.
+ClickHouse fills in the columns that an `INSERT`, `COPY`, `MERGE` or `INSERT … ON CONFLICT` leaves out, and those given as `DEFAULT`, also in `UPDATE … SET c = DEFAULT`: with the column's `DEFAULT` expression, or with the default value of its type when it has none. An explicit `NULL` in a `Nullable` column stays `NULL`. A `MATERIALIZED` or `ALIAS` column takes no value: leave it out or give `DEFAULT`.
+
+A default that is an expression, not a constant, is known only to ClickHouse, and so is the value for a column that isn't `Nullable` and has no `DEFAULT`. In a `VALUES` list, `DEFAULT` for such a column must be in every row or in none. When the `INSERT` leaves the column out, `ON CONFLICT DO UPDATE` can read `excluded.c` only as `SET c = excluded.c`. `ON CONFLICT` checks a key only if the `INSERT` gives each of its columns a value or their default is a constant. If the default of a left-out key column is an expression, the row counts as new; if the column has no `DEFAULT`, the statement fails.
+
+`UPDATE` and `DELETE`, also as part of `MERGE INTO` or `ON CONFLICT DO UPDATE`, need a primary key on one column of an integer type that fits in `BIGINT`, such as `id BIGINT PRIMARY KEY` above. For a table created in ClickHouse, its ClickHouse primary key counts. Without such a key, they fail with an error such as `Cannot UPDATE ClickHouse table "<table>": it has no single integer PRIMARY KEY to use as a row identifier`.
 
 ClickHouse doesn't keep primary keys unique, so an `INSERT` can add several rows with the same key. An `UPDATE` or `DELETE` that touches a key shared by several rows fails and changes nothing.
 

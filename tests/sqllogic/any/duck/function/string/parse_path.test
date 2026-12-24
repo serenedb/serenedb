@@ -482,3 +482,31 @@ statement error
 SELECT parse_filename();
 ----
 <slt:ignore>No function matches the given name and argument types 'parse_filename()'.<slt:ignore>
+
+
+# 'system' follows the host. The explicit backslash cases above cover Windows
+# separators on every host. The default must also split mixed CSV paths.
+query
+SELECT parse_path('home/user/documents/file.csv\file2.csv');
+----
+{home,user,documents,file.csv,file2.csv}
+
+query
+SELECT parse_path('data/csv\test/date.csv')[-3:];
+----
+{csv,test,date.csv}
+
+query
+SELECT parse_path('//path/to///file.csv', 'forward_slash');
+----
+{/,path,to,file.csv}
+
+query
+SELECT parse_dirname('file.csv'), parse_dirpath('file.csv'), parse_filename('file2.csv/', 'forward_slash');
+----
+(empty)	(empty)	(empty)
+
+query
+SELECT parse_filename('path/to/file.csv\file2', true, 'backslash'), parse_filename('/path/to/file.csv\file2.csv', true, 'forward_slash');
+----
+file2	file.csv\\file2

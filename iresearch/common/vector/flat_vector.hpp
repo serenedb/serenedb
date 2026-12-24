@@ -36,10 +36,6 @@ public:
 	}
 	void SetVectorType(VectorType vector_type) override;
 
-	optional_ptr<Allocator> GetAllocator() const override {
-		return allocated_data.GetAllocator();
-	}
-
 public:
 	idx_t GetAllocationSize() const override;
 	void ToUnifiedFormat(UnifiedVectorFormat &format) const override;

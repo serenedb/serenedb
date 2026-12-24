@@ -1,13 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 query
-select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_int_to_bigint') order by all;
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_int_to_bigint', allow_moved_paths=true) order by all;
 ----
+col
 -9223372036854775808
 -2147483648
 -1
@@ -20,8 +16,9 @@ select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceb
 9223372036854775807
 
 query
-select col from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_int_to_bigint') WHERE col < 1 ORDER BY ALL;
+select col from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_int_to_bigint', allow_moved_paths=true) WHERE col < 1 ORDER BY ALL;
 ----
+col
 -9223372036854775808
 -2147483648
 -1

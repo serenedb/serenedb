@@ -5,10 +5,6 @@ control substitution on
 
 # description: Test QUALIFY clause in a view over different runs
 
-# load the DB from disk
-statement ok
-set enable_view_dependencies=true
-
 # create a schema and view
 statement ok
 CREATE SCHEMA test;

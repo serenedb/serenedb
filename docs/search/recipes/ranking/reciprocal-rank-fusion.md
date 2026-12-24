@@ -1,17 +1,20 @@
 ---
 redirect_from:
     - /docs/cookbook/search/reciprocal-rank-fusion
-title: Reciprocal Rank Fusion
-description: "Combine BM25, fuzzy or vector rankings into one result list with Reciprocal Rank Fusion in SQL. Covers a query template, tuning and normalized-score fusion."
+title: "Reciprocal Rank Fusion (RRF) in SQL"
+sidebar_label: Reciprocal Rank Fusion
+description: "Combine BM25, fuzzy or vector rankings into one list with Reciprocal Rank Fusion in SQL: a query template, tuning and normalized-score fusion."
 sidebar_position: 4
 split: page
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Reciprocal Rank Fusion
+# Reciprocal Rank Fusion (RRF) in SQL
 
-Reciprocal Rank Fusion (RRF) combines two or more ranked result lists into one. Reach for it when no single signal — BM25 over one field, BM25 over another, fuzzy match, vector distance — captures every relevant document, and each surfaces some that the others miss.
+Reciprocal Rank Fusion (RRF) combines two or more ranked result lists into one: it scores each result by the sum of `1 / (k + rank)` over the lists it appears in, with `k = 60` by default. It uses only each result's position, never its raw score, so BM25, vector distance and fuzzy similarity fuse as they are, with no score normalization.
+
+Reach for it when no single signal — BM25 over one field, BM25 over another, fuzzy match, vector distance — captures every relevant document, and each surfaces some that the others miss.
 
 See [Setup](../index.md#setup) for the shared dataset used in the examples. The [normalized-scores comparison](#when-the-two-strategies-disagree) at the end brings its own small corpus.
 

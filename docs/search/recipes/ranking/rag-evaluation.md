@@ -4,7 +4,7 @@ redirect_from:
 title: "RAG Evaluation: Measure Retrieval Quality in SQL"
 sidebar_label: RAG Evaluation
 sidebar_position: 5
-description: Score BM25, vector and hybrid retrieval against labelled queries with recall@k, MRR and nDCG in SQL, and check your vector index's recall against exact search.
+description: "Score BM25, vector and hybrid retrieval against labelled queries with recall@k, MRR and nDCG in SQL, and check vector index recall against exact search."
 split: page
 ---
 

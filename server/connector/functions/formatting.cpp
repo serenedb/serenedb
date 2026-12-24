@@ -3850,18 +3850,17 @@ std::optional<Extracted> ExtractFromTime(FormattingState&,
 std::optional<Extracted> ExtractFromTimeTz(FormattingState&,
                                            std::string_view text, DateUnit unit,
                                            duckdb::dtime_tz_t value) {
-  const auto micros = value.time().value;
-  const auto offset = value.offset();
   if (unit == DateUnit::kEpoch) {
-    return SubSecond(micros - int64_t{offset} * kUsecsPerSec, kSecondScale);
+    return SubSecond(value.utc_micros(), kSecondScale);
   }
   if (unit == DateUnit::kReserved || unit == DateUnit::kUnrecognized) {
     ThrowUnitNotRecognized(text, ExtractSource::kTimeTz);
   }
-  if (auto field = ZoneField(unit, offset)) {
+  if (auto field = ZoneField(unit, value.offset())) {
     return field;
   }
-  const auto tm = IntervalToTm({.months = 0, .days = 0, .micros = micros});
+  const auto tm =
+    IntervalToTm({.months = 0, .days = 0, .micros = value.time().value});
   if (auto field =
         ClockField(unit, tm.tm_hour, tm.tm_min, tm.tm_sec, tm.fsec)) {
     return field;

@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test inserting/querying timestamp
@@ -39,64 +34,73 @@ INSERT INTO timestamps VALUES (NULL);
 statement ok
 INSERT INTO timestamps VALUES (TIMESTAMP '1980-01-01 23:59:59.123456');
 
-query rowsort
-SELECT * FROM timestamps
+# Use chronological order for all timestamp precisions and keep NULL last.
+query
+SELECT * FROM timestamps ORDER BY t NULLS LAST
 ----
+t
 1980-01-01 23:59:59.123456
 2000-01-01 00:00:00
 NULL
 
 # postgres timestamp limits
-statement error out of range
-insert into timestamps values (TIMESTAMP '4714-11-22 (BC) 23:59:59');
+# Both write protocols must reject the out-of-range timestamp at the PostgreSQL boundary.
+statement error timestamp out of range
+INSERT INTO timestamps VALUES (TIMESTAMP '4714-11-22 (BC) 23:59:59');
 
 statement ok
-insert into timestamps values (TIMESTAMP '4714-11-24 (BC) 00:00:00');
+INSERT INTO timestamps VALUES (TIMESTAMP '4714-11-24 (BC) 00:00:00');
 
 statement ok
-insert into timestamps values (TIMESTAMP '294247-01-10 04:00:54.775806');
+INSERT INTO timestamps VALUES (TIMESTAMP '294247-01-10 04:00:54.775806');
 
 statement ok
-insert into timestamps values (TIMESTAMP 'infinity');
+INSERT INTO timestamps VALUES (TIMESTAMP 'infinity');
 
 statement ok
-insert into timestamps values (TIMESTAMP '-infinity');
+INSERT INTO timestamps VALUES (TIMESTAMP '-infinity');
 
-# TODO: BC with text proto
+# Both read protocols must preserve the BC timestamp and return lowercase infinities after either write protocol.
+foreach read_protocol FALSE TRUE
 
 statement ok
-SET pg_use_text_protocol = FALSE
+SET pg_use_text_protocol = ${read_protocol}
 
-query rowsort
-SELECT * FROM timestamps
+query
+SELECT * FROM timestamps ORDER BY t NULLS LAST
 ----
--Infinity
+t
+-infinity
+4714-11-24 00:00:00 BC
 1980-01-01 23:59:59.123456
 2000-01-01 00:00:00
 294247-01-10 04:00:54.775806
-4714-11-24 (BC) 00:00:00
+infinity
 NULL
-Infinity
+
+endloop
 
 statement ok
 SET pg_use_text_protocol = ${plain}
 
 # timestamptz
+# A PostgreSQL table also names a composite type. A distinct table name keeps TIMESTAMPTZ literals unambiguous.
 statement ok
-CREATE OR REPLACE TABLE timestamptz(t TIMESTAMPTZ);
+CREATE OR REPLACE TABLE timestamps_tz(t TIMESTAMPTZ);
 
 statement ok
-INSERT INTO timestamptz VALUES (TIMESTAMPTZ '2000-01-01 00:00:00');
+INSERT INTO timestamps_tz VALUES (TIMESTAMPTZ '2000-01-01 00:00:00');
 
 statement ok
-INSERT INTO timestamptz VALUES (NULL);
+INSERT INTO timestamps_tz VALUES (NULL);
 
 statement ok
-INSERT INTO timestamptz VALUES (TIMESTAMPTZ '1980-01-01 23:59:59.123456');
+INSERT INTO timestamps_tz VALUES (TIMESTAMPTZ '1980-01-01 23:59:59.123456');
 
-query rowsort
-SELECT * FROM timestamptz
+query
+SELECT * FROM timestamps_tz ORDER BY t NULLS LAST
 ----
+t
 1980-01-01 23:59:59.123456+00
 2000-01-01 00:00:00+00
 NULL
@@ -114,9 +118,10 @@ INSERT INTO timestamp_tbl VALUES (NULL);
 statement ok
 INSERT INTO timestamp_tbl VALUES ('1980-01-01 23:59:59.123456'::TIMESTAMP_MS);
 
-query rowsort
-SELECT * FROM timestamp_tbl
+query
+SELECT * FROM timestamp_tbl ORDER BY t NULLS LAST
 ----
+t
 1980-01-01 23:59:59.123
 2000-01-01 00:00:00
 NULL
@@ -133,9 +138,10 @@ INSERT INTO timestamp_tbl VALUES (NULL);
 statement ok
 INSERT INTO timestamp_tbl VALUES ('1980-01-01 23:59:59.123456'::TIMESTAMP_S);
 
-query rowsort
-SELECT * FROM timestamp_tbl
+query
+SELECT * FROM timestamp_tbl ORDER BY t NULLS LAST
 ----
+t
 1980-01-01 23:59:59
 2000-01-01 00:00:00
 NULL
@@ -152,9 +158,10 @@ INSERT INTO timestamp_tbl VALUES (NULL);
 statement ok
 INSERT INTO timestamp_tbl VALUES ('1980-01-01 23:59:59.123456'::TIMESTAMP_NS);
 
-query rowsort
-SELECT * FROM timestamp_tbl
+query
+SELECT * FROM timestamp_tbl ORDER BY t NULLS LAST
 ----
+t
 1980-01-01 23:59:59.123456
 2000-01-01 00:00:00
 NULL
@@ -162,4 +169,4 @@ NULL
 endloop
 
 statement ok
-RESET pg_use_text_protocol 
+RESET pg_use_text_protocol

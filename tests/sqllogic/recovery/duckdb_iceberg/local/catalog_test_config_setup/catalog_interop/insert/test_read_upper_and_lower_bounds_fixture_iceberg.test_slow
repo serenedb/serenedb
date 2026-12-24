@@ -1,0 +1,49 @@
+control substitution on
+
+system ok
+python3 fixtures/iceberg/spark.py default_$__DATABASE__ spark_written_upper_lower_bounds
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+pragma threads=1;
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable manifest_path_spark = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds') order by manifest_sequence_number desc limit 1);
+
+# This is a test to make sure that spark only writes one data file for the given set up for the test
+query
+from (select unnest(map_keys(lower_bounds)) lower_keys, unnest(map_values(lower_bounds)) lower_vals, unnest(map_keys(upper_bounds)) upper_keys, unnest(map_values(upper_bounds)) upper_vals from (select unnest(data_file) from read_avro(getvariable('manifest_path_spark')))) where lower_keys in (1, 2, 3, 5, 6, 7, 8, 9) order by all;
+----
+lower_keys	lower_vals	upper_keys	upper_vals
+1	\\x00000080	1	\\xffffff7f
+2	\\x0000000000000080	2	\\xffffffffffffff7f
+3	\\x	3	\\x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5b
+5	\\xffff7fff	5	\\xffff7f7f
+6	\\xffffffffffffefff	6	\\xffffffffffffef7f
+7	\\xdc790d903f0001	7	\\x2386f26fc0ffff
+8	\\xc606f5ff	8	\\xa0c02c00
+9	\\x0040d400014023ff	9	\\xff5f73cc0c448403
+
+statement ok
+commit

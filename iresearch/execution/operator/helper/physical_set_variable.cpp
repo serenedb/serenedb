@@ -34,7 +34,7 @@ SinkResultType PhysicalSetVariable::Sink(ExecutionContext &context, DataChunk &c
 		throw InvalidInputException("PhysicalSetVariable can only handle a single value");
 	}
 	auto &config = ClientConfig::GetConfig(context.client);
-	config.SetUserVariable(name, chunk.GetValue(0, 0));
+	config.user_variables.insert_or_assign(name.AsView(), chunk.GetValue(0, 0));
 	gstate.is_set = true;
 	return SinkResultType::NEED_MORE_INPUT;
 }

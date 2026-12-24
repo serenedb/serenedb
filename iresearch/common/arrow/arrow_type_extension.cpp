@@ -674,8 +674,8 @@ struct ArrowVariant {
 				dst_metadata[i] = string_t(MINIMAL_METADATA, 3);
 				dst_value[i] = string_t(VARIANT_NULL_VALUE, 1);
 			} else {
-				dst_metadata[i] = StringVector::AddStringOrBlob(metadata_entry, src_metadata[i]);
-				dst_value[i] = StringVector::AddStringOrBlob(value_entry, src_value[i]);
+				dst_metadata[i] = StringVector::CopyBlob(metadata_entry, src_metadata[i]);
+				dst_value[i] = StringVector::CopyBlob(value_entry, src_value[i]);
 			}
 		}
 		FlatVector::ValidityMutable(metadata_entry).SetAllValid(count);

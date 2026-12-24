@@ -255,7 +255,8 @@ def run_options(inputs):
     only = inputs.get("LOCATION") == "bench-only"
     if bench or only:
         names = "" if not bench or bench is True or bench == "all" else f" {bench}"
-        opts.append(f"benchmarks{names}" + (" large" if config.get("BENCH_SCALE") == "large" else "")
+        scale = config.get("BENCH_SCALE") or ""
+        opts.append(f"benchmarks{names}" + (f" {scale}" if scale not in ("", "ci") else "")
                     + (" only" if only else ""))
     return ", ".join(opts) or "default"
 

@@ -3,7 +3,7 @@ redirect_from:
     - /docs/sql/data_types/union
 title: "UNION data type: one column, several value types"
 sidebar_label: Union
-description: "The UNION data type holds values of different types in one column. Create, read, compare and cast them. To combine the rows of queries, see the UNION operator."
+description: "The UNION data type holds values of different types in one column: create, read, compare and cast them. To combine query rows, see the UNION operator."
 split: headings
 sidebar_position: 9
 ---

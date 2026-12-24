@@ -4,20 +4,28 @@ redirect_from:
 - /docs/guides/sql_features/merge
 - /docs/preview/guides/sql_features/merge
 - /docs/stable/guides/sql_features/merge
-title: "SCD Type 2 with MERGE: keep the history of changing rows"
+title: "SCD Type 2 with MERGE: keep row history"
 sidebar_label: SCD Type 2 with MERGE
-description: "Keep every version of a row in a Slowly Changing Dimension Type 2 table: close old versions with MERGE, add new ones and query the state on any day."
+description: "What SCD Type 2 is and how to keep a Slowly Changing Dimension Type 2 table in SQL: close old versions with MERGE, add new ones and query any day."
 split: page
 sidebar_position: 3
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-A [Slowly Changing Dimension Type 2](https://en.wikipedia.org/wiki/Slowly_changing_dimension) table, or SCD Type 2 table for short, keeps every version of a row with the dates it was valid. It answers questions such as "where did Alice work on 15 March?", which makes it useful for audit trails, data warehouses and reports over time.
+A [Slowly Changing Dimension Type 2](https://en.wikipedia.org/wiki/Slowly_changing_dimension) (SCD Type 2) table keeps every version of a row by adding a row for each change, with the dates the version was valid (`valid_from` and `valid_to`) and a current flag (`is_current`), and this page builds one in SQL with `MERGE INTO`.
+
+Such a table answers questions such as "where did Alice work on 15 March?", which makes it useful for audit trails, data warehouses and reports over time. The common SCD types differ in what they keep when a value changes:
+
+| Type | When a value changes | History kept |
+| --- | --- | --- |
+| SCD Type 1 | The row is overwritten with the changed value. | None: only the latest value. |
+| SCD Type 2 | The current row is closed with an end date, and a row with the changed value is added. | Every version, with the dates it was valid. |
+| SCD Type 3 | The old value moves to a column such as `previous_office`, and the changed value takes its place. | One earlier value per column. |
 
 <a id="why-use-merge-in-serenedb"></a>
 
-This recipe builds such a table from a daily list of employees. [`MERGE INTO`](../reference/sql/statements/merge-into.md) finds what changed since the last run and closes the old versions, so nothing is ever deleted. It is simpler and faster than the same logic written in Python with pandas.
+This recipe builds a Type 2 table from a daily list of employees. [`MERGE INTO`](../reference/sql/statements/merge-into.md) finds what changed since the last run and closes the old versions, so nothing is ever deleted. It is simpler and faster than the same logic written in Python with pandas. For a Type 1 table, see [Merge without a history](#merge-without-a-history).
 
 <a id="prerequisites"></a>
 <a id="build-an-scd-type-2-dimension-table"></a>

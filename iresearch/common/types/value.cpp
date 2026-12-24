@@ -33,7 +33,6 @@
 #include "iresearch/common/serializer/binary_deserializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 

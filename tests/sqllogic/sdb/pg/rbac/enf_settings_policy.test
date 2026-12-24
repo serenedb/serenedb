@@ -326,9 +326,9 @@ SET SESSION default_null_order = 'nulls_first';
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 statement error
-SET debug_force_external = true;
+SET debug_iceberg_enable_equality_deletes = true;
 ----
-db error: ERROR: permission denied to set parameter "debug_force_external"
+db error: ERROR: permission denied to set parameter "debug_iceberg_enable_equality_deletes"
 DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
 
 
@@ -378,7 +378,6 @@ compaction_floor_segment_bytes
 compaction_interval
 compaction_max_segments
 compaction_max_segments_bytes
-copy_csv_header_default
 createrole_self_grant
 DateStyle
 default_collation

@@ -244,8 +244,6 @@ AsyncResultsExecutionMode
 AsyncResult::ConvertToAsyncResultExecutionMode(const PhysicalTableScanExecutionStrategy &execution_mode) {
 	switch (execution_mode) {
 	case PhysicalTableScanExecutionStrategy::DEFAULT:
-	case PhysicalTableScanExecutionStrategy::TASK_EXECUTOR:
-	case PhysicalTableScanExecutionStrategy::TASK_EXECUTOR_BUT_FORCE_SYNC_CHECKS:
 		return AsyncResultsExecutionMode::TASK_EXECUTOR;
 	case PhysicalTableScanExecutionStrategy::SYNCHRONOUS:
 		return AsyncResultsExecutionMode::SYNCHRONOUS;

@@ -42,6 +42,7 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/utils/attributes.hpp>
 #include <iresearch/utils/command.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
@@ -231,6 +232,11 @@ int TestEnv::initialize(int argc, char* argv[],
 
   return RUN_ALL_TESTS();
 }
+
+TestBase::TestBase()
+  : _memory_limit{duckdb::BufferPool::Get().GetMaxMemory()} {}
+
+TestBase::~TestBase() { duckdb::BufferPool::Get().SetLimit(_memory_limit, ""); }
 
 void TestBase::SetUp() {
   const auto* ti = ::testing::UnitTest::GetInstance()->current_test_info();

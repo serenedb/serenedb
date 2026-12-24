@@ -1,0 +1,20 @@
+control substitution on
+
+statement ok
+SET sdb_faults = 'io_handler_outlives_sessions';
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_shutdown
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1 AS one;
+----
+one
+1

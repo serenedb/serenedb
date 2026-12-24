@@ -82,7 +82,8 @@ class ClickHouseCatalog final : public Catalog {
   bool InMemory() final { return false; }
   std::string GetDBPath() final;
   bool Supports(RemoteCapability capability) const final {
-    return capability == RemoteCapability::IS_REMOTE;
+    return capability == RemoteCapability::IS_REMOTE ||
+           capability == RemoteCapability::APPLY_DEFAULTS;
   }
   CatalogLookupBehavior CatalogTypeLookupRule(CatalogType type) const final {
     return type == CatalogType::TABLE_ENTRY || type == CatalogType::VIEW_ENTRY

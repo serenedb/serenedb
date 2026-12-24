@@ -1,7 +1,8 @@
 ---
 redirect_from:
 - /docs/compatibility/keywords_and_identifiers
-title: "Identifiers and keywords: quoting, case sensitivity and reserved words"
+title: "Identifiers: case, quotes, reserved keywords"
+sidebar_label: Identifiers and keywords
 description: "How SereneDB reads names in SQL: unquoted names fold to lowercase, double quotes keep the case and allow any character, and reserved keywords need quotes."
 sidebar_position: 1
 split: headings

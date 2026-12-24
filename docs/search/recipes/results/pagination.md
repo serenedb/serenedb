@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/cookbook/search/pagination
-title: Pagination
+title: "Paginate search results: OFFSET vs keyset"
+sidebar_label: Pagination
 description: "Paginate search results in SQL with LIMIT and OFFSET, or with keyset pagination for load-more lists, and learn why deep OFFSET pages get slow."
 sidebar_position: 2
 split: page
@@ -9,7 +10,7 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Pagination
+# Paginate search results: OFFSET vs keyset
 
 Search results rarely fit on one screen. This recipe pages through matches two ways. A `LIMIT`/`OFFSET` page ladder keeps whatever [ranking](../../bm25-vs-tf-idf.md) you picked and walks forward a page at a time. Keyset pagination (the "load more" pattern) seeks by a stable key like an `id` or a timestamp and stays fast no matter how deep the page. Both run over an [inverted index](../../index.md).
 

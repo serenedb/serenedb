@@ -98,10 +98,14 @@ public:
 	static ClientConfig &GetConfig(ClientContext &context);
 	static const ClientConfig &GetConfig(const ClientContext &context);
 
-	void SetUserVariable(const String &name, Value value);
-	bool GetUserVariable(const Identifier &name, Value &result);
-	bool GetUserVariable(const std::string &name, Value &result);
-	void ResetUserVariable(const String &name);
+	bool GetUserVariable(const auto &name, Value &result) const {
+		const auto entry = user_variables.find(name);
+		if (entry == user_variables.end()) {
+			return false;
+		}
+		result = entry->second;
+		return true;
+	}
 
 public:
 	void SetDefaultStreamingBufferSize();

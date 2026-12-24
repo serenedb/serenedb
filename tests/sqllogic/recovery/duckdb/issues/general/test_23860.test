@@ -23,7 +23,7 @@ NULL	NULL
 
 # A nested scalar subquery hides the correlation in dependent-join metadata.
 statement ok
-SET debug_verify_column_bindings = true;
+SET sdb_faults = 'verify_column_bindings';
 
 query
 SELECT ref_0.i,
@@ -105,4 +105,4 @@ ORDER BY ref_0.i NULLS LAST;
 NULL	NULL
 
 statement ok
-SET debug_verify_column_bindings = false;
+SET sdb_faults = '-verify_column_bindings';

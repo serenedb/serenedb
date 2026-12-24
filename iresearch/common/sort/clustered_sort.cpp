@@ -23,7 +23,7 @@
 #include "iresearch/common/sorting/sorted_run.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -38,7 +38,7 @@ public:
 	    : max_thread_size(PhysicalOperator::GetMaxThreadMemory(client)),
 	      ordered(ordered_sort.GetGlobalSinkState(client)), client(client), hashed_sort(hashed_sort),
 	      ordered_sort(ordered_sort) {
-		if (Settings::Get<DebugForceExternalSetting>(client)) {
+		SDB_IF_FAILURE("force_external") {
 			Hash();
 		}
 	}

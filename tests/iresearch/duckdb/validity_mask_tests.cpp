@@ -23,6 +23,8 @@
 #include <iresearch/common/swar.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/validity_mask.hpp>
+#include <iresearch/common/types/validity_range.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/function/table/arrow.hpp>
 #include <iresearch/main/connection.hpp>
@@ -72,6 +74,52 @@ int64_t FirstMismatch(const duckdb::ValidityMask& after,
     }
   }
   return -1;
+}
+
+enum class SelectionOrder : uint8_t {
+  Random,
+  Reversed,
+  Repeated,
+};
+
+void CheckSelectedCopy(std::mt19937_64& rng, bool source_allocated,
+                       bool target_allocated, uint64_t nulls_per_eight,
+                       duckdb::idx_t source_offset, duckdb::idx_t target_offset,
+                       duckdb::idx_t count, SelectionOrder order) {
+  constexpr auto kRows = 5 * duckdb::ValidityMask::BITS_PER_VALUE + 9;
+  const auto make_mask = [&](bool allocated, uint64_t nulls) {
+    duckdb::ValidityMask mask{kRows};
+    if (allocated) {
+      mask.Initialize(kRows);
+      for (duckdb::idx_t row = 0; row < kRows; ++row) {
+        if (rng() % 8 < nulls) {
+          mask.SetInvalid(row);
+        }
+      }
+    }
+    return mask;
+  };
+  const auto source = make_mask(source_allocated, nulls_per_eight);
+  auto target = make_mask(target_allocated, 3);
+  duckdb::ValidityMask expected{target, kRows};
+  duckdb::SelectionVector selected{kRows};
+  for (duckdb::idx_t i = 0; i < kRows; ++i) {
+    const auto index = order == SelectionOrder::Random     ? rng() % kRows
+                       : order == SelectionOrder::Reversed ? kRows - 1 - i
+                                                           : i / 3 * 3;
+    selected.set_index(i, index);
+  }
+  for (duckdb::idx_t i = 0; i < count; ++i) {
+    expected.Set(target_offset + i,
+                 source.RowIsValid(selected.get_index(source_offset + i)));
+  }
+  target.CopySel(source, selected, source_offset, target_offset, count);
+  ASSERT_EQ(target.IsMaskSet(), expected.IsMaskSet());
+  for (duckdb::idx_t row = 0; row < kRows; ++row) {
+    ASSERT_EQ(target.RowIsValid(row), expected.RowIsValid(row))
+      << "source_offset=" << source_offset << " target_offset=" << target_offset
+      << " count=" << count << " row=" << row;
+  }
 }
 
 }  // namespace
@@ -214,4 +262,88 @@ TEST(validity_mask_test, copy_sel_without_selection_takes_word_path) {
       }
     }
   }
+}
+
+TEST(validity_mask_test, copy_sel_matches_selected_rows_and_mask_allocation) {
+  std::mt19937_64 rng{42};
+  for (const bool source_allocated : {false, true}) {
+    for (const bool target_allocated : {false, true}) {
+      for (const uint64_t nulls : {0, 1, 4, 8}) {
+        for (const duckdb::idx_t source_offset : {0, 5, 64}) {
+          for (const duckdb::idx_t target_offset : {0, 1, 63, 64, 70}) {
+            for (const duckdb::idx_t count : {0, 1, 63, 64, 65, 200}) {
+              for (const auto order :
+                   {SelectionOrder::Random, SelectionOrder::Reversed,
+                    SelectionOrder::Repeated}) {
+                CheckSelectedCopy(rng, source_allocated, target_allocated,
+                                  nulls, source_offset, target_offset, count,
+                                  order);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST(validity_mask_test, counts_every_prefix_and_range) {
+  constexpr auto kWord = duckdb::ValidityMask::BITS_PER_VALUE;
+  constexpr auto kRows = 3 * kWord + 17;
+  const duckdb::ValidityMask unallocated{kRows};
+  EXPECT_EQ(unallocated.CountValid(kRows), kRows);
+  EXPECT_EQ(duckdb::CountValid(unallocated, 5, kRows), kRows - 5);
+
+  // Both APIs must agree on the same masks, including partial words.
+  const auto check = [](bool (*invalid)(duckdb::idx_t)) {
+    duckdb::ValidityMask mask{kRows};
+    mask.Initialize(kRows);
+    std::array<duckdb::idx_t, kRows + 1> prefix;
+    prefix[0] = 0;
+    for (duckdb::idx_t row = 0; row < kRows; ++row) {
+      const bool valid = !invalid(row);
+      mask.Set(row, valid);
+      prefix[row + 1] = prefix[row] + valid;
+    }
+    for (duckdb::idx_t to = 0; to <= kRows; ++to) {
+      ASSERT_EQ(mask.CountValid(to), prefix[to]);
+      ASSERT_EQ(mask.CheckAllValid(to), prefix[to] == to);
+      ASSERT_EQ(mask.CheckAllInvalid(to), prefix[to] == 0);
+      for (duckdb::idx_t from = 0; from <= to; ++from) {
+        ASSERT_EQ(duckdb::CountValid(mask, from, to), prefix[to] - prefix[from])
+          << "from=" << from << " to=" << to;
+      }
+    }
+  };
+  check([](duckdb::idx_t) { return false; });
+  check([](duckdb::idx_t) { return true; });
+  check([](duckdb::idx_t row) { return row % 7 == 3; });
+  check([](duckdb::idx_t row) { return row % 7 != 3; });
+  check([](duckdb::idx_t row) { return row < kWord; });
+  check([](duckdb::idx_t row) { return row / kWord == 1; });
+  check([](duckdb::idx_t row) { return row + 1 == kRows; });
+  check([](duckdb::idx_t row) { return row % kWord == kWord - 1; });
+  check([](duckdb::idx_t row) { return row == 0 || row % kWord == kWord - 1; });
+}
+
+TEST(validity_mask_test, all_valid_slice_spans_more_than_one_vector) {
+  constexpr duckdb::idx_t kTotal = STANDARD_VECTOR_SIZE * 3;
+  constexpr duckdb::idx_t kOffset = 100;
+  constexpr auto kCount = kTotal - kOffset;
+  duckdb::Vector source{duckdb::LogicalType::INTEGER, kTotal};
+  auto* data = duckdb::FlatVector::GetDataMutable<int32_t>(source);
+  for (duckdb::idx_t i = 0; i < kTotal; ++i) {
+    data[i] = static_cast<int32_t>(i);
+  }
+  duckdb::FlatVector::SetSize(source, kTotal);
+
+  duckdb::Vector slice{source, kOffset, kTotal};
+  const auto& validity = duckdb::FlatVector::Validity(slice);
+  ASSERT_GE(validity.Capacity(), kCount);
+  ASSERT_TRUE(validity.RowIsValid(kCount - 1));
+  duckdb::FlatVector::SetNull(slice, kCount - 1, true);
+  EXPECT_FALSE(validity.RowIsValid(kCount - 1));
+  EXPECT_TRUE(validity.RowIsValid(kCount - 2));
+  EXPECT_EQ(duckdb::FlatVector::GetData<int32_t>(slice)[kCount - 2],
+            static_cast<int32_t>(kTotal - 2));
 }

@@ -1,6 +1,5 @@
 #include "iresearch/main/user_settings.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #ifdef __MVS__
 #include <zos-tls.h>

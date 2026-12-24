@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/numeric
-title: "Numeric Functions: operators, rounding and formatting"
+title: "Numeric functions: math, rounding, formatting"
 sidebar_label: Numeric Functions
 description: "Use arithmetic operators and math functions such as round, abs and sqrt in SQL. Covers integer division, overflow and number formatting with to_char."
 split: headings

@@ -1,0 +1,89 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pg_admin', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin;
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE postgres);
+
+# Native FORMAT binary replaces postgres_binary and rejects timestamps outside its range.
+statement error
+COPY (SELECT TIMESTAMP '290309-12-22 (BC)') TO '${__TEST_DIR__}/too_early.bin' (FORMAT binary);
+----
+db error: ERROR: timestamp out of range
+
+
+statement count 100
+COPY (SELECT i::INTEGER FROM range(100) t(i)) TO '${__TEST_DIR__}/integers.bin' (FORMAT binary);
+
+statement ok
+CREATE TABLE s.binary_copy_test(i INTEGER);
+
+# PostgreSQL runs in its own container, so only the client can open the local file.
+system ok
+psql -X -v ON_ERROR_STOP=1 -d "$__DATABASE__" -c 'COPY binary_copy_test FROM STDIN (FORMAT binary)' < "$__TEST_DIR__/integers.bin"
+
+query
+SELECT count(*), min(i), max(i), sum(i) FROM s.binary_copy_test;
+----
+count	min	max	sum
+100	0	99	4950
+
+# PostgreSQL dates and timestamps have narrower ranges and text cannot contain a zero byte.
+statement ok
+CREATE TABLE all_types_tbl AS
+SELECT bool, smallint, int, bigint, float, double, dec_4_1, dec_9_4, dec_18_6, dec38_10,
+       CASE WHEN date < DATE '1992-01-01' THEN DATE '4712-01-01 (BC)' ELSE DATE '5874896-01-01' END AS d,
+       time,
+       CASE WHEN timestamp < TIMESTAMP '4713-01-01 (BC)' THEN TIMESTAMP '4713-01-01 (BC)' ELSE timestamp END AS ts,
+       interval, uuid, blob, replace(varchar, chr(0), '') AS v, blob AS second_blob, int_array, varchar_array
+FROM test_all_types();
+
+# PostgreSQL requires the array's element OID to match. SereneDB writes strings as text.
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE binary_all_types (
+    b boolean, s smallint, i integer, l bigint, f real, g double precision, d4 numeric(4,1),
+    d9 numeric(9,4), d18 numeric(18,6), d38 numeric(38,10), d date, t time, ts timestamp,
+    span interval, u uuid, data bytea, v text, second_blob bytea, ia integer[], va text[])');
+
+statement count 3
+COPY all_types_tbl TO '${__TEST_DIR__}/types.bin' (FORMAT binary);
+
+system ok
+psql -X -v ON_ERROR_STOP=1 -d "$__DATABASE__" -c 'COPY binary_all_types FROM STDIN (FORMAT binary)' < "$__TEST_DIR__/types.bin"
+
+query
+SELECT count(*) AS mismatches FROM (
+    (FROM all_types_tbl EXCEPT ALL FROM s.binary_all_types)
+    UNION ALL
+    (FROM s.binary_all_types EXCEPT ALL FROM all_types_tbl)
+) t;
+----
+mismatches
+0
+
+# Native binary COPY represents unsigned 32-bit integers as PostgreSQL bigint.
+statement count 1
+COPY (SELECT 42::UINT32) TO '${__TEST_DIR__}/unsigned.bin' (FORMAT binary);
+
+query
+SELECT * FROM read_binary('${__TEST_DIR__}/unsigned.bin', columns = {i: 'BIGINT'});
+----
+i
+42
+
+# UINT32 is supported, so use BIGNUM for the unsupported binary type check.
+statement error
+COPY (SELECT 42::BIGNUM) TO '${__TEST_DIR__}/unsupported.bin' (FORMAT binary);
+----
+db error: ERROR: Type 'BIGNUM' is not supported
+
+
+statement ok
+DETACH s;

@@ -1,0 +1,33 @@
+name: auto | rerun the jobs that lost their AWS VM
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+concurrency:
+  group: rerun-lost
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Rerun the jobs that lost their AWS VM
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - name: Rerun them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/rerun_lost.py --repo "$GITHUB_REPOSITORY"

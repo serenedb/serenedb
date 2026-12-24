@@ -7,7 +7,8 @@ redirect_from:
     - /docs/sql/data_types/timezones
     - /docs/preview/sql/data_types/timestamp
     - /docs/stable/sql/data_types/timestamp
-title: Date and time types
+title: "Date, time, timestamp and interval types"
+sidebar_label: Date and time types
 description: "Store days, times of day, timestamps and intervals, write them as text, set the session time zone and do arithmetic with dates and intervals."
 sidebar_position: 5
 split: headings

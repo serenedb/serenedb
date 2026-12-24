@@ -42,3 +42,21 @@ SET block_allocator_memory='200MiB';
 # cannot be greater than VM size
 statement error cannot be greater than the virtual memory size
 SET block_allocator_memory='200TiB';
+
+# the pool serves the blocks of a workload and takes them back
+statement ok
+SET threads=4;
+
+statement ok
+CREATE TABLE integers AS SELECT range AS i, range::VARCHAR AS s FROM range(4000000);
+
+query
+SELECT count(*), sum(i), max(s) FROM integers
+----
+4000000	7999998000000	999999
+
+statement ok
+DROP TABLE integers;
+
+statement ok
+CHECKPOINT;

@@ -113,6 +113,7 @@ optional_ptr<CatalogEntry> PostgresIndexSet::CreateIndex(PostgresTransaction &tr
 	transaction.Query(PGGetCreateIndexSQL(info, table));
 	auto index_entry =
 	    std::make_shared<PostgresIndexEntry>(schema.ParentCatalog(), schema, info, table.name.GetIdentifierName());
+	transaction.StageCatalogChange(*this);
 	return CreateEntry(transaction, std::move(index_entry));
 }
 

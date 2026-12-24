@@ -23,6 +23,7 @@
 #include <simdjson.h>
 
 #include <array>
+#include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -72,6 +73,14 @@ inline bool IsJsonNull(simdjson::ondemand::value& value) {
   bool null = false;
   return value.is_null().get(null) == simdjson::SUCCESS && null;
 }
+
+struct EsDate {
+  duckdb::timestamp_t first;
+  duckdb::timestamp_t last;
+};
+
+std::optional<EsDate> EsDateFromEpochMs(int64_t ms);
+std::optional<EsDate> EsDateFromText(std::string_view text);
 
 std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> binder,

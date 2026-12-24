@@ -52,6 +52,8 @@ DUCKDB_S3_PRESIGNED = {
 }
 DUCKDB_AZURE_CONTAINERS = (("testing-private", None), ("testing-public", "blob"), ("writes", None))
 DUCKDB_POSTGRES_FIXTURES = ("all_pg_types.sql", "decimals.sql", "other.sql")
+INFERENCE_CPUS = min(8, os.cpu_count() or 8)
+MAX_CPU_SHARES = 262144
 
 
 def check_out(root, submodule):
@@ -106,6 +108,10 @@ def _tag():
 def _owner_args():
     owner = os.environ.get("SDB_DOCKER_OWNER")
     return ["--label", f"serenedb.owner={owner}"] if owner else []
+
+
+def _inference_args(threads_variable):
+    return ["--cpu-shares", str(MAX_CPU_SHARES), "-e", f"{threads_variable}={INFERENCE_CPUS}"]
 
 
 def _docker(*args, check=True, capture=False, input_bytes=None, timeout=600):
@@ -338,7 +344,7 @@ class ServiceSet:
 
     def _start_ollama(self):
         image = f"serenedb/serenedb-test-ollama:{fixture_image_tag('ollama')}"
-        name = self._run("ollama", image, ports=(11434,))
+        name = self._run("ollama", image, ports=(11434,), extra=_inference_args("LLAMA_ARG_THREADS"))
         _wait("Ollama", lambda: _docker("exec", name, "ollama", "list",
                                        check=False).returncode == 0, 60)
         model = os.environ.get("OLLAMA_MODEL", "all-minilm")
@@ -359,7 +365,7 @@ class ServiceSet:
                         OLLAMA_MODEL=model, OLLAMA_CHAT_MODEL=chat)
 
     def _start_kev(self):
-        name = self._run("kev", KEV_IMAGE, ports=(8009,))
+        name = self._run("kev", KEV_IMAGE, ports=(8009,), extra=_inference_args("OMP_NUM_THREADS"))
         probe = "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8009/v1/models')"
         _wait("Kev", lambda: _docker("exec", name, "python", "-c", probe,
                                     check=False).returncode == 0, 180)

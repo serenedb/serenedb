@@ -148,7 +148,7 @@ static void JsonSerializePlanFunction(DataChunk &args, ExpressionState &state, V
 					plan->ResolveOperatorTypes();
 
 					ColumnBindingResolver resolver;
-					LogicalPlanVerifier::Verify(context, *plan);
+					LogicalPlanVerifier::Verify(*plan);
 					resolver.VisitOperator(*plan);
 
 					std::string operator_name;

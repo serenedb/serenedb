@@ -216,7 +216,7 @@ from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_null.parquet';
 query
 from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_float_negative.parquet';
 ----
-1	-10.109999656677246
+1	-10.11
 
 # as above
 query

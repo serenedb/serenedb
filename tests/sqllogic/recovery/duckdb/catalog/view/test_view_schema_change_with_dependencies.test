@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test views with changing schema
 
-statement ok
-set enable_view_dependencies=true
-
 # create a table
 statement ok
 CREATE TABLE t1(i INTEGER)

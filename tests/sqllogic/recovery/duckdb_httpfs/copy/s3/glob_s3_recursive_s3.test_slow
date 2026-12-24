@@ -1,0 +1,197 @@
+control substitution on
+
+
+statement ok
+CREATE SECRET coiled (
+    TYPE S3,
+    SCOPE 's3://test-bucket-public/${__DATABASE__}/timeseries/',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL false,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    REGION 'eu-west-1'
+);
+
+# description: Test globbing of a large number of parquet files to test the paging mechanism
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# Keep request counts independent of the machine's thread count.
+statement ok
+SET async_threads = 2;
+
+statement ok
+SET threads = 1;
+
+statement ok
+COPY (SELECT 1 AS i FROM range(521 * 2048)) TO 's3://test-bucket-public/${__DATABASE__}/timeseries/1990s/parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 1);
+
+statement ok
+COPY (SELECT 1 AS i) TO 's3://test-bucket-public/${__DATABASE__}/timeseries/1990s/parquet/_metadata' (FORMAT CSV);
+
+statement ok
+COPY (SELECT 1 AS i) TO 's3://test-bucket-public/${__DATABASE__}/timeseries/1990s/parquet/_common_metadata' (FORMAT CSV);
+
+statement ok
+COPY (SELECT 1 AS i FROM range(512 * 2048)) TO 's3://test-bucket-public/${__DATABASE__}/timeseries/1990s/csv' (FORMAT CSV, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 1);
+
+statement ok
+COPY (SELECT 1 AS i FROM range(1097 * 2048)) TO 's3://test-bucket-public/${__DATABASE__}/timeseries/2000s/parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 1);
+
+concurrentloop writer 0 10
+
+statement ok
+COPY (SELECT 1 AS i FROM range(4300 * 2048)) TO 's3://test-bucket-public/${__DATABASE__}/timeseries/archive/${writer}' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 1);
+
+endloop
+
+statement ok
+CREATE OR REPLACE SECRET coiled (
+    TYPE S3,
+    SCOPE 's3://test-bucket-public/${__DATABASE__}/timeseries/',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL false,
+    KEY_ID '',
+    SECRET '',
+    REGION 'eu-west-1'
+);
+
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+#
+# Querying non existent path (after a glob), should be fail fast
+#
+
+statement ok
+CALL truncate_sdb_logs();
+
+foreach allow_globbing true false
+
+statement ok
+SET s3_allow_recursive_globbing = ${allow_globbing};
+
+query
+SELECT count(*) FROM glob('s3://test-bucket-public/${__DATABASE__}/timeseries/*s/non-existing-folder/*');
+----
+count
+0
+
+endloop
+
+query
+FROM sdb_logs_parsed('HTTP') SELECT count(*), sum(request.type == 'HEAD'), sum(request.type == 'GET'), sum(request.type == 'POST'), sum(request.type == 'PUT') WHERE response.status = 'OK_200' GROUP BY context_id ORDER BY context_id;
+----
+count	sum	sum	sum	sum
+4	0	4	0	0
+46	0	46	0	0
+
+#
+# Querying a selective path (after a glob), should be fail faster
+#
+
+statement ok
+CALL truncate_sdb_logs();
+
+foreach allow_globbing true false
+
+statement ok
+SET s3_allow_recursive_globbing = ${allow_globbing};
+
+query
+SELECT count(*) FROM glob('s3://test-bucket-public/${__DATABASE__}/timeseries/*s/parquet/*');
+----
+count
+1620
+
+endloop
+
+query
+FROM sdb_logs_parsed('HTTP') SELECT count(*), sum(request.type == 'HEAD'), sum(request.type == 'GET'), sum(request.type == 'POST'), sum(request.type == 'PUT') WHERE response.status = 'OK_200' GROUP BY context_id ORDER BY context_id;
+----
+count	sum	sum	sum	sum
+7	0	7	0	0
+46	0	46	0	0
+
+#
+# Querying a selective path (after a glob) with a limit should be fail faster in both modes
+#
+
+statement ok
+CALL truncate_sdb_logs();
+
+foreach allow_globbing true false
+
+statement ok
+SET s3_allow_recursive_globbing = ${allow_globbing};
+
+query
+SELECT count(*) FROM (FROM glob('s3://test-bucket-public/${__DATABASE__}/timeseries/*s/parquet/*.parquet') LIMIT 100);
+----
+count
+100
+
+endloop
+
+query
+FROM sdb_logs_parsed('HTTP') SELECT count(*), sum(request.type == 'HEAD'), sum(request.type == 'GET'), sum(request.type == 'POST'), sum(request.type == 'PUT') WHERE response.status = 'OK_200' GROUP BY context_id ORDER BY context_id;
+----
+count	sum	sum	sum	sum
+5	0	5	0	0
+1	0	1	0	0
+
+#
+# Querying with a final glob should give same performances
+#
+
+statement ok
+CALL truncate_sdb_logs();
+
+foreach allow_globbing true false
+
+statement ok
+SET s3_allow_recursive_globbing = ${allow_globbing};
+
+query
+SELECT count(*) FROM glob('s3://test-bucket-public/${__DATABASE__}/timeseries/1990s/parquet/*');
+----
+count
+523
+
+endloop
+
+query
+FROM sdb_logs_parsed('HTTP') SELECT count(*), sum(request.type == 'HEAD'), sum(request.type == 'GET'), sum(request.type == 'POST'), sum(request.type == 'PUT') WHERE response.status = 'OK_200' GROUP BY context_id ORDER BY context_id;
+----
+count	sum	sum	sum	sum
+1	0	1	0	0
+1	0	1	0	0
+
+# Recursive wildcards also use hierarchical listing.
+
+statement ok
+CALL truncate_sdb_logs();
+
+foreach allow_globbing true false
+
+statement ok
+SET s3_allow_recursive_globbing = ${allow_globbing};
+
+query
+SELECT count(*) FROM glob('s3://test-bucket-public/${__DATABASE__}/timeseries/1990s/**/*.parquet');
+----
+count
+521
+
+endloop
+
+query
+FROM sdb_logs_parsed('HTTP') SELECT count(*), sum(request.type == 'HEAD'), sum(request.type == 'GET'), sum(request.type == 'POST'), sum(request.type == 'PUT') WHERE response.status = 'OK_200' GROUP BY context_id ORDER BY context_id;
+----
+count	sum	sum	sum	sum
+4	0	4	0	0
+2	0	2	0	0

@@ -35,7 +35,7 @@ std::unique_ptr<FunctionData> GetVariableBind(BindScalarFunctionInput &input) {
 	auto variable_name = input.GetConstant(0);
 	Value value;
 	if (!variable_name.IsNull()) {
-		ClientConfig::GetConfig(context).GetUserVariable(variable_name.ToString(), value);
+		ClientConfig::GetConfig(context).GetUserVariable(StringValue::Get(variable_name), value);
 	}
 	function.SetReturnType(value.type());
 	return std::make_unique<GetVariableBindData>(std::move(value));

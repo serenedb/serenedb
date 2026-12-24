@@ -61,13 +61,13 @@ AvroScan::AvroScan(const std::string &path, ClientContext &context, std::shared_
 
 std::unique_ptr<AvroScan> AvroScan::ScanManifest(const IcebergSnapshotScanInfo &snapshot_info,
                                             std::vector<IcebergManifestListEntry> &manifest_files,
-                                            const IcebergOptions &options, FileSystem &fs, const std::string &iceberg_path,
+                                            const IcebergOptions &options, const std::string &iceberg_path,
                                             const IcebergTableMetadata &metadata, ClientContext &context,
                                             optional_ptr<ManifestEntryReadState> read_state,
                                             std::vector<idx_t> manifest_indexes) {
 	D_ASSERT(!manifest_files.empty());
 	auto avro_scan_info = std::make_shared<IcebergManifestFileScanInfo>(
-	    metadata, snapshot_info, manifest_files, options, fs, iceberg_path, read_state, std::move(manifest_indexes));
+	    metadata, snapshot_info, manifest_files, options, iceberg_path, read_state, std::move(manifest_indexes));
 	return std::make_unique<AvroScan>("placeholder", context, std::move(avro_scan_info));
 }
 

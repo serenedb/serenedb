@@ -50,14 +50,6 @@ Allocator &BufferManager::GetBufferAllocator() {
 	throw NotImplementedException("This type of BufferManager does not have an Allocator");
 }
 
-void BufferManager::ReserveMemory(idx_t size) {
-	throw NotImplementedException("This type of BufferManager can not reserve memory");
-}
-
-void BufferManager::FreeReservedMemory(idx_t size) {
-	throw NotImplementedException("This type of BufferManager can not free reserved memory");
-}
-
 void BufferManager::SetMemoryLimit(idx_t limit) {
 	throw NotImplementedException("This type of BufferManager can not set a memory limit");
 }
@@ -68,10 +60,6 @@ void BufferManager::SetSwapLimit(optional_idx limit) {
 
 std::vector<TemporaryFileInformation> BufferManager::GetTemporaryFiles() {
 	throw InternalException("This type of BufferManager does not allow temporary files");
-}
-
-const std::string &BufferManager::GetTemporaryDirectory() const {
-	throw InternalException("This type of BufferManager does not allow a temporary directory");
 }
 
 void BufferManager::SetTemporaryDirectory(const std::string &new_dir) {

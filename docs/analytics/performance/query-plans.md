@@ -117,6 +117,8 @@ The `html` format:
 
 Over the PostgreSQL protocol, `EXPLAIN` returns a single column, `QUERY PLAN`, as PostgreSQL does. A `text` or `compact` plan comes back as one row per line. The other formats come back as one row per plan holding the whole document, so a client can parse a `json` plan as it arrives.
 
+`EXPLAIN (SQL)` returns the optimized logical plan as a SQL query, or fails with `EXPLAIN (SQL) cannot render ...` when the plan holds something it can't write. A built-in table function keeps its schema there, as in `pg_catalog."range"(...)`, so a table macro of the same name earlier on the search path doesn't replace it.
+
 <a id="pragmas"></a>
 
 ## Profiling settings

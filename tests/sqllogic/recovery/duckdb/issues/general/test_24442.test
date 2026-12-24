@@ -22,10 +22,18 @@ INSERT INTO peers VALUES
 	(4, 2, 20, true),
 	(5, 3, 30, true)
 
-foreach windowmode "window" "combine" "separate"
+foreach windowmode window combine separate
 
 statement ok
-PRAGMA debug_window_mode=${windowmode}
+RESET sdb_faults
+
+onlyif windowmode=combine
+statement ok
+SET sdb_faults = 'window_mode_combine'
+
+onlyif windowmode=separate
+statement ok
+SET sdb_faults = 'window_mode_separate'
 
 # Reported FILTER and EXCLUDE CURRENT ROW interaction
 query

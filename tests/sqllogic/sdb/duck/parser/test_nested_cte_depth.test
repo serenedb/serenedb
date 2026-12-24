@@ -1,0 +1,49 @@
+# description: Nested common table expressions bind until the stack limit, which rejects a nesting too deep while it is parsed
+
+statement ok
+WITH t AS (WITH t AS (WITH t AS (WITH t AS (WITH t AS (WITH t AS (WITH t AS (WITH t AS (WITH t AS (WITH t AS (WITH t AS (SELECT 1 AS x) SELECT * FROM t) SELECT * FROM t) SELECT * FROM t) SELECT * FROM t) SELECT * FROM t) SELECT * FROM t) SELECT * FROM t) SELECT * FROM t) SELECT * FROM t) SELECT * FROM t) SELECT * FROM t;
+
+
+# a nesting of five
+query
+WITH t AS (WITH t AS (WITH t AS (WITH t AS (WITH t AS (SELECT 1 AS x) SELECT * FROM t) SELECT * FROM t) SELECT * FROM t) SELECT * FROM t) SELECT * FROM t;
+----
+x
+1
+
+# common table expressions next to each other do not nest
+query
+WITH a AS (SELECT abs(abs(abs(abs(abs(1)))))), b AS (SELECT abs(abs(abs(abs(abs(1)))))), c AS (SELECT abs(abs(abs(abs(abs(1)))))), d AS (SELECT abs(abs(abs(abs(abs(1)))))), e AS (SELECT abs(abs(abs(abs(abs(1)))))), f AS (SELECT abs(abs(abs(abs(abs(1)))))) SELECT 1;
+----
+?column?
+1
+
+# many sibling common table expressions
+query
+WITH a0 AS (SELECT 0 AS x), a1 AS (SELECT 1 AS x), a2 AS (SELECT 2 AS x), a3 AS (SELECT 3 AS x), a4 AS (SELECT 4 AS x), a5 AS (SELECT 5 AS x), a6 AS (SELECT 6 AS x), a7 AS (SELECT 7 AS x), a8 AS (SELECT 8 AS x), a9 AS (SELECT 9 AS x), a10 AS (SELECT 10 AS x), a11 AS (SELECT 11 AS x), a12 AS (SELECT 12 AS x), a13 AS (SELECT 13 AS x), a14 AS (SELECT 14 AS x) SELECT x FROM a14;
+----
+x
+14
+
+# a nesting beyond the stack limit is rejected while it is parsed, before a tree of that depth exists
+statement error
+FROM query(repeat('WITH t AS (', 60000) || 'SELECT 1' || repeat(') SELECT * FROM t', 60000));
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+# a data-modifying statement in nested common table expressions
+statement ok
+CREATE TABLE cte_depth_tbl(i INTEGER);
+
+statement error
+WITH a AS (WITH b AS (WITH c AS (WITH d AS (INSERT INTO cte_depth_tbl VALUES (1) RETURNING i) SELECT * FROM d) SELECT * FROM c) SELECT * FROM b) SELECT * FROM a;
+----
+db error: ERROR: WITH clause containing a data-modifying statement must be at the top level
+
+
+query
+SELECT count(*) FROM cte_depth_tbl;
+----
+count
+0

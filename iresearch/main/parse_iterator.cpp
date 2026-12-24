@@ -34,7 +34,9 @@ bool ParseIterator::Peek() {
 	if (exhausted) {
 		return false;
 	}
-	if (!parser) {
+	if (parser) {
+		parser->SetOptions(client_context.GetParserOptions());
+	} else {
 		parser = std::make_unique<Parser>(client_context.GetParserOptions());
 	}
 	EnsureTokenized();

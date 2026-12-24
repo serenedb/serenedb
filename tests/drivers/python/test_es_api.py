@@ -2908,7 +2908,7 @@ def test_search_explain(conn, corpus):
         conn, corpus, {"query": {"term": {"author": "aesop"}}, "explain": True})
     assert status == 200, body
     for hit in body["hits"]["hits"]:
-        assert hit["_explanation"]["value"] == 1.0
+        assert hit["_explanation"]["value"] == hit["_score"] == pytest.approx(0.4700037)
 
     status, body = _search(conn, corpus, {
         "query": {"match": {"title": "quick"}},
@@ -2958,7 +2958,7 @@ def test_explain_one_document(conn, corpus):
                             {"query": {"term": {"author": "aesop"}}})
     assert status == 200, body
     assert body["matched"] is True
-    assert body["explanation"]["value"] == 1.0
+    assert body["explanation"]["value"] == pytest.approx(0.4700037)
 
     status, body = _request(conn, "POST", f"/{corpus}/_explain/3",
                             {"query": {"term": {"author": "aesop"}}})

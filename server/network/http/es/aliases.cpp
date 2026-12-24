@@ -63,14 +63,12 @@ QueryTask UpdateAliases(RequestContext& ctx, std::string_view actions,
                         HttpResponseWriter& writer) {
   const auto sql =
     absl::StrCat("CALL sdb_es_update_aliases(", SqlLiteral(actions), ")");
-  constexpr int kAttempts = 64;
   for (int attempt = 1;; ++attempt) {
     auto result = co_await ctx.RunQuery(sql, true);
     if (!result->HasError()) {
       co_return result;
     }
-    if (attempt == kAttempts || connector::ResultErrcode(*result) !=
-                                  ERRCODE_T_R_SERIALIZATION_FAILURE) {
+    if (!RetriesConflict(ctx, *result, attempt, {})) {
       WriteAliasError(writer, result->GetErrorObject());
       co_return nullptr;
     }

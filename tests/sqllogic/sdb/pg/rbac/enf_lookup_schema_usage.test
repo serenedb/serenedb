@@ -149,7 +149,7 @@ query
 SELECT index, mappings FROM sdb_es_searched_indices('elu_*');
 ----
 index	mappings
-elu_secret	{"properties":{"ssn":{"type":"keyword"}}}
+elu_secret	{"properties":{"ssn":{"type":"keyword","indexed":true}}}
 
 
 query

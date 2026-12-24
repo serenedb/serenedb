@@ -34,6 +34,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "backup/backup_session.h"
 #include "catalog/entry/role.h"
@@ -172,6 +173,13 @@ class ConnectionContext final : public duckdb::ClientContext {
   template<typename T>
   T* GetSideChannel() const {
     return _side_channel.Get<T>();
+  }
+
+  // The transaction, or the commit, that a catalog change of the connection
+  // lost to; 0 = none.
+  void SetLostTo(duckdb::transaction_t winner) noexcept { _lost_to = winner; }
+  duckdb::transaction_t TakeLostTo() noexcept {
+    return std::exchange(_lost_to, 0);
   }
 
   void SetInTransactionBlock(bool value) noexcept {
@@ -321,6 +329,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   SideChannel _side_channel;
   const bool _owns_temporary_objects;
   bool _in_transaction_block = false;
+  duckdb::transaction_t _lost_to = 0;
   std::atomic<NoticeNode*> _notices{nullptr};
   std::shared_ptr<pg::ProgressSource> _progress;
   uint64_t _catalog_epoch = 0;

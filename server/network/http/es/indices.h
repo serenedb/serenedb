@@ -44,8 +44,10 @@ using QueryTask = yaclib::Task<std::unique_ptr<duckdb::QueryResult>>;
 QueryTask RunSql(RequestContext& ctx, std::string_view sql,
                  HttpResponseWriter& writer, std::string_view index = {});
 
-// How often a write that collided with another one runs.
-inline constexpr int kWriteAttempts = 256;
+// Whether to run a statement again that lost to another transaction, which left
+// nothing of it.
+bool RetriesConflict(RequestContext& ctx, duckdb::QueryResult& result,
+                     int attempt, std::string_view index);
 
 struct FoundIndex {
   std::string index;
@@ -95,6 +97,9 @@ class IndexReader {
   QueryTask Run(std::string_view sql, std::string_view index,
                 bool writes = false);
   bool TakeRestart();
+  // For a document that isn't found: whether the request starts over because
+  // its name stands for another index by now.
+  bool RestartsIfReplaced(duckdb::idx_t oid);
 
  private:
   RequestContext& _ctx;
@@ -108,7 +113,8 @@ struct SearchTarget {
   std::string index;
   FieldTypes fields;
   SearchRequest spec;
-  std::string filters;  // as in connector::EsIndex
+  std::string filters;    // as in connector::EsIndex
+  duckdb::idx_t oid = 0;  // of the index behind an alias, for a single document
 };
 
 // Narrows the translated query to the filters of the aliases. False = the error

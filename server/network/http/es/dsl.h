@@ -54,6 +54,7 @@ struct FieldType {
   std::string column;
   std::string ignore_above;
   std::string format;
+  bool store = false;
   std::string dictionary;  // of a text field
   bool indexed = false;    // by the inverted index
 };

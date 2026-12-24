@@ -229,6 +229,8 @@ class Transactions final {
                      absl::FunctionRef<std::optional<RecordBuffer>()> build,
                      absl::FunctionRef<void(duckdb::transaction_t)> apply);
   void AwaitPublished(duckdb::transaction_t commit) const;
+  // After it a new snapshot sees every commit this thread has met a trace of.
+  void AwaitApplied() ABSL_LOCKS_EXCLUDED(_sequence_mutex);
 
   static constexpr uint64_t kDefaultMaxLogBytes = 1'000'000'000;
 
@@ -436,6 +438,8 @@ class TransactionManager final : public duckdb::TransactionManager {
   void PushAttach(duckdb::Transaction& transaction,
                   duckdb::AttachedDatabase& attached_db) final;
   void RefreshStartTime(duckdb::Transaction& transaction) final;
+  // False = the transaction is still open.
+  bool AwaitEnd(duckdb::transaction_t id, absl::Duration timeout);
 
  private:
   void Remove(duckdb::Transaction& transaction);

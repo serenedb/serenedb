@@ -63,6 +63,7 @@ std::optional<catalog::EsAliasMembers> FindEsAlias(
 struct EsReadIndex {
   std::string index;
   std::string filters;  // as in EsIndex
+  duckdb::idx_t oid = 0;
 };
 
 // The index behind a name that a single document is read from or written to.

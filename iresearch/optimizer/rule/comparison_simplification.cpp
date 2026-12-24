@@ -11,11 +11,11 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 
 namespace duckdb {
+namespace {
 
-static bool CompareDateWithTimestamp(ClientContext &context, BoundFunctionExpression &expr,
-                                     BoundFunctionExpression &cast_expression, const Value &constant_value,
-                                     Value &cast_constant, bool column_ref_left,
-                                     std::unique_ptr<Expression> &replacement) {
+bool CompareDateWithTimestamp(ClientContext &context, BoundFunctionExpression &expr,
+                              BoundFunctionExpression &cast_expression, const Value &constant_value,
+                              Value &cast_constant, bool column_ref_left, std::unique_ptr<Expression> &replacement) {
 	auto timestamp = constant_value.GetValue<timestamp_t>();
 	if (!timestamp.IsFinite()) {
 		return false;
@@ -76,13 +76,15 @@ static bool CompareDateWithTimestamp(ClientContext &context, BoundFunctionExpres
 	return true;
 }
 
-static std::unique_ptr<Expression> CreateNullCheckExpression(ExpressionType expression_type, std::unique_ptr<Expression> child) {
+std::unique_ptr<Expression> CreateNullCheckExpression(ExpressionType expression_type, std::unique_ptr<Expression> child) {
 	D_ASSERT(expression_type == ExpressionType::OPERATOR_IS_NULL ||
 	         expression_type == ExpressionType::OPERATOR_IS_NOT_NULL);
 	auto result = std::make_unique<BoundOperatorExpression>(expression_type, LogicalType::BOOLEAN);
 	result->GetChildrenMutable().push_back(std::move(child));
 	return std::move(result);
 }
+
+} // namespace
 
 ComparisonSimplificationRule::ComparisonSimplificationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// match on a ComparisonExpression that has a ConstantExpression as a check

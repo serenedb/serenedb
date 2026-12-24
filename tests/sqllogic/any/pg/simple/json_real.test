@@ -1,0 +1,18 @@
+query
+SELECT to_json(0.1::real)::text AS a, to_json(1.1::real)::text AS b, to_json((-0.3)::real)::text AS c,
+  to_json(0.1::float8)::text AS d, to_json(16777.25::real)::text AS e;
+----
+a	b	c	d	e
+0.1	1.1	-0.3	0.1	16777.25
+
+query
+SELECT json_agg(v ORDER BY v)::text AS list FROM (VALUES (0.3::real), (0.7::real), (1.7::real)) t(v);
+----
+list
+[0.3, 0.7, 1.7]
+
+query
+SELECT to_json(ARRAY[0.1::real, 2.2::real])::text AS list, row_to_json(t)::text AS obj FROM (SELECT 0.1::real AS f, 0.1::float8 AS d) t;
+----
+list	obj
+[0.1,2.2]	{"f":0.1,"d":0.1}

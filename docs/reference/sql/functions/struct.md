@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/struct
-title: "Struct Functions: build, read and update STRUCT values"
+title: "Struct functions: build, read, update STRUCT"
 sidebar_label: Struct Functions
 description: "Create STRUCT values with struct_pack or row, read fields by name or position with dot and bracket notation, and add or change fields with struct_update."
 split: headings

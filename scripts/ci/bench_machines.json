@@ -1,0 +1,29 @@
+{
+  "machines": {
+    "t3a.small": {"arch": "x64", "disk_gb": 500, "volume_type": "gp2"},
+    "c6a.large": {"arch": "x64", "disk_gb": 500, "volume_type": "gp2"},
+    "c6a.xlarge": {"arch": "x64", "disk_gb": 500, "volume_type": "gp2"},
+    "c6a.2xlarge": {"arch": "x64", "disk_gb": 500, "volume_type": "gp2"},
+    "c6a.4xlarge": {"arch": "x64", "disk_gb": 500, "volume_type": "gp2"},
+    "c6a.metal": {"arch": "x64", "disk_gb": 500, "volume_type": "gp2"},
+    "c7a.metal-48xl": {"arch": "x64", "disk_gb": 500, "volume_type": "gp2"},
+    "c8g.4xlarge": {"arch": "arm64", "disk_gb": 500, "volume_type": "gp2"},
+    "c8g.metal-48xl": {"arch": "arm64", "disk_gb": 500, "volume_type": "gp2"},
+    "m7i.8xlarge": {"arch": "x64", "disk_gb": 2000, "volume_type": "gp3"},
+    "c7i.24xlarge": {"arch": "x64", "disk_gb": 2000, "volume_type": "gp3", "iops": 10000, "throughput": 560},
+    "c7i.2xlarge": {"arch": "x64", "disk_gb": 200, "volume_type": "gp3"}
+  },
+  "benchmarks": {
+    "clickbench": ["c6a.4xlarge", "t3a.small", "c6a.large", "c6a.xlarge", "c6a.2xlarge", "c6a.metal",
+                   "c7a.metal-48xl", "c8g.4xlarge", "c8g.metal-48xl"],
+    "searchbench": ["m7i.8xlarge"],
+    "vectorbench": ["c7i.24xlarge"],
+    "search-benchmark-game": ["c7i.2xlarge"],
+    "tpch": ["c6a.4xlarge", "c6a.metal"],
+    "tpcds": ["c6a.4xlarge", "c6a.metal"]
+  },
+  "storages": {
+    "clickbench": {"serenedb": "table", "serenedb-parquet": "Parquet, one file",
+                   "serenedb-parquet-partitioned": "Parquet, 100 files"}
+  }
+}

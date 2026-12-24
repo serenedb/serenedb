@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/common/vector/immutable_strings.hpp>
@@ -577,8 +578,10 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
     _variant_min_shred_size =
       duckdb::Settings::Get<duckdb::VariantMinimumShreddingSizeSetting>(config);
-    _force_variant_shredding = duckdb::VariantShredding::ForcedShreddingType(
-      duckdb::Settings::Get<duckdb::ForceVariantShredding>(config));
+    if (const auto forced = SDB_FAILURE_VALUE("force_variant_shredding")) {
+      _force_variant_shredding =
+        duckdb::VariantShredding::ForcedShreddingType(*forced);
+    }
   }
   _meta.id = _id;
   _meta.type = _type;
@@ -659,7 +662,7 @@ WriteChunk& ColumnWriter::OpenChunk() {
   }
   SDB_ASSERT(!_deferred || _staged_chunks == _staged.size());
   if (_staged_chunks == _staged.size()) {
-    auto& alloc = duckdb::Allocator::Get(_owner->Database());
+    auto& alloc = duckdb::Allocator::DefaultAllocator();
     auto& cache = _staged_caches.emplace_back(
       alloc, IngestsList() ? duckdb::LogicalType::BOOLEAN : _type,
       STANDARD_VECTOR_SIZE);

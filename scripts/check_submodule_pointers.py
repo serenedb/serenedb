@@ -438,7 +438,7 @@ def fetch(work: str, url: str, *shas: str) -> str | None:
         try:
             _, error = proc.communicate(timeout=FETCH_SECONDS)
         except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
+            os.killpg(proc.pid, signal.SIGTERM)
             proc.communicate()
             error = f"no answer within {FETCH_SECONDS} s"
             continue

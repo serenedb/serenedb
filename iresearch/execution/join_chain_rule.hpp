@@ -49,6 +49,7 @@ public:
 		case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
 			return JoinChainRule(Keep::SMALLEST, type, value_offset, pointer_offset);
 		case ExpressionType::COMPARE_NOTEQUAL:
+		case ExpressionType::COMPARE_DISTINCT_FROM:
 			return JoinChainRule(Keep::TWO_DIFFERENT, type, value_offset, pointer_offset);
 		default:
 			return {};

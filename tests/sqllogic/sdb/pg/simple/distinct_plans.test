@@ -191,6 +191,17 @@ STREAMING_LIMIT (est=0) Limit: 3
 
 
 
+# An estimate of few input rows doesn't say that there are few groups, so the LIMIT still stops the scan.
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT kind FROM ev WHERE day = 5 LIMIT 7;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 7
+  LIMITED_DISTINCT Groups: #0; Limit: 7
+    IRESEARCH_SCAN (est=1000) Table: ev; Projections: kind; Column Filter: (day = 5)
+
+
 # A grouping set that is written twice is computed from the rows of the first one, not from the larger set again.
 
 query

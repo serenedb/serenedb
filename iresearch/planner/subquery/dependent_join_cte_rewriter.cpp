@@ -2571,8 +2571,10 @@ private:
 
 	bool AcceptConditions(LogicalOperator &op) {
 		if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-			return absl::c_none_of(op.expressions,
-			                       [&](const std::unique_ptr<Expression> &expr) { return IsExpensiveKey(*expr); });
+			return absl::c_none_of(op.expressions, [&](const std::unique_ptr<Expression> &expr) {
+				return (ReadsKeys(*expr) || expr->CanThrow()) &&
+				       ExpressionHeuristics::Cost(*expr) >= ExpressionHeuristics::EXPENSIVE;
+			});
 		}
 		if (op.type == LogicalOperatorType::LOGICAL_FILTER) {
 			return absl::c_all_of(op.expressions,

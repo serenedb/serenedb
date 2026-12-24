@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -45,6 +46,7 @@ private:
 
 	void VisitOperator(std::unique_ptr<LogicalOperator> &op) override;
 	void VisitChildren(LogicalOperator &op);
+	bool ReadsAllRows(LogicalOperator &op);
 	bool RestrictBelowOuterJoin(std::unique_ptr<LogicalOperator> &op);
 	bool HasUniqueKeys(LogicalComparisonJoin &join);
 	bool HasSmallerOuterSide(LogicalComparisonJoin &join, JoinEstimates &estimates);
@@ -54,6 +56,7 @@ private:
 	                               JoinEstimates &estimates);
 	void ReduceInnerSide(LogicalComparisonJoin &join, JoinCondition &inequality, idx_t key_count);
 	void GroupInnerSide(std::unique_ptr<LogicalOperator> &op, idx_t inequality, idx_t key_count);
+	std::vector<ExpressionType> ComparisonsOfKeys(LogicalComparisonJoin &join);
 	void RestrictInnerSide(std::unique_ptr<LogicalOperator> &op, idx_t key_count);
 	void SearchDistinctOuterKeys(std::unique_ptr<LogicalOperator> &op);
 

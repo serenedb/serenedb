@@ -507,19 +507,16 @@ void VisitExpensiveInnerValues(std::unique_ptr<Expression> &expr,
 	    *expr, [&](std::unique_ptr<Expression> &child) { VisitExpensiveInnerValues(child, visit); });
 }
 
-bool ComparesSidesExpensively(const Expression &expr) {
-	bool reads_inner = false;
+bool ComputesExpensivelyFromOuter(const Expression &expr) {
 	bool reads_outer = false;
 	idx_t children_cost = 0;
 	ExpressionIterator::EnumerateChildren(expr, [&](const Expression &child) {
 		children_cost += ExpressionHeuristics::Cost(child);
 		ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-		    child,
-		    [&](const BoundColumnRefExpression &colref) { (colref.Depth() > 0 ? reads_outer : reads_inner) = true; });
+		    child, [&](const BoundColumnRefExpression &colref) { reads_outer = reads_outer || colref.Depth() > 0; });
 	});
-	return (reads_inner && reads_outer &&
-	        ExpressionHeuristics::Cost(expr) >= children_cost + ExpressionHeuristics::EXPENSIVE) ||
-	       ExpressionIterator::AnyChild(expr, ComparesSidesExpensively);
+	return (reads_outer && ExpressionHeuristics::Cost(expr) >= children_cost + ExpressionHeuristics::EXPENSIVE) ||
+	       ExpressionIterator::AnyChild(expr, ComputesExpensivelyFromOuter);
 }
 
 std::unique_ptr<Expression> PullUpValue(const BoundSubqueryExpression &expr, LogicalOperator &plan,
@@ -540,7 +537,7 @@ std::unique_ptr<Expression> PullUpValue(const BoundSubqueryExpression &expr, Log
 		    frees_keys |= colref.Depth() > 0 && !outer.columns.contains(colref.Binding());
 	    });
 	frees_keys = frees_keys && outer.is_complete;
-	if (frees_keys && ComparesSidesExpensively(projected)) {
+	if (frees_keys && ComputesExpensivelyFromOuter(projected)) {
 		return nullptr;
 	}
 	const bool finds_a_row = PlanReturnsExactlyOneRow(*plan.children[0]);

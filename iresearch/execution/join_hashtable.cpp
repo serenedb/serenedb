@@ -193,8 +193,9 @@ void JoinHashTable::FinishInitWithLayout(std::shared_ptr<TupleDataLayout> publis
 	tuple_size = offsets[condition_types.size() + build_types.size()];
 	pointer_offset = offsets.back();
 	chain_rule.reset();
-	if ((join_type == JoinType::SEMI || join_type == JoinType::ANTI) && !residual_predicate &&
-	    non_equality_predicates.size() == 1) {
+	chain_values_have_null = false;
+	if ((join_type == JoinType::SEMI || join_type == JoinType::ANTI || join_type == JoinType::MARK) &&
+	    !residual_predicate && non_equality_predicates.size() == 1) {
 		const auto column = non_equality_predicate_columns[0];
 		chain_rule = JoinChainRule::Create(non_equality_predicates[0], condition_types[column].InternalType(),
 		                                   offsets[column], pointer_offset);
@@ -224,6 +225,7 @@ void JoinHashTable::Merge(JoinHashTable &other) {
 	{
 		absl::MutexLock guard(data_lock);
 		data_collection->Combine(*other.data_collection);
+		chain_values_have_null = chain_values_have_null || other.chain_values_have_null;
 		if (perfect_hash_candidate) {
 			D_ASSERT(other.perfect_hash_candidate);
 			perfect_hash_candidate->MergeBounds(*other.perfect_hash_candidate);
@@ -946,6 +948,13 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState &append_state, DataChu
 	if (added_count == 0) {
 		return;
 	}
+	if (chain_rule && !chain_values_have_null) {
+		const auto &values = append_state.chunk_state.vector_data[non_equality_predicate_columns[0]].unified;
+		for (idx_t i = 0; values.validity.CanHaveNull() && i < added_count && !chain_values_have_null; i++) {
+			chain_values_have_null =
+			    !values.validity.RowIsValidUnsafe(values.sel->get_index(current_sel->get_index(i)));
+		}
+	}
 
 	// hash the keys and obtain an entry in the list
 	// note that we only hash the keys used in the equality comparison
@@ -1097,8 +1106,8 @@ static inline void InsertMatchesAndIncrementMisses(unsafe_optional_ptr<std::atom
 	}
 
 	// Insert the rows that match
-	if (ht.chain_rule) {
-		const auto &rule = *ht.chain_rule;
+	if (const auto rule_of_chains = ht.GetChainRule()) {
+		const auto &rule = *rule_of_chains;
 		VisitPhysicalType<true>(rule.GetType(), [&]<class T>() {
 			for (idx_t i = 0; i < key_match_count; i++) {
 				const auto entry_index = state.keys_to_compare_sel.get_index(state.key_match_sel.get_index(i));
@@ -1603,13 +1612,13 @@ void JoinHashTable::Finalize(idx_t chunk_idx_from, idx_t chunk_idx_to, bool para
 		if (prefix_range_states) {
 			key_filter_scratch = std::make_unique<KeyFilterBuildScratch>(*this);
 		}
+		const auto rule = GetChainRule();
 		bool has_chains = false;
 		do {
 			auto &chunk_state = iterator.GetChunkState();
 			has_chains |=
-			    chain_rule
-			        ? perfect_hash_table->Insert(chunk_state.row_locations, *layout_ptr, pointer_offset, *chain_rule)
-			        : perfect_hash_table->Insert(chunk_state.row_locations, *layout_ptr, pointer_offset, parallel);
+			    rule ? perfect_hash_table->Insert(chunk_state.row_locations, *layout_ptr, pointer_offset, *rule)
+			         : perfect_hash_table->Insert(chunk_state.row_locations, *layout_ptr, pointer_offset, parallel);
 			if (prefix_range_states) {
 				InsertPrefixRangeChunk(chunk_state, iterator.GetCurrentChunkCount(), *prefix_range_states,
 				                       *key_filter_scratch, prefix_range_parallel);

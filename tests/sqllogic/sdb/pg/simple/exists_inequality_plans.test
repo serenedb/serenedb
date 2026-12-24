@@ -69,6 +69,35 @@ n
 0
 
 
+# Few outer rows with many different values under each key are not compared one by one either. One more key on each side
+# keeps the ranges of the values overlapping.
+
+statement ok
+CREATE TABLE later AS SELECT (i % 20)::INT AS k, 1000000 + i AS id FROM range(1000000) r(i) UNION ALL SELECT 99, 0;
+
+
+statement ok
+CREATE TABLE sooner AS SELECT (i % 20)::INT AS k, i AS id FROM range(100000) r(i) UNION ALL SELECT 98, 3000000;
+
+
+query
+SELECT count(*) FILTER (WHERE found) AS n FROM (SELECT EXISTS (SELECT 1 FROM later i WHERE i.k = o.k AND i.id < o.id) AS found FROM sooner o) s;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM sooner o WHERE NOT EXISTS (SELECT 1 FROM later i WHERE i.k = o.k AND i.id < o.id);
+----
+n
+100001
+
+
+statement ok
+DROP TABLE later, sooner;
+
+
 # Without an equality all rows share one group.
 
 query
@@ -149,11 +178,13 @@ CTE (est=100000) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode
   IRESEARCH_SCAN (est=100000) Table: spread; Projections: id, k, w
   HASH_JOIN (est=100000) Join Type: MARK; Conditions: w IS NOT DISTINCT FROM #0, k IS NOT DISTINCT FROM #1
     CTE_SCAN (est=100000) CTE Index: 17
-    HASH_JOIN (est=25000) Join Type: RIGHT_SEMI; Conditions: k IS NOT DISTINCT FROM #1, w IS DISTINCT FROM #0
+    HASH_JOIN (est=25000) Join Type: RIGHT_SEMI; Conditions: k = #1, w IS DISTINCT FROM #0
       IRESEARCH_SCAN (est=200000) Table: narrow; Projections: v, k
       HASH_GROUP_BY (est=50000) Groups: #0, #1
         PROJECTION (est=100000) Projections: w, k
-          CTE_SCAN (est=100000) CTE Index: 17
+          PROJECTION (est=100000) Projections: #1, #2
+            FILTER (est=100000) Expression: (k <= 4999)
+              CTE_SCAN (est=100000) CTE Index: 17
 
 
 query
@@ -162,6 +193,20 @@ FROM (SELECT o.id, EXISTS (SELECT 1 FROM narrow i WHERE i.k = o.k AND i.v <> o.w
 ----
 n	found	unknown
 100000	1	0
+
+
+query
+SELECT count(*) AS n FROM spread o WHERE EXISTS (SELECT 1 FROM narrow i WHERE i.k = o.k AND i.v <> o.w);
+----
+n
+1
+
+
+query
+SELECT count(*) AS n FROM spread o WHERE NOT EXISTS (SELECT 1 FROM narrow i WHERE i.k = o.k AND i.v <> o.w);
+----
+n
+99999
 
 
 statement ok

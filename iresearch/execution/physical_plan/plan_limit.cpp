@@ -121,6 +121,11 @@ static PhysicalOperator &CreateLimitedDistinct(PhysicalPlanGenerator &generator,
 	return limited;
 }
 
+static bool HasFewerGroups(const PhysicalOperator &aggregate, idx_t limit) {
+	return aggregate.estimated_cardinality <= limit &&
+	       aggregate.children[0].get().estimated_cardinality >= STANDARD_VECTOR_SIZE;
+}
+
 static PhysicalOperator *TryLimitGroups(PhysicalPlanGenerator &generator, PhysicalOperator &plan, idx_t limit) {
 	switch (plan.type) {
 	case PhysicalOperatorType::HASH_GROUP_BY: {
@@ -133,7 +138,7 @@ static PhysicalOperator *TryLimitGroups(PhysicalPlanGenerator &generator, Physic
 	case PhysicalOperatorType::PERFECT_HASH_GROUP_BY: {
 		auto &aggregate = plan.Cast<PhysicalPerfectHashAggregate>();
 		const auto group_bits = absl::c_accumulate(aggregate.required_bits, idx_t(0));
-		if (!aggregate.aggregates.empty() || aggregate.estimated_cardinality <= limit ||
+		if (!aggregate.aggregates.empty() || HasFewerGroups(aggregate, limit) ||
 		    (group_bits < 64 && (idx_t(1) << group_bits) <= limit)) {
 			return nullptr;
 		}
@@ -141,7 +146,7 @@ static PhysicalOperator *TryLimitGroups(PhysicalPlanGenerator &generator, Physic
 	}
 	case PhysicalOperatorType::PARTITIONED_AGGREGATE: {
 		auto &aggregate = plan.Cast<PhysicalPartitionedAggregate>();
-		if (!aggregate.aggregates.empty() || aggregate.estimated_cardinality <= limit) {
+		if (!aggregate.aggregates.empty() || HasFewerGroups(aggregate, limit)) {
 			return nullptr;
 		}
 		return &CreateLimitedDistinct(generator, aggregate, aggregate.groups, limit);

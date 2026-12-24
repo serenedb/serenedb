@@ -87,6 +87,10 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformDescribeSelect(
 std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(
   PEGTransformer& transformer, const ShowType& type,
   const QualifiedName& target) {
+  if (target.name.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Empty schema name not supported"));
+  }
   if (!target.place.empty()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -161,6 +165,11 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformDescribeBaseTableName(
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformDescribeStringLiteral(
   PEGTransformer& transformer, std::string path) {
+  if (path.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Expected a table name, but got an empty string"));
+  }
   return std::make_unique<FileRef>(std::move(path));
 }
 

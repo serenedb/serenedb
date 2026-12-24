@@ -99,6 +99,10 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateViewStmt(
   std::optional<ParsedOptions> options,
   std::unique_ptr<SelectStatement> query) {
   transformer.PivotEntryCheck("view");
+  if (recursive && !columns) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("CREATE RECURSIVE VIEW requires a column list"));
+  }
   auto info = std::make_unique<CreateViewInfo>();
   info->name = name;
   if (if_not_exists) {

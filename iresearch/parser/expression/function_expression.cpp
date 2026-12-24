@@ -157,9 +157,6 @@ std::string FunctionExpression::ToString() const {
 }
 
 optional_ptr<ParsedExpression> FunctionExpression::IsLambdaFunction() {
-  if (qualified_name.name == "->>") {
-    return nullptr;
-  }
   for (auto& argument : arguments) {
     if (argument.GetExpression().GetExpressionClass() ==
         ExpressionClass::LAMBDA) {

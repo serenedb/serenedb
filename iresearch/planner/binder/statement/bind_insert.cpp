@@ -308,17 +308,7 @@ class ConflictExpressions final {
         continue;
       }
       auto& lambda = expression->Cast<LambdaExpression>();
-      std::string error;
-      const auto parameters = lambda.ExtractColumnRefExpressions(error);
-      if (!error.empty()) {
-        Rewrite(lambda.LeftMutable());
-        Rewrite(lambda.RightMutable());
-        continue;
-      }
-      auto& names = _lambda_parameters.emplace_back();
-      for (const auto& parameter : parameters) {
-        names.insert(parameter.get().Cast<ColumnRefExpression>().GetName());
-      }
+      _lambda_parameters.push_back(lambda.ParameterNames());
       Rewrite(lambda.RightMutable());
       _lambda_parameters.pop_back();
     }

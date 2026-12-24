@@ -129,6 +129,7 @@ add_library(
     duckdb/string_type_tests.cpp
     duckdb/string_view_tests.cpp
     duckdb/table_function_tests.cpp
+    duckdb/temporary_files_tests.cpp
     duckdb/temporary_memory_manager_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp

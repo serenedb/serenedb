@@ -47,6 +47,7 @@ bool ParseIterator::Peek() {
   if (_statement) {
     return true;
   }
+  _parser.SetOptions(_context.GetParserOptions());
   Profiler timer;
   timer.Start();
   while (!_statement && !_next.AtEnd()) {

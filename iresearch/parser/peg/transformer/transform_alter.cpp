@@ -267,10 +267,9 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterSchemaStmt(
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterFunctionStmt(
   PEGTransformer& transformer, const ObjectType& type,
   const ObjectName& routine, FunctionClause clause, const bool& restrict) {
-  if (clause.language || !clause.result.empty()) {
+  if (clause.language) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("syntax error at or near \"",
-                            clause.language ? "LANGUAGE" : "RETURNS", "\""));
+                    ERR_MSG("syntax error at or near \"LANGUAGE\""));
   }
   auto info = std::make_unique<AlterFunctionInfo>();
   info->target = {.type = type, .object = routine};

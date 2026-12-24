@@ -25,6 +25,12 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
       ERR_MSG("You can not provide both a column list and DEFAULT VALUES, "
               "please remove one of the two"));
   }
+  if (overriding_clause && insert_values.default_values) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("OVERRIDING SYSTEM|USER VALUE can not be combined with DEFAULT "
+              "VALUES, please remove one of the two"));
+  }
   const auto action = or_action.value_or(OnConflictAction::THROW);
   if (on_conflict_clause && action != OnConflictAction::THROW) {
     THROW_SQL_ERROR(

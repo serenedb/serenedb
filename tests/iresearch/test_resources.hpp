@@ -91,4 +91,9 @@ class [[nodiscard]] ScopedSetting {
   const duckdb::ConfigurationOption& _option;
 };
 
+void EvictFor(uint64_t bytes,
+              const duckdb::GlobalObjectCache::Handle& requester = {});
+
+void EvictEverything();
+
 }  // namespace tests

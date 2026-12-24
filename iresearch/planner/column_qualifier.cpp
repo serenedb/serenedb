@@ -440,17 +440,7 @@ void ColumnQualifier::QualifyColumnNamesInLambda(
       continue;
     }
     auto& lambda = expression->Cast<LambdaExpression>();
-    std::string error;
-    const auto parameters = lambda.ExtractColumnRefExpressions(error);
-    if (!error.empty()) {
-      QualifyColumnNames(lambda.LeftMutable(), lambda_params, true);
-      QualifyColumnNames(lambda.RightMutable(), lambda_params, true);
-      continue;
-    }
-    auto& names = lambda_params.emplace_back();
-    for (const auto& parameter : parameters) {
-      names.insert(parameter.get().Cast<ColumnRefExpression>().GetName());
-    }
+    lambda_params.push_back(lambda.ParameterNames());
     QualifyColumnNames(lambda.RightMutable(), lambda_params, true);
     lambda_params.pop_back();
   }

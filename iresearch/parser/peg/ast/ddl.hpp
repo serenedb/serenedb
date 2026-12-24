@@ -159,12 +159,19 @@ struct FunctionWithType {
   bool of_language = false;
 };
 
+struct FunctionResultClause {
+  std::vector<ParsedResultColumn> columns;
+  bool is_set = false;
+  bool is_table = false;
+};
+
 struct FunctionClause {
   FunctionAttributes attributes;
-  std::vector<ParsedResultColumn> result;
-  bool returns_set = false;
-  bool returns_table = false;
-  bool language = false;
+  std::optional<bool> language;
+  std::optional<bool> cost;
+  std::optional<bool> rows;
+  std::optional<bool> parallel;
+  std::optional<bool> leakproof;
 };
 
 struct DatabaseClauses {

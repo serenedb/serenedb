@@ -33,6 +33,7 @@
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/parameter_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/parser.hpp"
@@ -54,12 +55,31 @@ namespace {
 
 using Constants = identifier_map_t<std::unique_ptr<ParsedExpression>>;
 
+const std::unique_ptr<ParsedExpression>* NavigationOffset(
+  ParsedExpression& expression) {
+  static constexpr std::string_view kNavigation[] = {"first", "last", "next",
+                                                     "prev"};
+  if (expression.GetExpressionClass() != ExpressionClass::FUNCTION) {
+    return nullptr;
+  }
+  auto& function = expression.Cast<FunctionExpression>();
+  auto& arguments = function.GetArgumentsMutable();
+  if (arguments.size() != 2 || !function.GetQualifiedName().schema.empty() ||
+      !absl::c_linear_search(kNavigation, function.FunctionName())) {
+    return nullptr;
+  }
+  return &arguments[1].GetExpressionMutable();
+}
+
 void TakeConstants(std::unique_ptr<ParsedExpression>& expression,
                    Constants& constants) {
   if (expression->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+    const auto* offset = NavigationOffset(*expression);
     ParsedExpressionIterator::EnumerateChildren(
       *expression, [&](std::unique_ptr<ParsedExpression>& child) {
-        TakeConstants(child, constants);
+        if (&child != offset) {
+          TakeConstants(child, constants);
+        }
       });
     return;
   }

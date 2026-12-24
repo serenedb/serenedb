@@ -28,17 +28,8 @@ public:
 		return text.substr(1, text.size() - 2);
 	}
 
-	bool IsIdentifier(std::string_view text) const {
-		if (text.empty()) {
-			return false;
-		}
-		if (IsQuoted(text)) {
-			return true;
-		}
-		if (Tokenizer::CharacterIsInitialNumber(text[0])) {
-			return false;
-		}
-		return Tokenizer::CharacterIsKeyword(text[0]);
+	bool IsIdentifier(const MatcherToken &token) const {
+		return token.token_classes & MatcherTokenClass::WORD;
 	}
 
 	MatcherResult MatchAtomic(MatchState &state) const override {
@@ -142,8 +133,7 @@ private:
 		if (!token) {
 			return false;
 		}
-		auto &token_text = token->text;
-		if (!IsAllowedKeyword(state.token_iterator) || !IsIdentifier(token_text)) {
+		if (!IsAllowedKeyword(state.token_iterator) || !IsIdentifier(*token)) {
 			return false;
 		}
 		state.token_iterator.Advance();
@@ -185,6 +175,10 @@ public:
 		return state.AllocateParseResult<IdentifierParseResult>(result_text, start_offset, token_length);
 	}
 
+	uint8_t FirstTokenClasses() const override {
+		return MatcherTokenClass::WORD;
+	}
+
 	keyword_categories_t FirstWordCategories() const override {
 		return ~keyword_categories_t();
 	}
@@ -195,8 +189,7 @@ private:
 		if (!token) {
 			return false;
 		}
-		auto &token_text = token->text;
-		if (!IsIdentifier(token_text)) {
+		if (!(token->token_classes & MatcherTokenClass::WORD)) {
 			return false;
 		}
 		state.token_iterator.Advance();

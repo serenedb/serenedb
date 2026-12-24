@@ -124,6 +124,12 @@ PEGTransformerFactory::FinalizePivotStatementTrampoline(
   auto& written_columns = parts.Child<OptionalParseResult>(2);
   auto& written_aggregates = parts.Child<OptionalParseResult>(3);
   auto& written_groups = parts.Child<OptionalParseResult>(4);
+  if (!written_columns.HasResult() && !written_aggregates.HasResult() &&
+      !written_groups.HasResult()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("PIVOT requires an ON, USING or GROUP BY clause"));
+  }
   if (!process.child_results[4]) {
     process.SetChildResult(4, transformer.MakeResult<bool>(
                                 transformer.ParamCount() >

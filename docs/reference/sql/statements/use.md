@@ -28,6 +28,8 @@ Select a database and schema together — `USE shop.analytics` sets the database
 
 A [foreign server](./create-server.md) and an [attached database](./attach.md) can be the default like any other database.
 
+A single name can also be a string, as in `USE 'shop'`.
+
 ## Relationship to `search_path`
 
 `USE` is a convenience wrapper over the [`search_path`](./set.md) session variable: it switches the current database, and with a schema it **replaces `search_path` with the single schema you selected**:

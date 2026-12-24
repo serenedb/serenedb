@@ -54,7 +54,7 @@ static std::string_view ReplaceUnicodeSpaces(std::string_view query, std::vector
 	idx_t prev = 0;
 	for (auto &usp : unicode_spaces) {
 		new_query.append_range(query.substr(prev, usp.pos - prev));
-		new_query.push_back(' ');
+		new_query.insert(new_query.end(), usp.bytes, ' ');
 		prev = usp.pos + usp.bytes;
 	}
 	new_query.append_range(query.substr(prev, query.size() - prev));
@@ -438,6 +438,10 @@ std::vector<SimplifiedToken> Parser::Tokenize(std::string_view query) {
 		switch (token.type) {
 		case TokenType::KEYWORD:
 			simplified.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_KEYWORD;
+			break;
+		case TokenType::IDENTIFIER:
+			simplified.type = keyword_helper.IsGrammarWord(token.text) ? SimplifiedTokenType::SIMPLIFIED_TOKEN_KEYWORD
+			                                                           : SimplifiedTokenType::SIMPLIFIED_TOKEN_IDENTIFIER;
 			break;
 		case TokenType::STRING_LITERAL:
 			simplified.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_STRING_CONSTANT;

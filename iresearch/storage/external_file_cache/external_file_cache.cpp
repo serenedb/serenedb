@@ -13,27 +13,14 @@
 #include "iresearch/utils/crypto_hash.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/dynamic_annotations.h>
 #include <absl/cleanup/cleanup.h>
 #include <bit>
 #include <cstring>
 
-#if defined(__has_feature)
-#if __has_feature(memory_sanitizer)
-#include <sanitizer/msan_interface.h>
-#endif
-#endif
-
 namespace duckdb {
 
 namespace {
-
-void UnpoisonPastEnd(data_ptr_t data, idx_t size) {
-#if defined(__has_feature)
-#if __has_feature(memory_sanitizer)
-	__msan_unpoison(data, size);
-#endif
-#endif
-}
 
 constexpr idx_t MAX_IN_FLIGHT = 16 * ExternalFileCache::MAX_FILE_IN_FLIGHT;
 
@@ -527,9 +514,8 @@ FilePin ExternalFileCacheAppender::ShareWindow(idx_t count) {
 
 void ExternalFileCacheAppender::Finish(const std::string &version_tag, timestamp_t last_modified) {
 	if (current.IsValid()) {
-		const auto &blocks = file->Blocks();
-		const auto end = blocks.OffsetInBlock(size);
-		UnpoisonPastEnd(current.GetDataMutable() + end, blocks.BlockSize() - end);
+		ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(current.GetDataMutable() + file->Blocks().OffsetInBlock(size),
+		                                    file->Blocks().BlockSize() - file->Blocks().OffsetInBlock(size));
 		current.Reset();
 	}
 	if (!file->IsUnbacked()) {
@@ -1080,7 +1066,7 @@ void ExternalFileCache::Fetch(InputFile &file, idx_t first_block, std::span<opti
 		}
 		D_ASSERT(block_bytes <= loads[i]->buffer->Size());
 		auto data = loads[i]->buffer->GetDataMutable();
-		UnpoisonPastEnd(data + block_bytes, claimed[i]->GetMemoryUsage() - block_bytes);
+		ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(data + block_bytes, claimed[i]->GetMemoryUsage() - block_bytes);
 		targets.push_back({data, block_bytes});
 	}
 	// hands out the first [count] blocks of the request, whose bytes are in

@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: An INSERT with an ON CONFLICT clause is printed as a statement that means the same
+
+statement ok
+CREATE TABLE stock(id INTEGER PRIMARY KEY, "in stock" INTEGER);
+
+statement ok
+SET sdb_faults = 'verify_statement_reparse';
+
+query
+INSERT INTO stock VALUES (1, 5) ON CONFLICT DO NOTHING RETURNING *;
+----
+1	5
+
+query
+INSERT INTO stock VALUES (1, 6) ON CONFLICT DO NOTHING RETURNING *;
+----
+
+query
+INSERT INTO stock VALUES (1, 6) ON CONFLICT (id) DO UPDATE SET "in stock" = stock."in stock" + excluded."in stock" WHERE stock."in stock" < 10 RETURNING *;
+----
+1	11
+
+query
+INSERT INTO stock VALUES (1, 6) ON CONFLICT (id) DO UPDATE SET "in stock" = stock."in stock" + excluded."in stock" WHERE stock."in stock" < 10 RETURNING *;
+----
+
+statement error
+INSERT INTO stock VALUES (1, 6) ON CONFLICT (id) WHERE id > 0 DO NOTHING;
+----
+db error: ERROR: ON CONFLICT WHERE clause is only supported in DO UPDATE SET ... WHERE ...
+The WHERE clause after the conflict columns is used for partial indexes which are not supported.
+
+
+statement ok
+SET sdb_faults = '-verify_statement_reparse';
+
+query
+SELECT * FROM stock;
+----
+1	11

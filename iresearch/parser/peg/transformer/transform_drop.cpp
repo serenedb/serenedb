@@ -43,6 +43,11 @@ DropInfo Drop(ObjectType type, const std::optional<bool>& if_exists,
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropStatement(
   PEGTransformer& transformer, DropInfo info,
   const std::optional<bool>& cascade) {
+  if (cascade && info.type == ObjectType::Secret) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("CASCADE and RESTRICT are not supported for DROP SECRET"));
+  }
   info.cascade = cascade.value_or(false);
   return std::make_unique<DropStatement>(std::move(info));
 }

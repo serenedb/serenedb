@@ -27,7 +27,7 @@ std::string OnConflictToString(const OnConflictInfo &conflict_info) {
 	const bool has_set_condition = set_info && set_info->condition;
 	return absl::StrCat(
 	    " ON CONFLICT ", has_target ? "(" : "",
-	    absl::StrJoin(conflict_info.indexed_columns, ", ", SQLIdentifierFormatter()), has_target ? " )" : "",
+	    absl::StrJoin(conflict_info.indexed_columns, ", ", SQLIdentifierFormatter()), has_target ? ")" : "",
 	    conflict_info.condition ? " WHERE " : "",
 	    conflict_info.condition ? conflict_info.condition->ToString() : std::string(), " ",
 	    OnConflictInfo::ActionToString(conflict_info.action_type), set_info ? " SET " : "",

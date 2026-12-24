@@ -1,0 +1,62 @@
+control substitution on
+
+# description: A keyword that is not an expression can be a COPY option value, as in Postgres' FORMAT BINARY
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE t (a INT);
+
+# BINARY is a type name keyword, so these were syntax errors. They now parse: BINARY is PostgreSQL's binary format, which takes no HEADER.
+statement ok
+COPY t TO '${__TEST_DIR__}/out.bin' (FORMAT BINARY);
+
+statement error
+COPY t FROM '${__TEST_DIR__}/out.bin' (FORMAT binary, HEADER);
+----
+db error: ERROR: cannot specify HEADER in BINARY mode
+
+
+# A reserved keyword is read as a word too, and 'on' casts to BOOLEAN
+statement ok
+INSERT INTO t VALUES (42);
+
+statement ok
+COPY t TO '${__TEST_DIR__}/header_on.csv' (FORMAT csv, HEADER on);
+
+query rowsort
+SELECT line FROM read_csv('${__TEST_DIR__}/header_on.csv', header = false, columns = {'line': 'VARCHAR'});
+----
+line
+42
+a
+
+statement ok
+COPY t TO '${__TEST_DIR__}/header_off.csv' (FORMAT csv, HEADER off);
+
+query
+SELECT line FROM read_csv('${__TEST_DIR__}/header_off.csv', header = false, columns = {'line': 'VARCHAR'});
+----
+line
+42
+
+statement ok
+CREATE TABLE t2 (a INT);
+
+statement ok
+COPY t2 FROM '${__TEST_DIR__}/header_on.csv' (FORMAT csv, HEADER on);
+
+query
+SELECT a FROM t2;
+----
+a
+42
+
+statement ok
+DELETE FROM t;
+
+# NULL is a keyword that is also an expression, so it stays the NULL literal rather than the word 'NULL'
+statement error NULL is not supported as a valid option for COPY option "nullstr"
+COPY t TO '${__TEST_DIR__}/out.csv' (FORMAT csv, NULLSTR NULL);

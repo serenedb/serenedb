@@ -126,15 +126,11 @@ FunctionClause PEGTransformerFactory::Merge(
       given.current_search_path = added.current_search_path;
       given.reset_search_path = added.reset_search_path;
     }
-    if (!clause.result.empty()) {
-      if (!merged.result.empty()) {
-        ThrowRedundantOptions();
-      }
-      merged.result = std::move(clause.result);
-      merged.returns_set = clause.returns_set;
-      merged.returns_table = clause.returns_table;
-    }
-    merged.language |= clause.language;
+    Take(merged.language, clause.language);
+    Take(merged.cost, clause.cost);
+    Take(merged.rows, clause.rows);
+    Take(merged.parallel, clause.parallel);
+    Take(merged.leakproof, clause.leakproof);
   }
   return merged;
 }
@@ -175,6 +171,7 @@ FunctionClause PEGTransformerFactory::TransformFunctionDecorators(
 FunctionWithType PEGTransformerFactory::TransformMacroDefinition(
   PEGTransformer& transformer,
   std::optional<std::vector<ParameterClause>> parameters,
+  std::optional<FunctionResultClause> returned,
   std::optional<FunctionClause> before, FunctionBodyClause body,
   std::optional<FunctionClause> after) {
   std::vector<FunctionClause> clauses;
@@ -189,14 +186,17 @@ FunctionWithType PEGTransformerFactory::TransformMacroDefinition(
   auto& function = result.function;
   function.body = std::move(body.body);
   function.attributes = std::move(merged.attributes);
-  function.result = std::move(merged.result);
-  function.returns_set = merged.returns_set;
-  function.returns_table = merged.returns_table;
-  const bool sql = merged.language || !body.after_as;
+  if (returned) {
+    function.result = std::move(returned->columns);
+    function.returns_set = returned->is_set;
+    function.returns_table = returned->is_table;
+  }
+  const bool in_sql = merged.language.has_value();
+  const bool sql = in_sql || !body.after_as;
   if (parameters) {
     TakeParameters(function, std::move(*parameters), sql);
   }
-  if (merged.language && body.after_as) {
+  if (in_sql && body.after_as) {
     if (const auto* text = TextOf(function)) {
       function.body = std::string{*text};
     }
@@ -204,7 +204,7 @@ FunctionWithType PEGTransformerFactory::TransformMacroDefinition(
   if (sql) {
     transformer.ClearParameters();
   }
-  result.of_language = sql || !function.result.empty();
+  result.of_language = sql || returned;
   return result;
 }
 
@@ -261,29 +261,25 @@ ParameterClause PEGTransformerFactory::TransformSimpleParameter(
   return {.name = name, .type = type};
 }
 
-FunctionClause PEGTransformerFactory::TransformReturnsTable(
+FunctionResultClause PEGTransformerFactory::TransformReturnsTable(
   PEGTransformer& transformer,
   const std::vector<std::pair<Identifier, LogicalType>>& columns) {
-  FunctionClause clause{.returns_set = true, .returns_table = true};
-  clause.result.reserve(columns.size());
+  FunctionResultClause result{.is_set = true, .is_table = true};
+  result.columns.reserve(columns.size());
   for (const auto& [name, type] : columns) {
-    clause.result.push_back({.name = name, .type = type});
+    result.columns.push_back({.name = name, .type = type});
   }
-  return clause;
+  return result;
 }
 
-FunctionClause PEGTransformerFactory::TransformReturnsSet(
+FunctionResultClause PEGTransformerFactory::TransformReturnsSet(
   PEGTransformer& transformer, const LogicalType& type) {
-  FunctionClause clause{.returns_set = true};
-  clause.result.push_back({.type = type});
-  return clause;
+  return {.columns = {{.type = type}}, .is_set = true};
 }
 
-FunctionClause PEGTransformerFactory::TransformReturnsType(
+FunctionResultClause PEGTransformerFactory::TransformReturnsType(
   PEGTransformer& transformer, const LogicalType& type) {
-  FunctionClause clause;
-  clause.result.push_back({.type = type});
-  return clause;
+  return {.columns = {{.type = type}}};
 }
 
 FunctionClause PEGTransformerFactory::TransformVolatilityClause(
@@ -316,9 +312,24 @@ FunctionClause PEGTransformerFactory::TransformSecurityClause(
   return {.attributes = {.security_definer = role == "definer"}};
 }
 
-FunctionClause PEGTransformerFactory::TransformIgnoredClause(
+FunctionClause PEGTransformerFactory::TransformCostClause(
   PEGTransformer& transformer, ParseResult& parse_result) {
-  return {};
+  return {.cost = true};
+}
+
+FunctionClause PEGTransformerFactory::TransformRowsClause(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return {.rows = true};
+}
+
+FunctionClause PEGTransformerFactory::TransformParallelClause(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return {.parallel = true};
+}
+
+FunctionClause PEGTransformerFactory::TransformLeakproofClause(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return {.leakproof = true};
 }
 
 FunctionClause PEGTransformerFactory::TransformFunctionSetting(

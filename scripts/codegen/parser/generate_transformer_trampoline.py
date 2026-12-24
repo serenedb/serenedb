@@ -84,6 +84,7 @@ IDENTIFIER_OR_KEYWORD_RULES = (
     "ColumnNameKeyword",
     "FuncNameKeyword",
     "TypeNameKeyword",
+    "BareLabelKeyword",
     "SettingName",
 )
 

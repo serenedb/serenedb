@@ -252,7 +252,12 @@ int64_t PEGTransformerFactory::IntegerOf(const ParsedExpression& expression) {
                             expression.ToString()));
   }
   const auto& literal = expression.Cast<ConstantExpression>().GetLiteral();
-  if (!literal.IsNumeric() || !literal.TryGetInt64(value)) {
+  if (literal.kind != LiteralKind::INTEGER) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("invalid input syntax for type bigint: \"",
+                            expression.ToString(), "\""));
+  }
+  if (!literal.TryGetInt64(value)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("value \"", expression.ToString(),
                             "\" is out of range for type bigint"));

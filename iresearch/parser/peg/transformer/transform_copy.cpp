@@ -85,7 +85,7 @@ void SetOption(CopyInfo& info, const GenericCopyOption& option) {
     info.parsed_options[name] =
       std::make_unique<FunctionExpression>("row", std::move(columns));
   } else if (name == "header" || name == "escape") {
-    info.parsed_options[name] = value();
+    info.parsed_options[name] = option.expression ? expression() : value();
   } else if (name == "null" || name == "nullstr") {
     info.parsed_options[name] =
       option.children.empty() ? expression() : value();

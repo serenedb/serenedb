@@ -31,7 +31,7 @@ namespace duckdb {
 
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateIndexStmt(
   PEGTransformer& transformer, const std::optional<bool>& unique,
-  const std::optional<bool>& if_not_exists,
+  const bool& concurrently, const std::optional<bool>& if_not_exists,
   const std::optional<Identifier>& name, std::unique_ptr<BaseTableRef> relation,
   const std::optional<Identifier>& method, IndexColumnsClause columns,
   std::optional<ParsedOptions> options,

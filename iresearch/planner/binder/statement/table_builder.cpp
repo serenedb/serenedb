@@ -82,15 +82,9 @@ void ForEachColumnPath(const ParsedExpression& expression,
     }
     case ExpressionClass::LAMBDA: {
       const auto& lambda = expression.Cast<LambdaExpression>();
-      std::string error;
-      const auto names = lambda.ExtractColumnRefExpressions(error);
-      if (!error.empty()) {
-        break;
-      }
       const auto before = parameters.size();
-      for (const auto& name : names) {
-        parameters.push_back(
-          name.get().Cast<ColumnRefExpression>().GetColumnName());
+      for (const auto& name : lambda.ExtractColumnRefExpressions()) {
+        parameters.push_back(name.get().GetColumnName());
       }
       ForEachColumnPath(lambda.Right(), parameters, visit);
       parameters.resize(before);

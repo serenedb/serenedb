@@ -24,8 +24,7 @@
 # the type entry takes precedence and their value IS extracted. Keep this list
 # for syntax-only rules and temporary manual exceptions; matcher-provided rules
 # belong in matcher_rule_overrides instead.
-# Note: some entries (e.g. SingleArrowPair,
-# Program) also appear in type categories because
+# Note: some entries (e.g. Program) also appear in type categories because
 # they are manually implemented and referenced as children by auto-generated
 # rules. The excluded status only suppresses Internal auto-generation.
 #
@@ -357,18 +356,27 @@ FunctionClause:
   type: "FunctionClause"
   by_value: true
   rules:
+    - CostClause
     - FunctionDecorator
     - FunctionDecorators
     - FunctionSetting
-    - IgnoredClause
     - LanguageClause
+    - LeakproofClause
     - NotStrictClause
-    - ReturnsSet
-    - ReturnsTable
-    - ReturnsType
+    - ParallelClause
+    - RowsClause
     - SecurityClause
     - StrictClause
     - VolatilityClause
+
+FunctionResultClause:
+  type: "FunctionResultClause"
+  by_value: true
+  rules:
+    - FunctionResult
+    - ReturnsSet
+    - ReturnsTable
+    - ReturnsType
 
 OnConflictInfo:
   type: "std::unique_ptr<OnConflictInfo>"
@@ -401,9 +409,10 @@ UpdateSetInfo:
   type: "std::unique_ptr<UpdateSetInfo>"
   by_value: true
   rules:
+    - UpdateSetClauseList
     - UpdateSetClause
     - UpdateSetTuple
-    - UpdateSetElementList
+    - UpdateSetElement
     - UpdateMatchSetClause
     - UpdateMatchSetInfo
 
@@ -448,6 +457,7 @@ SampleOptions:
   by_value: true
   rules:
     - SampleClause
+    - SelectSampleClause
     - SampleEntry
     - SampleEntryFunction
     - SampleEntryCount
@@ -481,7 +491,6 @@ Expression:
     - ColumnDefaultExpr
     - SingleExpression
     - BaseExpression
-    - LambdaArrowExpression
     - LogicalOrExpression
     - LogicalOrExpressionTail
     - ColDefOrExpr
@@ -508,6 +517,8 @@ Expression:
     - IsNullOperator
     - IsDistinctFromExpression
     - ComparisonExpression
+    - ComparisonOperand
+    - NotComparisonOperand
     - BetweenInLikeExpression
     - BetweenLikeOpExpression
     - InClause
@@ -531,7 +542,9 @@ Expression:
     - CollateExpressionTail
     - AtTimeZoneExpression
     - AtTimeZoneExpressionTail
+    - UnaryExpression
     - PrefixExpression
+    - PrefixedCustomExpression
     - ConstantLiteral
     - Parameter
     - AnonymousParameter
@@ -563,10 +576,7 @@ Expression:
     - DotStarOperator
     - SliceExpression
     - EndSliceBound
-    - EndSliceValue
-    - EndSliceMinus
     - StepSliceBound
-    - SingleArrowPair
     - StarExpression
     - SpecialFunctionExpression
     - CoalesceExpression
@@ -734,6 +744,8 @@ TableRef:
     - FileTableRef
     - BaseTableRef
     - ParensTableRef
+    - JoinedTableRef
+    - JoinedTableRefChain
     - ValuesRef
     - MergeIntoUsingClause
     - UpdateTarget
@@ -771,6 +783,9 @@ ExpressionList:
     - IndirectionList
     - BoundedListExpression
     - SliceBound
+    - SliceUpperBound
+    - MinusStepSliceBound
+    - EndStepSliceBound
     - TargetList
     - PragmaParameters
     - ReturningClause
@@ -990,8 +1005,10 @@ QualifiedName:
     - SchemaReservedFunctionName
     - CatalogReservedSchemaFunctionName
     - QualifiedTableFunction
+    - CatalogReservedSchemaTableFunctionName
+    - TableFunctionNameAsQualifiedName
     - CatalogReservedSchemaIdentifier
-    - SchemaReservedIdentifierOrStringLiteral
+    - SchemaReservedIdentifier
 
 OrderByNode:
   type: "OrderByNode"
@@ -1143,10 +1160,8 @@ GenericCopyOptionValue:
   rules:
     - GenericCopyOptionValue
     - GenericCopyOptionOrderList
-    - CopyFormatKeyword
-    - CopyBooleanKeyword
-    - CopyVerboseKeyword
     - GenericCopyOptionExpression
+    - GenericCopyOptionKeyword
 
 ParameterClause:
   type: "ParameterClause"
@@ -1484,6 +1499,7 @@ String:
     - QualifiedOperator
     - QualifiedOperatorContents
     - QuestionMarkOperator
+    - OtherOperator
     - ColIdDot
     - AnyOperatorLiteral
     - BitOperator
@@ -1512,6 +1528,7 @@ String:
     - CubeKeyword
     - RollupKeyword
     - OperatorLiteral
+    - CustomPrefixOperator
     - VacuumOption
     - OptAnalyze
     - OptFull
@@ -1555,6 +1572,8 @@ Bool:
     - KeyAction
     - SupportedKeyAction
     - UnsupportedKeyAction
+    - CreatePersistence
+    - LocalTemporary
     - Persistence
     - PersistentKeyword
     - TemporaryKeyword
@@ -2042,22 +2061,31 @@ overrides:
   IsOtherOperatorTail:
     type: "IsExpressionTail"
     by_value: true
+  IsCastTail:
+    type: "IsExpressionTail"
+    by_value: true
   BetweenLikeOp:
     type: "BetweenInLikeOperator"
     by_value: true
   InPredicate:
     type: "BetweenInLikeOperator"
     by_value: true
-  OtherOperator:
-    type: "ParsedOperator"
-    by_value: true
-  AnyAllParsedOperator:
-    type: "ParsedOperator"
-    by_value: true
-  NamedOtherOperator:
-    type: "ParsedOperator"
-    by_value: true
   OtherOperatorTail:
+    type: "OtherOperatorTail"
+    by_value: true
+  AnyAllTail:
+    type: "OtherOperatorTail"
+    by_value: true
+  AnyAllOperand:
+    type: "OtherOperatorTail"
+    by_value: true
+  AnyAllSubquery:
+    type: "OtherOperatorTail"
+    by_value: true
+  AnyAllList:
+    type: "OtherOperatorTail"
+    by_value: true
+  OtherOperatorExpressionTail:
     type: "OtherOperatorTail"
     by_value: true
   AdditiveExpressionTail:
@@ -2098,10 +2126,6 @@ overrides:
   NullsFirstOrLast:
     type: "OrderByNullType"
     default_initializer: "ORDER_DEFAULT"
-  # update.gram
-  UpdateSetElement:
-    type: "std::pair<std::string, std::unique_ptr<ParsedExpression>>"
-    by_value: true
 
 # ---------------------------------------------------------------------------
 # matcher.cpp rule overrides
@@ -2126,7 +2150,6 @@ IdentifierType:
     - NamedParameterName
     - IdentifierColId
     - CopyFileNameSuffix
-    - ReservedIdentifierOrStringLiteral
     - AttachAlias
     - TargetAlias
     - CollationName
@@ -2162,6 +2185,9 @@ matcher_rule_overrides:
   ReservedIdentifier:
     matcher: reserved_identifier
     suggestion: SUGGEST_VARIABLE
+  BareColLabel:
+    matcher: identifier
+    suggestion: SUGGEST_BARE_LABEL
   CatalogName:
     matcher: identifier
     suggestion: SUGGEST_CATALOG_NAME
@@ -2206,6 +2232,9 @@ matcher_rule_overrides:
   TableFunctionName:
     matcher: identifier
     suggestion: SUGGEST_TABLE_FUNCTION_NAME
+  ReservedTableFunctionName:
+    matcher: reserved_identifier
+    suggestion: SUGGEST_TABLE_FUNCTION_NAME
   TypeName:
     matcher: identifier
     suggestion: SUGGEST_TYPE_NAME
@@ -2241,7 +2270,6 @@ matcher_rule_overrides:
 collapsible_rules:
   - Expression
   - ColumnDefaultExpr
-  - LambdaArrowExpression
   - LogicalOrExpression
   - ColDefOrExpr
   - LogicalAndExpression
@@ -2276,6 +2304,8 @@ packrat_memoized_rules:
   - SelectParens
   - WithClause
   - TableRef
+  - ParensTableRef
+  - JoinedTableRef
 
 # ---------------------------------------------------------------------------
 # excluded_rules: no transformer stub generated, no semantic value extracted
@@ -2283,6 +2313,7 @@ packrat_memoized_rules:
 # ---------------------------------------------------------------------------
 
 excluded_rules:
+  - IndexConcurrently
   # Suggestion-only: exists so autocomplete offers the special SHOW forms as keywords; parsing of e.g.
   # "SHOW databases" resolves through ShowSettingName (the identifier), which the transformer special-cases.
   - ShowSpecialForm
@@ -2305,10 +2336,6 @@ excluded_rules:
   - "%whitespace"
   - List
   - Parens
-  - CostClause
-  - RowsClause
-  - ParallelClause
-  - LeakproofClause
   - Database
   - AbortOrRollback
   - CommitOrEnd

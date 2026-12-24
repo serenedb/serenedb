@@ -485,6 +485,7 @@ void Binder::ExpandStarExpression(std::unique_ptr<ParsedExpression> expr,
 		// LIST of VARCHAR parameters <- this is a set of columns
 		TableFunctionBinder binder(*this, context);
 		auto child = star->Expression()->Copy();
+		ExpressionBinder::RejectArrowLambda(*child);
 		auto &always_rebind = GetStatementProperties().always_require_rebind;
 		const auto statement_rebinds = std::exchange(always_rebind, false);
 		auto result = binder.Bind(child);

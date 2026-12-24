@@ -781,19 +781,13 @@ std::string Printed(duckdb::Binder& binder,
 std::unique_ptr<duckdb::ParsedExpression> CompileLambda(
   const duckdb::LambdaExpression& lambda, std::string_view subject,
   std::string_view hint) {
-  duckdb::ExpressionBinder::VerifyLambdaSyntax(lambda.GetLambdaSyntaxType());
-  std::string error;
-  const auto params = lambda.ExtractColumnRefExpressions(error);
-  if (!error.empty() || params.size() != 1) {
+  const auto params = lambda.ExtractColumnRefExpressions();
+  if (params.size() != 1) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG(subject, " takes exactly one parameter"),
                     ERR_HINT(hint));
   }
-  const auto param = params.front()
-                       .get()
-                       .Cast<duckdb::ColumnRefExpression>()
-                       .GetColumnName()
-                       .GetIdentifierName();
+  const auto param = params.front().get().GetColumnName().GetIdentifierName();
   auto body = lambda.Right().Copy();
   if (!RenameParameter(body, param)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -1595,6 +1589,7 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
 TokenizerValue BindTokenizer(duckdb::Binder& parent,
                              std::unique_ptr<duckdb::ParsedExpression> parsed,
                              std::string_view operation) {
+  duckdb::ExpressionBinder::RejectArrowLambda(*parsed);
   if (parsed->GetExpressionClass() == duckdb::ExpressionClass::LAMBDA) {
     return LambdaStage(parent, parsed->Cast<duckdb::LambdaExpression>());
   }

@@ -253,8 +253,4 @@ idx_t MatchRecognizeNavigationOffset(const std::string &function_name, const Par
 //! One field of the matcher's state, read from the column it travels in
 std::unique_ptr<ParsedExpression> MatchRecognizeStateField(const std::string &state, const std::string &field);
 
-//! The names a lambda binds for its body, or false when the expression is only spelled like one: the
-//! arrow form is also the JSON operator, and which it is only settles when the function is bound.
-bool MatchRecognizeLambdaParameters(const ParsedExpression &expr, identifier_set_t &parameters);
-
 } // namespace duckdb

@@ -258,25 +258,6 @@ bool IsExactType(const LogicalType &result) {
 	});
 }
 
-bool IsLambdaParameterList(const LambdaExpression &lambda, DummyBinding &parameters,
-                           std::vector<std::reference_wrapper<const ParsedExpression>> &column_refs) {
-	std::string error_message;
-	column_refs = lambda.ExtractColumnRefExpressions(error_message);
-	if (!error_message.empty()) {
-		return false;
-	}
-	if (lambda.GetLambdaSyntaxType() == LambdaSyntaxType::LAMBDA_KEYWORD) {
-		return true;
-	}
-	for (auto &column_ref_expr : column_refs) {
-		auto &column_ref = column_ref_expr.get().Cast<ColumnRefExpression>();
-		if (!column_ref.IsQualified() && parameters.HasMatchingBinding(column_ref.GetColumnName())) {
-			return false;
-		}
-	}
-	return true;
-}
-
 bool NamesOnlyParameters(ParsedExpression &expr, DummyBinding &parameters, std::vector<identifier_set_t> &lambda_params,
                          bool &names_parameter) {
 	switch (expr.GetExpressionClass()) {
@@ -293,14 +274,7 @@ bool NamesOnlyParameters(ParsedExpression &expr, DummyBinding &parameters, std::
 	}
 	case ExpressionClass::LAMBDA: {
 		auto &lambda = expr.Cast<LambdaExpression>();
-		std::vector<std::reference_wrapper<const ParsedExpression>> column_refs;
-		if (!IsLambdaParameterList(lambda, parameters, column_refs)) {
-			break;
-		}
-		lambda_params.emplace_back();
-		for (auto &column_ref : column_refs) {
-			lambda_params.back().insert(column_ref.get().Cast<ColumnRefExpression>().GetName());
-		}
+		lambda_params.push_back(lambda.ParameterNames());
 		const bool only = NamesOnlyParameters(*lambda.RightMutable(), parameters, lambda_params, names_parameter);
 		lambda_params.pop_back();
 		return only;
@@ -445,16 +419,7 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 				continue;
 			}
 			auto &lambda = child.Cast<LambdaExpression>();
-			std::vector<std::reference_wrapper<const ParsedExpression>> column_refs;
-			if (!IsLambdaParameterList(lambda, parameters, column_refs)) {
-				analyze(*lambda.LeftMutable(), child_shareable, child_aggregated);
-				analyze(*lambda.RightMutable(), child_shareable, child_aggregated);
-				continue;
-			}
-			lambda_params.emplace_back();
-			for (auto &column_ref : column_refs) {
-				lambda_params.back().insert(column_ref.get().Cast<ColumnRefExpression>().GetName());
-			}
+			lambda_params.push_back(lambda.ParameterNames());
 			analyze(*lambda.RightMutable(), child_shareable, child_aggregated);
 			lambda_params.pop_back();
 		}
@@ -684,34 +649,9 @@ void ExpressionBinder::ReplaceMacroParametersInLambda(FunctionExpression &functi
 		// Special-handling for LHS lambda parameters.
 		// We do not replace them, and we add them to the lambda_params vector.
 		auto &lambda_expr = child.GetExpressionMutable()->Cast<LambdaExpression>();
-		std::string error_message;
-		auto column_ref_expressions = lambda_expr.ExtractColumnRefExpressions(error_message);
-
-		// The LHS is not a valid lambda parameter list, or a single-arrow LHS
-		// names a macro parameter: this arrow is a JSON extract, not a lambda.
-		bool treat_as_json_extract = !error_message.empty();
-		if (!treat_as_json_extract && lambda_expr.GetLambdaSyntaxType() != LambdaSyntaxType::LAMBDA_KEYWORD) {
-			for (const auto &column_ref_expr : column_ref_expressions) {
-				const auto &column_ref = column_ref_expr.get().Cast<ColumnRefExpression>();
-				if (!column_ref.IsQualified() && macro_binding->HasMatchingBinding(column_ref.GetColumnName())) {
-					treat_as_json_extract = true;
-					break;
-				}
-			}
-		}
-		if (treat_as_json_extract) {
-			// Possibly a JSON function, replace both LHS and RHS.
-			ReplaceMacroParameters(lambda_expr.LeftMutable(), lambda_params, call, in_query);
-			ReplaceMacroParameters(lambda_expr.RightMutable(), lambda_params, call, in_query);
-			continue;
-		}
 
 		// Push the lambda parameter names of this level.
-		lambda_params.emplace_back();
-		for (const auto &column_ref_expr : column_ref_expressions) {
-			const auto &column_ref = column_ref_expr.get().Cast<ColumnRefExpression>();
-			lambda_params.back().emplace(column_ref.GetName());
-		}
+		lambda_params.push_back(lambda_expr.ParameterNames());
 
 		// Only replace in the RHS of the expression.
 		ReplaceMacroParameters(lambda_expr.RightMutable(), lambda_params, call, in_query);

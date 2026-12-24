@@ -13,6 +13,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <optional>
 #include <span>
 
 namespace duckdb {
@@ -22,10 +23,13 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(PhysicalPlan &physica
                                                            std::vector<std::unique_ptr<Expression>> aggregates_p,
                                                            std::vector<std::unique_ptr<Expression>> groups_p,
                                                            const std::vector<std::unique_ptr<BaseStatistics>> &group_stats,
-                                                           std::vector<idx_t> required_bits_p, idx_t estimated_cardinality)
+                                                           std::vector<idx_t> required_bits_p, GroupLimit group_limit_p,
+                                                           idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::PERFECT_HASH_GROUP_BY, std::move(types_p),
                        estimated_cardinality),
-      groups(std::move(groups_p)), aggregates(std::move(aggregates_p)), required_bits(std::move(required_bits_p)) {
+      groups(std::move(groups_p)), aggregates(std::move(aggregates_p)), group_limit(std::move(group_limit_p)),
+      required_bits(std::move(required_bits_p)) {
+	group_limit.limit = optional_idx();
 	D_ASSERT(groups.size() == group_stats.size());
 	group_minima.reserve(group_stats.size());
 	for (auto &stats : group_stats) {
@@ -88,10 +92,23 @@ std::unique_ptr<PerfectAggregateHashTable> PhysicalPerfectHashAggregate::CreateH
 	                                            group_minima, required_bits);
 }
 
-void PhysicalPerfectHashAggregate::TrySetGroupLimit(const idx_t limit) {
-	if (aggregates.empty() && limit < idx_t(1) << absl::c_accumulate(required_bits, idx_t(0))) {
-		group_limit = limit;
+void PhysicalPerfectHashAggregate::LimitGroups(const idx_t limit) {
+	if (aggregates.empty() && limit < Slots()) {
+		group_limit = GroupLimit();
+		group_limit.limit = limit;
+	} else if (!group_limit.columns.empty()) {
+		LimitGroups(limit, group_limit.columns[0], group_limit.order[0]);
 	}
+}
+
+void PhysicalPerfectHashAggregate::LimitGroups(const idx_t limit, const idx_t column, const OrderModifiers order) {
+	if (limit == 0 || limit >= Slots() || children[0].get().estimated_cardinality <= Slots() ||
+	    group_limit.FilterColumn() != column) {
+		return;
+	}
+	group_limit.limit = limit;
+	group_limit.columns = {column};
+	group_limit.order = {order};
 }
 
 //===--------------------------------------------------------------------===//
@@ -100,14 +117,28 @@ void PhysicalPerfectHashAggregate::TrySetGroupLimit(const idx_t limit) {
 class PerfectHashAggregateGlobalState : public GlobalSinkState {
 public:
 	PerfectHashAggregateGlobalState(const PhysicalPerfectHashAggregate &op, ClientContext &context)
-	    : ht(op.CreateHT(Allocator::Get(context), context)), group_limit(op.group_limit) {
-		if (group_limit.IsValid()) {
+	    : ht(op.CreateHT(Allocator::Get(context), context)) {
+		const auto &group_limit = op.group_limit;
+		if (group_limit.filter) {
+			group_limit.filter->Reset();
+		}
+		if (op.StopsAtLimit()) {
+			most_groups = group_limit.limit.GetIndex();
 			is_found = std::make_unique<std::atomic<bool>[]>(ht->Capacity());
+		} else if (group_limit.limit.IsValid()) {
+			const auto column = group_limit.columns[0];
+			const auto bits = std::span(op.required_bits).subspan(column);
+			limit.emplace(ht->Capacity(), group_limit.limit.GetIndex(),
+			              irs::SlotLimit::Key {.shift = absl::c_accumulate(bits.subspan(1), idx_t(0)),
+			                                   .bits = bits.front(),
+			                                   .least = op.group_minima[column],
+			                                   .order = group_limit.order[0]},
+			              group_limit.filter);
 		}
 	}
 
 	bool HasEnoughGroups() const {
-		return group_limit.IsValid() && found_groups.load(std::memory_order_relaxed) >= group_limit.GetIndex();
+		return is_found && found_groups.load(std::memory_order_relaxed) >= most_groups;
 	}
 	void AddFound(const std::span<const sel_t> groups) {
 		idx_t added = 0;
@@ -124,8 +155,9 @@ public:
 	//! The global aggregate hash table
 	std::unique_ptr<PerfectAggregateHashTable> ht;
 
-	const optional_idx group_limit;
+	idx_t most_groups = 0;
 	std::unique_ptr<std::atomic<bool>[]> is_found;
+	std::optional<irs::SlotLimit> limit;
 	ABSL_CACHELINE_ALIGNED std::atomic<idx_t> found_groups {0};
 };
 
@@ -194,8 +226,10 @@ SinkResultType PhysicalPerfectHashAggregate::Sink(ExecutionContext &context, Dat
 		lstate.ht = CreateHT(Allocator::Get(context.client), context.client);
 	}
 	lstate.ht->AddChunk(group_chunk, aggregate_input_chunk);
-	if (group_limit.IsValid()) {
+	if (gstate.is_found) {
 		gstate.AddFound(lstate.ht->NewGroups());
+	} else if (gstate.limit) {
+		gstate.limit->Add(lstate.ht->NewGroups());
 	}
 	return gstate.HasEnoughGroups() ? SinkResultType::FINISHED : SinkResultType::NEED_MORE_INPUT;
 }
@@ -251,7 +285,7 @@ SourceResultType PhysicalPerfectHashAggregate::GetDataInternal(ExecutionContext 
 	auto &state = input.global_state.Cast<PerfectHashAggregateState>();
 	auto &gstate = sink_state->Cast<PerfectHashAggregateGlobalState>();
 
-	gstate.ht->Scan(state.ht_scan_position, chunk);
+	gstate.ht->Scan(state.ht_scan_position, chunk, gstate.limit ? &*gstate.limit : nullptr);
 	state.scanned_slots.store(state.ht_scan_position, std::memory_order_relaxed);
 
 	if (chunk.size() > 0) {
@@ -265,8 +299,8 @@ InsertionOrderPreservingMap<std::string> PhysicalPerfectHashAggregate::ParamsToS
 	InsertionOrderPreservingMap<std::string> result;
 	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
 	result["Aggregates"] = absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
-	if (group_limit.IsValid()) {
-		result["Group Limit"] = absl::StrCat(group_limit.GetIndex());
+	if (group_limit.limit.IsValid()) {
+		result["Group Limit"] = absl::StrCat(group_limit.limit.GetIndex());
 	}
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;

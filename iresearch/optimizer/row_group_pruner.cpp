@@ -396,17 +396,15 @@ GroupLimitOrder RowGroupPruner::FindGroupLimitOrder(ClientContext &context, Logi
 	return best;
 }
 
-GroupLimitOrder RowGroupPruner::EstimateGroupLimitOrder(ClientContext &context, LogicalOperator &groups,
-                                                        const ColumnBinding &key, const LogicalType &type,
-                                                        const OrderModifiers &modifiers, const double needed_part) {
-	GroupLimitOrder result {.modifiers = modifiers};
+double RowGroupPruner::EstimatePartRead(ClientContext &context, LogicalOperator &groups, const ColumnBinding &key,
+                                        const LogicalType &type, const OrderModifiers &modifiers,
+                                        const double needed_part) {
 	StorageIndex storage_index;
-	if (const auto scan = FindGroupScan(groups, key, type, storage_index)) {
-		const auto row_groups = SampleRowGroups(context, *scan);
-		result.part_read = KeyStatistics(row_groups.listed, storage_index).PartRead(modifiers, needed_part);
-		result.row_groups = row_groups.count;
+	const auto scan = FindGroupScan(groups, key, type, storage_index);
+	if (!scan) {
+		return 1;
 	}
-	return result;
+	return KeyStatistics(SampleRowGroups(context, *scan).listed, storage_index).PartRead(modifiers, needed_part);
 }
 
 std::unique_ptr<RowGroupOrderOptions>

@@ -41,9 +41,8 @@ public:
 	static bool OrderScan(ClientContext &context, LogicalOperator &child, const BoundColumnRefExpression &key,
 	                      OrderType order_type, OrderByNullType null_order);
 	static GroupLimitOrder FindGroupLimitOrder(ClientContext &context, LogicalAggregate &aggregate, double needed_part);
-	static GroupLimitOrder EstimateGroupLimitOrder(ClientContext &context, LogicalOperator &groups,
-	                                               const ColumnBinding &key, const LogicalType &type,
-	                                               const OrderModifiers &modifiers, double needed_part);
+	static double EstimatePartRead(ClientContext &context, LogicalOperator &groups, const ColumnBinding &key,
+	                               const LogicalType &type, const OrderModifiers &modifiers, double needed_part);
 
 private:
 	ClientContext &context;

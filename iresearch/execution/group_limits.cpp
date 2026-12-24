@@ -34,6 +34,7 @@
 #include "iresearch/planner/bound_result_modifier.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 namespace irs {
 namespace {
@@ -175,6 +176,118 @@ std::vector<duckdb::data_ptr_t> SortedPointers(const KeyedRows& columns,
     sorted.push_back(pointers[row]);
   }
   return sorted;
+}
+
+SlotLimit::SlotLimit(size_t slots, size_t limit, Key key,
+                     std::shared_ptr<duckdb::DynamicFilterData> filter)
+  : _slots{slots},
+    _limit{limit},
+    _key{std::move(key)},
+    _values{(size_t{1} << _key.bits) - 1},
+    _filter{std::move(filter)},
+    _found{std::make_unique<std::atomic<uint64_t>[]>(
+      math::DivCeil64(slots, kWordBits))},
+    _last{_values} {
+  SDB_ASSERT(limit != 0);
+}
+
+size_t SlotLimit::RankOf(size_t slot) const {
+  const size_t key = (slot >> _key.shift) & _values;
+  if (key == 0) {
+    return NullsFirst() ? 0 : _values;
+  }
+  return (Falls() ? _values - key : key - 1) + NullsFirst();
+}
+
+size_t SlotLimit::KeyAt(size_t rank) const {
+  if (rank == (NullsFirst() ? 0 : _values)) {
+    return 0;
+  }
+  const size_t value = rank - NullsFirst();
+  return Falls() ? _values - value : value + 1;
+}
+
+duckdb::Value SlotLimit::ValueOf(size_t key) const {
+  const auto& type = _key.least.type();
+  const size_t steps = key - 1;
+  if (type.id() == duckdb::LogicalTypeId::UBIGINT) {
+    return duckdb::Value::UBIGINT(duckdb::UBigIntValue::Get(_key.least) +
+                                  steps);
+  }
+  const auto least = duckdb::IntegralValue::Get(_key.least);
+  return duckdb::Value::Numeric(
+    type, duckdb::Hugeint::Cast<int64_t>(least) + static_cast<int64_t>(steps));
+}
+
+size_t SlotLimit::GroupsAt(size_t rank) const {
+  const size_t together = size_t{1} << _key.shift;
+  size_t groups = 0;
+  for (size_t slot = KeyAt(rank) << _key.shift; slot < _slots;
+       slot += (_values + 1) << _key.shift) {
+    if (together < kWordBits) {
+      const uint64_t mask = (uint64_t{1} << together) - 1;
+      groups += std::popcount((Word(slot) >> (slot % kWordBits)) & mask);
+      continue;
+    }
+    for (size_t i = 0; i != together; i += kWordBits) {
+      groups += std::popcount(Word(slot + i));
+    }
+  }
+  return groups;
+}
+
+void SlotLimit::Add(std::span<const duckdb::sel_t> slots) {
+  std::array<duckdb::sel_t, STANDARD_VECTOR_SIZE> added;
+  SDB_ASSERT(slots.size() <= added.size());
+  size_t count = 0;
+  for (const duckdb::sel_t slot : slots) {
+    added[count] = slot;
+    count += Reaches(slot) && !IsFound(slot);
+  }
+  if (count == 0) {
+    return;
+  }
+  const absl::MutexLock lock{&_mutex};
+  const size_t last = _last.load(std::memory_order_relaxed);
+  for (const duckdb::sel_t slot : std::span{added}.first(count)) {
+    const size_t rank = RankOf(slot);
+    if (rank > last || IsFound(slot)) {
+      continue;
+    }
+    _found[slot / kWordBits].store(
+      Word(slot) | uint64_t{1} << (slot % kWordBits),
+      std::memory_order_relaxed);
+    ++_within;
+    _at_last += rank == last;
+  }
+  if (_within >= _limit) {
+    Tighten();
+  }
+}
+
+void SlotLimit::Tighten() {
+  const size_t before = _last.load(std::memory_order_relaxed);
+  size_t rank = before;
+  if (!_is_reached) {
+    _is_reached = true;
+    rank = 0;
+    _within = _at_last = GroupsAt(0);
+    while (_within < _limit) {
+      _at_last = GroupsAt(++rank);
+      _within += _at_last;
+    }
+  }
+  while (_within - _at_last >= _limit) {
+    _within -= _at_last;
+    _at_last = GroupsAt(--rank);
+  }
+  if (rank == before) {
+    return;
+  }
+  _last.store(rank, std::memory_order_relaxed);
+  if (const size_t key = KeyAt(rank)) {
+    _filter->SetValue(ValueOf(key));
+  }
 }
 
 CountedGroups::CountedGroups(duckdb::Allocator& allocator, size_t most)

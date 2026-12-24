@@ -349,14 +349,11 @@ bool PhysicalHashAggregate::TryFuseTopN(ClientContext &context, bool needs_order
 }
 
 optional_ptr<PhysicalHashAggregate> PhysicalHashAggregate::GetLimitable(PhysicalOperator &plan) {
-	std::reference_wrapper<PhysicalOperator> child = plan;
-	while (child.get().type == PhysicalOperatorType::PROJECTION) {
-		child = child.get().children[0].get();
-	}
-	if (child.get().type != PhysicalOperatorType::HASH_GROUP_BY) {
+	auto &input = PhysicalProjection::InputOf(plan);
+	if (input.type != PhysicalOperatorType::HASH_GROUP_BY) {
 		return nullptr;
 	}
-	auto &aggregate = child.get().Cast<PhysicalHashAggregate>();
+	auto &aggregate = input.Cast<PhysicalHashAggregate>();
 	auto &data = aggregate.grouped_aggregate_data;
 	if (!GroupedAggregateData::CanLimitGroups(data.groups, data.aggregates, aggregate.grouping_sets,
 	                                          !data.GetGroupingFunctions().empty()) ||

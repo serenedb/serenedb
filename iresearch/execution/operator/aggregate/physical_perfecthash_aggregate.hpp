@@ -11,6 +11,7 @@
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/common/reference_map.hpp"
+#include "iresearch/planner/group_limit.hpp"
 
 namespace duckdb {
 class ClientContext;
@@ -25,16 +26,20 @@ public:
 	PhysicalPerfectHashAggregate(PhysicalPlan &physical_plan, ClientContext &context, std::vector<LogicalType> types,
 	                             std::vector<std::unique_ptr<Expression>> aggregates, std::vector<std::unique_ptr<Expression>> groups,
 	                             const std::vector<std::unique_ptr<BaseStatistics>> &group_stats, std::vector<idx_t> required_bits,
-	                             idx_t estimated_cardinality);
+	                             GroupLimit group_limit, idx_t estimated_cardinality);
 
 	//! The groups
 	std::vector<std::unique_ptr<Expression>> groups;
 	//! The aggregates that have to be computed
 	std::vector<std::unique_ptr<Expression>> aggregates;
-	//! The number of groups after which the threads stop, if they only look for groups
-	optional_idx group_limit;
+	//! How many groups the operators above take, and by which key if not just any
+	GroupLimit group_limit;
 
-	void TrySetGroupLimit(idx_t limit);
+	void LimitGroups(idx_t limit);
+	void LimitGroups(idx_t limit, idx_t column, OrderModifiers order);
+	bool StopsAtLimit() const {
+		return aggregates.empty() && group_limit.TakesFirstGroups();
+	}
 
 public:
 	// Source interface
@@ -68,7 +73,7 @@ public:
 		return true;
 	}
 	PipelineSourceConsumption GetSourceConsumption() const override {
-		return group_limit.IsValid() ? PipelineSourceConsumption::MAY_STOP_EARLY : PipelineSourceConsumption::ALL_INPUT;
+		return StopsAtLimit() ? PipelineSourceConsumption::MAY_STOP_EARLY : PipelineSourceConsumption::ALL_INPUT;
 	}
 
 	bool ParallelSink() const override {
@@ -95,6 +100,11 @@ public:
 	std::vector<idx_t> required_bits;
 
 	reference_map_t<const Expression, size_t> filter_indexes;
+
+private:
+	idx_t Slots() const {
+		return idx_t(1) << absl::c_accumulate(required_bits, idx_t(0));
+	}
 };
 
 } // namespace duckdb

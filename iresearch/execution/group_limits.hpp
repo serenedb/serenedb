@@ -51,6 +51,58 @@
 
 namespace irs {
 
+class SlotLimit {
+ public:
+  struct Key {
+    size_t shift;
+    size_t bits;
+    duckdb::Value least;
+    duckdb::OrderModifiers order;
+  };
+
+  SlotLimit(size_t slots, size_t limit, Key key,
+            std::shared_ptr<duckdb::DynamicFilterData> filter);
+
+  void Add(std::span<const duckdb::sel_t> slots);
+  bool Reaches(size_t slot) const {
+    return RankOf(slot) <= _last.load(std::memory_order_relaxed);
+  }
+
+ private:
+  static constexpr size_t kWordBits = 64;
+
+  bool NullsFirst() const {
+    return _key.order.null_type == duckdb::OrderByNullType::NULLS_FIRST;
+  }
+  bool Falls() const {
+    return _key.order.order_type == duckdb::OrderType::DESCENDING;
+  }
+  size_t RankOf(size_t slot) const;
+  size_t KeyAt(size_t rank) const;
+  duckdb::Value ValueOf(size_t key) const;
+
+  uint64_t Word(size_t slot) const {
+    return _found[slot / kWordBits].load(std::memory_order_relaxed);
+  }
+  bool IsFound(size_t slot) const {
+    return (Word(slot) >> (slot % kWordBits)) & 1;
+  }
+  size_t GroupsAt(size_t rank) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void Tighten() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+
+  const size_t _slots;
+  const size_t _limit;
+  const Key _key;
+  const size_t _values;
+  const std::shared_ptr<duckdb::DynamicFilterData> _filter;
+  const std::unique_ptr<std::atomic<uint64_t>[]> _found;
+  ABSL_CACHELINE_ALIGNED std::atomic<size_t> _last;
+  absl::Mutex _mutex;
+  bool _is_reached ABSL_GUARDED_BY(_mutex) = false;
+  size_t _within ABSL_GUARDED_BY(_mutex) = 0;
+  size_t _at_last ABSL_GUARDED_BY(_mutex) = 0;
+};
+
 KeyedRows PointersByKeys(std::span<const duckdb::LogicalType> key_types,
                          std::span<const duckdb::OrderModifiers> modifiers);
 std::vector<duckdb::data_ptr_t> SortedPointers(const KeyedRows& columns,

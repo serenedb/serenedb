@@ -22,6 +22,7 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(ClientContext &context, All
 	}
 	// the total amount of groups we allocate space for is 2^required_bits
 	total_groups = (uint64_t)1 << total_required_bits;
+	first_group = total_groups;
 	// we don't need to store the groups in a perfect hash table, since the group keys can be deduced by their location
 	grouping_columns = group_types_p.size();
 	clustered_state.all_clustered = AllAggregatesClustered(aggregate_objects_p);
@@ -228,8 +229,8 @@ void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable &other) {
 	idx_t combine_count = 0;
 	idx_t new_count = 0;
 	RowOperationsState row_state(*aggregate_allocator);
-	for (idx_t block = 0; block < total_groups; block += sizeof(uint64_t)) {
-		const auto block_end = std::min<idx_t>(block + sizeof(uint64_t), total_groups);
+	for (idx_t block = other.first_group; block < other.end_group; block += sizeof(uint64_t)) {
+		const auto block_end = std::min<idx_t>(block + sizeof(uint64_t), other.end_group);
 		if (block_end - block == sizeof(uint64_t) && Load<uint64_t>(const_data_ptr_cast(source_is_set + block)) == 0) {
 			continue;
 		}
@@ -274,8 +275,7 @@ static void ReconstructGroupVectorTemplated(uint32_t group_values[], Value &min,
 			data.WriteNull();
 		} else {
 			// otherwise we add the value (minus 1) to the min value
-			data.WriteValue(UnsafeNumericCast<T>(UnsafeNumericCast<int64_t>(min_data) +
-			                                     UnsafeNumericCast<int64_t>(group_index) - 1));
+			data.WriteValue(static_cast<T>(static_cast<uint64_t>(min_data) + static_cast<uint64_t>(group_index) - 1));
 		}
 	}
 }
@@ -314,14 +314,15 @@ static void ReconstructGroupVector(uint32_t group_values[], Value &min, idx_t re
 	}
 }
 
-void PerfectAggregateHashTable::Scan(idx_t &scan_position, DataChunk &result) {
+void PerfectAggregateHashTable::Scan(idx_t &scan_position, DataChunk &result,
+                                     const optional_ptr<const irs::SlotLimit> limit) {
 	auto data_pointers = FlatVector::GetDataMutable<data_ptr_t>(addresses);
 	uint32_t group_values[STANDARD_VECTOR_SIZE];
 
 	// iterate over the HT until we either have exhausted the entire HT, or
 	idx_t entry_count = 0;
-	for (; scan_position < total_groups; scan_position++) {
-		if (group_is_set[scan_position]) {
+	for (scan_position = std::max(scan_position, first_group); scan_position < end_group; scan_position++) {
+		if (group_is_set[scan_position] && (!limit || limit->Reaches(scan_position))) {
 			// this group is set: add it to the set of groups to extract
 			data_pointers[entry_count] = data + tuple_size * scan_position;
 			group_values[entry_count] = NumericCast<uint32_t>(scan_position);
@@ -365,7 +366,7 @@ void PerfectAggregateHashTable::Destroy() {
 
 	// iterate over all initialised slots of the hash table
 	RowOperationsState row_state(*aggregate_allocator);
-	for (idx_t i = 0; i < total_groups; i++) {
+	for (idx_t i = first_group; i < end_group; i++) {
 		if (!group_is_set[i]) {
 			continue;
 		}

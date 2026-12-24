@@ -33,6 +33,7 @@
 #include <iresearch/execution/group_limits.hpp>
 #include <iresearch/planner/group_limit.hpp>
 #include <iresearch/utils/distinct_estimate.hpp>
+#include <iresearch/utils/published.hpp>
 #include <memory>
 #include <optional>
 #include <random>
@@ -92,6 +93,83 @@ std::vector<T> Distinct(std::vector<T> values) {
   absl::c_sort(values);
   values.erase(std::ranges::unique(values).begin(), values.end());
   return values;
+}
+
+TEST(SlotLimitTest, ReachesTheKeysOfTheFirstGroupsInOrder) {
+  constexpr size_t kThreads = 4;
+  constexpr int32_t kLeast = -20;
+  Rng rng{5};
+  for (size_t round = 0; round != 400; ++round) {
+    const size_t bits = 1 + rng() % 9;
+    const size_t shift = rng() % 6;
+    const size_t above = rng() % 3;
+    const size_t slots = size_t{1} << (above + bits + shift);
+    const bool falls = rng() % 2 != 0;
+    const bool nulls_first = rng() % 2 != 0;
+    const size_t limit = 1 + rng() % std::max<size_t>(slots / 2, 1);
+    SCOPED_TRACE(absl::StrCat(bits, " bits, ", shift, " below, ", above,
+                              " above, limit ", limit, falls ? ", falling" : "",
+                              nulls_first ? ", nulls first" : ""));
+    const auto filter = std::make_shared<duckdb::DynamicFilterData>(
+      falls ? duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO
+            : duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO);
+    irs::SlotLimit slot_limit{
+      slots,
+      limit,
+      {.shift = shift,
+       .bits = bits,
+       .least = duckdb::Value::INTEGER(kLeast),
+       .order = {falls ? duckdb::OrderType::DESCENDING
+                       : duckdb::OrderType::ASCENDING,
+                 nulls_first ? duckdb::OrderByNullType::NULLS_FIRST
+                             : duckdb::OrderByNullType::NULLS_LAST}},
+      filter};
+    std::vector<duckdb::sel_t> rows(rng() % 3 * slots + rng() % 100);
+    absl::c_generate(rows, [&] { return rng() % slots; });
+    OnThreads(kThreads, [&](size_t thread) {
+      VisitChunks(
+        rows, thread, kThreads,
+        [&](std::span<const duckdb::sel_t> chunk) { slot_limit.Add(chunk); });
+    });
+
+    const auto key_of = [&](size_t slot) -> std::optional<int32_t> {
+      const size_t key = (slot >> shift) % (size_t{1} << bits);
+      if (key == 0) {
+        return std::nullopt;
+      }
+      return kLeast + static_cast<int32_t>(key) - 1;
+    };
+    const auto comes_first = [&](std::optional<int32_t> lhs,
+                                 std::optional<int32_t> rhs) {
+      if (!lhs || !rhs) {
+        return nulls_first ? !lhs && rhs : lhs && !rhs;
+      }
+      return falls ? *lhs > *rhs : *lhs < *rhs;
+    };
+    std::vector<std::optional<int32_t>> keys;
+    for (const duckdb::sel_t slot : Distinct(rows)) {
+      keys.push_back(key_of(slot));
+    }
+    absl::c_sort(keys, comes_first);
+    const bool is_reached = keys.size() >= limit;
+    for (size_t slot = 0; slot != slots; ++slot) {
+      ASSERT_EQ(!is_reached || !comes_first(keys[limit - 1], key_of(slot)),
+                slot_limit.Reaches(slot))
+        << slot;
+    }
+    irs::Published<duckdb::Value>::Reader bound;
+    bound.Refresh(filter->Constant());
+    if (!is_reached) {
+      ASSERT_FALSE(bound);
+    } else if (const auto last = keys[limit - 1]) {
+      const size_t worst = falls ? 1 : (size_t{1} << bits) - 1;
+      ASSERT_EQ(comes_first(last, key_of(nulls_first ? worst << shift : 0)),
+                static_cast<bool>(bound));
+      if (bound) {
+        ASSERT_EQ(*last, bound->GetValue<int32_t>());
+      }
+    }
+  }
 }
 
 TEST(CountedGroupsTest,

@@ -23,6 +23,15 @@ public:
 
 	std::vector<std::unique_ptr<Expression>> select_list;
 
+	//! The operator below the projections that [plan] starts with
+	static PhysicalOperator &InputOf(PhysicalOperator &plan) {
+		std::reference_wrapper<PhysicalOperator> input = plan;
+		while (input.get().type == TYPE) {
+			input = input.get().children[0];
+		}
+		return input;
+	}
+
 public:
 	void InitializeOutputChunk(Allocator &allocator, DataChunk &chunk) const override;
 	std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;

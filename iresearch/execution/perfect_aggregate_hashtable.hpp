@@ -9,10 +9,12 @@
 #pragma once
 
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
+#include "iresearch/execution/group_limits.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <span>
 
@@ -40,8 +42,8 @@ public:
 		return total_groups;
 	}
 
-	//! Scan the HT starting from the scan_position
-	void Scan(idx_t &scan_position, DataChunk &result);
+	//! Scan the HT starting from the scan_position, without the groups that the limit doesn't reach
+	void Scan(idx_t &scan_position, DataChunk &result, optional_ptr<const irs::SlotLimit> limit);
 
 protected:
 	Vector addresses;
@@ -63,6 +65,9 @@ protected:
 	std::unique_ptr<data_t[]> owned_data;
 	//! Information on whether or not a specific group has any entries
 	std::unique_ptr<bool[]> group_is_set;
+	//! The first group that has any entries, and the one behind the last
+	idx_t first_group;
+	idx_t end_group = 0;
 
 	//! The minimum values for each of the group columns
 	std::vector<Value> group_minima;
@@ -83,6 +88,8 @@ private:
 	data_ptr_t SetGroup(idx_t group, idx_t &new_count) {
 		if (!group_is_set[group]) {
 			group_is_set[group] = true;
+			first_group = std::min(first_group, group);
+			end_group = std::max(end_group, group + 1);
 			new_groups.set_index(new_count++, group);
 		}
 		return data + group * tuple_size;

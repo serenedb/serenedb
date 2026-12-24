@@ -4,6 +4,7 @@
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
 #include "iresearch/execution/operator/helper/physical_streaming_limit.hpp"
 #include "iresearch/execution/operator/helper/physical_limit_percent.hpp"
+#include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -15,16 +16,8 @@
 
 namespace duckdb {
 
-static PhysicalOperator &BelowProjections(PhysicalOperator &plan) {
-	std::reference_wrapper<PhysicalOperator> current = plan;
-	while (current.get().type == PhysicalOperatorType::PROJECTION) {
-		current = current.get().children[0];
-	}
-	return current;
-}
-
 static optional_ptr<PhysicalTableScan> FindUnfilteredScan(PhysicalOperator &plan) {
-	auto &child = BelowProjections(plan);
+	auto &child = PhysicalProjection::InputOf(plan);
 	if (child.type != PhysicalOperatorType::TABLE_SCAN) {
 		return nullptr;
 	}
@@ -86,8 +79,8 @@ static bool BoundBeatsHashing(ClientContext &context, const idx_t limit, const i
 }
 
 static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx_t limit) {
-	if (auto &child = BelowProjections(plan); child.type == PhysicalOperatorType::PERFECT_HASH_GROUP_BY) {
-		child.Cast<PhysicalPerfectHashAggregate>().TrySetGroupLimit(limit);
+	if (auto &child = PhysicalProjection::InputOf(plan); child.type == PhysicalOperatorType::PERFECT_HASH_GROUP_BY) {
+		child.Cast<PhysicalPerfectHashAggregate>().LimitGroups(limit);
 		return;
 	}
 	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);

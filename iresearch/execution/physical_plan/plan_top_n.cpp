@@ -3,6 +3,7 @@
 #include "iresearch/execution/operator/order/physical_order.hpp"
 #include "iresearch/execution/operator/order/physical_top_n.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
+#include "iresearch/execution/operator/aggregate/physical_perfecthash_aggregate.hpp"
 #include "iresearch/execution/operator/join/physical_join.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
@@ -18,10 +19,29 @@ static bool MayOutgrowMemory(const TupleDataLayout &layout, const idx_t limit) {
 	       (limit > STANDARD_VECTOR_SIZE && !layout.AllConstant());
 }
 
+static void LimitPerfectHash(PhysicalPerfectHashAggregate &aggregate, PhysicalOperator &plan, const idx_t limit,
+                             const BoundOrderByNode &order) {
+	if (order.expression->GetExpressionType() != ExpressionType::BOUND_REF) {
+		return;
+	}
+	const auto source =
+	    PhysicalHashAggregate::AggregateColumn(plan, order.expression->Cast<BoundReferenceExpression>().Index());
+	if (source.column.IsValid() && !source.recoded) {
+		aggregate.LimitGroups(limit, source.column.GetIndex(), OrderModifiers(order.type, order.null_order));
+	}
+}
+
 static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const LogicalTopN &op) {
-	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
 	idx_t limit;
-	if (!aggregate || !TryAddOperator::Operation(op.limit, op.offset, limit) || limit == 0) {
+	if (!TryAddOperator::Operation(op.limit, op.offset, limit) || limit == 0) {
+		return false;
+	}
+	if (auto &input = PhysicalProjection::InputOf(plan); input.type == PhysicalOperatorType::PERFECT_HASH_GROUP_BY) {
+		LimitPerfectHash(input.Cast<PhysicalPerfectHashAggregate>(), plan, limit, op.orders[0]);
+		return false;
+	}
+	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
+	if (!aggregate) {
 		return false;
 	}
 	auto &data = aggregate->grouped_aggregate_data;

@@ -1,0 +1,479 @@
+# Keys with a small range of integers or dates have a slot each in a PERFECT_HASH_GROUP_BY. Under a limit it reads only the rows the
+# groups of the result need, whatever the planner thinks of the number of groups.
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+
+statement ok
+SET threads = 1
+
+
+statement ok
+CREATE TABLE sales AS
+SELECT DATE '2026-01-01' + (i // 20000)::INTEGER AS day, i // 60000 AS country, i // 6000 AS city, (i % 5)::INTEGER AS shop,
+       CASE WHEN i % 50000 < 300 THEN NULL ELSE (i // 20000)::INTEGER END AS week, i * 7919 % 97 AS mixed, i % 7 AS v,
+       TIMESTAMP '2026-01-01' + i * INTERVAL 5 SECOND AS ts, 18446744073709551000::UBIGINT + (i // 6000)::UBIGINT AS high
+FROM range(3000000) t(i);
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT day, sum(v) FROM sales GROUP BY day ORDER BY day DESC LIMIT 7;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=7, rows=7, time=0.000000s) Top: 7; Order By: day DESC
+      PERFECT_HASH_GROUP_BY (est=150, rows=7, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1); Group Limit: 7
+        TABLE_SCAN (est=3000000, rows=173760, time=0.000000s) Table: sales; Projections: day, v
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Dynamic Column {Field: day; Check: optional: Dynamic Filter (day >= ?)}
+
+
+query
+SELECT day, sum(v), count(*) FROM sales GROUP BY day ORDER BY day DESC LIMIT 3;
+----
+day	sum	count
+2026-05-30	59999	20000
+2026-05-29	59998	20000
+2026-05-28	59997	20000
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT day, shop, count(*) FROM sales GROUP BY day, shop LIMIT 12;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=12, time=0.000000s) Limit: 12
+      PROJECTION (est=712, rows=15, time=0.000000s) Projections: #0, CAST(#1 AS INTEGER), #2
+        PERFECT_HASH_GROUP_BY (est=712, rows=15, time=0.000000s) Groups: #0, #1; Aggregates: count_star(); Group Limit: 12
+          PROJECTION (est=3000000, rows=92160, time=0.000000s) Projections: day, CAST(shop AS TINYINT)
+            TABLE_SCAN (est=3000000, rows=92160, time=0.000000s) Table: sales; Projections: day, shop
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Dynamic Column {Field: day; Check: optional: Dynamic Filter (day <= ?)}
+
+
+query
+SELECT high, count(*) FROM sales GROUP BY high ORDER BY high DESC LIMIT 2;
+----
+high	count
+18446744073709551499	6000
+18446744073709551498	6000
+
+
+# The planner takes the product of 50 countries and 500 cities for the number of groups, there are only 500
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT country, city, count(*) FROM sales GROUP BY country, city LIMIT 1000;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=500, time=0.000000s) Limit: 1000
+      PROJECTION (est=23750, rows=500, time=0.000000s) Projections: #0, CAST(#1 AS BIGINT), #2
+        PERFECT_HASH_GROUP_BY (est=23750, rows=500, time=0.000000s) Groups: #0, #1; Aggregates: count_star(); Group Limit: 1000
+          PROJECTION (est=3000000, rows=3000000, time=0.000000s) Projections: country, CAST(city AS SMALLINT)
+            TABLE_SCAN (est=3000000, rows=3000000, time=0.000000s) Table: sales; Projections: country, city
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Dynamic Column {Field: country; Check: optional: Dynamic Filter (country <= ?)}
+
+
+query
+SELECT count(*), sum(n), min(n), max(n) FROM (SELECT country, city, count(*) AS n FROM sales GROUP BY country, city LIMIT 1000) q;
+----
+count	sum	min	max
+500	3000000	6000	6000
+
+
+# A date that is cut to its month later doesn't take the limit away
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT country, date_trunc('month', ts) AS month, count(*) FROM sales GROUP BY country, month ORDER BY country, month LIMIT 4;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=4, rows=4, time=0.000000s) Top: 4; Order By: country ASC, month ASC
+      PROJECTION (est=50, rows=4, time=0.000000s) Projections: #0, __internal_date_trunc_month_unbucket(#1, 1, 0), #2
+        PERFECT_HASH_GROUP_BY (est=50, rows=4, time=0.000000s) Groups: #0, #1; Aggregates: count_star(); Group Limit: 4
+          PROJECTION (est=3000000, rows=245760, time=0.000000s) Projections: country, __internal_date_trunc_month_bucket(ts, 1, 0)
+            TABLE_SCAN (est=3000000, rows=245760, time=0.000000s) Table: sales; Projections: country, ts
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Dynamic Column {Field: country; Check: optional: Dynamic Filter (country <= ?)}
+
+
+query
+SELECT country, date_trunc('month', ts)::DATE AS month, count(*) FROM sales GROUP BY country, month ORDER BY country, month LIMIT 4;
+----
+country	month	count
+0	2026-01-01	60000
+1	2026-01-01	60000
+2	2026-01-01	60000
+3	2026-01-01	60000
+
+
+statement ok
+CREATE TABLE totals AS
+SELECT day, shop, count(*) AS n, sum(v) AS v FROM sales GROUP BY day, shop
+
+
+statement ok
+SET threads = 4
+
+
+query
+SELECT count(*), count(*) FILTER (WHERE q.n = t.n AND q.v = t.v)
+FROM (SELECT day, shop, count(*) AS n, sum(v) AS v FROM sales GROUP BY day, shop LIMIT 33) q JOIN totals t USING (day, shop);
+----
+count	count
+33	33
+
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+
+query nosort rising
+SELECT week, shop, count(*), sum(v) FROM sales GROUP BY week, shop ORDER BY week, shop LIMIT 13;
+----
+
+
+query nosort rising_nulls_first
+SELECT week, shop, count(*), sum(v) FROM sales GROUP BY week, shop ORDER BY week NULLS FIRST, shop DESC LIMIT 13;
+----
+
+
+query nosort only_nulls
+SELECT week, shop, count(*), sum(v) FROM sales GROUP BY week, shop ORDER BY week NULLS FIRST, shop LIMIT 4;
+----
+
+
+query nosort falling
+SELECT week, shop, count(*), sum(v) FROM sales GROUP BY week, shop ORDER BY week DESC NULLS LAST, shop LIMIT 13 OFFSET 4;
+----
+
+
+query nosort falling_nulls_first
+SELECT week, shop, count(*), sum(v) FROM sales GROUP BY week, shop ORDER BY week DESC, shop LIMIT 13;
+----
+
+
+query nosort any_order
+SELECT mixed, day, count(*) FROM sales GROUP BY mixed, day ORDER BY mixed DESC, day LIMIT 200;
+----
+
+
+query nosort second_key
+SELECT mixed, day, count(*) FROM sales GROUP BY mixed, day ORDER BY day DESC, mixed LIMIT 100;
+----
+
+
+query nosort almost_all
+SELECT day, count(*) FROM sales GROUP BY day ORDER BY day LIMIT 149;
+----
+
+
+statement ok
+SET disabled_optimizers TO ''
+
+
+query nosort rising
+SELECT week, shop, count(*), sum(v) FROM sales GROUP BY week, shop ORDER BY week, shop LIMIT 13;
+----
+
+
+query nosort rising_nulls_first
+SELECT week, shop, count(*), sum(v) FROM sales GROUP BY week, shop ORDER BY week NULLS FIRST, shop DESC LIMIT 13;
+----
+
+
+query nosort only_nulls
+SELECT week, shop, count(*), sum(v) FROM sales GROUP BY week, shop ORDER BY week NULLS FIRST, shop LIMIT 4;
+----
+
+
+query nosort falling
+SELECT week, shop, count(*), sum(v) FROM sales GROUP BY week, shop ORDER BY week DESC NULLS LAST, shop LIMIT 13 OFFSET 4;
+----
+
+
+query nosort falling_nulls_first
+SELECT week, shop, count(*), sum(v) FROM sales GROUP BY week, shop ORDER BY week DESC, shop LIMIT 13;
+----
+
+
+query nosort any_order
+SELECT mixed, day, count(*) FROM sales GROUP BY mixed, day ORDER BY mixed DESC, day LIMIT 200;
+----
+
+
+query
+SELECT mixed, day, count(*) FROM sales GROUP BY mixed, day ORDER BY day DESC, mixed LIMIT 100;
+----
+mixed	day	count
+0	2026-05-30	206
+1	2026-05-30	206
+2	2026-05-30	207
+3	2026-05-30	206
+4	2026-05-30	206
+5	2026-05-30	206
+6	2026-05-30	206
+7	2026-05-30	206
+8	2026-05-30	206
+9	2026-05-30	206
+10	2026-05-30	207
+11	2026-05-30	206
+12	2026-05-30	206
+13	2026-05-30	207
+14	2026-05-30	206
+15	2026-05-30	206
+16	2026-05-30	206
+17	2026-05-30	206
+18	2026-05-30	207
+19	2026-05-30	206
+20	2026-05-30	206
+21	2026-05-30	207
+22	2026-05-30	206
+23	2026-05-30	206
+24	2026-05-30	206
+25	2026-05-30	206
+26	2026-05-30	207
+27	2026-05-30	206
+28	2026-05-30	206
+29	2026-05-30	207
+30	2026-05-30	206
+31	2026-05-30	206
+32	2026-05-30	206
+33	2026-05-30	206
+34	2026-05-30	206
+35	2026-05-30	206
+36	2026-05-30	206
+37	2026-05-30	207
+38	2026-05-30	206
+39	2026-05-30	206
+40	2026-05-30	206
+41	2026-05-30	206
+42	2026-05-30	206
+43	2026-05-30	206
+44	2026-05-30	206
+45	2026-05-30	207
+46	2026-05-30	206
+47	2026-05-30	206
+48	2026-05-30	207
+49	2026-05-30	206
+50	2026-05-30	206
+51	2026-05-30	206
+52	2026-05-30	206
+53	2026-05-30	207
+54	2026-05-30	206
+55	2026-05-30	206
+56	2026-05-30	207
+57	2026-05-30	206
+58	2026-05-30	206
+59	2026-05-30	206
+60	2026-05-30	206
+61	2026-05-30	206
+62	2026-05-30	206
+63	2026-05-30	206
+64	2026-05-30	207
+65	2026-05-30	206
+66	2026-05-30	206
+67	2026-05-30	206
+68	2026-05-30	206
+69	2026-05-30	206
+70	2026-05-30	206
+71	2026-05-30	206
+72	2026-05-30	207
+73	2026-05-30	206
+74	2026-05-30	206
+75	2026-05-30	206
+76	2026-05-30	206
+77	2026-05-30	206
+78	2026-05-30	206
+79	2026-05-30	206
+80	2026-05-30	207
+81	2026-05-30	206
+82	2026-05-30	206
+83	2026-05-30	207
+84	2026-05-30	206
+85	2026-05-30	206
+86	2026-05-30	206
+87	2026-05-30	206
+88	2026-05-30	207
+89	2026-05-30	206
+90	2026-05-30	206
+91	2026-05-30	207
+92	2026-05-30	206
+93	2026-05-30	206
+94	2026-05-30	206
+95	2026-05-30	206
+96	2026-05-30	206
+0	2026-05-29	206
+1	2026-05-29	206
+2	2026-05-29	206
+
+
+query
+SELECT day, count(*) FROM sales GROUP BY day ORDER BY day LIMIT 149;
+----
+day	count
+2026-01-01	20000
+2026-01-02	20000
+2026-01-03	20000
+2026-01-04	20000
+2026-01-05	20000
+2026-01-06	20000
+2026-01-07	20000
+2026-01-08	20000
+2026-01-09	20000
+2026-01-10	20000
+2026-01-11	20000
+2026-01-12	20000
+2026-01-13	20000
+2026-01-14	20000
+2026-01-15	20000
+2026-01-16	20000
+2026-01-17	20000
+2026-01-18	20000
+2026-01-19	20000
+2026-01-20	20000
+2026-01-21	20000
+2026-01-22	20000
+2026-01-23	20000
+2026-01-24	20000
+2026-01-25	20000
+2026-01-26	20000
+2026-01-27	20000
+2026-01-28	20000
+2026-01-29	20000
+2026-01-30	20000
+2026-01-31	20000
+2026-02-01	20000
+2026-02-02	20000
+2026-02-03	20000
+2026-02-04	20000
+2026-02-05	20000
+2026-02-06	20000
+2026-02-07	20000
+2026-02-08	20000
+2026-02-09	20000
+2026-02-10	20000
+2026-02-11	20000
+2026-02-12	20000
+2026-02-13	20000
+2026-02-14	20000
+2026-02-15	20000
+2026-02-16	20000
+2026-02-17	20000
+2026-02-18	20000
+2026-02-19	20000
+2026-02-20	20000
+2026-02-21	20000
+2026-02-22	20000
+2026-02-23	20000
+2026-02-24	20000
+2026-02-25	20000
+2026-02-26	20000
+2026-02-27	20000
+2026-02-28	20000
+2026-03-01	20000
+2026-03-02	20000
+2026-03-03	20000
+2026-03-04	20000
+2026-03-05	20000
+2026-03-06	20000
+2026-03-07	20000
+2026-03-08	20000
+2026-03-09	20000
+2026-03-10	20000
+2026-03-11	20000
+2026-03-12	20000
+2026-03-13	20000
+2026-03-14	20000
+2026-03-15	20000
+2026-03-16	20000
+2026-03-17	20000
+2026-03-18	20000
+2026-03-19	20000
+2026-03-20	20000
+2026-03-21	20000
+2026-03-22	20000
+2026-03-23	20000
+2026-03-24	20000
+2026-03-25	20000
+2026-03-26	20000
+2026-03-27	20000
+2026-03-28	20000
+2026-03-29	20000
+2026-03-30	20000
+2026-03-31	20000
+2026-04-01	20000
+2026-04-02	20000
+2026-04-03	20000
+2026-04-04	20000
+2026-04-05	20000
+2026-04-06	20000
+2026-04-07	20000
+2026-04-08	20000
+2026-04-09	20000
+2026-04-10	20000
+2026-04-11	20000
+2026-04-12	20000
+2026-04-13	20000
+2026-04-14	20000
+2026-04-15	20000
+2026-04-16	20000
+2026-04-17	20000
+2026-04-18	20000
+2026-04-19	20000
+2026-04-20	20000
+2026-04-21	20000
+2026-04-22	20000
+2026-04-23	20000
+2026-04-24	20000
+2026-04-25	20000
+2026-04-26	20000
+2026-04-27	20000
+2026-04-28	20000
+2026-04-29	20000
+2026-04-30	20000
+2026-05-01	20000
+2026-05-02	20000
+2026-05-03	20000
+2026-05-04	20000
+2026-05-05	20000
+2026-05-06	20000
+2026-05-07	20000
+2026-05-08	20000
+2026-05-09	20000
+2026-05-10	20000
+2026-05-11	20000
+2026-05-12	20000
+2026-05-13	20000
+2026-05-14	20000
+2026-05-15	20000
+2026-05-16	20000
+2026-05-17	20000
+2026-05-18	20000
+2026-05-19	20000
+2026-05-20	20000
+2026-05-21	20000
+2026-05-22	20000
+2026-05-23	20000
+2026-05-24	20000
+2026-05-25	20000
+2026-05-26	20000
+2026-05-27	20000
+2026-05-28	20000
+2026-05-29	20000

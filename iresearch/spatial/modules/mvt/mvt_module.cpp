@@ -199,7 +199,7 @@ public:
 	}
 
 private:
-	// Unordered map is pointer-stable, so we can store references in the order vector
+	// The map is pointer-stable, so we can store references in the order vector
 	irs::containers::NodeHashMap<MVTValue, uint32_t> map;
 	std::vector<std::reference_wrapper<const MVTValue>> vec;
 };
@@ -608,17 +608,6 @@ public:
 		tags.emplace_back(static_cast<uint32_t>(key), value);
 	}
 
-	void AddProperty(idx_t key, const string_t &value, ArenaAllocator &allocator) {
-		if (value.IsInlined()) {
-			AddProperty(key, value);
-			return;
-		}
-		// We need to copy the string into the arena, as the input string might be temporary
-		const auto data = char_ptr_cast(allocator.Allocate(value.GetSize()));
-		memcpy(data, value.GetData(), value.GetSize());
-		AddProperty(key, string_t(data, static_cast<uint32_t>(value.GetSize())));
-	}
-
 	bool IsEmpty() const {
 		return geometry.empty();
 	}
@@ -988,7 +977,8 @@ struct ST_AsMVT {
 				switch (prop_type.id()) {
 				case LogicalTypeId::VARCHAR: {
 					auto &prop_val = UnifiedVectorFormat::GetData<string_t>(prop_format)[prop_row_idx];
-					feature.AddProperty(prop_vec_idx, prop_val, aggr.allocator);
+					// We need to copy the string into the arena, as the input string might be temporary
+					feature.AddProperty(prop_vec_idx, aggr.allocator.CopyString(prop_val));
 				} break;
 				case LogicalTypeId::FLOAT: {
 					auto &prop_val = UnifiedVectorFormat::GetData<float>(prop_format)[prop_row_idx];

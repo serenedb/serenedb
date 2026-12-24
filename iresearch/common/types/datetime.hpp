@@ -10,7 +10,6 @@
 
 #include "iresearch/common/numeric_utils.hpp"
 
-#include <functional>
 #include <utility>
 
 namespace duckdb {

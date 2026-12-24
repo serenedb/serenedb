@@ -13,7 +13,6 @@
 #include "iresearch/common/table_index.hpp"
 #include "iresearch/common/projection_index.hpp"
 
-#include <functional>
 #include <utility>
 
 namespace duckdb {

@@ -138,7 +138,6 @@ public:
 private:
 	struct Entry {
 		std::shared_ptr<Val> value;
-		idx_t memory;
 		std::list<std::string>::iterator lru_iterator;
 		// Record payload weight, which is used for global weight control.
 		std::unique_ptr<Payload> payload;

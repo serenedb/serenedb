@@ -643,14 +643,12 @@ idx_t Binder::MergeMacroOverloads(CreateInfo &info) {
 }
 
 SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
-	using vector_of_logical_type_set_t = irs::containers::NodeHashSet<std::vector<LogicalType>>;
-
 	// Bind the catalog/schema
 	SearchSchema(info);
 	auto &catalog = Catalog::GetCatalog(context, info.GetQualifiedName().Catalog());
 
 	// try to bind each of the included functions
-	vector_of_logical_type_set_t type_overloads;
+	irs::containers::NodeHashSet<std::vector<LogicalType>> type_overloads;
 	auto &base = info.Cast<CreateMacroInfo>();
 	auto creator = std::make_unique<BinderScope>(*this);
 	BindUnchecked();

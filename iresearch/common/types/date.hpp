@@ -13,7 +13,7 @@
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/limits.hpp"
 
-#include <functional>
+#include <utility>
 
 namespace duckdb {
 

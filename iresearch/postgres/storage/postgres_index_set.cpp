@@ -11,6 +11,7 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/pg/definition_text.hpp"
 
 #include "iresearch/postgres/postgres_utils.hpp"
 #include "iresearch/postgres/storage/postgres_index_entry.hpp"
@@ -100,6 +101,7 @@ void PGUnqualifyColumnReferences(ParsedExpression &expr) {
 std::string PGGetCreateIndexSQL(CreateIndexInfo &info, TableCatalogEntry &tbl) {
 	for (auto &expression : info.parsed_expressions) {
 		PGUnqualifyColumnReferences(*expression);
+		irs::pg::WriteAsPostgres(*expression);
 	}
 	return absl::StrCat("CREATE", info.constraint_type == IndexConstraintType::UNIQUE ? " UNIQUE" : "", " INDEX ",
 	                    PostgresUtils::QuotePostgresIdentifier(info.GetIndexName().GetIdentifierName()), " ON ",

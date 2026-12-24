@@ -29,6 +29,8 @@
 
 namespace irs::pg {
 
+void WriteAsPostgres(duckdb::ParsedExpression& expression);
+
 std::string DefinitionText(std::unique_ptr<duckdb::ParsedExpression> copy);
 
 std::string DefinitionText(std::unique_ptr<duckdb::QueryNode> copy);

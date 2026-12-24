@@ -37,11 +37,11 @@ bool IsBuiltin(const duckdb::QualifiedName& name) {
          name.Schema() == StaticStrings::kPgCatalogSchema;
 }
 
-void WriteAsPostgres(duckdb::FunctionExpression& call) {
-  const auto& name = call.FunctionName();
+void WriteCall(duckdb::FunctionExpression& call) {
   if (!IsBuiltin(call.GetQualifiedName())) {
     return;
   }
+  const auto& name = call.FunctionName();
   if (name == "//") {
     call.SetFunctionName("/");
   } else if (name == "trim") {
@@ -53,7 +53,7 @@ void WriteAsPostgres(duckdb::FunctionExpression& call) {
   }
 }
 
-void WriteAsPostgres(duckdb::WindowExpression& call) {
+void WriteWindowCall(duckdb::WindowExpression& call) {
   if (IsBuiltin(call.GetQualifiedName()) && call.FunctionName() == "count" &&
       call.GetArguments().empty()) {
     call.GetArgumentsMutable().emplace_back(
@@ -61,36 +61,33 @@ void WriteAsPostgres(duckdb::WindowExpression& call) {
   }
 }
 
-void WriteAsPostgres(duckdb::ParsedExpression& expression);
-
-void WriteAsPostgres(duckdb::QueryNode& query) {
+void WriteQuery(duckdb::QueryNode& query) {
   duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(
     query, [](std::unique_ptr<duckdb::ParsedExpression>& child) {
       WriteAsPostgres(*child);
     });
 }
 
+}  // namespace
+
 void WriteAsPostgres(duckdb::ParsedExpression& expression) {
   switch (expression.GetExpressionClass()) {
     case duckdb::ExpressionClass::SUBQUERY:
-      WriteAsPostgres(
+      WriteQuery(
         *expression.Cast<duckdb::SubqueryExpression>().SubqueryMutable()->node);
       break;
     case duckdb::ExpressionClass::FUNCTION:
-      WriteAsPostgres(expression.Cast<duckdb::FunctionExpression>());
+      WriteCall(expression.Cast<duckdb::FunctionExpression>());
       break;
     case duckdb::ExpressionClass::WINDOW:
-      WriteAsPostgres(expression.Cast<duckdb::WindowExpression>());
+      WriteWindowCall(expression.Cast<duckdb::WindowExpression>());
       break;
     default:
       break;
   }
-  duckdb::ParsedExpressionIterator::EnumerateChildren(
-    expression,
-    [](duckdb::ParsedExpression& child) { WriteAsPostgres(child); });
+  duckdb::ParsedExpressionIterator::EnumerateChildren(expression,
+                                                      WriteAsPostgres);
 }
-
-}  // namespace
 
 std::string DefinitionText(std::unique_ptr<duckdb::ParsedExpression> copy) {
   WriteAsPostgres(*copy);
@@ -98,7 +95,7 @@ std::string DefinitionText(std::unique_ptr<duckdb::ParsedExpression> copy) {
 }
 
 std::string DefinitionText(std::unique_ptr<duckdb::QueryNode> copy) {
-  WriteAsPostgres(*copy);
+  WriteQuery(*copy);
   return copy->ToString();
 }
 

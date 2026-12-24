@@ -19,6 +19,10 @@ CREATE TABLE vop_${__DATABASE__}.vop_ops.samples (
 );
 
 
+statement ok
+CREATE UNIQUE INDEX samples_parts ON vop_${__DATABASE__}.vop_ops.samples ((n / 2), (trim(a)), (a LIKE 'a!_%' ESCAPE '!'));
+
+
 statement count 3
 INSERT INTO vop_${__DATABASE__}.vop_ops.samples (id, a, n) VALUES (1, ' xylophone ', 7), (2, 'a_b', -7), (3, 'axb', 99);
 
@@ -89,6 +93,13 @@ SELECT def FROM postgres_query('vop_${__DATABASE__}', 'SELECT pg_get_constraintd
 def
 CHECK (((n / 100) = 0))
 CHECK ((a ~ '^[ a-z_]+$'::text))
+
+
+query
+SELECT def FROM postgres_query('vop_${__DATABASE__}', 'SELECT pg_get_indexdef(''vop_ops.samples_parts''::regclass) AS def');
+----
+def
+CREATE UNIQUE INDEX samples_parts ON vop_ops.samples USING btree (((n / 2)), btrim(a), ((a ~~ like_escape('a!_%'::text, '!'::text))))
 
 
 statement ok

@@ -162,7 +162,7 @@ SortedRows::SortedRows(duckdb::ClientContext& context, const RowFormat& format,
     _parts_left{_parts},
     _in_pages{
       _merging.merge &&
-      (_merging.merge->HasRuns() || sorter.HoldsMuch() ||
+      (_merging.merge->HasRuns() || sorter.TakesMoreThan(kShareInPlace) ||
        (sorter.CanSpill() && _merging.RoomFor(context, _size * sizeof(Item)) <
                                _size * sizeof(Item)))} {
   if (_in_pages) {

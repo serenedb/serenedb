@@ -14,13 +14,13 @@ CREATE TABLE things AS SELECT hash(i) % 300000 AS k, i // 10 AS o, 'text ' || i 
 foreach key k o x
 
 query
-WITH top AS MATERIALIZED (SELECT count(*) AS c, sum(v) AS s FROM things GROUP BY ${key} ORDER BY ${key} LIMIT 100000), n AS MATERIALIZED (SELECT count(*) AS rows FROM top) SELECT n.rows, sum(m.memory_usage_bytes) < 4000000 AS is_free FROM sdb_memory() m, n WHERE m.tag IN ('HASH_TABLE', 'ALLOCATOR') GROUP BY ALL;
+WITH top AS MATERIALIZED (SELECT count(*) AS c, sum(v) AS s FROM things GROUP BY ${key} ORDER BY ${key} LIMIT 100000), n AS MATERIALIZED (SELECT count(*) AS rows FROM top) SELECT n.rows, sum(m.memory_usage_bytes) < 1000000 AS is_free FROM sdb_memory() m, n WHERE m.tag IN ('HASH_TABLE', 'ALLOCATOR') GROUP BY ALL;
 ----
 rows	is_free
 100000	t
 
 query
-WITH top AS MATERIALIZED (SELECT count(*) AS c, sum(v) AS s FROM things GROUP BY ${key} LIMIT 100000), n AS MATERIALIZED (SELECT count(*) AS rows FROM top) SELECT n.rows, sum(m.memory_usage_bytes) < 4000000 AS is_free FROM sdb_memory() m, n WHERE m.tag IN ('HASH_TABLE', 'ALLOCATOR') GROUP BY ALL;
+WITH top AS MATERIALIZED (SELECT count(*) AS c, sum(v) AS s FROM things GROUP BY ${key} LIMIT 100000), n AS MATERIALIZED (SELECT count(*) AS rows FROM top) SELECT n.rows, sum(m.memory_usage_bytes) < 1000000 AS is_free FROM sdb_memory() m, n WHERE m.tag IN ('HASH_TABLE', 'ALLOCATOR') GROUP BY ALL;
 ----
 rows	is_free
 100000	t

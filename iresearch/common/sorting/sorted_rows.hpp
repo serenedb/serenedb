@@ -52,6 +52,8 @@ class SortedRows {
   using Plan = RowFormat::Plan;
   using Item = ordering::WordRow;
 
+  static constexpr size_t kShareInPlace = 64;
+
   SortedRows(duckdb::ClientContext& context, const RowFormat& format,
              RowSorter& sorter, std::span<const KeyRange> ranges);
 

@@ -411,10 +411,12 @@ void IEJoinGlobalSourceState::ReserveMemory(ClientContext &client) {
 	if (columns == 0) {
 		return;
 	}
-	memory = TemporaryMemoryManager::Get(client).Register(client);
+	auto &manager = TemporaryMemoryManager::Get(client);
+	memory = manager.Register(client);
 	memory->SetMinimumReservation(bits);
 	memory->SetRemainingSizeAndUpdateReservation(client, columns + bits);
-	columns_fit_in_memory = memory->GetReservation() >= columns + bits;
+	columns_fit_in_memory = memory->GetReservation() >= columns + bits &&
+	                        columns <= manager.GetMemoryLimit(client) / irs::SortedRows::kShareInPlace;
 	if (!columns_fit_in_memory) {
 		memory->SetRemainingSizeAndUpdateReservation(client, bits);
 	}

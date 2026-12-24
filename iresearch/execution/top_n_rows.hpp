@@ -57,6 +57,7 @@ class TopNRows {
   void Clear();
 
   duckdb::DataChunk& Rows() { return _rows; }
+  std::span<const ordering::WordRow> Best() const { return _best; }
 
  private:
   using WordRow = ordering::WordRow;
@@ -82,7 +83,7 @@ class TopNRows {
 
   duckdb::DataChunk _rows;
   KeyVectors _keys;
-  std::vector<WordRow> _best;
+  ScratchVector<WordRow> _best;
   size_t _uncut = 0;
   bool _is_cut = false;
 

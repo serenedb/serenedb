@@ -66,7 +66,7 @@ void TopNRows::Expect(size_t rows) {
 
 void TopNRows::Add(const duckdb::DataChunk& input,
                    const duckdb::DataChunk& orders) {
-  constexpr size_t kCutsPerLimit = 8;
+  constexpr size_t kCutsPerLimit = 2;
   _columns.Fill(input, orders, _input);
   SetKeys(_input_keys, _input);
   std::span added{RoomFor(_added, input.size()), input.size()};
@@ -95,9 +95,12 @@ void TopNRows::Append(const duckdb::DataChunk& source,
                       std::span<const WordRow> added) {
   Expect(added.size());
   const size_t first = _rows.size();
+  _best.resize(_best.size() + added.size());
+  WordRow* const best = std::to_address(_best.end()) - added.size();
+  duckdb::sel_t* const from = _added_sel.data();
   for (size_t i = 0; i < added.size(); ++i) {
-    _added_sel.set_index(i, added[i].row);
-    _best.push_back({added[i].word, first + i});
+    from[i] = static_cast<duckdb::sel_t>(added[i].row);
+    best[i] = {added[i].word, first + i};
   }
   _rows.Append(source, _added_sel, added.size(),
                duckdb::VectorAppendMode::ALLOW_RESIZE);
@@ -157,7 +160,7 @@ bool TopNRows::IsBetterBaseThan(const TopNRows& other) const {
 }
 
 void TopNRows::Merge(const TopNRows& other) {
-  std::vector<WordRow> added{other._best};
+  auto added = other._best;
   if (_best.size() == _limit) {
     std::erase_if(added, [&, last = _best.back()](const WordRow& row) {
       return !other.IsBefore(row, *this, last);

@@ -119,16 +119,16 @@ void GroupTopNRun::Sink(DataChunk &groups, DataChunk &payload, const std::vector
 
 void GroupTopNRun::MakeRoom() {
 	bounded.ReadNewGroups(*table);
-	auto &filter = bounded.Filter();
-	if (filter.KeepsMost(*table)) {
+	if (bounded.KeepsMost(*table)) {
 		table->Resize(2 * table->Capacity());
 		return;
 	}
-	auto alive = filter.RowsOf(*table);
+	auto best = bounded.BestRows(*table);
 	if (table->GetMaterializedCount() < 2 * table->Capacity()) {
-		table->KeepRows(alive.data(), alive.size());
+		table->KeepRows(best.data(), best.size());
 	} else {
-		MoveRows(alive);
+		MoveRows(best);
+		bounded.MovedTo(best);
 	}
 }
 
@@ -152,7 +152,7 @@ std::unique_ptr<KeptGroups> GroupTopNRun::Finish() {
 	auto kept = std::make_unique<KeptGroups>();
 	kept->first_key = std::move(first_key);
 	kept->bound.Refresh(bound.boundary.Key());
-	kept->rows = bounded.RowsOf(*table);
+	kept->rows = bounded.BestRows(*table);
 	if (bound.limit > STANDARD_VECTOR_SIZE && table->GetMaterializedCount() > 2 * kept->rows.size() + FEW_ROWS) {
 		MoveRows(kept->rows);
 	}

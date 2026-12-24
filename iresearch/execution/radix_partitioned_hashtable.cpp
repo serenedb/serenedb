@@ -1172,10 +1172,10 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 	// Check if we need to repartition
 	const auto radix_bits_before = ht.GetRadixBits();
 	MaybeRepartition(context.client, gstate, lstate, false);
-	const auto repartitioned = radix_bits_before != ht.GetRadixBits();
+	const auto has_all_rows = !gstate.external && radix_bits_before == ht.GetRadixBits();
 
-	if (repartitioned && ht.Count() != 0) {
-		// We repartitioned, but we didn't clear the pointer table / reset the count because we're on 1 or 2 threads
+	if (!has_all_rows && ht.Count() != 0) {
+		// The rows are elsewhere, but we didn't clear the pointer table / reset the count because this table grows
 		lstate.AbandonTable();
 		if (gstate.external) {
 			ht.Resize(lstate.local_sink_capacity);

@@ -234,6 +234,7 @@ class GroupBound {
   const std::vector<duckdb::column_t> columns;
   const size_t limit;
   const KeyedRows keys;
+  const KeyedRows keys_of_rows;
   duckdb::SortKeyBoundary boundary;
   KnownRanges ranges;
   KnownRows rows_in_ranges;
@@ -304,7 +305,10 @@ class BoundedGroups {
   std::string Finish(duckdb::GroupedAggregateHashTable& table);
   std::vector<duckdb::data_ptr_t> RowsOf(
     duckdb::GroupedAggregateHashTable& table);
-  GroupBoundFilter& Filter() { return _filter; }
+  bool KeepsMost(duckdb::GroupedAggregateHashTable& table);
+  std::vector<duckdb::data_ptr_t> BestRows(
+    duckdb::GroupedAggregateHashTable& table);
+  void MovedTo(std::span<const duckdb::data_ptr_t> best_rows);
 
  private:
   enum class Counting : uint8_t {

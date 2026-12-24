@@ -92,6 +92,7 @@ class ParallelSort {
         rows.Reset();
         scan.Forget();
       }
+      scan.Finish();
     });
   }
 

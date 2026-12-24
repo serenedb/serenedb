@@ -1120,7 +1120,7 @@ const std::vector<Order> kByPlace{
 
 TEST_F(SortTest, ThreadsReadSortedRowsAtAnyPlace) {
   const auto table = RowsAndTheirPlaces();
-  for (const char* const limit : {"1GB", "50MB"}) {
+  for (const char* const limit : {"8GB", "1GB", "50MB"}) {
     SCOPED_TRACE(limit);
     Run(absl::StrCat("SET memory_limit = '", limit, "'"));
     InMemoryAndThroughFiles([&] {
@@ -1157,7 +1157,7 @@ TEST_F(SortTest, SortedRowsThatTakeMuchMemoryGiveItToOthers) {
     return duckdb::BufferManager::GetBufferManager(*_connection.context)
       .GetTemporaryFiles();
   };
-  Run("SET memory_limit = '160MB'");
+  Run("SET memory_limit = '1GB'");
   const auto sorted = SinkTable(table, kByPlace, {0, 1, 2, 3}, 4);
   const auto rows = MergeRows(sorted, 4);
   EXPECT_TRUE(files().empty());

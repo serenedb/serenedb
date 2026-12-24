@@ -154,6 +154,7 @@ class Log {
   struct Replayed {
     bool snapshot = false;
     bool clean = false;
+    bool closed = false;
     Identity identity;
   };
 

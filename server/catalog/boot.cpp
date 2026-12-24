@@ -41,6 +41,7 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/temporary_file_manager.hpp>
 #include <iresearch/store/storage.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/log.hpp>
@@ -583,6 +584,7 @@ void InitCatalog(const CatalogStart& start) {
                             .sync = true,
                             .owner_only = true});
     }
+    SDB_ASSERT(!replayed.closed || clean);
     if (clean) {
       log->Append(StartupRecord());
     }

@@ -745,6 +745,7 @@ Log::Replayed Log::Replay(Closes apply, CatalogPart part) {
   _durable.store(end, std::memory_order_release);
   return {.snapshot = scanned.snapshot,
           .clean = scanned.clean,
+          .closed = closed,
           .identity = scanned.identity};
 }
 

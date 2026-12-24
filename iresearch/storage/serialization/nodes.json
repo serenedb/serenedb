@@ -646,12 +646,14 @@
       {
         "id": 102,
         "name": "privs",
-        "type": "AclMode"
+        "type": "AclMode",
+        "default": "AclMode::NoRights"
       },
       {
         "id": 103,
         "name": "grant_option",
-        "type": "AclMode"
+        "type": "AclMode",
+        "default": "AclMode::NoRights"
       }
     ],
     "pointer_type": "none"

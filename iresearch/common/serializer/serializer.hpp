@@ -260,7 +260,13 @@ protected:
 	template <typename T>
 	typename std::enable_if<std::is_enum<T>::value, void>::type WriteValue(this auto &self, const T value) {
 		if (self.options.serialize_enum_as_string) {
-			const auto name = EnumToString(value);
+			const auto name = [&] {
+				if constexpr (FlagsEnum<T>) {
+					return magic_enum::enum_flags_name(value);
+				} else {
+					return magic_enum::enum_name(value);
+				}
+			}();
 			if (name.empty()) {
 				throw NotImplementedException("Enum value: unrecognized enum value \"%d\" for enum \"%s\"",
 				                              static_cast<int64_t>(value), magic_enum::enum_type_name<T>());

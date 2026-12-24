@@ -27,17 +27,17 @@ SELECT p->>'error_message' AS error_message, p->'plans'->0->'info'->>'privileges
 FROM (SELECT json_serialize_plan('ALTER SCHEMA gpj_s OWNER TO gpj_r')::JSON AS p) t;
 ----
 error_message	privileges
-NULL	NoRights
+NULL	NULL
 
 statement ok
 CREATE TABLE gpj_t (a INT, b INT);
 
 query
-SELECT p->>'error_message' AS error_message, p->'plans'->0->'info'->>'privileges' AS privileges
+SELECT p->>'error_message' AS error_message, p->'plans'->0->'info'->>'privileges' AS privileges, p->'plans'->0->'info'->'column_privileges'->0->>'privileges' AS a, p->'plans'->0->'info'->'column_privileges'->1->>'privileges' AS b
 FROM (SELECT json_serialize_plan('REVOKE SELECT (a), UPDATE (b) ON gpj_t FROM gpj_r')::JSON AS p) t;
 ----
-error_message	privileges
-NULL	NoRights
+error_message	privileges	a	b
+NULL	NULL	Select	Update
 
 statement ok
 DROP TABLE gpj_t;

@@ -54,23 +54,11 @@ inline constexpr auto kEnumAliasNames = [] {
                                              std::span<const std::string_view> aliases);
 
 template <typename E>
-inline constexpr bool kIsFlags = requires { requires magic_enum::customize::enum_range<E>::is_flags; };
-
-template <typename E>
-constexpr auto EnumToString(E value) {
-	if constexpr (kIsFlags<E>) {
-		return value == E {} ? std::string(magic_enum::enum_name<E {}>()) : magic_enum::enum_flags_name(value);
-	} else {
-		return magic_enum::enum_name(value);
-	}
-}
+concept FlagsEnum = requires { requires magic_enum::customize::enum_range<E>::is_flags; };
 
 template <typename E>
 constexpr E EnumFromString(std::string_view value) {
-	if constexpr (kIsFlags<E>) {
-		if (absl::EqualsIgnoreCase(value, magic_enum::enum_name<E {}>())) {
-			return E {};
-		}
+	if constexpr (FlagsEnum<E>) {
 		if (const auto result = magic_enum::enum_flags_cast<E>(value, magic_enum::case_insensitive)) {
 			return *result;
 		}

@@ -548,7 +548,8 @@
       {
         "id": 305,
         "name": "privileges",
-        "type": "AclMode"
+        "type": "AclMode",
+        "default": "AclMode::NoRights"
       },
       {
         "id": 306,

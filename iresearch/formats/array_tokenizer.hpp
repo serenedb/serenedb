@@ -258,7 +258,7 @@ bool SplitDuckDBMap(std::string_view text, KEY &&key, VALUE &&value, CHECK &&che
 		if (pos == DConstants::INVALID_INDEX || !key(absl::StripAsciiWhitespace(text.substr(begin, pos - begin)))) {
 			return false;
 		}
-		escape_at = DConstants::INVALID_INDEX;
+		escape_at = CarryDuckDBEscape(text, pos, escape_at);
 		begin = ++pos;
 		pos = ScanDuckDBElement(text, pos, value_match, ',', '}', escape_at);
 		if (pos == DConstants::INVALID_INDEX) {

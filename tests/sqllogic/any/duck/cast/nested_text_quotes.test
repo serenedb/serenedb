@@ -1,0 +1,41 @@
+show-column-names false
+
+query
+SELECT MAP {'k\': ''}::VARCHAR, ['a\', '']::VARCHAR, {'x\y': 'c\'}::VARCHAR, [['\']]::VARCHAR, [{'k': 'a\b'}]::VARCHAR, [MAP {'\': ''}]::VARCHAR, [union_value(s := 'a\b')]::VARCHAR;
+----
+{'k\\\\'=''}	['a\\\\', '']	{'x\\\\y': 'c\\\\'}	[['\\\\']]	[{'k': 'a\\\\b'}]	[{'\\\\'=''}]	['a\\\\b']
+
+
+query
+SELECT ['a, b', 'c']::VARCHAR[2]::VARCHAR, ['a\', '']::VARCHAR[2]::VARCHAR, ['', NULL, 'null', ' x ']::VARCHAR[4]::VARCHAR, [['a, b']]::VARCHAR[1][1]::VARCHAR, [{'k': 'a, b'}]::STRUCT(k VARCHAR)[1]::VARCHAR, [1, 2]::INTEGER[2]::VARCHAR;
+----
+['a, b', c]	['a\\\\', '']	['', NULL, 'null', ' x ']	[['a, b']]	[{'k': 'a, b'}]	[1, 2]
+
+
+statement ok
+CREATE TABLE nested_text (id INTEGER, l VARCHAR[], a VARCHAR[2], m MAP(VARCHAR, VARCHAR), s STRUCT(v VARCHAR));
+
+statement ok
+INSERT INTO nested_text VALUES
+	(1, ['a\', ''], ['a\', ''], MAP {'k\': ''}, {'v': 'a\'}),
+	(2, ['\', '''', ', '], ['\', ''''], MAP {'\': '\', '=': ','}, {'v': '\'''}),
+	(3, [NULL, 'NULL'], [NULL, 'NULL'], MAP {'': NULL}, {'v': NULL}),
+	(4, NULL, NULL, NULL, NULL);
+
+query
+SELECT id, l::VARCHAR::VARCHAR[] IS NOT DISTINCT FROM l, a::VARCHAR::VARCHAR[2] IS NOT DISTINCT FROM a, m::VARCHAR::MAP(VARCHAR, VARCHAR) IS NOT DISTINCT FROM m, s::VARCHAR::STRUCT(v VARCHAR) IS NOT DISTINCT FROM s
+FROM nested_text ORDER BY id;
+----
+1	t	t	t	t
+2	t	t	t	t
+3	t	t	t	t
+4	t	t	t	t
+
+
+query
+SELECT id, l::VARCHAR, a::VARCHAR, m::VARCHAR, s::VARCHAR FROM nested_text ORDER BY id;
+----
+1	['a\\\\', '']	['a\\\\', '']	{'k\\\\'=''}	{'v': 'a\\\\'}
+2	['\\\\', '\\'', ', ']	['\\\\', '\\'']	{'\\\\'='\\\\', '='=','}	{'v': '\\\\\\''}
+3	[NULL, 'NULL']	[NULL, 'NULL']	{''=NULL}	{'v': NULL}
+4	NULL	NULL	NULL	NULL

@@ -123,18 +123,11 @@ bool ListCast::ListToListCast(Vector &source, Vector &result, idx_t count, CastP
 	return all_succeeded;
 }
 
-static bool ListToVarcharCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
-	// first cast the child vector to varchar[]
-	Vector varchar_list(LogicalType::LIST(LogicalType::VARCHAR), count);
-	FlatVector::SetSize(varchar_list, count);
-	ListCast::ListToListCast(source, varchar_list, count, parameters);
-
-	// now construct the actual varchar vector
-	const auto &child_text = parameters.cast_data->Cast<ListBoundCastData>().child_texts[0];
+void ListCast::WriteText(const Vector &elements, const NestedChildText &child_text, Vector &result, idx_t count) {
 	auto string_length_func = child_text.length;
 	auto write_string_func = child_text.write;
 
-	auto values = varchar_list.Values<VectorListType<string_t>>();
+	auto values = elements.Values<VectorListType<string_t>>();
 
 	static constexpr idx_t SEP_LENGTH = 2;
 	static constexpr idx_t NULL_LENGTH = 4;
@@ -189,6 +182,16 @@ static bool ListToVarcharCast(Vector &source, Vector &result, idx_t count, CastP
 		dataptr[offset] = ']';
 		result_str.Finalize();
 	}
+}
+
+static bool ListToVarcharCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
+	// first cast the child vector to varchar[]
+	Vector varchar_list(LogicalType::LIST(LogicalType::VARCHAR), count);
+	FlatVector::SetSize(varchar_list, count);
+	ListCast::ListToListCast(source, varchar_list, count, parameters);
+
+	// now construct the actual varchar vector
+	ListCast::WriteText(varchar_list, parameters.cast_data->Cast<ListBoundCastData>().child_texts[0], result, count);
 	return true;
 }
 

@@ -1,0 +1,50 @@
+# VACUUM (FLUSH_TABLE) writes out the in-memory rows of a table in segments of
+# at most as many rows as one piece holds: each write-out takes the pieces that
+# fit, the next one the rest. The fault point lowers that limit to 100 rows.
+
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE wpd (k INTEGER, v VARCHAR) WITH (compaction_interval = 0);
+
+statement ok
+SET sdb_faults = 'piece_100_docs_max';
+
+loop s 0 5
+
+statement ok
+INSERT INTO wpd SELECT ${s} * 40 + n, 'v' || ${s} FROM range(40) t(n);
+
+endloop
+
+query
+SELECT count(DISTINCT rowid >> 32) AS pieces FROM wpd;
+----
+pieces
+5
+
+statement ok
+VACUUM (FLUSH_TABLE) wpd;
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT origin, cardinality(inputs) AS inputs, input_docs
+FROM sdb_merges_history
+WHERE relation_id = 'wpd'::regclass
+ORDER BY merge_id;
+----
+origin	inputs	input_docs
+write_out	2	80
+write_out	2	80
+write_out	1	40
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments, count(*) AS rows, sum(k) AS keys FROM wpd;
+----
+segments	rows	keys
+3	200	19900

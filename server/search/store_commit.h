@@ -24,6 +24,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/doc_removal.hpp>
@@ -34,6 +35,7 @@
 #include <iresearch/utils/compression.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/parallel_for.hpp>
+#include <iresearch/utils/type_limits.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -49,6 +51,11 @@ inline constexpr Tick kAllApplied = std::numeric_limits<Tick>::max();
 
 inline constexpr uint32_t kPieceTierBits = 3;
 inline constexpr uint32_t kPieceFanIn = uint32_t{1} << kPieceTierBits;
+
+inline uint32_t PieceDocsMax() noexcept {
+  SDB_IF_FAILURE("piece_100_docs_max") { return 100; }
+  return irs::doc_limits::kMaxDocs;
+}
 
 constexpr uint64_t OwnRowsId(uint64_t generation) noexcept {
   return std::numeric_limits<uint64_t>::max() - generation;

@@ -673,11 +673,12 @@ bool Store::WriteOutLocked() {
   }
   bool rest = false;
   uint64_t docs = 0;
+  const auto docs_max = PieceDocsMax();
   const auto inputs_max =
     _sort.empty() ? std::numeric_limits<size_t>::max() : SortedMergeInputsMax();
   for (size_t i = 0; i < pieces.size(); ++i) {
     docs += pieces[i]->Docs();
-    if (docs > irs::doc_limits::kMaxDocs || i == inputs_max) {
+    if (docs > docs_max || i == inputs_max) {
       SDB_ASSERT(i != 0);
       memory.end = pieces[i]->first;
       pieces.resize(i);

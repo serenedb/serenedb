@@ -67,10 +67,9 @@ MergeInfo DescribeMerge(uint64_t merge_id, duckdb::idx_t database,
     info.input_docs += input.Docs();
     info.input_live_docs += input.LiveDocs();
     info.input_bytes += bytes;
-    if (input.Docs() != 0) {
-      info.estimated_bytes += static_cast<uint64_t>(
-        static_cast<double>(bytes) * input.LiveDocs() / input.Docs());
-    }
+    SDB_ASSERT(input.Docs() != 0);
+    info.estimated_bytes += static_cast<uint64_t>(
+      static_cast<double>(bytes) * input.LiveDocs() / input.Docs());
   }
   return info;
 }

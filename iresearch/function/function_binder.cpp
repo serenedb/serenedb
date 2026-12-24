@@ -14,6 +14,7 @@
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/function/macro_function.hpp"
 #include "iresearch/function/type_constructor.hpp"
+#include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -1134,7 +1135,8 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunct
 		}
 		return ResultParameter(func.name, declared_result);
 	}
-	D_ASSERT(declared_result.IsUnknown() || !MacroFunction::ResultNeedsCast(result->GetReturnType(), declared_result));
+	D_ASSERT(declared_result.IsUnknown() ||
+	         irs::pg::Type2Oid(result->GetReturnType()) == irs::pg::Type2Oid(declared_result));
 	if (probe_nulls && keep_arguments) {
 		FoldConstantInputs(context, *result, false);
 	}
@@ -1889,7 +1891,7 @@ FunctionBinder::BindAggregateFunction(const AggregateFunctionCatalogEntry &func,
 		auto result = BindAggregateFunction(bound_function, std::move(regular_args), std::move(keyword_args),
 		                                    std::move(filter), aggr_type);
 		D_ASSERT(declared_result.IsUnknown() ||
-		         !MacroFunction::ResultNeedsCast(result->GetReturnType(), declared_result));
+		         irs::pg::Type2Oid(result->GetReturnType()) == irs::pg::Type2Oid(declared_result));
 		return result;
 	} catch (const ParameterNotResolvedException &) {
 		if (!TryAssumeResultType(binder)) {

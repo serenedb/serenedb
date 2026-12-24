@@ -151,7 +151,11 @@ size_t RowSorter::PartRows(size_t pieces, size_t runs) const {
 
 size_t RowSorter::CountParts(size_t rows, size_t part_rows) const {
   constexpr size_t kMostPerThread = 8;
-  const size_t most = _threads == 1 ? 1 : kMostPerThread * _threads;
+  constexpr size_t kLeastFreed = 32;
+  size_t most = _threads == 1 ? 1 : kMostPerThread * _threads;
+  if (TakesBlocks()) {
+    most = std::max(most, kLeastFreed);
+  }
   return std::clamp<size_t>(rows / part_rows, 1, most);
 }
 

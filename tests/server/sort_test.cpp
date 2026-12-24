@@ -1051,7 +1051,6 @@ TEST_F(SortTest, FreedPagesGiveTheirSpaceBack) {
 
 TEST_F(SortTest, ReadRowsGiveTheirDiskSpaceBack) {
   std::mt19937_64 rng{23};
-  Run("SET threads = 4");
   Run("SET memory_limit = '1GB'");
   _connection.context->config.verify_parallelism = true;
   AlwaysSpill(true);
@@ -1065,9 +1064,14 @@ TEST_F(SortTest, ReadRowsGiveTheirDiskSpaceBack) {
             });
   const std::vector<Order> orders{
     {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
-  for (const duckdb::optional_idx batch_size :
-       {duckdb::optional_idx{}, duckdb::optional_idx{STANDARD_VECTOR_SIZE}}) {
-    SCOPED_TRACE(batch_size.IsValid());
+  const duckdb::optional_idx no_batches;
+  const duckdb::optional_idx vectors{STANDARD_VECTOR_SIZE};
+  for (const auto& [query_threads, batch_size] :
+       std::vector<std::pair<int, duckdb::optional_idx>>{
+         {4, no_batches}, {4, vectors}, {1, no_batches}}) {
+    SCOPED_TRACE(absl::StrCat("threads ", query_threads, ", batches ",
+                              batch_size.IsValid()));
+    Run(absl::StrCat("SET threads = ", query_threads));
     for (const bool has_slow_reader : {false, true}) {
       SCOPED_TRACE(has_slow_reader);
       const auto sorted = SortTable(table, orders, {0, 1}, 4, batch_size);

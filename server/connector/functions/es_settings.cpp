@@ -364,13 +364,15 @@ void CheckValue(std::string_view name, std::string_view value) {
         value, "] as a time value: unit is missing or unrecognized"));
     }
   } else if (name == "mode") {
-    if (value == "time_series" || value == "logsdb") {
+    if (value == "time_series" || value == "logsdb" || value == "columnar" ||
+        value == "logsdb_columnar") {
       Refuse(absl::StrCat("index mode [", value, "] is not supported yet"));
     }
     if (value != "standard" && value != "lookup") {
       Refuse(absl::StrCat("[", value,
                           "] is an invalid index mode, valid modes are: "
-                          "[standard,time_series,logsdb,lookup]"));
+                          "[standard,time_series,logsdb,lookup,columnar,"
+                          "logsdb_columnar]"));
     }
   } else if (name == "codec") {
     if (!absl::c_linear_search(

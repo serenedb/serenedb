@@ -3700,6 +3700,7 @@ def test_indices_created_at_once_share_an_analyzer(conn):
     ({"refresh_interval": "zz"}, "as a time value"),
     ({"codec": "zz"}, "unknown value for [index.codec]"),
     ({"mode": "zz"}, "is an invalid index mode"),
+    ({"mode": "columnar"}, "index mode [columnar] is not supported yet"),
     ({"index": {"mode": "lookup", "number_of_shards": 2}}, "must have [index.number_of_shards] set to 1 or unset"),
     ({"soft_deletes.enabled": False}, "soft-deletes disabled is no longer supported"),
     ({"index.blocks.write": True}, "[index.blocks.write] with value [true] is not supported yet"),

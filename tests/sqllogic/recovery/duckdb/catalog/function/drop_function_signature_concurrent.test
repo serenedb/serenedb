@@ -5,14 +5,6 @@ control substitution on
 statement ok
 CREATE DATABASE mdb;
 
-connection con1
-statement ok
-SET enable_macro_dependencies=true;
-
-connection con2
-statement ok
-SET enable_macro_dependencies=true;
-
 statement ok
 CREATE MACRO mdb.f(x INTEGER) AS x + 1, (x VARCHAR) AS 42;
 
@@ -177,9 +169,6 @@ CREATE OR REPLACE MACRO mdb.tm(x INTEGER) AS TABLE (SELECT x + 1 AS v), (x VARCH
 
 # Own earlier member drops are visible when committing a subsequently created dependency.
 statement ok
-SET enable_macro_dependencies=true;
-
-statement ok
 BEGIN;
 
 statement ok
@@ -224,10 +213,6 @@ DROP DATABASE mdb;
 # Comment-only changes preserve the member set and allow concurrent dependency creation.
 statement ok
 CREATE MACRO comment_subject(x INTEGER) AS x, (x VARCHAR) AS 42;
-
-connection con2
-statement ok
-SET enable_macro_dependencies=true;
 
 connection con1
 statement ok

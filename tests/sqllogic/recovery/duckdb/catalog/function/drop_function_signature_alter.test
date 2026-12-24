@@ -228,9 +228,6 @@ DROP DATABASE odb;
 
 # its replay keeps the dependency list
 statement ok
-SET enable_macro_dependencies = true;
-
-statement ok
 CREATE DATABASE ndb;
 
 statement ok
@@ -254,9 +251,6 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement ok
-SET enable_macro_dependencies = true;
-
 query
 SELECT ndb.nm(1), ndb.nm(DATE '2024-01-01');
 ----
@@ -277,9 +271,6 @@ DROP TABLE ndb.nsrc;
 
 
 # a macro whose overloads views use is not dropped without CASCADE
-statement ok
-SET enable_view_dependencies = true;
-
 statement ok
 CREATE MACRO blk(x INTEGER) AS x, (x VARCHAR) AS x;
 

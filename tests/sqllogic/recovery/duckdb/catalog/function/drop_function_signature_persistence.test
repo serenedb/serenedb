@@ -3,9 +3,6 @@ control substitution on
 # description: Member drops and the entry's dependencies survive checkpoint and restart
 
 statement ok
-SET enable_macro_dependencies = true;
-
-statement ok
 CREATE DATABASE pdb;
 
 statement ok
@@ -25,9 +22,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-statement ok
-SET enable_macro_dependencies = true;
 
 # the replacement entry with the surviving members was persisted
 query
@@ -91,9 +85,6 @@ DROP TABLE pdb.src;
 
 # a member drop works after a round trip, with or without dependencies
 statement ok
-SET enable_macro_dependencies = true;
-
-statement ok
 CREATE DATABASE odb;
 
 statement ok
@@ -113,9 +104,6 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
-
-statement ok
-SET enable_macro_dependencies = true;
 
 statement ok
 DROP MACRO odb.public.old_pf(VARCHAR);

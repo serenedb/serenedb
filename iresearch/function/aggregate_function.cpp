@@ -28,17 +28,17 @@ void SetStateAddresses(Vector &addresses, data_ptr_t states, idx_t state_size, i
 
 AggregateStates::AggregateStates(const BoundAggregateFunction &function, optional_ptr<FunctionData> bind_data,
                                  Vector &addresses, idx_t count, ArenaAllocator &allocator)
-    : function(function), bind_data(bind_data), addresses(addresses), count(count), allocator(allocator) {
+    : _function(function), _bind_data(bind_data), _addresses(addresses), _count(count), _allocator(allocator) {
 	AggregateStateInput state_input(function, bind_data.get());
 	function.GetStateInitCallback()(state_input, FlatVector::GetDataMutable<data_ptr_t>(addresses), count);
 }
 
 AggregateStates::~AggregateStates() {
-	if (count == 0 || !function.HasStateDestructorCallback()) {
+	if (_count == 0 || !_function.HasStateDestructorCallback()) {
 		return;
 	}
-	AggregateInputData aggr_input_data(function, bind_data, allocator);
-	function.GetStateDestructorCallback()(addresses, aggr_input_data, count);
+	AggregateInputData aggr_input_data(_function, _bind_data, _allocator);
+	_function.GetStateDestructorCallback()(_addresses, aggr_input_data, _count);
 }
 
 std::unique_ptr<BaseStatistics> AggregateFunction::PropagateInputValueStats(ClientContext &context,

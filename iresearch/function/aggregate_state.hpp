@@ -111,11 +111,11 @@ public:
 	AggregateStates &operator=(const AggregateStates &) = delete;
 
 private:
-	const BoundAggregateFunction &function;
-	const optional_ptr<FunctionData> bind_data;
-	Vector &addresses;
-	const idx_t count;
-	ArenaAllocator &allocator;
+	const BoundAggregateFunction &_function;
+	const optional_ptr<FunctionData> _bind_data;
+	Vector &_addresses;
+	const idx_t _count;
+	ArenaAllocator &_allocator;
 };
 
 struct AggregateUnaryInput {

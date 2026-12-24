@@ -1217,7 +1217,7 @@ public:
 	                 const PartitionedCopyTask &task);
 	void Mask(const PartitionedCopyTask &task);
 	void Batch(const PartitionedCopyTask &task);
-	void Prepare(ExecutionContext &execution_context, InterruptState &interrupt_state, const PartitionedCopyTask &task);
+	bool Prepare(ExecutionContext &execution_context, InterruptState &interrupt_state, const PartitionedCopyTask &task);
 	void Flush(ExecutionContext &execution_context, InterruptState &interrupt_state, const PartitionedCopyTask &task);
 	void PrepareBatchStates() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	void CompletePreparedBatchStates() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
@@ -2429,7 +2429,7 @@ void PartitionedCopyHashGroup::CompletePreparedBatchStates() {
 	}
 }
 
-void PartitionedCopyHashGroup::Prepare(ExecutionContext &execution_context, InterruptState &interrupt_state,
+bool PartitionedCopyHashGroup::Prepare(ExecutionContext &execution_context, InterruptState &interrupt_state,
                                        const PartitionedCopyTask &task) {
 	D_ASSERT(task.stage == PartitionedCopyStage::PREPARE);
 
@@ -2442,13 +2442,10 @@ void PartitionedCopyHashGroup::Prepare(ExecutionContext &execution_context, Inte
 
 	if (prepare_action.type == PartitionedCopyPrepareActionType::ACQUIRE_WRITE_INFO) {
 		auto write_lease = partitioned_copy.partition_writes.Acquire(prepare_action.values);
-		{
-			absl::MutexLock guard(lock);
-			auto &batch_state = *batch_states[task.thread_idx];
-			batch_state.CompleteWriteInfoAcquisition(std::move(write_lease));
-		}
-		partitioned_copy.NotifyFlushProgress();
-		return;
+		absl::MutexLock guard(lock);
+		auto &batch_state = *batch_states[task.thread_idx];
+		batch_state.CompleteWriteInfoAcquisition(std::move(write_lease));
+		return true;
 	}
 	D_ASSERT(prepare_action.type == PartitionedCopyPrepareActionType::PREPARE_BATCH);
 	D_ASSERT(prepare_action.data.collection);
@@ -2464,6 +2461,7 @@ void PartitionedCopyHashGroup::Prepare(ExecutionContext &execution_context, Inte
 	}
 
 	prepared += row_count;
+	return false;
 }
 
 void PartitionedCopyHashGroup::Flush(ExecutionContext &execution_context, InterruptState &interrupt_state,
@@ -2645,7 +2643,9 @@ void PartitionedCopyState::ExecuteTask(ExecutionContext &execution_context, cons
 		hash_group.Batch(task);
 		break;
 	case PartitionedCopyStage::PREPARE:
-		hash_group.Prepare(execution_context, interrupt, task);
+		if (const auto unblocks_tasks = hash_group.Prepare(execution_context, interrupt, task)) {
+			partitioned_copy.NotifyFlushProgress();
+		}
 		break;
 	case PartitionedCopyStage::FLUSH:
 		hash_group.Flush(execution_context, interrupt, task);

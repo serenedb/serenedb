@@ -1195,6 +1195,7 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 	const bool qualify = BindsBodiesAsOwner(catalog);
 	std::vector<NameBinding> resolved;
 	if (qualify) {
+		DatabaseRenamer(context, catalog).Rename(*create_trigger_info.trigger_action);
 		validation_binder->entry_retriever.RecordBindings(catalog.GetName(), resolved);
 	}
 	auto body_copy = create_trigger_info.trigger_action->Copy();

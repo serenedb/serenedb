@@ -6,7 +6,7 @@ CREATE SEQUENCE ctnd_seq;
 
 
 statement ok
-CREATE TABLE ctnd_source (a INT PRIMARY KEY, t VARCHAR(5) NOT NULL, n NUMERIC(6, 2)[]);
+CREATE TABLE ctnd_source (a INT PRIMARY KEY, t TEXT NOT NULL, n NUMERIC(6, 2)[]);
 
 
 statement ok
@@ -27,7 +27,7 @@ query
 SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'ctnd' ORDER BY ordinal_position;
 ----
 a	integer	YES
-t	character varying	YES
+t	text	YES
 n	ARRAY	YES
 s	bigint	YES
 fails	integer	YES

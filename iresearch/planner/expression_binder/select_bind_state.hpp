@@ -16,6 +16,7 @@
 #include "iresearch/parser/group_by_node.hpp"
 
 namespace duckdb {
+class ColumnRefExpression;
 
 //! Bind state during a SelectNode
 struct SelectBindState {

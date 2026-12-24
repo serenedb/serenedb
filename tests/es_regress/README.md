@@ -1,12 +1,13 @@
 # Elasticsearch compatibility
 
 The `es-regress` suite sends the same requests to a fresh Elasticsearch 9.6.0 node
-and a fresh serened and compares the answers step by step. It has two units:
+and a fresh serened and compares the answers step by step. It has three units:
 
 | Unit | Covers | Our cases |
 |---|---|---|
 | `es-regress:bulk` | bulk writes | [feeder](feeder.yml), [spec](spec.yml) |
 | `es-regress:indices` | index creation, mappings, settings, aliases, `_cat/indices` | [schema](schema.yml), [aliases](aliases.yml) |
+| `es-regress:search` | search, count, get, multi-get, multi-search, reads of several indices, URL parameters | [query](query.yml), [read](read.yml), [parameters](parameters.yml) |
 
 Each unit also runs the
 [upstream tests](https://github.com/elastic/elasticsearch/tree/652adcbb4f0ec11fa3948fb0a1a1192149dcc5cf/rest-api-spec/src/yamlRestTest/resources/rest-api-spec/test)
@@ -30,7 +31,7 @@ cached inputs under `~/.cache/serenedb/es-regress/` to run offline.
 
 ```bash
 scripts/ci/test.py --build-dir build_clangd --suite es-regress
-scripts/ci/test.py --build-dir build_clangd --suite es-regress --test es-regress:bulk
+scripts/ci/test.py --build-dir build_clangd --suite es-regress --test es-regress:search
 ```
 
 Use `--es-regress` to add the suite to another run. In CI, see

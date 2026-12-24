@@ -56,7 +56,7 @@ A change at a scope the setting does not take fails:
 
 <SqlLogicTest id="reference/settings/reset_all" />
 
-A query can change a setting with `set_config(name, value, is_local)`, which acts as `SET LOCAL` when `is_local` is true and as `SET` otherwise. `PRAGMA name = value` is the same as `SET`. [`SET`](./sql/statements/set.md) describes the statements in full.
+A query can change a setting with `set_config(name, value, is_local)`, which acts as `SET LOCAL` when `is_local` is true and as `SET` otherwise. `PRAGMA name = value` is the same as `SET` but deprecated: it warns with SQLSTATE `01P01`. [`SET`](./sql/statements/set.md) describes the statements in full.
 
 ## Read a setting
 
@@ -123,7 +123,7 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-`max_memory`, also named `memory_limit`, caps the memory that queries reserve: by default 80% of the memory available to the server, which is the machine's memory, or the memory limit of the server's container or `systemd` unit when that is lower. The `SLURM_MEM_PER_NODE` environment variable, or `SLURM_MEM_PER_CPU` times the number of cores, replaces both. Some operations use memory beyond it, such as the data a query is working on and its results. It takes a size, such as `10GB`, or a share of the available memory, such as `50%`. Its scope is `GLOBAL`:
+`max_memory`, also named `memory_limit`, caps the memory that queries reserve, parsing their text included: by default 80% of the memory available to the server, which is the machine's memory, or the memory limit of the server's container or `systemd` unit when that is lower. The `SLURM_MEM_PER_NODE` environment variable, or `SLURM_MEM_PER_CPU` times the number of cores, replaces both. Some operations use memory beyond it, such as the data a query is working on and its results. It takes a size, such as `10GB`, or a share of the available memory, such as `50%`. Its scope is `GLOBAL`:
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 
@@ -333,7 +333,7 @@ A table compresses its text columns in segments of about twice its block size.
 
 ## PRAGMA statements
 
-`PRAGMA name = value` changes a setting, the same as `SET`. The other `PRAGMA` statements return information about the server and its databases, take an action, or change a setting in a short form:
+`PRAGMA name = value` changes a setting, the same as `SET`, and warns that it is deprecated (SQLSTATE `01P01`). The other `PRAGMA` statements return information about the server and its databases, take an action, or change a setting in a short form:
 
 | PRAGMA | Table function or view | What it does |
 | --- | --- | --- |

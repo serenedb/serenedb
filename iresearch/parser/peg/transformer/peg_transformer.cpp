@@ -511,7 +511,6 @@ std::unique_ptr<SQLStatement> PEGTransformer::CreatePivotStatement(std::unique_p
 		enum_stmt->query = enum_stmt->ToString();
 		result->statements.push_back(std::move(enum_stmt));
 	}
-	result->stmt_location = statement->stmt_location;
 	statement->query = statement->ToString();
 	result->written_statement = result->statements.size();
 	result->statements.push_back(std::move(statement));

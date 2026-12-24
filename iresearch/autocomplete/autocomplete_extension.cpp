@@ -490,7 +490,7 @@ static std::unique_ptr<SQLTokenizeFunctionData> GenerateTokens(ClientContext &co
 
 	// use the parser to annotate any tokens
 	std::vector<MatcherSuggestion> suggestions;
-	ParseResultAllocator parse_allocator;
+	ParseResultAllocator parse_allocator(BufferAllocator::Get(context));
 	idx_t max_token_index = 0;
 	TokenIterator token_iterator(tokens);
 	auto identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(context);
@@ -562,7 +562,7 @@ static std::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &context, 
                                                            std::vector<LogicalType> &return_types,
                                                            std::vector<Identifier> &names) {
 	if (input.inputs[0].IsNull()) {
-		throw BinderException("sql_auto_complete first parameter cannot be NULL");
+		throw BinderException("check_peg_parser first parameter cannot be NULL");
 	}
 	names.emplace_back("success");
 	return_types.emplace_back(LogicalType::BOOLEAN);
@@ -573,16 +573,10 @@ static std::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &context, 
 	std::vector<char> clean_sql;
 	ParserTokenizerBehavior behavior(Parser::StripUnicodeSpaces(sql, clean_sql), root_tokens);
 	auto &compiled_grammar = CompiledGrammar::Get(context);
-	if (!compiled_grammar.GetTokenizer().TokenizeInput(behavior)) {
-		return nullptr;
-	}
-
-	if (root_tokens.empty()) {
-		return nullptr;
-	}
+	compiled_grammar.GetTokenizer().TokenizeInput(behavior);
 
 	std::vector<MatcherSuggestion> suggestions;
-	ParseResultAllocator parse_allocator;
+	ParseResultAllocator parse_allocator(BufferAllocator::Get(context));
 	idx_t max_token_index = 0;
 	TokenIterator token_iterator(root_tokens);
 	auto identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(context);

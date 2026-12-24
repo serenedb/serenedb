@@ -39,14 +39,6 @@ bool TokenIterator::HasMoreStatements() const {
 	return false;
 }
 
-idx_t TokenIterator::EndOffset() const {
-	if (token_count == 0) {
-		return 0;
-	}
-	auto &last_token = tokens[token_count - 1];
-	return last_token.offset + last_token.text.size();
-}
-
 void TokenIterator::ThrowIndexOutOfRange(idx_t index) const {
 	throw InternalException("Token index %llu is out of range (size %llu)", index, token_count);
 }

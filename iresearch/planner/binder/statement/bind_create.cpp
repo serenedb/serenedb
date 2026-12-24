@@ -811,7 +811,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		ErrorData error;
 		auto types_compatible = [&](const LogicalType &actual, const LogicalType &expected) -> bool {
 			GetCastFunctionInput input(context);
-			return !MacroFunction::ResultNeedsCast(actual, expected) ||
+			return actual.id() == LogicalTypeId::UNKNOWN || !MacroFunction::ResultNeedsCast(actual, expected) ||
 			       !CastFunctionSet::Get(context).GetCastFunction(actual, expected, input).IsNullCast();
 		};
 		for (auto &return_type : function->return_types) {

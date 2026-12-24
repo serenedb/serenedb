@@ -99,7 +99,7 @@ query
 SELECT def FROM postgres_query('vop_${__DATABASE__}', 'SELECT pg_get_indexdef(''vop_ops.samples_parts''::regclass) AS def');
 ----
 def
-CREATE UNIQUE INDEX samples_parts ON vop_ops.samples USING btree (((n / 2)), btrim((a)::text), (((a)::text ~~ like_escape('a!_%'::text, '!'::text))))
+CREATE UNIQUE INDEX samples_parts ON vop_ops.samples USING btree (((n / 2)), TRIM(BOTH FROM a), (((a)::text ~~ like_escape('a!_%'::text, '!'::text))))
 
 
 statement ok

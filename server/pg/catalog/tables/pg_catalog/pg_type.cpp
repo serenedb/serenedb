@@ -269,7 +269,7 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
       if (!domain || !domain->default_value) {
         return std::nullopt;
       }
-      return DefinitionText(domain->default_value->Copy());
+      return DefinitionText(domain->default_value->ToString());
     }));
 
   static constexpr auto kRowType = Shape<kSql, const duckdb::CatalogEntry>(

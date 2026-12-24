@@ -20,90 +20,32 @@
 
 #include "iresearch/pg/definition_text.hpp"
 
-#include "iresearch/parser/constraints/check_constraint.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/parser/expression/subquery_expression.hpp"
-#include "iresearch/parser/expression/window_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/utils/static_strings.hpp"
+#include <absl/strings/match.h>
+
+#include <string_view>
 
 namespace irs::pg {
-namespace {
 
-bool IsBuiltin(const duckdb::QualifiedName& name) {
-  return name.Schema().empty() ||
-         name.Schema() == StaticStrings::kPgCatalogSchema;
-}
-
-void WriteCall(duckdb::FunctionExpression& call) {
-  if (!IsBuiltin(call.GetQualifiedName())) {
-    return;
+std::string DefinitionText(std::string printed) {
+  if (!absl::StrContains(printed, "//")) {
+    return printed;
   }
-  const auto& name = call.FunctionName();
-  if (name == "//") {
-    call.SetFunctionName("/");
-  } else if (name == "trim") {
-    call.SetFunctionName("btrim");
-  } else if (name == "count_star") {
-    call.SetFunctionName("count");
-    call.GetArgumentsMutable().emplace_back(
-      std::make_unique<duckdb::StarExpression>());
+  auto* const begin = printed.data();
+  auto* out = begin;
+  char last = '\0';
+  char quote = '\0';
+  for (const char c : std::string_view{printed}) {
+    if (quote != '\0') {
+      quote = c == quote ? '\0' : quote;
+    } else if (c == '\'' || c == '"') {
+      quote = c;
+    } else if (c == '/' && last == '/') {
+      continue;
+    }
+    *out++ = last = c;
   }
-}
-
-void WriteWindowCall(duckdb::WindowExpression& call) {
-  if (IsBuiltin(call.GetQualifiedName()) && call.FunctionName() == "count" &&
-      call.GetArguments().empty()) {
-    call.GetArgumentsMutable().emplace_back(
-      std::make_unique<duckdb::StarExpression>());
-  }
-}
-
-void WriteQuery(duckdb::QueryNode& query) {
-  duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(
-    query, [](std::unique_ptr<duckdb::ParsedExpression>& child) {
-      WriteAsPostgres(*child);
-    });
-}
-
-}  // namespace
-
-void WriteAsPostgres(duckdb::ParsedExpression& expression) {
-  switch (expression.GetExpressionClass()) {
-    case duckdb::ExpressionClass::SUBQUERY:
-      WriteQuery(
-        *expression.Cast<duckdb::SubqueryExpression>().SubqueryMutable()->node);
-      break;
-    case duckdb::ExpressionClass::FUNCTION:
-      WriteCall(expression.Cast<duckdb::FunctionExpression>());
-      break;
-    case duckdb::ExpressionClass::WINDOW:
-      WriteWindowCall(expression.Cast<duckdb::WindowExpression>());
-      break;
-    default:
-      break;
-  }
-  duckdb::ParsedExpressionIterator::EnumerateChildren(expression,
-                                                      WriteAsPostgres);
-}
-
-std::string DefinitionText(std::unique_ptr<duckdb::ParsedExpression> copy) {
-  WriteAsPostgres(*copy);
-  return copy->ToString();
-}
-
-std::string DefinitionText(std::unique_ptr<duckdb::QueryNode> copy) {
-  WriteQuery(*copy);
-  return copy->ToString();
-}
-
-std::string DefinitionText(std::unique_ptr<duckdb::Constraint> copy) {
-  if (copy->type == duckdb::ConstraintType::CHECK) {
-    WriteAsPostgres(*copy->Cast<duckdb::CheckConstraint>().expression);
-  }
-  return copy->ToString();
+  printed.resize(out - begin);
+  return printed;
 }
 
 }  // namespace irs::pg

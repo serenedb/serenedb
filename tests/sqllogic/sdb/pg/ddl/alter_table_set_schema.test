@@ -297,7 +297,7 @@ query
 SELECT schema_name, table_name, sql FROM sdb_triggers() WHERE trigger_name = 'tally_log';
 ----
 schema_name	table_name	sql
-feastables	tally	CREATE TRIGGER tally_log AFTER INSERT ON feastables.tally FOR EACH STATEMENT INSERT INTO mrbeast.drop_log SELECT CAST(count_star() AS text) FROM feastables.tally;
+feastables	tally	CREATE TRIGGER tally_log AFTER INSERT ON feastables.tally FOR EACH STATEMENT INSERT INTO mrbeast.drop_log SELECT CAST(count(*) AS text) FROM feastables.tally;
 
 
 statement error

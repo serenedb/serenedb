@@ -82,6 +82,10 @@ CREATE VIEW v13 AS SELECT id, EXISTS (SELECT 1 FROM (SELECT p ~ '^x' AS m) q WHE
 
 
 statement ok
+CREATE VIEW v14 AS SELECT id, 'it''s //' || n / 2 AS "a//b" FROM samples;
+
+
+statement ok
 CREATE VIEW reader AS SELECT id, "?column?" AS fits FROM v01;
 
 
@@ -128,8 +132,9 @@ v08	SELECT id, (j #> '{a}') FROM public.samples;
 v09	SELECT id, (j #>> '{a,b}') FROM public.samples;
 v10	SELECT id, (n / 2) FROM public.samples;
 v11	SELECT count(*), max(count(*)) OVER () AS most FROM public.samples GROUP BY (n / 100) ORDER BY 1;
-v12	SELECT id, btrim(a), btrim(a, 'x') AS stripped, count(*) OVER () AS total FROM public.samples;
+v12	SELECT id, TRIM(BOTH FROM a), TRIM(BOTH 'x' FROM a) AS stripped, count(*) OVER () AS total FROM public.samples;
 v13	SELECT id, EXISTS(SELECT 1 FROM (SELECT (p ~ '^x') AS m) AS q WHERE q.m) FROM public.samples WHERE ((n / 7) = ANY(SELECT (14 / n)));
+v14	SELECT id, ('it''s //' || (n / 2)) AS "a//b" FROM public.samples;
 
 
 query
@@ -152,7 +157,7 @@ query
 SELECT string_agg(column_name, ' ' ORDER BY table_name) AS names FROM information_schema.columns WHERE table_schema = 'public' AND table_name LIKE 'v__' AND (ordinal_position = 2 OR table_name = 'v11') AND column_name <> 'most';
 ----
 names
-?column? ?column? ?column? ?column? ?column? ?column? ?column? ?column? ?column? ?column? count btrim exists
+?column? ?column? ?column? ?column? ?column? ?column? ?column? ?column? ?column? ?column? count btrim exists a//b
 
 
 query
@@ -184,6 +189,15 @@ query
 SELECT * FROM v13 ORDER BY id;
 ----
 id	exists
+
+
+query
+SELECT * FROM v14 ORDER BY id;
+----
+id	a//b
+1	it's //3
+2	it's //-3
+3	it's //0
 
 
 query

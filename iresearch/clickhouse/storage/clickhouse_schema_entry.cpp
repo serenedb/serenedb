@@ -143,9 +143,9 @@ void StripCatalog(std::unique_ptr<ParsedExpression>& expression,
     }
   } else if (expression->GetExpressionClass() == ExpressionClass::FUNCTION) {
     auto& function = expression->Cast<FunctionExpression>();
-    if (function.FunctionName() == "count_star" &&
-        function.GetArguments().empty()) {
-      function.SetFunctionName("count");
+    if (function.FunctionName() == "trim" &&
+        function.GetArguments().size() == 1) {
+      function.SetFunctionName("trimBoth");
     }
   }
   ParsedExpressionIterator::EnumerateChildren(

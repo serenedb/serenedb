@@ -43,7 +43,7 @@ optional_ptr<const FunctionExpression> SimilarToPattern(const ParsedExpression &
 std::string OperatorAsWritten(const FunctionExpression &call) {
 	auto &name = call.FunctionName();
 	auto &arguments = call.GetArguments();
-	if (arguments.size() < 2) {
+	if (arguments.size() < 2 || !absl::ascii_isalpha(name.GetIdentifierName().front())) {
 		return {};
 	}
 	const auto right = std::span(arguments).subspan(1);
@@ -68,6 +68,10 @@ std::string OperatorAsWritten(const FunctionExpression &call) {
 		}
 	}
 	return {};
+}
+
+bool IsTrim(const QualifiedName &function) {
+	return function.Name() == "trim" && (function.Schema().empty() || function.Schema() == "pg_catalog");
 }
 
 } // namespace
@@ -158,10 +162,17 @@ std::string FunctionExpression::ToString() const {
 			                    arguments[1].ToString(), ")");
 		}
 	}
+	if (IsTrim(qualified_name) && (arguments.size() == 1 || arguments.size() == 2)) {
+		const bool has_characters = arguments.size() == 2;
+		return absl::StrCat("TRIM(BOTH ", has_characters ? arguments[1].ToString() : std::string(),
+		                    has_characters ? " " : "", "FROM ", arguments[0].ToString(), ")");
+	}
 	// standard function call - render the full qualification, the schema path can be nested (e.g. s1.s2.s3.my_macro)
 	const bool ordered = order_bys && !order_bys->orders.empty();
+	const bool count_star = arguments.empty() && FunctionName() == "count_star";
 	return absl::StrCat(builtin ? std::string() : qualified_name.QualificationToString(),
-	                    SQLIdentifier::ToString(qualified_name.Name()), "(", distinct ? "DISTINCT " : "",
+	                    count_star ? "count" : SQLIdentifier::ToString(qualified_name.Name()), "(",
+	                    distinct ? "DISTINCT " : "", count_star ? "*" : "",
 	                    absl::StrJoin(arguments, ", ", ToStringFormatter()),
 	                    ordered && arguments.empty() ? ") WITHIN GROUP (" : "", ordered ? " ORDER BY " : "",
 	                    ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter()) : std::string(), ")",

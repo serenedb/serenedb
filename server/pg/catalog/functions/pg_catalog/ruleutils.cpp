@@ -172,7 +172,7 @@ duckdb::ViewCatalogEntry* UserView(const Session& session, int64_t oid) {
 
 std::string ViewQuery(const Session& session, duckdb::ViewCatalogEntry& view) {
   if (view.aliases.empty()) {
-    return DefinitionText(view.query->node->Copy());
+    return view.query->ToString();
   }
   auto query = view.query->node->Copy();
   auto* node = query.get();
@@ -189,7 +189,7 @@ std::string ViewQuery(const Session& session, duckdb::ViewCatalogEntry& view) {
         return target->GetExpressionType() == duckdb::ExpressionType::STAR;
       })) {
     return absl::StrCat(
-      "SELECT * FROM (", DefinitionText(std::move(query)), ") AS ",
+      "SELECT * FROM (", query->ToString(), ") AS ",
       QuoteIdentifier(view.name.GetIdentifierName()), "(",
       absl::StrJoin(view.aliases, ", ",
                     [](std::string* out, const duckdb::Identifier& alias) {
@@ -203,18 +203,18 @@ std::string ViewQuery(const Session& session, duckdb::ViewCatalogEntry& view) {
       targets[i]->SetAlias(view.aliases[i]);
     }
   }
-  return DefinitionText(std::move(query));
+  return query->ToString();
 }
 
 Definition ViewDefinition(const Session& session, int64_t oid) {
   if (const auto* system = FindSystemView(oid)) {
-    return absl::StrCat(DefinitionText(system->info->query->node->Copy()), ";");
+    return DefinitionText(absl::StrCat(system->info->query->ToString(), ";"));
   }
   auto* view = UserView(session, oid);
   if (!view) {
     return std::nullopt;
   }
-  return absl::StrCat(ViewQuery(session, *view), ";");
+  return DefinitionText(absl::StrCat(ViewQuery(session, *view), ";"));
 }
 
 Definition RuleDefinition(const Session& session, int64_t rule_oid,
@@ -227,15 +227,16 @@ Definition RuleDefinition(const Session& session, int64_t rule_oid,
   std::string query;
   if (const auto* system = FindSystemView(oid)) {
     relation = RelationName(session, system->schema, system->name, !pretty);
-    query = DefinitionText(system->info->query->node->Copy());
+    query = system->info->query->ToString();
   } else if (auto* view = UserView(session, oid)) {
     relation = RelationName(session, *view, !pretty);
     query = ViewQuery(session, *view);
   } else {
     return std::nullopt;
   }
-  return absl::StrCat("CREATE RULE \"_RETURN\" AS\n    ON SELECT TO ", relation,
-                      " DO INSTEAD  ", query, ";");
+  return DefinitionText(
+    absl::StrCat("CREATE RULE \"_RETURN\" AS\n    ON SELECT TO ", relation,
+                 " DO INSTEAD  ", query, ";"));
 }
 
 std::string ForeignKeyDefinition(const Session& session,
@@ -517,8 +518,8 @@ Definition TriggerDefinition(const Session& session, int64_t oid, bool pretty) {
   absl::StrAppend(
     &definition, " FOR EACH ",
     trigger.for_each == duckdb::TriggerForEach::ROW ? "ROW" : "STATEMENT", " ",
-    DefinitionText(trigger.trigger_action->Copy()));
-  return definition;
+    trigger.trigger_action->ToString());
+  return DefinitionText(std::move(definition));
 }
 
 std::string_view FormatType(const Session& session,
@@ -570,7 +571,7 @@ std::string Arguments(const Session& session,
     if (const auto* value =
           defaults ? ParameterDefault(macro, name) : nullptr) {
       parts.emplace_back(
-        absl::StrCat("DEFAULT ", DefinitionText(value->Copy())));
+        absl::StrCat("DEFAULT ", DefinitionText(value->ToString())));
     }
     arguments.emplace_back(absl::StrJoin(parts, " "));
     ++i;
@@ -723,7 +724,7 @@ Definition FunctionArgDefault(const Session& session, int64_t oid,
   if (!value) {
     return std::nullopt;
   }
-  return DefinitionText(value->Copy());
+  return DefinitionText(value->ToString());
 }
 
 template<typename Builder>

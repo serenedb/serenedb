@@ -295,6 +295,7 @@ public:
 		//	Only one DISTINCT is allowed (on the first argument)
 		return absl::StrCat(qualification, function_name, "(",
 		                    entry.Distinct() && !arguments.empty() ? "DISTINCT " : "",
+		                    arguments.empty() && function_name == "count" ? "*" : "",
 		                    absl::StrJoin(arguments, ", ", ToStringFormatter()), arg_orders.empty() ? "" : " ORDER BY ",
 		                    arg_orders.empty() ? std::string() : absl::StrJoin(arg_orders, ", ", ToStringFormatter()),
 		                    entry.IgnoreNulls() ? " IGNORE NULLS" : "", entry.Filter() ? ") FILTER (WHERE " : "",

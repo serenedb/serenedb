@@ -76,7 +76,7 @@ class PgRewrite final : public SystemTableScan<kPgRewriteSql> {
     kReturnRule, Col<"oid">(&duckdb::ViewCatalogEntry::rule_oid),
     Col<"ev_class">(&duckdb::CatalogEntry::oid),
     Col<"ev_action">([](const auto& view) {
-      return DefinitionText(view.query->node->Copy());
+      return DefinitionText(view.query->ToString());
     }));
 
   static constexpr auto kNativeRule =

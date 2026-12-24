@@ -20,21 +20,10 @@
 
 #pragma once
 
-#include <memory>
 #include <string>
-
-#include "iresearch/parser/constraint.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
-#include "iresearch/parser/query_node.hpp"
 
 namespace irs::pg {
 
-void WriteAsPostgres(duckdb::ParsedExpression& expression);
-
-std::string DefinitionText(std::unique_ptr<duckdb::ParsedExpression> copy);
-
-std::string DefinitionText(std::unique_ptr<duckdb::QueryNode> copy);
-
-std::string DefinitionText(std::unique_ptr<duckdb::Constraint> copy);
+std::string DefinitionText(std::string printed);
 
 }  // namespace irs::pg

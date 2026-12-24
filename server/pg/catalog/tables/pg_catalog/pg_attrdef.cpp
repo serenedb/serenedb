@@ -55,7 +55,7 @@ class PgAttrdef final : public SystemTableScan<kPgAttrdefSql> {
     Col<"adrelid">([](const auto& row) { return row.table.oid; }),
     Col<"adnum">([](const auto& row) { return Attnum(row.column); }),
     Col<"adbin">([](const auto& row) {
-      return DefinitionText(DefaultExpression(row.column).Copy());
+      return DefinitionText(DefaultExpression(row.column).ToString());
     }));
 
   void Row(const duckdb::TableCatalogEntry& table) {

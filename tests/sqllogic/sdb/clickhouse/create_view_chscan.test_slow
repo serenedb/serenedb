@@ -5,8 +5,7 @@ control substitution on
 # (`chv`.`db`.`t`); that three-part name is stripped to `db`.`t` before the CREATE
 # VIEW is sent, since ClickHouse resolves only db.table.
 #
-# Supported: single-table views (projection / filter / aggregate, incl. COUNT(*)
-# which DuckDB renders as count_star() and we rewrite to count()), subquery
+# Supported: single-table views (projection / filter / aggregate), subquery
 # predicates, CREATE OR REPLACE, CREATE VIEW IF NOT EXISTS. Multi-table JOIN views
 # are NOT supported: DuckDB renders a parenthesized join (FROM (a JOIN b)) that the
 # ClickHouse SQL dialect rejects -- such a CREATE VIEW returns a clean CH error.
@@ -50,6 +49,20 @@ SELECT n, total FROM chv.default.cv_agg;
 ----
 n	total
 3	60
+
+statement ok
+CREATE VIEW chv.default.cv_calls AS SELECT id, trim(val) AS t, trim(BOTH 'c' FROM val) AS b, count(*) OVER () AS n FROM chv.default.cv_src;
+
+query
+SELECT id, t, b, n FROM chv.default.cv_calls ORDER BY id;
+----
+id	t	b	n
+1	a	a	3
+2	b	b	3
+3	c	(empty)	3
+
+statement ok
+DROP TABLE chv.default.cv_calls;
 
 # 3) subquery-predicate view (the nested SELECT's refs are catalog-stripped too)
 statement ok

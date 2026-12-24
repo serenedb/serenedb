@@ -11,8 +11,8 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/pg/definition_text.hpp"
 
+#include "iresearch/pg/definition_text.hpp"
 #include "iresearch/postgres/postgres_utils.hpp"
 #include "iresearch/postgres/storage/postgres_index_entry.hpp"
 #include "iresearch/postgres/storage/postgres_schema_entry.hpp"
@@ -101,13 +101,12 @@ void PGUnqualifyColumnReferences(ParsedExpression &expr) {
 std::string PGGetCreateIndexSQL(CreateIndexInfo &info, TableCatalogEntry &tbl) {
 	for (auto &expression : info.parsed_expressions) {
 		PGUnqualifyColumnReferences(*expression);
-		irs::pg::WriteAsPostgres(*expression);
 	}
 	return absl::StrCat("CREATE", info.constraint_type == IndexConstraintType::UNIQUE ? " UNIQUE" : "", " INDEX ",
 	                    PostgresUtils::QuotePostgresIdentifier(info.GetIndexName().GetIdentifierName()), " ON ",
 	                    PostgresUtils::QuotePostgresIdentifier(tbl.ParentSchemaName().GetIdentifierName()), ".",
 	                    PostgresUtils::QuotePostgresIdentifier(tbl.name.GetIdentifierName()), "(",
-	                    absl::StrJoin(info.parsed_expressions, ", ", ToStringFormatter()), ")");
+	                    irs::pg::DefinitionText(absl::StrJoin(info.parsed_expressions, ", ", ToStringFormatter())), ")");
 }
 
 optional_ptr<CatalogEntry> PostgresIndexSet::CreateIndex(PostgresTransaction &transaction, CreateIndexInfo &info,

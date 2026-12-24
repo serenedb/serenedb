@@ -99,7 +99,7 @@ class [[nodiscard]] TableLocks final {
   std::vector<absl::Mutex*> _mutexes;
 };
 
-bool ModifiesUserDatabase(SessionTransaction& session) {
+[[maybe_unused]] bool ModifiesUserDatabase(SessionTransaction& session) {
   return !session.SearchTxn().Empty() ||
          absl::c_any_of(session.Changes(), [](const Change& change) {
            const auto& db = change.Subject().ParentCatalog().GetAttached();

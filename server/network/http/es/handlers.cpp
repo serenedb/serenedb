@@ -58,6 +58,7 @@
 #include "network/http/es/common.h"
 #include "network/http/es/dsl.h"
 #include "network/http/es/parameters.h"
+#include "network/http/es/source_filter.h"
 #include "network/http/handler.h"
 #include "network/http/prepared_source.h"
 #include "network/http/result_texts.h"
@@ -156,8 +157,51 @@ EsError DescribeWriteError(const EsWriteItem& item) {
   return error;
 }
 
+struct UpdatedSources {
+  connector::EsUpdatedSources& kept;
+  SourceFilter url;
+
+  UpdatedSources(connector::EsUpdatedSources& sources,
+                 const HttpRequest& request, bool bulk)
+    : kept{sources} {
+    kept.all = absl::c_any_of(request.query, [](const HttpParam& param) {
+      return param.name == "_source" || param.name == "_source_includes" ||
+             param.name == "_source_excludes";
+    });
+    kept.body_wins = !bulk;
+    ReadSourceFilter(request, url);
+  }
+
+  void Append(const EsWriteItem& item, sdb::utils::JsonBuilder& sb) const {
+    const auto it = kept.items.find(&item);
+    if (it == kept.items.end()) {
+      return;
+    }
+    const auto& [own, source] = it->second;
+    SourceFilter filter;
+    if (!own.empty()) {
+      sdb::utils::JsonParser json;
+      simdjson::ondemand::value value;
+      if (json.Parse(absl::StrCat(R"({"_source":)", own, "}")) ==
+            simdjson::SUCCESS &&
+          json.Document()["_source"].get(value) == simdjson::SUCCESS) {
+        ReadSourceFilter(value, filter);
+      }
+    } else {
+      filter = url;
+    }
+    if (filter.fetch) {
+      sb.AppendRaw(
+        R"(,"get":{"_seq_no":0,"_primary_term":1,"found":true,"_source":)");
+      SourceWriter{filter}.Append(source, sb);
+      sb.EndObject();
+    }
+  }
+};
+
 HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
-                             const EsWriteItem& item, bool bulk) {
+                             const EsWriteItem& item,
+                             const UpdatedSources& sources, bool bulk) {
   sb.AppendRaw(R"({"_index":)");
   sb.AppendQuoted(item.index);
   sb.AppendRaw(R"(,"_id":)");
@@ -188,6 +232,9 @@ HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
       return results;
     }();
     sb.AppendRaw(kResults[std::to_underlying(item.result)]);
+    if (item.action == EsAction::Update) {
+      sources.Append(item, sb);
+    }
   }
   if (bulk) {
     sb.AppendRaw(R"(,"status":)");
@@ -227,6 +274,7 @@ void AppendBulkItem(std::string& out, const connector::EsBulkItem& item,
 
 yaclib::Task<> WriteGroupedBulk(http::HttpResponseWriter& writer,
                                 const connector::EsBatch& batch,
+                                const UpdatedSources& sources,
                                 std::chrono::steady_clock::time_point start) {
   const bool errors = absl::c_any_of(
     batch.items, [](const auto& item) -> bool { return !!item.error; });
@@ -244,7 +292,7 @@ yaclib::Task<> WriteGroupedBulk(http::HttpResponseWriter& writer,
     sb.AppendRaw(R"({")");
     sb.AppendRaw(irs::SnakeCaseName(item.action));
     sb.AppendRaw(R"(":)");
-    AppendWriteResult(sb, item, true);
+    AppendWriteResult(sb, item, sources, true);
     sb.EndObject();
     if (sb.Size() >= kBulkResponseFlushBytes) {
       writer.Write(sb.View());
@@ -283,8 +331,10 @@ class BulkHandler final : public HttpHandler {
       FlattenBody(request.body, simdjson::SIMDJSON_PADDING));
     const auto start = std::chrono::steady_clock::now();
     connector::EsBulkResult output;
+    const UpdatedSources sources{output.batch.sources, request, true};
     try {
       HttpWriter writes{ctx};
+      writes.ReturnSources(output.batch.sources);
       co_await writes.ApplyBulk(request.Param("index"), padded, output);
     } catch (const irs::SqlException& ex) {
       if (ex.error().errcode == ERRCODE_DATA_EXCEPTION) {
@@ -299,7 +349,7 @@ class BulkHandler final : public HttpHandler {
       co_return {};
     }
     if (!output.batch.items.empty()) {
-      co_await WriteGroupedBulk(writer, output.batch, start);
+      co_await WriteGroupedBulk(writer, output.batch, sources, start);
       co_return {};
     }
     const auto& index = output.index;
@@ -396,8 +446,11 @@ class DocHandler final : public HttpHandler {
       .source = body,
       .action = op == "create" && _action == EsAction::Index ? EsAction::Create
                                                              : _action};
+    connector::EsUpdatedSources kept;
+    const UpdatedSources sources{kept, request, false};
     try {
       HttpWriter writes{ctx};
+      writes.ReturnSources(kept);
       co_await writes.ApplyDocument(item, padded.data() + padded.size());
     } catch (const std::exception& ex) {
       item.error = std::make_shared<duckdb::ErrorData>(ex);
@@ -408,7 +461,7 @@ class DocHandler final : public HttpHandler {
       co_return {};
     }
     sdb::utils::JsonBuilder sb;
-    const auto status = AppendWriteResult(sb, item, false);
+    const auto status = AppendWriteResult(sb, item, sources, false);
     WriteJson(writer, status, sb.View());
     co_return {};
   }

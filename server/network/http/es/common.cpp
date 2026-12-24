@@ -70,6 +70,9 @@ EsError DescribeError(const duckdb::ErrorData& error, std::string_view index) {
     case ERRCODE_INVALID_PARAMETER_VALUE:
       return {HttpStatus::BadRequest, "illegal_argument_exception",
               std::move(data.errmsg)};
+    case ERRCODE_INVALID_JSON_TEXT:
+      return {HttpStatus::BadRequest, "parse_exception",
+              std::move(data.errmsg)};
     case ERRCODE_INVALID_TEXT_REPRESENTATION:
       return {HttpStatus::BadRequest, "mapper_parsing_exception",
               std::move(data.errmsg)};

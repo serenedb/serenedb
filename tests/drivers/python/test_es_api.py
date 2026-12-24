@@ -3454,8 +3454,150 @@ def test_mapping_parameter_refused(conn, field, what):
     {"index.analysis.analyzer.default.type": "english"}])
 def test_default_analyzer_refused(conn, settings):
     _refused(_request(conn, "PUT", f"/{STRICT}_m", {"settings": settings}),
-             "a default analyzer is not supported yet",
-             kind="mapper_parsing_exception")
+             "a default analyzer is not supported yet")
+
+
+@pytest.mark.parametrize("settings, reason", [
+    ({"nope": 1}, "unknown setting [index.nope]"),
+    ({"index": {"a": {"b": 1}}}, "unknown setting [index.a.b]"),
+    ({"index.uuid": "x"}, "unknown setting [index.uuid]"),
+    ({"number_of_shards": "x"}, "Failed to parse value [x] for setting [index.number_of_shards]"),
+    ({"number_of_shards": 0}, "must be >= 1"),
+    ({"number_of_replicas": -1}, "must be >= 0"),
+    ({"refresh_interval": "zz"}, "as a time value"),
+    ({"codec": "zz"}, "unknown value for [index.codec]"),
+    ({"mode": "zz"}, "is an invalid index mode"),
+    ({"index": {"mode": "lookup", "number_of_shards": 2}}, "must have [index.number_of_shards] set to 1 or unset"),
+    ({"soft_deletes.enabled": False}, "soft-deletes disabled is no longer supported"),
+    ({"index.blocks.write": True}, "[index.blocks.write] with value [true] is not supported yet"),
+    ({"mapping.ignore_malformed": True}, "[index.mapping.ignore_malformed] with value [true] is not supported yet"),
+])
+def test_settings_refused(conn, settings, reason):
+    _refused(_request(conn, "PUT", f"/{STRICT}_m", {"settings": settings}), reason)
+    assert _request(conn, "HEAD", f"/{STRICT}_m")[0] == 404
+
+
+@pytest.mark.parametrize("body, reason, kind", [
+    ({"mapping": {}}, "unknown key [mapping] for create index", "parse_exception"),
+    ({"mappings": []}, "key [mappings] must be an object", "parse_exception"),
+    ({"mappings": None}, "key [mappings] must be an object", "parse_exception"),
+    ({"settings": "x"}, "key [settings] must be an object", "parse_exception"),
+    *(({"mappings": mapping}, reason, "mapper_parsing_exception") for mapping, reason in [
+        ({"bogus": 1}, "Root mapping definition has unsupported parameters:  [bogus : 1]"),
+        ({"_routing": {"required": True}}, "[_routing.required] is not supported yet"),
+        ({"_routing": {"bogus": 1}}, "unknown parameter [bogus] on metadata field [_routing]"),
+        ({"_source": {"enabled": False}}, "[_source.enabled] is not supported yet"),
+        ({"_source": {"includes": ["a"]}}, "[_source.includes] is not supported yet"),
+        ({"runtime": {"r": {"type": "long"}}}, "[runtime] is not supported yet"),
+        ({"subobjects": False}, "[subobjects] is not supported yet"),
+        ({"properties": {"f": {"type": "long", "analyzer": "standard"}}},
+         "Mapping definition for [f] has unsupported parameters:  [analyzer : standard]"),
+        ({"properties": {"f": {"type": "keyword", "format": "x"}}}, "unsupported parameters:  [format : x]"),
+        ({"properties": {"f": {"type": "text", "ignore_above": 5}}}, "unsupported parameters:  [ignore_above : 5]"),
+        ({"properties": {"f": {"type": "long", "enabled": False}}}, "unsupported parameters:  [enabled : false]"),
+        ({"properties": {"f": {"type": "date", "bogus": [1]}}}, "unsupported parameters:  [bogus : [1]]"),
+    ]),
+])
+def test_create_refused(conn, body, reason, kind):
+    _refused(_request(conn, "PUT", f"/{STRICT}_m", body), reason, kind=kind)
+    assert _request(conn, "HEAD", f"/{STRICT}_m")[0] == 404
+
+
+def test_es9_routing_not_required(conn, client, fresh_indices):
+    name = fresh_indices("routing")
+    client.indices.create(index=name, mappings={"_routing": {"required": False}, "_source": {}})
+    client.indices.put_mapping(index=name, routing={})
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"_routing": {"required": True}}),
+             "[_routing.required] is not supported yet", kind="mapper_parsing_exception")
+    assert client.indices.get_mapping(index=name).body == {name: {"mappings": {}}}
+
+
+def test_es9_mapping_meta(client, fresh_indices):
+    name = fresh_indices("meta")
+    client.indices.create(index=name, mappings={
+        "_meta": {"owner": "a"}, "properties": {"n": {"type": "long", "meta": {"unit": "ms"}}}})
+    assert client.indices.get_mapping(index=name)[name]["mappings"] == {
+        "_meta": {"owner": "a"}, "properties": {"n": {"type": "long", "meta": {"unit": "ms"}}}}
+    client.indices.put_mapping(index=name, meta={"owner": "b"})
+    assert client.indices.get_mapping(index=name)[name]["mappings"]["_meta"] == {"owner": "b"}
+
+
+@pytest.mark.parametrize("document", [
+    '{"n":1,"n":2}', '{"n":1,"k":"a","n":1}', '{"n":1,"n":null}', '{"new":1,"new":1}', '{"new":null,"new":1}'])
+def test_duplicate_fields_refused(conn, client, fresh_indices, document):
+    name = fresh_indices("duplicates")
+    client.indices.create(index=name, mappings={"properties": {"n": {"type": "long"}, "k": {"type": "keyword"}}})
+    def send(method, path, body):
+        conn.request(method, f"/{name}/{path}", body=body, headers={"Content-Type": "application/json"})
+        response = conn.getresponse()
+        return response.status, json.loads(response.read())
+    _refused(send("PUT", "_doc/1", document), "Duplicate field", kind="document_parsing_exception")
+    lines = ['{"index":{"_id":"1"}}', '{"n":1,"k":"a"}', '{"index":{"_id":"2"}}', document,
+             '{"index":{"_id":"3"}}', '{"n":1,"k":"a"}', ""]
+    status, body = send("POST", "_bulk?refresh=true", "\n".join(lines))
+    assert [item["index"]["status"] for item in body["items"]] == [201, 400, 201], body
+    status, body = send("POST", "_update/1", '{"doc":%s}' % document)
+    assert (status, "Duplicate field" in body["error"]["reason"]) == (400, True), body
+    assert client.count(index=name, query={"term": {"n": 1}})["count"] == 2
+
+
+DOCUMENT = {"n": 1, "k": "a", "o": {"p": 1, "q": 2}}
+
+
+@pytest.mark.parametrize("url, body, expected", [
+    ("", None, None),
+    ("_source=true", None, {**DOCUMENT, "n": 2}),
+    ("_source=false", None, None),
+    ("_source=n,o.p", None, {"n": 2, "o": {"p": 1}}),
+    ("_source_includes=o.*&_source_excludes=o.q", None, {"o": {"p": 1}}),
+    ("", True, {**DOCUMENT, "n": 2}),
+    ("", False, None),
+    ("", "k", {"k": "a"}),
+    ("", ["k", "n"], {"k": "a", "n": 2}),
+    ("", {"excludes": ["o"]}, {"k": "a", "n": 2}),
+    ("_source=k", ["n"], {"n": 2}),
+    ("_source=true", False, None),
+    ("_source=false", True, {**DOCUMENT, "n": 2}),
+])
+def test_es9_update_returns_source(conn, client, fresh_indices, url, body, expected):
+    name = fresh_indices("returned")
+    client.index(index=name, id="1", document=DOCUMENT)
+    request = {"doc": {"n": 2}}
+    if body is not None:
+        request["_source"] = body
+    for result in ("updated", "noop"):
+        status, answer = _request(conn, "POST", f"/{name}/_update/1?{url}", request)
+        assert (status, answer["result"]) == (200, result), answer
+        if expected is None:
+            assert "get" not in answer
+        else:
+            assert answer["get"] == {"_seq_no": 0, "_primary_term": 1, "found": True, "_source": expected}
+
+
+def test_es9_bulk_update_returns_source(conn, client, fresh_indices):
+    name = fresh_indices("returned_bulk")
+    def bulk(url, *actions):
+        lines = [json.dumps(line) for action, request in actions for line in ({"update": action}, request)]
+        conn.request("POST", f"/{name}/_bulk?refresh=true&{url}", body="\n".join([*lines, ""]),
+                     headers={"Content-Type": "application/x-ndjson"})
+        response = conn.getresponse()
+        answer = json.loads(response.read())
+        if response.status != 200:
+            return response.status, answer
+        return [item["update"].get("get", {}).get("_source") for item in answer["items"]]
+    upsert = {"doc": {"n": 1, "k": "a"}, "doc_as_upsert": True}
+    assert bulk("", ({"_id": "1"}, upsert), ({"_id": "2", "_source": True}, upsert),
+                ({"_id": "2", "_source": "k"}, {"doc": {"n": 2}}),
+                ({"_id": "1"}, {"doc": {"n": 3}, "_source": ["n"]}),
+                ({"_id": "1", "_source": True}, {"doc": {"new": 1}, "_source": False}),
+                ({"_id": "3", "_source": True}, {"doc": {"n": 1}})) == [
+        None, {"n": 1, "k": "a"}, {"k": "a"}, {"n": 3}, {"n": 3, "k": "a", "new": 1}, None]
+    for value in ("true", "false", "k"):
+        shown = {"true": {"n": 3, "k": "a", "new": 1}, "false": None, "k": {"k": "a"}}[value]
+        assert bulk(f"_source={value}", ({"_id": "1"}, {"doc": {"n": 3}, "_source": ["n"]}),
+                    ({"_id": "1", "_source": "new"}, {"doc": {"n": 3}})) == [shown, {"new": 1}]
+    _refused(bulk("", ({"_id": "1", "_source": ["n"]}, {"doc": {"n": 3}})),
+             "expected a simple value for field [_source] but found [START_ARRAY]")
 
 
 def test_mapping_parameters_without_effect(conn):

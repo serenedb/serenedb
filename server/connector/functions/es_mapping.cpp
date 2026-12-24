@@ -60,12 +60,6 @@ using JsonType = simdjson::ondemand::json_type;
 
 constexpr size_t kMaxFields = 1000;
 
-bool IsStandardAnalyzer(simdjson::ondemand::value value) {
-  std::string_view name;
-  return value.get_string().get(name) == simdjson::SUCCESS &&
-         (name == "standard" || name == "default");
-}
-
 bool IsEmptyArray(simdjson::ondemand::value& value) {
   if (value.type() != JsonType::array) {
     return false;
@@ -147,6 +141,77 @@ std::string ParseKeyword(std::string_view field,
   return limit;
 }
 
+struct FieldParameter {
+  std::string_view name;
+  std::string_view types;
+};
+
+// The parameters Elasticsearch knows, with the initials of the types that have
+// them: Keyword, Text, Long and integer, Float and double, Boolean, Date.
+constexpr auto kFieldParameters = std::to_array<FieldParameter>({
+  {"analyzer", "T"},
+  {"coerce", "LF"},
+  {"copy_to", "KTLFBD"},
+  {"doc_values", "KTLFBD"},
+  {"eager_global_ordinals", "KT"},
+  {"fielddata", "T"},
+  {"fielddata_frequency_filter", "T"},
+  {"fields", "KTLFBD"},
+  {"format", "D"},
+  {"ignore_above", "K"},
+  {"ignore_malformed", "LFBD"},
+  {"index", "KTLFBD"},
+  {"index_options", "KT"},
+  {"index_phrases", "T"},
+  {"index_prefixes", "T"},
+  {"locale", "D"},
+  {"meta", "KTLFBD"},
+  {"norms", "KT"},
+  {"normalizer", "K"},
+  {"null_value", "KLFBD"},
+  {"on_script_error", "KLFBD"},
+  {"position_increment_gap", "T"},
+  {"script", "KLFBD"},
+  {"search_analyzer", "T"},
+  {"search_quote_analyzer", "T"},
+  {"similarity", "KT"},
+  {"split_queries_on_whitespace", "K"},
+  {"store", "KTLFBD"},
+  {"synthetic_source_keep", "KTLFBD"},
+  {"term_vector", "T"},
+  {"time_series_dimension", "KLFB"},
+  {"time_series_metric", "LF"},
+});
+
+// What the parameters that would change a result have to be.
+constexpr auto kFixedParameters = std::to_array<FieldParameter>({
+  {"coerce", "true"},
+  {"copy_to", "[]"},
+  {"normalizer", ""},
+  {"null_value", "null"},
+  {"script", ""},
+  {"similarity", "BM25"},
+  {"split_queries_on_whitespace", "false"},
+  {"time_series_dimension", "false"},
+});
+
+char TypeInitial(std::string_view type) {
+  return type == "integer" ? 'L'
+         : type == "double"
+           ? 'F'
+           : absl::ascii_toupper(static_cast<unsigned char>(type.front()));
+}
+
+std::string_view Token(simdjson::ondemand::value& value) {
+  return absl::StripAsciiWhitespace(std::string_view{value.raw_json()});
+}
+
+std::string_view Unquoted(std::string_view token) {
+  return token.size() > 1 && token.front() == '"'
+           ? token.substr(1, token.size() - 2)
+           : token;
+}
+
 EsFieldMapping ParseField(std::string_view name,
                           simdjson::ondemand::value value) {
   if (value.type() != JsonType::object) {
@@ -158,14 +223,16 @@ EsFieldMapping ParseField(std::string_view name,
                                  "] is not supported yet"));
   };
   EsFieldMapping field;
+  std::string format;
   bool object = false;
   bool disabled = false;
+  std::map<std::string, std::string, std::less<>> others;
   for (auto param : value.get_object()) {
     const std::string_view key = param.unescaped_key();
     if (key == "type") {
       field.type = std::string_view{param.value().get_string()};
     } else if (key == "format") {
-      const std::string_view format = param.value().get_string();
+      format = std::string_view{param.value().get_string()};
       if (absl::StrContains(format, "epoch_second")) {
         refuse(key);
       }
@@ -198,11 +265,6 @@ EsFieldMapping ParseField(std::string_view name,
         field.fields.insert_or_assign(
           sub_name, ParseKeyword(path, sub.value().get_object()));
       }
-    } else if (key == "copy_to" || key == "normalizer" || key == "null_value" ||
-               ((key == "analyzer" || key == "search_analyzer" ||
-                 key == "search_quote_analyzer") &&
-                !IsStandardAnalyzer(param.value()))) {
-      refuse(key);
     } else if (key == "enabled") {
       simdjson::ondemand::value enabled = param.value();
       disabled = std::string_view{absl::StripAsciiWhitespace(
@@ -214,6 +276,10 @@ EsFieldMapping ParseField(std::string_view name,
       object = true;
       disabled = false;
       break;
+    } else {
+      std::string other{key};
+      simdjson::ondemand::value given = param.value();
+      others.insert_or_assign(std::move(other), std::string{Token(given)});
     }
   }
   if (object && field.type.empty()) {
@@ -227,8 +293,43 @@ EsFieldMapping ParseField(std::string_view name,
   if (field.type.empty()) {
     RefuseEsMapping(absl::StrCat("No type specified for field [", name, "]"));
   }
+  if (field.type != kEsDisabledType) {
+    EsTypeToLogical(name, field.type);
+  }
+  const auto check = [&](std::string_view key, std::string_view token) {
+    const auto known = absl::c_find_if(
+      kFieldParameters, [&](const auto& entry) { return entry.name == key; });
+    if (field.type == kEsDisabledType || known == kFieldParameters.end() ||
+        !absl::StrContains(known->types, TypeInitial(field.type))) {
+      RefuseEsMapping(absl::StrCat("Mapping definition for [", name,
+                                   "] has unsupported parameters:  [", key,
+                                   " : ", Unquoted(token), "]"));
+    }
+    const auto fixed = absl::c_find_if(
+      kFixedParameters, [&](const auto& entry) { return entry.name == key; });
+    if (fixed != kFixedParameters.end() && fixed->types != Unquoted(token)) {
+      refuse(key);
+    }
+  };
+  for (const auto& [key, token] : others) {
+    check(key, token);
+    if (key == "meta") {
+      field.meta = token;
+    } else if (key.ends_with("analyzer") && Unquoted(token) != "standard" &&
+               Unquoted(token) != "default") {
+      refuse(key);
+    }
+  }
+  if (!field.ignore_above.empty()) {
+    check("ignore_above", field.ignore_above);
+  }
+  if (!format.empty()) {
+    check("format", format);
+  }
+  if (object && field.type != kEsDisabledType) {
+    check("enabled", disabled ? "false" : "true");
+  }
   if (field.type != "keyword") {
-    field.ignore_above.clear();
     if (!field.fields.empty() && field.type != "text") {
       RefuseEsMapping(absl::StrCat(
         "field [", name, ".", field.fields.begin()->first,
@@ -236,6 +337,74 @@ EsFieldMapping ParseField(std::string_view name,
     }
   }
   return field;
+}
+
+struct Default {
+  std::string_view name;
+  std::string_view value;
+};
+
+void ParseRootParameter(std::string_view key, simdjson::ondemand::value value,
+                        EsTypeMapping& out) {
+  const auto unsupported = [&](std::string_view parameter) {
+    RefuseEsMapping(absl::StrCat("[", parameter, "] is not supported yet"));
+  };
+  if (key == "_source" || key == "_routing" || key == "_id" ||
+      key == "_data_stream_timestamp") {
+    for (auto entry : value.get_object()) {
+      const std::string name{std::string_view{entry.unescaped_key()}};
+      simdjson::ondemand::value given = entry.value();
+      const auto token = Unquoted(Token(given));
+      const auto path = absl::StrCat(key, ".", name);
+      if (key == "_source" && name == "mode") {
+        continue;
+      }
+      static constexpr auto kMetadata = std::to_array<Default>({
+        {"_data_stream_timestamp.enabled", "false"},
+        {"_routing.required", "false"},
+        {"_source.enabled", "true"},
+        {"_source.excludes", "[]"},
+        {"_source.includes", "[]"},
+      });
+      const auto known = absl::c_find_if(
+        kMetadata, [&](const Default& entry) { return entry.name == path; });
+      if (known == kMetadata.end()) {
+        RefuseEsMapping(absl::StrCat("unknown parameter [", name,
+                                     "] on metadata field [", key, "]"));
+      }
+      if (token != known->value) {
+        unsupported(path);
+      }
+    }
+    return;
+  }
+  const auto token = Token(value);
+  if (key == "_meta") {
+    if (!token.starts_with('{')) {
+      RefuseEsMapping("[_meta] must be an object");
+    }
+    out.meta = token;
+    return;
+  }
+  static constexpr auto kDefaults = std::to_array<Default>({
+    {"date_detection", "true"},
+    {"dynamic_date_formats", "[]"},
+    {"dynamic_templates", "[]"},
+    {"enabled", "true"},
+    {"numeric_detection", "false"},
+    {"runtime", "{}"},
+    {"subobjects", "true"},
+  });
+  const auto known = absl::c_find_if(
+    kDefaults, [&](const Default& entry) { return entry.name == key; });
+  if (known == kDefaults.end()) {
+    RefuseEsMapping(
+      absl::StrCat("Root mapping definition has unsupported parameters:  [",
+                   key, " : ", token, "]"));
+  }
+  if (Unquoted(token) != known->value) {
+    unsupported(key);
+  }
 }
 
 bool IsJsonFloat(std::string_view token) {
@@ -298,12 +467,16 @@ class FieldDiscovery {
         _disabled.erase(name);
       }
     };
+    _seen.clear();
     for (auto member : object) {
       std::string_view name;
       simdjson::ondemand::value value;
       if (member.unescaped_key().get(name) != simdjson::SUCCESS ||
           member.value().get(value) != simdjson::SUCCESS) {
         ThrowMalformed();
+      }
+      if (!_seen.emplace(name).second) {
+        ThrowDuplicateField(name);
       }
       if (IsJsonNull(value)) {
         continue;
@@ -337,8 +510,7 @@ class FieldDiscovery {
           continue;
         }
         known =
-          _known.try_emplace(name, EsTypeToLogical(_index, name, field.type), 1)
-            .first;
+          _known.try_emplace(name, EsTypeToLogical(name, field.type), 1).first;
         added.try_emplace(std::string{name}, std::move(field));
       }
       if (known->second.GetType().id() != duckdb::LogicalTypeId::VARCHAR ||
@@ -376,6 +548,7 @@ class FieldDiscovery {
   utils::JsonParser _json;
   irs::containers::NodeHashMap<std::string, duckdb::Vector> _known;
   irs::containers::FlatHashSet<std::string> _disabled;
+  irs::containers::FlatHashSet<std::string> _seen;
   EsTypeMapping _mapping;
   size_t _count = 0;
 };
@@ -475,8 +648,7 @@ void ValidateEsFieldName(std::string_view index, std::string_view name) {
   }
 }
 
-duckdb::LogicalType EsTypeToLogical(std::string_view index,
-                                    std::string_view field,
+duckdb::LogicalType EsTypeToLogical(std::string_view field,
                                     std::string_view es_type) {
   if (es_type == "keyword" || es_type == "text") {
     return duckdb::LogicalType::VARCHAR;
@@ -499,10 +671,9 @@ duckdb::LogicalType EsTypeToLogical(std::string_view index,
   if (es_type == "date") {
     return duckdb::LogicalType::TIMESTAMP;
   }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-    ERR_MSG("Failed to parse mapping: No handler for type [", es_type,
-            "] declared on field [", field, "] for index [", index, "]"));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG("Failed to parse mapping: No handler for type [",
+                          es_type, "] declared on field [", field, "]"));
 }
 
 EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping) {
@@ -522,16 +693,7 @@ EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping) {
                                         ParseField(name, property.value()));
       }
     } else {
-      const std::string token{
-        absl::StripAsciiWhitespace(std::string_view{value.raw_json()})};
-      if ((key == "date_detection" && token != "true") ||
-          (key == "numeric_detection" && token != "false") ||
-          ((key == "dynamic_templates" || key == "dynamic_date_formats") &&
-           token != "[]")) {
-        RefuseEsMapping(absl::StrCat("[", key, "] is not supported yet"));
-      }
-      absl::StrAppend(&out.unsupported, out.unsupported.empty() ? "" : ", ",
-                      "[", key, " : ", token, "]");
+      ParseRootParameter(key, value, out);
     }
   }
   return out;
@@ -603,11 +765,6 @@ void PutEsMapping(duckdb::ClientContext& context, std::string_view index,
       RefuseEsMapping(error.what());
     }
   }();
-  if (!mapping.unsupported.empty()) {
-    RefuseEsMapping(
-      absl::StrCat("Root mapping definition has unsupported parameters:  ",
-                   mapping.unsupported));
-  }
   constexpr int kAttempts = 64;
   for (int attempt = 1;; ++attempt) {
     try {

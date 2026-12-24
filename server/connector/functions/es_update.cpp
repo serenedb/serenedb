@@ -187,11 +187,11 @@ class DocMerge {
       const auto text = TextOf(value);
       const auto [it, added] =
         level.names.try_emplace(name, level.changes.size());
-      if (added) {
-        level.changes.emplace_back();
+      if (!added) {
+        ThrowDuplicateField(name);
       }
-      level.changes[it->second] = {.value = text,
-                                   .text = {start, text.data() + text.size()}};
+      level.changes.push_back(
+        {.value = text, .text = {start, text.data() + text.size()}});
     });
   }
 
@@ -248,6 +248,7 @@ class DocMerge {
 struct UpdateRequest {
   std::string_view doc;
   std::string_view upsert;
+  std::string_view source;
   bool doc_as_upsert = false;
   bool detect_noop = true;
 };
@@ -259,6 +260,9 @@ UpdateRequest ReadRequest(utils::JsonParser& json, std::string_view text,
   VisitFields(
     fields, [&](std::string_view name, const char*, ondemand::value& value) {
       if (name == "doc" || name == "upsert") {
+        if (!(name == "doc" ? out.doc : out.upsert).empty()) {
+          ThrowDuplicateField(name);
+        }
         ondemand::object object;
         if (value.get_object().get(object) != simdjson::SUCCESS) {
           THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -272,6 +276,8 @@ UpdateRequest ReadRequest(utils::JsonParser& json, std::string_view text,
           }
           out.doc = TextOf(object);
         }
+      } else if (name == "_source") {
+        out.source = ReadEsSourceFilter(value);
       } else if (name == "doc_as_upsert" || name == "detect_noop") {
         auto& flag =
           name == "doc_as_upsert" ? out.doc_as_upsert : out.detect_noop;
@@ -321,10 +327,13 @@ struct EsUpdateState final : duckdb::GlobalTableFunctionState {
           merge.Apply(*stored, update.detect_noop, request.limit);
         if (source.empty()) {
           item.result = EsResult::Noop;
+          Return(item, update.source,
+                 absl::StripTrailingAsciiWhitespace(*stored));
           return false;
         }
         item.result = EsResult::Updated;
         written = source;
+        Return(item, update.source, source);
         writer.Write(bind, item.id, source, merge.Limit(), {}, output, row);
         return true;
       }
@@ -335,6 +344,7 @@ struct EsUpdateState final : duckdb::GlobalTableFunctionState {
       }
       item.result = EsResult::Created;
       written = source;
+      Return(item, update.source, source);
       writer.Write(bind, item.id, source, request.limit, request.body, output,
                    row);
       return true;
@@ -348,6 +358,13 @@ struct EsUpdateState final : duckdb::GlobalTableFunctionState {
           &item, EsUnmapped::Document{std::move(padded), written.size()});
       }
       return false;
+    }
+  }
+
+  void Return(const EsWriteItem& item, std::string_view body,
+              std::string_view source) {
+    if (request.sources && request.sources->Wanted(body)) [[unlikely]] {
+      request.sources->Keep(item, body, source);
     }
   }
 

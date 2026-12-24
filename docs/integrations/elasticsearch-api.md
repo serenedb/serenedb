@@ -136,7 +136,10 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 - A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type, one under a field of another type and any parameter of a subfield other than `ignore_above` fail with `400 mapper_parsing_exception`.
 - `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
 - `date_detection`, `numeric_detection`, `dynamic_templates` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
-- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, an `analyzer` or `search_analyzer` other than `standard`, a date `format` with `epoch_second`, and a `default` analyzer in the `settings`. All others, such as `index`, are accepted and ignored, and so are the other `settings`.
+- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, an `analyzer` or `search_analyzer` other than `standard`, and a date `format` with `epoch_second`. The others that Elasticsearch has for the type, such as `index` or `norms`, are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
+- `_routing` with `required`, `_source` with `enabled: false`, `includes` or `excludes`, and `runtime` fields fail with `400 mapper_parsing_exception`. `_meta` is kept and returned.
+- `settings` are accepted and ignored if they don't change what is stored, found or allowed. A setting that does, such as `index.blocks.write` or a `default` analyzer, fails with `400 illegal_argument_exception`, and so do an unknown setting and a malformed value.
+- A field that appears twice in a document fails the document with `400 document_parsing_exception`. Inside objects, in fields that are not mapped, and where the first value is `null`, the second one is not noticed.
 - A `PUT` without a body creates an index with no fields.
 - An index name uses lowercase letters, digits, `-`, `_`, `+` and `.`, is at most 255 characters long and cannot start with `-`, `_` or `+`.
 
@@ -292,6 +295,7 @@ curl -s -u postgres: -X POST http://127.0.0.1:9200/articles/_update/1 \
 - A missing ID returns `404 document_missing_exception`. Add `"doc_as_upsert":true` to insert `doc`, or supply a separate `upsert` object to insert instead. Both return `201 created`. An existing document always takes its changes from `doc`.
 - Changes that several requests make to the same document at the same time all apply. An update that keeps losing to other writers fails with `429 es_rejected_execution_exception`. `retry_on_conflict` is accepted and has no effect.
 - Fields the request leaves out keep their exact text in `_source`, including the digits of large numbers.
+- `"_source": true`, a field name, a list of names or an object with `includes` and `excludes` returns the document after the update under `get`. In the URL, `_source`, `_source_includes` and `_source_excludes` do the same. The request body wins over the URL.
 
 ### Bulk requests
 
@@ -314,7 +318,7 @@ EOF
 - Follow `index` or `create` with a document line. Follow `update` with the same request body as a [partial update](#partial-updates). A `delete` takes just one line. End the last line with a newline.
 - Each action can set `_index`. The index in the URL supplies the default. One request can write to several indices, and operations on the same ID in an index run in order.
 - A number or boolean in `_id` becomes its text representation. A missing or null `_id` on `index` or `create` generates a 20-character URL-safe ID. Generated IDs can share a prefix. Use the full ID for lookups and deletes.
-- An empty ID string fails that item. Unsupported action parameters, such as `pipeline` and `version`, and missing `_id` values on `delete` or `update` fail the request before any write. `routing`, `_type` and `retry_on_conflict` are accepted and have no effect. A parameter set to `null` counts as missing.
+- An empty ID string fails that item. Unsupported action parameters, such as `pipeline` and `version`, and missing `_id` values on `delete` or `update` fail the request before any write. `routing`, `_type` and `retry_on_conflict` are accepted and have no effect. `_source` on an `update` line returns the updated document, and wins over the URL, which wins over the request body. A parameter set to `null` counts as missing.
 - Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts. If an ID in the request exists already and the role lacks `SELECT` on `_id`, every document for that index fails with `status: 403`.
 - Deleting a missing ID returns an item with `status: 404` and `result: not_found` and does not set `errors`. Deleting from a missing index sets `errors`.
 

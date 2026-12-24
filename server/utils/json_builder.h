@@ -81,6 +81,7 @@ class JsonBuilder {
   std::string_view View() const { return _text; }
   size_t Size() const { return _text.size(); }
   void Clear() { _text.clear(); }
+  void Truncate(size_t size) { _text.resize(size); }
 
   template<typename Writer>
   void Write(size_t bound, Writer&& writer) {

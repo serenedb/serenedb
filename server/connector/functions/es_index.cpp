@@ -68,6 +68,7 @@
 #include "connector/functions/es.h"
 #include "connector/functions/es_common.h"
 #include "connector/functions/es_mapping.h"
+#include "connector/functions/es_settings.h"
 #include "connector/inverted_index_bind.h"
 #include "pg/connection_context.h"
 #include "search/store.h"
@@ -163,43 +164,18 @@ std::string_view LogicalToEsType(const duckdb::LogicalType& type,
   }
 }
 
-void CheckSettings(simdjson::ondemand::object settings) {
-  for (auto entry : settings) {
-    std::string_view key = entry.unescaped_key();
-    if (key == "index") {
-      CheckSettings(entry.value().get_object());
-      continue;
-    }
-    absl::ConsumePrefix(&key, "index.");
-    if (absl::StartsWith(key, "analysis.analyzer.default.")) {
-      RefuseEsMapping("a default analyzer is not supported yet");
-    }
-    if (key != "analysis") {
-      continue;
-    }
-    for (auto part : entry.value().get_object()) {
-      if (std::string_view{part.unescaped_key()} != "analyzer") {
-        continue;
-      }
-      for (auto analyzer : part.value().get_object()) {
-        if (std::string_view{analyzer.unescaped_key()} == "default") {
-          RefuseEsMapping("a default analyzer is not supported yet");
-        }
-      }
-    }
-  }
-}
-
-duckdb::ColumnDefinition FieldColumn(std::string_view index,
-                                     std::string_view name,
+duckdb::ColumnDefinition FieldColumn(std::string_view name,
                                      const EsFieldMapping& field) {
   duckdb::ColumnDefinition column{duckdb::Identifier{name},
-                                  EsTypeToLogical(index, name, field.type)};
+                                  EsTypeToLogical(name, field.type)};
   for (const auto& [sub, ignore_above] : field.fields) {
     column.TagsMutable()[absl::StrCat(kEsFieldsTag, sub)] = ignore_above;
   }
   if (!field.ignore_above.empty()) {
     column.TagsMutable()[std::string{kEsIgnoreAboveTag}] = field.ignore_above;
+  }
+  if (!field.meta.empty()) {
+    column.TagsMutable()[std::string{kEsMetaTag}] = field.meta;
   }
   if (!field.format.empty()) {
     column.TagsMutable()[std::string{kEsFormatTag}] = field.format;
@@ -226,9 +202,19 @@ EsTypeMapping ParseCreateIndexBody(std::string_view index,
     for (auto section : json.Document().get_object()) {
       const std::string_view key = section.unescaped_key();
       simdjson::ondemand::value value = section.value();
+      const auto refuse = [&](auto... reason) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_JSON_TEXT),
+                        ERR_MSG(reason...));
+      };
+      if (key != "settings" && key != "mappings" && key != "aliases") {
+        refuse("unknown key [", key, "] for create index");
+      }
+      if (value.type() != simdjson::ondemand::json_type::object) {
+        refuse("key [", key, "] must be an object");
+      }
       if (key == "settings") {
-        CheckSettings(value.get_object());
-      } else if (key == "mappings" && !value.is_null()) {
+        CheckEsSettings(value);
+      } else if (key == "mappings") {
         mapping = ParseEsMapping(value.get_object());
       }
     }
@@ -436,6 +422,13 @@ void EsMappingExecute(duckdb::ClientContext& context,
     sb.AppendRaw(R"("dynamic":)");
     sb.AppendQuoted(tag == table->tags.end() ? "false" : tag->second);
   }
+  if (const auto tag = table->tags.find(kEsMetaTag); tag != table->tags.end()) {
+    if (sb.View().size() > 1) {
+      sb.Comma();
+    }
+    sb.AppendRaw(R"("_meta":)");
+    sb.AppendRaw(tag->second);
+  }
   bool first = true;
   const auto start_field = [&](std::string_view name) {
     if (!first || sb.View().size() > 1) {
@@ -473,6 +466,10 @@ void EsMappingExecute(duckdb::ClientContext& context,
     if (const auto limit = EsTag(column, kEsIgnoreAboveTag); !limit.empty()) {
       sb.AppendRaw(R"(,"ignore_above":)");
       sb.AppendRaw(limit);
+    }
+    if (const auto meta = EsTag(column, kEsMetaTag); !meta.empty()) {
+      sb.AppendRaw(R"(,"meta":)");
+      sb.AppendRaw(meta);
     }
     std::string_view separator = R"(,"fields":{)";
     for (const auto& [tag, ignore_above] : column.Tags()) {
@@ -641,6 +638,9 @@ void CreateEsIndex(duckdb::ClientContext& context,
   options->on_conflict = duckdb::OnCreateConflict::IGNORE_ON_CONFLICT;
   options->columns.SetCaseSensitive(db_catalog.IsCaseSensitive());
   options->tags[std::string{kEsDynamicTag}] = mapping.dynamic.value_or("");
+  if (!mapping.meta.empty()) {
+    options->tags[std::string{kEsMetaTag}] = mapping.meta;
+  }
   std::vector<std::string_view> text_columns;
 
   auto add_column = [&](std::string_view name, duckdb::LogicalType type) {
@@ -658,7 +658,7 @@ void CreateEsIndex(duckdb::ClientContext& context,
       options->tags[absl::StrCat(kEsDisabledTag, options->tags.size())] = name;
       continue;
     }
-    options->columns.AddColumn(FieldColumn(index, name, field));
+    options->columns.AddColumn(FieldColumn(name, field));
     if (field.type == "text") {
       text_columns.push_back(name);
     }
@@ -721,7 +721,7 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
       continue;
     }
     if (!mapped) {
-      added.push_back(FieldColumn(index, name, field));
+      added.push_back(FieldColumn(name, field));
       if (field.type == "text") {
         text_columns.push_back(name);
       }
@@ -763,11 +763,20 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     if (field.ignore_above != EsTag(column, kEsIgnoreAboveTag)) {
       set(std::string{kEsIgnoreAboveTag}, field.ignore_above);
     }
+    if (field.meta != EsTag(column, kEsMetaTag)) {
+      set(std::string{kEsMetaTag}, field.meta);
+    }
   }
   if (mapping.dynamic) {
     const auto tag = table->tags.find(kEsDynamicTag);
     if (tag == table->tags.end() || tag->second != *mapping.dynamic) {
       definition().tags[std::string{kEsDynamicTag}] = *mapping.dynamic;
+    }
+  }
+  if (!mapping.meta.empty()) {
+    const auto tag = table->tags.find(kEsMetaTag);
+    if (tag == table->tags.end() || tag->second != mapping.meta) {
+      definition().tags[std::string{kEsMetaTag}] = mapping.meta;
     }
   }
   if (changed) {

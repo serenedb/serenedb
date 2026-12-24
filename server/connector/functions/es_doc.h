@@ -29,6 +29,7 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/shared.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -83,6 +84,8 @@ inline bool IsJsonNull(simdjson::ondemand::value& value) {
   bool null = false;
   return value.is_null().get(null) == simdjson::SUCCESS && null;
 }
+
+[[noreturn]] IRS_NO_INLINE void ThrowDuplicateField(std::string_view field);
 
 enum class EsDateForm : uint8_t {
   None,

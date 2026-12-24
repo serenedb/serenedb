@@ -125,6 +125,8 @@ class EsWriter {
       _insert_first{own_transactions} {}
   virtual ~EsWriter() = default;
 
+  void ReturnSources(EsUpdatedSources& sources) { _sources = &sources; }
+
   yaclib::Task<> ApplyBulk(std::string_view index,
                            const std::shared_ptr<const std::string>& padded,
                            EsBulkResult& output);
@@ -151,6 +153,7 @@ class EsWriter {
   std::shared_ptr<const std::string> _body;
   std::span<const EsWriteItem> _items;
   EsUnmapped _unmapped;
+  EsUpdatedSources* _sources = nullptr;
   const bool _own_transactions;
   bool _insert_first;
 };

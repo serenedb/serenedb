@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <simdjson.h>
+
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -28,6 +30,7 @@
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -66,8 +69,28 @@ struct EsWriteItem {
   bool returned = false;
 };
 
+// The documents of the updates whose request asks for `_source`.
+struct EsUpdatedSources {
+  struct Item {
+    std::string filter;  // the item's own `_source`, as JSON
+    std::string source;
+  };
+  irs::containers::NodeHashMap<const EsWriteItem*, Item> items;
+  // For every update, from the URL.
+  bool all = false;
+  // The `_source` of a request body wins over the URL and the action line.
+  bool body_wins = false;
+
+  bool Wanted(std::string_view body) const {
+    return all || !body.empty() || !items.empty();
+  }
+  void Keep(const EsWriteItem& item, std::string_view body,
+            std::string_view source);
+};
+
 struct EsBatch {
   std::vector<EsWriteItem> items;
+  EsUpdatedSources sources;
   std::optional<duckdb::ArenaAllocator> storage;
 
   void Parse(duckdb::ClientContext& context, std::string_view index,
@@ -110,6 +133,7 @@ struct EsBulkInput {
   std::span<EsWriteItem*> group;
   const EsItemsById* ids = nullptr;
   EsUnmapped* unmapped = nullptr;
+  EsUpdatedSources* sources = nullptr;
   size_t bytes = 0;
   bool require_index = false;
 };
@@ -118,6 +142,10 @@ struct EsGroupedSource final : duckdb::TableFunctionInfo {
   explicit EsGroupedSource(const EsBulkInput& input) : input{input} {}
   const EsBulkInput& input;
 };
+
+// The JSON of a `_source` parameter, which is a boolean, a string, an array of
+// strings or an object with includes and excludes.
+std::string_view ReadEsSourceFilter(simdjson::ondemand::value value);
 
 std::string_view GenerateEsDocId(std::array<char, kEsDocIdSize>& out);
 

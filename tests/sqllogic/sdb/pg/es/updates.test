@@ -162,6 +162,10 @@ FROM sdb_es_apply_bulk('slt_updates', '{"update":{"_id":"a"}}
 []
 {"update":{"_id":"g","_index":"slt_updates_absent"}}
 {"doc":{},"doc_as_upsert":true}
+{"update":{"_id":"h"}}
+{"doc":{"n":1},"doc":{"n":1},"doc_as_upsert":true}
+{"update":{"_id":"i"}}
+{"doc":{"n":1},"_source":1}
 ')
 ORDER BY ordinal;
 ----
@@ -173,6 +177,8 @@ ordinal	result	failed
 5	NULL	t
 6	NULL	t
 7	created	f
+8	NULL	t
+9	NULL	t
 
 statement ok
 CALL es_drop_index('slt_updates_absent');
@@ -184,9 +190,9 @@ FROM sdb_es_apply_bulk('slt_updates', '{"index":{"_id":"m"}}
 {"update":{"_id":"m"}}
 {"doc":{"k":[1,{"b":2,"a":1}],"s":"A","e":{},"d":{"n":{"x":1}}}}
 {"update":{"_id":"m"}}
-{"doc":{"e":{"new":[]},"d":{"n":{"y":2,"y":3}},"x":3}}
+{"doc":{"e":{"new":[]},"d":{"n":{"y":3}},"x":3}}
 {"update":{"_id":"m"}}
-{"doc":{"d":{"n":7}},"doc":{"k":[1,{"b":2,"a":3}]}}
+{"doc":{"k":[1,{"b":2,"a":3}]}}
 {"update":{"_id":"m"}}
 {"doc":{"s":"A"},"upsert":{"n":"unread"}}
 {"index":{"_id":"o"}}

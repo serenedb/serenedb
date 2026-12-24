@@ -432,6 +432,11 @@ IRS_NO_INLINE void MeetUnmappedField(const EsWriteBindData& bind,
 
 }  // namespace
 
+void ThrowDuplicateField(std::string_view field) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG("failed to parse: Duplicate field '", field, "'"));
+}
+
 EsDateForm DetectEsDate(std::string_view text) {
   return ParseEsDate(text).form;
 }
@@ -592,13 +597,20 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
     if (field.value().get(value) != simdjson::SUCCESS) {
       ThrowMalformedDocument(bind.index);
     }
+    auto& vec = output.data[column->second];
     if (IsJsonNull(value)) {
+      if (duckdb::FlatVector::Validity(vec).RowIsValid(row)) [[unlikely]] {
+        ThrowDuplicateField(column->first);
+      }
       continue;
     }
-    auto& vec = output.data[column->second];
     if (WriteField(vec, row, value, ReadField(value, bind.index, column->first),
                    bind.index, column->first)) {
-      duckdb::FlatVector::ValidityMutable(vec).SetValid(row);
+      auto& validity = duckdb::FlatVector::ValidityMutable(vec);
+      if (validity.RowIsValid(row)) [[unlikely]] {
+        ThrowDuplicateField(column->first);
+      }
+      validity.SetValid(row);
     }
   }
   // Trailing content would make the stored _source invalid JSON (and corrupt

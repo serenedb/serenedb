@@ -50,12 +50,13 @@ struct EsFieldMapping {
   std::map<std::string, std::string, std::less<>> fields;
   std::string ignore_above;
   std::string format;
+  std::string meta;
 };
 
 struct EsTypeMapping {
   std::map<std::string, EsFieldMapping, std::less<>> properties;
   std::optional<std::string> dynamic;
-  std::string unsupported;
+  std::string meta;
 };
 
 inline constexpr std::string_view kEsDynamicTag = "es.dynamic";
@@ -64,6 +65,7 @@ inline constexpr std::string_view kEsDisabledTag = "es.disabled.";
 inline constexpr std::string_view kEsDisabledType = "object";
 inline constexpr std::string_view kEsFieldsTag = "es.fields.";
 inline constexpr std::string_view kEsIgnoreAboveTag = "es.ignore_above";
+inline constexpr std::string_view kEsMetaTag = "es.meta";
 inline constexpr std::string_view kEsFormatTag = "es.format";
 inline constexpr std::string_view kEsSlashDateFormat =
   "yyyy/MM/dd HH:mm:ss||yyyy/MM/dd||epoch_millis";
@@ -87,8 +89,7 @@ inline std::string_view EsTopName(std::string_view path) {
 
 void ValidateEsFieldName(std::string_view index, std::string_view name);
 
-duckdb::LogicalType EsTypeToLogical(std::string_view index,
-                                    std::string_view field,
+duckdb::LogicalType EsTypeToLogical(std::string_view field,
                                     std::string_view es_type);
 
 void CreateEsIndex(duckdb::ClientContext& context,

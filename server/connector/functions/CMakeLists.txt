@@ -11,6 +11,7 @@ target_sources(
         es_doc.cpp
         es_index.cpp
         es_mapping.cpp
+        es_settings.cpp
         es_update.cpp
         es_write.cpp
         formatting.cpp

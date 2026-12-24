@@ -39,6 +39,7 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/regex_operator.hpp"
 #include "iresearch/parser/tableref/emptytableref.hpp"
+#include "iresearch/pg/input_error.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
@@ -295,20 +296,14 @@ std::unique_ptr<Expression> ExpressionBinder::BindElementOperator(
     error.AddQueryLocation(expr);
     error.Throw();
   }
-  if (result->GetReturnType().id() == LogicalTypeId::SQLNULL) {
-    return BoundCastExpression::AddCastToType(context, std::move(result),
-                                              LogicalType::BOOLEAN);
-  }
-  if (result->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-    throw BinderException(
-      expr, "op ANY/ALL (array) requires operator to yield boolean");
-  }
   return result;
 }
 
 BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
                                             idx_t depth) {
   const bool is_membership = IsMembership(expr);
+  const bool is_subquery =
+    expr.Array().GetExpressionClass() == ExpressionClass::SUBQUERY;
   auto left_copy = is_membership ? expr.Left().Copy() : nullptr;
   ErrorData error;
   auto left = BindChild(expr.LeftMutable(), depth, error);
@@ -348,6 +343,19 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
   auto predicate = BindElementOperator(
     expr, std::move(left),
     std::make_unique<BoundColumnRefExpression>(element_type, element));
+  if (predicate->GetReturnType().id() == LogicalTypeId::SQLNULL) {
+    predicate = BoundCastExpression::AddCastToType(
+      context, std::move(predicate), LogicalType::BOOLEAN);
+  }
+  if (predicate->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
+    throw BinderException(
+      expr, "%s",
+      is_subquery
+        ? absl::StrCat(
+            "row comparison operator must yield type boolean, not type ",
+            irs::pg::TypeName(context, predicate->GetReturnType()))
+        : "op ANY/ALL (array) requires operator to yield boolean");
+  }
 
   Value elements;
   if (array->IsFoldable() &&

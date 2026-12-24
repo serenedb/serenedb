@@ -121,7 +121,7 @@ db error: ERROR: unrecognized configuration parameter "synchronous_commit"<slt:i
 
 
 query
-SELECT 'info' = ANY(enumvals) AS info_listed, 'debug' = ANY(enumvals) AS debug_listed FROM pg_settings WHERE name = 'client_min_messages';
+SELECT ('info' = ANY(enumvals)) IS TRUE AS info_listed, ('debug' = ANY(enumvals)) IS TRUE AS debug_listed FROM pg_settings WHERE name = 'client_min_messages';
 ----
 info_listed	debug_listed
 f	f

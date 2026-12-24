@@ -19,8 +19,9 @@
 #include <absl/strings/ascii.h>
 
 namespace duckdb {
+namespace {
 
-static std::string TypeColumnName(const TypeExpression &type) {
+std::string TypeColumnName(const TypeExpression &type) {
 	auto &children = type.GetChildren();
 	const bool is_array = type.GetTypeName() == "list" || type.GetTypeName() == "array";
 	if (is_array && !children.empty() && children[0]->GetExpressionClass() == ExpressionClass::TYPE) {
@@ -63,7 +64,7 @@ static std::string TypeColumnName(const TypeExpression &type) {
 // Port of PostgreSQL's FigureColnameInternal.
 // Returns: 0 = no name found, 1 = weak name (type cast), 2 = strong name.
 // Caller uses "?column?" as fallback when strength is 0.
-static int FigureColnameInternal(const BaseExpression &expr, std::string &name) {
+int FigureColnameInternal(const BaseExpression &expr, std::string &name) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::COLUMN_REF: {
 		auto &column_ref = expr.Cast<ColumnRefExpression>();
@@ -184,6 +185,8 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 		return 0;
 	}
 }
+
+} // namespace
 
 Identifier BaseExpression::GetName() const {
 #ifdef DEBUG

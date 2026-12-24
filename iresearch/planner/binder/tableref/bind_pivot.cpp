@@ -32,8 +32,9 @@
 #include <absl/strings/str_replace.h>
 
 namespace duckdb {
+namespace {
 
-static std::string AggregateColumnName(const ParsedExpression &aggregate) {
+std::string AggregateColumnName(const ParsedExpression &aggregate) {
 	std::vector<std::pair<std::string, std::string>> bare_names;
 	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(aggregate, [&](const ColumnRefExpression &colref) {
 		for (auto &column_name : colref.ColumnNames()) {
@@ -45,6 +46,8 @@ static std::string AggregateColumnName(const ParsedExpression &aggregate) {
 	});
 	return absl::StrReplaceAll(aggregate.ToString(), bare_names);
 }
+
+} // namespace
 
 static void ConstructPivots(PivotRef &ref, std::vector<PivotValueElement> &pivot_values, idx_t pivot_idx = 0,
                             const PivotValueElement &current_value = PivotValueElement()) {

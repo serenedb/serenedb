@@ -82,6 +82,7 @@ private:
 	bool TokenizeInputInternal(TokenizerBehavior &behavior) const;
 	bool IsCompoundColonToken(std::string_view sql, idx_t pos, idx_t &token_length) const;
 	static bool IsHashOperatorToken(std::string_view sql, idx_t pos, idx_t &token_length);
+	static bool IsExponent(std::string_view sql, idx_t pos);
 
 public:
 	static bool IsSingleByteOperator(char c) {

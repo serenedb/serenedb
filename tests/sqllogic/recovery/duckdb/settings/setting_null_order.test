@@ -36,3 +36,9 @@ ${statement_type} default_null_order='unknown_null_order'
 
 
 endloop
+
+# a qualified name is not reduced to its last part
+statement error
+SET default_null_order = this_doesnt_exist.nulls_last
+----
+<slt:ignore>Unrecognized parameter for option NULL_ORDER "this_doesnt_exist.nulls_last"<slt:ignore>

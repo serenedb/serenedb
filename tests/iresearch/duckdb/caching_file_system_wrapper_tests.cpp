@@ -35,7 +35,6 @@
 #include <iresearch/common/opener_file_system.hpp>
 #include <iresearch/formats/row_remote.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/caching_file_system.hpp>
 #include <iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp>
 #include <memory>
@@ -330,9 +329,9 @@ TEST_F(CachingFileSystemWrapperTest, RemoteRowSourceReusesBatches) {
   const auto info = file.WithoutValidation();
   const auto scan = [&] {
     auto handle = cache.wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
-    auto& db = *cache.db.instance;
-    duckdb::RemoteRowSource source{*handle, kSize, duckdb::Allocator::Get(db),
-                                   duckdb::TaskScheduler::GetScheduler(db)};
+    duckdb::RemoteRowSource source{
+      *handle, kSize, duckdb::Allocator::DefaultAllocator(),
+      duckdb::TaskScheduler::GetScheduler(*cache.db.instance)};
     ASSERT_TRUE(source.cached);
     auto cursor = source.Cursor();
     auto bytes = std::make_unique_for_overwrite<char[]>(kSize);
@@ -736,24 +735,22 @@ TEST_F(CachingFileSystemWrapperTest, HandleOutlivesItsFileSystem) {
   const CachingTestFile file{test_dir() / "handle_outlives_file_system.txt",
                              "payload"};
   LocalFileSystem local;
-  auto opened_in = tests::NewInstance();
-  auto other = tests::NewInstance();
+  auto opened_in = tests::NewCachingInstance();
+  auto other = tests::NewCachingInstance();
   std::optional<CachingFileSystem> fs;
   fs.emplace(local, *opened_in.instance);
   auto handle = fs->OpenFile(file.Path(), FileFlags::FILE_FLAGS_READ);
   fs.reset();
   fs.emplace(local, *other.instance);
 
-  auto& opened_in_buffers =
-    duckdb::BufferManager::GetBufferManager(*opened_in.instance);
-  auto& other_buffers =
-    duckdb::BufferManager::GetBufferManager(*other.instance);
-  const auto used_by_opened_in = opened_in_buffers.GetUsedMemory();
-  const auto used_by_other = other_buffers.GetUsedMemory();
   const auto group = handle->Read(7, 0);
   CheckCopy(group, "payload");
-  EXPECT_GT(opened_in_buffers.GetUsedMemory(), used_by_opened_in);
-  EXPECT_EQ(other_buffers.GetUsedMemory(), used_by_other);
+  EXPECT_EQ(opened_in.instance->GetExternalFileCache()
+              .GetCachedFileInformation()
+              .size(),
+            1);
+  EXPECT_TRUE(
+    other.instance->GetExternalFileCache().GetCachedFileInformation().empty());
 }
 
 }  // namespace

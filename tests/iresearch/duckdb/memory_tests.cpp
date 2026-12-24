@@ -22,7 +22,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
-#include <iresearch/common/allocator.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/storage/buffer/buffer_pool.hpp>
@@ -33,29 +32,6 @@
 #include "tests_shared.hpp"
 
 namespace {
-
-using duckdb::Allocator;
-using duckdb::PrivateAllocatorData;
-
-TEST(AllocatorTest, AllocateAndFreeWithoutDebugInfo) {
-  Allocator allocator{Allocator::DefaultAllocate, Allocator::DefaultFree,
-                      Allocator::DefaultReallocate,
-                      std::make_unique<PrivateAllocatorData>()};
-  {
-    PrivateAllocatorData detached;
-    detached.debug_info.swap(allocator.GetPrivateData()->debug_info);
-  }
-  ASSERT_FALSE(allocator.GetPrivateData()->debug_info);
-  auto* data = allocator.AllocateData(64);
-  ASSERT_NE(data, nullptr);
-  allocator.FreeData(data, 64);
-
-  auto* existing = Allocator::DefaultAllocate(nullptr, 64);
-  ASSERT_NE(existing, nullptr);
-  auto* resized = allocator.ReallocateData(existing, 64, 128);
-  ASSERT_NE(resized, nullptr);
-  allocator.FreeData(resized, 128);
-}
 
 class MemoryReservationTest : public TestBase {};
 

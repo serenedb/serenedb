@@ -79,7 +79,6 @@ disable_database_invalidation	on	Disables invalidating the database instance whe
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
 disabled_compression_methods	(empty)	Disable a specific, comma-separated set of compression methods.
-disabled_filesystems	(empty)	Disable specific file systems, thereby preventing their access, e.g. LocalFileSystem.
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
@@ -393,7 +392,6 @@ disable_database_invalidation	on	Disables invalidating the database instance whe
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
 disabled_compression_methods	(empty)	Disable a specific, comma-separated set of compression methods.
-disabled_filesystems	(empty)	Disable specific file systems, thereby preventing their access, e.g. LocalFileSystem.
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.

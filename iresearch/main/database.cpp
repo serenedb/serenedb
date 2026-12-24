@@ -578,9 +578,6 @@ LocalDatabaseFileSystem::LocalDatabaseFileSystem(DatabaseInstance &db_p)
 }
 
 FileSystem &LocalDatabaseFileSystem::GetFileSystem() const {
-	if (db.config.file_system->SubSystemIsDisabled(local_fs.GetName())) {
-		throw PermissionException("File system %s has been disabled by configuration", local_fs.GetName());
-	}
 	return local_fs;
 }
 

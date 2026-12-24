@@ -36,7 +36,7 @@ CALL enable_logging('HTTP', storage='memory');
 # also disable local file system. 
 # See https://github.com/duckdb/duckdb-iceberg/issues/1294
 statement ok
-SET disabled_filesystems = 'LocalFileSystem';
+SET sdb_faults = 'local_file_system_disabled';
 
 statement ok
 set logging_level='debug'

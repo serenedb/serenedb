@@ -55,7 +55,6 @@ constexpr const char *EnableLogging::Name;
 constexpr const char *LoggingStorage::Name;
 constexpr const char *EnabledLogTypes::Name;
 constexpr const char *DisabledLogTypes::Name;
-constexpr const char *DisabledFilesystemsSetting::Name;
 
 namespace {
 
@@ -476,26 +475,6 @@ Value DisabledCompressionMethodsSetting::GetSetting(const ClientContext &context
 	return Value(absl::StrJoin(config.GetDisabledCompressionMethods(), ",", [](std::string *out, CompressionType type) {
 		absl::StrAppend(out, CompressionTypeToString(type));
 	}));
-}
-
-//===----------------------------------------------------------------------===//
-// Disabled Filesystems
-//===----------------------------------------------------------------------===//
-void DisabledFilesystemsSetting::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &input) {
-	auto &db = GetDB<DisabledFilesystemsSetting>(db_p);
-	auto &fs = FileSystem::GetFileSystem(db);
-	auto list = StringUtil::Split(input.ToString(), ",");
-	fs.SetDisabledFileSystems(list);
-}
-
-void DisabledFilesystemsSetting::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
-	auto &db = GetDB<DisabledFilesystemsSetting>(db_p);
-	auto &fs = FileSystem::GetFileSystem(db);
-	fs.SetDisabledFileSystems(std::vector<std::string>());
-}
-
-Value DisabledFilesystemsSetting::GetSetting(const ClientContext &context) {
-	return Value("");
 }
 
 //===----------------------------------------------------------------------===//

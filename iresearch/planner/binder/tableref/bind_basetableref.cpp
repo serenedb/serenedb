@@ -205,7 +205,7 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 		    IsFilePath(full_path) &&
 		    Check<AclMode::Usage>(ActsAs(), PrivilegeTarget::Role(RoleCapability::ReadServerFiles))) {
 			auto &fs = FileSystem::GetFileSystem(context);
-			if (!fs.IsDisabledForPath(full_path) && fs.FileExists(full_path)) {
+			if (fs.FileExists(full_path)) {
 				throw BinderException(
 				    "No reader can read the file \"%s\"\n* If this file is a supported file "
 				    "format you can explicitly use the reader functions, such as read_csv, read_json or read_parquet",

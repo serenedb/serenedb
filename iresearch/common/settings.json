@@ -326,13 +326,6 @@
         "custom_implementation": true
     },
     {
-        "name": "disabled_filesystems",
-        "description": "Disable specific file systems, thereby preventing their access, e.g. LocalFileSystem.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true
-    },
-    {
         "name": "disabled_log_types",
         "description": "Sets the list of disabled log types.",
         "type": "VARCHAR",

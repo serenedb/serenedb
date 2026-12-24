@@ -3577,10 +3577,12 @@ def test_old_indices_read_dates_leniently(conn, old_and_new, field, value, old, 
     ({"range": {"d": {"lte": "26/03/2026", "format": "dd/MM/yyyy"}}}, 1, 1),
     ({"range": {"d": {"gte": NOON, "lte": NOON}}}, 1, 1),
     ({"range": {"e": {"lte": "26/03/2026"}}}, 1, 1),
+    ({"term": {"y": 2026}}, 1, 0),
 ])
 def test_old_indices_compare_dates_as_instants(conn, old_and_new, query, old, new):
     for name, expected in zip(old_and_new, (old, new)):
-        document = {"d": "2026-03-26T10:11:12Z", "s": "2026/03/26 10:11:12", "e": "26/03/2026"}
+        document = {"d": "2026-03-26T10:11:12Z", "s": "2026/03/26 10:11:12", "e": "26/03/2026",
+                    "y": "1970-01-01T00:00:02.026"}
         assert _request(conn, "PUT", f"/{name}/_doc/1?refresh=true", document)[0] == 201
         status, body = _request(conn, "POST", f"/{name}/_count", {"query": query})
         assert (body["count"] if status == 200 else status) == expected, body

@@ -232,7 +232,7 @@ DateLiterals DateOf(JsonValue value, const FieldType& field,
   } else {
     Fail("a date must be a string or a number");
   }
-  if (in_range && format.empty() &&
+  if ((in_range || field.old_date) && format.empty() &&
       type == simdjson::ondemand::json_type::number) {
     format = "epoch_millis";
   } else if (format.empty()) {

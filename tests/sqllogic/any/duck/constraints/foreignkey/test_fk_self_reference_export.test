@@ -39,7 +39,8 @@ skipif duckdb
 statement error
 INSERT INTO self_ref VALUES (3, 4);
 ----
-<REGEX>:.*violates foreign key constraint "self_ref_parent_id_fkey".*
+<REGEX>:(?s).*violates foreign key constraint "self_ref_parent_id_fkey".*
+
 
 skipif duckdb
 statement ok

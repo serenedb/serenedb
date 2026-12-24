@@ -31,7 +31,7 @@ SELECT table_name, sql FROM sdb_tables() WHERE database_name = current_database(
 table_name	sql
 child	CREATE TABLE public.child(parent INTEGER, other INTEGER, a INTEGER CONSTRAINT a_is_key NOT NULL, b INTEGER, CONSTRAINT "has a parent" FOREIGN KEY (parent) REFERENCES public.parent(id), FOREIGN KEY (other) REFERENCES public.parent(id), PRIMARY KEY(a, b));
 final	CREATE TABLE public.final(a INTEGER CONSTRAINT draft_a_key UNIQUE, CONSTRAINT draft_a_check CHECK((a > 0)));
-parent	CREATE TABLE public.parent(id INTEGER CONSTRAINT parent_id_key PRIMARY KEY, code text CONSTRAINT "Code" UNIQUE, low INTEGER CONSTRAINT has_low NOT NULL, high INTEGER NOT NULL, CONSTRAINT ordered CHECK((low < high)), CHECK((low > 0)), CONSTRAINT parent_low_check1 CHECK((low < 100)), UNIQUE(low, high));
+parent	CREATE TABLE public.parent(id INTEGER CONSTRAINT parent_id_key PRIMARY KEY, code VARCHAR CONSTRAINT "Code" UNIQUE, low INTEGER CONSTRAINT has_low NOT NULL, high INTEGER NOT NULL, CONSTRAINT ordered CHECK((low < high)), CHECK((low > 0)), CONSTRAINT parent_low_check1 CHECK((low < 100)), UNIQUE(low, high));
 
 
 statement ok

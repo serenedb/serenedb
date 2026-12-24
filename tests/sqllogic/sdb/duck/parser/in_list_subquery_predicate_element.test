@@ -1,0 +1,157 @@
+# description: IN list whose sole element is itself a subquery predicate (issue #29981)
+
+# the inner predicate must be preserved, not rewritten into x = ANY (SELECT ...)
+query
+SELECT false IN (1 IN (SELECT 2)) AS in_subquery_element
+----
+in_subquery_element
+t
+
+query
+SELECT false IN (EXISTS (SELECT 1 WHERE false)) AS exists_element
+----
+exists_element
+t
+
+query
+SELECT false = (1 IN (SELECT 2)) AS eq_form
+----
+eq_form
+t
+
+query
+SELECT false IN (1 IN (SELECT 2), NULL) AS two_elements
+----
+two_elements
+t
+
+query
+SELECT false IN (1 = ANY (SELECT 2))
+----
+?column?
+t
+
+query
+SELECT false IN (1 > ANY (SELECT 2))
+----
+?column?
+t
+
+query
+SELECT false IN (1 = SOME (SELECT 2))
+----
+?column?
+t
+
+query
+SELECT false IN (1 = ANY ([2]))
+----
+?column?
+t
+
+query
+SELECT false NOT IN (1 IN (SELECT 2))
+----
+?column?
+f
+
+query
+SELECT false NOT IN (EXISTS (SELECT 1 WHERE false))
+----
+?column?
+f
+
+# forms that already worked must keep working
+query
+SELECT true IN (NOT EXISTS (SELECT 1 WHERE false))
+----
+?column?
+t
+
+query
+SELECT true IN (1 NOT IN (SELECT 2))
+----
+?column?
+t
+
+query
+SELECT false IN (1 = ALL (SELECT 2))
+----
+?column?
+t
+
+# the bare parenthesized SELECT still becomes a subquery predicate
+query
+SELECT 2 IN (SELECT 2)
+----
+?column?
+t
+
+query
+SELECT 1 IN (SELECT 2)
+----
+?column?
+f
+
+query
+SELECT 1 IN (SELECT * FROM range(5))
+----
+?column?
+t
+
+query
+SELECT 1 NOT IN (SELECT 2)
+----
+?column?
+t
+
+# the parsed expression must keep the inner predicate
+statement ok
+CREATE MACRO m_in() AS false IN (1 IN (SELECT 2))
+
+query
+SELECT macro_definition FROM sdb_functions() WHERE database_name = current_database() AND function_name = 'm_in'
+----
+macro_definition
+(false IN ((1 = ANY(SELECT 2))))
+
+# table reproducer from the issue
+statement ok
+CREATE TABLE t (id INTEGER, a BOOLEAN, b INTEGER)
+
+statement ok
+INSERT INTO t VALUES
+    (1, true, 10), (2, false, 20), (3, true, 30), (4, true, 10),
+    (5, false, 30), (6, true, 40), (7, false, 10)
+
+query
+SELECT id FROM t
+WHERE a IN (b IN (SELECT b FROM t AS t2 WHERE t2.a))
+ORDER BY id
+----
+id
+1
+2
+3
+4
+6
+
+query
+SELECT id, a IN (EXISTS (SELECT 1 FROM t AS t2 WHERE t2.b = t.b AND t2.a)) AS r
+FROM t ORDER BY id
+----
+id	r
+1	t
+2	t
+3	t
+4	t
+5	f
+6	t
+7	f
+
+# more parentheses around the subquery change nothing
+query
+SELECT 1 IN ((SELECT unnest([2, 1]))) AS found, 3 IN ((SELECT unnest([2, 1]))) AS missing, 1 IN (((SELECT 1))) AS twice, 1 IN ((SELECT 1), 2) AS in_list
+----
+found	missing	twice	in_list
+t	f	t	t

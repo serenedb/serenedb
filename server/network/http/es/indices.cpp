@@ -182,7 +182,9 @@ std::string Both(std::string_view where, std::string_view filter) {
 
 // The query of a statement that asks for no scores but those of a min_score.
 std::string Where(const SearchRequest& spec) {
-  return spec.has_min_score ? RankedSql(spec.where) : spec.where;
+  return spec.has_min_score              ? RankedSql(spec.where)
+         : spec.uses_match || spec.ranks ? spec.where
+                                         : ScannedSql(spec.where);
 }
 
 std::string From(const SearchTarget& target) {

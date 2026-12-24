@@ -68,4 +68,7 @@ void CreateEsDictionary(duckdb::ClientContext& context,
                         std::string_view dictionary,
                         const duckdb::TableCatalogEntry& table);
 
+// `sql` with the filters applied in their order.
+std::string EsNormalizedSql(std::string sql, std::string_view normalization);
+
 }  // namespace sdb::connector

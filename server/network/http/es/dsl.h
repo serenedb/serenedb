@@ -56,7 +56,11 @@ struct FieldType {
   std::string format;
   bool store = false;
   std::string dictionary;  // of a text field
-  bool indexed = false;    // by the inverted index
+  // For the text of a query and of a phrase, empty = as the one before.
+  std::string search_dictionary;
+  std::string quote_dictionary;
+  std::string normalization;  // of a keyword
+  bool indexed = false;       // by the inverted index
   bool doc_values = true;
   bool positions = true;
   std::string scorer;  // of its similarity, as SQL; empty = the default BM25
@@ -229,6 +233,9 @@ std::string WholeScoreSql(const SearchRequest& request);
 // A query for a statement that asks for scores: what tells the index how to
 // score each clause becomes code.
 std::string RankedSql(std::string_view sql);
+
+// A query that only filters, without the index where the column is faster.
+std::string ScannedSql(std::string_view sql);
 
 // A condition that the index answers without scoring it.
 std::string HiddenSql(std::string_view sql);

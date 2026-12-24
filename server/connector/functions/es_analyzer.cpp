@@ -245,6 +245,15 @@ std::map<std::string, std::string> ReadEsAnalyzers(const EsSettings& settings) {
   return analyzers;
 }
 
+std::string EsNormalizedSql(std::string sql, std::string_view normalization) {
+  for (const auto filter :
+       absl::StrSplit(normalization, '_', absl::SkipEmpty())) {
+    sql = filter == "lowercase" ? absl::StrCat("lower(", sql, ")")
+                                : absl::StrCat("sdb_es_ascii_fold(", sql, ")");
+  }
+  return sql;
+}
+
 EsAnalyzers::EsAnalyzers(const std::map<std::string, std::string>& configured)
   : _default{kEsStandardDictionary},
     _configured{configured.begin(), configured.end()} {

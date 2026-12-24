@@ -202,6 +202,9 @@ struct Field {
   std::string_view format;      // of a date
   bool in_format = false;       // the query names it
   std::string_view dictionary;  // of a text
+  std::string_view search_dictionary;
+  std::string_view quote_dictionary;
+  std::string_view normalization;  // of a keyword
 };
 
 FieldKind KindOf(std::string_view type) {
@@ -258,7 +261,14 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
     field.type = it->second.type;
     field.ignore_above = it->second.ignore_above;
     field.format = it->second.format;
-    field.dictionary = it->second.dictionary;
+    const auto& type = it->second;
+    field.dictionary = type.dictionary;
+    field.search_dictionary =
+      type.search_dictionary.empty() ? type.dictionary : type.search_dictionary;
+    field.quote_dictionary = type.quote_dictionary.empty()
+                               ? field.search_dictionary
+                               : std::string_view{type.quote_dictionary};
+    field.normalization = type.normalization;
     field.indexed = it->second.indexed;
     field.positions = it->second.positions;
     field.scorer = it->second.scorer;
@@ -286,7 +296,39 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
     }
     return field.sql;
   }();
+  if (!field.normalization.empty()) {
+    field.sql =
+      connector::EsNormalizedSql(std::move(field.sql), field.normalization);
+    field.term =
+      connector::EsNormalizedSql(std::move(field.term), field.normalization);
+  }
   return field;
+}
+
+// A term as the index has it, for the clauses that Elasticsearch normalizes but
+// doesn't split into words.
+std::string NormalizedTerm(const Field& field, std::string_view term) {
+  // The filters of an analyzer follow its tokenizer in the name.
+  const std::vector<std::string_view> filters =
+    absl::StrSplit(field.kind == FieldKind::Text ? field.search_dictionary
+                                                 : field.normalization,
+                   '_');
+  std::string out{term};
+  if (absl::c_linear_search(filters, "lowercase")) {
+    out.clear();
+    for (const auto cp : ToCodePoints(term)) {
+      AppendCodePoint(out, irs::utf8_utils::CharToLowerSimple(cp));
+    }
+  }
+  return absl::c_linear_search(filters, "asciifolding")
+           ? connector::EsAsciiFolded(out)
+           : out;
+}
+
+// Term-level clauses take a word of a text as it is.
+std::string ExactTerm(const Field& field, std::string_view term) {
+  return field.kind == FieldKind::Text ? std::string{term}
+                                       : NormalizedTerm(field, term);
 }
 
 struct Operand {
@@ -358,7 +400,27 @@ Operand TextOperand(std::string_view text, const Field& field) {
                       text, "], expected [true] or [false]"),
          "query_shard_exception");
   }
-  return ExactOperand(SqlLiteral(text));
+  return ExactOperand(SqlLiteral(NormalizedTerm(field, text)));
+}
+
+// Writes a number that a query compares with an integer field as an integer.
+// The index can't compare it otherwise. False if no integer of the type equals
+// it.
+bool FitsInteger(const Field& field, Operand& number) {
+  if (field.type != "long" && field.type != "integer") {
+    return true;
+  }
+  int64_t value = 0;
+  if (!absl::SimpleAtoi(number.first, &value)) {
+    double real = 0;
+    if (!absl::SimpleAtod(number.first, &real) || real != std::trunc(real) ||
+        !(real >= -0x1p63 && real < 0x1p63)) {
+      return false;
+    }
+    value = static_cast<int64_t>(real);
+    number = ExactOperand(absl::StrCat(value));
+  }
+  return field.type == "long" || std::in_range<int32_t>(value);
 }
 
 constexpr std::string_view kEpochMillis = "epoch_millis";
@@ -592,21 +654,17 @@ const LookupRows* Lookup(const Scope& scope, std::string sql) {
   return Lookup(*scope.lookups, std::move(sql));
 }
 
-// The filters of an analyzer follow its tokenizer in the name.
-bool HasFilter(const Field& field, std::string_view filter) {
-  return absl::c_linear_search(absl::StrSplit(field.dictionary, '_'), filter);
-}
-
-// The words of the text as the index has them. The analyzers that every index
-// has run here, a statement asks for the others.
-std::vector<std::string> Analyze(const Scope& scope, const Field& field,
+// The words of the text. The analyzers that every index has run here, a
+// statement asks for the others.
+std::vector<std::string> Analyze(const Scope& scope,
+                                 std::string_view dictionary,
                                  std::string_view text) {
-  if (field.dictionary != connector::kEsStandardDictionary) {
+  if (dictionary != connector::kEsStandardDictionary) {
     const auto* const rows = Lookup(
-      scope, absl::StrCat("SELECT unnest(ts_lexize(",
-                          SqlLiteral(absl::StrCat(connector::kEsSchema, ".",
-                                                  field.dictionary)),
-                          ", ", SqlLiteral(text), "))"));
+      scope, absl::StrCat(
+               "SELECT unnest(ts_lexize(",
+               SqlLiteral(absl::StrCat(connector::kEsSchema, ".", dictionary)),
+               ", ", SqlLiteral(text), "))"));
     if (rows == nullptr) {
       return {std::string{text}};
     }
@@ -624,29 +682,6 @@ std::vector<std::string> Analyze(const Scope& scope, const Field& field,
            return std::string{word.AsView()};
          }) |
          std::ranges::to<std::vector>();
-}
-
-// A term as the index has it, for the clauses that Elasticsearch normalizes but
-// doesn't split into words.
-std::string NormalizedTerm(const Scope& scope, const Field& field,
-                           std::string_view term) {
-  if (field.kind != FieldKind::Text) {
-    return std::string{term};
-  }
-  std::string out{term};
-  if (HasFilter(field, "lowercase")) {
-    out.clear();
-    for (const auto cp : ToCodePoints(term)) {
-      AppendCodePoint(out, irs::utf8_utils::CharToLowerSimple(cp));
-    }
-  }
-  if (HasFilter(field, "asciifolding") &&
-      !absl::c_all_of(out, absl::ascii_isascii)) {
-    const auto* const rows = Lookup(
-      scope, absl::StrCat("SELECT sdb_es_ascii_fold(", SqlLiteral(out), ")"));
-    return rows == nullptr ? out : rows->front()[0];
-  }
-  return out;
 }
 
 // Matches a term of the index as it is.
@@ -678,7 +713,7 @@ std::string TextQuery(const Scope& scope, const Field& field,
   if (!scope.Scored() || match == TextMatch::Phrase) {
     return plain ? SqlLiteral(text) : sql;
   }
-  auto words = Analyze(scope, field, text);
+  auto words = Analyze(scope, field.dictionary, text);
   absl::c_sort(words);
   std::vector<std::string> repeats;
   size_t seen = 0;
@@ -707,14 +742,16 @@ std::string BoostSql(const Scope& scope, const Field& field) {
   if (!scope.Scored()) {
     return {};
   }
-  if (field.scorer == "boolean") {
-    return ScoringSql(
-      absl::StrCat("::score('constant(", NumberSql(scope.boost), ")')"));
-  }
   double factor = field.scorer.empty() ? kScoreFactor : 1;
-  if (auto arguments = field.scorer; absl::ConsumePrefix(&arguments, "bm25(")) {
-    std::ignore =
-      absl::SimpleAtod(arguments.substr(0, arguments.find(',')), &factor);
+  if (auto arguments = field.scorer;
+      absl::ConsumePrefix(&arguments, "constant(") ||
+      absl::ConsumePrefix(&arguments, "bm25(")) {
+    std::ignore = absl::SimpleAtod(
+      arguments.substr(0, arguments.find_first_of(",)")), &factor);
+    if (field.scorer.starts_with("constant(")) {
+      return ScoringSql(absl::StrCat("::score('constant(",
+                                     NumberSql(factor * scope.boost), ")')"));
+    }
     factor += 1;
   }
   return ScoringSql(
@@ -742,31 +779,65 @@ double ReadBoost(JsonValue value, std::string_view what) {
   return ReadFactor(Text(value, "boost"), what);
 }
 
+// The index analyzes the text of a phrase again, which changes only words that
+// it doesn't have.
+std::optional<std::string> WordsQuery(const Scope& scope, const Field& field,
+                                      const std::vector<std::string>& words,
+                                      TextMatch match) {
+  if (match == TextMatch::Phrase) {
+    const auto text = absl::StrJoin(words, " ");
+    if (Analyze(scope, field.dictionary, text) != words) {
+      return std::nullopt;
+    }
+    return absl::StrCat("ts_phrase(", SqlLiteral(text), ")");
+  }
+  return absl::StrCat(
+    match == TextMatch::All ? "ts_all([" : "ts_any([",
+    absl::StrJoin(words, ", ",
+                  [](std::string* out, const std::string& word) {
+                    absl::StrAppend(out, TermQuery(SqlLiteral(word)));
+                  }),
+    "])");
+}
+
 Clause TextClause(const Scope& scope, const Field& field, std::string_view text,
                   TextMatch match) {
-  if (match == TextMatch::Phrase) {
-    const auto words = Analyze(scope, field, text).size();
-    if (words == 0) {
+  const auto dictionary = match == TextMatch::Phrase ? field.quote_dictionary
+                                                     : field.search_dictionary;
+  const bool analyzed = dictionary != field.dictionary;
+  std::vector<std::string> words;
+  if (analyzed || match == TextMatch::Phrase) {
+    words = Analyze(scope, dictionary, text);
+    if (words.empty()) {
       return MatchNone();
     }
-    if (words > 1 && !field.positions) {
+  }
+  if (match == TextMatch::Phrase) {
+    if (words.size() > 1 && !field.positions) {
       Fail(absl::StrCat("failed to create query: field:[", field.name,
                         "] was indexed without position data; cannot run "
                         "PhraseQuery"),
            "query_shard_exception");
     }
   }
-  const auto query = TextQuery(scope, field, text, match);
-  const bool plain = query.starts_with('\'') && field.scorer.empty();
+  const auto query = analyzed
+                       ? WordsQuery(scope, field, words, match)
+                       : std::optional{TextQuery(scope, field, text, match)};
+  if (!query) {
+    return MatchNone();
+  }
+  const bool plain = query->starts_with('\'') && field.scorer.empty();
   const auto boost = BoostSql(scope, field);
   return TermsClause(scope, field,
-                     absl::StrCat("(", field.term, " @@ ", query,
+                     absl::StrCat("(", field.term, " @@ ", *query,
                                   plain ? boost : "", ")", plain ? "" : boost),
                      /*varies=*/true);
 }
 
-Clause EqualityClause(const Scope& scope, const Field& field,
-                      const Operand& value) {
+Clause EqualityClause(const Scope& scope, const Field& field, Operand value) {
+  if (!FitsInteger(field, value)) {
+    return MatchNone();
+  }
   if (value.first != value.last) {
     return FieldClause(
       scope, field,
@@ -900,8 +971,8 @@ Clause FuzzyClause(const Scope& scope, const Field& field,
   }
   if (field.term != field.column) {
     Fail(absl::StrCat("fuzziness on the field [", field.name,
-                      "], a subfield or one with [ignore_above], is not "
-                      "supported yet"));
+                      "], a subfield or one with [ignore_above] or "
+                      "[normalizer], is not supported yet"));
   }
   if (scope.Scored() && !field.scorer.empty()) {
     Fail(absl::StrCat("fuzziness on the field [", field.name,
@@ -984,10 +1055,10 @@ Clause FuzzyTextClause(const Scope& scope, const Field& field,
                        bool conjunction) {
   RequireTerms(scope, field, "fuzzy", "keyword and text");
   if (field.kind != FieldKind::Text) {
-    return FuzzyClause(scope, field, text, options);
+    return FuzzyClause(scope, field, NormalizedTerm(field, text), options);
   }
   std::vector<Clause> words;
-  for (const auto& word : Analyze(scope, field, text)) {
+  for (const auto& word : Analyze(scope, field.search_dictionary, text)) {
     words.push_back(FuzzyClause(scope, field, word, options));
   }
   return conjunction && !words.empty()
@@ -1044,7 +1115,7 @@ Needle ReadNeedle(JsonValue value, const Field& field) {
     return {.text = Text(value, field.name)};
   }
   if (field.kind == FieldKind::Keyword) {
-    auto text = Text(value, field.name);
+    auto text = NormalizedTerm(field, Text(value, field.name));
     return {.operand = ExactOperand(SqlLiteral(text)), .text = std::move(text)};
   }
   return {.operand = ReadOperand(value, field)};
@@ -1124,7 +1195,8 @@ Clause TranslateFuzzy(JsonValue value, const Scope& scope) {
     return MatchNone();
   }
   RequireTerms(scope, field, "fuzzy", "keyword and text");
-  return FuzzyClause(scope.Boosted(boost), field, *word, options);
+  return FuzzyClause(scope.Boosted(boost), field, ExactTerm(field, *word),
+                     options);
 }
 
 Clause TranslateTerm(JsonValue value, const Scope& scope) {
@@ -1229,6 +1301,22 @@ Clause TranslateTerms(JsonValue value, const Scope& scope) {
     return MatchNone();
   }
   RequireSearchable(*field);
+  std::erase_if(terms, [&](Operand& term) {
+    if (FitsInteger(*field, term)) {
+      return false;
+    }
+    if (double value = 0;
+        absl::SimpleAtod(term.first, &value) && value == std::trunc(value)) {
+      Fail(absl::StrCat("failed to create query: Value [", term.first,
+                        "] is out of range for ",
+                        field->type == "long" ? "a long" : "an integer"),
+           "query_shard_exception");
+    }
+    return true;
+  });
+  if (terms.empty()) {
+    return MatchNone();
+  }
   absl::c_sort(terms, [](const Operand& a, const Operand& b) {
     return a.first < b.first;
   });
@@ -1415,12 +1503,18 @@ Clause TranslateRegexp(JsonValue value, const Scope& scope) {
     return MatchNone();
   }
   RequireTerms(scope, field, "regexp", "keyword and text");
-  return RegexpClause(scope.Boosted(boost), field,
-                      SqlLiteral(RegexpToRe2(*pattern, flags, any_case)));
+  return RegexpClause(
+    scope.Boosted(boost), field,
+    SqlLiteral(RegexpToRe2(ExactTerm(field, *pattern), flags, any_case)));
 }
 
 Clause LikeClause(const Scope& scope, const Field& field,
                   std::string_view pattern, bool wildcard) {
+  if (field.kind == FieldKind::Keyword &&
+      pattern.find_first_not_of('*') == std::string_view::npos &&
+      (wildcard || pattern.empty())) {
+    return ExistsClause(scope, field.name);
+  }
   const auto name = field.term;
   const auto literal = SqlLiteral(
     wildcard ? ConvertPattern(pattern, wildcard, kLike) : std::string{pattern});
@@ -1469,6 +1563,7 @@ Clause TranslatePattern(JsonValue value, const Scope& scope, bool wildcard) {
   }
   RequireTerms(scope, field, what, "keyword, text and wildcard");
   const auto within = scope.Boosted(boost);
+  *pattern = ExactTerm(field, *pattern);
   if (any_case) {
     const auto regexp = ConvertPattern(
       *pattern, wildcard,
@@ -1544,7 +1639,8 @@ std::string JoinIndexed(const Scope& scope, std::span<const Clause> clauses,
 
 std::string InText(const Scope& scope, std::string_view sql) {
   return absl::StrCat("\"_id\" IN (SELECT \"_id\" FROM ",
-                      TextRelation(scope.index), " WHERE ", sql, ")");
+                      TextRelation(scope.index), " WHERE ",
+                      absl::StrReplaceAll(sql, {{kColumnScan, ""}}), ")");
 }
 
 std::string ColumnSql(const Scope& scope, const Clause& clause) {
@@ -2313,7 +2409,7 @@ class QueryStringClause {
         })) {
       return {std::string{text}};
     }
-    auto words = Analyze(_scope, targets.front().first, text);
+    auto words = Analyze(_scope, targets.front().first.search_dictionary, text);
     if (words.empty() || (kind == Kind::Text && targets.size() == 1)) {
       return words;
     }
@@ -2404,7 +2500,7 @@ class QueryStringClause {
                  : MatchNone();
       case Kind::Phrase:
         if (query.slop != 0 && text &&
-            Analyze(scope, field, query.text).size() > 1) {
+            Analyze(scope, field.quote_dictionary, query.text).size() > 1) {
           Fail(
             absl::StrCat("[", Name(), "] supports phrases only without slop"));
         }
@@ -2430,15 +2526,15 @@ class QueryStringClause {
           return ExistsClause(scope, field.name);
         }
         return HasTerms(field, "wildcard", "keyword, text and wildcard")
-                 ? LikeClause(scope, field,
-                              NormalizedTerm(scope, field, query.text),
+                 ? LikeClause(scope, field, NormalizedTerm(field, query.text),
                               /*wildcard=*/true)
                  : MatchNone();
       case Kind::Regexp:
         return HasTerms(field, "regexp", "keyword and text")
                  ? RegexpClause(scope, field,
-                                SqlLiteral(RegexpToRe2(query.text, kRegexpAll,
-                                                       /*any_case=*/false)))
+                                SqlLiteral(RegexpToRe2(
+                                  ExactTerm(field, query.text), kRegexpAll,
+                                  /*any_case=*/false)))
                  : MatchNone();
       case Kind::Fuzzy: {
         auto options = _fuzzy;
@@ -2446,8 +2542,7 @@ class QueryStringClause {
           options.fuzziness = ReadEdits(query.fuzziness);
         }
         return HasTerms(field, "fuzzy", "keyword and text")
-                 ? FuzzyClause(scope, field,
-                               NormalizedTerm(scope, field, query.text),
+                 ? FuzzyClause(scope, field, NormalizedTerm(field, query.text),
                                options)
                  : MatchNone();
       }
@@ -2473,10 +2568,10 @@ class QueryStringClause {
   Clause PrefixClause(const Scope& scope, const Field& field,
                       std::string_view text) const {
     if (field.kind != FieldKind::Text || !_analyzes_patterns) {
-      return LikeClause(scope, field, NormalizedTerm(scope, field, text),
+      return LikeClause(scope, field, NormalizedTerm(field, text),
                         /*wildcard=*/false);
     }
-    auto words = Analyze(scope, field, text);
+    auto words = Analyze(scope, field.search_dictionary, text);
     if (words.empty()) {
       return MatchNone();
     }
@@ -2504,7 +2599,7 @@ class QueryStringClause {
         return std::nullopt;
       }
       if (field.kind == FieldKind::Text) {
-        return Bound{{.text = NormalizedTerm(scope, field, *text)}, inclusive};
+        return Bound{{.text = NormalizedTerm(field, *text)}, inclusive};
       }
       return Bound{{.operand = TextOperand(*text, field)}, inclusive};
     };
@@ -3568,9 +3663,6 @@ void FinishQuery(Clause clause, std::optional<float> min_score,
     out.score_sql = ScoreSql(score);
     out.score = 0;
   }
-  if (!clause.uses_match && !clause.ranks) {
-    absl::StrReplaceAll({{kColumnScan, " IS TRUE"}}, &clause.sql);
-  }
   out.where = clause.sql == "TRUE" ? "" : std::move(clause.sql);
   out.optional = std::move(clause.optional);
   out.uses_match = clause.uses_match;
@@ -4046,6 +4138,15 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
             out[name].doc_values = bool{param.value().get_bool()};
           } else if (key == "index_options") {
             out[name].positions = HasPositions(param.value().get_string());
+          } else if (key == "search_dictionary") {
+            out[name].search_dictionary =
+              std::string_view{param.value().get_string()};
+          } else if (key == "quote_dictionary") {
+            out[name].quote_dictionary =
+              std::string_view{param.value().get_string()};
+          } else if (key == "normalization") {
+            out[name].normalization =
+              std::string_view{param.value().get_string()};
           } else if (key == "scorer") {
             out[name].scorer = std::string_view{param.value().get_string()};
           } else if (key == "dictionary") {
@@ -4071,6 +4172,9 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
                   alias.store = bool{option.value().get_bool()};
                 } else if (parameter == "doc_values") {
                   alias.doc_values = bool{option.value().get_bool()};
+                } else if (parameter == "normalization") {
+                  alias.normalization =
+                    std::string_view{option.value().get_string()};
                 } else if (parameter == "scorer") {
                   alias.scorer = std::string_view{option.value().get_string()};
                 }
@@ -4200,6 +4304,10 @@ std::string RankedSql(std::string_view sql) {
 
 std::string ColumnsSql(std::string_view sql) {
   return absl::StrCat("(", UnscoredSql(sql), ")", ScoringSql(" IS TRUE"));
+}
+
+std::string ScannedSql(std::string_view sql) {
+  return absl::StrReplaceAll(sql, {{kColumnScan, " IS TRUE"}});
 }
 
 std::string HiddenSql(std::string_view sql) {

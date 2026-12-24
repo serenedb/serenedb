@@ -1912,8 +1912,10 @@ irs::Filter::ptr ClaimOptimizedConjunct(
   irs::containers::FlatHashSet<irs::field_id>& analyzed_fields,
   duckdb::ClientContext& context) {
   auto root = std::make_unique<irs::BooleanFilter>();
-  if (!TryClaimIResearchConjunct(*root, conjunct, getter, expr_getter,
-                                 context)) {
+  connector::FilterScorers scorers;
+  if (!TryClaimIResearchConjunct(*root, conjunct, getter, expr_getter, context,
+                                 &scorers) ||
+      !scorers.empty()) {
     return nullptr;
   }
   irs::Filter::ptr one = std::move(root);

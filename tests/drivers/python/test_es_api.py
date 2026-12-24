@@ -4135,6 +4135,7 @@ def test_clauses(conn, clauses, query, expected):
     {"multi_match": {"query": "x", "fields": ["title"], "tie_breaker": 0.3}},
     {"multi_match": {"query": "x", "fields": ["title"], "operator": "nor"}},
     {"bool": {"should": [FOX], "minimum_should_match": "x"}},
+    {"terms": {"year": [1e30]}},
     {"fuzzy": {"year": 5}},
     {"fuzzy": {"_id": "1"}},
     {"fuzzy": {"title": {"fuzziness": 1}}},
@@ -4420,6 +4421,20 @@ SCORES = [
                                               "boost": 1.5}}],
                "boost": 2}},
      {"1": 4.2814484, "5": 1.8372576}),
+    ({"bool": {"filter": [{"terms": {"n": [3, 2.0, 5.5]}}], "should": [{"match": {"t": "fox"}}]}},
+     {"2": 0.0, "3": 0.0}),
+    ({"bool": {"should": [{"terms": {"n": [5.5]}}, {"match": {"t": "fox"}}]}},
+     {"1": 0.6407243, "5": 0.9186288}),
+    ({"bool": {"must": [{"wildcard": {"k": "*"}}], "should": [{"match": {"t": "fox"}}]}},
+     {"1": 1.6407243, "2": 1.0, "3": 1.0, "4": 1.0}),
+    ({"bool": {"must": [{"prefix": {"k": ""}}], "should": [{"match": {"t": "fox"}}]}},
+     {"1": 1.6407243, "2": 1.0, "3": 1.0, "4": 1.0}),
+    ({"bool": {"must": [{"wildcard": {"k": "a"}}], "should": [{"ids": {"values": ["3"]}}]}},
+     {"1": 1.0, "3": 2.0}),
+    ({"bool": {"must_not": [{"bool": {
+        "should": [{"exists": {"field": "n"}}, {"term": {"b": True}}, {"prefix": {"k": "b"}}],
+        "minimum_should_match": 2}}]}},
+     {"3": 0.0, "4": 0.0, "5": 0.0}),
     ({"fuzzy": {"t": "fxo"}},
      {"1": 0.42714947, "5": 0.6124191}),
     ({"fuzzy": {"t": {"value": "qick"}}},
@@ -4698,6 +4713,15 @@ def test_match_text_is_no_expression(conn, rarity_index, text, count):
 def test_boosts_refuse(conn, score_index, query):
     status, body = _search(conn, score_index, {"query": query})
     assert status == 400, body
+
+
+def test_min_score_limits_aggregations(conn, score_index):
+    status, body = _search(conn, score_index, {
+        "size": 0, "min_score": 1.2, "aggs": {"a": {"terms": {"field": "k"}}},
+        "query": {"bool": {"should": [{"terms": {"k": ["a"]}}, {"exists": {"field": "u"}}, {"match": {"t": "fox"}}]}}})
+    assert status == 200, body
+    assert body["hits"]["total"]["value"] == 2
+    assert body["aggregations"]["a"]["buckets"] == [{"key": "a", "doc_count": 2}]
 
 
 def test_min_score_refuses(conn, score_index):

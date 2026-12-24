@@ -58,7 +58,7 @@ CREATE INDEX notes_idx ON public.notes USING inverted (id, message words);
 
 
 statement ok
-RESET search_path;
+SET search_path = public;
 
 
 statement ok

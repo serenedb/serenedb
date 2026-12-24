@@ -384,6 +384,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 | `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
 | `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
 | `aggs`, `aggregations` | see [Aggregations](#aggregations) |
+| `min_score` | leaves out the documents that score less, also from the total and `aggs`, and with a `sort` too |
 | `track_total_hits` | accepted and ignored, since totals are always exact |
 | `explain` | `true` or `false`; see [Explaining scores](#explaining-scores) |
 
@@ -391,7 +392,7 @@ Any other key fails with `400 illegal_argument_exception`, for example `highligh
 
 In the URL, `size` and `from` apply unless the body sets them, `_source`, `_source_includes` and `_source_excludes` replace the `_source` of the body, `explain=true` explains each hit unless the body sets `explain`, and `rest_total_hits_as_int=true` reports `hits.total` as a plain number. Every other URL parameter is ignored, `q` and `sort` included: `/articles/_search?q=title:wire` returns every document.
 
-`_count` accepts only `query` in its body.
+`_count` accepts only `query` in its body and `min_score` in the URL.
 
 ### Query DSL
 
@@ -408,17 +409,19 @@ In the URL, `size` and `from` apply unless the body sets them, `_source`, `_sour
 | `prefix` | `{"<field>": "te"}` or `{"<field>": {"value": "te", "case_insensitive": true}}` | on a `keyword` field, values that start with the text; on a `text` field, documents with a term that does |
 | `wildcard` | `{"<field>": "t?s*"}` or `{"<field>": {"value": "t?s*", "case_insensitive": true}}` | the same for a whole value or term, where `?` stands for one character, `*` for any number of them and `\` takes the next character literally |
 | `multi_match` | `{"query": "text", "fields": ["<field>", "<field>^2"]}`, with `type` and `operator` | what `match` finds in any of the fields; see [Several fields](#several-fields) |
+| `constant_score` | `{"filter": {<query>}, "boost": 2}` | what the query in `filter` finds, each document with the `boost` as its score |
 | `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries), and [Elasticsearch bool query in SQL](../get-started/migration/elasticsearch/bool-query.md) for the same queries in SQL |
 
 A clause on a `text` field, other than `exists`, is a full-text clause. The rest of this page uses that name.
 
-- Every clause but `multi_match` names one field. A field that is not in the mapping matches nothing.
+- Every clause but `multi_match`, `constant_score` and `bool` names at most one field. A field that is not in the mapping matches nothing.
 - On a `text` or `keyword` field, a number or boolean is compared as its JSON text, so `{"term": {"code": 42}}` matches `"42"` and not `"042"`.
 - On a numeric field, a quoted number is compared as that number, without rounding: `{"term": {"views": "120.5"}}` matches no `long`, and `{"range": {"views": {"gt": "119.5"}}}` starts at 120.
 - Malformed numeric values fail with `400 parsing_exception` for both `_search` and `_count`.
 - A value for a `date` field is an ISO 8601 string, in UTC unless it has an offset, or epoch milliseconds. Date math such as `now-30d` fails with `400`.
 - As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
-- Other clause types fail with `400` and `query type [...] is not supported yet`, for example `fuzzy`, `regexp`, `query_string` and `nested`. Parameters beyond the ones in the table fail the same way, for example `boost`, `fuzziness`, `slop` and `format`.
+- Every clause, also `match_all` and `bool`, takes a `boost` of `0` or more, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `constant_score` and `bool`.
+- Other clause types fail with `400`, for example `fuzzy`, `regexp`, `query_string` and `nested`. Parameters beyond the ones in the table fail the same way, for example `fuzziness`, `slop` and `format`.
 - A text without a single word, such as `"..."`, matches nothing in a full-text clause.
 - `prefix` and `wildcard` on a field other than `text` and `keyword` fail with `400 query_shard_exception`, and so does either of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. With it, a character after `\` in a `wildcard` keeps its case on a `text` field.
 - Accents are folded in every clause on a `text` field, as in the index, also where the text is not analyzed: `{"term": {"title": "café"}}` finds `Café`, and so does `cafe`.
@@ -430,7 +433,7 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 
 - With `"type": "best_fields"`, which is the default, a document scores as its best field does. With `"type": "most_fields"`, the scores of its fields add up. Other types and `tie_breaker` fail with `400`.
 - `"operator": "and"` requires all terms in one field.
-- `fields` is required and takes names, without wildcards. Only `text` fields take a `^` factor.
+- `fields` is required and takes names, without wildcards.
 
 ### Bool queries
 
@@ -460,8 +463,8 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 ### Scores
 
 - A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md), with the scores Elasticsearch computes on one shard: hits come in score order, `_score` is the BM25 score and `max_score` the highest one. As in Elasticsearch, it is 2.2 times what `BM25` returns in SQL.
-- `terms`, `prefix`, `wildcard`, `range`, `exists`, `ids` and `match_all`, and `term` and `match` on numbers, dates and `_id`, add `1.0` to the score of a document they match.
-- `term` and `match` on a `keyword` or `boolean` field add the rarity of the value, as in Elasticsearch, where they can change the order of the hits, such as in `should`. Where every hit matches the clause, it adds `1.0` instead, so `_score` differs from Elasticsearch by the same amount in every hit.
+- `terms`, `prefix`, `wildcard`, `range`, `exists`, `ids` and `match_all`, and `term` and `match` on numbers, dates and `_id`, add their `boost`, `1.0` by default, to the score of a document they match.
+- `term` and `match` on a `keyword` or `boolean` field add the rarity of the value, as in Elasticsearch, where they can change the order of the hits, such as in `should`. Where every hit matches the clause, it adds its `boost` instead, `1.0` by default, so `_score` differs from Elasticsearch by the same amount in every hit. `min_score` compares with the score Elasticsearch computes.
 - A query with nothing but `filter` and `must_not` clauses scores `0.0`.
 - In a `should` with clauses on fields other than `text`, hits come in score order too, which takes reading all matching documents. In `filter`, the same clauses don't.
 - With a `sort`, `_score` and `max_score` are `null`.
@@ -553,7 +556,7 @@ curl -s -u postgres: 'http://127.0.0.1:9200/articles/_search?scroll=1m&size=2' \
 
 The response carries a `_scroll_id`. Post it to `/_search/scroll`, as `{"scroll_id": "..."}` in the body or `?scroll_id=` in the URL, to get the next page, and repeat until a page comes back without hits. `DELETE /_search/scroll` answers success.
 
-- A scroll search cannot have `sort` (other than `_doc`), `aggs`, `from` or `explain`.
+- A scroll search cannot have `sort` (other than `_doc`), `aggs`, `from`, `min_score` or `explain`.
 - Pages come in `_id` order, with `_score` set to `null`.
 - The scroll ID carries the query and the last `_id` returned, not a snapshot. Documents written during the scroll can appear on later pages, `hits.total` is the count from the first page, the keep-alive is not enforced and an ID can be used again.
 

@@ -82,6 +82,7 @@ struct SearchRequest {
   std::string score_sql;
   double score = 1;
   bool ranks = false;
+  bool has_min_score = false;
   std::string order_by;  // full ORDER BY clause, empty = none
   std::string after;     // search_after as a predicate, empty = none
   // The raw "query" JSON, byte-exact; a scroll id carries it so every page
@@ -108,9 +109,15 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
 bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
                           SearchRequest& out, HttpResponseWriter& writer);
 
+// The score of a row of the relation, called t: SearchRequest's ranks and
+// score_sql.
+std::string TotalScoreSql(bool ranks, std::string_view score);
+
 // Parses a _count body: only {"query": {...}} (or nothing) is legal; fills
 // where/uses_match. On failure writes the error envelope and returns false.
 bool ParseCountBody(std::string_view body, const FieldTypes& fields,
+                    std::string_view min_score,
+
                     SearchRequest& out, HttpResponseWriter& writer);
 
 struct MsearchItem {

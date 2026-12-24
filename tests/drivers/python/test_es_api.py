@@ -2757,7 +2757,6 @@ def test_clauses(conn, clauses, query, expected):
     {"terms": {"author": [None]}},
     {"terms": {"author": [["a"]]}},
     {"terms": {"author": ["a"], "year": [1]}},
-    {"terms": {"author": ["a"], "boost": 2}},
     {"terms": {"author": {"index": "x", "id": "1", "path": "y"}}},
     {"terms": {}},
     {"terms": {"year": ["x"]}},
@@ -2765,7 +2764,6 @@ def test_clauses(conn, clauses, query, expected):
     {"exists": {"field": ""}},
     {"exists": {"field": "ti*"}},
     {"exists": {"field": "_source"}},
-    {"exists": {"field": "title", "boost": 2}},
     {"ids": {"values": [""]}},
     {"ids": {"values": [None]}},
     {"ids": {"values": 1}},
@@ -2782,7 +2780,6 @@ def test_clauses(conn, clauses, query, expected):
     {"multi_match": {"fields": ["title"]}},
     {"multi_match": {"query": "x", "fields": ["*"]}},
     {"multi_match": {"query": "x", "fields": ["title^x"]}},
-    {"multi_match": {"query": "x", "fields": ["author^2"]}},
     {"multi_match": {"query": "x", "fields": ["title"], "type": "phrase"}},
     {"multi_match": {"query": "x", "fields": ["title"], "tie_breaker": 0.3}},
     {"multi_match": {"query": "x", "fields": ["title"], "operator": "nor"}},
@@ -2994,6 +2991,62 @@ SCORES = [
      {"2": 2.0, "3": 2.0, "4": 2.0}),
     ({"bool": {}},
      {"1": 1.0, "2": 1.0, "3": 1.0, "4": 1.0, "5": 1.0}),
+    ({"match": {"t": {"query": "fox dog", "boost": 2}}},
+     {"1": 1.2814486, "2": 1.2814486, "3": 1.2814486, "5": 1.8372576}),
+    ({"match_phrase": {"t": {"query": "brown fox", "boost": "0.5"}}},
+     {"1": 0.6407243}),
+    ({"match_all": {"boost": 1.5}},
+     {"1": 1.5, "2": 1.5, "3": 1.5, "4": 1.5, "5": 1.5}),
+    ({"bool": {"should": [{"term": {"t": {"value": "fox", "boost": 2}}},
+                          {"term": {"k": {"value": "a", "boost": 2}}},
+                          {"term": {"n": {"value": 3, "boost": 4}}}]}},
+     {"1": 2.6677427, "3": 5.3862944, "5": 1.8372576}),
+    ({"bool": {"should": [{"terms": {"t": ["fox", "dog"], "boost": 2}},
+                          {"terms": {"n": [1, 2], "boost": 0.5}},
+                          {"prefix": {"t": {"value": "qu", "boost": 3}}},
+                          {"wildcard": {"k": {"value": "?",
+                                              "boost": 0.25}}}]}},
+     {"1": 5.75, "2": 5.75, "3": 2.25, "4": 0.25, "5": 2.0}),
+    ({"bool": {"should": [{"range": {"n": {"gt": 3, "boost": 2}}},
+                          {"exists": {"field": "u", "boost": 3}},
+                          {"ids": {"values": ["2"], "boost": 5}}]}},
+     {"1": 3.0, "2": 5.0, "3": 3.0, "4": 5.0}),
+    ({"multi_match": {"query": "fox a",
+                      "fields": ["t^2", "k^3"],
+                      "boost": 2}},
+     {"1": 2.5628972, "5": 3.6745152}),
+    ({"multi_match": {"query": "red fox",
+                      "fields": ["t", "u^2"],
+                      "type": "most_fields",
+                      "boost": 0.5}},
+     {"1": 0.8439105, "3": 1.2044649, "5": 0.4593144}),
+    ({"bool": {"must": [{"match": {"t": "fox"}},
+                        {"bool": {"should": [{"match": {"t": "dog"}},
+                                             {"match": {"t": "fox"}}],
+                                  "boost": 2}}],
+               "boost": 3}},
+     {"1": 5.7665195, "5": 8.26766}),
+    ({"bool": {"must": {"match": {"t": "fox"}}, "boost": 0}},
+     {"1": 0.0, "5": 0.0}),
+    ({"constant_score": {"filter": {"match": {"t": "fox"}}}},
+     {"1": 1.0, "5": 1.0}),
+    ({"constant_score": {"filter": {"match": {"t": "dog"}}, "boost": 2.5}},
+     {"2": 2.5, "3": 2.5}),
+    ({"constant_score": {"filter": {"bool": {"should": [{"match": {"t": "fox"}},
+                                                        {"term": {"k": "a"}}]}},
+                         "boost": 0}},
+     {"1": 0.0, "3": 0.0, "5": 0.0}),
+    ({"bool": {"should": [{"constant_score": {"filter": {"match": {"t": "fox"}},
+                                              "boost": 2}},
+                          {"constant_score": {"filter": {"constant_score": {"filter": {"match": {"t": "dog"}}}},
+                                              "boost": 3}},
+                          {"match": {"t": "fox"}}]}},
+     {"1": 2.6407242, "2": 3.0, "3": 3.0, "5": 2.9186287}),
+    ({"bool": {"must": [{"match": {"t": "fox"}}],
+               "should": [{"constant_score": {"filter": {"term": {"k": "a"}},
+                                              "boost": 1.5}}],
+               "boost": 2}},
+     {"1": 4.2814484, "5": 1.8372576}),
 ]
 
 
@@ -3038,6 +3091,72 @@ def test_scores(conn, score_index, query, expected):
     status, body = _request(conn, "POST", f"/{score_index}/_count",
                             {"query": query})
     assert body["count"] == len(expected)
+
+
+# what Elasticsearch 9.6.0 answers
+MIN_SCORES = [
+    ({"match": {"t": "fox"}}, 0.7, "5"),
+    ({"match": {"t": "fox"}}, 5, ""),
+    ({"bool": {"should": [{"match": {"t": "fox"}}, {"match": {"t": "dog"}}]}},
+     0.64,
+     "1235"),
+    ({"match_all": {}}, 1, "12345"),
+    ({"match_all": {}}, 1.1, ""),
+    ({"term": {"k": "a"}}, 0.9, ""),
+    ({"term": {"k": "a"}}, 0.8, ""),
+    ({"bool": {"must": {"match": {"t": "fox"}},
+               "should": [{"term": {"n": 1}}]}},
+     1.2,
+     "1"),
+    ({"constant_score": {"filter": {"match": {"t": "dog"}}, "boost": 2}},
+     2,
+     "23"),
+    ({"bool": {"filter": {"match": {"t": "fox"}}}}, 0.1, ""),
+    ({"bool": {"filter": {"match": {"t": "fox"}}}}, 0, "15"),
+    ({"match": {"t": "fox"}}, -1, "15"),
+]
+
+
+@pytest.mark.parametrize("query, min_score, expected", MIN_SCORES)
+def test_min_score(conn, score_index, query, min_score, expected):
+    for extra in ({}, {"sort": [{"n": "asc"}]}):
+        status, body = _search(conn, score_index, {
+            "query": query, "min_score": min_score,
+            "aggs": {"n": {"value_count": {"field": "n"}}}, **extra})
+        assert status == 200, body
+        assert "".join(sorted(h["_id"] for h in body["hits"]["hits"])) == expected
+        assert body["hits"]["total"]["value"] == len(expected)
+        assert body["aggregations"]["n"]["value"] == len(expected.replace("5", ""))
+    status, body = _request(
+        conn, "POST", f"/{score_index}/_count?min_score={min_score}",
+        {"query": query})
+    assert (status, body["count"]) == (200, len(expected))
+
+
+@pytest.mark.parametrize("query", [
+    {"match": {"t": {"query": "x", "boost": -1}}},
+    {"term": {"n": {"value": 1, "boost": "x"}}},
+    {"range": {"n": {"gt": 1, "boost": None}}},
+    {"bool": {"must": {"match": {"t": "x"}}, "boost": -2}},
+    {"match_all": {"x": 1}},
+    {"constant_score": {}},
+    {"constant_score": {"filter": [{"match_all": {}}]}},
+    {"constant_score": {"filter": {"match_all": {}}, "x": 1}},
+])
+def test_boosts_refuse(conn, score_index, query):
+    status, body = _search(conn, score_index, {"query": query})
+    assert status == 400, body
+
+
+def test_min_score_refuses(conn, score_index):
+    for min_score in ("x", None):
+        status, body = _search(conn, score_index, {"min_score": min_score})
+        assert status == 400, body
+    status, body = _request(conn, "POST", f"/{score_index}/_count?min_score=x")
+    assert status == 400, body
+    status, body = _request(conn, "POST", f"/{score_index}/_count",
+                            {"min_score": 1})
+    assert status == 400, body
 
 
 # --- _source filtering -------------------------------------------------------

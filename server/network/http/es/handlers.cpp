@@ -586,19 +586,11 @@ bool RefusesOtherParameters(const HttpRequest& request,
 // snapshot also gives them ES refresh visibility. Filter-only queries scan
 // the table.
 std::string SearchRelation(std::string_view index, const SearchRequest& spec) {
-  return spec.uses_match
-           ? absl::StrCat("\"es\".", SqlIdentifier(absl::StrCat(
-                                       index, connector::kEsTextIndexSuffix)))
-           : absl::StrCat("\"es\".", SqlIdentifier(index));
-}
-
-// The score of a row of the relation, called t, without spec.score.
-std::string ScoreSql(const SearchRequest& spec) {
-  if (spec.score_sql.empty()) {
-    return "BM25(t.tableoid)";
-  }
-  return absl::StrCat("(", spec.ranks ? "BM25(t.tableoid) + " : "",
-                      spec.score_sql, ")::FLOAT");
+  return absl::StrCat("\"es\".",
+                      spec.uses_match ? SqlIdentifier(absl::StrCat(
+                                          index, connector::kEsTextIndexSuffix))
+                                      : SqlIdentifier(index),
+                      " AS t");
 }
 
 // Conditions joined with AND; empty ones are left out.
@@ -965,7 +957,7 @@ yaclib::Task<> RunScrollSearch(RequestContext& ctx, const HttpRequest& request,
     co_return {};
   }
   if (!spec.sort_fields.empty() || !spec.aggs.empty() || spec.from != 0 ||
-      spec.explain) {
+      spec.explain || spec.has_min_score) {
     WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
                "scroll supports only plain _doc-ordered requests yet");
     co_return {};
@@ -1043,7 +1035,7 @@ yaclib::Task<> RunSearch(RequestContext& ctx, const HttpRequest& request,
     absl::StrAppend(&sql, ", ", field.column);
   }
   if (relevance || explains) {
-    absl::StrAppend(&sql, ", ", ScoreSql(spec),
+    absl::StrAppend(&sql, ", ", TotalScoreSql(spec.ranks, spec.score_sql),
                     relevance ? " AS \"_score\"" : " AS \"_explained_score\"");
   }
   if (explains) {
@@ -1054,7 +1046,7 @@ yaclib::Task<> RunSearch(RequestContext& ctx, const HttpRequest& request,
       ")::FLOAT AS \"_constant\"");
   }
   absl::StrAppend(
-    &sql, " FROM ", relation, " AS t",
+    &sql, " FROM ", relation,
     WhereSql({spec.where,
               relevance || explains ? std::string_view{spec.optional} : "",
               spec.after}));
@@ -1090,8 +1082,8 @@ yaclib::Task<> RunSearch(RequestContext& ctx, const HttpRequest& request,
   int64_t total = spec.from + static_cast<int64_t>(rows);
   if (!spec.after.empty() || static_cast<int64_t>(rows) == spec.size ||
       (rows == 0 && spec.from > 0)) {
-    const auto count_sql = absl::StrCat("SELECT count(*) FROM ", relation,
-                                        " AS t", WhereSql({spec.where}));
+    const auto count_sql =
+      absl::StrCat("SELECT count(*) FROM ", relation, WhereSql({spec.where}));
     auto count_result = co_await RunSql(ctx, count_sql, writer, index);
     if (!count_result) {
       co_return {};
@@ -1385,7 +1377,8 @@ class CountHandler final : public HttpHandler {
       co_return {};
     }
     SearchRequest spec{.index = std::string{index}};
-    if (!ParseCountBody(FlattenBody(request.body), fields, spec, writer)) {
+    if (!ParseCountBody(FlattenBody(request.body), fields,
+                        request.Query("min_score"), spec, writer)) {
       co_return {};
     }
     const auto sql =
@@ -1541,15 +1534,14 @@ class ExplainHandler final : public HttpHandler {
       co_return {};
     }
     const auto key = SqlLiteral(id);
-    const bool varies = spec.ranks || !spec.score_sql.empty();
     const auto sql = absl::StrCat(
       "SELECT m.* FROM \"es\".", SqlIdentifier(index),
       " AS d LEFT JOIN (SELECT ",
       spec.ranks ? "ts_explain_json(ts_explain(t.tableoid))" : "''",
-      " AS \"_explanation\", ", varies ? ScoreSql(spec) : "0::FLOAT",
+      " AS \"_explanation\", ", TotalScoreSql(spec.ranks, spec.score_sql),
       " AS \"_score\", (",
       spec.score_sql.empty() ? "0" : std::string_view{spec.score_sql},
-      ")::FLOAT AS \"_constant\" FROM ", SearchRelation(index, spec), " AS t",
+      ")::FLOAT AS \"_constant\" FROM ", SearchRelation(index, spec),
       WhereSql({absl::StrCat("\"_id\" = ", key), spec.where, spec.optional}),
       ") AS m ON TRUE WHERE d.\"_id\" = ", key);
     auto result = co_await RunSql(ctx, sql, writer, index);

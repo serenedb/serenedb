@@ -268,15 +268,23 @@ RowMerge::Edge RowMerge::FindEdge(size_t part) const {
   if (!_finished) {
     return FindEdge(part, nullptr);
   }
+  Finished& finished = *_finished;
   std::shared_ptr<const Edge> from;
+  size_t parts;
   {
-    const absl::MutexLock lock{&_finished->mutex};
-    ++_finished->searches;
-    from = _finished->parts == 0 ? _first : _finished->edge;
+    const absl::MutexLock lock{&finished.mutex};
+    parts = finished.parts;
+    from = parts == 0 ? _first : finished.edge;
+    Searches& searches = finished.searches[parts];
+    ++searches.count;
+    searches.from = from;
   }
   const absl::Cleanup done = [&] {
-    const absl::MutexLock lock{&_finished->mutex};
-    --_finished->searches;
+    const absl::MutexLock lock{&finished.mutex};
+    const auto searches = finished.searches.find(parts);
+    if (--searches->second.count == 0) {
+      finished.searches.erase(searches);
+    }
   };
   return FindEdge(part, from.get());
 }
@@ -531,11 +539,11 @@ void RowMerge::FinishPart(size_t part, std::shared_ptr<const Edge> until) {
   if (!_finished) {
     return;
   }
+  constexpr size_t kTimesFreed = 64;
   Unneeded unneeded;
   {
     Finished& finished = *_finished;
     const absl::MutexLock lock{&finished.mutex};
-    const size_t known = finished.parts;
     auto& later = finished.later;
     later.emplace(part, std::move(until));
     for (auto next = later.begin();
@@ -544,8 +552,15 @@ void RowMerge::FinishPart(size_t part, std::shared_ptr<const Edge> until) {
       finished.edge = std::move(next->second);
       ++finished.parts;
     }
-    if (finished.parts != known && finished.searches == 0) {
-      unneeded = TakeUnneeded(finished);
+    const auto oldest = finished.searches.begin();
+    const bool are_searched = oldest != finished.searches.end();
+    const size_t passed = are_searched ? oldest->first : finished.parts;
+    if (passed == _parts ||
+        passed > finished.freed_parts + _parts / kTimesFreed) {
+      finished.freed_parts = passed;
+      unneeded = TakeUnneeded(
+        finished,
+        are_searched ? oldest->second.from.get() : finished.edge.get());
     }
   }
   for (auto& block : unneeded.blocks) {
@@ -555,11 +570,12 @@ void RowMerge::FinishPart(size_t part, std::shared_ptr<const Edge> until) {
   }
 }
 
-RowMerge::Unneeded RowMerge::TakeUnneeded(Finished& finished) {
-  const bool are_all = finished.parts == _parts;
+RowMerge::Unneeded RowMerge::TakeUnneeded(Finished& finished,
+                                          const Edge* edge) {
+  const bool are_all = finished.freed_parts == _parts;
   Unneeded unneeded;
   for (size_t i = 0; i < _pieces.size() && !are_all; ++i) {
-    for (auto& block : _pieces[i].BlocksBefore(finished.edge->rows[i])) {
+    for (auto& block : _pieces[i].BlocksBefore(edge->rows[i])) {
       if (block.IsSet()) {
         unneeded.blocks.push_back(std::exchange(block, {}));
       }
@@ -570,7 +586,7 @@ RowMerge::Unneeded RowMerge::TakeUnneeded(Finished& finished) {
     auto& pages = _runs[i].pages;
     const size_t end =
       are_all ? pages.size()
-              : FirstPage(_runs[i], _pieces.size() + i, finished.edge.get());
+              : FirstPage(_runs[i], _pieces.size() + i, edge);
     for (size_t& page = finished.passed_pages[i]; page < end; ++page) {
       auto file = std::move(pages[page].file);
       if (unneeded.files.empty() || unneeded.files.back() != file) {

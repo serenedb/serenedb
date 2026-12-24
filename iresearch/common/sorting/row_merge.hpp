@@ -129,12 +129,18 @@ class RowMerge {
     std::shared_ptr<const Edge> edge;
   };
 
+  struct Searches {
+    size_t count = 0;
+    std::shared_ptr<const Edge> from;
+  };
+
   struct Finished {
     absl::Mutex mutex;
     size_t parts ABSL_GUARDED_BY(mutex) = 0;
+    size_t freed_parts ABSL_GUARDED_BY(mutex) = 0;
     std::shared_ptr<const Edge> edge ABSL_GUARDED_BY(mutex);
     std::map<size_t, std::shared_ptr<const Edge>> later ABSL_GUARDED_BY(mutex);
-    size_t searches ABSL_GUARDED_BY(mutex) = 0;
+    std::map<size_t, Searches> searches ABSL_GUARDED_BY(mutex);
     std::vector<size_t> passed_pages ABSL_GUARDED_BY(mutex);
   };
 
@@ -247,7 +253,7 @@ class RowMerge {
     return HasRuns() || absl::c_any_of(_pieces, &SortedPiece::IsInBlocks);
   }
   void FinishPart(size_t part, std::shared_ptr<const Edge> until);
-  Unneeded TakeUnneeded(Finished& finished)
+  Unneeded TakeUnneeded(Finished& finished, const Edge* edge)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(finished.mutex);
 
   duckdb::ClientContext& _context;

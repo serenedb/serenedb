@@ -309,23 +309,27 @@ optional_ptr<CatalogEntry> PostgresTableSet::ReloadEntry(PostgresTransaction &tr
 	return result;
 }
 
-static std::string CollatedTypeToSQL(const LogicalType &type) {
+namespace {
+
+std::string CollatedTypeToSQL(const LogicalType &type) {
 	const auto collation = type.id() == LogicalTypeId::VARCHAR ? StringType::GetCollation(type) : std::string_view();
 	const bool is_shared = collation == "C" || collation == "POSIX";
 	return absl::StrCat(PostgresUtils::TypeToString(type), is_shared ? " COLLATE " : "",
 	                    is_shared ? PostgresUtils::WriteIdentifier(collation) : std::string());
 }
 
-static std::string ConstraintToSQL(const Constraint &constraint, std::string_view definition) {
+std::string ConstraintToSQL(const Constraint &constraint, std::string_view definition) {
 	const auto &name = constraint.constraint_name;
 	return absl::StrCat(name.empty() ? "" : "CONSTRAINT ", name.empty() ? std::string() : PostgresUtils::WriteIdentifier(name),
 	                    name.empty() ? "" : " ", definition);
 }
 
-static std::string UniqueToSQL(const UniqueConstraint &unique, std::string_view columns) {
+std::string UniqueToSQL(const UniqueConstraint &unique, std::string_view columns) {
 	return ConstraintToSQL(unique, absl::StrCat(unique.is_primary_key ? "PRIMARY KEY" : "UNIQUE", columns,
 	                                            unique.IsDeferred() ? " DEFERRABLE INITIALLY DEFERRED" : ""));
 }
+
+} // namespace
 
 // FIXME - this is almost entirely copied from TableCatalogEntry::ColumnsToSQL - should be unified
 std::string PostgresColumnsToSQL(const ColumnList &columns, const std::vector<std::unique_ptr<Constraint>> &constraints) {

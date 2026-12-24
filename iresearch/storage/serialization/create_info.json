@@ -336,6 +336,11 @@
         "type": "bool",
         "default": "false",
         "version": "sdb_v1"
+      },
+      {
+        "id": 16590,
+        "name": "options",
+        "type": "case_insensitive_map_t<ParsedExpression*>"
       }
     ],
     "methods": {

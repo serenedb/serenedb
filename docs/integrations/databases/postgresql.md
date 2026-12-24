@@ -100,7 +100,7 @@ A `numeric` value with more digits after the point than its `DECIMAL` is rounded
 
 PostgreSQL fills in the columns that an `INSERT`, `MERGE` or `INSERT … ON CONFLICT` leaves out, and those given as `DEFAULT`, also in `UPDATE … SET c = DEFAULT`: with the default, identity or stored generated value that it computes for each row. An explicit `NULL` stays `NULL`. In a `VALUES` list, `DEFAULT` for a column with a default must be in every row or in none. `ON CONFLICT DO UPDATE SET c = excluded.c` sets the default when the `INSERT` leaves `c` out; any other expression that reads the `excluded.c` of a column with a default then fails. `ON CONFLICT` can't check a unique key when the `INSERT` leaves out one of its columns. The row then counts as new, also for `DO NOTHING`, and the statement fails with PostgreSQL's duplicate key error if the table already has the key with that default. Give the column a value to skip or update such a row.
 
-`CREATE SCHEMA`, `CREATE TABLE` and `DROP TABLE` work on an attached database too, and create or drop the objects on the PostgreSQL server.
+`CREATE SCHEMA`, `CREATE TABLE` and `DROP TABLE` work on an attached database too, and create or drop the objects on the PostgreSQL server. `CREATE VIEW` creates the view on the PostgreSQL server, with the options PostgreSQL has for views, such as `WITH (security_barrier = true, check_option = local)`.
 
 `CREATE`, `ALTER` and `DROP` on an attached PostgreSQL database take effect within the transaction. After `ROLLBACK`, or after a `COMMIT` that PostgreSQL refuses, the next query sees the original objects and columns again.
 

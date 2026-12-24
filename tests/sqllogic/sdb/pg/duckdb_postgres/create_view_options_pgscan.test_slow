@@ -1,0 +1,53 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgvo_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pgvo_${__DATABASE__}.s${__DATABASE__}_vo;
+
+
+statement ok
+CREATE TABLE pgvo_${__DATABASE__}.s${__DATABASE__}_vo.t (a INT);
+
+
+statement ok
+CREATE VIEW pgvo_${__DATABASE__}.s${__DATABASE__}_vo.bare WITH (security_barrier, check_option = local, security_invoker = true) AS SELECT a FROM pgvo_${__DATABASE__}.s${__DATABASE__}_vo.t WHERE a > 0;
+
+
+statement ok
+CREATE OR REPLACE VIEW pgvo_${__DATABASE__}.s${__DATABASE__}_vo.quoted (x) WITH (check_option = 'cascaded', security_barrier = false) AS SELECT a FROM pgvo_${__DATABASE__}.s${__DATABASE__}_vo.t WHERE a > 0;
+
+
+statement ok
+CREATE VIEW pgvo_${__DATABASE__}.s${__DATABASE__}_vo.without AS SELECT a FROM pgvo_${__DATABASE__}.s${__DATABASE__}_vo.t;
+
+
+query
+SELECT relname, options FROM postgres_query('pgvo_${__DATABASE__}', 'SELECT relname::text, array_to_string(ARRAY(SELECT unnest(reloptions) ORDER BY 1), '' '') AS options FROM pg_class WHERE relnamespace = ''s${__DATABASE__}_vo''::regnamespace AND relkind = ''v'' ORDER BY 1');
+----
+relname	options
+bare	check_option=local security_barrier=true security_invoker=true
+quoted	check_option=cascaded security_barrier=false
+without	(empty)
+
+
+statement error
+CREATE VIEW pgvo_${__DATABASE__}.s${__DATABASE__}_vo.refused WITH (nonsense = 5) AS SELECT 1 AS a;
+----
+<REGEX>:(?s).*unrecognized parameter "nonsense".*
+
+
+statement error
+CREATE VIEW pgvo_own WITH (security_barrier = true) AS SELECT 1 AS a;
+----
+db error: ERROR: Only DEFER_BINDING and SECURITY_INVOKER are currently supported as options for CREATE VIEW
+
+
+statement ok
+DROP SCHEMA pgvo_${__DATABASE__}.s${__DATABASE__}_vo CASCADE;
+
+
+statement ok
+DETACH pgvo_${__DATABASE__};

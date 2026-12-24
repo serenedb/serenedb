@@ -131,8 +131,8 @@ PEGTransformerFactory::TransformCreateViewStmt(PEGTransformer &transformer, cons
 				continue;
 			}
 			if (!absl::EqualsIgnoreCase(option_entry.first, "defer_binding")) {
-				throw ParserException(
-				    "Only DEFER_BINDING and SECURITY_INVOKER are currently supported as options for CREATE VIEW");
+				info->options.emplace(option_entry.first, std::move(option_entry.second));
+				continue;
 			}
 			if (option_entry.second->GetExpressionClass() != ExpressionClass::CONSTANT) {
 				throw InvalidInputException("Defer binding option must be a constant value");

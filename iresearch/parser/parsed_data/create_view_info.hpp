@@ -50,6 +50,7 @@ public:
 	//! WITH (security_invoker=true) -> the view runs with the caller's privileges;
 	//! false (default) is definer rights (the view owner's), matching PostgreSQL.
 	bool security_invoker = false;
+	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> options;
 	bool immutable_indexes = false;
 	idx_t rule_oid = 0;
 	idx_t row_type_oid = 0;
@@ -67,6 +68,7 @@ public:
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
 	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
 
+	std::string OptionsToString() const;
 	std::string ToString() const override;
 };
 

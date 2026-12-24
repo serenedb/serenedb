@@ -1,9 +1,11 @@
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
@@ -23,18 +25,33 @@ CreateViewInfo::CreateViewInfo(SchemaCatalogEntry &schema, const Identifier &vie
     : CreateViewInfo(schema.GetQualifiedName(view_name)) {
 }
 
+std::string CreateViewInfo::OptionsToString() const {
+	std::vector<std::string> rendered;
+	rendered.reserve(options.size() + 1);
+	if (security_invoker) {
+		rendered.emplace_back("security_invoker = true");
+	}
+	for (const auto &[name, value] : options) {
+		const bool is_bare = value->GetExpressionClass() == ExpressionClass::CONSTANT &&
+		                     value->Cast<ConstantExpression>().GetLiteral().IsNull();
+		rendered.push_back(absl::StrCat(SQLIdentifier::ToString(name), is_bare ? "" : " = ",
+		                                is_bare ? std::string() : value->ToString()));
+	}
+	absl::c_sort(rendered);
+	return absl::StrJoin(rendered, ", ");
+}
+
 std::string CreateViewInfo::ToString() const {
 	auto columns = absl::StrJoin(aliases, ", ", SQLIdentifierFormatter());
 	const bool has_aliases = !aliases.empty();
-	const auto with_options = [&] -> std::string_view {
-		if (binding_mode == CreateViewBindingMode::SKIP_BINDING) {
-			return security_invoker ? " WITH (DEFER_BINDING, security_invoker = true)" : " WITH (DEFER_BINDING)";
-		}
-		return security_invoker ? " WITH (security_invoker = true)" : "";
-	}();
+	const bool deferred = binding_mode == CreateViewBindingMode::SKIP_BINDING;
+	const auto view_options = OptionsToString();
+	const bool has_options = deferred || !view_options.empty();
 	auto result = GetCreatePrefix(security_type == ViewSecurityType::SECURE_VIEW ? "SECURE VIEW" : "VIEW");
 	absl::StrAppend(&result, QualifiedNameToString(), has_aliases ? " (" : "", columns, has_aliases ? ")" : "",
-	                with_options, " AS ", query->ToString(), ";");
+	                has_options ? " WITH (" : "", deferred ? "DEFER_BINDING" : "",
+	                deferred && !view_options.empty() ? ", " : "", view_options, has_options ? ")" : "", " AS ",
+	                query->ToString(), ";");
 	return result;
 }
 
@@ -48,6 +65,9 @@ std::unique_ptr<CreateInfo> CreateViewInfo::Copy() const {
 	result->binding_mode = binding_mode;
 	result->security_type = security_type;
 	result->security_invoker = security_invoker;
+	for (const auto &[name, value] : options) {
+		result->options.emplace(name, value->Copy());
+	}
 	result->rule_oid = rule_oid;
 	result->row_type_oid = row_type_oid;
 	result->column_acls = column_acls;

@@ -1406,6 +1406,10 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		if (binds_on_create && base.binding_mode == CreateViewBindingMode::SKIP_BINDING) {
 			throw BinderException("unrecognized parameter \"defer_binding\"");
 		}
+		if (!base.options.empty() && !schema.catalog.Supports(RemoteCapability::VIEW_OPTIONS)) {
+			throw ParserException(
+			    "Only DEFER_BINDING and SECURITY_INVOKER are currently supported as options for CREATE VIEW");
+		}
 		if (stmt.info->on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
 			CatalogTransaction transaction(schema.ParentCatalog(), context);
 			if (schema.GetNameHolder(transaction, CatalogType::VIEW_ENTRY, base.GetViewName())) {

@@ -120,6 +120,7 @@ enum class RemoteCapability : uint8_t {
 	EXECUTE_STATEMENT,
 	CONNECT,
 	APPLY_DEFAULTS,
+	VIEW_OPTIONS,
 };
 
 struct ConflictReplace {

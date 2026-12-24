@@ -144,6 +144,23 @@ id	price
 1	8.99
 4	14.50
 
+# DOCS_TEST: create_index
+
+# DOCS_TEST_RAW
+#| CREATE UNIQUE INDEX products_name ON pg.shop.products (lower(name)) INCLUDE (price) WHERE price > 0;
+#|
+#| CREATE INDEX products_price ON pg.shop.products USING brin (price) WITH (pages_per_range = 32);
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE UNIQUE INDEX products_name ON pg_${__DATABASE__}.s${__DATABASE__}_shop.products (lower(name)) INCLUDE (price) WHERE price > 0;
+
+statement ok
+CREATE INDEX products_price ON pg_${__DATABASE__}.s${__DATABASE__}_shop.products USING brin (price) WITH (pages_per_range = 32);
+
+# DOCS_TEST_END
+
 # DOCS_TEST: scan_one_table
 
 # DOCS_TEST_RAW

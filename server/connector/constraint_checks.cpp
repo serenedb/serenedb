@@ -238,6 +238,7 @@ std::unique_ptr<duckdb::LogicalOperator> PlanViolation(
 std::unique_ptr<duckdb::LogicalOperator> PlanConstraintChecks(
   duckdb::Binder& binder, std::vector<ConstraintToCheck> constraints_to_check) {
   std::vector<std::unique_ptr<duckdb::LogicalOperator>> violations;
+  violations.reserve(constraints_to_check.size());
   for (const auto& [table, constraint] : constraints_to_check) {
     violations.push_back(PlanViolation(
       binder, table, *constraint, static_cast<int32_t>(violations.size())));

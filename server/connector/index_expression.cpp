@@ -122,6 +122,53 @@ std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
     stream, context, params);
 }
 
+namespace {
+
+// Bind data can refer to its session.
+bool OutlivesSession(const duckdb::Expression& expr) {
+  bool outlives = true;
+  duckdb::ExpressionIterator::EnumerateChildren(
+    expr, [&](const duckdb::Expression& child) {
+      outlives = outlives && OutlivesSession(child);
+    });
+  switch (expr.GetExpressionClass()) {
+    case duckdb::ExpressionClass::BOUND_COLUMN_REF:
+    case duckdb::ExpressionClass::BOUND_CONSTANT:
+      return true;
+    case duckdb::ExpressionClass::BOUND_FUNCTION: {
+      const auto& function = expr.Cast<duckdb::BoundFunctionExpression>();
+      using Cast = duckdb::BoundCastExpression;
+      return outlives &&
+             (!function.BindInfo() ||
+              (Cast::IsCast(function) && Cast::HasValidBindData(function) &&
+               !Cast::GetBoundCast(function).GetCastData()));
+    }
+    default:
+      return false;
+  }
+}
+
+}  // namespace
+
+std::shared_ptr<const duckdb::Expression> KeyExpression(
+  const catalog::InvertedIndexConfig& config, size_t key,
+  duckdb::ClientContext& context) {
+  auto& bound = config.BoundKeyOf(key);
+  {
+    absl::ReaderMutexLock lock{&bound.mutex};
+    if (bound.expression) {
+      return bound.expression;
+    }
+  }
+  std::shared_ptr<const duckdb::Expression> expression =
+    DeserializeBoundExpression(config.keys[key].normalized_expression, context);
+  if (OutlivesSession(*expression)) {
+    absl::MutexLock lock{&bound.mutex};
+    bound.expression = expression;
+  }
+  return expression;
+}
+
 bool HasColumnsOf(const duckdb::Expression& bound_expr,
                   std::span<const ColumnId> column_ids) {
   bool found = true;

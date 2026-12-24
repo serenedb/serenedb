@@ -22,13 +22,10 @@
 
 #include <simdjson.h>
 
-#include <map>
-#include <string>
+#include "connector/functions/es_mapping.h"
 
 namespace sdb::connector {
 
-// Returns the analyzers of the index, see ReadEsAnalyzers.
-std::map<std::string, std::string> CheckEsSettings(
-  simdjson::ondemand::value settings);
+EsIndexSettings ReadEsSettings(simdjson::ondemand::value settings);
 
 }  // namespace sdb::connector

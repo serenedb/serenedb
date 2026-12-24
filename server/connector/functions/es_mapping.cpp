@@ -60,6 +60,7 @@
 #include "connector/functions/es_analyzer.h"
 #include "connector/functions/es_common.h"
 #include "connector/functions/es_doc.h"
+#include "connector/functions/es_similarity.h"
 #include "pg/connection_context.h"
 #include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
@@ -159,10 +160,8 @@ constexpr auto kFieldParameters = std::to_array<FieldParameter>({
 constexpr auto kFixedParameters = std::to_array<FieldParameter>({
   {"coerce", "true"},
   {"copy_to", "[]"},
-  {"normalizer", ""},
   {"null_value", "null"},
   {"script", ""},
-  {"similarity", "BM25"},
   {"split_queries_on_whitespace", "false"},
   {"time_series_dimension", "false"},
 });
@@ -174,14 +173,35 @@ constexpr auto kKeptParameters = std::to_array<FieldParameter>({
   {"format", kEsDateFormat},
   {"ignore_above", kEsNoIgnoreAbove},
   {"index", "true"},
+  {"index_options", "docs"},
   {"meta", ""},
+  {"normalizer", "null"},
+  {"norms", "false"},
+  {"search_analyzer", "default"},
+  {"search_quote_analyzer", "default"},
+  {"similarity", "null"},
   {"store", "false"},
+});
+
+// Of `text`, where they differ.
+constexpr auto kTextDefaults = std::to_array<FieldParameter>({
+  {"doc_values", "false"},
+  {"index_options", "positions"},
+  {"norms", "true"},
 });
 
 constexpr auto kTextParameters = std::to_array<std::string_view>({
   "analyzer",
   "format",
+  "index_options",
+  "normalizer",
+  "search_analyzer",
+  "search_quote_analyzer",
+  "similarity",
 });
+
+constexpr auto kNullParameters =
+  std::to_array<std::string_view>({"normalizer", "similarity"});
 
 char TypeInitial(std::string_view type) {
   return type == "integer" ? 'L'
@@ -206,6 +226,47 @@ std::string ParseBoolean(std::string_view token) {
                                  "] as only [true] or [false] are allowed."));
   }
   return std::string{token};
+}
+
+std::string ParseIndexOptions(std::string_view type, std::string_view token) {
+  const std::vector<std::string_view> accepted =
+    type == "text"
+      ? std::vector<std::string_view>{"positions", "docs", "freqs", "offsets"}
+      : std::vector<std::string_view>{"docs", "freqs"};
+  if (!absl::c_linear_search(accepted, token)) {
+    RefuseEsMapping(
+      absl::StrCat("Unknown value [", token,
+                   "] for field [index_options] - accepted values are [",
+                   absl::StrJoin(accepted, ", "), "]"));
+  }
+  return std::string{token};
+}
+
+// A search analyzer counts only if it differs from the one before it.
+void ReduceAnalyzers(EsFieldMapping& field) {
+  std::string previous{
+    EsParameterValue("analyzer", field.type, field.Get("analyzer"))};
+  bool differs = false;
+  for (const std::string_view parameter :
+       {"search_analyzer", "search_quote_analyzer"}) {
+    const auto it = field.parameters.find(parameter);
+    if (it != field.parameters.end()) {
+      differs |= it->second != previous;
+      previous = it->second;
+    }
+  }
+  if (!differs) {
+    field.parameters.erase("search_analyzer");
+    field.parameters.erase("search_quote_analyzer");
+    return;
+  }
+  const auto analyzer =
+    field.parameters.try_emplace("analyzer", "default").first->second;
+  const auto search =
+    field.parameters.try_emplace("search_analyzer", analyzer).first->second;
+  if (field.Get("search_quote_analyzer") == search) {
+    field.parameters.erase("search_quote_analyzer");
+  }
 }
 
 void CheckFormat(std::string_view field, std::string_view format) {
@@ -326,25 +387,28 @@ EsFieldMapping ParseField(std::string_view name,
       RefuseEsMapping(
         absl::StrCat("[", key, "] on field [", name, "] is not supported yet"));
     }
-    if (key.ends_with("_analyzer")) {
-      field.parameters.emplace(key, Unquoted(token));
-      continue;
+    if (token == "null" && key != "null_value") {
+      if (absl::c_linear_search(kNullParameters, key)) {
+        continue;
+      }
+      RefuseEsMapping(absl::StrCat("[", key, "] on mapper [", name,
+                                   "] of type [", field.type,
+                                   "] must not have a [null] value"));
     }
     const auto kept = absl::c_find_if(
       kKeptParameters, [&](const auto& entry) { return entry.name == key; });
     if (kept == kKeptParameters.end()) {
       continue;
     }
-    auto normalized = key == "ignore_above"
-                        ? ParseIgnoreAbove(name, Unquoted(token))
-                      : key == "meta" || key == "format" ? token
-                      : key == "analyzer" ? std::string{Unquoted(token)}
-                                          : ParseBoolean(Unquoted(token));
-    // Text has no doc values unless asked for.
-    const auto otherwise = key == "doc_values" && field.type == "text"
-                             ? std::string_view{"false"}
-                             : kept->types;
-    if (normalized == otherwise) {
+    auto normalized =
+      key == "ignore_above" ? ParseIgnoreAbove(name, Unquoted(token))
+      : key == "meta" || key == "format" ? token
+      : key == "index_options" ? ParseIndexOptions(field.type, Unquoted(token))
+      : absl::c_linear_search(kTextParameters, key)
+        ? std::string{Unquoted(token)}
+        : ParseBoolean(Unquoted(token));
+    if (normalized == EsParameterValue(key, field.type, {}) &&
+        !key.starts_with("search_")) {
       continue;
     }
     if (key == "format") {
@@ -352,6 +416,7 @@ EsFieldMapping ParseField(std::string_view name,
     }
     field.parameters.emplace(key, std::move(normalized));
   }
+  ReduceAnalyzers(field);
   if (!field.fields.empty() && field.type != "keyword" &&
       field.type != "text") {
     RefuseEsMapping(absl::StrCat(
@@ -496,7 +561,8 @@ class DynamicTemplates {
     return Map(*it, name, type);
   }
 
-  void Check(const EsAnalyzers& analyzers) const {
+  void Check(const EsAnalyzers& analyzers,
+             const EsSimilarities& similarities) const {
     for (const auto& entry : _templates) {
       std::string reason;
       const auto types = entry.conditions.find("match_mapping_type");
@@ -510,8 +576,10 @@ class DynamicTemplates {
         try {
           const auto field = Map(entry, entry.name, type);
           if (field.type == "text") {
-            analyzers.DictionaryOf(entry.name, field);
+            analyzers.DictionariesOf(entry.name, field);
           }
+          analyzers.NormalizationOf(entry.name, field);
+          similarities.ScorerOf(entry.name, field);
           return true;
         } catch (const irs::SqlException& error) {
           if (reason.empty()) {
@@ -916,6 +984,24 @@ void RegisterEsKeyword(duckdb::BuiltinFunctions& loader) {
     EsKeywordFunction});
 }
 
+std::string_view EsParameterValue(std::string_view parameter,
+                                  std::string_view type,
+                                  std::string_view value) {
+  if (!value.empty()) {
+    return value;
+  }
+  const auto named = [&](const FieldParameter& entry) {
+    return entry.name == parameter;
+  };
+  if (type == "text") {
+    if (const auto it = absl::c_find_if(kTextDefaults, named);
+        it != kTextDefaults.end()) {
+      return it->types;
+    }
+  }
+  return absl::c_find_if(kKeptParameters, named)->types;
+}
+
 std::string_view EsFieldMapping::Get(std::string_view parameter) const {
   const auto it = parameters.find(parameter);
   return it == parameters.end() ? std::string_view{} : it->second;
@@ -1065,10 +1151,11 @@ EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping) {
 }
 
 void CheckEsTemplates(const EsTypeMapping& mapping,
-                      const EsAnalyzers& analyzers) {
+                      const EsAnalyzers& analyzers,
+                      const EsSimilarities& similarities) {
   if (const auto it = mapping.tags.find(kEsTemplatesTag);
       it != mapping.tags.end()) {
-    DynamicTemplates{it->second}.Check(analyzers);
+    DynamicTemplates{it->second}.Check(analyzers, similarities);
   }
 }
 

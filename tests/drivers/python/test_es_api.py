@@ -1538,7 +1538,7 @@ def test_es9_change_subfields(client, fresh_indices):
     ({"type": "text", "fields": {"n": "keyword"}}, "Failed to parse mapping"),
     ({"type": "text", "fields": {"n.m": {"type": "keyword"}}}, "cannot contain '.'"),
     ({"type": "text", "fields": {"en": {"type": "text", "analyzer": "english"}}}, "type [text] on field [t.en]"),
-    ({"type": "text", "fields": {"n": {"type": "keyword", "normalizer": "lowercase"}}}, "[normalizer] on field [t.n]"),
+    ({"type": "text", "fields": {"n": {"type": "keyword", "normalizer": "nope"}}}, "normalizer [nope] not found for field"),
     ({"type": "text", "fields": {"n": {"type": "keyword", "null_value": "x"}}}, "[null_value] on field [t.n]"),
     ({"type": "text", "fields": {"n": {"type": "keyword", "fields": {}}}}, "Encountered a multi-field [n] which itself contains a multi-field"),
     ({"type": "text", "fields": {"n": {"type": "keyword", "ignore_above": -1}}}, "[ignore_above] of field [t.n]"),
@@ -5866,8 +5866,8 @@ def test_cat_columns(conn, strict):
 
 @pytest.mark.parametrize("field, what", [
     ({"type": "text", "analyzer": "english"}, "[analyzer]"),
-    ({"type": "text", "search_analyzer": "whitespace"}, "[search_analyzer]"),
-    ({"type": "keyword", "normalizer": "lower"}, "[normalizer]"),
+    ({"type": "text", "search_analyzer": "english"}, "[search_analyzer]"),
+    ({"type": "text", "index_options": "docs"}, "[index_options]"),
     ({"type": "keyword", "null_value": "none"}, "[null_value]"),
     ({"type": "keyword", "copy_to": "all"}, "[copy_to]"),
 ])
@@ -6039,6 +6039,202 @@ def test_index_parameter_takes_a_boolean(conn, fresh_indices):
                  f"Failed to parse value [{value}] as only [true] or [false] are allowed.", kind="mapper_parsing_exception")
 
 
+FOX = ("the quick brown fox", "fox", "fox fox jumps over the lazy dog again and again", "cat")
+SIMILARITIES = {
+    "bm": {"type": "BM25", "k1": 1.5, "b": 0.2}, "lmd": {"type": "LMDirichlet"}, "lmd100": {"type": "LMDirichlet", "mu": 100},
+    "jm": {"type": "LMJelinekMercer"}, "dfi": {"type": "DFI", "independence_measure": "standardized"},
+    "sat": {"type": "DFI", "independence_measure": "saturated"}, "chi": {"type": "DFI", "independence_measure": "chisquared"},
+    "tfidf": {"type": "tfidf", "with_norms": True}, "length": {"type": "raw_dl"}, "indri": {"type": "indri_dirichlet"},
+}
+
+
+# The scores are Elasticsearch's, except for the last three.
+@pytest.mark.parametrize("similarity, scorer, text, keyword", [
+    ("bm", "bm25(1.5,0.2)", (0.35667497, 0.39195046, 0.45148724), 0.6931472),
+    ("lmd", "lm_dirichlet(2000)", (0, 0.0011986815, 0), 0.00033311127),
+    ("lmd100", "lm_dirichlet(100)", (0, 0.023484446, 0), 0.006578971),
+    ("jm", "lm_jm(0.1)", (2.1575594, 3.4531572, 1.9629077), 2.7725887),
+    ("dfi", "dfi('standardized')", (0, 1.2026263, 0), 0.6006482),
+    ("sat", "dfi('saturated')", (0, 1.7655348, 0), 0.7369656),
+    ("chi", "dfi('chi_squared')", (0, 1.4298129, 0), 0.34103692),
+    ("boolean", "constant(1)", (1, 1, 1), 1),
+    ("tfidf", "tfidf(true)", None, None),
+    ("length", "raw_dl()", (4, 1, 10), 1),
+    ("indri", "indri_dirichlet(2000)", None, None),
+])
+def test_similarity(conn, fresh_indices, similarity, scorer, text, keyword):
+    name = fresh_indices("similarity")
+    fields = {"t": {"type": "text", "similarity": similarity}, "k": {"type": "keyword", "similarity": similarity},
+              "plain": {"type": "text"}}
+    assert _request(conn, "PUT", f"/{name}", {"settings": {"similarity": SIMILARITIES},
+                                              "mappings": {"properties": fields}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == fields
+    inside = _field_types(name)
+    assert [inside[field].get("scorer") for field in ("t", "k", "plain")] == [scorer, scorer, None]
+    for i, value in enumerate(FOX):
+        assert _request(conn, "PUT", f"/{name}/_doc/{i}?refresh=true", {"t": value, "k": "aabc"[i]})[0] == 201
+    quoted, factor = scorer.replace("'", "''"), 2.5 if similarity == "bm" else 1
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        for clause, expected in ((f"t @@ 'fox'::score('{quoted}')", text),
+                                 (f"(k = 'a')::score('{quoted}')", keyword and (keyword, keyword))):
+            scores = pg.execute(f'SELECT bm25(i.tableoid) FROM es."{name}$text" i WHERE {clause} ORDER BY _id').fetchall()
+            assert len(scores) == (3 if "fox" in clause else 2)
+            if expected:
+                assert [score * factor for score, in scores] == pytest.approx(expected, rel=1e-5)
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"t": {"type": "text"}}}),
+             f"Cannot update parameter [similarity] from [{similarity}] to [null]")
+
+
+def test_default_similarity(conn, fresh_indices):
+    name = fresh_indices("similarity")
+    fields = {"t": {"type": "text"}, "k": {"type": "keyword"}, "b": {"type": "boolean"}, "n": {"type": "long"},
+              "own": {"type": "text", "similarity": "BM25"}}
+    settings = {"index": {"similarity": {"default": {"type": "boolean"}}}}
+    assert _request(conn, "PUT", f"/{name}", {"settings": settings, "mappings": {"properties": fields}})[0] == 200
+    inside = _field_types(name)
+    assert {field: inside[field].get("scorer") for field in fields} == {
+        **dict.fromkeys(("t", "k", "b"), "constant(1)"), "n": None, "own": None}
+
+
+@pytest.mark.parametrize("similarity, reason", [
+    ({"type": "BM25", "k1": -1}, "illegal k1 value: -1.0, must be a non-negative finite value"),
+    ({"type": "BM25", "b": 2}, "illegal b value: 2.0, must be between 0 and 1"),
+    ({"type": "BM25", "k": 2}, "Unknown settings for similarity of type [BM25]: [k]"),
+    ({"type": "BM25", "k1": "x"}, "Failed to parse float setting [k1] with value [x]"),
+    ({"type": "LMDirichlet", "mu": -5}, "illegal mu value: -5.0, must be a non-negative finite value"),
+    ({"type": "LMJelinekMercer", "lambda": 0}, "lambda must be in the range (0 .. 1]"),
+    ({"type": "DFI", "independence_measure": "x"},
+     "Unsupported IndependenceMeasure [x], expected one of [standardized, saturated, chisquared]"),
+    ({"type": "DFI"}, "Unsupported IndependenceMeasure [null]"),
+    ({"type": "DFR", "basic_model": "g"}, "similarity [s] of type [DFR] is not supported yet"),
+    ({"type": "IB"}, "similarity [s] of type [IB] is not supported yet"),
+    ({"type": "scripted", "script": {"source": "1"}}, "similarity [s] of type [scripted] is not supported yet"),
+    ({"type": "classic"}, "Unknown Similarity type [classic] for [s]"),
+    ({"type": "nope"}, "Unknown Similarity type [nope] for [s]"),
+    ({"k1": 1}, "Similarity [s] must have an associated type"),
+    ({"type": "tfidf", "x": 1}, "Unknown settings for similarity of type [tfidf]: [x]"),
+    ({"type": "tfidf", "with_norms": "x"}, "invalid value 'x' for 'with_norms' of scorer 'tfidf'"),
+    ({"type": "indri_dirichlet", "mu": -1}, "mu must be a non-negative finite value"),
+])
+def test_similarity_refused(conn, similarity, reason):
+    _refused(_request(conn, "PUT", f"/{STRICT}_m", {"settings": {"similarity": {"s": similarity}}}), reason)
+
+
+@pytest.mark.parametrize("field, reason", [
+    ({"type": "text", "similarity": "nope"}, "Unknown Similarity type [nope] for field [f]"),
+    ({"type": "text", "index_options": "x"},
+     "Unknown value [x] for field [index_options] - accepted values are [positions, docs, freqs, offsets]"),
+    ({"type": "keyword", "index_options": "positions"},
+     "Unknown value [positions] for field [index_options] - accepted values are [docs, freqs]"),
+    ({"type": "text", "norms": None}, "[norms] on mapper [f] of type [text] must not have a [null] value"),
+    ({"type": "keyword", "normalizer": "nope"}, "normalizer [nope] not found for field [f]"),
+])
+def test_index_options_refused(conn, field, reason):
+    _refused(_request(conn, "PUT", f"/{STRICT}_m", {"mappings": {"properties": {"f": field}}}), reason,
+             kind="mapper_parsing_exception")
+
+
+@pytest.mark.parametrize("options, dictionary, scores", [
+    ({"norms": False}, "words_lowercase_nonorms", (0.51454747, 0.51454747, 0.62153256)),
+    ({"index_options": "freqs"}, "words_lowercase_freqs", (0.35667494, 0.51454747, 0.34491643)),
+    ({"index_options": "offsets"}, "words_lowercase_offsets", (0.35667494, 0.51454747, 0.34491643)),
+    ({"index_options": "docs", "norms": False}, "words_lowercase_docs_nonorms", (0.50392604,) * 3),
+])
+def test_text_index_options(conn, fresh_indices, options, dictionary, scores):
+    name = fresh_indices("options")
+    field = {"type": "text", **options}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"t": field}}})[0] == 200
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {"t": field, "later": field}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == {"t": field, "later": field}
+    assert _field_types(name)["t"]["dictionary"] == dictionary
+    for i, value in enumerate(FOX):
+        assert _request(conn, "PUT", f"/{name}/_doc/{i}?refresh=true", {"t": value, "later": value})[0] == 201
+    for searched in ("t", "later"):
+        hits = _request(conn, "POST", f"/{name}/_search", {"query": {"match": {searched: "fox"}}})[1]["hits"]["hits"]
+        assert [hit["_score"] for hit in sorted(hits, key=lambda hit: hit["_id"])] == pytest.approx(scores, rel=1e-5)
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"t": {"type": "text"}}}),
+             f"Cannot update parameter [{next(iter(options))}]")
+
+
+NORMALIZERS = {"analysis": {"normalizer": {"fold": {"type": "custom", "filter": ["lowercase", "asciifolding"]},
+                                           "none": {"type": "custom"}, "trims": {"filter": ["trim"]}}}}
+
+
+def test_normalizers(conn, fresh_indices):
+    name = fresh_indices("normalized")
+    fields = {"low": {"type": "keyword", "normalizer": "lowercase"}, "fold": {"type": "keyword", "normalizer": "fold"},
+              "short": {"type": "keyword", "normalizer": "fold", "ignore_above": 3}, "none": {"type": "keyword", "normalizer": "none"},
+              "t": {"type": "text", "fields": {"raw": {"type": "keyword", "normalizer": "fold"}}}}
+    assert _request(conn, "PUT", f"/{name}", {"settings": NORMALIZERS, "mappings": {"properties": fields}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == fields
+    inside = _field_types(name)
+    assert all(inside[field]["indexed"] for field in fields)
+    assert {field: inside[field].get("normalization") for field in fields} == {
+        "low": "lowercase", "fold": "lowercase_asciifolding", "short": "lowercase_asciifolding", "none": None, "t": None}
+    assert inside["t"]["fields"]["raw"] == {**fields["t"]["fields"]["raw"], "indexed": True,
+                                            "normalization": "lowercase_asciifolding"}
+    for i, value in enumerate(("Caf\u00e9", "\u00c4")):
+        assert _request(conn, "PUT", f"/{name}/_doc/{i}?refresh=true", dict.fromkeys(fields, value))[0] == 201
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        for value, term, ids in (("lower(low)", "caf\u00e9", "0"), ("sdb_es_ascii_fold(lower(fold))", "cafe", "0"),
+                                 ("sdb_es_ascii_fold(lower(sdb_es_keyword(short, 3)))", "a", "1"),
+                                 ("sdb_es_ascii_fold(lower(sdb_es_keyword(short, 3)))", "cafe", ""),
+                                 ("sdb_es_ascii_fold(lower(sdb_es_keyword(t, 2147483647)))", "cafe", "0")):
+            found = pg.execute(f"""SELECT _id, bm25(i.tableoid) FROM es."{name}$text" i WHERE ({value} = '{term}')::score('bm25()')""")
+            assert "".join(row[0] for row in found.fetchall()) == ids
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"low": {"type": "keyword"}}}),
+             "Cannot update parameter [normalizer] from [lowercase] to [null]")
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"x": {"type": "keyword", "normalizer": "trims"}}}),
+             "[normalizer] on field [x] is not supported yet", kind="mapper_parsing_exception")
+
+
+@pytest.mark.parametrize("normalizer, reason", [
+    ({"type": "custom", "tokenizer": "standard"}, "Custom normalizer [n] cannot configure a tokenizer"),
+    ({"type": "x"}, "Unknown normalizer type [x] for [n]"),
+])
+def test_normalizer_definitions_refused(conn, normalizer, reason):
+    _refused(_request(conn, "PUT", f"/{STRICT}_m", {"settings": {"analysis": {"normalizer": {"n": normalizer}}}}), reason)
+
+
+@pytest.mark.parametrize("given, shown, search, quote", [
+    ({"analyzer": "folding", "search_analyzer": "standard"}, None, "words_lowercase", None),
+    ({"search_analyzer": "whitespace"}, {"analyzer": "default", "search_analyzer": "whitespace"}, "whitespace", None),
+    ({"analyzer": "whitespace", "search_analyzer": "whitespace"}, {"analyzer": "whitespace"}, None, None),
+    ({"analyzer": "whitespace", "search_analyzer": "standard", "search_quote_analyzer": "simple"}, None,
+     "words_lowercase", "letters_lowercase"),
+    ({"analyzer": "whitespace", "search_quote_analyzer": "simple"},
+     {"analyzer": "whitespace", "search_analyzer": "whitespace", "search_quote_analyzer": "simple"},
+     "whitespace", "letters_lowercase"),
+])
+def test_search_analyzers(conn, analyzed, given, shown, search, quote):
+    def mapped():
+        return _request(conn, "GET", f"/{analyzed}/_mapping")[1][analyzed]["mappings"]["properties"]["t"]
+
+    analyzer = {"analyzer": given["analyzer"]} if "analyzer" in given else {}
+    for fields in ({"t": {"type": "text", **analyzer}}, {"t": {"type": "text", **given}}):
+        _request(conn, "DELETE", f"/{analyzed}")
+        assert _request(conn, "PUT", f"/{analyzed}", {"settings": FOLDING, "mappings": {"properties": fields}})[0] == 200
+        assert _request(conn, "PUT", f"/{analyzed}/_mapping", {"properties": {"t": {"type": "text", **given}}})[0] == 200
+        assert mapped() == {"type": "text", **(shown or given)}
+        inside = _field_types(analyzed)["t"]
+        assert (inside.get("search_dictionary"), inside.get("quote_dictionary")) == (search, quote)
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            made = {row[0] for row in pg.execute("SELECT dictname FROM pg_ts_dict").fetchall()}
+        assert {search, quote} - {None} <= made
+    assert _request(conn, "PUT", f"/{analyzed}/_mapping", {"properties": {"t": {"type": "text", **analyzer}}})[0] == 200
+    assert mapped() == {"type": "text", **analyzer}
+
+
+def test_default_search_analyzer(conn, analyzed):
+    settings = {"analysis": {"analyzer": {"default_search": {"tokenizer": "keyword"}}}}
+    fields = {"t": {"type": "text"}, "own": {"type": "text", "analyzer": "standard"}}
+    assert _request(conn, "PUT", f"/{analyzed}", {"settings": settings, "mappings": {"properties": fields}})[0] == 200
+    assert _request(conn, "GET", f"/{analyzed}/_mapping")[1][analyzed]["mappings"]["properties"] == {
+        **fields, "t": {"type": "text", "analyzer": "default"}}
+    inside = _field_types(analyzed)
+    assert [inside[field].get("search_dictionary") for field in ("t", "own")] == ["keyword", None]
+
+
 def test_doc_values_are_shown_and_kept(conn, fresh_indices):
     name = fresh_indices("doc_values")
     fields = {"k": {"type": "keyword", "doc_values": False}, "n": {"type": "long", "doc_values": True},
@@ -6208,7 +6404,8 @@ def test_the_analyzer_of_a_field_stays(conn, analyzed):
     ({"analyzer": "nope"}, "analyzer [nope] has not been configured in mappings"),
     ({"analyzer": "english"}, "[analyzer] on field [f] is not supported yet"),
     ({"analyzer": "stop"}, "[analyzer] on field [f] is not supported yet"),
-    ({"analyzer": "folding", "search_analyzer": "standard"}, "[search_analyzer] on field [f] is not supported yet"),
+    ({"analyzer": "folding", "search_analyzer": "stop"}, "[search_analyzer] on field [f] is not supported yet"),
+    ({"analyzer": None}, "[analyzer] on mapper [f] of type [text] must not have a [null] value"),
     ({"analyzer": "stems"}, "[analyzer] on field [f] is not supported yet"),
 ])
 def test_analyzers_refused(conn, field, reason):
@@ -6248,7 +6445,7 @@ DETECTED = {"s": TEXT, "n": {"type": "long"}, "f": {"type": "float"}, "b": {"typ
                            "mapping": {"type": "text", "norms": False}}},
         {"string_fields": {"match": "*", "match_mapping_type": "string",
                            "mapping": {"norms": False, **TEXT}}}]},
-     {"s": {"type": "text"}}),
+     {"s": {"type": "text", "norms": False}, "x_y": {**TEXT, "norms": False}}),
     ({"dynamic_templates": [{"a": {"match_mapping_type": "*", "mapping": {"store": False}}}]},
      {"s": {"type": "text"}, "x_y": {"type": "text"}}),
     ({"dynamic_templates": [

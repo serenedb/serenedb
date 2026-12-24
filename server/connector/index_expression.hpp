@@ -37,12 +37,17 @@
 namespace sdb::connector {
 
 struct IndexedExpression {
-  std::unique_ptr<duckdb::Expression> normalized_expr;
+  std::shared_ptr<const duckdb::Expression> normalized_expr;
   irs::field_id field_id = irs::field_limits::invalid();
 };
 
 std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
   std::string_view bytes, duckdb::ClientContext& context);
+
+// The expression of a key of the index.
+std::shared_ptr<const duckdb::Expression> KeyExpression(
+  const catalog::InvertedIndexConfig& config, size_t key,
+  duckdb::ClientContext& context);
 
 std::unique_ptr<duckdb::Expression> ResolveOverChunk(
   const duckdb::Expression& bound_expr, const duckdb::DataChunk& chunk,

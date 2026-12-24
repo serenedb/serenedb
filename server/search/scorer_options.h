@@ -22,6 +22,7 @@
 
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <magic_enum/magic_enum.hpp>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -45,6 +46,13 @@ std::optional<irs::ScorerOptions> ExtractScorerFromBound(
 irs::ScorerOptions ParseScorerExpression(
   duckdb::ClientContext* context, std::string_view input,
   std::string_view what = kOptimizeTopKSetting);
+
+using ScorerParameters = std::map<std::string_view, std::string>;
+
+// The checked call of the scorer `name` with the arguments that it takes out of
+// `parameters`, nullopt if there is no such scorer.
+std::optional<std::string> ScorerCall(std::string_view name,
+                                      ScorerParameters& parameters);
 
 }  // namespace sdb::search
 namespace magic_enum {

@@ -26,6 +26,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "connector/functions/es_mapping.h"
 
@@ -36,20 +37,40 @@ inline constexpr std::string_view kEsStandardDictionary = "words_lowercase";
 
 using EsTags = decltype(duckdb::CreateInfo::tags);
 
+struct EsSetting {
+  std::string text;
+  // Of an array, which has no text.
+  std::vector<std::string> list;
+};
+
 // The settings of an index, by name and without "index.".
-using EsSettings = std::map<std::string, std::string, std::less<>>;
+using EsSettings = std::map<std::string, EsSetting, std::less<>>;
+
+// Of a `text` field.
+struct EsDictionaries {
+  // Of the inverted index: how the values are split, and what it has of them.
+  std::string index;
+  // Of a query and of the phrases of a query, empty if they don't differ.
+  std::string search;
+  std::string quote;
+};
 
 // The analyzers a `text` field of an index can name. Each is a text search
 // dictionary of the es schema; an empty one isn't supported.
 class EsAnalyzers {
  public:
   // Of a new index.
-  explicit EsAnalyzers(const std::map<std::string, std::string>& configured);
+  explicit EsAnalyzers(const EsIndexSettings& settings);
   explicit EsAnalyzers(const duckdb::TableCatalogEntry& table);
 
   // Throws if the index doesn't have the analyzers of the field.
-  std::string DictionaryOf(std::string_view name,
-                           const EsFieldMapping& field) const;
+  EsDictionaries DictionariesOf(std::string_view name,
+                                const EsFieldMapping& field) const;
+  // The filters of the normalizer of a `keyword`, joined by "_".
+  std::string NormalizationOf(std::string_view name,
+                              const EsFieldMapping& field) const;
+  // Whether queries use another analyzer than the default one.
+  bool HasDefaultSearch() const;
   void Store(EsTags& tags) const;
 
  private:
@@ -58,17 +79,22 @@ class EsAnalyzers {
 
   std::string _default;
   std::map<std::string, std::string, std::less<>> _configured;
+  std::map<std::string, std::string, std::less<>> _normalizers;
 };
 
 // The analyzers that `settings` define, with their dictionaries.
 std::map<std::string, std::string> ReadEsAnalyzers(const EsSettings& settings);
 
+// The normalizers that `settings` define, each as its filters joined by "_".
+std::map<std::string, std::string> ReadEsNormalizers(
+  const EsSettings& settings);
+
+// `sql` with the filters applied in their order.
+std::string EsNormalizedSql(std::string sql, std::string_view normalization);
+
 // Creates the dictionary if it is missing.
 void CreateEsDictionary(duckdb::ClientContext& context,
                         std::string_view dictionary,
                         const duckdb::TableCatalogEntry& table);
-
-// `sql` with the filters applied in their order.
-std::string EsNormalizedSql(std::string sql, std::string_view normalization);
 
 }  // namespace sdb::connector

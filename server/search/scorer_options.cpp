@@ -21,9 +21,11 @@
 #include "search/scorer_options.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <boost/pfr.hpp>
 #include <cmath>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/main/client_context.hpp>
@@ -291,6 +293,56 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
       ERR_MSG("'", what, "' scorer args must be constants: '", input, "'"));
   }
   return std::move(*extracted);
+}
+
+std::optional<std::string> ScorerCall(std::string_view name,
+                                      ScorerParameters& parameters) {
+  // What SQL calls don't take.
+  static constexpr auto kInternal =
+    std::to_array<std::string_view>({"approximate", "boost_as_score"});
+  std::optional<std::vector<std::string>> arguments;
+  const auto collect = [&]<typename P>(std::type_identity<P>) {
+    if (P::Owner::type_name() != name) {
+      return;
+    }
+    arguments.emplace();
+    boost::pfr::for_each_field_with_name(
+      P{}, [&]<typename F>(std::string_view field, const F& value) {
+        if (absl::c_linear_search(kInternal, field)) {
+          return;
+        }
+        if (auto given = parameters.extract(field)) {
+          auto& text = given.mapped();
+          float number = 0;
+          if (std::is_same_v<F, bool>    ? text != "true" && text != "false"
+              : std::is_same_v<F, float> ? !absl::SimpleAtof(text, &number)
+                                         : false) {
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                            ERR_MSG("invalid value '", text, "' for '", field,
+                                    "' of scorer '", name, "'"));
+          }
+          arguments->push_back(std::is_enum_v<F>
+                                 ? duckdb::Value{text}.ToSQLString()
+                                 : std::move(text));
+        } else if constexpr (std::is_enum_v<F>) {
+          arguments->push_back(
+            absl::StrCat("'", magic_enum::enum_name(value), "'"));
+        } else if constexpr (std::is_same_v<F, bool>) {
+          arguments->emplace_back(value ? "true" : "false");
+        } else {
+          arguments->push_back(absl::StrCat(value));
+        }
+      });
+  };
+  [&]<typename... P>(std::type_identity<std::variant<P...>>) {
+    (collect(std::type_identity<P>{}), ...);
+  }(std::type_identity<irs::ScorerOptions::Params>{});
+  if (!arguments) {
+    return std::nullopt;
+  }
+  auto call = absl::StrCat(name, "(", absl::StrJoin(*arguments, ","), ")");
+  ParseScorerExpression(nullptr, call, name);
+  return call;
 }
 
 }  // namespace sdb::search

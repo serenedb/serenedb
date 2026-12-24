@@ -137,7 +137,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 - A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type and one under a field of another type fail with `400 mapper_parsing_exception`.
 - `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
 - `numeric_detection` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
-- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, and an analyzer that is not [supported](#text-analysis). The others that Elasticsearch has for the type, such as `norms`, are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
+- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `null_value`, and an analyzer that is not [supported](#text-analysis). The others that Elasticsearch has for the type are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
 - `_routing` with `required`, `_source` with `enabled: false`, `includes` or `excludes`, and `runtime` fields fail with `400 mapper_parsing_exception`. `_meta` is kept and returned.
 - `settings` are accepted and ignored if they don't change what is stored, found or allowed. A setting that does, such as `index.blocks.write`, fails with `400 illegal_argument_exception`, and so do an unknown setting and a malformed value.
 - A field that appears twice in a document fails the document with `400 document_parsing_exception`. Inside objects, in fields that are not mapped, and where the first value is `null`, the second one is not noticed.
@@ -156,6 +156,46 @@ Every field is in the [inverted index](../search/index.md) of its index, so a qu
 - A `text` field with `"index": false`, or another field with both `"index": false` and `"doc_values": false`, cannot be searched. A query on it fails with `400`, `exists` finds nothing, and a query string without `fields` skips it.
 - `doc_values` is kept and returned. Every field has a column to sort and aggregate by, also with `"doc_values": false`.
 - `index` and `doc_values` cannot change for a field that exists.
+- `norms: false` on a `text` field leaves out the length of its values, so it doesn't count in the score. It cannot change for a field that exists; Elasticsearch lets you turn norms off later.
+- `index_options` on a `text` field sets what the index keeps of a word: `positions`, the default, `freqs` (no phrases), `offsets`, or `docs`, which needs `"norms": false`. It cannot change for a field that exists.
+
+### Similarity
+
+`similarity` on a `text` or `keyword` field sets how its matches are scored. It is `BM25`, the default, `boolean`, or a name that the settings of the index define:
+
+```json
+{
+  "settings": {"similarity": {"short": {"type": "BM25", "k1": 1.5, "b": 0.2}}},
+  "mappings": {"properties": {"title": {"type": "text", "similarity": "short"}}}
+}
+```
+
+| `type` | Parameters (defaults) |
+|---|---|
+| `BM25` | `k1` (1.2), `b` (0.75), `discount_overlaps` (no effect) |
+| `boolean` | |
+| `LMDirichlet` | `mu` (2000) |
+| `LMJelinekMercer` | `lambda` (0.1) |
+| `DFI` | `independence_measure`: `standardized`, `saturated` or `chisquared` |
+
+- The [scorers of SereneDB](../search/relevance.md#other-scorers) are types too, with the names and parameters they have in SQL, such as `{"type": "tfidf", "with_norms": true}`. Elasticsearch refuses these.
+- `DFR`, `IB` and `scripted` fail with `400 illegal_argument_exception`.
+- A similarity named `default` applies to every `text`, `keyword` and `boolean` field that doesn't name one.
+- Similarities are defined when the index is created. The similarity of a field cannot change.
+
+### Normalizers
+
+A `normalizer` changes the values of a `keyword` field before they are indexed, sorted and aggregated, and the values that a query compares with them. `lowercase` is built in, and the settings can define others from the filters `lowercase` and `asciifolding`:
+
+```json
+{
+  "settings": {"analysis": {"normalizer": {"plain": {"type": "custom", "filter": ["lowercase", "asciifolding"]}}}},
+  "mappings": {"properties": {"tag": {"type": "keyword", "normalizer": "plain"}}}
+}
+```
+
+- `ignore_above` counts the characters of the value as it was given.
+- The normalizer of a field cannot change. A field whose normalizer has other filters fails with `400 mapper_parsing_exception`.
 
 ### Dynamic mapping
 
@@ -286,7 +326,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/places \
 
 - An analyzer named `default` in the settings applies to every `text` field of the index that doesn't name one, including fields added later.
 - Analyzers are defined when the index is created. The analyzer of a field cannot change.
-- `search_analyzer` and `search_quote_analyzer` have to do the same as the `analyzer` of the field.
+- `search_analyzer` is the analyzer of the queries on the field, and `search_quote_analyzer` that of its phrase queries. They can change. An analyzer named `default_search` in the settings is the one of every `text` field that names neither an `analyzer` nor a `search_analyzer`.
 - Other analyzers, tokenizers, filters and options, such as `english` or `stop`, are not supported. An index can define them, but a field that uses one fails with `400 mapper_parsing_exception`.
 - Emoji and scripts written without spaces, such as Thai, are split differently than in Elasticsearch, and a word longer than 255 characters stays in one piece.
 

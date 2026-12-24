@@ -425,7 +425,9 @@ duckdb::LogicalTypeId InvertedIndexConfig::ResolveTermType(
 
 InvertedIndexConfig::InvertedIndexConfig(
   std::vector<InvertedIndexKey> index_keys, InvertedIndexFields index_fields)
-  : keys{std::move(index_keys)}, fields{std::move(index_fields)} {
+  : keys{std::move(index_keys)},
+    fields{std::move(index_fields)},
+    _bound_keys{std::make_shared<BoundKey[]>(keys.size())} {
   const auto stored = [&](uint32_t key) {
     return FindEntry(keys[key].field_id)->IsStored();
   };

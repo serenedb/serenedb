@@ -20,6 +20,9 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
 #include <array>
 #include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_transaction.hpp>
@@ -50,6 +53,7 @@
 namespace duckdb {
 
 class ClientContext;
+class Expression;
 struct CreateIndexInfo;
 
 }  // namespace duckdb
@@ -110,6 +114,13 @@ bool IsIncluded(const duckdb::IndexCatalogEntry& index, size_t i);
 
 struct InvertedIndexKey : persistence::KeyRecord {
   std::string expression_text;
+};
+
+// The expression of a key, kept from its first use on if nothing in it belongs
+// to the session that read it.
+struct BoundKey {
+  absl::Mutex mutex;
+  std::shared_ptr<const duckdb::Expression> expression ABSL_GUARDED_BY(mutex);
 };
 
 struct ConstraintKey {
@@ -203,6 +214,7 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
   }
   std::string_view StoredExpression(irs::field_id field_id) const noexcept;
   bool StoresExpressions() const noexcept { return _stores_expressions; }
+  BoundKey& BoundKeyOf(size_t key) const noexcept { return _bound_keys[key]; }
   bool HasExpressionKeys() const noexcept { return !_expressions.empty(); }
   bool ReadsColumn(irs::field_id column_id) const noexcept {
     return HasExpressionKeys() || FindColumnInfo(column_id);
@@ -239,6 +251,7 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
   }
   ExpressionSlots SlotsOf(std::string_view normalized) const noexcept;
 
+  std::shared_ptr<BoundKey[]> _bound_keys;
   irs::containers::FlatHashMap<irs::field_id, uint32_t> _field_keys;
   irs::containers::FlatHashMap<irs::field_id, irs::field_id> _column_fields;
   irs::containers::FlatHashMap<std::string, ExpressionSlots> _expressions;

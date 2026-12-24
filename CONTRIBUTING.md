@@ -13,10 +13,14 @@ Thanks for your interest in contributing! SereneDB is an early-stage project, an
 ### Clone the repository
 
 ```bash
-git clone https://github.com/serenedb/serenedb.git
+git clone --filter=blob:none https://github.com/serenedb/serenedb.git
 cd serenedb
 git submodule update --init --depth 1 --jobs=$(nproc)
 ```
+
+- `--filter=blob:none` brings the whole history without the contents of old versions, a fifth of the download. Git fetches those when a command needs them, such as `git blame` or `git log -p`; leave the option out to have everything offline.
+- After a pull that moves a submodule, run the last command again. Without `--depth 1`, git downloads a submodule's whole history when it moved to a newer upstream.
+- The data that only tests read is in `tests/resources`, which the last command leaves out. `scripts/ci/test.py` checks it out when a test needs it; before running such a test by hand, run `git submodule update --init --checkout --depth 1 tests/resources`.
 
 > **Using SSH?** Submodule URLs are HTTPS for easy cloning. If you prefer SSH, add this to your global git config:
 > ```bash

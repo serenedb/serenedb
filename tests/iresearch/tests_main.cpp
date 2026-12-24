@@ -330,6 +330,7 @@ int RunUnitTests(int argc, char* argv[]) {
 }
 
 int RunLoadTests(int argc, char* argv[]) {
+  gOptionResourceDir = IRS_LOAD_TEST_RESOURCE_DIR;
   return RunIResearchTests(argc, argv, "iresearch-load-test", &IsLoadTest);
 }
 

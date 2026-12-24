@@ -54,16 +54,6 @@
 	path = third_party/sqllogictest-rs
 	url = https://github.com/serenedb/sqllogictest-rs.git
 	shallow = true
-[submodule "tests/sqllogic/any/pg/sqlite"]
-	path = tests/sqllogic/any/pg/sqlite
-	url = https://github.com/serenedb/sqllogictest.git
-	shallow = true
-	update = none
-[submodule "tests/resources"]
-	path = tests/resources
-	url = https://github.com/serenedb/serenedb-resources.git
-	shallow = true
-	update = none
 [submodule "third_party/zstd"]
 	path = third_party/zstd
 	url = https://github.com/serenedb/zstd.git
@@ -76,11 +66,6 @@
 	path = third_party/snappy
 	url = https://github.com/serenedb/snappy.git
 	shallow = true
-[submodule "third_party/postgres"]
-	path = third_party/postgres
-	url = https://github.com/postgres/postgres.git
-	shallow = true
-	update = none
 [submodule "third_party/simdutf"]
 	path = third_party/simdutf
 	url = https://github.com/serenedb/simdutf.git
@@ -121,8 +106,23 @@
 	path = third_party/geographiclib-c
 	url = https://github.com/serenedb/geographiclib-c.git
 	shallow = true
+[submodule "tests/resources"]
+	path = tests/resources
+	url = https://github.com/serenedb/serenedb-resources.git
+	shallow = true
+	update = none
+[submodule "third_party/postgres"]
+	path = third_party/postgres
+	url = https://github.com/postgres/postgres.git
+	shallow = true
+	update = none
 [submodule "third_party/cmocka"]
 	path = third_party/cmocka
 	url = https://gitlab.com/cmocka/cmocka.git
+	shallow = true
+	update = none
+[submodule "tests/sqllogic/any/pg/sqlite"]
+	path = tests/sqllogic/any/pg/sqlite
+	url = https://github.com/serenedb/sqllogictest.git
 	shallow = true
 	update = none

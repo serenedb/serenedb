@@ -2,9 +2,12 @@ import re
 import subprocess
 import tempfile
 
+import services
+
 from ..scheduler import CRASHED, FAILED, PASSED, SKIPPED, STUCK, Outcome, Unit
 from . import BELOW_RESOLUTION, plan, skipped
 
+TEST_RESOURCES_FIXTURE = ("svc:resources",)
 _RESULT = re.compile(r"^\[\s*(OK|FAILED|SKIPPED)\s*\] (\S+?)(?:, where .*)? \((\d+) ms\)\s*$")
 _RUN = re.compile(r"^\[ RUN\s*\] (\S+)\s*$")
 BATCH_SECONDS = 20.0
@@ -72,12 +75,13 @@ def _failure_text(text, test):
 
 
 class GtestBinary:
-    def __init__(self, ctx, label, command, extra_args=(), env=None):
+    def __init__(self, ctx, label, command, extra_args=(), env=None, fixtures=()):
         self.ctx = ctx
         self.label = label
         self.command = [str(ctx.build.bin("serenedb")), command]
         self.extra_args = list(extra_args)
         self.env = dict(env or {})
+        self.fixtures = fixtures
 
     def units(self, skips, test_filter=None):
         env = dict(self.ctx.base_env)
@@ -108,7 +112,7 @@ class GtestBinary:
             timeout = max(self.ctx.timeout_floor, 5 * batch_cost + 30 * self.ctx.config.slowdown,
                           batch_cost + max(t for _, _, t, _ in batch))
             units.append(Unit(uid, "gtest", self._run(members), cpus=1, mem_gb=1.0,
-                              cost=batch_cost, timeout=timeout,
+                              fixtures=self.fixtures, cost=batch_cost, timeout=timeout,
                               members=tuple(f"gtest:{self.label}:{m}" for m in members)))
             batch, batch_cost = [], 0.0
 
@@ -236,7 +240,8 @@ def croaring_units(ctx, args, skips):
             ctx.skips.append((uid, skip))
             continue
         cost, timeout = plan(ctx, uid, 5.0)
-        units.append(Unit(uid, "croaring", _croaring_run(ctx, binary), cost=cost, timeout=timeout))
+        units.append(Unit(uid, "croaring", _croaring_run(ctx, binary), fixtures=TEST_RESOURCES_FIXTURE,
+                          cost=cost, timeout=timeout))
     return units
 
 
@@ -251,10 +256,10 @@ def iresearch_units(ctx, args, skips):
     if not ctx.build.gtests:
         return []
     required_binary(ctx)
-    resources = ctx.root / "resources" / "tests" / "iresearch"
+    resources = ctx.root / services.TEST_RESOURCES / "iresearch"
     return IresearchBinary(ctx, "iresearch-tests", "iresearch-test",
                            [f"--ires_resource_dir={resources}"],
-                           env={"MALLOC_ARENA_MAX": "1"}).units(skips)
+                           env={"MALLOC_ARENA_MAX": "1"}, fixtures=TEST_RESOURCES_FIXTURE).units(skips)
 
 
 class IresearchBinary(GtestBinary):

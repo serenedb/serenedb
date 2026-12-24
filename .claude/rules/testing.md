@@ -21,6 +21,7 @@ paths:
 - `third_party/re2/re2/testing/`: the re2 fork's own suites, whose exhaustive and random tests check every matching engine against a backtracking reference; CI runs them when `third_party/re2` or what it builds against changes.
 - `third_party/croaring/tests/`: the CRoaring fork's own cmocka tests, built against upstream cmocka in `third_party/cmocka`; CI checks cmocka out and runs them only when `third_party/croaring` or its wiring changes.
 - `scripts/ci/tests/`: pytest tests of the CI scripts, which pre-commit runs when those scripts change.
+- `tests/resources`: the data files that only tests read (`${TEST_RESOURCES}` in a sqllogic test), in a submodule of our own that nothing clones by default. `test.py` checks it out for the units that need it; before running one by hand: `git submodule update --init --checkout --depth 1 tests/resources`. What a benchmark compares between two revisions stays in this repository, since a side reads its queries from its own commit.
 
 ## When a change needs one
 
@@ -48,7 +49,7 @@ paths:
 - Drivers: `tests/drivers/run.sh --port <port> --lang <lang>`, only for languages whose toolchain is installed; a skipped language is not a pass.
 - DuckDB's and the extensions' SQL tests are sqllogic and recovery tests ([tests/sqllogic/README.md](../../tests/sqllogic/README.md), "DuckDB's tests").
 - re2 fork suites, in a build with `SDB_GTEST`: `test.py --suite re2`.
-- CRoaring fork tests, in a build with `SDB_GTEST`: `git submodule update --init --checkout third_party/cmocka` (`git submodule update` skips it otherwise, and a build without it leaves CRoaring's tests out; run it again after a cmocka bump), then `ninja croaring-tests` and `test.py --suite croaring`. Their data paths are relative to `third_party/croaring`, so a binary run by hand runs from there.
+- CRoaring fork tests, in a build with `SDB_GTEST`: `git submodule update --init --checkout third_party/cmocka` (`git submodule update` skips it otherwise, and a build without it leaves CRoaring's tests out; run it again after a cmocka bump), then `ninja croaring-tests` and `test.py --suite croaring`. Their data paths, to their own data and to `tests/resources`, are relative to `third_party/croaring`, so a binary run by hand runs from there.
 - Coverage of a change, as CI's `dev` reports it: a build with `-DSDB_COVERAGE=On` (`cmake --preset clangd -B build_cov -DSDB_COVERAGE=On`), the tests through `test.py --build-dir build_cov`, then `scripts/coverage/diff.py --build-dir build_cov --profiles out/test/profiles --out out/coverage`; `--html` also renders the changed files. What the whole system leaves uncovered comes from the nightly ([ci.md](ci.md)): `scripts/coverage/nightly.py show <component or path>`.
 
 ```bash

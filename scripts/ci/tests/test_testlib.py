@@ -720,11 +720,25 @@ def test_croaring_tests_run_in_the_croaring_checkout_where_their_data_paths_lead
         build=SimpleNamespace(croaring_tests=True, bin=lambda name: tmp_path / "build" / "bin" / name),
         timing=Timing(), config=SimpleNamespace(slowdown=1.0), timeout_floor=180.0, skips=[])
     [unit] = gtest.croaring_units(ctx, None, [])
+    assert unit.fixtures == ("svc:resources",)
     calls = []
     r = SimpleNamespace(tmp=tmp_path / "tmp", outcome=lambda res: res,
                         exec=lambda argv, cwd: calls.append((argv, cwd)) or "ran")
     assert unit.run(r) == "ran"
     assert calls == [([str(tests / "format_portability_unit")], tmp_path / "src" / "third_party" / "croaring")]
+
+
+def test_the_iresearch_gtests_read_the_test_resources_the_run_checks_out(monkeypatch, tmp_path):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "serenedb").write_text("")
+    ctx = SimpleNamespace(
+        root=tmp_path, build=SimpleNamespace(gtests=True, bin=lambda name: tmp_path / "bin" / name),
+        timing=Timing(), config=SimpleNamespace(slowdown=1.0), timeout_floor=180.0, skips=[], base_env={})
+    listed = []
+    monkeypatch.setattr(gtest, "list_tests", lambda command, args, env: listed.extend(args) or ["A.b"])
+    [unit] = gtest.iresearch_units(ctx, None, [])
+    assert listed[0] == f"--ires_resource_dir={tmp_path / 'tests' / 'resources' / 'iresearch'}"
+    assert unit.fixtures == ("svc:resources",)
 
 
 def alive(pid):

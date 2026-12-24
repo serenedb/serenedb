@@ -7,7 +7,6 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
-#include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -130,81 +129,6 @@ std::unique_ptr<CreateInfo> TableCatalogEntry::GetInfo() const {
 	result->tags = tags;
 	result->row_type_oid = row_type_oid;
 	return std::move(result);
-}
-
-std::string TableCatalogEntry::ColumnsToSQL(const ColumnList &columns, const std::vector<std::unique_ptr<Constraint>> &constraints) {
-	std::string result = "(";
-
-	// find all columns that have NOT NULL specified, but are NOT primary key columns
-	logical_index_set_t not_null_columns;
-	logical_index_map_t<std::vector<ConstraintCheckMode>> unique_columns;
-	logical_index_map_t<std::vector<ConstraintCheckMode>> pk_columns;
-	identifier_set_t multi_key_pks;
-	std::string extra_constraints;
-	for (auto &constraint : constraints) {
-		if (constraint->type == ConstraintType::NOT_NULL) {
-			auto &not_null = constraint->Cast<NotNullConstraint>();
-			not_null_columns.insert(not_null.index);
-		} else if (constraint->type == ConstraintType::UNIQUE) {
-			auto &pk = constraint->Cast<UniqueConstraint>();
-			if (pk.HasIndex()) {
-				// no columns specified: single column constraint
-				if (pk.IsPrimaryKey()) {
-					pk_columns[pk.GetIndex()].push_back(pk.check_mode);
-				} else {
-					unique_columns[pk.GetIndex()].push_back(pk.check_mode);
-				}
-			} else {
-				// multi-column constraint, this constraint needs to go at the end after all columns
-				if (pk.IsPrimaryKey()) {
-					// multi key pk column: insert set of columns into multi_key_pks
-					for (auto &col : pk.GetColumnNames()) {
-						multi_key_pks.insert(col);
-					}
-				}
-				absl::StrAppend(&extra_constraints, ", ", constraint->ToString());
-			}
-		} else if (constraint->type == ConstraintType::FOREIGN_KEY) {
-			auto &fk = constraint->Cast<ForeignKeyConstraint>();
-			if (fk.info.type == ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE ||
-			    fk.info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
-				absl::StrAppend(&extra_constraints, ", ", constraint->ToString());
-			}
-		} else {
-			absl::StrAppend(&extra_constraints, ", ", constraint->ToString());
-		}
-	}
-
-	for (auto &column : columns.Logical()) {
-		absl::StrAppend(&result, column.Oid() > 0 ? ", " : "", column.ToSQLString());
-		bool not_null = not_null_columns.find(column.Logical()) != not_null_columns.end();
-		bool is_single_key_pk = pk_columns.find(column.Logical()) != pk_columns.end();
-		bool is_multi_key_pk = multi_key_pks.find(column.Name()) != multi_key_pks.end();
-		bool is_unique = unique_columns.find(column.Logical()) != unique_columns.end();
-		if (not_null && !is_single_key_pk && !is_multi_key_pk) {
-			// NOT NULL but not a primary key column
-			result += " NOT NULL";
-		}
-		if (is_single_key_pk) {
-			// single column pk: insert constraint here
-			for (auto check_mode : pk_columns.at(column.Logical())) {
-				const bool has_mode = check_mode != ConstraintCheckMode::DEFAULT;
-				absl::StrAppend(&result, " PRIMARY KEY", has_mode ? " " : "",
-				                has_mode ? magic_enum::enum_name(check_mode) : std::string_view());
-			}
-		}
-		if (is_unique) {
-			// single column unique: insert constraint here
-			for (auto check_mode : unique_columns.at(column.Logical())) {
-				const bool has_mode = check_mode != ConstraintCheckMode::DEFAULT;
-				absl::StrAppend(&result, " UNIQUE", has_mode ? " " : "",
-				                has_mode ? magic_enum::enum_name(check_mode) : std::string_view());
-			}
-		}
-	}
-	// print any extra constraints that still need to be printed
-	absl::StrAppend(&result, extra_constraints, ")");
-	return result;
 }
 
 std::string TableCatalogEntry::ColumnNamesToSQL(const ColumnList &columns) {

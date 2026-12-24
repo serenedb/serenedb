@@ -52,6 +52,7 @@ public:
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
 	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);
 
+	std::string DefaultConstraintName(const Constraint &constraint) const;
 	std::string ExtraOptionsToString() const;
 	std::string ToString() const override;
 };

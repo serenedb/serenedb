@@ -146,8 +146,6 @@ public:
 	virtual TableFunction GetScanFunction(ClientContext &context, std::unique_ptr<FunctionData> &bind_data,
 	                                      const EntryLookupInfo &lookup_info);
 
-	DUCKDB_API static std::string ColumnsToSQL(const ColumnList &columns, const std::vector<std::unique_ptr<Constraint>> &constraints);
-
 	//! Returns the expression string list of the column names e.g. (col1, col2, col3)
 	static std::string ColumnNamesToSQL(const ColumnList &columns);
 

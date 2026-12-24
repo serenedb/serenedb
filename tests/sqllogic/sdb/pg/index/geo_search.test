@@ -559,37 +559,38 @@ WHERE ST_Contains('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::GEOMETRY('OGC:CRS83'), g
 db error: ERROR: Cannot call function "ST_Contains" with geometries of different coordinate reference systems (CRS).<slt:ignore>
 
 
-# --- Error: GEOMETRY constant with Z / M dimensions ---
-# Our WKB parser is 2D only (CRS84 is lng/lat in degrees, no height/measure):
-# ParseShapeWKB rejects values whose WKB type word has the Z or M flag bit
-# set; the filter builder reports it at bind time.
+# --- GEOMETRY constant with Z / M dimensions: they are ignored ---
 
-statement error
+query
 SELECT id FROM geo_data_g_idx
 WHERE ST_Intersects(geo, 'POINT Z (37.615 55.706 0)'::GEOMETRY('OGC:CRS84'))
 ----
-db error: ERROR: GEOMETRY constant is not valid WKB
+id
+6
 
 
-statement error
+query
 SELECT id FROM geo_data_g_idx
 WHERE ST_Intersects(geo, 'POINT M (37.615 55.706 0)'::GEOMETRY('OGC:CRS84'))
 ----
-db error: ERROR: GEOMETRY constant is not valid WKB
+id
+6
 
 
-statement error
+query
 SELECT id FROM geo_data_g_idx
 WHERE ST_Intersects(geo, 'POINT ZM (37.615 55.706 0 0)'::GEOMETRY('OGC:CRS84'))
 ----
-db error: ERROR: GEOMETRY constant is not valid WKB
+id
+6
 
 
-statement error
+query
 SELECT id FROM geo_data_g_idx
 WHERE ST_Contains(geo, 'POINT Z (37.615 55.706 0)'::GEOMETRY('OGC:CRS84'))
 ----
-db error: ERROR: GEOMETRY constant is not valid WKB
+id
+6
 
 
 # --- JSON field + GEOMETRY (WKT) shape ---

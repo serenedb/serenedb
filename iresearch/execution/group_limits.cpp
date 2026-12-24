@@ -267,51 +267,72 @@ size_t SharedGroups::SelectKnown(std::span<const duckdb::hash_t> hashes,
   return count;
 }
 
-CountedGroups& KnownGroups::Set(size_t i) {
-  const absl::MutexLock guard{_mutex};
-  if (i == _sets.size()) {
-    _sets.push_back(
-      std::make_unique<CountedGroups>(_allocator, _first_most << 2 * i));
+CountingRound::CountingRound(duckdb::Allocator& allocator, size_t limit,
+                             duckdb::SortKeyBoundary& boundary)
+  : _allocator{allocator},
+    _few{allocator, 2 * limit + 4 * kLeastCountedWords},
+    _rows{limit, boundary} {}
+
+void CountingRound::MarkNew(std::span<const duckdb::hash_t> hashes,
+                            std::span<uint8_t> is_new,
+                            std::vector<size_t>& refused) {
+  using Answer = LimitedGroups::Answer;
+  refused.clear();
+  AddAll(
+    _few, hashes.size(), [&](size_t i) { return hashes[i]; },
+    [&](size_t i, Answer answer) {
+      is_new[i] = answer == Answer::Added;
+      if (answer == Answer::Refused) {
+        refused.push_back(i);
+      }
+    });
+  if (refused.empty()) {
+    return;
   }
-  return *_sets[i];
+  absl::call_once(_needs_more,
+                  [&] { _more.emplace(_allocator, 4 * _few.Most()); });
+  bool is_full = false;
+  AddAll(
+    *_more, refused.size(), [&](size_t i) { return hashes[refused[i]]; },
+    [&](size_t i, Answer answer) {
+      is_new[refused[i]] = answer == Answer::Added;
+      is_full |= answer == Answer::Refused;
+    });
+  if (is_full) {
+    _is_full.store(true, std::memory_order_relaxed);
+  }
+}
+
+KnownGroups::Round KnownGroups::RoundAfter(const Round& last) {
+  const absl::MutexLock guard{_mutex};
+  if (_newest == last) {
+    _newest = std::make_shared<CountingRound>(_allocator, _limit, _boundary);
+  }
+  return _newest;
 }
 
 void KnownGroups::Reset() {
   const absl::MutexLock guard{_mutex};
-  _sets.clear();
+  _newest.reset();
 }
 
-CountedGroups& GroupCounter::Set(size_t i) {
-  if (i == _sets.size()) {
-    _sets.push_back(&_known.Set(i));
+void GroupCounter::Count(std::span<const duckdb::hash_t> hashes,
+                         std::span<const SortedBatch::Quantile> quantiles) {
+  while (!_round || _round->IsFull()) {
+    _round = _known.RoundAfter(_round);
+    _points.clear();
   }
-  return *_sets[i];
-}
-
-void GroupCounter::MarkNew(std::span<const duckdb::hash_t> hashes,
-                           std::span<uint8_t> is_new) {
-  using Answer = LimitedGroups::Answer;
-  _refused.clear();
-  AddAll(
-    Set(0), hashes.size(), [&](size_t i) { return hashes[i]; },
-    [&](size_t i, Answer answer) {
-      is_new[i] = answer == Answer::Added;
-      if (answer == Answer::Refused) {
-        _refused.push_back(i);
-      }
-    });
-  for (size_t set = 1; !_refused.empty(); ++set) {
-    size_t refused = 0;
-    AddAll(
-      Set(set), _refused.size(), [&](size_t i) { return hashes[_refused[i]]; },
-      [&](size_t i, Answer answer) {
-        const size_t row = _refused[i];
-        is_new[row] = answer == Answer::Added;
-        _refused[refused] = row;
-        refused += answer == Answer::Refused;
-      });
-    _refused.resize(refused);
+  _is_new.resize(hashes.size());
+  _round->MarkNew(hashes, _is_new, _refused);
+  auto begin = _is_new.cbegin();
+  for (const auto& [key, row] : quantiles) {
+    const auto end = _is_new.cbegin() + row + 1;
+    if (const size_t groups = std::accumulate(begin, end, size_t{0})) {
+      _points.push_back({key, groups});
+    }
+    begin = end;
   }
+  _round->Add(_points);
 }
 
 GroupSample::GroupSample(duckdb::Allocator& allocator, size_t groups)
@@ -365,8 +386,7 @@ GroupBound::GroupBound(duckdb::Allocator& allocator,
     boundary{keys.OrderTypes()[0], keys.OrderModifiers()[0],
              group_limit.filter},
     rows_in_ranges{limit, boundary},
-    known_groups{allocator, 2 * limit + 4 * kLeastCountedWords},
-    rows_by_hash{limit, boundary},
+    known_groups{allocator, limit, boundary},
     sample{std::make_unique<GroupSample>(allocator, limit)},
     _allocator{allocator} {}
 
@@ -380,7 +400,6 @@ void GroupBound::Reset() {
   ranges.Reset();
   rows_in_ranges.Reset();
   known_groups.Reset();
-  rows_by_hash.Reset();
   sample = std::make_unique<GroupSample>(_allocator, limit);
 }
 
@@ -734,22 +753,11 @@ void BoundedGroups::CountByHash(const SortedBatch& batch) {
     quantiles = {quantiles.begin(), std::ranges::upper_bound(
                                       quantiles, *last, {}, &Quantile::key)};
   }
-  const size_t count = quantiles.empty() ? 0 : quantiles.back().row + 1;
-  _counted.resize(count);
-  _is_new.resize(count);
-  for (size_t i = 0; i < count; ++i) {
+  _counted.resize(quantiles.empty() ? 0 : quantiles.back().row + 1);
+  for (size_t i = 0; i < _counted.size(); ++i) {
     _counted[i] = _hashes[batch.rows[i]];
   }
-  _counter.MarkNew(_counted, _is_new);
-  auto begin = _is_new.cbegin();
-  for (const auto& [key, row] : quantiles) {
-    const auto end = _is_new.cbegin() + row + 1;
-    if (const size_t groups = std::accumulate(begin, end, size_t{0})) {
-      _points.push_back({key, groups});
-    }
-    begin = end;
-  }
-  _bound.rows_by_hash.Add(_points);
+  _counter.Count(_counted, quantiles);
 }
 
 void BoundedGroups::NoteKeys(const SortedBatch& batch) {

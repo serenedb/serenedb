@@ -114,6 +114,8 @@ public:
 	                                                 GlobalSourceState &gstate) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
+	void LocalSourceFinished(ExecutionContext &context, GlobalSourceState &gstate,
+	                         LocalSourceState &lstate) const override;
 
 	ProgressData GetProgress(ClientContext &context, GlobalSourceState &gstate) const override;
 

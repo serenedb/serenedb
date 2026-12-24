@@ -394,6 +394,32 @@ TEST(OrderingTest, ABufferSortsWhatItWasFilledWith) {
   }
 }
 
+TEST(OrderingTest, ALongSortCanBeStopped) {
+  struct Stopped {};
+  constexpr size_t kRows = 3'000'000;
+  Rng rng{34};
+  std::vector<uint64_t> words(kRows);
+  absl::c_generate(words, rng);
+  irs::ordering::SortBuffer<uint64_t> buffer;
+  const auto sort = [&](irs::ordering::StopCheck check_stop) {
+    absl::c_copy(words, buffer.Start(kRows));
+    return buffer.Sort(kRows, irs::ordering::OneWord{std::identity{}},
+                       check_stop);
+  };
+  size_t checks = 0;
+  ASSERT_TRUE(absl::c_is_sorted(sort([&] { ++checks; })));
+  EXPECT_GE(checks, 200);
+  const auto stop = [&] {
+    if (--checks == 100) {
+      throw Stopped{};
+    }
+  };
+  EXPECT_THROW(sort(stop), Stopped);
+  EXPECT_EQ(100, checks);
+  EXPECT_EQ(Sorted(words),
+            Sorted(std::vector(buffer.Items(), buffer.Items() + kRows)));
+}
+
 TEST(OrderingTest, ScatteredRowsStayBelowTheirBound) {
   for (const size_t rows : {1, 2, 3, 1000, 1'000'000}) {
     SCOPED_TRACE(rows);

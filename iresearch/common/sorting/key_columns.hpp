@@ -210,8 +210,10 @@ class KeyColumns {
 
   class Sorter {
    public:
-    explicit Sorter(KeyColumns& keys)
+    explicit Sorter(KeyColumns& keys,
+                    ordering::StopCheck check_stop = ordering::kNeverStops)
       : _buffers{keys._buffers},
+        _check_stop{check_stop},
         _sorter{KeyArrays{}, keys.KeyParts(), keys.Rows()} {}
 
     Sorter(const Sorter&) = delete;
@@ -219,7 +221,7 @@ class KeyColumns {
 
     template<typename Position>
     bool Sort(size_t begin, size_t end, Position* order) {
-      return _sorter.Sort(begin, end, order, _buffers);
+      return _sorter.Sort(begin, end, order, _buffers, _check_stop);
     }
     template<typename Row>
     IRS_FORCE_INLINE bool SortFew(size_t begin, size_t n, Row* rows) {
@@ -228,6 +230,7 @@ class KeyColumns {
 
    private:
     ordering::SortBuffers& _buffers;
+    const ordering::StopCheck _check_stop;
     ordering::KeySorter<KeyArrays> _sorter;
   };
 

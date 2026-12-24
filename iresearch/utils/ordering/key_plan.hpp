@@ -167,10 +167,11 @@ class KeyPlan {
 
   Keys SortKeys() const { return Keys{Rows{*this}}; }
 
-  std::span<const WordRow> Sort(SortBuffer<WordRow>& rows, size_t n) const {
+  std::span<const WordRow> Sort(SortBuffer<WordRow>& rows, size_t n,
+                                StopCheck check_stop = kNeverStops) const {
     const Keys keys = SortKeys();
     keys.Load(rows.Items(), n, 0);
-    return rows.Sort(n, keys);
+    return rows.Sort(n, keys, check_stop);
   }
 
   bool StartsPacked() const { return !_steps.front().is_text; }

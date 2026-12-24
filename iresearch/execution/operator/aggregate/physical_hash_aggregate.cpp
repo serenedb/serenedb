@@ -988,12 +988,14 @@ public:
 
 	const PhysicalHashAggregate &op;
 	std::atomic<idx_t> state_index;
+	std::atomic<idx_t> reading_threads;
 
 	std::vector<std::unique_ptr<GlobalSourceState>> radix_states;
 
 private:
 	void ResetState(ClientContext &context) {
 		state_index = 0;
+		reading_threads = 0;
 		for (idx_t grouping_idx = 0; grouping_idx < op.groupings.size(); grouping_idx++) {
 			op.groupings[grouping_idx].Visit(
 			    [&](const auto &table) { table.ResetGlobalSourceState(context, *radix_states[grouping_idx]); });
@@ -1046,11 +1048,13 @@ public:
 
 	const PhysicalHashAggregate &op;
 	optional_idx radix_idx;
+	bool is_reading;
 	std::vector<std::unique_ptr<LocalSourceState>> radix_states;
 
 private:
 	void ResetState() {
 		radix_idx.SetInvalid();
+		is_reading = false;
 	}
 
 public:
@@ -1077,6 +1081,12 @@ SourceResultType PhysicalHashAggregate::GetDataInternal(ExecutionContext &contex
 	auto &sink_gstate = sink_state->Cast<HashAggregateGlobalSinkState>();
 	auto &gstate = input.global_state.Cast<HashAggregateGlobalSourceState>();
 	auto &lstate = input.local_state.Cast<HashAggregateLocalSourceState>();
+	if (!std::exchange(lstate.is_reading, true)) {
+		gstate.reading_threads.fetch_add(1);
+	}
+	if (gstate.enough_rows.load()) {
+		return SourceResultType::FINISHED;
+	}
 	while (true) {
 		if (!lstate.radix_idx.IsValid()) {
 			lstate.radix_idx = gstate.state_index.load();
@@ -1113,6 +1123,24 @@ SourceResultType PhysicalHashAggregate::GetDataInternal(ExecutionContext &contex
 	}
 
 	return chunk.size() == 0 ? SourceResultType::FINISHED : SourceResultType::HAVE_MORE_OUTPUT;
+}
+
+void PhysicalHashAggregate::LocalSourceFinished(ExecutionContext &, GlobalSourceState &gstate_p,
+                                                LocalSourceState &lstate_p) const {
+	auto &gstate = gstate_p.Cast<HashAggregateGlobalSourceState>();
+	auto &lstate = lstate_p.Cast<HashAggregateLocalSourceState>();
+	if (!std::exchange(lstate.is_reading, false) || gstate.reading_threads.fetch_sub(1) != 1) {
+		return;
+	}
+	if (gstate.state_index.load() < groupings.size() && !gstate.enough_rows.load()) {
+		return;
+	}
+	auto &sink = sink_state->Cast<HashAggregateGlobalSinkState>();
+	for (idx_t i = 0; i < groupings.size(); ++i) {
+		if (const auto table = std::get_if<GroupTopNTable>(&groupings[i].table_data)) {
+			table->Release(*sink.grouping_states[i].table_state);
+		}
+	}
 }
 
 ProgressData PhysicalHashAggregate::GetProgress(ClientContext &context, GlobalSourceState &gstate_p) const {

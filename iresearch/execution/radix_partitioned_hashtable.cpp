@@ -1309,6 +1309,9 @@ void RadixPartitionedHashTable::Finalize(ClientContext &context, GlobalSinkState
 	const absl::MutexLock guard {gstate.lock};
 	D_ASSERT(!gstate.finalized);
 
+	if (gstate.group_bound) {
+		gstate.group_bound->known_groups.Reset();
+	}
 	std::vector<idx_t> table_counts;
 	for (auto &[data, table_count] : gstate.thread_data) {
 		const auto &partitions = data->GetPartitions();

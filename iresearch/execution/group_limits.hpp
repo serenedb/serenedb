@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/base/call_once.h>
 #include <absl/base/optimization.h>
 #include <absl/base/thread_annotations.h>
 #include <absl/container/btree_map.h>
@@ -139,34 +140,57 @@ class SharedGroups : public LimitedGroups {
   Slot* const _slots;
 };
 
+class CountingRound {
+ public:
+  CountingRound(duckdb::Allocator& allocator, size_t limit,
+                duckdb::SortKeyBoundary& boundary);
+
+  bool IsFull() const { return _is_full.load(std::memory_order_relaxed); }
+  void MarkNew(std::span<const duckdb::hash_t> hashes,
+               std::span<uint8_t> is_new, std::vector<size_t>& refused);
+  void Add(std::vector<KnownRows::Point>& points) { _rows.Add(points); }
+
+ private:
+  duckdb::Allocator& _allocator;
+  CountedGroups _few;
+  absl::once_flag _needs_more;
+  std::optional<CountedGroups> _more;
+  std::atomic<bool> _is_full{false};
+  KnownRows _rows;
+};
+
 class KnownGroups {
  public:
-  KnownGroups(duckdb::Allocator& allocator, size_t first_most)
-    : _allocator{allocator}, _first_most{first_most} {}
+  using Round = std::shared_ptr<CountingRound>;
 
-  CountedGroups& Set(size_t i);
+  KnownGroups(duckdb::Allocator& allocator, size_t limit,
+              duckdb::SortKeyBoundary& boundary)
+    : _allocator{allocator}, _limit{limit}, _boundary{boundary} {}
+
+  Round RoundAfter(const Round& last);
   void Reset();
 
  private:
   duckdb::Allocator& _allocator;
-  const size_t _first_most;
+  const size_t _limit;
+  duckdb::SortKeyBoundary& _boundary;
   absl::Mutex _mutex;
-  std::vector<std::unique_ptr<CountedGroups>> _sets ABSL_GUARDED_BY(_mutex);
+  Round _newest ABSL_GUARDED_BY(_mutex);
 };
 
 class GroupCounter {
  public:
   explicit GroupCounter(KnownGroups& known) : _known{known} {}
 
-  void MarkNew(std::span<const duckdb::hash_t> hashes,
-               std::span<uint8_t> is_new);
+  void Count(std::span<const duckdb::hash_t> hashes,
+             std::span<const SortedBatch::Quantile> quantiles);
 
  private:
-  CountedGroups& Set(size_t i);
-
   KnownGroups& _known;
-  std::vector<CountedGroups*> _sets;
+  KnownGroups::Round _round;
+  ScratchVector<uint8_t> _is_new;
   std::vector<size_t> _refused;
+  std::vector<KnownRows::Point> _points;
 };
 
 class GroupSample {
@@ -214,7 +238,6 @@ class GroupBound {
   KnownRanges ranges;
   KnownRows rows_in_ranges;
   KnownGroups known_groups;
-  KnownRows rows_by_hash;
   std::unique_ptr<GroupSample> sample;
 
  private:
@@ -326,10 +349,8 @@ class BoundedGroups {
   duckdb::DataChunk _batch;
   ScratchVector<duckdb::hash_t> _hashes;
   ScratchVector<duckdb::hash_t> _counted;
-  ScratchVector<uint8_t> _is_new;
   std::vector<uint64_t> _seen;
   BatchSorter _sorter;
-  std::vector<KnownRows::Point> _points;
   std::vector<KnownRows::Point> _points_in_ranges;
   std::string _first_key;
   std::string _last_key;

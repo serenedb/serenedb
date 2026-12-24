@@ -542,8 +542,12 @@ void HashGrouping::Sort(const idx_t unit) {
 	const auto orders = std::span(hashed_sort.orders).subspan(hashed_sort.partition_key_count);
 	irs::KeyColumns keys(HashedSort::KeyTypes(orders), HashedSort::KeyModifiers(orders), end - begin,
 	                     irs::KeyColumns::TextOwner::Caller);
-	GatherSortColumns(ordered + begin, end - begin, [&](const DataChunk &chunk) { keys.Append(chunk); });
-	irs::KeyColumns::Sorter sorter(keys);
+	const auto check_stop = [&] { client.InterruptCheck(); };
+	GatherSortColumns(ordered + begin, end - begin, [&](const DataChunk &chunk) {
+		check_stop();
+		keys.Append(chunk);
+	});
+	irs::KeyColumns::Sorter sorter(keys, check_stop);
 
 	irs::ScratchVector<uint32_t> scratch;
 	for (auto partition = first; partition != last; ++partition) {

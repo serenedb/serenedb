@@ -212,11 +212,12 @@ class KeySorter {
   }
 
   template<typename Position>
-  bool Sort(size_t begin, size_t end, Position* order, SortBuffers& buffers) {
+  bool Sort(size_t begin, size_t end, Position* order, SortBuffers& buffers,
+            StopCheck check_stop = kNeverStops) {
     const size_t n = end - begin;
     if constexpr (kReadsTexts) {
       if (_plan) {
-        const auto sorted = SortItems(begin, n, buffers.items);
+        const auto sorted = SortItems(begin, n, buffers.items, check_stop);
         bool in_order = true;
         for (size_t i = 0; i < n; ++i) {
           const size_t position = sorted[i].row - begin;
@@ -238,7 +239,8 @@ class KeySorter {
     }
     const auto position_bits = static_cast<uint32_t>(std::bit_width(n - 1));
     const uint64_t positions = (uint64_t{1} << position_bits) - 1;
-    const auto sorted = SortEntries(begin, n, position_bits, buffers.entries);
+    const auto sorted =
+      SortEntries(begin, n, position_bits, buffers.entries, check_stop);
     for (size_t i = 0; i < n; ++i) {
       order[i] = static_cast<Position>(sorted[i] & positions);
     }
@@ -289,10 +291,12 @@ class KeySorter {
   }
 
   std::span<const WordRow> SortItems(size_t begin, size_t n,
-                                     SortBuffer<WordRow>& buffer) const;
+                                     SortBuffer<WordRow>& buffer,
+                                     StopCheck check_stop) const;
   std::span<const uint64_t> SortEntries(size_t begin, size_t n,
                                         uint32_t position_bits,
-                                        SortBuffer<uint64_t>& buffer);
+                                        SortBuffer<uint64_t>& buffer,
+                                        StopCheck check_stop);
 
   Values _values;
   std::optional<KeyPlan<Values>> _plan;
@@ -346,22 +350,23 @@ void KeySorter<Values>::FillAhead(size_t begin, size_t n) {
 
 template<typename Values>
 std::span<const WordRow> KeySorter<Values>::SortItems(
-  size_t begin, size_t n, SortBuffer<WordRow>& buffer) const {
+  size_t begin, size_t n, SortBuffer<WordRow>& buffer,
+  StopCheck check_stop) const {
   WordRow* const items = buffer.Start(n);
   for (size_t i = 0; i < n; ++i) {
     items[i].row = begin + i;
   }
-  return _plan->Sort(buffer, n);
+  return _plan->Sort(buffer, n, check_stop);
 }
 
 template<typename Values>
 std::span<const uint64_t> KeySorter<Values>::SortEntries(
-  size_t begin, size_t n, uint32_t position_bits,
-  SortBuffer<uint64_t>& buffer) {
+  size_t begin, size_t n, uint32_t position_bits, SortBuffer<uint64_t>& buffer,
+  StopCheck check_stop) {
   const PositionKeys<Values> keys{_values, _sources, BitsBeside(position_bits),
                                   begin, position_bits};
   keys.Fill(buffer.Start(n), n);
-  return buffer.Sort(n, keys);
+  return buffer.Sort(n, keys, check_stop);
 }
 
 }  // namespace irs::ordering

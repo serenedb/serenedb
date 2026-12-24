@@ -35,7 +35,8 @@ namespace irs::ordering {
 inline constexpr size_t kMostSpareItems = size_t{1} << 20;
 
 template<typename T, typename Keys>
-T* RadixSort(T* items, std::span<T> spare, size_t n, Keys keys) {
+T* RadixSort(T* items, std::span<T> spare, size_t n, Keys keys,
+             StopCheck check_stop = kNeverStops) {
   if (n <= detail::kSmallSort) {
     SortFew(items, n, keys);
     return items;
@@ -48,7 +49,7 @@ T* RadixSort(T* items, std::span<T> spare, size_t n, Keys keys) {
                JoinOrderedPieces(items, spare.data(), n, keys)) {
     return joined;
   }
-  return RadixSorter<T, Keys>{keys}.Sort(items, spare, n);
+  return RadixSorter<T, Keys>{keys, check_stop}.Sort(items, spare, n);
 }
 
 template<typename T>
@@ -63,9 +64,9 @@ class SortBuffer {
   size_t Bytes() const { return _items.capacity() * sizeof(T); }
 
   template<typename Keys>
-  std::span<T> Sort(size_t n, Keys keys) {
+  std::span<T> Sort(size_t n, Keys keys, StopCheck check_stop = kNeverStops) {
     const std::span items{_items};
-    return {RadixSort(items.data(), items.subspan(n), n, keys), n};
+    return {RadixSort(items.data(), items.subspan(n), n, keys, check_stop), n};
   }
 
  private:

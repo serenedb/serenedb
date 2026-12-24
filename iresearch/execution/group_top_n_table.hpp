@@ -49,6 +49,7 @@ public:
 
 	SourceResultType GetData(ExecutionContext &context, DataChunk &chunk, GlobalSinkState &sink,
 	                         OperatorSourceInput &input) const;
+	void Release(GlobalSinkState &sink) const;
 	ProgressData GetProgress(ClientContext &context, GlobalSinkState &sink, GlobalSourceState &gstate) const;
 	idx_t MaxThreads(GlobalSinkState &sink) const;
 

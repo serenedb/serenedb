@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/base/optimization.h>
+#include <absl/functional/function_ref.h>
 
 #include <algorithm>
 #include <array>
@@ -36,10 +37,15 @@
 
 namespace irs::ordering {
 
+using StopCheck = absl::FunctionRef<void()>;
+
+inline constexpr auto kNeverStops = [] {};
+
 template<typename T, typename Keys>
 class RadixSorter {
  public:
-  explicit RadixSorter(Keys keys) : _keys{keys} {}
+  explicit RadixSorter(Keys keys, StopCheck check_stop = kNeverStops)
+    : _keys{keys}, _check_stop{check_stop} {}
 
   T* Sort(T* items, std::span<T> spare, size_t n) {
     _spare_size = spare.size();
@@ -271,10 +277,11 @@ class RadixSorter {
   }
 
   template<typename Visit>
-  static void VisitBuckets(std::span<const size_t> ends, Visit visit) {
+  void VisitBuckets(std::span<const size_t> ends, Visit visit) const {
     size_t begin = 0;
     for (const size_t end : ends) {
       if (begin != end) {
+        _check_stop();
         visit(begin, end - begin);
       }
       begin = end;
@@ -334,6 +341,7 @@ class RadixSorter {
   }
 
   [[no_unique_address]] Keys _keys;
+  const StopCheck _check_stop;
   size_t _spare_size = 0;
   std::array<uint32_t, 2 * kBuckets> _counts;
 };

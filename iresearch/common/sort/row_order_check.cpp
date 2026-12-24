@@ -24,11 +24,18 @@
 
 namespace duckdb {
 
+RowOrderCheck::Key::Key(std::span<const LogicalType> type, std::span<const OrderModifiers> modifiers)
+    : words(type, modifiers, 0, irs::KeyColumns::TextOwner::Caller) {
+	values.InitializeEmpty(type);
+}
+
 RowOrderCheck::RowOrderCheck(std::span<const LogicalType> types, std::span<const OrderModifiers> modifiers,
                              std::span<const column_t> columns_p, const idx_t partition_keys_p)
-    : columns(columns_p.begin(), columns_p.end()), partition_keys(partition_keys_p),
-      keys(types, modifiers, 0, irs::KeyColumns::TextOwner::Caller) {
-	key_values.InitializeEmpty(types);
+    : columns(columns_p.begin(), columns_p.end()), partition_keys(partition_keys_p) {
+	keys.reserve(columns.size());
+	for (idx_t i = 0; i < columns.size(); ++i) {
+		keys.push_back(std::make_unique<Key>(types.subspan(i, 1), modifiers.subspan(i, 1)));
+	}
 }
 
 template <typename WordOf>
@@ -42,27 +49,26 @@ void RowOrderCheck::AddSteps(WordOf word_of, const int8_t step) {
 	}
 }
 
-void RowOrderCheck::Compare(const DataChunk &rows) {
-	for (idx_t i = 0; i < columns.size(); ++i) {
-		key_values.data[i].Reference(rows.data[columns[i]]);
-	}
-	key_values.SetChildCardinality(rows.size());
-	keys.Clear();
-	keys.Append(key_values);
-
-	pairs = rows.size() ? rows.size() - 1 : 0;
-	std::fill_n(steps.begin(), pairs, int8_t(0));
-	keys.VisitParts([&](const auto &part, const idx_t column) {
-		if (!HasPeers()) {
-			return;
-		}
-		const auto step = column < partition_keys ? PARTITION_STEP : ORDER_STEP;
+void RowOrderCheck::CompareKey(Key &key, const Vector &values, const idx_t count, const int8_t step) {
+	key.values.data[0].Reference(values);
+	key.values.SetChildCardinality(count);
+	key.words.Clear();
+	key.words.Append(key.values);
+	key.words.VisitParts([&](const auto &part, idx_t) {
 		if (part.is_text) {
 			AddTextSteps(part, step);
 		} else {
 			irs::KeyArrays {}.With(part.source, [&](auto word_of) { AddSteps(word_of, step); });
 		}
 	});
+}
+
+void RowOrderCheck::Compare(const DataChunk &rows) {
+	pairs = rows.size() ? rows.size() - 1 : 0;
+	std::fill_n(steps.begin(), pairs, int8_t(0));
+	for (idx_t i = 0; i < keys.size() && HasPeers(); ++i) {
+		CompareKey(*keys[i], rows.data[columns[i]], rows.size(), i < partition_keys ? PARTITION_STEP : ORDER_STEP);
+	}
 
 	uint32_t counts[4] {};
 	for (idx_t i = 0; i < pairs; ++i) {

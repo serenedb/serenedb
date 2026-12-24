@@ -1,0 +1,28 @@
+# description: once the groups of a GROUP BY with a LIMIT were read, the rest of the query has their memory
+
+control substitution on
+
+statement ok
+SET threads = 4;
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+statement ok
+CREATE TABLE things AS SELECT hash(i) % 300000 AS k, i // 10 AS o, 'text ' || i // 10 AS x, i AS v FROM range(3000000) r(i);
+
+foreach key k o x
+
+query
+WITH top AS MATERIALIZED (SELECT count(*) AS c, sum(v) AS s FROM things GROUP BY ${key} ORDER BY ${key} LIMIT 100000), n AS MATERIALIZED (SELECT count(*) AS rows FROM top) SELECT n.rows, sum(m.memory_usage_bytes) < 4000000 AS is_free FROM sdb_memory() m, n WHERE m.tag IN ('HASH_TABLE', 'ALLOCATOR') GROUP BY ALL;
+----
+rows	is_free
+100000	t
+
+query
+WITH top AS MATERIALIZED (SELECT count(*) AS c, sum(v) AS s FROM things GROUP BY ${key} LIMIT 100000), n AS MATERIALIZED (SELECT count(*) AS rows FROM top) SELECT n.rows, sum(m.memory_usage_bytes) < 4000000 AS is_free FROM sdb_memory() m, n WHERE m.tag IN ('HASH_TABLE', 'ALLOCATOR') GROUP BY ALL;
+----
+rows	is_free
+100000	t
+
+endloop

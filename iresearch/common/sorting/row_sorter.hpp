@@ -94,6 +94,11 @@ class RowSorter {
 
   Merging StartMerge(size_t batch_rows, RowRange range);
   bool CanSpill() const { return _can_spill; }
+  bool HoldsMuch() const {
+    constexpr size_t kFewOfLimit = 4;
+    return _can_spill && _sorted_bytes.load(std::memory_order_relaxed) >
+                           _memory_limit / kFewOfLimit;
+  }
 
  private:
   struct SpillJob {
@@ -116,11 +121,8 @@ class RowSorter {
     return _sorted_bytes.load(std::memory_order_relaxed) >= kSharedCache;
   }
   bool TakesBlocks() const {
-    constexpr size_t kFewOfLimit = 4;
     return _has_spilled.load(std::memory_order_relaxed) ||
-           (_can_spill && !_format.RowsStay() &&
-            _sorted_bytes.load(std::memory_order_relaxed) >
-              _memory_limit / kFewOfLimit);
+           (!_format.RowsStay() && HoldsMuch());
   }
   size_t HeldCopies() const {
     return _format.RowsStay() && !TakesBlocks() ? 1 : 2;

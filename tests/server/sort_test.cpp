@@ -1151,6 +1151,23 @@ TEST_F(SortTest, SortedRowsGiveTheirMemoryToOthers) {
   ASSERT_NO_FATAL_FAILURE(CheckPlaces(*rows, table, 4));
 }
 
+TEST_F(SortTest, SortedRowsThatTakeMuchMemoryGiveItToOthers) {
+  const auto table = RowsAndTheirPlaces();
+  const auto files = [&] {
+    return duckdb::BufferManager::GetBufferManager(*_connection.context)
+      .GetTemporaryFiles();
+  };
+  Run("SET memory_limit = '160MB'");
+  const auto sorted = SinkTable(table, kByPlace, {0, 1, 2, 3}, 4);
+  const auto rows = MergeRows(sorted, 4);
+  EXPECT_TRUE(files().empty());
+  ASSERT_NO_FATAL_FAILURE(CheckPlaces(*rows, table, 4));
+  EXPECT_TRUE(files().empty());
+  Run("SET memory_limit = '20MB'");
+  EXPECT_FALSE(files().empty());
+  ASSERT_NO_FATAL_FAILURE(CheckPlaces(*rows, table, 4));
+}
+
 TEST_F(SortTest, PagesOfFilesHoldNothingUnwrittenAndLeaveOnlyKeysInMemory) {
   auto& allocator = duckdb::Allocator::DefaultAllocator();
   auto& context = *_connection.context;

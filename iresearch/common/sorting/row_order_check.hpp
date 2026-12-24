@@ -21,6 +21,7 @@
 #pragma once
 
 #include <array>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -62,15 +63,22 @@ private:
 	static constexpr int8_t ORDER_STEP = 1;
 	static constexpr int8_t PARTITION_STEP = 2;
 
+	struct Key {
+		Key(std::span<const LogicalType> type, std::span<const OrderModifiers> modifiers);
+
+		DataChunk values;
+		irs::KeyColumns words;
+	};
+
 	bool HasPeers() const;
+	void CompareKey(Key &key, const Vector &values, idx_t count, int8_t step);
 	template <typename WordOf>
 	void AddSteps(WordOf word_of, int8_t step);
 	void AddTextSteps(const irs::ordering::KeyPart<irs::KeyArrays::Source> &text, int8_t step);
 
 	const std::vector<column_t> columns;
 	const idx_t partition_keys;
-	DataChunk key_values;
-	irs::KeyColumns keys;
+	std::vector<std::unique_ptr<Key>> keys;
 	idx_t pairs = 0;
 	std::array<int8_t, STANDARD_VECTOR_SIZE> steps;
 	Steps partitions;

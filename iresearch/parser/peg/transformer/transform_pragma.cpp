@@ -36,7 +36,7 @@ PEGTransformerFactory::TransformPragmaAssign(PEGTransformer &transformer, const 
 	}
 	if (transformer.options.context) {
 		const auto &name = setting_name.GetIdentifierName();
-		transformer.options.context->WarnUser(
+		transformer.options.context.get_mutable()->WarnUser(
 		    absl::StrCat("PRAGMA ", name, " = ... is deprecated, use SET ", name, " = ... instead"), "DEPRECATED_FEATURE");
 	}
 	auto set_statement = std::make_unique<SetVariableStatement>(info.name, std::move(info.parameters[0]), SetScope::AUTOMATIC);

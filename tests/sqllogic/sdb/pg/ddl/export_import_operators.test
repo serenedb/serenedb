@@ -2,11 +2,11 @@ control substitution on
 
 
 statement ok
-CREATE DATABASE eio_src;
+CREATE DATABASE eio_src_${__DATABASE__};
 
 
 statement ok
-USE eio_src;
+USE eio_src_${__DATABASE__};
 
 
 statement ok
@@ -70,11 +70,11 @@ CREATE VIEW v10 AS SELECT id, n / 2 FROM samples;
 
 
 statement ok
-CREATE VIEW v11 AS SELECT count(*), max(count(*)) OVER () AS groups FROM samples GROUP BY n / 100 ORDER BY 1;
+CREATE VIEW v11 AS SELECT count(*), max(count(*)) OVER () AS most FROM samples GROUP BY n / 100 ORDER BY 1;
 
 
 statement ok
-CREATE VIEW v12 AS SELECT id, trim(a), trim(BOTH 'x' FROM a) AS stripped, count(*) OVER () AS rows FROM samples;
+CREATE VIEW v12 AS SELECT id, trim(a), trim(BOTH 'x' FROM a) AS stripped, count(*) OVER () AS total FROM samples;
 
 
 statement ok
@@ -82,7 +82,7 @@ CREATE VIEW v13 AS SELECT id, EXISTS (SELECT 1 FROM (SELECT p ~ '^x' AS m) q WHE
 
 
 statement ok
-CREATE VIEW reader AS SELECT id, "?column?" AS matched FROM v01;
+CREATE VIEW reader AS SELECT id, "?column?" AS fits FROM v01;
 
 
 statement count 3
@@ -94,11 +94,11 @@ EXPORT DATABASE '${__TEST_DIR__}/export_import_operators';
 
 
 statement ok
-CREATE DATABASE eio_dst;
+CREATE DATABASE eio_dst_${__DATABASE__};
 
 
 statement ok
-USE eio_dst;
+USE eio_dst_${__DATABASE__};
 
 
 statement ok
@@ -109,14 +109,14 @@ foreach db eio_src eio_dst
 
 
 statement ok
-USE ${db};
+USE ${db}_${__DATABASE__};
 
 
 query
 SELECT viewname, definition FROM pg_views WHERE schemaname = 'public' ORDER BY viewname;
 ----
 viewname	definition
-reader	SELECT id, "?column?" AS matched FROM public.v01;
+reader	SELECT id, "?column?" AS fits FROM public.v01;
 v01	SELECT id, (a ~ p) FROM public.samples;
 v02	SELECT id, (NOT (a ~* '^X')) FROM public.samples;
 v03	SELECT id, (a ~ p) FROM public.samples;
@@ -127,8 +127,8 @@ v07	SELECT id, (NOT (a SIMILAR TO 'a#_%' ESCAPE '#')) FROM public.samples;
 v08	SELECT id, (j #> '{a}') FROM public.samples;
 v09	SELECT id, (j #>> '{a,b}') FROM public.samples;
 v10	SELECT id, (n / 2) FROM public.samples;
-v11	SELECT count(*), max(count(*)) OVER () AS groups FROM public.samples GROUP BY (n / 100) ORDER BY 1;
-v12	SELECT id, btrim(a), btrim(a, 'x') AS stripped, count(*) OVER () AS rows FROM public.samples;
+v11	SELECT count(*), max(count(*)) OVER () AS most FROM public.samples GROUP BY (n / 100) ORDER BY 1;
+v12	SELECT id, btrim(a), btrim(a, 'x') AS stripped, count(*) OVER () AS total FROM public.samples;
 v13	SELECT id, EXISTS(SELECT 1 FROM (SELECT (p ~ '^x') AS m) AS q WHERE q.m) FROM public.samples WHERE ((n / 7) = ANY(SELECT (14 / n)));
 
 
@@ -136,20 +136,20 @@ query
 SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'samples'::regclass AND contype = 'c' ORDER BY 1;
 ----
 def
-CHECK (((NOT (p LIKE '#%' ESCAPE '!'))))
-CHECK (((a ~ '^[a-z_]+$')))
+CHECK ((NOT (p LIKE '#%' ESCAPE '!')))
+CHECK ((a ~ '^[a-z_]+$'))
 
 
 query
 SELECT a.attname, pg_get_expr(d.adbin, d.adrelid) AS def FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum WHERE d.adrelid = 'samples'::regclass ORDER BY 1;
 ----
 attname	def
-half	(n / 2)
+half	CAST((n / 2) AS INTEGER)
 key	(CAST('{"a":{"b":"new"}}' AS jsonb) #>> '{a,b}')
 
 
 query
-SELECT string_agg(column_name, ' ' ORDER BY table_name) AS names FROM information_schema.columns WHERE table_schema = 'public' AND table_name LIKE 'v__' AND (ordinal_position = 2 OR table_name = 'v11') AND column_name <> 'groups';
+SELECT string_agg(column_name, ' ' ORDER BY table_name) AS names FROM information_schema.columns WHERE table_schema = 'public' AND table_name LIKE 'v__' AND (ordinal_position = 2 OR table_name = 'v11') AND column_name <> 'most';
 ----
 names
 ?column? ?column? ?column? ?column? ?column? ?column? ?column? ?column? ?column? ?column? count btrim exists
@@ -165,18 +165,18 @@ id	v01	v02	v03	v04	v05	v06	v07
 
 
 query
-SELECT v08.id, v08."?column?" AS v08, v09."?column?" AS v09, v10."?column?" AS v10, btrim, stripped, rows, matched FROM v08 JOIN v09 USING (id) JOIN v10 USING (id) JOIN v12 USING (id) JOIN reader USING (id) ORDER BY id;
+SELECT v08.id, v08."?column?" AS v08, v09."?column?" AS v09, v10."?column?" AS v10, btrim, stripped, total, fits FROM v08 JOIN v09 USING (id) JOIN v10 USING (id) JOIN v12 USING (id) JOIN reader USING (id) ORDER BY id;
 ----
-id	v08	v09	v10	btrim	stripped	rows	matched
-1	{"b": "x"}	x	3	xylophone	ylophone	3	t
-2	{"b": [1, 2]}	[1, 2]	-3	a_b	a_b	3	t
+id	v08	v09	v10	btrim	stripped	total	fits
+1	{"b":"x"}	x	3	xylophone	ylophone	3	t
+2	{"b":[1,2]}	[1,2]	-3	a_b	a_b	3	t
 3	NULL	NULL	0	NULL	NULL	3	NULL
 
 
 query
 SELECT * FROM v11;
 ----
-count	groups
+count	most
 3	3
 
 
@@ -212,12 +212,12 @@ endloop
 
 
 statement ok
-USE postgres;
+USE ${__DATABASE__};
 
 
 statement ok
-DROP DATABASE eio_src;
+DROP DATABASE eio_src_${__DATABASE__};
 
 
 statement ok
-DROP DATABASE eio_dst;
+DROP DATABASE eio_dst_${__DATABASE__};

@@ -1,5 +1,3 @@
-# COPY FROM reads back the binary form COPY TO writes for fixed-size arrays inside lists and arrays, and lists inside them.
-
 control substitution on
 
 

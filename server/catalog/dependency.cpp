@@ -39,6 +39,7 @@
 #include <iresearch/function/table_macro_function.hpp>
 #include <iresearch/main/client_data.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/constraints/check_constraint.hpp>
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
 #include <iresearch/parser/expression/cast_expression.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
@@ -52,6 +53,7 @@
 #include <iresearch/parser/parsed_data/create_index_info.hpp>
 #include <iresearch/parser/parsed_data/create_macro_info.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_type_info.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
 #include <iresearch/parser/parsed_expression_iterator.hpp>
 #include <iresearch/parser/query_node.hpp>
@@ -429,12 +431,18 @@ bool IsSequenceFunction(const duckdb::Identifier& name) {
   return name == "nextval" || name == "currval" || name == "setval";
 }
 
+enum class BareNames : uint8_t {
+  Keep,
+  Qualify,
+  QualifyIfTaken,
+};
+
 class Rewriter {
  public:
   Rewriter(duckdb::CatalogTransaction transaction,
            duckdb::CatalogEntry& dependent, duckdb::CatalogEntry& subject,
            Kind kind, const duckdb::Identifier& new_schema,
-           const duckdb::Identifier& new_name, bool qualify)
+           const duckdb::Identifier& new_name, BareNames bare_names)
     : _transaction{transaction},
       _dependent{dependent},
       _subject{subject},
@@ -442,8 +450,8 @@ class Rewriter {
       _equals{subject.ParentCatalog().IsCaseSensitive()},
       _new_schema{new_schema},
       _new_name{new_name},
-      _qualify{qualify ||
-               (!_equals(new_name, subject.name) &&
+      _qualify{bare_names == BareNames::Qualify ||
+               (bare_names == BareNames::QualifyIfTaken &&
                 Resolve(transaction, dependent, subject.type, new_name))} {}
 
   bool changed = false;
@@ -1009,10 +1017,49 @@ void ReplaceTrigger(duckdb::CatalogTransaction transaction,
                " refers to the column where its rename cannot be followed"));
 }
 
+void VisitPart(duckdb::CreateInfo& info, const Edge& edge, Rewriter& rewriter) {
+  const auto visit_check =
+    [&](std::span<const std::unique_ptr<duckdb::Constraint>> constraints) {
+      for (const auto& constraint : constraints) {
+        if (constraint->type == duckdb::ConstraintType::CHECK &&
+            constraint->constraint_name == edge.name.GetIdentifierName()) {
+          rewriter.Visit(
+            *constraint->Cast<duckdb::CheckConstraint>().expression);
+        }
+      }
+    };
+  if (info.type == duckdb::CatalogType::TYPE_ENTRY) {
+    auto& domain = info.Cast<duckdb::CreateTypeInfo>().domain_info;
+    if (!domain) {
+      return;
+    }
+    if (edge.part == Part::Constraint) {
+      visit_check(domain->constraints);
+    } else if (domain->default_value) {
+      rewriter.Visit(*domain->default_value);
+    }
+    return;
+  }
+  auto& table = info.Cast<duckdb::CreateTableInfo>();
+  if (edge.part == Part::Constraint) {
+    visit_check(table.constraints);
+    return;
+  }
+  if (!table.columns.ColumnExists(edge.name)) {
+    return;
+  }
+  auto& column = table.columns.GetColumnMutable(edge.name);
+  if (column.Generated()) {
+    rewriter.Visit(column.GeneratedExpressionMutable());
+  } else if (edge.part == Part::Default && column.HasDefaultValue()) {
+    rewriter.Visit(column.DefaultValueMutable());
+  }
+}
+
 void Rewrite(duckdb::CatalogTransaction transaction, const Edge& edge,
              Kind kind, const duckdb::Identifier& new_schema,
-             const duckdb::Identifier& new_name, bool qualify,
-             std::vector<PendingDefault>& defaults) {
+             const duckdb::Identifier& new_name, BareNames bare_names,
+             std::vector<PendingDefinition>& definitions) {
   auto& dependent = *edge.dependent;
   if (dependent.type == duckdb::CatalogType::INDEX_ENTRY &&
       edge.part == Part::Whole) {
@@ -1030,7 +1077,7 @@ void Rewrite(duckdb::CatalogTransaction transaction, const Edge& edge,
         " depends on it by name"));
   }
   Rewriter rewriter{transaction, dependent, *edge.subject, kind,
-                    new_schema,  new_name,  qualify};
+                    new_schema,  new_name,  bare_names};
   auto& schema = dependent.ParentSchema(transaction).Cast<Schema>();
   if (dependent.type == duckdb::CatalogType::VIEW_ENTRY) {
     auto info = dependent.GetInfo();
@@ -1070,31 +1117,19 @@ void Rewrite(duckdb::CatalogTransaction transaction, const Edge& edge,
     }
     return;
   }
-  if (dependent.type != duckdb::CatalogType::TABLE_ENTRY ||
-      edge.part != Part::Default) {
+  if (!DependsInParts(dependent)) {
     return;
   }
-  const auto& table = dependent.Cast<duckdb::TableCatalogEntry>();
-  if (!table.ColumnExists(edge.name)) {
-    return;
-  }
-  const auto& column = table.GetColumn(edge.name);
-  if (!column.HasDefaultValue()) {
-    return;
-  }
-  const auto pending =
-    absl::c_find_if(defaults, [&](const PendingDefault& candidate) {
-      return candidate.table == table.oid && candidate.column == column.Name();
+  auto pending =
+    absl::c_find_if(definitions, [&](const PendingDefinition& candidate) {
+      return candidate.oid == dependent.oid;
     });
-  if (pending != defaults.end()) {
-    rewriter.Visit(*pending->value);
-    return;
+  if (pending == definitions.end()) {
+    pending = definitions.insert(
+      pending, {.oid = dependent.oid, .info = dependent.GetInfo()});
   }
-  auto value = column.DefaultValue().Copy();
-  rewriter.Visit(*value);
-  if (rewriter.changed) {
-    defaults.push_back({table.oid, column.Name(), std::move(value)});
-  }
+  VisitPart(*pending->info, edge, rewriter);
+  pending->changed |= rewriter.changed;
 }
 
 std::string DependsLine(const duckdb::CatalogEntry& dependent,
@@ -1151,20 +1186,16 @@ bool Unfollowable(const Edge& edge, bool rewrites) {
     case duckdb::CatalogType::TABLE_MACRO_ENTRY:
     case duckdb::CatalogType::INDEX_ENTRY:
       return false;
-    case duckdb::CatalogType::TABLE_ENTRY:
-      if (edge.part == Part::Default) {
+    case duckdb::CatalogType::TABLE_ENTRY: {
+      if (edge.part == Part::Default || edge.part == Part::Constraint) {
         return false;
       }
-      return edge.part != Part::Constraint ||
-             !absl::c_any_of(
-               edge.dependent->Cast<duckdb::TableCatalogEntry>()
-                 .GetConstraints(),
-               [&](const std::unique_ptr<duckdb::Constraint>& constraint) {
-                 return constraint->type ==
-                          duckdb::ConstraintType::FOREIGN_KEY &&
-                        constraint->constraint_name ==
-                          edge.name.GetIdentifierName();
-               });
+      const auto& table = edge.dependent->Cast<duckdb::TableCatalogEntry>();
+      return !table.ColumnExists(edge.name) ||
+             !table.GetColumn(edge.name).Generated();
+    }
+    case duckdb::CatalogType::TYPE_ENTRY:
+      return edge.subject->type == duckdb::CatalogType::TYPE_ENTRY;
     default:
       return true;
   }
@@ -1199,13 +1230,14 @@ void RefuseUnfollowable(duckdb::CatalogTransaction transaction,
 void Follow(duckdb::CatalogTransaction transaction,
             duckdb::CatalogEntry& subject, const duckdb::Identifier& new_schema,
             const duckdb::Identifier& new_name,
-            std::vector<PendingDefault>& defaults) {
+            std::vector<PendingDefinition>& definitions) {
   const auto kind = KindOf(subject.type);
   if (!kind) {
     return;
   }
   for (const auto& edge : DirectDependents(transaction, subject)) {
-    Rewrite(transaction, edge, *kind, new_schema, new_name, false, defaults);
+    Rewrite(transaction, edge, *kind, new_schema, new_name,
+            BareNames::QualifyIfTaken, definitions);
   }
 }
 
@@ -1553,13 +1585,13 @@ void RefuseDroppingTogether(duckdb::CatalogTransaction transaction,
 void FollowRename(duckdb::CatalogTransaction transaction,
                   duckdb::CatalogEntry& entry,
                   const duckdb::Identifier& new_name,
-                  std::vector<PendingDefault>& defaults) {
+                  std::vector<PendingDefinition>& definitions) {
   const bool rewrites = KindOf(entry.type).has_value();
   const auto edges = DirectDependents(transaction, entry);
   RefuseUnfollowable(transaction, entry, edges, {}, rewrites);
   if (rewrites) {
     Follow(transaction, entry, entry.ParentSchema(transaction).name, new_name,
-           defaults);
+           definitions);
   }
 }
 
@@ -1567,7 +1599,7 @@ void FollowSchemaMove(duckdb::CatalogTransaction transaction,
                       duckdb::CatalogEntry& entry,
                       const duckdb::Identifier& new_schema,
                       std::span<const duckdb::idx_t> moving,
-                      std::vector<PendingDefault>& defaults) {
+                      std::vector<PendingDefinition>& definitions) {
   const auto kind = KindOf(entry.type);
   const auto edges = DirectDependents(transaction, entry);
   RefuseUnfollowable(transaction, entry, edges, moving, kind.has_value());
@@ -1576,27 +1608,25 @@ void FollowSchemaMove(duckdb::CatalogTransaction transaction,
   }
   for (const auto& edge : edges) {
     const bool moves = absl::c_linear_search(moving, edge.dependent->oid);
-    if (!moves || edge.part == Part::Default) {
-      Rewrite(transaction, edge, *kind, new_schema, entry.name, !moves,
-              defaults);
-    }
+    Rewrite(transaction, edge, *kind, new_schema, entry.name,
+            moves ? BareNames::Keep : BareNames::Qualify, definitions);
   }
 }
 
-void SetDefaults(duckdb::CatalogTransaction transaction,
-                 duckdb::Catalog& catalog,
-                 std::vector<PendingDefault>& defaults) {
-  for (auto& pending : defaults) {
-    auto table =
-      catalog.Cast<BaseCatalog>().LookupOid(transaction, pending.table);
-    SDB_ASSERT(table);
-    auto& schema = table->ParentSchema(transaction);
-    duckdb::SetDefaultInfo info{
-      duckdb::AlterEntryData{schema.GetQualifiedName(table->name),
-                             duckdb::OnEntryNotFound::THROW_EXCEPTION},
-      std::vector<duckdb::Identifier>{pending.column},
-      std::move(pending.value)};
-    schema.Alter(transaction, info);
+void ReplaceDefinitions(duckdb::CatalogTransaction transaction,
+                        duckdb::Catalog& catalog,
+                        std::vector<PendingDefinition>& definitions) {
+  for (auto& pending : definitions) {
+    if (!pending.changed) {
+      continue;
+    }
+    auto entry =
+      catalog.Cast<BaseCatalog>().LookupOid(transaction, pending.oid);
+    SDB_ASSERT(entry);
+    auto& schema = entry->ParentSchema(transaction);
+    pending.info->SetQualifiedName(schema.GetQualifiedName(entry->name));
+    duckdb::ReplaceDefinitionInfo replace{std::move(pending.info)};
+    schema.Alter(transaction, replace);
   }
 }
 
@@ -2022,7 +2052,7 @@ void RefuseDependents(const duckdb::CatalogEntry& subject,
 void FollowSchemaRename(duckdb::CatalogTransaction transaction,
                         duckdb::CatalogEntry& schema,
                         const duckdb::Identifier& new_name,
-                        std::vector<PendingDefault>& defaults) {
+                        std::vector<PendingDefinition>& definitions) {
   const bool nested = IsNested(transaction, schema);
   NamingDependents dependents;
   std::vector<duckdb::CatalogEntry*> members;
@@ -2039,7 +2069,7 @@ void FollowSchemaRename(duckdb::CatalogTransaction transaction,
     });
   RefuseDependents(schema, dependents);
   for (auto* member : members) {
-    Follow(transaction, *member, new_name, member->name, defaults);
+    Follow(transaction, *member, new_name, member->name, definitions);
   }
 }
 

@@ -1084,7 +1084,7 @@ void Schema::Alter(duckdb::CatalogTransaction transaction,
     return;
   }
   const bool replay = info.bind_mode == duckdb::AlterBindMode::SKIP_BINDING;
-  std::vector<PendingDefault> defaults;
+  std::vector<PendingDefinition> definitions;
   const auto new_name = info.GetNewName();
   if (new_name) {
     if (new_name->GetIdentifierName() == entry->name.GetIdentifierName()) {
@@ -1094,7 +1094,7 @@ void Schema::Alter(duckdb::CatalogTransaction transaction,
       CheckRelationName(transaction, type, *new_name);
       CheckRoutineName(transaction, *entry, *new_name);
       if (!replay) {
-        FollowRename(transaction, *entry, *new_name, defaults);
+        FollowRename(transaction, *entry, *new_name, definitions);
       }
     }
   }
@@ -1114,7 +1114,7 @@ void Schema::Alter(duckdb::CatalogTransaction transaction,
                   duckdb::DatabaseModificationType::ALTER_TABLE);
   auto result = catalog::AlterEntry(transaction, set, *entry, info);
   if (!replay) {
-    SetDefaults(transaction, catalog, defaults);
+    ReplaceDefinitions(transaction, catalog, definitions);
   }
   if (!replay && result && new_name) {
     FollowReferences(transaction, *result, name, entry->name);
@@ -1181,7 +1181,7 @@ void Schema::Move(duckdb::CatalogTransaction transaction, EntrySet& set,
     target.CheckRoutineName(transaction, item.entry, item.entry.name);
     oids.push_back(item.entry.oid);
   }
-  std::vector<PendingDefault> defaults;
+  std::vector<PendingDefinition> definitions;
   if (!replay) {
     if (IsNested(transaction, *this)) {
       NamingDependents dependents;
@@ -1191,29 +1191,29 @@ void Schema::Move(duckdb::CatalogTransaction transaction, EntrySet& set,
       RefuseDependents(entry, dependents);
     }
     for (const auto& item : moving) {
-      FollowSchemaMove(transaction, item.entry, target.name, oids, defaults);
+      FollowSchemaMove(transaction, item.entry, target.name, oids, definitions);
     }
   }
-  duckdb::optional_ptr<duckdb::CatalogEntry> result;
   for (const auto& item : moving) {
     auto moved = item.entry.Copy(*transaction.context);
     moved->Cast<duckdb::StandardEntry>().schema_info = target.GetSchemaInfo();
     moved->oid = item.entry.oid;
     moved->permissions = item.entry.permissions;
-    result = moved.get();
+    auto& result = *moved;
     if (!item.set.Move(transaction, item.entry.name, target.Set(item.type),
                        std::move(moved),
                        &item.entry == &entry ? SerializeAlter(info) : "")) {
       ThrowEntryExists(item.entry.type, item.entry.name);
     }
-    result->SetAsRoot(&transaction, &item.entry);
-    if (result->type == duckdb::CatalogType::TABLE_ENTRY) {
-      result->Cast<SearchTableEntry>().MoveTriggers(transaction);
+    result.SetAsRoot(&transaction, &item.entry);
+    if (result.type == duckdb::CatalogType::TABLE_ENTRY) {
+      result.Cast<SearchTableEntry>().MoveTriggers(transaction);
     }
   }
   if (!replay) {
-    SetDefaults(transaction, catalog, defaults);
-    FollowReferences(transaction, *result, name, entry.name);
+    ReplaceDefinitions(transaction, catalog, definitions);
+    auto moved = catalog.Cast<BaseCatalog>().LookupOid(transaction, entry.oid);
+    FollowReferences(transaction, *moved, name, entry.name);
   }
 }
 

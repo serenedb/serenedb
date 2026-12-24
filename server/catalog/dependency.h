@@ -69,22 +69,22 @@ void RefuseDependents(
 void RefuseDroppingTogether(duckdb::CatalogTransaction transaction,
                             const duckdb::catalog_entry_vector_t& entries);
 
-struct PendingDefault {
-  duckdb::idx_t table = 0;
-  duckdb::Identifier column;
-  std::unique_ptr<duckdb::ParsedExpression> value;
+struct PendingDefinition {
+  duckdb::idx_t oid = 0;
+  std::unique_ptr<duckdb::CreateInfo> info;
+  bool changed = false;
 };
 
 void FollowRename(duckdb::CatalogTransaction transaction,
                   duckdb::CatalogEntry& entry,
                   const duckdb::Identifier& new_name,
-                  std::vector<PendingDefault>& defaults);
+                  std::vector<PendingDefinition>& definitions);
 
 void FollowSchemaMove(duckdb::CatalogTransaction transaction,
                       duckdb::CatalogEntry& entry,
                       const duckdb::Identifier& new_schema,
                       std::span<const duckdb::idx_t> moving,
-                      std::vector<PendingDefault>& defaults);
+                      std::vector<PendingDefinition>& definitions);
 
 size_t ColumnPart(const duckdb::CatalogEntry& relation,
                   const duckdb::ColumnRefExpression& reference);
@@ -108,9 +108,9 @@ std::string OtherObjects(size_t count);
 
 std::string OthersDependOn(size_t count, std::string_view subject);
 
-void SetDefaults(duckdb::CatalogTransaction transaction,
-                 duckdb::Catalog& catalog,
-                 std::vector<PendingDefault>& defaults);
+void ReplaceDefinitions(duckdb::CatalogTransaction transaction,
+                        duckdb::Catalog& catalog,
+                        std::vector<PendingDefinition>& definitions);
 
 void FollowReferences(duckdb::CatalogTransaction transaction,
                       duckdb::CatalogEntry& table,
@@ -148,7 +148,7 @@ void DropColumnReaders(duckdb::CatalogTransaction transaction,
 void FollowSchemaRename(duckdb::CatalogTransaction transaction,
                         duckdb::CatalogEntry& schema,
                         const duckdb::Identifier& new_name,
-                        std::vector<PendingDefault>& defaults);
+                        std::vector<PendingDefinition>& definitions);
 
 // Re-links the sequences `previous` owned through a column that `current`
 // keeps under a new oid.

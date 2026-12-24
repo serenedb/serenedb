@@ -258,14 +258,14 @@ void BaseCatalog::AlterSchemaEntry(duckdb::CatalogTransaction transaction,
   DeclareModified(transaction, *this,
                   duckdb::DatabaseModificationType::ALTER_TABLE);
   auto& set = SchemaSet(transaction, schema);
-  std::vector<PendingDefault> defaults;
+  std::vector<PendingDefinition> definitions;
   std::vector<duckdb::idx_t> tables;
   std::vector<duckdb::idx_t> indexes;
   const auto old_name = schema.name;
   if (const auto new_name = info.GetNewName();
       new_name && !set.SameName(*new_name, schema.name) &&
       info.bind_mode != duckdb::AlterBindMode::SKIP_BINDING) {
-    FollowSchemaRename(transaction, schema, *new_name, defaults);
+    FollowSchemaRename(transaction, schema, *new_name, definitions);
     schema.Cast<Schema>()
       .Set(duckdb::CatalogType::TABLE_ENTRY)
       .Scan(transaction,
@@ -281,7 +281,7 @@ void BaseCatalog::AlterSchemaEntry(duckdb::CatalogTransaction transaction,
     });
   }
   catalog::AlterEntry(transaction, set, schema, info);
-  SetDefaults(transaction, *this, defaults);
+  ReplaceDefinitions(transaction, *this, definitions);
   for (const auto oid : tables) {
     auto table = LookupOid(transaction, oid);
     FollowReferences(transaction, *table, old_name, table->name);

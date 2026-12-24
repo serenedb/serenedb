@@ -1,0 +1,215 @@
+show-column-names false
+
+
+statement ok
+CREATE SCHEMA rree_a;
+
+
+statement ok
+CREATE SCHEMA rree_b;
+
+
+statement ok
+CREATE TABLE rree_a.serials (id INT NOT NULL, code INT NOT NULL, v TEXT);
+
+
+statement ok
+CREATE SEQUENCE rree_a.serials_id_seq OWNED BY rree_a.serials.id;
+
+
+statement ok
+CREATE SEQUENCE rree_a.serials_code_seq OWNED BY rree_a.serials.code;
+
+
+statement ok
+ALTER TABLE rree_a.serials ALTER COLUMN id SET DEFAULT nextval('rree_a.serials_id_seq'::regclass);
+
+
+statement ok
+ALTER TABLE rree_a.serials ALTER COLUMN code SET DEFAULT nextval('rree_a.serials_code_seq'::regclass);
+
+
+statement ok
+ALTER TABLE rree_a.serials ADD CONSTRAINT serials_seen CHECK (id <= currval('rree_a.serials_id_seq'::regclass));
+
+
+statement ok
+ALTER TABLE rree_a.serials SET SCHEMA rree_b;
+
+
+query
+INSERT INTO rree_b.serials (v) VALUES ('moved') RETURNING id, code, v;
+----
+1	1	moved
+
+
+statement ok
+ALTER SCHEMA rree_b RENAME TO rree_c;
+
+
+query
+INSERT INTO rree_c.serials (v) VALUES ('schema renamed') RETURNING id, code, v;
+----
+2	2	schema renamed
+
+
+statement ok
+ALTER SEQUENCE rree_c.serials_id_seq RENAME TO ids;
+
+
+query
+INSERT INTO rree_c.serials (v) VALUES ('sequence renamed') RETURNING id, code, v;
+----
+3	3	sequence renamed
+
+
+statement ok
+CREATE TABLE rree_c.tree (id INT PRIMARY KEY, parent INT REFERENCES rree_c.tree (id), n INT NOT NULL);
+
+
+statement ok
+CREATE SEQUENCE rree_c.tree_n_seq OWNED BY rree_c.tree.n;
+
+
+statement ok
+ALTER TABLE rree_c.tree ALTER COLUMN n SET DEFAULT nextval('rree_c.tree_n_seq');
+
+
+statement ok
+ALTER TABLE rree_c.tree SET SCHEMA rree_a;
+
+
+query
+INSERT INTO rree_a.tree (id, parent) VALUES (1, NULL), (2, 1) RETURNING id, parent, n;
+----
+1	NULL	1
+2	1	2
+
+
+statement error
+INSERT INTO rree_a.tree (id, parent) VALUES (3, 9);
+----
+<REGEX>:(?s).*insert or update on table "tree" violates foreign key constraint "tree_parent_fkey".*
+
+
+statement ok
+CREATE SEQUENCE rree_a.shared;
+
+
+statement ok
+CREATE TABLE rree_c.reader (k INT, n BIGINT DEFAULT nextval('rree_a.shared'), c BIGINT DEFAULT currval('rree_a.shared'));
+
+
+statement ok
+ALTER SEQUENCE rree_a.shared SET SCHEMA rree_c;
+
+
+statement ok
+ALTER SEQUENCE rree_c.shared RENAME TO counter;
+
+
+query
+INSERT INTO rree_c.reader (k) VALUES (1) RETURNING k, n, c;
+----
+1	1	1
+
+
+statement ok
+CREATE FUNCTION rree_a.pos(x INT) RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS 'SELECT x > 0';
+
+
+statement ok
+CREATE FUNCTION rree_a.ten(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x * 10';
+
+
+statement ok
+CREATE TYPE rree_a.mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE DOMAIN rree_c.positive AS INT CHECK (rree_a.pos(VALUE));
+
+
+statement ok
+CREATE DOMAIN rree_c.forty AS INT DEFAULT rree_a.ten(4);
+
+
+statement ok
+CREATE TABLE rree_c.calls (
+  a INT CHECK (rree_a.pos(a)),
+  g INT GENERATED ALWAYS AS (rree_a.ten(a)) STORED,
+  d INT DEFAULT rree_a.ten(7),
+  e INT DEFAULT rree_a.ten(8),
+  p rree_c.positive,
+  f rree_c.forty,
+  m TEXT DEFAULT 'ok' CHECK (m::rree_a.mood = 'ok'::rree_a.mood)
+);
+
+
+statement ok
+ALTER FUNCTION rree_a.ten(INT) RENAME TO times_ten;
+
+
+statement ok
+ALTER FUNCTION rree_a.pos(INT) RENAME TO is_positive;
+
+
+query
+INSERT INTO rree_c.calls (a, p) VALUES (1, 2) RETURNING a, g, d, e, p, f, m;
+----
+1	10	70	80	2	40	ok
+
+
+statement ok
+ALTER SCHEMA rree_a RENAME TO rree_d;
+
+
+query
+INSERT INTO rree_c.calls (a, p) VALUES (2, 3) RETURNING a, g, d, e, p, f, m;
+----
+2	20	70	80	3	40	ok
+
+
+statement ok
+ALTER FUNCTION rree_d.times_ten(INT) SET SCHEMA rree_c;
+
+
+statement ok
+ALTER FUNCTION rree_d.is_positive(INT) SET SCHEMA rree_c;
+
+
+query
+INSERT INTO rree_c.calls (a, p) VALUES (3, 4) RETURNING a, g, d, e, p, f, m;
+----
+3	30	70	80	4	40	ok
+
+
+statement error
+INSERT INTO rree_c.calls (a, p) VALUES (-1, 1);
+----
+<REGEX>:(?s).*violates check constraint "calls_a_check".*
+
+
+statement error
+INSERT INTO rree_c.calls (a, p) VALUES (1, -1);
+----
+<REGEX>:(?s).*violates check constraint "positive_check".*
+
+
+query
+SELECT c.conname, pg_get_constraintdef(c.oid) LIKE '%rree\_c.is\_positive(%' AS renamed FROM pg_constraint c WHERE c.conname IN ('calls_a_check', 'positive_check') ORDER BY 1;
+----
+calls_a_check	t
+positive_check	t
+
+
+statement ok
+DROP TABLE rree_c.calls;
+
+
+statement ok
+DROP SCHEMA rree_c CASCADE;
+
+
+statement ok
+DROP SCHEMA rree_d CASCADE;

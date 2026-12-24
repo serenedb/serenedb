@@ -10,6 +10,7 @@
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/parsed_data/alter_domain_info.hpp"
+#include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/main/database.hpp"
 
@@ -175,6 +176,12 @@ static auto HasConstraintName(const std::string &constraint_name) {
 }
 
 std::unique_ptr<CatalogEntry> TypeCatalogEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
+	if (info.type == AlterType::REPLACE_DEFINITION) {
+		const auto definition = info.Cast<ReplaceDefinitionInfo>().definition->Copy();
+		auto &replacement = definition->Cast<CreateTypeInfo>();
+		replacement.oid = oid;
+		return std::make_unique<TypeCatalogEntry>(catalog, ParentSchema(context), replacement);
+	}
 	if (info.type != AlterType::ALTER_DOMAIN) {
 		return CatalogEntry::AlterEntry(context, info);
 	}

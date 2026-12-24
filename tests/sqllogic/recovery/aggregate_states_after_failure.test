@@ -1,24 +1,35 @@
-# The leak sanitizer reports here if a statement that fails, or a plan that
-# computes the value of no rows, leaves aggregate states behind.
-
 statement ok
 CREATE TABLE asf AS SELECT i, i % 7 AS v, CASE WHEN i = 90 THEN NULL ELSE [1, 3, 5] END AS bins FROM range(100) t(i);
 
 
-statement error Histogram bin list cannot be NULL
+statement error
 SELECT count(x) FROM (SELECT histogram(v, bins ORDER BY i DESC) OVER (ORDER BY i ROWS BETWEEN 5 PRECEDING AND CURRENT ROW) AS x FROM asf) q;
+----
+db error: ERROR: Histogram bin list cannot be NULL
 
 
-statement error Histogram bin list cannot be NULL
+statement error
 SELECT count(x) FROM (SELECT histogram(DISTINCT v, bins) OVER (ORDER BY i ROWS BETWEEN 5 PRECEDING AND CURRENT ROW) AS x FROM asf) q;
+----
+db error: ERROR: Histogram bin list cannot be NULL
 
 
-statement error Histogram bin list cannot be NULL
+statement error
+SELECT count(x) FROM (SELECT histogram(DISTINCT v, bins) OVER (ORDER BY i ROWS BETWEEN 5 PRECEDING AND CURRENT ROW EXCLUDE CURRENT ROW) AS x FROM asf) q;
+----
+db error: ERROR: Histogram bin list cannot be NULL
+
+
+statement error
 SELECT count(x) FROM (SELECT histogram(v, bins) OVER (ORDER BY i ROWS BETWEEN 5 PRECEDING AND CURRENT ROW) AS x FROM asf) q;
+----
+db error: ERROR: Histogram bin list cannot be NULL
 
 
-statement error Histogram bin list cannot be NULL
+statement error
 SELECT count(x) FROM (SELECT histogram(v, bins) OVER (ORDER BY i ROWS BETWEEN CURRENT ROW AND CURRENT ROW) AS x FROM asf) q;
+----
+db error: ERROR: Histogram bin list cannot be NULL
 
 
 query
@@ -42,6 +53,14 @@ PIVOT (SELECT i % 2 AS g, i % 3 AS c, v FROM asf WHERE i < 4) ON c USING mode(v)
 g	0_m	0_h	1_m	1_h	2_m	2_h
 0	0	{"(0,1)"}	NULL	NULL	2	{"(2,1)"}
 1	3	{"(3,1)"}	1	{"(1,1)"}	NULL	NULL
+
+
+query
+PIVOT (SELECT i % 2 AS g, i % 3 AS c, v FROM asf WHERE i < 4) ON c USING approx_top_k(v, 1) AS t GROUP BY g ORDER BY g;
+----
+g	0_t	1_t	2_t
+0	{0}	NULL	{2}
+1	{3}	{1}	NULL
 
 
 statement ok

@@ -9,14 +9,14 @@
 #pragma once
 
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
+#include "iresearch/function/aggregate_state.hpp"
+
+#include <optional>
 
 namespace duckdb {
 
 struct WindowAggregateStates {
 	WindowAggregateStates(ClientContext &client, const AggregateObject &aggr);
-	~WindowAggregateStates() {
-		Destroy();
-	}
 
 	//! The number of states
 	idx_t GetCount() const {
@@ -52,6 +52,7 @@ struct WindowAggregateStates {
 	std::vector<data_t> states;
 	//! Reused result state container for the window functions
 	std::unique_ptr<Vector> statef;
+	std::optional<AggregateStates> live_states;
 };
 
 } // namespace duckdb

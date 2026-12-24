@@ -4,6 +4,8 @@
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 
+#include <optional>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -60,7 +62,6 @@ public:
 
 	WindowSegmentTreePart(ArenaAllocator &allocator, const AggregateObject &aggr, std::unique_ptr<WindowCursor> cursor,
 	                      const ValidityArray &filter_mask);
-	~WindowSegmentTreePart();
 
 	std::unique_ptr<WindowSegmentTreePart> Copy() const {
 		return std::make_unique<WindowSegmentTreePart>(allocator, aggr, cursor->Copy(), filter_mask);
@@ -72,7 +73,6 @@ public:
 	                        data_ptr_t current_state);
 	//! Writes result and calls destructors
 	void Finalize(Vector &result, idx_t count);
-	void Destroy();
 
 	void Combine(WindowSegmentTreePart &other, idx_t count);
 
@@ -122,9 +122,9 @@ public:
 	Vector statel;
 	//! Reused result state container for the window functions
 	Vector statef;
+	std::optional<AggregateStates> live_states;
 	//! Count of buffered values
 	idx_t flush_count;
-	idx_t live_count;
 	//! Cache of right side tree ranges for ordered aggregates
 	std::vector<RightEntry> right_stack;
 };
@@ -159,7 +159,7 @@ WindowSegmentTreePart::WindowSegmentTreePart(ArenaAllocator &allocator, const Ag
       order_insensitive(aggr.function.GetOrderDependent() == AggregateOrderDependent::NOT_ORDER_DEPENDENT),
       filter_mask(filter_mask), state_size(aggr.function.GetStateSize(aggr.GetFunctionData())),
       state(state_size * STANDARD_VECTOR_SIZE), cursor(std::move(cursor_p)), statep(LogicalType::POINTER),
-      statel(LogicalType::POINTER), statef(LogicalType::POINTER), flush_count(0), live_count(0) {
+      statel(LogicalType::POINTER), statef(LogicalType::POINTER), flush_count(0) {
 	auto &inputs = cursor->chunk;
 	if (inputs.ColumnCount() > 0) {
 		leaves.Initialize(Allocator::DefaultAllocator(), inputs.GetTypes());
@@ -167,19 +167,7 @@ WindowSegmentTreePart::WindowSegmentTreePart(ArenaAllocator &allocator, const Ag
 	}
 
 	//	Build the finalise vector that just points to the result states
-	data_ptr_t state_ptr = state.data();
-	D_ASSERT(statef.GetVectorType() == VectorType::FLAT_VECTOR);
-	statef.SetVectorType(VectorType::CONSTANT_VECTOR);
-	statef.Flatten();
-	auto fdata = FlatVector::GetDataMutable<data_ptr_t>(statef);
-	for (idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
-		fdata[i] = state_ptr;
-		state_ptr += state_size;
-	}
-}
-
-WindowSegmentTreePart::~WindowSegmentTreePart() {
-	Destroy();
+	SetStateAddresses(statef, state.data(), state_size, STANDARD_VECTOR_SIZE);
 }
 
 std::unique_ptr<GlobalSinkState> WindowSegmentTree::GetGlobalState(ClientContext &context, idx_t group_count,
@@ -292,15 +280,7 @@ void WindowSegmentTreePart::Finalize(Vector &result, idx_t count) {
 	AggregateFinalizeInputData aggr_input_data(aggr, allocator);
 	aggr.function.GetStateFinalizeCallback()(statef, aggr_input_data, result, count, 0);
 
-	Destroy();
-}
-
-void WindowSegmentTreePart::Destroy() {
-	if (live_count && aggr.function.HasStateDestructorCallback()) {
-		AggregateInputData aggr_input_data(aggr, allocator);
-		aggr.function.GetStateDestructorCallback()(statef, aggr_input_data, live_count);
-	}
-	live_count = 0;
+	live_states.reset();
 }
 
 WindowSegmentTreeGlobalState::WindowSegmentTreeGlobalState(ClientContext &client, const WindowSegmentTree &aggregator,
@@ -441,7 +421,7 @@ void WindowSegmentTreeLocalState::Evaluate(ExecutionContext &context, const Wind
 
 		// 4. combine the buffer state into the Segment Tree State
 		part->Combine(*right_part, count);
-		right_part->Destroy();
+		right_part->live_states.reset();
 	} else {
 		part->Evaluate(gtstate, window_begin, window_end, nullptr, result, count, row_idx, WindowSegmentTreePart::FULL);
 	}
@@ -465,11 +445,8 @@ void WindowSegmentTreePart::Evaluate(const WindowSegmentTreeGlobalState &tree, c
 }
 
 void WindowSegmentTreePart::Initialize(idx_t count) {
-	D_ASSERT(!live_count);
-	auto fdata = FlatVector::GetDataMutable<data_ptr_t>(statef);
-	AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
-	aggr.function.GetStateInitCallback()(state_input, fdata, count);
-	live_count = count;
+	D_ASSERT(!live_states);
+	live_states.emplace(aggr.function, aggr.GetFunctionData(), statef, count, allocator);
 }
 
 void WindowSegmentTreePart::EvaluateUpperLevels(const WindowSegmentTreeGlobalState &tree, const idx_t *begins,

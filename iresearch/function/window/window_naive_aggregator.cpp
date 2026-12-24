@@ -273,9 +273,7 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext &context, const WindowNaiv
 		}
 	};
 
-	std::optional<AggregateStates> states(std::in_place, aggr.function, aggr.GetFunctionData(), statef, count,
-	                                      allocator);
-	WindowAggregator::EvaluateSubFrames(bounds, aggregator.exclude_mode, count, row_idx, frames, [&](idx_t rid) {
+	const auto update_frame = [&](idx_t rid) {
 		data_ptr_t agg_state = fdata[rid];
 
 		//	Reset the DISTINCT hash table
@@ -297,17 +295,19 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext &context, const WindowNaiv
 				}
 			}
 		}
-	});
+	};
 
-	//	Flush the final states
-	FlushStates(gsink);
+	{
+		const AggregateStates states(aggr.function, aggr.GetFunctionData(), statef, count, allocator);
+		WindowAggregator::EvaluateSubFrames(bounds, aggregator.exclude_mode, count, row_idx, frames, update_frame);
 
-	//	Finalise the result aggregates and write to the result
-	AggregateFinalizeInputData aggr_input_data(aggr, allocator);
-	aggr.function.GetStateFinalizeCallback()(statef, aggr_input_data, result, count, 0);
+		//	Flush the final states
+		FlushStates(gsink);
 
-	//	Destruct the result aggregates
-	states.reset();
+		//	Finalise the result aggregates and write to the result
+		AggregateFinalizeInputData aggr_input_data(aggr, allocator);
+		aggr.function.GetStateFinalizeCallback()(statef, aggr_input_data, result, count, 0);
+	}
 	if (aggr.function.HasStateDestructorCallback()) {
 		allocator.Destroy();
 	}

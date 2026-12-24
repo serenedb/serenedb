@@ -1,6 +1,9 @@
 #include "iresearch/function/window/window_custom_aggregator.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/common/enums/window_aggregation_mode.hpp"
+#include "iresearch/function/aggregate_state.hpp"
+
+#include <optional>
 
 namespace duckdb {
 
@@ -40,7 +43,6 @@ class WindowCustomAggregatorLocalState : public WindowAggregatorLocalState {
 public:
 	WindowCustomAggregatorLocalState(ExecutionContext &context, const AggregateObject &aggr,
 	                                 const WindowExcludeMode exclude_mode);
-	~WindowCustomAggregatorLocalState() override;
 
 public:
 	//! The aggregate function
@@ -49,6 +51,7 @@ public:
 	std::vector<data_t> state;
 	//! Reused result state container for the window functions
 	Vector statef;
+	std::optional<AggregateStates> live_state;
 	//! The frame boundaries, used for the window functions
 	SubFrames frames;
 	std::vector<SubFrames> batch_frames;
@@ -80,20 +83,12 @@ WindowCustomAggregatorLocalState::WindowCustomAggregatorLocalState(ExecutionCont
                                                                    const AggregateObject &aggr,
                                                                    const WindowExcludeMode exclude_mode)
     : WindowAggregatorLocalState(context), aggr(aggr), state(aggr.function.GetStateSize(aggr.GetFunctionData())),
-      statef(Value::POINTER(CastPointerToValue(state.data())), count_t(1)), frames(3, {0, 0}) {
+      statef(LogicalType::POINTER, 1), frames(3, {0, 0}) {
 	// if we have a frame-by-frame method, share the single state
-	AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
-	data_ptr_t state_ptr = state.data();
-	aggr.function.GetStateInitCallback()(state_input, &state_ptr, 1);
+	SetStateAddresses(statef, state.data(), state.size(), 1);
+	live_state.emplace(this->aggr.function, this->aggr.GetFunctionData(), statef, 1, allocator);
 
 	InitSubFrames(frames, exclude_mode);
-}
-
-WindowCustomAggregatorLocalState::~WindowCustomAggregatorLocalState() {
-	if (aggr.function.HasStateDestructorCallback()) {
-		AggregateInputData aggr_input_data(aggr, allocator);
-		aggr.function.GetStateDestructorCallback()(statef, aggr_input_data, 1);
-	}
 }
 
 std::unique_ptr<GlobalSinkState> WindowCustomAggregator::GetGlobalState(ClientContext &context, idx_t group_count,

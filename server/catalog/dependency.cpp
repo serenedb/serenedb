@@ -1491,14 +1491,9 @@ class ColumnRewriter {
   }
 
   void AddParameters(const duckdb::LambdaExpression& lambda) {
-    std::string not_a_lambda;
-    const auto parameters = lambda.ExtractColumnRefExpressions(not_a_lambda);
-    if (!not_a_lambda.empty()) {
-      return;
-    }
-    for (const duckdb::ParsedExpression& parameter : parameters) {
-      _parameters.push_back(
-        parameter.Cast<duckdb::ColumnRefExpression>().GetColumnName());
+    for (const duckdb::ColumnRefExpression& parameter :
+         lambda.ExtractColumnRefExpressions()) {
+      _parameters.push_back(parameter.GetColumnName());
     }
   }
 

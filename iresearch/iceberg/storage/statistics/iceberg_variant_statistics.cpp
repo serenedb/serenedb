@@ -107,13 +107,7 @@ static std::optional<std::string> SerializeBoundsVariant(ClientContext &context,
 	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::make_unique<BoundConstantExpression>(std::move(*variant_value)));
 
-	ErrorData error;
-	FunctionBinder binder(context);
-	auto expr = binder.BindScalarFunction(DEFAULT_SCHEMA, "variant_to_parquet_variant", std::move(children), error);
-	if (!expr) {
-		return std::nullopt;
-	}
-
+	const auto expr = BindBuiltinScalarExpression(context, "variant_to_parquet_variant", std::move(children));
 	Value result;
 	if (!ExpressionExecutor::TryEvaluateFoldable(context, *expr, result) || result.IsNull()) {
 		return std::nullopt;

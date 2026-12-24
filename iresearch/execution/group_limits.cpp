@@ -513,19 +513,28 @@ bool BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
     _selected.AddTo(table, groups, payload, filter, _sel, count);
   AddToBatch(table, created);
   const size_t held = table.Count();
+  const bool is_cut = 4 * count <= 3 * groups.size();
   if (held >= _bound.limit && held < _bound.limit + created) {
     CountBatch();
     _bound.boundary.Update(duckdb::string_t{_last_key});
-  } else if (_batch.size() >= _batch_rows && CanCount(held)) {
+  } else if (ShouldCount(held, is_cut)) {
     CountBatch();
   }
   return true;
 }
 
-bool BoundedGroups::CanCount(size_t own_groups) const {
+bool BoundedGroups::ShouldCount(size_t own_groups, bool is_cut) const {
+  constexpr size_t kLeastWithoutCuts = STANDARD_VECTOR_SIZE / 2;
+  const bool has_limit = own_groups >= _bound.limit;
+  const size_t least = has_limit && !is_cut
+                         ? std::max(_batch_rows, kLeastWithoutCuts)
+                         : _batch_rows;
+  if (_batch.size() < least) {
+    return false;
+  }
   switch (_counting) {
     case Counting::Alone:
-      return own_groups >= _bound.limit;
+      return has_limit;
     case Counting::InRanges:
       return true;
     case Counting::ByHash:

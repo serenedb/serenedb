@@ -264,7 +264,7 @@ class BoundedGroups {
   void AddSample(duckdb::GroupedAggregateHashTable& table,
                  const duckdb::DataChunk& groups, size_t count);
   void AddToBatch(duckdb::GroupedAggregateHashTable& table, size_t created);
-  bool CanCount(size_t own_groups) const;
+  bool ShouldCount(size_t own_groups, bool is_cut) const;
   void CountBatch();
   bool CountInRange(const SortedBatch& batch);
   void CountByHash(const SortedBatch& batch);

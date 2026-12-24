@@ -24,6 +24,7 @@
 #include <absl/strings/str_join.h>
 
 #include "catalog/secret.h"
+#include "catalog/source.h"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -44,13 +45,9 @@ std::string KeyValueSecret::ToString(SecretDisplayType display) const {
     }));
 }
 
-Value KeyValueSecret::TryGetValue(const Identifier& key,
-                                  bool error_on_missing) const {
+Value KeyValueSecret::TryGetValue(const Identifier& key) const {
   Value result;
-  if (!TryGetValue(key, result) && error_on_missing) {
-    throw InternalException("Failed to fetch key %s from secret %s of type %s",
-                            key, _name, _type);
-  }
+  TryGetValue(key, result);
   return result;
 }
 
@@ -81,6 +78,14 @@ KeyValueSecretReader::KeyValueSecretReader(FileOpener& opener_p,
   const auto whose = context ? context->SecretsFor(path)
                              : sdb::catalog::SecretsOf::InstanceOnly;
   for (const auto* type : types) {
+    if (context) {
+      auto found = sdb::catalog::FindRemoteKeys(*context, type, path);
+      if (found.keys) {
+        server = found.server;
+        secret = std::move(found.keys);
+        return;
+      }
+    }
     object = sdb::catalog::FindSecret(context, whose, type, path);
     if (object) {
       secret = sdb::catalog::ValuesOf(context, *object);
@@ -106,12 +111,15 @@ SettingLookupResult KeyValueSecretReader::TryGetSecretKeyOrSetting(
 }
 
 bool KeyValueSecretReader::Renew() {
-  if (!object) {
+  if (!secret) {
     return false;
   }
-  auto renewed = object->RunningAs<sdb::catalog::SecretValues>().Renew(
-    opener.TryGetClientContext().get_mutable(), *object, *secret);
-  if (renewed == secret) {
+  auto* context = opener.TryGetClientContext().get_mutable();
+  auto renewed =
+    object ? object->RunningAs<sdb::catalog::SecretValues>().Renew(
+               context, *object, *secret)
+           : sdb::catalog::RenewRemoteKeys(*context, server, *secret);
+  if (!renewed || renewed == secret) {
     return false;
   }
   DUCKDB_LOG_DEBUG(opener, "Successfully refreshed secret: %s, new key_id: %s",

@@ -18,7 +18,6 @@
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/runtime/runtime.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -127,22 +126,8 @@ static void JsonSerializeFunction(DataChunk &args, ExpressionState &state, Vecto
 				}
 				writer.EndArray();
 				writer.EndObject();
-			} catch (std::exception &ex) {
-				ErrorData error(ex);
-				writer.Clear();
-				writer.StartObject();
-				writer.Key("error");
-				writer.Boolean(true);
-				writer.Key("error_type");
-				writer.String(absl::AsciiStrToLower(Exception::ExceptionTypeToString(error.Type())));
-				writer.Key("error_message");
-				writer.String(error.RawMessage().c_str());
-				// add extra info
-				for (auto &entry : error.ExtraInfo()) {
-					writer.Key(entry.first.c_str());
-					writer.String(entry.second.c_str());
-				}
-				writer.EndObject();
+			} catch (const std::exception &ex) {
+				WriteErrorObject(writer, ErrorData(ex));
 			}
 		});
 	});
@@ -179,9 +164,12 @@ static void DropMarks(QueryNode &tree) {
 		                  case ExpressionClass::COLUMN_REF:
 			                  node.Cast<ColumnRefExpression>().column = 0;
 			                  break;
-		                  case ExpressionClass::CONSTANT:
-			                  node.Cast<ConstantExpression>().reference = {};
+		                  case ExpressionClass::CONSTANT: {
+			                  auto &literal = node.Cast<ConstantExpression>().GetLiteralMutable();
+			                  literal.named_oid = 0;
+			                  literal.named_builtin = sdb::catalog::Kind::None;
 			                  break;
+		                  }
 		                  case ExpressionClass::FUNCTION:
 			                  node.Cast<FunctionExpression>().reference = {};
 			                  break;
@@ -303,8 +291,8 @@ static std::string ExecuteJsonSerializedSqlPragmaFunction(ClientContext &, const
 
 PragmaFunctionSet JSONFunctions::GetExecuteJsonSerializedSqlPragmaFunction() {
 	return PragmaFunctionSet(
-	    PragmaFunction::PragmaCall("json_execute_serialized_sql", ExecuteJsonSerializedSqlPragmaFunction,
-	                               FunctionSignature().AddPositionalOnly("serialized_sql", LogicalType::VARCHAR)));
+	    PragmaFunction("json_execute_serialized_sql", ExecuteJsonSerializedSqlPragmaFunction,
+	                   FunctionSignature().AddPositionalOnly("serialized_sql", LogicalType::VARCHAR)));
 }
 
 //----------------------------------------------------------------------

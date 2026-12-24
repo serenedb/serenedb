@@ -211,17 +211,11 @@ bool IsCopyFormatOption(const Identifier &key);
 
 CopyLogVerbosity ParseCopyLogVerbosity(const std::vector<Value> &values);
 
-//! The column an option names among [columns], whose names [name_of] gives: the one spelled exactly so, else the
-//! first equal to it ignoring case
+//! The column an option names among [columns], whose names [name_of] gives
 template <class COLUMNS, class NAME_OF>
 optional_idx FindCopyColumn(const COLUMNS &columns, const std::string &name, NAME_OF &&name_of) {
 	for (idx_t i = 0; i < columns.size(); i++) {
 		if (name_of(columns[i]) == name) {
-			return i;
-		}
-	}
-	for (idx_t i = 0; i < columns.size(); i++) {
-		if (absl::EqualsIgnoreCase(name_of(columns[i]), name)) {
 			return i;
 		}
 	}

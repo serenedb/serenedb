@@ -259,8 +259,8 @@
       },
       {
         "id": 207,
-        "name": "table_ref",
-        "type": "TableRef*"
+        "name": "alias",
+        "type": "Identifier"
       },
       {
         "id": 208,

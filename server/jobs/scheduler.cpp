@@ -34,12 +34,12 @@
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/parser/statement/reindex_statement.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -51,7 +51,6 @@
 #include "catalog/session.h"
 #include "catalog/view.h"
 #include "pg/connection_context.h"
-#include "query/config.h"
 
 namespace sdb {
 namespace {
@@ -131,8 +130,8 @@ duckdb::timestamp_t NextRun(const catalog::JobSchedule& schedule,
 }
 
 size_t HistorySize() {
-  return GetGlobalSetting(irs::Runtime::Get().Config(), "sdb_job_history_size")
-    .GetValue<uint64_t>();
+  return duckdb::Settings::Get<"sdb_job_history_size", size_t>(
+    irs::Runtime::Get().Config());
 }
 
 std::vector<std::shared_ptr<JobState>> JobsIn(
@@ -238,6 +237,7 @@ JobState::Work JobState::WorkOf(const catalog::CatalogVersion& version,
   work.run.place_oid = holder->header.oid;
   if (const auto* index = std::get_if<catalog::Oid>(&work.definition->work)) {
     const auto& object = *version.Find(*index);
+    work.owner = version.OwnerOf(object);
     auto& name = work.index.emplace(duckdb::Identifier{object.header.name});
     name.temporary = catalog::IsSession(*index);
     if (place) {
@@ -371,7 +371,7 @@ void JobState::Execute(duckdb::ClientContext& caller,
 duckdb::ErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
                                 uint64_t timer) {
   auto& run = work.run;
-  run.manual = caller != nullptr;
+  run.manual = static_cast<bool>(caller);
   run.start = duckdb::Timestamp::GetCurrentTimestamp();
   duckdb::ErrorData error;
   std::shared_ptr<duckdb::ClientContext> context;
@@ -411,7 +411,8 @@ void JobState::RunWork(const Work& work, duckdb::ClientContext* caller,
   uint32_t depth = 1;
   if (caller) {
     depth += ConnectionContext::Get(*caller).job_depth;
-    const auto max_depth = irs::GetIntSetting(*caller, "sdb_job_max_depth");
+    const auto max_depth =
+      duckdb::Settings::Get<"sdb_job_max_depth", uint32_t>(*caller);
     if (depth > max_depth) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),

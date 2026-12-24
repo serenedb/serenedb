@@ -25,6 +25,7 @@
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace duckdb {
 
@@ -39,6 +40,14 @@ Logger& Logger::Get(const ClientContext& context) noexcept {
 }
 
 Logger& Logger::Get(const FileOpener& opener) { return opener.GetLogger(); }
+
+std::shared_ptr<Logger> Logger::Of(optional_ptr<FileOpener> opener) {
+  if (const auto context = FileOpener::TryGetClientContext(opener)) {
+    return context->logger;
+  }
+  auto* runtime = irs::Runtime::Find();
+  return runtime ? runtime->Logs().GlobalLoggerReference() : nullptr;
+}
 
 void Logger::WriteLog(std::string_view type, LogLevel level,
                       std::string_view message) {

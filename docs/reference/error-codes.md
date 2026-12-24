@@ -121,10 +121,10 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | Code | Name | Raised when |
 | --- | --- | --- |
 | `23000` | `integrity_constraint_violation` | A `MERGE` with `THEN ERROR` meets a row: `Merge error condition WHEN MATCHED: found a match` |
-| `23502` | `not_null_violation` | A row has `NULL` in a `NOT NULL` column: `NOT NULL constraint failed: t.b` |
+| `23502` | `not_null_violation` | A row has `NULL` in a `NOT NULL` column: `null value in column "b" of relation "t" violates not-null constraint`. The detail shows the row to a role that may read the table |
 | `23503` | `foreign_key_violation` | A row refers to a key that does not exist: `insert or update on table "child" violates foreign key constraint "child_a_fkey"` |
 | `23505` | `unique_violation` | A row repeats a key: `duplicate key value violates unique constraint "t_pkey"` |
-| `23514` | `check_violation` | A row fails a `CHECK` constraint: `CHECK constraint failed on table "t" with expression CHECK((c > 0))` |
+| `23514` | `check_violation` | A row fails a `CHECK` constraint: `new row for relation "t" violates check constraint "t_c_check"`. The detail shows the row to a role that may read the table |
 
 ### Class 25: Invalid transaction state
 
@@ -188,7 +188,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 
 | Code | Name | Raised when |
 | --- | --- | --- |
-| `40001` | `serialization_failure` | Two transactions change the same row, and the one that commits second fails at `COMMIT`: `could not serialize access due to concurrent update`. Run the transaction again |
+| `40001` | `serialization_failure` | Two transactions change the same row, or the same table, view, role or other object, and the one that commits second fails, at the latest at `COMMIT`: `could not serialize access due to concurrent update`. A statement that changes the columns, constraints or indexes of a table fails at once while another transaction does: `table "orders" is being changed by another transaction`. Run the transaction again |
 
 ### Class 42: Syntax error or access rule violation
 
@@ -252,6 +252,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | Code | Name | Raised when |
 | --- | --- | --- |
 | `57014` | `query_canceled` | A statement is canceled: `canceling statement due to statement timeout`, or `canceling statement due to user request` after `pg_cancel_backend` |
+| `57P01` | `admin_shutdown` | A session is ended by `pg_terminate_backend`, or by the server when it shuts down: `terminating connection due to administrator command`. The connection closes after it |
 | `57P03` | `cannot_connect_now` | A login arrives while the server shuts down: `the database system is shutting down` |
 
 ### Class 58: System error
@@ -301,7 +302,5 @@ Many messages differ from PostgreSQL's, so an error handler checks the code. The
 | A second primary key added with `ALTER TABLE` | `42P01` | `42P16` |
 | A foreign key to columns without a unique constraint | `42703` | `42830` |
 | A table the role [cannot see](../operate/security/privileges.md#what-other-roles-can-see), because it holds no privilege on it | `42P01`, as for a table that does not exist | `42501` |
-
-`DROP ... IF EXISTS` of an object that does not exist sends no notice, where PostgreSQL sends one with `00000`. A session that `pg_terminate_backend` ends gets no error: its connection closes, where PostgreSQL first sends `57P01`.
 
 The [compatibility overview](./postgresql-compatibility/index.md) and the pages it links describe the other differences from PostgreSQL.

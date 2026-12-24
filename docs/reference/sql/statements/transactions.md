@@ -76,9 +76,11 @@ Two transactions that update or delete the same row conflict: the first to commi
 
 An `INSERT ... ON CONFLICT`, an `INSERT OR REPLACE` or a `MERGE` that inserts a key another transaction committed after the statement's snapshot fails the same way, at the statement or at its `COMMIT`, so a retry sees the row and takes the conflict path. A plain `INSERT` of a key another transaction committed fails with the duplicate key error, which a retry would hit again.
 
-`ALTER TABLE` and `DROP TABLE` wait for the commits that are already writing the table to finish, then change it. A transaction that wrote to the table but commits only after the change fails at `COMMIT` with a serialization failure; PostgreSQL would have made the `ALTER TABLE` wait for that transaction instead.
+`ALTER TABLE` and `DROP TABLE` wait for the commits that are already writing the table to finish, then change it. A transaction that wrote to the table but commits only after the change fails at `COMMIT` with a serialization failure when the table is gone or its rows lack a column that the change added; a `DELETE`, and rows that have every column, are committed, after a check against the constraints that the change added. PostgreSQL would have made the `ALTER TABLE` wait for that transaction instead. [Rewrites and concurrent changes](./alter-table.md#rewrites-and-concurrent-changes) has the details.
 
-A transaction that creates, replaces or drops an index of a table, or alters or drops the table, holds the table until it commits or rolls back. Such a change from another transaction meanwhile fails at once with `table "<name>" is being changed by another transaction`; retry it once the first transaction ends (see [Concurrent changes](./create-index.md#concurrent-changes)). `COMMENT ON COLUMN` does not hold the table.
+A transaction that creates, replaces or drops an index of a table, alters its columns, constraints or options, or drops it, holds the table until it commits or rolls back. Such a change from another transaction meanwhile fails at once with `table "<name>" is being changed by another transaction`; retry it once the first transaction ends (see [Concurrent changes](./create-index.md#concurrent-changes)). A rename, `OWNER TO`, `SET SCHEMA`, `GRANT`, `REVOKE` or `COMMENT` does not hold the table.
+
+Two transactions that change the same object, such as its name, its owner or its privileges, conflict in the same way: the first to commit wins, and the other fails with `could not serialize access due to concurrent update of "<name>"`, at the latest at its `COMMIT`. A transaction also fails when it uses an object that another one dropped meanwhile, or drops one that another began to use.
 
 ## Example
 

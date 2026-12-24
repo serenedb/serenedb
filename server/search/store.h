@@ -77,7 +77,6 @@ struct SegmentReplacement {
 struct LayoutClaim {
   Tick transaction = 0;
   int32_t process = 0;
-  std::string statement;
 };
 
 struct StaleSegments {
@@ -125,7 +124,7 @@ class Store final : public catalog::Running,
   void SetLayout(LayoutPtr layout) noexcept ABSL_LOCKS_EXCLUDED(_layout_mutex);
   void PublishLayout(Tick tick) ABSL_LOCKS_EXCLUDED(_state_mutex);
 
-  const LayoutClaim& Claimed() const noexcept;
+  LayoutClaim Claimed() const noexcept;
   void ClaimLayout(LayoutClaim claim, LayoutPtr layout) noexcept;
   void EndClaim(Tick transaction) noexcept ABSL_LOCKS_EXCLUDED(_commit_mutex);
   void ClaimInstalled(Tick transaction) noexcept;

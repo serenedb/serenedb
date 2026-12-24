@@ -32,7 +32,8 @@ BinderException BinderException::ColumnNotFound(const Identifier &name, const st
 
 BinderException BinderException::NoMatchingFunction(const Identifier &name, const std::vector<LogicalType> &arguments,
                                                     const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
-                                                    const std::vector<std::string> &candidates) {
+                                                    const std::vector<std::string> &candidates,
+                                                    std::string_view hint) {
 	auto extra_info = Exception::InitializeExtraInfo("NO_MATCHING_FUNCTION", QueryLocation());
 	// no matching function was found, throw an error
 	std::string call_str = Function::CallToString(name, arguments, named_arguments);
@@ -48,7 +49,8 @@ BinderException BinderException::NoMatchingFunction(const Identifier &name, cons
 	                 absl::StrJoin(candidates, "",
 	                               [](std::string *out, const std::string &candidate) {
 		                               absl::StrAppend(out, "\t", candidate, "\n");
-	                               })));
+	                               }),
+	                 hint.empty() ? "" : "\n", hint));
 }
 
 BinderException BinderException::Unsupported(ParsedExpression &expr, const std::string &message) {

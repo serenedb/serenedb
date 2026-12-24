@@ -517,13 +517,14 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
                                      duckdb::LogicalInsert& insert,
                                      duckdb::PhysicalOperator& child) {
   RefuseReturning(insert.return_chunk, relation);
-  const bool fills = SourceKindOf(*relation.server).fills_defaults;
   auto& write =
     planner
       .Make<WriteToRemote>(WriteTarget{
         .server = relation.server,
         .object = relation.object,
-        .given = fills ? AllOf(*relation.object) : Positions(insert.columns),
+        .given = SourceKindOf(*relation.server).fill
+                   ? AllOf(*relation.object)
+                   : Positions(insert.columns),
         .on_conflict = std::move(insert.on_conflict),
         .in_merge =
           child.type == duckdb::PhysicalOperatorType::MERGE_ACTION_SOURCE,

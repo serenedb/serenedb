@@ -472,17 +472,14 @@ Recovery S3Store::Recover(const Call& call, const Failure& failure,
     auto region = failure.Header("x-amz-bucket-region");
     if (region && !region->empty() && *region != config->region) {
       attempts.redirected = true;
-      if (auto* logger = _options.logger.get()) {
-        if (logger->ShouldLog(duckdb::DefaultLogType::NAME,
-                              duckdb::LogLevel::LOG_WARNING)) {
-          logger->WriteLog(
-            duckdb::DefaultLogType::NAME, duckdb::LogLevel::LOG_WARNING,
-            absl::StrCat("S3 request to \"", Display(call.key),
-                         "\" went to incorrect region \"", config->region,
-                         "\" - retrying with updated region \"", *region,
-                         "\".\nConsider setting the S3 region to this "
-                         "explicitly to avoid extra round-trips."));
-        }
+      if (_options.logger) {
+        DUCKDB_LOG_WARNING(
+          _options.logger,
+          absl::StrCat("S3 request to \"", Display(call.key),
+                       "\" went to incorrect region \"", config->region,
+                       "\" - retrying with updated region \"", *region,
+                       "\".\nConsider setting the S3 region to this "
+                       "explicitly to avoid extra round-trips."));
       }
       SetRegion(*region);
       return Recovery::Retry;

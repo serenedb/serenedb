@@ -46,6 +46,7 @@ constexpr auto kIndex = Stored(12);
 constexpr auto kId = Stored(100);
 constexpr auto kBody = Stored(101);
 constexpr auto kKey = Stored(102);
+constexpr uint32_t kStorageNumbers = 500'000;
 
 duckdb::LogicalType Mood() {
   return duckdb::LogicalType{duckdb::LogicalTypeId::VARCHAR}.WithOid(
@@ -142,7 +143,7 @@ TableDefinition Table() {
   id.value = Call("nextval", 0, Listed([] {
                     auto name =
                       duckdb::ConstantExpression::String("public.numbers");
-                    name->reference.oid = kSequence;
+                    name->GetLiteralMutable().named_oid = kSequence;
                     return name;
                   }()));
   auto body = MakeColumn(kBody, "body", Mood());
@@ -152,6 +153,9 @@ TableDefinition Table() {
   twice.content = Column::Content::Stored;
   twice.value = Call("double", kFunction, Listed(ColumnRef({"id"}, kId)));
   table.columns = {std::move(id), std::move(body), std::move(twice)};
+  for (auto& column : table.columns) {
+    column.storage += kStorageNumbers;
+  }
   table.constraints = {
     {
       .oid = Stored(104),

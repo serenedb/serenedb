@@ -20,50 +20,46 @@
 
 #include "iresearch/function/function_set.hpp"
 
-#include <absl/strings/str_join.h>
-
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/function_overloads.hpp"
 
 namespace duckdb {
 namespace {
 
-template<typename Set>
-const auto& ChooseOverload(ClientContext& context, const Set& set,
-                           const std::vector<LogicalType>& arguments) {
+template<typename T>
+const std::shared_ptr<const T>& OverloadFor(
+  ClientContext& context, const FunctionSet<T>& set,
+  const std::vector<LogicalType>& arguments) {
   ErrorData error;
-  FunctionBinder binder{context};
-  const auto offset = binder.BindFunction(set.name, set, arguments, error);
-  if (!offset.IsValid()) {
-    throw BinderException("Failed to find function %s(%s)\n%s", set.name,
-                          absl::StrJoin(arguments, ",", ToStringFormatter()),
-                          error.RawMessage());
+  const auto chosen =
+    ChooseOverload(context, set.name, set, ArgumentTypesOf(arguments), error);
+  if (!chosen.IsValid()) {
+    error.Throw();
   }
-  return set.GetFunctionByOffset(offset.GetIndex());
+  return set.GetFunctionByOffset(chosen.GetIndex());
 }
 
 }  // namespace
 
 std::shared_ptr<const ScalarFunction> ScalarFunctionSet::GetFunctionByArguments(
   ClientContext& context, const std::vector<LogicalType>& arguments) const {
-  return ChooseOverload(context, *this, arguments);
+  return OverloadFor(context, *this, arguments);
 }
 
 std::shared_ptr<const AggregateFunction>
 AggregateFunctionSet::GetFunctionByArguments(
   ClientContext& context, const std::vector<LogicalType>& arguments) const {
-  return ChooseOverload(context, *this, arguments);
+  return OverloadFor(context, *this, arguments);
 }
 
 std::shared_ptr<const WindowFunction> WindowFunctionSet::GetFunctionByArguments(
   ClientContext& context, const std::vector<LogicalType>& arguments) const {
-  return ChooseOverload(context, *this, arguments);
+  return OverloadFor(context, *this, arguments);
 }
 
 std::shared_ptr<const TableFunction> TableFunctionSet::GetFunctionByArguments(
   ClientContext& context, const std::vector<LogicalType>& arguments) const {
-  return ChooseOverload(context, *this, arguments);
+  return OverloadFor(context, *this, arguments);
 }
 
 }  // namespace duckdb

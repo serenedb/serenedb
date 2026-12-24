@@ -69,15 +69,11 @@ bool ReadField(duckdb::BinaryDeserializer& in, duckdb::field_id_t field,
   return present;
 }
 
-template<typename T>
-RecordBuffer FieldRecord(duckdb::field_id_t field, const char* tag,
-                         const T& value) {
-  RecordBuffer out;
-  duckdb::BinarySerializer serializer{out};
-  serializer.Begin();
-  WriteField(serializer, field, tag, value);
-  serializer.End();
-  return out;
+template<typename Write>
+RecordBuffer RecordOf(Write&& write) {
+  RecordWriter writer;
+  write(writer);
+  return std::move(writer).Finish();
 }
 
 ProgressChange WholeOf(const ProgressValue& value) {
@@ -114,12 +110,12 @@ void Forget(LogContents& contents, Oid oid) {
 
 }  // namespace
 
-void RecordWriter::Objects(std::span<const ObjectPtr> objects,
+void RecordWriter::Objects(std::span<const Object* const> objects,
                            std::span<const Oid> drops) {
   if (!objects.empty()) {
     _serializer.OnPropertyBegin(kObjects, "objects");
     _serializer.OnListBegin(objects.size());
-    for (const auto& object : objects) {
+    for (const auto* object : objects) {
       WriteObject(_serializer, *object);
     }
     _serializer.OnListEnd();
@@ -152,54 +148,65 @@ void RecordWriter::Unreleased(std::span<const UnreleasedLocation> locations) {
   }
 }
 
-void RecordWriter::Rows(std::span<const RelationRows> rows) {
-  if (rows.empty()) {
+void RecordWriter::Rows(size_t count,
+                        absl::FunctionRef<RelationRows(size_t)> at) {
+  if (count == 0) {
     return;
   }
   _serializer.WriteList(
-    kRows, "rows", rows.size(),
+    kRows, "rows", count,
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      const auto rows = at(i);
       list.WriteObject([&](duckdb::BinarySerializer& object) {
-        object.WriteProperty(100, "relation", rows[i].relation);
+        object.WriteProperty(100, "relation", rows.relation);
         object.WriteObject(101, "delta", [&](duckdb::BinarySerializer& delta) {
-          search::WriteStoreDelta(delta, _buffer, *rows[i].delta);
+          search::WriteStoreDelta(delta, _buffer, *rows.delta);
         });
       });
     });
 }
 
+void RecordWriter::Released(Oid tablespace) {
+  WriteField(_serializer, kReleased, "released", tablespace);
+}
+
+void RecordWriter::Stopped(bool stopped) {
+  WriteField(_serializer, kStopped, "stopped", stopped);
+}
+
 RecordBuffer RowsRecord(Oid relation, const search::StoreDelta& delta) {
-  const RelationRows rows{.relation = relation, .delta = &delta};
-  RecordWriter writer;
-  writer.Rows({&rows, 1});
-  return std::move(writer).Finish();
+  return RecordOf([&](RecordWriter& writer) {
+    writer.Rows(1, [&](size_t) {
+      return RelationRows{.relation = relation, .delta = &delta};
+    });
+  });
 }
 
 RecordBuffer CountersRecord(std::span<const CounterState> counters) {
-  return FieldRecord(kCounters, "counters", counters);
+  return RecordOf([&](RecordWriter& writer) { writer.Counters(counters); });
 }
 
 RecordBuffer OidsRecord(uint64_t next) {
-  return FieldRecord(kOids, "oids", next);
+  return RecordOf([&](RecordWriter& writer) { writer.Oids(next); });
 }
 
 RecordBuffer ReleasedRecord(Oid tablespace) {
-  return FieldRecord(kReleased, "released", tablespace);
+  return RecordOf([&](RecordWriter& writer) { writer.Released(tablespace); });
 }
 
 RecordBuffer StoppedRecord(bool stopped) {
-  return FieldRecord(kStopped, "stopped", stopped);
+  return RecordOf([&](RecordWriter& writer) { writer.Stopped(stopped); });
 }
 
 std::vector<RecordBuffer> CatalogRecords(
   const CatalogVersion& version, Tick commit,
   std::span<const UnreleasedLocation> unreleased) {
-  std::vector<ObjectPtr> objects;
+  std::vector<const Object*> objects;
   std::vector<CounterState> counters;
   std::vector<ProgressState> progress;
   version.ForEach([&](const ObjectPtr& object) {
     const auto& header = object->header;
-    objects.push_back(object);
+    objects.push_back(object.get());
     if (header.kind == Kind::Sequence) {
       const auto& counter = object->RunningAs<Counter>();
       counters.push_back(
@@ -212,26 +219,21 @@ std::vector<RecordBuffer> CatalogRecords(
     }
   });
   std::vector<RecordBuffer> records;
-  const auto add = [&](const auto& write) {
-    RecordWriter writer;
-    write(writer);
-    records.push_back(std::move(writer).Finish());
-  };
   records.reserve(objects.size() / kObjectsPerRecord + 2);
   for (size_t begin = 0; begin < objects.size(); begin += kObjectsPerRecord) {
-    add([&](RecordWriter& writer) {
+    records.push_back(RecordOf([&](RecordWriter& writer) {
       writer.Objects(
         std::span{objects}.subspan(
           begin, std::min(kObjectsPerRecord, objects.size() - begin)),
         {});
-    });
+    }));
   }
   if (!counters.empty() || !progress.empty() || !unreleased.empty()) {
-    add([&](RecordWriter& writer) {
+    records.push_back(RecordOf([&](RecordWriter& writer) {
       writer.Counters(counters);
       writer.Progress(progress);
       writer.Unreleased(unreleased);
-    });
+    }));
   }
   return records;
 }
@@ -241,13 +243,12 @@ void ReadRecord(duckdb::ClientContext& context, LogContents& contents,
   duckdb::MemoryStream stream{payload.data(), payload.size()};
   duckdb::BinaryDeserializer in{stream};
   in.Begin();
-  in.ReadOptionalList(kObjects, "objects",
-                      [&](duckdb::BinaryDeserializer::List&, duckdb::idx_t) {
-                        auto object = ReadObject(in);
-                        const auto oid = object->header.oid;
-                        contents.objects.insert_or_assign(oid,
-                                                          std::move(object));
-                      });
+  in.ReadOptionalList(
+    kObjects, "objects", [&](duckdb::BinaryDeserializer::List&, duckdb::idx_t) {
+      auto object = ReadObject(in);
+      const auto oid = object->header.oid;
+      contents.objects.insert_or_assign(oid, std::move(object));
+    });
   std::vector<Oid> drops;
   ReadField(in, kDrops, "drops", drops);
   for (const auto oid : drops) {

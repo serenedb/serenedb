@@ -3,13 +3,14 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
+#include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/main/config.hpp"
 
@@ -191,60 +192,28 @@ std::vector<idx_t> ParseColumnsOrdered(const Value &value, const std::vector<Ide
 	return ParseColumnsOrdered(children, names, option_name);
 }
 
-std::vector<BoundOrderByNode> BindOrderByNodes(Binder &binder, TableIndex table_index, const Identifier &alias,
-                                          const std::vector<Identifier> &names, const std::vector<LogicalType> &types,
-                                          std::vector<OrderByNode> &orders) {
-	auto child_binder = Binder::CreateBinder(binder.context, &binder);
-	child_binder->bind_context.AddGenericBinding(table_index, alias, names, types);
-	ExpressionBinder expr_binder(*child_binder, binder.context);
-	std::vector<BoundOrderByNode> bound_orders;
-	for (auto &order : orders) {
-		bound_orders.emplace_back(order.type, order.null_order, expr_binder.Bind(order.expression));
-	}
-	return bound_orders;
-}
-
 std::vector<BoundOrderByNode> ParseOrderByColumns(Binder &binder, const std::vector<Value> &set,
-                                             const BoundStatement &bound_statement, const Identifier &option_name) {
-	// Parse
-	const auto order_by_clause = absl::StrJoin(set, ", ", ToStringFormatter());
-	auto parsed_orders = Parser(binder.context).ParseOrderList(order_by_clause);
+                                                  const BoundStatement &bound_statement) {
+	auto orders = Parser(binder.context).ParseOrderList(absl::StrJoin(set, ", ", ToStringFormatter()));
 
-	// Bind
+	auto child_binder = Binder::CreateBinder(binder.context, &binder);
+	child_binder->bind_context.AddGenericBinding(binder.GenerateTableIndex(), "__copy_input", bound_statement.names,
+	                                             bound_statement.types);
+	ExpressionBinder expression_binder(*child_binder, binder.context);
 	auto &config = DBConfig::GetConfig(binder.context);
-	for (auto &parsed_order : parsed_orders) {
-		parsed_order.type = config.ResolveOrder(binder.context, parsed_order.type);
-		parsed_order.null_order = config.ResolveNullOrder(binder.context, parsed_order.type, parsed_order.null_order);
-	}
-	auto bound_orders = BindOrderByNodes(binder, binder.GenerateTableIndex(), "__copy_input", bound_statement.names,
-	                                     bound_statement.types, parsed_orders);
-
-	// Convert BoundColumnRefExpression to BoundReferenceExpression
-	std::vector<Value> name_set;
-	case_insensitive_map_t<std::pair<idx_t, std::vector<std::reference_wrapper<std::unique_ptr<Expression>>>>> name_map;
-	for (auto &bound_order : bound_orders) {
+	std::vector<BoundOrderByNode> bound_orders;
+	bound_orders.reserve(orders.size());
+	for (auto &order : orders) {
+		const auto type = config.ResolveOrder(binder.context, order.type);
+		const auto null_order = config.ResolveNullOrder(binder.context, type, order.null_order);
+		auto &bound = bound_orders.emplace_back(type, null_order, expression_binder.Bind(order.expression));
 		ExpressionIterator::VisitExpressionClassMutable(
-		    bound_order.expression, ExpressionClass::BOUND_COLUMN_REF, [&](std::unique_ptr<Expression> &child) {
-			    auto [it, inserted] = name_map.emplace(std::make_pair(
-			        child->ToString(), std::make_pair(name_set.size(), std::vector<std::reference_wrapper<std::unique_ptr<Expression>>>())));
-			    it->second.second.push_back(child);
-			    if (inserted) {
-				    // Ensure we only add unique values
-				    name_set.emplace_back(child->ToString());
-			    }
+		    bound.expression, ExpressionClass::BOUND_COLUMN_REF, [&](std::unique_ptr<Expression> &column) {
+			    const auto index = column->Cast<BoundColumnRefExpression>().Binding().column_index.GetIndex();
+			    column = std::make_unique<BoundReferenceExpression>(bound_statement.names[index],
+			                                                        column->GetReturnType(), index);
 		    });
 	}
-	const auto indices = ParseColumnsOrdered(name_set, bound_statement.names, option_name);
-	D_ASSERT(name_set.size() == indices.size());
-	for (const auto &name_value : name_set) {
-		auto name = name_value.ToString();
-		const auto &[idx, expressions] = name_map[name];
-		for (auto &expr : expressions) {
-			expr.get() =
-			    std::make_unique<BoundReferenceExpression>(Identifier(name), expr.get()->GetReturnType(), indices[idx]);
-		}
-	}
-
 	return bound_orders;
 }
 

@@ -22,6 +22,7 @@
 
 #include <gtest/gtest.h>
 
+#include <iresearch/index/index_features.hpp>
 #include <iresearch/parser/expression/star_expression.hpp>
 #include <memory>
 #include <string>
@@ -412,6 +413,17 @@ TEST_F(PrintTest, ADictionaryIsAChainOfStages) {
   EXPECT_EQ(Create(Make(Stored(62), kSales, "chain", std::move(dictionary))),
             "CREATE TEXT SEARCH DICTIONARY \"Sales\".chain AS a() | b() | "
             "(c() | d()) WITH (frequency, position)");
+
+  auto split = Call("split_text", 0, {});
+  split->GetArgumentsMutable().emplace_back(
+    duckdb::Identifier{"case"}, duckdb::ConstantExpression::String("lower"));
+  split->GetArgumentsMutable().emplace_back(
+    duckdb::Identifier{"Other"}, duckdb::ConstantExpression::Integer(1));
+  DictionaryDefinition named;
+  named.stages = std::move(split);
+  EXPECT_EQ(Create(Make(Stored(63), kSales, "named", std::move(named))),
+            "CREATE TEXT SEARCH DICTIONARY \"Sales\".named AS "
+            "split_text(case := 'lower', \"Other\" := 1)");
 }
 
 TEST_F(PrintTest, RolesAndTheirRights) {
@@ -471,7 +483,7 @@ TEST_F(PrintTest, ATriggerNamesTheColumnsOfToday) {
   EXPECT_EQ(Create(Make(Stored(61), kOrders, "audit", std::move(trigger))),
             "CREATE TRIGGER audit AFTER UPDATE OF number ON public.orders "
             "REFERENCING NEW TABLE AS fresh FOR EACH STATEMENT SELECT "
-            "\"new\".number AS id");
+            "new.number AS id");
 }
 
 TEST_F(PrintTest, AJobComesAfterTheRowsAndKeepsItsPath) {
@@ -547,6 +559,24 @@ TEST_F(PrintTest, AStarMeansTheColumnsOfNow) {
             "public.orders) AS orders");
 }
 
+TEST_F(PrintTest, ARenamedColumnBehindAViewWithAStar) {
+  const auto starred = ViewOver(
+    Listed(std::make_unique<duckdb::StarExpression>()), FromOrders(), true);
+  Put(starred);
+  const auto over = [&](std::unique_ptr<duckdb::ParsedExpression> column) {
+    ViewDefinition view;
+    view.query =
+      Select(Listed(std::move(column)), TableOf(*starred, "public", {SeenId()}));
+    return Make(Stored(501), kPublicSchemaOid, "w", std::move(view));
+  };
+  const auto marked = over(ColumnRef({"id"}, kId));
+  const auto unmarked = over(ColumnRef({"id"}));
+  Put(Make(kOrders, kPublicSchemaOid, "orders", Orders("number")));
+  EXPECT_EQ(QueryOf(marked), "SELECT number AS id FROM public.v");
+  EXPECT_EQ(QueryOf(unmarked),
+            "SELECT id FROM (SELECT number AS id FROM public.v) AS v");
+}
+
 TEST_F(PrintTest, ALaterColumnDoesNotTakeAName) {
   const auto view =
     ViewOver(Listed(ColumnRef({"id"}), ColumnRef({"extra"})), FromOrders());
@@ -576,7 +606,7 @@ TEST_F(PrintTest, AParameterBehindTheNameOfItsFunction) {
 TEST_F(PrintTest, StringsThatNameAnObject) {
   const auto named = [](std::string text, Oid oid) {
     auto constant = duckdb::ConstantExpression::String(std::move(text));
-    constant->reference.oid = oid;
+    constant->GetLiteralMutable().named_oid = oid;
     return constant;
   };
   const auto view = ViewOver(
@@ -608,6 +638,14 @@ TEST_F(PrintTest, CommentsOfAnObjectAndItsParts) {
             "COMMENT ON COLUMN public.orders.note IS 'text';\n"
             "COMMENT ON CONSTRAINT orders_pkey ON public.orders IS 'key';\n"
             "COMMENT ON INDEX public.orders_pkey IS 'index';\n");
+
+  ViewDefinition totals;
+  totals.columns = {{.oid = Stored(71), .name = "total"}};
+  auto of_view =
+    MakeObject(Stored(502), kPublicSchemaOid, "totals", std::move(totals));
+  of_view.header.parts = {{.oid = Stored(71), .comment = "sum"}};
+  EXPECT_EQ(printer.Comments(of_view),
+            "COMMENT ON COLUMN public.totals.total IS 'sum';\n");
 
   auto rate = MakeObject(kRate, kPublicSchemaOid, "rate", Rate());
   rate.header.comment = "r";

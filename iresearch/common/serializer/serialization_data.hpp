@@ -18,7 +18,6 @@
 namespace duckdb {
 class ClientContext;
 class Expression;
-using const_expression_list_t = std::vector<std::reference_wrapper<const Expression>>;
 enum class ExpressionType : uint8_t;
 
 struct SerializationData {
@@ -30,7 +29,7 @@ struct SerializationData {
 	std::stack<idx_t> enums;
 	std::stack<std::reference_wrapper<bound_parameter_map_t>> parameter_data;
 	std::stack<std::reference_wrapper<const LogicalType>> types;
-	std::stack<std::reference_wrapper<const const_expression_list_t>> function_children;
+	std::stack<std::reference_wrapper<const std::vector<std::unique_ptr<Expression>>>> function_arguments;
 	irs::containers::NodeHashMap<std::string, std::stack<std::reference_wrapper<CustomData>>> customs;
 
 	template <class T>
@@ -170,20 +169,20 @@ inline void SerializationData::Set(LogicalType &type) {
 }
 
 template <>
-inline void SerializationData::Set(const const_expression_list_t &children) {
-	function_children.emplace(children);
+inline void SerializationData::Set(const std::vector<std::unique_ptr<Expression>> &arguments) {
+	function_arguments.emplace(arguments);
 }
 
 template <>
-inline const const_expression_list_t &SerializationData::Get() {
-	AssertNotEmpty(function_children);
-	return function_children.top();
+inline const std::vector<std::unique_ptr<Expression>> &SerializationData::Get() {
+	AssertNotEmpty(function_arguments);
+	return function_arguments.top();
 }
 
 template <>
-inline void SerializationData::Unset<const_expression_list_t>() {
-	AssertNotEmpty(function_children);
-	function_children.pop();
+inline void SerializationData::Unset<std::vector<std::unique_ptr<Expression>>>() {
+	AssertNotEmpty(function_arguments);
+	function_arguments.pop();
 }
 
 template <>

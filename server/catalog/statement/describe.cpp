@@ -22,15 +22,86 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <iresearch/common/sql_identifier.hpp>
+#include <iresearch/common/types.hpp>
+#include <vector>
 
 #include "catalog/builtin.h"
 #include "catalog/definition.h"
 #include "catalog/kind.h"
+#include "catalog/names.h"
 #include "catalog/print.h"
 #include "catalog/privileges.h"
+#include "catalog/search_path.h"
 
 namespace sdb::catalog {
 namespace {
+
+bool IsTemporary(const CatalogView& view, const Object& object) {
+  const auto oid = object.header.oid;
+  const auto place = view.PlaceOf(object);
+  return IsSession(oid) && (place == 0 || place == oid);
+}
+
+std::string NameOf(const Lookup& names, const Object& object) {
+  const auto& view = names.View();
+  const auto& header = object.header;
+  const auto home = names.Scope().place;
+  if (IsTemporary(view, object) ||
+      (header.kind == Kind::Schema && header.parent != home)) {
+    return Printer{view, home}.Name(object);
+  }
+  switch (SetOf(header.kind)) {
+    using enum NameSet;
+    case Relations:
+    case Types:
+    case Functions:
+    case Dictionaries:
+    case Jobs:
+      return names.NameFor(object);
+    default:
+      return header.name;
+  }
+}
+
+std::string NameOfPart(const Lookup& names, const Object& object, NameSet set,
+                       std::string_view name) {
+  const auto& view = names.View();
+  return IsTemporary(view, object)
+           ? absl::StrCat(kTemporarySchema, ".",
+                          duckdb::SQLIdentifier::ToString(name))
+           : names.NameFor(view.SchemaOf(object), set, name);
+}
+
+std::string TypeName(const Lookup& names, const duckdb::LogicalType& type) {
+  if (type.id() == duckdb::LogicalTypeId::LIST && !type.IsNamed() &&
+      type.HasParameters()) {
+    return absl::StrCat(
+      TypeName(names, duckdb::ListType::GetChildType(type)), "[]");
+  }
+  const auto& view = names.View();
+  if (!IsBuiltin(type.Oid())) {
+    if (const auto& own = view.Holding(type.Oid())) {
+      return NameOfPart(names, *own, NameSet::Types, own->header.name);
+    }
+  }
+  return Printer{view, names.Scope().place}.SqlType(type);
+}
+
+std::string DescribeFunction(const Lookup& names, const Object& function) {
+  std::vector<std::string> types;
+  for (const auto& parameter :
+       function.As<FunctionDefinition>().parameters) {
+    if (parameter.IsInput()) {
+      types.push_back(parameter.type ? TypeName(names, *parameter.type)
+                                     : "unknown");
+    }
+  }
+  return absl::StrCat("function ", NameOf(names, function), "(",
+                      absl::StrJoin(types, ","), ")");
+}
 
 template<typename Parts>
 const auto* PartWith(const Parts& parts, Oid oid) noexcept {
@@ -39,11 +110,21 @@ const auto* PartWith(const Parts& parts, Oid oid) noexcept {
   return it == parts.end() ? nullptr : &*it;
 }
 
+std::string DescribeColumn(const Lookup& names, const Object& relation,
+                           std::string_view column) {
+  return absl::StrCat("column ", column, " of ", Describe(names, relation));
+}
+
 std::string DescribePart(const Lookup& names, const Object& object, Oid part) {
+  if (const auto* type = object.If<TypeDefinition>(); type && type->domain) {
+    const auto& domain = *type->domain;
+    const auto* check = PartWith(domain.checks, part);
+    return absl::StrCat("constraint ",
+                        check ? check->name : domain.not_null_name);
+  }
   if (const auto* table = object.If<TableDefinition>()) {
     if (const auto* column = PartWith(table->columns, part)) {
-      return absl::StrCat("column ", column->name, " of ",
-                          Describe(names, object));
+      return DescribeColumn(names, object, column->name);
     }
     if (const auto* constraint = PartWith(table->constraints, part)) {
       return absl::StrCat("constraint ", constraint->name, " on ",
@@ -54,23 +135,16 @@ std::string DescribePart(const Lookup& names, const Object& object, Oid part) {
         return constraint.index == part;
       });
     if (key != table->constraints.end()) {
-      return absl::StrCat("index ", key->name);
+      return absl::StrCat(
+        "index ", NameOfPart(names, object, NameSet::Relations, key->name));
     }
-    return absl::StrCat("type ", object.header.name);
-  }
-  if (const auto* view = object.If<ViewDefinition>()) {
-    const auto* column = PartWith(view->columns, part);
-    return absl::StrCat(
-      column ? absl::StrCat("column ", column->name, " of ") : "",
-      Describe(names, object));
-  }
-  if (const auto* type = object.If<TypeDefinition>(); type && type->domain) {
-    if (const auto* check = PartWith(type->domain->checks, part)) {
-      return absl::StrCat("constraint ", check->name, " on ",
-                          Describe(names, object));
+  } else if (const auto* view = object.If<ViewDefinition>()) {
+    if (const auto* column = PartWith(view->columns, part)) {
+      return DescribeColumn(names, object, column->name);
     }
   }
-  return Describe(names, object);
+  return absl::StrCat(
+    "type ", NameOfPart(names, object, NameSet::Types, object.header.name));
 }
 
 }  // namespace
@@ -110,10 +184,9 @@ std::string Describe(const Lookup& names, const Object& object, Oid part) {
     return DescribePart(names, object, part);
   }
   const auto& view = names.View();
-  const Printer printer{view, view.PlaceOf(object)};
   switch (object.header.kind) {
     case Kind::Function:
-      return absl::StrCat("function ", printer.Signature(object));
+      return DescribeFunction(names, object);
     case Kind::Trigger:
       return absl::StrCat("trigger ", object.header.name, " on ",
                           Describe(names, view.Get(object.header.parent)));
@@ -136,7 +209,9 @@ std::string Describe(const Lookup& names, const Object& object, Oid part) {
           : absl::StrCat(" in ",
                          Describe(names, view.Get(privileges.schema)));
       return absl::StrCat("default privileges on new ",
-                          RightsOf(privileges.objects).noun,
+                          privileges.objects == Kind::Table
+                            ? "relation"
+                            : RightsOf(privileges.objects).noun,
                           "s belonging to ",
                           Describe(names, view.Get(privileges.role)), in);
     }
@@ -146,9 +221,7 @@ std::string Describe(const Lookup& names, const Object& object, Oid part) {
                           view.Get(wrapper).header.name);
     }
     default:
-      return absl::StrCat(NounOf(object), " ",
-                          IsSession(object.header.oid) ? printer.Name(object)
-                                                       : names.NameFor(object));
+      return absl::StrCat(NounOf(object), " ", NameOf(names, object));
   }
 }
 

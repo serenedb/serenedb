@@ -148,6 +148,10 @@ bool RecoverSearchStorages(duckdb::ClientContext& context,
         if (table->FinishReplay()) {
           replayed_tables.fetch_add(1, std::memory_order_relaxed);
         }
+        if (table->IsBroken()) {
+          cleaned.store(false, std::memory_order_relaxed);
+          return;
+        }
         if (const auto status = table->CleanupUnsafe().res; !status.ok()) {
           cleaned.store(false, std::memory_order_relaxed);
           SDB_WARN(SEARCH, "cleanup of table '", table->GetId(),

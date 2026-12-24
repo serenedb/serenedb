@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "iresearch/common/error_data.hpp"
+#include "iresearch/common/json_document.hpp"
 #include "iresearch/common/message_buffer.hpp"
 #include "iresearch/formats/value_text.hpp"
 #include "iresearch/function/built_in_functions.hpp"
@@ -26,6 +28,8 @@ struct CastParameters;
 struct CastLocalStateParameters;
 struct JSONScanInfo;
 class BuiltinFunctions;
+
+void WriteErrorObject(JSONStringWriter &writer, const ErrorData &error);
 
 // Scalar function stuff
 struct JSONReadFunctionData : public FunctionData {

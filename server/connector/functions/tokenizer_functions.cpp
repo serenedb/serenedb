@@ -22,8 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -660,10 +658,6 @@ bool IsPlainCall(const duckdb::FunctionExpression& fn) {
   return !fn.GetQualifiedName().IsQualified();
 }
 
-std::string LowerName(const duckdb::FunctionExpression& fn) {
-  return absl::AsciiStrToLower(fn.FunctionName().GetIdentifierName());
-}
-
 bool IsPipe(const duckdb::ParsedExpression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::FUNCTION) {
     return false;
@@ -675,13 +669,18 @@ bool IsPipe(const duckdb::ParsedExpression& expr) {
 
 const pg::OptionGroup* AsTemplateCall(const duckdb::ParsedExpression& expr) {
   const auto* fn = AsCall(expr);
-  return fn && IsPlainCall(*fn) ? FindTemplate(LowerName(*fn)) : nullptr;
+  return fn && IsPlainCall(*fn)
+           ? FindTemplate(fn->FunctionName().GetIdentifierName())
+           : nullptr;
 }
 
 const duckdb::FunctionExpression* AsListLiteral(
   const duckdb::ParsedExpression& expr) {
   const auto* fn = AsCall(expr);
-  return fn && IsPlainCall(*fn) && LowerName(*fn) == kListValue ? fn : nullptr;
+  return fn && IsPlainCall(*fn) &&
+             fn->FunctionName().GetIdentifierName() == kListValue
+           ? fn
+           : nullptr;
 }
 
 void RejectNestedAnalyzers(const duckdb::ParsedExpression& expr) {
@@ -691,7 +690,8 @@ void RejectNestedAnalyzers(const duckdb::ParsedExpression& expr) {
       ERR_MSG("\"", ConstructorName(*group),
               "\" is a text search template and cannot be nested inside "
               "an SQL expression"),
-      ERR_HINT("chain analyzers with |, or call the SQL function as main.",
+      ERR_HINT("chain analyzers with |, or call the SQL function as "
+               "pg_catalog.",
                ConstructorName(*group), "(...)"));
   }
   duckdb::ParsedExpressionIterator::EnumerateChildren(
@@ -711,15 +711,14 @@ bool IsColumn(const duckdb::ParsedExpression& expr, std::string_view name) {
     return false;
   }
   const auto& names = expr.Cast<duckdb::ColumnRefExpression>().ColumnNames();
-  return names.size() == 1 &&
-         absl::EqualsIgnoreCase(names[0].GetIdentifierName(), name);
+  return names.size() == 1 && names[0].GetIdentifierName() == name;
 }
 
 bool RenameParameter(std::unique_ptr<duckdb::ParsedExpression>& expr,
                      std::string_view param) {
   const bool input = IsColumn(*expr, irs::analysis::kInputColumn);
   if (expr->GetExpressionClass() == duckdb::ExpressionClass::PARAMETER ||
-      (input && !absl::EqualsIgnoreCase(param, irs::analysis::kInputColumn))) {
+      (input && param != irs::analysis::kInputColumn)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG(input
@@ -1256,16 +1255,15 @@ void ThrowUnmatchedCall(
   const auto name = ConstructorName(group);
   const auto flat = group.FlatOptions();
   for (const auto& [argument, type] : named_arguments) {
-    const auto option = absl::AsciiStrToLower(argument.GetIdentifierName());
     const bool parameter =
-      absl::c_find(flat, option) != flat.end() ||
+      absl::c_find(flat, argument.GetIdentifierName()) != flat.end() ||
       absl::c_any_of(set.functions, [&](const auto& function) {
         return function->GetSignature()
           .GetParameterIndexByName(argument)
           .IsValid();
       });
     if (!parameter) {
-      ThrowUnknownOption(group, option);
+      ThrowUnknownOption(group, argument.GetIdentifierName());
     }
   }
   duckdb::idx_t most = 0;
@@ -1281,8 +1279,7 @@ void ThrowUnmatchedCall(
     ThrowNeedsAnalyzer(name);
   }
   for (const auto& [argument, type] : named_arguments) {
-    const auto info =
-      absl::c_find(flat, absl::AsciiStrToLower(argument.GetIdentifierName()));
+    const auto info = absl::c_find(flat, argument.GetIdentifierName());
     if (info == flat.end()) {
       continue;
     }
@@ -1312,8 +1309,7 @@ void ThrowUnmatchedCall(
   const size_t positional = arguments.size() - (wrapper ? 1 : 0);
   for (auto i = std::min(positional, required); i < required; ++i) {
     if (absl::c_none_of(named_arguments, [&](const auto& argument) {
-          return absl::EqualsIgnoreCase(argument.first.GetIdentifierName(),
-                                        options[i].name);
+          return argument.first.GetIdentifierName() == options[i].name;
         })) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG(name, "(): required option \"", options[i].name,
@@ -1330,7 +1326,7 @@ bool IsSqlStage(const duckdb::ParsedExpression& expr) {
   if (!IsPlainCall(*fn)) {
     return true;
   }
-  const auto name = LowerName(*fn);
+  const auto& name = fn->FunctionName().GetIdentifierName();
   if (name == pg::tokenizer_options::kPipelineGroup.name) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -1355,7 +1351,7 @@ bool FunctionExists(duckdb::Binder& binder,
 bool DictionaryExists(duckdb::Binder& binder,
                       const duckdb::FunctionExpression& fn) {
   return binder.GetLookup().Find(catalog::NameSet::Dictionaries,
-                                 {.name = fn.GetQualifiedName()}) != nullptr;
+                                 {.name = fn.GetQualifiedName()});
 }
 
 [[noreturn]] void ThrowUnknownStage(duckdb::Binder& binder,
@@ -1373,7 +1369,7 @@ bool DictionaryExists(duckdb::Binder& binder,
       templates.push_back(ConstructorName(group));
     }
   }
-  const auto closest = pg::FindClosestName(templates, LowerName(fn));
+  const auto closest = pg::FindClosestName(templates, spelled);
   if (closest.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("unknown stage \"", spelled, "\""));
@@ -1521,8 +1517,7 @@ void PrepareTemplateCall(duckdb::FunctionExpression& function) {
     const bool lambda =
       value.GetExpressionClass() == duckdb::ExpressionClass::LAMBDA;
     if (arg.HasName()) {
-      const auto option =
-        absl::AsciiStrToLower(arg.GetName().GetIdentifierName());
+      const auto& option = arg.GetName().GetIdentifierName();
       const auto info = absl::c_find(flat, option);
       if (info == flat.end()) {
         ThrowUnknownOption(*group, option);
@@ -1578,16 +1573,16 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
                                                     root_expression);
     }
     const auto& ref = expr->Cast<duckdb::ColumnRefExpression>();
-    const auto dictionary = binder.GetLookup().Get(
+    const auto& dictionary = binder.GetLookup().Get(
       catalog::NameSet::Dictionaries,
       {.name = duckdb::QualifiedName::FromParts(ref.ColumnNames()),
        .location = ref.GetQueryLocation()});
     auto bind = std::make_unique<TokenizerValueBindData>();
     bind->value =
-      BindDefinition(*StoredBinder(binder), StagesOf(binder, *dictionary),
+      BindDefinition(*StoredBinder(binder), StagesOf(binder, dictionary),
                      _operation);
     duckdb::BoundScalarFunction constructor{ConstructorFunction({}, nullptr)};
-    constructor.SetName(dictionary->header.name);
+    constructor.SetName(dictionary.header.name);
     return duckdb::BindResult{std::make_unique<duckdb::BoundFunctionExpression>(
       std::move(constructor),
       std::vector<std::unique_ptr<duckdb::Expression>>{}, std::move(bind))};

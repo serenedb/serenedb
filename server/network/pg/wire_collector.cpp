@@ -337,7 +337,7 @@ std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   ctx->context = context.shared_from_this();
   ctx->engaged = true;
   if (ctx->announce_rowdesc) {
-    WriteRowDescription(*ctx->send, context, data.types, data.names,
+    WriteRowDescription(*ctx->send, data.types, data.names, data.origins,
                         ctx->formats);
   }
   auto& physical_plan = *data.physical_plan;

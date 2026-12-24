@@ -24,9 +24,10 @@
 
 #include "catalog/builtin.h"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception.hpp"
 #include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/function_overloads.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -56,12 +57,8 @@ std::shared_ptr<const AggregateFunction> TryGetBuiltinAggregateFunction(
   ClientContext& context, std::string_view name,
   const std::vector<LogicalType>& arguments) {
   const auto& functions = Overloads<sdb::catalog::AggregateDefinition>(name);
-  ErrorData error;
-  FunctionBinder binder{context};
-  const auto offset =
-    binder.BindFunction(functions.name, functions, arguments, error);
-  return offset.IsValid() ? functions.GetFunctionByOffset(offset.GetIndex())
-                          : nullptr;
+  const auto cheapest = ChooseOverloads(functions, ArgumentTypesOf(arguments));
+  return cheapest.size() == 1 ? functions.functions[cheapest.front()] : nullptr;
 }
 
 std::shared_ptr<const WindowFunction> GetBuiltinWindowFunction(
@@ -81,9 +78,8 @@ std::unique_ptr<BoundFunctionExpression> BindBuiltinScalarFunction(
   ClientContext& context, std::string_view name,
   std::vector<std::unique_ptr<Expression>> children) {
   auto bound = BindBuiltinScalarExpression(context, name, std::move(children));
-  if (bound->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-    throw InternalException("%s was not bound as a function call", name);
-  }
+  SDB_ENSURE(bound->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION,
+             "binding ", name, " gave no call");
   return irs::utils::downCast<BoundFunctionExpression>(std::move(bound));
 }
 
@@ -91,13 +87,20 @@ std::unique_ptr<BoundAggregateExpression> BindBuiltinAggregate(
   ClientContext& context, std::string_view name,
   std::vector<std::unique_ptr<Expression>> children,
   std::unique_ptr<Expression> filter, AggregateType type) {
-  std::vector<LogicalType> arguments;
-  arguments.reserve(children.size());
+  const auto& functions = Overloads<sdb::catalog::AggregateDefinition>(name);
+  ArgumentTypes types;
+  types.reserve(children.size());
   for (const auto& child : children) {
-    arguments.push_back(child->GetReturnType());
+    types.push_back({.name = {}, .type = &child->GetReturnType()});
+  }
+  ErrorData error;
+  const auto chosen =
+    ChooseOverload(context, functions.name, functions, types, error);
+  if (!chosen.IsValid()) {
+    error.Throw();
   }
   return FunctionBinder{context}.BindAggregateFunction(
-    GetBuiltinAggregateFunction(context, name, arguments), std::move(children),
+    functions.GetFunctionByOffset(chosen.GetIndex()), std::move(children),
     std::move(filter), type);
 }
 

@@ -235,7 +235,7 @@ class SdbProgress final : public SystemTableScan<kSdbProgressSql> {
       Emit<kHiddenDatabase>(s);
       return;
     }
-    if (!ShowsActivityOf(s.role, datid)) {
+    if (!catalog::SeesActivityOf(View(), Role(), s.role, datid)) {
       Emit<kHidden>(s);
       return;
     }

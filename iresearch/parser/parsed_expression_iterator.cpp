@@ -98,6 +98,9 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 		if (j_ref.condition) {
 			expr_callback(j_ref.condition);
 		}
+		if (j_ref.ranking_expression) {
+			expr_callback(j_ref.ranking_expression);
+		}
 		break;
 	}
 	case TableReferenceType::PIVOT: {
@@ -141,7 +144,12 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 		break;
 	}
 	case TableReferenceType::BASE_TABLE:
+		if (auto &at_clause = ref.Cast<BaseTableRef>().at_clause) {
+			expr_callback(at_clause->ExpressionMutable());
+		}
+		break;
 	case TableReferenceType::EMPTY_FROM:
+	case TableReferenceType::FILE:
 	case TableReferenceType::SHOW_REF:
 	case TableReferenceType::COLUMN_DATA:
 		// these TableRefs do not need to be unfolded
@@ -236,9 +244,6 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
 		auto &ins_node = node.Cast<InsertQueryNode>();
 		if (ins_node.select_statement) {
 			EnumerateQueryNodeChildren(*ins_node.select_statement->node, expr_callback, ref_callback);
-		}
-		if (ins_node.table_ref) {
-			EnumerateTableRefChildren(*ins_node.table_ref, expr_callback, ref_callback);
 		}
 		for (auto &expr : ins_node.returning_list) {
 			expr_callback(expr);

@@ -233,14 +233,6 @@
         "context": "user"
     },
     {
-        "name": "dialect_compatibility_mode",
-        "description": "Enable SQL dialect compatibility for a certain engine, e.g. `SET dialect_compatibility_mode='spark'`.",
-        "type": "ENUM<DialectCompatibilityMode>",
-        "default_scope": "local",
-        "default_value": "NONE",
-        "context": "user"
-    },
-    {
         "name": "disable_timestamptz_casts",
         "description": "Disable casting from timestamp to timestamptz.",
         "type": "BOOLEAN",
@@ -335,6 +327,7 @@
         "description": "Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.",
         "type": "VARCHAR",
         "scope": "local",
+        "nullable": true,
         "context": "user"
     },
     {
@@ -342,13 +335,15 @@
         "description": "Enables the progress bar, which prints progress to the terminal during long queries.",
         "type": "BOOLEAN",
         "scope": "local",
+        "initial_value": "false",
         "context": "user"
     },
     {
         "name": "enable_progress_bar_print",
         "description": "Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.",
         "type": "BOOLEAN",
-        "scope": "local"
+        "scope": "local",
+        "initial_value": "true"
     },
     {
         "name": "enabled_log_types",
@@ -396,7 +391,10 @@
         "name": "external_file_cache_min_memory",
         "description": "The memory that external file cache blocks of remote files keep when queries need memory (e.g. 1GB), by default 5% of memory_limit; below it, queries spill to the temporary directory first.",
         "type": "VARCHAR",
-        "scope": "global"
+        "scope": "global",
+        "resets": [
+            "global"
+        ]
     },
     {
         "name": "external_file_cache_remote_max_block_size",
@@ -429,7 +427,8 @@
         "name": "external_file_cache_spill_size",
         "description": "The disk space in the temporary directory that copies of evicted external file cache blocks of remote files may take (e.g. 50GB), by default all of max_temp_directory_size; 0 drops evicted blocks instead.",
         "type": "VARCHAR",
-        "scope": "global"
+        "scope": "global",
+        "initial_value": "max_temp_directory_size"
     },
     {
         "name": "external_threads",
@@ -491,6 +490,9 @@
         "description": "Maximum number of idle HTTP connections kept open for reuse, derived from CPU and async thread counts unless explicitly set",
         "type": "BIGINT",
         "scope": "global",
+        "resets": [
+            "global"
+        ],
         "struct": "HTTPClientPoolCapacitySetting"
     },
     {
@@ -616,6 +618,7 @@
         "description": "The maximum memory of the system (e.g. 1GB).",
         "type": "VARCHAR",
         "scope": "global",
+        "initial_value": "80%",
         "aliases": [
             "memory_limit"
         ]
@@ -625,13 +628,15 @@
         "description": "The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.",
         "type": "VARCHAR",
         "scope": "local",
+        "initial_value": "10MiB",
         "context": "user"
     },
     {
         "name": "max_temp_directory_size",
         "description": "The maximum amount of data stored inside the 'temp_directory' (when set) (e.g. 1GB).",
         "type": "VARCHAR",
-        "scope": "global"
+        "scope": "global",
+        "initial_value": "90% of available disk space"
     },
     {
         "name": "merge_join_threshold",
@@ -654,6 +659,7 @@
         "description": "The maximum memory available for query intermediates (sorts, hash tables) per connection (e.g. 256MB).",
         "type": "VARCHAR",
         "scope": "local",
+        "nullable": true,
         "context": "user"
     },
     {
@@ -734,17 +740,6 @@
         "context": "user"
     },
     {
-        "name": "preserve_identifier_case",
-        "description": "How to fold non-quoted identifiers. 'preserve_case' keeps the case as written, 'lowercase' lowercases them, 'uppercase' uppercases them.",
-        "type": "ENUM<IdentifierCaseMode>",
-        "default_scope": "local",
-        "default_value": "lowercase",
-        "on_callbacks": [
-            "set"
-        ],
-        "context": "user"
-    },
-    {
         "name": "preserve_insertion_order",
         "description": "Whether or not to preserve insertion order. If set to false, then the system is allowed to re-order any results that do not contain ORDER BY clauses.",
         "type": "BOOLEAN",
@@ -757,6 +752,7 @@
         "description": "The profiling coverage, either SELECT (only SELECT queries) or ALL (all queries are profiled).",
         "type": "VARCHAR",
         "scope": "local",
+        "initial_value": "SELECT",
         "context": "user"
     },
     {
@@ -764,6 +760,7 @@
         "description": "The file to which profiler output is written. When empty, the output is printed to the terminal.",
         "type": "VARCHAR",
         "scope": "local",
+        "initial_value": "",
         "superuser_read": true
     },
     {
@@ -771,6 +768,7 @@
         "description": "A map of settings passed to the renderer of the profiler output, e.g. {'max_extra_lines': 100}. Settings not recognized by the active renderer are ignored.",
         "type": "MAP(VARCHAR, VARCHAR)",
         "scope": "local",
+        "initial_value": "{}",
         "context": "user"
     },
     {
@@ -778,6 +776,10 @@
         "description": "Configures how long (in milliseconds) a query needs to take before we start printing a progress bar.",
         "type": "BIGINT",
         "scope": "local",
+        "initial_value": "2000",
+        "resets": [
+            "local"
+        ],
         "context": "user"
     },
     {
@@ -795,14 +797,22 @@
         "description": "Sets the default search schema. Equivalent to setting search_path to a single value.",
         "type": "VARCHAR",
         "scope": "local",
+        "initial_value": "public",
+        "resets": [
+            "local"
+        ],
         "survives_rollback": true,
         "context": "user"
     },
     {
         "name": "search_path",
-        "description": "Sets the default catalog search path as a comma-separated list of values.",
+        "description": "Sets the schema search order for names that are not schema-qualified.",
         "type": "VARCHAR",
         "scope": "local",
+        "initial_value": "\"$user\", public",
+        "resets": [
+            "local"
+        ],
         "survives_rollback": true,
         "context": "user"
     },
@@ -810,7 +820,9 @@
         "name": "standard_vector_size",
         "description": "The compiled-in STANDARD_VECTOR_SIZE (read-only).",
         "type": "UBIGINT",
-        "scope": "global"
+        "scope": "global",
+        "default_function": true,
+        "context": "internal"
     },
     {
         "name": "statement_timeout",
@@ -837,6 +849,7 @@
         "description": "Set the directory to which temporary files are written.",
         "type": "VARCHAR",
         "scope": "global",
+        "nullable": true,
         "superuser_read": true
     },
     {
@@ -844,6 +857,9 @@
         "description": "The number of total background threads used by the system; a session or transaction value caps the threads its queries use.",
         "type": "BIGINT",
         "scope": "global_local",
+        "resets": [
+            "local"
+        ],
         "context": "user"
     },
     {
@@ -851,6 +867,7 @@
         "description": "A list of metric glob patterns to enable for collection, e.g. ['query.*', 'optimizer.*'].",
         "type": "VARCHAR[]",
         "scope": "local",
+        "initial_value": "[*]",
         "context": "user"
     },
     {
@@ -858,6 +875,10 @@
         "description": "Sets the current transaction's isolation level.",
         "type": "ENUM<TransactionIsolationLevel>",
         "scope": "local",
+        "initial_value": "repeatable read",
+        "resets": [
+            "local"
+        ],
         "no_reset_all": true,
         "survives_rollback": true,
         "context": "user"

@@ -327,23 +327,22 @@ bool OpenProfileInBrowser(ShellState &state) {
 
 } // namespace duckdb_shell
 
-std::unique_ptr<duckdb::TreeRenderer> duckdb::CreateShellRenderer(duckdb::ClientContext &context,
-                                                                   const std::string &name) {
-	if (!duckdb_shell::ShellState::GetReference()) {
-		return nullptr;
-	}
-	if (absl::EqualsIgnoreCase(name, "query_tree")) {
-		auto renderer = std::make_unique<duckdb_shell::CLITreeRenderer>();
-		renderer->Configure(duckdb::ClientConfig::GetConfig(context).profiling_renderer_settings);
-		return std::move(renderer);
-	}
-	if (absl::EqualsIgnoreCase(name, "shell_explain_printer")) {
-		auto renderer = std::make_unique<duckdb_shell::ShellExplainPrinter>();
-		renderer->Configure(duckdb::ClientConfig::GetConfig(context).profiling_renderer_settings);
-		return std::move(renderer);
-	}
-	if (absl::EqualsIgnoreCase(name, "web")) {
-		return std::make_unique<duckdb_shell::WebTreeRenderer>();
-	}
-	return nullptr;
+std::unique_ptr<duckdb::TreeRenderer> duckdb::CreateShellRenderer(
+  duckdb::ClientContext& context, std::string_view name) {
+  if (!duckdb_shell::ShellState::GetReference()) {
+    return nullptr;
+  }
+  if (absl::EqualsIgnoreCase(name, "web")) {
+    return std::make_unique<duckdb_shell::WebTreeRenderer>();
+  }
+  std::unique_ptr<duckdb::TreeRenderer> renderer;
+  if (absl::EqualsIgnoreCase(name, "query_tree")) {
+    renderer = std::make_unique<duckdb_shell::CLITreeRenderer>();
+  } else if (absl::EqualsIgnoreCase(name, "shell_explain_printer")) {
+    renderer = std::make_unique<duckdb_shell::ShellExplainPrinter>();
+  } else {
+    return nullptr;
+  }
+  renderer->Configure(context.config.profiling_renderer_settings);
+  return renderer;
 }

@@ -35,6 +35,7 @@
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/secret/secret.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parallel/task_scheduler_token.hpp>
@@ -46,14 +47,12 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <tuple>
 #include <utility>
 
 #include "catalog/definition.h"
 #include "catalog/secret.h"
 #include "catalog/view.h"
-#include "query/config.h"
 #include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
@@ -63,14 +62,11 @@ namespace {
 constexpr uint64_t kMaxRetryDelayMs = 60'000;
 constexpr size_t kMaxErrorBody = 256;
 
-std::string ReadStringSetting(duckdb::ClientContext& context,
-                              std::string_view name) {
-  duckdb::Value value;
-  if (!context.TryGetCurrentSetting(duckdb::Identifier{name}, value) ||
-      value.IsNull()) {
-    return {};
-  }
-  return value.ToString();
+template<typename Source>
+std::string DefaultSecretIn(const Source& source, const Api& api) {
+  using duckdb::Settings;
+  return duckdb::StringValue::Get(
+    Settings::Find(source, Settings::IndexOf(api.default_secret)).value);
 }
 
 bool IsSuccess(uint16_t status) { return status >= 200 && status < 300; }
@@ -223,12 +219,8 @@ uint64_t RetryDelayMs(uint32_t initial_ms, uint32_t attempt,
 }
 
 void CheckSecretUse(const EndpointRef& ref, std::string_view name) {
-  if (ref.superuser) {
-    return;
-  }
-  const auto shared = GetGlobalSetting(irs::Runtime::Get().Config(),
-                                       ref.api->default_secret);
-  if (shared.IsNull() || shared.ToString() != name) {
+  if (!ref.superuser &&
+      DefaultSecretIn(irs::Runtime::Get().Config(), *ref.api) != name) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
       ERR_MSG(ref.fn, ": permission denied for secret '", name, "'"),
@@ -240,7 +232,7 @@ void CheckSecretUse(const EndpointRef& ref, std::string_view name) {
 
 catalog::ObjectPtr DefaultSecret(duckdb::ClientContext& context,
                                  const EndpointRef& ref) {
-  const auto name = ReadStringSetting(context, ref.api->default_secret);
+  const auto name = DefaultSecretIn(context, *ref.api);
   if (name.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(ref.fn, ": no secret given"),
@@ -279,7 +271,7 @@ Endpoint ResolveEndpoint(duckdb::ClientContext& context,
   };
   auto base_url = get("base_url", api.base_url);
   if (IsInsecureEndpoint(base_url) &&
-      !irs::GetBoolSetting(context, "sdb_ai_allow_insecure_endpoint")) {
+      !duckdb::Settings::Get<"sdb_ai_allow_insecure_endpoint", bool>(context)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(fn, ": secret '", name, "' uses the insecure endpoint",
@@ -657,11 +649,13 @@ EndpointRef BindEndpoint(const duckdb::BindFunctionInput& input,
   }
   if (const auto name = FoldString(input, secret_name, fn, "secret_name")) {
     CheckSecretUse(ref, *name);
-    const auto secret =
-      binder ? binder->GetNamed(catalog::NameSet::Secrets, *name,
-                                catalog::AclMode::NoRights)
-             : catalog::GetSecretByName(context, ref.secrets, *name);
-    ref.secret = secret->header.oid;
+    ref.secret =
+      binder ? binder
+                 ->GetNamed(catalog::NameSet::Secrets, *name,
+                            catalog::AclMode::NoRights)
+                 .header.oid
+             : catalog::GetSecretByName(context, ref.secrets, *name)
+                 ->header.oid;
   }
   return ref;
 }
@@ -838,21 +832,23 @@ AIQuery& AIQuery::Get(duckdb::ClientContext& context) {
 }
 
 void AIQuery::Begin(duckdb::ClientContext& context) {
+  using duckdb::Settings;
   settings = {
-    .max_calls = irs::GetIntSetting(context, "sdb_ai_max_api_calls_per_query"),
+    .max_calls =
+      Settings::Get<"sdb_ai_max_api_calls_per_query", uint32_t>(context),
     .max_output_tokens =
-      irs::GetIntSetting(context, "sdb_ai_max_output_tokens_per_query"),
-    .max_retries = irs::GetIntSetting(context, "sdb_ai_max_retries"),
+      Settings::Get<"sdb_ai_max_output_tokens_per_query", uint32_t>(context),
+    .max_retries = Settings::Get<"sdb_ai_max_retries", uint32_t>(context),
     .retry_delay_ms =
-      irs::GetIntSetting(context, "sdb_ai_retry_initial_delay_ms"),
-    .timeout = irs::GetIntSetting(context, "sdb_ai_request_timeout"),
+      Settings::Get<"sdb_ai_retry_initial_delay_ms", uint32_t>(context),
+    .timeout = Settings::Get<"sdb_ai_request_timeout", uint32_t>(context),
     .concurrency =
-      irs::GetIntSetting(context, "sdb_ai_max_concurrent_requests"),
+      Settings::Get<"sdb_ai_max_concurrent_requests", uint32_t>(context),
     .embedding_batch =
-      irs::GetIntSetting(context, "sdb_ai_embedding_max_batch_size"),
-    .throw_on_error = irs::GetBoolSetting(context, "sdb_ai_throw_on_error"),
+      Settings::Get<"sdb_ai_embedding_max_batch_size", uint32_t>(context),
+    .throw_on_error = Settings::Get<"sdb_ai_throw_on_error", bool>(context),
     .throw_on_quota =
-      irs::GetBoolSetting(context, "sdb_ai_throw_on_quota_exceeded"),
+      Settings::Get<"sdb_ai_throw_on_quota_exceeded", bool>(context),
   };
   _calls.store(0, std::memory_order_relaxed);
   _output_tokens.store(0, std::memory_order_relaxed);

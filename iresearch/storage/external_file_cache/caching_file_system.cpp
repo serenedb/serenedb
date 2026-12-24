@@ -208,7 +208,7 @@ FileBufferHandleGroup CachingFileHandle::ReadMapped(idx_t nr_bytes, idx_t locati
 }
 
 std::optional<FileBufferHandleGroup> CachingFileHandle::TryReadResident(idx_t nr_bytes, idx_t location) {
-	absl::call_once(mapped, [this] { Map(); });
+	mapped.Call([this] { Map(); });
 	if (rows) {
 		if (!rows->Mapping()->IsCached(location, nr_bytes)) {
 			return std::nullopt;
@@ -229,7 +229,7 @@ FileBufferHandleGroup CachingFileHandle::Read(const idx_t nr_bytes, const idx_t 
 	if (nr_bytes == 0) {
 		return FileBufferHandleGroup();
 	}
-	absl::call_once(mapped, [this] { Map(); });
+	mapped.Call([this] { Map(); });
 	if (rows) {
 		return ReadMapped(nr_bytes, location);
 	}

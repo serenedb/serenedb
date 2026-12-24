@@ -44,6 +44,7 @@ class Numbers final {
   Numbers() = default;
   explicit Numbers(std::vector<irs::field_id> numbers);
 
+  bool Has(irs::field_id number) const noexcept;
   bool HasAll(const Numbers& other) const noexcept;
   Numbers Common(const Numbers& other) const;
 
@@ -113,6 +114,9 @@ class Layout final {
 
   bool Complete(const NumbersPtr& holds) const noexcept {
     return holds == _holds || holds->HasAll(_needs);
+  }
+  bool HasColumn(irs::field_id column) const noexcept {
+    return _columns.Has(column);
   }
   bool HasColumnsOf(const catalog::Definition& definition) const;
   bool ReadsColumn(irs::field_id column) const noexcept;

@@ -23,6 +23,7 @@
 #include <absl/container/btree_map.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -439,7 +440,7 @@ bool MultiFileReader::ParseOption(const Identifier &key, const Value &val, Multi
 				throw InvalidInputException("hive_types: %s must be a VARCHAR, instead: '%s' was provided", name,
 				                            children[i].type().ToString());
 			}
-			options.hive_types_schema[name.GetIdentifierName()] = std::move(*type);
+			options.hive_types_schema[name] = std::move(*type);
 		}
 		D_ASSERT(!options.hive_types_schema.empty());
 	} else if (key == "schema") {
@@ -646,17 +647,16 @@ void MultiFileReader::FinalizeBind(MultiFileReaderData &reader_data, const Multi
                                    const std::vector<MultiFileColumnDefinition> &global_columns,
                                    const std::vector<ColumnIndex> &global_column_ids, ClientContext &context,
                                    optional_ptr<MultiFileReaderGlobalState> global_state) {
-	// create a map of name -> column index
 	auto &local_columns = reader_data.reader->GetColumns();
 	auto &file = reader_data.reader->file;
-	case_insensitive_map_t<idx_t> name_map;
+	irs::containers::FlatHashSet<std::string_view> local_names;
 	// a column a file lacks is read as NULL when the schema is a union of the files - a schema given up front instead
 	// says what such a column is read as, which the column mapper takes care of
 	const bool missing_columns_are_null = file_options.SchemaIsUnion() && file_options.schema.empty();
 	if (missing_columns_are_null) {
-		for (idx_t col_idx = 0; col_idx < local_columns.size(); col_idx++) {
-			auto &column = local_columns[col_idx];
-			name_map[column.name.GetIdentifierName()] = col_idx;
+		local_names.reserve(local_columns.size());
+		for (auto &column : local_columns) {
+			local_names.insert(column.name);
 		}
 	}
 	absl::btree_map<std::string, std::string> hive_partitions;
@@ -677,15 +677,10 @@ void MultiFileReader::FinalizeBind(MultiFileReaderData &reader_data, const Multi
 		}
 		if (missing_columns_are_null) {
 			auto &column = global_columns[column_id];
-			auto &name = column.name;
-			auto &type = column.type;
-
-			auto entry = name_map.find(name.GetIdentifierName());
-			bool not_present_in_file = entry == name_map.end();
-			if (not_present_in_file) {
+			if (!local_names.contains(column.name)) {
 				// we need to project a column with name \"global_name\" - but it does not exist in the current file
 				// push a NULL value of the specified type
-				auto &constant_type = col_id.HasType() ? col_id.GetScanType() : type;
+				auto &constant_type = col_id.HasType() ? col_id.GetScanType() : column.type;
 				reader_data.constant_map.Add(global_idx, Value(constant_type));
 				continue;
 			}

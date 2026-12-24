@@ -27,7 +27,6 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>

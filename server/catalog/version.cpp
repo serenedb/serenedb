@@ -25,10 +25,10 @@
 #include <atomic>
 #include <functional>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
+#include <ranges>
 #include <utility>
 #include <variant>
 
@@ -59,13 +59,25 @@ bool SameHalves(const Object& a, const Object& b) {
 }
 
 void DropMissingParts(Object& object) {
-  const auto kept = PartsOf(object);
-  const auto* table = object.If<TableDefinition>();
-  std::erase_if(object.header.parts, [&](const Part& part) {
-    return !absl::c_binary_search(kept, part.oid) &&
-           !(table && absl::c_any_of(table->columns, [&](const Column& column) {
-               return column.oid == part.oid;
-             }));
+  auto& parts = object.header.parts;
+  const auto* view = object.If<ViewDefinition>();
+  if (parts.empty() || (view && view->has_star)) {
+    return;
+  }
+  auto kept = PartsOf(object);
+  const auto keep = [&](const auto& columns) {
+    for (const auto& column : columns) {
+      kept.push_back(column.oid);
+    }
+  };
+  if (view) {
+    keep(view->columns);
+  } else if (const auto* table = object.If<TableDefinition>()) {
+    keep(table->columns);
+  }
+  absl::c_sort(kept);
+  std::erase_if(parts, [&](const Part& part) {
+    return !absl::c_binary_search(kept, part.oid);
   });
 }
 
@@ -90,9 +102,7 @@ ObjectPtr Merged(const Object& started, const ObjectPtr& newest,
     merged->definition = mine->definition;
     merged->running = mine->running;
   }
-  if (merged->header.kind != Kind::View) {
-    DropMissingParts(*merged);
-  }
+  DropMissingParts(*merged);
   return merged;
 }
 
@@ -150,11 +160,19 @@ struct NameAndOidLess {
   }
 };
 
+template<typename Less, typename T>
+void SortUnique(std::vector<T>& entries) {
+  absl::c_sort(entries, Less{});
+  const auto repeated = std::ranges::unique(
+    entries, [](const T& a, const T& b) { return !Less{}(a, b); });
+  entries.erase(repeated.begin(), repeated.end());
+}
+
 template<typename Less = std::less<>, typename T, typename Erase, typename Put>
 void Exchange(std::vector<T> before, std::vector<T> after, Erase erase,
               Put put) {
-  absl::c_sort(before, Less{});
-  absl::c_sort(after, Less{});
+  SortUnique<Less>(before);
+  SortUnique<Less>(after);
   std::vector<T> changed;
   absl::c_set_difference(before, after, std::back_inserter(changed), Less{});
   for (const auto& entry : changed) {
@@ -167,10 +185,9 @@ void Exchange(std::vector<T> before, std::vector<T> after, Erase erase,
   }
 }
 
-template<typename T>
-void Append(std::vector<T>& to, std::vector<T> from) {
-  irs::containers::ReserveMore(to, from.size());
-  absl::c_move(from, std::back_inserter(to));
+void AppendNames(std::vector<ObjectName>& to, const Object& object,
+                 Oid schema) {
+  to.append_range(std::views::as_rvalue(NamesOf(object, schema)));
 }
 
 void AppendParts(std::vector<PartOwner>& to, const Object& object) {
@@ -227,18 +244,26 @@ Oid CatalogVersion::ObjectOfPart(Oid part) const noexcept {
 
 Oid CatalogVersion::OwnerOf(const Object& object) const noexcept {
   const auto& header = object.header;
-  const auto relation = [&] -> Oid {
-    if (header.kind == Kind::Index || header.kind == Kind::Trigger) {
-      return header.parent;
+  const auto owned_by = [&] -> Oid {
+    switch (header.kind) {
+      case Kind::Index:
+      case Kind::Trigger:
+        return header.parent;
+      case Kind::Sequence:
+        return object.As<SequenceDefinition>().table;
+      case Kind::Job: {
+        const auto* index = std::get_if<Oid>(&object.As<JobDefinition>().work);
+        return index ? *index : 0;
+      }
+      default:
+        return 0;
     }
-    const auto* sequence = object.If<SequenceDefinition>();
-    return sequence ? sequence->table : 0;
   }();
-  if (relation == 0) {
+  if (owned_by == 0) {
     return header.owner;
   }
-  const auto& owner = Find(relation);
-  return owner ? owner->header.owner : 0;
+  const auto& owner = Find(owned_by);
+  return owner ? OwnerOf(*owner) : 0;
 }
 
 Oid CatalogVersion::PlaceOf(const Object& object) const noexcept {
@@ -336,6 +361,7 @@ std::shared_ptr<const CatalogVersion> CatalogVersion::Changed(
   for (const auto& change : changes) {
     roles |= ChangesRoles(Find(change.oid).get(), change.after.get());
     if (change.after) {
+      SDB_ASSERT(absl::c_is_sorted(change.after->header.parts, PartLess{}));
       next->_objects.Put(change.oid, change.after);
     } else {
       next->_objects.Erase(change.oid);
@@ -356,20 +382,16 @@ std::shared_ptr<const CatalogVersion> CatalogVersion::Changed(
     const auto& before = Find(change.oid);
     const auto& after = change.after;
     if (before) {
-      Append(old_names, NamesOf(*before, SchemaOf(*before)));
+      AppendNames(old_names, *before, SchemaOf(*before));
     }
     if (after) {
-      Append(new_names, NamesOf(*after, next->SchemaOf(*after)));
+      AppendNames(new_names, *after, next->SchemaOf(*after));
     }
     if (before && after && before->header.parent != after->header.parent) {
-      ForEachReference(change.oid, [&](const ReferenceKey& key) {
-        if (key.kind != Kind::Index || is_changed(key.object)) {
-          return;
-        }
-        const auto& index = *Find(key.object);
-        if (index.header.parent == change.oid) {
-          Append(old_names, NamesOf(index, before->header.parent));
-          Append(new_names, NamesOf(index, after->header.parent));
+      ForEachIndex(change.oid, [&](const Object& index) {
+        if (!is_changed(index.header.oid)) {
+          AppendNames(old_names, index, before->header.parent);
+          AppendNames(new_names, index, after->header.parent);
         }
       });
     }

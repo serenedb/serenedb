@@ -27,10 +27,8 @@
 #include <limits>
 #include <utility>
 
-#include "catalog/instance_directory.h"
 #include "catalog/names.h"
 #include "catalog/session.h"
-#include "catalog/source.h"
 #include "catalog/transactions.h"
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
@@ -93,18 +91,15 @@ void SystemScan::AddAreas() {
   const auto& view = _context.View();
   const auto& session = _context.Session();
   _areas.emplace_back(view, catalog::Builtins::Get().Version(), _role, 0);
-  const auto& place = view.Find(_place);
-  if (place && place->header.kind == Kind::Server &&
-      !catalog::SourceKindOf(*place).make) {
-    const auto& version = place->RunningAs<catalog::RunningServer>()
-                            .DirectoryOf(_context, *place)
-                            ->Version();
-    const auto& own = _views.emplace_back(version, version, version);
+  if (auto directory = DirectoryView(_context, _place)) {
+    const auto& own = _views.emplace_back(*std::move(directory));
     auto& area = _areas.emplace_back(own, own.Stored(),
                                      catalog::RoleAccess::System(), _place);
-    area.owner = std::max(view.OwnerOf(*place), catalog::kBootstrapRole);
+    area.owner =
+      std::max(view.OwnerOf(view.Get(_place)), catalog::kBootstrapRole);
     area.lasting = false;
   } else {
+    const auto& place = view.Find(_place);
     const bool lists = place && place->header.kind == Kind::Database;
     const bool own = catalog::IsSession(_place);
     _areas.emplace_back(view, view.Stored(), _role, lists && !own ? _place : 0);

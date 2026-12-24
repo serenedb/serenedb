@@ -46,17 +46,4 @@ SettingLookupResult FileOpener::TryGetCurrentSetting(
                 : SettingLookupResult{};
 }
 
-SettingLookupResult FileOpener::TryGetCurrentSetting(
-  optional_ptr<FileOpener> opener, const Identifier& key, Value& result,
-  FileOpenerInfo& info) {
-  return opener ? opener->TryGetCurrentSetting(key, result, info)
-                : SettingLookupResult{};
-}
-
-SettingLookupResult FileOpener::TryGetCurrentSetting(const Identifier& key,
-                                                     Value& result,
-                                                     FileOpenerInfo& info) {
-  return TryGetCurrentSetting(key, result);
-}
-
 }  // namespace duckdb

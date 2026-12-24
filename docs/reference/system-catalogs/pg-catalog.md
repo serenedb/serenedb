@@ -48,11 +48,11 @@ Built-in objects carry PostgreSQL's object identifiers: `'pg_class'::regclass` i
 | pg_db_role_setting          | 🟢            | Contains per-role configuration settings set with `ALTER ROLE ... SET`. |
 | pg_default_acl              | 🟢            | Stores default access privileges set with `ALTER DEFAULT PRIVILEGES`. |
 | pg_depend                   | 🟢            | Tracks dependencies between database objects. |
-| pg_description              | 🟢            | Stores optional descriptions (comments) for database objects. Built-in objects have no rows. |
+| pg_description              | 🟢            | Stores the descriptions (comments) of database objects, also those that built-in objects have in PostgreSQL. |
 | pg_enum                     | 🟢            | Contains information about enum types. |
 | pg_event_trigger            | 🟡            | Stores information about event triggers. |
 | pg_extension                | 🟡            | Contains information about installed extensions. |
-| pg_foreign_data_wrapper     | 🟢            | Lists the foreign-data wrappers [`CREATE SERVER`](../sql/statements/create-server.md) accepts: `clickhouse_fdw`, `iceberg_fdw`, `postgres_fdw` and `serenedb_fdw`. `fdwacl` holds the `GRANT USAGE ON FOREIGN DATA WRAPPER` grants made in the current database, and is NULL for a wrapper that has none. |
+| pg_foreign_data_wrapper     | 🟢            | Lists the foreign-data wrappers [`CREATE SERVER`](../sql/statements/create-server.md) accepts: `clickhouse_fdw`, `iceberg_fdw`, `postgres_fdw` and `serenedb_fdw`. `fdwacl` holds the `GRANT USAGE ON FOREIGN DATA WRAPPER` grants, which count in every database, and is NULL for a wrapper that has none. |
 | pg_foreign_server           | 🟢            | Contains information about foreign servers created with [`CREATE SERVER`](../sql/statements/create-server.md). **Superuser-only** -- its `srvoptions` carry credentials and are shown unredacted. `srvfdw` names the server's wrapper in `pg_foreign_data_wrapper`. |
 | pg_foreign_table            | 🟡            | Stores information about foreign tables. |
 | pg_index                    | 🟢            | Contains information about indexes. |
@@ -78,7 +78,7 @@ Built-in objects carry PostgreSQL's object identifiers: `'pg_class'::regclass` i
 | pg_seclabel                 | 🟡            | Stores security labels on database objects. |
 | pg_sequence                 | 🟢            | Contains information about sequences. |
 | pg_shdepend                 | 🟢            | Records dependencies between database objects and shared objects. |
-| pg_shdescription            | 🟢            | Stores optional descriptions (comments) for databases and roles. |
+| pg_shdescription            | 🟢            | Stores optional descriptions (comments) for databases, roles and tablespaces. |
 | pg_shseclabel               | 🟡            | Stores security labels for shared database objects. |
 | pg_statistic                | 🟡            | Stores planner statistics. |
 | pg_statistic_ext            | 🟡            | Stores extended statistics definitions. |
@@ -204,7 +204,7 @@ name:
 | routines | 🟢 |  |
 | schemata | 🟢 |  |
 | sequences | 🟢 |  |
-| sql_features | 🟡 | SereneDB makes no claims about individual SQL standard features, so the table is empty. |
+| sql_features | 🟢 | Every feature of the SQL standard, with the support state that PostgreSQL lists for it. |
 | sql_implementation_info | 🟢 | SereneDB's own values: `DBMS NAME` and `DBMS VERSION` name SereneDB, the default isolation level is `REPEATABLE READ`, and nulls sort at the end. |
 | sql_parts | 🟢 | Every part of the SQL standard is listed as not supported in full. |
 | sql_sizing | 🟢 | Names longer than the 63 characters listed are kept in full. |

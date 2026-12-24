@@ -95,12 +95,16 @@ class SubscriptionState final
 
     std::shared_ptr<const catalog::Definition> definition;
     std::string name;
+    std::string owner_name;
     catalog::Oid owner = 0;
+    bool superuser = false;
     uint64_t skip = 0;
   };
 
   std::optional<Current> Enabled() const;
   static Configuration ConfigurationOf(const Current& current);
+  static ReplicationTarget TargetOf(const Current& current,
+                                    const Configuration& configuration);
   void Stop() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_run_mutex);
   bool Backoff(std::chrono::milliseconds delay)
     ABSL_LOCKS_EXCLUDED(_run_mutex);

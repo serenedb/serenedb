@@ -2103,64 +2103,44 @@ std::string SanitizeLogMessage(std::string_view message) {
 
 } // namespace
 
-ShellLogStorage::ShellLogStorage(ShellState &state) : shell_highlight(state), start_time(duckdb::TimePoint::Tick()) {
-	// Elapsed time on compact log lines is measured from here (CLI launch / db open)
-}
-
-void ShellLogStorage::WriteLogEntry(duckdb::timestamp_t, duckdb::LogLevel level, std::string_view log_type,
-                                    std::string_view log_message, const duckdb::RegisteredLoggingContext &context) {
-	absl::MutexLock l(lock);
-
-	// Warnings/errors keep the original loud, multi-line representation; lower-severity logs
-	// (INFO/DEBUG/TRACE) get a compact single-line form.
-	const bool loud = level == duckdb::LogLevel::LOG_WARNING || level == duckdb::LogLevel::LOG_ERROR ||
-	                  level == duckdb::LogLevel::LOG_FATAL;
-
-	const auto element_type = [&]() -> HighlightElementType {
-		switch (level) {
-		case duckdb::LogLevel::LOG_TRACE:
-			return HighlightElementType::LOG_TRACE;
-		case duckdb::LogLevel::LOG_DEBUG:
-			return HighlightElementType::LOG_DEBUG;
-		case duckdb::LogLevel::LOG_INFO:
-			return HighlightElementType::LOG_INFO;
-		case duckdb::LogLevel::LOG_WARNING:
-			return HighlightElementType::LOG_WARNING;
-		case duckdb::LogLevel::LOG_ERROR:
-		case duckdb::LogLevel::LOG_FATAL:
-			return HighlightElementType::ERROR_TOKEN;
-		default:
-			throw std::runtime_error("Unsupported log level for WriteLogEntry");
-		}
-	}();
-
-	const auto log_level = magic_enum::enum_name(level);
-
-	if (loud) {
-		// De-duplicate repeated WARNINGS so they don't spam the shell; errors/fatals are always shown
-		if (level == duckdb::LogLevel::LOG_WARNING) {
-			auto log_id = duckdb::StringUtil::CIHash(log_message);
-			if (printed_logs.find(log_id) != printed_logs.end()) {
-				return;
-			}
-			printed_logs.emplace(log_id);
-		}
-
-		shell_highlight.PrintText(absl::StrCat(log_level, ":\n"), PrintOutput::STDOUT, element_type);
-		shell_highlight.PrintText(absl::StrCat(log_message, "\n\n"), PrintOutput::STDOUT, element_type);
-		return;
-	}
-
-	// Compact single-line form: "LEVEL:type   <elapsed>  <message>". Elapsed is measured from CLI
-	// launch. No de-duplication - every logged statement is shown.
-	// Colored prefix (the configurable LOG_* palette), then the rest plain
-	const std::string prefix = absl::StrCat(log_level, ":", log_type);
-	shell_highlight.PrintText(prefix, PrintOutput::STDOUT, element_type);
-
-	shell_highlight.PrintText(
-	    absl::StrCat(std::string(prefix.size() < PRETTY_PREFIX_WIDTH ? PRETTY_PREFIX_WIDTH - prefix.size() : 2, ' '),
-	                 FormatElapsed(start_time.ElapsedMicros()), "  ", SanitizeLogMessage(log_message), "\n"),
-	    PrintOutput::STDOUT, PrintColor::STANDARD, PrintIntensity::STANDARD);
+void ShellLogStorage::Write(const duckdb::LogEntry& entry) {
+  const auto color = [&] {
+    switch (entry.level) {
+      using enum duckdb::LogLevel;
+      case LOG_TRACE:
+        return HighlightElementType::LOG_TRACE;
+      case LOG_DEBUG:
+        return HighlightElementType::LOG_DEBUG;
+      case LOG_INFO:
+        return HighlightElementType::LOG_INFO;
+      case LOG_WARNING:
+        return HighlightElementType::LOG_WARNING;
+      case LOG_ERROR:
+      case LOG_FATAL:
+        return HighlightElementType::ERROR_TOKEN;
+    }
+    SDB_UNREACHABLE();
+  }();
+  const auto level = magic_enum::enum_name(entry.level);
+  if (entry.level >= duckdb::LogLevel::LOG_WARNING) {
+    if (entry.level == duckdb::LogLevel::LOG_WARNING &&
+        !_printed.emplace(entry.message).second) {
+      return;
+    }
+    _highlight.PrintText(absl::StrCat(level, ":\n", entry.message, "\n\n"),
+                         PrintOutput::STDOUT, color);
+    return;
+  }
+  const auto prefix = absl::StrCat(level, ":", entry.type);
+  _highlight.PrintText(prefix, PrintOutput::STDOUT, color);
+  const size_t padding = prefix.size() < PRETTY_PREFIX_WIDTH
+                           ? PRETTY_PREFIX_WIDTH - prefix.size()
+                           : 2;
+  _highlight.PrintText(
+    absl::StrCat(std::string(padding, ' '),
+                 FormatElapsed(_start.ElapsedMicros()), "  ",
+                 SanitizeLogMessage(entry.message), "\n"),
+    PrintOutput::STDOUT, PrintColor::STANDARD, PrintIntensity::STANDARD);
 }
 
 } // namespace duckdb_shell

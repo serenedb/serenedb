@@ -30,10 +30,16 @@
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/statement/change.h"
+#include "catalog/view.h"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/planner/binder.hpp"
 
 namespace duckdb {
+
+void CheckReferencedTypes(const sdb::catalog::CatalogView& view,
+                          const sdb::catalog::Object& table,
+                          const sdb::catalog::Constraint& reference,
+                          const sdb::catalog::TableDefinition& parent);
 
 class TableBuilder final {
  public:
@@ -64,8 +70,6 @@ class TableBuilder final {
   void AddReference(const ParsedConstraint& constraint);
   const sdb::catalog::Object& Referenced(
     const sdb::catalog::Relation& relation, const QualifiedName& written) const;
-  void CheckReferencedTypes(const sdb::catalog::Constraint& key,
-                            const sdb::catalog::TableDefinition& parent) const;
 
   Binder& _binder;
   sdb::catalog::Change& _change;

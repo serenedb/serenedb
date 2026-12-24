@@ -23,7 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/identifier.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/main/query_result.hpp>
@@ -46,6 +46,7 @@ namespace sdb::network::pg {
 class WireSinkContext;
 
 using PlanPtr = std::shared_ptr<duckdb::PreparedStatement>;
+using TypesByName = duckdb::identifier_map_t<duckdb::LogicalType>;
 
 inline bool SameColumnType(const duckdb::LogicalType& lhs,
                            const duckdb::LogicalType& rhs) {
@@ -122,24 +123,17 @@ class Statement {
     }
   }
 
-  PlanPtr Resolution(
-    const PlanPtr& base,
-    const duckdb::case_insensitive_map_t<duckdb::LogicalType>& hints) const {
+  PlanPtr Resolution(const PlanPtr& base, const TypesByName& hints) const {
     return base && base == _prepared && _resolved_hints == hints ? _resolved
                                                                  : nullptr;
   }
-  void SetResolution(duckdb::case_insensitive_map_t<duckdb::LogicalType> hints,
-                     PlanPtr resolved) {
+  void SetResolution(TypesByName hints, PlanPtr resolved) {
     _resolved_hints = std::move(hints);
     _resolved = std::move(resolved);
   }
 
-  void SetTypeHints(duckdb::case_insensitive_map_t<duckdb::LogicalType> hints) {
-    _type_hints = std::move(hints);
-  }
-  const duckdb::case_insensitive_map_t<duckdb::LogicalType>& TypeHints() const {
-    return _type_hints;
-  }
+  void SetTypeHints(TypesByName hints) { _type_hints = std::move(hints); }
+  const TypesByName& TypeHints() const { return _type_hints; }
   void SetParamOids(std::vector<uint64_t> oids) {
     _param_oids = std::move(oids);
   }
@@ -178,9 +172,9 @@ class Statement {
   bool _described = false;
   PlanPtr _prepared;
   PlanPtr _resolved;
-  duckdb::case_insensitive_map_t<duckdb::LogicalType> _resolved_hints;
+  TypesByName _resolved_hints;
   std::unique_ptr<duckdb::SQLStatement> _source;
-  duckdb::case_insensitive_map_t<duckdb::LogicalType> _type_hints;
+  TypesByName _type_hints;
   std::vector<uint64_t> _param_oids;
   std::shared_ptr<duckdb::PreparedStatementEntry> _entry;
   std::vector<duckdb::LogicalType> _described_types;

@@ -216,6 +216,7 @@ void RegisterSystemCatalog(duckdb::BuiltinFunctions& loader) {
   loader.AddType("pg_statistic", SystemColumnType(kPgStatisticSql.row_type),
                  static_cast<Oid>(kPgStatisticSql.row_type));
   AddObjects();
+  loader.AddFunction(MakeTableScan(*kSystemTables[0]));
   for (const auto* table : kSystemTables) {
     AddTable(*table);
   }

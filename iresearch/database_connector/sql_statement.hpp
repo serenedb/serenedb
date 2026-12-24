@@ -21,6 +21,7 @@
 #pragma once
 
 #include <iresearch/database_connector/sql_dialect.hpp>
+#include <iresearch/parser/query_node.hpp>
 #include <iresearch/parser/sql_statement.hpp>
 #include <string>
 
@@ -32,5 +33,7 @@ std::string StatementText(const SqlDialect& dialect,
                           const catalog::RemoteCall& call,
                           const duckdb::SQLStatement& statement,
                           const catalog::RemotePath& target);
+std::string QueryText(const catalog::RemoteCall& call,
+                      const duckdb::QueryNode& query);
 
 }  // namespace sdb::remote

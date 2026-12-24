@@ -35,7 +35,6 @@
 #include "catalog/oid.h"
 #include "catalog/role_graph.h"
 #include "catalog/secrets_of.h"
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/enums/query_result_state.hpp"
 #include "iresearch/common/enums/role_capability.hpp"
 #include "iresearch/common/enums/set_scope.hpp"
@@ -43,6 +42,7 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/profiler.hpp"
 #include "iresearch/common/progress_bar/progress_bar.hpp"
 #include "iresearch/common/query_context.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -78,6 +78,7 @@ class PreparedStatementData;
 class PreparedStatementEntry;
 class SQLStatement;
 class SchedulerAccount;
+struct BoundStatement;
 struct ActiveQueryContext;
 struct ClientData;
 struct ParserOptions;
@@ -101,8 +102,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   friend class QueryResult;
 
  public:
-  using ParameterTypes =
-    optional_ptr<const case_insensitive_map_t<LogicalType>>;
+  using ParameterTypes = optional_ptr<const identifier_map_t<LogicalType>>;
 
   explicit ClientContext(sdb::catalog::Login login);
   virtual ~ClientContext();
@@ -117,16 +117,17 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
     TransactionIsolationLevel level);
   void SetIsolation(sdb::catalog::Isolation isolation);
 
-  virtual bool EmitWarning(const char* message, std::string_view subtype) {
+  virtual bool EmitWarning(std::string_view message, std::string_view subtype) {
     return false;
   }
-  virtual void OnSettingChange(const std::string& name, SetScope scope,
+  virtual void OnSettingChange(std::string_view name, SetScope scope,
                                const Value& previous);
   virtual void OnQueryBegin() {}
   virtual void OnQueryEnd() {}
-  virtual void OnBoundPlan(Binder& binder, LogicalOperator& plan) {}
+  virtual void OnBoundPlan(Binder& binder, LogicalOperator& plan,
+                           PreparedStatementData& prepared) {}
   virtual optional_ptr<CopyOutputGate> GetCopyOutputGate(
-    const std::string& file_path) {
+    std::string_view file_path) {
     return nullptr;
   }
 
@@ -170,9 +171,11 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   void CheckFileAccess(const std::string& path, RoleCapability sufficient);
   sdb::catalog::SecretsOf SecretsFor(std::string_view path) const;
 
-  void WarnUser(const std::string& message, std::string_view subtype = {});
+  void WarnUser(std::string_view message, std::string_view subtype = {});
   void ProcessError(ErrorData& error, std::string_view query) const;
   [[noreturn]] static void ThrowAborted();
+  [[noreturn]] static void ThrowSeveralStatements();
+  [[noreturn]] static void ThrowPreparedExists(std::string_view name);
 
   void InterruptFromSignal();
   void Interrupt();
@@ -208,9 +211,11 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   std::unique_ptr<QueryResult> SubmitInternalStatement(
     std::unique_ptr<SQLStatement> statement, const QueryParameters& parameters);
   void RunNested(std::unique_ptr<SQLStatement> statement);
+  std::unique_ptr<QueryResult> RunBound(Binder& binder,
+                                        BoundStatement statement);
   void RunTransaction(const TransactionInfo& info);
   void CommitImplicitBlock();
-  void FailBlock(std::string_view error);
+  void FailBlock();
   void RunFunctionInTransaction(absl::FunctionRef<void()> function);
   std::unique_ptr<LogicalOperator> ExtractPlan(std::string_view query);
   void Destroy();
@@ -236,28 +241,26 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
                  const std::shared_ptr<PreparedStatementData>& plan);
 
   SettingLookupResult TryGetCurrentSetting(const sdb::catalog::RoleAccess& role,
-                                           const Identifier& key,
+                                           std::string_view name,
                                            Value& result);
-  SettingLookupResult TryGetCurrentSetting(const Identifier& key,
+  SettingLookupResult TryGetCurrentSetting(std::string_view name,
                                            Value& result) const;
-  SettingLookupResult TryGetFileSetting(const Identifier& key,
+  SettingLookupResult TryGetFileSetting(std::string_view name,
                                         Value& result) const;
   template<typename T>
-  SettingLookupResult TryGetCurrentSetting(const Identifier& key,
+  SettingLookupResult TryGetCurrentSetting(std::string_view name,
                                            T& result) const {
-    Value output;
-    auto found = TryGetCurrentSetting(key, output);
+    Value value;
+    const auto found = TryGetCurrentSetting(name, value);
     if (found) {
-      result = output.GetValue<T>();
+      result = value.GetValue<T>();
     }
     return found;
   }
-  SettingLookupResult TryGetCurrentUserSetting(idx_t setting_index,
-                                               Value& result) const;
 
   bool IsActiveResult(ClientContextLock& lock, BaseQueryResult& result);
   Executor& GetExecutor();
-  const std::string& GetCurrentQuery();
+  std::string_view GetCurrentQuery() const;
   uint64_t CurrentQueryNumber() const;
   QueryProgress GetQueryProgress();
   const std::shared_ptr<SchedulerAccount>& GetSchedulerAccount() const {
@@ -272,9 +275,9 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   std::atomic<ClientInterruptState> interrupt_state{
     ClientInterruptState::NOT_INTERRUPTED};
   optional_idx query_deadline;
+  Profiler parser_timer;
   std::unique_ptr<RegisteredStateManager> registered_state;
   std::shared_ptr<Logger> logger;
-  CachedLogConfig log_config;
   ClientConfig config;
   std::unique_ptr<ClientData> client_data;
   sdb::catalog::PlanUses* uses = nullptr;
@@ -282,6 +285,8 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   optional_ptr<const StatementProperties> planned_properties;
 
  private:
+  class NestedQuery;
+
   enum class QueryEnd : uint8_t {
     Finished,
     Abandoned,
@@ -297,10 +302,10 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   void BeginBlock(const TransactionInfo& info);
   void EndBlock(bool commit);
   void ExecuteTransaction(const TransactionInfo& info);
-  void EndTransaction(QueryEnd end, std::string_view failure);
+  void EndTransaction(QueryEnd end);
 
   void StartQuery(std::string_view query);
-  ErrorData EndQuery(QueryEnd end, std::string_view failure);
+  ErrorData EndQuery(QueryEnd end);
   void FinishQuery(ErrorData& error);
   void CleanupInternal(ClientContextLock& lock,
                        BaseQueryResult* result = nullptr);
@@ -325,6 +330,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
     std::shared_ptr<PreparedStatementData> prepared,
     const QueryParameters& parameters, const ClientProperties& properties,
     std::unique_ptr<PhysicalOperator> collector);
+  void RunToEnd(std::shared_ptr<PreparedStatementData> prepared);
 
   std::unique_ptr<QueryResult> SubmitTransaction(const SQLStatement& statement,
                                                  const TransactionInfo& info);
@@ -368,6 +374,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   QueryProgress _query_progress;
   optional_ptr<ProgressBar> _read_progress_bar;
   std::shared_ptr<SchedulerAccount> _scheduler_account;
+  std::shared_ptr<Logger> _session_logger;
   std::unique_ptr<sdb::catalog::Session> _session;
   uint64_t _handles = 0;
 };

@@ -12,7 +12,14 @@
 #include "iresearch/common/stack_depth.hpp"
 namespace duckdb {
 
-CommonTableExpressionMap::CommonTableExpressionMap() {
+void CommonTableExpressionMap::PutFirst(CommonTableExpressionMap others) {
+	if (others.map.empty()) {
+		return;
+	}
+	for (auto &cte : map) {
+		others.map.insert(std::move(cte));
+	}
+	map = std::move(others.map);
 }
 
 std::string CommonTableExpressionMap::ToString() const {

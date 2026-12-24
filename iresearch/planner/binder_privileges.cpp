@@ -27,7 +27,9 @@
 #include <vector>
 
 #include "catalog/builtin.h"
+#include "catalog/definition.h"
 #include "catalog/plan_uses.h"
+#include "catalog/references.h"
 #include "catalog/search_path.h"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -363,7 +365,7 @@ void Binder::RequireColumns(const WriteTarget& target, AclMode use,
   Deny(CheckRight(*target.checks.role, *object, oids, use), target.checks);
 }
 
-void Binder::RequireIndexCalls(
+void Binder::RequireCalls(
   const WriteTarget& target,
   optional_ptr<const std::vector<PhysicalIndex>> changed) {
   const auto* local =
@@ -371,28 +373,36 @@ void Binder::RequireIndexCalls(
   if (!target.checks.role || !local || local->directory) {
     return;
   }
+  const auto require = [&](std::span<const Oid> used) {
+    for (const auto oid : used) {
+      const auto& object = View().Find(oid);
+      if (object && object->header.kind == Kind::Function) {
+        Deny(CheckRight(*target.checks.role, *object, AclMode::Execute),
+             target.checks);
+      }
+    }
+  };
+  const auto& table = *target.Definition();
+  for (const auto& column : table.columns) {
+    if (column.content == sdb::catalog::Column::Content::Virtual) {
+      require(sdb::catalog::UsesOf(*column.value));
+    }
+  }
+  for (const auto& constraint : table.constraints) {
+    if (constraint.check) {
+      require(sdb::catalog::UsesOf(*constraint.check));
+    }
+  }
   const auto is_changed = [&](Oid column) {
     return absl::c_any_of(*changed, [&](PhysicalIndex index) {
       return target.columns[target.rows[index.index]].oid == column;
     });
   };
-  local->version->ForEachReference(
-    local->object->header.oid, Kind::Index,
-    [&, last = Oid{0}](const sdb::catalog::ReferenceKey& key) mutable {
-      if (std::exchange(last, key.object) == key.object) {
-        return;
-      }
-      const auto& index =
-        View().Get(key.object).As<sdb::catalog::IndexDefinition>();
-      if (changed && !ReadsAny(index, is_changed)) {
-        return;
-      }
-      for (const auto used : index.used) {
-        const auto& object = View().Find(used);
-        if (object && object->header.kind == Kind::Function) {
-          Deny(CheckRight(*target.checks.role, *object, AclMode::Execute),
-               target.checks);
-        }
+  local->version->ForEachIndex(
+    local->object->header.oid, [&](const Object& object) {
+      const auto& index = object.As<sdb::catalog::IndexDefinition>();
+      if (!changed || ReadsAny(index, is_changed)) {
+        require(index.used);
       }
     });
 }

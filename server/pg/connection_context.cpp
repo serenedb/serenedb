@@ -27,12 +27,14 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/execution/operator/helper/physical_set.hpp>
 #include <iresearch/formats/copy_from.hpp>
 #include <iresearch/main/client_config.hpp>
 #include <iresearch/main/config.hpp>
+#include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/network/io_thread_pool.hpp>
+#include <iresearch/planner/operator/logical_execute.hpp>
+#include <iresearch/planner/operator/logical_prepare.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/log.hpp>
@@ -51,6 +53,7 @@
 #include "connector/duckdb_copy_filesystem.h"
 #include "connector/partial_index_scan.h"
 #include "network/send_gate.h"
+#include "pg/column_origin.h"
 #include "query/login_settings.h"
 
 namespace sdb::pg {
@@ -70,10 +73,9 @@ LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname) {
               ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
               ERR_MSG("role \"", user, "\" is not permitted to log in"))};
   }
-  const auto& database =
-    stored->Find(stored->Find({0, catalog::NameSet::Places, dbname}));
+  const auto& database = stored->Find(FindDatabase(*stored, dbname));
   const catalog::CatalogView view{stored, stored, stored};
-  if (!database || database->header.kind != catalog::Kind::Database ||
+  if (!database ||
       !Check(view,
              *stored->Roles().Find(role->header.oid, database->header.oid),
              *database, catalog::AclMode::Connect)) {
@@ -127,18 +129,6 @@ namespace {
 constexpr std::string_view kRoleSetting = "role";
 constexpr std::string_view kSessionRoleSetting = "session_authorization";
 
-std::atomic<uint64_t> gGlobalSettingsEpoch{0};
-
-bool IsIdentity(std::string_view setting) {
-  return absl::EqualsIgnoreCase(setting, kRoleSetting) ||
-         absl::EqualsIgnoreCase(setting, kSessionRoleSetting);
-}
-
-bool IsPath(std::string_view setting) {
-  return absl::EqualsIgnoreCase(setting, "search_path") ||
-         absl::EqualsIgnoreCase(setting, "schema");
-}
-
 std::string PublishedName(catalog::Oid oid) {
   const auto stored = catalog::Transactions::Get().Published();
   const auto& object = stored->Find(oid);
@@ -180,8 +170,9 @@ ConnectionContext::ConnectionContext(const SessionIdentity& identity)
     _progress{std::make_shared<pg::ProgressSource>()} {
   PublishSuperuser();
   if (!_login_claims.empty()) {
-    SetSetting("request.jwt.claims", _login_claims);
-    KeepSettingAsDefault("request.jwt.claims");
+    constexpr std::string_view kClaims = "request.jwt.claims";
+    SetSetting(kClaims, _login_claims);
+    duckdb::Settings::KeepAsDefault(*this, kClaims);
   }
   const auto& login = Session().LoggedIn();
   _progress->pid = login.process;
@@ -209,19 +200,6 @@ ConnectionContext::~ConnectionContext() {
   pg::ProgressRegistry::Instance().CollectTransactions(*_progress);
 }
 
-std::string ConnectionContext::RoleName(catalog::Oid role) const {
-  const auto& object = View().Find(role);
-  return object ? object->header.name : _user;
-}
-
-std::string ConnectionContext::CurrentUserName() const {
-  return RoleName(Session().CurrentRole());
-}
-
-std::string ConnectionContext::SessionUserName() const {
-  return RoleName(Session().SessionRole());
-}
-
 void ConnectionContext::SetCurrentRole(catalog::Oid role) {
   Session().SetCurrentRole(role);
   PublishSuperuser();
@@ -239,11 +217,23 @@ void ConnectionContext::PublishSuperuser() {
     return access && access->superuser;
   };
   SetSetting("is_superuser",
-             (Session().HasTransaction()
-                ? is_superuser(View().Stored())
-                : is_superuser(*catalog::Transactions::Get().Published()))
-               ? "on"
-               : "off");
+             duckdb::Value{Session().HasTransaction()
+                             ? is_superuser(View().Stored())
+                             : is_superuser(
+                                 *catalog::Transactions::Get().Published())});
+}
+
+void ConnectionContext::PublishApplicationName() {
+  const auto number =
+    Session().SettingsNumber() +
+    irs::Runtime::Get().Config().user_settings.Version();
+  if (number == _published_settings) {
+    return;
+  }
+  _published_settings = number;
+  if (const auto name = Get("application_name")) {
+    _progress->SetApplicationName(*name);
+  }
 }
 
 void ConnectionContext::ApplyLoginSettings() {
@@ -251,96 +241,64 @@ void ConnectionContext::ApplyLoginSettings() {
   const auto& login = Session().LoggedIn();
   for (const auto& [name, value] :
        LoginSettings(*stored, login.role, login.database)) {
-    if (IsPath(name)) {
+    if (absl::EqualsIgnoreCase(name, duckdb::SearchPathSetting::Name)) {
       continue;
     }
     try {
-      SetSettingChecked(name, std::string{value});
-      KeepSettingAsDefault(name);
+      SetSettingChecked(name, value, &catalog::RoleAccess::System());
+      duckdb::Settings::KeepAsDefault(*this, name);
     } catch (const std::exception& exception) {
       auto notice = irs::pg::ToSqlError(exception);
       notice.errcode = ERRCODE_WARNING;
       AddNotice(std::move(notice));
     }
   }
+  PublishApplicationName();
 }
 
 void ConnectionContext::PreventInTransactionBlock(
   std::string_view statement) const {
-  if (_in_transaction_block) {
+  if (Session().InTransactionBlock()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
       ERR_MSG(statement, " cannot run inside a transaction block"));
   }
 }
 
-std::string ConnectionContext::GetTimeZone() const {
-  duckdb::Value value;
-  auto ok = TryGetCurrentSetting("TimeZone", value);
-  SDB_ASSERT(ok && !value.IsNull());
-  return value.ToString();
-}
-
 std::optional<std::string> ConnectionContext::Get(std::string_view key) {
   duckdb::Value value;
-  if (TryGetCurrentSetting(duckdb::Identifier{key}, value)) {
+  if (TryGetCurrentSetting(key, value)) {
     return duckdb::Settings::FormatDisplayValue(*this, value).ToString();
   }
   return std::nullopt;
 }
 
-void ConnectionContext::SetSetting(std::string_view key, std::string value) {
-  duckdb::optional_ptr<const duckdb::ConfigurationOption> option;
-  const auto index = irs::Runtime::Get().Config().TryGetSettingIndex(
-    duckdb::Identifier{key}, option);
-  if (!index.IsValid()) {
-    return;
-  }
-  config.user_settings.SetUserSetting(index.GetIndex(),
-                                      duckdb::Value{std::move(value)});
+void ConnectionContext::SetSetting(std::string_view key, duckdb::Value value) {
+  const auto* option = duckdb::DBConfig::GetOptionByName(key);
+  SDB_ASSERT(option);
+  config.user_settings.Set(option->index, std::move(value));
   Session().SettingChanged();
 }
 
 void ConnectionContext::SetSettingChecked(std::string_view key,
-                                          std::string value) {
+                                          std::string_view value,
+                                          const catalog::RoleAccess* role) {
   RunFunctionInTransaction([&] {
-    duckdb::PhysicalSet::SetVariable(*this, duckdb::Identifier{key},
-                                     duckdb::SetScope::SESSION,
-                                     duckdb::Value{std::move(value)});
+    duckdb::Settings::Change(*this, key, duckdb::SetScope::SESSION,
+                             duckdb::Value{value}, role ? role : &Role());
   });
+  PublishApplicationName();
 }
 
-void ConnectionContext::KeepSettingAsDefault(std::string_view key) {
-  const duckdb::Identifier setting{key};
-  duckdb::Value value;
-  if (TryGetCurrentSetting(catalog::RoleAccess::System(), setting, value)) {
-    const auto option = duckdb::DBConfig::GetOptionByName(setting);
-    config.session_defaults.insert_or_assign(
-      option ? std::string{option->name} : std::string{key}, std::move(value));
-  }
-}
-
-uint64_t ConnectionContext::GlobalSettingsEpoch() noexcept {
-  return gGlobalSettingsEpoch.load(std::memory_order_acquire);
-}
-
-void ConnectionContext::OnSettingChange(const std::string& name,
+void ConnectionContext::OnSettingChange(std::string_view name,
                                         duckdb::SetScope scope,
                                         const duckdb::Value& previous) {
-  if (scope == duckdb::SetScope::GLOBAL) {
-    gGlobalSettingsEpoch.fetch_add(1, std::memory_order_acq_rel);
-    return;
-  }
   Session().SettingChanged();
-  if (IsNonTransactionalSetting(name) || IsPath(name)) {
-    return;
-  }
   const bool is_local = scope == duckdb::SetScope::LOCAL;
   Save(name, is_local, previous);
-  if (absl::EqualsIgnoreCase(name, kSessionRoleSetting)) {
+  if (name == kSessionRoleSetting) {
     duckdb::Value role;
-    TryGetCurrentSetting(catalog::RoleAccess::System(),
-                         duckdb::Identifier{kRoleSetting}, role);
+    TryGetCurrentSetting(kRoleSetting, role);
     Save(kRoleSetting, is_local, std::move(role));
   }
 }
@@ -364,35 +322,13 @@ void ConnectionContext::Save(std::string_view name, bool is_local,
   }
 }
 
-void ConnectionContext::Restore(const std::string& name,
-                                SavedSetting saved) noexcept try {
-  if (IsIdentity(name)) {
+void ConnectionContext::Restore(std::string_view name,
+                                const SavedSetting& saved) noexcept try {
+  if (name == kRoleSetting || name == kSessionRoleSetting) {
     Session().SetSessionRole(saved.session_role);
     SetCurrentRole(saved.current_role);
   }
-  const bool is_reset = saved.value.IsNull();
-  duckdb::optional_ptr<const duckdb::ConfigurationOption> option;
-  const auto index =
-    irs::Runtime::Get().Config().TryGetSettingIndex(name, option);
-  if (!option) {
-    if (duckdb::Settings::IsValidCustomName(name)) {
-      config.custom_settings[name] =
-        is_reset ? duckdb::Value{std::string{}} : std::move(saved.value);
-    }
-  } else if (is_reset) {
-    if (option->reset_local) {
-      option->reset_local(*this);
-    } else if (index.IsValid()) {
-      config.user_settings.ClearSetting(index.GetIndex());
-    }
-  } else if (option->set_local) {
-    option->set_local(*this, saved.value.DefaultCastAs(
-                               duckdb::DBConfig::ParseLogicalType(
-                                 option->parameter_type)));
-  } else if (index.IsValid()) {
-    config.user_settings.SetUserSetting(index.GetIndex(),
-                                        std::move(saved.value));
-  }
+  duckdb::Settings::Restore(*this, name, saved.value);
   Session().SettingChanged();
 } catch (const std::exception& e) {
   WarnUser(absl::StrCat("could not restore setting \"", name,
@@ -404,17 +340,17 @@ void ConnectionContext::OnTransactionEnd(bool committed) noexcept {
     (committed ? _progress->xact_commit : _progress->xact_rollback)
       .fetch_add(1, std::memory_order_relaxed);
   }
-  for (auto& [name, changed] : _changed_settings) {
+  for (const auto& [name, changed] : _changed_settings) {
     if (!committed) {
-      Restore(name, std::move(changed.before));
+      Restore(name, changed.before);
     } else if (changed.after_commit) {
-      Restore(name, *std::move(changed.after_commit));
+      Restore(name, *changed.after_commit);
     }
   }
   _changed_settings.clear();
 }
 
-bool ConnectionContext::EmitWarning(const char* message,
+bool ConnectionContext::EmitWarning(std::string_view message,
                                     std::string_view subtype) {
   auto code = ERRCODE_WARNING;
   if (subtype == "SUCCESSFUL_COMPLETION") {
@@ -437,7 +373,7 @@ void ConnectionContext::OnQueryBegin() {
     return;
   }
   const bool continues = std::exchange(_query_in_transaction, true);
-  const auto& session = Session();
+  auto& session = Session();
   _progress->BeginQuery(GetCurrentQuery(),
                         continues || !session.HasTransaction()
                           ? duckdb::Timestamp::GetCurrentTimestamp().value
@@ -462,12 +398,14 @@ void ConnectionContext::OnQueryEnd() {
   if (_send_gate) {
     _send_gate->EndQuery();
   }
+  PublishApplicationName();
   if (!_progress->client_backend && _internal_statements == 0) {
     ReportIdle();
   }
 }
 
 void ConnectionContext::ReportIdle() {
+  PublishApplicationName();
   _progress->ReportIdle(pg::IdleState(Session()));
 }
 
@@ -476,13 +414,37 @@ void ConnectionContext::ReportRefusedQuery(std::string_view query) {
                         _query_in_transaction);
 }
 
-void ConnectionContext::OnBoundPlan(duckdb::Binder&,
-                                    duckdb::LogicalOperator& plan) {
+void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
+                                    duckdb::LogicalOperator& plan,
+                                    duckdb::PreparedStatementData& prepared) {
   connector::FilterPartialIndexScans(*this, plan);
+  if (!_progress->client_backend) {
+    return;
+  }
+  auto* shown = [&] {
+    switch (plan.type) {
+      case duckdb::LogicalOperatorType::LOGICAL_PREPARE:
+        return plan.Cast<duckdb::LogicalPrepare>().prepared.get();
+      case duckdb::LogicalOperatorType::LOGICAL_EXECUTE:
+        return plan.Cast<duckdb::LogicalExecute>().prepared.get();
+      default:
+        return &prepared;
+    }
+  }();
+  if (shown == &prepared) {
+    prepared.origins = pg::OriginsOf(binder, plan);
+    return;
+  }
+  if (!plan.children.empty()) {
+    shown->origins = pg::OriginsOf(binder, *plan.children.front());
+  }
+  if (plan.type == duckdb::LogicalOperatorType::LOGICAL_EXECUTE) {
+    prepared.origins = shown->origins;
+  }
 }
 
 duckdb::optional_ptr<duckdb::CopyOutputGate>
-ConnectionContext::GetCopyOutputGate(const std::string& file_path) {
+ConnectionContext::GetCopyOutputGate(std::string_view file_path) {
   if (file_path != connector::kDevStdout) {
     return nullptr;
   }

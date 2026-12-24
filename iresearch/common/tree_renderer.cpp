@@ -90,7 +90,7 @@ std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const ProfilerPrintFo
 }
 
 std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(ClientContext &context, const std::string &name) {
-	if (auto renderer = CreateBuiltinRenderer(context, name)) {
+	if (auto renderer = CreateShellRenderer(context, name)) {
 		return renderer;
 	}
 	auto renderer = CreateRenderer(name);

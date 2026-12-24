@@ -468,12 +468,12 @@ CREATE TEMP TABLE drafts (
 );
 
 query
-SELECT count(*) AS listed
+SELECT table_name, table_type
 FROM information_schema.tables
 WHERE table_name = 'drafts';
 ----
-listed
-0
+table_name	table_type
+drafts	LOCAL TEMPORARY
 
 query
 SELECT database_name, schema_name, table_name, temporary
@@ -481,7 +481,7 @@ FROM sdb_tables()
 WHERE temporary;
 ----
 database_name	schema_name	table_name	temporary
-temp	pg_temp	drafts	t
+pg_temp	pg_temp	drafts	t
 
 # DOCS_TEST_END
 
@@ -497,7 +497,7 @@ SELECT
     (SELECT count(*) FROM pg_class WHERE relname IN ('drafts', 'draft_bodies')) AS in_pg_class;
 ----
 in_columns	in_views	in_pg_class
-0	0	0
+1	1	2
 
 query
 SELECT database_name, schema_name, view_name
@@ -506,7 +506,7 @@ WHERE temporary
   AND view_name = 'draft_bodies';
 ----
 database_name	schema_name	view_name
-temp	pg_temp	draft_bodies
+pg_temp	pg_temp	draft_bodies
 
 statement ok
 DROP VIEW draft_bodies;

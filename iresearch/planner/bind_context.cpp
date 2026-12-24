@@ -546,19 +546,6 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
   StarList list{star};
   const bool is_written = star.node != 0;
   const bool tracks = binder.TracksSources();
-  const auto source_of = [&](const Binding& table, idx_t column) {
-    auto source = tracks ? table.SourceOf(column) : ColumnSource{};
-    source.name = table.GetColumnDisplayNames()[column];
-    if (table.IsRepeated(column)) {
-      source.key = Identifier{table.NameInTree(column)};
-    } else {
-      source.key = table.GetColumnNames()[column];
-    }
-    if (source.key == source.name) {
-      source.key.clear();
-    }
-    return source;
-  };
   const auto add_table = [&](const Binding& table, bool skip_merged) {
     if (is_written) {
       binder.NoteStar(table);
@@ -576,7 +563,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
       if (skip_merged && GetUsingBinding(column, alias)) {
         continue;
       }
-      if (list.Add(alias, column, source_of(table, i),
+      if (list.Add(alias, column, table.PassOn(i, tracks),
                    std::make_unique<ColumnRefExpression>(column, alias))) {
         binder.NoteRead(table, i);
       }
@@ -596,7 +583,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
     ErrorData missing;
     const auto table = GetBinding(known.table, known.name, missing);
     SDB_ASSERT(table);
-    auto source = source_of(*table, table->GetBindingIndex(known.name));
+    auto source = table->PassOn(table->GetBindingIndex(known.name), tracks);
     source.name = set.name;
     source.key = known.name == set.name ? Identifier{} : known.name;
     if (list.Add(known.table, known.name, std::move(source),
@@ -757,7 +744,7 @@ void NameColumns(BoundStatement& statement, const ColumnNames& names) {
 }
 
 ColumnNames AliasColumnNames(std::string_view table, ColumnNames names,
-                             const std::vector<Identifier>& column_aliases) {
+                             std::span<const Identifier> column_aliases) {
   idx_t used = 0;
   for (idx_t i = 0; i < names.bound.size() && used < column_aliases.size();
        ++i) {

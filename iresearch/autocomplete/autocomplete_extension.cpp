@@ -40,6 +40,7 @@
 #include "catalog/session.h"
 #include "catalog/view.h"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/built_in_functions.hpp"
@@ -56,6 +57,8 @@
 #include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
 #include "iresearch/parser/peg/transformer/parse_result.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -294,8 +297,10 @@ struct StatementBindData final : TableFunctionData {
 const std::string& SqlArgument(const TableFunctionBindInput& input) {
   const auto& sql = input.inputs.front();
   if (sql.IsNull()) {
-    throw BinderException("%s first parameter cannot be NULL",
-                          input.table_function.GetName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+      ERR_MSG(SQLQuotedIdentifier::ToString(input.table_function.GetName()),
+              " first parameter cannot be NULL"));
   }
   return StringValue::Get(sql);
 }
@@ -323,7 +328,8 @@ std::unique_ptr<FunctionData> BindCompletion(ClientContext& context,
       continue;
     }
     if (it->second.IsNull()) {
-      throw BinderException("sql_auto_complete %s cannot be NULL", name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("sql_auto_complete ", name, " cannot be NULL"));
     }
     *limit = UBigIntValue::Get(it->second);
   }
@@ -353,14 +359,9 @@ constexpr std::tuple kSuggestionColumns{
 };
 
 struct Recognized {
-  explicit Recognized(std::vector<MatcherToken>& tokens,
-                      ClientContext& context)
+  explicit Recognized(std::vector<MatcherToken>& tokens)
     : iterator{tokens},
-      match{suggestions,
-            allocator,
-            max_token,
-            MatchMode::RECOGNIZE_ONLY,
-            Settings::Get<PreserveIdentifierCaseSetting>(context)},
+      match{suggestions, allocator, max_token, MatchMode::RECOGNIZE_ONLY},
       state{iterator, match} {}
 
   std::vector<MatcherSuggestion> suggestions;
@@ -371,14 +372,14 @@ struct Recognized {
   MatchState state;
 };
 
-ListedRows<MatcherToken> ListTokens(ClientContext& context,
+ListedRows<MatcherToken> ListTokens(ClientContext&,
                                     TableFunctionInitInput& input) {
   const auto& grammar = CompiledGrammar::Base();
   std::vector<MatcherToken> tokens;
   HighlightTokenizerBehavior behavior{
     input.bind_data->Cast<StatementBindData>().sql, tokens};
   grammar.GetTokenizer().TokenizeInput(behavior);
-  Recognized recognized{tokens, context};
+  Recognized recognized{tokens};
   recognized.match.annotate_tokens = true;
   grammar.ProgramMatcher().MatchParseResult(recognized.state);
   std::erase_if(tokens, [](const MatcherToken& token) {
@@ -396,7 +397,7 @@ constexpr std::tuple kTokenColumns{
   Col{"word", &MatcherToken::text},
 };
 
-std::unique_ptr<FunctionData> CheckStatement(ClientContext& context,
+std::unique_ptr<FunctionData> CheckStatement(ClientContext&,
                                              TableFunctionBindInput& input) {
   const auto& sql = SqlArgument(input);
   const auto& grammar = CompiledGrammar::Base();
@@ -407,7 +408,7 @@ std::unique_ptr<FunctionData> CheckStatement(ClientContext& context,
   if (!grammar.GetTokenizer().TokenizeInput(behavior) || tokens.empty()) {
     return nullptr;
   }
-  Recognized recognized{tokens, context};
+  Recognized recognized{tokens};
   const auto matched =
     grammar.ProgramMatcher().MatchParseResult(recognized.state);
   const auto& position = recognized.state.token_iterator;
@@ -426,10 +427,11 @@ std::unique_ptr<FunctionData> CheckStatement(ClientContext& context,
       absl::StrAppend(out, index < 10 ? " " : "", index, ":", token.text);
       ++index;
     });
-  throw BinderException(
-    "Failed to parse query \"%s\" - did not consume all tokens (got to token "
-    "%d - %s)\nTokens:\n%s",
-    sql, position.Position(), error_token, listed);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    ERR_MSG("Failed to parse query \"", sql,
+            "\" - did not consume all tokens (got to token ",
+            position.Position(), " - ", error_token, ")\nTokens:\n", listed));
 }
 
 ListedRows<std::monostate> ListNothing(ClientContext&,
@@ -463,6 +465,11 @@ FormatterConfig ParseFormatterConfig(const Identifier& function,
   if (options.IsNull()) {
     return config;
   }
+  const auto refuse = [&](const auto&... text) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(SQLQuotedIdentifier::ToString(function), ": ", text...));
+  };
   for (const auto& pair : MapValue::GetChildren(options)) {
     const auto& entry = StructValue::GetChildren(pair);
     const auto key = absl::AsciiStrToLower(entry[0].ToString());
@@ -476,9 +483,7 @@ FormatterConfig ParseFormatterConfig(const Identifier& function,
                                           value.data() + value.size(), parsed,
                                           kFormat)
             .ec != std::errc{}) {
-        throw InvalidInputException(
-          "%s: %s must be a non-negative integer; got '%s'", function, key,
-          value);
+        refuse(key, " must be a non-negative integer; got '", value, "'");
       }
       return parsed;
     };
@@ -487,14 +492,13 @@ FormatterConfig ParseFormatterConfig(const Identifier& function,
     } else if (key == "inline_threshold") {
       config.inline_threshold = size();
     } else if (key != "keyword_case") {
-      throw InvalidInputException("%s: unknown config key '%s'", function, key);
+      refuse("unknown config key '", key, "'");
     } else if (const auto keyword_case = magic_enum::enum_cast<KeywordCase>(
                  value, magic_enum::case_insensitive)) {
       config.keyword_case = *keyword_case;
     } else {
-      throw InvalidInputException(
-        "%s: keyword_case must be 'upper', 'lower', or 'preserve'; got '%s'",
-        function, value);
+      refuse("keyword_case must be 'upper', 'lower', or 'preserve'; got '",
+             value, "'");
     }
   }
   return config;

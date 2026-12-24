@@ -57,9 +57,7 @@ constexpr std::string_view kUnsupported[] = {"full", "freeze", "verbose",
                                              "disable_page_skipping"};
 
 void RefuseUnsupported(std::string_view option) {
-  if (absl::c_any_of(kUnsupported, [&](std::string_view name) {
-        return absl::EqualsIgnoreCase(name, option);
-      })) {
+  if (absl::c_linear_search(kUnsupported, option)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(absl::AsciiStrToUpper(option), " is not yet implemented"));
@@ -103,14 +101,13 @@ VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(
   VacuumOptions options{.vacuum = true};
   for (const auto& name : names) {
     RefuseUnsupported(name);
-    if (absl::EqualsIgnoreCase(name, "analyze")) {
+    if (name == "analyze") {
       options.analyze = true;
       continue;
     }
-    const auto* option =
-      absl::c_find_if(kMaintenanceOptions, [&](const auto& candidate) {
-        return absl::EqualsIgnoreCase(candidate.name, name);
-      });
+    const auto* option = absl::c_find_if(
+      kMaintenanceOptions,
+      [&](const auto& candidate) { return candidate.name == name; });
     if (option == std::end(kMaintenanceOptions)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("unrecognized VACUUM option \"", name, "\""));

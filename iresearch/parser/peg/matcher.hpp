@@ -13,7 +13,6 @@
 #include "iresearch/common/identifier.hpp"
 #include <vector>
 #include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/enums/identifier_case_mode.hpp"
 #include "iresearch/parser/parser_options.hpp"
 #include "iresearch/parser/peg/keyword_helper.hpp"
 #include "iresearch/parser/token_iterator.hpp"
@@ -189,11 +188,9 @@ private:
 
 struct MatchContext {
 	MatchContext(std::vector<MatcherSuggestion> &suggestions_p, ParseResultAllocator &allocator_p, idx_t &max_token_index_p,
-	             MatchMode mode_p = MatchMode::BUILD_PARSE_RESULT,
-	             IdentifierCaseMode identifier_case_mode_p = IdentifierCaseMode::PRESERVE_CASE,
-	             ParserPackratCache *packrat_cache_p = nullptr)
+	             MatchMode mode_p = MatchMode::BUILD_PARSE_RESULT, ParserPackratCache *packrat_cache_p = nullptr)
 	    : suggestions(suggestions_p), allocator(allocator_p), max_token_index(max_token_index_p),
-	      packrat_cache(packrat_cache_p), identifier_case_mode(identifier_case_mode_p), mode(mode_p) {
+	      packrat_cache(packrat_cache_p), mode(mode_p) {
 	}
 
 	std::vector<MatcherSuggestion> &suggestions;
@@ -201,7 +198,6 @@ struct MatchContext {
 	MatchProcessArena processes;
 	idx_t &max_token_index;
 	ParserPackratCache *packrat_cache;
-	IdentifierCaseMode identifier_case_mode;
 	MatchMode mode;
 	bool annotate_tokens = false;
 	std::vector<std::unique_ptr<reference_set_t<const Matcher>>> suggestion_scopes;
@@ -245,8 +241,6 @@ struct MatchState {
 			token_iterator.SetPreviousTokenType(type);
 		}
 	}
-
-	std::string_view FoldIdentifier(std::string_view text) const;
 
 	void AddSuggestion(MatcherSuggestion suggestion);
 };
@@ -573,7 +567,6 @@ public:
 	}
 
 	std::string_view Lower(std::string_view text);
-	std::string_view Upper(std::string_view text);
 	std::string_view Unquote(std::string_view body, char quote);
 	char *AllocateText(idx_t capacity) {
 		return char_ptr_cast(arena.Allocate(capacity));
@@ -602,17 +595,6 @@ private:
 	ArenaAllocator arena;
 	std::vector<std::reference_wrapper<ParseResult>> children;
 };
-
-inline std::string_view MatchState::FoldIdentifier(std::string_view text) const {
-	switch (context.identifier_case_mode) {
-	case IdentifierCaseMode::LOWERCASE:
-		return context.allocator.Lower(text);
-	case IdentifierCaseMode::UPPERCASE:
-		return context.allocator.Upper(text);
-	default:
-		return text;
-	}
-}
 
 template <class PROCESS, class... ARGS>
 arena_ptr<MatchProcess> MatchState::Make(ARGS &&... args) {

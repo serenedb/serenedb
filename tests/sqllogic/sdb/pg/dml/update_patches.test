@@ -166,7 +166,7 @@ id	a	s
 statement error
 UPDATE up SET n = NULL WHERE id = 5;
 ----
-db error: ERROR: NOT NULL constraint failed: up.n
+db error: ERROR: null value in column "n" of relation "up" violates not-null constraint
 
 
 query

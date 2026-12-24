@@ -46,21 +46,6 @@ namespace {
 void Configure(duckdb::DBConfig& config, std::string_view client,
                const catalog::ServerDirectory& layout) {
   config.options.client_name = client;
-  for (const std::string_view name : {
-         "azure_credential_chain",
-         "azure_proxy_password",
-         "azure_proxy_user_name",
-         "azure_storage_connection_string",
-         "extra_http_headers",
-         "http_proxy_password",
-         "http_proxy_username",
-         "pg_oauth_token",
-         "s3_access_key_id",
-         "s3_secret_access_key",
-         "s3_session_token",
-       }) {
-    config.credential_settings.emplace(name);
-  }
   config.SetOptionByName("data_directory", duckdb::Value{layout.directory});
 }
 

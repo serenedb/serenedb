@@ -143,7 +143,4 @@ SELECT structs.S.i.K FROM structs GROUP BY structs.S.i.K
 statement ok
 DROP TABLE structs;
 
-statement ok
-PRAGMA preserve_identifier_case='lowercase';
-
 endloop

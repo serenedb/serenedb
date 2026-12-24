@@ -1,57 +1,62 @@
 #include "iresearch/parser/peg/ast/insert_values.hpp"
 #include "iresearch/parser/peg/ast/on_conflict_expression_target.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
+#include "iresearch/parser/statement/insert_statement.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
-    PEGTransformer &transformer, std::optional<CommonTableExpressionMap> with_clause,
-    const std::optional<OnConflictAction> &or_action, std::unique_ptr<BaseTableRef> insert_target,
-    const std::optional<InsertColumnOrder> &by_name_or_position, const std::optional<std::vector<std::string>> &insert_column_list,
-    const std::optional<bool> &overriding_clause, InsertValues insert_values,
-    std::optional<std::unique_ptr<OnConflictInfo>> on_conflict_clause,
-    std::optional<std::vector<std::unique_ptr<ParsedExpression>>> returning_clause) {
-	auto result = std::make_unique<InsertStatement>();
-	auto &node = *result->node;
-	if (with_clause) {
-		node.cte_map = std::move(*with_clause);
-	}
-	node.qualified_name = insert_target->GetQualifiedName();
-	node.column_order = by_name_or_position ? *by_name_or_position : InsertColumnOrder::INSERT_BY_POSITION;
-	if (insert_column_list) {
-		node.columns = StringsToIdentifiers(*insert_column_list);
-	}
-	if (!node.columns.empty() && insert_values.default_values) {
-		throw ParserException(
-		    "You can not provide both a column list and DEFAULT VALUES, please remove one of the two");
-	}
-	if (insert_values.default_values) {
-		node.default_values = true;
-	}
-	if (insert_values.select_statement) {
-		node.select_statement = std::move(insert_values.select_statement);
-	}
-	auto action = or_action.value_or(OnConflictAction::THROW);
-	if (on_conflict_clause) {
-		if (action != OnConflictAction::THROW) {
-			// OR REPLACE | OR IGNORE are shorthands for the ON CONFLICT clause
-			throw ParserException("You can not provide both OR REPLACE|IGNORE and an ON CONFLICT clause, please remove "
-			                      "the first if you want to have more granular control");
-		}
-		node.on_conflict_info = std::move(*on_conflict_clause);
-		node.table_ref = std::move(insert_target);
-	} else if (action != OnConflictAction::THROW) {
-		auto on_conflict_info = std::make_unique<OnConflictInfo>();
-		on_conflict_info->action_type = action;
-		node.on_conflict_info = std::move(on_conflict_info);
-		node.table_ref = std::move(insert_target);
-	}
-	if (returning_clause) {
-		node.returning_list = std::move(*returning_clause);
-	}
-	return std::move(result);
+  PEGTransformer& transformer,
+  std::optional<CommonTableExpressionMap> with_clause,
+  const std::optional<OnConflictAction>& or_action,
+  std::unique_ptr<BaseTableRef> insert_target,
+  const std::optional<InsertColumnOrder>& by_name_or_position,
+  const std::optional<std::vector<std::string>>& insert_column_list,
+  const std::optional<bool>& overriding_clause, InsertValues insert_values,
+  std::optional<std::unique_ptr<OnConflictInfo>> on_conflict_clause,
+  std::optional<std::vector<std::unique_ptr<ParsedExpression>>>
+    returning_clause) {
+  if (insert_column_list && insert_values.default_values) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("You can not provide both a column list and DEFAULT VALUES, "
+              "please remove one of the two"));
+  }
+  const auto action = or_action.value_or(OnConflictAction::THROW);
+  if (on_conflict_clause && action != OnConflictAction::THROW) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("You can not provide both OR REPLACE|IGNORE and an ON CONFLICT "
+              "clause, please remove the first if you want to have more "
+              "granular control"));
+  }
+  auto result = std::make_unique<InsertStatement>();
+  auto& node = *result->node;
+  if (with_clause) {
+    node.cte_map = std::move(*with_clause);
+  }
+  node.qualified_name = insert_target->GetQualifiedName();
+  node.alias = insert_target->alias;
+  node.column_order =
+    by_name_or_position.value_or(InsertColumnOrder::INSERT_BY_POSITION);
+  if (insert_column_list) {
+    node.columns = StringsToIdentifiers(*insert_column_list);
+  }
+  node.default_values = insert_values.default_values;
+  node.select_statement = std::move(insert_values.select_statement);
+  if (on_conflict_clause) {
+    node.on_conflict_info = std::move(*on_conflict_clause);
+  } else if (action != OnConflictAction::THROW) {
+    node.on_conflict_info = std::make_unique<OnConflictInfo>();
+    node.on_conflict_info->action_type = action;
+  }
+  if (returning_clause) {
+    node.returning_list = std::move(*returning_clause);
+  }
+  return result;
 }
 
 bool PEGTransformerFactory::TransformOverridingSystem(PEGTransformer &transformer) {

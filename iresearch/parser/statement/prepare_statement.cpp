@@ -35,7 +35,7 @@ std::string PrepareStatement::ToString() const {
   hints.reserve(parameter_type_hints.size());
   for (size_t position = 1;; ++position) {
     const auto hint =
-      parameter_type_hints.find(absl::AlphaNum{position}.Piece());
+      parameter_type_hints.find(absl::AlphaNum(position).Piece());
     if (hint == parameter_type_hints.end()) {
       break;
     }

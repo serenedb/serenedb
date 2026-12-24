@@ -74,10 +74,9 @@ void Session::CheckLogin() const {
     CheckPlace(_login.database);
   }
   if (!Transactions::Get().Published()->Find(_login.role)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
-      ERR_MSG("role with OID ", _login.role, " does not exist"),
-      ERR_DETAIL("It seems to have just been dropped."));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+                    ERR_MSG("role with OID ", _login.role, " does not exist"),
+                    ERR_DETAIL("It seems to have just been dropped."));
   }
 }
 
@@ -167,8 +166,7 @@ Transaction& Session::Begin(duckdb::ClientContext& context, Isolation isolation,
     Transactions::Get().SetContext(_slot, context);
   }
   SDB_PARK_ONCE_ON_FAILURE("session_transaction_before_snapshot");
-  _transaction = std::make_unique<Transaction>(*this, isolation, read_only);
-  return *_transaction;
+  return _transaction.emplace(*this, isolation, read_only);
 }
 
 void Session::Commit(duckdb::ClientContext& context) {
@@ -176,7 +174,7 @@ void Session::Commit(duckdb::ClientContext& context) {
   absl::Cleanup end = [&] {
     EndTransaction(context, committed);
     SetAutoCommit(true);
-    _aborted_by.clear();
+    _aborted = false;
   };
   if (_transaction) {
     _transaction->Commit(context);
@@ -185,18 +183,14 @@ void Session::Commit(duckdb::ClientContext& context) {
 }
 
 void Session::Rollback(duckdb::ClientContext& context) noexcept {
-  EndTransaction(context, /*committed=*/false);
+  EndTransaction(context, false);
   SetAutoCommit(true);
-  _aborted_by.clear();
+  _aborted = false;
 }
 
-void Session::Abort(duckdb::ClientContext& context,
-                    std::string error) noexcept {
-  EndTransaction(context, /*committed=*/false);
-  if (!_auto_commit) {
-    _aborted_by = error.empty() ? std::string{"unknown error"}
-                                : std::move(error);
-  }
+void Session::Abort(duckdb::ClientContext& context) noexcept {
+  EndTransaction(context, false);
+  _aborted = !_auto_commit;
 }
 
 void Session::EndTransaction(duckdb::ClientContext& context,
@@ -204,6 +198,7 @@ void Session::EndTransaction(duckdb::ClientContext& context,
   if (!_transaction) {
     return;
   }
+  _transaction->Rollback();
   _transaction.reset();
   auto back = committed ? std::exchange(_after_commit, std::nullopt)
                         : std::exchange(_before, std::nullopt);

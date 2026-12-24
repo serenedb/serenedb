@@ -23,7 +23,6 @@
 #include <memory>
 #include <string>
 
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/parser/statement/statement_of.hpp"
@@ -44,7 +43,7 @@ class PrepareStatement final
 
   std::unique_ptr<SQLStatement> statement;
   Identifier name;
-  case_insensitive_map_t<LogicalType> parameter_type_hints;
+  identifier_map_t<LogicalType> parameter_type_hints;
 };
 
 }  // namespace duckdb

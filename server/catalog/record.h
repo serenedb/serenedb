@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/container/btree_map.h>
+#include <absl/functional/function_ref.h>
 
 #include <cstdint>
 #include <iresearch/common/serializer/binary_serializer.hpp>
@@ -66,12 +67,15 @@ class RecordWriter final {
   RecordWriter(const RecordWriter&) = delete;
   RecordWriter& operator=(const RecordWriter&) = delete;
 
-  void Objects(std::span<const ObjectPtr> objects, std::span<const Oid> drops);
+  void Objects(std::span<const Object* const> objects,
+               std::span<const Oid> drops);
   void Oids(uint64_t next);
   void Counters(std::span<const CounterState> counters);
   void Progress(std::span<const ProgressState> progress);
   void Unreleased(std::span<const UnreleasedLocation> locations);
-  void Rows(std::span<const RelationRows> rows);
+  void Rows(size_t count, absl::FunctionRef<RelationRows(size_t)> at);
+  void Released(Oid tablespace);
+  void Stopped(bool stopped);
 
   RecordBuffer Finish() && {
     _serializer.End();

@@ -604,14 +604,12 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `checkpoint_timeout` | Kept for PostgreSQL clients that read it. It has no effect and cannot be changed; snapshots follow `max_wal_size`. | `INTEGER` | read-only | `internal` | `300` |
 | `client_encoding` | The character set encoding of the client. Only `UTF8` is supported. | `VARCHAR` | `SESSION` | `user` | `UTF8` |
 | `client_min_messages` | Accepted for PostgreSQL compatibility. Another value gives a warning, and the messages sent to the client stay the same. | `VARCHAR` | `SESSION` | `user` | `notice` |
-| `custom_user_agent` | Text added to the user agent of the server's HTTP requests. It cannot change while the server runs. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `data_directory` | The server directory. | `VARCHAR` | read-only | `internal` | the directory the server was started with |
 | `DateStyle` | Accepted for PostgreSQL clients, which often set it when they connect. Dates and times print in ISO format, such as `2024-03-01`, whatever the value. | `VARCHAR` | `SESSION` | `user` | `ISO, MDY` |
 | `default_table_access_method` | Accepted for PostgreSQL compatibility. Another value gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `heap` |
 | `default_tablespace` | The [tablespace](./sql/statements/create-tablespace.md) for tables and inverted indexes on views whose `CREATE` names none. Empty uses the tablespace of their database. A tablespace that does not exist is an error. | `VARCHAR` | `SESSION` | `user` |  |
 | `default_transaction_isolation` | The isolation level of the transactions the session starts: `repeatable read` or `read committed`. | `VARCHAR` | `SESSION` | `user` | `repeatable read` |
 | `default_transaction_read_only` | When on, a transaction the session opens with `BEGIN` is read-only, as with `BEGIN READ ONLY`. | `BOOLEAN` | `SESSION` | `user` | `off` |
-| `dialect_compatibility_mode` | Accepts SQL of another dialect: `spark` or `none`. | `VARCHAR` | `SESSION` | `user` | `NONE` |
 | `errors_as_json` | Makes `serenedb shell` print errors as JSON. Clients over the PostgreSQL protocol get the usual error messages either way. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `extra_float_digits` | How floating-point values print: `1`, and higher values, print the shortest form that reads back exactly; `0` and lower round them. | `INTEGER` | `SESSION` | `user` | `1` |
 | `idle_in_transaction_session_timeout` | Accepted for PostgreSQL compatibility. A value other than `0` gives a warning that it is not enforced. | `VARCHAR` | `SESSION` | `user` | `0` |
@@ -767,11 +765,10 @@ Requests to an object store go through `http_proxy`, `azure_http_proxy` for Azur
 
 ### Database connectors
 
-Settings of the [PostgreSQL](../integrations/databases/postgresql.md) and [ClickHouse](../integrations/databases/clickhouse.md) connectors. The `pg_pool_*` settings apply to databases attached after the change, and `postgres_configure_pool()` changes the pool of an attached database. ClickHouse requests go over HTTP and follow the HTTP settings, see [ClickHouse connection options](../integrations/databases/clickhouse.md#clickhouse-connection-options).
+Settings of the [PostgreSQL](../integrations/databases/postgresql.md) and [ClickHouse](../integrations/databases/clickhouse.md) connectors. ClickHouse requests go over HTTP and follow the HTTP settings, see [ClickHouse connection options](../integrations/databases/clickhouse.md#clickhouse-connection-options).
 
 | Name | Description | Type | Scope | Context | Default value |
 | --- | --- | --- | --- | --- | --- |
-| `ch_binary_as_blob` | Reads ClickHouse `String` and `FixedString` columns as `BLOB`. Off, they are read as `VARCHAR`. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `ch_experimental_filter_pushdown` | Sends filters to ClickHouse. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `ch_order_pushdown` | Sends `ORDER BY` and `LIMIT` to ClickHouse. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `ch_statement_timeout_millis` | The longest a ClickHouse query may run, in milliseconds. `0` and the default, `NULL`, set no limit. | `UBIGINT` | `SESSION` | `superuser` | `NULL` |
@@ -779,24 +776,10 @@ Settings of the [PostgreSQL](../integrations/databases/postgresql.md) and [Click
 | `pg_idle_in_transaction_timeout_millis` | The `idle_in_transaction_session_timeout`, in milliseconds, set on the connections that scan PostgreSQL. | `UINTEGER` | `SESSION` | `superuser` | `NULL` |
 | `pg_null_byte_replacement` | A character that replaces NULL bytes in strings written to PostgreSQL. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
 | `pg_numeric_nan_as_null` | Reads a PostgreSQL `numeric` NaN as `NULL`. Off, reading it fails. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
-| `pg_oauth_token` | The OAuth bearer token for PostgreSQL `OAUTHBEARER` authentication. It takes priority over the `PGOAUTHTOKEN` environment variable. | `VARCHAR` | `SESSION` | `superuser` | `NULL` |
 | `pg_order_pushdown` | Sends `ORDER BY` and `LIMIT` to PostgreSQL. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `pg_pages_per_task` | How many pages of a PostgreSQL table one scan task reads. | `UBIGINT` | `SESSION` | `superuser` | `1000` |
-| `pg_pool_acquire_mode` | How a query gets a connection from the pool. `force` always connects and ignores the pool limit, `wait` waits until a connection is free, and `try` fails at once when none is free. | `VARCHAR` | `GLOBAL` | `superuser` | `force` |
-| `pg_pool_enable_reaper_thread` | Closes pooled connections in the background once they pass `pg_pool_max_lifetime_millis` or `pg_pool_idle_timeout_millis`; one of the two must be above `0` for it to have an effect. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
-| `pg_pool_enable_thread_local_cache` | Keeps a connection per thread. Such a connection serves only its thread and still takes a place in the pool. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
-| `pg_pool_health_check_query` | The query that checks a pooled connection still works. Empty turns the check off. | `VARCHAR` | `GLOBAL` | `superuser` | `SELECT 1` |
-| `pg_pool_idle_timeout_millis` | The longest a connection may stay idle in the pool, in milliseconds. It is checked when a connection is taken and, with the reaper thread on, in the background. | `UBIGINT` | `GLOBAL` | `superuser` | `60000` |
-| `pg_pool_max_connections` | The most connections the pool of each attached PostgreSQL database keeps. Parallel scans can go over it for a while. | `UBIGINT` | `GLOBAL` | `superuser` | 1.5 times the number of CPU cores, from 4 to 32 |
-| `pg_pool_max_lifetime_millis` | The longest a connection is kept open, in milliseconds. It is checked when a connection is taken or returned and, with the reaper thread on, in the background. `0` sets no limit. | `UBIGINT` | `GLOBAL` | `superuser` | `0` |
-| `pg_pool_wait_timeout_millis` | The longest a query waits for a free connection when every pooled connection is taken, in milliseconds. | `UBIGINT` | `GLOBAL` | `superuser` | `30000` |
-| `pg_staleness_query` | A query that replaces the built-in check for schema changes made in PostgreSQL, when `pg_staleness_query_enabled` is on. It must contain a `${SCHEMA}` placeholder and return at least three columns: an identity, a name and a revision marker. Empty uses the built-in check. | `VARCHAR` | `GLOBAL` | `superuser` | `NULL` |
-| `pg_staleness_query_enabled` | Checks PostgreSQL for schema changes made outside SereneDB before using the cached tables of an attached database. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `pg_statement_timeout_millis` | The `statement_timeout`, in milliseconds, set on the connections that scan PostgreSQL. | `UINTEGER` | `SESSION` | `superuser` | `NULL` |
-| `pg_use_binary_copy` | Reads PostgreSQL data with `COPY` in binary format. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `pg_use_ctid_scan` | Splits the scan of a PostgreSQL table into parallel parts by `ctid`. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
-| `pg_use_information_schema_introspection` | Reads the schema of an attached database from the standard `information_schema` views. Use it for databases that speak the PostgreSQL protocol without having its catalog, such as Spanner or Redshift. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `pg_use_text_protocol` | Reads PostgreSQL data with plain queries in text format, and writes it with `INSERT` statements instead of `COPY`. It is slower and works with more systems that speak the PostgreSQL protocol. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 
 ### File formats
 
@@ -870,7 +853,6 @@ Settings that fit none of the groups above.
 | `pin_threads` | Whether threads are pinned to CPU cores on Linux: `on`, `off`, or `auto` to pin them on machines with more than 64 cores. | `VARCHAR` | `GLOBAL` | `superuser` | `auto` |
 | `pivot_filter_threshold` | Up to this many pivot values, `PIVOT` uses filtered aggregates. Above it, it uses a dedicated operator. | `UBIGINT` | `SESSION` | `user` | `20` |
 | `pivot_limit` | The most columns one `PIVOT` may produce. | `UBIGINT` | `SESSION` | `user` | `100000` |
-| `preserve_identifier_case` | How unquoted names are folded. `lowercase` lowercases them, `preserve_case` keeps them as written, and `uppercase` uppercases them. See [Identifiers and keywords](sql/identifiers-and-keywords.md#keep-the-case-of-unquoted-names). | `VARCHAR` | `SESSION` | `user` | `lowercase` |
 | `schema` | The schema for names written without one, the same as setting `search_path` to that schema alone. | `VARCHAR` | `SESSION` | `user` | `public` |
 | `validate_external_file_cache` | How the external file cache checks that cached data is still current. `VALIDATE_ALL` checks every entry, `VALIDATE_REMOTE` only those of remote files, and `NO_VALIDATION` none. | `VARCHAR` | `GLOBAL` | `superuser` | `VALIDATE_ALL` |
 | `variant_minimum_shredding_size` | The row group size from which `VARIANT` columns are shredded. `-1` turns shredding off. The default is about a quarter of the default `row_group_size`. | `BIGINT` | `GLOBAL` | `superuser` | `30000` |

@@ -46,13 +46,13 @@ SELECT * FROM t;
 ----
 1	5	1
 
-statement error CHECK constraint failed
+statement error violates check constraint
 INSERT INTO t VALUES (0, 6, 2);
 
-statement error NOT NULL constraint failed
+statement error violates not-null constraint
 INSERT INTO t VALUES (NULL, 6, 2);
 
-statement error CHECK constraint failed
+statement error violates check constraint
 INSERT INTO t VALUES (1, -1, 2);
 
 # serened words this error as PostgreSQL does

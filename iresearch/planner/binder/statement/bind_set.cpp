@@ -13,17 +13,19 @@
 
 namespace duckdb {
 
-static void CheckSetAccess(ClientContext &context, const RoleAccess &role, const Identifier &name, SetScope scope,
-                           const char *statement) {
-	const auto check = [&](const SettingAccess &access, SetScope variable_scope) {
-		if (!Settings::MayChange(role, access, variable_scope)) {
-			PhysicalSet::WarnOutsideTransaction(context, scope, statement);
-			Settings::CheckChange(role, name, access, variable_scope);
-		}
-	};
-	if (auto option = DBConfig::GetOptionByName(name)) {
-		check(option->access, PhysicalSet::GetSettingScope(*option, scope));
-	}
+static void CheckSetAccess(ClientContext& context,
+                           const sdb::catalog::RoleAccess& role,
+                           std::string_view name, SetScope scope,
+                           std::string_view statement) {
+  const auto* option = DBConfig::GetOptionByName(name);
+  if (!option) {
+    return;
+  }
+  const auto changed = Settings::ScopeOf(*option, name, scope);
+  if (!Settings::MayChange(role, option->access, changed)) {
+    PhysicalSet::WarnOutsideTransaction(context, scope, statement);
+    Settings::CheckChange(role, name, option->access, changed);
+  }
 }
 
 BoundStatement Binder::Bind(SetVariableStatement &stmt) {

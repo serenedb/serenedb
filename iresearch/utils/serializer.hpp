@@ -65,6 +65,7 @@ static_assert(BOOST_PFR_ENABLED);
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/fixed_string.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/std.hpp"
@@ -73,21 +74,6 @@ namespace irs::utils {
 namespace detail {
 
 struct Empty {};
-
-template<size_t N>
-struct FixedString {
-  constexpr FixedString() = default;
-  constexpr FixedString(const char (&part)[N + 1]) noexcept {
-    std::copy_n(part, N, std::begin(value));
-  }
-
-  constexpr operator std::string_view() const noexcept { return {value, N}; }
-
-  char value[N + 1]{};
-};
-
-template<size_t N>
-FixedString(const char (&part)[N]) -> FixedString<N - 1>;
 
 }  // namespace detail
 

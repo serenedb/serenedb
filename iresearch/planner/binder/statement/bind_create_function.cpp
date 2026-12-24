@@ -1,0 +1,286 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/functional/overload.h>
+#include <absl/strings/str_cat.h>
+
+#include <memory>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "catalog/names.h"
+#include "catalog/print.h"
+#include "catalog/search_path.h"
+#include "catalog/source.h"
+#include "iresearch/parser/expression/type_expression.hpp"
+#include "iresearch/planner/binder/statement/ddl.hpp"
+#include "iresearch/planner/routine.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/settings.hpp"
+
+namespace duckdb {
+
+using sdb::catalog::Change;
+using sdb::catalog::FunctionDefinition;
+using sdb::catalog::Kind;
+using sdb::catalog::NewObject;
+using sdb::catalog::Object;
+using sdb::catalog::Parameter;
+using sdb::catalog::ResultColumn;
+
+namespace {
+
+bool IsRecord(const LogicalType& type) {
+  if (!type.IsUnbound()) {
+    return false;
+  }
+  const auto& written = *UnboundType::GetTypeExpression(type);
+  return written.GetExpressionClass() == ExpressionClass::TYPE &&
+         written.Cast<TypeExpression>().GetTypeName() == "record";
+}
+
+std::vector<ResultColumn> OutputsOf(const FunctionDefinition& function) {
+  std::vector<ResultColumn> outputs;
+  for (const auto& parameter : function.parameters) {
+    if (parameter.mode == Parameter::Mode::Out ||
+        parameter.mode == Parameter::Mode::InOut) {
+      outputs.push_back({
+        .name = parameter.name.empty()
+                  ? absl::StrCat("column", outputs.size() + 1)
+                  : parameter.name,
+        .type = *parameter.type,
+      });
+    }
+  }
+  return outputs;
+}
+
+[[noreturn]] void ThrowResultMustBe(std::string_view type) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+                  ERR_MSG("function result type must be ", type,
+                          " because of OUT parameters"));
+}
+
+class FunctionMaker final {
+ public:
+  FunctionMaker(Binder& binder, const Change& change,
+                const CreateFunctionInfo& info, const ParsedFunction& parsed,
+                NewPlace& place)
+    : _binder{binder},
+      _parsed{parsed},
+      _place{place},
+      _definition{std::make_shared<FunctionDefinition>()},
+      _function{
+        .header = NewHeader(change, Kind::Function,
+                            change.NewOid(place.in.temporary), place.in.schema,
+                            std::string{info.name.name}),
+        .definition = _definition,
+      } {
+    _definition->type = info.type;
+    TakeAttributes();
+    TakeParameters();
+    TakeResult();
+    TakeDefaults();
+    TakeBody();
+  }
+
+  Object Function() && { return std::move(_function); }
+
+ private:
+  LogicalType Bound(const LogicalType& type) {
+    return BindStoredType(_binder, type, _place.session_object);
+  }
+
+  void TakeAttributes() {
+    const auto& given = _parsed.attributes;
+    _definition->returns_set = _parsed.returns_set;
+    _definition->volatility =
+      given.volatility.value_or(FunctionDefinition::Volatility::Volatile);
+    _definition->strict = given.strict.value_or(false);
+    _definition->security_definer = given.security_definer.value_or(false);
+    if (given.current_search_path) {
+      _definition->search_path =
+        ToString(*_binder.GetLookup().Scope().path);
+    } else if (given.search_path) {
+      _definition->search_path =
+        ToString(sdb::catalog::ParseSearchPath(*given.search_path));
+    }
+  }
+
+  void TakeParameters() {
+    _definition->parameters.reserve(_parsed.parameters.size());
+    for (const auto& parameter : _parsed.parameters) {
+      _definition->parameters.push_back({
+        .name = std::string{parameter.name},
+        .type = parameter.type.transform(
+          [&](const LogicalType& type) { return Bound(type); }),
+        .mode = parameter.mode,
+      });
+    }
+  }
+
+  void TakeResult() {
+    auto outputs = OutputsOf(*_definition);
+    const auto& declared = _parsed.result;
+    if (outputs.empty()) {
+      _definition->result.reserve(declared.size());
+      for (const auto& column : declared) {
+        _definition->result.push_back({
+          .name = std::string{column.name},
+          .type = Bound(column.type),
+        });
+      }
+      return;
+    }
+    if (_parsed.returns_table) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+                      ERR_MSG("OUT and INOUT arguments aren't allowed in "
+                              "TABLE functions"));
+    }
+    if (!declared.empty()) {
+      const auto& type = declared.front().type;
+      const bool record = IsRecord(type);
+      if (outputs.size() > 1) {
+        if (!record) {
+          ThrowResultMustBe("record");
+        }
+      } else if (const auto& output = outputs.front().type;
+                 record ||
+                 WithoutModifiers(Bound(type)) != WithoutModifiers(output)) {
+        const auto& view = _binder.View();
+        ThrowResultMustBe(
+          sdb::catalog::Printer{view, view.PlaceOf(_function)}.SqlType(
+            output));
+      }
+    }
+    _definition->result = std::move(outputs);
+  }
+
+  void TakeDefaults() {
+    for (size_t i = 0; i != _parsed.parameters.size(); ++i) {
+      if (const auto& value = _parsed.parameters[i].default_value) {
+        auto& parameter = _definition->parameters[i];
+        parameter.default_value =
+          StoreTree(_binder,
+                    {.place = StoredPlace::ParameterDefault,
+                     .holder = _function,
+                     .target = parameter.type.value_or(LogicalType::ANY)},
+                    *value, _place.session_object)
+            .tree;
+      }
+    }
+  }
+
+  template<typename Tree>
+  auto Stored(const Tree& tree) {
+    return StoreTree(
+             _binder,
+             {.place = StoredPlace::FunctionBody, .holder = _function}, tree,
+             _place.session_object)
+      .tree;
+  }
+
+  void TakeBody() {
+    const bool text = std::visit(
+      absl::Overload{
+        [&](const std::string& body) {
+          _definition->body = body;
+          return true;
+        },
+        [&](const std::shared_ptr<const ParsedExpression>& body) {
+          _definition->body = Stored(*body);
+          return false;
+        },
+        [&](const std::vector<std::shared_ptr<const QueryNode>>& body) {
+          auto& queries =
+            _definition->body
+              .emplace<std::vector<sdb::catalog::StoredQuery>>();
+          queries.reserve(body.size());
+          for (const auto& query : body) {
+            queries.push_back(Stored(*query));
+          }
+          return false;
+        },
+      },
+      _parsed.body);
+    if (!IsMacro(*_definition) &&
+        (!text ||
+         irs::GetBoolSetting(_binder.context, "check_function_bodies"))) {
+      CheckBody(_binder, _function);
+    }
+  }
+
+  Binder& _binder;
+  const ParsedFunction& _parsed;
+  NewPlace& _place;
+  std::shared_ptr<FunctionDefinition> _definition;
+  Object _function;
+};
+
+}  // namespace
+
+BoundStatement BindCreateFunction(Binder& binder, CreateFunctionInfo& info) {
+  auto place = WhereToCreate(binder, info);
+  if (place.in.server) {
+    sdb::catalog::ThrowRemoteCannot(*place.in.server, "have functions");
+  }
+  const Change change{binder.context, binder.GetRunScope().get()};
+  const auto noun = info.type == FunctionDefinition::Type::Function ? "function"
+                    : info.type == FunctionDefinition::Type::Procedure
+                      ? "procedure"
+                      : "macro";
+  auto functions = MakeIn(binder, place, noun, info.name.name, [&] {
+    irs::containers::FlatHashSet<std::string> signatures;
+    std::vector<NewObject> made;
+    made.reserve(info.overloads.size());
+    for (const auto& parsed : info.overloads) {
+      auto function =
+        FunctionMaker{binder, change, info, parsed, place}.Function();
+      if (!signatures
+             .insert(sdb::catalog::FunctionName(
+               {}, function.As<FunctionDefinition>().parameters))
+             .second) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+          ERR_MSG("Ambiguity in macro overloads - macro ", info.name.name,
+                  "() has multiple definitions with the same parameters"));
+      }
+      made.push_back({
+        .object = std::move(function),
+        .on_conflict = info.on_conflict,
+      });
+    }
+    return made;
+  });
+  functions.front().notice = std::move(place.notice);
+  Writes(binder, functions.front().object.header.oid);
+  return BindChange(binder, "CREATE_FUNCTION",
+                    [functions = std::move(functions)](Change& change) {
+                      for (const auto& function : functions) {
+                        Create(change, function);
+                      }
+                    });
+}
+
+}  // namespace duckdb

@@ -21,8 +21,6 @@
 #include "connector/functions/es.h"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/call_once.h>
-#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 #include <simdutf.h>
@@ -50,8 +48,9 @@
 #include <iresearch/parser/statement/create_statement.hpp>
 #include <iresearch/parser/statement/drop_statement.hpp>
 #include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/operator/logical_command.hpp>
+#include <iresearch/planner/binder/statement/ddl.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/blocking_once.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
@@ -72,6 +71,7 @@
 #include "catalog/view.h"
 #include "connector/common.h"
 #include "connector/table_columns.h"
+#include "pg/catalog/utils/lookup.h"
 #include "pg/connection_context.h"
 #include "search/index_form.h"
 #include "search/store.h"
@@ -124,13 +124,8 @@ catalog::LocalRelation GetEsTable(const catalog::Lookup& lookup,
 irs::containers::FlatHashSet<irs::field_id> TextColumns(
   const catalog::LocalRelation& table) {
   irs::containers::FlatHashSet<irs::field_id> columns;
-  const auto oid = table.object->header.oid;
-  table.version->ForEachReference(
-    oid, catalog::Kind::Index, [&](const catalog::ReferenceKey& reference) {
-      const auto& index = *table.version->Find(reference.object);
-      if (reference.part != 0 || index.header.parent != oid) {
-        return;
-      }
+  table.version->ForEachIndex(
+    table.object->header.oid, [&](const catalog::Object& index) {
       for (const auto& key : index.As<catalog::IndexDefinition>().form->keys) {
         columns.insert(key.column);
       }
@@ -335,24 +330,8 @@ RunOnce<Run> ListOnce(duckdb::ClientContext&,
   return RunOnce<Run>{input.bind_data->Cast<EsIndexBindData>()};
 }
 
-constexpr std::tuple kAcknowledged{
-  Col{"acknowledged", [](const bool& done) { return done; }},
-};
-constexpr std::tuple kMappings{
-  Col{"mappings",
-      [](const std::string& mappings) -> const auto& { return mappings; }},
-};
-
-void RunStatement(duckdb::ClientContext& context,
-                  const catalog::RunScope* scope,
-                  duckdb::SQLStatement&& statement) {
-  auto binder = duckdb::Binder::CreateBinder(context);
-  if (scope) {
-    binder->Enter(binder->NewScope(catalog::RunLookup(context, scope)));
-  }
-  const auto bound = binder->Bind(statement);
-  bound.plan->Cast<duckdb::LogicalCommand>().command->Run(context, nullptr);
-}
+constexpr std::tuple kAcknowledged{Col{"acknowledged", std::identity{}}};
+constexpr std::tuple kMappings{Col{"mappings", std::identity{}}};
 
 void CreateTextIndex(duckdb::ClientContext& context,
                      const catalog::RunScope* scope, std::string_view index,
@@ -368,7 +347,8 @@ void CreateTextIndex(duckdb::ClientContext& context,
       info->options.emplace(feature,
                             duckdb::ConstantExpression::Boolean(true));
     }
-    RunStatement(context, scope, duckdb::CreateStatement{std::move(info)});
+    duckdb::RunStatement(context, scope,
+                         duckdb::CreateStatement{std::move(info)});
   }
 
   auto info = std::make_unique<duckdb::CreateIndexInfo>();
@@ -383,7 +363,8 @@ void CreateTextIndex(duckdb::ClientContext& context,
       .opclass = tokenizer,
     });
   }
-  RunStatement(context, scope, duckdb::CreateStatement{std::move(info)});
+  duckdb::RunStatement(context, scope,
+                       duckdb::CreateStatement{std::move(info)});
 }
 
 bool CreateEsIndex(duckdb::ClientContext& context,
@@ -397,7 +378,8 @@ bool CreateEsIndex(duckdb::ClientContext& context,
   if (!lookup.Find(catalog::NameSet::Schemas, {.name = schema})) {
     auto info = std::make_unique<duckdb::CreateSchemaInfo>();
     info->name = schema;
-    RunStatement(context, scope, duckdb::CreateStatement{std::move(info)});
+    duckdb::RunStatement(context, scope,
+                         duckdb::CreateStatement{std::move(info)});
   } else if (FindEsTable(lookup, data.index, catalog::AclMode::NoRights)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_TABLE),
                     ERR_MSG("index [", data.index, "] already exists"));
@@ -426,7 +408,8 @@ bool CreateEsIndex(duckdb::ClientContext& context,
     }
   }
   add_column(kSourceColumn, duckdb::LogicalType::VARCHAR);
-  RunStatement(context, scope, duckdb::CreateStatement{std::move(info)});
+  duckdb::RunStatement(context, scope,
+                       duckdb::CreateStatement{std::move(info)});
 
   if (!text_columns.empty()) {
     CreateTextIndex(context, scope, data.index, text_columns);
@@ -441,12 +424,13 @@ bool DropEsIndex(duckdb::ClientContext& context, const EsIndexBindData& data) {
   // to a non-table relation, so gate the drop on an actual table existing.
   GetEsTable(catalog::RunLookup(context, scope), data.index,
              catalog::AclMode::NoRights);
-  RunStatement(context, scope,
-               duckdb::DropStatement{{
-                 .type = duckdb::ObjectType::Table,
-                 .objects = {duckdb::ObjectName{InEsSchema(data.index)}},
-                 .cascade = true,
-               }});
+  duckdb::RunStatement(
+    context, scope,
+    duckdb::DropStatement{{
+      .type = duckdb::ObjectType::Table,
+      .objects = {duckdb::ObjectName{InEsSchema(data.index)}},
+      .cascade = true,
+    }});
   return true;
 }
 
@@ -1003,7 +987,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
   std::vector<size_t> starts;
   std::vector<size_t> ends;
   EarliestFailure failure;
-  absl::once_flag lines_once;
+  irs::BlockingOnce lines_once;
   std::vector<size_t> chunk_lines;
 
   duckdb::idx_t MaxThreads() const final {
@@ -1011,7 +995,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
   }
 
   size_t LinesBefore(size_t pos) {
-    absl::call_once(lines_once, [&] {
+    lines_once.Call([&] {
       chunk_lines.resize(chunks);
       size_t lines = 0;
       for (size_t chunk = 0; chunk < chunks; ++chunk) {

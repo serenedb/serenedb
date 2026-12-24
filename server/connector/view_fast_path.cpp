@@ -226,12 +226,12 @@ std::optional<ViewFastPath> ExternalFastPath(
     out.key_columns =
       NamedKey(remote, it->second.DefaultCastAs(duckdb::LogicalType::VARCHAR)
                          .GetValue<std::string>());
-  } else if (!remote.keys.empty()) {
+  } else if (remote.primary_key) {
     for (const auto position : remote.keys.front()) {
       const auto& column = remote.columns[position];
       out.key_columns.emplace_back(column.name, position, column.type);
     }
-  } else if (remote.row_identity != catalog::RowIdentity::None) {
+  } else if (remote.row_id.size() == 1) {
     out.pk_spec = PkSpec::ExternalRowId;
     return out;
   }
@@ -252,7 +252,7 @@ std::optional<ViewFastPath> ResolveTableSource(
   SDB_IF_FAILURE("view_index_source_lookup") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  const auto& server = context.View().Find(source.reference.oid);
+  const auto& server = context.View().Get(source.reference.oid);
   ViewFastPath out;
   out.server = source.reference.oid;
   out.remote = catalog::DescribeRemote(context, server, source.reference.remote,
@@ -261,12 +261,7 @@ std::optional<ViewFastPath> ResolveTableSource(
     return std::nullopt;
   }
   out.projection_columns = std::move(body.projection_columns);
-  const auto& kind = catalog::Builtins::Get()
-                       .Version()
-                       .Find(server->As<catalog::ServerDefinition>().wrapper)
-                       ->As<catalog::WrapperDefinition>()
-                       .source;
-  if (!kind.reads_files) {
+  if (!catalog::SourceKindOf(server).reads_files) {
     return ExternalFastPath(std::move(out), index_options);
   }
   out.function_name = kIcebergScan;
@@ -378,9 +373,9 @@ std::unique_ptr<duckdb::LogicalGet> BindRemoteSource(
     at.emplace("version", duckdb::Value::BIGINT(fp.pinned_snapshot));
   }
   const auto* version = at ? &*at : nullptr;
-  const auto& server = context.View().Find(fp.server);
+  const auto& server = context.View().Get(fp.server);
   const catalog::RemoteRelation relation{
-    .server = server,
+    .server = &server,
     .object = version ? catalog::DescribeRemote(context, server,
                                                 fp.remote->path, version)
                       : fp.remote,

@@ -23,12 +23,12 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <utility>
 
-#include "catalog/definition.h"
 #include "catalog/names.h"
 #include "catalog/print.h"
 #include "catalog/rights.h"
@@ -117,6 +117,15 @@ std::vector<const Object*> OwnedSequences(const Change& change,
   return sequences;
 }
 
+const Object* RefreshJobOf(const Change& change, const Object& index) {
+  const Object* job = nullptr;
+  const auto oid = index.header.oid;
+  change.View().VersionOf(oid).ForEachReference(
+    oid, Kind::Job,
+    [&](const ReferenceKey& key) { job = change.Find(key.object); });
+  return job;
+}
+
 void Rename(Change& change, const Object& object, std::string new_name) {
   if (new_name == object.header.name) {
     RefuseOwnName(change.View(), object);
@@ -139,26 +148,17 @@ void SetSchema(Change& change, const Object& object, const Object& schema) {
       ERR_MSG("cannot move an owned sequence into another schema"),
       ERR_DETAIL(LinkedToTable(view, object)));
   }
-  if (IsSession(from) != IsSession(to) ||
-      (IsSession(from) && view.Get(from).header.parent !=
-                            schema.header.parent)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("cannot move objects into or out of temporary schemas"));
-  }
-  if (view.Get(from).header.parent != schema.header.parent) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("cannot move ", Describe(change.Names(), object),
-              " into a schema of another database"));
-  }
+  SDB_ASSERT(view.Get(from).header.parent == schema.header.parent);
   std::vector<const Object*> moving;
   if (object.header.kind == Kind::Table || object.header.kind == Kind::View) {
     const auto oid = object.header.oid;
+    moving = OwnedSequences(change, object);
     view.VersionOf(oid).ForEachIndex(oid, [&](const Object& index) {
       CheckNamesIn(change, index, schema);
+      if (const auto* job = RefreshJobOf(change, index)) {
+        moving.push_back(job);
+      }
     });
-    moving = OwnedSequences(change, object);
   }
   moving.push_back(&object);
   for (const auto* moved : moving) {
@@ -252,6 +252,15 @@ Part& PartOf(Header& header, Oid oid) {
   const auto it = absl::c_find_if(
     header.parts, [&](const Part& part) { return part.oid == oid; });
   return it == header.parts.end() ? header.parts.emplace_back(oid) : *it;
+}
+
+Oid ConstraintNamed(const Domain& domain, std::string_view name) noexcept {
+  if (domain.not_null && domain.not_null_name == name) {
+    return domain.not_null_oid;
+  }
+  const auto it = absl::c_find_if(
+    domain.checks, [&](const DomainCheck& check) { return check.name == name; });
+  return it == domain.checks.end() ? 0 : it->oid;
 }
 
 void DropEmptyParts(Header& header) {

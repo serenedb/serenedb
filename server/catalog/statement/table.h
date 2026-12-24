@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <iresearch/common/enums/compression_type.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/value.hpp>
@@ -40,9 +41,11 @@ const Column& RequireColumn(const Object& table, std::string_view name);
 const Constraint* ConstraintNamed(const TableDefinition& table,
                                   std::string_view name) noexcept;
 const Constraint& RequireConstraint(const Object& table, std::string_view name);
+const Constraint& ConstraintOfIndex(const Object& table, Oid index);
 
 void CheckColumnIsNew(const Object& table, std::string_view name);
-void CheckColumnCodec(const Column& column);
+void CheckCodec(std::string_view column, const duckdb::LogicalType& type,
+                duckdb::CompressionType codec, uint32_t level);
 
 std::string FreeRelationName(const Change& change, Oid schema,
                              std::string_view stem);
@@ -55,6 +58,11 @@ void RenameConstraint(Change& change, const Object& table,
                       const Constraint& constraint, std::string new_name);
 void RefuseUsedRowType(const Change& change, const Object& table);
 
+void TakeSessionValue(duckdb::ClientContext& context, Options& options,
+                      std::string_view name);
+void RefuseOptionOfTable(std::string_view name);
+Options NewDatabaseOptions(duckdb::ClientContext& context,
+                           const Options& given);
 Options NewTableOptions(duckdb::ClientContext& context,
                         const Options& of_database, const Options& given);
 void SetTableOption(duckdb::ClientContext& context, Options& options,

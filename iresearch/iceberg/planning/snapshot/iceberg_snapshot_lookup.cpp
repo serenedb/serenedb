@@ -1,4 +1,7 @@
-#include "iresearch/iceberg/iceberg_options.hpp"
+#include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_lookup.hpp"
+
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/types/value.hpp"
 
 namespace duckdb {
 
@@ -15,7 +18,7 @@ IcebergSnapshotLookup IcebergSnapshotLookup::FromTimestamp(timestamp_ms_t snapsh
 	return IcebergSnapshotLookup(SnapshotFromTimestamp(snapshot_timestamp));
 }
 
-IcebergSnapshotLookup IcebergSnapshotLookup::FromAtClause(optional_ptr<BoundAtClause> at) {
+IcebergSnapshotLookup IcebergSnapshotLookup::FromAtClause(const BoundAtClause *at) {
 	if (!at) {
 		return FromLatest();
 	}

@@ -27,6 +27,8 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/secret/secret.hpp>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -70,6 +72,8 @@ class SecretValues final : public Running {
   Ptr _values ABSL_GUARDED_BY(_mutex);
 };
 
+std::optional<size_t> MatchedLength(std::span<const std::string> scope,
+                                    std::string_view path);
 ObjectPtr FindSecret(duckdb::ClientContext* context, SecretsOf whose,
                      std::string_view type, std::string_view path);
 ObjectPtr FindSecretByName(duckdb::ClientContext& context, SecretsOf whose,

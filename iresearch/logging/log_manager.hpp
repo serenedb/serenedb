@@ -29,7 +29,6 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "iresearch/logging/log_storage.hpp"
@@ -85,25 +84,21 @@ class LogManager final {
   void Publish(LogConfig config) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock);
   void UseStorage(std::string& name, const LogStorageOptions& change)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock);
-  void ReplaceStorage(std::shared_ptr<LogStorage> storage)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_lock);
 
   mutable absl::Mutex _lock;
-  std::vector<std::unique_ptr<const LogConfig>> _configs
-    ABSL_GUARDED_BY(_lock);
   std::atomic<const LogConfig*> _config;
   std::atomic<bool> _unflushed = false;
   Logger _global;
-  const LogConfig _off;
-  const std::atomic<const LogConfig*> _off_config{&_off};
   Logger _silent;
+  std::vector<std::unique_ptr<const LogConfig>> _configs
+    ABSL_GUARDED_BY(_lock);
   LogStorageOptions _options ABSL_GUARDED_BY(_lock);
   std::shared_ptr<LogStorage> _storage ABSL_GUARDED_BY(_lock)
     ABSL_PT_GUARDED_BY(_lock);
-  std::string _custom_name ABSL_GUARDED_BY(_lock);
-  std::shared_ptr<LogStorage> _custom ABSL_GUARDED_BY(_lock);
   uint64_t _storage_number ABSL_GUARDED_BY(_lock) = 1;
   uint64_t _last_origin ABSL_GUARDED_BY(_lock) = 0;
+  std::string _custom_name ABSL_GUARDED_BY(_lock);
+  std::shared_ptr<LogStorage> _custom ABSL_GUARDED_BY(_lock);
   std::deque<LogType> _types ABSL_GUARDED_BY(_lock);
 };
 

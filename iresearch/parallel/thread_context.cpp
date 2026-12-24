@@ -30,19 +30,19 @@
 
 namespace duckdb {
 
-ThreadContext::ThreadContext(ClientContext& context) : profiler{context} {
-  LoggingContext logging{LogContextScope::THREAD};
-  logging.connection_id = context.GetConnectionId();
-  logging.thread_id = TaskScheduler::GetEstimatedCPUId();
-  if (context.Session().HasTransaction()) {
-    logging.transaction_id = context.Transaction().Id();
-  }
-  if (const auto query = context.CurrentQueryNumber()) {
-    logging.query_id = query;
-  }
-  logger = irs::Runtime::Get().Logs().CreateLogger(logging,
-                                                   context.log_config.config);
-}
+ThreadContext::ThreadContext(ClientContext& context)
+  : profiler{context},
+    logger{irs::Runtime::Get().Logs().CreateLogger({
+      .scope = LogContextScope::THREAD,
+      .thread_id = TaskScheduler::GetEstimatedCPUId(),
+      .connection_id = context.GetConnectionId(),
+      .transaction_id = context.Session().HasTransaction()
+                          ? optional_idx{context.Transaction().Id()}
+                          : optional_idx{},
+      .query_id = context.CurrentQueryNumber() != 0
+                    ? optional_idx{context.CurrentQueryNumber()}
+                    : optional_idx{},
+    })} {}
 
 ThreadContext::~ThreadContext() = default;
 

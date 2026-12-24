@@ -18,16 +18,19 @@ KEYS = {
     "name",
     "description",
     "type",
+    "reads_as",
     "struct",
     "aliases",
+    "context",
     "scope",
     "default_scope",
     "default_value",
     "default_function",
     "on_callbacks",
-    "reads_as",
+    "initial_value",
+    "nullable",
+    "resets",
     "stored_as",
-    "context",
     *FLAGS,
     *ACCESS_FLAGS,
 }
@@ -78,28 +81,27 @@ class Setting:
             if spec.get("on_callbacks"):
                 result.append(("set_callback", "OnSet", "void", "SettingCallbackInfo& info, Value& input"))
             return result
+        resets = spec.get("resets", [])
         if "global" in spec["scope"]:
-            result += [
-                ("set_global", "SetGlobal", "void", "DBConfig& config, const Value& input"),
-                ("reset_global", "ResetGlobal", "void", "DBConfig& config"),
-            ]
+            result.append(("get_global", "GetGlobal", "Value", "const DBConfig& config"))
+            result.append(("set_global", "SetGlobal", "void", "DBConfig& config, const Value& input"))
+            if "global" in resets:
+                result.append(("reset_global", "ResetGlobal", "void", "DBConfig& config"))
         if "local" in spec["scope"]:
-            result += [
-                ("set_local", "SetLocal", "void", "ClientContext& context, const Value& input, SetScope scope"),
-                ("reset_local", "ResetLocal", "void", "ClientContext& context"),
-            ]
-        result.append(("get_setting", "GetSetting", "Value", "const ClientContext& context"))
-        if spec["scope"] == "global_local":
             result.append(("get_local", "GetLocal", "Value", "const ClientContext& context"))
+            result.append(
+                ("set_local", "SetLocal", "void", "ClientContext& context, const Value& input, SetScope scope")
+            )
+            if "local" in resets:
+                result.append(("reset_local", "ResetLocal", "void", "ClientContext& context, SetScope scope"))
         return result
 
     def declaration(self, index):
         spec = self.spec
-        lines = []
-        if self.cpp_type:
-            lines.append(f"using RETURN_TYPE = {self.cpp_type};")
-        lines.append(f"static constexpr std::string_view Name = {text(self.name)};")
+        lines = [f"static constexpr std::string_view Name = {text(self.name)};"]
         if self.generic:
+            if self.cpp_type:
+                lines.insert(0, f"using RETURN_TYPE = {self.cpp_type};")
             default = spec.get("default_value")
             lines.append(f"static constexpr std::string_view DefaultValue{' = ' + text(default) if default else ''};")
             lines.append(f"static constexpr uint32_t SettingIndex = {index};")
@@ -123,14 +125,15 @@ class Setting:
             f".access = {{{', '.join(access)}}}",
         ]
         fields += [f".{flag} = true" for flag in FLAGS if spec.get(flag)]
-        if self.generic:
-            default = spec.get("default_value")
-            if spec.get("default_function"):
-                fields.append(f".initial = {{.value = {self.struct}::GetDefault()}}")
-            elif default is not None:
-                fields.append(f".initial = {{.value = Value{{{text(default)}}}}}")
-            if "reads_as" not in spec and self.cpp_type not in (None, "std::string"):
-                fields.append(f".number = SettingNumber<{self.cpp_type}>")
+        if not self.generic and not spec.get("nullable"):
+            fields.append(".refuses_null = true")
+        initial = spec.get("default_value", spec.get("initial_value"))
+        if spec.get("default_function"):
+            fields.append(f".initial = {{.value = {self.struct}::GetDefault()}}")
+        elif initial is not None:
+            fields.append(f".initial = {{.value = Value{{{text(initial)}}}}}")
+        if self.generic and "reads_as" not in spec and self.cpp_type not in (None, "std::string"):
+            fields.append(f".number = SettingNumber<{self.cpp_type}>")
         fields += [f".{field} = {self.struct}::{name}" for field, name, _, _ in self.functions()]
         if stored_as:
             fields.append(f".stored_as = {by_name[stored_as][0]}")
@@ -146,12 +149,12 @@ def main():
     for path in [os.path.join(args.root, "iresearch", "common", "settings.json"), *args.settings]:
         with open(path) as file:
             specs += json.load(file)
-    settings = sorted(map(Setting, specs), key=lambda setting: setting.name)
     names = set()
     for name in [name for spec in specs for name in [spec["name"], *spec.get("aliases", [])]]:
         if name in names or not re.fullmatch(r"\w+", name):
             raise ValueError(f"setting {name}: the name is taken or not a word")
         names.add(name)
+    settings = sorted(map(Setting, specs), key=lambda setting: setting.name)
     by_name = {setting.name: (index, setting) for index, setting in enumerate(settings)}
     aliases = sorted((alias, setting.name) for setting in settings for alias in setting.spec.get("aliases", []))
     outputs = {

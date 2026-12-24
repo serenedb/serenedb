@@ -73,9 +73,8 @@ static std::unique_ptr<FunctionData> StructUpdateBind(BindScalarFunctionInput &i
 	auto is_new_field = std::vector<bool>(arguments.size(), true);
 
 	// Record the names of the fields that are updated
-	auto &names = *input.GetArgumentNames();
 	for (idx_t arg_idx = 1; arg_idx < arguments.size(); arg_idx++) {
-		incoming_children.emplace(names[arg_idx], arg_idx);
+		incoming_children.emplace(input.GetArgumentName(arg_idx), arg_idx);
 	}
 
 	for (idx_t field_idx = 0; field_idx < existing_children.size(); field_idx++) {
@@ -87,7 +86,7 @@ static std::unique_ptr<FunctionData> StructUpdateBind(BindScalarFunctionInput &i
 		} else {
 			// Update the struct with the new data of the same name
 			auto arg_idx = update->second;
-			new_children.emplace_back(std::make_pair(names[arg_idx], arguments[arg_idx]->GetReturnType()));
+			new_children.emplace_back(existing_child.first, arguments[arg_idx]->GetReturnType());
 			is_new_field[arg_idx] = false;
 		}
 	}
@@ -95,7 +94,7 @@ static std::unique_ptr<FunctionData> StructUpdateBind(BindScalarFunctionInput &i
 	// Loop through the additional arguments (name/value pairs)
 	for (idx_t arg_idx = 1; arg_idx < arguments.size(); arg_idx++) {
 		if (is_new_field[arg_idx]) {
-			new_children.emplace_back(std::make_pair(names[arg_idx], arguments[arg_idx]->GetReturnType()));
+			new_children.emplace_back(input.GetArgumentName(arg_idx), arguments[arg_idx]->GetReturnType());
 		}
 	}
 

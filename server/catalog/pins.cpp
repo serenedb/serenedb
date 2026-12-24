@@ -105,7 +105,7 @@ std::vector<ParkedFiles> Pins::Remove(std::string_view name) {
   return freed;
 }
 
-bool Pins::ParkIfHeld(const std::string& root, uint64_t segment,
+bool Pins::ParkIfHeld(std::string_view root, uint64_t segment,
                       std::span<const std::string> files) {
   absl::MutexLock lock{&_mutex};
   if (!_held.contains(segment)) {
@@ -113,7 +113,7 @@ bool Pins::ParkIfHeld(const std::string& root, uint64_t segment,
   }
   auto& parked = _parked[segment];
   parked.root = root;
-  parked.files.insert(parked.files.end(), files.begin(), files.end());
+  parked.files.append_range(files);
   return true;
 }
 

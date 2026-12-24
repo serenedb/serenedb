@@ -334,8 +334,7 @@ class Writes {
 
   ReadView Read(duckdb::ClientContext& context, Store& store);
   LayoutPtr LayoutToRead(duckdb::ClientContext& context, Store& store);
-  std::optional<Tick> DataTick(const Store& store);
-  std::optional<Tick> SegmentsTick(const Store& store);
+  const StoreVersion* CommittedVersion(const Store& store);
   const StoreVersion& PinnedVersion(duckdb::ClientContext& context,
                                     Store& store);
   void ResetPins(bool all) noexcept;
@@ -380,11 +379,6 @@ class Writes {
   void Abort() noexcept;
 
  private:
-  struct ReferencingKey {
-    const catalog::Object* table = nullptr;
-    const catalog::Constraint* constraint = nullptr;
-  };
-
   StoreWrites& EnsureStoreWrites(const std::shared_ptr<Store>& store);
   StoreWrites* FindStoreWrites(catalog::Oid store_id) const;
   bool HasOwnWrites(const Store& store);
@@ -402,13 +396,6 @@ class Writes {
   void CheckChanged(const StoreWrites& w,
                     std::span<const StoreWrites::ChangedRows> changed);
   void CheckLayout(const StoreWrites& w);
-  [[noreturn]] void ThrowDuplicate(duckdb::ClientContext& context,
-                                   const catalog::RoleAccess& role,
-                                   const catalog::Object& table,
-                                   const KeySpec& spec, std::string_view key);
-  [[noreturn]] void ThrowNotUnique(duckdb::ClientContext& context,
-                                   const catalog::Object& table,
-                                   const KeySpec& spec, std::string_view key);
   [[noreturn]] void ThrowDuplicateOrConflict(duckdb::ClientContext& context,
                                              const catalog::RoleAccess& role,
                                              const StoreWrites& w,

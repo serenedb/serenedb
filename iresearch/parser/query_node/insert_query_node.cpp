@@ -44,13 +44,12 @@ std::string OnConflictToString(const OnConflictInfo &conflict_info) {
 std::string InsertQueryNode::ToString() const {
 	const bool or_replace_shorthand_set =
 	    on_conflict_info && on_conflict_info->action_type == OnConflictAction::REPLACE;
-	const bool has_alias = table_ref && !table_ref->alias.empty();
 	const bool has_conflict = !or_replace_shorthand_set && on_conflict_info;
 	auto values_list = GetValuesList();
 	D_ASSERT(default_values == (!values_list && !select_statement));
 	return absl::StrCat(cte_map.ToString(), "INSERT", or_replace_shorthand_set ? " OR REPLACE" : "", " INTO ",
-	                    qualified_name.ToString(), has_alias ? " AS " : "",
-	                    has_alias ? SQLIdentifier::ToString(table_ref->alias) : std::string(),
+	                    qualified_name.ToString(), alias.empty() ? "" : " AS ",
+	                    alias.empty() ? std::string() : SQLIdentifier::ToString(alias),
 	                    column_order == InsertColumnOrder::INSERT_BY_NAME ? " BY NAME" : "",
 	                    columns.empty() ? "" : " (", absl::StrJoin(columns, ", ", SQLIdentifierFormatter()),
 	                    columns.empty() ? " " : ") ",
@@ -69,7 +68,7 @@ bool InsertQueryNode::Equals(const QueryNode *other_p) const {
 		return false;
 	}
 	auto &other = other_p->Cast<InsertQueryNode>();
-	if (qualified_name != other.qualified_name) {
+	if (qualified_name != other.qualified_name || alias != other.alias) {
 		return false;
 	}
 	if (columns != other.columns) {
@@ -79,9 +78,6 @@ bool InsertQueryNode::Equals(const QueryNode *other_p) const {
 		return false;
 	}
 	if (column_order != other.column_order) {
-		return false;
-	}
-	if (!TableRef::Equals(table_ref, other.table_ref)) {
 		return false;
 	}
 	// compare select_statement
@@ -99,6 +95,7 @@ bool InsertQueryNode::Equals(const QueryNode *other_p) const {
 std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
 	auto result = std::make_unique<InsertQueryNode>();
 	result->qualified_name = qualified_name;
+	result->alias = alias;
 	result->reference = reference;
 	result->seen = seen;
 	result->node = node;
@@ -110,9 +107,6 @@ std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
 	}
 	for (auto &expr : returning_list) {
 		result->returning_list.push_back(expr->Copy());
-	}
-	if (table_ref) {
-		result->table_ref = table_ref->Copy();
 	}
 	if (on_conflict_info) {
 		result->on_conflict_info = on_conflict_info->Copy();

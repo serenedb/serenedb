@@ -92,11 +92,7 @@ std::optional<Texts> ViewOptions(const Object& object) {
 
 bool HasIndex(const catalog::CatalogVersion& version, Oid relation) {
   bool found = false;
-  version.ForEachReference(
-    relation, Kind::Index, [&](const catalog::ReferenceKey& reference) {
-      found = found ||
-              version.Find(reference.object)->header.parent == relation;
-    });
+  version.ForEachIndex(relation, [&](const Object&) { found = true; });
   return found;
 }
 

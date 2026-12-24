@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "catalog/kind.h"
+#include "catalog/oid.h"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/types/hash.hpp"
@@ -94,6 +96,8 @@ public:
 	//! Whether an INTEGER holds negative and magnitude; any other literal holds text
 	bool holds_magnitude = false;
 	bool negative = false;
+	sdb::catalog::Kind named_builtin = sdb::catalog::Kind::None;
+	sdb::catalog::Oid named_oid = 0;
 	union {
 		uint64_t magnitude;
 		std::string text;
@@ -113,7 +117,8 @@ inline Literal::Literal(bool negative_p, uint64_t magnitude_p)
 }
 
 inline Literal::Literal(const Literal &other)
-    : kind(other.kind), holds_magnitude(other.holds_magnitude), negative(other.negative) {
+    : kind(other.kind), holds_magnitude(other.holds_magnitude), negative(other.negative),
+      named_builtin(other.named_builtin), named_oid(other.named_oid) {
 	if (holds_magnitude) {
 		magnitude = other.magnitude;
 	} else {
@@ -122,7 +127,8 @@ inline Literal::Literal(const Literal &other)
 }
 
 inline Literal::Literal(Literal &&other) noexcept
-    : kind(other.kind), holds_magnitude(other.holds_magnitude), negative(other.negative) {
+    : kind(other.kind), holds_magnitude(other.holds_magnitude), negative(other.negative),
+      named_builtin(other.named_builtin), named_oid(other.named_oid) {
 	if (holds_magnitude) {
 		magnitude = other.magnitude;
 	} else {

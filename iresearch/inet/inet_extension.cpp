@@ -17,7 +17,7 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/planner/collation_binding.hpp"
+#include "iresearch/common/enums/collation_type.hpp"
 #include "iresearch/main/builtins.hpp"
 #include "iresearch/pg/types/logical.hpp"
 

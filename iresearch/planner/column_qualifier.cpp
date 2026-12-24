@@ -42,6 +42,14 @@ namespace {
 
 constexpr uint32_t kTableNameParts = 3;
 
+std::unique_ptr<ParsedExpression> FieldOf(
+  std::unique_ptr<ParsedExpression> base, std::span<const Identifier> path) {
+  for (const auto& field : path) {
+    base = StructField(std::move(base), field);
+  }
+  return base;
+}
+
 }  // namespace
 
 std::unique_ptr<ParsedExpression> StructField(
@@ -52,6 +60,29 @@ std::unique_ptr<ParsedExpression> StructField(
   children.push_back(ConstantExpression::String(field.GetIdentifierName()));
   return std::make_unique<OperatorExpression>(ExpressionType::STRUCT_EXTRACT,
                                               std::move(children));
+}
+
+void ReplaceColumns(
+  std::unique_ptr<ParsedExpression>& expression,
+  absl::FunctionRef<std::unique_ptr<ParsedExpression>(sdb::catalog::Oid)>
+    replace) {
+  if (expression->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
+    ParsedExpressionIterator::EnumerateChildren(
+      *expression, [&](std::unique_ptr<ParsedExpression>& child) {
+        ReplaceColumns(child, replace);
+      });
+    return;
+  }
+  const auto& written = expression->Cast<ColumnRefExpression>();
+  auto column = written.column == 0 ? nullptr : replace(written.column);
+  if (!column) {
+    return;
+  }
+  column = FieldOf(
+    std::move(column),
+    std::span{written.ColumnNames()}.subspan(written.column_part + 1));
+  column->SetAlias(written.GetAlias());
+  expression = std::move(column);
 }
 
 void QualifyParameters(Binder& binder, const DummyBinding& parameters,
@@ -312,13 +343,9 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::Resolve(
   auto resolved = body_parameters
                     ? ResolveInBody(column, used_parts)
                     : ResolveQualified(column, used_parts, error);
-  if (resolved) {
-    const auto& parts = column.ColumnNames();
-    for (auto i = used_parts; i < parts.size(); ++i) {
-      resolved = StructField(std::move(resolved), parts[i]);
-    }
-  }
-  return resolved;
+  return resolved ? FieldOf(std::move(resolved),
+                            std::span{column.ColumnNames()}.subspan(used_parts))
+                  : nullptr;
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(

@@ -21,8 +21,8 @@
 #pragma once
 
 #include <iresearch/utils/assert.hpp>
+#include <memory>
 #include <span>
-#include <utility>
 
 #include "catalog/builtin.h"
 #include "catalog/kind.h"
@@ -36,19 +36,14 @@ namespace sdb::catalog {
 
 class CatalogView final {
  public:
-  CatalogView(VersionPtr stored, VersionPtr session, VersionPtr newest) noexcept
-    : _stored{std::move(stored)},
-      _session{std::move(session)},
-      _newest{std::move(newest)} {}
+  CatalogView(VersionPtr stored, VersionPtr session, VersionPtr newest);
 
   const CatalogVersion& Stored() const noexcept { return *_stored; }
   const CatalogVersion& Session() const noexcept { return *_session; }
   const CatalogVersion& Newest() const noexcept { return *_newest; }
 
   CatalogView With(std::span<const Operation> operations) const;
-  CatalogView WithSession(VersionPtr session) const {
-    return {_stored, std::move(session), _newest};
-  }
+  CatalogView WithSession(VersionPtr session) const;
 
   const CatalogVersion& VersionOf(Oid oid) const noexcept {
     return IsBuiltin(oid)   ? Builtins::Get().Version()
@@ -64,16 +59,23 @@ class CatalogView final {
     SDB_ASSERT(object);
     return *object;
   }
-  const ObjectPtr& FindByPart(Oid part) const noexcept;
-  const ObjectPtr& Holding(Oid oid) const noexcept;
+  const ObjectPtr& Holding(Oid oid) const noexcept {
+    return VersionOf(oid).Holding(oid);
+  }
 
-  Oid OwnerOf(const Object& object) const noexcept;
-  Oid SchemaOf(const Object& object) const noexcept;
-  Oid PlaceOf(const Object& object) const noexcept;
+  Oid OwnerOf(const Object& object) const noexcept {
+    return VersionOf(object.header.oid).OwnerOf(object);
+  }
+  Oid SchemaOf(const Object& object) const noexcept {
+    return VersionOf(object.header.oid).SchemaOf(object);
+  }
+  Oid PlaceOf(const Object& object) const noexcept {
+    return VersionOf(object.header.oid).PlaceOf(object);
+  }
   Oid TemporarySchema() const noexcept;
 
   const RoleAccess* Role(Oid role, Oid place) const noexcept {
-    return _stored->Roles().Find(role, place);
+    return (_common ? *_common : _stored->Roles()).Find(role, place);
   }
 
   template<typename Each>
@@ -91,6 +93,7 @@ class CatalogView final {
   VersionPtr _stored;
   VersionPtr _session;
   VersionPtr _newest;
+  std::shared_ptr<const RoleAccesses> _common;
 };
 
 }  // namespace sdb::catalog

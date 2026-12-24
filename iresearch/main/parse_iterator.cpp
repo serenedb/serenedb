@@ -20,6 +20,8 @@
 
 #include "iresearch/main/parse_iterator.hpp"
 
+#include "iresearch/common/profiler.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
 
@@ -36,17 +38,25 @@ TokenIterator Tokenize(std::string_view sql,
 }  // namespace
 
 ParseIterator::ParseIterator(ClientContext& context, std::string_view sql)
-  : _sql{Parser::NormalizeSQLString(sql, _stripped)},
+  : _context{context},
+    _sql{Parser::NormalizeSQLString(sql, _stripped)},
     _parser{context},
     _next{Tokenize(_sql, _tokens)} {}
 
 bool ParseIterator::Peek() {
+  if (_statement) {
+    return true;
+  }
+  Profiler timer;
+  timer.Start();
   while (!_statement && !_next.AtEnd()) {
     _statement = _parser.ParseTopLevelStatement(_next);
   }
-  if (!_statement || !_statement->query.empty()) {
-    return _statement != nullptr;
+  if (!_statement) {
+    return false;
   }
+  timer.End();
+  _context.parser_timer = timer;
   const auto start = _statement->stmt_location.offset;
   const auto next = _next.Current();
   const auto end = next && next->type != TokenType::END_OF_INPUT

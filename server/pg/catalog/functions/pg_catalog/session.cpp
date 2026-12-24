@@ -29,8 +29,7 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/execution/operator/helper/physical_reset.hpp>
-#include <iresearch/execution/operator/helper/physical_set.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/binder.hpp>
@@ -53,24 +52,26 @@
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"
 #include "pg/version.h"
-#include "query/config.h"
 #include "server/utils/build.h"
 
 namespace sdb::pg {
 namespace {
 
-std::string_view CurrentUser(const Session& session) {
-  const auto name =
-    RoleName(session.View(), session.lookup.ActsAs().current_user->role);
+std::string_view UserOf(const Session& session, catalog::Oid role) {
+  const auto name = RoleName(session.View(), role);
   return name.empty() ? ConnectionContext::Get(*session.context).User() : name;
 }
 
-std::string SessionUser(duckdb::ClientContext& context) {
-  return ConnectionContext::Get(context).SessionUserName();
+std::string_view CurrentUser(const Session& session) {
+  return UserOf(session, session.lookup.ActsAs().current_user->role);
+}
+
+std::string_view SessionUser(const Session& session) {
+  return UserOf(session, session.context->Session().SessionRole());
 }
 
 duckdb::Value SystemUser(duckdb::ClientContext& context) {
-  const auto& user = ConnectionContext::Get(context).SystemUser();
+  const auto user = ConnectionContext::Get(context).SystemUser();
   return user.empty() ? duckdb::Value{duckdb::LogicalType::VARCHAR}
                       : duckdb::Value{user};
 }
@@ -142,15 +143,11 @@ template<bool Terminate>
 }
 
 template<bool Terminate>
-bool SignalBackend(const Session& session, int32_t pid) {
-  auto& connection = ConnectionContext::Get(*session.context);
-  auto* registry = connection.GetCancelRegistry();
+bool Signal(const Session& session, int32_t pid) {
+  auto* registry = ConnectionContext::Get(*session.context).GetCancelRegistry();
   const auto token =
     registry ? registry->FindByPid(static_cast<uint32_t>(pid)) : nullptr;
   if (!token) {
-    connection.AddNotice(SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_WARNING),
-      ERR_MSG("PID ", pid, " is not a PostgreSQL backend process")));
     return false;
   }
   const auto& caller = session.Role();
@@ -183,20 +180,31 @@ bool SignalBackend(const Session& session, int32_t pid) {
   return true;
 }
 
+template<bool Terminate>
+bool SignalBackend(const Session& session, int32_t pid) {
+  const bool found = Signal<Terminate>(session, pid);
+  if (!found) {
+    ConnectionContext::Get(*session.context)
+      .AddNotice(SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_WARNING),
+        ERR_MSG("PID ", pid, " is not a PostgreSQL backend process")));
+  }
+  return found;
+}
+
 std::optional<std::string> CurrentSetting(const Session& session,
                                           std::string_view name,
                                           bool missing_ok) {
-  if (absl::EqualsIgnoreCase(name, "search_path")) {
+  if (absl::EqualsIgnoreCase(name, duckdb::SearchPathSetting::Name)) {
     return catalog::ToString(*session.lookup.Scope().path);
   }
   auto& context = *session.context;
-  const duckdb::Identifier setting{name};
   duckdb::Value value;
-  if (!context.TryGetCurrentSetting(session.Role(), setting, value)) {
+  if (!context.TryGetCurrentSetting(session.Role(), name, value)) {
     if (missing_ok) {
       return std::nullopt;
     }
-    duckdb::Settings::ThrowUnrecognized(context, setting);
+    duckdb::Settings::ThrowUnrecognized(context, name);
   }
   value = duckdb::Settings::FormatDisplayValue(context, value);
   return value.IsNull() ? std::nullopt : std::optional{value.ToString()};
@@ -204,11 +212,10 @@ std::optional<std::string> CurrentSetting(const Session& session,
 
 [[noreturn]] void ThrowCannotSet(std::string_view name,
                                  std::string_view where) {
-  const auto original = GetOriginalName(name);
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-    ERR_MSG("cannot set parameter \"", original.empty() ? name : original,
-            "\" within ", where));
+  const auto* option = duckdb::DBConfig::GetOptionByName(name);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                  ERR_MSG("cannot set parameter \"",
+                          option ? option->name : name, "\" within ", where));
 }
 
 template<bool Restricted>
@@ -226,15 +233,14 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("SET requires parameter name"));
     }
-    const auto text = name.GetValue().AsView();
+    const auto setting = name.GetValue().AsView();
     if constexpr (Restricted) {
-      ThrowCannotSet(text, "security-restricted operation");
+      ThrowCannotSet(setting, "security-restricted operation");
     }
-    const duckdb::Identifier setting{text};
     if (session.lookup.ActsAs().security_definer) {
-      if (const auto access = duckdb::Settings::GetAccess(context, setting);
+      if (const auto access = duckdb::Settings::GetAccess(setting);
           access && access->session_identity) {
-        ThrowCannotSet(text, "security-definer function");
+        ThrowCannotSet(setting, "security-definer function");
       }
     }
     const auto local = locals[row];
@@ -242,11 +248,11 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                          ? duckdb::SetScope::LOCAL
                          : duckdb::SetScope::AUTOMATIC;
     if (const auto value = values[row]; value.IsValid()) {
-      duckdb::PhysicalSet::SetVariable(context, setting, scope,
-                                       duckdb::Value{value.GetValue()}, true,
-                                       &caller);
+      duckdb::Settings::Change(context, setting, scope,
+                               duckdb::Value{value.GetValue().AsView()},
+                               &caller);
     } else {
-      duckdb::PhysicalReset::ResetVariable(context, setting, scope, &caller);
+      duckdb::Settings::Reset(context, setting, scope, &caller);
     }
     SDB_PARK_ONCE_ON_FAILURE("set_config_applied");
     return duckdb::Settings::CurrentText(context, setting);
@@ -284,9 +290,14 @@ duckdb::ScalarFunction SetConfig() {
 
 }  // namespace
 
+bool TerminateBackend(duckdb::ClientContext& context, int32_t pid) {
+  return Signal<true>(MakeSession(&context), pid);
+}
+
 void RegisterSessionFunctions(duckdb::BuiltinFunctions& loader) {
   using enum duckdb::FunctionStability;
   const auto inet = irs::pg::INET();
+  const auto name = irs::pg::NAME();
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto boolean = duckdb::LogicalType::BOOLEAN;
   const auto int4 = duckdb::LogicalType::INTEGER;
@@ -298,9 +309,9 @@ void RegisterSessionFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterScalars(
     loader,
     {
-      {"current_user", Scalar<&CurrentUser>({}, text)},
-      {"current_role", Scalar<&CurrentUser>({}, text)},
-      {"session_user", Scalar<&SessionUser>({}, text)},
+      {"current_user", Scalar<&CurrentUser>({}, name)},
+      {"current_role", Scalar<&CurrentUser>({}, name)},
+      {"session_user", Scalar<&SessionUser>({}, name)},
       {"system_user", Scalar<&SystemUser>({}, text)},
       {"pg_backend_pid", Scalar<&BackendPid>({}, int4)},
       {"inet_client_addr", Scalar<&InetAddress<true>>({}, inet)},

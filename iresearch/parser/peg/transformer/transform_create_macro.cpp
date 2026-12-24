@@ -304,10 +304,9 @@ FunctionClause PEGTransformerFactory::TransformNotStrictClause(
 
 FunctionClause PEGTransformerFactory::TransformLanguageClause(
   PEGTransformer& transformer, const Identifier& name) {
-  if (!absl::EqualsIgnoreCase(name.GetIdentifierName(), "sql")) {
+  if (name != "sql") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                    ERR_MSG("language \"", name.GetIdentifierName(),
-                            "\" is not supported"));
+                    ERR_MSG("language \"", name, "\" is not supported"));
   }
   return {.language = true};
 }
@@ -329,7 +328,7 @@ FunctionClause PEGTransformerFactory::TransformFunctionSetting(
     return {.attributes = {.reset_search_path = true}};
   }
   const auto& change = setting.change;
-  if (change.name != "search_path") {
+  if (!absl::EqualsIgnoreCase(change.name, "search_path")) {
     if (!change.value && !change.from_current) {
       return {};
     }

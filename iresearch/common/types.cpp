@@ -1882,27 +1882,13 @@ idx_t AnyType::GetCastScore(const LogicalType &type) {
 //===--------------------------------------------------------------------===//
 // Integer Literal Type
 //===--------------------------------------------------------------------===//
-LogicalType IntegerLiteral::GetType(const LogicalType &type) {
+const Value &IntegerLiteral::GetValue(const LogicalType &type) {
 	D_ASSERT(type.id() == LogicalTypeId::INTEGER_LITERAL);
-	auto &info = type.GetTypeInfo();
-	D_ASSERT(info.type == LogicalTypeInfoType::INTEGER_LITERAL_TYPE_INFO);
-	return info.Cast<IntegerLiteralTypeInfo>().constant_value.type();
+	return type.GetTypeInfo().Cast<IntegerLiteralTypeInfo>().constant_value;
 }
 
-bool IntegerLiteral::FitsInType(const LogicalType &type, const LogicalType &target) {
-	D_ASSERT(type.id() == LogicalTypeId::INTEGER_LITERAL);
-	// we can always cast integer literals to float and double
-	if (target.id() == LogicalTypeId::FLOAT || target.id() == LogicalTypeId::DOUBLE) {
-		return true;
-	}
-	if (!target.IsIntegral()) {
-		return false;
-	}
-	// we can cast to integral types if the constant value fits within that type
-	auto &info = type.GetTypeInfo();
-	D_ASSERT(info.type == LogicalTypeInfoType::INTEGER_LITERAL_TYPE_INFO);
-	auto &literal_info = info.Cast<IntegerLiteralTypeInfo>();
-	return literal_info.constant_value.DefaultTryCastAs(target).has_value();
+const LogicalType &IntegerLiteral::GetType(const LogicalType &type) {
+	return GetValue(type).type();
 }
 
 LogicalType LogicalType::INTEGER_LITERAL(const Value &constant) { // NOLINT

@@ -63,30 +63,11 @@ duckdb::ReplicationRole GetReplicationRole(duckdb::ClientContext& context);
 duckdb::Value GetGlobalSetting(const duckdb::DBConfig& config,
                                std::string_view name);
 
-using SetVariableCallback = void (*)(duckdb::ClientContext& context,
-                                     duckdb::SetScope scope,
-                                     duckdb::Value& parameter);
-using ResetVariableCallback = void (*)(duckdb::ClientContext& context,
-                                       duckdb::SetScope scope);
-
-struct VariableDescription {
-  duckdb::SettingAccess access;
-  duckdb::LogicalTypeId type;
-  std::string_view description;
-  duckdb::Value (*default_value)() = nullptr;
-  SetVariableCallback set_callback = nullptr;
-  ResetVariableCallback reset_callback = nullptr;
-  duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
-};
-
-const VariableDescription* FindVariable(std::string_view name);
-
-std::string_view GetOriginalName(std::string_view name);
-
 int64_t ParseDurationMillis(std::string_view name, std::string_view text,
                             double unitless_ms);
+std::string FormatDuration(int64_t ms);
 
-bool IsNonTransactionalSetting(std::string_view name);
+std::vector<duckdb::ConfigurationOption> ServerSettings();
 
 namespace connector {
 

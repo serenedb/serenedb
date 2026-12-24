@@ -810,20 +810,19 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | Feature                            | Support State | Details |
 |------------------------------------|---------------|---------|
 | pg_get_constraintdef               | Yes           | `CHECK` expressions are printed in SereneDB's form (for example `!=` and no casts) |
-| pg_get_serial_sequence             | Yes           |  |
 | pg_get_indexdef                    | Yes           | The access method is `inverted`. An inverted index shows its column dictionaries and options, `INCLUDE` columns and settings; ordering (`DESC`, `NULLS FIRST`) is not stored, so it is not shown |
 | pg_get_viewdef                     | Yes           | The view's query in SereneDB's one-line form |
 | pg_get_ruledef                     | Yes           | The `_RETURN` rule of a view, around the same query text |
 | pg_get_triggerdef                  | Yes           | A trigger runs a statement, which takes the place of `EXECUTE FUNCTION` |
-| pg_get_functiondef                 | Yes           | A body given as a string is printed as written. A `RETURN` or `BEGIN ATOMIC` body is printed as a string in SereneDB's form. A macro is printed as `CREATE MACRO` |
+| pg_get_functiondef                 | Yes           | A body given as a string is printed as written, a `RETURN` or `BEGIN ATOMIC` body in SereneDB's form. A macro is printed as `CREATE MACRO` |
 | pg_get_function_arguments          | Yes           |  |
 | pg_get_function_identity_arguments | Yes           |  |
 | pg_get_function_result             | Yes           |  |
 | pg_get_function_arg_default        | Yes           |  |
-| pg_get_function_sqlbody            | Partial       | Always `NULL`: the body of a SQL function is kept as source text, shown in `prosrc` and by `pg_get_functiondef` |
+| pg_get_function_sqlbody            | Yes           | The body of a function made with `RETURN` or `BEGIN ATOMIC`; `NULL` for a body given as a string, which `prosrc` shows |
 | pg_get_partkeydef                  | Yes           | Always `NULL`, as is `pg_get_partition_constraintdef`: there are no partitioned tables |
 | pg_get_statisticsobjdef            | Yes           | Always `NULL`, as are `pg_get_statisticsobjdef_columns` and `pg_get_statisticsobjdef_expressions`: there are no extended statistics |
-| pg_get_serial_sequence             | Yes           | Finds the sequence named by the column's `nextval(...)` default |
+| pg_get_serial_sequence             | Yes           | The sequence that belongs to the column: one made with `SERIAL`, or with `OWNED BY` |
 | pg_get_replica_identity_index      | Yes           | The index of the table's primary key; `NULL` for a table without one |
 | format_type                        | Yes           | Prints type modifiers, for example `numeric(10,2)`, `character varying(50)` and `timestamp(3) without time zone` |
 | to_regclass                        | Yes           | Also `to_regtype`, `to_regtypemod`, `to_regproc`, `to_regprocedure`, `to_regnamespace`, `to_regrole`, `to_regcollation`, `to_regoper` and `to_regoperator`; they return `NULL` where the cast would fail |
@@ -834,14 +833,14 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | pg_collation_for                   | Yes           | An untyped string literal is `text`, so it has the default collation |
 | system_user                        | Yes           | Also the `SYSTEM_USER` keyword. The [authentication method](../../operate/security/client-authentication.md) and the role, for example `scram-sha-256:alice`; `NULL` for a login a `trust` rule admits |
 | pg_get_keywords                    | Yes           | Lists the keywords of SereneDB's parser, among them `pivot` and `qualify`, which PostgreSQL does not reserve. A word the parser takes both as a column name and as a type or function name, such as `struct`, is listed once, as unreserved. `barelabel` and `baredesc` are `NULL`: the parser does not say which keywords can be a bare column label |
-| pg_table_is_visible                | Yes           | Also `pg_type_is_visible` and `pg_function_is_visible`. Functions are compared by name, not by argument types |
-| obj_description                    | Yes           | Also `col_description`. Built-in types, functions and schemas have no description, so they return `NULL` |
-| shobj_description                  | Partial       | Always `NULL`: comments on databases and roles are not stored |
-| pg_describe_object                 | Partial       | Also `pg_identify_object`. Tables, views, indexes, sequences, composite types and their columns, functions, types, schemas, roles, constraints, column defaults, view rules, triggers, databases, collations, languages, access methods and tablespaces; other object classes return `NULL` |
+| pg_table_is_visible                | Yes           | Also `pg_type_is_visible`, `pg_function_is_visible`, `pg_collation_is_visible` and `pg_ts_dict_is_visible` |
+| obj_description                    | Yes           | Also `col_description` |
+| shobj_description                  | Yes           | Comments on databases, roles and tablespaces |
+| pg_describe_object                 | Partial       | Also `pg_identify_object`. Tables, views, indexes, sequences, composite types and their columns, functions, types, schemas, roles and their memberships, default privileges, constraints, column defaults, view rules, triggers, text search dictionaries, databases, servers, foreign-data wrappers, subscriptions, collations, languages, access methods and tablespaces; other object classes return `NULL` |
 | pg_get_acl                         | Yes           |  |
 | pg_relation_is_updatable           | Yes           | Also `pg_column_is_updatable`. Tables are updatable, views are not |
 | pg_sequence_last_value             | Yes           |  |
-| pg_sequence_parameters             | Yes           | Also `pg_get_sequence_data`. `data_type` is always `bigint` |
+| pg_sequence_parameters             | Yes           | Also `pg_get_sequence_data` |
 | pg_options_to_table                | Yes           |  |
 | pg_encoding_to_char                | Yes           | Also `pg_char_to_encoding` |
 | pg_tablespace_location             | Yes           | The location in normal form; an empty string for `pg_default` and `pg_global`, and `NULL` for an OID that is not a tablespace |
@@ -850,7 +849,8 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | pg_size_bytes                      | Yes           |  |
 | pg_column_size                     | Partial       | Counts a value as it is held in memory: a value read from a table counts as a computed one, so a short string takes 4 bytes more than its length. A whole row, as in `pg_column_size(t)`, counts as in PostgreSQL |
 | pg_column_compression              | Yes           | Always `NULL`, as is `pg_column_toast_chunk_id`: values are not compressed or stored out of line one by one |
-| pg_my_temp_schema                  | Partial       | Always `0` |
+| pg_my_temp_schema                  | Yes           | Also `pg_is_other_temp_schema`. `0` until the session makes a temporary object |
+| pg_current_xact_id                 | Partial       | The number that [`txid_current()`](../sql/functions/utility.md#txid_current) returns too. `pg_xact_status` is not supported |
 | acldefault                         | Yes           | Also `aclexplode` |
 | makeaclitem                        | Yes           |  |
 | has_table_privilege                | Yes           | Also `has_column_privilege`, `has_any_column_privilege`, `has_sequence_privilege`, `has_schema_privilege`, `has_database_privilege`, `has_function_privilege`, `has_type_privilege` and `pg_has_role`, with the role and the object given by name or by oid |
@@ -933,15 +933,7 @@ The rule works both ways: a table created with a quoted name is not found under 
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_006" />
 
-Case insensitivity therefore only works if you never quote identifiers with different cases. Column names follow the same rule; aliases inside one query, such as the output columns of a subquery, match regardless of case.
-
-`serenedb shell` follows the same rules. With the [`preserve_identifier_case` option](../settings.md) set to `'preserve_case'`, unquoted names keep the case they are written in and match only in that case, so the scripts above complete successfully:
-
-<SqlLogicTest id="sql/dialect/postgresql_compatibility/preserved_case_tables/example_007" />
-
-A server runs with `preserve_identifier_case = 'lowercase'`, which stores unquoted names in lowercase:
-
-<SqlLogicTest id="sql/dialect/postgresql_compatibility/example_008" />
+Case insensitivity therefore only works if you never quote identifiers with different cases. Column names and aliases follow the same rule, the output columns of a subquery or a file included. `serenedb shell` follows the same rules.
 
 <a id="using-double-equality-sign-for-comparison"></a>
 

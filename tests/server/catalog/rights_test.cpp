@@ -38,9 +38,6 @@ using test::MakeObject;
 using test::Stored;
 using Denial = PrivilegeCheck::Denial;
 
-constexpr auto kDatabaseOwner = static_cast<Oid>(
-  duckdb::PredefinedRoleOid(duckdb::RoleCapability::DatabaseOwner));
-
 constexpr auto kAlice = Stored(1);
 constexpr auto kBob = Stored(2);
 constexpr auto kCarol = Stored(3);
@@ -92,6 +89,7 @@ Object OrdersTable() {
 
 ObjectPtr Orders(std::vector<Grant> grants = {
                    {.role = kReaders, .rights = AclMode::Select}}) {
+  grants.append_range(OwnGrants(Kind::Table, kAlice));
   return WithGrants(OrdersTable(), std::move(grants));
 }
 
@@ -111,7 +109,9 @@ std::vector<ObjectPtr> Everything() {
                {}),
     WithGrants(MakeObject<SchemaDefinition>(kPublicSchemaOid, kShop, "public",
                                             {}, kDatabaseOwner),
-               {{.role = kPublic, .rights = AclMode::Usage}}),
+               {{.role = kPublic, .rights = AclMode::Usage},
+                {.role = kDatabaseOwner,
+                 .rights = AclMode::Usage | AclMode::Create}}),
     Make<SchemaDefinition>(kClosed, kShop, "closed", {}, kCarol),
     Orders(),
     Make<IndexDefinition>(kIndex, kOrders, "orders_note", {}, 0),
@@ -266,6 +266,23 @@ TEST_F(RightsTest, ObjectsAreSeenThroughTheirSchema) {
   EXPECT_FALSE(sees(kBob, kOther));
 }
 
+TEST_F(RightsTest, TheActivityOfASessionIsSeenByItsRoleAndByReadersOfStats) {
+  constexpr auto kAllStats = static_cast<Oid>(
+    duckdb::PredefinedRoleOid(duckdb::RoleCapability::ReadAllStats));
+  const auto version = With(_stored, Member(Stored(33), kAllStats, kCarol));
+  const CatalogView view{version, std::make_shared<const CatalogVersion>(),
+                         version};
+  const auto sees = [&](Oid observer, Oid role) {
+    return SeesActivityOf(view, RoleOf(view, observer), role, kShop);
+  };
+  EXPECT_TRUE(sees(kBob, kBob));
+  EXPECT_TRUE(sees(kBob, kTeam));
+  EXPECT_FALSE(sees(kBob, kAlice));
+  EXPECT_TRUE(sees(kCarol, kAlice));
+  EXPECT_FALSE(sees(kCarol, kBootstrapRole));
+  EXPECT_TRUE(sees(kBootstrapRole, kAlice));
+}
+
 TEST_F(RightsTest, ErrorsNameTheObject) {
   const auto text = [&](Oid role, Oid object, AclMode use) -> std::string {
     const auto view = View();
@@ -292,7 +309,9 @@ TEST_F(RightsTest, GrantsAreGivenAndTakenBack) {
   const auto& roles = _stored->Roles();
   auto grants = OwnGrants(Kind::Table, kAlice);
   const auto apply = [&](GrantChange change) {
-    ApplyGrant(grants, change, kAlice, roles, kShop);
+    auto changed = grants;
+    ApplyGrant(changed, change, kAlice, roles, kShop);
+    grants = std::move(changed);
   };
   const auto rights_of = [&](Oid role) {
     auto rights = AclMode::NoRights;

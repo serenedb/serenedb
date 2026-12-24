@@ -52,8 +52,7 @@ private:
 //! NOTICE: Currently only read and seek operations are supported, write operations are disabled.
 class CachingFileSystemWrapper : public FileSystem, public std::enable_shared_from_this<CachingFileSystemWrapper> {
 public:
-	DUCKDB_API CachingFileSystemWrapper(FileSystem &file_system,
-	                                    CachingMode mode = CachingMode::CACHE_REMOTE_ONLY);
+	explicit CachingFileSystemWrapper(FileSystem &file_system, CachingMode mode = CachingMode::CACHE_REMOTE_ONLY);
 	DUCKDB_API ~CachingFileSystemWrapper() override;
 
 	DUCKDB_API std::string GetName() const override;

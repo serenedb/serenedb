@@ -22,7 +22,6 @@
 
 #include <iresearch/common/enums/set_type.hpp>
 #include <iresearch/main/client_data.hpp>
-#include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/parser/parsed_data/alter_info.hpp>
 #include <iresearch/parser/parsed_data/alter_object_info.hpp>
@@ -222,22 +221,14 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
   SDB_UNREACHABLE();
 }
 
-const duckdb::SQLStatement* PreparedAs(const duckdb::ClientContext& context,
-                                       std::string_view name) {
-  const auto& statements = context.client_data->prepared_statements;
-  const auto it = statements.find(name);
-  return it != statements.end() && it->second
-           ? it->second->plan->unbound_statement.get()
-           : nullptr;
-}
-
 // `EXECUTE name` reports the underlying statement's tag in PG (e.g. a
 // SELECT-backed prepared statement yields "SELECT N").
 CommandTag ExecuteTag(const duckdb::ExecuteStatement& execute,
                       duckdb::ClientContext& context) {
-  const auto* statement = PreparedAs(context, execute.name);
-  return statement
-           ? BuildCommandTag(*statement, context)
+  const auto& statements = context.client_data->prepared_statements;
+  const auto it = statements.find(execute.name);
+  return it != statements.end() && it->second
+           ? BuildCommandTag(*it->second->plan->unbound_statement, context)
            : CommandTag{"EXECUTE", duckdb::StatementType::EXECUTE_STATEMENT};
 }
 
@@ -342,22 +333,6 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
     default:
       return make(duckdb::StatementTypeToString(statement.type));
   }
-}
-
-const duckdb::SQLStatement* UnboundStatement(
-  const duckdb::PreparedStatement& prepared) {
-  const auto context = prepared.TryGetContext();
-  return context ? PreparedAs(*context, prepared.GetName()) : nullptr;
-}
-
-CommandTag ExpandedCommandTag(
-  const CommandTag& written,
-  std::span<const std::unique_ptr<duckdb::SQLStatement>> expansion,
-  duckdb::ClientContext& context) {
-  return expansion.size() == 1 &&
-             expansion.front()->type == duckdb::StatementType::SELECT_STATEMENT
-           ? BuildCommandTag(*expansion.front(), context)
-           : written;
 }
 
 }  // namespace sdb::pg

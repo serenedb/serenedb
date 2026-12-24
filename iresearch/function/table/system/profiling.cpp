@@ -27,12 +27,13 @@
 #include "catalog/oid.h"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/execution/operator/helper/physical_set.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/profiler/gathered_metrics.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
 namespace duckdb {
@@ -52,7 +53,7 @@ struct ProfilingState final : GlobalTableFunctionState {
 };
 
 std::unique_ptr<FunctionData> BindEnableProfiling(
-  ClientContext&, TableFunctionBindInput& input,
+  ClientContext& context, TableFunctionBindInput& input,
   std::vector<LogicalType>& types, std::vector<Identifier>& names) {
   auto options = std::make_unique<ProfilingOptions>();
   for (const auto& [name, value] : input.named_parameters) {
@@ -71,8 +72,7 @@ std::unique_ptr<FunctionData> BindEnableProfiling(
     }
   }
   options->metrics = input.inputs[0];
-  types.emplace_back(LogicalType::BOOLEAN);
-  names.emplace_back("Success");
+  BindSuccess(context, input, types, names);
   return options;
 }
 
@@ -92,18 +92,18 @@ void EnableProfiling(ClientContext& context, TableFunctionInput& data,
     const auto type = FileSystem::GetFileSystem(context).ExtractExtension(
       options.save_location.ToString());
     if (type != "txt" && type != options.format.ToString()) {
-      throw InvalidInputException(
-        "EnableProfiling: the save_location must be a .txt file or match the "
-        "specified format.");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("EnableProfiling: the save_location must be a .txt file or "
+                "match the specified format."));
     }
-    EnableProfilingSetting::ResetLocal(context);
-    ProfilingOutputSetting::ResetLocal(context);
+    Settings::Reset(context, EnableProfilingSetting::Name, SetScope::SESSION);
+    Settings::Reset(context, ProfilingOutputSetting::Name, SetScope::SESSION);
   }
 
   const auto set = [&](std::string_view name, const Value& value) {
     if (!value.IsNull()) {
-      PhysicalSet::SetVariable(context, name, SetScope::SESSION, value, true,
-                               &role);
+      Settings::Change(context, name, SetScope::SESSION, value, &role);
     }
   };
   set(EnableProfilingSetting::Name, options.format);
@@ -115,14 +115,6 @@ void EnableProfiling(ClientContext& context, TableFunctionInput& data,
   set(TrackedMetricsSetting::Name,
       is_pattern ? Value::LIST(LogicalType::VARCHAR, {options.metrics})
                  : options.metrics);
-}
-
-std::unique_ptr<FunctionData> BindDisableProfiling(
-  ClientContext&, TableFunctionBindInput&, std::vector<LogicalType>& types,
-  std::vector<Identifier>& names) {
-  types.emplace_back(LogicalType::BOOLEAN);
-  names.emplace_back("Success");
-  return nullptr;
 }
 
 void DisableProfiling(ClientContext& context, TableFunctionInput&, DataChunk&) {
@@ -151,8 +143,8 @@ void RegisterProfiling(BuiltinFunctions& builtins) {
   functions.AddFunction(enable(LogicalType::VARCHAR));
   functions.AddFunction(enable(LogicalType::LIST(LogicalType::VARCHAR)));
   builtins.AddFunction(std::move(functions));
-  builtins.AddFunction(TableFunction{
-    "disable_profiling", {}, DisableProfiling, BindDisableProfiling});
+  builtins.AddFunction(
+    TableFunction{"disable_profiling", {}, DisableProfiling, BindSuccess});
 }
 
 }  // namespace duckdb

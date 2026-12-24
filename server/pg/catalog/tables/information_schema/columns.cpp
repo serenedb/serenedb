@@ -250,6 +250,11 @@ constexpr std::tuple kTypeColumns{
   }),
 };
 
+constexpr std::tuple kReadOnly{
+  Col<"is_updatable">(kIs<false>),
+  Col<"is_generated">([](const auto&) { return std::string_view{"NEVER"}; }),
+};
+
 class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
  public:
   using SystemTableScan::SystemTableScan;
@@ -286,20 +291,16 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
     }));
 
   static constexpr auto kSystemColumn = Shape<kSql, const InfoColumn>(
-    kRelationColumns, kTypeColumns,
+    kRelationColumns, kTypeColumns, kReadOnly,
     Col<"is_nullable">([](const auto& row, SystemScan& scan) {
       return YesOrNo(!row.system->not_null && !row.Info(scan).not_null);
-    }),
-    Col<"is_updatable">(kIs<false>),
-    Col<"is_generated">([](const auto&) { return std::string_view{"NEVER"}; }));
+    }));
 
   static constexpr auto kViewColumn = Shape<kSql, const InfoColumn>(
-    kRelationColumns, kTypeColumns,
+    kRelationColumns, kTypeColumns, kReadOnly,
     Col<"is_nullable">([](const auto& row, SystemScan& scan) {
       return YesOrNo(!row.Info(scan).not_null);
-    }),
-    Col<"is_updatable">(kIs<false>),
-    Col<"is_generated">([](const auto&) { return std::string_view{"NEVER"}; }));
+    }));
 
   void Row(const Object& object, const catalog::TableDefinition& table) {
     const auto schema = SchemaNameOf(object);

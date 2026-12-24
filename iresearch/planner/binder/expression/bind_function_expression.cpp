@@ -422,8 +422,8 @@ FoundFunctions ExpressionBinder::FindFunctions(FunctionExpression &function) {
 }
 
 std::span<const Object *const> ExpressionBinder::RoutinesToCall(const FunctionExpression &function,
-                                                                const FoundFunctions &found, idx_t depth) {
-	const auto *builtin = found.function ? found.function : found.table_function;
+                                                                const FoundFunctions &found, const Object *builtin,
+                                                                idx_t depth) {
 	const bool routines_first = !found.routines.empty();
 	const auto &routines = routines_first ? found.routines : found.behind;
 	if (!builtin || routines.empty()) {
@@ -508,7 +508,8 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 	const bool whole_row = std::exchange(whole_row_call, false);
 	const auto texts = binder.TextsOfCall();
 	const auto found = FindFunctions(function);
-	const auto routines = RoutinesToCall(function, found, depth);
+	const auto routines =
+	    RoutinesToCall(function, found, found.function ? found.function : found.table_function, depth);
 	const bool returns_set = !routines.empty() && CallReturnsSet(function, routines, depth);
 	if (!routines.empty() && !returns_set) {
 		return BindMacro(function, routines, depth, expr_ptr);

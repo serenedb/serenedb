@@ -33,7 +33,7 @@ DROP DATABASE dep_src;
 statement ok
 INSERT INTO dep_dst.t VALUES (2);
 
-statement error CHECK constraint failed
+statement error violates check constraint
 INSERT INTO dep_dst.t VALUES (-1);
 
 query

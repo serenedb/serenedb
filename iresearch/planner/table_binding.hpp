@@ -87,6 +87,7 @@ struct Binding {
   virtual BindResult Bind(ColumnRefExpression& colref, idx_t depth);
   virtual const sdb::catalog::Relation* GetRelation() const { return nullptr; }
   virtual ColumnSource SourceOf(column_t column) const;
+  ColumnSource PassOn(idx_t column, bool with_source) const;
 
   const Identifier& GetAlias() const { return alias.name; }
   const QualifiedName& GetBindingAlias() const { return alias; }
@@ -182,6 +183,8 @@ struct TableBinding final : public Binding {
 
   std::unique_ptr<ParsedExpression> ExpandGeneratedColumn(
     column_t column_index) const;
+  void PointToColumns(std::unique_ptr<ParsedExpression>& expression) const;
+  ColumnBinding GetColumnBinding(column_t column_index);
   bool IsVirtualGenerated(column_t column) const {
     return column < columns.size() && columns[column].generated &&
            columns[column].in_row == sdb::connector::RelationColumn::kNotInRow;
@@ -202,7 +205,6 @@ struct TableBinding final : public Binding {
   std::vector<column_t> row_id_columns;
 
  private:
-  ColumnBinding GetColumnBinding(column_t column_index);
   idx_t FindBoundColumn(column_t column_index);
 
   irs::containers::NodeHashMap<column_t, idx_t> bound_positions;

@@ -1,73 +1,114 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/function/window_function.hpp"
+
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 
 namespace duckdb {
 
-std::unique_ptr<BoundWindowExpression> WindowFunction::Bind(ClientContext &context) const {
-	std::vector<std::unique_ptr<Expression>> arguments;
-	return Bind(context, std::move(arguments));
+BindWindowFunctionInput::BindWindowFunctionInput(
+  ClientContext& context, BoundWindowFunction& bound_function,
+  std::vector<std::unique_ptr<Expression>>& arguments,
+  const std::vector<LogicalType>& order_types,
+  const std::vector<LogicalType>& argument_order_types)
+  : BindFunctionInput{context, bound_function, arguments,
+                      &bound_function.GetDefinition()->GetSignature()},
+    _bound_function{bound_function},
+    _order_types{order_types},
+    _argument_order_types{argument_order_types} {}
+
+WindowFunction::WindowFunction(
+  Identifier name, std::vector<LogicalType> arguments, LogicalType return_type,
+  ExpressionType window_enum, window_bind_function_t bind,
+  window_bounds_function_t bounds, window_sharing_function_t sharing,
+  window_global_function_t global, window_local_function_t local,
+  window_sink_function_t sink, window_finalize_function_t finalize,
+  window_evaluate_function_t evaluate)
+  : SimpleFunction{std::move(name),
+                   FunctionSignature{std::move(arguments),
+                                     std::move(return_type)}},
+    window_enum{window_enum} {
+  this->bind = bind;
+  this->bounds = bounds;
+  this->sharing = sharing;
+  this->global = global;
+  this->local = local;
+  this->sink = sink;
+  this->finalize = finalize;
+  this->evaluate = evaluate;
 }
 
-std::unique_ptr<BoundWindowExpression> WindowFunction::Bind(ClientContext &context,
-                                                       std::vector<std::unique_ptr<Expression>> arguments) const {
-	FunctionBinder func_binder(context);
-	std::vector<LogicalType> order_types;
-	std::vector<LogicalType> arg_order_types;
+WindowFunction::WindowFunction(
+  std::vector<LogicalType> arguments, LogicalType return_type,
+  ExpressionType window_enum, window_bind_function_t bind,
+  window_bounds_function_t bounds, window_sharing_function_t sharing,
+  window_global_function_t global, window_local_function_t local,
+  window_sink_function_t sink, window_finalize_function_t finalize,
+  window_evaluate_function_t evaluate)
+  : WindowFunction{Identifier{},
+                   std::move(arguments),
+                   std::move(return_type),
+                   window_enum,
+                   bind,
+                   bounds,
+                   sharing,
+                   global,
+                   local,
+                   sink,
+                   finalize,
+                   evaluate} {}
 
-	return func_binder.BindWindowFunction(*this, std::move(arguments), order_types, arg_order_types);
+std::unique_ptr<BoundWindowExpression> WindowFunction::Bind(
+  ClientContext& context,
+  std::vector<std::unique_ptr<Expression>> arguments) const {
+  return FunctionBinder{context}.BindWindowFunction(*this, std::move(arguments),
+                                                    {}, {});
 }
 
-BoundWindowFunction::BoundWindowFunction(const WindowFunction &base)
-    // the function does not come from a function set - copy it into a definition of its own
-    : BoundWindowFunction(std::make_shared<WindowFunction>(base)) {
+BoundWindowFunction::BoundWindowFunction(const WindowFunction& function)
+  : BoundWindowFunction{std::make_shared<const WindowFunction>(function)} {}
+
+BoundWindowFunction::BoundWindowFunction(
+  std::shared_ptr<const WindowFunction> function)
+  : BaseWindowFunction{*function},
+    BoundSimpleFunction{*function},
+    window_enum{function->window_enum},
+    _definition{std::move(function)} {}
+
+bool BoundWindowFunction::operator==(const BoundWindowFunction& other) const {
+  return window_enum == other.window_enum && HasSameCall(other);
 }
 
-BoundWindowFunction::BoundWindowFunction(std::shared_ptr<const WindowFunction> base_p)
-    : window_enum(base_p->window_enum), definition(std::move(base_p)) {
-	auto &base = *definition;
-	name = base.GetName();
-	extra_info = base.extra_info;
-	return_type = base.GetReturnType();
-	callbacks = base.GetCallbacks();
-	properties = base.GetProperties();
-	function_info = base.GetFunctionInfo();
-
-	// Try to default bind the function, to fill in any missing information in the BoundScalarFunction (e.g. from the
-	// "bind" callback)
-	for (auto &param : base.GetSignature().GetParameters()) {
-		if (!param.IsVariadic()) {
-			arguments.push_back(param.GetType());
-		}
-	}
-	positional_arguments = arguments.size();
-	logical_arguments = arguments;
-	logical_return_type = return_type;
+std::unique_ptr<GlobalSinkState> BoundWindowFunction::GetGlobalState(
+  ClientContext& client, const WindowExecutor& executor, idx_t payload_count,
+  const ValidityMask& partition_mask, const ValidityMask& order_mask) const {
+  SDB_ASSERT(global);
+  return global(client, executor, payload_count, partition_mask, order_mask);
 }
 
-bool BoundWindowFunction::operator==(const BoundWindowFunction &rhs) const {
-	return window_enum == rhs.window_enum && arguments == rhs.arguments &&
-	       positional_arguments == rhs.positional_arguments && named_arguments == rhs.named_arguments &&
-	       return_type == rhs.return_type;
+std::unique_ptr<LocalSinkState> BoundWindowFunction::GetLocalState(
+  ExecutionContext& context, const GlobalSinkState& gstate) const {
+  SDB_ASSERT(local);
+  return local(context, gstate);
 }
 
-bool BoundWindowFunction::operator!=(const BoundWindowFunction &rhs) const {
-	return !(*this == rhs);
-}
-
-BindWindowFunctionInput::BindWindowFunctionInput(ClientContext &context_p, BoundWindowFunction &bound_function_p,
-                                                 std::vector<std::unique_ptr<Expression>> &arguments_p,
-                                                 const std::vector<Identifier> &argument_names_p,
-                                                 OptionalOrderTypes order_types_p, OptionalOrderTypes arg_order_types_p)
-    : BindFunctionInput(context_p, bound_function_p, arguments_p, &argument_names_p), bound_function(bound_function_p),
-      order_types(order_types_p), arg_order_types(arg_order_types_p) {
-}
-
-BindWindowFunctionInput::BindWindowFunctionInput(ClientContext &context_p, BoundWindowFunction &bound_function_p,
-                                                 std::vector<std::unique_ptr<Expression>> &arguments_p,
-                                                 OptionalOrderTypes order_types_p, OptionalOrderTypes arg_order_types_p)
-    : BindFunctionInput(context_p, bound_function_p, arguments_p, nullptr), bound_function(bound_function_p),
-      order_types(order_types_p), arg_order_types(arg_order_types_p) {
-}
-
-} // namespace duckdb
+}  // namespace duckdb

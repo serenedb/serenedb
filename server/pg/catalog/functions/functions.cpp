@@ -72,6 +72,7 @@ void RegisterFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterInputCheckFunctions(loader);
   RegisterWidthBucketFunctions(loader);
   RegisterInformationSchemaFunctions(loader);
+  RegisterDependencyFunction(loader);
 }
 
 }  // namespace sdb::pg

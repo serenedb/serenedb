@@ -59,7 +59,7 @@ The directory is created when it does not exist, on an object store as an empty 
 ERROR:  tablespace location "/mnt/nvme/serenedb/segments/inside" is inside the files of a tablespace
 ```
 
-A location belongs to one server: `CREATE TABLESPACE` writes an `OWNER` file there that names the server's id, and another server's `CREATE TABLESPACE` on that location is refused, since the index files of two servers would share names. On a local disk the running server also keeps `OWNER` locked, so a second process can't use the location at the same time:
+A location belongs to one server: `CREATE TABLESPACE` writes an `OWNER` file there that names the server's id and the tablespace's oid, and another server's `CREATE TABLESPACE` on that location is refused, since the index files of two servers would share names. Another tablespace of the same server can't use the location either, also when it names it by another path, such as through a symbolic link. On a local disk the running server also keeps `OWNER` locked, so a second process can't use the location at the same time:
 
 ```text
 ERROR:  tablespace location "/mnt/nvme/serenedb" belongs to another server

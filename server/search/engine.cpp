@@ -96,8 +96,9 @@ MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
   if (!_idle.connection) {
     _idle.connection = std::make_unique<duckdb::Connection>();
     auto& context = *_idle.connection->context;
-    duckdb::Settings::Set<duckdb::MaxExecutionTimeSetting>(
-      context, duckdb::SetScope::SESSION, duckdb::Value::BIGINT(0));
+    duckdb::Settings::Change(context, duckdb::MaxExecutionTimeSetting::Name,
+                             duckdb::SetScope::SESSION,
+                             duckdb::Value::BIGINT(0));
     _idle.account = context.GetSchedulerAccount();
   }
   auto& context = **this;
@@ -155,6 +156,8 @@ void SearchEngine::Start() {
   }
 }
 
+bool SearchEngine::IsStopping() const noexcept { return _runtime.IsStopping(); }
+
 void SearchEngine::Stop() {
   _loops.Done();
   _loops.Wait();
@@ -175,7 +178,5 @@ void SearchEngine::StartTasks(const std::shared_ptr<Store>& store) {
   }
   AddMaintenanceTarget(store);
 }
-
-bool SearchEngine::IsStopping() const noexcept { return _runtime.IsStopping(); }
 
 }  // namespace sdb::search

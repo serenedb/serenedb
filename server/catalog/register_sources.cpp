@@ -54,7 +54,7 @@ std::unique_ptr<duckdb::FunctionData> BindClear(
   std::vector<duckdb::LogicalType>& types,
   std::vector<duckdb::Identifier>& names) {
   types.push_back(duckdb::LogicalType::BOOLEAN);
-  names.emplace_back("Success");
+  names.emplace_back("success");
   auto data = std::make_unique<ClearedServer>();
   if (!input.inputs.empty() && !input.inputs.front().IsNull()) {
     data->name = duckdb::StringValue::Get(input.inputs.front());

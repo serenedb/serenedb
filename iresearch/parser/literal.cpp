@@ -486,12 +486,18 @@ void Literal::Serialize(Serializer &serializer) const {
 	} else {
 		serializer.WritePropertyWithDefault<std::string>(101, "text", text);
 	}
+	serializer.WritePropertyWithDefault<sdb::catalog::Kind>(102, "named_builtin", named_builtin,
+	                                                        sdb::catalog::Kind::None);
+	serializer.WritePropertyWithDefault<sdb::catalog::Oid>(103, "named_oid", named_oid, 0);
 }
 
 Literal Literal::Deserialize(Deserializer &deserializer) {
 	Literal result;
 	deserializer.ReadProperty<LiteralKind>(100, "kind", result.kind);
 	deserializer.ReadPropertyWithDefault<std::string>(101, "text", result.text);
+	deserializer.ReadPropertyWithExplicitDefault<sdb::catalog::Kind>(102, "named_builtin", result.named_builtin,
+	                                                                 sdb::catalog::Kind::None);
+	deserializer.ReadPropertyWithExplicitDefault<sdb::catalog::Oid>(103, "named_oid", result.named_oid, 0);
 	if (result.kind == LiteralKind::INTEGER) {
 		auto integer = Number(result.text);
 		if (integer.kind == LiteralKind::INTEGER) {

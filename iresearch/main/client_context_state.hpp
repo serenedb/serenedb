@@ -1,99 +1,94 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/main/client_context_state.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/helper.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/down_cast.hpp"
-
+#include <absl/base/thread_annotations.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/synchronization/mutex.h>
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
-#include <vector>
+
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+
 class ClientContext;
 
-//! ClientContextState is virtual base class for ClientContext-local (or Query-Local, using QueryEnd callback) state
-//! e.g. caches that need to live as long as a ClientContext or Query.
 class ClientContextState {
-public:
-	virtual ~ClientContextState() = default;
-	virtual void QueryBegin(ClientContext &context) {
-	}
-	virtual void QueryEnd(ClientContext &context) {
-	}
-	virtual void WriteProfilingInformation(std::string *out) {
-	}
+ public:
+  virtual ~ClientContextState() = default;
 
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<TARGET &>(*this);
-	}
-	template <class TARGET>
-	const TARGET &Cast() const {
-		DynamicCastCheck<TARGET>(this);
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+  virtual void QueryBegin(ClientContext& context) {}
+  virtual void QueryEnd(ClientContext& context) {}
+  virtual void WriteProfilingInformation(std::string* out) {}
 };
 
-class RegisteredStateManager {
-public:
-	template <class T, typename... ARGS>
-	std::shared_ptr<T> GetOrCreate(const std::string &key, ARGS &&... args) {
-		absl::MutexLock l(lock);
-		auto lookup = registered_state.find(key);
-		if (lookup != registered_state.end()) {
-			return irs::utils::downCast<T>(lookup->second);
-		}
-		auto cache = std::make_shared<T>(std::forward<ARGS>(args)...);
-		registered_state[key] = cache;
-		return cache;
-	}
+class RegisteredStateManager final {
+ public:
+  template<typename T, typename... Args>
+  std::shared_ptr<T> GetOrCreate(std::string_view key, Args&&... args) {
+    absl::MutexLock lock{_mutex};
+    auto& state = _states[key];
+    if (!state) {
+      state = std::make_shared<T>(std::forward<Args>(args)...);
+    }
+    return irs::utils::downCast<T>(state);
+  }
 
-	template <class T>
-	std::shared_ptr<T> Get(const std::string &key) {
-		absl::ReaderMutexLock l(lock);
-		auto lookup = registered_state.find(key);
-		if (lookup == registered_state.end()) {
-			return nullptr;
-		}
-		return irs::utils::downCast<T>(lookup->second);
-	}
+  template<typename T>
+  std::shared_ptr<T> Get(std::string_view key) const {
+    absl::ReaderMutexLock lock{_mutex};
+    const auto found = _states.find(key);
+    return found == _states.end() ? nullptr
+                                  : irs::utils::downCast<T>(found->second);
+  }
 
-	void Insert(const std::string &key, std::shared_ptr<ClientContextState> state_p) {
-		absl::MutexLock l(lock);
-		registered_state.insert(std::make_pair(key, std::move(state_p)));
-	}
+  void Insert(std::string_view key, std::shared_ptr<ClientContextState> state) {
+    absl::MutexLock lock{_mutex};
+    _states.try_emplace(key, std::move(state));
+  }
 
-	void Remove(const std::string &key) {
-		absl::MutexLock l(lock);
-		registered_state.erase(key);
-	}
+  void Remove(std::string_view key) {
+    absl::MutexLock lock{_mutex};
+    _states.erase(key);
+  }
 
-	std::vector<std::shared_ptr<ClientContextState>> States() {
-		absl::ReaderMutexLock l(lock);
-		std::vector<std::shared_ptr<ClientContextState>> states;
-		states.reserve(registered_state.size());
-		for (auto &entry : registered_state) {
-			states.push_back(entry.second);
-		}
-		return states;
-	}
+  auto States() const {
+    absl::ReaderMutexLock lock{_mutex};
+    absl::InlinedVector<std::shared_ptr<ClientContextState>, 8> states;
+    states.reserve(_states.size());
+    for (const auto& [key, state] : _states) {
+      states.push_back(state);
+    }
+    return states;
+  }
 
-private:
-	absl::Mutex lock;
-	irs::containers::NodeHashMap<std::string, std::shared_ptr<ClientContextState>> registered_state;
+ private:
+  mutable absl::Mutex _mutex;
+  irs::containers::FlatHashMap<std::string, std::shared_ptr<ClientContextState>>
+    _states ABSL_GUARDED_BY(_mutex);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

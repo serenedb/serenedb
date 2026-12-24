@@ -29,28 +29,25 @@
 #include <fast_float/fast_float.h>
 
 #include <cmath>
-#include <deque>
 #include <iresearch/common/assert.hpp>
-#include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/enums/trigger_type.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/common/types/time.hpp>
 #include <iresearch/index/column_info.hpp>
-#include <iresearch/main/builtins.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/xml.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
 #include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/storage_info.hpp>
+#include <iresearch/utils/fixed_string.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/serializer.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <iterator>
 #include <limits>
@@ -148,18 +145,22 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
   return static_cast<int64_t>(ms);
 }
 
+std::string FormatDuration(int64_t ms) {
+  if (ms == 0) {
+    return "0";
+  }
+  for (const auto& [unit, scale] : std::views::reverse(kTimeUnits)) {
+    const auto factor = static_cast<int64_t>(scale);
+    if (factor != 0 && ms % factor == 0) {
+      return absl::StrCat(ms / factor, unit);
+    }
+  }
+  return absl::StrCat(ms, "ms");
+}
+
 duckdb::Value GetGlobalSetting(const duckdb::DBConfig& config,
                                std::string_view name) {
-  duckdb::optional_ptr<const duckdb::ConfigurationOption> option;
-  const auto index =
-    config.TryGetSettingIndex(duckdb::Identifier{name}, option);
-  SDB_ASSERT(index.IsValid());
-  duckdb::Value value;
-  if (config.user_settings.TryGetSetting(index.GetIndex(), value)) {
-    return value;
-  }
-  duckdb::DBConfig::TryGetDefaultValue(option, value);
-  return value;
+  return config.user_settings.Get(duckdb::Settings::IndexOf(name)).value;
 }
 
 namespace {
@@ -192,18 +193,40 @@ CreateroleSelfGrant ParseCreateroleSelfGrant(std::string_view text) {
 }  // namespace
 
 CreateroleSelfGrant GetCreateroleSelfGrant(duckdb::ClientContext& context) {
-  return ParseCreateroleSelfGrant(duckdb::StringValue::Get(
-    irs::GetSetting(context, "createrole_self_grant")));
+  return ParseCreateroleSelfGrant(
+    duckdb::Settings::Get<"createrole_self_grant", std::string>(context));
 }
 
 duckdb::ReplicationRole GetReplicationRole(duckdb::ClientContext& context) {
-  return irs::GetEnumSetting<duckdb::ReplicationRole>(
-    context, "session_replication_role");
+  return duckdb::Settings::Get<"session_replication_role",
+                               duckdb::ReplicationRole>(context);
 }
 
 using duckdb::LogicalTypeId;
 
 namespace {
+
+using SetVariableCallback = void (*)(duckdb::ClientContext& context,
+                                     duckdb::SetScope scope,
+                                     duckdb::Value& value);
+using ResetVariableCallback = void (*)(duckdb::ClientContext& context,
+                                       duckdb::SetScope scope);
+
+struct VariableDescription {
+  duckdb::SettingAccess access;
+  LogicalTypeId type;
+  std::string_view description;
+  duckdb::Value (*default_value)() = nullptr;
+  SetVariableCallback set_callback = nullptr;
+  ResetVariableCallback reset_callback = nullptr;
+  duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
+  uint64_t (*number)(const duckdb::Value& value) = nullptr;
+};
+
+struct NamedVariable {
+  std::string_view name;
+  VariableDescription variable;
+};
 
 template<irs::utils::detail::FixedString Name>
 void RejectZero(duckdb::ClientContext&, duckdb::SetScope,
@@ -295,7 +318,7 @@ void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
                  duckdb::Value& value) {
   constexpr std::string_view kName{Name};
   duckdb::Value current;
-  if (!ctx.TryGetCurrentSetting(duckdb::Identifier{kName}, current)) {
+  if (!ctx.TryGetCurrentSetting(kName, current)) {
     return;
   }
   bool equal = false;
@@ -316,10 +339,6 @@ void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
       "\" is accepted for compatibility but is not enforced by serened")));
 }
 
-int64_t ParseStatementTimeout(std::string_view text) {
-  return ParseDurationMillis("statement_timeout", text, 1);
-}
-
 uint64_t ParseMaxWalSize(const std::string& text) {
   uint64_t bytes = 0;
   try {
@@ -334,34 +353,9 @@ uint64_t ParseMaxWalSize(const std::string& text) {
   return bytes;
 }
 
-std::string FormatDuration(int64_t ms) {
-  if (ms == 0) {
-    return "0";
-  }
-  for (const auto& [unit, scale] : std::views::reverse(kTimeUnits)) {
-    const auto factor = static_cast<int64_t>(scale);
-    if (factor != 0 && ms % factor == 0) {
-      return absl::StrCat(ms / factor, unit);
-    }
-  }
-  return absl::StrCat(ms, "ms");
-}
-
-void SetStatementTimeout(duckdb::ClientContext& ctx, duckdb::SetScope scope,
-                         duckdb::Value& value) {
-  const auto ms = ParseStatementTimeout(value.ToString());
-  value = duckdb::Value{FormatDuration(ms)};
-  duckdb::Settings::Set<duckdb::MaxExecutionTimeSetting>(
-    ctx,
-    scope == duckdb::SetScope::AUTOMATIC ? duckdb::SetScope::SESSION : scope,
-    duckdb::Value::BIGINT(ms));
-}
-
-void ResetStatementTimeout(duckdb::ClientContext& ctx, duckdb::SetScope scope) {
-  duckdb::Settings::Set<duckdb::MaxExecutionTimeSetting>(
-    ctx,
-    scope == duckdb::SetScope::AUTOMATIC ? duckdb::SetScope::SESSION : scope,
-    duckdb::Value::BIGINT(0));
+uint64_t DurationNumber(const duckdb::Value& value) {
+  return static_cast<uint64_t>(
+    ParseDurationMillis({}, duckdb::StringValue::Get(value), 1));
 }
 
 void SetObjectCacheSize(const duckdb::Value& value) {
@@ -594,8 +588,7 @@ constexpr duckdb::SettingAccess kSecretSetting{
 [[maybe_unused]] constexpr duckdb::SettingAccess kHiddenSetting{
   duckdb::SettingContext::SUPERUSER, false, true};
 
-constexpr std::pair<std::string_view, VariableDescription>
-  kEngineVariableDescription[] = {
+constexpr NamedVariable kSettings[] = {
     {
       "sdb_ai_text_default_secret",
       {
@@ -776,6 +769,9 @@ constexpr std::pair<std::string_view, VariableDescription>
         "Sets the output format for bytea.",
         [] { return duckdb::Value{"hex"}; },
         OneOfEnum<irs::pg::ByteaOutput, "bytea_output">,
+        nullptr,
+        duckdb::SetScope::AUTOMATIC,
+        duckdb::SettingNumber<irs::pg::ByteaOutput>,
       },
     },
     {
@@ -787,13 +783,11 @@ constexpr std::pair<std::string_view, VariableDescription>
         "operations is to be considered as documents or content fragments.",
         [] { return duckdb::Value{"content"}; },
         OneOfEnum<irs::pg::XmlOption, "xmloption">,
+        nullptr,
+        duckdb::SetScope::AUTOMATIC,
+        duckdb::SettingNumber<irs::pg::XmlOption>,
       },
     },
-};
-
-constexpr std::pair<std::string_view, VariableDescription>
-  kVariableDescription[] = {
-    // serenedb specific variables
     {
       "hba",
       {
@@ -1004,6 +998,9 @@ constexpr std::pair<std::string_view, VariableDescription>
         "Default 'auto'.",
         [] { return duckdb::Value{"auto"}; },
         OneOfEnum<irs::HnswFilterMode, "sdb_hnsw_filter_mode">,
+        nullptr,
+        duckdb::SetScope::AUTOMATIC,
+        duckdb::SettingNumber<irs::HnswFilterMode>,
       },
     },
     {
@@ -1022,6 +1019,9 @@ constexpr std::pair<std::string_view, VariableDescription>
         "'auto'.",
         [] { return duckdb::Value{"auto"}; },
         OneOfEnum<irs::HnswColumnFilter, "sdb_hnsw_column_filter">,
+        nullptr,
+        duckdb::SetScope::AUTOMATIC,
+        duckdb::SettingNumber<irs::HnswColumnFilter>,
       },
     },
     {
@@ -1036,6 +1036,9 @@ constexpr std::pair<std::string_view, VariableDescription>
         "'postgres'.",
         [] { return duckdb::Value{"postgres"}; },
         OneOfEnum<Rendering, "sdb_rendering">,
+        nullptr,
+        duckdb::SetScope::AUTOMATIC,
+        duckdb::SettingNumber<Rendering>,
       },
     },
     {
@@ -1549,6 +1552,9 @@ constexpr std::pair<std::string_view, VariableDescription>
         "Chooses the algorithm for encrypting passwords.",
         [] { return duckdb::Value{"scram-sha-256"}; },
         OneOfEnum<PasswordEncryption, "password_encryption">,
+        nullptr,
+        duckdb::SetScope::AUTOMATIC,
+        duckdb::SettingNumber<PasswordEncryption>,
       },
     },
     {
@@ -1718,18 +1724,6 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
     {
-      "statement_timeout",
-      {
-        kUserSetting,
-        LogicalTypeId::VARCHAR,
-        "Aborts any statement that takes more than the specified amount of "
-        "time (milliseconds without a unit). 0 disables the timeout.",
-        [] { return duckdb::Value{"0"}; },
-        SetStatementTimeout,
-        ResetStatementTimeout,
-      },
-    },
-    {
       kWalReceiverTimeoutSetting,
       {
         kSuperuserSetting,
@@ -1741,6 +1735,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         SetServerDuration<"wal_receiver_timeout", 1>,
         nullptr,
         duckdb::SetScope::GLOBAL,
+        DurationNumber,
       },
     },
     {
@@ -1755,6 +1750,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         SetServerDuration<"wal_receiver_status_interval", 1000>,
         nullptr,
         duckdb::SetScope::GLOBAL,
+        DurationNumber,
       },
     },
     {
@@ -1769,6 +1765,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         SetServerDuration<"wal_retrieve_retry_interval", 1>,
         nullptr,
         duckdb::SetScope::GLOBAL,
+        DurationNumber,
       },
     },
     {
@@ -1816,6 +1813,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         .default_value = [] { return duckdb::Value{"origin"}; },
         .set_callback =
           OneOfEnum<duckdb::ReplicationRole, "session_replication_role">,
+        .number = duckdb::SettingNumber<duckdb::ReplicationRole>,
       },
     },
     {
@@ -1937,32 +1935,10 @@ constexpr std::pair<std::string_view, VariableDescription>
     },
 };
 
-const duckdb::case_insensitive_map_view_t<const VariableDescription*>
-  kVariableIndex = [] {
-    duckdb::case_insensitive_map_view_t<const VariableDescription*> m;
-    m.reserve(std::size(kEngineVariableDescription) +
-              std::size(kVariableDescription));
-    for (const auto& [name, desc] : kEngineVariableDescription) {
-      m.emplace(name, &desc);
-    }
-    for (const auto& [name, desc] : kVariableDescription) {
-      m.emplace(name, &desc);
-    }
-    return m;
-  }();
-
-const duckdb::case_insensitive_set_view_t kNonTransactionalSettings = {
-  "sdb_faults",
-  "transaction_isolation",
-};
-
-}  // namespace
-namespace {
-
-template<const auto& Table, size_t I>
 void SettingCallback(duckdb::SettingCallbackInfo& info, duckdb::Value& value) {
-  const auto& [name, desc] = Table[I];
-  if (!info.is_reset && desc.scope == duckdb::SetScope::SESSION &&
+  static const auto kFirst = duckdb::Settings::IndexOf(kSettings[0].name);
+  const auto& [name, setting] = kSettings[info.option.index - kFirst];
+  if (!info.is_reset && setting.scope == duckdb::SetScope::SESSION &&
       info.scope == duckdb::SetScope::LOCAL) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("parameter \"", name, "\" cannot be set locally"));
@@ -1970,68 +1946,59 @@ void SettingCallback(duckdb::SettingCallbackInfo& info, duckdb::Value& value) {
   if (!info.context) {
     return;
   }
-  auto& context = *info.context;
-  if (info.scope == duckdb::SetScope::GLOBAL &&
-      !context.Session().AutoCommit()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("parameter \"", name, "\" is global and cannot be ",
-              info.is_reset ? "reset" : "set", " inside a transaction"));
-  }
-  if (info.is_reset && desc.reset_callback) {
-    desc.reset_callback(context, info.scope);
-  } else if (desc.set_callback) {
-    desc.set_callback(context, info.scope, value);
+  if (info.is_reset && setting.reset_callback) {
+    setting.reset_callback(*info.context, info.scope);
+  } else if (setting.set_callback) {
+    setting.set_callback(*info.context, info.scope, value);
   }
 }
 
-struct ServerSettingTable {
-  std::deque<std::string> types;
-  std::vector<duckdb::ConfigurationOption> options;
-
-  void Append(std::string_view name, const VariableDescription& desc,
-              duckdb::set_callback_t callback) {
-    const auto& type =
-      types.emplace_back(duckdb::LogicalType{desc.type}.ToString());
-    options.push_back({
-      .name = name.data(),
-      .description = desc.description.data(),
-      .parameter_type = type.c_str(),
-      .scope = desc.scope == duckdb::SetScope::GLOBAL
-                 ? duckdb::SettingScopeTarget::GLOBAL_ONLY
-                 : duckdb::SettingScopeTarget::LOCAL_DEFAULT,
-      .set_callback = callback,
-      .no_reset_all = desc.access.context == duckdb::SettingContext::INTERNAL ||
-                      desc.access.session_identity,
-      .access = desc.access,
-      .get_default = desc.default_value,
-      .refuses_null = true,
-    });
+uint64_t (*NumberOf(const VariableDescription& setting))(const duckdb::Value&) {
+  if (setting.number) {
+    return setting.number;
   }
-
-  template<const auto& Table, size_t... I>
-  void AppendAll(std::index_sequence<I...>) {
-    (Append(Table[I].first, Table[I].second, &SettingCallback<Table, I>), ...);
+  switch (setting.type) {
+    case LogicalTypeId::BOOLEAN:
+      return duckdb::SettingNumber<bool>;
+    case LogicalTypeId::INTEGER:
+      return duckdb::SettingNumber<int32_t>;
+    case LogicalTypeId::UINTEGER:
+      return duckdb::SettingNumber<uint32_t>;
+    case LogicalTypeId::UBIGINT:
+      return duckdb::SettingNumber<uint64_t>;
+    case LogicalTypeId::DOUBLE:
+      return duckdb::SettingNumber<double>;
+    default:
+      return nullptr;
   }
-};
+}
 
 }  // namespace
 
-const VariableDescription* FindVariable(std::string_view name) {
-  auto it = kVariableIndex.find(name);
-  return it == kVariableIndex.end() ? nullptr : it->second;
-}
-
-std::string_view GetOriginalName(std::string_view name) {
-  auto it = kVariableIndex.find(name);
-  if (it == kVariableIndex.end()) {
-    return {};
+std::vector<duckdb::ConfigurationOption> ServerSettings() {
+  std::vector<duckdb::ConfigurationOption> options;
+  options.reserve(std::size(kSettings));
+  for (const auto& [name, setting] : kSettings) {
+    options.push_back({
+      .name = name,
+      .description = setting.description,
+      .type = setting.type,
+      .scope = setting.scope == duckdb::SetScope::GLOBAL
+                 ? duckdb::SettingScopeTarget::GLOBAL_ONLY
+                 : duckdb::SettingScopeTarget::LOCAL_DEFAULT,
+      .access = setting.access,
+      .no_reset_all =
+        setting.access.context == duckdb::SettingContext::INTERNAL ||
+        setting.access.session_identity,
+      .survives_rollback = setting.scope == duckdb::SetScope::SESSION,
+      .refuses_null = true,
+      .initial = {.value = setting.default_value ? setting.default_value()
+                                                 : duckdb::Value{}},
+      .number = NumberOf(setting),
+      .set_callback = SettingCallback,
+    });
   }
-  return it->first;
-}
-
-bool IsNonTransactionalSetting(std::string_view name) {
-  return kNonTransactionalSettings.contains(name);
+  return options;
 }
 
 namespace connector {
@@ -2057,26 +2024,18 @@ duckdb::Value ValidateSetting(duckdb::ClientContext& context,
     }
     return result;
   }
-  const auto* desc = FindVariable(name);
-  SDB_ASSERT(desc);
-  auto result = value.CastAs(context, duckdb::LogicalType{desc->type});
-  if (desc->set_callback) {
-    desc->set_callback(context, duckdb::SetScope::AUTOMATIC, result);
-  }
+  const auto* option = duckdb::DBConfig::GetOptionByName(name);
+  SDB_ASSERT(option);
+  auto result = value.CastAs(context, option->type);
+  duckdb::SettingCallbackInfo info{
+    .config = irs::Runtime::Get().Config(),
+    .option = *option,
+    .context = &context,
+    .scope = duckdb::SetScope::AUTOMATIC,
+  };
+  SettingCallback(info, result);
   return result;
 }
 
 }  // namespace connector
 }  // namespace sdb
-
-std::span<const duckdb::ConfigurationOption> duckdb::ServerSettings() {
-  static const auto table = [] {
-    sdb::ServerSettingTable result;
-    result.AppendAll<sdb::kEngineVariableDescription>(
-      std::make_index_sequence<std::size(sdb::kEngineVariableDescription)>{});
-    result.AppendAll<sdb::kVariableDescription>(
-      std::make_index_sequence<std::size(sdb::kVariableDescription)>{});
-    return result;
-  }();
-  return table.options;
-}

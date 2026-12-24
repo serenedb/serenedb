@@ -29,7 +29,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/main/client_data.hpp>
@@ -219,9 +218,6 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   // writer. Shared so the two sync points cannot drift apart.
   void CommitAndReportReady();
 
-  // Commit the implicit block (drops its portals once it executed something);
-  // returns the commit error, if any, for the caller to order against the
-  // CommandComplete.
   std::optional<irs::pg::SqlErrorData> CommitImplicitBlock();
   catalog::Session& Session() const noexcept;
   void OpenBlockFor(const duckdb::SQLStatement* statement);
@@ -277,9 +273,6 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   // rows (full-drain wire path or cursor paging), or resume a paged portal.
   yaclib::Task<> ExecutePrepared(Portal& portal, uint64_t max_rows);
   void HandleClose(std::string_view payload);
-  // Re-plan a statement whose plan is out of date (PG's RevalidateCachedQuery).
-  // Throws whatever a fresh Parse of the same text would throw, so a relation
-  // the session has since dropped surfaces as 42P01 instead of stale rows.
   void RevalidatePlan(Statement& stmt);
   bool IsForgotten(std::string_view name, const Statement& stmt) const;
   void DropForgotten(std::string_view name);
@@ -303,9 +296,6 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
     duckdb::PreparedStatement& prepared,
     const std::vector<duckdb::Value>& values,
     std::shared_ptr<WireSinkContext> wire);
-  // The simple protocol binds and executes in one query. RowDescription is
-  // written by the collector hook (wire->announce_rowdesc), the only post-bind
-  // point that precedes task start.
   std::unique_ptr<duckdb::QueryResult> Submit(
     std::unique_ptr<duckdb::SQLStatement> statement,
     const std::shared_ptr<WireSinkContext>& wire);
@@ -363,7 +353,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   uint64_t _reported_settings_version = 0;
   irs::pg::OutputSettings _output_settings;
   uint64_t _output_version = std::numeric_limits<uint64_t>::max();
-  uint64_t _output_epoch = 0;
+  uint64_t _output_global_version = 0;
   std::unique_ptr<duckdb::Connection> _conn;
   ConnectionContext* _connection_ctx = nullptr;
   sdb::pg::ProgressRegistration _progress;

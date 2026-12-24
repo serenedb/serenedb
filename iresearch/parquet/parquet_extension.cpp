@@ -755,10 +755,10 @@ void RegisterParquet(BuiltinFunctions &loader) {
 	loader.AddFunction(function);
 
 	// parquet_key
-	auto parquet_key_fun = PragmaFunction::PragmaCall("add_parquet_key", ParquetCrypto::AddKey,
-	                                                  FunctionSignature()
-	                                                      .AddPositionalOnly("key_name", LogicalType::VARCHAR)
-	                                                      .AddPositionalOnly("key", LogicalType::VARCHAR));
+	PragmaFunction parquet_key_fun("add_parquet_key", ParquetCrypto::AddKey,
+	                               FunctionSignature()
+	                                   .AddPositionalOnly("key_name", LogicalType::VARCHAR)
+	                                   .AddPositionalOnly("key", LogicalType::VARCHAR));
 	parquet_key_fun.required_capability = RoleCapability::Superuser;
 	loader.AddFunction(parquet_key_fun);
 }

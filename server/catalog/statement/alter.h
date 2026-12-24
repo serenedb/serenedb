@@ -21,8 +21,10 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "catalog/definition.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/statement/change.h"
@@ -39,8 +41,10 @@ void SetComment(Change& change, const Object& object, Oid part,
 Part& PartOf(Header& header, Oid oid);
 void DropEmptyParts(Header& header);
 
+Oid ConstraintNamed(const Domain& domain, std::string_view name) noexcept;
 std::vector<const Object*> OwnedSequences(const Change& change,
                                           const Object& table);
+const Object* RefreshJobOf(const Change& change, const Object& index);
 void CheckNewOwner(const Change& change, const Object& object,
                    const Object& owner);
 

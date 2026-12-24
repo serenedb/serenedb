@@ -59,6 +59,7 @@
 #include <iresearch/parser/query_node/set_operation_node.hpp>
 #include <iresearch/pg/catalog/builtin_types.hpp>
 #include <iresearch/pg/catalog/oids.hpp>
+#include <iresearch/pg/conninfo.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -603,23 +604,30 @@ std::string DictionaryText(const Printer& printer, const Object& object) {
 }
 
 StoredExpression AttributeOf(const Printer& printer, const Object& index,
-                             Oid column, const StoredExpression& expression) {
-  if (expression) {
-    return Current(printer, expression, &index);
+                             const auto& element, const auto& name_of) {
+  if (element.expression) {
+    return Current(printer, element.expression, &index);
   }
-  const auto& view = printer.View();
-  const auto* name =
-    CurrentColumnName(view, view.Get(index.header.parent), column);
   return std::make_shared<duckdb::ColumnRefExpression>(
-    Identifier{name ? *name : std::string{}});
+    Identifier{name_of(element.column)});
 }
 
-duckdb::ParsedIndexKey Parsed(const Printer& printer, const Object& index,
-                              const IndexKey& key) {
+StoredExpression AttributeOf(const Printer& printer, const Object& index,
+                             const auto& element) {
+  return AttributeOf(printer, index, element, [&](Oid column) {
+    const auto& view = printer.View();
+    const auto* name =
+      CurrentColumnName(view, view.Get(index.header.parent), column);
+    return name ? std::string_view{*name} : std::string_view{};
+  });
+}
+
+duckdb::ParsedIndexKey Parsed(const Printer& printer, const IndexKey& key,
+                              StoredExpression attribute) {
   const bool descending = key.order == duckdb::OrderType::DESCENDING;
   const bool nulls_first = key.nulls == duckdb::OrderByNullType::NULLS_FIRST;
   duckdb::ParsedIndexKey parsed{
-    .expression = AttributeOf(printer, index, key.column, key.expression),
+    .expression = std::move(attribute),
     .order = descending ? key.order : duckdb::OrderType::ORDER_DEFAULT,
     .nulls = descending != nulls_first ? key.nulls
                                        : duckdb::OrderByNullType::ORDER_DEFAULT,
@@ -633,11 +641,9 @@ duckdb::ParsedIndexKey Parsed(const Printer& printer, const Object& index,
   return parsed;
 }
 
-duckdb::ParsedIndexKey Parsed(const Printer& printer, const Object& index,
-                              const IncludedColumn& column) {
-  duckdb::ParsedIndexKey parsed{
-    .expression = AttributeOf(printer, index, column.column, column.expression),
-  };
+duckdb::ParsedIndexKey Parsed(const Printer&, const IncludedColumn& column,
+                              StoredExpression attribute) {
+  duckdb::ParsedIndexKey parsed{.expression = std::move(attribute)};
   Options options;
   if (column.compression != duckdb::CompressionType::COMPRESSION_AUTO) {
     options.emplace("compression", std::string{duckdb::CompressionTypeToString(
@@ -658,20 +664,38 @@ duckdb::ParsedIndexKey Parsed(const Printer& printer, const Object& index,
   return parsed;
 }
 
+std::string AtPosition(const IndexDefinition& index, size_t position,
+                       const auto& text) {
+  if (position < index.keys.size()) {
+    return text(index.keys[position]);
+  }
+  position -= index.keys.size();
+  return position < index.included.size() ? text(index.included[position])
+                                          : std::string{};
+}
+
 std::string IndexText(const Printer& printer, const Object& object) {
   const auto& index = object.As<IndexDefinition>();
   const auto& view = printer.View();
+  const auto& relation = view.Get(object.header.parent);
   duckdb::CreateIndexInfo info;
   info.name = duckdb::QualifiedName{Identifier{object.header.name}};
-  info.relation = printer.NameOf(view.Get(object.header.parent));
+  info.relation = printer.NameOf(relation);
   info.method = index.method;
+  const auto names = CurrentColumnNames(view, relation);
+  const auto parsed = [&](const auto& element) {
+    return Parsed(printer, element,
+                  AttributeOf(printer, object, element, [&](Oid column) {
+                    const auto it = names.find(column);
+                    return it == names.end() ? std::string_view{} : it->second;
+                  }));
+  };
   info.keys.reserve(index.keys.size());
   for (const auto& key : index.keys) {
-    info.keys.push_back(Parsed(printer, object, key));
+    info.keys.push_back(parsed(key));
   }
   for (const auto& column : index.included) {
-    (column.expression ? info.keys : info.included)
-      .push_back(Parsed(printer, object, column));
+    (column.expression ? info.keys : info.included).push_back(parsed(column));
   }
   info.predicate = Current(printer, index.predicate, &object);
   info.options = index.options;
@@ -814,7 +838,7 @@ std::string SubscriptionText(const Printer& printer, const Object& object) {
   const auto& subscription = object.As<SubscriptionDefinition>();
   duckdb::CreateSubscriptionInfo info;
   info.name = printer.NameOf(object);
-  info.connection = subscription.connection;
+  info.connection = irs::pg::WithoutSecrets(subscription.connection);
   info.publications = subscription.publications;
   auto& options = info.options;
   const SubscriptionDefinition standard;
@@ -1139,6 +1163,11 @@ std::string Printer::Comments(const Object& object) const {
     info.comment = header.comment;
     add(info);
   }
+  if (absl::c_all_of(header.parts,
+                     [](const Part& part) { return part.comment.empty(); })) {
+    return text;
+  }
+  const auto columns = CurrentColumnNames(_view, object);
   const auto* table = object.If<TableDefinition>();
   const auto* type = object.If<TypeDefinition>();
   for (const auto& part : header.parts) {
@@ -1147,8 +1176,8 @@ std::string Printer::Comments(const Object& object) const {
     }
     auto on_part = info;
     on_part.comment = part.comment;
-    if (const auto* column = CurrentColumnName(_view, object, part.oid)) {
-      on_part.column = *column;
+    if (const auto column = columns.find(part.oid); column != columns.end()) {
+      on_part.column = column->second;
     } else if (table) {
       const auto it = absl::c_find_if(
         table->constraints, [&](const Constraint& constraint) {
@@ -1251,34 +1280,22 @@ std::string Printer::KeyIndex(const Object& table,
 }
 
 std::string Printer::IndexElement(const Object& index, size_t position) const {
-  const auto& definition = index.As<IndexDefinition>();
-  const auto keys = definition.keys.size();
-  if (position < keys) {
-    return Parsed(*this, index, definition.keys[position]).ToString();
-  }
-  return position - keys < definition.included.size()
-           ? Parsed(*this, index, definition.included[position - keys])
-               .ToString()
-           : std::string{};
+  return AtPosition(
+    index.As<IndexDefinition>(), position, [&](const auto& element) {
+      return Parsed(*this, element, AttributeOf(*this, index, element))
+        .ToString();
+    });
 }
 
 std::string Printer::IndexAttribute(const Object& index,
                                     size_t position) const {
-  const auto& definition = index.As<IndexDefinition>();
-  const auto keys = definition.keys.size();
-  const auto of = [&](const auto& element) {
-    return duckdb::ParsedIndexKey{
-      .expression =
-        AttributeOf(*this, index, element.column, element.expression),
-    }
-      .ToString();
-  };
-  if (position < keys) {
-    return of(definition.keys[position]);
-  }
-  return position - keys < definition.included.size()
-           ? of(definition.included[position - keys])
-           : std::string{};
+  return AtPosition(
+    index.As<IndexDefinition>(), position, [&](const auto& element) {
+      return duckdb::ParsedIndexKey{
+        .expression = AttributeOf(*this, index, element),
+      }
+        .ToString();
+    });
 }
 
 std::string Printer::Arguments(const Object& function, bool defaults) const {

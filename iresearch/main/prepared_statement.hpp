@@ -20,10 +20,7 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 
 #include <memory>
 #include <string>
@@ -33,16 +30,19 @@
 
 #include "iresearch/common/enums/statement_type.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/query_parameters.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
 
+namespace sdb::pg {
+
+struct ColumnOrigin;
+
+}  // namespace sdb::pg
 namespace duckdb {
 
 class PreparedStatementData;
@@ -60,19 +60,20 @@ class PreparedStatement final {
   PreparedStatement& operator=(const PreparedStatement&) = delete;
 
   bool HasError() const { return !_plan; }
-  const std::string& GetError() { return _error.Message(); }
+  std::string_view GetError() const { return _error.Message(); }
   ErrorData& GetErrorObject() { return _error; }
 
   bool IsCurrent() const;
 
-  const std::string& GetName() const { return _name; }
-  const std::string& GetQuery() const { return GetStatement().query; }
+  std::string_view GetName() const { return _name; }
+  std::string_view GetQuery() const { return GetStatement().query; }
   const SQLStatement& GetStatement() const;
   StatementType GetStatementType() const;
   const StatementProperties& GetStatementProperties() const;
   size_t ColumnCount() const { return GetTypes().size(); }
   const std::vector<LogicalType>& GetTypes() const;
   const std::vector<Identifier>& GetNames() const;
+  const std::vector<sdb::pg::ColumnOrigin>& GetOrigins() const;
   const identifier_map_t<idx_t>& GetNamedParameterMap() const;
   bool TryGetParameterType(std::string_view name, LogicalType& type) const;
 
@@ -93,37 +94,34 @@ class PreparedStatement final {
     std::vector<std::string_view> excess;
     for (const auto& [parameter, _] : given) {
       if (!expected.contains(parameter)) {
-        excess.push_back(parameter.GetIdentifierName());
+        excess.push_back(parameter);
       }
     }
     if (!excess.empty()) {
-      absl::c_sort(excess);
-      throw InvalidInputException(absl::StrCat(
-        "Parameter argument/count mismatch, identifiers of the excess "
-        "parameters: ",
-        absl::StrJoin(excess, ", ")));
+      ThrowExcess(std::move(excess));
     }
-    std::vector<std::pair<idx_t, std::string_view>> missing;
+    std::vector<Missing> missing;
     for (const auto& [parameter, position] : expected) {
-      Value variable;
       if (!given.contains(parameter) &&
           !(context && AllowsUserVariableFallback(parameter) &&
-            ClientConfig::GetConfig(*context).GetUserVariable(parameter,
-                                                              variable))) {
-        missing.emplace_back(position, parameter.GetIdentifierName());
+            context->config.user_variables.contains(parameter))) {
+        missing.emplace_back(position, parameter);
       }
     }
     if (!missing.empty()) {
-      absl::c_sort(missing);
-      throw InvalidInputException(absl::StrCat(
-        "Values were not provided for the following parameters: ",
-        absl::StrJoin(missing, ", ", [](std::string* out, const auto& entry) {
-          absl::StrAppend(out, entry.second);
-        })));
+      ThrowMissing(std::move(missing));
     }
   }
 
  private:
+  struct Missing {
+    idx_t position;
+    std::string_view name;
+  };
+
+  [[noreturn]] static void ThrowExcess(std::vector<std::string_view> names);
+  [[noreturn]] static void ThrowMissing(std::vector<Missing> parameters);
+
   std::shared_ptr<ClientContext> RequireContext() const;
   std::unique_ptr<SQLStatement> ExecuteWith(
     const std::vector<Value>& values) const;

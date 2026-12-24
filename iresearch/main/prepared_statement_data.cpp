@@ -20,14 +20,16 @@
 
 #include "iresearch/main/prepared_statement_data.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <utility>
 
-#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/prepared_statement.hpp"
 #include "iresearch/parser/sql_statement.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -55,7 +57,19 @@ bool FindUserVariable(const PreparedStatementData& data, ClientContext& context,
                       const Identifier& name, Value& value) {
   return HasNamedParameters(data) &&
          PreparedStatement::AllowsUserVariableFallback(name) &&
-         ClientConfig::GetConfig(context).GetUserVariable(name, value);
+         context.config.GetUserVariable(name, value);
+}
+
+const Value& ArgumentOf(const PreparedStatementData& data,
+                        ClientContext& context,
+                        const identifier_map_t<BoundParameterData>& values,
+                        const Identifier& name, Value& variable) {
+  const auto given = values.find(name);
+  if (given != values.end()) {
+    return given->second.GetValue();
+  }
+  FindUserVariable(data, context, name, variable);
+  return variable;
 }
 
 }  // namespace
@@ -99,11 +113,11 @@ void PreparedStatementData::PopulateMissingParameterValues(
   if (!HasNamedParameters(*this)) {
     return;
   }
-  for (const auto& entry : unbound_statement->named_param_map) {
+  for (const auto& [name, position] : unbound_statement->named_param_map) {
     Value value;
-    if (!values.contains(entry.first) &&
-        FindUserVariable(*this, context, entry.first, value)) {
-      values.emplace(entry.first, std::move(value));
+    if (!values.contains(name) &&
+        FindUserVariable(*this, context, name, value)) {
+      values.emplace(name, std::move(value));
     }
   }
 }
@@ -118,19 +132,12 @@ bool PreparedStatementData::RequireRebind(
       !properties.bound_all_parameters) {
     return true;
   }
-  for (const auto& entry : value_map) {
+  return absl::c_any_of(value_map, [&](const auto& entry) {
+    const auto& [name, parameter] = entry;
     Value variable;
-    const auto given = values.find(entry.first);
-    if (given == values.end()) {
-      FindUserVariable(*this, context, entry.first, variable);
-    }
-    const auto& value =
-      given == values.end() ? variable : given->second.GetValue();
-    if (value.type() != entry.second->return_type) {
-      return true;
-    }
-  }
-  return false;
+    return ArgumentOf(*this, context, values, name, variable).type() !=
+           parameter->return_type;
+  });
 }
 
 bool PreparedStatementData::IsCurrent(ClientContext& context) const {
@@ -146,28 +153,24 @@ void PreparedStatementData::Bind(
   if (unbound_statement || !value_map.empty()) {
     VerifyParameters(*this, context, values);
   } else if (!values.empty()) {
-    throw BinderException(
-      "Parameter/argument count mismatch for prepared statement. Expected "
-      "%llu, got %llu",
-      properties.parameter_count, values.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Parameter/argument count mismatch for prepared statement. "
+              "Expected ",
+              properties.parameter_count, ", got ", values.size()));
   }
-  for (const auto& entry : value_map) {
+  for (const auto& [name, parameter] : value_map) {
     Value variable;
-    const auto given = values.find(entry.first);
-    if (given == values.end()) {
-      FindUserVariable(*this, context, entry.first, variable);
-    }
-    const auto& value =
-      given == values.end() ? variable : given->second.GetValue();
-    auto cast = value.DefaultTryCastAs(entry.second->return_type);
+    const auto& value = ArgumentOf(*this, context, values, name, variable);
+    auto cast = value.DefaultTryCastAs(parameter->return_type);
     if (!cast) {
-      throw BinderException(
-        "Type mismatch for binding parameter with identifier %s, expected "
-        "type %s but got type %s",
-        entry.first.GetIdentifierName(), entry.second->return_type,
-        value.type());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("Type mismatch for binding parameter with identifier ", name,
+                ", expected type ", parameter->return_type.ToString(),
+                " but got type ", value.type().ToString()));
     }
-    entry.second->SetValue(std::move(*cast));
+    parameter->SetValue(std::move(*cast));
   }
 }
 

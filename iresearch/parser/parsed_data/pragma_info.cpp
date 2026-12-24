@@ -46,7 +46,7 @@ std::string PragmaInfo::ToString() const {
   elements.reserve(parameters.size() + named_parameters.size());
   for (const auto& [option, value] : named_parameters) {
     elements.push_back(
-      absl::StrCat(SQLIdentifier::ToString(option), " = ", value->ToString()));
+      absl::StrCat(SQLLabel::ToString(option), " = ", value->ToString()));
   }
   absl::c_sort(elements);
   elements.insert(elements.begin(), parameters.size(), {});

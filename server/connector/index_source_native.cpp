@@ -40,11 +40,9 @@ NativeIndexSource::NativeIndexSource(
   const search::FileManifest* file_manifest,
   std::span<const duckdb::idx_t> projected_columns,
   std::span<const duckdb::LogicalType> projected_types,
-  std::span<const ColumnId> bind_column_ids,
   duckdb::TableFilterSet* pushed_filters)
   : ViewIndexSourceBase{std::move(fast_path)} {
-  BindFiles(context, file_manifest, projected_columns, projected_types,
-            bind_column_ids);
+  BindFiles(context, file_manifest, projected_columns, projected_types);
   if (_no_files) {
     return;
   }
@@ -80,8 +78,7 @@ NativeIndexSource::NativeIndexSource(
 void NativeIndexSource::BindFiles(
   duckdb::ClientContext& context, const search::FileManifest* file_manifest,
   std::span<const duckdb::idx_t> projected_columns,
-  std::span<const duckdb::LogicalType> projected_types,
-  std::span<const ColumnId> bind_column_ids) {
+  std::span<const duckdb::LogicalType> projected_types) {
   auto fast_path = _fast_path;
   if (IsGlobPK(fast_path.pk_spec)) {
     SDB_ASSERT(file_manifest);
@@ -136,7 +133,7 @@ void NativeIndexSource::BindFiles(
   auto& column_ids = _source->GetMutableColumnIds();
   duckdb::idx_t column = 0;
   InitProjection(
-    context, projected_columns, projected_types, bind_column_ids,
+    context, projected_columns, projected_types,
     SourceColumns{multi_bd.names, &duckdb::Identifier::GetIdentifierName},
     [&](duckdb::idx_t file_col_idx) {
       SDB_ASSERT(file_col_idx < multi_bd.types.size());

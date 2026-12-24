@@ -29,6 +29,7 @@
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/formats/column/codecs/registry.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -98,23 +99,6 @@ duckdb::Value CheckedOption(duckdb::ClientContext& context,
     return scorer;
   }
   return connector::ValidateSetting(context, name, value);
-}
-
-void TakeSessionValue(duckdb::ClientContext& context, Options& options,
-                      std::string_view name) {
-  const auto setting =
-    name == kBlockSizeSetting ? "default_block_size" : name;
-  duckdb::Value value;
-  if (name == kOptimizeTopKSetting ||
-      !context.TryGetCurrentSetting(duckdb::Identifier{setting}, value)) {
-    return;
-  }
-  const auto* described = FindVariable(name);
-  const auto builtin = described ? described->default_value()
-                                 : duckdb::Value::UBIGINT(262'144);
-  if (value != builtin) {
-    options.insert_or_assign(name, CheckedOption(context, name, value));
-  }
 }
 
 irs::containers::FlatHashSet<duckdb::PhysicalType> LeafTypes(
@@ -209,6 +193,16 @@ const Constraint& RequireConstraint(const Object& table,
   return *constraint;
 }
 
+const Constraint& ConstraintOfIndex(const Object& table, Oid index) {
+  const auto it =
+    absl::c_find_if(table.As<TableDefinition>().constraints,
+                    [&](const Constraint& constraint) {
+                      return constraint.index == index;
+                    });
+  SDB_ASSERT(it != table.As<TableDefinition>().constraints.end());
+  return *it;
+}
+
 void CheckColumnIsNew(const Object& table, std::string_view name) {
   if (ColumnNamed(table.As<TableDefinition>(), name)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
@@ -217,41 +211,39 @@ void CheckColumnIsNew(const Object& table, std::string_view name) {
   }
 }
 
-void CheckColumnCodec(const Column& column) {
-  const auto codec = column.compression;
+void CheckCodec(std::string_view column, const duckdb::LogicalType& type,
+                duckdb::CompressionType codec, uint32_t level) {
   const auto name =
     absl::AsciiStrToLower(duckdb::CompressionTypeToString(codec));
   if (!irs::codecs::IsCodec(codec)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Column \"", column.name,
-                            "\": unknown compression '", name, "'"));
+                    ERR_MSG("Column \"", column, "\": unknown compression '",
+                            name, "'"));
   }
-  if (const uint32_t max = irs::codecs::MaxLevel(codec);
-      column.compression_level > max) {
+  if (const uint32_t max = irs::codecs::MaxLevel(codec); level > max) {
     if (max == 0) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("Column \"", column.name, "\": compression '",
-                              name, "' takes no compression_level"));
+                      ERR_MSG("Column \"", column, "\": compression '", name,
+                              "' takes no compression_level"));
     }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Column \"", column.name, "\": compression_level ",
-              static_cast<uint32_t>(column.compression_level),
+      ERR_MSG("Column \"", column, "\": compression_level ", level,
               " is out of range for '", name, "' (1 to ", max, ")"));
   }
   if (codec == duckdb::CompressionType::COMPRESSION_AUTO) {
     return;
   }
-  const auto leaves = LeafTypes(column.type);
+  const auto leaves = LeafTypes(type);
   if (leaves.empty() ||
       !absl::c_all_of(leaves, [&](duckdb::PhysicalType physical) {
         return irs::codecs::Writes(codec, physical);
       })) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-      ERR_MSG("Can't compress column \"", column.name, "\" with type '",
-              column.type.ToString(),
-              "' (physical: ", magic_enum::enum_name(column.type.InternalType()),
+      ERR_MSG("Can't compress column \"", column, "\" with type '",
+              type.ToString(),
+              "' (physical: ", magic_enum::enum_name(type.InternalType()),
               ") using compression type '",
               duckdb::CompressionTypeToString(codec), "'"));
   }
@@ -306,6 +298,7 @@ void NameConstraints(const Change& change, const Header& header,
 void RenameColumn(Change& change, const Object& table, const Column& column,
                   std::string new_name) {
   CheckColumnIsNew(table, new_name);
+  RefuseUsedRowType(change, table);
   auto definition =
     std::make_shared<TableDefinition>(table.As<TableDefinition>());
   for (auto& other : definition->columns) {
@@ -366,6 +359,51 @@ void RefuseUsedRowType(const Change& change, const Object& table) {
   };
   refuse_users_of(row_type);
   refuse_users_of(table.As<TableDefinition>().array_type);
+}
+
+void TakeSessionValue(duckdb::ClientContext& context, Options& options,
+                      std::string_view name) {
+  const auto setting =
+    name == kBlockSizeSetting ? "default_block_size" : name;
+  const auto* option = duckdb::DBConfig::GetOptionByName(setting);
+  duckdb::Value value;
+  if (option && name != kOptimizeTopKSetting &&
+      context.TryGetCurrentSetting(setting, value) &&
+      value != option->initial.value) {
+    options.insert_or_assign(name, CheckedOption(context, name, value));
+  }
+}
+
+void RefuseOptionOfTable(std::string_view name) {
+  if (name == kSegmentDocsMaxSetting) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(name, " does not apply to an index on a table"));
+  }
+  const auto it =
+    absl::c_find_if(kTableOptions, [&](const TableOption& option) {
+      return option.name == name;
+    });
+  if (it != kTableOptions.end()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(name, " is a table option"),
+      ERR_HINT(it->alterable ? "Change it with ALTER TABLE ... SET ("
+                             : "Set it in CREATE TABLE ... WITH (",
+               name, " = ...)."));
+  }
+}
+
+Options NewDatabaseOptions(duckdb::ClientContext& context,
+                           const Options& given) {
+  Options options;
+  for (const auto& [name, value] : given) {
+    if (!RequireOption(name).of_database) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("option \"", name, "\" belongs to a table"));
+    }
+    options.insert_or_assign(name, CheckedOption(context, name, value));
+  }
+  return options;
 }
 
 Options NewTableOptions(duckdb::ClientContext& context,

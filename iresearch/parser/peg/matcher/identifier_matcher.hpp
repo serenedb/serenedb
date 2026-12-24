@@ -58,7 +58,7 @@ public:
 		}
 
 		const auto result_text = IsQuoted(token_text) ? state.context.allocator.Unquote(Body(token_text), '"')
-		                                              : state.FoldIdentifier(token_text);
+		                                              : state.context.allocator.Lower(token_text);
 		return state.AllocateParseResult<IdentifierParseResult>(result_text, start_offset, token_length);
 	}
 
@@ -181,7 +181,7 @@ public:
 			return MatcherResult::Success();
 		}
 		const auto result_text = IsQuoted(token_text) ? state.context.allocator.Unquote(Body(token_text), '"')
-		                                              : state.FoldIdentifier(token_text);
+		                                              : state.context.allocator.Lower(token_text);
 		return state.AllocateParseResult<IdentifierParseResult>(result_text, start_offset, token_length);
 	}
 

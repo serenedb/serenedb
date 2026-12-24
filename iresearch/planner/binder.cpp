@@ -31,11 +31,14 @@
 #include "catalog/names.h"
 #include "catalog/plan_uses.h"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/list.hpp"
 #include "iresearch/parser/tableref/list.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
@@ -331,6 +334,12 @@ void Binder::AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set) {
   global_binder_state->using_column_sets.push_back(std::move(set));
 }
 
+void Binder::TakeTables(Binder& planned) {
+  auto& tables = *planned.global_binder_state;
+  global_binder_state->bound_tables = tables.bound_tables;
+  global_binder_state->bound_views = std::move(tables.bound_views);
+}
+
 void Binder::MoveCorrelatedExpressions(Binder& other) {
   MergeCorrelatedColumns(other.correlated_columns);
   other.correlated_columns.clear();
@@ -466,12 +475,19 @@ const Object& Binder::GetObject(NameSet set, const QualifiedName& name,
   return *object;
 }
 
+const Object* Binder::ViewAt(TableIndex index) const {
+  const auto& views = global_binder_state->bound_views;
+  const auto it = views.find(index);
+  return it == views.end() ? nullptr : it->second;
+}
+
 void Binder::NoteText(const ConstantExpression& constant) {
   auto& texts = global_binder_state->named_texts;
   const auto& literal = constant.GetLiteral();
+  const auto reference = constant.Reference();
   if (literal.kind == LiteralKind::STRING &&
-      (constant.reference || GetRecorder() || !texts.empty())) {
-    texts.push_back({literal.text, constant.reference, constant.node});
+      (reference || GetRecorder() || !texts.empty())) {
+    texts.push_back({literal.text, reference, constant.node});
   }
 }
 
@@ -506,7 +522,7 @@ const Object* Binder::FindNamed(NameSet set, std::string_view text,
   const auto* object = scope->lookup.Find(
     set, {.name = QualifiedName::Parse(text), .use = use});
   if (auto recorder = GetRecorder(); object && recorder && constant) {
-    recorder->Mark(constant->node, *object);
+    recorder->Mark(constant->node, *object, object->header.oid);
   }
   return object;
 }
@@ -544,15 +560,54 @@ sdb::catalog::Relation Binder::GetNamedRelation(std::string_view text,
   auto relation = scope->lookup.GetRelation(
     {.name = QualifiedName::Parse(text), .use = use});
   if (auto recorder = GetRecorder(); recorder && constant) {
+    const auto mark = [&](const Object& object) {
+      recorder->Mark(constant->node, object, object.header.oid);
+    };
     if (const auto* local =
           std::get_if<sdb::catalog::LocalRelation>(&relation)) {
-      recorder->Mark(constant->node, *local->object);
+      mark(*local->object);
     } else if (const auto* system =
                  std::get_if<sdb::catalog::SystemRelation>(&relation)) {
-      recorder->Mark(constant->node, *system->object);
+      mark(*system->object);
     }
   }
   return relation;
+}
+
+std::unique_ptr<Expression> Binder::BindName(std::string_view text,
+                                             std::unique_ptr<Expression> cast) {
+  const auto* constant = KnownText(text);
+  if (!constant) {
+    return cast;
+  }
+  if (const auto oid = constant->reference.oid; oid != 0) {
+    const auto& object = View().Holding(oid);
+    if (!object) {
+      ThrowGone(QualifiedName{text}, NameSet::Relations, {});
+    }
+    if (context.uses) {
+      context.uses->NoteObject(*object);
+    }
+    return std::make_unique<BoundConstantExpression>(
+      Value::BIGINT(oid).WithType(cast->GetReturnType()));
+  }
+  if (constant->reference.builtin != Kind::None) {
+    cast->Cast<BoundFunctionExpression>().SetScope(
+      std::make_shared<const sdb::catalog::RunScope>(
+        sdb::catalog::RunScope{.names = {.session_objects = false},
+                               .role = BoundRole()}));
+    return cast;
+  }
+  if (auto recorder = GetRecorder()) {
+    const auto found = ExpressionExecutor::EvaluateScalar(context, *cast);
+    if (!found.IsNull()) {
+      const auto oid = static_cast<sdb::catalog::Oid>(BigIntValue::Get(found));
+      if (const auto& object = View().Holding(oid)) {
+        recorder->Mark(constant->node, *object, oid);
+      }
+    }
+  }
+  return cast;
 }
 
 }  // namespace duckdb

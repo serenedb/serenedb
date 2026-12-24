@@ -25,9 +25,4 @@ namespace duckdb {
 
 Parser::Parser(ClientContext& context) : Parser{context.GetParserOptions()} {}
 
-Parser::Parser(ClientContext& context, IdentifierCaseMode identifier_case_mode)
-  : Parser{context} {
-  options.identifier_case_mode = identifier_case_mode;
-}
-
 }  // namespace duckdb

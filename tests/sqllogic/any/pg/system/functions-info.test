@@ -771,11 +771,11 @@ pg_column_size
 4
 
 
-onlyif serenedb
-query error
-SELECT pg_current_xact_id();
+query
+SELECT pg_current_xact_id() = pg_current_xact_id() AS same, pg_typeof(pg_current_xact_id()) AS type;
 ----
-db error: ERROR: Function is not supported in SereneDB
+same	type
+t	xid8
 
 
 # TODO(Pasha): add type convertion to xid8

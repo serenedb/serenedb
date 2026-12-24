@@ -20,11 +20,14 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <vector>
 
+#include "catalog/oid.h"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -42,6 +45,10 @@ class HavingBinder;
 
 std::unique_ptr<ParsedExpression> StructField(
   std::unique_ptr<ParsedExpression> base, const Identifier& field);
+void ReplaceColumns(
+  std::unique_ptr<ParsedExpression>& expression,
+  absl::FunctionRef<std::unique_ptr<ParsedExpression>(sdb::catalog::Oid)>
+    replace);
 void QualifyParameters(Binder& binder, const DummyBinding& parameters,
                        std::unique_ptr<ParsedExpression>& body);
 

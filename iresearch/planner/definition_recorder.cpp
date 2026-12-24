@@ -78,7 +78,7 @@ void NumberTree(DefinitionRecorder& recorder, Tree& tree) {
 }
 
 template<typename Tree>
-void ForgetText(Tree& tree) {
+void Forget(Tree& tree) {
   const auto expression = [](ParsedExpression& node) {
     node.node = 0;
     node.SetQueryLocation(QueryLocation{});
@@ -177,9 +177,13 @@ void DefinitionRecorder::FoundInTree(uint32_t node, uint32_t rows_of) {
 }
 
 void DefinitionRecorder::Mark(uint32_t node,
-                              const sdb::catalog::Object& object) {
+                              const sdb::catalog::Object& object,
+                              sdb::catalog::Oid oid) {
   auto& reference = _answers[node].reference;
   auto found = ReferenceTo(object);
+  if (found.oid != 0) {
+    found.oid = oid;
+  }
   if (node != 0 && reference && reference != found) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -376,12 +380,12 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
       }
       break;
     }
-    case ExpressionClass::CONSTANT:
-      node.Cast<ConstantExpression>().reference = {
-        .oid = answer.reference.oid,
-        .builtin = answer.reference.builtin,
-      };
+    case ExpressionClass::CONSTANT: {
+      auto& literal = node.Cast<ConstantExpression>().GetLiteralMutable();
+      literal.named_oid = answer.reference.oid;
+      literal.named_builtin = answer.reference.builtin;
       break;
+    }
     case ExpressionClass::COLUMN_REF: {
       auto& column = node.Cast<ColumnRefExpression>();
       column.column = answer.column;
@@ -476,13 +480,15 @@ void DefinitionRecorder::WriteInto(Tree& tree) {
 void DefinitionRecorder::Write(ParsedExpression& tree) {
   Share();
   WriteInto(tree);
-  ForgetText(tree);
+  Forget(tree);
 }
 
 void DefinitionRecorder::Write(QueryNode& tree) {
   Share();
   WriteInto(tree);
-  ForgetText(tree);
+  Forget(tree);
 }
+
+void ForgetText(QueryNode& tree) { Forget(tree); }
 
 }  // namespace duckdb

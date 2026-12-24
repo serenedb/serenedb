@@ -251,7 +251,7 @@ std::unique_ptr<duckdb::FunctionData> BindFrom(
   std::vector<duckdb::LogicalType>& expected_types) {
   auto rules = std::make_shared<duckdb::CopyFromRules>();
   rules->options = CheckBinaryOptions(input.info, true);
-  rules->table = input.info.GetQualifiedName().Name().GetIdentifierName();
+  rules->table = input.info.table.name.GetIdentifierName();
   rules->names = CopyNames(expected_names);
   return duckdb::TableFunctionMultiFileWrapper::MultiFileBindCopyRules(
     context, input, expected_names, expected_types, std::move(rules));

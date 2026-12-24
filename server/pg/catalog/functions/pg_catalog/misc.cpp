@@ -70,8 +70,8 @@ using sdb::catalog::Oid;
 namespace sdb::pg {
 namespace {
 
-OutText UserName(const Session& session, uint64_t oid) {
-  const auto name = RoleName(session.View(), oid);
+OutText UserName(const Session& session, int64_t oid) {
+  const auto name = RoleName(session.View(), static_cast<uint64_t>(oid));
   return name.empty() ? OutText{absl::StrCat("unknown (OID=", oid, ")")}
                       : OutText{name};
 }
@@ -226,8 +226,8 @@ duckdb::ScalarFunction CollationFor() {
 }
 
 std::optional<uint64_t> ReplicaIdentityIndex(const Session& session,
-                                             uint64_t oid) {
-  const auto relation = FindRelation(session, oid);
+                                             int64_t oid) {
+  const auto relation = FindRelation(session, static_cast<uint64_t>(oid));
   if (!relation) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("could not open relation with OID ", oid));
@@ -316,7 +316,7 @@ void LoadTablespaceDatabases(duckdb::ClientContext& context,
         ERR_CODE(ERRCODE_WARNING),
         ERR_MSG(global
                   ? std::string{"global tablespace never has databases"}
-                  : absl::StrCat(tablespace, " is not a tablespace OID"))));
+                  : absl::StrCat(oid.GetValue(), " is not a tablespace OID"))));
       continue;
     }
     for (auto it = absl::c_lower_bound(placed, Placed{.tablespace = tablespace});
@@ -384,21 +384,21 @@ duckdb::ScalarFunction CurrentLogfile(
   return function;
 }
 
-[[noreturn]] void ThrowMissing(std::string_view noun, uint64_t oid) {
+[[noreturn]] void ThrowMissing(std::string_view noun, int64_t oid) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                   ERR_MSG(noun, " with OID ", oid, " does not exist"));
 }
 
-std::optional<std::string_view> CollationVersion(uint64_t oid) {
-  if (!FindBuiltinCollation(static_cast<int64_t>(oid))) {
+std::optional<std::string_view> CollationVersion(int64_t oid) {
+  if (!FindBuiltinCollation(oid)) {
     ThrowMissing("collation", oid);
   }
   return std::nullopt;
 }
 
 std::optional<std::string_view> DatabaseCollationVersion(const Session& session,
-                                                         uint64_t oid) {
-  if (!FindShown(session, oid, Kind::Database)) {
+                                                         int64_t oid) {
+  if (!FindShown(session, static_cast<uint64_t>(oid), Kind::Database)) {
     ThrowMissing("database", oid);
   }
   return std::nullopt;
@@ -479,8 +479,8 @@ std::unique_ptr<duckdb::FunctionData> BindAbbreviations(
 std::unique_ptr<duckdb::GlobalTableFunctionState> InitAbbreviations(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
   auto state = std::make_unique<AbbreviationsState>();
-  state->now_millis =
-    duckdb::Timestamp::GetEpochMs(context.Transaction().Start());
+  state->now_millis = duckdb::Timestamp::GetEpochMs(
+    duckdb::timestamp_t{context.Transaction().Start()});
   return state;
 }
 

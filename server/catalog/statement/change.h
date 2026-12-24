@@ -55,6 +55,7 @@ class Change final {
   Oid NewOid(bool session) const;
 
   const Object* Find(Oid oid) const;
+  const Object& Get(Oid oid) const;
   CatalogView After() const;
 
   const Object& PutNamed(Object object);
@@ -63,6 +64,7 @@ class Change final {
   const Object& Put(const Object& before,
                     std::shared_ptr<const Definition> definition);
   void Drop(Oid oid);
+  void ReplaceRows(Oid table) { _emptied.push_back(table); }
   void Send(Oid server, std::shared_ptr<const duckdb::SQLStatement> statement,
             std::vector<std::string> target);
 
@@ -89,6 +91,7 @@ class Change final {
   std::vector<ObjectPtr> _objects;
   Operations _operations;
   irs::containers::FlatHashMap<Oid, Changed> _changes;
+  std::vector<Oid> _emptied;
   std::vector<irs::pg::SqlErrorData> _notices;
   std::vector<Oid> _users;
   std::string _refusal;

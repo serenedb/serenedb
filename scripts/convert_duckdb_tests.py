@@ -604,6 +604,8 @@ AREAS = [
      "serened has no `system` catalog, and it creates a schema in the temporary catalog "
      "(serenedb/serenedb#3647)"),
     ("settings/user_agent.test", "sdb", "serened's user agent names SereneDB, and it has no `duckdb_api` setting"),
+    ("settings/dialect_compatibility_mode.test", "drop",
+     "DuckDB's dialect_compatibility_mode setting, which serened doesn't have"),
     ("settings/*", "duck", "DuckDB's settings"),
     ("pragma/test_pragma_database_list.test", "drop",
      "DuckDB's PRAGMA database_list and `pragma_database_list`, which serened doesn't have: `sdb_databases()` lists "

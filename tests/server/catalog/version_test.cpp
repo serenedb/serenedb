@@ -100,7 +100,7 @@ class Model {
   Operations Take() { return std::exchange(_operations, {}); }
 
   void Step() {
-    switch (_random() % 9) {
+    switch (_random() % 12) {
       case 0:
         Put(Make<SchemaDefinition>(NewOid(), _database, Name()));
         break;
@@ -129,6 +129,13 @@ class Model {
         } else {
           AddKey();
         }
+        break;
+      case 8:
+        CreateFunction();
+        break;
+      case 9:
+      case 10:
+        Replace();
         break;
       default:
         Drop(Any([](const Object& object) {
@@ -203,7 +210,12 @@ class Model {
     }
     auto table = object->As<TableDefinition>();
     if (_random() % 3 == 0) {
-      table.constraints.clear();
+      const auto contents = ContentsOf(_objects);
+      std::erase_if(table.constraints, [&](const Constraint& key) {
+        return absl::c_none_of(contents.references, [&](const auto& use) {
+          return std::get<0>(use) == key.index;
+        });
+      });
     } else {
       table.constraints.push_back({
         .oid = NewOid(),
@@ -219,6 +231,70 @@ class Model {
     Put(std::move(changed));
   }
 
+  StoredQuery QueryOver(const Object& relation) {
+    const auto& table = relation.As<TableDefinition>();
+    const auto& column = table.columns.front();
+    auto outputs =
+      test::Listed(test::ColumnRef({duckdb::Identifier{column.name}}));
+    const auto name = [&](Oid part) {
+      auto named = duckdb::ConstantExpression::String("a part");
+      named->GetLiteralMutable().named_oid = part;
+      outputs.push_back(std::move(named));
+    };
+    if (_random() % 2 == 0) {
+      name(table.row_type);
+    }
+    if (!table.constraints.empty() && _random() % 2 == 0) {
+      name(table.constraints[_random() % table.constraints.size()].index);
+    }
+    return test::Select(
+      std::move(outputs),
+      test::TableOf(relation, "any",
+                    {{.name = column.name, .column = column.oid}}));
+  }
+
+  void CreateFunction() {
+    const auto schema = Any(Kind::Schema);
+    const auto table = Any(Kind::Table);
+    if (!schema || !table) {
+      return;
+    }
+    FunctionDefinition function;
+    const auto row_type = table->As<TableDefinition>().row_type;
+    function.parameters = {
+      {.name = "o",
+       .type = duckdb::LogicalType{duckdb::LogicalType::VARCHAR}.WithOid(
+         row_type, table->header.name)}};
+    function.body = std::vector{QueryOver(*table)};
+    const auto name = Name();
+    Put(Make(NewOid(), schema->header.oid, name, std::move(function)));
+  }
+
+  void Replace() {
+    const auto object = Any([](const Object& any) {
+      return any.header.kind == Kind::View || any.header.kind == Kind::Function;
+    });
+    const auto table = Any(Kind::Table);
+    if (!object || !table) {
+      return;
+    }
+    auto replaced = std::make_shared<Object>(*object);
+    if (const auto* view = object->If<ViewDefinition>()) {
+      auto changed = *view;
+      changed.query = QueryOver(*table);
+      replaced->definition =
+        std::make_shared<const ViewDefinition>(std::move(changed));
+    } else {
+      auto changed = object->As<FunctionDefinition>();
+      changed.body = _random() % 2 == 0
+                       ? FunctionDefinition{}.body
+                       : decltype(changed.body){std::vector{QueryOver(*table)}};
+      replaced->definition =
+        std::make_shared<const FunctionDefinition>(std::move(changed));
+    }
+    Put(std::move(replaced));
+  }
+
   void CreateView() {
     const auto schema = Any(Kind::Schema);
     const auto table = Any(Kind::Table);
@@ -227,10 +303,7 @@ class Model {
     }
     const auto& column = table->As<TableDefinition>().columns.front();
     ViewDefinition view;
-    view.query = test::Select(
-      test::Listed(test::ColumnRef({duckdb::Identifier{column.name}})),
-      test::TableOf(*table, "any",
-                    {{.name = column.name, .column = column.oid}}));
+    view.query = QueryOver(*table);
     view.columns.push_back({.oid = NewOid(), .name = column.name});
     view.rule = NewOid();
     view.row_type = NewOid();
@@ -481,6 +554,40 @@ TEST_F(ConcurrentVersionTest, TwoNamesAreSwappedInOneCommit) {
             Stored(21));
   EXPECT_EQ(swapped->Find(NameView{kSchema, NameSet::Relations, "b"}),
             Stored(20));
+}
+
+TEST(OwnerTest, WhatBelongsToATableHasTheOwnerOfTheTable) {
+  constexpr auto kSchema = Stored(1);
+  constexpr auto kTable = Stored(2);
+  constexpr auto kIndex = Stored(3);
+  constexpr auto kAlice = Stored(20);
+  constexpr auto kBob = Stored(21);
+  SequenceDefinition of_column;
+  of_column.table = kTable;
+  JobDefinition refresh;
+  refresh.work = kIndex;
+  JobDefinition script;
+  script.work = "SELECT 1";
+  const auto version = VersionOf({
+    Make<SchemaDefinition>(kSchema, 0, "public", {}, kBob),
+    Make<TableDefinition>(kTable, kSchema, "t", {}, kAlice),
+    Make<IndexDefinition>(kIndex, kTable, "i", {}, 0),
+    Make(Stored(4), kTable, "tr", TriggerDefinition{}, 0),
+    Make(Stored(5), kSchema, "s", of_column, 0),
+    Make(Stored(6), kSchema, "refresh", refresh, 0),
+    Make(Stored(7), kSchema, "script", script, kBob),
+    Make<SequenceDefinition>(Stored(8), kSchema, "own", {}, kBob),
+  });
+  const auto owner = [&](uint32_t number) {
+    return version->OwnerOf(*version->Find(Stored(number)));
+  };
+  EXPECT_EQ(owner(2), kAlice);
+  EXPECT_EQ(owner(3), kAlice);
+  EXPECT_EQ(owner(4), kAlice);
+  EXPECT_EQ(owner(5), kAlice);
+  EXPECT_EQ(owner(6), kAlice);
+  EXPECT_EQ(owner(7), kBob);
+  EXPECT_EQ(owner(8), kBob);
 }
 
 TEST(CatalogViewTest, OperationsGoToTheirVersion) {

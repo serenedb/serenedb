@@ -140,6 +140,9 @@ auto WithAttributes(const Session& session, const Relation& relation,
 std::optional<catalog::Oid> FindAttribute(const Session& session,
                                           const Relation& relation,
                                           const AttributeKey& key);
+std::optional<std::string> AttributeName(const Session& session,
+                                         const Relation& relation,
+                                         int32_t attnum);
 
 const catalog::Constraint* FindConstraint(const catalog::TableDefinition& table,
                                           catalog::Oid oid);

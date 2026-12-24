@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"

@@ -24,7 +24,6 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 
@@ -36,7 +35,7 @@ struct PragmaInfo {
 
   Identifier name;
   std::vector<std::unique_ptr<ParsedExpression>> parameters;
-  case_insensitive_map_t<std::unique_ptr<ParsedExpression>> named_parameters;
+  identifier_map_t<std::unique_ptr<ParsedExpression>> named_parameters;
 };
 
 }  // namespace duckdb

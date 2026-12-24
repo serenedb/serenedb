@@ -81,7 +81,7 @@ void InputIsValidFunction(duckdb::DataChunk& args,
 }
 
 void WriteNonEmpty(duckdb::VectorWriter<duckdb::string_t>& writer,
-                   const std::string& text) {
+                   std::string_view text) {
   if (text.empty()) {
     writer.WriteNull();
   } else {

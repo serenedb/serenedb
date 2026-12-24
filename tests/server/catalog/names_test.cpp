@@ -25,6 +25,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <map>
+#include <span>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -132,7 +133,8 @@ TEST(NamesTest, FunctionsDifferByTheirInputs) {
   EXPECT_NE(of(mood(Stored(1), "mood")), of(mood(Stored(2), "mood")));
   EXPECT_NE(of(LogicalType::STRUCT({{"a", LogicalType::INTEGER}})),
             of(LogicalType::STRUCT({{"b", LogicalType::INTEGER}})));
-  EXPECT_NE(FunctionName("f", {}), FunctionName("g", {}));
+  constexpr std::span<const LogicalType> kNoTypes;
+  EXPECT_NE(FunctionName("f", kNoTypes), FunctionName("g", kNoTypes));
 }
 
 class NewNamesTest : public ::testing::Test {

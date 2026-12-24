@@ -135,8 +135,12 @@ public:
 	// Returns true if the ColumnRef could be an alias reference (unqualified or qualified with table name "alias")
 	static bool IsPotentialAlias(const ColumnRefExpression &colref);
 
-	void ExpandSqlFunctionBody(DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
-	                           std::unique_ptr<ParsedExpression> &expr, optional_ptr<const ExpressionBinder> caller);
+	std::span<const sdb::catalog::Object *const> RoutinesToCall(const FunctionExpression &function,
+	                                                            const FoundFunctions &found,
+	                                                            const sdb::catalog::Object *builtin, idx_t depth);
+	void ExpandSubqueryArguments(DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
+	                             const std::vector<bool> &bound_once, std::unique_ptr<ParsedExpression> &expr, bool sql_function,
+	                             optional_ptr<const ExpressionBinder> caller);
 	BindResult BindMacroArgumentType(std::unique_ptr<ParsedExpression> &argument, idx_t depth);
 	std::unique_ptr<TableRef> BindTableMacroArguments(QueryNode &body, DummyBinding &binding,
 	                                             std::vector<std::unique_ptr<ParsedExpression>> &arguments);
@@ -321,8 +325,6 @@ protected:
 	BindResult BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, const std::string &message);
 
 	FoundFunctions FindFunctions(FunctionExpression &function);
-	std::span<const sdb::catalog::Object *const> RoutinesToCall(const FunctionExpression &function,
-	                                                            const FoundFunctions &found, idx_t depth);
 	bool CallReturnsSet(const FunctionExpression &function, std::span<const sdb::catalog::Object *const> routines,
 	                    idx_t depth);
 	BindResult BindCall(const sdb::catalog::Object &function,
@@ -369,9 +371,6 @@ protected:
 	                                       std::vector<std::optional<MacroArgumentScan>> &scans,
 	                                       std::vector<std::unique_ptr<Expression>> &prebound, idx_t depth);
 	std::unique_ptr<Expression> BindMacroArgument(const BoundMacroArgument &argument);
-	void ExpandSubqueryArguments(DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
-	                             const std::vector<bool> &bound_once, std::unique_ptr<ParsedExpression> &expr, bool sql_function,
-	                             optional_ptr<const ExpressionBinder> caller);
 	idx_t MacroParameterReferenceFor(MacroCall &call, const ColumnRefExpression &colref, idx_t names);
 	void MaterializeMacroParameters(std::unique_ptr<ParsedExpression> &expr);
 	void UnfoldParameterDotCall(FunctionExpression &function, DummyBinding &parameters);

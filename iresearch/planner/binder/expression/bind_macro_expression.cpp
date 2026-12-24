@@ -1034,12 +1034,6 @@ bool ExpressionBinder::ReturnsAtMostOneRow(SelectNode &node, bool from_parameter
 	return has_aggregate && !blocked;
 }
 
-void ExpressionBinder::ExpandSqlFunctionBody(DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
-                                             std::unique_ptr<ParsedExpression> &expr,
-                                             optional_ptr<const ExpressionBinder> caller) {
-	ExpandSubqueryArguments(binding, arguments, std::vector<bool>(arguments.size(), true), expr, true, caller);
-}
-
 std::vector<bool> ExpressionBinder::BindSubqueryBodyArguments(const MacroBodyUse &use, DummyBinding &binding,
                                                          std::vector<std::unique_ptr<ParsedExpression>> &arguments,
                                                          std::vector<std::optional<MacroArgumentScan>> &scans,

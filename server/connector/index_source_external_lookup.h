@@ -26,7 +26,6 @@
 #include <span>
 #include <vector>
 
-#include "connector/column_id.h"
 #include "connector/index_source_view.h"
 #include "connector/view_fast_path.h"
 
@@ -37,8 +36,7 @@ class ExternalLookupIndexSource final : public ViewIndexSourceBase {
   ExternalLookupIndexSource(
     duckdb::ClientContext& context, ViewFastPath fast_path,
     std::span<const duckdb::idx_t> projected_columns,
-    std::span<const duckdb::LogicalType> projected_types,
-    std::span<const ColumnId> bind_column_ids);
+    std::span<const duckdb::LogicalType> projected_types);
 
   duckdb::idx_t Materialize(duckdb::ClientContext& context, duckdb::Vector& pk,
                             duckdb::idx_t count,
@@ -47,6 +45,7 @@ class ExternalLookupIndexSource final : public ViewIndexSourceBase {
  private:
   void BorrowKeyColumns(duckdb::Vector& pk, duckdb::idx_t count);
 
+  std::vector<uint32_t> _key;
   std::vector<uint32_t> _columns;
   //! Key columns referencing the current batch's pk; refilled per batch.
   duckdb::DataChunk _key_chunk;

@@ -143,13 +143,12 @@ repeat_row
 repl_src
 scan_arrow_ipc
 sdb_available_metrics
-sdb_catalog_sets
 sdb_clear_server_cache
 sdb_columns
 sdb_constraints
 sdb_coordinate_systems
 sdb_databases
-sdb_deferred_catalog
+sdb_dependencies
 sdb_eviction_queues
 sdb_external_file_cache
 sdb_external_resource_types

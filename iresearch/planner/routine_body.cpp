@@ -57,6 +57,7 @@
 #include "iresearch/parser/statement/update_statement.hpp"
 #include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -76,21 +77,25 @@ std::unique_ptr<QueryNode> ParseBody(std::string_view text) {
       ERR_MSG("Function body must contain exactly one statement"));
   }
   auto& statement = *parser.statements.front();
-  switch (statement.type) {
-    case StatementType::SELECT_STATEMENT:
-      return std::move(statement.Cast<SelectStatement>().node);
-    case StatementType::INSERT_STATEMENT:
-      return std::move(statement.Cast<InsertStatement>().node);
-    case StatementType::UPDATE_STATEMENT:
-      return std::move(statement.Cast<UpdateStatement>().node);
-    case StatementType::DELETE_STATEMENT:
-      return std::move(statement.Cast<DeleteStatement>().node);
-    default:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("Unsupported statement type in SQL function/procedure body: ",
-                text));
-  }
+  auto body = [&] -> std::unique_ptr<QueryNode> {
+    switch (statement.type) {
+      case StatementType::SELECT_STATEMENT:
+        return std::move(statement.Cast<SelectStatement>().node);
+      case StatementType::INSERT_STATEMENT:
+        return std::move(statement.Cast<InsertStatement>().node);
+      case StatementType::UPDATE_STATEMENT:
+        return std::move(statement.Cast<UpdateStatement>().node);
+      case StatementType::DELETE_STATEMENT:
+        return std::move(statement.Cast<DeleteStatement>().node);
+      default:
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("Unsupported statement type in SQL function/procedure body: ",
+                  text));
+    }
+  }();
+  ForgetText(*body);
+  return body;
 }
 
 std::unique_ptr<ParsedExpression> ParameterReference(const Identifier& name) {
@@ -289,16 +294,21 @@ RoutineBody::RoutineBody(const FunctionDefinition& definition) {
     return;
   }
   const bool scalar = !result.empty() && !definition.returns_set;
-  if (scalar && record) {
+  auto rows = scalar && record ? query->Copy() : nullptr;
+  if (rows) {
     query = RecordOf(std::move(query), result);
   } else if (returns_nothing) {
     query = RunForNothing(std::move(query), result[0].type);
   }
   if (strict) {
     query = UnlessNull(std::move(query), names);
+    if (rows) {
+      rows = UnlessNull(std::move(rows), names);
+    }
   }
   if (scalar) {
     expression = ScalarSubquery(std::move(query));
+    query = std::move(rows);
     from_query = true;
   }
 }

@@ -27,8 +27,8 @@
 
 #include <chrono>
 #include <iresearch/common/build_info/build_info.hpp>
-#include <iresearch/logging/log_manager.hpp>
-#include <iresearch/main/client_context.hpp>
+#include <iresearch/common/file_opener.hpp>
+#include <iresearch/logging/logger.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -100,7 +100,7 @@ Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener) {
   }
   const auto read = [&]<typename T>(const char* name, T& value) {
     duckdb::Value setting;
-    if (!opener->TryGetCurrentSetting(name, setting)) {
+    if (!opener->TryGetCurrentSetting(name, setting) || setting.IsNull()) {
       return false;
     }
     value = setting.GetValue<T>();
@@ -129,18 +129,14 @@ Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener) {
       opener->TryGetCurrentSetting("extra_http_headers", headers)) {
     MergeHeaders(headers, options);
   }
+  if (std::string proxy; read("http_proxy", proxy) && !proxy.empty()) {
+    ParseProxy(proxy, options.proxy);
+  }
   if (auto* runtime = Runtime::Find()) {
-    if (const auto& proxy = runtime->Config().options.http_proxy;
-        !proxy.empty()) {
-      ParseProxy(proxy, options.proxy);
-    }
     options.user_agent =
       absl::StrCat(runtime->Config().UserAgent(), " ", build::Commit());
-    options.logger = runtime->Logs().GlobalLoggerReference();
   }
-  if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
-    options.logger = context->logger;
-  }
+  options.logger = duckdb::Logger::Of(opener);
   return options;
 }
 

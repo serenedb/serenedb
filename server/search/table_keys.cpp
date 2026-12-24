@@ -34,7 +34,8 @@
 
 #include "catalog/definition.h"
 #include "connector/constraint_keys.h"
-#include "search/layout.h"
+#include "connector/table_columns.h"
+#include "search/index_form.h"
 
 namespace sdb::search {
 namespace {
@@ -62,23 +63,41 @@ const irs::TermReader* KeyField(const irs::SegmentView& sub,
 std::vector<irs::field_id> ConflictArbiters(
   const catalog::CatalogView& view, const catalog::Object& table,
   std::span<const connector::ColumnId> target) {
+  const auto oid = table.header.oid;
+  const auto& definition = table.As<catalog::TableDefinition>();
   const auto within = [](std::span<const connector::ColumnId> columns,
                          std::span<const connector::ColumnId> of) {
     return absl::c_all_of(columns, [&](connector::ColumnId column) {
       return absl::c_linear_search(of, column);
     });
   };
+  const auto is_target = [&](std::span<const connector::ColumnId> columns) {
+    return within(columns, target) && within(target, columns);
+  };
   std::vector<irs::field_id> arbiters;
-  for (const auto& spec :
-       KeysOf(view.VersionOf(table.header.oid),
-              table.As<catalog::TableDefinition>(), table.header.oid)) {
-    if (spec.kind == KeyKind::Unique && !spec.deferred &&
-        (target.empty() ||
-         (spec.key.expressions.empty() && within(spec.key.columns, target) &&
-          within(target, spec.key.columns)))) {
-      arbiters.push_back(spec.key.field);
+  std::vector<connector::ColumnId> columns;
+  for (const auto& constraint : definition.constraints) {
+    if (!constraint.IsKey() || constraint.IsDeferred()) {
+      continue;
     }
+    if (!target.empty()) {
+      columns.clear();
+      for (const auto column : constraint.columns) {
+        columns.push_back(connector::ColumnOf(definition, column)->storage);
+      }
+      if (!is_target(columns)) {
+        continue;
+      }
+    }
+    arbiters.push_back(constraint.oid);
   }
+  view.VersionOf(oid).ForEachIndex(oid, [&](const catalog::Object& index) {
+    const auto& unique = index.As<catalog::IndexDefinition>().form->unique;
+    if (unique && (target.empty() || (unique->expressions.empty() &&
+                                      is_target(unique->columns)))) {
+      arbiters.push_back(unique->field);
+    }
+  });
   return arbiters;
 }
 

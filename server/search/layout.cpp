@@ -22,11 +22,11 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
 #include <string>
@@ -38,12 +38,6 @@
 
 namespace sdb::search {
 namespace {
-
-template<typename T>
-void Append(std::vector<T>& to, const std::vector<T>& from) {
-  irs::containers::ReserveMore(to, from.size());
-  absl::c_copy(from, std::back_inserter(to));
-}
 
 std::vector<irs::field_id> StoredColumns(
   const catalog::TableDefinition& table) {
@@ -97,11 +91,10 @@ KeySpec ReferenceOf(const catalog::CatalogVersion& version,
     .key = {.field = constraint.oid},
     .constraint = constraint.name,
   };
-  const auto& parent =
-    constraint.referenced_table == oid
-      ? table
-      : version.Find(constraint.referenced_table)
-          ->As<catalog::TableDefinition>();
+  const auto& parent = constraint.referenced_table == oid
+                         ? table
+                         : version.Find(constraint.referenced_table)
+                             ->As<catalog::TableDefinition>();
   const auto key =
     absl::c_find_if(parent.constraints, [&](const catalog::Constraint& other) {
       return other.oid == constraint.referenced_key;
@@ -174,21 +167,6 @@ LayoutIndex MakeIndex(const catalog::Object& index, const StoreOptions& options,
   };
 }
 
-template<typename Each>
-void ForEachIndexOf(const catalog::CatalogVersion& version, catalog::Oid table,
-                    Each&& each) {
-  version.ForEachReference(
-    table, catalog::Kind::Index, [&](const catalog::ReferenceKey& reference) {
-      if (reference.part != 0) {
-        return;
-      }
-      if (const auto& index = *version.Find(reference.object);
-          index.header.parent == table) {
-        each(index);
-      }
-    });
-}
-
 std::shared_ptr<const IndexConfig> TableConfig(
   const StoreOptions& options, std::span<const LayoutParts* const> all) {
   std::vector<FormKey> keys;
@@ -202,8 +180,8 @@ std::shared_ptr<const IndexConfig> TableConfig(
       for (const auto& [id, field] : index.config->fields) {
         fields.emplace(id, field);
       }
-      Append(keys, index.config->keys);
-      Append(texts, index.config->expression_texts);
+      keys.append_range(index.config->keys);
+      texts.append_range(index.config->expression_texts);
     }
   }
   for (const auto* parts : all) {
@@ -265,7 +243,7 @@ void AddNeeded(const LayoutParts& parts, std::vector<irs::field_id>& numbers) {
   for (const auto& spec : parts.keys) {
     numbers.push_back(spec.key.field);
   }
-  Append(numbers, parts.filled);
+  numbers.append_range(parts.filled);
 }
 
 }  // namespace
@@ -274,6 +252,10 @@ Numbers::Numbers(std::vector<irs::field_id> numbers)
   : _numbers{std::move(numbers)} {
   absl::c_sort(_numbers);
   _numbers.erase(std::ranges::unique(_numbers).begin(), _numbers.end());
+}
+
+bool Numbers::Has(irs::field_id number) const noexcept {
+  return absl::c_binary_search(_numbers, number);
 }
 
 bool Numbers::HasAll(const Numbers& other) const noexcept {
@@ -339,23 +321,22 @@ void Layout::Finish() {
   AddNeeded(_committed, needs);
   AddNeeded(_added, needs);
   std::vector<irs::field_id> columns;
-  irs::containers::ReserveMore(
-    columns, _committed.columns.size() + _added.columns.size());
+  columns.reserve(_committed.columns.size() + _added.columns.size());
   for (const auto* parts : {&_committed, &_added}) {
     for (const auto& column : parts->columns) {
       columns.push_back(column.id);
     }
   }
   auto holds = needs;
-  Append(holds, columns);
+  holds.append_range(columns);
   _holds = std::make_shared<const Numbers>(std::move(holds));
   _needs = Numbers{std::move(needs)};
   _columns = Numbers{std::move(columns)};
   const LayoutParts* const all[] = {&_committed, &_added};
-  _config = _added.columns.empty() && _added.indexes.empty() &&
-                _added.keys.empty()
-              ? _committed_config
-              : TableConfig(_options, all);
+  _config =
+    _added.columns.empty() && _added.indexes.empty() && _added.keys.empty()
+      ? _committed_config
+      : TableConfig(_options, all);
 }
 
 const IndexConfig* Layout::CommittedConfig(catalog::Oid index) const noexcept {
@@ -371,16 +352,17 @@ bool Layout::HasColumnsOf(const catalog::Definition& definition) const {
       (&definition == _definition.get() && _added.columns.empty())) {
     return true;
   }
-  return Numbers{StoredColumns(
-                   static_cast<const catalog::TableDefinition&>(definition))}
+  return Numbers{
+    StoredColumns(static_cast<const catalog::TableDefinition&>(definition))}
     .HasAll(_columns);
 }
 
 bool Layout::ReadsColumn(irs::field_id column) const noexcept {
   return _config->ReadsColumn(column) ||
-         absl::c_any_of(_config->constraint_keys, [&](const ConstraintKey& key) {
-           return absl::c_linear_search(key.columns, column);
-         });
+         absl::c_any_of(_config->constraint_keys,
+                        [&](const ConstraintKey& key) {
+                          return absl::c_linear_search(key.columns, column);
+                        });
 }
 
 StoreOptions OptionsOf(const catalog::Options& options) {
@@ -434,10 +416,9 @@ KeySpec UniqueKeyOf(const catalog::Object& index,
   const auto texts = ExpressionTexts(index.As<catalog::IndexDefinition>());
   for (size_t i = 0; i != spec.key.columns.size(); ++i) {
     if (i < spec.key.expressions.size() && !spec.key.expressions[i].empty()) {
-      const auto at =
-        absl::c_find_if(form.keys, [&](const FormKey& key) {
-          return key.expression == spec.key.expressions[i];
-        });
+      const auto at = absl::c_find_if(form.keys, [&](const FormKey& key) {
+        return key.expression == spec.key.expressions[i];
+      });
       SDB_ASSERT(at != form.keys.end());
       spec.names.push_back(texts[at - form.keys.begin()]);
       spec.types.push_back(at->type);
@@ -459,7 +440,7 @@ std::vector<KeySpec> KeysOf(const catalog::CatalogVersion& version,
     if (constraint.IsKey()) {
       auto& spec = keys.emplace_back(KeySpec{
         .kind = KeyKind::Unique,
-        .deferred = constraint.deferred,
+        .deferred = constraint.IsDeferred(),
         .oid = constraint.oid,
         .key = {.field = constraint.oid},
         .constraint = constraint.name,
@@ -472,7 +453,7 @@ std::vector<KeySpec> KeysOf(const catalog::CatalogVersion& version,
       keys.push_back(ReferenceOf(version, table, oid, constraint));
     }
   }
-  ForEachIndexOf(version, oid, [&](const catalog::Object& index) {
+  version.ForEachIndex(oid, [&](const catalog::Object& index) {
     if (index.As<catalog::IndexDefinition>().form->unique) {
       keys.push_back(UniqueKeyOf(index, table));
     }
@@ -504,10 +485,9 @@ LayoutPtr MakeLayout(const catalog::CatalogVersion& version,
   }
   parts.primary = PrimaryColumns(table);
   parts.keys = KeysOf(version, table, relation.header.oid);
-  ForEachIndexOf(version, relation.header.oid,
-                 [&](const catalog::Object& index) {
-                   parts.indexes.push_back(MakeIndex(index, options, before));
-                 });
+  version.ForEachIndex(relation.header.oid, [&](const catalog::Object& index) {
+    parts.indexes.push_back(MakeIndex(index, options, before));
+  });
   return std::make_shared<const Layout>(std::move(options), relation.definition,
                                         true, std::move(rules),
                                         std::move(parts));
@@ -530,9 +510,7 @@ LayoutPtr WithAdded(const LayoutPtr& layout,
   };
   if (change.table) {
     for (const auto& column : connector::RowColumns(*change.table)) {
-      if (!has(&LayoutParts::columns, [&](const LayoutColumn& known) {
-            return known.id == column.storage;
-          })) {
+      if (!layout->HasColumn(column.storage)) {
         added.columns.push_back(MakeColumn(column));
       }
     }
@@ -550,9 +528,8 @@ LayoutPtr WithAdded(const LayoutPtr& layout,
     change.table ? *change.table : table.As<catalog::TableDefinition>();
   for (const auto& index : change.indexes) {
     const auto& form = index->As<catalog::IndexDefinition>().form;
-    if (has(&LayoutParts::indexes, [&](const LayoutIndex& known) {
-          return known.form == form;
-        })) {
+    if (has(&LayoutParts::indexes,
+            [&](const LayoutIndex& known) { return known.form == form; })) {
       continue;
     }
     std::erase_if(added.indexes, [&](const LayoutIndex& known) {
@@ -563,7 +540,7 @@ LayoutPtr WithAdded(const LayoutPtr& layout,
       add_key(UniqueKeyOf(*index, definition));
     }
   }
-  Append(added.filled, change.filled);
+  added.filled.append_range(change.filled);
   if (added.columns.empty() && added.indexes.empty() && added.keys.empty() &&
       added.filled.empty()) {
     return layout;

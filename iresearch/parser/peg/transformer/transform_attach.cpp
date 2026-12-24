@@ -49,7 +49,7 @@ ParsedOptions OptionsOf(std::span<const GenericCopyOption> written) {
     }
     const bool flag = option.children.empty() && !option.expression;
     options.try_emplace(
-      absl::AsciiStrToLower(option.name.GetIdentifierName()),
+      option.name.GetIdentifierName(),
       flag ? SharedExpression{}
            : SharedExpression{option.GetFirstChildOrExpression()});
   }

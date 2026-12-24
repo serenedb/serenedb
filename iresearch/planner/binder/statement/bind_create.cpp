@@ -51,6 +51,8 @@ using sdb::catalog::Object;
 
 namespace {
 
+constexpr std::string_view kCreateSecret = "CREATE SECRET";
+
 std::vector<std::string> ScopeOf(const Value& scope) {
   const auto& type = scope.type();
   if (type == LogicalType::VARCHAR) {
@@ -243,7 +245,6 @@ BoundStatement BindCreateTablespace(Binder& binder,
 
 BoundStatement BindCreateSecret(Binder& binder, CreateSecretInfo& info) {
   constexpr std::string_view kCommand = "CREATE_SECRET";
-  constexpr std::string_view kClause = "CREATE SECRET";
   if (info.persistent) {
     RequireInstance(binder, "CREATE PERSISTENT SECRET",
                     "Use CREATE SECRET to create one for this session.");
@@ -254,14 +255,14 @@ BoundStatement BindCreateSecret(Binder& binder, CreateSecretInfo& info) {
   }
   const auto evaluate = [&](const auto& expression) {
     return expression
-             ? EvaluateOption(binder, *expression, kClause).ToString()
+             ? EvaluateOption(binder, *expression, kCreateSecret).ToString()
              : std::string{};
   };
   auto definition = sdb::catalog::BindSecret(
     evaluate(info.type), evaluate(info.provider),
-    info.scope ? ScopeOf(EvaluateOption(binder, *info.scope, kClause))
+    info.scope ? ScopeOf(EvaluateOption(binder, *info.scope, kCreateSecret))
                : std::vector<std::string>{},
-    EvaluateOptions(binder, info.options, kClause));
+    EvaluateOptions(binder, info.options, kCreateSecret));
   const Change change{binder.context, binder.GetRunScope().get()};
   const auto oid = change.NewOid(!info.persistent);
   auto header =
@@ -271,6 +272,7 @@ BoundStatement BindCreateSecret(Binder& binder, CreateSecretInfo& info) {
     binder, kCommand,
     [header = std::move(header), definition = std::move(definition),
      on_conflict = info.on_conflict](Change& change) {
+      LogStatement(change.Context(), kCreateSecret, header.name);
       Create(change, {
                        .object = *MakeSecret(change.Context(), header,
                                              definition),

@@ -20,20 +20,23 @@
 
 #pragma once
 
-#include <cstdint>
 #include <string>
 
-#include "catalog/oid.h"
+#include "catalog/object.h"
+#include "catalog/progress.h"
 
 namespace sdb::replication {
 
 struct OriginSession {
-  ~OriginSession();
+  ~OriginSession() {
+    if (holds) {
+      origin->RunningAs<catalog::Progress>().LetGo();
+    }
+  }
 
-  catalog::Oid origin;
+  catalog::ObjectPtr origin;
   std::string name;
-  int32_t pid;
-  bool owner;
+  bool holds;
 };
 
 }  // namespace sdb::replication

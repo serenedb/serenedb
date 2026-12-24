@@ -75,32 +75,37 @@ int64_t LastValueOfSession(const Session& session) {
   return value;
 }
 
-void SequenceDataFunction(duckdb::DataChunk& args,
-                          duckdb::ExpressionState& state,
-                          duckdb::Vector& result) {
+template<auto Write, typename... Fields>
+void RecordFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                    duckdb::Vector& result) {
   const auto& session = SessionOf(state);
   auto writer =
-    duckdb::FlatVector::Writer<duckdb::VectorStructType<int64_t, bool>>(
+    duckdb::FlatVector::Writer<duckdb::VectorStructType<Fields...>>(
       result, args.size());
   for (const auto oid : args.data[0].Values<int64_t>()) {
-    if (!oid.IsValid()) {
+    if (oid.IsValid()) {
+      Write(session, oid.GetValue(), writer);
+    } else {
       writer.WriteNull();
-      continue;
     }
-    const auto* sequence = FindShown(
-      session, static_cast<uint64_t>(oid.GetValue()), Kind::Sequence);
-    writer.WriteValue([&](auto& last_value, auto& is_called) {
-      if (!sequence || !HasAny(session, *sequence, AclMode::Select)) {
-        last_value.WriteNull();
-        is_called.WriteNull();
-        return;
-      }
-      const auto value = sequence->RunningAs<catalog::Counter>().Value();
-      last_value.WriteValue(value.last);
-      is_called.WriteValue(value.called);
-    });
   }
 }
+
+constexpr auto kWriteData = [](const Session& session, int64_t oid,
+                               auto& writer) {
+  const auto* sequence =
+    FindShown(session, static_cast<uint64_t>(oid), Kind::Sequence);
+  writer.WriteValue([&](auto& last_value, auto& is_called) {
+    if (!sequence || !HasAny(session, *sequence, AclMode::Select)) {
+      last_value.WriteNull();
+      is_called.WriteNull();
+      return;
+    }
+    const auto value = sequence->RunningAs<catalog::Counter>().Value();
+    last_value.WriteValue(value.last);
+    is_called.WriteValue(value.called);
+  });
+};
 
 const catalog::SequenceDefinition& ParametersOf(const Session& session,
                                                 int64_t oid) {
@@ -122,33 +127,22 @@ const catalog::SequenceDefinition& ParametersOf(const Session& session,
   return *sequence;
 }
 
-void SequenceParametersFunction(duckdb::DataChunk& args,
-                                duckdb::ExpressionState& state,
-                                duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
-  auto writer = duckdb::FlatVector::Writer<duckdb::VectorStructType<
-    int64_t, int64_t, int64_t, int64_t, bool, int64_t, int64_t>>(result,
-                                                                 args.size());
-  for (const auto oid : args.data[0].Values<int64_t>()) {
-    if (!oid.IsValid()) {
-      writer.WriteNull();
-      continue;
-    }
-    const auto& sequence = ParametersOf(session, oid.GetValue());
-    writer.WriteValue([&](auto& start, auto& minimum, auto& maximum,
-                          auto& increment, auto& cycle, auto& cache,
-                          auto& data_type) {
-      start.WriteValue(sequence.start);
-      minimum.WriteValue(sequence.min);
-      maximum.WriteValue(sequence.max);
-      increment.WriteValue(sequence.increment);
-      cycle.WriteValue(sequence.cycle);
-      cache.WriteValue(static_cast<int64_t>(sequence.cache));
-      data_type.WriteValue(
-        static_cast<int64_t>(irs::pg::CatalogTypeOid(sequence.type)));
-    });
-  }
-}
+constexpr auto kWriteParameters = [](const Session& session, int64_t oid,
+                                     auto& writer) {
+  const auto& sequence = ParametersOf(session, oid);
+  writer.WriteValue([&](auto& start, auto& minimum, auto& maximum,
+                        auto& increment, auto& cycle, auto& cache,
+                        auto& data_type) {
+    start.WriteValue(sequence.start);
+    minimum.WriteValue(sequence.min);
+    maximum.WriteValue(sequence.max);
+    increment.WriteValue(sequence.increment);
+    cycle.WriteValue(sequence.cycle);
+    cache.WriteValue(static_cast<int64_t>(sequence.cache));
+    data_type.WriteValue(
+      static_cast<int64_t>(irs::pg::CatalogTypeOid(sequence.type)));
+  });
+};
 
 }  // namespace
 
@@ -161,19 +155,21 @@ void RegisterSequenceFunctions(duckdb::BuiltinFunctions& loader) {
   auto data = SessionScalar(
     {regclass},
     duckdb::LogicalType::STRUCT({{"last_value", int8}, {"is_called", boolean}}),
-    SequenceDataFunction);
+    RecordFunction<kWriteData, int64_t, bool>);
   data.GetSignature().SetRecordResult();
-  auto parameters = SessionScalar({oid},
-                                  duckdb::LogicalType::STRUCT({
-                                    {"start_value", int8},
-                                    {"minimum_value", int8},
-                                    {"maximum_value", int8},
-                                    {"increment", int8},
-                                    {"cycle_option", boolean},
-                                    {"cache_size", int8},
-                                    {"data_type", oid},
-                                  }),
-                                  SequenceParametersFunction);
+  auto parameters = SessionScalar(
+    {oid},
+    duckdb::LogicalType::STRUCT({
+      {"start_value", int8},
+      {"minimum_value", int8},
+      {"maximum_value", int8},
+      {"increment", int8},
+      {"cycle_option", boolean},
+      {"cache_size", int8},
+      {"data_type", oid},
+    }),
+    RecordFunction<kWriteParameters, int64_t, int64_t, int64_t, int64_t, bool,
+                   int64_t, int64_t>);
   parameters.GetSignature().SetRecordResult();
   RegisterScalars(loader,
                   {

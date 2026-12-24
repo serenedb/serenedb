@@ -38,7 +38,7 @@ std::string ExecuteStatement::ToString() const {
   auto text = absl::StrCat("EXECUTE ", SQLIdentifier::ToString(name));
   std::string_view separator = "(";
   const auto add = [&](const Identifier& parameter, const std::string& value) {
-    absl::StrAppend(&text, separator, SQLIdentifier::ToString(parameter),
+    absl::StrAppend(&text, separator, SQLLabel::ToString(parameter),
                     " := ", value);
     separator = ", ";
   };

@@ -29,6 +29,7 @@
 #include <variant>
 #include <vector>
 
+#include "catalog/statement/alter.h"
 #include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/parser/parsed_data/alter_object_info.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
@@ -56,16 +57,6 @@ namespace {
 
 constexpr std::string_view kCreateType = "CREATE_TYPE";
 constexpr std::string_view kAlterDomain = "ALTER_DOMAIN";
-
-Oid ConstraintNamed(const Domain& domain, std::string_view name) {
-  if (domain.not_null && domain.not_null_name == name) {
-    return domain.not_null_oid;
-  }
-  const auto it = absl::c_find_if(domain.checks, [&](const DomainCheck& check) {
-    return check.name == name;
-  });
-  return it == domain.checks.end() ? 0 : it->oid;
-}
 
 [[noreturn]] void ThrowConstraintExists(const Object& type,
                                         std::string_view name) {

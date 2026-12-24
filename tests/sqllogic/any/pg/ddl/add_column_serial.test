@@ -107,11 +107,11 @@ statement count 1
 INSERT INTO acs_types (v, i) VALUES (5, 100)
 
 
-statement error (null value in column "i" of relation "acs_types" violates not-null constraint|NOT NULL constraint failed: acs_types\.i)
+statement error null value in column "i" of relation "acs_types" violates not-null constraint
 INSERT INTO acs_types (v, i) VALUES (6, NULL)
 
 
-statement error (null value in column "i" of relation "acs_types" violates not-null constraint|NOT NULL constraint failed: acs_types\.i)
+statement error null value in column "i" of relation "acs_types" violates not-null constraint
 UPDATE acs_types SET i = NULL WHERE v = 1
 
 

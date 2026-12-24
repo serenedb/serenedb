@@ -155,7 +155,14 @@ class Closure {
     if (subject.default_only) {
       return;
     }
-    for (auto& dependent : DependentsOf(subject)) {
+    auto dependents = DependentsOf(subject);
+    const auto& header = subject.object->header;
+    if (header.kind == Kind::Tablespace && !dependents.empty()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                      ERR_MSG("tablespace \"", header.name,
+                              "\" is not empty"));
+    }
+    for (auto& dependent : dependents) {
       if (!Take(dependent.what)) {
         continue;
       }
@@ -217,6 +224,13 @@ class Closure {
       table && subject.part ? connector::ColumnOf(*table, subject.part)
                             : nullptr;
     if (!dropped) {
+      if (table && subject.part != 0) {
+        for (const auto& constraint : table->constraints) {
+          if (constraint.referenced_key == subject.part) {
+            to.push_back({{subject.object, constraint.oid}});
+          }
+        }
+      }
       return;
     }
     if (absl::c_any_of(table->sort, [&](const SortKey& key) {
@@ -258,6 +272,19 @@ std::string DescribeDropped(const Lookup& names, const Dropped& what) {
                                  : what.part));
 }
 
+std::string DescribeNeeded(const Lookup& names, const Dropped& on) {
+  if (const auto* table = on.object->If<TableDefinition>()) {
+    const auto key =
+      absl::c_find_if(table->constraints, [&](const Constraint& constraint) {
+        return constraint.IsKey() && constraint.oid == on.part;
+      });
+    if (key != table->constraints.end()) {
+      return Describe(names, *on.object, key->index);
+    }
+  }
+  return DescribeDropped(names, on);
+}
+
 template<typename OfEdge, typename OfHidden>
 std::vector<std::string> LinesOf(const Change& change, const Closure& closure,
                                  const OfEdge& of_edge,
@@ -287,7 +314,7 @@ std::string DescribeObstacles(const Change& change, const Closure& closure,
       change, closure,
       [&](const Closure::Edge& edge) {
         return absl::StrCat(DescribeDropped(names, edge.what), " depends on ",
-                            DescribeDropped(names, edge.on));
+                            DescribeNeeded(names, edge.on));
       },
       [&](size_t hidden) {
         return absl::StrCat(OtherObjects(hidden),
@@ -401,25 +428,32 @@ bool Uses(const CatalogView& view, const duckdb::LogicalType& type,
 
 void Drop(Change& change, std::span<const Dropped> targets, bool cascade) {
   const Closure closure{change, targets};
-  if (cascade) {
+  const auto kind =
+    targets.empty() ? Kind::None : targets.front().object->header.kind;
+  if (cascade && kind != Kind::Secret) {
     NoticeCascade(change, closure);
   } else if (!closure.cascades.empty()) {
     const bool one = targets.size() == 1;
     const auto subject = one ? DescribeDropped(change.Names(), targets.front())
                              : std::string{"desired object(s)"};
-    const auto is_server = absl::c_all_of(targets, [](const Dropped& target) {
-      return target.object->header.kind == Kind::Server;
-    });
+    const auto hint = [&] -> std::string_view {
+      switch (kind) {
+        case Kind::Secret:
+          return "Use CREATE OR REPLACE PERSISTENT SECRET to change it, or "
+                 "ALTER SERVER to use another one.";
+        case Kind::Server:
+          return "Use ALTER SERVER to change its options, or DROP ... CASCADE "
+                 "to drop the dependent objects too.";
+        default:
+          return "Use DROP ... CASCADE to drop the dependent objects too.";
+      }
+    }();
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
       ERR_MSG("cannot drop ", subject, " because other objects depend on ",
               one ? "it" : "them"),
-      ERR_DETAIL(
-        DescribeObstacles(change, closure, one ? subject : "them")),
-      ERR_HINT(is_server ? "Use ALTER SERVER to change its options, or DROP "
-                           "... CASCADE to drop the dependent objects too."
-                         : "Use DROP ... CASCADE to drop the dependent objects "
-                           "too."));
+      ERR_DETAIL(DescribeObstacles(change, closure, one ? subject : "them")),
+      ERR_HINT(hint));
   }
   Remove(change, closure);
 }

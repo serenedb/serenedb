@@ -20,34 +20,45 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
-#include "catalog/statement/create.h"
+#include "catalog/oid.h"
+#include "connector/column_id.h"
 #include "iresearch/common/types.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
 namespace duckdb {
 
+struct IndexInput {
+  std::vector<sdb::connector::ColumnId> columns;
+  uint32_t key_parts = 0;
+  LogicalType key_struct = LogicalType::INVALID;
+  std::vector<irs::field_id> expressions;
+};
+
 class LogicalBuildIndex final : public LogicalOperator {
  public:
   static constexpr auto TYPE = LogicalOperatorType::LOGICAL_BUILD_INDEX;
 
-  LogicalBuildIndex(sdb::catalog::NewObject index,
+  LogicalBuildIndex(sdb::catalog::Oid index, IndexInput input,
                     std::unique_ptr<LogicalOperator> rows)
-    : LogicalOperator{TYPE}, index{std::move(index)} {
+    : LogicalOperator{TYPE}, index{index}, input{std::move(input)} {
     children.push_back(std::move(rows));
   }
 
-  std::string GetName() const final { return "CREATE_INDEX"; }
+  std::string GetName() const final { return "BUILD_INDEX"; }
   idx_t EstimateCardinality(ClientContext&) final { return 1; }
   bool SupportSerialization() const final { return false; }
 
-  sdb::catalog::NewObject index;
+  sdb::catalog::Oid index;
+  IndexInput input;
 
  private:
-  void ResolveTypes() final { types.emplace_back(LogicalType::BIGINT); }
+  void ResolveTypes() final { types.emplace_back(LogicalType::BOOLEAN); }
 };
 
 }  // namespace duckdb

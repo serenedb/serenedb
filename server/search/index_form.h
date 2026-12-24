@@ -57,7 +57,9 @@ struct FormKey {
 };
 
 struct FormField {
-  bool HasTextDictionary() const noexcept { return tokenizer != nullptr; }
+  bool HasTextDictionary() const noexcept {
+    return static_cast<bool>(tokenizer);
+  }
   bool HasJsonLeafFields() const noexcept {
     return HasTextDictionary() && !whole_value;
   }
@@ -91,6 +93,7 @@ struct IndexForm {
   irs::containers::NodeHashMap<irs::field_id, FormField> fields;
   std::optional<irs::ScorerOptions> top_k_scorer;
   std::optional<UniqueForm> unique;
+  uint64_t rule = 0;
 };
 
 struct ConstraintKey {

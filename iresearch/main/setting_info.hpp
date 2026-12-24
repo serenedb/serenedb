@@ -72,8 +72,8 @@ struct SettingAccess {
   bool secret = false;
 };
 
-struct SettingValue {
-  Value value;
+struct StoredSetting {
+  Value value{};
   uint64_t number = 0;
 };
 
@@ -86,7 +86,9 @@ struct SettingCallbackInfo {
 };
 
 struct ConfigurationOption {
-  bool IsGeneric() const noexcept { return !get_setting && !to_stored; }
+  bool IsGeneric() const noexcept {
+    return !get_global && !get_local && !to_stored;
+  }
 
   std::string_view name;
   std::string_view description;
@@ -96,18 +98,18 @@ struct ConfigurationOption {
   bool is_debug = false;
   bool is_deprecated = false;
   bool no_reset_all = false;
-  bool refuses_null = false;
   bool survives_rollback = false;
-  SettingValue initial;
+  bool refuses_null = false;
+  StoredSetting initial;
   uint64_t (*number)(const Value& value) = nullptr;
   void (*set_callback)(SettingCallbackInfo& info, Value& input) = nullptr;
+  Value (*get_global)(const DBConfig& config) = nullptr;
   void (*set_global)(DBConfig& config, const Value& input) = nullptr;
   void (*reset_global)(DBConfig& config) = nullptr;
+  Value (*get_local)(const ClientContext& context) = nullptr;
   void (*set_local)(ClientContext& context, const Value& input,
                     SetScope scope) = nullptr;
-  void (*reset_local)(ClientContext& context) = nullptr;
-  Value (*get_setting)(const ClientContext& context) = nullptr;
-  Value (*get_local)(const ClientContext& context) = nullptr;
+  void (*reset_local)(ClientContext& context, SetScope scope) = nullptr;
   Value (*to_stored)(const Value& shown) = nullptr;
   Value (*to_shown)(const Value& stored) = nullptr;
   uint32_t stored_as = 0;

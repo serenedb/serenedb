@@ -319,10 +319,7 @@ struct ICUStrptime : public ICUDateFunc {
 
 		// Fall back to faster, non-TZ parsing
 		bound_function.SetBindCallback(bind_strptime);
-		auto argument_names = input.GetArgumentNames();
-		BindScalarFunctionInput new_input(context, bound_function, arguments, *argument_names,
-		                                  input.HasBinder() ? &input.GetBinder() : nullptr);
-		return bound_function.GetBindCallback()(new_input);
+		return bind_strptime(input);
 	}
 
 	static void TailPatch(const Identifier &name, BuiltinFunctions &loader, const std::vector<LogicalType> &types) {

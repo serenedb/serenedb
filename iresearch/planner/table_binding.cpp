@@ -33,6 +33,7 @@
 #include "iresearch/parser/expression/lambda_expression.hpp"
 #include "iresearch/parser/expression/lambdaref_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -202,6 +203,20 @@ ColumnSource Binding::SourceOf(column_t column) const {
   return column < sources.size() ? sources[column] : ColumnSource{};
 }
 
+ColumnSource Binding::PassOn(idx_t column, bool with_source) const {
+  auto source = with_source ? SourceOf(column) : ColumnSource{};
+  source.name = GetColumnDisplayNames()[column];
+  if (IsRepeated(column)) {
+    source.key = Identifier{NameInTree(column)};
+  } else {
+    source.key = names.bound[column];
+  }
+  if (source.key == source.name) {
+    source.key.clear();
+  }
+  return source;
+}
+
 ColumnSource ViewBinding::SourceOf(column_t column) const {
   return {
     .column = column < oids.size() ? oids[column] : 0,
@@ -279,16 +294,14 @@ std::unique_ptr<ParsedExpression> SharedGeneratedExpression(
     argument->column = used.oid;
     arguments.push_back(std::move(argument));
   }
-  ParsedExpressionIterator::VisitExpressionMutable<ColumnRefExpression>(
-    *expression, [&](ColumnRefExpression& colref) {
-      if (colref.column == 0 || uses[position(colref.column)] < 2) {
-        return;
-      }
-      colref.ColumnNamesMutable() = {
-        Identifier{absl::StrCat(
-          kSharedGenerated, colref.GetColumnName().GetIdentifierName())},
-      };
-      colref.column = 0;
+  ReplaceColumns(
+    expression,
+    [&](sdb::catalog::Oid oid) -> std::unique_ptr<ParsedExpression> {
+      const auto used = position(oid);
+      return uses[used] < 2 ? nullptr
+                            : std::make_unique<ColumnRefExpression>(
+                                Identifier{absl::StrCat(
+                                  kSharedGenerated, table.columns[used].name)});
     });
   arguments[0] = std::make_unique<LambdaExpression>(std::move(parameters),
                                                     std::move(expression));
@@ -302,22 +315,19 @@ std::unique_ptr<ParsedExpression> TableBinding::ExpandGeneratedColumn(
                         .object->As<sdb::catalog::TableDefinition>();
   auto expression =
     SharedGeneratedExpression(table, table.columns[column_index]);
-  const auto qualification = alias.Parts();
-  ParsedExpressionIterator::VisitExpressionMutable<ColumnRefExpression>(
-    *expression, [&](ColumnRefExpression& colref) {
-      if (colref.column == 0) {
-        return;
-      }
-      const auto used = absl::c_find_if(columns, [&](const auto& other) {
-        return other.oid == colref.column;
-      });
-      SDB_ASSERT(used != columns.end());
-      auto& parts = colref.ColumnNamesMutable();
-      parts = qualification;
-      parts.push_back(names.bound[used - columns.begin()]);
-      colref.column = 0;
-    });
+  PointToColumns(expression);
   return expression;
+}
+
+void TableBinding::PointToColumns(
+  std::unique_ptr<ParsedExpression>& expression) const {
+  ReplaceColumns(expression, [&](sdb::catalog::Oid oid) {
+    const auto used = absl::c_find_if(
+      columns, [&](const auto& column) { return column.oid == oid; });
+    SDB_ASSERT(used != columns.end());
+    return std::make_unique<ColumnRefExpression>(
+      names.bound[used - columns.begin()], alias);
+  });
 }
 
 idx_t TableBinding::FindBoundColumn(column_t column_index) {
@@ -442,7 +452,6 @@ std::unique_ptr<ParsedExpression> DummyBinding::ParamToArg(
   ColumnRefExpression& colref) {
   auto argument = (*arguments)[GetBindingIndex(colref.GetColumnName())]->Copy();
   argument->SetAlias(colref.GetAlias());
-  argument->SetNamedParameter(colref.IsNamedParameter());
   return argument;
 }
 

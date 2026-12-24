@@ -1,0 +1,102 @@
+statement ok
+CREATE TEMP TABLE tmpo_t (id int PRIMARY KEY, v text);
+
+
+statement ok
+CREATE TEMP VIEW tmpo_v AS SELECT id FROM tmpo_t;
+
+
+query
+SELECT relname, relkind, relnamespace = pg_my_temp_schema() AS mine, relpersistence, pg_table_is_visible(oid) AS visible
+FROM pg_class
+WHERE relname IN ('tmpo_t', 'tmpo_t_pkey', 'tmpo_v')
+ORDER BY relname;
+----
+relname	relkind	mine	relpersistence	visible
+tmpo_t	r	t	t	t
+tmpo_t_pkey	i	t	t	t
+tmpo_v	v	t	t	t
+
+
+query
+SELECT nspname LIKE 'pg\_temp\_%' AS named, pg_is_other_temp_schema(oid) AS other
+FROM pg_namespace
+WHERE oid = pg_my_temp_schema();
+----
+named	other
+t	f
+
+
+query
+SELECT table_name, table_type, table_schema = (SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema()) AS mine
+FROM information_schema.tables
+WHERE table_name IN ('tmpo_t', 'tmpo_v')
+ORDER BY table_name;
+----
+table_name	table_type	mine
+tmpo_t	LOCAL TEMPORARY	t
+tmpo_v	LOCAL TEMPORARY	t
+
+
+query
+SELECT column_name, ordinal_position, is_nullable
+FROM information_schema.columns
+WHERE table_name = 'tmpo_t'
+ORDER BY ordinal_position;
+----
+column_name	ordinal_position	is_nullable
+id	1	NO
+v	2	YES
+
+
+query
+SELECT 'tmpo_t[]'::regtype AS array_type, 'tmpo_t'::regclass AS relation;
+----
+array_type	relation
+tmpo_t[]	tmpo_t
+
+
+connection other
+query
+SELECT pg_my_temp_schema() AS none;
+----
+none
+0
+
+
+connection other
+query
+SELECT relname, relkind, relpersistence, pg_is_other_temp_schema(relnamespace) AS other, pg_table_is_visible(oid) AS visible
+FROM pg_class
+WHERE relname IN ('tmpo_t', 'tmpo_v')
+ORDER BY relname;
+----
+relname	relkind	relpersistence	other	visible
+tmpo_t	r	t	t	f
+tmpo_v	v	t	t	f
+
+
+connection other
+query
+SELECT count(*) AS n FROM information_schema.tables WHERE table_name IN ('tmpo_t', 'tmpo_v');
+----
+n
+0
+
+
+connection other
+query
+SELECT to_regclass('tmpo_t') IS NULL AS hidden;
+----
+hidden
+t
+
+
+connection default
+statement ok
+DROP VIEW tmpo_v;
+
+
+connection default
+statement ok
+DROP TABLE tmpo_t;

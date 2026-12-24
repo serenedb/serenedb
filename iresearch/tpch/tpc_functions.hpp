@@ -68,11 +68,13 @@ class TpcFunctions final {
     generator.required_capability = RoleCapability::Superuser;
     loader.AddFunction(std::move(generator));
 
-    auto pragma = PragmaFunction::PragmaCall(
-      Benchmark::kName, QueryOfPragma,
-      FunctionSignature().AddPositionalOnly("query_nr", LogicalType::BIGINT));
-    pragma.GetSignature().WithTypedKwargs("options", AddScale);
-    loader.AddFunction(std::move(pragma));
+    loader.AddFunction(PragmaFunction{
+      Benchmark::kName,
+      QueryOfPragma,
+      FunctionSignature()
+        .AddPositionalOnly("query_nr", LogicalType::BIGINT)
+        .WithTypedKwargs("options", AddScale),
+    });
 
     const auto queries = absl::StrCat(Benchmark::kName, "_queries");
     TableFunctionSet query_functions{queries};
@@ -148,8 +150,7 @@ class TpcFunctions final {
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
     auto data = std::make_unique<GenerateData>();
     data->options = BindTpcOptions(context, input);
-    return_types.push_back(LogicalType::BOOLEAN);
-    names.emplace_back("Success");
+    BindSuccess(context, input, return_types, names);
     return data;
   }
 

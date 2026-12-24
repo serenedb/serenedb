@@ -26,7 +26,6 @@
 #include <absl/strings/str_replace.h>
 
 #include <iresearch/database_connector/sql_writer.hpp>
-#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
@@ -46,7 +45,7 @@
 #include <iresearch/parser/statement/truncate_statement.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/expression_binder/constant_binder.hpp>
+#include <iresearch/planner/binder/statement/ddl.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -56,6 +55,8 @@
 #include <variant>
 #include <vector>
 
+#include "catalog/lookup.h"
+#include "catalog/relation.h"
 #include "catalog/tree.h"
 
 namespace sdb::remote {
@@ -66,54 +67,95 @@ using duckdb::ObjectType;
 using ConstraintType = catalog::Constraint::Type;
 using Content = catalog::Column::Content;
 
-void RequireOn(const catalog::Object& server,
-               const duckdb::QualifiedName& name) {
+[[noreturn]] void ThrowElsewhere(const catalog::Object& server,
+                                 const duckdb::QualifiedName& name) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("cannot use \"", name.ToString(), "\" on server \"",
+            server.header.name, "\""),
+    ERR_DETAIL("A statement for a server can only use what is on it."));
+}
+
+void Localize(const catalog::Object& server, duckdb::QualifiedName& name) {
   if (name.temporary ||
       (!name.place.empty() && name.place != server.header.name)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("cannot use \"", name.ToString(), "\" on server \"",
-              server.header.name, "\""),
-      ERR_DETAIL("A statement for a server can only use what is on it."));
+    ThrowElsewhere(server, name);
   }
+  name.place = {};
+}
+
+void LocalizeRelation(const catalog::RemoteCall& call,
+                      duckdb::QualifiedName& name) {
+  Localize(call.server, name);
+  if (!name.schema.empty()) {
+    return;
+  }
+  const auto found =
+    catalog::SessionLookup(call.session).FindRelation({.name = name});
+  if (!found) {
+    return;
+  }
+  if (const auto* remote = std::get_if<catalog::RemoteRelation>(&*found);
+      remote && remote->server == &call.server) {
+    name.schema = duckdb::Identifier{*(remote->object->path.rbegin() + 1)};
+  } else if (!std::holds_alternative<catalog::SystemRelation>(*found)) {
+    ThrowElsewhere(call.server, name);
+  }
+}
+
+template<typename Tree>
+duckdb::identifier_set_t CtesOf(const Tree& tree) {
+  duckdb::identifier_set_t names;
+  catalog::VisitTree(tree, {
+                             .expression = [](const auto&) {},
+                             .relation = [](const auto&) {},
+                             .query =
+                               [&](const duckdb::QueryNode& node) {
+                                 for (const auto& cte : node.cte_map.map) {
+                                   names.insert(cte.first);
+                                 }
+                               },
+                           });
+  return names;
 }
 
 class Localizer final {
  public:
-  Localizer(const SqlDialect& dialect, const catalog::Object& server,
+  Localizer(const catalog::RemoteCall& call, Escape escape,
             bool of_table) noexcept
-    : _dialect{dialect}, _server{server}, _of_table{of_table} {}
+    : _call{call}, _escape{escape}, _of_table{of_table} {}
 
   template<typename Tree>
   std::string Text(const Tree& tree) const {
+    const auto ctes = CtesOf(tree);
     const auto copy = tree.Copy();
     catalog::VisitTree(
-      *copy, {
-               .expression =
-                 [&](duckdb::ParsedExpression& node) { Localize(node); },
-               .relation =
-                 [&](std::unique_ptr<duckdb::TableRef>& relation) {
-                   if (relation->type ==
-                       duckdb::TableReferenceType::BASE_TABLE) {
-                     Localize(relation->Cast<duckdb::BaseTableRef>()
-                                .GetQualifiedNameMutable());
-                   }
-                 },
-               .query = [](duckdb::QueryNode&) {},
-             });
+      *copy,
+      {
+        .expression =
+          [&](duckdb::ParsedExpression& node) { LocalizeNode(node); },
+        .relation =
+          [&](std::unique_ptr<duckdb::TableRef>& relation) {
+            if (relation->type != duckdb::TableReferenceType::BASE_TABLE) {
+              return;
+            }
+            auto& name =
+              relation->Cast<duckdb::BaseTableRef>().GetQualifiedNameMutable();
+            if (!name.schema.empty() || !ctes.contains(name.name)) {
+              LocalizeRelation(_call, name);
+            }
+          },
+        .query = [](duckdb::QueryNode&) {},
+      });
     return copy->ToString();
   }
 
  private:
-  void Localize(duckdb::QualifiedName& name) const {
-    RequireOn(_server, name);
-    name.place = {};
-  }
 
   template<typename Function>
   void LocalizeCall(Function& function) const {
     auto& name = function.GetQualifiedNameMutable();
-    Localize(name);
+    Localize(_call.server, name);
     auto& arguments = function.GetArgumentsMutable();
     if (name.name == "count_star" && arguments.empty()) {
       name.name = duckdb::Identifier{"count"};
@@ -121,7 +163,7 @@ class Localizer final {
     }
   }
 
-  void Localize(duckdb::ParsedExpression& node) const {
+  void LocalizeNode(duckdb::ParsedExpression& node) const {
     switch (node.GetExpressionClass()) {
       case duckdb::ExpressionClass::FUNCTION:
         LocalizeCall(node.Cast<duckdb::FunctionExpression>());
@@ -140,7 +182,7 @@ class Localizer final {
         if (auto& literal =
               node.Cast<duckdb::ConstantExpression>().GetLiteralMutable();
             literal.kind == duckdb::LiteralKind::STRING &&
-            _dialect.escape == Escape::Backslash) {
+            _escape == Escape::Backslash) {
           absl::StrReplaceAll({{"\\", "\\\\"}}, &literal.text);
         }
         return;
@@ -149,8 +191,8 @@ class Localizer final {
     }
   }
 
-  const SqlDialect& _dialect;
-  const catalog::Object& _server;
+  const catalog::RemoteCall& _call;
+  const Escape _escape;
   const bool _of_table;
 };
 
@@ -264,8 +306,8 @@ class StatementWriter final {
     AppendPath(_dialect, _out, path);
   }
 
-  void Relation(const duckdb::QualifiedName& name) {
-    RequireOn(_call.server, name);
+  void Relation(duckdb::QualifiedName name) {
+    LocalizeRelation(_call, name);
     if (!name.schema.empty()) {
       Name(name.schema);
       Add(".");
@@ -274,7 +316,7 @@ class StatementWriter final {
   }
 
   void Expression(const duckdb::ParsedExpression& expression) {
-    Add(Localizer{_dialect, _call.server, true}.Text(expression));
+    Add(Localizer{_call, _dialect.escape, true}.Text(expression));
   }
 
   void Value(const duckdb::ParsedExpression& expression,
@@ -284,12 +326,8 @@ class StatementWriter final {
       return;
     }
     const auto binder = duckdb::Binder::CreateBinder(_call.session);
-    duckdb::ConstantBinder constant{*binder, _call.session, "DEFAULT"};
-    auto copy = expression.Copy();
-    const auto bound = constant.Bind(copy);
-    Add(_syntax.literal(
-      duckdb::ExpressionExecutor::EvaluateScalar(_call.session, *bound, true)
-        .DefaultCastAs(type)));
+    Add(_syntax.literal(duckdb::EvaluateOption(*binder, expression, "DEFAULT")
+                          .DefaultCastAs(type)));
   }
 
   void List(const auto& items, auto&& write) {
@@ -520,7 +558,7 @@ class StatementWriter final {
          {.replace = true, .look = _syntax.conditional_views});
     Names(" ", view.columns);
     Add(view.security_invoker ? _syntax.security_invoker : "", " AS ",
-        Localizer{_dialect, _call.server, false}.Text(*view.query));
+        Localizer{_call, _dialect.escape, false}.Text(*view.query));
   }
 
   void Key(const duckdb::ParsedIndexKey& key) {
@@ -815,6 +853,11 @@ std::string StatementText(const SqlDialect& dialect,
                           const duckdb::SQLStatement& statement,
                           const catalog::RemotePath& target) {
   return StatementWriter{dialect, call, target}.Text(statement);
+}
+
+std::string QueryText(const catalog::RemoteCall& call,
+                      const duckdb::QueryNode& query) {
+  return Localizer{call, Escape::Double, false}.Text(query);
 }
 
 }  // namespace sdb::remote

@@ -28,6 +28,7 @@
 
 namespace sdb::pg {
 
+bool LabelRequiresQuotes(std::string_view label);
 bool RequiresQuotes(std::string_view ident);
 
 std::string QuoteIdentifier(std::string_view ident);

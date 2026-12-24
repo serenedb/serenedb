@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/hive_partitioning.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
@@ -42,13 +42,11 @@ struct MultiFileOptions {
 	//! row number virtual column of the reader
 	bool file_row_number = false;
 
-	case_insensitive_map_t<LogicalType> hive_types_schema;
+	identifier_map_t<LogicalType> hive_types_schema;
 
 	// Default/configurable name of the column containing the file names
 	static constexpr const char *DEFAULT_FILENAME_COLUMN = "filename";
 	std::string filename_column = DEFAULT_FILENAME_COLUMN;
-	// These are used to pass options through custom multifilereaders
-	case_insensitive_map_t<Value> custom_options;
 
 	DUCKDB_API void Serialize(Serializer &serializer) const;
 	DUCKDB_API static MultiFileOptions Deserialize(Deserializer &source);

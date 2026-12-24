@@ -5,7 +5,7 @@
 namespace duckdb {
 
 BoundParameterMap::BoundParameterMap(identifier_map_t<BoundParameterData> &parameter_data,
-                                     optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints)
+                                     optional_ptr<const identifier_map_t<LogicalType>> parameter_type_hints)
     : parameter_data(parameter_data), parameter_type_hints(parameter_type_hints) {
 }
 
@@ -17,7 +17,7 @@ LogicalType BoundParameterMap::GetReturnType(const Identifier &identifier) {
 	}
 	// fall back to caller-supplied type hint (e.g. PG OID at Parse).
 	if (parameter_type_hints) {
-		auto hint_it = parameter_type_hints->find(identifier.GetIdentifierName());
+		auto hint_it = parameter_type_hints->find(identifier);
 		if (hint_it != parameter_type_hints->end()) {
 			return hint_it->second;
 		}

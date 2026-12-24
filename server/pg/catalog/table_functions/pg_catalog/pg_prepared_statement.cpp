@@ -83,8 +83,7 @@ SystemRows<PreparedStatement> LoadPreparedStatements(SystemScan& scan) {
     if (duckdb::ClientContext::IsPreparedStatementHandle(name)) {
       continue;
     }
-    const auto& text = name.GetIdentifierName();
-    rows.push_back({.name = text,
+    rows.push_back({.name = name,
                     .entry = entry,
                     .parameter_types = ParameterTypes(*entry->plan),
                     .result_types = ResultTypes(*entry->plan)});

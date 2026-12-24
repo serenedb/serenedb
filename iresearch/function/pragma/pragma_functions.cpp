@@ -46,8 +46,8 @@ void SetFlag(ClientContext& context, const FunctionParameters&) {
 
 template<bool Enable>
 void SetOptimizer(ClientContext& context, const FunctionParameters&) {
-  Settings::Set<EnableOptimizerSetting>(context, SetScope::SESSION,
-                                        Value::BOOLEAN(Enable));
+  Settings::Change(context, EnableOptimizerSetting::Name, SetScope::SESSION,
+                   Value::BOOLEAN(Enable));
 }
 
 constexpr std::string_view kVersion =
@@ -114,17 +114,16 @@ std::string StorageInfo(ClientContext&, const FunctionParameters& parameters) {
 
 void RegisterPragmaFunctions(BuiltinFunctions& builtins) {
   for (const auto& pragma : kQueries) {
-    builtins.AddFunction(
-      PragmaFunction::PragmaStatement(pragma.name, pragma.query));
+    builtins.AddFunction(PragmaFunction{pragma.name, pragma.query});
   }
   for (const auto& pragma : kSwitches) {
-    builtins.AddFunction(
-      PragmaFunction::PragmaStatement(pragma.name, pragma.set));
+    builtins.AddFunction(PragmaFunction{pragma.name, pragma.set});
   }
-  builtins.AddFunction(PragmaFunction::PragmaCall(
-    "storage_info", StorageInfo,
-    FunctionSignature{}.AddPositionalOnly("table_name",
-                                          LogicalType::VARCHAR)));
+  builtins.AddFunction(PragmaFunction{
+    "storage_info",
+    StorageInfo,
+    FunctionSignature{}.AddPositionalOnly("table_name", LogicalType::VARCHAR),
+  });
 }
 
 }  // namespace duckdb

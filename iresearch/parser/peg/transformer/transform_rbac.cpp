@@ -31,7 +31,6 @@
 #include "catalog/rights.h"
 #include "catalog/search_path.h"
 #include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/parsed_data/alter_role_info.hpp"
@@ -77,6 +76,7 @@ void Add(RoleAttributes& merged, const RoleAttributes& added) {
   }
   if (added.password) {
     merged.password = added.password;
+    merged.null_password = added.null_password;
   }
 }
 
@@ -86,12 +86,6 @@ std::string SettingText(const ParsedExpression& value) {
              type == ExpressionType::COLUMN_REF
            ? PEGTransformerFactory::ConstantText(value)
            : value.ToString();
-}
-
-std::string NameOfSetting(const Identifier& name) {
-  const auto option = DBConfig::GetOptionByName(name);
-  return option && name == Identifier{option->name} ? std::string{option->name}
-                                                    : name.GetIdentifierName();
 }
 
 AclMode RightOf(std::string_view keyword, ObjectType type) {
@@ -268,7 +262,7 @@ RoleAttributes PEGTransformerFactory::TransformSysIdOption(
 
 RoleAttributes PEGTransformerFactory::TransformPasswordNullOption(
   PEGTransformer& transformer) {
-  return {.password = std::string{}};
+  return {.password = std::string{}, .null_password = true};
 }
 
 RoleAttributes PEGTransformerFactory::TransformPasswordOption(
@@ -374,13 +368,13 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterGroupStmt(
 
 SettingsClause PEGTransformerFactory::TransformSetFromCurrentClause(
   PEGTransformer& transformer, const Identifier& name) {
-  return {.change = {.name = NameOfSetting(name), .from_current = true}};
+  return {.change = {.name = std::string{name}, .from_current = true}};
 }
 
 SettingsClause PEGTransformerFactory::TransformSetClause(
   PEGTransformer& transformer, const Identifier& name,
   std::vector<std::unique_ptr<ParsedExpression>> values) {
-  SettingChange change{.name = NameOfSetting(name)};
+  SettingChange change{.name = std::string{name}};
   if (values.size() == 1 &&
       values[0]->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
     return {.change = std::move(change)};
@@ -412,7 +406,7 @@ SettingsClause PEGTransformerFactory::TransformResetAllClause(
 
 SettingsClause PEGTransformerFactory::TransformResetClause(
   PEGTransformer& transformer, const Identifier& name) {
-  return {.change = {.name = NameOfSetting(name)}};
+  return {.change = {.name = std::string{name}}};
 }
 
 std::unique_ptr<AlterInfo>

@@ -27,6 +27,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <openssl/ssl.h>
@@ -57,12 +58,13 @@ struct Keyword {
   std::string_view name;
   const char* envvar;
   const char* compiled;
+  bool secret = false;
 };
 
 constexpr Keyword kKeywords[] = {
   {"service", "PGSERVICE", nullptr},
   {"user", "PGUSER", nullptr},
-  {"password", "PGPASSWORD", nullptr},
+  {"password", "PGPASSWORD", nullptr, true},
   {"passfile", "PGPASSFILE", nullptr},
   {"channel_binding", "PGCHANNELBINDING", "prefer"},
   {"connect_timeout", "PGCONNECT_TIMEOUT", nullptr},
@@ -85,7 +87,7 @@ constexpr Keyword kKeywords[] = {
   {"sslcert", "PGSSLCERT", nullptr},
   {"sslkey", "PGSSLKEY", nullptr},
   {"sslcertmode", "PGSSLCERTMODE", nullptr},
-  {"sslpassword", nullptr, nullptr},
+  {"sslpassword", nullptr, nullptr, true},
   {"sslrootcert", "PGSSLROOTCERT", nullptr},
   {"sslcrl", "PGSSLCRL", nullptr},
   {"sslcrldir", "PGSSLCRLDIR", nullptr},
@@ -103,11 +105,11 @@ constexpr Keyword kKeywords[] = {
   {"replication", nullptr, nullptr},
   {"target_session_attrs", "PGTARGETSESSIONATTRS", "any"},
   {"load_balance_hosts", "PGLOADBALANCEHOSTS", "disable"},
-  {"scram_client_key", nullptr, nullptr},
-  {"scram_server_key", nullptr, nullptr},
+  {"scram_client_key", nullptr, nullptr, true},
+  {"scram_server_key", nullptr, nullptr, true},
   {"oauth_issuer", nullptr, nullptr},
   {"oauth_client_id", nullptr, nullptr},
-  {"oauth_client_secret", nullptr, nullptr},
+  {"oauth_client_secret", nullptr, nullptr, true},
   {"oauth_scope", nullptr, nullptr},
   {"sslkeylogfile", nullptr, nullptr},
 };
@@ -872,6 +874,31 @@ std::vector<ConnInfoValue> ConnInfoValues(std::string_view conninfo) {
     }
   }
   return named;
+}
+
+std::string WithoutSecrets(std::string_view conninfo) {
+  const auto values = ParseValues(conninfo);
+  std::string text;
+  bool left_out = false;
+  for (size_t i = 0; i != values.size(); ++i) {
+    if (!values[i]) {
+      continue;
+    }
+    if (kKeywords[i].secret) {
+      left_out = true;
+      continue;
+    }
+    const auto& value = *values[i];
+    const bool plain =
+      !value.empty() && absl::c_none_of(value, [](char c) {
+        return IsSpace(c) || c == '\'' || c == '\\';
+      });
+    absl::StrAppend(&text, text.empty() ? "" : " ", kKeywords[i].name, "=",
+                    plain ? "" : "'",
+                    absl::StrReplaceAll(value, {{"\\", "\\\\"}, {"'", "\\'"}}),
+                    plain ? "" : "'");
+  }
+  return left_out ? text : std::string{conninfo};
 }
 
 ConnInfo ParseConnInfo(std::string_view conninfo, bool use_defaults) {

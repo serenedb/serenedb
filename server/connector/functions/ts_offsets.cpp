@@ -374,7 +374,7 @@ std::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
                     ERR_MSG("ts_offsets(): dict must not be NULL"));
   }
 
-  const auto dict = BindDictionary(input, dict_name);
+  const auto* dict = BindDictionary(input, dict_name);
   if (!dict) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

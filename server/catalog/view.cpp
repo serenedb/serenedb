@@ -20,50 +20,45 @@
 
 #include "catalog/view.h"
 
+#include <utility>
 #include <variant>
 
 #include "catalog/search_path.h"
 
 namespace sdb::catalog {
 
+CatalogView::CatalogView(VersionPtr stored, VersionPtr session,
+                         VersionPtr newest)
+  : _stored{std::move(stored)},
+    _session{std::move(session)},
+    _newest{std::move(newest)} {
+  if (&_stored->Roles() != &_newest->Roles()) {
+    _common = std::make_shared<const RoleAccesses>(
+      CommonOf(_stored->Roles(), _newest->Roles()));
+  }
+}
+
+CatalogView CatalogView::WithSession(VersionPtr session) const {
+  auto view = *this;
+  view._session = std::move(session);
+  return view;
+}
+
 CatalogView CatalogView::With(std::span<const Operation> operations) const {
   Operations stored;
   Operations session;
   for (const auto& operation : operations) {
-    const auto* put = std::get_if<Put>(&operation);
-    const auto* drop = std::get_if<Drop>(&operation);
-    if (put || drop) {
-      const auto oid = put ? put->object->header.oid : drop->oid;
-      (IsSession(oid) ? session : stored).push_back(operation);
+    if (!std::holds_alternative<RemoteChange>(operation)) {
+      (IsSession(OidOf(operation)) ? session : stored).push_back(operation);
     }
   }
+  auto after = stored.empty() ? _stored : _stored->With(stored);
+  auto newest = _newest == _stored ? after : _newest;
   return {
-    stored.empty() ? _stored : _stored->With(stored),
+    std::move(after),
     session.empty() ? _session : _session->With(session),
-    _newest,
+    std::move(newest),
   };
-}
-
-const ObjectPtr& CatalogView::FindByPart(Oid part) const noexcept {
-  const auto& version = VersionOf(part);
-  return version.Find(version.ObjectOfPart(part));
-}
-
-const ObjectPtr& CatalogView::Holding(Oid oid) const noexcept {
-  const auto& object = Find(oid);
-  return object ? object : FindByPart(oid);
-}
-
-Oid CatalogView::OwnerOf(const Object& object) const noexcept {
-  return VersionOf(object.header.oid).OwnerOf(object);
-}
-
-Oid CatalogView::SchemaOf(const Object& object) const noexcept {
-  return VersionOf(object.header.oid).SchemaOf(object);
-}
-
-Oid CatalogView::PlaceOf(const Object& object) const noexcept {
-  return VersionOf(object.header.oid).PlaceOf(object);
 }
 
 Oid CatalogView::TemporarySchema() const noexcept {

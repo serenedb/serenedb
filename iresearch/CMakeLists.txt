@@ -54,6 +54,7 @@ target_link_libraries(
         absl::strings
         absl::synchronization
         ada::ada
+        boost_boost
         brotlidec
         brotlienc
         FastFloat::fast_float
@@ -61,9 +62,12 @@ target_link_libraries(
         lz4_static
         OpenSSL::Crypto
         re2::re2
+        roaring::roaring
+        s2
         simdjson
         simdutf
         snappy
+        yaclib
         ZLIB::ZLIB
         zstd::zstd
 )

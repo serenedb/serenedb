@@ -94,6 +94,8 @@ LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname);
 void CheckConnectionLimits(const LoginCheck& login, std::string_view user,
                            std::string_view dbname);
 
+bool TerminateBackend(duckdb::ClientContext& context, int32_t pid);
+
 }  // namespace sdb::pg
 namespace sdb {
 
@@ -124,16 +126,14 @@ class ConnectionContext final : public duckdb::ClientContext {
     return static_cast<ConnectionContext&>(context);
   }
 
-  const std::string& User() const noexcept { return _user; }
-  const std::string& SystemUser() const noexcept { return _system_user; }
-  const std::string& LoginClaims() const noexcept { return _login_claims; }
+  std::string_view User() const noexcept { return _user; }
+  std::string_view SystemUser() const noexcept { return _system_user; }
+  std::string_view LoginClaims() const noexcept { return _login_claims; }
   int32_t GetBackendPid() const noexcept {
     return Session().LoggedIn().process;
   }
   auto* GetCancelRegistry() const noexcept { return _cancel_registry; }
 
-  std::string CurrentUserName() const;
-  std::string SessionUserName() const;
   void SetCurrentRole(catalog::Oid role);
   void SetSessionRole(catalog::Oid role);
   void ApplyLoginSettings();
@@ -151,9 +151,6 @@ class ConnectionContext final : public duckdb::ClientContext {
     return _side_channel.Get<T>();
   }
 
-  void SetInTransactionBlock(bool value) noexcept {
-    _in_transaction_block = value;
-  }
   void PreventInTransactionBlock(std::string_view statement) const;
 
   void AddNotice(irs::pg::SqlErrorData notice) {
@@ -185,14 +182,11 @@ class ConnectionContext final : public duckdb::ClientContext {
     }
   }
 
-  std::string GetTimeZone() const;
-
   std::optional<std::string> Get(std::string_view key);
 
-  void SetSetting(std::string_view key, std::string value);
-  void SetSettingChecked(std::string_view key, std::string value);
-  void KeepSettingAsDefault(std::string_view key);
-  static uint64_t GlobalSettingsEpoch() noexcept;
+  void SetSetting(std::string_view key, duckdb::Value value);
+  void SetSettingChecked(std::string_view key, std::string_view value,
+                         const catalog::RoleAccess* role = nullptr);
 
   void OnTransactionEnd(bool committed) noexcept;
 
@@ -221,14 +215,15 @@ class ConnectionContext final : public duckdb::ClientContext {
 
   backup::BackupSession::Lease backup_lease;
 
-  bool EmitWarning(const char* message, std::string_view subtype) final;
-  void OnSettingChange(const std::string& name, duckdb::SetScope scope,
+  bool EmitWarning(std::string_view message, std::string_view subtype) final;
+  void OnSettingChange(std::string_view name, duckdb::SetScope scope,
                        const duckdb::Value& previous) final;
   void OnQueryBegin() final;
   void OnQueryEnd() final;
-  void OnBoundPlan(duckdb::Binder& binder, duckdb::LogicalOperator& plan) final;
+  void OnBoundPlan(duckdb::Binder& binder, duckdb::LogicalOperator& plan,
+                   duckdb::PreparedStatementData& prepared) final;
   duckdb::optional_ptr<duckdb::CopyOutputGate> GetCopyOutputGate(
-    const std::string& file_path) final;
+    std::string_view file_path) final;
 
  private:
   struct NoticeNode {
@@ -247,11 +242,11 @@ class ConnectionContext final : public duckdb::ClientContext {
     std::optional<SavedSetting> after_commit;
   };
 
-  std::string RoleName(catalog::Oid role) const;
   void PublishSuperuser();
+  void PublishApplicationName();
 
   void Save(std::string_view name, bool is_local, duckdb::Value previous);
-  void Restore(const std::string& name, SavedSetting saved) noexcept;
+  void Restore(std::string_view name, const SavedSetting& saved) noexcept;
 
   const std::string _user;
   const std::string _system_user;
@@ -263,8 +258,8 @@ class ConnectionContext final : public duckdb::ClientContext {
   std::atomic<NoticeNode*> _notices{nullptr};
   std::shared_ptr<pg::ProgressSource> _progress;
   duckdb::case_insensitive_map_t<ChangedSetting> _changed_settings;
+  uint64_t _published_settings = 0;
   uint32_t _internal_statements = 0;
-  bool _in_transaction_block = false;
   bool _query_in_transaction = false;
 };
 

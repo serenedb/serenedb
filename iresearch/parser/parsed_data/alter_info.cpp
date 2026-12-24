@@ -435,7 +435,7 @@ std::string AlterServerInfo::ToString() const {
                         option.action == Action::Add   ? "ADD "
                         : option.action == Action::Set ? "SET "
                                                        : "DROP ",
-                        SQLIdentifier::ToString(option.name));
+                        SQLLabel::ToString(option.name));
                       if (option.action != Action::Drop) {
                         absl::StrAppend(out, " ",
                                         SQLString::ToString(option.value));

@@ -21,29 +21,30 @@
 #include "connector/row_checks.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/error_data.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <utility>
 
 #include "catalog/definition.h"
+#include "catalog/plan_uses.h"
+#include "catalog/rights.h"
+#include "catalog/view.h"
 #include "connector/table_columns.h"
 
 namespace sdb::connector {
 namespace {
-
-[[noreturn]] void ThrowCheckFailed(const RowRules& rules,
-                                   std::string_view check) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),
-                  ERR_MSG("new row for relation \"", rules.table,
-                          "\" violates check constraint \"", check, "\""));
-}
 
 [[noreturn]] void ThrowNotComputed(std::string_view column,
                                    const std::exception& reason) {
@@ -52,11 +53,74 @@ namespace {
                           "\": ", duckdb::ErrorData{reason}.RawMessage()));
 }
 
+bool MaySeeRows(duckdb::ClientContext& context, const catalog::Object& table) {
+  constexpr auto kUse = catalog::AclMode::Select;
+  const auto& role = context.Role();
+  const bool allowed{catalog::Check(context.View(), role, table, kUse)};
+  if (allowed && context.uses) {
+    context.uses->NoteRight(role, table, kUse);
+  }
+  return allowed;
+}
+
+void AppendShown(std::string* out, std::string_view text) {
+  constexpr size_t kLongest = 64;
+  if (text.size() <= kLongest) {
+    out->append(text);
+    return;
+  }
+  auto size = kLongest;
+  while (irs::utf8_utils::IsContinuation(static_cast<uint8_t>(text[size]))) {
+    --size;
+  }
+  absl::StrAppend(out, text.substr(0, size), "...");
+}
+
+std::string FailingRow(duckdb::ClientContext& context,
+                       const duckdb::DataChunk& rows, duckdb::idx_t row) {
+  return absl::StrCat(
+    "Failing row contains (",
+    absl::StrJoin(rows.data, ", ",
+                  [&](std::string* out, const duckdb::Vector& column) {
+                    const auto value = column.GetValue(row);
+                    if (value.IsNull()) {
+                      out->append("null");
+                    } else if (value.type().id() ==
+                               duckdb::LogicalTypeId::BOOLEAN) {
+                      out->push_back(duckdb::BooleanValue::Get(value) ? 't'
+                                                                      : 'f');
+                    } else {
+                      AppendShown(out, value
+                                         .CastAs(context,
+                                                 duckdb::LogicalType::VARCHAR)
+                                         .ToString());
+                    }
+                  }),
+    ").");
+}
+
 }  // namespace
+
+void ThrowNullValue(std::string_view table, std::string_view column,
+                    std::string_view detail) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+    ERR_MSG("null value in column \"", column, "\" of relation \"", table,
+            "\" violates not-null constraint"),
+    ERR_DETAIL(detail));
+}
+
+void ThrowCheckFailed(std::string_view table, std::string_view check,
+                      std::string_view detail) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),
+                  ERR_MSG("new row for relation \"", table,
+                          "\" violates check constraint \"", check, "\""),
+                  ERR_DETAIL(detail));
+}
 
 RowRules::RowRules(duckdb::ClientContext& context, const catalog::Object& object,
                    std::span<const duckdb::PhysicalIndex> assigned)
-  : table{object.header.name} {
+  : table{object.header.name}, shows_rows{MaySeeRows(context, object)} {
   const auto& definition = object.As<catalog::TableDefinition>();
   const NotNullColumns required{definition.constraints};
   uint32_t in_row = 0;
@@ -97,19 +161,8 @@ RowRules::RowRules(duckdb::ClientContext& context, const catalog::Object& object
   });
 }
 
-void CheckNotNull(const RowRules& rules, const RowRules::NotNull& rule,
-                  const duckdb::Vector& values) {
-  if (!duckdb::VectorOperations::HasNull(values)) {
-    return;
-  }
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
-    ERR_MSG("null value in column \"", rule.name, "\" of relation \"",
-            rules.table, "\" violates not-null constraint"));
-}
-
 RowChecker::RowChecker(duckdb::ClientContext& context, const RowRules& rules)
-  : _rules{rules}, _executor{context} {
+  : _context{context}, _rules{rules}, _executor{context} {
   std::vector<duckdb::LogicalType> types;
   types.reserve(rules.domains.size() + rules.generated.size() +
                 rules.checks.size());
@@ -142,8 +195,20 @@ void RowChecker::Check(duckdb::DataChunk& rows) {
   for (size_t i = 0; i != _rules.domains.size(); ++i) {
     evaluate();
   }
+  const auto detail = [&](duckdb::idx_t row) {
+    return _rules.shows_rows ? FailingRow(_context, rows, row) : std::string{};
+  };
   for (const auto& rule : _rules.not_null) {
-    CheckNotNull(_rules, rule, rows.data[rule.column]);
+    const auto& values = rows.data[rule.column];
+    if (!duckdb::VectorOperations::HasNull(values)) {
+      continue;
+    }
+    const duckdb::VectorValidityIterator validity{values};
+    duckdb::idx_t row = 0;
+    while (validity.IsValid(row)) {
+      ++row;
+    }
+    ThrowNullValue(_rules.table, rule.name, detail(row));
   }
   for (const auto& column : _rules.generated) {
     try {
@@ -153,10 +218,12 @@ void RowChecker::Check(duckdb::DataChunk& rows) {
     }
   }
   for (const auto& check : _rules.checks) {
+    duckdb::idx_t row = 0;
     for (const auto passed : evaluate().Values<bool>()) {
       if (passed.IsValid() && !passed.GetValue()) {
-        ThrowCheckFailed(_rules, check.name);
+        ThrowCheckFailed(_rules.table, check.name, detail(row));
       }
+      ++row;
     }
   }
 }

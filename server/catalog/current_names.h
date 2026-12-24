@@ -25,6 +25,7 @@
 #include <memory>
 #include <string>
 
+#include "catalog/names.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/print.h"
@@ -34,6 +35,7 @@ namespace sdb::catalog {
 
 const std::string* CurrentColumnName(const CatalogView& view,
                                      const Object& relation, Oid column);
+ColumnNames CurrentColumnNames(const CatalogView& view, const Object& relation);
 
 std::unique_ptr<duckdb::ParsedExpression> WithCurrentNames(
   const Printer& printer, const duckdb::ParsedExpression& tree,

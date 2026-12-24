@@ -46,8 +46,8 @@ std::optional<T> NonEmpty(T value) {
                                    : std::optional<T>{std::move(value)};
 }
 
-catalog::CatalogView ViewOf(duckdb::ClientContext& context,
-                            catalog::Oid place);
+std::optional<catalog::CatalogView> DirectoryView(
+  duckdb::ClientContext& context, catalog::Oid place);
 
 const catalog::Object* FindRole(const catalog::CatalogView& view,
                                 std::string_view name);

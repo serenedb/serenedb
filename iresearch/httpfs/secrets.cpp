@@ -48,10 +48,6 @@
 namespace irs::httpfs {
 namespace {
 
-using duckdb::DefaultLogType;
-using duckdb::Logger;
-using duckdb::LogLevel;
-
 constexpr const char* kPlainOptions[] = {
   "key_id",
   "secret",

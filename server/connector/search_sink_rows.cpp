@@ -37,10 +37,12 @@ namespace {
 
 SearchSinkWriter OpenWriter(duckdb::ClientContext& context,
                             const SearchSinkTable& table) {
-  SearchSinkWriter writer;
-  SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_before_config");
-  writer.layout = context.Transaction().Writes().LayoutToWrite(*table.store);
-  SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_after_config");
+  SearchSinkWriter writer{.layout = table.layout};
+  if (!writer.layout) {
+    SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_before_config");
+    writer.layout = context.Transaction().Writes().LayoutToWrite(*table.store);
+    SDB_PARK_ONCE_ON_FAILURE("search_insert_sink_after_config");
+  }
   writer.trx = std::make_unique<irs::SegmentSession>(
     table.store->Session(*writer.layout));
   writer.sink = MakeTableSink(*writer.trx, *writer.layout, context);
@@ -54,12 +56,28 @@ void WriteRows(const SearchSinkTable& table, SearchSinkWriter& writer,
   }
 }
 
-void HandOver(duckdb::ClientContext& context, const SearchSinkTable& table,
-              SearchSinkWriter& writer) {
-  writer.sink.reset();
-  const auto flushed = writer.trx->Flush(true);
+void SealWriter(SearchSinkWriter& writer) {
+  if (writer.sink) {
+    writer.sink.reset();
+    writer.flushed = writer.trx->Flush(true);
+  }
+}
+
+void AddSegments(duckdb::ClientContext& context, const SearchSinkTable& table,
+                 SearchSinkWriter& writer) {
   context.Transaction().Writes().AddOwnSegments(
-    table.store, std::move(writer.trx), flushed, writer.layout->Holds());
+    table.store, std::move(writer.trx), writer.flushed, writer.layout->Holds());
+}
+
+void HandOver(duckdb::ClientContext& context, SearchSinkTable& table,
+              SearchSinkWriter& writer) {
+  SealWriter(writer);
+  if (!table.layout) {
+    AddSegments(context, table, writer);
+    return;
+  }
+  absl::MutexLock lock{&table.pool_mutex};
+  table.sealed.push_back(std::move(writer));
 }
 
 }  // namespace
@@ -73,10 +91,17 @@ std::string NamesOf(std::span<const PatchedColumn> columns) {
 
 SearchSinkTable::SearchSinkTable(duckdb::ClientContext& context,
                                  const catalog::Object& table)
-  : store{std::static_pointer_cast<search::Store>(table.running)},
-    buffer_bytes{store->InlineRowsMax()} {
+  : SearchSinkTable{std::static_pointer_cast<search::Store>(table.running),
+                    table.As<catalog::TableDefinition>(), nullptr} {
   context.Transaction().Writes().RegisterWriter(store, table);
-  const auto& definition = table.As<catalog::TableDefinition>();
+}
+
+SearchSinkTable::SearchSinkTable(std::shared_ptr<search::Store> written,
+                                 const catalog::TableDefinition& definition,
+                                 search::LayoutPtr written_layout)
+  : store{std::move(written)},
+    layout{std::move(written_layout)},
+    buffer_bytes{store->InlineRowsMax()} {
   column_ids.reserve(definition.columns.size());
   types.reserve(definition.columns.size());
   for (const auto& column : RowColumns(definition)) {
@@ -106,9 +131,11 @@ void SearchSinkRows::Append(duckdb::ClientContext& context,
   _bytes = 0;
 }
 
+void SearchSinkRows::Seal() { SealWriter(_writer); }
+
 void SearchSinkRows::Combine(duckdb::ClientContext& context,
                              SearchSinkTable& table) {
-  if (_writer.sink) {
+  if (_writer.trx) {
     HandOver(context, table, _writer);
     return;
   }
@@ -134,6 +161,10 @@ void SearchSinkRows::Combine(duckdb::ClientContext& context,
 
 void FinishSearchSink(duckdb::ClientContext& context, SearchSinkTable& table) {
   absl::MutexLock lock{&table.pool_mutex};
+  for (auto& writer : table.sealed) {
+    AddSegments(context, table, writer);
+  }
+  table.sealed.clear();
   if (table.pool) {
     context.Transaction().Writes().AddInlineRows(
       context, table.store, table.column_ids, std::move(table.pool),

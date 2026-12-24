@@ -201,18 +201,6 @@ bool SystemScan::SeesColumn(const catalog::Object& relation,
   return _all_columns || Check(view, role, relation, {&column, 1}, kUse);
 }
 
-bool SystemScan::ShowsActivityOf(catalog::Oid role,
-                                 catalog::Oid database) const {
-  const auto& roles = _context.View().Stored().Roles();
-  const auto* found = roles.Find(_role.role, database);
-  const auto& observer = found ? *found : _role;
-  if (const auto* shown = roles.Find(role); shown && shown->superuser) {
-    return observer.superuser;
-  }
-  return observer.MemberOf(role) ||
-         observer.Uses(duckdb::RoleCapability::ReadAllStats);
-}
-
 void SystemScan::Begin(duckdb::DataChunk& output) {
   output.Reset();
   _row = 0;

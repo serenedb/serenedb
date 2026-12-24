@@ -1,47 +1,68 @@
-#include "iresearch/planner/binder.hpp"
-#include "iresearch/function/macro_function.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <memory>
+#include <utility>
+
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/parser/statement/prepare_statement.hpp"
-#include "iresearch/planner/planner.hpp"
+#include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/operator/logical_prepare.hpp"
+#include "iresearch/planner/planner.hpp"
+#include "iresearch/planner/routine.hpp"
 
 namespace duckdb {
 
-BoundStatement Binder::Bind(PrepareStatement &stmt) {
-	const bool declared = !ClientContext::IsPreparedStatementHandle(stmt.name);
-	for (auto &entry : stmt.parameter_type_hints) {
-		BindLogicalType(entry.second);
-		if (declared) {
-			entry.second = MacroFunction::WithoutTypmod(entry.second, context);
-		}
-	}
-	Planner prepared_planner(context);
-	prepared_planner.parameter_type_hints = stmt.parameter_type_hints;
-	stmt.statement->query = stmt.query;
-	auto prepared_data = prepared_planner.PrepareSQLStatement(std::move(stmt.statement));
-	prepared_data->parameter_type_hints = std::move(stmt.parameter_type_hints);
-	global_binder_state->bound_tables = prepared_planner.binder->global_binder_state->bound_tables;
+BoundStatement Binder::Bind(PrepareStatement& statement) {
+  const bool from_sql =
+    !ClientContext::IsPreparedStatementHandle(statement.name);
+  for (auto& [name, type] : statement.parameter_type_hints) {
+    BindLogicalType(type);
+    if (from_sql) {
+      type = WithoutModifiers(type);
+    }
+  }
+  Planner planner{context};
+  planner.parameter_type_hints = statement.parameter_type_hints;
+  statement.statement->query = statement.query;
+  auto prepared =
+    planner.PrepareSQLStatement(std::move(statement.statement), true);
+  prepared->parameter_type_hints = std::move(statement.parameter_type_hints);
+  TakeTables(*planner.binder);
+  if (planner.properties.always_require_rebind) {
+    planner.plan.reset();
+  }
 
-	if (prepared_planner.properties.always_require_rebind) {
-		// we always need to rebind - don't keep the plan around
-		prepared_planner.plan.reset();
-	}
-
-	auto prepare = std::make_unique<LogicalPrepare>(stmt.name, std::move(prepared_data), std::move(prepared_planner.plan));
-	// we can always prepare, even if the transaction has been invalidated
-	// this is required because most clients ALWAYS invoke prepared statements
-	auto &properties = GetStatementProperties();
-	properties.requires_valid_transaction = false;
-	properties.result_eagerness = ResultEagerness::FORCED;
-	properties.bound_all_parameters = true;
-	properties.parameter_count = 0;
-	properties.return_type = StatementReturnType::NOTHING;
-
-	BoundStatement result;
-	result.names = {"Success"};
-	result.types = {LogicalType::BOOLEAN};
-	result.plan = std::move(prepare);
-	return result;
+  auto& properties = GetStatementProperties();
+  properties.requires_valid_transaction = false;
+  properties.result_eagerness = ResultEagerness::FORCED;
+  properties.bound_all_parameters = true;
+  properties.parameter_count = 0;
+  properties.return_type = StatementReturnType::NOTHING;
+  return {
+    .plan = std::make_unique<LogicalPrepare>(
+      statement.name, std::move(prepared), std::move(planner.plan)),
+    .types = {LogicalType::BOOLEAN},
+    .names = {"Success"},
+  };
 }
 
-} // namespace duckdb
+}  // namespace duckdb

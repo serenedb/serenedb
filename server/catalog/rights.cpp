@@ -26,11 +26,11 @@
 
 #include <bit>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
-#include <limits>
 #include <utility>
 
 #include "catalog/builtin.h"
@@ -44,11 +44,6 @@ using Denial = PrivilegeCheck::Denial;
 
 constexpr auto kRules = AclMode::See | AclMode::Own | AclMode::Drop |
                         AclMode::Rename | AclMode::Create | AclMode::SetRole;
-
-constexpr auto kDatabaseOwner = static_cast<Oid>(
-  duckdb::PredefinedRoleOid(duckdb::RoleCapability::DatabaseOwner));
-
-constexpr RoleAccess kNobody{.role = std::numeric_limits<Oid>::max()};
 
 constexpr bool Any(AclMode use, AclMode modes) noexcept {
   return (use & modes) != AclMode::NoRights;
@@ -518,7 +513,7 @@ const RoleAccess& RightsInVersion::RoleIn(Oid place) const noexcept {
   const auto* access = _stored.Roles().Find(_role.role, place);
   if (!access || (access->role == kDatabaseOwner &&
                   access->database_owner != _role.database_owner)) {
-    return kNobody;
+    return RoleAccess::Nobody();
   }
   return *access;
 }
@@ -693,19 +688,18 @@ PrivilegeCheck RightsInVersion::Check(const Object& relation,
   const auto modes = use & kGrantable;
   const auto field = grant_option ? &Grant::options : &Grant::rights;
   const auto on_relation = Held(role, *object, grant_option);
-  const auto granted = [&](const Part& part) {
-    const auto held =
-      (on_relation | Granted(role, part.grants, field)) & modes;
-    return Any(use, AclMode::Any) ? held != AclMode::NoRights : held == modes;
-  };
-  const auto& parts = object->header.parts;
-  const auto granted_on = [&](Oid column) {
-    return absl::c_any_of(parts, [&](const Part& part) {
-      return part.oid == column && granted(part);
-    });
-  };
-  if (columns.empty() ? absl::c_any_of(parts, granted)
-                      : absl::c_all_of(columns, granted_on)) {
+  irs::containers::FlatHashSet<Oid> granted;
+  for (const auto& part : object->header.parts) {
+    const auto held = (on_relation | Granted(role, part.grants, field)) & modes;
+    if (Any(use, AclMode::Any) ? held != AclMode::NoRights : held == modes) {
+      granted.insert(part.oid);
+    }
+  }
+  if (columns.empty()
+        ? !granted.empty()
+        : absl::c_all_of(columns, [&](Oid column) {
+            return granted.contains(column);
+          })) {
     return {};
   }
   return {Denial::Privilege, object};
@@ -849,6 +843,18 @@ PrivilegeCheck Check(const RoleAccess& role,
 bool Sees(const CatalogView& view, const RoleAccess& role,
           const Object& object) {
   return Observer{view, role}.Sees(object);
+}
+
+bool SeesActivityOf(const CatalogView& view, const RoleAccess& observer,
+                    Oid role, Oid database) {
+  const auto& roles = view.Stored().Roles();
+  const auto* found = roles.Find(observer.role, database);
+  const auto& access = found ? *found : observer;
+  if (const auto* shown = roles.Find(role); shown && shown->superuser) {
+    return access.superuser;
+  }
+  return access.MemberOf(role) ||
+         access.Uses(duckdb::RoleCapability::ReadAllStats);
 }
 
 std::optional<AclMode> ParsePrivilege(std::string_view keyword, Kind kind) {

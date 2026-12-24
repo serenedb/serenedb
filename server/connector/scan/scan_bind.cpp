@@ -27,6 +27,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/execution/operator/scan/physical_table_scan.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
@@ -42,10 +43,10 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
+#include "catalog/plan_uses.h"
 #include "catalog/transaction.h"
 #include "catalog/view.h"
 #include "connector/optimizer/iresearch_plan.h"
@@ -53,7 +54,6 @@
 #include "connector/scan/scan_function.h"
 #include "connector/search_filter_builder.hpp"
 #include "connector/table_columns.h"
-#include "query/config.h"
 #include "search/scorer_options.h"
 #include "search/store.h"
 #include "search/writes.h"
@@ -309,11 +309,13 @@ void SetView(duckdb::ClientContext& context, ScanBindData& data,
   data.lookup.label =
     spec.fast_path ? FormatLookupLabel(*spec.fast_path) : "view";
   const auto columns = duckdb::Binder::ColumnsOfView(context, object);
+  IndexedViewColumns indexed{definition};
   data.columns.ids.reserve(columns.size());
   data.columns.types.reserve(columns.size());
   irs::containers::ReserveMore(spec.column_names, columns.size());
   for (const auto& column : columns) {
-    data.columns.ids.emplace_back(data.columns.ids.size());
+    data.columns.ids.emplace_back(
+      indexed.NumberOf(column, data.columns.ids.size()));
     data.columns.types.emplace_back(column.type);
     spec.column_names.emplace_back(column.name);
   }
@@ -357,7 +359,8 @@ float AnnRescoreWidth(duckdb::ClientContext& context,
   if (vs.quant == irs::VectorQuantization::None) {
     return 0.f;
   }
-  const auto z = irs::GetDoubleSetting(context, "sdb_ann_rescore_width");
+  const auto z =
+    duckdb::Settings::Get<"sdb_ann_rescore_width", double>(context);
   return z < 0.0 ? AutoRescoreWidth(vs.quant, vs.nb_bits, vs.kind)
                  : static_cast<float>(z);
 }
@@ -398,11 +401,15 @@ std::unique_ptr<ScanBindData> BindScan(duckdb::ClientContext& context,
   const auto set_store = [&](const catalog::Object& holder, catalog::Oid index) {
     auto& store = holder.RunningAs<search::Store>();
     spec.store = &store;
-    spec.config = writes.ConfigOf(context, store, index);
-    spec.layout = writes.Read(context, store).version->layout;
+    spec.layout = writes.LayoutToRead(context, store);
+    spec.config = spec.layout->CommittedConfig(index);
     spec.row_group_size = spec.layout->Options().row_group_size;
   };
   if (relation.header.kind == catalog::Kind::Table) {
+    if (context.uses && !local.directory) {
+      context.uses->NoteList(context.View(), relation.header.oid,
+                             catalog::Kind::Index);
+    }
     set_store(relation, 0);
     SetTable(*data, relation, ScanKind::Table);
     return data;
@@ -440,23 +447,21 @@ uint32_t ClampCandidates(double pool, double k, uint64_t live) noexcept {
 
 void RefreshVectorKnobs(VectorScorerOptions& vs,
                         duckdb::ClientContext& context) {
-  const auto count = [&](std::string_view name) {
-    const auto n = irs::GetSignedIntSetting(context, name);
-    return n < 0 ? 0 : static_cast<uint32_t>(n);
+  using duckdb::Settings;
+  const auto known = [](int32_t count) {
+    return static_cast<uint32_t>(std::max(count, 0));
   };
-  const auto mode = [&]<typename E>(std::string_view name, E fallback) {
-    static constexpr auto kNames = magic_enum::enum_names<E>();
-    const auto i = irs::GetEnumSetting(context, name, kNames);
-    return i < kNames.size() ? static_cast<E>(i) : fallback;
-  };
-  vs.nprobe = count("sdb_ivf_search_nprobe");
-  vs.min_search_fanout = count("sdb_ivf_min_search_fanout");
-  vs.max_search_fanout = count("sdb_ivf_max_search_fanout");
-  vs.ef_search = count("sdb_hnsw_ef_search");
-  vs.hnsw_filter_mode = mode("sdb_hnsw_filter_mode", irs::HnswFilterMode::Auto);
+  vs.nprobe = known(Settings::Get<"sdb_ivf_search_nprobe", int32_t>(context));
+  vs.min_search_fanout =
+    known(Settings::Get<"sdb_ivf_min_search_fanout", int32_t>(context));
+  vs.max_search_fanout =
+    known(Settings::Get<"sdb_ivf_max_search_fanout", int32_t>(context));
+  vs.ef_search = known(Settings::Get<"sdb_hnsw_ef_search", int32_t>(context));
+  vs.hnsw_filter_mode =
+    Settings::Get<"sdb_hnsw_filter_mode", irs::HnswFilterMode>(context);
   vs.hnsw_column_filter =
-    mode("sdb_hnsw_column_filter", irs::HnswColumnFilter::Auto);
-  vs.exact = irs::GetBoolSetting(context, "sdb_ann_force_exact");
+    Settings::Get<"sdb_hnsw_column_filter", irs::HnswColumnFilter>(context);
+  vs.exact = Settings::Get<"sdb_ann_force_exact", bool>(context);
   vs.rescore_width = AnnRescoreWidth(context, vs);
 }
 
@@ -519,12 +524,18 @@ duckdb::idx_t ScanColumnOfStorage(const ScanBindData& bind,
   return storage_index;
 }
 
+std::optional<size_t> ScanBindData::ViewColumnOf(ColumnId col_id) const {
+  const auto ids = std::span{columns.ids}.first(view->column_names.size());
+  const auto it = absl::c_find(ids, col_id);
+  return it == ids.end() ? std::nullopt
+                         : std::optional<size_t>{it - ids.begin()};
+}
+
 std::string_view ScanBindData::ColumnNameById(ColumnId col_id) const {
   if (view) {
-    const auto idx = static_cast<size_t>(col_id);
-    const auto& names = view->column_names;
-    return idx < names.size() ? std::string_view{names[idx]}
-                              : std::string_view{};
+    const auto position = ViewColumnOf(col_id);
+    return position ? std::string_view{view->column_names[*position]}
+                    : std::string_view{};
   }
   const auto* column = FindColumn(*relation.table, col_id);
   return column ? std::string_view{column->name} : std::string_view{};
@@ -532,9 +543,8 @@ std::string_view ScanBindData::ColumnNameById(ColumnId col_id) const {
 
 duckdb::LogicalType ScanBindData::ColumnTypeById(ColumnId col_id) const {
   if (view) {
-    const auto idx = static_cast<size_t>(col_id);
-    return idx < columns.types.size() ? columns.types[idx]
-                                      : duckdb::LogicalType::INVALID;
+    const auto position = ViewColumnOf(col_id);
+    return position ? columns.types[*position] : duckdb::LogicalType::INVALID;
   }
   const auto* column = FindColumn(*relation.table, col_id);
   if (!column) {

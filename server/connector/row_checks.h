@@ -23,13 +23,13 @@
 #include <cstdint>
 #include <iresearch/common/index_vector.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/vector.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "catalog/object.h"
@@ -54,10 +54,15 @@ struct RowRules {
   std::vector<NotNull> not_null;
   std::vector<Computed> generated;
   std::vector<Computed> checks;
+  bool shows_rows = false;
 };
 
-void CheckNotNull(const RowRules& rules, const RowRules::NotNull& rule,
-                  const duckdb::Vector& values);
+[[noreturn]] void ThrowNullValue(std::string_view table,
+                                 std::string_view column,
+                                 std::string_view detail = {});
+[[noreturn]] void ThrowCheckFailed(std::string_view table,
+                                   std::string_view check,
+                                   std::string_view detail = {});
 
 class RowChecker final {
  public:
@@ -66,6 +71,7 @@ class RowChecker final {
   void Check(duckdb::DataChunk& rows);
 
  private:
+  duckdb::ClientContext& _context;
   const RowRules& _rules;
   duckdb::ExpressionExecutor _executor;
   duckdb::DataChunk _results;

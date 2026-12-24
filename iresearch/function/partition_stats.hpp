@@ -36,14 +36,12 @@ struct PartitionRowGroup {
 };
 
 struct PartitionStatistics {
-	PartitionStatistics();
-
 	//! The row id start
-	optional_idx row_start;
+	optional_idx row_start = 0;
 	//! The amount of rows in the partition
-	idx_t count;
+	idx_t count = 0;
 	//! Whether or not the count is exact or approximate
-	CountType count_type;
+	CountType count_type = CountType::COUNT_APPROXIMATE;
 	//! Optional accessor for row group statistics
 	std::shared_ptr<PartitionRowGroup> partition_row_group;
 };

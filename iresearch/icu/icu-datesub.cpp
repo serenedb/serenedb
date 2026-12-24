@@ -16,7 +16,7 @@ struct ICUCalendarSub : public ICUDateFunc {
 			DatePartSpecifier part;
 			if (TryGetDatePartSpecifier(part_value->GetValue<std::string>(), part) && part == DatePartSpecifier::ERA) {
 				// date_sub is not monotone for eras because era boundaries can occur partway through a year
-				input.GetBoundFunction().SetArgProperties({});
+				input.GetBoundFunction().DropArgProperties();
 			}
 		}
 		return ICUDateFunc::Bind(input);

@@ -228,8 +228,8 @@ struct RelationSpec {
   const catalog::Object* planned_table = nullptr;
   std::string name;
   search::Store* store = nullptr;
-  std::shared_ptr<const search::IndexConfig> config;
   search::LayoutPtr layout;
+  const search::IndexConfig* config = nullptr;
   std::shared_ptr<const catalog::InstanceDirectory> directory;
   ScanKind kind = ScanKind::Table;
   bool temporary = false;
@@ -299,6 +299,7 @@ struct ScanBindData final : duckdb::FunctionData {
   }
   bool HasPushdowns() const noexcept;
 
+  std::optional<size_t> ViewColumnOf(ColumnId col_id) const;
   std::string_view ColumnNameById(ColumnId col_id) const;
   duckdb::LogicalType ColumnTypeById(ColumnId col_id) const;
   duckdb::LogicalType FieldType(ColumnId col_id, irs::DictRef dict) const;

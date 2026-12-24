@@ -329,6 +329,7 @@ struct StringSink {
 
 struct Response {
   uint16_t status = 0;
+  bool unsent = false;
   std::string url;
   std::string error;
   std::vector<std::pair<std::string, std::string>> headers;

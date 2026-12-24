@@ -130,15 +130,14 @@ void Features::Validate(std::string_view type) const {
   if (!irs::IsSubsetOf(_index_features, supported_features)) {
     const Features supported{supported_features};
     const Features unsupported{_index_features & ~supported_features};
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("Unsupported index features are specified: ",
-              absl::StrJoin(unsupported.Names(), ", ")),
-      ERR_HINT(type, " supports ",
-               supported.Names().empty()
-                 ? "no index features"
-                 : absl::StrJoin(supported.Names(), ", "),
-               "."));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Unsupported index features are specified: ",
+                            absl::StrJoin(unsupported.Names(), ", ")),
+                    ERR_HINT(type, " supports ",
+                             supported.Names().empty()
+                               ? "no index features"
+                               : absl::StrJoin(supported.Names(), ", "),
+                             "."));
   }
 }
 

@@ -40,7 +40,7 @@ std::string AttachInfo::ToString() const {
       absl::StrJoin(options, ", ",
                     [](std::string* out, const auto& option) {
                       absl::StrAppend(
-                        out, SQLIdentifier::ToString(option.first),
+                        out, SQLLabel::ToString(option.first),
                         option.second ? " " : "",
                         option.second ? option.second->ToString()
                                       : std::string{});

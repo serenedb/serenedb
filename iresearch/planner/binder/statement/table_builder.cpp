@@ -215,7 +215,7 @@ void TableBuilder::AddSerial(Column& column) {
       absl::StrCat(table.name, "_", column.name, "_seq")));
   header.owner = 0;
   auto name = ConstantExpression::String(SQLIdentifier::ToString(header.name));
-  name->reference.oid = oid;
+  name->GetLiteralMutable().named_oid = oid;
   std::vector<std::unique_ptr<ParsedExpression>> arguments;
   arguments.push_back(std::move(name));
   column.value =
@@ -269,7 +269,10 @@ void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
   for (size_t i = 0; i != columns.size(); ++i) {
     add(i);
   }
-  absl::c_for_each(added, sdb::catalog::CheckColumnCodec);
+  for (const auto& column : added) {
+    sdb::catalog::CheckCodec(column.name, column.type, column.compression,
+                             column.compression_level);
+  }
 }
 
 void TableBuilder::SetValue(Column& column, const ParsedExpression& value) {
@@ -457,25 +460,26 @@ const Object& TableBuilder::Referenced(
   return parent;
 }
 
-void TableBuilder::CheckReferencedTypes(const Constraint& key,
-                                        const TableDefinition& parent) const {
-  for (size_t i = 0; i != key.columns.size(); ++i) {
-    const auto& own = *ColumnOf(*_definition, key.columns[i]);
-    const auto& other = *ColumnOf(parent, key.referenced_columns[i]);
+void CheckReferencedTypes(const sdb::catalog::CatalogView& view,
+                          const Object& table, const Constraint& reference,
+                          const TableDefinition& parent) {
+  const auto& definition = table.As<TableDefinition>();
+  for (size_t i = 0; i != reference.columns.size(); ++i) {
+    const auto& own = *ColumnOf(definition, reference.columns[i]);
+    const auto& other = *ColumnOf(parent, reference.referenced_columns[i]);
     if (own.type == other.type ||
         CastRules::ImplicitCast(own.type, other.type) >= 0) {
       continue;
     }
-    const sdb::catalog::Printer printer{
-      _binder.View(), _binder.View().PlaceOf(_table)};
+    const sdb::catalog::Printer printer{view, view.PlaceOf(table)};
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("foreign key constraint \"",
-              key.name.empty()
+              reference.name.empty()
                 ? sdb::catalog::DefaultConstraintName(
-                    _table.header, sdb::catalog::NamesOfColumns(*_definition),
-                    key)
-                : key.name,
+                    table.header, sdb::catalog::NamesOfColumns(definition),
+                    reference)
+                : reference.name,
               "\" cannot be implemented"),
       ERR_DETAIL("Key columns \"", own.name,
                  "\" of the referencing table and \"", other.name,
@@ -533,7 +537,7 @@ void TableBuilder::AddReference(const ParsedConstraint& parsed) {
                     ERR_MSG("number of referencing and referenced columns for "
                             "foreign key disagree"));
   }
-  CheckReferencedTypes(key, definition);
+  CheckReferencedTypes(_binder.View(), _table, key, definition);
   _definition->constraints.push_back(std::move(key));
 }
 

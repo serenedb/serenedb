@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <cstdint>
 #include <iresearch/utils/assert.hpp>
 #include <memory>
@@ -62,6 +64,27 @@ struct Header {
 
   bool operator==(const Header&) const = default;
 };
+
+struct PartLess {
+  bool operator()(const Part& a, const Part& b) const noexcept {
+    return a.oid < b.oid;
+  }
+  bool operator()(const Part& part, Oid oid) const noexcept {
+    return part.oid < oid;
+  }
+};
+
+inline const Part* FindPart(const Header& header, Oid oid) noexcept {
+  const auto it = absl::c_lower_bound(header.parts, oid, PartLess{});
+  return it != header.parts.end() && it->oid == oid ? &*it : nullptr;
+}
+
+inline Part& PartOf(Header& header, Oid oid) {
+  const auto it = absl::c_lower_bound(header.parts, oid, PartLess{});
+  return it != header.parts.end() && it->oid == oid
+           ? *it
+           : *header.parts.emplace(it, oid);
+}
 
 struct Definition {};
 

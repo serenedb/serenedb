@@ -1,0 +1,626 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
+#include <memory>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "catalog/definition.h"
+#include "catalog/references.h"
+#include "catalog/remote_plan.h"
+#include "catalog/source.h"
+#include "connector/relation_plan.hpp"
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/parser.hpp"
+#include "iresearch/parser/tableref/basetableref.hpp"
+#include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/body_error.hpp"
+#include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/planner/expression_binder/constant_binder.hpp"
+#include "iresearch/planner/expression_binder/returning_binder.hpp"
+#include "iresearch/planner/expression_binder/row_binder.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+
+namespace duckdb {
+namespace {
+
+using sdb::catalog::Column;
+using sdb::catalog::LocalRelation;
+using sdb::catalog::Object;
+using sdb::catalog::Relation;
+using sdb::catalog::RemoteRelation;
+using sdb::catalog::TableDefinition;
+using sdb::connector::RelationColumn;
+
+const ParsedExpression* DefaultValue(const sdb::catalog::CatalogView& view,
+                                     const Column& column) {
+  if (column.content == Column::Content::Default) {
+    return column.value.get();
+  }
+  if (!column.type.IsDomain()) {
+    return nullptr;
+  }
+  const auto& type = view.Find(column.type.Oid());
+  return type ? type->As<sdb::catalog::TypeDefinition>()
+                  .domain->default_value.get()
+              : nullptr;
+}
+
+class GeneratedValues final {
+ public:
+  using ValueOf = absl::FunctionRef<std::unique_ptr<Expression>(uint32_t)>;
+
+  GeneratedValues(Binder& binder, const WriteTarget& target)
+    : _table{*std::get<LocalRelation>(target.relation).object},
+      _binder{Binder::CreateBinder(binder.context, binder)},
+      _row{_binder->bind_context
+             .AddBinding(std::make_unique<TableBinding>(
+               QualifiedName{target.name}, TypesOf(target.columns),
+               NamesOfNow(target.columns), binder.GenerateTableIndex(), _read,
+               target.relation, target.columns, virtual_column_map_t{},
+               std::vector<column_t>{}))
+             .Cast<TableBinding>()},
+      _expressions{*_binder, binder.context} {}
+
+  std::unique_ptr<Expression> Of(uint32_t column, ValueOf value_of) {
+    const auto& definition = _table.As<TableDefinition>();
+    auto expression =
+      SharedGeneratedExpression(definition, definition.columns[column]);
+    _row.PointToColumns(expression);
+    auto value =
+      InBody(_table, [&] { return _expressions.Bind(expression); });
+    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+      value, [&](BoundColumnRefExpression& reference,
+                 std::unique_ptr<Expression>& used) {
+        if (reference.Binding().table_index == _row.GetIndex()) {
+          const auto position = reference.Binding().column_index.GetIndex();
+          used =
+            value_of(static_cast<uint32_t>(_read[position].GetPrimaryIndex()));
+        }
+      });
+    return BoundCastExpression::AddCastToType(*_binder, std::move(value),
+                                              definition.columns[column].type);
+  }
+
+ private:
+  const Object& _table;
+  std::shared_ptr<Binder> _binder;
+  std::vector<ColumnIndex> _read;
+  TableBinding& _row;
+  ExpressionBinder _expressions;
+};
+
+bool IsEvaluatedOnce(const Expression& value) {
+  return value.IsVolatile() || value.HasSubquery();
+}
+
+}  // namespace
+
+WriteTarget::WriteTarget(Relation written, std::vector<RelationColumn> all,
+                         ColumnNames named, QualifiedName alias,
+                         const SeenRelation& seen, uint32_t node)
+  : relation{std::move(written)},
+    columns{std::move(all)},
+    names{std::move(named)},
+    alias{std::move(alias)},
+    name{sdb::connector::NameOf(relation)},
+    node{node},
+    star_is_list{seen.complete} {
+  if (const auto* remote = std::get_if<RemoteRelation>(&relation)) {
+    source = &sdb::catalog::SourceKindOf(*remote->server);
+  }
+  positions.reserve(columns.size());
+  rows.reserve(columns.size());
+  for (uint32_t i = 0; i < columns.size(); ++i) {
+    positions.emplace(names.bound[i], i);
+    if (columns[i].in_row != RelationColumn::kNotInRow) {
+      rows.push_back(i);
+      has_stored_generated |= IsGenerated(i);
+    }
+  }
+  if (!seen.complete) {
+    listed = rows;
+    return;
+  }
+  listed.reserve(seen.columns.size());
+  for (const auto& column : seen.columns) {
+    const auto position = Find(column.name);
+    if (position && columns[*position].in_row != RelationColumn::kNotInRow) {
+      listed.push_back(*position);
+    }
+  }
+}
+
+std::optional<uint32_t> WriteTarget::Find(std::string_view column) const {
+  const auto position = positions.find(column);
+  return position == positions.end() ? std::nullopt
+                                     : std::optional{position->second};
+}
+
+const TableDefinition* WriteTarget::Definition() const {
+  const auto* local = std::get_if<LocalRelation>(&relation);
+  return local ? &local->object->As<TableDefinition>() : nullptr;
+}
+
+bool WriteTarget::ServerFills() const { return source && !source->fill; }
+
+bool WriteTarget::HasUnknownDefault(uint32_t column) const {
+  if (!ServerFills()) {
+    return false;
+  }
+  const auto& described =
+    std::get<RemoteRelation>(relation).object->columns[column];
+  return described.hidden_default || described.generated ||
+         !described.default_text.empty();
+}
+
+std::string WriteTarget::ColumnsLike(std::string_view column) const {
+  std::vector<std::string> known;
+  known.reserve(names.bound.size());
+  for (const auto& name : names.bound) {
+    if (!name.StartsWith(kHiddenColumn)) {
+      known.push_back(name.GetIdentifierName());
+    }
+  }
+  return StringUtil::CandidatesErrorMessage(known, column, "Did you mean");
+}
+
+std::vector<ColumnIndex> WriteTarget::RowColumns() const {
+  return {rows.begin(), rows.end()};
+}
+
+bool WriteTarget::KeepsGivenType(uint32_t column) const {
+  return source && source->fill &&
+         columns[column].type->id() == LogicalTypeId::STRUCT;
+}
+
+size_t AssignedValues::Add(const WriteTarget& target, uint32_t column,
+                           std::unique_ptr<Expression> value) {
+  const auto position = projected.size();
+  columns.emplace_back(target.columns[column].in_row);
+  positions.push_back(position);
+  values.push_back(std::make_unique<BoundColumnRefExpression>(
+    value->GetReturnType(),
+    ColumnBinding{projection, ProjectionIndex(position)}));
+  projected.push_back(std::move(value));
+  return position;
+}
+
+WriteTarget Binder::TargetOf(const BoundStatement& scan,
+                             const TableRef& written,
+                             std::string_view refusal) {
+  const auto* get = scan.plan->type == LogicalOperatorType::LOGICAL_GET
+                      ? &scan.plan->Cast<LogicalGet>()
+                      : nullptr;
+  if (!get || !get->relation ||
+      (std::holds_alternative<LocalRelation>(*get->relation) &&
+       !get->GetTable())) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG(refusal));
+  }
+  if (get->function.verify_dml_target) {
+    get->function.verify_dml_target(context, get->bind_data.get());
+  }
+  const auto& table =
+    bind_context.GetBinding(get->table_index)->Cast<TableBinding>();
+  const SeenRelation nothing;
+  WriteTarget target{
+    *table.relation,
+    table.columns,
+    table.GetNames(),
+    written.alias.empty() ? table.GetBindingAlias()
+                          : QualifiedName{written.alias},
+    written.type == TableReferenceType::BASE_TABLE
+      ? written.Cast<BaseTableRef>().seen
+      : nothing,
+    table.node,
+  };
+  target.star_is_list = table.star_is_list;
+  target.checks = NewRelationChecks();
+  NoteWrite(target.relation);
+  return target;
+}
+
+void Binder::NoteWrite(const Relation& relation) {
+  auto& properties = GetStatementProperties();
+  if (const auto* remote = std::get_if<RemoteRelation>(&relation)) {
+    properties.Writes(remote->server->header.oid);
+  } else if (const auto* local = std::get_if<LocalRelation>(&relation);
+             local && !sdb::catalog::IsSession(local->object->header.oid)) {
+    properties.Writes(0);
+  }
+}
+
+void Binder::NoteWritten(const WriteTarget& target,
+                         std::span<const uint32_t> columns) {
+  auto recorder = GetRecorder();
+  if (!recorder || target.node == 0) {
+    return;
+  }
+  for (const auto column : columns) {
+    recorder->Read(target.node, column);
+  }
+}
+
+std::unique_ptr<Expression> Binder::ReadColumn(const LogicalGet& get,
+                                               column_t column) {
+  auto& table =
+    bind_context.GetBinding(get.table_index)->Cast<TableBinding>();
+  const auto virtual_column = table.virtual_columns.find(column);
+  const bool is_virtual = virtual_column != table.virtual_columns.end();
+  return std::make_unique<BoundColumnRefExpression>(
+    is_virtual ? virtual_column->second.name
+               : table.GetColumnDisplayNames()[column],
+    is_virtual ? virtual_column->second.type : table.GetColumnTypes()[column],
+    table.GetColumnBinding(column));
+}
+
+void Binder::BindRowId(const LogicalGet& get,
+                       std::vector<std::unique_ptr<Expression>>& expressions) {
+  const auto& table =
+    bind_context.GetBinding(get.table_index)->Cast<TableBinding>();
+  for (const auto column : table.row_id_columns) {
+    expressions.push_back(ReadColumn(get, column));
+  }
+}
+
+std::vector<idx_t> Binder::BindOldRow(
+  const WriteTarget& target, const LogicalGet& get,
+  std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::vector<idx_t> positions;
+  positions.reserve(target.rows.size());
+  for (const auto column : target.rows) {
+    positions.push_back(expressions.size());
+    expressions.push_back(ReadColumn(get, column));
+  }
+  return positions;
+}
+
+std::unique_ptr<Expression> Binder::BindDefault(const Relation& relation,
+                                                uint32_t column) {
+  if (const auto* remote = std::get_if<RemoteRelation>(&relation)) {
+    const auto& source = sdb::catalog::SourceKindOf(*remote->server);
+    return source.fill ? source.fill(context, *remote->object, column, nullptr)
+                       : nullptr;
+  }
+  const auto* local = std::get_if<LocalRelation>(&relation);
+  if (!local) {
+    return nullptr;
+  }
+  const auto& definition =
+    local->object->As<TableDefinition>().columns[column];
+  const auto* value = DefaultValue(View(), definition);
+  if (!value) {
+    return nullptr;
+  }
+  auto expression = value->Copy();
+  const auto binder = CreateBinder(context, this);
+  ConstantBinder constant{*binder, context, "DEFAULT value"};
+  constant.target_type = definition.type;
+  return InBody(*local->object, [&] { return constant.Bind(expression); });
+}
+
+std::unique_ptr<ParsedExpression> Binder::DefaultOf(const WriteTarget& target,
+                                                    uint32_t column) const {
+  if (const auto* table = target.Definition()) {
+    if (const auto* value = DefaultValue(View(), table->columns[column])) {
+      return value->Copy();
+    }
+  } else if (target.source && target.source->fill) {
+    const auto& text = std::get<RemoteRelation>(target.relation)
+                         .object->columns[column]
+                         .default_text;
+    if (!text.empty()) {
+      return Parser::GetBuiltinParser().ParseSingleExpression(text);
+    }
+  }
+  return ConstantExpression::FromValue(Value{*target.columns[column].type});
+}
+
+std::unique_ptr<Expression> Binder::BindValue(
+  const WriteTarget& target, uint32_t column,
+  std::unique_ptr<Expression> given) {
+  if (target.source && target.source->fill) {
+    return target.source->fill(
+      context, *std::get<RemoteRelation>(target.relation).object, column,
+      std::move(given));
+  }
+  const auto& type = *target.columns[column].type;
+  if (given) {
+    return BoundCastExpression::AddCastToType(*this, std::move(given), type);
+  }
+  auto value = BindDefault(target.relation, column);
+  return value ? std::move(value)
+               : std::make_unique<BoundConstantExpression>(Value{type});
+}
+
+void Binder::BindGeneratedColumns(
+  const WriteTarget& target, TableIndex row_index,
+  std::vector<std::unique_ptr<Expression>>& row) {
+  if (!target.has_stored_generated) {
+    return;
+  }
+  GeneratedValues generated{*this, target};
+  const auto compute = [&](this const auto& self, uint32_t column) -> void {
+    auto& value = row[target.columns[column].in_row];
+    if (value) {
+      return;
+    }
+    value = generated.Of(column, [&](uint32_t used) {
+      self(used);
+      const auto position = target.columns[used].in_row;
+      const auto& known = *row[position];
+      return IsEvaluatedOnce(known)
+               ? std::make_unique<BoundColumnRefExpression>(
+                   known.GetReturnType(),
+                   ColumnBinding{row_index, ProjectionIndex(position)})
+               : known.Copy();
+    });
+  };
+  for (const auto column : target.rows) {
+    if (target.IsStoredGenerated(column)) {
+      compute(column);
+    }
+  }
+}
+
+void Binder::BindGeneratedColumns(const WriteTarget& target,
+                                  const LogicalGet& get,
+                                  AssignedValues& assigned) {
+  if (!target.has_stored_generated) {
+    return;
+  }
+  const auto& definition = *target.Definition();
+  enum class Change : uint8_t { Unknown, No, Yes };
+  std::vector<Change> changes(target.columns.size(), Change::Unknown);
+  irs::containers::FlatHashMap<uint32_t, size_t> values;
+  for (size_t i = 0; i < assigned.columns.size(); ++i) {
+    const auto column = target.rows[assigned.columns[i].index];
+    changes[column] = Change::Yes;
+    values.emplace(column, assigned.positions[i]);
+  }
+  const auto position_of = [&](sdb::catalog::Oid oid) {
+    return absl::c_find_if(
+             definition.columns,
+             [&](const Column& column) { return column.oid == oid; }) -
+           definition.columns.begin();
+  };
+  const auto is_changed = [&](this const auto& self,
+                              uint32_t column) -> bool {
+    auto& change = changes[column];
+    if (change == Change::Unknown) {
+      const auto& known = definition.columns[column];
+      const bool changed =
+        known.IsGenerated() &&
+        absl::c_any_of(sdb::catalog::UsesOf(*known.value),
+                       [&](sdb::catalog::Oid used) {
+                         const auto position = position_of(used);
+                         return position < definition.columns.size() &&
+                                self(static_cast<uint32_t>(position));
+                       });
+      change = changed ? Change::Yes : Change::No;
+    }
+    return change == Change::Yes;
+  };
+
+  GeneratedValues generated{*this, target};
+  const auto compute = [&](this const auto& self,
+                           uint32_t column) -> size_t {
+    if (const auto known = values.find(column); known != values.end()) {
+      return known->second;
+    }
+    auto value =
+      generated.Of(column, [&](uint32_t used) -> std::unique_ptr<Expression> {
+        if (!is_changed(used)) {
+          return ReadColumn(get, used);
+        }
+        const auto position = self(used);
+        const auto& known = *assigned.projected[position];
+        return IsEvaluatedOnce(known)
+                 ? std::make_unique<BoundColumnRefExpression>(
+                     known.GetReturnType(),
+                     ColumnBinding{assigned.projection,
+                                   ProjectionIndex(position)})
+                 : known.Copy();
+      });
+    const auto position = assigned.Add(target, column, std::move(value));
+    values.emplace(column, position);
+    return position;
+  };
+  for (const auto column : target.rows) {
+    if (target.IsStoredGenerated(column) && is_changed(column)) {
+      compute(column);
+    }
+  }
+}
+
+void Binder::EvaluateOnce(LogicalProjection& projection) {
+  irs::containers::FlatHashMap<idx_t, idx_t> places;
+  for (const auto& expression : projection.expressions) {
+    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+      *expression, [&](const BoundColumnRefExpression& reference) {
+        if (reference.Binding().table_index == projection.table_index) {
+          places.try_emplace(reference.Binding().column_index.GetIndex(),
+                             places.size());
+        }
+      });
+  }
+  if (places.empty()) {
+    return;
+  }
+  const auto below = GenerateTableIndex();
+  std::vector<std::unique_ptr<Expression>> first(places.size());
+  const auto reference_to = [&](idx_t place, const LogicalType& type) {
+    return std::make_unique<BoundColumnRefExpression>(
+      type, ColumnBinding{below, ProjectionIndex(place)});
+  };
+  for (const auto& [position, place] : places) {
+    auto& value = projection.expressions[position];
+    auto reference = reference_to(place, value->GetReturnType());
+    reference->SetAlias(value->GetAlias());
+    first[place] = std::exchange(value, std::move(reference));
+  }
+  column_binding_map_t<idx_t> passed;
+  for (auto& expression : projection.expressions) {
+    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+      expression, [&](BoundColumnRefExpression& reference,
+                      std::unique_ptr<Expression>& used) {
+        const auto& column = reference.Binding();
+        if (column.table_index == below || reference.Depth() > 0) {
+          return;
+        }
+        if (column.table_index == projection.table_index) {
+          used = reference_to(places.at(column.column_index.GetIndex()),
+                              reference.GetReturnType());
+          return;
+        }
+        const auto [known, is_new] = passed.try_emplace(column, first.size());
+        if (is_new) {
+          first.push_back(reference.Copy());
+        }
+        used = reference_to(known->second, reference.GetReturnType());
+      });
+  }
+  auto values = std::make_unique<LogicalProjection>(below, std::move(first));
+  values->AddChild(std::move(projection.children[0]));
+  projection.children[0] = std::move(values);
+}
+
+std::unique_ptr<TableBinding> Binder::WrittenRows(
+  const QueryNode& node, const WriteTarget& target, TableIndex index,
+  std::vector<ColumnIndex>& columns, virtual_column_map_t virtual_columns) {
+  const bool for_triggers = global_binder_state->trigger_bases.contains(&node);
+  auto rows = std::make_unique<TableBinding>(
+    target.alias, TypesOf(target.columns),
+    for_triggers ? NamesOfNow(target.columns) : target.names, index, columns,
+    target.relation, target.columns, std::move(virtual_columns),
+    std::vector<column_t>{});
+  if (!for_triggers) {
+    rows->node = target.node;
+    rows->star_is_list = target.star_is_list;
+    rows->checks = ReadChecks(target.relation, target.checks);
+  }
+  return rows;
+}
+
+BoundStatement Binder::BindReturning(
+  std::vector<std::unique_ptr<ParsedExpression>> returning_list,
+  std::unique_ptr<TableBinding> rows) {
+  const auto binder = CreateBinder(context, this);
+  binder->bind_context.AddBinding(std::move(rows));
+  std::vector<std::unique_ptr<ParsedExpression>> items;
+  BoundStatement result;
+  binder->ExpandStarExpressions(returning_list, items, result.sources);
+  if (items.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("RETURNING list is empty!"));
+  }
+  ReturningBinder returning{*binder, context};
+  std::vector<std::unique_ptr<Expression>> values;
+  values.reserve(items.size());
+  result.names.reserve(items.size());
+  result.types.reserve(items.size());
+  for (size_t i = 0; i < items.size(); ++i) {
+    const bool from_star =
+      !result.sources.empty() && !result.sources[i].name.empty();
+    result.names.push_back(from_star ? result.sources[i].name
+                                     : Identifier{items[i]->GetColumnName()});
+    LogicalType type;
+    values.push_back(returning.Bind(items[i], &type));
+    result.types.push_back(std::move(type));
+  }
+  result.plan =
+    std::make_unique<LogicalProjection>(GenerateTableIndex(), std::move(values));
+
+  auto& properties = GetStatementProperties();
+  properties.result_eagerness = ResultEagerness::FORCED;
+  properties.return_type = StatementReturnType::QUERY_RESULT;
+  return result;
+}
+
+void Binder::ReturnHidden(BoundStatement& result, std::string_view name,
+                          const LogicalType& type, ColumnBinding column) {
+  result.plan->expressions.push_back(
+    std::make_unique<BoundColumnRefExpression>(Identifier{name}, type, column));
+  result.sources.resize(result.names.size());
+  result.sources.push_back({
+    .name = name,
+    .key = absl::StrCat(kHiddenColumn, name),
+  });
+  result.names.emplace_back(name);
+  result.types.push_back(type);
+}
+
+BoundStatement Binder::CountOf(std::unique_ptr<LogicalOperator> write) {
+  auto& properties = GetStatementProperties();
+  properties.result_eagerness = ResultEagerness::FORCED;
+  if (!IsInsideSubquery()) {
+    properties.return_type = StatementReturnType::CHANGED_ROWS;
+  }
+  return {
+    .plan = std::move(write),
+    .types = {LogicalType::BIGINT},
+    .names = {"Count"},
+  };
+}
+
+std::unique_ptr<Expression> Binder::BindOfRow(
+  ClientContext& context, const Object& table,
+  const ParsedExpression& expression, const LogicalType& type) {
+  const auto binder = CreateBinder(context);
+  binder->Scope().unchecked = true;
+  const LocalRelation relation{
+    .version = &binder->View().VersionOf(table.header.oid),
+    .object = &table,
+  };
+  auto columns = sdb::connector::ColumnsOf(context, relation);
+  std::vector<ColumnIndex> read;
+  auto rows = std::make_unique<TableBinding>(
+    QualifiedName{table.header.name}, TypesOf(columns), NamesOfNow(columns),
+    binder->GenerateTableIndex(), read, relation, std::move(columns),
+    sdb::connector::VirtualColumnsOf(relation), std::vector<column_t>{});
+  auto value = expression.Copy();
+  rows->PointToColumns(value);
+  binder->bind_context.AddBinding(std::move(rows));
+  RowBinder row{*binder,
+                context,
+                {.one = "check constraint", .all = "check constraints"}};
+  row.target_type = type;
+  return InBody(table, [&] { return row.BindOverRow(value); });
+}
+
+}  // namespace duckdb

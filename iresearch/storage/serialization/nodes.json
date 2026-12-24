@@ -42,7 +42,7 @@
       {
         "id": 100,
         "name": "map",
-        "type": "InsertionOrderPreservingMap<CommonTableExpressionInfo*, Identifier, identifier_map_t<idx_t>>"
+        "type": "InsertionOrderPreservingMap<CommonTableExpressionInfo*, Identifier>"
       }
     ],
     "pointer_type": "none"
@@ -1061,7 +1061,7 @@
       {
         "id": 105,
         "name": "hive_types_schema",
-        "type": "case_insensitive_map_t<LogicalType>"
+        "type": "identifier_map_t<LogicalType>"
       },
       {
         "id": 106,

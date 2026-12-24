@@ -528,7 +528,6 @@ public:
 	static std::string_view AliasedSetting(ParseResult &alias);
 	static QualifiedName JoinParts(const std::optional<Identifier> &place, std::span<const Identifier> schemas,
 	                               const Identifier &name);
-	static Identifier BuiltinName(const PEGTransformer &transformer, sdb::catalog::NameSet set, const Identifier &name);
 	static std::string ConstantText(const ParsedExpression &expression);
 	static bool BooleanOption(std::string_view name, const SharedExpression &value);
 	static int64_t IntegerOf(const ParsedExpression &expression);

@@ -20,12 +20,14 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <iresearch/common/constants.hpp>
 #include <iresearch/common/table_index.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/user_settings.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -69,7 +71,7 @@ class PlanUses final {
                           std::span<const duckdb::PhysicalIndex> columns);
   void NoteData(duckdb::ClientContext& context, const Object& relation,
                 duckdb::TableIndex scan);
-  void NoteSetting(uint64_t index) noexcept;
+  void NoteSetting(uint32_t index) noexcept;
   void NoteSetting(std::string_view name, const duckdb::Value& value);
 
   std::span<const UsedData> Data() const noexcept { return _data; }
@@ -80,6 +82,8 @@ class PlanUses final {
   bool Holds(duckdb::ClientContext& context);
 
  private:
+  static constexpr size_t kBits = 64;
+
   struct Numbers {
     explicit Numbers(duckdb::ClientContext& context);
     bool operator==(const Numbers&) const = default;
@@ -96,7 +100,7 @@ class PlanUses final {
 
   struct UsedObject {
     Oid oid = 0;
-    std::weak_ptr<const Definition> definition;
+    const Definition* definition = nullptr;
   };
 
   struct UsedOwner {
@@ -135,8 +139,7 @@ class PlanUses final {
   };
 
   struct UsedSetting {
-    uint64_t index = 0;
-    bool set = false;
+    uint32_t index = 0;
     duckdb::Value value;
   };
 
@@ -168,8 +171,10 @@ class PlanUses final {
   Numbers _numbers;
   const CatalogVersion* _stored;
   const CatalogVersion* _session;
-  std::vector<std::atomic<uint64_t>> _read_settings;
+  std::array<std::atomic<uint64_t>, duckdb::kMaxSettings / kBits>
+    _read_settings{};
   std::vector<UsedObject> _objects;
+  std::vector<std::shared_ptr<const Definition>> _definitions;
   std::vector<UsedOwner> _owners;
   std::vector<UsedName> _names;
   std::vector<UsedFunctions> _functions;

@@ -41,6 +41,7 @@
 #include "iresearch/main/active_query_context.hpp"
 #include "iresearch/main/buffered_data/batched_buffered_data.hpp"
 #include "iresearch/main/buffered_data/simple_buffered_data.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/parse_iterator.hpp"
@@ -49,6 +50,7 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/execute_statement.hpp"
@@ -106,14 +108,15 @@ void CheckFormat(const QueryParameters& parameters) {
     return;
   }
   if (!parameters.format->Is<ChunkFormat>()) {
-    throw InvalidInputException(
-      "A result format cannot be combined with a custom result collector");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("A result format cannot be combined with a custom "
+                            "result collector"));
   }
   if (parameters.format->Cast<ChunkFormat>().MemoryType() ==
       QueryResultMemoryType::BUFFER_MANAGED) {
-    throw InvalidInputException(
-      "A buffer-managed result cannot be combined with a custom result "
-      "collector");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("A buffer-managed result cannot be combined with a "
+                            "custom result collector"));
   }
 }
 
@@ -123,6 +126,17 @@ void ClientContext::ThrowAborted() {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_IN_FAILED_SQL_TRANSACTION),
                   ERR_MSG("current transaction is aborted, commands ignored "
                           "until end of transaction block"));
+}
+
+void ClientContext::ThrowSeveralStatements() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                  ERR_MSG("cannot insert multiple commands into a prepared "
+                          "statement"));
+}
+
+void ClientContext::ThrowPreparedExists(std::string_view name) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_PSTATEMENT),
+                  ERR_MSG("prepared statement \"", name, "\" already exists"));
 }
 
 const SQLStatement& ClientContext::ExecutedBy(
@@ -233,13 +247,13 @@ void ClientContext::ExecuteTransaction(const TransactionInfo& info) {
   }
 }
 
-void ClientContext::EndTransaction(QueryEnd end, std::string_view failure) {
+void ClientContext::EndTransaction(QueryEnd end) {
   if (!_session->HasTransaction()) {
     return;
   }
   if (!_session->AutoCommit()) {
     if (end == QueryEnd::Failed) {
-      _session->Abort(*this, std::string{failure});
+      _session->Abort(*this);
     }
   } else if (end == QueryEnd::Finished) {
     _session->Commit(*this);
@@ -252,7 +266,7 @@ ErrorData ClientContext::Failed(const std::exception& ex,
                                 std::string_view query) {
   ErrorData error{ex};
   if (!_active_query) {
-    EndTransaction(QueryEnd::Failed, error.RawMessage());
+    EndTransaction(QueryEnd::Failed);
   }
   ProcessError(error, query);
   return error;
@@ -287,18 +301,19 @@ void ClientContext::StartQuery(std::string_view query) {
   }
   OnQueryBegin();
   logger->Flush();
-  LoggingContext logging{LogContextScope::CONNECTION};
-  logging.connection_id = GetConnectionId();
-  if (_session->HasTransaction()) {
-    logging.transaction_id = _session->Active().Id();
-  }
-  logging.query_id = sdb::catalog::Transactions::Get().NextQuery();
-  _active_query->number = logging.query_id.GetIndex();
-  logger = irs::Runtime::Get().Logs().CreateLogger(logging, log_config);
+  _active_query->number = sdb::catalog::Transactions::Get().NextQuery();
+  logger = irs::Runtime::Get().Logs().CreateLogger({
+    .scope = LogContextScope::CONNECTION,
+    .connection_id = GetConnectionId(),
+    .transaction_id = _session->HasTransaction()
+                        ? optional_idx{_session->Active().Id()}
+                        : optional_idx{},
+    .query_id = _active_query->number,
+  });
   DUCKDB_LOG(*this, QueryLogType, _active_query->query);
 }
 
-ErrorData ClientContext::EndQuery(QueryEnd end, std::string_view failure) {
+ErrorData ClientContext::EndQuery(QueryEnd end) {
   if (_active_query->executor) {
     _active_query->executor->CancelTasks();
   }
@@ -309,7 +324,6 @@ ErrorData ClientContext::EndQuery(QueryEnd end, std::string_view failure) {
     } catch (const std::exception& ex) {
       error = ErrorData{ex};
       ProcessError(error, _active_query->query);
-      failure = error.RawMessage();
       end = QueryEnd::Failed;
     }
   }
@@ -318,7 +332,7 @@ ErrorData ClientContext::EndQuery(QueryEnd end, std::string_view failure) {
   _active_query.reset();
   query_deadline.SetInvalid();
   try {
-    EndTransaction(end, failure);
+    EndTransaction(end);
   } catch (const std::exception& ex) {
     error = ErrorData{ex};
   }
@@ -339,9 +353,7 @@ void ClientContext::FinishQuery(ErrorData& error) {
     }
   }
   logger->Flush();
-  LoggingContext logging{LogContextScope::CONNECTION};
-  logging.connection_id = GetConnectionId();
-  logger = irs::Runtime::Get().Logs().CreateLogger(logging, log_config);
+  logger = _session_logger;
   for (const auto& state : registered_state->States()) {
     state->QueryEnd(*this);
   }
@@ -360,13 +372,12 @@ void ClientContext::CleanupInternal(ClientContextLock& lock,
     }
     executor->CancelTasks();
   }
-  irs::Runtime::Get().Scheduler().RelaunchThreads();
   if (!result) {
-    EndQuery(QueryEnd::Abandoned, {});
+    EndQuery(QueryEnd::Abandoned);
   } else if (result->HasError()) {
-    EndQuery(QueryEnd::Failed, result->GetErrorObject().RawMessage());
+    EndQuery(QueryEnd::Failed);
   } else {
-    result->SetError(EndQuery(QueryEnd::Finished, {}));
+    result->SetError(EndQuery(QueryEnd::Finished));
   }
 }
 
@@ -380,7 +391,7 @@ Executor& ClientContext::GetExecutor() {
   return *_active_query->executor;
 }
 
-const std::string& ClientContext::GetCurrentQuery() {
+std::string_view ClientContext::GetCurrentQuery() const {
   D_ASSERT(_active_query);
   return _active_query->query;
 }
@@ -405,7 +416,6 @@ std::shared_ptr<PreparedStatementData> ClientContext::Plan(
   std::unique_ptr<SQLStatement> statement, const QueryParameters& parameters) {
   auto prepared = std::make_shared<PreparedStatementData>(statement->type);
   auto& profiler = QueryProfiler::Get(*this);
-  profiler.StartQuery(statement->query, IsExplainAnalyze(ExecutedBy(*statement)));
   Planner planner{*this};
   for (const auto& [name, value] : ArgumentsOf(parameters)) {
     planner.parameter_data.emplace(name, value);
@@ -421,7 +431,7 @@ std::shared_ptr<PreparedStatementData> ClientContext::Plan(
   }
   planned_properties = &planner.properties;
   if (planner.properties.bound_all_parameters) {
-    OnBoundPlan(*planner.binder, *planner.plan);
+    OnBoundPlan(*planner.binder, *planner.plan, *prepared);
     planner.Optimize();
   }
   prepared->properties = planner.properties;
@@ -429,7 +439,8 @@ std::shared_ptr<PreparedStatementData> ClientContext::Plan(
   prepared->types = std::move(planner.types);
   prepared->value_map = std::move(planner.value_map);
   if (!prepared->properties.bound_all_parameters) {
-    throw InvalidInputException("Not all parameters were bound");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Not all parameters were bound"));
   }
   {
     auto timer = profiler.StartTimer<MetricPhysicalPlannerTotalTime>();
@@ -439,6 +450,7 @@ std::shared_ptr<PreparedStatementData> ClientContext::Plan(
   if (uses) {
     uses->Finish(*this);
   }
+  ReleaseShellResult(*this);
   return prepared;
 }
 
@@ -451,7 +463,7 @@ std::shared_ptr<PreparedStatementData> ClientContext::CreatePreparedStatement(
   try {
     return Plan(statement->Copy(), parameters);
   } catch (const std::exception&) {
-    if (!Transaction().AskRemotesAgain(*this)) {
+    if (!Transaction().AskRemotesAgain()) {
       throw;
     }
   }
@@ -469,7 +481,7 @@ void ClientContext::CheckWrites(const StatementProperties& properties,
                     ERR_MSG("cannot execute ", StatementTypeToString(type),
                             " in a read-only transaction"));
   }
-  transaction.WriteTo(*this, *properties.writes);
+  transaction.WriteTo(*properties.writes);
 }
 
 std::shared_ptr<BufferedData> ClientContext::StartExecutor(
@@ -611,7 +623,11 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
     }
     EnsureTransaction();
     StartQuery(query);
-    Transaction().BeginStatement(*this);
+    auto& profiler = QueryProfiler::Get(*this);
+    profiler.StartQuery(query, IsExplainAnalyze(executed));
+    profiler.AddParserTime(parser_timer);
+    parser_timer.Reset();
+    Transaction().BeginStatement();
     if (IsQuery(executed)) {
       Transaction().Queried();
     }
@@ -627,8 +643,7 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
   }
   if (result->HasError() && _active_query) {
     EndQuery(parameters.failure_keeps_block ? QueryEnd::Abandoned
-                                            : QueryEnd::Failed,
-             result->GetErrorObject().RawMessage());
+                                            : QueryEnd::Failed);
   }
   return result;
 }
@@ -667,7 +682,8 @@ std::unique_ptr<QueryResult> ClientContext::Query(
 std::unique_ptr<QueryResult> ClientContext::Query(
   std::unique_ptr<SQLStatement> statement,
   std::shared_ptr<ResultFormat> format) {
-  return Query(std::move(statement), QueryParameters{std::move(format)});
+  return Query(std::move(statement),
+               QueryParameters{.format = std::move(format)});
 }
 
 std::unique_ptr<QueryResult> ClientContext::Query(std::string_view query,
@@ -688,10 +704,8 @@ std::unique_ptr<QueryResult> ClientContext::Query(std::string_view query,
       parser.Peek();
       auto statement = parser.GetStatement();
       more = parser.HasMore();
-      if (more && parameters.statement_args &&
-          !parameters.statement_args->empty()) {
-        throw InvalidInputException(
-          "Cannot prepare multiple statements at once!");
+      if (more && !ArgumentsOf(parameters).empty()) {
+        ThrowSeveralStatements();
       }
       auto result = RunStatement(lock, std::move(statement), parameters, true);
       if (result->HasError()) {
@@ -752,31 +766,72 @@ std::unique_ptr<QueryResult> ClientContext::SubmitInternalStatement(
   return SubmitStatement(lock, std::move(statement), parameters);
 }
 
-void ClientContext::RunNested(std::unique_ptr<SQLStatement> statement) {
-  auto nested = std::make_unique<ActiveQueryContext>();
-  nested->query = statement->query;
-  nested->number = _active_query->number;
-  auto profiler = std::make_shared<QueryProfiler>(*this);
-  const auto read_progress = [&](optional_ptr<ProgressBar> bar) {
-    absl::MutexLock lock{_query_progress_lock};
-    return std::exchange(_read_progress_bar, bar);
-  };
-  const auto progress_bar = read_progress(nullptr);
-  std::swap(_active_query, nested);
-  std::swap(client_data->profiler, profiler);
-  const absl::Cleanup restore = [&]() noexcept {
-    if (_active_query->executor) {
-      _active_query->executor->CancelTasks();
+class ClientContext::NestedQuery final {
+ public:
+  NestedQuery(ClientContext& context, std::string query)
+    : _context{context},
+      _query{std::make_unique<ActiveQueryContext>()},
+      _profiler{std::make_shared<QueryProfiler>(context)} {
+    _query->query = std::move(query);
+    _query->number = context.CurrentQueryNumber();
+    Swap();
+  }
+  ~NestedQuery() {
+    if (auto* executor = _context._active_query->executor.get()) {
+      executor->CancelTasks();
     }
-    read_progress(progress_bar);
-    std::swap(_active_query, nested);
-    std::swap(client_data->profiler, profiler);
-  };
+    Swap();
+  }
+  NestedQuery(const NestedQuery&) = delete;
+  NestedQuery& operator=(const NestedQuery&) = delete;
+
+ private:
+  void Swap() noexcept {
+    {
+      absl::MutexLock lock{_context._query_progress_lock};
+      std::swap(_context._read_progress_bar, _progress_bar);
+    }
+    std::swap(_context._active_query, _query);
+    std::swap(_context.client_data->profiler, _profiler);
+  }
+
+  ClientContext& _context;
+  std::unique_ptr<ActiveQueryContext> _query;
+  std::shared_ptr<QueryProfiler> _profiler;
+  optional_ptr<ProgressBar> _progress_bar;
+};
+
+void ClientContext::RunNested(std::unique_ptr<SQLStatement> statement) {
+  const NestedQuery nested{*this, statement->query};
   const auto type = statement->type;
+  auto prepared = CreatePreparedStatement(std::move(statement), {});
+  CheckWrites(prepared->properties, type);
+  RunToEnd(std::move(prepared));
+  Transaction().EndStatement(*this);
+}
+
+std::unique_ptr<QueryResult> ClientContext::RunBound(Binder& binder,
+                                                     BoundStatement statement) {
+  const NestedQuery nested{*this, {}};
+  Optimizer optimizer{binder, *this};
+  auto plan =
+    Settings::Get<EnableOptimizerSetting>(*this)
+      ? optimizer.Optimize(std::move(statement.plan))
+      : optimizer.LowerMandatoryAggregateRewrites(std::move(statement.plan));
+  auto prepared =
+    std::make_shared<PreparedStatementData>(StatementType::SELECT_STATEMENT);
+  prepared->names = std::move(statement.names);
+  prepared->types = std::move(statement.types);
+  prepared->properties = binder.GetStatementProperties();
+  prepared->physical_plan =
+    PhysicalPlanGenerator{*this}.Plan(std::move(plan));
+  RunToEnd(std::move(prepared));
+  return GetExecutor().GetResult();
+}
+
+void ClientContext::RunToEnd(std::shared_ptr<PreparedStatementData> prepared) {
   QueryParameters parameters;
   parameters.result_eagerness = ResultEagerness::FORCED;
-  auto prepared = CreatePreparedStatement(std::move(statement), parameters);
-  CheckWrites(prepared->properties, type);
   prepared->Bind(*this, ArgumentsOf(parameters));
   auto collector =
     PhysicalResultCollector::GetResultCollector(*this, *prepared);
@@ -790,7 +845,6 @@ void ClientContext::RunNested(std::unique_ptr<SQLStatement> statement) {
       executor.WaitForTask();
     }
   }
-  Transaction().EndStatement(*this);
 }
 
 void ClientContext::RunTransaction(const TransactionInfo& info) {
@@ -807,13 +861,13 @@ void ClientContext::CommitImplicitBlock() {
   }
 }
 
-void ClientContext::FailBlock(std::string_view error) {
+void ClientContext::FailBlock() {
   auto lock = LockContext();
   CleanupInternal(lock);
   if (_session->InImplicitBlock()) {
     _session->Rollback(*this);
   } else if (!_session->AutoCommit() && !_session->Aborted()) {
-    _session->Abort(*this, std::string{error});
+    _session->Abort(*this);
   }
 }
 
@@ -829,15 +883,12 @@ void ClientContext::RunFunctionInTransaction(
   }
   ClearInterrupt();
   EnsureTransaction();
-  try {
-    Transaction().BeginStatement(*this);
-    function();
-    Transaction().EndStatement(*this);
-  } catch (const std::exception& ex) {
-    EndTransaction(QueryEnd::Failed, ErrorData{ex}.RawMessage());
-    throw;
-  }
-  EndTransaction(QueryEnd::Finished, {});
+  absl::Cleanup fail = [&] { EndTransaction(QueryEnd::Failed); };
+  Transaction().BeginStatement();
+  function();
+  Transaction().EndStatement(*this);
+  std::move(fail).Cancel();
+  EndTransaction(QueryEnd::Finished);
 }
 
 std::unique_ptr<QueryResult> ClientContext::CompleteDelegated(
@@ -894,7 +945,7 @@ QueryResultState ClientContext::FailQuery(BaseQueryResult& result,
   }
   ProcessError(error, _active_query->query);
   result.SetError(std::move(error));
-  EndQuery(QueryEnd::Failed, result.GetErrorObject().RawMessage());
+  EndQuery(QueryEnd::Failed);
   return QueryResultState::EXECUTION_ERROR;
 }
 

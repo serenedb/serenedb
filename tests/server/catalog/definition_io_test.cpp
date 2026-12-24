@@ -20,9 +20,9 @@
 
 #include "catalog/definition_io.h"
 
+#include <absl/algorithm/container.h>
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
@@ -85,6 +85,13 @@ TEST(DefinitionIoTest, NewNumbersReachEveryPlaceOfADefinition) {
     for (Oid number = 1; number != 140; ++number) {
       EXPECT_FALSE(bytes.contains(Varint(test::Stored(number))))
         << object->header.name << " " << number;
+    }
+    if (const auto* table = object->If<TableDefinition>()) {
+      EXPECT_TRUE(absl::c_equal(
+        shifted->As<TableDefinition>().columns, table->columns,
+        [](const Column& a, const Column& b) {
+          return a.storage == b.storage && a.oid == b.oid + kShift;
+        }));
     }
     const auto back = Renumbered(*shifted, [](Oid oid) {
       return oid < kFirstStoredOid ? oid : oid - kShift;

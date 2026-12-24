@@ -80,6 +80,10 @@ class CatalogVersion final {
   const ObjectPtr& Find(Oid oid) const noexcept;
   Oid Find(const NameView& name) const noexcept;
   Oid ObjectOfPart(Oid part) const noexcept;
+  const ObjectPtr& Holding(Oid oid) const noexcept {
+    const auto& object = Find(oid);
+    return object ? object : Find(ObjectOfPart(oid));
+  }
   Oid OwnerOf(const Object& object) const noexcept;
   Oid SchemaOf(const Object& object) const noexcept;
   Oid PlaceOf(const Object& object) const noexcept;

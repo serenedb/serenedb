@@ -35,6 +35,7 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <ranges>
 #include <utility>
 
 #include "catalog/record.h"
@@ -79,9 +80,8 @@ absl::StatusOr<std::optional<Transactions::Checkpoint>> Capture(
   }
   checkpoint.oids = transactions.PeekOid();
   SDB_PARK_ONCE_ON_FAILURE("pause_cover_after_collect");
-  auto rows = search::SnapshotRecords(tables, context);
-  irs::containers::ReserveMore(checkpoint.records, rows.size());
-  absl::c_move(rows, std::back_inserter(checkpoint.records));
+  checkpoint.records.append_range(search::SnapshotRecords(tables, context) |
+                                  std::views::as_rvalue);
   checkpoint.file_ids = search::SnapshotFileIds(tables);
   log.Sync(checkpoint.covered);
   return checkpoint;
@@ -133,8 +133,7 @@ WalkGuard::WalkGuard(WalkCounters& walks) noexcept {
 CommittedView::CommittedView()
   : _slot{Transactions::Get().Join()},
     _snapshot{Transactions::Get().Acquire(_slot.snapshot)},
-    _catalog{
-      Transactions::Get().CatalogAt(_snapshot, _slot.walks).state} {}
+    _catalog{Transactions::Get().CatalogAt(_snapshot, _slot.walks).state} {}
 
 CommittedView::~CommittedView() {
   auto& transactions = Transactions::Get();
@@ -208,8 +207,7 @@ Oid Transactions::TakeSessionOids() {
     return block;
   }
   if (_next_session_block ==
-      (std::numeric_limits<Oid>::max() - kFirstSessionOid) /
-        kSessionOidBlock) {
+      (std::numeric_limits<Oid>::max() - kFirstSessionOid) / kSessionOidBlock) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("this server has no object identifiers left for the objects of "
@@ -220,7 +218,7 @@ Oid Transactions::TakeSessionOids() {
 
 void Transactions::ReturnSessionOids(std::span<const Oid> blocks) noexcept {
   absl::MutexLock lock{&_walk_mutex};
-  _session_blocks.insert(_session_blocks.end(), blocks.begin(), blocks.end());
+  _session_blocks.append_range(blocks);
 }
 
 void Transactions::Open(ServerDirectory directory, std::unique_ptr<Log> log,
@@ -430,6 +428,17 @@ std::vector<SessionInfo> Transactions::Sessions() {
     }
   });
   return sessions;
+}
+
+std::vector<std::shared_ptr<SessionObjects>> Transactions::OwnedObjects() {
+  std::vector<std::shared_ptr<SessionObjects>> owned;
+  absl::MutexLock lock{&_walk_mutex};
+  WalkSlots([&](const SessionSlot& slot) {
+    if (slot.objects) {
+      owned.push_back(slot.objects);
+    }
+  });
+  return owned;
 }
 
 bool Transactions::IsMarked(Oid place) {
@@ -701,12 +710,10 @@ void Transactions::CollectGarbage() {
                       std::memory_order_relaxed);
   for (auto oldest = RefreshOldest();;) {
     const auto running = RunningSnapshots();
-    auto sessions = Sessions();
-    std::erase_if(sessions,
-                  [](const SessionInfo& session) { return !session.objects; });
+    const auto sessions = OwnedObjects();
     _catalog->Prune(running.snapshots, running.published);
-    for (const auto& session : sessions) {
-      session.objects->chain.Prune(running.snapshots, running.published);
+    for (const auto& objects : sessions) {
+      objects->chain.Prune(running.snapshots, running.published);
     }
     search::CleanupReleased(oldest, running.stores);
     search::PruneVersions(running.snapshots, running.published, running.stores);
@@ -717,8 +724,8 @@ void Transactions::CollectGarbage() {
       pending = chain.FreeRetired() || chain.HasOlder() || pending;
     };
     free(*_catalog);
-    for (const auto& session : sessions) {
-      free(session.objects->chain);
+    for (const auto& objects : sessions) {
+      free(objects->chain);
     }
     pending = search::FreeVersions() || pending;
     pending = pending || search::ReleasedPending();
@@ -798,10 +805,9 @@ void Transactions::TruncateInBackground() {
           SDB_WARN(GENERAL, "WAL truncation failed: ", status.message());
         }
       } catch (const std::exception& e) {
-        SDB_WARN(GENERAL, "WAL truncation failed: ",
-                 duckdb::ErrorData{e}.RawMessage());
+        SDB_WARN(GENERAL,
+                 "WAL truncation failed: ", duckdb::ErrorData{e}.RawMessage());
       }
-      SDB_PARK_ONCE_ON_FAILURE("pause_after_log_maintenance");
     })
     .Detach();
 }
@@ -869,7 +875,7 @@ void Transactions::LogCounters() {
     return;
   }
   std::vector<CounterState> counters;
-  Installed()->ForEach([&](const ObjectPtr& object) {
+  Published()->ForEach([&](const ObjectPtr& object) {
     if (object->header.kind == Kind::Sequence) {
       auto& counter = object->RunningAs<Counter>();
       if (const auto value = counter.Settle()) {

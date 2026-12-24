@@ -541,7 +541,7 @@ statement error
 CREATE TEXT SEARCH DICTIONARY tv_concat AS list_concat([split_text()], [keyword()]);
 ----
 db error: ERROR: "split_text" is a text search template and cannot be nested inside an SQL expression
-HINT: chain analyzers with |, or call the SQL function as main.split_text(...)
+HINT: chain analyzers with |, or call the SQL function as pg_catalog.split_text(...)
 
 
 statement error

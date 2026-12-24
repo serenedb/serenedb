@@ -92,6 +92,13 @@ class FunctionSet {
     TypeScopedLast();
   }
 
+  void Pin() {
+    _owners = functions;
+    for (auto& function : functions) {
+      function = {std::shared_ptr<const T>{}, function.get()};
+    }
+  }
+
   Identifier name;
   std::vector<std::shared_ptr<const T>> functions;
   void (*no_match_error)(
@@ -109,6 +116,8 @@ class FunctionSet {
       return !IsTypeScoped(function);
     });
   }
+
+  std::vector<std::shared_ptr<const T>> _owners;
 };
 
 }  // namespace duckdb

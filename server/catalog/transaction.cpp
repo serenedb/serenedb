@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <iresearch/common/fault_points.hpp>
@@ -29,7 +30,7 @@
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iterator>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -42,30 +43,19 @@
 namespace sdb::catalog {
 namespace {
 
-constexpr size_t kStatementBytesMax = 1'024;
-
 VersionPtr Borrowed(const CatalogVersion& version) {
   return {VersionPtr{}, &version};
 }
 
-std::shared_ptr<search::Store> StoreOf(const Object& relation) {
-  return std::static_pointer_cast<search::Store>(relation.running);
-}
-
-std::string StatementOf(duckdb::ClientContext& context) {
-  return context.CurrentQueryNumber() == 0
-           ? std::string{}
-           : context.GetCurrentQuery().substr(0, kStatementBytesMax);
-}
-
-[[noreturn]] void ThrowClaimed(const Object& relation,
-                               const search::LayoutClaim& claimed) {
+[[noreturn]] void ThrowClaimed(const Object& relation, int32_t process) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
-    ERR_MSG("could not serialize access due to concurrent update of \"",
-            relation.header.name, "\""),
-    ERR_DETAIL("Process ", claimed.process,
-               " is changing it: ", claimed.statement));
+    ERR_MSG(relation.header.kind == Kind::Table ? "table" : "index", " \"",
+            relation.header.name, "\" is being changed by another transaction"),
+    ERR_DETAIL(process == 0
+                 ? std::string{"Background work is changing it."}
+                 : absl::StrCat("Process ", process, " is changing it.")),
+    ERR_HINT("Retry once that transaction commits or rolls back."));
 }
 
 }  // namespace
@@ -76,11 +66,6 @@ void ThrowWritesTwoPlaces() {
     ERR_MSG("cannot write to two servers in one transaction"),
     ERR_DETAIL("A transaction writes to the databases of this server or to "
                "one foreign server."));
-}
-
-Oid OidOf(const Operation& operation) noexcept {
-  const auto* put = std::get_if<Put>(&operation);
-  return put ? put->object->header.oid : std::get<Drop>(operation).oid;
 }
 
 std::vector<Oid> ChangedRelations(const CatalogVersion& before,
@@ -107,8 +92,7 @@ std::vector<Oid> ChangedRelations(const CatalogVersion& before,
 }
 
 void Transaction::Changes::Add(Operations added, VersionPtr after) {
-  irs::containers::ReserveMore(operations, added.size());
-  absl::c_move(added, std::back_inserter(operations));
+  operations.append_range(added | std::views::as_rvalue);
   own = std::move(after);
 }
 
@@ -120,11 +104,11 @@ Transaction::Transaction(Session& session, Isolation isolation, bool read_only)
     _start{duckdb::Timestamp::GetCurrentTimestamp()},
     _isolation{isolation},
     _read_only{read_only},
-    _writes{*this} {}
+    _writes{*this, _snapshot, _slot.walks} {}
 
 Transaction::~Transaction() { Rollback(); }
 
-void Transaction::BeginStatement(duckdb::ClientContext&) {
+void Transaction::BeginStatement() {
   if (!KeepsSnapshot()) {
     Refresh();
   }
@@ -136,11 +120,10 @@ void Transaction::EndStatement(duckdb::ClientContext& context) {
   _writes.ResetPins(!KeepsSnapshot());
 }
 
-void Transaction::Keep(const VersionPtr& version) {
-  const auto last = std::span{_kept}.last(std::min<size_t>(_kept.size(), 2));
-  if (!absl::c_linear_search(last, version)) {
-    _kept.push_back(version);
-  }
+const VersionPtr& Transaction::SeenVersion(bool session) const {
+  return (session ? _session.Objects()->chain.At(Snapshot(), _slot.walks)
+                  : Transactions::Get().CatalogAt(Snapshot(), _slot.walks))
+    .state;
 }
 
 void Transaction::Refresh() {
@@ -153,39 +136,39 @@ void Transaction::Refresh() {
     _held = previous;
     _slot.held.store(previous, std::memory_order_seq_cst);
   }
-  if (_view.load(std::memory_order_relaxed)) {
-    Keep(transactions.CatalogAt(previous, _slot.walks).state);
-    if (const auto& objects = _session.Objects()) {
-      Keep(objects->chain.At(previous, _slot.walks).state);
-    }
-  }
+  irs::containers::ReserveMore(_kept, 2);
+  const WalkGuard guard{_slot.walks};
+  const auto& stored = SeenVersion(false);
+  const auto* temporary = _session.Objects() ? &SeenVersion(true) : nullptr;
   _snapshot.store(transactions.Acquire(_slot.snapshot),
                   std::memory_order_release);
+  if (SeenVersion(false) != stored) {
+    _kept.push_back(stored);
+  }
+  if (temporary && SeenVersion(true) != *temporary) {
+    _kept.push_back(*temporary);
+  }
   transactions.Ended(previous);
 }
 
 void Transaction::SetView() {
   static const CatalogVersion kNothing;
-  const auto snapshot = Snapshot();
-  const auto& objects = _session.Objects();
-  auto stored =
-    _stored.own
-      ? _stored.own
-      : Borrowed(
-          *Transactions::Get().CatalogAt(snapshot, _slot.walks).state);
-  auto temporary =
-    _temporary.own ? _temporary.own
-    : objects ? Borrowed(*objects->chain.At(snapshot, _slot.walks).state)
-              : Borrowed(kNothing);
+  auto stored = _stored.own ? _stored.own : Borrowed(*SeenVersion(false));
+  auto temporary = _temporary.own       ? _temporary.own
+                   : _session.Objects() ? Borrowed(*SeenVersion(true))
+                                        : Borrowed(kNothing);
   auto newest = NewestFor(stored);
   if (const auto* view = _view.load(std::memory_order_relaxed);
       view && &view->Stored() == stored.get() &&
       &view->Session() == temporary.get() && &view->Newest() == newest.get()) {
     return;
   }
-  _view.store(&_views.emplace_back(std::move(stored), std::move(temporary),
-                                   std::move(newest)),
-              std::memory_order_release);
+  const auto& view =
+    _first_view ? _views.emplace_front(std::move(stored), std::move(temporary),
+                                       std::move(newest))
+                : _first_view.emplace(std::move(stored), std::move(temporary),
+                                      std::move(newest));
+  _view.store(&view, std::memory_order_release);
 }
 
 VersionPtr Transaction::NewestFor(const VersionPtr& stored) {
@@ -204,38 +187,9 @@ VersionPtr Transaction::NewestFor(const VersionPtr& stored) {
   return _newest;
 }
 
-VersionPtr Transaction::VersionAt(bool session, Tick snapshot) const {
-  return session
-           ? _session.Objects()->chain.Shared(snapshot, _slot.walks)
-           : Transactions::Get().CatalogAt(snapshot, _slot.walks).state;
-}
-
-const CatalogVersion& Transaction::NewestVersionOf(Oid oid) const noexcept {
-  if (IsSession(oid)) {
-    return _committing_temporary ? *_committing_temporary : View().Session();
-  }
-  return _committing ? *_committing : View().Newest();
-}
-
 bool Transaction::HasMade(Oid oid) const noexcept {
   return absl::c_any_of(
     _made, [&](const ObjectPtr& made) { return made->header.oid == oid; });
-}
-
-ObjectPtr Transaction::Newest(Oid oid) const {
-  return NewestVersionOf(oid).Find(oid);
-}
-
-std::vector<ObjectPtr> Transaction::NewestReferring(Oid referenced,
-                                                    Kind kind) const {
-  std::vector<ObjectPtr> referring;
-  const auto& version = NewestVersionOf(referenced);
-  version.ForEachReference(referenced, kind, [&](const ReferenceKey& key) {
-    if (referring.empty() || referring.back()->header.oid != key.object) {
-      referring.push_back(version.Find(key.object));
-    }
-  });
-  return referring;
 }
 
 void Transaction::Apply(duckdb::ClientContext& context, Operations operations) {
@@ -243,8 +197,8 @@ void Transaction::Apply(duckdb::ClientContext& context, Operations operations) {
   Operations temporary;
   for (auto& operation : operations) {
     if (const auto* remote = std::get_if<RemoteChange>(&operation)) {
-      WriteTo(context, remote->server);
-      ChangeRemote(context, View().Find(remote->server), *remote->statement,
+      WriteTo(remote->server);
+      ChangeRemote(context, View().Get(remote->server), *remote->statement,
                    remote->target);
       continue;
     }
@@ -252,7 +206,7 @@ void Transaction::Apply(duckdb::ClientContext& context, Operations operations) {
       .push_back(std::move(operation));
   }
   if (!stored.empty()) {
-    WriteTo(context, 0);
+    WriteTo(0);
     _keeps_snapshot = true;
     Apply(context, _stored, std::move(stored));
   }
@@ -267,7 +221,7 @@ void Transaction::Apply(duckdb::ClientContext& context, Operations operations) {
 void Transaction::Apply(duckdb::ClientContext& context, Changes& changes,
                         Operations operations) {
   if (!changes.base) {
-    changes.base = VersionAt(&changes == &_temporary, Snapshot());
+    changes.base = SeenVersion(&changes == &_temporary);
   }
   const auto before = changes.own ? changes.own : changes.base;
   auto after = before->With(operations);
@@ -307,7 +261,7 @@ bool Transaction::GiveRunning(duckdb::ClientContext& context,
     if (object.header.kind == Kind::Tablespace) {
       object.RunningAs<Location>().Create();
     } else if (object.header.kind == Kind::Sequence && was) {
-      _replacing.push_back(std::static_pointer_cast<Counter>(was->running));
+      _replacing.push_back(&was->RunningAs<Counter>());
       _replacing.back()->Replacing();
     }
   }
@@ -323,13 +277,13 @@ void Transaction::Relayout(const CatalogVersion& before,
     if (!was) {
       continue;
     }
-    const auto store = StoreOf(*was);
+    const auto store = std::static_pointer_cast<search::Store>(was->running);
     if (!is) {
       _writes.Discard(*store);
       continue;
     }
     _writes.Relayout(
-      store, search::MakeLayout(after, *is, &*store->CurrentLayout()));
+      store, search::MakeLayout(after, *is, store->CurrentLayout().get()));
   }
 }
 
@@ -338,8 +292,7 @@ void Transaction::Lose(std::string_view name) {
   ThrowConcurrentUpdate(name);
 }
 
-void Transaction::ClaimLayout(duckdb::ClientContext& context,
-                              const Object& relation,
+void Transaction::ClaimLayout(const Object& relation,
                               const search::LayoutChange& change) {
   const auto oid = relation.header.oid;
   const bool temporary = IsSession(oid);
@@ -347,45 +300,41 @@ void Transaction::ClaimLayout(duckdb::ClientContext& context,
   if (!temporary) {
     transactions.LogOids();
   }
-  const auto store = StoreOf(relation);
+  auto& store = relation.RunningAs<search::Store>();
   if (change.table || !change.indexes.empty() || !change.filled.empty()) {
-    store->RequireReadable();
+    store.RequireReadable();
   }
   const auto& changes = temporary ? _temporary : _stored;
-  const auto started =
-    (changes.base ? changes.base : VersionAt(temporary, Snapshot()))->Find(oid);
-  search::LayoutClaim claim{
-    .transaction = _id,
-    .process = _session.LoggedIn().process,
-    .statement = StatementOf(context),
-  };
-  if (!HasClaim(*store)) {
-    _claims.reserve(_claims.size() + 1);
+  const auto& started =
+    (changes.base ? changes.base : SeenVersion(temporary))->Find(oid);
+  const bool again = HasClaim(store);
+  if (!again) {
+    irs::containers::ReserveMore(_claims, 1);
   }
   {
-    absl::MutexLock lock{&store->CommitMutex()};
-    if (const auto& claimed = store->Claimed();
+    absl::MutexLock lock{&store.CommitMutex()};
+    if (const auto claimed = store.Claimed();
         claimed.transaction != 0 && claimed.transaction != _id) {
-      ThrowClaimed(relation, claimed);
+      ThrowClaimed(relation, claimed.process);
     }
     if (started) {
-      const auto installed =
-        temporary
-          ? _session.Objects()->chain.Latest(_slot.walks)->Find(oid)
-          : transactions.Installed()->Find(oid);
+      const auto version =
+        temporary ? _session.Objects()->chain.Latest(Snapshot(), _slot.walks)
+                  : transactions.Installed(Snapshot(), _slot.walks);
+      const auto& installed = version->Find(oid);
       if (!installed || installed->definition != started->definition) {
         Lose(relation.header.name);
       }
     }
-    auto layout = store->CurrentLayout();
-    if (relation.header.kind == Kind::Table) {
-      layout =
-        search::WithAdded(layout, View().VersionOf(oid), relation, change);
-    }
-    store->Claim(std::move(claim), std::move(layout));
+    store.ClaimLayout(
+      {.transaction = _id, .process = _session.LoggedIn().process},
+      relation.header.kind == Kind::Table
+        ? search::WithAdded(store.LockedLayout(), View().VersionOf(oid),
+                            relation, change)
+        : store.LockedLayout());
   }
-  if (!HasClaim(*store)) {
-    _claims.push_back(store);
+  if (!again) {
+    _claims.push_back(&store);
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_after_layout_claim");
   if (temporary) {
@@ -403,21 +352,19 @@ void Transaction::ClaimLayout(duckdb::ClientContext& context,
 }
 
 bool Transaction::HasClaim(const search::Store& store) const noexcept {
-  return absl::c_any_of(
-    _claims, [&](const auto& claimed) { return claimed.get() == &store; });
+  return absl::c_linear_search(_claims, &store);
 }
 
 search::Store::ReindexClaim Transaction::ClaimReindex(
   duckdb::ClientContext& context, const Object& index) {
-  const auto oid = index.header.oid;
-  const auto store = StoreOf(index);
-  store->RequireReadable();
-  auto claim = store->ClaimReindex(context);
+  auto& store = index.RunningAs<search::Store>();
+  store.RequireReadable();
+  auto claim = store.ClaimReindex(context);
   if (!KeepsSnapshot()) {
     Refresh();
     SetView();
   }
-  if (!View().Find(oid)) {
+  if (!View().Find(index.header.oid)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
       ERR_MSG("index \"", index.header.name, "\" does not exist"));
@@ -447,13 +394,13 @@ void Transaction::ReleaseVersions(const search::Store& store) {
   _released_versions = true;
 }
 
-void Transaction::Advance(const ObjectPtr& object, ProgressChange change,
+void Transaction::Advance(const Object& object, ProgressChange change,
                           bool wakes) {
   auto it = absl::c_find_if(_advanced, [&](const Advanced& advanced) {
-    return advanced.object->header.oid == object->header.oid;
+    return advanced.object->header.oid == object.header.oid;
   });
   if (it == _advanced.end()) {
-    it = _advanced.insert(it, Advanced{.object = object});
+    it = _advanced.insert(it, Advanced{.object = &object});
   }
   it->change.Merge(std::move(change));
   it->wakes = it->wakes || wakes;
@@ -478,84 +425,129 @@ ProgressValue Transaction::ProgressOf(const Object& object) const {
   return value;
 }
 
-void Transaction::Took(const Object& sequence) {
-  const auto is_same = [&](const auto& counter) {
-    return counter.get() == sequence.running.get();
-  };
-  if ((_counters.empty() || !is_same(_counters.back())) &&
-      absl::c_none_of(_counters, is_same)) {
-    _counters.push_back(std::static_pointer_cast<Counter>(sequence.running));
+void Transaction::Took(const Object& sequence, Lsn place) {
+  const auto* counter = &sequence.RunningAs<Counter>();
+  if ((_counters.empty() || _counters.back() != counter) &&
+      !absl::c_linear_search(_counters, counter)) {
+    _counters.push_back(counter);
   }
+  _sequences_place = std::max(_sequences_place, place);
+}
+
+RemoteSession* Transaction::FindRemote(Oid server) const noexcept {
+  const auto it = absl::c_find_if(_remotes, [&](const RemotePart& remote) {
+    return remote.server == server && remote.session;
+  });
+  return it == _remotes.end() ? nullptr : it->session.get();
 }
 
 RemoteSession& Transaction::Remote(duckdb::ClientContext& context,
-                                   const ObjectPtr& server) {
-  absl::MutexLock lock{&_remotes_mutex};
-  for (auto& remote : _remotes) {
-    if (remote.server->header.oid == server->header.oid) {
-      return *remote.session;
+                                   const Object& server) {
+  const auto oid = server.header.oid;
+  {
+    absl::MutexLock lock{&_remotes_mutex};
+    if (auto* open = FindRemote(oid)) {
+      return *open;
     }
   }
   auto session = BeginRemote(context, server, _read_only);
-  return *_remotes.emplace_back(server, std::move(session)).session;
+  auto& open = [&] -> RemoteSession& {
+    absl::MutexLock lock{&_remotes_mutex};
+    auto* first = FindRemote(oid);
+    return first ? *first
+                 : *_remotes.emplace_front(oid, std::move(session)).session;
+  }();
+  if (session) {
+    RollbackRemote(*session);
+  }
+  return open;
 }
 
-bool Transaction::AskRemotesAgain(duckdb::ClientContext& context) {
-  std::vector<ObjectPtr> servers;
+const std::shared_ptr<const InstanceDirectory>& Transaction::Directory(
+  duckdb::ClientContext& context, const Object& server) {
+  const auto* definition = server.definition.get();
+  const auto same = [&](const HeldDirectory& held) {
+    return held.definition == definition;
+  };
   {
     absl::MutexLock lock{&_remotes_mutex};
-    servers.reserve(_remotes.size());
-    for (const auto& remote : _remotes) {
-      servers.push_back(remote.server);
+    if (const auto it = absl::c_find_if(_directories, same);
+        it != _directories.end()) {
+      return it->directory;
     }
   }
-  bool again = false;
-  for (const auto& server : servers) {
-    again = AskRemoteAgain(context, server) || again;
+  auto directory =
+    server.RunningAs<RunningServer>().DirectoryOf(context, server);
+  absl::MutexLock lock{&_remotes_mutex};
+  const auto it = absl::c_find_if(_directories, same);
+  return it == _directories.end()
+           ? _directories.emplace_front(definition, std::move(directory))
+               .directory
+           : it->directory;
+}
+
+void Transaction::ForEachRemote(absl::FunctionRef<void(RemoteSession&)> each) {
+  absl::MutexLock lock{&_remotes_mutex};
+  for (auto& remote : _remotes) {
+    if (remote.session) {
+      each(*remote.session);
+    }
   }
+}
+
+bool Transaction::AskRemotesAgain() {
+  bool again = false;
+  ForEachRemote(
+    [&](RemoteSession& session) { again = AskRemoteAgain(session) || again; });
   return again;
 }
 
-void Transaction::WriteTo(duckdb::ClientContext&, Oid server) {
+void Transaction::WriteTo(Oid server) {
   if (_written && *_written != server) {
     ThrowWritesTwoPlaces();
   }
   _written = server;
 }
 
-void Transaction::CommitRemotes(duckdb::ClientContext& context) {
-  std::deque<RemotePart> remotes;
-  {
+void Transaction::EndRemotes(absl::FunctionRef<void(RemoteSession&)> end) {
+  const auto next = [&]() -> RemotePart* {
     absl::MutexLock lock{&_remotes_mutex};
-    remotes.swap(_remotes);
-  }
-  absl::c_stable_partition(remotes, [&](const RemotePart& remote) {
-    return _written && remote.server->header.oid == *_written;
-  });
-  absl::Cleanup rollback = [&]() noexcept {
-    for (auto& remote : remotes) {
-      RollbackRemote(*remote.session);
+    RemotePart* open = nullptr;
+    for (auto& remote : _remotes) {
+      if (remote.session && (!open || remote.server == _written)) {
+        open = &remote;
+      }
     }
+    return open;
   };
-  while (!remotes.empty()) {
-    CommitRemote(context, *remotes.front().session);
-    remotes.pop_front();
+  while (auto* remote = next()) {
+    end(*remote->session);
+    std::unique_ptr<RemoteSession> ended;
+    absl::MutexLock lock{&_remotes_mutex};
+    ended.swap(remote->session);
   }
+}
+
+void Transaction::SyncSequences() const {
+  if (_sequences_place != 0) {
+    Transactions::Get().GetLog()->Sync(_sequences_place);
+  }
+}
+
+void Transaction::CommitRemotes(duckdb::ClientContext& context) {
+  EndRemotes([&](RemoteSession& session) {
+    SyncSequences();
+    CommitRemote(context, session);
+  });
 }
 
 void Transaction::Rollback() noexcept {
   if (std::exchange(_ended, true)) {
     return;
   }
-  {
-    absl::MutexLock lock{&_remotes_mutex};
-    for (auto& remote : _remotes) {
-      RollbackRemote(*remote.session);
-    }
-    _remotes.clear();
-  }
+  EndRemotes([](RemoteSession& session) { RollbackRemote(session); });
   const auto lost_to = std::max(_lost_to, _writes.Conflict());
-  Release(/*committed=*/false);
+  Release(false);
   Transactions::Get().AwaitPublished(lost_to);
 }
 
@@ -564,12 +556,12 @@ void Transaction::Release(bool committed) noexcept {
   if (_released_versions) {
     transactions.KeepVersions(_slot);
   }
-  for (const auto& store : _claims) {
+  for (auto* store : _claims) {
     store->EndClaim(_id);
   }
   if (!committed) {
     _writes.Abort();
-    for (const auto& counter : _replacing) {
+    for (auto* counter : _replacing) {
       counter->NotReplaced();
     }
     for (const auto& object : _made) {

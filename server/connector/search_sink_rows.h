@@ -56,12 +56,17 @@ struct SearchSinkWriter {
   search::LayoutPtr layout;
   std::unique_ptr<irs::SegmentSession> trx;
   std::unique_ptr<SearchSinkInsertBaseImpl> sink;
+  std::span<const irs::WrittenSegment> flushed;
 };
 
 struct SearchSinkTable {
   SearchSinkTable(duckdb::ClientContext& context, const catalog::Object& table);
+  SearchSinkTable(std::shared_ptr<search::Store> store,
+                  const catalog::TableDefinition& definition,
+                  search::LayoutPtr layout);
 
   std::shared_ptr<search::Store> store;
+  search::LayoutPtr layout;
   std::vector<ColumnId> column_ids;
   std::vector<duckdb::LogicalType> types;
   uint64_t buffer_bytes = 0;
@@ -69,6 +74,7 @@ struct SearchSinkTable {
   std::unique_ptr<duckdb::ColumnDataCollection> pool
     ABSL_GUARDED_BY(pool_mutex);
   uint64_t pool_bytes ABSL_GUARDED_BY(pool_mutex) = 0;
+  std::vector<SearchSinkWriter> sealed ABSL_GUARDED_BY(pool_mutex);
 };
 
 class SearchSinkRows {

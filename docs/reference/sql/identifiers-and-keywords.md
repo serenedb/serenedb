@@ -42,6 +42,10 @@ Keywords and function names match regardless of case, so these two queries are t
 
 The output column is `cosineofpi`, since the unquoted alias folds to lowercase.
 
+<a id="disabling-preserving-cases"></a>
+
+<a id="keep-the-case-of-unquoted-names"></a>
+
 ### Table and column names {#case-sensitivity-of-identifiers}
 
 The names of tables, columns, schemas and other objects follow these rules:
@@ -49,7 +53,6 @@ The names of tables, columns, schemas and other objects follow these rules:
 - An unquoted name folds to lowercase: `CREATE TABLE Customers` creates `customers`, and `FROM CUSTOMERS` finds it.
 - A quoted name keeps its case and matches only that spelling.
 - Folding changes only the ASCII letters `A` to `Z`.
-- Inside one query, the output columns of a subquery, a CTE or a view match regardless of case.
 
 A table created with a quoted name needs the quotes in every query:
 
@@ -63,29 +66,9 @@ Letters outside ASCII keep their case: `ÜBERSICHT` becomes `Übersicht`.
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/ascii_folding" />
 
-The output column of a subquery matches in any case:
+The output columns of subqueries, views and files follow the same rules, so a column named `Total` needs quotes:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/query_columns" />
-
-<a id="disabling-preserving-cases"></a>
-
-### Keep the case of unquoted names
-
-The `preserve_identifier_case` [setting](../settings.md) decides how unquoted names fold:
-
-- `lowercase`, the default, folds them to lowercase.
-- `preserve_case` keeps the case they are written in, and the name then matches only in that case.
-- `uppercase` folds them to uppercase.
-
-`true` and `false` are accepted as `preserve_case` and `lowercase`. `SHOW` gives the value in use:
-
-<SqlLogicTest id="reference/sql/identifiers-and-keywords/show_setting" />
-
-With `preserve_case`, a name written with capitals keeps them:
-
-<SqlLogicTest id="reference/sql/identifiers-and-keywords/preserve_case" />
-
-The system catalogs have lowercase names, so with `uppercase` they need quotes, as in `"pg_class"`.
 
 ### Keys in nested values {#case-sensitivity-of-keys-in-nested-data-structures}
 
@@ -93,13 +76,13 @@ The keys of a `MAP` are case-sensitive, so the key `A` does not find the key `a`
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/map_keys" />
 
-The field names of a `STRUCT` and the tags of a `UNION` match regardless of case:
+The field names of a `STRUCT` and the tags of a `UNION` follow the rules for names. An unquoted field name folds to lowercase, and a key given as a string matches only that spelling:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/struct_keys" />
 
 <a id="handling-conflicts"></a>
 
-A struct with two fields whose names differ only in case is refused:
+A struct can have fields whose names differ only in case. Two fields of the same name are refused:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/key_conflict" />
 

@@ -102,4 +102,27 @@ class NotNullColumns final {
   std::vector<catalog::Oid> _columns;
 };
 
+class IndexedViewColumns final {
+ public:
+  explicit IndexedViewColumns(const catalog::IndexDefinition& index) noexcept
+    : _seen{index.seen.columns} {}
+
+  uint32_t NumberOf(const catalog::ViewColumn& column,
+                    size_t position) noexcept {
+    for (size_t i = 0; i != _seen.size(); ++i, ++_next) {
+      _next = _next < _seen.size() ? _next : 0;
+      const auto& seen = _seen[_next];
+      if (seen.column == column.oid &&
+          (column.oid != 0 || seen.name == column.name)) {
+        return static_cast<uint32_t>(_next++);
+      }
+    }
+    return static_cast<uint32_t>(_seen.size() + position);
+  }
+
+ private:
+  std::span<const duckdb::SeenColumn> _seen;
+  size_t _next = 0;
+};
+
 }  // namespace sdb::connector

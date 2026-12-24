@@ -93,9 +93,7 @@ Ownership& Owners() {
   return *gOwners;
 }
 
-UniqueId ThisServer() {
-  return backup::PositionSource::Instance().ServerId();
-}
+UniqueId ThisServer() { return backup::PositionSource::Instance().ServerId(); }
 
 std::string OwnerContent(Oid tablespace) {
   auto content = ThisServer().Bytes();
@@ -115,7 +113,7 @@ LocationOwner ParseOwner(std::string_view content) {
   return owner;
 }
 
-[[noreturn]] void ThrowUsed(const std::string& path, Oid tablespace) {
+[[noreturn]] void ThrowUsed(std::string_view path, Oid tablespace) {
   const auto version = Transactions::Get().Published();
   const auto& user = version->Find(tablespace);
   THROW_SQL_ERROR(
@@ -125,8 +123,8 @@ LocationOwner ParseOwner(std::string_view content) {
                  : "a tablespace that is being created"));
 }
 
-void RequireFree(const Ownership& owners, Oid tablespace,
-                 const std::string& path, std::string_view content)
+void RequireFree(const Ownership& owners, Oid tablespace, std::string_view path,
+                 std::string_view content)
   ABSL_EXCLUSIVE_LOCKS_REQUIRED(owners.mutex) {
   if (content.empty()) {
     return;
@@ -192,8 +190,8 @@ void ClaimLocation(Ownership& owners, Oid tablespace)
 bool OwnedByDropped(const Ownership& owners, std::string_view content)
   ABSL_EXCLUSIVE_LOCKS_REQUIRED(owners.mutex) {
   const auto owner = ParseOwner(content);
-  return owner.tablespace != 0 && owner.server == ThisServer() &&
-         !owners.used.contains(owner.tablespace);
+  return owner.server == ThisServer() &&
+         owners.released.contains(owner.tablespace);
 }
 
 bool RemoveOwner(const Ownership& owners, const std::string& path) noexcept
@@ -261,7 +259,8 @@ void ReleaseLocation(Oid tablespace) noexcept {
       log->Append(ReleasedRecord(oid));
     }
   } catch (const std::exception& e) {
-    SDB_WARN(GENERAL, "could not log the release of the location of tablespace ",
+    SDB_WARN(GENERAL,
+             "could not log the release of the location of tablespace ",
              tablespace, ": ", duckdb::ErrorData{e}.RawMessage());
   }
 }
@@ -269,11 +268,11 @@ void ReleaseLocation(Oid tablespace) noexcept {
 }  // namespace
 
 std::string ServerDirectory::DefaultWal(std::string_view directory) {
-  return duckdb::FileSystem::JoinPath(std::string{directory}, kWalDir);
+  return duckdb::FileSystem::JoinPath(directory, kWalDir);
 }
 
 std::string ServerDirectory::DefaultTemp(std::string_view directory) {
-  return duckdb::FileSystem::JoinPath(std::string{directory}, kTempDir);
+  return duckdb::FileSystem::JoinPath(directory, kTempDir);
 }
 
 bool ServerDirectory::Remote() const {
@@ -290,7 +289,7 @@ std::string ServerDirectory::BackupsDir() const {
   return duckdb::FileSystem::JoinPath(directory, kBackupsDir);
 }
 
-std::string_view ServerDirectory::KindOf(const std::string& path) const {
+std::string_view ServerDirectory::KindOf(std::string_view path) const {
   if (duckdb::Path::IsRemote(path)) {
     return {};
   }

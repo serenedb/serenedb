@@ -29,8 +29,6 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/column_id.h"
-
 namespace sdb::connector {
 
 duckdb::idx_t SourceColumns::operator()(std::string_view name) const {
@@ -47,28 +45,21 @@ void ViewIndexSourceBase::InitProjection(
   duckdb::ClientContext& context,
   std::span<const duckdb::idx_t> projected_columns,
   std::span<const duckdb::LogicalType> projected_types,
-  std::span<const ColumnId> bind_column_ids,
   absl::FunctionRef<duckdb::idx_t(std::string_view)> col_by_name,
   absl::FunctionRef<duckdb::LogicalType(duckdb::idx_t)> add_source_column) {
   _real_proj_slots.reserve(projected_columns.size());
   _scratch_types.reserve(projected_columns.size());
   _projected_types.reserve(projected_columns.size());
+  const auto& names = _fast_path.projection_columns;
   for (duckdb::idx_t proj = 0; proj < projected_columns.size(); ++proj) {
-    const auto bind_col = projected_columns[proj];
-    if (bind_col == duckdb::DConstants::INVALID_INDEX) {
+    const auto view_column = projected_columns[proj];
+    if (view_column == duckdb::DConstants::INVALID_INDEX) {
       continue;
     }
-    SDB_ASSERT(bind_col < bind_column_ids.size());
-    duckdb::idx_t source_col;
-    if (_fast_path.projection_columns.empty()) {
-      source_col = bind_column_ids[bind_col];
-    } else {
-      const auto view_col_idx = bind_column_ids[bind_col];
-      SDB_ASSERT(view_col_idx < _fast_path.projection_columns.size());
-      source_col = col_by_name(_fast_path.projection_columns[view_col_idx]);
-    }
+    SDB_ASSERT(names.empty() || view_column < names.size());
     _real_proj_slots.push_back(proj);
-    _scratch_types.push_back(add_source_column(source_col));
+    _scratch_types.push_back(add_source_column(
+      names.empty() ? view_column : col_by_name(names[view_column])));
     _projected_types.push_back(projected_types[proj]);
   }
   _cast_executors.resize(_scratch_types.size());

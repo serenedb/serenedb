@@ -706,10 +706,9 @@ struct AnyType {
 };
 
 struct IntegerLiteral {
+	static const Value &GetValue(const LogicalType &type);
 	//! Returns the type that this integer literal "prefers"
-	DUCKDB_API static LogicalType GetType(const LogicalType &type);
-	//! Whether or not the integer literal fits into the target numeric type
-	DUCKDB_API static bool FitsInType(const LogicalType &type, const LogicalType &target);
+	static const LogicalType &GetType(const LogicalType &type);
 };
 
 struct TemplateType {

@@ -55,7 +55,7 @@ irs::analysis::TokenizerPool::Lease AcquireForRows(
   duckdb::ExpressionState& state, std::string_view dict_name,
   const duckdb::LogicalType& element) {
   auto& ctx = state.GetContext();
-  const auto dictionary = FindDictionary(
+  const auto* dictionary = FindDictionary(
     ctx, state.expr.Cast<duckdb::BoundFunctionExpression>().Scope().get(),
     dict_name);
   if (!dictionary) {
@@ -199,7 +199,7 @@ std::unique_ptr<duckdb::FunctionData> TsLexizeBind(
 
   if (auto val = input.TryGetConstant(0); val && !val->IsNull()) {
     const auto& dict_name = duckdb::StringValue::Get(*val);
-    const auto dictionary = BindDictionary(input, dict_name);
+    const auto* dictionary = BindDictionary(input, dict_name);
     if (!dictionary) {
       ThrowNoDictionary(dict_name);
     }

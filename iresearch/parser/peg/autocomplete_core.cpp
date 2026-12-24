@@ -199,8 +199,7 @@ std::vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(AutoComplete
 		// no suggestions found during tokenizing
 		// run the root matcher
 		auto token_iterator = TokenIterator::FromTokenizer(tokens);
-		MatchContext match_context(suggestions, parse_allocator, max_token_index, MatchMode::RECOGNIZE_ONLY,
-		                           IdentifierCaseMode::PRESERVE_CASE);
+		MatchContext match_context(suggestions, parse_allocator, max_token_index, MatchMode::RECOGNIZE_ONLY);
 		MatchState state(token_iterator, match_context);
 		compiled_grammar.ProgramMatcher().MatchParseResult(state);
 	}

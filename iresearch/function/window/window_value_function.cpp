@@ -1512,11 +1512,6 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(BindWindowFunctionInput &
 		throw BinderException("FILL argument must support subtraction");
 	}
 
-	// Can we validate?
-	if (!input.HasOrders() || !input.HasArgumentOrders()) {
-		return nullptr;
-	}
-
 	auto &order_types = input.GetOrderTypes();
 	auto &arg_order_types = input.GetArgumentOrderTypes();
 

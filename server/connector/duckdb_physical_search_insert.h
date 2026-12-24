@@ -21,17 +21,15 @@
 #pragma once
 
 #include <iresearch/common/types/column/column_data_collection.hpp>
-#include <iresearch/execution/physical_operator.hpp>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
 #include "catalog/object.h"
-#include "catalog/oid.h"
 #include "connector/column_id.h"
 #include "connector/row_checks.h"
 #include "connector/search_sink_rows.h"
+#include "connector/table_write.h"
 #include "search/writes.h"
 
 namespace sdb::connector {
@@ -39,7 +37,7 @@ namespace sdb::connector {
 void AppendRows(duckdb::ClientContext& context, const catalog::Object& table,
                 duckdb::ColumnDataCollection& rows);
 
-class SereneDBSearchInsert : public duckdb::PhysicalOperator {
+class SereneDBSearchInsert : public TableWrite {
  public:
   SereneDBSearchInsert(duckdb::PhysicalPlan& plan, const catalog::Object& table,
                        RowRules rules, std::vector<duckdb::LogicalType> types,
@@ -47,8 +45,6 @@ class SereneDBSearchInsert : public duckdb::PhysicalOperator {
 
   std::string GetName() const override { return "INSERT"; }
 
-  bool IsSink() const final { return true; }
-  bool ParallelSink() const final { return true; }
   std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const override;
   std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
@@ -64,26 +60,12 @@ class SereneDBSearchInsert : public duckdb::PhysicalOperator {
     duckdb::ClientContext& context,
     duckdb::OperatorSinkFinalizeInput& input) const override;
 
-  std::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
-    duckdb::ClientContext& context) const final;
-  duckdb::SourceResultType GetDataInternal(
-    duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
-    duckdb::OperatorSourceInput& input) const final;
-  bool IsSource() const final { return true; }
-
   void MarkMergeInsert(search::KeyConflict conflict) noexcept {
     _conflict = conflict;
   }
 
  protected:
-  SereneDBSearchInsert(duckdb::PhysicalPlan& plan,
-                       duckdb::idx_t estimated_cardinality);
-
-  virtual const catalog::Object& Target(duckdb::ClientContext& context) const;
-
-  catalog::Oid _table = 0;
-  std::optional<const RowRules> _rules;
-  bool _return_chunk = false;
+  const RowRules _rules;
   search::KeyConflict _conflict = search::KeyConflict::Unique;
 };
 

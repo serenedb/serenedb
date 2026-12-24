@@ -199,12 +199,6 @@ Queries ReadNumbered(std::string_view prefix, int count) {
   return queries;
 }
 
-duckdb::ParserOptions Options() {
-  auto options = duckdb::ParserOptions::Builtin();
-  options.identifier_case_mode = duckdb::IdentifierCaseMode::LOWERCASE;
-  return options;
-}
-
 bool Check(benchmark::State& state, const duckdb::ParserOptions& options,
            const Queries& queries, size_t statements) {
   try {
@@ -232,7 +226,7 @@ void Parse(benchmark::State& state, const Queries& queries,
     state.SkipWithError("cannot read the SQL files of the benchmark");
     return;
   }
-  const auto options = Options();
+  const duckdb::ParserOptions options;
   if (!Check(state, options, queries, statements)) {
     return;
   }
@@ -248,7 +242,7 @@ void Parse(benchmark::State& state, const Queries& queries,
 }
 
 void ParseMalformed(benchmark::State& state) {
-  const auto options = Options();
+  const duckdb::ParserOptions options;
   const std::string query = "select (((((((((((((;";
   for (auto _ : state) {
     duckdb::Parser parser{options};
@@ -273,7 +267,6 @@ void GrammarConstruction(benchmark::State& state) {
 // cost the simple/extended path pays before execution.
 void Prepare(benchmark::State& state, std::string sql) {
   duckdb::Connection con{Db()};
-  con.Query("SET preserve_identifier_case = 'lowercase';");
   for (auto _ : state) {
     auto prepared = con.Prepare(sql);
     benchmark::DoNotOptimize(prepared.get());

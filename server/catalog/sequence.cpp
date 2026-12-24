@@ -23,7 +23,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
-#include <iresearch/common/constants.hpp>
+#include <bit>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -76,11 +76,10 @@ uint64_t TakeAhead(const SequenceDefinition& sequence, CounterValue& value,
 [[noreturn]] void ThrowLimit(const Object& sequence) {
   const auto& definition = sequence.As<SequenceDefinition>();
   const bool up = definition.increment > 0;
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_SEQUENCE_GENERATOR_LIMIT_EXCEEDED),
-    ERR_MSG("nextval: reached ", up ? "maximum" : "minimum",
-            " value of sequence \"", sequence.header.name, "\" (",
-            up ? definition.max : definition.min, ")"));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SEQUENCE_GENERATOR_LIMIT_EXCEEDED),
+                  ERR_MSG("nextval: reached ", up ? "maximum" : "minimum",
+                          " value of sequence \"", sequence.header.name, "\" (",
+                          up ? definition.max : definition.min, ")"));
 }
 
 [[noreturn]] void ThrowNotDefined(std::string_view what) {
@@ -125,9 +124,8 @@ Log* Counter::LogOf(const Object& sequence) const noexcept {
 }
 
 uint64_t Counter::Block(uint64_t cache) const {
-  return std::max(
-    std::clamp(duckdb::NextPowerOfTwo(_used / 16), kMinBlock, kMaxBlock),
-    cache);
+  return std::max(std::bit_ceil(std::clamp(_used / 16, kMinBlock, kMaxBlock)),
+                  cache);
 }
 
 Counter::Logged Counter::Reserve(Log& log, CounterValue value) {
@@ -175,11 +173,11 @@ Counter::Taken Counter::Take(const Object& sequence, uint64_t count) {
 Lsn Counter::Set(const Object& sequence, CounterValue value) {
   const auto& definition = sequence.As<SequenceDefinition>();
   if (value.last < definition.min || value.last > definition.max) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                    ERR_MSG("setval: value ", value.last,
-                            " is out of bounds for sequence \"",
-                            sequence.header.name, "\" (", definition.min, "..",
-                            definition.max, ")"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG("setval: value ", value.last, " is out of bounds for sequence \"",
+              sequence.header.name, "\" (", definition.min, "..",
+              definition.max, ")"));
   }
   auto* log = LogOf(sequence);
   std::optional<Logged> logged;
@@ -233,9 +231,8 @@ int64_t SequenceCache::Next(duckdb::ClientContext& context,
   return runs.runs.front().first;
 }
 
-void SequenceCache::Next(duckdb::ClientContext& context,
-                         const Object& sequence, uint64_t count,
-                         SequenceRuns& runs) {
+void SequenceCache::Next(duckdb::ClientContext& context, const Object& sequence,
+                         uint64_t count, SequenceRuns& runs) {
   const auto increment =
     static_cast<uint64_t>(sequence.As<SequenceDefinition>().increment);
   const auto after = [&](const SequenceRun& run, uint64_t steps) {

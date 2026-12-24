@@ -809,7 +809,7 @@ static const MetadataCommand metadata_commands[] = {
     {"columns", 1, SetColumnRendering, "", "Column-wise rendering of query results", 0, ""},
     {"decimal_sep", 0, SetDecimalSep, "SEP",
      "Sets the decimal separator used when rendering numbers. Only for duckbox mode.", 3, ""},
-    {"databases", 1, ShowDatabases, "", "List names and files of attached databases", 2, ""},
+    {"databases", 1, ShowDatabases, "", "List databases and attached servers with their types", 2, ""},
     {"docs", 0, ShowDocumentation, "?NAME|PATH|NUMBER?", "Show the SereneDB documentation for NAME, PATH or NUMBER", 3,
      "Notes:\n\t* With no argument, lists the top-level documentation sections\n"
      "\t* NAME is looked up among objects, sections and pages (e.g. .docs date_trunc)\n"

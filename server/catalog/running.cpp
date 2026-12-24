@@ -77,10 +77,10 @@ const Location* LocationOf(const CatalogVersion& version,
 std::shared_ptr<search::Store> MakeStore(const CatalogVersion& version,
                                          const Object& relation) {
   const auto* location = LocationOf(version, relation);
-  return std::make_shared<search::Store>(
-    relation.header.oid, StorePathOf(version, relation), /*read_only=*/false,
-    search::MakeLayout(version, relation),
-    location ? location->Use() : nullptr);
+  return std::make_shared<search::Store>(relation.header.oid,
+                                         StorePathOf(version, relation), false,
+                                         search::MakeLayout(version, relation),
+                                         location ? location->Use() : nullptr);
 }
 
 }  // namespace
@@ -93,16 +93,15 @@ bool HasStore(const CatalogVersion& version, const Object& object) {
 
 Oid TablespaceOf(const CatalogVersion& version, const Object& relation) {
   const auto* table = relation.If<TableDefinition>();
-  const auto own = table ? table->tablespace
-                         : relation.As<IndexDefinition>().tablespace;
+  const auto own =
+    table ? table->tablespace : relation.As<IndexDefinition>().tablespace;
   return own != 0 ? own
                   : version.Find(version.PlaceOf(relation))
                       ->As<DatabaseDefinition>()
                       .tablespace;
 }
 
-std::string StorePathOf(const CatalogVersion& version,
-                        const Object& relation) {
+std::string StorePathOf(const CatalogVersion& version, const Object& relation) {
   const auto& directory = Transactions::Get().Directory();
   if (directory.InMemory() || IsSession(relation.header.oid)) {
     return {};
@@ -131,7 +130,7 @@ std::shared_ptr<Running> MakeRunning(duckdb::ClientContext& context,
     case Kind::Sequence: {
       const auto& definition = object.As<SequenceDefinition>();
       return std::make_shared<Counter>(definition.counter, StartOf(definition),
-                                       /*committed=*/false);
+                                       false);
     }
     case Kind::Origin:
       return std::make_shared<Progress>(ProgressValue{});
@@ -166,7 +165,7 @@ std::shared_ptr<Running> RestoreRunning(const CatalogVersion& version,
       return std::make_shared<Counter>(
         definition.counter,
         Restored(contents.counters, definition.counter, StartOf(definition)),
-        /*committed=*/true);
+        true);
     }
     case Kind::Origin:
       return std::make_shared<Progress>(

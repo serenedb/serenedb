@@ -9,7 +9,7 @@
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-
+#include "iresearch/runtime/runtime.hpp"
 
 namespace duckdb {
 
@@ -29,7 +29,6 @@ struct ParseLogMessageData : FunctionData {
 };
 
 std::unique_ptr<FunctionData> ParseLogMessageBind(BindScalarFunctionInput &input) {
-	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
@@ -45,20 +44,15 @@ std::unique_ptr<FunctionData> ParseLogMessageBind(BindScalarFunctionInput &input
 
 	auto type = StringValue::Get(type_val);
 
-	auto lookup = LogManager::Get(context).LookupLogType(type);
+	const auto *lookup = irs::Runtime::Get().Logs().LookupLogType(type);
 
 	if (!lookup) {
 		throw InvalidInputException("structured_log_schema: '%s' not found", type);
 	}
 
-	if (!lookup->is_structured) {
-		// Unstructured types we simply wrap in a struct with a single field called message
-		child_list_t<LogicalType> children = {{"message", LogicalType::VARCHAR}};
-		bound_function.SetReturnType(LogicalType::STRUCT(children));
-	} else {
-		D_ASSERT(lookup->type.IsNested());
-		bound_function.SetReturnType(lookup->type);
-	}
+	bound_function.SetReturnType(lookup->type.IsNested()
+	                                 ? lookup->type
+	                                 : LogicalType::STRUCT({{"message", LogicalType::VARCHAR}}));
 
 	return std::make_unique<ParseLogMessageData>(*lookup);
 }
@@ -67,7 +61,7 @@ void ParseLogMessageFunction(DataChunk &args, ExpressionState &state, Vector &re
 	auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
 	const auto &info = func_expr.BindInfo()->Cast<ParseLogMessageData>();
 
-	if (info.log_type.is_structured) {
+	if (info.log_type.type.IsNested()) {
 		// TODO: allow more complex parsing operations than DefaultCast
 		VectorOperations::DefaultCast(args.data[1], result, args.size(), true);
 	} else {

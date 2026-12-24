@@ -24,7 +24,6 @@
 #include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <optional>
-#include <string>
 
 #include "catalog/login.h"
 #include "catalog/oid.h"
@@ -95,16 +94,17 @@ class Session final {
     return !_auto_commit && (!_implicit || _continues);
   }
 
-  bool HasTransaction() const noexcept { return _transaction != nullptr; }
-  Transaction& Active() const noexcept { return *_transaction; }
+  bool HasTransaction() const noexcept {
+    return static_cast<bool>(_transaction);
+  }
+  Transaction& Active() noexcept { return *_transaction; }
   Transaction& Begin(duckdb::ClientContext& context, Isolation isolation,
                      bool read_only);
   void Commit(duckdb::ClientContext& context);
   void Rollback(duckdb::ClientContext& context) noexcept;
 
-  bool Aborted() const noexcept { return !_aborted_by.empty(); }
-  const std::string& AbortedBy() const noexcept { return _aborted_by; }
-  void Abort(duckdb::ClientContext& context, std::string error) noexcept;
+  bool Aborted() const noexcept { return _aborted; }
+  void Abort(duckdb::ClientContext& context) noexcept;
 
  private:
   void CheckPlace(Oid place) const;
@@ -124,10 +124,10 @@ class Session final {
   bool _auto_commit = true;
   bool _implicit = false;
   bool _continues = false;
+  bool _aborted = false;
   std::shared_ptr<SessionObjects> _objects;
   SequenceCache _sequences;
-  std::unique_ptr<Transaction> _transaction;
-  std::string _aborted_by;
+  std::optional<Transaction> _transaction;
 };
 
 }  // namespace sdb::catalog

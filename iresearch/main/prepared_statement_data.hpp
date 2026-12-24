@@ -24,13 +24,13 @@
 #include <vector>
 
 #include "catalog/plan_uses.h"
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/enums/statement_type.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/planner/bound_parameter_map.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
+#include "pg/column_origin.h"
 
 namespace duckdb {
 
@@ -58,9 +58,10 @@ class PreparedStatementData {
   std::unique_ptr<PhysicalPlan> physical_plan;
   std::vector<Identifier> names;
   std::vector<LogicalType> types;
+  std::vector<sdb::pg::ColumnOrigin> origins;
   StatementProperties properties;
   bound_parameter_map_t value_map;
-  case_insensitive_map_t<LogicalType> parameter_type_hints;
+  identifier_map_t<LogicalType> parameter_type_hints;
 };
 
 class PreparedStatementEntry {

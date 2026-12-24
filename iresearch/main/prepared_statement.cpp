@@ -20,9 +20,15 @@
 
 #include "iresearch/main/prepared_statement.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/parser/sql_statement.hpp"
 #include "iresearch/parser/statement/execute_statement.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -67,6 +73,11 @@ const std::vector<Identifier>& PreparedStatement::GetNames() const {
   return _plan->names;
 }
 
+const std::vector<sdb::pg::ColumnOrigin>& PreparedStatement::GetOrigins()
+  const {
+  return _plan->origins;
+}
+
 const identifier_map_t<idx_t>& PreparedStatement::GetNamedParameterMap() const {
   return GetStatement().named_param_map;
 }
@@ -76,16 +87,39 @@ bool PreparedStatement::TryGetParameterType(std::string_view name,
   return _plan->TryGetType(name, type);
 }
 
+void PreparedStatement::ThrowExcess(std::vector<std::string_view> names) {
+  absl::c_sort(names);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("Parameter argument/count mismatch, identifiers of the excess "
+            "parameters: ",
+            absl::StrJoin(names, ", ")));
+}
+
+void PreparedStatement::ThrowMissing(std::vector<Missing> parameters) {
+  absl::c_sort(parameters, [](const Missing& lhs, const Missing& rhs) {
+    return lhs.position < rhs.position;
+  });
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("Values were not provided for the following parameters: ",
+            absl::StrJoin(parameters, ", ",
+                          [](std::string* out, const Missing& parameter) {
+                            absl::StrAppend(out, parameter.name);
+                          })));
+}
+
 std::shared_ptr<ClientContext> PreparedStatement::RequireContext() const {
   if (HasError()) {
-    throw InvalidInputException(
-      "Attempting to execute an unsuccessfully prepared statement!");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_SQL_STATEMENT_NAME),
+      ERR_MSG("Attempting to execute an unsuccessfully prepared statement!"));
   }
   auto context = _context.lock();
   if (!context) {
-    throw InvalidInputException(
-      "Attempting to execute a prepared statement after its connection was "
-      "closed!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_DOES_NOT_EXIST),
+                    ERR_MSG("Attempting to execute a prepared statement after "
+                            "its connection was closed!"));
   }
   return context;
 }

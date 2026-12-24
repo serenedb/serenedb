@@ -11,20 +11,11 @@
     "superuser_read": true
   },
   {
-    "name": "debug_iceberg_enable_equality_deletes",
-    "description": "DANGEROUS TESTING-ONLY SETTING: when enabled, a DELETE on a v2 or v3 Iceberg table whose WHERE clause is a pure conjunction of equality predicates writes an Iceberg equality-delete file. Used to exercise the equality-delete read path.",
-    "type": "BOOLEAN",
-    "default_scope": "local",
-    "default_value": "false",
-    "superuser_read": true,
-    "is_debug": true
-  },
-  {
     "name": "iceberg_default_format_version",
     "description": "The Iceberg format version used when creating a new table without an explicit 'format-version' property. Valid values are 2 and 3.",
     "type": "UBIGINT",
     "default_scope": "local",
-    "default_function": true,
+    "default_value": "2",
     "on_callbacks": [
       "set"
     ],
@@ -51,7 +42,7 @@
     "description": "Clock-skew allowance in milliseconds when iceberg_use_metadata_log is enabled. Table metadata up to this far after transaction start is considered visible. Set to 0 for strict timestamp comparisons.",
     "type": "BIGINT",
     "scope": "global",
-    "default_function": true,
+    "default_value": "0",
     "on_callbacks": [
       "set"
     ],

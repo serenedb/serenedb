@@ -21,16 +21,19 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/container/btree_map.h>
+#include <absl/container/inlined_vector.h>
 
 #include <algorithm>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iterator>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -42,7 +45,6 @@
 #include "catalog/references.h"
 #include "catalog/session.h"
 #include "catalog/transaction.h"
-#include "connector/table_columns.h"
 #include "pg/progress_registry.h"
 #include "search/version_chain.tpp"
 
@@ -64,23 +66,18 @@ class [[nodiscard]] MutexSet final {
   MutexSet& operator=(const MutexSet&) = delete;
 
   void Lock(absl::Mutex& mutex) ABSL_NO_THREAD_SAFETY_ANALYSIS {
-    _held.reserve(_held.size() + 1);
+    irs::containers::ReserveMore(_held, 1);
     mutex.Lock();
     _held.push_back(&mutex);
   }
 
  private:
-  std::vector<absl::Mutex*> _held;
+  absl::InlinedVector<absl::Mutex*, 4> _held;
 };
 
-std::shared_ptr<search::Store> StoreOf(const Object& relation) {
-  return std::static_pointer_cast<search::Store>(relation.running);
-}
-
-const ObjectPtr& Holding(const CatalogVersion& version, Oid oid) noexcept {
-  const auto& object = version.Find(oid);
-  return object ? object : version.Find(version.ObjectOfPart(oid));
-}
+using Oids = irs::containers::FlatHashSet<Oid>;
+using ColumnTypes =
+  irs::containers::FlatHashMap<Oid, const duckdb::LogicalType*>;
 
 template<typename Each>
 void ForEachForeign(const Object* table, Each&& each) {
@@ -103,19 +100,32 @@ bool HasConstraint(const Object* table, Oid constraint) {
          });
 }
 
-const duckdb::LogicalType* TypeOfColumn(const Object& relation, Oid column) {
+ColumnTypes ColumnTypesOf(const Object& relation) {
+  ColumnTypes types;
+  const auto add = [&](const auto& columns) {
+    types.reserve(columns.size());
+    for (const auto& column : columns) {
+      types.try_emplace(column.oid, &column.type);
+    }
+  };
   if (const auto* table = relation.If<TableDefinition>()) {
-    const auto* own = connector::ColumnOf(*table, column);
-    return own ? &own->type : nullptr;
+    add(table->columns);
+  } else if (const auto* view = relation.If<ViewDefinition>()) {
+    add(view->columns);
   }
-  if (const auto* view = relation.If<ViewDefinition>()) {
-    const auto own =
-      absl::c_find_if(view->columns, [&](const ViewColumn& candidate) {
-        return candidate.oid == column;
-      });
-    return own == view->columns.end() ? nullptr : &own->type;
+  return types;
+}
+
+Oids ChangedColumns(const Object& before, const Object& after) {
+  Oids changed;
+  const auto now = ColumnTypesOf(after);
+  for (const auto& [column, type] : ColumnTypesOf(before)) {
+    if (const auto it = now.find(column);
+        it == now.end() || *it->second != *type) {
+      changed.insert(column);
+    }
   }
-  return nullptr;
+  return changed;
 }
 
 bool SameSignature(const FunctionDefinition& a, const FunctionDefinition& b) {
@@ -134,27 +144,6 @@ bool SameSignature(const FunctionDefinition& a, const FunctionDefinition& b) {
                        });
 }
 
-bool StillFits(const Object& seen, const Object& now, Oid used) {
-  if (seen.header.kind != now.header.kind) {
-    return false;
-  }
-  switch (now.header.kind) {
-    case Kind::Type:
-      return false;
-    case Kind::Function:
-      return SameSignature(seen.As<FunctionDefinition>(),
-                           now.As<FunctionDefinition>());
-    case Kind::Table:
-    case Kind::View: {
-      const auto* before = TypeOfColumn(seen, used);
-      const auto* after = TypeOfColumn(now, used);
-      return before && after ? *before == *after : !before == !after;
-    }
-    default:
-      return true;
-  }
-}
-
 std::vector<ReferenceKey> ReferencesTo(const CatalogVersion& version, Oid oid) {
   std::vector<ReferenceKey> references;
   version.ForEachReference(
@@ -168,13 +157,13 @@ bool HasUnseen(const CatalogVersion& own, const CatalogVersion& after,
 }
 
 bool LeadsToItself(const CatalogVersion& version, const Object& from) {
-  irs::containers::FlatHashSet<Oid> seen;
+  Oids seen;
   std::vector<const Object*> pending{&from};
   while (!pending.empty()) {
     const auto& object = *pending.back();
     pending.pop_back();
     for (const auto& use : UsesOf(object)) {
-      const auto& used = Holding(version, use.referenced);
+      const auto& used = version.Holding(use.referenced);
       if (!used || (used->header.kind != Kind::View &&
                     used->header.kind != Kind::Function)) {
         continue;
@@ -214,11 +203,11 @@ class Transaction::Commitment final {
 
  private:
   struct Counted {
-    std::shared_ptr<Counter> counter;
+    Counter* counter = nullptr;
     CounterValue value;
   };
   struct Moved {
-    std::shared_ptr<Progress> progress;
+    Progress* progress = nullptr;
     ProgressValue value;
   };
 
@@ -231,11 +220,13 @@ class Transaction::Commitment final {
   }
 
   bool Attempt();
+  void Merge(const Changes& changes, VersionPtr now, VersionPtr& installed,
+             VersionPtr& committing);
   void MergeStored();
   void MergeTemporary();
   void Encode();
-  search::StoresByOid Tables() const;
-  search::LayoutsByOid Layouts() const;
+  search::Stores Tables() const;
+  search::NextLayouts Layouts() const;
   void RequireAlone();
   void CheckCounters() const;
   void CheckObjects(const Changes& changes, const CatalogVersion& installed,
@@ -251,7 +242,8 @@ class Transaction::Commitment final {
   std::vector<Counted> NewCounters() const;
   std::optional<RecordBuffer> MakeRecord(
     std::span<const Counted> counters, std::span<const ProgressState> progress);
-  void Finish(Transactions::Placed placed, std::optional<RecordBuffer> record);
+  void Finish(const Transactions::Placed& placed,
+              std::optional<RecordBuffer>& record);
   void WakeRunning(const Changes& changes, const CatalogVersion& before,
                    const CatalogVersion& after) const noexcept;
 
@@ -263,7 +255,8 @@ class Transaction::Commitment final {
   bool _wrote_rows = false;
   VersionPtr _installed;
   VersionPtr _installed_temporary;
-  std::vector<ObjectPtr> _objects;
+  const CatalogVersion* _encoded = nullptr;
+  std::vector<const Object*> _objects;
   std::vector<Oid> _drops;
   std::optional<RecordWriter> _writer;
 };
@@ -278,11 +271,12 @@ void Transaction::Commit(duckdb::ClientContext& context) {
       !_temporary.operations.empty() || !_advanced.empty()) {
     Commitment{*this, context}.Run();
   } else {
+    SyncSequences();
     CommitRemotes(context);
   }
   std::move(lost).Cancel();
   _ended = true;
-  Release(/*committed=*/true);
+  Release(true);
 }
 
 void Transaction::Commitment::Run() {
@@ -294,44 +288,56 @@ void Transaction::Commitment::Run() {
   }
 }
 
-void Transaction::Commitment::MergeStored() {
-  auto installed = Transactions::Get().Installed();
-  if (installed == _installed) {
+void Transaction::Commitment::Merge(const Changes& changes, VersionPtr now,
+                                    VersionPtr& installed,
+                                    VersionPtr& committing) {
+  if (now == installed) {
     return;
   }
-  _transaction._committing =
-    ChangesObjects() ? installed->With(_stored.operations, *_stored.base)
-                     : installed;
-  _installed = std::move(installed);
+  auto merged = changes.operations.empty()
+                  ? now
+                  : now->With(changes.operations, *changes.base);
+  if (installed) {
+    irs::containers::ReserveMore(_transaction._kept, 2);
+    _transaction._kept.push_back(std::move(installed));
+    _transaction._kept.push_back(std::move(committing));
+  }
+  installed = std::move(now);
+  committing = std::move(merged);
+}
+
+void Transaction::Commitment::MergeStored() {
+  Merge(_stored,
+        Transactions::Get().Installed(_transaction.Snapshot(),
+                                      _transaction._slot.walks),
+        _installed, _transaction._committing);
 }
 
 void Transaction::Commitment::MergeTemporary() {
-  if (!ChangesTemporary()) {
-    return;
+  if (ChangesTemporary()) {
+    Merge(_temporary,
+          Chain().Latest(_transaction.Snapshot(), _transaction._slot.walks),
+          _installed_temporary, _transaction._committing_temporary);
   }
-  auto installed = Chain().Latest(_transaction._slot.walks);
-  if (installed == _installed_temporary) {
-    return;
-  }
-  _transaction._committing_temporary =
-    installed->With(_temporary.operations, *_temporary.base);
-  _installed_temporary = std::move(installed);
 }
 
 void Transaction::Commitment::Encode() {
-  if (!ChangesObjects() || !Transactions::Get().GetLog()) {
+  const auto* committing = _transaction._committing.get();
+  if (!ChangesObjects() || committing == _encoded ||
+      !Transactions::Get().GetLog()) {
     return;
   }
-  absl::btree_map<Oid, ObjectPtr> last;
+  _encoded = committing;
+  absl::btree_map<Oid, const Object*> last;
   for (const auto& operation : _stored.operations) {
     const auto oid = OidOf(operation);
-    last.try_emplace(oid, _transaction._committing->Find(oid));
+    last.try_emplace(oid, committing->Find(oid).get());
   }
-  std::vector<ObjectPtr> objects;
+  std::vector<const Object*> objects;
   std::vector<Oid> drops;
-  for (auto& [oid, object] : last) {
+  for (const auto& [oid, object] : last) {
     if (object) {
-      objects.push_back(std::move(object));
+      objects.push_back(object);
     } else if (_installed->Find(oid)) {
       drops.push_back(oid);
     }
@@ -346,26 +352,24 @@ void Transaction::Commitment::Encode() {
   _writer->Oids(Transactions::Get().PeekOid());
 }
 
-search::StoresByOid Transaction::Commitment::Tables() const {
-  search::StoresByOid stores;
+search::Stores Transaction::Commitment::Tables() const {
+  search::Stores stores{_transaction._claims.begin(),
+                        _transaction._claims.end()};
   _transaction._writes.AddLocked(stores);
-  for (const auto& store : _transaction._claims) {
-    stores.try_emplace(store->GetId(), store);
-  }
   const auto add_changed = [&](const Changes& changes,
-                               const VersionPtr& installed,
-                               const VersionPtr& after) {
+                               const CatalogVersion& installed,
+                               const CatalogVersion& after) {
     const auto add = [&](Oid oid) {
-      const auto& relation =
-        installed->Find(oid) ? installed->Find(oid) : after->Find(oid);
+      const auto& was = installed.Find(oid);
+      const auto& relation = was ? was : after.Find(oid);
       if (relation && relation->running) {
-        stores.try_emplace(oid, StoreOf(*relation));
+        stores.push_back(&relation->RunningAs<search::Store>());
       }
     };
     for (const auto oid :
-         ChangedRelations(*installed, *after, changes.operations)) {
-      const auto* was = installed->Find(oid).get();
-      const auto* is = after->Find(oid).get();
+         ChangedRelations(installed, after, changes.operations)) {
+      const auto* was = installed.Find(oid).get();
+      const auto* is = after.Find(oid).get();
       add(oid);
       ForEachForeign(was, [&](const Constraint& key) {
         if (!HasConstraint(is, key.oid)) {
@@ -380,39 +384,43 @@ search::StoresByOid Transaction::Commitment::Tables() const {
     }
   };
   if (ChangesObjects()) {
-    add_changed(_stored, _installed, _transaction._committing);
+    add_changed(_stored, *_installed, *_transaction._committing);
   }
   if (ChangesTemporary()) {
-    add_changed(_temporary, _installed_temporary,
-                _transaction._committing_temporary);
+    add_changed(_temporary, *_installed_temporary,
+                *_transaction._committing_temporary);
   }
+  absl::c_sort(stores, [](const search::Store* a, const search::Store* b) {
+    return a->GetId() < b->GetId();
+  });
+  stores.erase(std::ranges::unique(stores).begin(), stores.end());
   return stores;
 }
 
-search::LayoutsByOid Transaction::Commitment::Layouts() const {
-  search::LayoutsByOid layouts;
-  const auto add = [&](const Changes& changes, const VersionPtr& installed,
-                       const VersionPtr& after) {
+search::NextLayouts Transaction::Commitment::Layouts() const {
+  search::NextLayouts layouts;
+  const auto add = [&](const Changes& changes, const CatalogVersion& installed,
+                       const CatalogVersion& after) {
     for (const auto oid :
-         ChangedRelations(*installed, *after, changes.operations)) {
-      const auto& relation = after->Find(oid);
+         ChangedRelations(installed, after, changes.operations)) {
+      const auto& relation = after.Find(oid);
       if (!relation) {
         continue;
       }
-      const auto& store = relation->RunningAs<search::Store>();
-      const auto current = store.CurrentLayout();
-      auto next = search::MakeLayout(*after, *relation, &*current);
+      auto& store = relation->RunningAs<search::Store>();
+      const auto& current = *store.LockedLayout();
+      auto next = search::MakeLayout(after, *relation, &current);
       if (!_transaction.HasClaim(store)) {
-        next = search::WithAddedOf(std::move(next), *current);
+        next = search::WithAddedOf(std::move(next), current);
       }
-      layouts.emplace(oid, std::move(next));
+      layouts.try_emplace(oid, &store, std::move(next));
     }
   };
   if (ChangesObjects()) {
-    add(_stored, _installed, _transaction._committing);
+    add(_stored, *_installed, *_transaction._committing);
   }
   if (ChangesTemporary()) {
-    add(_temporary, _installed_temporary, _transaction._committing_temporary);
+    add(_temporary, *_installed_temporary, *_transaction._committing_temporary);
   }
   return layouts;
 }
@@ -424,7 +432,7 @@ void Transaction::Commitment::RequireAlone() {
     if (!sequence || sequence->table == 0) {
       continue;
     }
-    const auto table = _transaction.Newest(sequence->table);
+    const auto* table = _transaction.Newest(sequence->table);
     if (table && writes.Truncates(table->RunningAs<search::Store>())) {
       writes.RequireAlone(table->RunningAs<search::Store>());
     }
@@ -435,7 +443,7 @@ void Transaction::Commitment::CheckCounters() const {
   if (!_transaction._writes.HasChanges()) {
     return;
   }
-  for (const auto& counter : _transaction._counters) {
+  for (const auto* counter : _transaction._counters) {
     const auto own = absl::c_count(_transaction._replacing, counter);
     if (counter->Replacements() != static_cast<uint32_t>(own)) {
       _transaction.Lose({});
@@ -446,14 +454,37 @@ void Transaction::Commitment::CheckCounters() const {
 void Transaction::Commitment::CheckUses(const Changes& changes,
                                         const CatalogVersion& after,
                                         const Object& object) const {
+  irs::containers::FlatHashMap<Oid, Oids> changed;
+  const auto fits = [&](const Object& seen, const Object& now, Oid used) {
+    if (seen.header.kind != now.header.kind) {
+      return false;
+    }
+    switch (now.header.kind) {
+      case Kind::Type:
+        return false;
+      case Kind::Function:
+        return SameSignature(seen.As<FunctionDefinition>(),
+                             now.As<FunctionDefinition>());
+      case Kind::Table:
+      case Kind::View: {
+        const auto [it, added] = changed.try_emplace(now.header.oid);
+        if (added) {
+          it->second = ChangedColumns(seen, now);
+        }
+        return !it->second.contains(used);
+      }
+      default:
+        return true;
+    }
+  };
   for (const auto& use : UsesOf(object)) {
     if (IsSession(use.referenced) != IsSession(object.header.oid)) {
       continue;
     }
-    const auto& seen = Holding(*changes.own, use.referenced);
-    const auto& now = Holding(after, use.referenced);
+    const auto& seen = changes.own->Holding(use.referenced);
+    const auto& now = after.Holding(use.referenced);
     if (!now || (seen && seen->definition != now->definition &&
-                 !StillFits(*seen, *now, use.referenced))) {
+                 !fits(*seen, *now, use.referenced))) {
       Lose(seen ? *seen : object);
     }
   }
@@ -463,7 +494,7 @@ void Transaction::Commitment::CheckUnseen(const Changes& changes,
                                           const CatalogVersion& after,
                                           Oid oid) const {
   if (HasUnseen(*changes.own, after, oid)) {
-    const auto& object = Holding(*changes.base, oid);
+    const auto& object = changes.base->Holding(oid);
     _transaction.Lose(object ? std::string_view{object->header.name}
                              : std::string_view{});
   }
@@ -541,20 +572,8 @@ void Transaction::Commitment::CheckObjects(const Changes& changes,
         CheckUnseen(changes, after, part);
       }
     }
-    const auto check_column = [&](Oid column, const duckdb::LogicalType& type) {
-      const auto* now = TypeOfColumn(*own, column);
-      if (!now || *now != type) {
-        CheckUnseen(changes, after, column);
-      }
-    };
-    if (const auto* table = was->If<TableDefinition>()) {
-      for (const auto& column : table->columns) {
-        check_column(column.oid, column.type);
-      }
-    } else if (const auto* view = was->If<ViewDefinition>()) {
-      for (const auto& column : view->columns) {
-        check_column(column.oid, column.type);
-      }
+    for (const auto column : ChangedColumns(*was, *own)) {
+      CheckUnseen(changes, after, column);
     }
   }
 }
@@ -566,11 +585,10 @@ Transaction::Commitment::NewCounters() const {
     if (made->header.kind != Kind::Sequence) {
       continue;
     }
-    const auto now = _transaction.Newest(made->header.oid);
+    const auto* now = _transaction.Newest(made->header.oid);
     if (now && now->running == made->running) {
-      auto counter = std::static_pointer_cast<Counter>(made->running);
-      const auto value = counter->Value();
-      counters.emplace_back(std::move(counter), value);
+      auto& counter = made->RunningAs<Counter>();
+      counters.emplace_back(&counter, counter.Value());
     }
   }
   return counters;
@@ -588,12 +606,7 @@ std::optional<RecordBuffer> Transaction::Commitment::MakeRecord(
       states.emplace_back(counter->GetOid(), value);
     }
   }
-  std::vector<RelationRows> rows;
-  rows.reserve(sections.size());
-  for (const auto& section : sections) {
-    rows.emplace_back(section.relation, &section.delta);
-  }
-  if (!_writer && progress.empty() && rows.empty()) {
+  if (!_writer && progress.empty() && sections.empty()) {
     return std::nullopt;
   }
   if (!_writer) {
@@ -601,7 +614,10 @@ std::optional<RecordBuffer> Transaction::Commitment::MakeRecord(
   }
   _writer->Counters(states);
   _writer->Progress(progress);
-  _writer->Rows(rows);
+  _writer->Rows(sections.size(), [&](size_t i) {
+    return RelationRows{.relation = sections[i].relation,
+                        .delta = &sections[i].delta};
+  });
   auto record = std::move(*_writer).Finish();
   _writer.reset();
   return record;
@@ -612,7 +628,7 @@ bool Transaction::Commitment::Attempt() {
   auto& transactions = Transactions::Get();
   MergeStored();
   MergeTemporary();
-  writes.Prepare(_context);
+  writes.PrepareCommit(_context);
   Encode();
   if (!std::exchange(_remotes_done, true)) {
     _transaction.CommitRemotes(_context);
@@ -623,7 +639,7 @@ bool Transaction::Commitment::Attempt() {
   const auto tables = Tables();
   {
     MutexSet locks;
-    for (const auto& [_, store] : tables) {
+    for (const auto* store : tables) {
       locks.Lock(store->CommitMutex());
     }
     MergeStored();
@@ -658,16 +674,16 @@ bool Transaction::Commitment::Attempt() {
                    return a.object->header.oid < b.object->header.oid;
                  });
     for (const auto& advanced : _transaction._advanced) {
-      const auto now = _transaction.Newest(advanced.object->header.oid);
+      const auto* now = _transaction.Newest(advanced.object->header.oid);
       if (!now) {
         continue;
       }
-      auto running = std::static_pointer_cast<Progress>(now->running);
-      locks.Lock(running->Mutex());
-      running->Mutex().AssertHeld();
-      const auto& head = running->Head();
+      auto& running = now->RunningAs<Progress>();
+      locks.Lock(running.Mutex());
+      running.Mutex().AssertHeld();
+      const auto& head = running.Head();
       auto change = Decide(head, advanced.change);
-      moved.emplace_back(running, catalog::Apply(head, change));
+      moved.emplace_back(&running, catalog::Apply(head, change));
       progress.emplace_back(now->header.oid, std::move(change));
     }
 
@@ -683,18 +699,16 @@ bool Transaction::Commitment::Attempt() {
     }
     placed = transactions.Place(record);
     PastPlace(placed.commit, [&] {
-      for (const auto& [oid, layout] : layouts) {
-        tables.at(oid)->SetLayout(layout);
+      for (const auto& [_, next] : layouts) {
+        next.store->SetLayout(next.layout);
       }
       writes.Apply(_context, placed.commit);
-      for (const auto& [oid, _] : layouts) {
-        if (const auto& store = tables.at(oid); !writes.WritesRows(*store)) {
-          store->PublishLayout(placed.commit);
-        }
+      for (const auto& [_, next] : layouts) {
+        next.store->PublishLayout(placed.commit);
       }
-      for (const auto& [oid, store] : tables) {
+      for (auto* store : tables) {
         _wrote_rows = _wrote_rows || writes.WritesRows(*store);
-        if (!_transaction.Newest(oid)) {
+        if (!_transaction.Newest(store->GetId())) {
           store->Dropped();
         }
         store->ClaimInstalled(_transaction._id);
@@ -721,15 +735,15 @@ bool Transaction::Commitment::Attempt() {
       }
     });
   }
-  Finish(std::move(placed), std::move(record));
+  PastPlace(placed.commit, [&] { Finish(placed, record); });
   return true;
 }
 
-void Transaction::Commitment::Finish(Transactions::Placed placed,
-                                     std::optional<RecordBuffer> record) {
+void Transaction::Commitment::Finish(const Transactions::Placed& placed,
+                                     std::optional<RecordBuffer>& record) {
   auto& writes = _transaction._writes;
   auto& transactions = Transactions::Get();
-  PastPlace(placed.commit, [&] { transactions.Write(placed, record); });
+  transactions.Write(placed, record);
   if (_wrote_rows) {
     SDB_PARK_ONCE_ON_FAILURE("pause_search_commit_before_irs");
   }
@@ -740,7 +754,7 @@ void Transaction::Commitment::Finish(Transactions::Placed placed,
   if (ChangesTemporary()) {
     transactions.GarbageQueued();
   }
-  transactions.Publish(placed.commit, ChangesObjects(), /*wait=*/true);
+  transactions.Publish(placed.commit, ChangesObjects(), true);
   writes.Finish();
   SDB_PARK_ONCE_ON_FAILURE("pause_commit_before_on_commit");
   if (ChangesObjects()) {
@@ -773,7 +787,7 @@ void Transaction::Commitment::WakeRunning(
       made->running->Dropped();
     }
   }
-  irs::containers::FlatHashSet<Oid> seen;
+  Oids seen;
   for (const auto& operation : changes.operations) {
     const auto oid = OidOf(operation);
     const auto& was = before.Find(oid);
@@ -786,7 +800,12 @@ void Transaction::Commitment::WakeRunning(
     } else if (was->running) {
       Wake(*now, &Running::Changed);
     }
-    if (!now && was->header.kind == Kind::Database) {
+    if (was->header.kind == Kind::Role) {
+      after.ForEachReference(oid, Kind::Subscription,
+                             [&](const ReferenceKey& key) {
+                               Wake(*after.Find(key.object), &Running::Changed);
+                             });
+    } else if (!now && was->header.kind == Kind::Database) {
       sdb::pg::ProgressRegistry::Instance().ForgetDatabase(oid);
     }
   }

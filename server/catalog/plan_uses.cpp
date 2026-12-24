@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <bit>
 #include <iresearch/main/config.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <tuple>
@@ -41,13 +42,6 @@
 
 namespace sdb::catalog {
 namespace {
-
-constexpr size_t kBits = 64;
-
-bool Same(const std::weak_ptr<const Definition>& used,
-          const std::shared_ptr<const Definition>& now) noexcept {
-  return !used.owner_before(now) && !now.owner_before(used);
-}
 
 bool Same(const SearchPathPtr& used, const SearchPathPtr& now) noexcept {
   return used == now || (used && now && *used == *now);
@@ -107,12 +101,11 @@ PlanUses::Numbers::Numbers(duckdb::ClientContext& context)
 PlanUses::PlanUses(duckdb::ClientContext& context)
   : _numbers{context},
     _stored{&context.View().Stored()},
-    _session{&context.View().Session()},
-    _read_settings(duckdb::DBConfig::GetOptionCount() / kBits + 1) {}
+    _session{&context.View().Session()} {}
 
 void PlanUses::NoteObject(const Object& object) {
   if (!IsBuiltin(object.header.oid)) {
-    _objects.emplace_back(object.header.oid, object.definition);
+    _objects.emplace_back(object.header.oid, object.definition.get());
   }
 }
 
@@ -178,7 +171,7 @@ void PlanUses::NoteData(duckdb::ClientContext& context, const Object& relation,
                        relation.RunningAs<search::Store>()));
 }
 
-void PlanUses::NoteSetting(uint64_t index) noexcept {
+void PlanUses::NoteSetting(uint32_t index) noexcept {
   auto& word = _read_settings[index / kBits];
   const auto bit = uint64_t{1} << (index % kBits);
   if ((word.load(std::memory_order_relaxed) & bit) == 0) {
@@ -213,18 +206,21 @@ void PlanUses::Finish(duckdb::ClientContext& context) {
   });
   Deduplicate(_rights);
   Deduplicate(_remotes);
-  const auto& config = context.config.user_settings;
-  const auto& global = irs::Runtime::Get().Config().user_settings;
+  _definitions.reserve(_objects.size());
+  for (const auto& used : _objects) {
+    _definitions.push_back(context.View().Get(used.oid).definition);
+  }
   for (size_t i = 0; i != _read_settings.size(); ++i) {
     for (auto word = _read_settings[i].load(std::memory_order_relaxed);
          word != 0; word &= word - 1) {
-      const auto index = i * kBits + std::countr_zero(word);
-      duckdb::Value value;
-      const bool set = config.TryGetSetting(global, index, value);
-      _settings.emplace_back(index, set, std::move(value));
+      const auto index =
+        static_cast<uint32_t>(i * kBits + std::countr_zero(word));
+      _settings.emplace_back(index,
+                             duckdb::Settings::Find(context, index).value);
     }
   }
-  _outdated = global.Version() != _numbers.global_settings;
+  _outdated = irs::Runtime::Get().Config().user_settings.Version() !=
+              _numbers.global_settings;
 }
 
 bool PlanUses::SameSession(const Numbers& now) const noexcept {
@@ -239,7 +235,7 @@ bool PlanUses::SameObjects(const CatalogView& view) const {
                         [&](const UsedObject& used) {
                           const auto& object = view.Find(used.oid);
                           return object &&
-                                 Same(used.definition, object->definition);
+                                 object->definition.get() == used.definition;
                         }) &&
          absl::c_all_of(_owners, [&](const UsedOwner& used) {
            const auto& object = view.Find(used.object);
@@ -268,12 +264,9 @@ bool PlanUses::SameNames(const CatalogView& view) const {
 bool PlanUses::SameSettings(duckdb::ClientContext& context) const {
   return absl::c_all_of(_settings,
                         [&](const UsedSetting& used) {
-                          duckdb::Value value;
-                          const bool set =
-                            context.TryGetCurrentUserSetting(used.index, value);
-                          return set == used.set &&
-                                 (!set || duckdb::Value::NotDistinctFrom(
-                                            value, used.value));
+                          return duckdb::Value::NotDistinctFrom(
+                            duckdb::Settings::Find(context, used.index).value,
+                            used.value);
                         }) &&
          absl::c_all_of(_named_settings, [&](const NamedSetting& used) {
            duckdb::Value value;

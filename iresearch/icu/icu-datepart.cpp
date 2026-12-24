@@ -8,6 +8,8 @@
 
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/common/enums/date_part_specifier.hpp"
+#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
@@ -15,6 +17,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -507,7 +510,7 @@ struct ICUDatePart : public ICUDateFunc {
 		// collect names and deconflict, construct return type
 		auto parts_list = input.GetConstant(0);
 
-		case_insensitive_set_t name_collision_set;
+		irs::containers::FlatHashSet<std::string> names;
 		child_list_t<LogicalType> struct_children;
 		BindStructData::part_codes_t part_codes;
 		if (parts_list.type().id() == LogicalTypeId::LIST) {
@@ -524,11 +527,10 @@ struct ICUDatePart : public ICUDateFunc {
 				}
 				const auto part_name = part_value.ToString();
 				const auto part_code = GetDatePartSpecifier(part_name);
-				if (name_collision_set.find(part_name) != name_collision_set.end()) {
+				if (!names.insert(part_name).second) {
 					throw BinderException("Duplicate struct entry name \"%s\" in %s", part_name,
 					                      bound_function.GetName());
 				}
-				name_collision_set.insert(part_name);
 				part_codes.emplace_back(part_code);
 				if (IsBigintDatepart(part_code)) {
 					struct_children.emplace_back(std::make_pair(part_name, LogicalType::BIGINT));

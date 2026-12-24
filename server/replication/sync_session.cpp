@@ -141,7 +141,7 @@ bool SyncSession::CommitBlock() {
 
 void SyncSession::RollbackBlock() {
   if (InBlock()) {
-    _conn->context->FailBlock({});
+    _conn->context->FailBlock();
   }
 }
 
@@ -346,7 +346,8 @@ bool SyncSession::SetupApplyConnection() {
     _conn =
       MakeConnection({.login = LoginAs(_target.owner, _target.database)});
     _connection_ctx = &ConnectionContext::Get(*_conn->context);
-    _connection_ctx->SetSetting("session_replication_role", "replica");
+    _connection_ctx->SetSetting("session_replication_role",
+                                duckdb::Value{"replica"});
     _progress =
       sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
     return true;
@@ -384,8 +385,7 @@ void SyncSession::Advance(catalog::ProgressChange change) const {
       ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
       ERR_MSG("subscription \"", _target.name, "\" does not exist"));
   }
-  context.Transaction().Advance(subscription, std::move(change),
-                                /*wakes=*/false);
+  context.Transaction().Advance(*subscription, std::move(change), false);
 }
 
 const catalog::ObjectPtr& SyncSession::LookupTable(

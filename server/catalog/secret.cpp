@@ -62,9 +62,16 @@ const SecretProvider& ProviderOf(std::string_view type,
   return *found;
 }
 
-SecretValues::Ptr Fetch(duckdb::ClientContext* context,
-                        duckdb::CreateSecretInput input) {
-  const auto& provider = ProviderOf(input.type, input.provider);
+SecretValues::Ptr Fetch(duckdb::ClientContext* context, std::string_view name,
+                        SecretDefinition definition) {
+  const auto& provider = ProviderOf(definition.type, definition.provider);
+  duckdb::CreateSecretInput input{
+    .type{std::move(definition.type)},
+    .provider{std::move(definition.provider)},
+    .name{name},
+    .scope = std::move(definition.scope),
+    .options = std::move(definition.options),
+  };
   if (context) {
     return provider.create(*context, input);
   }
@@ -75,21 +82,18 @@ SecretValues::Ptr Fetch(duckdb::ClientContext* context,
   return values;
 }
 
-duckdb::CreateSecretInput InputOf(const Object& secret) {
-  const auto& definition = secret.As<SecretDefinition>();
-  duckdb::CreateSecretInput input{
-    .type{definition.type},
-    .provider{definition.provider},
-    .name{secret.header.name},
-    .scope = definition.scope,
-  };
-  for (const auto& [option, value] : definition.options) {
-    input.options.emplace(option, value);
-  }
-  return input;
+bool SameValues(const duckdb::KeyValueSecret& lhs,
+                const duckdb::KeyValueSecret& rhs) {
+  return absl::c_equal(
+    lhs.secret_map, rhs.secret_map, [](const auto& left, const auto& right) {
+      return left.first == right.first &&
+             duckdb::Value::NotDistinctFrom(left.second, right.second);
+    });
 }
 
-std::optional<size_t> MatchedLength(const std::vector<std::string>& scope,
+}  // namespace
+
+std::optional<size_t> MatchedLength(std::span<const std::string> scope,
                                     std::string_view path) {
   if (scope.empty()) {
     return 0;
@@ -103,8 +107,6 @@ std::optional<size_t> MatchedLength(const std::vector<std::string>& scope,
   return longest;
 }
 
-}  // namespace
-
 SecretValues::Ptr SecretValues::Known() const {
   absl::ReaderMutexLock lock{_mutex};
   return _values;
@@ -115,9 +117,11 @@ SecretValues::Ptr SecretValues::Get(duckdb::ClientContext* context,
   if (auto known = Known()) {
     return known;
   }
+  const duckdb::TaskScheduler::BlockingScope blocking;
   absl::MutexLock lock{_mutex};
   if (!_values) {
-    _values = Fetch(context, InputOf(secret));
+    _values =
+      Fetch(context, secret.header.name, secret.As<SecretDefinition>());
   }
   return _values;
 }
@@ -125,28 +129,29 @@ SecretValues::Ptr SecretValues::Get(duckdb::ClientContext* context,
 SecretValues::Ptr SecretValues::Renew(duckdb::ClientContext* context,
                                       const Object& secret,
                                       const duckdb::KeyValueSecret& seen) {
+  const duckdb::TaskScheduler::BlockingScope blocking;
   absl::MutexLock lock{_mutex};
   if (_values.get() != &seen) {
     return _values;
   }
-  duckdb::Value options;
-  if (!seen.TryGetValue("refresh_info", options)) {
+  duckdb::Value refresh;
+  if (!seen.TryGetValue("refresh_info", refresh)) {
     return _values;
   }
-  duckdb::CreateSecretInput input{
-    .type = seen.GetType(),
-    .provider = seen.GetProvider(),
-    .name = seen.GetName(),
-    .scope = seen.GetScope(),
-  };
-  const auto& children = duckdb::StructValue::GetChildren(options);
-  for (size_t i = 0; i != children.size(); ++i) {
-    input.options.emplace(
-      duckdb::StructType::GetChildName(options.type(), i).GetIdentifierName(),
-      children[i]);
-  }
   try {
-    _values = Fetch(context, std::move(input));
+    Options options;
+    const auto& children = duckdb::StructValue::GetChildren(refresh);
+    for (size_t i = 0; i != children.size(); ++i) {
+      options.emplace(
+        duckdb::StructType::GetChildName(refresh.type(), i).GetIdentifierName(),
+        children[i]);
+    }
+    auto renewed = Fetch(context, secret.header.name,
+                         BindSecret(seen.GetType(), seen.GetProvider(),
+                                    seen.GetScope(), options));
+    if (!SameValues(*renewed, seen)) {
+      _values = std::move(renewed);
+    }
   } catch (const std::exception& ex) {
     auto error = irs::pg::ToSqlError(ex);
     error.errmsg = absl::StrCat(
@@ -164,7 +169,7 @@ ObjectPtr FindSecret(duckdb::ClientContext* context, SecretsOf whose,
   if (whose == SecretsOf::Nobody) {
     return nullptr;
   }
-  ObjectPtr best;
+  const ObjectPtr* best = nullptr;
   size_t longest = 0;
   const auto look = [&](const CatalogVersion& version) {
     version.ForEachIn(
@@ -175,21 +180,22 @@ ObjectPtr FindSecret(duckdb::ClientContext* context, SecretsOf whose,
         }
         const auto length = MatchedLength(definition.scope, path);
         if (length && (!best || *length > longest)) {
-          best = object;
+          best = &object;
           longest = *length;
         }
       });
   };
+  VersionPtr published;
   if (!context) {
-    look(*Transactions::Get().Published());
-    return best;
+    published = Transactions::Get().Published();
+    look(*published);
+  } else {
+    if (whose == SecretsOf::Session) {
+      look(context->View().Session());
+    }
+    look(context->View().Stored());
   }
-  const auto& view = context->View();
-  if (whose == SecretsOf::Session) {
-    look(view.Session());
-  }
-  look(view.Stored());
-  return best;
+  return best ? *best : nullptr;
 }
 
 ObjectPtr FindSecretByName(duckdb::ClientContext& context, SecretsOf whose,
@@ -257,7 +263,7 @@ SecretDefinition BindSecret(std::string_view type, std::string_view provider,
   definition.provider = chosen.name;
   definition.scope = std::move(scope);
   for (const auto& [name, value] : options) {
-    const auto parameter = chosen.parameters.find(absl::AsciiStrToLower(name));
+    const auto parameter = chosen.parameters.find(name);
     if (parameter == chosen.parameters.end()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -282,19 +288,17 @@ SecretDefinition BindSecret(std::string_view type, std::string_view provider,
 
 ObjectPtr MakeSecret(duckdb::ClientContext& context, Header header,
                      SecretDefinition definition) {
-  auto options = std::make_shared<SecretDefinition>(std::move(definition));
-  auto secret =
-    std::make_shared<Object>(std::move(header), options, nullptr);
-  auto values = Fetch(&context, InputOf(*secret));
-  options->scope = values->GetScope();
-  options->redacted.clear();
-  for (const auto& [option, value] : options->options) {
+  auto values = Fetch(&context, header.name, definition);
+  definition.scope = values->GetScope();
+  for (const auto& [option, value] : definition.options) {
     if (values->redact_keys.contains(option)) {
-      options->redacted.push_back(option);
+      definition.redacted.push_back(option);
     }
   }
-  secret->running = std::make_shared<SecretValues>(std::move(values));
-  return secret;
+  return std::make_shared<Object>(
+    std::move(header),
+    std::make_shared<SecretDefinition>(std::move(definition)),
+    std::make_shared<SecretValues>(std::move(values)));
 }
 
 }  // namespace sdb::catalog

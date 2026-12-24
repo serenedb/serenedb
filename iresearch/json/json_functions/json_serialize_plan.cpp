@@ -11,7 +11,6 @@
 #include "iresearch/json/json_serializer.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -161,23 +160,8 @@ static void JsonSerializePlanFunction(DataChunk &args, ExpressionState &state, V
 				}
 				writer.EndArray();
 				writer.EndObject();
-			} catch (std::exception &ex) {
-				ErrorData error(ex);
-				writer.Clear();
-				writer.StartObject();
-				writer.Key("error");
-				writer.Boolean(true);
-				// error type and message
-				writer.Key("error_type");
-				writer.String(absl::AsciiStrToLower(Exception::ExceptionTypeToString(error.Type())));
-				writer.Key("error_message");
-				writer.String(error.RawMessage().c_str());
-				// add extra info
-				for (auto &entry : error.ExtraInfo()) {
-					writer.Key(entry.first.c_str());
-					writer.String(entry.second.c_str());
-				}
-				writer.EndObject();
+			} catch (const std::exception &ex) {
+				WriteErrorObject(writer, ErrorData(ex));
 			}
 		});
 	});

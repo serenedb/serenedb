@@ -107,6 +107,8 @@ PrivilegeCheck Check(const RoleAccess& role, duckdb::RoleCapability capability);
 
 bool Sees(const CatalogView& view, const RoleAccess& role,
           const Object& object);
+bool SeesActivityOf(const CatalogView& view, const RoleAccess& observer,
+                    Oid role, Oid database);
 
 class RightsInVersion final {
  public:

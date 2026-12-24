@@ -401,6 +401,50 @@ int64_t ImplicitCastToUnionMember(const LogicalType &from, const LogicalType &to
 
 [[gnu::always_inline]] static inline int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &to);
 
+static bool Fits(const Value &integer, const LogicalType &target) {
+	if (target.IsFloating()) {
+		return true;
+	}
+	if (!target.IsIntegral()) {
+		return false;
+	}
+	bool negative = false;
+	unsigned __int128 magnitude;
+	if (integer.type().id() == LogicalTypeId::UHUGEINT) {
+		const auto value = integer.GetValueUnsafe<uhugeint_t>();
+		magnitude = static_cast<unsigned __int128>(value.upper) << 64 | value.lower;
+	} else {
+		const auto value = static_cast<__int128>(integer.GetValue<hugeint_t>().ToInt128());
+		negative = value < 0;
+		magnitude = negative ? -static_cast<unsigned __int128>(value) : static_cast<unsigned __int128>(value);
+	}
+	const auto unused_bits = 128 - 8 * GetTypeIdSize(target.InternalType()) + (target.IsSigned() ? 1 : 0);
+	const auto maximum = ~static_cast<unsigned __int128>(0) >> unused_bits;
+	return negative ? target.IsSigned() && magnitude <= maximum + 1 : magnitude <= maximum;
+}
+
+int64_t CastRules::ImplicitCastOfInteger(const Value &literal, const LogicalType &to) {
+	if (to.id() == LogicalTypeId::ANY || to.id() == LogicalTypeId::TEMPLATE) {
+		return TargetTypeCost(to);
+	}
+	if (to.IsDomain()) {
+		return ImplicitCastOfInteger(literal, to.WithoutDomain());
+	}
+	// the integer literal has an underlying type - this type always matches
+	if (literal.type().id() == to.id()) {
+		return 0;
+	}
+	// integer literals can be cast to any other integer type for a low cost, but only if the literal fits
+	if (Fits(literal, to)) {
+		// to avoid ties we prefer BIGINT, INT, ...
+		const auto target_cost = TargetTypeCost(to);
+		D_ASSERT(target_cost >= 100);
+		return target_cost - 90;
+	}
+	// in any other case we use the casting rules of the preferred type of the literal
+	return ImplicitCast(literal.type(), to);
+}
+
 int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) {
 	if (from.id() == LogicalTypeId::SQLNULL && to.id() == LogicalTypeId::TEMPLATE) {
 		// Prefer the TEMPLATE type for NULL casts, as it is the most generic
@@ -454,21 +498,7 @@ int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) 
 		}
 	}
 	if (from.id() == LogicalTypeId::INTEGER_LITERAL) {
-		// the integer literal has an underlying type - this type always matches
-		if (IntegerLiteral::GetType(from).id() == to.id()) {
-			return 0;
-		}
-		// integer literals can be cast to any other integer type for a low cost, but only if the literal fits
-		if (IntegerLiteral::FitsInType(from, to)) {
-			// to avoid ties we prefer BIGINT, INT, ...
-			auto target_cost = TargetTypeCost(to);
-			if (target_cost < 100) {
-				throw InternalException("Integer literal implicit cast - TargetTypeCost should be >= 100");
-			}
-			return target_cost - 90;
-		}
-		// in any other case we use the casting rules of the preferred type of the literal
-		return CastRules::ImplicitCast(IntegerLiteral::GetType(from), to);
+		return ImplicitCastOfInteger(IntegerLiteral::GetValue(from), to);
 	}
 
 	if (!from.HasSameName(to)) {

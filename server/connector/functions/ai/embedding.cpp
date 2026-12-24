@@ -24,7 +24,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>

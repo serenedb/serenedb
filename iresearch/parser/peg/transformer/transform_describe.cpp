@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
 
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -58,11 +57,10 @@ std::unique_ptr<QueryNode> Describe(ShowType type,
 }
 
 std::optional<QualifiedName> SpecialForm(const Identifier& name) {
-  auto lower = absl::AsciiStrToLower(name.GetIdentifierName());
-  if (!absl::c_linear_search(kSpecialForms, lower)) {
+  if (!absl::c_linear_search(kSpecialForms, name)) {
     return std::nullopt;
   }
-  return Identifier{std::move(lower)};
+  return name;
 }
 
 }  // namespace

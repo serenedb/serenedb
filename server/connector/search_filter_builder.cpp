@@ -29,13 +29,13 @@
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/token_type.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/extension_type_info.hpp>
 #include <iresearch/common/value_operations/value_operations.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/function/scalar/regexp.hpp>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parser/query_parser.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_between_expression.hpp>
@@ -73,7 +73,6 @@
 #include <iresearch/utils/numeric_utils.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iresearch/utils/wildcard_utils.hpp>
 #include <limits>
@@ -93,7 +92,6 @@
 #include "geo_filter_builder.hpp"
 #include "inet_filter_builder.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "query/config.h"
 #include "search/scorer_options.h"
 
 namespace magic_enum {
@@ -3581,7 +3579,7 @@ absl::Status MakeSearchFilter(
   ExprCache expr_cache;
 
   const auto levenshtein_max_terms =
-    irs::GetIntSetting(context, "sdb_levenshtein_max_terms");
+    duckdb::Settings::Get<"sdb_levenshtein_max_terms", uint32_t>(context);
 
   FilterContext ctx{
     .negated = false,

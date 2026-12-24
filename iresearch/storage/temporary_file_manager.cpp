@@ -755,7 +755,6 @@ static idx_t NextInstanceId() {
 	return next_id++;
 }
 
-//! Whether this process still owes a directory its sweep
 static bool ClaimDirectorySweep(const std::string &temp_directory) {
 	struct SweptDirectories {
 		absl::Mutex lock;

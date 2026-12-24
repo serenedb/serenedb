@@ -38,6 +38,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <map>
 #include <ranges>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -119,25 +120,8 @@ std::vector<RelationColumn> TableColumns(
   return result;
 }
 
-std::vector<RelationColumn> ViewColumns(
-  std::span<const catalog::ViewColumn> columns) {
-  std::vector<RelationColumn> result;
-  result.reserve(columns.size());
-  for (const auto& column : columns) {
-    const auto position = static_cast<uint32_t>(result.size());
-    result.push_back({
-      .name = column.name,
-      .type = &column.type,
-      .oid = column.oid,
-      .storage = position,
-      .in_row = position,
-    });
-  }
-  return result;
-}
-
-std::vector<RelationColumn> RemoteColumns(
-  std::span<const catalog::RemoteColumn> columns) {
+template<typename Column>
+std::vector<RelationColumn> ColumnsInOrder(std::span<const Column> columns) {
   std::vector<RelationColumn> result;
   result.reserve(columns.size());
   for (const auto& column : columns) {
@@ -147,9 +131,13 @@ std::vector<RelationColumn> RemoteColumns(
       .type = &column.type,
       .storage = position,
       .in_row = position,
-      .generated = column.generated,
-      .not_null = column.not_null,
     });
+    if constexpr (std::is_same_v<Column, catalog::ViewColumn>) {
+      result.back().oid = column.oid;
+    } else {
+      result.back().generated = column.generated;
+      result.back().not_null = column.not_null;
+    }
   }
   return result;
 }
@@ -160,7 +148,6 @@ std::vector<RelationKey> KeysOfTable(const LocalRelation& relation) {
   if (!table) {
     return result;
   }
-  const auto& host = HostOf(relation);
   for (const auto& constraint : table->constraints) {
     if (!constraint.IsKey()) {
       continue;
@@ -174,15 +161,9 @@ std::vector<RelationKey> KeysOfTable(const LocalRelation& relation) {
     key.primary = constraint.type == catalog::Constraint::Type::Primary;
     key.deferred = constraint.IsDeferred();
   }
-  catalog::Oid last = 0;
-  relation.version->ForEachReference(
-    host.header.oid, [&](const catalog::ReferenceKey& reference) {
-      if (reference.kind != Kind::Index || reference.object == last) {
-        return;
-      }
-      last = reference.object;
-      const auto& index =
-        relation.version->Find(last)->As<catalog::IndexDefinition>();
+  relation.version->ForEachIndex(
+    HostOf(relation).header.oid, [&](const catalog::Object& object) {
+      const auto& index = object.As<catalog::IndexDefinition>();
       if (!index.unique || index.predicate ||
           !absl::c_all_of(index.keys, [](const catalog::IndexKey& key) {
             return key.column != 0;
@@ -194,7 +175,7 @@ std::vector<RelationKey> KeysOfTable(const LocalRelation& relation) {
       for (const auto& part : index.keys) {
         key.columns.push_back(PositionOf(*table, part.column));
       }
-      key.constraint = last;
+      key.constraint = object.header.oid;
     });
   return result;
 }
@@ -204,16 +185,6 @@ bool ExactKeyType(const duckdb::LogicalType& type) {
     case duckdb::LogicalTypeId::VARCHAR:
       return duckdb::StringType::GetCollation(type).empty();
     case duckdb::LogicalTypeId::BOOLEAN:
-    case duckdb::LogicalTypeId::TINYINT:
-    case duckdb::LogicalTypeId::SMALLINT:
-    case duckdb::LogicalTypeId::INTEGER:
-    case duckdb::LogicalTypeId::BIGINT:
-    case duckdb::LogicalTypeId::HUGEINT:
-    case duckdb::LogicalTypeId::UTINYINT:
-    case duckdb::LogicalTypeId::USMALLINT:
-    case duckdb::LogicalTypeId::UINTEGER:
-    case duckdb::LogicalTypeId::UBIGINT:
-    case duckdb::LogicalTypeId::UHUGEINT:
     case duckdb::LogicalTypeId::DECIMAL:
     case duckdb::LogicalTypeId::DATE:
     case duckdb::LogicalTypeId::TIME:
@@ -228,7 +199,7 @@ bool ExactKeyType(const duckdb::LogicalType& type) {
     case duckdb::LogicalTypeId::ENUM:
       return true;
     default:
-      return false;
+      return type.IsIntegral();
   }
 }
 
@@ -337,7 +308,7 @@ duckdb::PhysicalOperator& PlanTableWrite(duckdb::ClientContext& context,
                                          duckdb::LogicalOperator& write,
                                          duckdb::PhysicalOperator& child) {
   const auto& table = *relation.object;
-  if (!context.View().Find(table.header.oid)) {
+  if (relation.directory) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
       ERR_MSG("cannot write to foreign table \"", table.header.name, "\""),
@@ -486,24 +457,39 @@ std::string_view NameOf(const catalog::Relation& relation) noexcept {
 
 std::vector<RelationColumn> ColumnsOf(duckdb::ClientContext& context,
                                       const catalog::Relation& relation) {
-  const auto of_view = [&](const catalog::Object& view) {
-    return ViewColumns(duckdb::Binder::ColumnsOfView(context, view));
-  };
   return std::visit(
     absl::Overload{
       [&](const LocalRelation& local) {
-        const auto* table = TableOf(local);
-        return table ? TableColumns(table->columns, table->constraints)
-                     : of_view(HostOf(local));
+        if (const auto* table = TableOf(local)) {
+          return TableColumns(table->columns, table->constraints);
+        }
+        const auto of_view =
+          duckdb::Binder::ColumnsOfView(context, HostOf(local));
+        auto columns = ColumnsInOrder(of_view);
+        if (const auto* index = local.object->If<catalog::IndexDefinition>()) {
+          IndexedViewColumns indexed{*index};
+          for (size_t i = 0; i != columns.size(); ++i) {
+            columns[i].storage = indexed.NumberOf(of_view[i], i);
+          }
+        }
+        return columns;
       },
       [](const RemoteRelation& remote) {
-        return RemoteColumns(remote.object->columns);
+        return ColumnsInOrder(std::span{remote.object->columns});
       },
       [&](const SystemRelation& system) {
         const auto* table =
           system.object->If<catalog::SystemTableDefinition>();
-        return table ? TableColumns(table->columns, {})
-                     : of_view(*system.object);
+        if (!table) {
+          return ColumnsInOrder(
+            duckdb::Binder::ColumnsOfView(context, *system.object));
+        }
+        auto columns = TableColumns(table->columns, {});
+        const auto sql = pg::TableOf(*table).Sql().columns;
+        for (size_t i = 0; i != columns.size(); ++i) {
+          columns[i].not_null = sql[i].not_null;
+        }
+        return columns;
       },
     },
     relation);
@@ -628,7 +614,10 @@ std::vector<RelationKey> KeysOf(const catalog::Relation& relation) {
         Keys keys;
         keys.reserve(remote.object->keys.size());
         for (const auto& columns : remote.object->keys) {
-          keys.push_back({.columns = columns, .primary = keys.empty()});
+          keys.push_back({
+            .columns = columns,
+            .primary = remote.object->primary_key && keys.empty(),
+          });
         }
         return keys;
       },
@@ -637,21 +626,22 @@ std::vector<RelationKey> KeysOf(const catalog::Relation& relation) {
     relation);
 }
 
-std::vector<catalog::ObjectPtr> TriggersOf(const catalog::Relation& relation) {
-  std::vector<catalog::ObjectPtr> result;
+std::vector<const catalog::Object*> TriggersOf(
+  const catalog::Relation& relation) {
+  std::vector<const catalog::Object*> result;
   if (const auto* local = std::get_if<LocalRelation>(&relation)) {
     local->version->ForEachIn(
       local->object->header.oid, catalog::NameSet::Triggers,
       [&](std::string_view, const catalog::ObjectPtr& trigger) {
-        result.push_back(trigger);
+        result.push_back(trigger.get());
       });
   }
   return result;
 }
 
-std::vector<catalog::ObjectPtr> ReferencingOf(
+std::vector<const catalog::Object*> ReferencingOf(
   const catalog::Relation& relation) {
-  std::vector<catalog::ObjectPtr> result;
+  std::vector<const catalog::Object*> result;
   const auto* local = std::get_if<LocalRelation>(&relation);
   if (!local) {
     return result;
@@ -671,7 +661,7 @@ std::vector<catalog::ObjectPtr> ReferencingOf(
               return constraint.type == catalog::Constraint::Type::Foreign &&
                      constraint.referenced_table == table;
             })) {
-        result.push_back(referencing);
+        result.push_back(referencing.get());
       }
     });
   return result;

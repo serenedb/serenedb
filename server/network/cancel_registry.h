@@ -61,16 +61,12 @@ struct CancelToken {
       ctx->Interrupt();
     }
   }
-  // pg_terminate_backend / server shutdown: end the whole session, then
-  // interrupt its query. It runs outside `mu` (Stop re-enters Cancel()) on a
-  // locked shared_ptr, so a session mid-teardown is kept alive for the call and
-  // a torn-down one is skipped.
   void Terminate() {
     std::shared_ptr<TransportBase> locked;
     bool logged_in = false;
     {
       absl::MutexLock lock{&mu};
-      logged_in = ctx != nullptr;
+      logged_in = static_cast<bool>(ctx);
       locked = session.lock();
     }
     if (!locked) {

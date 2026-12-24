@@ -40,6 +40,7 @@
 #include <iresearch/main/secret/secret.hpp>
 #include <iresearch/parser/parsed_data/write_info.hpp>
 #include <iresearch/parser/sql_statement.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/planner/tableref/bound_at_clause.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -129,6 +130,7 @@ struct RemoteColumn {
   bool not_null = false;
   bool generated = false;
   bool comparable = true;
+  bool hidden_default = false;
 };
 
 struct RemoteOwn {
@@ -313,7 +315,8 @@ class RemoteSession {
   virtual RemoteObject DescribeQuery(RemoteCall& call, std::string_view text,
                                      bool in_transaction);
 
-  virtual RemoteKeys KeysFor(std::string_view type, std::string_view path);
+  virtual RemoteKeys KeysFor(RemoteCall& call, std::string_view type,
+                             std::string_view path);
   virtual RemoteKeys RenewKeys(RemoteCall& call,
                                const duckdb::KeyValueSecret& seen);
 
@@ -427,12 +430,14 @@ struct SourceKind {
   std::shared_ptr<Source> (*make)(const Options& settings, bool restricted);
   void (*complete)(RemoteCall& call, const duckdb::KeyValueSecret* secret,
                    Options& settings) = nullptr;
+  std::unique_ptr<duckdb::Expression> (*fill)(
+    duckdb::ClientContext& context, const RemoteObject& object, uint32_t column,
+    std::unique_ptr<duckdb::Expression> given) = nullptr;
   const remote::SqlDialect* dialect = nullptr;
   absl::Duration max_staleness = absl::InfiniteDuration();
   CommitKind commit = CommitKind::None;
   bool time_travel = false;
   bool reads_files = false;
-  bool fills_defaults = false;
   bool update_needs_whole_row = false;
   bool writes_in_ctes = false;
   bool parallel_deletes = false;

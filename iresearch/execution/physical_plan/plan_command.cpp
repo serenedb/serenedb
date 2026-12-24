@@ -45,7 +45,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalFillTable& op) {
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalBuildIndex& op) {
   auto& rows = CreatePlan(*op.children[0]);
-  return sdb::connector::PlanBuildIndex(context, *this, op, rows);
+  return sdb::connector::PlanBuildIndex(*this, op, rows);
 }
 
 }  // namespace duckdb

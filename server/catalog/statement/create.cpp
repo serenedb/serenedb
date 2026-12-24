@@ -174,6 +174,7 @@ Header ReplaceTable(Change& change, const Object& old,
   for (auto& part : header.parts) {
     part.comment.clear();
   }
+  change.ReplaceRows(old.header.oid);
   change.BindUsersAgain(
     old, absl::StrCat("cannot replace ", Describe(change.Names(), old)));
   return header;
@@ -320,7 +321,7 @@ Header NewHeader(const Change& change, Kind kind, Oid oid, Oid parent,
     .kind = kind,
     .name = std::move(name),
   };
-  if (kind == Kind::Index || kind == Kind::Trigger) {
+  if (kind == Kind::Index || kind == Kind::Trigger || kind == Kind::Role) {
     header.owner = 0;
     return header;
   }

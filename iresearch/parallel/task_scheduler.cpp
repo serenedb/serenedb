@@ -11,6 +11,8 @@
 #include "iresearch/parallel/task_scheduler_pool.hpp"
 #include "iresearch/parallel/task_scheduler_queue.hpp"
 #include "iresearch/storage/block_allocator.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -145,7 +147,7 @@ TaskScheduler::TaskScheduler()
 }
 
 void TaskScheduler::Join() {
-	pool->RelaunchThreads(*this, true);
+	pool->Join(*this);
 }
 
 TaskScheduler::~TaskScheduler() {
@@ -781,9 +783,9 @@ void TaskScheduler::IdleTimeout(SchedulerWorker &worker) {
 		return;
 	}
 	if (worker.idle_phase == 0) {
-		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(irs::Runtime::Get().Config()),
-		                            StringUtil::ParseFormattedBytes(Settings::Get<AllocatorFlushThresholdSetting>(irs::Runtime::Get().Config())),
-		                            pool->NumberOfThreads());
+		const auto &config = irs::Runtime::Get().Config();
+		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(config),
+		                            Settings::Get<AllocatorFlushThresholdSetting>(config), pool->NumberOfThreads());
 		worker.idle_phase = Heap::DecayDelay().IsValid() ? 1 : 2;
 		return;
 	}
@@ -916,17 +918,22 @@ idx_t TaskScheduler::GetTaskCountForProducer(ProducerToken &token) const {
 	return queue.GetTaskCountForProducer(token);
 }
 
-void TaskScheduler::SetThreads(idx_t total_threads, idx_t external_threads) {
-	if (total_threads == 0) {
-		throw SyntaxException("Number of threads must be positive!");
-	}
-	if (total_threads < external_threads) {
-		throw SyntaxException("Number of threads can't be smaller than number of external threads!");
-	}
-	if (total_threads > MAX_WORKERS) {
-		throw InvalidInputException("Number of threads can't be larger than %d!", MAX_WORKERS);
-	}
-	pool->SetThreads(total_threads - external_threads);
+void TaskScheduler::SetThreads(idx_t total, idx_t external) {
+  if (total == 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Number of threads must be positive!"));
+  }
+  if (total < external) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Number of threads can't be smaller than number "
+                            "of external threads!"));
+  }
+  if (total > MAX_WORKERS) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Number of threads can't be larger than ", MAX_WORKERS, "!"));
+  }
+  pool->SetThreads(total - external, external);
 }
 
 void TaskScheduler::SetAsyncThreads(idx_t n) {
@@ -956,12 +963,6 @@ idx_t TaskScheduler::GetEstimatedCPUId() {
 #endif
 }
 
-void TaskScheduler::RelaunchThreads() {
-	std::unique_lock<absl::Mutex> t(thread_lock, std::try_to_lock);
-	if (!t.owns_lock()) {
-		return;
-	}
-	pool->RelaunchThreads(*this, false);
-}
+void TaskScheduler::RelaunchThreads() { pool->RelaunchThreads(*this); }
 
 } // namespace duckdb

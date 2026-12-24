@@ -333,7 +333,7 @@ PEGTransformerFactory::TransformQualifiedSimpleType(
 
 QualifiedName PEGTransformerFactory::TransformTypeNameAsQualifiedName(
   PEGTransformer& transformer, const Identifier& name) {
-  return BuiltinName(transformer, sdb::catalog::NameSet::Types, name);
+  return name;
 }
 
 QualifiedName PEGTransformerFactory::TransformSchemaReservedTypeName(

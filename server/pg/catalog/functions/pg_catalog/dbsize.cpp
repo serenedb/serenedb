@@ -114,18 +114,24 @@ const Object* FindOfKind(const catalog::CatalogView& view, int64_t oid,
   return object && object->header.kind == kind ? object.get() : nullptr;
 }
 
+template<typename ByName>
+int64_t OidOf(const Key& key, const ByName& by_name) {
+  return std::visit(absl::Overload{
+                      [&](std::string_view name) -> int64_t {
+                        return by_name(name);
+                      },
+                      [](int64_t oid) { return oid; },
+                    },
+                    key);
+}
+
 uint64_t DatabaseSize(const Session& session, const Key& key) {
   const auto& view = session.View();
   const auto& role = session.Role();
-  const auto oid = std::visit(
-    absl::Overload{
-      [&](std::string_view name) -> int64_t {
-        const auto own = catalog::FindDatabase(view.Session(), name);
-        return own != 0 ? own : catalog::FindDatabase(view.Stored(), name);
-      },
-      [](int64_t oid) { return oid; },
-    },
-    key);
+  const auto oid = OidOf(key, [&](std::string_view name) {
+    const auto own = catalog::FindDatabase(view.Session(), name);
+    return own != 0 ? own : catalog::FindDatabase(view.Stored(), name);
+  });
   const auto* database = FindOfKind(view, oid, Kind::Database);
   if (!database || (!role.Uses(duckdb::RoleCapability::ReadAllStats) &&
                     !Check(view, role, *database, AclMode::Connect))) {
@@ -162,17 +168,12 @@ duckdb::idx_t CurrentTablespace(const Session& session) {
 uint64_t TablespaceSize(const Session& session, const Key& key) {
   const auto& view = session.View();
   const auto& role = session.Role();
-  const auto oid = std::visit(
-    absl::Overload{
-      [&](std::string_view name) -> int64_t {
-        const catalog::NameView asked{0, NameSet::Tablespaces, name};
-        const auto stored = view.Stored().Find(asked);
-        return stored != 0 ? stored
-                           : catalog::Builtins::Get().Version().Find(asked);
-      },
-      [](int64_t oid) { return oid; },
-    },
-    key);
+  const auto oid = OidOf(key, [&](std::string_view name) {
+    const catalog::NameView asked{0, NameSet::Tablespaces, name};
+    const auto stored = view.Stored().Find(asked);
+    return stored != 0 ? stored
+                       : catalog::Builtins::Get().Version().Find(asked);
+  });
   const auto* tablespace = FindOfKind(view, oid, Kind::Tablespace);
   if (!tablespace) {
     ThrowMissing(ERRCODE_UNDEFINED_OBJECT, "tablespace", key);

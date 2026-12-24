@@ -331,12 +331,7 @@ PEGTransformerFactory::FinalizeSimpleSelectTrampoline(PEGTransformer &transforme
 
 FunctionArgument PEGTransformerFactory::TransformNamedFunctionArgument(PEGTransformer &transformer,
                                                                        ParameterClause named_parameter) {
-	named_parameter.value->SetAlias(named_parameter.name);
-	// Distinguish "user wrote name := value" from "alias set for display"
-	// so the macro binder doesn't misclassify args whose alias is an
-	// auto-derived output label (e.g. ARRAY(subquery) sets alias="array").
-	named_parameter.value->SetNamedParameter();
-	return FunctionArgument(named_parameter.name, std::move(named_parameter.value));
+	return {std::move(named_parameter.name), std::move(named_parameter.value)};
 }
 
 FunctionArgument PEGTransformerFactory::TransformPositionalFunctionArgument(PEGTransformer &transformer,
@@ -1582,15 +1577,15 @@ std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformCatalogReservedSch
 }
 
 QualifiedName PEGTransformerFactory::TransformQualifiedTableFunction(
-    PEGTransformer &transformer, const std::optional<Identifier> &catalog_qualification,
-    const std::optional<std::vector<Identifier>> &schema_qualification, const Identifier &table_function_name) {
-	if (!catalog_qualification && !schema_qualification) {
-		return BuiltinName(transformer, sdb::catalog::NameSet::Functions, table_function_name);
-	}
-	return JoinParts(catalog_qualification,
-	                 schema_qualification ? std::span<const Identifier> {*schema_qualification}
-	                                      : std::span<const Identifier> {},
-	                 table_function_name);
+  PEGTransformer& transformer,
+  const std::optional<Identifier>& catalog_qualification,
+  const std::optional<std::vector<Identifier>>& schema_qualification,
+  const Identifier& table_function_name) {
+  return JoinParts(catalog_qualification,
+                   schema_qualification
+                     ? std::span<const Identifier>{*schema_qualification}
+                     : std::span<const Identifier>{},
+                   table_function_name);
 }
 
 std::vector<FunctionArgument>

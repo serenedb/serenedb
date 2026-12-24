@@ -66,7 +66,9 @@ public:
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
-	ObjectMark reference;
+	ObjectMark Reference() const {
+		return {.oid = literal.named_oid, .builtin = literal.named_builtin};
+	}
 
 private:
 	ConstantExpression();

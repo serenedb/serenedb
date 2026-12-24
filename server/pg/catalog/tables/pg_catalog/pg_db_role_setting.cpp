@@ -59,8 +59,7 @@ class PgDbRoleSetting final : public SystemTableScan<kPgDbRoleSettingSql> {
     std::vector<std::string> values;
     values.reserve(setting.values.size());
     for (const auto& [name, value] : setting.values) {
-      const auto access =
-        duckdb::Settings::GetAccess(Context(), duckdb::Identifier{name});
+      const auto access = duckdb::Settings::GetAccess(name);
       if (!access || duckdb::Settings::CanRead(Role(), *access)) {
         values.push_back(absl::StrCat(name, "=", value));
       }

@@ -19,6 +19,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -153,9 +154,9 @@ private:
 
 struct NameMapper : public ColumnMapper {
 	NameMapper(MultiFileColumnMapper &mapper, const std::vector<MultiFileColumnDefinition> &columns) : mapper(mapper) {
+		name_map.reserve(columns.size());
 		for (idx_t col_idx = 0; col_idx < columns.size(); col_idx++) {
-			auto &column = columns[col_idx];
-			name_map.emplace(column.name, MultiFileLocalIndex(col_idx));
+			name_map.emplace(columns[col_idx].name, MultiFileLocalIndex(col_idx));
 		}
 	}
 
@@ -190,7 +191,7 @@ struct NameMapper : public ColumnMapper {
 
 private:
 	MultiFileColumnMapper &mapper;
-	case_insensitive_map_t<MultiFileLocalIndex> name_map;
+	irs::containers::FlatHashMap<std::string_view, MultiFileLocalIndex> name_map;
 };
 
 void MultiFileColumnMapper::ThrowColumnNotFoundError(const std::string &global_column_name) const {

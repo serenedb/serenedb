@@ -121,10 +121,8 @@ WHERE conrelid = 'sac'::regclass AND contype = 'c' ORDER BY conname;
 conname
 
 
-statement error
+statement error null value in column "n" of relation "sac" violates not-null constraint
 INSERT INTO sac (id, b) VALUES (6, 'foxtrot');
-----
-db error: ERROR: NOT NULL constraint failed: sac.n
 
 
 statement ok
@@ -274,7 +272,8 @@ ALTER TABLE sac_ck RENAME CONSTRAINT sac_ck_x TO sac_ck_pos;
 statement error
 INSERT INTO sac_ck VALUES (-1);
 ----
-db error: ERROR: CHECK constraint failed on table "sac_ck" with expression CHECK((x > 0))
+db error: ERROR: new row for relation "sac_ck" violates check constraint "sac_ck_pos"
+DETAIL: Failing row contains (-1).
 
 
 statement ok

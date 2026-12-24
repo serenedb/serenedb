@@ -359,6 +359,15 @@ void BuiltinFunctions::Close() {
   for (const auto& view : _state->views) {
     MarkBuiltins(view->query);
   }
+  for (const auto& [name, entries] : _state->entries) {
+    for (const auto& entry : entries) {
+      if (catalog::IsBuiltinFunction(entry.kind)) {
+        irs::Resolve<catalog::BuiltinFunctionAxis>(entry.kind, [&]<typename D> {
+          static_cast<D&>(*entry.definition).functions.Pin();
+        });
+      }
+    }
+  }
   _state->builtins.Close();
 }
 

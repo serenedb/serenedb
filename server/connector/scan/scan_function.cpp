@@ -36,6 +36,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/main/profiler/profiling_node.hpp>
 #include <iresearch/main/query_profiler.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/bound_result_modifier.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -43,7 +44,6 @@
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <magic_enum/magic_enum.hpp>
 
 #include "catalog/view.h"
@@ -51,7 +51,6 @@
 #include "connector/optimizer/iresearch_plan.h"
 #include "connector/relation_plan.hpp"
 #include "connector/scan/scan_state.h"
-#include "query/config.h"
 #include "search/scorer_options.h"
 
 namespace sdb::connector {
@@ -138,7 +137,7 @@ void StartProfile(ScanGlobalState& g, const ScanBindData& bind,
     g.filter ? IndexFilterTree(bind, *g.filter)
              : irs::FilterTree{duckdb::ExplainNode{}},
     ColumnChecks(g), bind.lookup.label,
-    irs::GetBoolSetting(*g.client_context, "sdb_index_profile_nodes"),
+    duckdb::Settings::Get<"sdb_index_profile_nodes", bool>(*g.client_context),
     snapshot_ticks);
 }
 
@@ -439,7 +438,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     }
   } else if (state->shape == ScanShape::Stream) {
     const bool topk_disabled =
-      irs::GetBoolSetting(context, "sdb_disable_top_k_optimization");
+      duckdb::Settings::Get<"sdb_disable_top_k_optimization", bool>(context);
     const bool dynamic_bound =
       state->score_dynamic_filter &&
       (state->score_dynamic_filter->comparison_type ==
@@ -647,7 +646,7 @@ void IResearchSetScanOrder(
     bd.scan_order = order();
     return;
   }
-  if (irs::GetBoolSetting(context, "sdb_disable_top_k_optimization") ||
+  if (duckdb::Settings::Get<"sdb_disable_top_k_optimization", bool>(context) ||
       order_col >= bd.columns.ids.size()) {
     return;
   }
@@ -735,13 +734,6 @@ void ScanVerifyDmlTarget(duckdb::ClientContext&,
   }
 }
 
-duckdb::BindInfo ScanGetBindInfo(
-  const duckdb::optional_ptr<duckdb::FunctionData> bind_data) {
-  const auto* table = bind_data->Cast<ScanBindData>().relation.planned_table;
-  return table ? duckdb::BindInfo{*table}
-               : duckdb::BindInfo{duckdb::ScanType::TABLE};
-}
-
 std::unique_ptr<duckdb::NodeStatistics> ScanCardinality(
   duckdb::ClientContext& context, const duckdb::FunctionData* bind_data) {
   if (!bind_data) {
@@ -771,8 +763,8 @@ std::unique_ptr<duckdb::FunctionData> ScanDeserialize(
   auto& context = deserializer.Get<duckdb::ClientContext&>();
   const auto& view = context.View();
   const auto oid = deserializer.ReadProperty<catalog::Oid>(100, "oid");
-  return BindScan(context,
-                  {.version = &view.VersionOf(oid), .object = view.Find(oid)});
+  return BindScan(
+    context, {.version = &view.VersionOf(oid), .object = &view.Get(oid)});
 }
 
 }  // namespace
@@ -821,7 +813,6 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.to_string_value = ScanToStringValue;
   func.table_scan_progress = IResearchScanProgress;
   func.get_partition_data = &IResearchGetPartitionData;
-  func.get_bind_info = ScanGetBindInfo;
   func.get_virtual_columns = ScanGetVirtualColumns;
   func.get_row_id_columns = IResearchGetRowIdColumns;
   func.verify_dml_target = ScanVerifyDmlTarget;

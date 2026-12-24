@@ -34,7 +34,7 @@ const ConfigurationOption& OptionAt(uint32_t index) {
   return DBConfig::GetOptions()[index];
 }
 
-SettingValue Typed(const ConfigurationOption& option, Value value) {
+StoredSetting Typed(const ConfigurationOption& option, Value value) {
   if (value.IsNull()) {
     return {Value{option.type}, option.initial.number};
   }
@@ -59,7 +59,7 @@ bool GlobalUserSettings::IsSet(uint32_t index) const noexcept {
   return &Get(index) != &OptionAt(index).initial;
 }
 
-void GlobalUserSettings::Publish(uint32_t index, const SettingValue& value) {
+void GlobalUserSettings::Publish(uint32_t index, const StoredSetting& value) {
   _current[index].store(&value, std::memory_order_release);
   _version.fetch_add(1, std::memory_order_release);
 }
@@ -68,7 +68,7 @@ void GlobalUserSettings::Set(uint32_t index, Value value) {
   auto typed = Typed(OptionAt(index), std::move(value));
   absl::MutexLock lock{_mutex};
   auto& used = _used[index];
-  const auto same = absl::c_find_if(used, [&](const SettingValue& before) {
+  const auto same = absl::c_find_if(used, [&](const StoredSetting& before) {
     return Value::NotDistinctFrom(before.value, typed.value);
   });
   Publish(index,

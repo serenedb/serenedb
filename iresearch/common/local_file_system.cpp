@@ -33,6 +33,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <queue>
 #include <span>
 #include <sys/stat.h>
 #include <type_traits>

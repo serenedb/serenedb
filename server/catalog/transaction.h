@@ -21,12 +21,13 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
 #include <cstdint>
-#include <deque>
+#include <forward_list>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <memory>
@@ -34,6 +35,7 @@
 #include <string_view>
 #include <vector>
 
+#include "catalog/instance_directory.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/operation.h"
@@ -87,12 +89,11 @@ class Transaction final {
   }
   Session& GetSession() const noexcept { return _session; }
 
-  void BeginStatement(duckdb::ClientContext& context);
+  void BeginStatement();
   void EndStatement(duckdb::ClientContext& context);
 
   void Apply(duckdb::ClientContext& context, Operations operations);
-  void ClaimLayout(duckdb::ClientContext& context, const Object& relation,
-                   const search::LayoutChange& change);
+  void ClaimLayout(const Object& relation, const search::LayoutChange& change);
   bool HasClaim(const search::Store& store) const noexcept;
   [[nodiscard]] search::Store::ReindexClaim ClaimReindex(
     duckdb::ClientContext& context, const Object& index);
@@ -100,26 +101,37 @@ class Transaction final {
   void ComputedFrom(const Object& object);
   void ReleaseVersions(const search::Store& store);
 
-  void Advance(const ObjectPtr& object, ProgressChange change,
-               bool wakes = true);
+  void Advance(const Object& object, ProgressChange change, bool wakes = true);
   void ForgetPosition(Oid object);
   ProgressValue ProgressOf(const Object& object) const;
-  void Took(const Object& sequence);
+  void Took(const Object& sequence, Lsn place);
 
   bool HasMade(Oid oid) const noexcept;
-  ObjectPtr Newest(Oid oid) const;
-  std::vector<ObjectPtr> NewestReferring(Oid referenced, Kind kind) const;
+  const Object* Newest(Oid oid) const noexcept {
+    return NewestVersionOf(oid).Find(oid).get();
+  }
+  template<typename Each>
+  void ForEachNewestReferring(Oid referenced, Kind kind, Each&& each) const {
+    const auto& version = NewestVersionOf(referenced);
+    Oid last = 0;
+    version.ForEachReference(referenced, kind, [&](const ReferenceKey& key) {
+      if (key.object != last) {
+        last = key.object;
+        each(*version.Find(last));
+      }
+    });
+  }
 
   search::Writes& Writes() noexcept { return _writes; }
-  RemoteSession& Remote(duckdb::ClientContext& context, const ObjectPtr& server)
-    ABSL_LOCKS_EXCLUDED(_remotes_mutex);
   RemoteSession& Remote(duckdb::ClientContext& context, const Object& server)
     ABSL_LOCKS_EXCLUDED(_remotes_mutex);
-  bool AskRemotesAgain(duckdb::ClientContext& context)
+  const std::shared_ptr<const InstanceDirectory>& Directory(
+    duckdb::ClientContext& context, const Object& server)
     ABSL_LOCKS_EXCLUDED(_remotes_mutex);
+  bool AskRemotesAgain() ABSL_LOCKS_EXCLUDED(_remotes_mutex);
   void ForEachRemote(absl::FunctionRef<void(RemoteSession&)> each)
     ABSL_LOCKS_EXCLUDED(_remotes_mutex);
-  void WriteTo(duckdb::ClientContext& context, Oid server);
+  void WriteTo(Oid server);
 
   void Commit(duckdb::ClientContext& context);
   void Rollback() noexcept;
@@ -135,21 +147,29 @@ class Transaction final {
     Operations operations;
   };
   struct Advanced {
-    ObjectPtr object;
+    const Object* object = nullptr;
     ProgressChange change;
     bool wakes = false;
   };
   struct RemotePart {
-    ObjectPtr server;
+    Oid server = 0;
     std::unique_ptr<RemoteSession> session;
+  };
+  struct HeldDirectory {
+    const Definition* definition = nullptr;
+    std::shared_ptr<const InstanceDirectory> directory;
   };
 
   void Refresh();
-  void Keep(const VersionPtr& version);
   void SetView();
   VersionPtr NewestFor(const VersionPtr& stored);
-  VersionPtr VersionAt(bool session, Tick snapshot) const;
-  const CatalogVersion& NewestVersionOf(Oid oid) const noexcept;
+  const VersionPtr& SeenVersion(bool session) const;
+  const CatalogVersion& NewestVersionOf(Oid oid) const noexcept {
+    if (IsSession(oid)) {
+      return _committing_temporary ? *_committing_temporary : View().Session();
+    }
+    return _committing ? *_committing : View().Newest();
+  }
   void Apply(duckdb::ClientContext& context, Changes& changes,
              Operations operations);
   bool GiveRunning(duckdb::ClientContext& context, const CatalogVersion& before,
@@ -157,7 +177,12 @@ class Transaction final {
   void Relayout(const CatalogVersion& before, const CatalogVersion& after,
                 const Operations& operations);
   [[noreturn]] void Lose(std::string_view name);
+  RemoteSession* FindRemote(Oid server) const noexcept
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_remotes_mutex);
+  void SyncSequences() const;
   void CommitRemotes(duckdb::ClientContext& context)
+    ABSL_LOCKS_EXCLUDED(_remotes_mutex);
+  void EndRemotes(absl::FunctionRef<void(RemoteSession&)> end)
     ABSL_LOCKS_EXCLUDED(_remotes_mutex);
   void Release(bool committed) noexcept;
 
@@ -176,8 +201,9 @@ class Transaction final {
   bool _ended = false;
   std::optional<Oid> _written;
   Tick _lost_to = 0;
-  std::vector<VersionPtr> _kept;
-  std::deque<CatalogView> _views;
+  absl::InlinedVector<VersionPtr, 2> _kept;
+  std::optional<CatalogView> _first_view;
+  std::forward_list<CatalogView> _views;
   std::atomic<const CatalogView*> _view{nullptr};
   VersionPtr _newest;
   Tick _newest_commit = 0;
@@ -187,16 +213,17 @@ class Transaction final {
   VersionPtr _committing_temporary;
   std::vector<Oid> _computed_from;
   std::vector<ObjectPtr> _made;
-  std::vector<std::shared_ptr<search::Store>> _claims;
+  std::vector<search::Store*> _claims;
   std::vector<Advanced> _advanced;
-  std::vector<std::shared_ptr<Counter>> _counters;
-  std::vector<std::shared_ptr<Counter>> _replacing;
+  std::vector<const Counter*> _counters;
+  std::vector<Counter*> _replacing;
+  Lsn _sequences_place = 0;
   search::Writes _writes;
   absl::Mutex _remotes_mutex;
-  std::deque<RemotePart> _remotes ABSL_GUARDED_BY(_remotes_mutex);
+  std::forward_list<RemotePart> _remotes ABSL_GUARDED_BY(_remotes_mutex);
+  std::forward_list<HeldDirectory> _directories ABSL_GUARDED_BY(_remotes_mutex);
 };
 
-Oid OidOf(const Operation& operation) noexcept;
 std::vector<Oid> ChangedRelations(const CatalogVersion& before,
                                   const CatalogVersion& after,
                                   const Operations& operations);

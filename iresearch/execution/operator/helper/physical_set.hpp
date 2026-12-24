@@ -1,57 +1,53 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/execution/operator/helper/physical_set.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "catalog/role_graph.h"
+#include <string_view>
+
 #include "iresearch/common/enums/set_scope.hpp"
 #include "iresearch/common/types/string_type.hpp"
+#include "iresearch/common/types/value.hpp"
 #include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/execution/physical_plan_generator.hpp"
+#include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
 
-struct DBConfig;
-struct ConfigurationOption;
+class PhysicalSet final : public PhysicalOperator {
+ public:
+  static constexpr auto TYPE = PhysicalOperatorType::SET;
 
-//! PhysicalSet represents a SET operation (e.g. SET a = 42)
-class PhysicalSet : public PhysicalOperator {
-public:
-	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::SET;
+  PhysicalSet(PhysicalPlan& physical_plan, std::string_view name, Value value,
+              SetScope scope, idx_t estimated_cardinality);
 
-public:
-	PhysicalSet(PhysicalPlan &physical_plan, const Identifier &name_p, Value value_p, SetScope scope_p,
-	            idx_t estimated_cardinality)
-	    : PhysicalOperator(physical_plan, PhysicalOperatorType::SET, {LogicalType::BOOLEAN}, estimated_cardinality),
-	      name(physical_plan.ArenaRef().MakeString(name_p.GetIdentifierName())), value(std::move(value_p)),
-	      scope(scope_p) {
-	}
+  bool IsSource() const final { return true; }
+  SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
+                                   OperatorSourceInput& input) const final;
 
-public:
-	// Source interface
-	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
-	                                 OperatorSourceInput &input) const override;
+  static void WarnOutsideTransaction(ClientContext& context, SetScope scope,
+                                     std::string_view statement);
 
-	bool IsSource() const override {
-		return true;
-	}
-
-	static void SetVariable(ClientContext &context, const Identifier &name, SetScope scope, const Value &value,
-	                        bool check_access = true, const sdb::catalog::RoleAccess *role = nullptr);
-	static void WarnOutsideTransaction(ClientContext &context, SetScope scope, std::string_view statement);
-	static void SetCustomVariable(ClientContext &context, const Identifier &name, SetScope scope, const Value &value);
-	static Value SessionValue(ClientContext &context, const Identifier &name, optional_idx setting_index);
-	static SetScope GetSettingScope(const ConfigurationOption &option, SetScope variable_scope);
-
-public:
-	string_t name;
-	const Value value;
-	const SetScope scope;
+ private:
+  string_t _name;
+  Value _value;
+  SetScope _scope;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

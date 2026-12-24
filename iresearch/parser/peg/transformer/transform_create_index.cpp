@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -52,7 +51,7 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateIndexStmt(
   info->unique = unique.value_or(false);
   info->relation = relation->GetQualifiedName();
   if (method) {
-    info->method = absl::AsciiStrToLower(method->GetIdentifierName());
+    info->method = method->GetIdentifierName();
   }
   info->keys = std::move(columns.keys);
   info->included = std::move(columns.included);
@@ -161,8 +160,7 @@ ParsedOptions PEGTransformerFactory::TransformRelOptionList(
   PEGTransformer& transformer, std::vector<OptionClause> options) {
   ParsedOptions result;
   for (auto& [name, value] : options) {
-    auto key = absl::AsciiStrToLower(name);
-    if (!result.try_emplace(std::move(key), std::move(value)).second) {
+    if (!result.try_emplace(name, std::move(value)).second) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("conflicting or redundant options: \"", name,
                               "\" specified more than once"));

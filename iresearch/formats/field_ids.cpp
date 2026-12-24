@@ -7,6 +7,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 namespace duckdb {
@@ -55,20 +56,19 @@ bool HasNamedChildren(const LogicalType &type) {
 	       StructType::IsStruct(type.id());
 }
 
-void CheckReservedName(const std::string &name) {
-	if (absl::EqualsIgnoreCase(name, FieldID::DUCKDB_FIELD_ID) ||
-	    absl::EqualsIgnoreCase(name, FieldID::DUCKDB_NULLABLE)) {
-		throw BinderException("Cannot have a column named \"%s\" when writing FIELD_IDS", name);
+void CheckReservedName(const Identifier &name) {
+	if (name == FieldID::DUCKDB_FIELD_ID || name == FieldID::DUCKDB_NULLABLE) {
+		throw BinderException("Cannot have a column named \"%s\" when writing FIELD_IDS", name.GetIdentifierName());
 	}
 }
 
-case_insensitive_map_t<LogicalType> NameToTypeMap(const std::vector<Identifier> &names, const std::vector<LogicalType> &types) {
+identifier_map_t<LogicalType> NameToTypeMap(const std::vector<Identifier> &names, const std::vector<LogicalType> &types) {
 	D_ASSERT(names.size() == types.size());
-	case_insensitive_map_t<LogicalType> result;
+	identifier_map_t<LogicalType> result;
 	result.reserve(names.size());
 	for (idx_t i = 0; i < names.size(); i++) {
-		CheckReservedName(names[i].GetIdentifierName());
-		result.emplace(names[i].GetIdentifierName(), types[i]);
+		CheckReservedName(names[i]);
+		result.emplace(names[i], types[i]);
 	}
 	return result;
 }
@@ -81,13 +81,13 @@ child_list_t<LogicalType> NamedChildTypes(const LogicalType &type, const char *e
 	return children;
 }
 
-case_insensitive_map_t<LogicalType> ChildNameToTypeMap(const LogicalType &type, const char *element) {
+identifier_map_t<LogicalType> ChildNameToTypeMap(const LogicalType &type, const char *element) {
 	auto children = NamedChildTypes(type, element);
-	case_insensitive_map_t<LogicalType> result;
+	identifier_map_t<LogicalType> result;
 	result.reserve(children.size());
 	for (auto &[name, child_type] : children) {
-		CheckReservedName(name.GetIdentifierName());
-		result.emplace(name.GetIdentifierName(), std::move(child_type));
+		CheckReservedName(name);
+		result.emplace(name, std::move(child_type));
 	}
 	return result;
 }
@@ -105,7 +105,7 @@ void GenerateFieldID(ChildFieldIDs &field_ids, idx_t &field_id, const Identifier
 }
 
 void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, irs::containers::NodeHashSet<uint32_t> &unique_field_ids,
-                   const case_insensitive_map_t<LogicalType> &name_to_type_map, const char *element) {
+                   const identifier_map_t<LogicalType> &name_to_type_map, const char *element) {
 	const auto &struct_type = field_ids_value.type();
 	if (struct_type.id() != LogicalTypeId::STRUCT) {
 		throw BinderException(
@@ -120,7 +120,7 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, irs::
 			continue;
 		}
 
-		auto it = name_to_type_map.find(col_name.GetIdentifierName());
+		auto it = name_to_type_map.find(col_name);
 		if (it == name_to_type_map.end()) {
 			const auto first_named =
 			    absl::c_find_if(name_to_type_map, [](const auto &entry) { return !entry.first.empty(); });
@@ -129,7 +129,7 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, irs::
 			    "column is a partition column. Available column names: [%s]",
 			    col_name.GetIdentifierName(),
 			    absl::StrJoin(first_named, name_to_type_map.end(), ", ",
-			                  [](std::string *out, const auto &entry) { out->append(entry.first); }));
+			                  [](std::string *out, const auto &entry) { absl::StrAppend(out, entry.first); }));
 		}
 		D_ASSERT(field_ids.ids->find(col_name) == field_ids.ids->end());
 

@@ -28,7 +28,8 @@ The `email` column is declared `VARCHAR` and shows `text`: [`columns`](#columns-
 
 - Write the schema name in every query: `information_schema` is not on the default `search_path`.
 - The views describe the database you are connected to. Columns such as `table_catalog` hold its name, which [`current_catalog`](../sql/functions/catalog.md) also returns.
-- Other databases on the server, databases attached with `ATTACH` and [temporary tables and views](#tables-tables-and-views) are not listed. A superuser finds them with [`sdb_tables()`](./sdb-functions.md#sdb_tables) and the other [`sdb_` functions](./sdb-functions.md).
+- Other databases on the server and databases attached with `ATTACH` are not listed. A superuser finds their objects with [`sdb_tables()`](./sdb-functions.md#sdb_tables) and the other [`sdb_` functions](./sdb-functions.md).
+- [Temporary tables and views](#tables-tables-and-views) are listed only in the session they belong to.
 - The `sdb_` functions also show details that the views lack, such as the `CREATE TABLE` statement of a table and its number of indexes. The [catalog functions](../sql/functions/catalog.md) return the current schema and the schemas on the search path.
 - The system schemas `pg_catalog` and `information_schema` are listed too. Leave them out with `WHERE table_schema NOT IN ('pg_catalog', 'information_schema')`.
 - A role sees the objects it owns or holds a privilege on, and a superuser sees all of them.
@@ -83,7 +84,7 @@ Columns: `catalog_name`, `schema_name`, `schema_owner`, `default_character_set_c
 
 ### tables {#tables-tables-and-views}
 
-One row for each table and view, except temporary ones. `table_type` is `BASE TABLE` for a table and `VIEW` for a view. `is_insertable_into` is `YES` for a table and `NO` for a view.
+One row for each table and view. `table_type` is `BASE TABLE` for a table, `VIEW` for a view and `LOCAL TEMPORARY` for a temporary one of either kind. `is_insertable_into` is `YES` for a table and `NO` for a view.
 
 List the tables and views outside the system schemas:
 
@@ -93,7 +94,7 @@ SereneDB has no typed tables, so `is_typed` is `NO` and the three `user_defined_
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/table_details" />
 
-Temporary tables and temporary views are left out of `tables`, `columns` and the other views. A superuser finds them with [`sdb_tables()`](./sdb-functions.md#sdb_tables) and [`sdb_views()`](./sdb-functions.md#sdb_views), in the `pg_temp` schema of the `temp` database:
+A session's temporary tables and temporary views are in a schema of its own, `pg_temp_` with the number of the session, and no other session sees them here. [`sdb_tables()`](./sdb-functions.md#sdb_tables) and [`sdb_views()`](./sdb-functions.md#sdb_views) show them with `pg_temp` as database and schema:
 
 <SqlLogicTest id="reference/system-catalogs/information-schema/temporary_tables" />
 
@@ -544,6 +545,6 @@ Columns: `feature_id`, `feature_name`, `is_supported`, `is_verified_by`, `commen
 
 ### sql_features
 
-Always empty.
+The features of the SQL standard, each with the support state that PostgreSQL lists for it.
 
 Columns: `feature_id`, `feature_name`, `sub_feature_id`, `sub_feature_name`, `is_supported`, `is_verified_by`, `comments`

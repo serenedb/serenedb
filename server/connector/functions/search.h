@@ -145,16 +145,16 @@ const duckdb::LogicalType& MakeTSQueryType();
 
 bool IsSearchStub(const duckdb::BoundFunctionExpression& call);
 
-catalog::ObjectPtr FindDictionary(duckdb::ClientContext& context,
-                                  const catalog::RunScope* scope,
-                                  std::string_view name);
+const catalog::Object* FindDictionary(duckdb::ClientContext& context,
+                                      const catalog::RunScope* scope,
+                                      std::string_view name);
 
 irs::analysis::TokenizerPool::Lease AcquireTokenizer(
   duckdb::ClientContext& context, const catalog::RunScope* scope,
   std::string_view name, const duckdb::LogicalType& input);
 
-catalog::ObjectPtr BindDictionary(duckdb::BindScalarFunctionInput& input,
-                                  std::string_view name);
+const catalog::Object* BindDictionary(duckdb::BindScalarFunctionInput& input,
+                                      std::string_view name);
 
 void RegisterSearchFunctions(duckdb::BuiltinFunctions& loader);
 

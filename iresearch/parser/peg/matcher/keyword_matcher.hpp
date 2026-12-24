@@ -39,7 +39,7 @@ public:
 		if (!state.BuildParseResult()) {
 			return MatcherResult::Success();
 		}
-		return state.AllocateParseResult<KeywordParseResult>(state.FoldIdentifier(token_text), start_offset,
+		return state.AllocateParseResult<KeywordParseResult>(state.context.allocator.Lower(token_text), start_offset,
 		                                                     token_length);
 	}
 

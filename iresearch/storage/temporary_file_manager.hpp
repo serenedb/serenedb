@@ -41,7 +41,6 @@ enum class TemporaryBufferSize : uint64_t {
 	DEFAULT = DEFAULT_BLOCK_ALLOC_SIZE,
 };
 
-//! Whose a temporary file is: the process that created it, and which directory handle within that process
 struct TemporaryFileOwner {
 	int64_t pid = 0;
 	idx_t instance = 0;
@@ -184,7 +183,6 @@ private:
 	idx_t GetPositionInFile(idx_t index) const;
 
 private:
-	//! Reference to the DB instance
 	//! The identifier (size/file index) of this TemporaryFileHandle
 	const TemporaryFileIdentifier identifier;
 	//! The maximum allowed index
@@ -348,7 +346,6 @@ private:
 	void EraseFileHandle(TemporaryFileManagerLock &, const TemporaryFileIdentifier &identifier);
 
 private:
-	//! Reference to the DB instance
 	//! Prefix shared by every file this manager creates
 	std::string file_prefix;
 	//! The temporary directory
@@ -387,7 +384,7 @@ public:
 	BlockCopyStore &GetCopies() const;
 	//! Removes what databases left in the temporary directory [directory]: their temporary files and, unless
 	//! [keep_copies], the copies that have a name. For a caller that knows no database uses the directory
-	DUCKDB_API static void RemoveLeftovers(const std::string &directory, bool keep_copies);
+	static void RemoveLeftovers(const std::string &directory, bool keep_copies);
 
 private:
 	//! Removes this instance's temporary files and, if it created it, the directory. May throw; the

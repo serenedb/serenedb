@@ -47,6 +47,7 @@
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/statement/update_statement.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -81,7 +82,7 @@ void TakeConstants(std::unique_ptr<ParsedExpression>& expression,
 
 std::unique_ptr<SQLStatement> Reparsed(ClientContext& context,
                                        SQLStatement& statement) {
-  Parser parser{context, IdentifierCaseMode::PRESERVE_CASE};
+  Parser parser{context};
   parser.ParseQuery(statement.ToString());
   auto reparsed = std::move(parser.statements[0]);
   if (statement.type == StatementType::UPDATE_STATEMENT) {
@@ -198,14 +199,14 @@ std::unique_ptr<SQLStatement> ClientContext::VerifyExplained(
     D_ASSERT(!strict);
     return nullptr;
   }
-  Parser parser{*this, IdentifierCaseMode::PRESERVE_CASE};
+  Parser parser{*this};
   parser.ParseQuery(
     chunk->GetValue(chunk->ColumnCount() - 1, 0).GetValue<std::string>());
   if (parser.statements.size() != 1 ||
       parser.statements[0]->type != StatementType::SELECT_STATEMENT ||
       !parser.statements[0]->named_param_map.empty()) {
-    throw InternalException(
-      "SQL export verification did not produce one parameter-free SELECT");
+    THROW_SQL_ERROR(ERR_MSG("SQL export verification did not produce one "
+                            "parameter-free SELECT"));
   }
   return std::move(parser.statements[0]);
 }

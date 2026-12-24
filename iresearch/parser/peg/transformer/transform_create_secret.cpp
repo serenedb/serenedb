@@ -37,7 +37,7 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateSecretStmt(
     info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
   }
   for (const auto& option : options) {
-    const auto key = absl::AsciiStrToLower(option.name.GetIdentifierName());
+    const auto& key = option.name.GetIdentifierName();
     auto value = option.GetFirstChildOrExpression();
     if (key == "scope") {
       info->scope = std::move(value);

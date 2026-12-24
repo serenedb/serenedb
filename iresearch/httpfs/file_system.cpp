@@ -31,8 +31,6 @@
 #include <iresearch/httpfs/settings.hpp>
 #include <iresearch/httpfs/upload.hpp>
 #include <iresearch/logging/file_system_logger.hpp>
-#include <iresearch/logging/log_manager.hpp>
-#include <iresearch/logging/logger.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/query_profiler.hpp>
 #include <iresearch/main/settings.hpp>
@@ -43,11 +41,6 @@
 
 namespace irs::httpfs {
 namespace {
-
-using duckdb::DefaultLogType;
-using duckdb::FileSystemLogType;
-using duckdb::Logger;
-using duckdb::LogLevel;
 
 constexpr uint64_t kMinBandwidthSample = 1 << 16;
 
@@ -382,7 +375,7 @@ void RemoteHandle::Close() {
 }
 
 void RemoteHandle::LogClose() {
-  DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
+  DUCKDB_LOG_FILE_SYSTEM_CLOSE(*this);
   logger.reset();
 }
 
@@ -472,12 +465,8 @@ std::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
   if (!handle) {
     return nullptr;
   }
-  if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
-    handle->logger = context->logger;
-  } else if (auto* runtime = Runtime::Find()) {
-    handle->logger = runtime->Logs().GlobalLoggerReference();
-  }
-  DUCKDB_LOG_FILE_SYSTEM_OPEN((*handle));
+  handle->logger = duckdb::Logger::Of(opener);
+  DUCKDB_LOG_FILE_SYSTEM_OPEN(*handle);
   return handle;
 }
 

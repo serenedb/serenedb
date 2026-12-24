@@ -38,7 +38,6 @@ namespace duckdb {
 
 class BoundFunctionExpression;
 class ClientContext;
-class DatabaseInstance;
 class LogicalGet;
 struct FunctionData;
 

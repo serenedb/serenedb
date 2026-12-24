@@ -11,11 +11,28 @@
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/formats/json_ranges.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
 using JSONPathType = JSONCommon::JSONPathType;
+
+void WriteErrorObject(JSONStringWriter &writer, const ErrorData &error) {
+	writer.Clear();
+	writer.StartObject();
+	writer.Key("error");
+	writer.Boolean(true);
+	writer.Key("error_type");
+	writer.String(absl::AsciiStrToLower(Exception::ExceptionTypeToString(error.Type())));
+	writer.Key("error_message");
+	writer.String(error.RawMessage());
+	for (const auto &[name, value] : error.ExtraInfo()) {
+		writer.Key(name);
+		writer.String(value);
+	}
+	writer.EndObject();
+}
 
 JSONPathType JSONReadFunctionData::CheckPath(const Value &path_val, std::string &path, idx_t &len) {
 	if (path_val.IsNull()) {

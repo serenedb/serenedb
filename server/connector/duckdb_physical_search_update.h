@@ -21,20 +21,19 @@
 #pragma once
 
 #include <iresearch/common/enums/row_id_handling.hpp>
-#include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/planner/operator/logical_update.hpp>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "catalog/object.h"
-#include "catalog/oid.h"
 #include "connector/row_checks.h"
 #include "connector/search_sink_rows.h"
+#include "connector/table_write.h"
 
 namespace sdb::connector {
 
-class SereneDBSearchUpdate final : public duckdb::PhysicalOperator {
+class SereneDBSearchUpdate final : public TableWrite {
  public:
   SereneDBSearchUpdate(duckdb::PhysicalPlan& plan, const catalog::Object& table,
                        RowRules rules, duckdb::LogicalUpdate& update,
@@ -43,8 +42,6 @@ class SereneDBSearchUpdate final : public duckdb::PhysicalOperator {
   std::string GetName() const final { return "UPDATE"; }
   duckdb::InsertionOrderPreservingMap<std::string> ParamsToString() const final;
 
-  bool IsSink() const final { return true; }
-  bool ParallelSink() const final { return true; }
   std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const final;
   std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
@@ -56,18 +53,11 @@ class SereneDBSearchUpdate final : public duckdb::PhysicalOperator {
     duckdb::ExecutionContext& context,
     duckdb::OperatorSinkCombineInput& input) const final;
   duckdb::SinkFinalizeType Finalize(
-    duckdb::Pipeline&, duckdb::Event&, duckdb::ClientContext&,
+    duckdb::Pipeline& pipeline, duckdb::Event& event,
+    duckdb::ClientContext& context,
     duckdb::OperatorSinkFinalizeInput& input) const final;
 
-  bool IsSource() const final { return true; }
-  std::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
-    duckdb::ClientContext& context) const final;
-  duckdb::SourceResultType GetDataInternal(
-    duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
-    duckdb::OperatorSourceInput& input) const final;
-
  private:
-  catalog::Oid _table = 0;
   RowRules _rules;
   std::vector<PatchedColumn> _patched;
   std::vector<RowRules::NotNull> _patched_not_null;
@@ -76,7 +66,6 @@ class SereneDBSearchUpdate final : public duckdb::PhysicalOperator {
   std::vector<duckdb::idx_t> _old_row;
   duckdb::idx_t _row_id = 0;
   duckdb::RowIdHandling _row_id_handling;
-  bool _return_chunk = false;
   bool _patch = false;
 };
 

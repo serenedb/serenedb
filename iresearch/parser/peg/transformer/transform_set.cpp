@@ -74,10 +74,6 @@ std::unique_ptr<SetStatement> TransformSetSearchPath(const Identifier &name, Set
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformResetStatement(PEGTransformer &transformer,
                                                                         const SettingInfo &reset_target) {
-	// PG-compat: RESET LOCAL is handled by PhysicalReset at execution time
-	// (rejected outside a transaction with the canonical PG error). The
-	// upstream PEG transformer's NotImplemented throw is removed to keep
-	// parity with the v2026.05.18 libpg_query path.
 	return std::make_unique<ResetVariableStatement>(reset_target.name, reset_target.scope);
 }
 
@@ -93,18 +89,13 @@ SettingInfo PEGTransformerFactory::TransformResetAliasedSetting(
   return {.name = Identifier{AliasedSetting(parse_result)}};
 }
 
-// ResetAll <- ('LOCAL' 'ALL') / 'ALL'
-// PhysicalReset::GetDataInternal dispatches to ResetAll(...) when the
-// target name is empty, so emit a SettingInfo with an empty name. The
-// LOCAL variant flags scope=LOCAL so PhysicalReset can transaction-bound it.
-SettingInfo PEGTransformerFactory::TransformResetAll(PEGTransformer &transformer, ParseResult &parse_result) {
-	SettingInfo result;
-	result.name = "";
-	if (parse_result.type == ParseResultType::LIST) {
-		// First alternative: 'LOCAL' 'ALL' keywords.
-		result.scope = SetScope::LOCAL;
-	}
-	return result;
+SettingInfo PEGTransformerFactory::TransformResetAll(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  SettingInfo result;
+  if (parse_result.type == ParseResultType::LIST) {
+    result.scope = SetScope::LOCAL;
+  }
+  return result;
 }
 
 // SetTransactionIsolation <- 'TRANSACTION' 'ISOLATION' 'LEVEL' IsolationLevel
@@ -246,13 +237,6 @@ std::unique_ptr<SetStatement>
 PEGTransformerFactory::TransformStandardAssignment(PEGTransformer &transformer,
                                                    const SettingInfo &set_variable_or_setting,
                                                    std::vector<std::unique_ptr<ParsedExpression>> set_assignment) {
-	// PG-compat: SET LOCAL is enforced at PhysicalSet::SetVariable
-	// (transaction-bound). Don't reject at parse time -- that's a regression
-	// from the upstream PEG transformer; v2026.05.18's libpg_query path
-	// passed the scope through.
-	// PG-compat for serenedb: SET search_path accepts comma-separated lists
-	// and unquoted/string-literal/DEFAULT shapes. Normalize into a single
-	// already-PG-quoted string before producing the SetVariableStatement.
 	if (absl::EqualsIgnoreCase(set_variable_or_setting.name, "search_path")) {
 		return TransformSetSearchPath(set_variable_or_setting.name, set_variable_or_setting.scope,
 		                              std::move(set_assignment));

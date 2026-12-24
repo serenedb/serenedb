@@ -60,6 +60,7 @@ The following metadata functions are available:
 | [`sdb_constraints()`](#sdb_constraints) | Constraints defined on tables |
 | [`sdb_coordinate_systems()`](#sdb_coordinate_systems) | Available coordinate reference systems (CRS) |
 | [`sdb_databases()`](#sdb_databases) | Databases accessible from the current process |
+| [`sdb_dependencies()`](#sdb_dependencies) | Which objects depend on which |
 | [`sdb_external_file_cache()`](#sdb_external_file_cache) | Cached blocks of external files |
 | [`sdb_functions()`](#sdb_functions) | Functions and macros |
 | [`sdb_indexes()`](#sdb_indexes) | Secondary indexes |
@@ -197,6 +198,34 @@ The `sdb_databases()` function lists the databases that are accessible from with
 | `readonly`      | Denotes whether the database is read-only.                                                                                 | `BOOLEAN`               |
 | `options`       | The options used in the `ATTACH` statement, as a map of option names to their string values.                               | `MAP(VARCHAR, VARCHAR)` |
 
+## `sdb_dependencies`
+
+The `sdb_dependencies()` function lists which objects depend on which: the views that read a table, the sequence that a column's default draws from, the type of a column, the schema an object is in. Each row is one dependency between two objects. An object that uses several columns of a table has one row per column.
+
+<SqlLogicTest id="reference/system-catalogs/sdb-functions/example_037" />
+
+| Column                     | Description                                                                                                                                    | Type      |
+| :------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- | :-------- |
+| `database_name`            | The name of the database that contains the dependent object. `pg_temp` for a temporary object.                                                 | `VARCHAR` |
+| `database_oid`             | Internal identifier of the database that contains the dependent object.                                                                        | `BIGINT`  |
+| `schema_name`              | The SQL name of the schema that contains the dependent object.                                                                                 | `VARCHAR` |
+| `schema_oid`               | Internal identifier of the schema that contains the dependent object.                                                                          | `BIGINT`  |
+| `object_name`              | The SQL name of the dependent object.                                                                                                          | `VARCHAR` |
+| `object_oid`               | Internal identifier of the dependent object.                                                                                                   | `BIGINT`  |
+| `object_type`              | The kind of the dependent object: `table`, `view`, `index`, `sequence`, `type`, `function`, `procedure`, `trigger` or `text search dictionary`. | `VARCHAR` |
+| `part_name`                | The column or constraint of the dependent object that has the dependency, `NULL` when it is the object as a whole.                             | `VARCHAR` |
+| `referenced_database_name` | The name of the database that contains the referenced object. It can be another one than `database_name`.                                      | `VARCHAR` |
+| `referenced_database_oid`  | Internal identifier of the database that contains the referenced object.                                                                       | `BIGINT`  |
+| `referenced_schema_name`   | The SQL name of the schema that contains the referenced object, `NULL` when that object is a schema.                                           | `VARCHAR` |
+| `referenced_schema_oid`    | Internal identifier of the schema that contains the referenced object.                                                                         | `BIGINT`  |
+| `referenced_object_name`   | The SQL name of the referenced object.                                                                                                         | `VARCHAR` |
+| `referenced_object_oid`    | Internal identifier of the referenced object.                                                                                                  | `BIGINT`  |
+| `referenced_object_type`   | The kind of the referenced object, also `schema` or `server`.                                                                                  | `VARCHAR` |
+| `referenced_part_name`     | The column or key of the referenced object that is used, `NULL` when it is the object as a whole.                                              | `VARCHAR` |
+| `dependency_type`          | What a `DROP` of the referenced object does. `NORMAL`: it needs `CASCADE`, which drops the dependent object or part too. `AUTO`: it drops the dependent object without `CASCADE`. | `VARCHAR` |
+
+The `pg_catalog.pg_depend` system table has the same dependencies of the current database by identifier, together with those between the parts of one object.
+
 ## `sdb_external_file_cache`
 
 The `sdb_external_file_cache()` function lists the blocks of external files, such as Parquet files on an object store, that SereneDB has [cached](../../operate/storage.md#caching). Only a superuser can call it.
@@ -309,9 +338,10 @@ The `sdb_jobs()` function provides metadata about the [jobs](../sql/statements/c
 | `last_error`         | The error of the last run when it failed, otherwise `NULL`.                                                                          | `VARCHAR`     |
 | `run_count`          | The number of runs, scheduled and manual, since the job was created or replaced or the server started.                               | `BIGINT`      |
 | `failure_count`      | The number of those runs that failed.                                                                                                | `BIGINT`      |
-| `comment`            | Always `NULL`.                                                                                                                       | `VARCHAR`     |
-| `body`               | What the job runs: one statement as normalized SQL text, several statements as written.                                              | `VARCHAR`     |
+| `comment`            | A comment created by the [`COMMENT ON`](../sql/statements/comment-on.md) statement.                                                  | `VARCHAR`     |
+| `body`               | What the job runs, as written in `CREATE JOB`.                                                                                       | `VARCHAR`     |
 | `sql`                | The definition of the job, expressed as a `CREATE JOB` SQL statement.                                                                | `VARCHAR`     |
+| `temporary`          | `true` for a job made with `CREATE TEMPORARY JOB`.                                                                                   | `BOOLEAN`     |
 
 ## `sdb_keywords`
 

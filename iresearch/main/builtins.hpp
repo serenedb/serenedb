@@ -21,7 +21,6 @@
 #pragma once
 
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,7 +32,6 @@ class ClientContext;
 class LogicalOperator;
 class TableRef;
 class TreeRenderer;
-struct ConfigurationOption;
 struct LogicalType;
 struct OptimizerPassInput;
 enum class CollationType;
@@ -74,12 +72,10 @@ std::unique_ptr<TableRef> ShellScanLastResult(ClientContext& context,
                                               std::string_view name);
 void ReleaseShellResult(ClientContext& context);
 std::unique_ptr<TreeRenderer> CreateShellRenderer(ClientContext& context,
-                                                  const std::string& name);
+                                                  std::string_view name);
 
 std::vector<std::string> GetInetCollationFunctions(ClientContext& context,
                                                    const LogicalType& sql_type,
                                                    CollationType type);
-
-std::span<const ConfigurationOption> ServerSettings();
 
 }  // namespace duckdb

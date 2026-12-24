@@ -1039,7 +1039,7 @@ bool PgReplicationClient::ApplyMessage(const PgOutputMessage& message) {
     return true;
   }
   const auto* relation = Relation(*relation_id);
-  if (relation == nullptr) {
+  if (!relation) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
       ERR_MSG("no relation map entry for remote relation ID ", *relation_id));
@@ -1176,7 +1176,7 @@ bool PgReplicationClient::Reorder(std::span<const PgOutputMessage> messages) {
       return false;
     }
     const auto* relation = Relation(*relation_id);
-    if (relation == nullptr || !relation->mapped || relation->triggers ||
+    if (!relation || !relation->mapped || relation->triggers ||
         !relation->ready || first_lsn < relation->sync_lsn ||
         !relation->missing_columns.empty() ||
         !relation->generated_columns.empty()) {
@@ -1241,7 +1241,7 @@ void PgReplicationClient::ApplyTruncate(const TruncateMessage& message) {
   catalog::Oid owner = 0;
   for (const auto relation_id : message.relation_ids) {
     const auto* relation = Relation(relation_id);
-    if (relation == nullptr || !ApplyChanges(*relation)) {
+    if (!relation || !ApplyChanges(*relation)) {
       continue;
     }
     CheckRelation(*relation);

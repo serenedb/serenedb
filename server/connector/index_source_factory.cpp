@@ -24,7 +24,6 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/column_id.h"
 #include "connector/index_source_external_lookup.h"
 #include "connector/index_source_native.h"
 #include "connector/scan/scan_bind.h"
@@ -37,7 +36,6 @@ std::unique_ptr<irs::IndexSource> MakeIndexSource(
   const search::FileManifest* manifest,
   std::span<const duckdb::idx_t> projected_columns,
   std::span<const duckdb::LogicalType> projected_types,
-  std::span<const ColumnId> bind_column_ids,
   duckdb::TableFilterSet* pushed_filters) {
   SDB_ASSERT(bind_data.view);
   const auto& vbd = *bind_data.view;
@@ -61,12 +59,11 @@ std::unique_ptr<irs::IndexSource> MakeIndexSource(
   }
   if (IsExternalPK(fp.pk_spec)) {
     return std::make_unique<ExternalLookupIndexSource>(
-      context, std::move(fp), projected_columns, projected_types,
-      bind_column_ids);
+      context, std::move(fp), projected_columns, projected_types);
   }
-  return std::make_unique<NativeIndexSource>(
-    context, std::move(fp), manifest, projected_columns, projected_types,
-    bind_column_ids, pushed_filters);
+  return std::make_unique<NativeIndexSource>(context, std::move(fp), manifest,
+                                             projected_columns, projected_types,
+                                             pushed_filters);
 }
 
 }  // namespace sdb::connector

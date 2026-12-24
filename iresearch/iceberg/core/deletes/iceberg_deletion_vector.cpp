@@ -6,6 +6,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <zlib.h>
@@ -134,143 +135,72 @@ std::unique_ptr<DeleteFilter> IcebergDeletionVectorData::ToFilter() const {
 	return std::make_unique<IcebergDeletionVector>(shared_from_this());
 }
 
-namespace {
-
-struct RoaringIterateContext {
-	std::set<idx_t> *out;
-	idx_t high;
-};
-
-} // namespace
-
-void IcebergDeletionVectorData::ToSet(std::set<idx_t> &out) const {
-	for (auto &entry : bitmaps) {
-		RoaringIterateContext ctx {&out, static_cast<idx_t>(entry.first)};
-		auto &bitmap = entry.second;
-
-		bitmap.iterate(
-		    [](uint32_t value, void *ptr) -> bool {
-			    auto *ctx = static_cast<RoaringIterateContext *>(ptr);
-			    idx_t full_value = (ctx->high << 32) | static_cast<idx_t>(value);
-			    ctx->out->insert(full_value);
-			    return true;
-		    },
-		    &ctx);
+void IcebergDeletionVectorData::AddTo(roaring::api::roaring64_bitmap_t &rows) const {
+	std::vector<uint64_t> positions;
+	for (const auto &[high, bitmap] : bitmaps) {
+		positions.clear();
+		irs::containers::ReserveMore(positions, bitmap.cardinality());
+		for (const auto low : bitmap) {
+			positions.push_back(static_cast<uint64_t>(high) << 32 | low);
+		}
+		roaring::api::roaring64_bitmap_add_many(&rows, positions.size(), positions.data());
 	}
 }
 
-std::vector<data_t> IcebergDeletionVectorData::ToBlob(const irs::containers::NodeHashMap<int32_t, roaring::Roaring> &bitmaps) {
-	//! https://iceberg.apache.org/puffin-spec/#deletion-vector-v1-blob-type
+IcebergPuffinFile IcebergDeletionVectorData::ToPuffinFile(const roaring::api::roaring64_bitmap_t &rows,
+                                                          const std::string &referenced_data_file) {
+	constexpr std::string_view PUFFIN_MAGIC = "PFA1";
+	constexpr std::string_view VECTOR_MAGIC = "\xD1\xD3\x39\x64";
+	const auto vector_size = VECTOR_MAGIC.size() + roaring::api::roaring64_bitmap_portable_size_in_bytes(&rows);
+	IcebergPuffinFile file {
+	    .blob_offset = PUFFIN_MAGIC.size(),
+	    .blob_size = static_cast<int64_t>(sizeof(uint32_t) + vector_size + sizeof(uint32_t)),
+	};
 
-	// Calculate total size needed
-	idx_t total_size = 0;
-	total_size += sizeof(uint32_t); // vector_size field
-	total_size += sizeof(uint32_t); // magic bytes
-	total_size += sizeof(uint64_t); // amount of bitmaps
-	for (const auto &entry : bitmaps) {
-		total_size += sizeof(int32_t);                   // key
-		total_size += entry.second.getSizeInBytes(true); // portable serialized bitmap
-	}
-	total_size += sizeof(uint32_t); // CRC checksum
-
-	std::vector<data_t> blob_output;
-	blob_output.resize(total_size);
-	data_ptr_t blob_ptr = blob_output.data();
-
-	// Write vector_size (total_size - (CRC checksum + vector_size field))
-	uint32_t vector_size = BSwap(static_cast<uint32_t>(total_size - sizeof(uint32_t) - sizeof(uint32_t)));
-	Store<uint32_t>(vector_size, blob_ptr);
-	blob_ptr += sizeof(uint32_t);
-
-	auto checksummed_data_start = blob_ptr;
-	constexpr uint8_t DELETION_VECTOR_MAGIC[4] = {0xD1, 0xD3, 0x39, 0x64};
-	memcpy(blob_ptr, DELETION_VECTOR_MAGIC, 4);
-	blob_ptr += sizeof(uint32_t);
-
-	// Write each bitmap
-	Store<uint64_t>(bitmaps.size(), blob_ptr);
-	blob_ptr += sizeof(uint64_t);
-	for (const auto &entry : bitmaps) {
-		// Write key
-		Store<int32_t>(entry.first, blob_ptr);
-		blob_ptr += sizeof(int32_t);
-
-		// Write bitmap
-		size_t bitmap_size = entry.second.write((char *)blob_ptr, true);
-		blob_ptr += bitmap_size;
-	}
-
-	auto checksummed_data_length = blob_ptr - checksummed_data_start;
-	uint32_t checksum = Checksum(checksummed_data_start, checksummed_data_length);
-
-	// Write CRC checksum (placeholder - set to 0)
-	Store<uint32_t>(BSwap(checksum), blob_ptr);
-	return blob_output;
-}
-
-std::vector<data_t> IcebergDeletionVectorData::ToPuffinFile(const std::vector<data_t> &blob, const std::string &referenced_data_file,
-                                                       idx_t cardinality) {
-	//! Wrap a `deletion-vector-v1` blob in a valid Puffin file container.
-	//! https://iceberg.apache.org/puffin-spec/
-	//! File layout:   Magic | Blob | Footer
-	//! Footer layout: Magic | FooterPayload (JSON) | FooterPayloadSize (4 bytes, little-endian) |
-	//!                Flags (4 bytes) | Magic
-	constexpr data_t PUFFIN_MAGIC[4] = {0x50, 0x46, 0x41, 0x31}; //! "PFA1"
-	const idx_t blob_offset = sizeof(PUFFIN_MAGIC);
-
-	//! Build the FooterPayload (FileMetadata). Per the spec, for `deletion-vector-v1` the blob's
-	//! `snapshot-id` and `sequence-number` must be -1, and it must carry the `referenced-data-file`
-	//! and `cardinality` properties. The blob is not compressed (no `compression-codec`).
 	JSONWriter writer;
 	auto root = writer.CreateObject();
 	writer.SetRoot(root);
 	auto blobs = writer.CreateArray();
 	root.Add("blobs", blobs);
-	auto blob_meta = writer.CreateObject();
-	blobs.Append(blob_meta);
-	blob_meta.AddString("type", "deletion-vector-v1");
-	blob_meta.Add("fields", writer.CreateArray());
-	blob_meta.Add("snapshot-id", writer.CreateSignedInteger(-1));
-	blob_meta.Add("sequence-number", writer.CreateSignedInteger(-1));
-	blob_meta.Add("offset", writer.CreateSignedInteger(static_cast<int64_t>(blob_offset)));
-	blob_meta.Add("length", writer.CreateSignedInteger(static_cast<int64_t>(blob.size())));
-	auto props = writer.CreateObject();
-	blob_meta.Add("properties", props);
-	props.AddString("referenced-data-file", referenced_data_file);
-	props.AddString("cardinality", absl::StrCat(cardinality));
-	auto footer_payload = writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN);
+	auto blob = writer.CreateObject();
+	blobs.Append(blob);
+	blob.AddString("type", "deletion-vector-v1");
+	blob.Add("fields", writer.CreateArray());
+	blob.Add("snapshot-id", writer.CreateSignedInteger(-1));
+	blob.Add("sequence-number", writer.CreateSignedInteger(-1));
+	blob.Add("offset", writer.CreateSignedInteger(file.blob_offset));
+	blob.Add("length", writer.CreateSignedInteger(file.blob_size));
+	auto properties = writer.CreateObject();
+	blob.Add("properties", properties);
+	properties.AddString("referenced-data-file", referenced_data_file);
+	properties.AddString("cardinality", absl::StrCat(roaring::api::roaring64_bitmap_get_cardinality(&rows)));
+	const auto footer = writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN);
 
-	const idx_t footer_payload_size = footer_payload.size();
-	const idx_t total_size = blob_offset + blob.size() + sizeof(PUFFIN_MAGIC) + footer_payload_size +
-	                         sizeof(int32_t) /* FooterPayloadSize */ + sizeof(uint32_t) /* Flags */ +
-	                         sizeof(PUFFIN_MAGIC);
-
-	std::vector<data_t> file_output;
-	file_output.resize(total_size);
-	data_ptr_t ptr = file_output.data();
-
-	//! Magic
-	memcpy(ptr, PUFFIN_MAGIC, sizeof(PUFFIN_MAGIC));
-	ptr += sizeof(PUFFIN_MAGIC);
-	//! Blob (starts at blob_offset == 4)
-	memcpy(ptr, blob.data(), blob.size());
-	ptr += blob.size();
-	//! Footer: leading Magic
-	memcpy(ptr, PUFFIN_MAGIC, sizeof(PUFFIN_MAGIC));
-	ptr += sizeof(PUFFIN_MAGIC);
-	//! Footer: FooterPayload (uncompressed UTF-8 JSON)
-	memcpy(ptr, footer_payload.c_str(), footer_payload_size);
-	ptr += footer_payload_size;
-	//! Footer: FooterPayloadSize (4-byte signed int, little-endian)
-	Store<int32_t>(static_cast<int32_t>(footer_payload_size), ptr);
-	ptr += sizeof(int32_t);
-	//! Footer: Flags (4 bytes; bit 0 of byte 0 = FooterPayload compressed -> 0 == uncompressed)
-	Store<uint32_t>(0, ptr);
-	ptr += sizeof(uint32_t);
-	//! Footer: trailing Magic
-	memcpy(ptr, PUFFIN_MAGIC, sizeof(PUFFIN_MAGIC));
-
-	return file_output;
+	const auto size = PUFFIN_MAGIC.size() + file.blob_size + PUFFIN_MAGIC.size() + footer.size() + sizeof(int32_t) +
+	                  sizeof(uint32_t) + PUFFIN_MAGIC.size();
+	file.bytes.resize_and_overwrite(size, [&](char *out, size_t) {
+		const auto add = [&](std::string_view text) {
+			memcpy(out, text.data(), text.size());
+			out += text.size();
+		};
+		const auto add_number = [&](uint32_t number) {
+			Store<uint32_t>(number, data_ptr_cast(out));
+			out += sizeof(number);
+		};
+		add(PUFFIN_MAGIC);
+		add_number(BSwap(static_cast<uint32_t>(vector_size)));
+		const auto *vector = const_data_ptr_cast(out);
+		add(VECTOR_MAGIC);
+		out += roaring::api::roaring64_bitmap_portable_serialize(&rows, out);
+		add_number(BSwap(Checksum(vector, vector_size)));
+		add(PUFFIN_MAGIC);
+		add(footer);
+		add_number(static_cast<uint32_t>(footer.size()));
+		add_number(0);
+		add(PUFFIN_MAGIC);
+		return size;
+	});
+	return file;
 }
 
 } // namespace duckdb

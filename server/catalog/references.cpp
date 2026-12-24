@@ -63,10 +63,15 @@ void VisitNode(auto& expression, auto& visitor) {
       visitor.Refer(
         expression.template Cast<duckdb::WindowExpression>().reference.oid);
       break;
-    case duckdb::ExpressionClass::CONSTANT:
-      visitor.Refer(
-        expression.template Cast<duckdb::ConstantExpression>().reference.oid);
+    case duckdb::ExpressionClass::CONSTANT: {
+      auto& constant = expression.template Cast<duckdb::ConstantExpression>();
+      if constexpr (requires { constant.GetLiteralMutable(); }) {
+        visitor.Refer(constant.GetLiteralMutable().named_oid);
+      } else {
+        visitor.Refer(constant.GetLiteral().named_oid);
+      }
       break;
+    }
     case duckdb::ExpressionClass::COLUMN_REF:
       visitor.Refer(
         expression.template Cast<duckdb::ColumnRefExpression>().column);
@@ -525,6 +530,7 @@ ObjectPtr Renumbered(const Object& object, absl::FunctionRef<Oid(Oid)> number) {
   Renumber renumber{number};
   renumber.Refer(copy->header.oid);
   VisitHeader(copy->header, renumber);
+  absl::c_sort(copy->header.parts, PartLess{});
   irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
     auto definition = std::make_shared<D>(object.As<D>());
     Visit(*definition, renumber);

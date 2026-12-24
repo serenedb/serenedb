@@ -312,9 +312,9 @@ bool IsSearchStub(const duckdb::BoundFunctionExpression& call) {
          });
 }
 
-catalog::ObjectPtr FindDictionary(duckdb::ClientContext& context,
-                                  const catalog::RunScope* scope,
-                                  std::string_view name) {
+const catalog::Object* FindDictionary(duckdb::ClientContext& context,
+                                      const catalog::RunScope* scope,
+                                      std::string_view name) {
   const auto parsed = duckdb::QualifiedName::Parse(name);
   return catalog::RunLookup(context, scope)
     .Find(catalog::NameSet::Dictionaries, {.name = parsed});
@@ -323,7 +323,7 @@ catalog::ObjectPtr FindDictionary(duckdb::ClientContext& context,
 irs::analysis::TokenizerPool::Lease AcquireTokenizer(
   duckdb::ClientContext& context, const catalog::RunScope* scope,
   std::string_view name, const duckdb::LogicalType& input) {
-  const auto dictionary = FindDictionary(context, scope, name);
+  const auto* dictionary = FindDictionary(context, scope, name);
   if (!dictionary) {
     return {};
   }
@@ -331,8 +331,8 @@ irs::analysis::TokenizerPool::Lease AcquireTokenizer(
     pg::PoolOf(context, *dictionary, input), context);
 }
 
-catalog::ObjectPtr BindDictionary(duckdb::BindScalarFunctionInput& input,
-                                  std::string_view name) {
+const catalog::Object* BindDictionary(duckdb::BindScalarFunctionInput& input,
+                                      std::string_view name) {
   return input.HasBinder()
            ? input.GetBinder().FindNamed(catalog::NameSet::Dictionaries, name,
                                          catalog::AclMode::NoRights)

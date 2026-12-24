@@ -26,6 +26,7 @@
 #include <variant>
 #include <vector>
 
+#include "catalog/lookup.h"
 #include "catalog/oid.h"
 #include "catalog/statement/create.h"
 #include "iresearch/common/types.hpp"
@@ -46,8 +47,12 @@ class LogicalFillTable final : public LogicalOperator {
 
   using Table = std::variant<sdb::catalog::NewObject, NewRemoteTable>;
 
-  LogicalFillTable(Table table, std::unique_ptr<LogicalOperator> rows)
-    : LogicalOperator{TYPE}, table{std::move(table)} {
+  LogicalFillTable(Table table,
+                   std::shared_ptr<const sdb::catalog::RunScope> scope,
+                   std::unique_ptr<LogicalOperator> rows)
+    : LogicalOperator{TYPE},
+      table{std::move(table)},
+      scope{std::move(scope)} {
     children.push_back(std::move(rows));
   }
 
@@ -56,6 +61,7 @@ class LogicalFillTable final : public LogicalOperator {
   bool SupportSerialization() const final { return false; }
 
   Table table;
+  std::shared_ptr<const sdb::catalog::RunScope> scope;
 
  private:
   void ResolveTypes() final { types.emplace_back(LogicalType::BIGINT); }

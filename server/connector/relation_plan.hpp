@@ -81,8 +81,9 @@ std::unique_ptr<duckdb::BaseStatistics> StatisticsOf(
 std::optional<uint64_t> RowsOf(duckdb::ClientContext& context,
                                const catalog::Relation& relation);
 std::vector<RelationKey> KeysOf(const catalog::Relation& relation);
-std::vector<catalog::ObjectPtr> TriggersOf(const catalog::Relation& relation);
-std::vector<catalog::ObjectPtr> ReferencingOf(
+std::vector<const catalog::Object*> TriggersOf(
+  const catalog::Relation& relation);
+std::vector<const catalog::Object*> ReferencingOf(
   const catalog::Relation& relation);
 std::vector<duckdb::ColumnSegmentInfo> SegmentsOf(
   duckdb::ClientContext& context, const catalog::Relation& relation,

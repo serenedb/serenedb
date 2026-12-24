@@ -26,7 +26,6 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/substitute.h>
 
-#include <iresearch/common/enums/role_capability.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -41,9 +40,6 @@
 
 namespace sdb::catalog {
 namespace {
-
-constexpr auto kDatabaseOwner = static_cast<Oid>(
-  duckdb::PredefinedRoleOid(duckdb::RoleCapability::DatabaseOwner));
 
 constexpr RoleOption kGivenByHolders =
   RoleOption::CreateDb | RoleOption::Replication | RoleOption::BypassRls;

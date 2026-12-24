@@ -39,6 +39,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/parsed_data/alter_info.hpp"
 #include "iresearch/parser/parsed_data/alter_object_info.hpp"
+#include "iresearch/parser/parsed_data/alter_role_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_database_info.hpp"
 #include "iresearch/parser/parsed_data/create_dictionary_info.hpp"
@@ -57,6 +58,7 @@
 #include "iresearch/parser/parsed_data/create_trigger_info.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
+#include "iresearch/parser/parsed_data/grant_info.hpp"
 #include "iresearch/parser/parsed_data/object_name.hpp"
 #include "iresearch/parser/role_spec.hpp"
 #include "iresearch/parser/sql_statement.hpp"
@@ -86,7 +88,26 @@ BoundStatement BindCreateTrigger(Binder& binder, CreateTriggerInfo& info);
 BoundStatement BindCreateType(Binder& binder, CreateTypeInfo& info);
 BoundStatement BindCreateView(Binder& binder, CreateViewInfo& info);
 
+BoundStatement BindAlterDatabase(Binder& binder, AlterDatabaseInfo& info);
 BoundStatement BindAlterDomain(Binder& binder, AlterDomainInfo& info);
+BoundStatement BindAlterFunction(Binder& binder, AlterFunctionInfo& info);
+BoundStatement BindAlterIndex(Binder& binder, AlterIndexInfo& info);
+BoundStatement BindAlterJob(Binder& binder, AlterJobInfo& info);
+BoundStatement BindAlterOwned(Binder& binder, AlterOwnedInfo& info);
+BoundStatement BindAlterRole(Binder& binder, AlterRoleInfo& info);
+BoundStatement BindAlterServer(Binder& binder, AlterServerInfo& info);
+BoundStatement BindAlterSettings(Binder& binder, AlterSettingsInfo& info);
+BoundStatement BindAlterSubscription(Binder& binder,
+                                     AlterSubscriptionInfo& info);
+BoundStatement BindAlterTable(Binder& binder, AlterTableInfo& info);
+BoundStatement BindDefaultPrivileges(Binder& binder,
+                                     DefaultPrivilegesInfo& info);
+BoundStatement BindGrant(Binder& binder, GrantInfo& info);
+BoundStatement BindMembership(Binder& binder, MembershipInfo& info);
+BoundStatement BindDropSubscriptions(
+  Binder& binder, std::vector<sdb::catalog::Oid> subscriptions);
+void CheckSubscription(Binder& binder,
+                       const sdb::catalog::Object& subscription);
 
 BoundStatement BindCommand(Binder& binder,
                            std::unique_ptr<const Command> command,
@@ -160,6 +181,10 @@ struct SoughtTarget {
 FoundTarget FindTarget(Binder& binder, const SoughtTarget& sought);
 FoundTarget FindTarget(Binder& binder, const AlterTarget& target,
                        sdb::catalog::AclMode use);
+std::optional<BoundStatement> AlterElsewhere(Binder& binder,
+                                             std::string_view name,
+                                             FoundTarget& found,
+                                             const AlterInfo& info);
 sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
                                      std::string* missing);
 FoundTarget FindTrigger(Binder& binder, const QualifiedName& table,
@@ -172,6 +197,12 @@ const sdb::catalog::Object& CurrentDatabase(Binder& binder,
                                             std::string_view statement);
 void RequireInstance(Binder& binder, std::string_view statement,
                      std::string_view instead);
+void LogStatement(ClientContext& context, std::string_view statement,
+                  std::string_view name);
+void RequireLeft(ClientContext& context, const sdb::catalog::Object& place,
+                 std::string_view action);
+void AwaitLeft(ClientContext& context, const sdb::catalog::Object& place,
+               std::string_view action, bool force = false);
 const sdb::catalog::Object* FindRole(Binder& binder, const RoleSpec& role,
                                      bool if_exists = false);
 std::vector<sdb::catalog::Oid> GranteesOf(Binder& binder,

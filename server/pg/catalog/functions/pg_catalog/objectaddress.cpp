@@ -97,17 +97,6 @@ std::string RelationText(const Session& session, const Relation& relation) {
                       RegOut(session, RegKind::Class, oid));
 }
 
-std::optional<std::string> AttributeName(const Session& session,
-                                         const Relation& relation,
-                                         int32_t attnum) {
-  return WithAttributes(
-    session, relation, [&](const auto& columns) -> std::optional<std::string> {
-      return attnum >= 1 && static_cast<size_t>(attnum) <= columns.size()
-               ? std::optional<std::string>{columns[attnum - 1].name}
-               : std::nullopt;
-    });
-}
-
 ObjectIdentity IdentifyRelation(const Session& session, uint64_t oid,
                                 int32_t attnum) {
   const auto relation = FindRelation(session, oid);

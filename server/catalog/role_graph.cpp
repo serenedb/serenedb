@@ -20,9 +20,10 @@
 
 #include "catalog/role_graph.h"
 
-#include <algorithm>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <tuple>
+#include <iterator>
+#include <limits>
+#include <ranges>
 #include <utility>
 
 #include "catalog/definition.h"
@@ -30,8 +31,165 @@
 namespace sdb::catalog {
 namespace {
 
-constexpr auto kDatabaseOwner = static_cast<Oid>(
-  duckdb::PredefinedRoleOid(duckdb::RoleCapability::DatabaseOwner));
+constexpr std::span<const Oid> RoleAccess::* kLists[] = {
+  &RoleAccess::closure,
+  &RoleAccess::settable,
+  &RoleAccess::administered,
+  &RoleAccess::memberships,
+};
+
+using RoleOptions = irs::containers::FlatHashMap<Oid, RoleOption>;
+
+struct Member {
+  auto operator<=>(const Member&) const = default;
+
+  Oid role = 0;
+  Oid member = 0;
+};
+
+class ListBuilder {
+ public:
+  explicit ListBuilder(size_t roles) {
+    _list.roles.reserve(roles);
+    _ends.reserve(roles * std::size(kLists));
+  }
+
+  void Add(const RoleAccess& access) { _list.roles.push_back(access); }
+
+  void List(std::span<const Oid> members, Oid without) {
+    auto& all = _list.members;
+    const auto begin = static_cast<ptrdiff_t>(all.size());
+    absl::c_copy_if(members, std::back_inserter(all),
+                    [&](Oid member) { return member != without; });
+    const std::ranges::subrange added{all.begin() + begin, all.end()};
+    absl::c_sort(added);
+    all.erase(std::ranges::unique(added).begin(), all.end());
+    _ends.push_back(all.size());
+  }
+
+  void Common(std::span<const Oid> a, std::span<const Oid> b) {
+    absl::c_set_intersection(a, b, std::back_inserter(_list.members));
+    _ends.push_back(_list.members.size());
+  }
+
+  RoleList Finish() && {
+    const std::span<const Oid> members = _list.members;
+    auto end = _ends.begin();
+    size_t begin = 0;
+    for (auto& access : _list.roles) {
+      for (const auto list : kLists) {
+        access.*list = members.subspan(begin, *end - begin);
+        begin = *end++;
+      }
+    }
+    return std::move(_list);
+  }
+
+ private:
+  RoleList _list;
+  std::vector<size_t> _ends;
+};
+
+class Walk {
+ public:
+  template<typename Next>
+  std::span<const Oid> From(Oid role, Next&& next) {
+    _reached.assign(1, role);
+    _seen.clear();
+    for (size_t i = 0; i != _reached.size(); ++i) {
+      next(_reached[i], [&](Oid other) {
+        if (other != role && _seen.insert(other).second) {
+          _reached.push_back(other);
+        }
+      });
+    }
+    return _reached;
+  }
+
+ private:
+  std::vector<Oid> _reached;
+  irs::containers::FlatHashSet<Oid> _seen;
+};
+
+std::span<const RoleEdge> EdgesOf(std::span<const RoleEdge> edges,
+                                  Oid member) noexcept {
+  const auto [first, last] = absl::c_equal_range(
+    edges, RoleEdge{.member = member},
+    [](const RoleEdge& a, const RoleEdge& b) { return a.member < b.member; });
+  return {first, last};
+}
+
+std::span<const Oid> Reached(Walk& walk, std::span<const RoleEdge> edges,
+                             Oid owner, Oid role, bool RoleEdge::* option) {
+  return walk.From(role, [&](Oid member, const auto& reach) {
+    for (const auto& edge : EdgesOf(edges, member)) {
+      if (!option || edge.*option) {
+        reach(edge.role);
+      }
+    }
+    if (member == owner) {
+      reach(kDatabaseOwner);
+    }
+  });
+}
+
+RoleList ListOf(std::span<const Oid> roles, const RoleOptions& options,
+                std::span<const RoleEdge> edges, Oid owner) {
+  ListBuilder builder{roles.size()};
+  Walk walk;
+  std::vector<Oid> administered;
+  for (const auto role : roles) {
+    const auto own = options.at(role);
+    builder.Add({
+      .role = role,
+      .database_owner = role == kDatabaseOwner ? owner : 0,
+      .options = own,
+      .superuser = Has(own, RoleOption::Superuser),
+    });
+    builder.List(Reached(walk, edges, owner, role, &RoleEdge::inherit), role);
+    builder.List(Reached(walk, edges, owner, role, &RoleEdge::set), role);
+    const auto memberships = Reached(walk, edges, owner, role, nullptr);
+    administered.clear();
+    for (const auto member : memberships) {
+      for (const auto& edge : EdgesOf(edges, member)) {
+        if (edge.admin) {
+          administered.push_back(edge.role);
+        }
+      }
+    }
+    builder.List(administered, 0);
+    builder.List(memberships, role);
+  }
+  auto list = std::move(builder).Finish();
+  for (auto& access : list.roles) {
+    for (const auto capability : duckdb::PREDEFINED_ROLES) {
+      if (access.Uses(static_cast<Oid>(duckdb::PredefinedRoleOid(capability)))) {
+        access.predefined |= capability;
+      }
+    }
+  }
+  return list;
+}
+
+template<typename Find>
+RoleList CommonOf(const RoleList& list, Find&& find) {
+  ListBuilder builder{list.roles.size()};
+  for (const auto& access : list.roles) {
+    const RoleAccess* found = find(access.role);
+    const auto& other = found ? *found : RoleAccess::Nobody();
+    builder.Add({
+      .role = access.role,
+      .database_owner = access.database_owner,
+      .options = access.options & other.options,
+      .predefined = access.predefined & other.predefined,
+      .superuser = access.superuser && other.superuser,
+    });
+    for (const auto members : kLists) {
+      builder.Common(access.*members, other.*members);
+    }
+  }
+  return std::move(builder).Finish();
+}
 
 }  // namespace
 
@@ -43,192 +201,133 @@ const RoleAccess& RoleAccess::System() {
   return kSystem;
 }
 
-RoleGraph::RoleGraph(std::span<const Object* const> roles,
-                     std::span<const Object* const> memberships,
-                     std::span<const Object* const> databases) {
-  std::vector<Oid> all;
-  all.reserve(roles.size());
-  _options.reserve(roles.size());
-  for (const auto* role : roles) {
-    all.push_back(role->header.oid);
-    _options.emplace(role->header.oid, role->As<RoleDefinition>().options);
-  }
-  _edges.reserve(memberships.size());
-  for (const auto* object : memberships) {
-    const auto& membership = object->As<MembershipDefinition>();
-    if (_options.contains(membership.role)) {
-      _edges.emplace_back(membership.member, membership.role,
-                          membership.grantor, membership.admin_option,
-                          membership.inherit_option, membership.set_option);
-    }
-  }
-  absl::c_sort(_edges, [](const Edge& a, const Edge& b) {
-    return std::tie(a.member, a.role, a.grantor) <
-           std::tie(b.member, b.role, b.grantor);
-  });
-  _accesses = AccessesOf(all, 0);
-  if (!_options.contains(kDatabaseOwner)) {
-    return;
-  }
-  for (const auto* database : databases) {
-    const auto owner = database->header.owner;
-    if (!_options.contains(owner)) {
-      continue;
-    }
-    const auto [it, is_new] = _by_owner.try_emplace(owner);
-    if (is_new) {
-      std::vector<Oid> members{kDatabaseOwner};
-      for (const auto& access : _accesses.roles) {
-        if (access.BelongsTo(owner)) {
-          members.push_back(access.role);
-        }
-      }
-      it->second = AccessesOf(members, owner);
-    }
-    _by_database.emplace(database->header.oid, InDatabase{owner, &it->second});
-  }
+const RoleAccess& RoleAccess::Nobody() {
+  static constexpr RoleAccess kNobody{.role = std::numeric_limits<Oid>::max()};
+  return kNobody;
 }
 
-const RoleAccess* RoleGraph::Accesses::Find(Oid role) const noexcept {
+const RoleAccess* RoleList::Find(Oid role) const noexcept {
   const auto it = absl::c_lower_bound(
     roles, role,
     [](const RoleAccess& access, Oid value) { return access.role < value; });
   return it != roles.end() && it->role == role ? &*it : nullptr;
 }
 
-const RoleAccess* RoleGraph::Find(Oid role) const noexcept {
-  return _accesses.Find(role);
-}
-
-const RoleAccess* RoleGraph::Find(Oid role, Oid database) const noexcept {
-  if (const auto it = _by_database.find(database); it != _by_database.end()) {
-    if (const auto* access = it->second.accesses->Find(role)) {
+const RoleAccess* RoleAccesses::Find(Oid role, Oid database) const noexcept {
+  if (const auto it = in_databases.find(database); it != in_databases.end()) {
+    if (const auto* access = it->second.roles->Find(role)) {
       return access;
     }
   }
   return Find(role);
 }
 
+RoleAccesses CommonOf(const RoleAccesses& one, const RoleAccesses& other) {
+  RoleAccesses common;
+  common.everywhere =
+    CommonOf(one.everywhere, [&](Oid role) { return other.Find(role); });
+  for (const auto& [owner, list] : one.by_owner) {
+    const auto it = other.by_owner.find(owner);
+    if (it == other.by_owner.end()) {
+      continue;
+    }
+    common.by_owner.emplace(
+      owner, CommonOf(list, [&, &others = it->second](Oid role) {
+        const auto* access = others.Find(role);
+        return access ? access : other.Find(role);
+      }));
+  }
+  for (const auto& [database, in] : one.in_databases) {
+    const auto it = other.in_databases.find(database);
+    if (it != other.in_databases.end() && it->second.owner == in.owner) {
+      common.in_databases.emplace(
+        database, RoleAccesses::InDatabase{
+                    in.owner, &common.by_owner.find(in.owner)->second});
+    }
+  }
+  return common;
+}
+
+RoleGraph::RoleGraph(std::span<const Object* const> roles,
+                     std::span<const Object* const> memberships,
+                     std::span<const Object* const> databases) {
+  RoleOptions options;
+  options.reserve(roles.size());
+  std::vector<Oid> listed;
+  listed.reserve(roles.size());
+  for (const auto* role : roles) {
+    listed.push_back(role->header.oid);
+    options.emplace(role->header.oid, role->As<RoleDefinition>().options);
+  }
+  absl::c_sort(listed);
+  _edges.reserve(memberships.size());
+  for (const auto* object : memberships) {
+    const auto& membership = object->As<MembershipDefinition>();
+    if (options.contains(membership.role) &&
+        options.contains(membership.member)) {
+      _edges.emplace_back(membership.member, membership.role,
+                          membership.grantor, membership.admin_option,
+                          membership.inherit_option, membership.set_option);
+    }
+  }
+  absl::c_sort(_edges);
+  everywhere = ListOf(listed, options, _edges, 0);
+  if (!options.contains(kDatabaseOwner)) {
+    return;
+  }
+
+  std::vector<Member> members;
+  members.reserve(_edges.size());
+  for (const auto& edge : _edges) {
+    members.emplace_back(edge.role, edge.member);
+  }
+  absl::c_sort(members);
+  Walk walk;
+  for (const auto* database : databases) {
+    const auto owner = database->header.owner;
+    if (!options.contains(owner)) {
+      continue;
+    }
+    const auto [it, is_new] = by_owner.try_emplace(owner);
+    if (is_new) {
+      listed.assign_range(walk.From(owner, [&](Oid role, const auto& reach) {
+        for (auto member = absl::c_lower_bound(members, Member{.role = role});
+             member != members.end() && member->role == role; ++member) {
+          reach(member->member);
+        }
+      }));
+      if (owner != kDatabaseOwner) {
+        listed.push_back(kDatabaseOwner);
+      }
+      absl::c_sort(listed);
+      it->second = ListOf(listed, options, _edges, owner);
+    }
+    in_databases.emplace(database->header.oid, InDatabase{owner, &it->second});
+  }
+}
+
 std::vector<Oid> RoleGraph::Inherited(Oid role, Oid database) const {
-  const auto it = _by_database.find(database);
-  return Reached(role, &Edge::inherit,
-                 it == _by_database.end() ? 0 : it->second.owner);
+  const auto it = in_databases.find(database);
+  const auto owner = it == in_databases.end() ? 0 : it->second.owner;
+  Walk walk;
+  return {std::from_range,
+          Reached(walk, _edges, owner, role, &RoleEdge::inherit)};
 }
 
 Oid RoleGraph::BestAdmin(Oid member, Oid role) const {
   if (member == role) {
     return 0;
   }
-  for (const auto current : Inherited(member)) {
-    if (absl::c_any_of(EdgesOf(current), [&](const Edge& edge) {
+  Walk walk;
+  for (const auto current :
+       Reached(walk, _edges, 0, member, &RoleEdge::inherit)) {
+    if (absl::c_any_of(EdgesOf(_edges, current), [&](const RoleEdge& edge) {
           return edge.role == role && edge.admin;
         })) {
       return current;
     }
   }
   return 0;
-}
-
-std::span<const RoleGraph::Edge> RoleGraph::EdgesOf(
-  Oid member) const noexcept {
-  const auto [first, last] = std::equal_range(
-    _edges.begin(), _edges.end(), Edge{.member = member},
-    [](const Edge& a, const Edge& b) { return a.member < b.member; });
-  return {first, last};
-}
-
-std::vector<Oid> RoleGraph::Reached(Oid role, bool Edge::* option,
-                                    Oid owner) const {
-  std::vector<Oid> reached{role};
-  irs::containers::FlatHashSet<Oid> seen{role};
-  const auto reach = [&](Oid next) {
-    if (seen.insert(next).second) {
-      reached.push_back(next);
-    }
-  };
-  for (size_t i = 0; i != reached.size(); ++i) {
-    const auto member = reached[i];
-    for (const auto& edge : EdgesOf(member)) {
-      if (!option || edge.*option) {
-        reach(edge.role);
-      }
-    }
-    if (member == owner) {
-      reach(kDatabaseOwner);
-    }
-  }
-  return reached;
-}
-
-RoleGraph::Accesses RoleGraph::AccessesOf(std::span<const Oid> roles,
-                                          Oid owner) const {
-  struct Range {
-    size_t begin = 0;
-    size_t end = 0;
-  };
-  struct Ranges {
-    Range closure;
-    Range settable;
-    Range administered;
-    Range memberships;
-  };
-  Accesses accesses;
-  std::vector<Ranges> ranges;
-  ranges.reserve(roles.size());
-  accesses.roles.reserve(roles.size());
-  const auto append = [&](std::vector<Oid> members, Oid without) {
-    absl::c_sort(members);
-    const auto repeated = std::ranges::unique(members);
-    members.erase(repeated.begin(), repeated.end());
-    std::erase(members, without);
-    const auto begin = accesses.members.size();
-    accesses.members.insert(accesses.members.end(), members.begin(),
-                            members.end());
-    return Range{begin, accesses.members.size()};
-  };
-  std::vector<Oid> sorted{roles.begin(), roles.end()};
-  absl::c_sort(sorted);
-  for (const auto role : sorted) {
-    const auto options = _options.at(role);
-    accesses.roles.push_back({
-      .role = role,
-      .database_owner = role == kDatabaseOwner ? owner : 0,
-      .options = options,
-      .superuser = Has(options, RoleOption::Superuser),
-    });
-    auto memberships = Reached(role, nullptr, owner);
-    std::vector<Oid> administered;
-    for (const auto member : memberships) {
-      for (const auto& edge : EdgesOf(member)) {
-        if (edge.admin) {
-          administered.push_back(edge.role);
-        }
-      }
-    }
-    ranges.push_back({
-      .closure = append(Reached(role, &Edge::inherit, owner), role),
-      .settable = append(Reached(role, &Edge::set, owner), role),
-      .administered = append(std::move(administered), 0),
-      .memberships = append(std::move(memberships), role),
-    });
-  }
-  const auto members = [&](Range range) {
-    return std::span<const Oid>{accesses.members}.subspan(
-      range.begin, range.end - range.begin);
-  };
-  for (size_t i = 0; i != ranges.size(); ++i) {
-    auto& access = accesses.roles[i];
-    access.closure = members(ranges[i].closure);
-    access.settable = members(ranges[i].settable);
-    access.administered = members(ranges[i].administered);
-    access.memberships = members(ranges[i].memberships);
-    for (const auto capability : duckdb::PREDEFINED_ROLES) {
-      if (access.Uses(static_cast<Oid>(duckdb::PredefinedRoleOid(capability)))) {
-        access.predefined |= capability;
-      }
-    }
-  }
-  return accesses;
 }
 
 }  // namespace sdb::catalog

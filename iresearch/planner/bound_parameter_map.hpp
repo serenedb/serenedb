@@ -8,10 +8,9 @@
 
 #pragma once
 
+#include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
 
 namespace duckdb {
 
@@ -27,7 +26,7 @@ public:
 	// only declare a type -- they do not trigger constant-folding -- so the
 	// parameter survives as a real bound parameter for re-bind at execute.
 	explicit BoundParameterMap(identifier_map_t<BoundParameterData> &parameter_data,
-	                           optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints = nullptr);
+	                           optional_ptr<const identifier_map_t<LogicalType>> parameter_type_hints = nullptr);
 
 public:
 	LogicalType GetReturnType(const Identifier &identifier);
@@ -52,7 +51,7 @@ private:
 	// Pre-provided parameter data if populated
 	identifier_map_t<BoundParameterData> &parameter_data;
 	// Type-only hints, consulted by GetReturnType when parameter_data lacks the entry.
-	optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints;
+	optional_ptr<const identifier_map_t<LogicalType>> parameter_type_hints;
 };
 
 } // namespace duckdb

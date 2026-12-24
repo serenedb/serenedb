@@ -1,54 +1,58 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/planner.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include <memory>
+#include <vector>
+
+#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/types.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/sql_statement.hpp"
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/bound_parameter_map.hpp"
+#include "iresearch/planner/logical_operator.hpp"
 
 namespace duckdb {
-class ClientContext;
+
 class PreparedStatementData;
 
-//! The planner creates a logical query plan from the parsed SQL statements
-//! using the Binder and LogicalPlanGenerator.
 class Planner {
-	friend class Binder;
+ public:
+  explicit Planner(ClientContext& context);
 
-public:
-	explicit Planner(ClientContext &context);
+  void CreatePlan(std::unique_ptr<SQLStatement> statement);
+  std::shared_ptr<PreparedStatementData> PrepareSQLStatement(
+    std::unique_ptr<SQLStatement> statement, bool keep);
+  void Optimize();
 
-public:
-	std::unique_ptr<LogicalOperator> plan;
-	std::vector<Identifier> names;
-	std::vector<LogicalType> types;
-	identifier_map_t<BoundParameterData> parameter_data;
-	// per-identifier type hints for parameter binding (e.g. PG OIDs
-	// from the Parse message). Type-only -- does not constant-fold.
-	case_insensitive_map_t<LogicalType> parameter_type_hints;
-
-	std::shared_ptr<Binder> binder;
-	ClientContext &context;
-
-	StatementProperties properties;
-	bound_parameter_map_t value_map;
-
-public:
-	void CreatePlan(std::unique_ptr<SQLStatement> statement);
-	//! Apply the execution planner's optimizer policy, including mandatory rewrites.
-	void Optimize();
-	static void VerifyPlan(ClientContext &context, std::unique_ptr<LogicalOperator> &op,
-	                       optional_ptr<bound_parameter_map_t> map = nullptr);
-
-private:
-	void CreatePlan(SQLStatement &statement);
-	std::shared_ptr<PreparedStatementData> PrepareSQLStatement(std::unique_ptr<SQLStatement> statement);
+  ClientContext& context;
+  std::shared_ptr<Binder> binder;
+  std::unique_ptr<LogicalOperator> plan;
+  std::vector<Identifier> names;
+  std::vector<LogicalType> types;
+  identifier_map_t<BoundParameterData> parameter_data;
+  identifier_map_t<LogicalType> parameter_type_hints;
+  StatementProperties properties;
+  bound_parameter_map_t value_map;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

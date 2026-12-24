@@ -268,20 +268,19 @@ void SumNoOverflowSerialize(Serializer &serializer, const optional_ptr<FunctionD
 std::unique_ptr<FunctionData> SumNoOverflowDeserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
 	auto &context = deserializer.Get<ClientContext &>();
 	auto &return_type = deserializer.Get<const LogicalType &>();
-	auto &children = deserializer.Get<const const_expression_list_t &>();
 	std::vector<std::unique_ptr<Expression>> arguments;
 	std::vector<LogicalType> argument_types;
-	for (auto &child : children) {
-		arguments.push_back(child.get().Copy());
-		argument_types.push_back(child.get().GetReturnType());
+	for (const auto &argument : deserializer.Get<const std::vector<std::unique_ptr<Expression>> &>()) {
+		arguments.push_back(argument->Copy());
+		argument_types.push_back(argument->GetReturnType());
 	}
 	FunctionBinder binder(context);
 	auto logical = binder.ResolveFunction(GetBuiltinAggregateFunction(context, "sum", argument_types), arguments);
-	if (logical.second || (!return_type.IsAggregateState() && logical.first.GetReturnType() != return_type)) {
-		throw SerializationException("Cannot reconstruct the logical sum signature");
-	}
-	logical.first.ReplaceImplementation(function);
-	function = std::move(logical.first);
+	SDB_ENSURE(!logical.bind_data &&
+	               (return_type.IsAggregateState() || logical.function.GetReturnType() == return_type),
+	           "the logical signature of sum can't be read back");
+	logical.function.ReplaceImplementation(function);
+	function = std::move(logical.function);
 	function.SetReturnType(return_type);
 	return nullptr;
 }

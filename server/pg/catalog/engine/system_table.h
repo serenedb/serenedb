@@ -591,7 +591,6 @@ class SystemScan {
     return _area->observer.Sees(object);
   }
   bool SeesColumn(const catalog::Object& relation, const catalog::Oid& column);
-  bool ShowsActivityOf(catalog::Oid role, catalog::Oid database) const;
 
   SystemObjects Resolve(const CatalogSource& source);
   void Collect(SystemObjects& objects, const SystemNames& names) const;

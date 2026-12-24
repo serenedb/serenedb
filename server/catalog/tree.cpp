@@ -243,13 +243,11 @@ class Walk {
         Relations(deletion.using_clauses);
         Expression(deletion.condition);
         Expressions(deletion.returning_list);
-        Relations(deletion.truncate_group);
         return;
       }
       case INSERT_QUERY_NODE: {
         auto& insert = node.Cast<duckdb::InsertQueryNode>();
         Query(insert.select_statement);
-        Relation(insert.table_ref);
         if (insert.on_conflict_info) {
           Set(insert.on_conflict_info->set_info);
           Expression(insert.on_conflict_info->condition);

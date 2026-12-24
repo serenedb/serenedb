@@ -190,8 +190,8 @@ Allocator &BufferAllocator::Get() {
 BufferPool::BufferPool()
     : root(DBConfig::DefaultMaxMemory(*FileSystem::CreateLocal())),
       buffer_allocator(&root),
-      allocator_bulk_deallocation_flush_threshold(DBConfigOptions().allocator_bulk_deallocation_flush_threshold),
-      external_file_cache_min_memory(DBConfigOptions().external_file_cache_min_memory),
+      allocator_bulk_deallocation_flush_threshold(DBConfigOptions::kBulkDeallocationFlushThreshold),
+      external_file_cache_min_memory(DConstants::INVALID_INDEX),
       temporary_memory_manager(std::make_unique<TemporaryMemoryManager>()), block_allocator(BlockAllocator::Get()) {
 	queues.reserve(kQueueGroups.back().End());
 	for (const auto &group : kQueueGroups) {

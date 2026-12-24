@@ -87,7 +87,6 @@
 #include "connector/scan/scan_bind.h"
 #include "connector/search_filter_builder.hpp"
 #include "connector/term_dict.h"
-#include "query/config.h"
 #include "search/index_form.h"
 #include "search/scorer_options.h"
 #include "search/store.h"
@@ -111,9 +110,8 @@ connector::ColumnId ColumnIdByName(const connector::ScanBindData& bind_data,
   if (bind_data.view) {
     const auto& names = bind_data.view->column_names;
     const auto it = absl::c_find(names, name);
-    return it == names.end()
-             ? connector::kInvalidColumnId
-             : static_cast<connector::ColumnId>(it - names.begin());
+    return it == names.end() ? connector::kInvalidColumnId
+                             : bind_data.columns.ids[it - names.begin()];
   }
   const auto& columns = bind_data.relation.table->columns;
   const auto it = absl::c_find_if(
@@ -886,7 +884,7 @@ std::unique_ptr<duckdb::Expression> PushdownOffsetsCall(
       ERR_MSG("ts_offsets(): column '", col_name(), "' not found in table"));
   }
 
-  const auto& config = search_scan.relation.config;
+  const auto* config = search_scan.relation.config;
   const auto* col_info = config->FindColumnInfo(target_col_id);
   if (!col_info) {
     THROW_SQL_ERROR(
@@ -900,7 +898,7 @@ std::unique_ptr<duckdb::Expression> PushdownOffsetsCall(
 
   if (is_text && !offs_stored) {
     auto bind = std::make_unique<connector::OffsetsBindData>();
-    bind->config = config;
+    bind->config = {search_scan.relation.layout, config};
     bind->column_id = read_field;
     bind->limit = limit;
     search_scan.offsets.requests.push_back(

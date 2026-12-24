@@ -333,6 +333,8 @@ void Store::Break(std::string error) {
              " could not be read, it fails until the next start: ", error);
     _broken = std::move(error);
   }
+  _released->Close();
+  _released->Take();
 }
 
 void Store::RequireReadable() const {
@@ -386,14 +388,14 @@ void Store::ApplyOptions(const StoreOptions& options) noexcept {
   _segment_memory_max = options.segment_memory_max;
 }
 
-const LayoutClaim& Store::Claimed() const noexcept {
+LayoutClaim Store::Claimed() const noexcept {
   _commit_mutex.AssertHeld();
   return _claimed;
 }
 
 void Store::ClaimLayout(LayoutClaim claim, LayoutPtr layout) noexcept {
   _commit_mutex.AssertHeld();
-  _claimed = std::move(claim);
+  _claimed = claim;
   SetLayout(std::move(layout));
 }
 
@@ -623,17 +625,17 @@ void Store::RewriteDirtiest() {
     };
   auto& engine = GetSearchEngine();
   const auto merge = engine.BackgroundMerges();
-  Merge::Submit(Claim(
-                  fold, [] { return true; },
-                  engine.BackgroundWorkers(merge.threads)),
-                merge, [weak = weak_from_this()](const MergeOutcome& outcome) {
-                  if (!outcome.merged) {
-                    return;
-                  }
-                  if (const auto store = weak.lock()) {
-                    store->PiecesAdded();
-                  }
-                });
+  Merge::Submit(
+    Claim(
+      fold, [] { return true; }, engine.BackgroundWorkers(merge.threads)),
+    merge, [weak = weak_from_this()](const MergeOutcome& outcome) {
+      if (!outcome.merged) {
+        return;
+      }
+      if (const auto store = weak.lock()) {
+        store->PiecesAdded();
+      }
+    });
 }
 
 bool Store::MergePiecesLocked(
@@ -870,9 +872,9 @@ void Store::RequestCleanup() noexcept {
   RunCoalesced(&Store::_cleanup_requests, &DoCleanup, "cleaning up its files");
 }
 
-std::shared_ptr<Store::Merge> Store::Claim(
-  const irs::CompactionPolicy& policy, irs::MergeProgress progress,
-  const irs::Workers& workers) {
+std::shared_ptr<Store::Merge> Store::Claim(const irs::CompactionPolicy& policy,
+                                           irs::MergeProgress progress,
+                                           const irs::Workers& workers) {
   return std::make_shared<Merge>(shared_from_this(), policy,
                                  std::move(progress), workers);
 }
@@ -995,8 +997,7 @@ MergeOutcome Store::Merge::Commit() {
         SDB_ASSERT(written->segment);
         irs::SyncSegments({&*written, 1});
         SDB_PARK_ONCE_ON_FAILURE("pause_search_compact_before_publish");
-        auto maps =
-          MergeMaps(_entries, _views, *_merger, _id, _layout->Sort());
+        auto maps = MergeMaps(_entries, _views, *_merger, _id, _layout->Sort());
         store.SyncSegments();
         std::vector<std::shared_ptr<StoreEntry>> added;
         added.push_back(
@@ -1241,8 +1242,7 @@ irs::WrittenSegment Store::ReplayPiece(
   SDB_IF_FAILURE("search_replay_piece_fails") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  auto piece =
-    StartPiece(layout, irs::NextSegmentId(*catalog::SegmentIds()));
+  auto piece = StartPiece(layout, irs::NextSegmentId(*catalog::SegmentIds()));
   uint64_t rows = 0;
   {
     const auto sink = connector::MakeTableSink(piece.session, layout, context);

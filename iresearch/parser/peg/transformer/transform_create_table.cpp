@@ -21,7 +21,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/functional/overload.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -120,7 +119,7 @@ uint8_t CompressionLevelOf(
                          .Cast<ColumnRefExpression>()
                          .GetColumnName()
                          .GetIdentifierName();
-    if (!absl::EqualsIgnoreCase(name, "compression_level")) {
+    if (name != "compression_level") {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("Unknown compression option '", name,
                               "', expected compression_level"));

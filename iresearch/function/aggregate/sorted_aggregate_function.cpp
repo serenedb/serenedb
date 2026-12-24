@@ -555,7 +555,7 @@ void FunctionBinder::GetSortedAggregateStateLayout(const BoundAggregateExpressio
 	buffer_struct = BufferStructType(MapSortedColumns(expr.GetChildren(), expr.GetOrderBys()->orders, orders));
 }
 
-std::pair<AggregateFunction, std::unique_ptr<FunctionData>>
+ResolvedFunction<AggregateFunction>
 FunctionBinder::BindSortedAggregateState(ClientContext &context, const BoundAggregateFunction &inner_function,
                                          std::unique_ptr<FunctionData> inner_bind_info, const LogicalType &buffer_struct,
                                          const std::vector<SortedAggregateStateOrder> &orders, idx_t argument_count) {
@@ -582,9 +582,9 @@ FunctionBinder::BindSortedAggregateState(ClientContext &context, const BoundAggr
 	for (const auto &child : StructType::GetChildTypes(buffer_struct)) {
 		arguments.emplace_back(child.second);
 	}
-	auto result_function = CreateSortedAggregateWrapper(inner_function.GetName(), arguments,
-	                                                    inner_function.GetReturnType(), null_handling);
-	return std::make_pair(std::move(result_function), std::move(bind_data));
+	return {.function = CreateSortedAggregateWrapper(inner_function.GetName(), arguments,
+	                                                 inner_function.GetReturnType(), null_handling),
+	        .bind_data = std::move(bind_data)};
 }
 
 void FunctionBinder::BindSortedAggregate(ClientContext &context, BoundAggregateExpression &expr,

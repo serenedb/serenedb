@@ -5,10 +5,8 @@
 #include "iresearch/common/exception.hpp"
 
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
 #include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
 
 #include <absl/algorithm/container.h>
@@ -591,11 +589,8 @@ bool IcebergTableMetadata::AllowsMergeOnRead(const std::string &write_mode_prope
 
 JSONMutableValue IcebergTableMetadata::SchemasToJSON(JSONWriter &writer) const {
 	auto schemas_array = writer.CreateArray();
-	schemas.ForEachSchema([&](const IcebergTableSchema &schema) {
-		auto schema_obj = writer.CreateObject();
-		IcebergCreateTableRequest::PopulateSchema(writer, schema_obj, schema);
-		schemas_array.Append(schema_obj);
-	});
+	schemas.ForEachSchema(
+	    [&](const IcebergTableSchema &schema) { schemas_array.Append(schema.ToRESTObject().ToJSON(writer)); });
 	return schemas_array;
 }
 
@@ -603,7 +598,7 @@ JSONMutableValue IcebergTableMetadata::PartitionsToJSON(JSONWriter &writer) cons
 	auto partitions_array = writer.CreateArray();
 	for (auto &it : partition_specs) {
 		auto &partition_spec = it.second;
-		partitions_array.Append(partition_spec.ToJSON(writer));
+		partitions_array.Append(partition_spec.ToRESTObject().ToJSON(writer));
 	}
 	return partitions_array;
 }
@@ -647,7 +642,7 @@ JSONMutableValue IcebergTableMetadata::SortOrdersToJSON(JSONWriter &writer) cons
 	auto sort_orders_array = writer.CreateArray();
 	for (auto &it : sort_specs) {
 		auto &sort_order = it.second;
-		sort_orders_array.Append(sort_order.ToJSON(writer));
+		sort_orders_array.Append(sort_order.ToRESTObject().ToJSON(writer));
 	}
 	return sort_orders_array;
 }

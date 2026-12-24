@@ -1,0 +1,1001 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
+#include <absl/functional/function_ref.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "catalog/names.h"
+#include "catalog/progress.h"
+#include "catalog/rights.h"
+#include "catalog/transaction.h"
+#include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/pg/client.hpp"
+#include "iresearch/pg/conninfo.hpp"
+#include "iresearch/pg/types/pg_lsn.hpp"
+#include "iresearch/planner/binder/statement/ddl.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "pg/connection_context.h"
+#include "pg/sql_utils.h"
+#include "replication/publisher_session.h"
+#include "replication/subscription_engine.h"
+
+namespace duckdb {
+
+using sdb::catalog::AclMode;
+using sdb::catalog::Asked;
+using sdb::catalog::Change;
+using sdb::catalog::Check;
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
+using sdb::catalog::PublishedTable;
+using sdb::catalog::RoleAccess;
+using sdb::catalog::SubscriptionDefinition;
+using sdb::catalog::TableProgress;
+using sdb::replication::PublisherResult;
+
+namespace {
+
+constexpr std::string_view kAlterSubscription = "ALTER_SUBSCRIPTION";
+
+struct SubscriptionOptions {
+  std::optional<bool> connect;
+  std::optional<bool> enabled;
+  std::optional<bool> create_slot;
+  std::optional<bool> copy_data;
+  std::optional<bool> refresh;
+  std::optional<bool> binary;
+  std::optional<bool> disable_on_error;
+  std::optional<bool> password_required;
+  std::optional<bool> run_as_owner;
+  std::optional<bool> failover;
+  std::optional<std::string> slot_name;
+  std::optional<std::string> synchronous_commit;
+  std::optional<std::string> origin;
+  std::optional<std::string> streaming;
+  std::optional<uint64_t> lsn;
+};
+
+enum class Allowed : uint32_t {
+  Connect = 1 << 0,
+  Enabled = 1 << 1,
+  CreateSlot = 1 << 2,
+  SlotName = 1 << 3,
+  CopyData = 1 << 4,
+  SynchronousCommit = 1 << 5,
+  Refresh = 1 << 6,
+  Binary = 1 << 7,
+  Streaming = 1 << 8,
+  TwoPhase = 1 << 9,
+  DisableOnError = 1 << 10,
+  PasswordRequired = 1 << 11,
+  RunAsOwner = 1 << 12,
+  Origin = 1 << 13,
+  Failover = 1 << 14,
+  Lsn = 1 << 15,
+};
+
+constexpr Allowed operator|(Allowed a, Allowed b) noexcept {
+  return static_cast<Allowed>(std::to_underlying(a) | std::to_underlying(b));
+}
+
+constexpr bool Has(Allowed set, Allowed option) noexcept {
+  return (std::to_underlying(set) & std::to_underlying(option)) != 0;
+}
+
+constexpr auto kSetOptions =
+  Allowed::SlotName | Allowed::SynchronousCommit | Allowed::Binary |
+  Allowed::Streaming | Allowed::DisableOnError | Allowed::PasswordRequired |
+  Allowed::RunAsOwner | Allowed::Origin | Allowed::Failover;
+
+constexpr auto kCreateOptions = kSetOptions | Allowed::Connect |
+                                Allowed::Enabled | Allowed::CreateSlot |
+                                Allowed::CopyData | Allowed::TwoPhase;
+
+constexpr auto kPublicationOptions = Allowed::Refresh | Allowed::CopyData;
+
+struct BooleanOption {
+  std::string_view name;
+  Allowed option;
+  std::optional<bool> SubscriptionOptions::* value;
+};
+
+constexpr auto kBooleanOptions = std::to_array<BooleanOption>({
+  {"connect", Allowed::Connect, &SubscriptionOptions::connect},
+  {"enabled", Allowed::Enabled, &SubscriptionOptions::enabled},
+  {"create_slot", Allowed::CreateSlot, &SubscriptionOptions::create_slot},
+  {"copy_data", Allowed::CopyData, &SubscriptionOptions::copy_data},
+  {"refresh", Allowed::Refresh, &SubscriptionOptions::refresh},
+  {"binary", Allowed::Binary, &SubscriptionOptions::binary},
+  {"disable_on_error", Allowed::DisableOnError,
+   &SubscriptionOptions::disable_on_error},
+  {"password_required", Allowed::PasswordRequired,
+   &SubscriptionOptions::password_required},
+  {"run_as_owner", Allowed::RunAsOwner, &SubscriptionOptions::run_as_owner},
+  {"failover", Allowed::Failover, &SubscriptionOptions::failover},
+});
+
+std::optional<bool> BooleanOf(const Value& value) {
+  if (value.type().id() == LogicalTypeId::BOOLEAN) {
+    return value.GetValue<bool>();
+  }
+  const auto text = value.ToString();
+  bool parsed = false;
+  return TryCastStringBool(text.data(), text.size(), parsed, false)
+           ? std::optional{parsed}
+           : std::nullopt;
+}
+
+bool ParseBool(std::string_view option, const Value& value) {
+  const auto parsed = BooleanOf(value);
+  if (!parsed) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(option, " requires a Boolean value"));
+  }
+  return *parsed;
+}
+
+std::string ParseSynchronousCommit(const Value& value) {
+  auto level = absl::AsciiStrToLower(value.ToString());
+  constexpr auto kLevels = std::to_array<std::string_view>(
+    {"off", "local", "remote_write", "remote_apply", "on"});
+  if (!absl::c_linear_search(kLevels, level)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"synchronous_commit\": \"", level,
+              "\""));
+  }
+  return level;
+}
+
+std::string ParseOrigin(const Value& value) {
+  auto origin = absl::AsciiStrToLower(value.ToString());
+  if (origin != "any" && origin != "none") {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("unrecognized origin value: \"", value.ToString(), "\""));
+  }
+  return origin;
+}
+
+std::string ParseStreaming(const Value& value) {
+  if (absl::EqualsIgnoreCase(value.ToString(), "parallel")) {
+    return "parallel";
+  }
+  const auto on = BooleanOf(value);
+  if (!on) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("streaming requires a Boolean value or \"parallel\""));
+  }
+  return *on ? "on" : "off";
+}
+
+uint64_t ParseSkip(const Value& value) {
+  const auto text = value.ToString();
+  if (absl::EqualsIgnoreCase(text, "none")) {
+    return 0;
+  }
+  const auto lsn = irs::pg::ParseLsn(text);
+  if (!lsn) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("invalid input syntax for type pg_lsn: \"", text, "\""));
+  }
+  return *lsn;
+}
+
+SubscriptionOptions ParseOptions(const sdb::catalog::Options& options,
+                                 Allowed allowed) {
+  SubscriptionOptions result;
+  for (const auto& [name, value] : options) {
+    const auto is = [&](std::string_view option, Allowed bit) {
+      return name == option && Has(allowed, bit);
+    };
+    const auto boolean =
+      absl::c_find_if(kBooleanOptions, [&](const BooleanOption& option) {
+        return is(option.name, option.option);
+      });
+    if (boolean != kBooleanOptions.end()) {
+      result.*(boolean->value) = ParseBool(name, value);
+    } else if (is("slot_name", Allowed::SlotName)) {
+      auto slot = value.ToString();
+      result.slot_name =
+        absl::EqualsIgnoreCase(slot, "none") ? std::string{} : std::move(slot);
+    } else if (is("synchronous_commit", Allowed::SynchronousCommit)) {
+      result.synchronous_commit = ParseSynchronousCommit(value);
+    } else if (is("origin", Allowed::Origin)) {
+      result.origin = ParseOrigin(value);
+    } else if (is("streaming", Allowed::Streaming)) {
+      result.streaming = ParseStreaming(value);
+    } else if (is("lsn", Allowed::Lsn)) {
+      result.lsn = ParseSkip(value);
+    } else if (!is("two_phase", Allowed::TwoPhase)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("unrecognized subscription parameter: \"", name, "\""));
+    } else if (ParseBool(name, value)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("two_phase = true is not supported"));
+    }
+  }
+  return result;
+}
+
+void SetOptions(SubscriptionDefinition& definition,
+                const SubscriptionOptions& options) {
+  definition.slot = options.slot_name.value_or(std::move(definition.slot));
+  definition.synchronous_commit = options.synchronous_commit.value_or(
+    std::move(definition.synchronous_commit));
+  definition.origin = options.origin.value_or(std::move(definition.origin));
+  definition.streaming =
+    options.streaming.value_or(std::move(definition.streaming));
+  definition.binary = options.binary.value_or(definition.binary);
+  definition.disable_on_error =
+    options.disable_on_error.value_or(definition.disable_on_error);
+  definition.password_required =
+    options.password_required.value_or(definition.password_required);
+  definition.run_as_owner =
+    options.run_as_owner.value_or(definition.run_as_owner);
+  definition.failover = options.failover.value_or(definition.failover);
+}
+
+void RequirePassword(const RoleAccess& role, bool password_required) {
+  if (!password_required && !role.superuser) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG("password_required=false is superuser-only"),
+      ERR_HINT("Subscriptions with the password_required option set to false "
+               "may only be created or modified by the superuser."));
+  }
+}
+
+void RequireConnection(const RoleAccess& role, std::string_view connection,
+                       bool must_use_password) {
+  if (irs::pg::NamesServerFiles(connection) &&
+      !Check(role, RoleCapability::ReadServerFiles)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG("permission denied to use server files in the connection string"),
+      ERR_DETAIL("Only roles with privileges of the \"pg_read_server_files\" "
+                 "role may use the passfile, service and SSL file options."));
+  }
+  const auto parsed = [&] {
+    try {
+      return irs::pg::ParseConnInfo(connection, false);
+    } catch (const irs::SqlException& ex) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("invalid connection string syntax: ", ex.message()));
+    }
+  }();
+  if (must_use_password && parsed.password.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_S_R_E_PROHIBITED_SQL_STATEMENT_ATTEMPTED),
+                    ERR_MSG("password is required"),
+                    ERR_DETAIL("Non-superuser subscriptions must set a "
+                               "password in the connection string."));
+  }
+}
+
+void RequireDistinct(const std::vector<std::string>& publications) {
+  irs::containers::FlatHashSet<std::string_view> seen;
+  seen.reserve(publications.size());
+  for (const auto& publication : publications) {
+    if (!seen.insert(publication).second) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+        ERR_MSG("publication name \"", publication, "\" used more than once"));
+    }
+  }
+}
+
+void AddNotice(ClientContext& context, irs::pg::SqlErrorData notice) {
+  sdb::ConnectionContext::Get(context).AddNotice(std::move(notice));
+}
+
+PublisherResult Call(ClientContext& context, const Object& subscription,
+                     absl::FunctionRef<bool(irs::pg::Connection&)> body) {
+  const auto publisher =
+    sdb::replication::PublisherOf(context.View().Stored(), subscription);
+  return sdb::replication::CallPublisher(
+    publisher.connection, subscription.header.name, publisher.require_password,
+    body);
+}
+
+void RequireConnected(const Object& subscription,
+                      const PublisherResult& result) {
+  if (!result.connected) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+      ERR_MSG("subscription \"", subscription.header.name,
+              "\" could not connect to the publisher: ", result.error.errmsg));
+  }
+}
+
+std::string ListOf(const std::vector<std::string>& publications) {
+  return absl::StrJoin(publications, ", ",
+                       [](std::string* out, const std::string& publication) {
+                         out->append(sdb::pg::QuoteLiteral(publication));
+                       });
+}
+
+std::string OtherOriginsQuery(const SubscriptionDefinition& definition) {
+  auto query = absl::StrCat(
+    "SELECT DISTINCT P.pubname AS pubname\n"
+    "FROM pg_publication P,\n"
+    "     LATERAL pg_get_publication_tables(P.pubname) GPT\n"
+    "     JOIN pg_subscription_rel PS ON (GPT.relid = PS.srrelid OR"
+    "     GPT.relid IN (SELECT relid FROM pg_partition_ancestors(PS.srrelid) "
+    "UNION"
+    "                   SELECT relid FROM pg_partition_tree(PS.srrelid))),\n"
+    "     pg_class C JOIN pg_namespace N ON (N.oid = C.relnamespace)\n"
+    "WHERE C.oid = GPT.relid AND P.pubname IN (",
+    ListOf(definition.publications), ")\n");
+  for (const auto& table : definition.tables) {
+    absl::StrAppend(&query, "AND NOT (N.nspname = ",
+                    sdb::pg::QuoteLiteral(table.schema), " AND C.relname = ",
+                    sdb::pg::QuoteLiteral(table.name), ")\n");
+  }
+  return query;
+}
+
+std::string TablesQuery(int server_version, std::string_view publications) {
+  if (server_version >= 16) {
+    return absl::StrCat(
+      "SELECT DISTINCT n.nspname, c.relname, gpt.attrs\n"
+      "  FROM pg_class c\n"
+      "  JOIN pg_namespace n ON n.oid = c.relnamespace\n"
+      "  JOIN (SELECT (pg_get_publication_tables(VARIADIC "
+      "array_agg(pubname::text))).*\n"
+      "          FROM pg_publication WHERE pubname IN (",
+      publications, ")) AS gpt ON gpt.relid = c.oid");
+  }
+  return absl::StrCat("SELECT DISTINCT t.schemaname, t.tablename",
+                      server_version >= 15 ? ", t.attnames" : "",
+                      "\n  FROM pg_catalog.pg_publication_tables t\n"
+                      " WHERE t.pubname IN (",
+                      publications, ")");
+}
+
+std::vector<std::string_view> FirstColumn(const irs::pg::Result& result) {
+  std::vector<std::string_view> values;
+  if (result.Columns() == 0) {
+    return values;
+  }
+  values.reserve(result.Rows());
+  for (size_t row = 0; row != result.Rows(); ++row) {
+    if (!result.IsNull(row, 0)) {
+      values.push_back(result.Value(row, 0));
+    }
+  }
+  return values;
+}
+
+std::string Quoted(const std::vector<std::string_view>& names) {
+  return absl::StrJoin(names, ", ",
+                       [](std::string* out, std::string_view name) {
+                         absl::StrAppend(out, "\"", name, "\"");
+                       });
+}
+
+void WarnMissing(ClientContext& context,
+                 const SubscriptionDefinition& definition,
+                 const irs::pg::Result& publications) {
+  const auto there = FirstColumn(publications);
+  std::vector<std::string_view> missing;
+  for (const auto& publication : definition.publications) {
+    if (!absl::c_linear_search(there, publication)) {
+      missing.push_back(publication);
+    }
+  }
+  if (!missing.empty()) {
+    const bool one = missing.size() == 1;
+    AddNotice(
+      context,
+      SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+        ERR_MSG(one ? "publication " : "publications ", Quoted(missing),
+                one ? " does not exist on the publisher"
+                    : " do not exist on the publisher")));
+  }
+}
+
+void WarnOtherOrigins(ClientContext& context, const Object& subscription,
+                      const irs::pg::Result& other_origins) {
+  const auto publications = FirstColumn(other_origins);
+  if (publications.empty()) {
+    return;
+  }
+  const bool one = publications.size() == 1;
+  AddNotice(
+    context,
+    SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("subscription \"", subscription.header.name,
+              "\" requested copy_data with origin = NONE but might copy data "
+              "that had a different origin"),
+      ERR_DETAIL("The subscription being created subscribes to ",
+                 one ? "a publication (" : "publications (",
+                 Quoted(publications),
+                 one ? ") that contains" : ") that contain",
+                 " tables that are written to by other subscriptions."),
+      ERR_HINT("Verify that initial data copied from the publisher tables did "
+               "not come from other origins.")));
+}
+
+std::vector<PublishedTable> TablesOf(ClientContext& context,
+                                     const irs::pg::Result& rows) {
+  const auto lookup = sdb::catalog::SessionLookup(context);
+  std::vector<PublishedTable> tables;
+  if (rows.Columns() < 2) {
+    return tables;
+  }
+  tables.reserve(rows.Rows());
+  irs::containers::NodeHashSet<QualifiedName> seen;
+  seen.reserve(rows.Rows());
+  for (size_t row = 0; row != rows.Rows(); ++row) {
+    if (rows.IsNull(row, 0) || rows.IsNull(row, 1)) {
+      continue;
+    }
+    const auto schema = rows.Value(row, 0);
+    const auto table = rows.Value(row, 1);
+    const auto [name, added] =
+      seen.emplace(Identifier{schema}, Identifier{table});
+    if (!added) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot use different column lists for table \"", schema, ".",
+                table, "\" in different publications"));
+    }
+    if (!lookup.FindRelation(Asked{.name = *name})) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+        ERR_MSG("relation \"", schema, ".", table, "\" does not exist"));
+    }
+    tables.push_back({std::string{schema}, std::string{table}});
+  }
+  return tables;
+}
+
+std::vector<PublishedTable> FetchTables(ClientContext& context,
+                                        const Object& subscription,
+                                        bool copy_data) {
+  const auto& definition = subscription.As<SubscriptionDefinition>();
+  const auto list = ListOf(definition.publications);
+  irs::pg::Result publications;
+  irs::pg::Result tables;
+  irs::pg::Result other_origins;
+  bool listed = false;
+  const auto result =
+    Call(context, subscription, [&](irs::pg::Connection& publisher) {
+      if (!publisher.Execute(
+            absl::StrCat("SELECT t.pubname FROM\n"
+                         " pg_catalog.pg_publication t WHERE\n"
+                         " t.pubname IN (",
+                         list, ")"),
+            &publications)) {
+        return false;
+      }
+      listed = true;
+      return (!copy_data || definition.origin != "none" ||
+              publisher.Execute(OtherOriginsQuery(definition),
+                                &other_origins)) &&
+             publisher.Execute(TablesQuery(publisher.ServerVersion(), list),
+                               &tables);
+    });
+  RequireConnected(subscription, result);
+  if (!result.ok) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+                    ERR_MSG("could not receive list of ",
+                            listed ? "replicated tables" : "publications",
+                            " from the publisher: ", result.error.errmsg));
+  }
+  WarnMissing(context, definition, publications);
+  WarnOtherOrigins(context, subscription, other_origins);
+  return TablesOf(context, tables);
+}
+
+void CreateSlot(ClientContext& context, const Object& subscription) {
+  const auto& definition = subscription.As<SubscriptionDefinition>();
+  const auto result =
+    Call(context, subscription, [&](irs::pg::Connection& publisher) {
+      return publisher.Execute(
+        absl::StrCat(
+          "CREATE_REPLICATION_SLOT ",
+          sdb::pg::QuoteIdentifier(definition.slot), " LOGICAL pgoutput",
+          publisher.ServerVersion() < 15 ? " NOEXPORT_SNAPSHOT"
+          : definition.failover          ? " (SNAPSHOT 'nothing', FAILOVER)"
+                                         : " (SNAPSHOT 'nothing')"),
+        nullptr);
+    });
+  RequireConnected(subscription, result);
+  if (!result.ok) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("could not create replication slot \"",
+                            definition.slot, "\": ", result.error.errmsg));
+  }
+  AddNotice(context,
+            SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+                           ERR_MSG("created replication slot \"",
+                                   definition.slot, "\" on publisher")));
+}
+
+void DropSlot(ClientContext& context, const Object& subscription) {
+  const auto& slot = subscription.As<SubscriptionDefinition>().slot;
+  const auto result =
+    Call(context, subscription, [&](irs::pg::Connection& publisher) {
+      return publisher.Execute(
+        absl::StrCat("DROP_REPLICATION_SLOT ", sdb::pg::QuoteIdentifier(slot),
+                     " WAIT"),
+        nullptr);
+    });
+  if (!result.connected) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+      ERR_MSG("could not connect to publisher when attempting to drop "
+              "replication slot \"",
+              slot, "\": ", result.error.errmsg),
+      ERR_HINT("Use ALTER SUBSCRIPTION ... DISABLE to disable the "
+               "subscription, and then use ALTER SUBSCRIPTION ... SET "
+               "(slot_name = NONE) to disassociate it from the slot."));
+  }
+  if (!result.ok) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+                    ERR_MSG("could not drop replication slot \"", slot,
+                            "\" on publisher: ", result.error.errmsg));
+  }
+  AddNotice(context, SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+                                    ERR_MSG("dropped replication slot \"",
+                                            slot, "\" on publisher")));
+}
+
+void AlterSlotFailover(ClientContext& context, const Object& subscription) {
+  const auto& definition = subscription.As<SubscriptionDefinition>();
+  const auto result =
+    Call(context, subscription, [&](irs::pg::Connection& publisher) {
+      return publisher.Execute(
+        absl::StrCat("ALTER_REPLICATION_SLOT ",
+                     sdb::pg::QuoteIdentifier(definition.slot), " ( FAILOVER ",
+                     definition.failover ? "true" : "false", " )"),
+        nullptr);
+    });
+  RequireConnected(subscription, result);
+  if (!result.ok) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("could not alter replication slot \"",
+                            definition.slot, "\": ", result.error.errmsg));
+  }
+}
+
+struct NewSubscription {
+  Object object;
+  bool connect = true;
+  bool enabled = true;
+  bool create_slot = true;
+  bool copy_data = true;
+};
+
+void RequireExclusive(bool conflict, std::string_view a, std::string_view b) {
+  if (conflict) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(a, " and ", b, " are mutually exclusive options"));
+  }
+}
+
+void CheckCreateOptions(SubscriptionOptions& options) {
+  const bool enabled = options.enabled.value_or(false);
+  const bool create_slot = options.create_slot.value_or(false);
+  if (!options.connect.value_or(true)) {
+    RequireExclusive(enabled, "connect = false", "enabled = true");
+    RequireExclusive(create_slot, "connect = false", "create_slot = true");
+    RequireExclusive(options.copy_data.value_or(false), "connect = false",
+                     "copy_data = true");
+    options.enabled = false;
+    options.create_slot = false;
+    options.copy_data = false;
+  }
+  if (!options.slot_name || !options.slot_name->empty()) {
+    return;
+  }
+  RequireExclusive(enabled, "slot_name = NONE", "enabled = true");
+  RequireExclusive(create_slot, "slot_name = NONE", "create_slot = true");
+  const auto require_false = [](const std::optional<bool>& option,
+                                std::string_view name) {
+    if (option.value_or(true)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("subscription with slot_name = NONE must also "
+                              "set ",
+                              name, " = false"));
+    }
+  };
+  require_false(options.enabled, "enabled");
+  require_false(options.create_slot, "create_slot");
+}
+
+std::vector<TableProgress> Started(const std::vector<PublishedTable>& tables,
+                                   bool copy_data) {
+  std::vector<TableProgress> started;
+  started.reserve(tables.size());
+  for (const auto& table : tables) {
+    started.push_back({.table = table, .state = copy_data ? 'i' : 'r'});
+  }
+  return started;
+}
+
+void Subscribe(ClientContext& context, const NewSubscription& created) {
+  if (created.create_slot) {
+    sdb::ConnectionContext::Get(context).PreventInTransactionBlock(
+      "CREATE SUBSCRIPTION ... WITH (create_slot = true)");
+  }
+  auto subscription = created.object;
+  const auto oid = subscription.header.oid;
+  std::vector<TableProgress> tables;
+  {
+    Change change{context};
+    CheckNewNames(change.View(), subscription);
+    if (created.connect) {
+      auto definition = std::make_shared<SubscriptionDefinition>(
+        subscription.As<SubscriptionDefinition>());
+      definition->tables =
+        FetchTables(context, subscription, created.copy_data);
+      tables = Started(definition->tables, created.copy_data);
+      subscription.definition = std::move(definition);
+    }
+    change.PutNamed(std::move(subscription));
+    std::move(change).Apply();
+  }
+  const auto& made = context.View().Get(oid);
+  context.Transaction().Advance(
+    made, {
+            .enabled = sdb::catalog::ProgressSwap{.value = created.enabled},
+            .tables = std::move(tables),
+          });
+  if (!created.connect) {
+    AddNotice(context,
+              SQL_ERROR_DATA(
+                ERR_CODE(ERRCODE_WARNING),
+                ERR_MSG("subscription was created, but is not connected"),
+                ERR_HINT("To initiate replication, you must manually create "
+                         "the replication slot, enable the subscription, and "
+                         "refresh the subscription.")));
+  } else if (created.create_slot) {
+    CreateSlot(context, made);
+  }
+}
+
+void Refresh(ClientContext& context, const Object& subscription,
+             SubscriptionDefinition& definition, bool copy_data) {
+  auto tables = FetchTables(context, subscription, copy_data);
+  const auto& known = definition.tables;
+  std::vector<TableProgress> changed;
+  for (const auto& table : tables) {
+    if (!absl::c_linear_search(known, table)) {
+      changed.push_back({.table = table, .state = copy_data ? 'i' : 'r'});
+    }
+  }
+  for (const auto& table : known) {
+    if (!absl::c_linear_search(tables, table)) {
+      changed.push_back({.table = table, .gone = true});
+    }
+  }
+  context.Transaction().Advance(subscription, {.tables = std::move(changed)});
+  definition.tables = std::move(tables);
+}
+
+void ChangePublications(SubscriptionDefinition& definition,
+                        const AlterSubscriptionInfo& alter,
+                        std::string_view name) {
+  using Action = AlterSubscriptionInfo::Action;
+  auto& current = definition.publications;
+  if (alter.action == Action::SetPublication) {
+    current = alter.publications;
+    return;
+  }
+  const bool add = alter.action == Action::AddPublication;
+  for (const auto& publication : alter.publications) {
+    const auto it = absl::c_find(current, publication);
+    if ((it != current.end()) == add) {
+      THROW_SQL_ERROR(
+        ERR_CODE(add ? ERRCODE_DUPLICATE_OBJECT : ERRCODE_UNDEFINED_OBJECT),
+        ERR_MSG("publication \"", publication,
+                add ? "\" is already in subscription \""
+                    : "\" is not in subscription \"",
+                name, "\""));
+    }
+    if (add) {
+      current.push_back(publication);
+    } else {
+      current.erase(it);
+    }
+  }
+  if (current.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("cannot drop all the publications from a subscription"));
+  }
+}
+
+void Skip(ClientContext& context, const Object& subscription, uint64_t lsn) {
+  const auto position =
+    context.Transaction().ProgressOf(subscription).position;
+  if (lsn != 0 && lsn <= position) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("skip WAL location (LSN ", irs::pg::FormatLsn(lsn),
+                            ") must be greater than origin LSN ",
+                            irs::pg::FormatLsn(position)));
+  }
+  context.Transaction().Advance(
+    subscription, {.skip = sdb::catalog::ProgressSwap{.value = lsn}});
+}
+
+void Enable(ClientContext& context, const Object& subscription, bool enable) {
+  if (enable && subscription.As<SubscriptionDefinition>().slot.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("cannot enable subscription that does not have a slot name"));
+  }
+  context.Transaction().Advance(
+    subscription, {.enabled = sdb::catalog::ProgressSwap{.value = enable}});
+}
+
+void ChangeOptions(ClientContext& context, Object& subscription,
+                   SubscriptionDefinition& definition,
+                   const SubscriptionOptions& options, bool enabled) {
+  if (enabled && options.slot_name && options.slot_name->empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("cannot set slot_name = NONE for enabled subscription"));
+  }
+  if (options.failover) {
+    if (enabled || definition.slot.empty()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+        ERR_MSG("cannot set option \"failover\" for ",
+                enabled ? "enabled subscription"
+                        : "a subscription that does not have a slot name"));
+    }
+    sdb::ConnectionContext::Get(context).PreventInTransactionBlock(
+      "ALTER SUBSCRIPTION ... SET (failover)");
+  }
+  const bool failover = definition.failover;
+  SetOptions(definition, options);
+  if (definition.failover != failover) {
+    AlterSlotFailover(context, subscription);
+  }
+}
+
+void AlterSubscription(ClientContext& context, Oid oid,
+                       const AlterSubscriptionInfo& alter,
+                       const SubscriptionOptions& options) {
+  using enum AlterSubscriptionInfo::Action;
+  const auto& found = context.View().Find(oid);
+  if (!found) {
+    sdb::catalog::ThrowConcurrentUpdate();
+  }
+  const auto& before = *found;
+  auto& connection = sdb::ConnectionContext::Get(context);
+  const bool enabled = context.Transaction().ProgressOf(before).enabled;
+  auto definition = std::make_shared<SubscriptionDefinition>(
+    before.As<SubscriptionDefinition>());
+  Object after{before.header, definition, before.running};
+  switch (alter.action) {
+    case Enable:
+    case Disable:
+      duckdb::Enable(context, before, alter.action == Enable);
+      return;
+    case Skip:
+      duckdb::Skip(context, before, *options.lsn);
+      return;
+    case SetConnection:
+      definition->connection = alter.connection;
+      break;
+    case SetPublication:
+    case AddPublication:
+    case DropPublication:
+      ChangePublications(*definition, alter, before.header.name);
+      if (!options.refresh.value_or(true)) {
+        break;
+      }
+      if (!enabled) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("ALTER SUBSCRIPTION with refresh is not allowed for disabled "
+                  "subscriptions"),
+          ERR_HINT("Use ALTER SUBSCRIPTION ... SET PUBLICATION ... WITH "
+                   "(refresh = false)."));
+      }
+      connection.PreventInTransactionBlock("ALTER SUBSCRIPTION with refresh");
+      Refresh(context, after, *definition, options.copy_data.value_or(true));
+      break;
+    case RefreshPublication:
+      if (!enabled) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("ALTER SUBSCRIPTION ... REFRESH is not allowed "
+                                "for disabled subscriptions"));
+      }
+      connection.PreventInTransactionBlock("ALTER SUBSCRIPTION ... REFRESH");
+      Refresh(context, after, *definition, options.copy_data.value_or(true));
+      break;
+    case SetOptions:
+      ChangeOptions(context, after, *definition, options, enabled);
+      break;
+  }
+  Change change{context};
+  change.Put(before, std::move(definition));
+  std::move(change).Apply();
+}
+
+}  // namespace
+
+void CheckSubscription(Binder& binder, const Object& subscription) {
+  RequirePassword(binder.CheckAs(),
+                  subscription.As<SubscriptionDefinition>().password_required);
+}
+
+BoundStatement BindCreateSubscription(Binder& binder,
+                                      CreateSubscriptionInfo& info) {
+  constexpr std::string_view kStatement = "CREATE SUBSCRIPTION";
+  RequireInstance(binder, kStatement,
+                  "Use ATTACH to read tables of a PostgreSQL server.");
+  const auto& role = binder.CheckAs();
+  Check(role, sdb::catalog::StatementRule::CreateSubscription).Require();
+  const auto& database = CurrentDatabase(binder, kStatement);
+  const auto place = database.header.oid;
+  if (sdb::catalog::IsSession(place)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("a temporary database has no subscriptions"));
+  }
+  Check(binder.View(), role, database, AclMode::Create).Require();
+  RequireDistinct(info.publications);
+  auto options = ParseOptions(info.options, kCreateOptions);
+  const bool password_required = options.password_required.value_or(true);
+  RequirePassword(role, password_required);
+  RequireConnection(role, info.connection,
+                    password_required && !role.superuser);
+  CheckCreateOptions(options);
+  auto definition = std::make_shared<SubscriptionDefinition>();
+  definition->connection = info.connection;
+  definition->publications = info.publications;
+  definition->slot = std::string{info.name.name};
+  SetOptions(*definition, options);
+  const Change change{binder.context, binder.GetRunScope().get()};
+  const auto oid = change.NewOid(false);
+  NewSubscription created{
+    .object =
+      {
+        .header = NewHeader(change, Kind::Subscription, oid, place,
+                            std::string{info.name.name}),
+        .definition = std::move(definition),
+      },
+    .connect = options.connect.value_or(true),
+    .enabled = options.enabled.value_or(true),
+    .create_slot = options.create_slot.value_or(true),
+    .copy_data = options.copy_data.value_or(true),
+  };
+  Writes(binder, oid);
+  return BindRun(binder, "CREATE_SUBSCRIPTION",
+                 [created = std::move(created)](ClientContext& context) {
+                   Subscribe(context, created);
+                 });
+}
+
+BoundStatement BindAlterSubscription(Binder& binder,
+                                     AlterSubscriptionInfo& info) {
+  using enum AlterSubscriptionInfo::Action;
+  auto found = FindTarget(binder, info.target, AclMode::Own);
+  if (!found.object) {
+    return BindNotice(binder, kAlterSubscription, std::move(found.missing));
+  }
+  const auto& subscription = *found.object;
+  const auto& role = binder.CheckAs();
+  CheckSubscription(binder, subscription);
+  RequireDistinct(info.publications);
+  auto options = [&] -> SubscriptionOptions {
+    switch (info.action) {
+      case SetPublication:
+      case AddPublication:
+      case DropPublication:
+        return ParseOptions(info.options, kPublicationOptions);
+      case RefreshPublication:
+        return ParseOptions(info.options, Allowed::CopyData);
+      case Skip:
+        return ParseOptions(info.options, Allowed::Lsn);
+      case SetOptions:
+        return ParseOptions(info.options, kSetOptions);
+      case Enable:
+      case Disable:
+      case SetConnection:
+        return {};
+    }
+  }();
+  if (info.action == SetConnection) {
+    const auto* owner = binder.View().Role(subscription.header.owner, 0);
+    RequireConnection(
+      role, info.connection,
+      subscription.As<SubscriptionDefinition>().password_required &&
+        !(owner && owner->superuser));
+  } else if (info.action == SetOptions) {
+    RequirePassword(role, options.password_required.value_or(true));
+  } else if (info.action == Skip && !role.superuser) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+                    ERR_MSG("must be superuser to skip transaction"));
+  }
+  const auto oid = subscription.header.oid;
+  Writes(binder, oid);
+  return BindRun(
+    binder, kAlterSubscription,
+    [oid, info, options = std::move(options)](ClientContext& context) {
+      AlterSubscription(context, oid, info, options);
+    });
+}
+
+BoundStatement BindDropSubscriptions(Binder& binder,
+                                     std::vector<Oid> subscriptions) {
+  for (const auto oid : subscriptions) {
+    CheckSubscription(binder, binder.View().Get(oid));
+  }
+  return BindRun(
+    binder, "DROP",
+    [subscriptions = std::move(subscriptions)](ClientContext& context) {
+      for (const auto oid : subscriptions) {
+        const auto& subscription = context.View().Find(oid);
+        if (!subscription) {
+          sdb::catalog::ThrowConcurrentUpdate();
+        }
+        const auto& dropped = *subscription;
+        const bool has_slot =
+          !dropped.As<SubscriptionDefinition>().slot.empty();
+        if (has_slot) {
+          sdb::ConnectionContext::Get(context).PreventInTransactionBlock(
+            "DROP SUBSCRIPTION");
+        }
+        Change change{context};
+        change.Drop(oid);
+        std::move(change).Apply();
+        if (has_slot) {
+          auto& state =
+            dropped.RunningAs<sdb::replication::SubscriptionState>();
+          state.Pause();
+          absl::Cleanup resume = [&] { state.Resume(); };
+          DropSlot(context, dropped);
+          std::move(resume).Cancel();
+        }
+      }
+    });
+}
+
+}  // namespace duckdb

@@ -7,8 +7,6 @@ add_library(
     backup/pg_control_test.cpp
     backup/restore_test.cpp
     client_context_await_test.cpp
-    database_detach_test.cpp
-    database_directory_test.cpp
     drain_gate_test.cpp
     docs_search_test.cpp
     docs_shell_backend_test.cpp
@@ -22,7 +20,6 @@ add_library(
     json_serde_test.cpp
     json_serde_types_test.cpp
     lifecycle_test.cpp
-    meta_transaction_snapshot_test.cpp
     metrics_test.cpp
     network_acceptor_test.cpp
     network_duck_pump_test.cpp
@@ -58,16 +55,21 @@ add_library(
     tsdictionary_test.cpp
     variant_cast_test.cpp
     catalog/definition_io_test.cpp
+    catalog/directory_test.cpp
     catalog/every_kind.cpp
     catalog/log_test.cpp
     catalog/lookup_test.cpp
     catalog/names_test.cpp
     catalog/pins_test.cpp
     catalog/print_test.cpp
+    catalog/progress_test.cpp
+    catalog/record_test.cpp
     catalog/references_test.cpp
     catalog/rights_test.cpp
     catalog/search_path_test.cpp
+    catalog/sequence_test.cpp
     catalog/shared_map_test.cpp
+    catalog/transaction_test.cpp
     catalog/version_test.cpp
     connector/ai_functions_test.cpp
     connector/col_filter_share_test.cpp

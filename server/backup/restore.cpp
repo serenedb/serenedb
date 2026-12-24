@@ -124,10 +124,9 @@ void Restore(const catalog::ServerDirectory& layout, const BackupCopy& copy,
     }
     SDB_IF_FAILURE("crash_in_restore_after_cleanup") { SDB_IMMEDIATE_ABORT(); }
     if (!remote) {
-      WritePgControl(directory,
-                     {.system_identifier = identity.server_id.High(),
-                      .checkpoint = copy.label.start_lsn,
-                      .mock_nonce = identity.mock_nonce});
+      WritePgControl(directory, {.system_identifier = identity.server_id.High(),
+                                 .checkpoint = copy.label.start_lsn,
+                                 .mock_nonce = identity.mock_nonce});
     }
     SDB_IF_FAILURE("crash_in_restore_after_control") { SDB_IMMEDIATE_ABORT(); }
     fs.SyncDirectory(layout.StoreDir());

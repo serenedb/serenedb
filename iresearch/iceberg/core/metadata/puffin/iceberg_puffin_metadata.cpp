@@ -1,6 +1,5 @@
 #include "iresearch/iceberg/core/metadata/puffin/iceberg_puffin_metadata.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
 #include "iresearch/common/allocator.hpp"
 
 #include "iresearch/common/json_document.hpp"

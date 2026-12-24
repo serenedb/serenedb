@@ -48,6 +48,7 @@
 #include "catalog/rights.h"
 #include "catalog/session.h"
 #include "catalog/source.h"
+#include "catalog/transaction.h"
 
 namespace sdb::catalog {
 namespace {
@@ -56,7 +57,7 @@ struct SchemaPlace {
   const CatalogVersion* version = nullptr;
   const Object* schema = nullptr;
   const Object* server = nullptr;
-  std::shared_ptr<const InstanceDirectory> directory;
+  const std::shared_ptr<const InstanceDirectory>* directory = nullptr;
   std::string_view name;
   Oid place = 0;
 
@@ -313,8 +314,9 @@ class Search final {
   CreateTarget CreateInTemporary() const;
 
   void Compare(const CatalogVersion& version, Oid scope, NameSet set,
-               Similar& best) const;
-  std::string Suggestions(NameSet set, bool only_same);
+               std::string_view written, Similar& best) const;
+  std::string Suggestions(NameSet set, std::string_view written,
+                          bool only_same);
   Reason WhyMissing(NameSet set, std::string_view schema);
   [[noreturn]] void Throw(NameSet set, std::string_view written,
                           const Reason& reason) const;
@@ -430,17 +432,16 @@ std::optional<SchemaPlace> Search::SchemaIn(const Object& place,
     if (SourceKindOf(place).make) {
       return found;
     }
-    found.directory =
-      place.RunningAs<RunningServer>().DirectoryOf(_context, place);
+    found.directory = &_context.Transaction().Directory(_context, place);
   }
   if (may_be_builtin) {
     if (auto builtin = Builtin(name, oid)) {
       builtin->server = found.server;
-      builtin->directory = std::move(found.directory);
+      builtin->directory = found.directory;
       return builtin;
     }
   }
-  found.version = found.directory ? found.directory->Version().get()
+  found.version = found.directory ? (*found.directory)->Version().get()
                                   : &_view.VersionOf(oid);
   found.schema = Probe(*found.version, {oid, NameSet::Schemas, name});
   if (!found.schema) {
@@ -608,7 +609,7 @@ std::optional<Relation> Search::RelationIn(const SchemaPlace& in) {
     .version = in.version,
     .object = object,
     .part = part,
-    .directory = in.directory,
+    .directory = in.directory ? *in.directory : nullptr,
   };
 }
 
@@ -914,11 +915,15 @@ CreateTarget Search::WhereToCreate(bool temporary) {
     }
     const auto found = Named(_name.schema);
     if (!found) {
+      auto reason = WhyMissing(NameSet::Schemas, _name.schema);
+      if (reason.hint.empty() && _name.place.empty()) {
+        reason.hint = kAttachmentHint;
+      }
       Throw(NameSet::Schemas,
             absl::StrCat(_name.place.GetIdentifierName(),
                          _name.place.empty() ? "" : ".",
                          _name.schema.GetIdentifierName()),
-            WhyMissing(NameSet::Schemas, _name.schema));
+            reason);
     }
     if (temporary && !IsSession(found->place)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
@@ -971,8 +976,7 @@ bool Search::LeadsTo(const Object& place) {
 }
 
 void Search::Compare(const CatalogVersion& version, Oid scope, NameSet set,
-                     Similar& best) const {
-  const auto written = absl::AsciiStrToLower(_name.name.GetIdentifierName());
+                     std::string_view written, Similar& best) const {
   double score = 0;
   const Object* closest = nullptr;
   version.ForEachIn(
@@ -993,19 +997,21 @@ void Search::Compare(const CatalogVersion& version, Oid scope, NameSet set,
   best.objects.push_back(closest);
 }
 
-std::string Search::Suggestions(NameSet set, bool only_same) {
+std::string Search::Suggestions(NameSet set, std::string_view written,
+                                bool only_same) {
   static constexpr double kSame = 1.0;
   static constexpr double kPenaltyOffPath = 0.2;
+  const auto lowered = absl::AsciiStrToLower(written);
   Similar near;
   Similar far;
   switch (set) {
     using enum NameSet;
     case Places:
-      Compare(_view.Session(), 0, set, near);
-      Compare(_view.Stored(), 0, set, near);
+      Compare(_view.Session(), 0, set, lowered, near);
+      Compare(_view.Stored(), 0, set, lowered, near);
       break;
     case Schemas:
-      Compare(_view.VersionOf(_scope.place), _scope.place, set, near);
+      Compare(_view.VersionOf(_scope.place), _scope.place, set, lowered, near);
       break;
     case Relations:
     case Types:
@@ -1018,7 +1024,7 @@ std::string Search::Suggestions(NameSet set, bool only_same) {
         if (in.version && !in.directory) {
           const auto schema = in.schema->header.oid;
           searched.insert(schema);
-          Compare(*in.version, schema, set, near);
+          Compare(*in.version, schema, set, lowered, near);
         }
         if (!_name.place.empty()) {
           place = in.place;
@@ -1033,7 +1039,7 @@ std::string Search::Suggestions(NameSet set, bool only_same) {
           const auto oid = schema->header.oid;
           if (left != 0 && !searched.contains(oid) && _names.Sees(*schema)) {
             --left;
-            Compare(version, oid, set, far);
+            Compare(version, oid, set, lowered, far);
           }
         });
       break;
@@ -1101,9 +1107,9 @@ Reason Search::WhyMissing(NameSet set, std::string_view schema) {
     };
   }
   if (set == NameSet::Schemas) {
-    return {.hint = Suggestions(set, false)};
+    return {.hint = Suggestions(set, schema, true)};
   }
-  auto hint = Suggestions(set, true);
+  auto hint = Suggestions(set, _name.name.GetIdentifierName(), true);
   return {
     .detail = absl::StrCat("There is no schema, server or database \"", schema,
                            "\" here."),
@@ -1135,12 +1141,12 @@ void Search::ThrowMissing(NameSet set) {
       absl::StrCat("Server \"", place->header.name,
                    "\" has no default schema, so the name needs its schema.");
   } else if (set == NameSet::Places) {
-    reason.hint = Suggestions(set, true);
+    reason.hint = Suggestions(set, _name.name.GetIdentifierName(), true);
     if (reason.hint.empty()) {
       reason.hint = kAttachmentHint;
     }
   } else {
-    reason.hint = Suggestions(set, false);
+    reason.hint = Suggestions(set, _name.name.GetIdentifierName(), false);
   }
   Throw(set, Joined(_name), reason);
 }

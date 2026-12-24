@@ -160,17 +160,6 @@ TEST_F(CopyFromTest, CsvReaderDelimiterAliases) {
   }
 }
 
-TEST_F(CopyFromTest, ForceNotNullMatchesColumnCaseInsensitively) {
-  Execute("CREATE TABLE forced (a VARCHAR, b VARCHAR)");
-  // Lowercasing A during parsing would bypass COPY's case-insensitive lookup.
-  Execute("SET preserve_identifier_case = 'preserve_case'");
-  const auto path = WriteInput("copy_from_forced.csv", ",x\n");
-  Execute(absl::StrCat("COPY forced FROM ", path,
-                       " (FORMAT csv, FORCE_NOT_NULL (A))"));
-  CheckRows("SELECT a IS NULL, length(a), b FROM forced",
-            {{Value::BOOLEAN(false), 0, "x"}});
-}
-
 TEST_F(CopyFromTest, DefaultMarkerInAnIntegerColumn) {
   Execute("CREATE TABLE defaulted (a INTEGER DEFAULT 7, b VARCHAR)");
   const auto path =

@@ -145,12 +145,16 @@ std::string SchemaSql(std::string_view schema, bool standard) {
 
 std::string StandardColumnsSql(std::string_view schema, std::string_view name) {
   return absl::StrCat(
-    "SELECT table_name, '', 'f', 0, -1, column_name, ordinal_position, "
-    "CASE WHEN is_nullable = 'NO' THEN 't' ELSE 'f' END, 'f', -1, 0, NULL, "
-    "data_type, NULL, NULL, data_type, column_default, NULL, NULL "
-    "FROM information_schema.columns WHERE table_schema = ",
-    QuotedText(kPostgresDialect, schema), Named("table_name", name),
-    " ORDER BY table_name, ordinal_position");
+    "SELECT c.table_name, CASE WHEN t.table_type = 'VIEW' THEN 'v' ELSE '' "
+    "END, 'f', 0, -1, c.column_name, c.ordinal_position, "
+    "CASE WHEN c.is_nullable = 'NO' THEN 't' ELSE 'f' END, 'f', -1, 0, NULL, "
+    "c.data_type, NULL, NULL, c.data_type, c.column_default, NULL, NULL\n"
+    "FROM information_schema.columns c\n"
+    "LEFT JOIN information_schema.tables t ON t.table_schema = c.table_schema "
+    "AND t.table_name = c.table_name\n"
+    "WHERE c.table_schema = ",
+    QuotedText(kPostgresDialect, schema), Named("c.table_name", name),
+    "\nORDER BY c.table_name, c.ordinal_position");
 }
 
 std::string ColumnsSql(std::string_view schema, std::string_view name,

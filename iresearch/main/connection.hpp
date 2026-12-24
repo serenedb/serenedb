@@ -27,7 +27,6 @@
 #include <string_view>
 #include <vector>
 
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -69,7 +68,7 @@ class Connection {
   template<std::derived_from<ResultFormat> Format>
   std::unique_ptr<QueryResult> Query(std::string_view query,
                                      std::shared_ptr<Format> format) {
-    return context->Query(query, QueryParameters{std::move(format)});
+    return context->Query(query, QueryParameters{.format = std::move(format)});
   }
 
   std::unique_ptr<QueryResult> Submit(std::string_view query,
@@ -82,13 +81,12 @@ class Connection {
   }
 
   std::unique_ptr<PreparedStatement> Prepare(
-    std::string_view query,
-    optional_ptr<const case_insensitive_map_t<LogicalType>> types = nullptr) {
+    std::string_view query, ClientContext::ParameterTypes types = nullptr) {
     return context->Prepare(query, types);
   }
   std::unique_ptr<PreparedStatement> Prepare(
     std::unique_ptr<SQLStatement> statement,
-    optional_ptr<const case_insensitive_map_t<LogicalType>> types = nullptr,
+    ClientContext::ParameterTypes types = nullptr,
     optional_ptr<const Identifier> name = nullptr) {
     return context->Prepare(std::move(statement), types, name);
   }

@@ -1218,7 +1218,7 @@ bool TsDictFacetPushdown::AdoptScan(PlannedScan* here) {
   if (_found) {
     return true;
   }
-  _index = here->Bind().relation.config.get();
+  _index = here->Bind().relation.config;
   _found = here;
   return true;
 }

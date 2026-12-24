@@ -32,8 +32,6 @@
 #include "catalog/session.h"
 #include "catalog/transaction.h"
 #include "catalog/view.h"
-#include "iresearch/common/enums/identifier_case_mode.hpp"
-#include "iresearch/common/exception/catalog_exception.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
@@ -57,6 +55,8 @@
 #include "iresearch/planner/logical_plan_verifier.hpp"
 #include "iresearch/planner/planner.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -98,9 +98,11 @@ ClientContext::ClientContext(sdb::catalog::Login login)
     _scheduler_account{irs::Runtime::Get().Scheduler().CreateAccount(
       SchedulerClass::FOREGROUND)},
     _session{std::make_unique<sdb::catalog::Session>(std::move(login))} {
-  LoggingContext logging{LogContextScope::CONNECTION};
-  logging.connection_id = GetConnectionId();
-  logger = irs::Runtime::Get().Logs().CreateLogger(logging, log_config);
+  _session_logger = irs::Runtime::Get().Logs().CreateLogger({
+    .scope = LogContextScope::CONNECTION,
+    .connection_id = GetConnectionId(),
+  });
+  logger = _session_logger;
   client_data = std::make_unique<ClientData>(*this);
 }
 
@@ -137,7 +139,7 @@ const sdb::catalog::RoleAccess& ClientContext::Role(
   return access ? *access : kDropped;
 }
 
-void ClientContext::OnSettingChange(const std::string& name, SetScope scope,
+void ClientContext::OnSettingChange(std::string_view name, SetScope scope,
                                     const Value& previous) {
   _session->SettingChanged();
 }
@@ -152,9 +154,9 @@ void ClientContext::ProcessError(ErrorData& error,
   }
 }
 
-void ClientContext::WarnUser(const std::string& message,
+void ClientContext::WarnUser(std::string_view message,
                              std::string_view subtype) {
-  if (!EmitWarning(message.c_str(), subtype)) {
+  if (!EmitWarning(message, subtype)) {
     DUCKDB_LOG_WARNING(*this, message);
   }
 }
@@ -186,11 +188,12 @@ std::unique_ptr<SQLStatement> ClientContext::ParseStatement(
   QueryProfiler::Get(*this).StartQuery(query);
   ParseIterator parser{*this, query};
   if (!parser.Peek()) {
-    throw InvalidInputException("No statement to prepare!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("No statement to prepare!"));
   }
   auto statement = parser.GetStatement();
   if (parser.HasMore()) {
-    throw InvalidInputException("Cannot prepare multiple statements at once!");
+    ThrowSeveralStatements();
   }
   return statement;
 }
@@ -244,8 +247,7 @@ std::unique_ptr<PreparedStatement> ClientContext::HandleOf(
   auto lock = LockContext();
   auto handle = NewHandle();
   auto plan = entry->plan;
-  client_data->prepared_statements.try_emplace(Identifier{handle},
-                                               std::move(entry));
+  client_data->prepared_statements.try_emplace(handle, std::move(entry));
   return std::make_unique<PreparedStatement>(
     shared_from_this(), std::move(handle), std::move(plan));
 }
@@ -259,7 +261,7 @@ std::shared_ptr<PreparedStatementEntry> ClientContext::AddUnplanned(
   auto entry = std::make_shared<PreparedStatementEntry>(std::move(prepared));
   entry->from_sql = !IsPreparedStatementHandle(name);
   if (!client_data->prepared_statements.try_emplace(name, entry).second) {
-    throw CatalogException::DuplicatePreparedStatement(name);
+    ThrowPreparedExists(name);
   }
   return entry;
 }
@@ -287,7 +289,7 @@ std::unique_ptr<PreparedStatement> ClientContext::PrepareInternal(
   auto prepared = entry->second;
   if (name && !statements.try_emplace(*name, prepared).second) {
     statements.erase(handle);
-    throw CatalogException::DuplicatePreparedStatement(*name);
+    ThrowPreparedExists(*name);
   }
   return std::make_unique<PreparedStatement>(
     shared_from_this(), std::move(handle), prepared->plan);
@@ -317,8 +319,9 @@ std::unique_ptr<PreparedStatement> ClientContext::PrepareCustomPlan(
   auto lock = LockContext();
   try {
     InitialCleanup(lock);
+    constexpr bool kFailureKeepsBlock = true;
     auto prepared = PrepareInternal(lock, std::move(statement), types, nullptr,
-                                    /*failure_keeps_block=*/true);
+                                    kFailureKeepsBlock);
     if (entry) {
       client_data->prepared_statements.find(prepared->GetName())
         ->second->MakeCustomPlanOf(entry);
@@ -443,13 +446,16 @@ void ClientContext::CheckFileAccess(const std::string& requested,
     return true;
   }();
   if (!allowed) {
-    throw PermissionException::WithDetail(
-      sufficient == RoleCapability::WriteServerFiles
-        ? "Only roles with privileges of the \"pg_write_server_files\" role "
-          "may write to server files and URLs."
-        : "Only roles with privileges of the \"pg_read_server_files\" role "
-          "may read server files and URLs.",
-      "permission denied to access \"%s\"", requested);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG("permission denied to access \"", requested, "\""),
+      ERR_DETAIL(sufficient == RoleCapability::WriteServerFiles
+                   ? "Only roles with privileges of the "
+                     "\"pg_write_server_files\" role may write to server files "
+                     "and URLs."
+                   : "Only roles with privileges of the "
+                     "\"pg_read_server_files\" role may read server files and "
+                     "URLs."));
   }
 }
 
@@ -506,64 +512,40 @@ bool ClientContext::InterruptPending() const {
   return IsInterrupted() || DeadlinePassed(query_deadline);
 }
 
-SettingLookupResult ClientContext::TryGetCurrentUserSetting(
-  idx_t setting_index, Value& result) const {
-  if (uses) {
-    uses->NoteSetting(setting_index);
-  }
-  return config.user_settings.TryGetSetting(
-    irs::Runtime::Get().Config().user_settings, setting_index, result);
-}
-
-SettingLookupResult ClientContext::TryGetCurrentSetting(const Identifier& key,
+SettingLookupResult ClientContext::TryGetCurrentSetting(std::string_view name,
                                                         Value& result) const {
-  const auto option = DBConfig::GetOptionByName(key);
-  if (!option) {
-    const auto entry = config.custom_settings.find(key.GetIdentifierName());
-    if (entry == config.custom_settings.end()) {
-      return SettingLookupResult{};
-    }
-    result = entry->second;
-    return SettingLookupResult{SettingScope::LOCAL};
+  if (const auto* option = DBConfig::GetOptionByName(name)) {
+    return Settings::Read(*this, *option, result);
   }
-  if (option->IsGeneric()) {
-    auto found =
-      TryGetCurrentUserSetting(option->setting_idx.GetIndex(), result);
-    if (found) {
-      return found;
-    }
+  const auto custom = config.custom_settings.find(name);
+  if (custom == config.custom_settings.end()) {
+    return {};
   }
-  if (option->get_setting) {
-    result = option->get_setting(*this);
-    return SettingLookupResult{SettingScope::LOCAL};
-  }
-  return DBConfig::TryGetDefaultValue(option, result);
+  result = custom->second;
+  return {SettingScope::LOCAL};
 }
 
 SettingLookupResult ClientContext::TryGetCurrentSetting(
-  const sdb::catalog::RoleAccess& role, const Identifier& key, Value& result) {
-  Settings::CheckRead(*this, key, role);
-  auto found = TryGetCurrentSetting(key, result);
+  const sdb::catalog::RoleAccess& role, std::string_view name, Value& result) {
+  Settings::CheckRead(role, name);
+  const auto found = TryGetCurrentSetting(name, result);
   if (uses && found) {
-    uses->NoteSetting(key, result);
+    uses->NoteSetting(name, result);
   }
   return found;
 }
 
-SettingLookupResult ClientContext::TryGetFileSetting(const Identifier& key,
+SettingLookupResult ClientContext::TryGetFileSetting(std::string_view name,
                                                      Value& result) const {
-  if (HidesSecrets() &&
-      irs::Runtime::Get().Config().credential_settings.contains(
-        key.GetIdentifierName())) {
-    return SettingLookupResult{};
+  const auto* option = DBConfig::GetOptionByName(name);
+  if (!option || (option->access.secret && HidesSecrets())) {
+    return {};
   }
-  return TryGetCurrentSetting(key, result);
+  return Settings::Read(*this, *option, result);
 }
 
 ParserOptions ClientContext::GetParserOptions() {
   ParserOptions options;
-  options.identifier_case_mode =
-    Settings::Get<PreserveIdentifierCaseSetting>(*this);
   options.integer_division = Settings::Get<IntegerDivisionSetting>(*this);
   return options;
 }

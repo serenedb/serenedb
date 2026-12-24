@@ -63,7 +63,7 @@ class FunctionArgument {
 
   std::string ToString() const {
     return name.empty() ? expression->ToString()
-                        : absl::StrCat(SQLIdentifier::ToString(name),
+                        : absl::StrCat(SQLLabel::ToString(name),
                                        " := ", expression->ToString());
   }
 

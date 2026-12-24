@@ -1937,7 +1937,7 @@ ParsedOptions:
     - IndexOpclassOptions
 
 ReplaceMap:
-  type: "case_insensitive_map_t<std::unique_ptr<ParsedExpression>>"
+  type: "identifier_map_t<std::unique_ptr<ParsedExpression>>"
   by_value: true
   rules:
     - ReplaceList
@@ -2073,7 +2073,7 @@ overrides:
     type: "CaseCheck"
     by_value: true
   ReplaceEntry:
-    type: "std::pair<std::string, std::unique_ptr<ParsedExpression>>"
+    type: "std::pair<Identifier, std::unique_ptr<ParsedExpression>>"
     by_value: true
   RenameEntry: "std::pair<QualifiedColumnName, std::string>"
   CastArguments:

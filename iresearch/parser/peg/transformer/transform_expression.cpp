@@ -464,9 +464,9 @@ bool PEGTransformerFactory::TransformAllKeyword(PEGTransformer &transformer) {
 	return false;
 }
 
-QualifiedName PEGTransformerFactory::TransformFunctionNameAsQualifiedName(PEGTransformer &transformer,
-                                                                          const Identifier &function_name) {
-	return BuiltinName(transformer, sdb::catalog::NameSet::Functions, function_name);
+QualifiedName PEGTransformerFactory::TransformFunctionNameAsQualifiedName(
+  PEGTransformer& transformer, const Identifier& function_name) {
+  return function_name;
 }
 
 QualifiedName PEGTransformerFactory::TransformSchemaReservedFunctionName(PEGTransformer &transformer,
@@ -2234,26 +2234,28 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDotStarOperato
 }
 
 std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformMethodExpression(PEGTransformer &transformer, const std::string &col_label,
-                                                 MethodArguments method_expression_arguments) {
-	if (method_expression_arguments.arguments.size() == 1 &&
-	    ExpressionIsUnqualifiedStar(method_expression_arguments.arguments[0].GetExpression())) {
-		// COUNT(*) gets converted into COUNT()
-		method_expression_arguments.arguments.clear();
-	}
-	if (method_expression_arguments.has_ignore_nulls) {
-		throw ParserException("RESPECT/IGNORE NULLS is not supported for non-window functions");
-	}
-	auto result = std::make_unique<FunctionExpression>(
-	    BuiltinName(transformer, sdb::catalog::NameSet::Functions, Identifier {col_label}),
-	    std::move(method_expression_arguments.arguments));
-	result->DistinctMutable() = method_expression_arguments.distinct;
-	if (!method_expression_arguments.order_bys.empty()) {
-		auto order_by_modifier = std::make_unique<OrderModifier>();
-		order_by_modifier->orders = std::move(method_expression_arguments.order_bys);
-		result->OrderByMutable() = std::move(order_by_modifier);
-	}
-	return std::move(result);
+PEGTransformerFactory::TransformMethodExpression(
+  PEGTransformer& transformer, std::string col_label,
+  MethodArguments method_expression_arguments) {
+  auto& arguments = method_expression_arguments.arguments;
+  if (arguments.size() == 1 &&
+      ExpressionIsUnqualifiedStar(arguments.front().GetExpression())) {
+    arguments.clear();
+  }
+  if (method_expression_arguments.has_ignore_nulls) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("RESPECT/IGNORE NULLS is not supported for "
+                            "non-window functions"));
+  }
+  auto result = std::make_unique<FunctionExpression>(
+    Identifier{std::move(col_label)}, std::move(arguments));
+  result->DistinctMutable() = method_expression_arguments.distinct;
+  if (!method_expression_arguments.order_bys.empty()) {
+    auto order_by = std::make_unique<OrderModifier>();
+    order_by->orders = std::move(method_expression_arguments.order_bys);
+    result->OrderByMutable() = std::move(order_by);
+  }
+  return result;
 }
 
 MethodArguments
@@ -2370,47 +2372,56 @@ std::vector<std::string> PEGTransformerFactory::TransformStarQualifierList(PEGTr
 	return col_id_dot;
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformStarExpression(
-    PEGTransformer &transformer, const std::optional<std::vector<std::string>> &star_qualifier_list,
-    const std::optional<qualified_column_set_t> &exclude_list,
-    std::optional<case_insensitive_map_t<std::unique_ptr<ParsedExpression>>> replace_list,
-    const std::optional<qualified_column_map_t<std::string>> &rename_list) {
-	auto result = std::make_unique<StarExpression>();
-	if (star_qualifier_list) {
-		if (star_qualifier_list->size() > 1) {
-			throw ParserException("Did not expect more than one column in front of a star expression");
-		}
-		result->RelationNameMutable() = Identifier((*star_qualifier_list)[0]);
-	}
-	if (exclude_list) {
-		result->ExcludeListMutable() = *exclude_list;
-	}
-	if (replace_list) {
-		for (auto &replace_entry : *replace_list) {
-			result->ReplaceListMutable()[Identifier(replace_entry.first)] = std::move(replace_entry.second);
-		}
-		for (auto &replace_entry : result->ReplaceList()) {
-			if (result->ExcludeList().find(QualifiedColumnName(replace_entry.first)) != result->ExcludeList().end()) {
-				throw ParserException("Column %s cannot occur in both EXCLUDE and REPLACE list", replace_entry.first);
-			}
-		}
-	}
-	if (rename_list) {
-		for (auto &rename_entry : *rename_list) {
-			result->RenameListMutable()[rename_entry.first] = Identifier(rename_entry.second);
-		}
-		for (auto &rename_column : result->RenameList()) {
-			if (result->ExcludeList().find(rename_column.first) != result->ExcludeList().end()) {
-				throw ParserException("Column \"%s\" cannot occur in both EXCLUDE and RENAME list",
-				                      rename_column.first.ToString());
-			}
-			if (result->ReplaceList().find(rename_column.first.column) != result->ReplaceList().end()) {
-				throw ParserException("Column \"%s\" cannot occur in both REPLACE and RENAME list",
-				                      rename_column.first.ToString());
-			}
-		}
-	}
-	return std::move(result);
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformStarExpression(
+  PEGTransformer& transformer,
+  const std::optional<std::vector<std::string>>& star_qualifier_list,
+  const std::optional<qualified_column_set_t>& exclude_list,
+  std::optional<identifier_map_t<std::unique_ptr<ParsedExpression>>>
+    replace_list,
+  const std::optional<qualified_column_map_t<std::string>>& rename_list) {
+  auto result = std::make_unique<StarExpression>();
+  if (star_qualifier_list) {
+    if (star_qualifier_list->size() > 1) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Did not expect more than one column in front "
+                              "of a star expression"));
+    }
+    result->RelationNameMutable() = Identifier{star_qualifier_list->front()};
+  }
+  const auto refuse_in_both = [](std::string_view column,
+                                 std::string_view one,
+                                 std::string_view other) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Column \"", column, "\" cannot occur in both ",
+                            one, " and ", other, " list"));
+  };
+  auto& excluded = result->ExcludeListMutable();
+  if (exclude_list) {
+    excluded = *exclude_list;
+  }
+  auto& replaced = result->ReplaceListMutable();
+  if (replace_list) {
+    replaced = std::move(*replace_list);
+    for (const auto& [column, _] : replaced) {
+      if (excluded.contains(QualifiedColumnName{column})) {
+        refuse_in_both(column, "EXCLUDE", "REPLACE");
+      }
+    }
+  }
+  if (rename_list) {
+    auto& renamed = result->RenameListMutable();
+    for (const auto& [column, name] : *rename_list) {
+      if (excluded.contains(column)) {
+        refuse_in_both(column.ToString(), "EXCLUDE", "RENAME");
+      }
+      if (replaced.contains(column.column)) {
+        refuse_in_both(column.ToString(), "REPLACE", "RENAME");
+      }
+      renamed.emplace(column, name);
+    }
+  }
+  return result;
 }
 
 qualified_column_set_t PEGTransformerFactory::TransformExcludeList(PEGTransformer &transformer,
@@ -3265,38 +3276,43 @@ PEGTransformerFactory::TransformListComprehensionFilter(PEGTransformer &transfor
 	return expression;
 }
 
-case_insensitive_map_t<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformReplaceList(PEGTransformer &transformer,
-                                            case_insensitive_map_t<std::unique_ptr<ParsedExpression>> replace_entries) {
-	return replace_entries;
+identifier_map_t<std::unique_ptr<ParsedExpression>>
+PEGTransformerFactory::TransformReplaceList(
+  PEGTransformer& transformer,
+  identifier_map_t<std::unique_ptr<ParsedExpression>> replace_entries) {
+  return replace_entries;
 }
 
-case_insensitive_map_t<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformReplaceEntrySingle(PEGTransformer &transformer,
-                                                   std::pair<std::string, std::unique_ptr<ParsedExpression>> replace_entry) {
-	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> entry_map;
-	entry_map.insert(std::move(replace_entry));
-	return entry_map;
+identifier_map_t<std::unique_ptr<ParsedExpression>>
+PEGTransformerFactory::TransformReplaceEntrySingle(
+  PEGTransformer& transformer,
+  std::pair<Identifier, std::unique_ptr<ParsedExpression>> replace_entry) {
+  identifier_map_t<std::unique_ptr<ParsedExpression>> entries;
+  entries.insert(std::move(replace_entry));
+  return entries;
 }
 
-case_insensitive_map_t<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformReplaceEntryList(PEGTransformer &transformer,
-                                                 std::vector<std::pair<std::string, std::unique_ptr<ParsedExpression>>> replace_entry) {
-	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> entry_map;
-	for (auto &entry : replace_entry) {
-		if (entry_map.find(entry.first) != entry_map.end()) {
-			throw ParserException("Duplicate entry \"%s\" in REPLACE list", entry.first);
-		}
-		entry_map.insert(std::move(entry));
-	}
-	return entry_map;
+identifier_map_t<std::unique_ptr<ParsedExpression>>
+PEGTransformerFactory::TransformReplaceEntryList(
+  PEGTransformer& transformer,
+  std::vector<std::pair<Identifier, std::unique_ptr<ParsedExpression>>>
+    replace_entry) {
+  identifier_map_t<std::unique_ptr<ParsedExpression>> entries;
+  for (auto& [column, expression] : replace_entry) {
+    if (!entries.try_emplace(column, std::move(expression)).second) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Duplicate entry \"", column, "\" in REPLACE list"));
+    }
+  }
+  return entries;
 }
 
-std::pair<std::string, std::unique_ptr<ParsedExpression>>
+std::pair<Identifier, std::unique_ptr<ParsedExpression>>
 PEGTransformerFactory::TransformReplaceEntry(
   PEGTransformer&, std::unique_ptr<ParsedExpression> expression,
   std::unique_ptr<ColumnRefExpression> name) {
-  return {std::string{name->GetColumnName()}, std::move(expression)};
+  return {name->GetColumnName(), std::move(expression)};
 }
 
 ExpressionType PEGTransformerFactory::TransformIsDistinctFromOp(PEGTransformer &transformer, const bool &has_result) {

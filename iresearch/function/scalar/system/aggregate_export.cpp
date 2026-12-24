@@ -361,9 +361,10 @@ std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(ClientContex
 
 	auto reconstructed = FunctionBinder::BindSortedAggregateState(context, inner->aggr, std::move(inner->bind_data),
 	                                                              buffer_struct, orders, argument_count);
-	BoundAggregateFunction wrapper(reconstructed.first);
-	const auto state_size = wrapper.GetStateSize(reconstructed.second.get());
-	return std::make_unique<ExportAggregateBindData>(std::move(wrapper), std::move(reconstructed.second), state_size);
+	BoundAggregateFunction wrapper(reconstructed.function);
+	const auto state_size = wrapper.GetStateSize(reconstructed.bind_data.get());
+	return std::make_unique<ExportAggregateBindData>(std::move(wrapper), std::move(reconstructed.bind_data),
+	                                                 state_size);
 }
 
 std::unique_ptr<FunctionData> BindAggregateState(BindScalarFunctionInput &input) {

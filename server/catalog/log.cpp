@@ -276,10 +276,9 @@ SnapshotFile ReadSnapshot(duckdb::FileSystem& fs, const std::string& path) {
   }
   snapshot.exists = true;
   snapshot.bytes = std::move(*bytes);
-  const auto parsed =
-    ParseRecords(snapshot.bytes, 0, [&](std::span<uint8_t> payload) {
-      snapshot.records.push_back(payload);
-    });
+  const auto parsed = ParseRecords(
+    snapshot.bytes, 0,
+    [&](std::span<uint8_t> payload) { snapshot.records.push_back(payload); });
   if (parsed != snapshot.bytes.size() || snapshot.records.empty()) {
     ThrowDamagedSnapshot(path);
   }
@@ -449,8 +448,7 @@ struct Scanned {
 };
 
 Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
-                const SnapshotHeader& snapshot, bool exists,
-                Log::Apply apply) {
+                const SnapshotHeader& snapshot, bool exists, Log::Apply apply) {
   Scanned scanned{
     .first = snapshot.number,
     .first_begin = snapshot.begin,
@@ -487,10 +485,10 @@ Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
         dir, absl::StrCat("WAL file ", number, " ends before LSN ",
                           snapshot.covered, ", which the snapshot covers"));
     }
-    const auto parsed =
-      from + ParseRecords(
-               records.subspan(from), begin + from,
-               [&](std::span<uint8_t> payload) { apply(payload, *version); });
+    const auto parsed = from + ParseRecords(records.subspan(from), begin + from,
+                                            [&](std::span<uint8_t> payload) {
+                                              apply(payload, *version);
+                                            });
     if (!first && parsed == 0) {
       scanned.next = number;
       break;
@@ -625,7 +623,7 @@ void Log::Create(duckdb::FileSystem& fs, const std::string& dir,
                  const std::string& snapshot, const Identity& identity,
                  uint64_t oids, std::span<const RecordBuffer> records) {
   RemoveLogFiles(fs, dir);
-  const auto header = HeaderOf(identity, oids, /*clean=*/true);
+  const auto header = HeaderOf(identity, oids, true);
   const auto write = [&](duckdb::FileHandle& file) {
     WriteRecords(file, header, SegmentsRecord({}), records);
   };
@@ -645,7 +643,7 @@ void Log::Restore(duckdb::FileSystem& fs, const std::string& pin,
       ERR_CODE(ERRCODE_UNDEFINED_FILE),
       ERR_MSG("could not restore snapshot \"", pin, "\": it does not exist"));
   }
-  auto header = HeaderOf(identity, past.header.oids, /*clean=*/false);
+  auto header = HeaderOf(identity, past.header.oids, false);
   header.covered = past.header.covered;
   header.number = past.header.number;
   header.begin = past.header.begin;

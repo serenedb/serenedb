@@ -61,44 +61,6 @@ std::vector<std::shared_ptr<SubscriptionState>> Subscriptions() {
   return subscriptions;
 }
 
-ReplicationTarget TargetOf(const catalog::CatalogVersion& stored,
-                           const catalog::Object& subscription,
-                           const catalog::ProgressValue& progress) {
-  const auto& definition = subscription.As<catalog::SubscriptionDefinition>();
-  const auto owner = subscription.header.owner;
-  const auto* rights = stored.Roles().Find(owner);
-  const bool superuser = rights && rights->superuser;
-  const auto& role = stored.Find(owner);
-  ReplicationTarget target{
-    .subscription = subscription.header.oid,
-    .database = subscription.header.parent,
-    .owner = owner,
-    .name = subscription.header.name,
-    .owner_name = role ? role->header.name : std::string{},
-    .connection = irs::pg::ParseConnInfo(definition.connection, superuser),
-    .publications = definition.publications,
-    .slot_name = definition.slot,
-    .origin = definition.origin,
-    .start_lsn = progress.position,
-    .skip_lsn = progress.skip,
-    .binary = definition.binary,
-    .streaming = definition.streaming != "off",
-    .disable_on_error = definition.disable_on_error,
-    .run_as_owner = definition.run_as_owner,
-    .require_password = definition.password_required && !superuser,
-  };
-  if (target.connection.user.empty()) {
-    target.connection.user = target.owner_name;
-  }
-  target.tables.reserve(definition.tables.size());
-  for (const auto& table : definition.tables) {
-    const auto* known = progress.Find(table);
-    target.tables.push_back(known ? *known
-                                  : catalog::TableProgress{.table = table});
-  }
-  return target;
-}
-
 }  // namespace
 
 void SubscriptionStats::Add(const ConflictCounters& conflicts) noexcept {
@@ -126,8 +88,52 @@ std::optional<SubscriptionState::Current> SubscriptionState::Enabled() const {
 SubscriptionState::Configuration SubscriptionState::ConfigurationOf(
   const Current& current) {
   const auto& header = current.object->header;
-  return {current.object->definition, header.name, header.owner,
-          current.progress.skip};
+  const auto& owner = current.stored->Find(header.owner);
+  const auto* rights = current.stored->Roles().Find(header.owner);
+  return {
+    .definition = current.object->definition,
+    .name = header.name,
+    .owner_name = owner ? owner->header.name : std::string{},
+    .owner = header.owner,
+    .superuser = rights && rights->superuser,
+    .skip = current.progress.skip,
+  };
+}
+
+ReplicationTarget SubscriptionState::TargetOf(
+  const Current& current, const Configuration& configuration) {
+  const auto& definition =
+    current.object->As<catalog::SubscriptionDefinition>();
+  ReplicationTarget target{
+    .subscription = current.object->header.oid,
+    .database = current.object->header.parent,
+    .owner = configuration.owner,
+    .name = configuration.name,
+    .owner_name = configuration.owner_name,
+    .connection =
+      irs::pg::ParseConnInfo(definition.connection, configuration.superuser),
+    .publications = definition.publications,
+    .slot_name = definition.slot,
+    .origin = definition.origin,
+    .start_lsn = current.progress.position,
+    .skip_lsn = configuration.skip,
+    .binary = definition.binary,
+    .streaming = definition.streaming != "off",
+    .disable_on_error = definition.disable_on_error,
+    .run_as_owner = definition.run_as_owner,
+    .require_password =
+      definition.password_required && !configuration.superuser,
+  };
+  if (target.connection.user.empty()) {
+    target.connection.user = target.owner_name;
+  }
+  target.tables.reserve(definition.tables.size());
+  for (const auto& table : definition.tables) {
+    const auto* known = current.progress.Find(table);
+    target.tables.push_back(known ? *known
+                                  : catalog::TableProgress{.table = table});
+  }
+  return target;
 }
 
 std::optional<WorkerStatus> SubscriptionState::Worker() const {
@@ -236,8 +242,8 @@ void SubscriptionState::Disable(std::string_view name) {
   context.RunFunctionInTransaction([&] {
     if (const auto& own = context.View().Find(_subscription)) {
       context.Transaction().Advance(
-        own, {.enabled = catalog::ProgressSwap<bool>{.expected = true,
-                                                     .value = false}});
+        *own, {.enabled = catalog::ProgressSwap<bool>{.expected = true,
+                                                      .value = false}});
     }
   });
 }
@@ -282,9 +288,10 @@ void SubscriptionState::Serve() {
       if (!current) {
         return;
       }
-      name = current->object->header.name;
+      auto configuration = ConfigurationOf(*current);
+      name = configuration.name;
       client = std::make_unique<PgReplicationClient>(
-        TargetOf(*current->stored, *current->object, current->progress), *this);
+        TargetOf(*current, configuration), *this);
       absl::MutexLock lock{_run_mutex};
       if (_stopping) {
         return;
@@ -293,7 +300,7 @@ void SubscriptionState::Serve() {
         continue;
       }
       _client = client.get();
-      _configuration = ConfigurationOf(*current);
+      _configuration = std::move(configuration);
     } catch (const std::exception& ex) {
       SDB_WARN(REPLICATION, "subscription '", name,
                "' cannot start: ", duckdb::ErrorData{ex}.RawMessage());

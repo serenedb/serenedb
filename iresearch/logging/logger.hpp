@@ -24,6 +24,7 @@
 #include <memory>
 #include <string_view>
 
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/logging/logging.hpp"
@@ -48,6 +49,7 @@ class Logger final {
   static Logger& Get(const std::shared_ptr<Logger>& logger) noexcept {
     return *logger;
   }
+  static std::shared_ptr<Logger> Of(optional_ptr<FileOpener> opener);
 
   bool ShouldLog(std::string_view type, LogLevel level) const noexcept {
     return _config.load(std::memory_order_acquire)->ShouldLog(type, level);

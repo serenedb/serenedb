@@ -23,6 +23,11 @@ public:
 	static std::string ToString(std::string_view identifier);
 };
 
+class SQLLabel {
+public:
+	static std::string ToString(std::string_view label);
+};
+
 class SQLQuotedIdentifier {
 public:
 	static std::string ToString(std::string_view identifier);

@@ -145,7 +145,7 @@ CHECKPOINT;
 
 
 statement ok
-INSERT INTO chc_sizes SELECT 'base', value FROM sdb_metrics WHERE metric = 'catalog_history_bytes';
+INSERT INTO chc_sizes SELECT 'base', value FROM sdb_metrics WHERE metric = 'catalog_snapshot_bytes';
 
 
 statement ok
@@ -293,7 +293,7 @@ CHECKPOINT;
 
 
 statement ok
-INSERT INTO chc_sizes SELECT 'churn', value FROM sdb_metrics WHERE metric = 'catalog_history_bytes';
+INSERT INTO chc_sizes SELECT 'churn', value FROM sdb_metrics WHERE metric = 'catalog_snapshot_bytes';
 
 
 query

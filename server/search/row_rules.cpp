@@ -47,6 +47,7 @@
 
 #include "catalog/definition.h"
 #include "connector/full_scanner.h"
+#include "connector/row_checks.h"
 #include "connector/table_columns.h"
 
 namespace sdb::search {
@@ -179,8 +180,8 @@ Rules BindRules(duckdb::ClientContext& context, const catalog::Object& table,
       }
       continue;
     }
-    rule.check = duckdb::Binder::BindOfRow(
-      context, table, *constraint.check, duckdb::LogicalType::BOOLEAN);
+    rule.check = duckdb::Binder::BindOfRow(context, table, *constraint.check,
+                                           duckdb::LogicalType::BOOLEAN);
     duckdb::ExpressionIterator::VisitExpressionMutable<
       duckdb::BoundReferenceExpression>(
       rule.check, [&](duckdb::BoundReferenceExpression& reference, auto&) {
@@ -200,23 +201,17 @@ Rules BindRules(duckdb::ClientContext& context, const catalog::Object& table,
                     ERR_MSG("column \"", name, "\" of relation \"",
                             table.header.name, "\" contains null values"));
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
-                  ERR_MSG("null value in column \"", name, "\" of relation \"",
-                          table.header.name,
-                          "\" violates not-null constraint"));
+  connector::ThrowNullValue(table.header.name, name);
 }
 
 [[noreturn]] void ThrowViolated(const catalog::Object& table,
                                 std::string_view rule, RuleCheck check) {
   if (check == RuleCheck::AlteredTable) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_CHECK_VIOLATION),
-      ERR_MSG("check constraint \"", rule, "\" of relation \"",
-              table.header.name, "\" is violated by some row"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),
+                    ERR_MSG("check constraint \"", rule, "\" of relation \"",
+                            table.header.name, "\" is violated by some row"));
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),
-                  ERR_MSG("new row for relation \"", table.header.name,
-                          "\" violates check constraint \"", rule, "\""));
+  connector::ThrowCheckFailed(table.header.name, rule);
 }
 
 class RuleExecutor {

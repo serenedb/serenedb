@@ -1,0 +1,54 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/iceberg/iceberg_options.hpp>
+#include <iresearch/iceberg/planning/snapshot/iceberg_scan_info.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <memory>
+#include <string>
+
+#include "catalog/object.h"
+#include "catalog/relation.h"
+#include "catalog/source.h"
+
+namespace sdb::remote {
+
+inline constexpr std::string_view kIceberg = "iceberg";
+
+struct IcebergSchemaName {
+  const catalog::Object& server;
+  std::string schema;
+};
+
+catalog::RemoteRelation NamedIceberg(duckdb::TableFunctionBindInput& call,
+                                     catalog::RemoteKind kind);
+IcebergSchemaName NamedIcebergSchema(duckdb::TableFunctionBindInput& call);
+
+std::shared_ptr<duckdb::IcebergScanInfo> ScanInfoOf(
+  const catalog::RemoteRelation& relation,
+  const duckdb::IcebergOptions& options);
+std::shared_ptr<duckdb::IcebergScanInfo> NamedScan(
+  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& call,
+  const std::string& name, const duckdb::IcebergOptions& options);
+
+}  // namespace sdb::remote

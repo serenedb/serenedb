@@ -58,7 +58,8 @@ class DefinitionRecorder final {
              bool any_overload = false);
   void Found(uint32_t node, Reference reference, SeenRelation seen);
   void FoundInTree(uint32_t node, uint32_t rows_of = 0);
-  void Mark(uint32_t node, const sdb::catalog::Object& object);
+  void Mark(uint32_t node, const sdb::catalog::Object& object,
+            sdb::catalog::Oid oid);
   void Uses(const sdb::catalog::Object& object);
 
   void Read(uint32_t node, uint32_t column);
@@ -128,5 +129,7 @@ class DefinitionRecorder final {
   Stars _stars;
   bool _has_star = false;
 };
+
+void ForgetText(QueryNode& tree);
 
 }  // namespace duckdb

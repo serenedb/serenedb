@@ -46,18 +46,13 @@ static void WriteGarbageIntoBuffer(BlockHandle &block) {
 std::unique_ptr<FileBuffer> StandardBufferManager::ConstructManagedBuffer(idx_t size, idx_t block_header_size,
                                                                      std::unique_ptr<FileBuffer> &&source,
                                                                      FileBufferType type) {
-	std::unique_ptr<FileBuffer> result;
 	SDB_ASSERT(type != FileBufferType::BLOCK);
 	if (source && source->OwnsInternalBuffer()) {
 		auto tmp = std::move(source);
 		D_ASSERT(tmp->AllocSize() == BufferManager::GetAllocSize(size + block_header_size));
-		result = std::make_unique<FileBuffer>(*tmp, type, block_header_size);
-	} else {
-		// non re-usable buffer (or mmap-backed, which we cannot rewrite): allocate a new buffer
-		result = std::make_unique<FileBuffer>(BlockAllocator::Get(), type, size, block_header_size);
+		return std::make_unique<FileBuffer>(*tmp, type, block_header_size);
 	}
-	result->Initialize(irs::Runtime::Get().Config().options.debug_initialize);
-	return result;
+	return std::make_unique<FileBuffer>(BlockAllocator::Get(), type, size, block_header_size);
 }
 
 void StandardBufferManager::SetTemporaryDirectory(const std::string &new_dir) {

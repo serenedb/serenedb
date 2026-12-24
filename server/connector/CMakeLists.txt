@@ -6,6 +6,7 @@ target_sources(
         row_checks.cpp
         row_position_deduplicator.cpp
         segment_info.cpp
+        table_write.cpp
         explain_output.cpp
         vector_explain.cpp
         offsets_collector.cpp

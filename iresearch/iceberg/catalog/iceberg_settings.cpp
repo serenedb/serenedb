@@ -115,27 +115,6 @@ class Reader {
   const catalog::Options& _options;
 };
 
-std::string Trimmed(std::string uri) {
-  while (uri.ends_with('/')) {
-    uri.pop_back();
-  }
-  return uri;
-}
-
-std::string RegionOfTables(std::string_view warehouse) {
-  const std::vector<std::string_view> parts =
-    absl::StrSplit(warehouse, absl::MaxSplits(':', 5));
-  if (parts.size() != 6 || parts[0] != "arn" || parts[1].empty() ||
-      parts[2].empty() || parts[3].empty() || parts[5].empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid value for option \"warehouse\": \"", warehouse, "\""),
-      ERR_DETAIL("S3 Tables need the ARN of the table bucket: "
-                 "arn:<partition>:s3tables:<region>:<account>:bucket/<name>."));
-  }
-  return std::string{parts[3]};
-}
-
 bool IsGlueCatalog(std::string_view name) noexcept {
   const auto account = name.substr(0, name.find(':'));
   if (account.size() == kAccountDigits &&
@@ -199,9 +178,6 @@ IcebergCredentials::IcebergCredentials(const catalog::Options& options)
   private_key_id = reader.Text("private_key_id");
   token_uri = reader.Text("token_uri");
   scope = reader.Text("oauth2_scope");
-  if (scope.empty() && refresh_token.empty()) {
-    scope = "PRINCIPAL_ROLE:ALL";
-  }
   if (const auto it = options.find("expires_in"); it != options.end()) {
     expires_in = duckdb::IntegerValue::Get(it->second);
   }
@@ -218,7 +194,8 @@ IcebergCredentials::IcebergCredentials(const catalog::Options& options)
   }
   server_uri = reader.Text("oauth2_server_uri");
   if (server_uri.empty() && reader.Has("uri")) {
-    server_uri = absl::StrCat(Trimmed(reader.Text("uri")), "/v1/oauth/tokens");
+    server_uri = absl::StrCat(WithoutSlashes(reader.Text("uri")),
+                              "/v1/oauth/tokens");
     guessed_server_uri = true;
   }
 }
@@ -230,7 +207,7 @@ IcebergSettings::IcebergSettings(const catalog::Options& options)
   default_region = reader.Text("default_region");
   signing_service = reader.Text("sigv4_service");
   signing_region = reader.Text("sigv4_region");
-  uri = Trimmed(reader.Text("uri"));
+  uri = WithoutSlashes(reader.Text("uri"));
   endpoint =
     reader.Chosen("endpoint_type", kEndpoints, IcebergEndpoint::Rest);
   const bool aws = endpoint != IcebergEndpoint::Rest;
@@ -505,6 +482,20 @@ catalog::ObjectPtr SigningSecret(catalog::RemoteCall& call) {
              "secret and name it with the option \"secret\"."));
 }
 
+std::string RegionOfTables(std::string_view warehouse) {
+  const std::vector<std::string_view> parts =
+    absl::StrSplit(warehouse, absl::MaxSplits(':', 5));
+  if (parts.size() != 6 || parts[0] != "arn" || parts[1].empty() ||
+      parts[2].empty() || parts[3].empty() || parts[5].empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for option \"warehouse\": \"", warehouse, "\""),
+      ERR_DETAIL("S3 Tables need the ARN of the table bucket: "
+                 "arn:<partition>:s3tables:<region>:<account>:bucket/<name>."));
+  }
+  return std::string{parts[3]};
+}
+
 std::string WithScheme(std::string_view uri, std::string_view scheme) {
   return WithoutScheme(uri).size() == uri.size() ? absl::StrCat(scheme, uri)
                                                  : std::string{uri};
@@ -517,6 +508,10 @@ std::string_view WithoutScheme(std::string_view uri) noexcept {
     }
   }
   return uri;
+}
+
+std::string_view WithoutSlashes(std::string_view uri) noexcept {
+  return uri.substr(0, uri.find_last_not_of('/') + 1);
 }
 
 }  // namespace sdb::remote

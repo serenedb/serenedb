@@ -22,11 +22,15 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 
 #include <cstddef>
 #include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <span>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 #include "catalog/definition.h"
@@ -42,6 +46,13 @@ namespace {
 constexpr NameSet kInSchema[] = {
   NameSet::Types, NameSet::Relations, NameSet::Functions,
   NameSet::Dictionaries, NameSet::Jobs,
+};
+
+constexpr Kind kOutside[] = {
+  Kind::Role,
+  Kind::Tablespace,
+  Kind::Secret,
+  Kind::Server,
 };
 
 std::vector<const Object*> ObjectsOf(
@@ -136,14 +147,50 @@ std::vector<const Object*> InOrderOfUse(const CatalogView& view,
   return ordered;
 }
 
+std::vector<const Object*> NeededBy(const CatalogView& view,
+                                    std::span<const Object* const> objects) {
+  irs::containers::FlatHashSet<Oid> seen;
+  std::vector<const Object*> needed;
+  const auto add = [&](const Object& object) {
+    const Object defined{
+      .header = {.oid = object.header.oid, .kind = object.header.kind},
+      .definition = object.definition,
+    };
+    for (const auto& use : UsesOf(defined)) {
+      const auto& used = view.Holding(use.referenced);
+      if (used && absl::c_linear_search(kOutside, used->header.kind) &&
+          seen.insert(used->header.oid).second) {
+        needed.push_back(used.get());
+      }
+    }
+  };
+  for (const auto* object : objects) {
+    add(*object);
+  }
+  for (size_t i = 0; i < needed.size(); ++i) {
+    add(*needed[i]);
+  }
+  absl::c_sort(needed, [](const Object* a, const Object* b) {
+    return std::tie(a->header.kind, a->header.name) <
+           std::tie(b->header.kind, b->header.name);
+  });
+  return needed;
+}
+
 }  // namespace
 
 PlaceScript ScriptOf(const CatalogView& view, Oid place,
                      absl::FunctionRef<bool(const Object&)> wanted) {
   const Printer printer{view, place};
+  const auto objects = InOrderOfUse(view, ObjectsOf(view, place, wanted));
   PlaceScript script;
-  for (const auto* object :
-       InOrderOfUse(view, ObjectsOf(view, place, wanted))) {
+  for (const auto* object : NeededBy(view, objects)) {
+    absl::StrAppend(
+      &script.before_rows, script.before_rows.empty() ? "-- Needs:\n" : "",
+      "-- ",
+      absl::StrReplaceAll(printer.Create(*object), {{"\n", "\n-- "}}), ";\n");
+  }
+  for (const auto* object : objects) {
     const auto& header = object->header;
     if (header.kind == Kind::Schema) {
       if (header.oid != place && header.name != kPublicSchema) {

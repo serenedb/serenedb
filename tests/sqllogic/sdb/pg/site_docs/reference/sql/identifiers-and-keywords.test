@@ -116,8 +116,16 @@ table_name	column_name
 
 # DOCS_TEST_BODY
 
-query
+statement error
 SELECT total
+FROM (SELECT 42 AS "Total");
+----
+db error: ERROR: Referenced column "total" not found in FROM clause!
+Candidate bindings: "Total"
+
+
+query
+SELECT "Total"
 FROM (SELECT 42 AS "Total");
 ----
 Total
@@ -296,7 +304,7 @@ lower_key	upper_key
 query
 SELECT
     ({'a': 1}).A AS struct_field,
-    union_extract(union_value(a := 2), 'A') AS union_tag;
+    union_extract(union_value(a := 2), 'a') AS union_tag;
 ----
 struct_field	union_tag
 1	2
@@ -305,49 +313,14 @@ struct_field	union_tag
 
 # DOCS_TEST_BODY
 
-statement error
-SELECT {'a': 1, 'A': 2};
-----
-db error: ERROR: Duplicate named argument "A" in function call to "struct_pack"
-
-
-# DOCS_TEST: preserve_case
-
-# DOCS_TEST_BODY
-
-statement ok
-SET preserve_identifier_case = 'preserve_case';
-
-statement ok
-CREATE TABLE Invoices (InvoiceId INTEGER);
-
 query
-SELECT table_name, column_name
-FROM information_schema.columns
-WHERE table_name = 'Invoices';
+SELECT ({'a': 1, 'A': 2})."A" AS upper_field;
 ----
-table_name	column_name
-Invoices	InvoiceId
+upper_field
+2
 
 statement error
-SELECT invoiceid
-FROM Invoices;
+SELECT {'a': 1, 'a': 2};
 ----
-db error: ERROR: Referenced column "invoiceid" not found in FROM clause!
-Candidate bindings: "InvoiceId"
+db error: ERROR: Duplicate named argument "a" in function call to "struct_pack"
 
-
-# DOCS_TEST_END
-
-statement ok
-RESET preserve_identifier_case;
-
-# DOCS_TEST: show_setting
-
-# DOCS_TEST_BODY
-
-query
-SHOW preserve_identifier_case;
-----
-preserve_identifier_case
-lowercase

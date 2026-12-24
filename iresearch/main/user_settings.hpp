@@ -41,7 +41,7 @@ class GlobalUserSettings final {
  public:
   GlobalUserSettings();
 
-  const SettingValue& Get(uint32_t index) const noexcept {
+  const StoredSetting& Get(uint32_t index) const noexcept {
     return *_current[index].load(std::memory_order_acquire);
   }
   bool IsSet(uint32_t index) const noexcept;
@@ -53,13 +53,13 @@ class GlobalUserSettings final {
   void Clear(uint32_t index);
 
  private:
-  void Publish(uint32_t index, const SettingValue& value)
+  void Publish(uint32_t index, const StoredSetting& value)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
-  std::vector<std::atomic<const SettingValue*>> _current;
+  std::vector<std::atomic<const StoredSetting*>> _current;
   std::atomic<uint64_t> _version{0};
   absl::Mutex _mutex;
-  std::vector<std::forward_list<SettingValue>> _used ABSL_GUARDED_BY(_mutex);
+  std::vector<std::forward_list<StoredSetting>> _used ABSL_GUARDED_BY(_mutex);
 };
 
 class LocalUserSettings final {
@@ -67,7 +67,7 @@ class LocalUserSettings final {
   bool IsSet(uint32_t index) const noexcept {
     return (_set[index / kBits] >> (index % kBits)) & 1;
   }
-  const SettingValue* Find(uint32_t index) const noexcept {
+  const StoredSetting* Find(uint32_t index) const noexcept {
     return IsSet(index) ? &_values[Rank(index)] : nullptr;
   }
 
@@ -87,7 +87,7 @@ class LocalUserSettings final {
   }
 
   std::array<uint64_t, kMaxSettings / kBits> _set{};
-  std::vector<SettingValue> _values;
+  std::vector<StoredSetting> _values;
 };
 
 }  // namespace duckdb

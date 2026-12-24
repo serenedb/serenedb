@@ -13,13 +13,12 @@
 #include "iresearch/common/windows.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
-#include "iresearch/logging/log_type.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
+#include "iresearch/main/query_profiler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/common/windows_util.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/logging/log_manager.hpp"
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 
 #include <absl/strings/match.h>
@@ -1167,19 +1166,9 @@ FileMetadata FileHandle::Stats() {
 }
 
 void FileHandle::TryAddLogger(FileOpener &opener) {
-	if (flags.DisableLogging()) {
-		return;
-	}
-
-	auto context = opener.TryGetClientContext();
-	if (context && Logger::Get(*context).ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
-		logger = context->logger;
-		return;
-	}
-
-	auto &logs = irs::Runtime::Get().Logs();
-	if (logs.GlobalLogger().ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
-		logger = logs.GlobalLoggerReference();
+	if (!flags.DisableLogging() &&
+	    irs::Runtime::Get().Logs().GetConfig().ShouldLog(FileSystemLogType::NAME, FileSystemLogType::LEVEL)) {
+		logger = Logger::Of(&opener);
 	}
 }
 

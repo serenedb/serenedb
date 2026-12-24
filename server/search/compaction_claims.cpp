@@ -50,6 +50,7 @@ void CompactionClaims::Claim::Release() noexcept {
 auto CompactionClaims::Take(std::span<const irs::SegmentView> segments,
                             uint64_t bytes_max, Wanted wanted) -> Claim {
   irs::Compaction taken;
+  taken.reserve(segments.size());
   uint64_t bytes = 0;
   absl::MutexLock lock{&_mutex};
   for (size_t i = 0; i != segments.size(); ++i) {

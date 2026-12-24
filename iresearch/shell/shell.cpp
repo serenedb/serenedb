@@ -1334,8 +1334,7 @@ void ShellState::OpenDB() {
 		logs.SetEnableLogging(true);
 		logs.SetLogLevel(duckdb::LogLevel::LOG_WARNING);
 		if (unredacted_secrets) {
-			duckdb::Settings::Set<duckdb::AllowUnredactedSecretsSetting>(runtime.Config(), duckdb::SetScope::GLOBAL,
-			                                                             duckdb::Value::BOOLEAN(true));
+			runtime.Config().SetOptionByName(duckdb::AllowUnredactedSecretsSetting::Name, duckdb::Value::BOOLEAN(true));
 		}
 		conn = std::make_unique<duckdb::Connection>();
 		interrupt_context.store(conn->context.get(), std::memory_order_release);
@@ -1972,7 +1971,7 @@ bool ShellState::ImportData(const std::vector<std::string> &args) {
 	bool exists = false;
 	con.context->RunFunctionInTransaction([&] {
 		const duckdb::QualifiedName name{duckdb::Identifier{table_name}};
-		exists = sdb::catalog::SessionLookup(*con.context).FindRelation({.name = name}).has_value();
+		exists = static_cast<bool>(sdb::catalog::SessionLookup(*con.context).FindRelation({.name = name}));
 	});
 
 	auto import_query =

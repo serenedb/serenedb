@@ -48,4 +48,9 @@ struct RemoteChange {
 using Operation = std::variant<Put, Drop, RemoteChange>;
 using Operations = std::vector<Operation>;
 
+inline Oid OidOf(const Operation& operation) noexcept {
+  const auto* put = std::get_if<Put>(&operation);
+  return put ? put->object->header.oid : std::get<Drop>(operation).oid;
+}
+
 }  // namespace sdb::catalog

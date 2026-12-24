@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -362,7 +363,8 @@ RemoteObject RemoteSession::DescribeQuery(RemoteCall& call, std::string_view,
   ThrowRemoteCannot(call.server, "run statements as text");
 }
 
-RemoteKeys RemoteSession::KeysFor(std::string_view, std::string_view) {
+RemoteKeys RemoteSession::KeysFor(RemoteCall&, std::string_view,
+                                  std::string_view) {
   return nullptr;
 }
 
@@ -520,14 +522,17 @@ bool Descriptions::Holds(RemoteCall& call, RemoteSession& session,
     if (it == _numbers.end()) {
       return false;
     }
-    if (it->second->answer.time >= absl::Now() - max_staleness) {
-      return true;
-    }
     entry = *_entries.find(it->second->name);
   }
-  const auto described =
+  auto described =
     Get(call, session, entry->name, entry->at.get(), max_staleness);
-  return described.object && described.object->number == number;
+  if (!described.object || described.object->number != number) {
+    return false;
+  }
+  auto& state = session.State();
+  absl::MutexLock lock{&state.mutex};
+  state.seen.try_emplace(entry->name, std::move(described));
+  return true;
 }
 
 void Descriptions::Forget(const RemotePath& path) {
@@ -986,22 +991,20 @@ bool AskRemoteAgain(RemoteSession& session) {
 
 FoundKeys FindRemoteKeys(duckdb::ClientContext& context, std::string_view type,
                          std::string_view path) {
-  FoundKeys found;
   if (!Sources::Get().Any() || !context.Session().HasTransaction()) {
-    return found;
+    return {};
   }
-  context.Transaction().ForEachRemote([&](RemoteSession& session) {
-    if (found.keys) {
-      return;
+  absl::InlinedVector<RemoteSession*, 4> sessions;
+  context.Transaction().ForEachRemote(
+    [&](RemoteSession& session) { sessions.push_back(&session); });
+  for (auto* session : sessions) {
+    const auto& server = *session->State().server;
+    auto call = CallOf(context, server);
+    if (auto keys = session->KeysFor(call, type, path)) {
+      return {.server = server.header.oid, .keys = std::move(keys)};
     }
-    if (auto keys = session.KeysFor(type, path)) {
-      found = {
-        .server = session.State().server->header.oid,
-        .keys = std::move(keys),
-      };
-    }
-  });
-  return found;
+  }
+  return {};
 }
 
 RemoteKeys RenewRemoteKeys(duckdb::ClientContext& context, Oid server,

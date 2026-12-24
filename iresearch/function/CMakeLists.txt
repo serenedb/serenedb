@@ -24,6 +24,8 @@ add_library_unity(
   function.cpp
   function_binder.cpp
   function_list.cpp
+  function_overloads.cpp
+  function_serialization.cpp
   function_set.cpp
   pragma_function.cpp
   scalar_function.cpp

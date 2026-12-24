@@ -7,13 +7,11 @@
 #include "iresearch/parser/token_iterator.hpp"
 #include "iresearch/common/enums/date_part_specifier.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/functional/overload.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 
-#include "catalog/builtin.h"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -21,11 +19,6 @@
 
 namespace duckdb {
 namespace {
-
-constexpr std::string_view kParserFunctions[] = {
-  "coalesce",        "construct_array", "date", "ifnull", "percentile_cont",
-  "percentile_disc", "try",             "unpack",
-};
 
 void AppendKeywords(ParseResult& parse_result, std::string& out) {
   switch (parse_result.type) {
@@ -89,7 +82,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformTopLevelStatement(
 	                                 grammar.PackratSlotCount());
 	idx_t max_token_index = token_iterator.Position();
 	MatchContext match_context(suggestions, parse_result_allocator, max_token_index, MatchMode::BUILD_PARSE_RESULT,
-	                           options.identifier_case_mode, &packrat_cache);
+	                           &packrat_cache);
 	MatchState state(token_iterator, match_context);
 	auto match_result = grammar.TopLevelStatementMatcher().MatchParseResult(state);
 	match_context.processes.FreeAll();
@@ -235,21 +228,6 @@ QualifiedName PEGTransformerFactory::JoinParts(
   parts.append_range(schemas);
   parts.push_back(name);
   return QualifiedName::FromParts(std::move(parts));
-}
-
-Identifier PEGTransformerFactory::BuiltinName(const PEGTransformer& transformer,
-                                              sdb::catalog::NameSet set,
-                                              const Identifier& name) {
-  if (transformer.options.identifier_case_mode ==
-      IdentifierCaseMode::LOWERCASE) {
-    return name;
-  }
-  auto folded = absl::AsciiStrToLower(name.GetIdentifierName());
-  if (absl::c_linear_search(kParserFunctions, folded) ||
-      sdb::catalog::Builtins::Get().Find(set, folded)) {
-    return folded;
-  }
-  return name;
 }
 
 std::string PEGTransformerFactory::ConstantText(

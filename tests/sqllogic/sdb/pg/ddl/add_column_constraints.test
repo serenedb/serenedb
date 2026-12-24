@@ -97,7 +97,7 @@ DETAIL: Key (id)=(1) already exists.
 
 
 
-statement error NOT NULL constraint failed
+statement error null value in column "id" of relation "acc_pk" violates not-null constraint
 INSERT INTO acc_pk VALUES (3, NULL);
 
 

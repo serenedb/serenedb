@@ -157,12 +157,15 @@ class BindContext {
 };
 
 std::unique_ptr<ParsedExpression> MergedColumn(const UsingColumnSet& set);
+std::vector<LogicalType> TypesOf(
+  std::span<const sdb::connector::RelationColumn> columns);
+ColumnNames NamesOfNow(std::span<const sdb::connector::RelationColumn> columns);
 ColumnNames ListedNames(const SeenRelation& seen,
                         std::span<const sdb::connector::RelationColumn> columns,
                         const virtual_column_map_t& virtual_columns);
 ColumnNames NamesOf(const BoundStatement& statement);
 void NameColumns(BoundStatement& statement, const ColumnNames& names);
 ColumnNames AliasColumnNames(std::string_view table, ColumnNames names,
-                             const std::vector<Identifier>& column_aliases);
+                             std::span<const Identifier> column_aliases);
 
 }  // namespace duckdb

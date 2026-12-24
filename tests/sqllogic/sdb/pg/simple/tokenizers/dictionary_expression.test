@@ -641,14 +641,14 @@ statement error
 CREATE TEXT SEARCH DICTIONARY bad_nested AS (lambda x: split_text(lower(x), 'en_US.UTF-8'));
 ----
 db error: ERROR: "split_text" is a text search template and cannot be nested inside an SQL expression
-HINT: chain analyzers with |, or call the SQL function as main.split_text(...)
+HINT: chain analyzers with |, or call the SQL function as pg_catalog.split_text(...)
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_method AS split_text() | stem_words('en_US.UTF-8').stem('en_US.UTF-8');
 ----
 db error: ERROR: "stem_words" is a text search template and cannot be nested inside an SQL expression
-HINT: chain analyzers with |, or call the SQL function as main.stem_words(...)
+HINT: chain analyzers with |, or call the SQL function as pg_catalog.stem_words(...)
 
 
 statement error pipeline\(\) is not available in the expression form

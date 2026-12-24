@@ -6,9 +6,9 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/parser/keyword_helper.hpp"
 #include "fast_float/fast_float.h"
 #include "iresearch/utils/utf8_utils.hpp"
+#include "pg/sql_utils.h"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -484,7 +484,7 @@ std::string DuckDBRejectsName(const Value &value, const Identifier &key, const s
 	if (table_name.empty()) {
 		throw BinderException(empty_message);
 	}
-	if (KeywordHelper::RequiresQuotes(table_name)) {
+	if (sdb::pg::RequiresQuotes(table_name)) {
 		throw BinderException("rejects_scan option: %s requires quotes to be used as an identifier", table_name);
 	}
 	return table_name;

@@ -129,15 +129,9 @@ public:
 	//! none outside a task
 	DUCKDB_API static std::shared_ptr<SchedulerAccount> CurrentAccount();
 
-	//! Sets the amount of background threads to be used for execution, based on the number of total threads
-	//! and the number of external threads. External threads, e.g. the main thread, will also be used for execution.
-	//! Launches `total_threads - external_threads` background worker threads.
-	void SetThreads(idx_t total_threads, idx_t external_threads);
+	void SetThreads(idx_t total, idx_t external);
 	void SetAsyncThreads(idx_t n);
 	void RelaunchThreads();
-	//! Stop and join every worker thread in every pool without destroying the scheduler. Unlike SetThreads, this
-	//! reaches zero regular workers (RelaunchThreads with destroy=true bypasses the clamp-to-one), so after it returns
-	//! from a non-worker thread no worker is left running. Idempotent; the destructor runs the same loop.
 	void Join();
 
 	//! Yield to other threads
@@ -188,8 +182,6 @@ private:
 	void IdleTimeout(SchedulerWorker &worker);
 
 private:
-	//! Lock for modifying the thread count
-	absl::Mutex thread_lock;
 	std::unique_ptr<TaskSchedulerPool> pool;
 	TaskSchedulerQueue queue;
 	static constexpr idx_t WORKER_WORDS = MAX_WORKERS / 64;

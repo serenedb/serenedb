@@ -24,6 +24,7 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
 

@@ -51,13 +51,6 @@
         "hash_skip": true
       },
       {
-        "name": "is_named_parameter",
-        "type": "bool",
-        "serialize_skip": true,
-        "equals_skip": true,
-        "hash_skip": true
-      },
-      {
         "name": "node",
         "type": "uint32_t",
         "serialize_skip": true,
@@ -273,13 +266,6 @@
     "base": "ParsedExpression",
     "enum": "CONSTANT",
     "members": [
-      {
-        "id": 200,
-        "name": "reference",
-        "type": "ObjectMark",
-        "default": "ObjectMark()",
-        "equals_skip": true
-      },
       {
         "id": 201,
         "name": "literal",

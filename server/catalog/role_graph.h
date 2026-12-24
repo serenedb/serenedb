@@ -34,8 +34,12 @@
 
 namespace sdb::catalog {
 
+inline constexpr auto kDatabaseOwner = static_cast<Oid>(
+  duckdb::PredefinedRoleOid(duckdb::RoleCapability::DatabaseOwner));
+
 struct RoleAccess {
   static const RoleAccess& System();
+  static const RoleAccess& Nobody();
 
   bool IsSystem() const noexcept { return this == &System(); }
   bool Is(RoleOption option) const noexcept { return Has(options, option); }
@@ -68,49 +72,57 @@ struct RoleAccess {
   std::span<const Oid> memberships;
 };
 
-class RoleGraph final {
+struct RoleList {
+  const RoleAccess* Find(Oid role) const noexcept;
+
+  std::vector<Oid> members;
+  std::vector<RoleAccess> roles;
+};
+
+struct RoleAccesses {
+  struct InDatabase {
+    Oid owner = 0;
+    const RoleList* roles = nullptr;
+  };
+
+  RoleAccesses() = default;
+  RoleAccesses(RoleAccesses&&) = default;
+  RoleAccesses& operator=(RoleAccesses&&) = default;
+
+  const RoleAccess* Find(Oid role) const noexcept {
+    return everywhere.Find(role);
+  }
+  const RoleAccess* Find(Oid role, Oid database) const noexcept;
+
+  RoleList everywhere;
+  irs::containers::NodeHashMap<Oid, RoleList> by_owner;
+  irs::containers::FlatHashMap<Oid, InDatabase> in_databases;
+};
+
+RoleAccesses CommonOf(const RoleAccesses& one, const RoleAccesses& other);
+
+struct RoleEdge {
+  auto operator<=>(const RoleEdge&) const = default;
+
+  Oid member = 0;
+  Oid role = 0;
+  Oid grantor = 0;
+  bool admin = false;
+  bool inherit = false;
+  bool set = false;
+};
+
+class RoleGraph final : public RoleAccesses {
  public:
   RoleGraph(std::span<const Object* const> roles,
             std::span<const Object* const> memberships,
             std::span<const Object* const> databases);
 
-  RoleGraph(const RoleGraph&) = delete;
-  RoleGraph& operator=(const RoleGraph&) = delete;
-
-  const RoleAccess* Find(Oid role) const noexcept;
-  const RoleAccess* Find(Oid role, Oid database) const noexcept;
   std::vector<Oid> Inherited(Oid role, Oid database = 0) const;
   Oid BestAdmin(Oid member, Oid role) const;
 
  private:
-  struct Edge {
-    Oid member = 0;
-    Oid role = 0;
-    Oid grantor = 0;
-    bool admin = false;
-    bool inherit = false;
-    bool set = false;
-  };
-  struct Accesses {
-    const RoleAccess* Find(Oid role) const noexcept;
-
-    std::vector<Oid> members;
-    std::vector<RoleAccess> roles;
-  };
-  struct InDatabase {
-    Oid owner = 0;
-    const Accesses* accesses = nullptr;
-  };
-
-  std::span<const Edge> EdgesOf(Oid member) const noexcept;
-  std::vector<Oid> Reached(Oid role, bool Edge::* option, Oid owner) const;
-  Accesses AccessesOf(std::span<const Oid> roles, Oid owner) const;
-
-  irs::containers::FlatHashMap<Oid, RoleOption> _options;
-  std::vector<Edge> _edges;
-  Accesses _accesses;
-  irs::containers::NodeHashMap<Oid, Accesses> _by_owner;
-  irs::containers::FlatHashMap<Oid, InDatabase> _by_database;
+  std::vector<RoleEdge> _edges;
 };
 
 }  // namespace sdb::catalog

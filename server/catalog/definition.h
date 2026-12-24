@@ -149,10 +149,10 @@ struct SchemaDefinition : Definition {
 };
 
 struct PublishedTable {
+  auto operator<=>(const PublishedTable&) const = default;
+
   std::string schema;
   std::string name;
-
-  bool operator==(const PublishedTable&) const = default;
 };
 
 struct SubscriptionDefinition : Definition {
@@ -266,6 +266,7 @@ inline constexpr std::string_view kInvertedIndexTypeName = "inverted";
 inline constexpr std::string_view kIvfKeyMethod = "ivf";
 inline constexpr std::string_view kHnswKeyMethod = "hnsw";
 inline constexpr std::string_view kIncludedKeyMethod = "included";
+inline constexpr std::string_view kPlainKeyMethod = "plain";
 
 struct IndexKey {
   Oid column = 0;

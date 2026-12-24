@@ -402,8 +402,8 @@ protected:
 
 	// Insertion Order Preserving Map
 	// serialized as a list of pairs
-	template <class V, class KEY, class INDEX_MAP>
-	void WriteValue(this auto &self, const duckdb::InsertionOrderPreservingMap<V, KEY, INDEX_MAP> &map) {
+	template <class V, class KEY>
+	void WriteValue(this auto &self, const duckdb::InsertionOrderPreservingMap<V, KEY> &map) {
 		auto count = map.size();
 		self.OnListBegin(count);
 		for (auto &entry : map) {

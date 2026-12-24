@@ -24,7 +24,6 @@
 
 #include <algorithm>
 #include <iresearch/utils/assert.hpp>
-#include <tuple>
 #include <utility>
 
 #include "catalog/transactions.h"
@@ -32,14 +31,11 @@
 namespace sdb::catalog {
 namespace {
 
-auto KeyOf(const PublishedTable& table) noexcept {
-  return std::tie(table.schema, table.name);
-}
-
 auto PlaceOf(auto& tables, const PublishedTable& table) noexcept {
   return absl::c_lower_bound(
-    tables, table, [](const TableProgress& progress, const PublishedTable& key) {
-      return KeyOf(progress.table) < KeyOf(key);
+    tables, table,
+    [](const TableProgress& progress, const PublishedTable& key) {
+      return progress.table < key;
     });
 }
 
@@ -118,9 +114,9 @@ ProgressValue Apply(const ProgressValue& value, const ProgressChange& change) {
     next.enabled = change.enabled->value;
   }
   if (!change.tables.empty()) {
-    auto tables = value.tables
-                    ? std::make_shared<std::vector<TableProgress>>(*value.tables)
-                    : std::make_shared<std::vector<TableProgress>>();
+    auto tables =
+      value.tables ? std::make_shared<std::vector<TableProgress>>(*value.tables)
+                   : std::make_shared<std::vector<TableProgress>>();
     for (const auto& table : change.tables) {
       PutTable(*tables, table);
     }

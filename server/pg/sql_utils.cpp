@@ -46,14 +46,15 @@ bool ReservedKeyword(std::string_view ident) {
 
 }  // namespace
 
+bool LabelRequiresQuotes(std::string_view label) {
+  return label.empty() || absl::ascii_isdigit(label.front()) ||
+         !absl::c_all_of(label, [](char c) {
+           return absl::ascii_islower(c) || absl::ascii_isdigit(c) || c == '_';
+         });
+}
+
 bool RequiresQuotes(std::string_view ident) {
-  return ident.empty() || absl::ascii_isdigit(ident.front()) ||
-         !absl::c_all_of(ident,
-                         [](char c) {
-                           return absl::ascii_islower(c) ||
-                                  absl::ascii_isdigit(c) || c == '_';
-                         }) ||
-         ReservedKeyword(ident);
+  return LabelRequiresQuotes(ident) || ReservedKeyword(ident);
 }
 
 std::string QuoteIdentifier(std::string_view ident) {

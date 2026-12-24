@@ -84,6 +84,14 @@ const Object* Change::Find(Oid oid) const {
   return put ? put->object.get() : nullptr;
 }
 
+const Object& Change::Get(Oid oid) const {
+  const auto* object = Find(oid);
+  if (!object) {
+    ThrowConcurrentUpdate();
+  }
+  return *object;
+}
+
 CatalogView Change::After() const { return View().With(_operations); }
 
 const Object& Change::PutNamed(Object object) {
@@ -159,7 +167,7 @@ void Change::Claim(const Object& relation,
   auto& transaction = _context.Transaction();
   if (relation.running &&
       !transaction.HasClaim(relation.RunningAs<search::Store>())) {
-    transaction.ClaimLayout(_context, relation, {.table = std::move(after)});
+    transaction.ClaimLayout(relation, {.table = std::move(after)});
   }
 }
 
@@ -173,7 +181,8 @@ void Change::ClaimLayouts() const {
     if (const auto* table = before->If<TableDefinition>()) {
       if (!after || (after->definition != before->definition &&
                      !SameLayout(*table, after->As<TableDefinition>()))) {
-        Claim(*before, TableOf(after));
+        Claim(*before, absl::c_linear_search(_emptied, oid) ? nullptr
+                                                            : TableOf(after));
       }
     } else if (before->header.kind == Kind::Index && !after) {
       const auto parent = before->header.parent;
@@ -185,8 +194,12 @@ void Change::ClaimLayouts() const {
       }
     }
   }
+  const auto& now = _context.View();
+  if (&now == &View()) {
+    return;
+  }
   for (const auto& [oid, change] : _changes) {
-    if (change.before && View().Find(oid).get() != change.before) {
+    if (change.before && now.Find(oid).get() != change.before) {
       ThrowConcurrentUpdate(change.before->header.name);
     }
   }
@@ -194,7 +207,7 @@ void Change::ClaimLayouts() const {
 
 void Change::CheckUsers() const {
   for (const auto oid : _users) {
-    const auto& user = View().Find(oid);
+    const auto& user = _context.View().Find(oid);
     if (!user) {
       continue;
     }
@@ -219,8 +232,13 @@ void Change::Apply() && {
   for (auto& notice : _notices) {
     session.AddNotice(std::move(notice));
   }
+  auto& transaction = _context.Transaction();
   if (!_operations.empty()) {
-    _context.Transaction().Apply(_context, std::move(_operations));
+    transaction.Apply(_context, std::move(_operations));
+  }
+  for (const auto oid : _emptied) {
+    transaction.Writes().ReplaceRows(std::static_pointer_cast<search::Store>(
+      _context.View().Get(oid).running));
   }
   CheckUsers();
 }

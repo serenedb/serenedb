@@ -42,7 +42,9 @@
 #include <iresearch/formats/value_codecs.hpp>
 #include <iresearch/function/default_types.hpp>
 #include <iresearch/main/client_data.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/main/parse_iterator.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
@@ -55,7 +57,6 @@
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
-#include <iresearch/utils/settings.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <magic_enum/magic_enum.hpp>
 
@@ -122,8 +123,8 @@ inline bool PlannedParamType(const duckdb::PreparedStatement& prepared,
 }
 
 inline duckdb::LogicalType ResolveExpectedType(
-  const duckdb::PreparedStatement& prepared,
-  const duckdb::case_insensitive_map_t<duckdb::LogicalType>& hints, size_t id) {
+  const duckdb::PreparedStatement& prepared, const TypesByName& hints,
+  size_t id) {
   duckdb::LogicalType type;
   if (PlannedParamType(prepared, id, type)) {
     return type;
@@ -484,12 +485,14 @@ bool PgWireSession::SetupConnection() {
   SDB_PARK_ONCE_ON_FAILURE("pause_login_after_register");
   Session().CheckLogin();
   sdb::pg::CheckConnectionLimits(login, user, DatabaseName());
-  auto& client_config = duckdb::ClientConfig::GetConfig(*_conn->context);
+  auto& client_config = _conn->context->config;
   client_config.get_result_collector = MakeWireCollector;
   client_config.enable_progress_bar = true;
   client_config.print_progress_bar = false;
-  _connection_ctx->KeepSettingAsDefault("enable_progress_bar");
-  _connection_ctx->KeepSettingAsDefault("enable_progress_bar_print");
+  duckdb::Settings::KeepAsDefault(*_connection_ctx,
+                                  duckdb::EnableProgressBarSetting::Name);
+  duckdb::Settings::KeepAsDefault(*_connection_ctx,
+                                  duckdb::EnableProgressBarPrintSetting::Name);
   // Fires per chunk on every write sink (INSERT/DELETE/UPDATE/MERGE and
   // COPY ... TO), so every write statement reports exact tuple/byte counts.
   client_config.sink_progress_callback =
@@ -522,8 +525,8 @@ bool PgWireSession::SetupConnection() {
       }
     };
 
-  _connection_ctx->SetSetting("session_authorization", std::string{user});
-  _connection_ctx->KeepSettingAsDefault("session_authorization");
+  _connection_ctx->SetSetting("session_authorization", duckdb::Value{user});
+  duckdb::Settings::KeepAsDefault(*_connection_ctx, "session_authorization");
   _connection_ctx->ApplyLoginSettings();
   for (const auto& [name, value] : settings) {
     try {
@@ -538,7 +541,7 @@ bool PgWireSession::SetupConnection() {
                                "\" is not supported; using \"UTF8\"")));
       continue;
     }
-    _connection_ctx->KeepSettingAsDefault(name);
+    duckdb::Settings::KeepAsDefault(*_connection_ctx, name);
   }
   return true;
 }
@@ -584,8 +587,6 @@ std::unique_ptr<duckdb::QueryResult> PgWireSession::Submit(
   if (!wire) {
     return prepared.Submit(values, DrivenQuery());
   }
-  // Workers may pick tasks up during Submit, so the serialization template and
-  // the collector hook come first.
   FillContext(*_connection_ctx, wire->proto, CurrentOutputSettings());
   _connection_ctx->wire_sink = std::move(wire);
   absl::Cleanup disarm = [this] { _connection_ctx->wire_sink.reset(); };
@@ -633,10 +634,9 @@ std::shared_ptr<WireSinkContext> PgWireSession::MakeWireContext(
     _wire_ctx->task = &*this->_task;
   }
   _wire_ctx->formats.assign(formats.begin(), formats.end());
-  static constexpr auto kRenderings = magic_enum::enum_names<Rendering>();
   _wire_ctx->duckdb_rendering =
-    irs::GetEnumSetting(*_connection_ctx, "sdb_rendering", kRenderings) ==
-    static_cast<uint32_t>(Rendering::Duckdb);
+    duckdb::Settings::Get<"sdb_rendering", Rendering>(*_connection_ctx) ==
+    Rendering::Duckdb;
   return _wire_ctx;
 }
 
@@ -706,12 +706,11 @@ auto PgWireSession::FunnelError(const std::exception& exception, char type)
   // Notices accumulated before the failure go out ahead of the error, as PG
   // orders them (the post-dispatch drain would otherwise emit them after).
   DrainNotices();
-  const auto error = irs::pg::ToSqlError(exception);
-  WriteErrorResponse(this->_send, error);
+  WriteErrorResponse(this->_send, irs::pg::ToSqlError(exception));
   if (Session().InImplicitBlock()) {
     _proto.DropTxnPortals();
   }
-  _conn->context->FailBlock(error.errmsg);
+  _conn->context->FailBlock();
   return IsExtended(type) ? PostError::DiscardUntilSync : PostError::Resync;
 }
 
@@ -752,11 +751,11 @@ void PgWireSession::ReportChangedParameters() {
 
 const irs::pg::OutputSettings& PgWireSession::CurrentOutputSettings() {
   const auto version = Session().SettingsNumber();
-  const auto epoch = ConnectionContext::GlobalSettingsEpoch();
-  if (version != _output_version || epoch != _output_epoch) {
+  const auto global = irs::Runtime::Get().Config().user_settings.Version();
+  if (version != _output_version || global != _output_global_version) {
     _output_settings = irs::pg::ReadOutputSettings(*_connection_ctx);
     _output_version = version;
-    _output_epoch = epoch;
+    _output_global_version = global;
   }
   return _output_settings;
 }
@@ -806,7 +805,7 @@ std::optional<irs::pg::SqlErrorData> PgWireSession::CommitImplicitBlock() {
     _conn->context->CommitImplicitBlock();
   } catch (const std::exception& exception) {
     auto error = irs::pg::ToSqlError(exception);
-    _conn->context->FailBlock(error.errmsg);
+    _conn->context->FailBlock();
     return error;
   }
   return std::nullopt;
@@ -1375,7 +1374,6 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
     NativeCopyFormat(format), false, bound_info->options);
   duckdb::CheckCopyFormatOptions(options, false);
   auto prepared = PrepareInternal(ExtractCopyToQuery(copy));
-  // The wire collector runs the query of the COPY, so Submit doesn't see it.
   StagePendingCopyProgress(*_connection_ctx, *statement);
 
   std::vector<irs::pg::VarFormat> formats{irs::pg::VarFormat::Binary};
@@ -1497,13 +1495,12 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
     batches.Push(builder.Take(), std::exchange(retained, {}));
     co_return {};
   };
-  for (;;) {
-    auto head = _frames.Peek(FrameKind::Typed);
-    while (!head) {
+  const auto wait_for = [&](auto ready) -> yaclib::Task<bool> {
+    do {
       if (this->Ending()) {
         fail(ERRCODE_CONNECTION_EXCEPTION,
              "unexpected EOF during COPY from stdin");
-        co_return {};
+        co_return false;
       }
       if (!feeding() || batches.Starving()) {
         co_await publish();
@@ -1511,7 +1508,18 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
       if (!this->PullInput()) {
         co_await _feeder_task->Park();
       }
-      head = _frames.Peek(FrameKind::Typed);
+    } while (!ready());
+    co_return true;
+  };
+  const auto readable = [&] { return this->_recv.Readable(); };
+  std::optional<irs::pg::FrameHead> head;
+  const auto framed = [&] {
+    head = _frames.Peek(FrameKind::Typed);
+    return static_cast<bool>(head);
+  };
+  for (;;) {
+    if (!framed() && !co_await wait_for(framed)) {
+      co_return {};
     }
     const char type = head->type;
     if (head->length < irs::pg::kInt32) {
@@ -1529,18 +1537,8 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
         THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
       }
       while (body > 0) {
-        while (!this->_recv.Readable()) {
-          if (this->Ending()) {
-            fail(ERRCODE_CONNECTION_EXCEPTION,
-                 "unexpected EOF during COPY from stdin");
-            co_return {};
-          }
-          if (!feeding() || batches.Starving()) {
-            co_await publish();
-          }
-          if (!this->PullInput()) {
-            co_await _feeder_task->Park();
-          }
+        if (!readable() && !co_await wait_for(readable)) {
+          co_return {};
         }
         const std::string_view chunk = this->_recv.Front();
         const auto take = std::min<uint64_t>(body, chunk.size());
@@ -1586,15 +1584,8 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
       std::string detail;
       detail.reserve(body);
       while (detail.size() < body) {
-        while (!this->_recv.Readable()) {
-          if (this->Ending()) {
-            fail(ERRCODE_CONNECTION_EXCEPTION,
-                 "unexpected EOF during COPY from stdin");
-            co_return {};
-          }
-          if (!this->PullInput()) {
-            co_await _feeder_task->Park();
-          }
+        if (!readable() && !co_await wait_for(readable)) {
+          co_return {};
         }
         const std::string_view chunk = this->_recv.Front();
         const auto take =
@@ -1607,15 +1598,8 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
       co_return {};
     } else if (type != PQ_MSG_FLUSH && type != PQ_MSG_SYNC) {
       while (body > 0) {
-        while (!this->_recv.Readable()) {
-          if (this->Ending()) {
-            fail(ERRCODE_CONNECTION_EXCEPTION,
-                 "unexpected EOF during COPY from stdin");
-            co_return {};
-          }
-          if (!this->PullInput()) {
-            co_await _feeder_task->Park();
-          }
+        if (!readable() && !co_await wait_for(readable)) {
+          co_return {};
         }
         const auto take = std::min<uint64_t>(body, this->_recv.Front().size());
         this->_recv.Consume(take);
@@ -1669,9 +1653,7 @@ void PgWireSession::HandleParse(std::string_view payload) {
     if (parser.Peek()) {
       parsed = parser.GetStatement();
       if (parser.Peek()) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
-          ERR_MSG("cannot insert multiple commands into a prepared statement"));
+        duckdb::ClientContext::ThrowSeveralStatements();
       }
       RequireNotAborted(parsed.get());
     }
@@ -1681,9 +1663,7 @@ void PgWireSession::HandleParse(std::string_view payload) {
       DropForgotten(statement_name);
       if (_conn->context->client_data->prepared_statements.contains(
             statement_name)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_PSTATEMENT),
-                        ERR_MSG("prepared statement \"", statement_name,
-                                "\" already exists"));
+        duckdb::ClientContext::ThrowPreparedExists(statement_name);
       }
       slot = &_proto.statements.Create(statement_name);
     }
@@ -1693,9 +1673,6 @@ void PgWireSession::HandleParse(std::string_view payload) {
   }
   Statement& statement = **slot;
   if (!parsed || ClassifyCopy(*parsed).dir != CopyDir::None) {
-    // The session itself runs these at Execute: a COPY FROM STDIN can't be
-    // bound before the CopyData feeder is live, and the stream of a COPY TO
-    // STDOUT is framed here.
     if (!statement_name.empty()) {
       statement.SetEntry(_conn->context->RegisterPreparedStatement(
         duckdb::Identifier{statement_name},
@@ -1712,7 +1689,7 @@ void PgWireSession::HandleParse(std::string_view payload) {
   absl::Cleanup undefine = [&] { _proto.statements.Undefine(statement_name); };
   statement.SetTag(sdb::pg::BuildCommandTag(*parsed, *_conn->context));
   OpenBlockFor(parsed.get());
-  duckdb::case_insensitive_map_t<duckdb::LogicalType> type_hints;
+  TypesByName type_hints;
   for (size_t i = 0; i < param_oids.size(); ++i) {
     const auto oid = param_oids[i];
     if (oid == 0 || oid == irs::pg::kUnknown) {
@@ -1734,7 +1711,7 @@ void PgWireSession::HandleParse(std::string_view payload) {
   statement.SetParamOids(std::move(param_oids));
   if (!statement_name.empty()) {
     statement.SetEntry(
-      _conn->context->client_data->prepared_statements.at(alias));
+      _conn->context->client_data->prepared_statements.at(statement_name));
   }
   std::move(undefine).Cancel();
   WriteEmptyFrame(this->_send, PQ_MSG_PARSE_COMPLETE);
@@ -1936,12 +1913,8 @@ void PgWireSession::HandleBind(std::string_view payload) {
       }
     };
     portal.stmt = slot;  // co-own the statement
-    // Only a Prepared statement carries parameters and result columns; a COPY
-    // or the empty query binds with none.
     if (statement.GetKind() == Statement::Kind::Prepared) {
       OpenBlockFor(statement.Unbound());
-      // The parameter types come from the plan, so it has to be the current one
-      // before the parameters are decoded.
       RevalidatePlan(statement);
       portal.bind_info =
         ParseBindVars(payload, statement, statement_name, portal_name);
@@ -2002,8 +1975,8 @@ void PgWireSession::DescribeStatement(Statement& stmt) {
     WriteEmptyFrame(this->_send, PQ_MSG_NO_DATA);
     return;
   }
-  WriteRowDescription(this->_send, *_connection_ctx, prepared.GetTypes(),
-                      prepared.GetNames(), {});
+  WriteRowDescription(this->_send, prepared.GetTypes(), prepared.GetNames(),
+                      prepared.GetOrigins(), {});
 }
 
 void PgWireSession::DescribePortal(Portal& portal) {
@@ -2026,8 +1999,8 @@ void PgWireSession::DescribePortal(Portal& portal) {
   // The client now knows this portal's shape, so rows from this plan are no
   // longer ones it would decode against a descriptor it never saw.
   portal.stmt->MarkDescribed(prepared);
-  WriteRowDescription(this->_send, *_connection_ctx, prepared.GetTypes(),
-                      prepared.GetNames(), portal.bind_info.output_formats);
+  WriteRowDescription(this->_send, prepared.GetTypes(), prepared.GetNames(),
+                      prepared.GetOrigins(), portal.bind_info.output_formats);
 }
 
 PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
@@ -2581,7 +2554,6 @@ yaclib::Task<> PgWireSession::Serve() {
                              "command")));
     this->KickSend();
   }
-  // Results and portals die where they were created, on a worker.
   _proto.Clear();
   if (_conn) {
     _conn->context->Destroy();

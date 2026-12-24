@@ -115,7 +115,9 @@ class Transactions final {
     return _catalog_commit.load(std::memory_order_acquire);
   }
   VersionPtr Published() const;
-  VersionPtr Installed() const { return _catalog->Latest(_shared_walks); }
+  VersionPtr Installed(Tick held, WalkCounters& walks) const {
+    return _catalog->Latest(held, walks);
+  }
   const search::Version<CatalogVersion>& CatalogAt(Tick snapshot,
                                                    WalkCounters& walks) const {
     return _catalog->At(snapshot, walks);
@@ -272,6 +274,8 @@ class Transactions final {
   void TruncateInBackground();
   void RunCollector() noexcept;
   void AfterCommit() noexcept;
+  std::vector<std::shared_ptr<SessionObjects>> OwnedObjects()
+    ABSL_LOCKS_EXCLUDED(_walk_mutex);
   template<typename Fn>
   void WalkSlots(Fn&& fn) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_walk_mutex);
   bool Drained(uint64_t parity) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_walk_mutex);

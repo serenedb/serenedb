@@ -7,7 +7,6 @@
 #include "iresearch/function/window/match_recognize_functions.hpp"
 #include "iresearch/function/window/match_recognize_matcher.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -22,9 +21,9 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/match.h>
 
 namespace duckdb {
 
@@ -494,7 +493,7 @@ public:
 			    });
 			condition_fields.push_back(std::move(fields));
 		}
-		case_insensitive_map_t<idx_t> symbol_index;
+		irs::containers::FlatHashMap<std::string_view, idx_t> symbol_index;
 		for (idx_t i = 0; i < config.symbols.size(); i++) {
 			symbol_index[config.symbols[i]] = i;
 		}
@@ -507,7 +506,7 @@ public:
 				return found;
 			}
 			for (auto &subset : config.subsets) {
-				if (!absl::EqualsIgnoreCase(subset.name, name)) {
+				if (subset.name != name) {
 					continue;
 				}
 				for (auto &member : subset.members) {

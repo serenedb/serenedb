@@ -234,16 +234,13 @@ std::string RedactUrl(std::string_view url) {
 
 void LogConnection(const Options& options, std::string_view type,
                    const Url& url) {
-  auto* logger = options.logger.get();
-  if (logger == nullptr || !logger->LogEnabled() ||
-      !logger->ShouldLog(duckdb::HTTPFSInfoLogType::NAME,
-                         duckdb::HTTPFSInfoLogType::LEVEL)) {
-    return;
+  if (options.logger) {
+    DUCKDB_LOG_INTERNAL(options.logger, duckdb::HTTPFSInfoLogType::NAME,
+                        duckdb::HTTPFSInfoLogType::LEVEL,
+                        absl::StrCat(R"({"type":")", type, R"(","host":")",
+                                     url.scheme, "://", url.authority,
+                                     R"("})"));
   }
-  logger->WriteLog(duckdb::HTTPFSInfoLogType::NAME,
-                   duckdb::HTTPFSInfoLogType::LEVEL,
-                   absl::StrCat(R"({"type":")", type, R"(","host":")",
-                                url.scheme, "://", url.authority, R"("})"));
 }
 
 bool SameOrigin(const Url& lhs, std::string_view next) {
@@ -1176,10 +1173,9 @@ Result Exchange::Finish() {
 }
 
 bool Exchange::Logged() const {
-  auto* logger = _options.logger.get();
-  return logger != nullptr && logger->LogEnabled() &&
-         logger->ShouldLog(duckdb::HTTPLogType::NAME,
-                           duckdb::HTTPLogType::LEVEL);
+  return _options.logger &&
+         _options.logger->ShouldLog(duckdb::HTTPLogType::NAME,
+                                    duckdb::HTTPLogType::LEVEL);
 }
 
 void Exchange::Log() {
@@ -1370,6 +1366,7 @@ Response Fetch(const Request& request, const Options& options) {
     throw duckdb::InterruptException();
   }
   response.status = result.status;
+  response.unsent = result.unsent;
   response.error = std::move(result.error);
   return response;
 }

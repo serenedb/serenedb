@@ -203,9 +203,16 @@ class LookupTest : public ::testing::Test {
     });
   }
 
+  static duckdb::QualifiedName Written(NameSet set, std::string_view text) {
+    return set == NameSet::Schemas
+             ? duckdb::QualifiedName::SchemaFromParts(
+                 *duckdb::QualifiedName::SplitParts(text))
+             : duckdb::QualifiedName::Parse(text);
+  }
+
   std::string Any(const Lookup& names, NameSet set,
                   std::string_view text) const {
-    const auto name = duckdb::QualifiedName::Parse(text);
+    const auto name = Written(set, text);
     return Answer([&] { return NameOf(names.Find(set, {.name = name})); });
   }
 
@@ -232,7 +239,7 @@ class LookupTest : public ::testing::Test {
 
   std::string Error(const Lookup& names, NameSet set,
                     std::string_view text) const {
-    const auto name = duckdb::QualifiedName::Parse(text);
+    const auto name = Written(set, text);
     return Answer([&] -> std::string {
       if (set == NameSet::Relations) {
         static_cast<void>(names.GetRelation({.name = name}));
@@ -384,6 +391,11 @@ TEST_F(LookupTest, WhereANewObjectGoes) {
   EXPECT_EQ(Target(With("public"), "nowhere.t"),
             absl::StrCat("schema \"nowhere\" does not exist||",
                          kAttachmentHint));
+  EXPECT_EQ(Target(With("public"), "\"SALES\".closed"),
+            "schema \"SALES\" does not exist||Did you mean \"sales\"?");
+  EXPECT_EQ(Target(With("public"), "other.nowhere.t"),
+            "schema \"other.nowhere\" does not exist|There is no schema "
+            "\"nowhere\" in database \"other\".|");
 }
 
 TEST_F(LookupTest, TheSchemasThatThePathLeadsTo) {
@@ -437,6 +449,10 @@ TEST_F(LookupTest, ErrorsSayWhatIsMissing) {
                          kAttachmentHint));
   EXPECT_EQ(Error(names, NameSet::Roles, "bob"),
             "role \"bob\" does not exist||");
+  EXPECT_EQ(Error(names, NameSet::Schemas, "nowhere"),
+            "schema \"nowhere\" does not exist||");
+  EXPECT_EQ(Error(names, NameSet::Schemas, "\"Sales\""),
+            "schema \"Sales\" does not exist||Did you mean \"sales\"?");
 }
 
 TEST_F(LookupTest, TheShortestNameThatLeadsBack) {

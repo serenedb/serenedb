@@ -46,17 +46,16 @@ using sdb::catalog::Oid;
 
 namespace sdb::pg {
 
-catalog::CatalogView ViewOf(duckdb::ClientContext& context, Oid place) {
-  const auto& view = context.View();
-  const auto& object = view.Find(place);
+std::optional<catalog::CatalogView> DirectoryView(
+  duckdb::ClientContext& context, Oid place) {
+  const auto& object = context.View().Find(place);
   if (!object || object->header.kind != Kind::Server ||
       catalog::SourceKindOf(*object).make) {
-    return view;
+    return std::nullopt;
   }
-  const auto& version = object->RunningAs<catalog::RunningServer>()
-                          .DirectoryOf(context, *object)
-                          ->Version();
-  return {version, version, version};
+  const auto& version =
+    context.Transaction().Directory(context, *object).Version();
+  return catalog::CatalogView{version, version, version};
 }
 
 const Object* FindRole(const catalog::CatalogView& view,
@@ -253,7 +252,11 @@ std::string ArrayTypeName(const catalog::CatalogVersion& version,
     return first == std::string_view::npos ? std::string_view{}
                                            : text.substr(first);
   };
-  std::vector<std::pair<Oid, std::string_view>> family;
+  struct Member {
+    Oid oid = 0;
+    std::string_view name;
+  };
+  std::vector<Member> family;
   if (const auto oid = find(stem(name))) {
     family.emplace_back(oid, stem(name));
   }
@@ -265,18 +268,21 @@ std::string ArrayTypeName(const catalog::CatalogVersion& version,
       family.emplace_back(oid, other);
     }
   });
-  absl::c_sort(family);
+  absl::c_sort(family, [](const Member& left, const Member& right) {
+    return left.oid < right.oid;
+  });
   irs::containers::FlatHashSet<std::string> names;
+  names.reserve(2 * family.size());
   for (const auto& member : family) {
-    names.emplace(member.second);
+    names.emplace(member.name);
   }
-  for (const auto& [oid, member] : family) {
-    auto candidate = absl::StrCat("_", member);
+  for (const auto& member : family) {
+    auto candidate = absl::StrCat("_", member.name);
     while (names.contains(candidate)) {
       candidate.insert(0, "_");
     }
     names.insert(candidate);
-    if (oid == TypeOidOf(element)) {
+    if (member.oid == TypeOidOf(element)) {
       return candidate;
     }
   }

@@ -16,16 +16,6 @@ std::unique_ptr<DeleteFilter> IcebergPositionalDeleteData::ToFilter() const {
 	return std::make_unique<IcebergPositionalDeleteFilter>(shared_from_this());
 }
 
-void IcebergPositionalDeleteData::ToSet(std::set<idx_t> &out) const {
-	roaring::api::roaring64_bitmap_iterate(
-	    invalid_rows.get(),
-	    [](uint64_t row, void *context) {
-		    static_cast<std::set<idx_t> *>(context)->insert(row);
-		    return true;
-	    },
-	    &out);
-}
-
 idx_t IcebergPositionalDeleteFilter::Filter(row_t start_row_index, idx_t count, SelectionVector &result_sel) {
 	if (count == 0) {
 		return 0;

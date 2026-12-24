@@ -158,7 +158,7 @@ LogicalType Binder::GetNamedType(std::string_view text) {
     } else if (auto recorder = GetRecorder()) {
       const auto& object =
         GetObject(NameSet::Types, part.GetQualifiedName(), {}, {});
-      recorder->Mark(constant->node, object);
+      recorder->Mark(constant->node, object, object.header.oid);
       if (sdb::catalog::IsBuiltin(object.header.oid)) {
         part.reference.builtin = object.header.kind;
       } else {

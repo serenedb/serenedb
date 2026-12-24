@@ -379,6 +379,96 @@ def test_dropping_an_unread_segment_removes_every_file_it_lists(
         server.stop()
 
 
+def _rows(server: _Server, query: str) -> list[tuple]:
+    with psycopg.connect(host="127.0.0.1", port=server.port, user="postgres",
+                         dbname="postgres") as conn:
+        return conn.execute(query).fetchall()
+
+
+FIRST_SNAPSHOT_FAULT = "crash_after_first_snapshot"
+PLANNED_CRASH = 75
+
+
+@pytest.mark.faults
+def test_a_crash_of_the_first_start_leaves_a_whole_server(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir, env={"SDB_FAULTS": FIRST_SNAPSHOT_FAULT})
+    try:
+        assert server.proc.wait(timeout=60) == PLANNED_CRASH, server.output()
+    finally:
+        server.stop()
+    assert (datadir / "snapshot").is_file()
+
+    server = _Server(datadir, args=("--require_existing",))
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server, "CREATE TABLE t (id INT)", "INSERT INTO t VALUES (1)")
+    finally:
+        server.proc.kill()
+        server.proc.wait(timeout=60)
+
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        assert _rows(server, "SELECT id FROM t") == [(1,)]
+    finally:
+        server.stop()
+
+
+REPLAY_FAULT = "search_replay_piece_fails"
+UNREADABLE = "could not be read when the server started"
+
+
+@pytest.mark.faults
+def test_a_table_that_cannot_be_replayed_keeps_its_rows(
+        tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server,
+                 "CREATE TABLE torn (id INT PRIMARY KEY, body TEXT) "
+                 "WITH (compaction_interval = 0)",
+                 "INSERT INTO torn SELECT i, 'w' || i FROM range(1000) t(i)",
+                 "VACUUM (FLUSH_TABLE) torn",
+                 "INSERT INTO torn VALUES (1000, 'in the WAL')",
+                 "CREATE TABLE whole (id INT) WITH (compaction_interval = 0)",
+                 "INSERT INTO whole SELECT i FROM range(1000) t(i)",
+                 "VACUUM (FLUSH_TABLE) whole")
+    finally:
+        server.proc.kill()
+        server.proc.wait(timeout=60)
+    written = _segment_files(datadir)
+    assert written
+
+    server = _Server(datadir, env={"SDB_FAULTS": REPLAY_FAULT})
+    try:
+        assert server.wait_ready(), server.output()
+        assert _rows(server, "SELECT count(*) FROM whole") == [(1000,)]
+        for statement in ("SELECT count(*) FROM torn",
+                          "INSERT INTO torn VALUES (1001, 'new')",
+                          "ALTER TABLE torn ADD COLUMN more INT",
+                          "CHECKPOINT"):
+            with pytest.raises(psycopg.Error, match=UNREADABLE):
+                _execute(server, statement)
+        _execute(server, "INSERT INTO whole VALUES (1000)")
+    finally:
+        server.stop()
+    assert written <= _segment_files(datadir), server.output()
+
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        assert _rows(server, "SELECT count(*) FROM torn") == [(1001,)]
+        assert (_rows(server, "SELECT body FROM torn WHERE id >= 999 "
+                              "ORDER BY id")
+                == [("w999",), ("in the WAL",)])
+        assert _rows(server, "SELECT count(*) FROM whole") == [(1001,)]
+    finally:
+        server.stop()
+
+
 def _setting(server: _Server, name: str) -> str:
     with psycopg.connect(host="127.0.0.1", port=server.port, user="postgres",
                          dbname="postgres") as conn:

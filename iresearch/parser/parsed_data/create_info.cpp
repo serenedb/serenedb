@@ -118,7 +118,7 @@ std::string Stages(const ParsedExpression& stages) {
 std::string ToString(const ParsedOptions& options) {
   return absl::StrJoin(
     options, ", ", [](std::string* out, const auto& option) {
-      absl::StrAppend(out, SQLIdentifier::ToString(option.first));
+      absl::StrAppend(out, SQLLabel::ToString(option.first));
       if (option.second) {
         absl::StrAppend(out, " = ", option.second->ToString());
       }
@@ -128,7 +128,7 @@ std::string ToString(const ParsedOptions& options) {
 std::string ToString(const sdb::catalog::Options& options) {
   return absl::StrJoin(
     options, ", ", [](std::string* out, const auto& option) {
-      absl::StrAppend(out, SQLIdentifier::ToString(option.first));
+      absl::StrAppend(out, SQLLabel::ToString(option.first));
       if (!option.second.IsNull()) {
         absl::StrAppend(out, " = ", option.second.ToSQLString());
       }
@@ -437,8 +437,8 @@ std::string CreateServerInfo::ToString() const {
       &sql, " OPTIONS (",
       absl::StrJoin(options, ", ",
                     [](std::string* out, const ServerOption& option) {
-                      absl::StrAppend(out, SQLIdentifier::ToString(option.name),
-                                      " ", SQLString::ToString(option.value));
+                      absl::StrAppend(out, SQLLabel::ToString(option.name), " ",
+                                      SQLString::ToString(option.value));
                     }),
       ")");
   }
@@ -482,7 +482,7 @@ std::string RoleAttributes::ToString() const {
   }
   if (password) {
     absl::StrAppend(&sql, " PASSWORD ",
-                    password->empty() ? "NULL" : SQLString::ToString(*password));
+                    null_password ? "NULL" : SQLString::ToString(*password));
   }
   return sql;
 }
@@ -513,7 +513,7 @@ std::string CreateSecretInfo::ToString() const {
   add("PROVIDER", provider);
   add("SCOPE", scope);
   for (const auto& [option, value] : options) {
-    add(SQLIdentifier::ToString(option), value);
+    add(SQLLabel::ToString(option), value);
   }
   return absl::StrCat(Head(persistent ? "PERSISTENT SECRET" : "SECRET"), " (",
                       absl::StrJoin(elements, ", "), ");");

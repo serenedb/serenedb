@@ -1,53 +1,50 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #pragma once
 
+#include <cstdint>
 #include <string>
-#include <optional>
+
+#include "iresearch/common/identifier.hpp"
 #include "iresearch/common/named_parameter_map.hpp"
 #include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_lookup.hpp"
 
 namespace duckdb {
 
-// The Iceberg format version used when creating a new table without an explicit
-// 'format-version' property. Valid values are 2 and 3. Version 1 is not supported
-// for writing (NotImplementedException); anything outside [2, 3] is rejected
-// (InvalidConfigurationException).
-static constexpr uint64_t DEFAULT_ICEBERG_FORMAT_VERSION = 2;
-// The highest Iceberg format version this extension can read and write
-static constexpr int32_t MAX_ICEBERG_FORMAT_VERSION = 3;
-
-static constexpr int64_t DEFAULT_METADATA_LOG_CLOCK_SKEW_MS = 0;
-
-// Explicit '?' opts into version guessing for one call. Omitted versions require
-// unsafe_enable_version_guessing before globbing. The lexicographically greatest
-// metadata filename is selected, which may violate ACID constraints.
-static std::string UNKNOWN_TABLE_VERSION = "?";
-
-// First arg is version string, arg is either empty or ".gz" if gzip
-// Allows for both "v###.gz.metadata.json" and "###.metadata.json" styles
-static std::string DEFAULT_TABLE_VERSION_FORMAT = "v%s%s.metadata.json,%s%s.metadata.json";
-
-// This isn't explicitly in the standard, but is a commonly used technique
-static std::string DEFAULT_VERSION_HINT_FILE = "version-hint.text";
-
-// By default we will use the unknown version behavior mentioned above
-static std::string DEFAULT_TABLE_VERSION = UNKNOWN_TABLE_VERSION;
+inline constexpr int32_t MAX_ICEBERG_FORMAT_VERSION = 3;
+inline constexpr const char* UNKNOWN_TABLE_VERSION = "?";
+inline constexpr const char* DEFAULT_VERSION_HINT_FILE = "version-hint.text";
 
 struct IcebergOptions {
-public:
-	IcebergOptions();
-	IcebergOptions(named_argument_map_t &named_parameters);
-	IcebergOptions(const IcebergOptions &) = default;
-	IcebergOptions &operator=(const IcebergOptions &other);
+  IcebergOptions() = default;
+  explicit IcebergOptions(const named_argument_map_t& given);
 
-public:
-	bool allow_moved_paths = false;
-	std::string metadata_compression_codec = "none";
-	bool infer_schema = true;
-	std::string table_version = DEFAULT_TABLE_VERSION;
-	bool version_explicitly_set = false;
-	std::string version_name_format = DEFAULT_TABLE_VERSION_FORMAT;
+  static bool Takes(const Identifier& name);
 
-	std::optional<IcebergSnapshotLookup> snapshot_lookup;
+  std::string metadata_compression_codec = "none";
+  std::string table_version = UNKNOWN_TABLE_VERSION;
+  std::string version_name_format = "v%s%s.metadata.json,%s%s.metadata.json";
+  IcebergSnapshotLookup snapshot_lookup = IcebergSnapshotLookup::FromLatest();
+  bool allow_moved_paths = false;
+  bool version_explicitly_set = false;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

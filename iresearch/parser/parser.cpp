@@ -40,21 +40,15 @@
 
 namespace duckdb {
 
-Parser::Parser(const ParserOptions &options_p) : options(options_p) {
+Parser::Parser(ParserOptions options_p) : options(options_p) {
 }
 
 Parser::~Parser() = default;
 Parser::Parser(Parser &&other) noexcept : statements(std::move(other.statements)), options(other.options) {
 }
 
-ParserOptions ParserOptions::Builtin() {
-	ParserOptions options;
-	options.identifier_case_mode = IdentifierCaseMode::LOWERCASE;
-	return options;
-}
-
 Parser Parser::GetBuiltinParser() {
-	return Parser(ParserOptions::Builtin());
+	return Parser(ParserOptions {});
 }
 
 static std::string_view ReplaceUnicodeSpaces(std::string_view query, std::vector<char> &new_query,
@@ -430,7 +424,7 @@ QueryCompleteness Parser::CheckCompleteness(std::string_view query) {
 			                                 grammar.PackratSlotCount());
 			idx_t max_token_index = token_iterator.Position();
 			MatchContext match_context(suggestions, parse_results, max_token_index, MatchMode::RECOGNIZE_ONLY,
-			                           options.identifier_case_mode, &packrat_cache);
+			                           &packrat_cache);
 			MatchState state(token_iterator, match_context);
 			const bool matched = grammar.TopLevelStatementMatcher().MatchParseResult(state).IsSuccess();
 			match_context.processes.FreeAll();

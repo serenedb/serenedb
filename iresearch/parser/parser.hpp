@@ -39,10 +39,8 @@ enum class QueryCompleteness : uint8_t { Complete, Incomplete, Unterminated };
 class Parser {
 public:
 	explicit Parser(ClientContext &context);
-	//! Preserve identifier spelling when reparsing generated SQL.
-	explicit Parser(ClientContext &context, IdentifierCaseMode identifier_case_mode);
 	//! Explicit standalone configuration, without a client context.
-	explicit Parser(const ParserOptions &options);
+	explicit Parser(ParserOptions options);
 	Parser(Parser &&other) noexcept;
 	//! Built-in semantics and shared built-in grammar, independent of any connection.
 	static Parser GetBuiltinParser();

@@ -28,8 +28,9 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/definition.h"
 #include "catalog/object.h"
-#include "iresearch/common/case_insensitive_map.hpp"
+#include "catalog/oid.h"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -42,7 +43,7 @@ struct CreateSecretInput {
   Identifier provider;
   Identifier name;
   std::vector<std::string> scope;
-  case_insensitive_map_t<Value> options;
+  sdb::catalog::Options options;
 };
 
 enum class SecretDisplayType : uint8_t {
@@ -67,7 +68,7 @@ class KeyValueSecret final {
   std::string ToString(
     SecretDisplayType display = SecretDisplayType::REDACTED) const;
 
-  Value TryGetValue(const Identifier& key, bool error_on_missing = false) const;
+  Value TryGetValue(const Identifier& key) const;
   bool TryGetValue(const Identifier& key, Value& result) const;
   bool TrySetValue(const Identifier& key, const CreateSecretInput& input);
 
@@ -113,6 +114,7 @@ class KeyValueSecretReader {
  protected:
   FileOpener& opener;
   sdb::catalog::ObjectPtr object;
+  sdb::catalog::Oid server = 0;
   std::shared_ptr<const KeyValueSecret> secret;
 };
 

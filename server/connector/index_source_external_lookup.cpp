@@ -38,13 +38,12 @@ namespace sdb::connector {
 ExternalLookupIndexSource::ExternalLookupIndexSource(
   duckdb::ClientContext& context, ViewFastPath fast_path,
   std::span<const duckdb::idx_t> projected_columns,
-  std::span<const duckdb::LogicalType> projected_types,
-  std::span<const ColumnId> bind_column_ids)
+  std::span<const duckdb::LogicalType> projected_types)
   : ViewIndexSourceBase{std::move(fast_path)} {
   const auto& remote = *_fast_path.remote;
   _columns.reserve(projected_columns.size());
   InitProjection(
-    context, projected_columns, projected_types, bind_column_ids,
+    context, projected_columns, projected_types,
     SourceColumns{remote.columns, &catalog::RemoteColumn::name},
     [&](duckdb::idx_t source_col) {
       SDB_ASSERT(source_col < remote.columns.size());
@@ -56,6 +55,10 @@ ExternalLookupIndexSource::ExternalLookupIndexSource(
   types.push_back(duckdb::LogicalType::BIGINT);
   types.insert(types.end(), _scratch_types.begin(), _scratch_types.end());
   _fetched.Initialize(context, types);
+  _key.reserve(_fast_path.key_columns.size());
+  for (const auto& column : _fast_path.key_columns) {
+    _key.push_back(column.source_index);
+  }
 }
 
 // Request column k is key column k. A row id is one value, so the vector itself
@@ -89,11 +92,11 @@ duckdb::idx_t ExternalLookupIndexSource::Materialize(
   BorrowKeyColumns(pk, count);
   _survivor_idx.resize(count);
 
-  const auto& server = context.View().Find(_fast_path.server);
+  const auto& server = context.View().Get(_fast_path.server);
   auto& session = context.Transaction().Remote(context, server);
-  auto call = catalog::CallOf(context, *server);
+  auto call = catalog::CallOf(context, server);
   const auto rows =
-    session.Fetch(call, *_fast_path.remote, _key_chunk, _columns);
+    session.Fetch(call, *_fast_path.remote, _key, _key_chunk, _columns);
   duckdb::idx_t found = 0;
   for (_fetched.Reset(); rows->Next(_fetched); _fetched.Reset()) {
     const auto batch = _fetched.size();

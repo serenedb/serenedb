@@ -182,7 +182,7 @@ struct OpenedServer {
 };
 
 void RequireNothingPast(duckdb::FileSystem& fs, const CatalogStart& start,
-                        const Log::Head& stored, const std::string& wal_id) {
+                        const Log::Head& stored, std::string_view wal_id) {
   const auto& layout = start.directory;
   const auto owner_path = fs.JoinPath(layout.directory, kOwnerFile);
   if (!stored.clean) {
@@ -209,17 +209,17 @@ void RequireNothingPast(duckdb::FileSystem& fs, const CatalogStart& start,
               "; to drop what it holds, start with --abandon_wal=", wal_id);
   }
   if (past) {
-    SDB_FATAL(STARTUP, "the server directory '", layout.directory, "' has no ",
-              kOwnerFile, ", and the WAL directory '", layout.wal,
-              "' holds commits past its snapshot: when they are this "
-              "server's, write the last 16 bytes of '",
-              fs.JoinPath(layout.wal, kOwnerFile), "' to '", owner_path,
-              "' and start again; to drop them, start with --abandon_wal=",
-              wal_id);
+    SDB_FATAL(
+      STARTUP, "the server directory '", layout.directory, "' has no ",
+      kOwnerFile, ", and the WAL directory '", layout.wal,
+      "' holds commits past its snapshot: when they are this "
+      "server's, write the last 16 bytes of '",
+      fs.JoinPath(layout.wal, kOwnerFile), "' to '", owner_path,
+      "' and start again; to drop them, start with --abandon_wal=", wal_id);
   }
 }
 
-void RequireAbandoned(const CatalogStart& start, const std::string& owner) {
+void RequireAbandoned(const CatalogStart& start, std::string_view owner) {
   const auto& directory = start.directory.directory;
   if (owner != start.abandon_wal) {
     SDB_FATAL(STARTUP, "the server directory '", directory,
@@ -326,9 +326,9 @@ OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
   const bool remote = layout.Remote();
   OpenedServer opened{.restore = backup::FindRestore(layout)};
   const auto& restore = opened.restore;
-  const auto stored = restore
-                        ? std::optional{Log::Head{.identity = restore->identity}}
-                        : Log::ReadHead(fs, layout.SnapshotPath());
+  const auto stored =
+    restore ? std::optional{Log::Head{.identity = restore->identity}}
+            : Log::ReadHead(fs, layout.SnapshotPath());
   const auto claimed = ReadWalOwner(*start.wal_owner);
   if (claimed && !stored) {
     RefuseWal(*claimed, layout, "no server");
@@ -337,9 +337,10 @@ OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
     const auto& server = stored->identity.server_id;
     if (restore ? claimed->server.High() != server.High()
                 : claimed->server != server) {
-      RefuseWal(*claimed, layout,
-                absl::StrCat(restore ? "a backup of the server " : "the server ",
-                             server.Hex()));
+      RefuseWal(
+        *claimed, layout,
+        absl::StrCat(restore ? "a backup of the server " : "the server ",
+                     server.Hex()));
     }
   }
   opened.wal_id = claimed && !restore ? claimed->wal : UniqueId::New();
@@ -445,13 +446,13 @@ std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
 }
 
 using StoresByPath =
-  irs::containers::FlatHashMap<std::string, std::vector<ObjectPtr>>;
+  irs::containers::FlatHashMap<std::string, std::vector<const Object*>>;
 
 StoresByPath PathsOf(const CatalogVersion& version) {
   StoresByPath stores;
   version.ForEach([&](const ObjectPtr& object) {
     if (HasStore(version, *object)) {
-      stores[StorePathOf(version, *object)].push_back(object);
+      stores[StorePathOf(version, *object)].push_back(object.get());
     }
   });
   return stores;
@@ -484,7 +485,7 @@ bool RemoveOrphans(std::span<const StoreListing> listings,
   for (const auto& listing : listings) {
     irs::containers::FlatHashSet<std::string> keep;
     if (const auto it = stores.find(listing.directory); it != stores.end()) {
-      for (const auto& relation : it->second) {
+      for (const auto* relation : it->second) {
         relation->RunningAs<search::Store>().CollectFiles(keep);
       }
     }
@@ -531,8 +532,8 @@ void ClaimLocation(const ServerDirectory& directory, const Location& location,
     SDB_FATAL(STARTUP, duckdb::ErrorData{e}.RawMessage());
   }
   if (!remote && !fs.DirectoryExists(StoreDirOf(path))) {
-    SDB_WARN(STARTUP, "the tablespace location '", path,
-             "' has no directory '", kStoreDir,
+    SDB_WARN(STARTUP, "the tablespace location '", path, "' has no directory '",
+             kStoreDir,
              "', and no table or index can be placed in it until it does: "
              "mount the location if it is a mount point, or create '",
              StoreDirOf(path), "' if the location was recreated empty");
@@ -579,8 +580,7 @@ void StartCatalog(const CatalogStart& start) {
 
   duckdb::Connection connection;
   auto& context = *connection.context;
-  auto log =
-    std::make_unique<Log>(fs, directory.wal, directory.SnapshotPath());
+  auto log = std::make_unique<Log>(fs, directory.wal, directory.SnapshotPath());
   if (opened.wal == WalStart::AtSnapshot) {
     Log::Discard(fs, directory.wal, directory.SnapshotPath());
   } else if (opened.wal == WalStart::Empty) {
@@ -599,10 +599,10 @@ void StartCatalog(const CatalogStart& start) {
                     opened.owner == OwnerStart::Replaced);
   }
   if (!directory.Remote()) {
-    fs.CreateDirectoryExtended(
-      directory.StoreDir(), {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
-                             .sync = true,
-                             .owner_only = true});
+    fs.CreateDirectoryExtended(directory.StoreDir(),
+                               {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
+                                .sync = true,
+                                .owner_only = true});
   }
   if (clean) {
     log->Append(StoppedRecord(false));
@@ -717,9 +717,9 @@ VersionPtr ReadInstance(duckdb::ClientContext& context,
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("cannot read database \"", database, "\" of \"",
-                directory.directory, "\": ",
-                object->header.kind == Kind::Table ? "table" : "index", " \"",
-                object->header.name, "\" is placed in a tablespace"));
+                directory.directory,
+                "\": ", object->header.kind == Kind::Table ? "table" : "index",
+                " \"", object->header.name, "\" is placed in a tablespace"));
     }
     if (!fs.DirectoryExists(path)) {
       THROW_SQL_ERROR(
@@ -728,7 +728,7 @@ VersionPtr ReadInstance(duckdb::ClientContext& context,
                 " (oid ", oid, ") is missing"));
     }
     auto store = std::make_shared<search::Store>(
-      oid, path, /*read_only=*/true, search::MakeLayout(*version, *object));
+      oid, path, true, search::MakeLayout(*version, *object));
     if (const auto rows = contents.rows.find(oid);
         rows != contents.rows.end()) {
       store->Replay() = std::move(rows->second);

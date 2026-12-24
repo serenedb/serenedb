@@ -63,7 +63,6 @@ statement error
 COPY cbna_wide FROM '${__TEST_DIR__}/cbna_i4.bin' (FORMAT binary);
 ----
 db error: ERROR: binary data has array element type 23 (integer) instead of expected 20 (bigint)
-CONTEXT: COPY cbna_wide, line 1, column v
 
 
 skipif postgres

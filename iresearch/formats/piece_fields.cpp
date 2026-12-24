@@ -33,6 +33,7 @@
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/conjunction_acceptor.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
 
@@ -180,18 +181,14 @@ SeekTermIterator::ptr Walk(const PieceTermReader& field, const A& a) {
   std::vector<typename A::State> states{a.Start()};
   const bytes_view prefix = a.LowerBound();
   bytes_view walked;
-  size_t alive = 0;
-  for (size_t i = field.LowerBound(prefix); i != field.size(); ++i) {
+  for (size_t i = field.LowerBound(prefix); i != field.size();) {
     const bytes_view term = field.TermOf(i);
-    if (alive < walked.size() &&
-        term.starts_with(walked.substr(0, alive + 1))) {
-      continue;
-    }
     const size_t shared = CommonPrefixLength(walked, term);
     walked = term;
     states.resize(std::max(states.size(), term.size() + 1));
     auto state = states[shared];
-    for (alive = shared; alive != term.size(); ++alive) {
+    size_t alive = shared;
+    for (; alive != term.size(); ++alive) {
       state = a.Step(state, term[alive]);
       if (!A::Alive(state)) {
         break;
@@ -205,6 +202,13 @@ SeekTermIterator::ptr Walk(const PieceTermReader& field, const A& a) {
     if (alive == term.size() && a.Accept(state, payload)) {
       matches.push_back(static_cast<uint32_t>(i));
       payloads.push_back(payload);
+    }
+    ++i;
+    if (alive != term.size()) {
+      const bytes_view dead = term.substr(0, alive + 1);
+      i = GallopIndex(i, field.size(), [&](size_t at) IRS_FORCE_INLINE {
+        return field.TermOf(at).starts_with(dead);
+      });
     }
   }
   return Only<true>(field, std::move(matches), std::move(payloads));

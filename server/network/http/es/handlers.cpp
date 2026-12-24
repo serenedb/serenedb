@@ -582,6 +582,57 @@ bool RefusesOtherParameters(const HttpRequest& request,
   return false;
 }
 
+// Reads q and the parameters that go with it as a query_string clause.
+bool ReadUrlQuery(const HttpRequest& request, SearchRequest& spec,
+                  http::HttpResponseWriter& writer) {
+  static constexpr std::pair<std::string_view, std::string_view> kParameters[] =
+    {
+      {"q", "query"},
+      {"df", "default_field"},
+      {"default_operator", "default_operator"},
+      {"lenient", "lenient"},
+      {"analyze_wildcard", "analyze_wildcard"},
+      {"analyzer", "analyzer"},
+  };
+  sdb::utils::JsonBuilder clause;
+  bool asks = false;
+  std::string_view other;
+  for (const auto& [name, key] : kParameters) {
+    const auto param = absl::c_find_if(
+      request.query, [&](const auto& entry) { return entry.name == name; });
+    if (param == request.query.end()) {
+      continue;
+    }
+    if (name == "q") {
+      asks = true;
+    } else {
+      other = name;
+    }
+    clause.AppendRaw(clause.Size() == 0 ? R"({"query_string":{)" : ",");
+    clause.AppendQuoted(key);
+    clause.AppendRaw(":");
+    const bool flag = name == "lenient" || name == "analyze_wildcard";
+    const auto value =
+      param->value.empty() && flag ? std::string_view{"true"} : param->value;
+    if (flag && (value == "true" || value == "false")) {
+      clause.AppendRaw(value);
+    } else {
+      clause.AppendQuoted(value);
+    }
+  }
+  if (!asks && !other.empty()) {
+    WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
+               absl::StrCat("request contains parameters [", other,
+                            "] but missing query string parameter 'q'."));
+    return false;
+  }
+  if (asks) {
+    clause.AppendRaw("}}");
+    spec.url_query = std::string_view{clause.View()};
+  }
+  return true;
+}
+
 // match queries plan only against the inverted index relation; the index
 // snapshot also gives them ES refresh visibility. Filter-only queries scan
 // the table.
@@ -1249,6 +1300,10 @@ class SearchHandler final : public HttpHandler {
       }
     }
     spec.explain = request.Query("explain") == "true";
+    if (!ReadUrlQuery(request, spec, writer)) {
+      co_return {};
+    }
+
     co_await RunSearch(ctx, request, index, FlattenBody(request.body),
                        std::move(spec), WantsScroll(request), writer);
     co_return {};
@@ -1419,6 +1474,14 @@ class CountHandler final : public HttpHandler {
     }
     SearchRequest spec;
     const auto body = FlattenBody(request.body);
+    if (!ReadUrlQuery(request, spec, writer)) {
+      co_return {};
+    }
+    if (!spec.url_query.empty() && !body.empty()) {
+      WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
+                 "[q] and a request body cannot be used together");
+      co_return {};
+    }
     if (!co_await Translate(ctx, index, spec, writer, [&] {
           return ParseCountBody(body, fields, request.Query("min_score"), spec,
                                 writer);
@@ -1448,9 +1511,24 @@ class DeleteByQueryHandler final : public HttpHandler {
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) final {
     static constexpr std::string_view kParameters[] = {
-      "max_docs", "conflicts",      "refresh",     "scroll_size",
-      "scroll",   "search_timeout", "timeout",     "preference",
-      "pretty",   "human",          "error_trace", "request_cache",
+      "max_docs",
+      "conflicts",
+      "refresh",
+      "scroll_size",
+      "scroll",
+      "search_timeout",
+      "timeout",
+      "preference",
+      "pretty",
+      "human",
+      "error_trace",
+      "request_cache",
+      "q",
+      "df",
+      "default_operator",
+      "lenient",
+      "analyze_wildcard",
+      "analyzer",
     };
     const auto index = request.Param("index");
     const auto start = std::chrono::steady_clock::now();
@@ -1501,6 +1579,9 @@ class DeleteByQueryHandler final : public HttpHandler {
     SearchRequest spec;
     std::optional<int64_t> body_max_docs;
     const auto body = FlattenBody(request.body);
+    if (!ReadUrlQuery(request, spec, writer)) {
+      co_return {};
+    }
     if (!co_await Translate(ctx, index, spec, writer, [&] {
           return ParseDeleteBody(body, fields, spec, body_max_docs, writer);
         })) {
@@ -1577,6 +1658,9 @@ class ExplainHandler final : public HttpHandler {
     }
     SearchRequest spec;
     const auto body = FlattenBody(request.body);
+    if (body.empty() && !ReadUrlQuery(request, spec, writer)) {
+      co_return {};
+    }
     if (!co_await Translate(ctx, index, spec, writer, [&] {
           return ParseExplainBody(body, fields, spec, writer);
         })) {

@@ -86,6 +86,9 @@ struct Lookups {
 struct SearchRequest {
   std::string index;  // set by the caller, before it parses a body
   Lookups lookups;
+  // The clause that the URL asks for with q, as JSON; also set by the caller.
+  std::string url_query;
+
   std::string where;  // translated query, empty = match_all
   // A condition every row passes, for the scores of optional clauses.
   std::string optional;

@@ -3252,6 +3252,251 @@ def test_min_score_refuses(conn, score_index):
     assert status == 400, body
 
 
+# what Elasticsearch 9.6.0 answers
+LUCENE = [
+    ({"query_string": {"query": "fox dog", "default_field": "t"}},
+     {"1": 0.6407243, "2": 0.6407243, "3": 0.6407243, "5": 0.9186288}),
+    ({"query_string": {"query": "t:quick AND NOT dog"}},
+     {"1": 0.6407243}),
+    ({"query_string": {"query": "quick OR lazy AND dog",
+                       "default_field": "t"}},
+     {"3": 1.7536404}),
+    ({"query_string": {"query": "(quick lazy) && dog^2",
+                       "default_field": "t"}},
+     {"2": 2.1837704, "3": 2.3943648}),
+    ({"query_string": {"query": "+brown -lazy", "default_field": "t"}},
+     {"1": 0.6407243}),
+    ({"query_string": {"query": "brown fox",
+                       "default_field": "t",
+                       "default_operator": "AND"}},
+     {"1": 1.2814486}),
+    ({"query_string": {"query": "NOT dog", "default_field": "t"}},
+     {"1": 0.0, "4": 0.0, "5": 0.0}),
+    ({"query_string": {"query": '"brown fox"^3 lazy',
+                       "default_field": "t"}},
+     {"1": 3.8443465, "3": 1.1129161}),
+    ({"query_string": {"query": "qu?ck br*", "default_field": "t"}},
+     {"1": 2.0, "2": 1.0, "3": 1.0}),
+    ({"query_string": {"query": "QUI*", "default_field": "t"}},
+     {"1": 1.0, "2": 1.0}),
+    ({"query_string": {"query": "/f.x/ OR qiuck~1", "default_field": "t"}},
+     {"1": 1.5125794, "2": 0.7218575, "5": 1.0}),
+    ({"query_string": {"query": "t:(+dog quick)"}},
+     {"2": 1.5430461, "3": 0.6407243}),
+    ({"query_string": {"query": "n:[2 TO 4}"}},
+     {"2": 1.0, "3": 1.0}),
+    ({"query_string": {"query": "n:>=3 OR k:a"}},
+     {"1": 0.6931471, "3": 1.6931472, "4": 1.0}),
+    ({"query_string": {"query": "k:[b TO *]"}},
+     {"2": 1.0, "4": 1.0}),
+    ({"query_string": {"query": "b:true OR n:3"}},
+     {"3": 1.0, "1": 0.69315}),
+    ({"query_string": {"query": "_exists_:u"}},
+     {"1": 1.0, "3": 1.0, "4": 1.0}),
+    ({"query_string": {"query": "u:*"}},
+     {"1": 1.0, "3": 1.0, "4": 1.0}),
+    ({"query_string": {"query": "*:*"}},
+     {"1": 1.0, "2": 1.0, "3": 1.0, "4": 1.0, "5": 1.0}),
+    ({"query_string": {"query": "*:* -n:3"}},
+     {"1": 1.0, "2": 1.0, "4": 1.0, "5": 1.0}),
+    ({"query_string": {"query": "fox red", "fields": ["t", "u^2"]}},
+     {"1": 1.0470967, "3": 2.4089298, "5": 0.9186288}),
+    ({"query_string": {"query": "fox",
+                       "fields": ["t", "u^2"],
+                       "type": "most_fields"}},
+     {"1": 0.6407243, "3": 1.6285465, "5": 0.9186288}),
+    ({"query_string": {"query": "fox"}},
+     {"1": 0.6407243, "3": 0.81427324, "5": 0.9186288}),
+    ({"query_string": {"query": "3"}},
+     {"3": 1.0}),
+    ({"query_string": {"query": "n:x",
+                       "default_field": "t",
+                       "lenient": True}},
+     {}),
+    ({"query_string": {"query": "quick brown dog",
+                       "default_field": "t",
+                       "minimum_should_match": 2}},
+     {"1": 1.2814486, "2": 1.5430461, "3": 1.2814486}),
+    ({"query_string": {"query": "QUICK-br*",
+                       "default_field": "t",
+                       "analyze_wildcard": True}},
+     {"1": 1.6407243, "2": 0.9023218, "3": 1.0}),
+    ({"query_string": {"query": "zz:fox"}},
+     {}),
+    ({"query_string": {"query": "", "default_field": "t"}},
+     {}),
+    ({"query_string": {"query": "t:\\(fox\\)"}},
+     {"1": 0.6407243, "5": 0.9186288}),
+    ({"query_string": {"query": "t:{dog TO lazy]"}},
+     {"1": 1.0, "3": 1.0, "5": 1.0}),
+    ({"query_string": {"query": "fox dog",
+                       "default_field": "t",
+                       "boost": 2}},
+     {"1": 1.2814486, "2": 1.2814486, "3": 1.2814486, "5": 1.8372576}),
+    ({"query_string": {"query": "_id:(1 3)"}},
+     {}),
+]
+
+SIMPLE = [
+    ({"simple_query_string": {"query": "fox dog", "fields": ["t"]}},
+     {"1": 0.6407243, "2": 0.6407243, "3": 0.6407243, "5": 0.9186288}),
+    ({"simple_query_string": {"query": "quick + brown | lazy",
+                              "fields": ["t"]}},
+     {"1": 1.2814486, "3": 1.1129161}),
+    ({"simple_query_string": {"query": "quick + -dog", "fields": ["t"]}},
+     {"1": 1.6407243}),
+    ({"simple_query_string": {"query": "-dog", "fields": ["t"]}},
+     {"1": 1.0, "4": 1.0, "5": 1.0}),
+    ({"simple_query_string": {"query": '"brown fox"', "fields": ["t"]}},
+     {"1": 1.2814486}),
+    ({"simple_query_string": {"query": "br* + (fox | lazy)",
+                              "fields": ["t"]}},
+     {"1": 1.6407243, "3": 2.112916}),
+    ({"simple_query_string": {"query": "qiuck~1", "fields": ["t"]}},
+     {"1": 0.5125795, "2": 0.7218575}),
+    ({"simple_query_string": {"query": "fox red", "fields": ["t", "u^2"]}},
+     {"1": 1.687821, "3": 2.4089298, "5": 0.9186288}),
+    ({"simple_query_string": {"query": "fox"}},
+     {"1": 0.6407243, "3": 0.81427324, "5": 0.9186288}),
+    ({"simple_query_string": {"query": "*", "fields": ["t"]}},
+     {"1": 1.0, "2": 1.0, "3": 1.0, "4": 1.0, "5": 1.0}),
+    ({"simple_query_string": {"query": "fox +", "fields": ["t"]}},
+     {"1": 0.6407243, "5": 0.9186288}),
+    ({"simple_query_string": {"query": '(fox "', "fields": ["t"]}},
+     {"1": 0.6407243, "5": 0.9186288}),
+    ({"simple_query_string": {"query": "brown fox",
+                              "fields": ["t"],
+                              "default_operator": "and"}},
+     {"1": 1.2814486}),
+    ({"simple_query_string": {"query": "quick brown dog",
+                              "fields": ["t"],
+                              "minimum_should_match": 2}},
+     {"1": 1.2814486, "2": 1.5430461, "3": 1.2814486}),
+    ({"simple_query_string": {"query": "fox -dog",
+                              "fields": ["t"],
+                              "flags": "OR|WHITESPACE"}},
+     {"1": 0.6407243, "2": 0.6407243, "3": 0.6407243, "5": 0.9186288}),
+    ({"simple_query_string": {"query": "fo\\*", "fields": ["t"]}},
+     {}),
+    ({"simple_query_string": {"query": "...", "fields": ["t"]}},
+     {}),
+]
+
+
+@pytest.mark.parametrize("query, expected", LUCENE + SIMPLE)
+def test_query_strings(conn, score_index, query, expected):
+    status, body = _search(conn, score_index, {"query": query})
+    assert status == 200, body
+    assert {h["_id"]: h["_score"] for h in body["hits"]["hits"]} == (
+        pytest.approx(expected, rel=2e-5))
+    status, body = _request(conn, "POST", f"/{score_index}/_count",
+                            {"query": query})
+    assert (status, body["count"]) == (200, len(expected))
+
+
+@pytest.mark.parametrize("text", [
+    "fox AND", "AND fox", "(fox", "fox)", "()", '"fox', "t:", ":fox", "fox^x",
+    "fox^2^3", "fox~0.5", "/fox", "n:[1 TO", "n:[1 2]", "fox\\", "\\u00zz",
+    "n:x", "n:3~", "n:fo*", "n:[a TO b]", "fox OR OR dog",
+    # not supported
+    '"brown fox"~2', "k:a~", "/a&b/", "_source:x", "t:[quick-fox TO *]",
+    "(" * 300 + "fox" + ")" * 300,
+])
+def test_query_string_refuses(conn, score_index, text):
+    status, body = _search(conn, score_index, {
+        "query": {"query_string": {"query": text, "default_field": "t"}}})
+    assert status == 400, body
+
+
+@pytest.mark.parametrize("query", [
+    {"query_string": {"default_field": "t"}},
+    {"query_string": "fox"},
+    {"query_string": {"query": "fox", "x": 1}},
+    {"query_string": {"query": "fox", "type": "cross_fields"}},
+    {"query_string": {"query": "fox", "default_operator": "xor"}},
+    {"query_string": {"query": "fox", "fields": ["t"], "default_field": "u"}},
+    {"query_string": {"query": "*ox", "allow_leading_wildcard": False}},
+    {"simple_query_string": {"fields": ["t"]}},
+    {"simple_query_string": {"query": "fox", "flags": "x"}},
+    {"simple_query_string": {"query": "fox", "analyzer": "standard"}},
+    {"simple_query_string": {"query": '"brown fox"~2', "fields": ["t"]}},
+])
+def test_query_string_parameters_refuse(conn, score_index, query):
+    status, body = _search(conn, score_index, {"query": query})
+    assert status == 400, body
+
+
+def test_query_string_dates(conn, index):
+    properties = {"d": {"type": "date"}, "t": {"type": "text"}}
+    _request(conn, "DELETE", f"/{index}")
+    status, body = _request(conn, "PUT", f"/{index}",
+                            {"mappings": {"properties": properties}})
+    assert status == 200, body
+    _request(conn, "PUT", f"/{index}/_doc/1?refresh=true",
+             {"d": "2026-03-04T05:06:07Z", "t": "nowhere"})
+    for text, status, count in (
+            ("d:2026-03-04", 200, 1), ("d:[2026-03 TO 2026-04}", 200, 1),
+            ("d:<2026-03-04", 200, 0), ("nowhere", 200, 1),
+            ("d:[now-1d TO *]", 400, None), ("d:nowhere", 400, None),
+            ('d:"2026-03-04||+1d"', 400, None)):
+        query = {"query_string": {"query": text}}
+        if status == 400:
+            query["query_string"]["lenient"] = False
+        got, body = _request(conn, "POST", f"/{index}/_count", {"query": query})
+        assert (got, body.get("count")) == (status, count), (text, body)
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("q=t:fox", "15"),
+    ("q=fox%20dog&df=t", "1235"),
+    ("q=quick%20dog&df=t&default_operator=AND", "2"),
+    ("q=n:x&df=t&lenient=true", ""),
+    ("q=n:x", ""),
+    ("q=QUICK-br*&df=t&analyze_wildcard=true", "123"),
+    ("q=", ""),
+])
+def test_url_query(conn, score_index, url, expected):
+    status, body = _request(conn, "GET", f"/{score_index}/_search?{url}")
+    assert status == 200, body
+    assert "".join(sorted(h["_id"] for h in body["hits"]["hits"])) == expected
+    status, body = _request(conn, "GET", f"/{score_index}/_count?{url}")
+    assert (status, body["count"]) == (200, len(expected))
+
+
+@pytest.mark.parametrize("url", [
+    "df=t", "default_operator=AND", "lenient=true", "analyze_wildcard=true",
+    "q=fox%20AND", "q=n:x&df=t", "q=fox&default_operator=x", "q=fox&lenient=x",
+    "q=fox&analyzer=standard",
+])
+def test_url_query_refuses(conn, score_index, url):
+    for path in ("_search", "_count", "_delete_by_query", "_explain/1"):
+        status, body = _request(conn, "POST", f"/{score_index}/{path}?{url}")
+        assert status == 400, (path, body)
+
+
+def test_url_query_and_body(conn, score_index):
+    dog = {"query": {"match": {"t": "dog"}}}
+    status, body = _request(
+        conn, "POST", f"/{score_index}/_search?q=t:fox&size=1&scroll=10s", dog)
+    assert status == 200, body
+    assert [h["_id"] for h in body["hits"]["hits"]] == ["1"]
+    status, body = _request(conn, "POST", "/_search/scroll", {
+        "scroll": "10s", "scroll_id": body["_scroll_id"]})
+    assert [h["_id"] for h in body["hits"]["hits"]] == ["5"]
+    status, body = _request(conn, "POST", f"/{score_index}/_count?q=t:fox", dog)
+    assert status == 400, body
+    status, body = _request(conn, "GET", f"/{score_index}/_explain/1?q=t:fox")
+    assert (status, body["matched"]) == (200, True)
+
+
+def test_delete_by_url_query(conn, index):
+    for key, year in (("1", 1), ("2", 2), ("3", 3)):
+        _request(conn, "PUT", f"/{index}/_doc/{key}?refresh=true", {"year": year})
+    status, body = _delete_by_query(conn, index, None, "?q=year:%3E1&refresh=true")
+    assert (status, body["deleted"]) == (200, 2)
+    assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == 1
+
+
 REGEXP_VALUES = ["a", "A", "b", "k", "K", "\u212a", "\u00e9", "\u00c9", "", "a\nb", "a b", "a-b", "a&b", "a|b", "\\", "0", "_", "aa", "ab]", "*a"]
 
 # what Elasticsearch 9.6.0 answers
@@ -3758,7 +4003,7 @@ def test_delete_by_query_beside_writes(index):
     ({"query": {"match_all": {}}}, "?conflicts=bad", "but was [bad]"),
     ({"query": {"match_all": {}}, "conflicts": "bad"}, "", "but was [bad]"),
     ({"query": {"match_all": {}}}, "?refresh=wait_for", "[wait_for]"),
-    ({"query": {"match_all": {}}}, "?q=a", "[q]"),
+    ({"query": {"match_all": {}}}, "?routing=a", "[routing]"),
     ({"query": {"match_all": {}}}, "?wait_for_completion=false",
      "[wait_for_completion]"),
     ({"query": {"match_all": {}}, "slice": {"id": 0, "max": 2}}, "", "[slice]"),

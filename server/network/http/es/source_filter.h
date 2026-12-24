@@ -39,6 +39,9 @@ struct SourceFilter {
   bool fetch = true;
 };
 
+// Whether a pattern, whose only operator is *, covers the whole text.
+bool Matches(std::string_view text, std::string_view pattern);
+
 void ReadSourceFilter(simdjson::ondemand::value value, SourceFilter& out);
 
 void ReadSourceFilter(const HttpRequest& request, SourceFilter& out);

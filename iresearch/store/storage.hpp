@@ -52,8 +52,7 @@ struct ReleasedSegment {
 class ReleasedSegments {
  public:
   using Released = absl::AnyInvocable<void() const noexcept>;
-  using Dropped =
-    absl::AnyInvocable<void(std::vector<ReleasedSegment>) noexcept>;
+  using Dropped = absl::AnyInvocable<void() noexcept>;
 
   void Acquire() noexcept { _held.fetch_add(1, std::memory_order_relaxed); }
   void Release(std::string name, uint8_t kinds);
@@ -137,7 +136,8 @@ class FileTracker : private util::Noncopyable {
  public:
   explicit FileTracker(duckdb::FileSystem& fs, std::string_view root,
                        std::string_view name, uint8_t kinds = 0,
-                       std::shared_ptr<ReleasedSegments> released = nullptr);
+                       std::shared_ptr<ReleasedSegments> released = nullptr,
+                       std::shared_ptr<SegmentRegistry> registry = nullptr);
   ~FileTracker();
 
   duckdb::FileSystem& Fs() const noexcept { return _fs; }
@@ -167,6 +167,7 @@ class FileTracker : private util::Noncopyable {
   std::string _root;
   std::string _name;
   std::shared_ptr<ReleasedSegments> _released;
+  std::shared_ptr<SegmentRegistry> _registry;
   SegmentFileSizes _files{};
   SegmentFileTags _tags{};
   std::atomic<uint64_t> _bytes{0};

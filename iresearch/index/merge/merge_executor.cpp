@@ -295,8 +295,8 @@ RunningMerge::RunningMerge(duckdb::ClientContext& context,
                            const MergeProgress& progress, bool presorted)
   : _directory{std::move(directory)},
     _id{id},
-    _tracker{_directory->Fs(), _directory->Root(), FileName(id), 0,
-             _directory->Released()},
+    _tracker{_directory->Fs(),       _directory->Root(),    FileName(id), 0,
+             _directory->Released(), _directory->Registry()},
     _plan{_directory, _tracker, doc_map, options, progress, presorted},
     _statement{std::in_place, context, _plan} {}
 

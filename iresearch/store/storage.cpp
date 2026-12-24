@@ -25,6 +25,7 @@
 
 #include <exception>
 #include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/open_file_info.hpp>
 #include <iresearch/common/path.hpp>
 #include <iresearch/common/types/value.hpp>
@@ -51,16 +52,12 @@ void ReleasedSegments::Release(std::string name, uint8_t kinds) {
   }
   if (_held.fetch_sub(1, std::memory_order_acq_rel) == 1) {
     Dropped dropped;
-    std::vector<ReleasedSegment> segments;
     {
       absl::MutexLock lock{&_mutex};
       dropped = std::exchange(_dropped, nullptr);
-      if (dropped) {
-        segments = std::exchange(_segments, {});
-      }
     }
     if (dropped) {
-      dropped(std::move(segments));
+      dropped();
       return;
     }
   }
@@ -96,16 +93,14 @@ void ReleasedSegments::Close() {
 }
 
 void ReleasedSegments::Drop(Dropped dropped) {
-  std::vector<ReleasedSegment> segments;
   {
     absl::MutexLock lock{&_mutex};
     if (_held.load(std::memory_order_acquire) != 0) {
       _dropped = std::move(dropped);
       return;
     }
-    segments = std::exchange(_segments, {});
   }
-  dropped(std::move(segments));
+  dropped();
 }
 
 void ReleasedSegments::OnRelease(Released released) {
@@ -180,11 +175,13 @@ void SegmentRegistry::OnRelease(Released released) {
 
 FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
                          std::string_view name, uint8_t kinds,
-                         std::shared_ptr<ReleasedSegments> released)
+                         std::shared_ptr<ReleasedSegments> released,
+                         std::shared_ptr<SegmentRegistry> registry)
   : _fs{fs},
     _root{root},
     _name{name},
     _released{std::move(released)},
+    _registry{std::move(registry)},
     _kinds{kinds} {
   if (_released) {
     _released->Acquire();
@@ -192,6 +189,10 @@ FileTracker::FileTracker(duckdb::FileSystem& fs, std::string_view root,
 }
 
 FileTracker::~FileTracker() {
+  if (_registry && Kinds() != 0) {
+    _registry->Return({{.name = _name, .kinds = Kinds()}});
+    Disown();
+  }
   if (_released) {
     _released->Release(std::move(_name), Kinds());
   }
@@ -206,9 +207,9 @@ SegmentFiles FileTracker::Written(uint64_t id) const {
 }
 
 void FileTracker::Remove() noexcept {
-  RemoveIndexFiles(
-    _fs, _root,
-    SegmentFileNames(_name, _kinds.exchange(0, std::memory_order_relaxed)));
+  if (RemoveIndexFiles(_fs, _root, SegmentFileNames(_name, Kinds()))) {
+    Disown();
+  }
 }
 
 std::unique_ptr<duckdb::FileHandle> OpenWhole(duckdb::FileSystem& fs,
@@ -278,6 +279,7 @@ bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
   if (names.empty()) {
     return true;
   }
+  SDB_IF_FAILURE("storage_removal_fails") { return false; }
   try {
     std::vector<std::string> paths;
     paths.reserve(names.size());

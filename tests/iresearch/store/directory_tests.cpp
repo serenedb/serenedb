@@ -5221,14 +5221,10 @@ TEST(DirectoryTest, released_segments_notify_until_closed) {
   EXPECT_TRUE(released->Empty());
 }
 
-TEST(DirectoryTest, dropped_segments_go_with_their_last_hold) {
+TEST(DirectoryTest, a_drop_waits_for_the_last_hold) {
   auto& fs = ::tests::DatabaseFileSystem();
-  std::vector<irs::ReleasedSegment> dropped;
   size_t drops = 0;
-  const auto drop = [&](std::vector<irs::ReleasedSegment> segments) noexcept {
-    ++drops;
-    dropped = std::move(segments);
-  };
+  const auto drop = [&]() noexcept { ++drops; };
 
   const auto released = std::make_shared<irs::ReleasedSegments>();
   {
@@ -5240,12 +5236,7 @@ TEST(DirectoryTest, dropped_segments_go_with_their_last_hold) {
   released->Drop(drop);
   EXPECT_EQ(0, drops);
   held.reset();
-  ASSERT_EQ(1, drops);
-  ASSERT_EQ(2, dropped.size());
-  EXPECT_EQ(irs::FileName(1), dropped[0].name);
-  EXPECT_EQ(irs::FileName(2), dropped[1].name);
-  EXPECT_EQ(irs::kDocFile, dropped[1].kinds);
-  EXPECT_TRUE(released->Empty());
+  EXPECT_EQ(1, drops);
 
   const auto idle = std::make_shared<irs::ReleasedSegments>();
   {
@@ -5253,9 +5244,7 @@ TEST(DirectoryTest, dropped_segments_go_with_their_last_hold) {
                                 idle};
   }
   idle->Drop(drop);
-  ASSERT_EQ(2, drops);
-  ASSERT_EQ(1, dropped.size());
-  EXPECT_EQ(irs::FileName(3), dropped[0].name);
+  EXPECT_EQ(2, drops);
 }
 
 }  // namespace

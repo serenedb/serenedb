@@ -1,0 +1,126 @@
+control substitution on
+
+# An insert that fails leaves an unfinished segment, and removing its files fails
+# too: they go with the next cleanup, or at the latest when the server stops.
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE usr (k INT, v VARCHAR) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO usr SELECT i, 'row ' || i FROM range(100) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) usr;
+
+
+statement ok
+CREATE TEMP TABLE usr_before AS SELECT file FROM glob('${SDB_DATADIR}/segments/*');
+
+
+statement ok
+SET sdb_faults = 'storage_removal_fails';
+
+
+statement error boom
+INSERT INTO usr SELECT i, CASE WHEN i = 499999 THEN error('boom') ELSE 'row ' || i END FROM range(500000) t(i);
+
+
+statement ok
+CREATE TEMP TABLE usr_left AS SELECT file FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file NOT IN (SELECT file FROM usr_before);
+
+
+query
+SELECT count(*) > 0 AS unfinished FROM usr_left;
+----
+unfinished
+t
+
+
+statement ok
+SET sdb_faults = '-storage_removal_fails';
+
+
+statement ok
+INSERT INTO usr SELECT i, 'row ' || i FROM range(100, 200) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) usr;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) usr;
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS left_over FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file IN (SELECT file FROM usr_left);
+----
+left_over
+0
+
+
+# No cleanup runs between the failure and the stop.
+statement ok
+CREATE OR REPLACE TEMP TABLE usr_before AS SELECT file FROM glob('${SDB_DATADIR}/segments/*');
+
+
+statement ok
+SET sdb_faults = 'storage_removal_fails';
+
+
+statement error boom
+INSERT INTO usr SELECT i, CASE WHEN i = 499999 THEN error('boom') ELSE 'row ' || i END FROM range(500000) t(i);
+
+
+statement ok
+CREATE TABLE usr_stopped AS SELECT file FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file NOT IN (SELECT file FROM usr_before);
+
+
+query
+SELECT count(*) > 0 AS unfinished FROM usr_stopped;
+----
+unfinished
+t
+
+
+statement ok
+SET sdb_faults = '-storage_removal_fails';
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_restart
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_restart
+query
+SELECT count(*) AS left_over FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file IN (SELECT file FROM usr_stopped);
+----
+left_over
+0
+
+
+connection after_restart
+query
+SELECT count(*) AS n, sum(k) AS keys FROM usr;
+----
+n	keys
+200	19900

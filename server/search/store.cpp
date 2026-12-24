@@ -130,10 +130,10 @@ void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
   }
 }
 
-bool RemoveRegistered(const std::string& root, irs::SegmentRegistry& registry) {
+void RemoveRegistered(const std::string& root, irs::SegmentRegistry& registry) {
   auto segments = registry.Take();
   if (segments.empty()) {
-    return true;
+    return;
   }
   auto& fs = catalog::StorageFileSystem();
   const auto files = UnpinnedFiles(root, segments);
@@ -143,13 +143,9 @@ bool RemoveRegistered(const std::string& root, irs::SegmentRegistry& registry) {
     }
     SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
   }
-  bool removed = true;
-  SDB_IF_FAILURE("storage_removal_fails") { removed = false; }
-  if (removed && irs::RemoveIndexFiles(fs, root, files)) {
-    return true;
+  if (!irs::RemoveIndexFiles(fs, root, files)) {
+    registry.Return(std::move(segments));
   }
-  registry.Return(std::move(segments));
-  return false;
 }
 
 void ScheduleRemoval(const std::string& root,
@@ -161,8 +157,10 @@ void ScheduleRemoval(const std::string& root,
   catalog::BeginStorageWork();
   catalog::RemoveStorage(root, [root, weak, scheduled] {
     scheduled->store(false);
-    const auto registry = weak.lock();
-    return !registry || RemoveRegistered(root, *registry);
+    if (const auto registry = weak.lock()) {
+      RemoveRegistered(root, *registry);
+    }
+    return true;
   });
 }
 
@@ -179,7 +177,13 @@ std::shared_ptr<irs::SegmentRegistry> RegistryOf(const std::string& root) {
   if (auto registry = weak.lock()) {
     return registry;
   }
-  auto registry = std::make_shared<irs::SegmentRegistry>();
+  std::shared_ptr<irs::SegmentRegistry> registry{
+    new irs::SegmentRegistry, [root](irs::SegmentRegistry* unused) noexcept {
+      const std::unique_ptr<irs::SegmentRegistry> last{unused};
+      RemoveRegistered(root, *last);
+      catalog::EndStorageWork(last->Empty());
+    }};
+  catalog::BeginStorageWork();
   registry->OnRelease(
     [root, weak = std::weak_ptr{registry},
      scheduled = std::make_shared<std::atomic_bool>(false)]() noexcept {
@@ -333,10 +337,12 @@ Store::~Store() {
   _segments.reset();
   if (dropped) {
     catalog::BeginStorageWork();
-    _released->Drop([root = _root, registry = _registry](
-                      std::vector<irs::ReleasedSegment>) noexcept {
+    _released->Drop([root = _root, registry = _registry] mutable noexcept {
       catalog::RemoveStorage(
-        root, [root, registry] { return RemoveRegistered(root, *registry); });
+        root, [root, registry = std::move(registry)] mutable {
+          RemoveRegistered(root, *std::exchange(registry, nullptr));
+          return true;
+        });
     });
   } else {
     _released->Close();
@@ -356,10 +362,8 @@ bool Store::CloseFiles() {
   const auto head = HeadState();
   _versions.reset();
   _writes.reset();
-  SDB_ASSERT(_registry);
-  RemoveRegistered(_root, *_registry);
   _released->Close();
-  return _registry->Empty();
+  return true;
 }
 
 void Store::Open() {

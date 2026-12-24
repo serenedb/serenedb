@@ -30,6 +30,7 @@ from pathlib import Path
 import psycopg
 import pytest
 from fake_s3 import FakeS3
+from procutil import wait_until
 from serened import reserve_port  # type: ignore[import-untyped]
 
 SERENED_BIN = os.environ.get(
@@ -108,6 +109,11 @@ class _Server:
 def _count(server: _Server) -> int:
     with server.connect() as conn:
         return conn.execute("SELECT count(*) FROM t").fetchone()[0]
+
+
+def _segments(fake: FakeS3, prefix: str) -> set[str]:
+    return {key for key in fake.keys("bucket", f"{prefix}/segments/")
+            if not key.endswith("/")}
 
 
 def _wal_owner(node: Path) -> tuple[bytes, bytes]:
@@ -261,22 +267,70 @@ def test_an_untidy_handover_stop_exits_with_failure_and_keeps_the_owner(
                 conn.execute("INSERT INTO dropped SELECT i FROM range(1000) r(i)")
                 conn.execute("VACUUM (FLUSH_ALL)")
                 conn.execute("CHECKPOINT")
-                conn.execute("SET sdb_faults = 'storage_removal_fails'")
+                fake.delete_error = "AccessDenied"
                 conn.execute("DROP TABLE dropped")
                 conn.execute("SET sdb_faults = 'handover_at_stop'")
         finally:
             code = first.stop()
+            fake.delete_error = None
         assert code != 0, first.output()
         assert "the stop did not hand the server over" in first.output()
         _, first_wal = _wal_owner(tmp_path / "a")
         assert fake.objects[("bucket", f"{prefix}/OWNER")].data == first_wal
+        left = _segments(fake, prefix)
 
         again = _Server(url, tmp_path / "a", env, "--require_existing")
         try:
             assert again.wait_ready(), again.output()
             assert _count(again) == 1
+            assert len(_segments(fake, prefix)) < len(left), left
         finally:
             assert again.stop() == 0, again.output()
+
+
+@pytest.mark.faults
+def test_a_handover_stop_succeeds_once_a_failed_removal_is_made_up_for(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        prefix = f"retried-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+
+        first = _Server(url, tmp_path / "a", env)
+        try:
+            assert first.wait_ready(), first.output()
+            with first.connect() as conn:
+                conn.execute("CREATE TABLE t (a INT) WITH (compaction_interval = 0)")
+                conn.execute("CREATE TABLE dropped (a INT)")
+                conn.execute("INSERT INTO dropped SELECT i FROM range(1000) r(i)")
+                conn.execute("INSERT INTO t SELECT i FROM range(500) r(i)")
+                conn.execute("VACUUM (FLUSH_ALL)")
+                unused = _segments(fake, prefix)
+                assert unused
+                fake.delete_error = "AccessDenied"
+                conn.execute("DROP TABLE dropped")
+                assert wait_until(
+                    lambda: "Failed to remove index files" in first.output(), 60)
+                assert _segments(fake, prefix) == unused
+                fake.delete_error = None
+                conn.execute("INSERT INTO t SELECT i FROM range(500, 1000) r(i)")
+                conn.execute("VACUUM (FLUSH_TABLE) t")
+                conn.execute("VACUUM (COMPACT_TABLE) t")
+                assert wait_until(
+                    lambda: not _segments(fake, prefix) & unused, 60), unused
+                conn.execute("SET sdb_faults = 'handover_at_stop'")
+        finally:
+            code = first.stop()
+        assert code == 0, first.output()
+        assert f"{prefix}/OWNER" not in fake.keys("bucket", prefix)
+
+        second = _Server(url, tmp_path / "b", env, "--require_existing")
+        try:
+            assert second.wait_ready(), second.output()
+            assert _count(second) == 1000
+        finally:
+            assert second.stop() == 0, second.output()
 
 
 def test_a_lost_wal_directory_is_abandoned_by_name(tmp_path: Path) -> None:

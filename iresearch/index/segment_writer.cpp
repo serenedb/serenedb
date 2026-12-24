@@ -136,8 +136,9 @@ void SegmentWriter::Start(uint64_t id) {
       /*compaction=*/false);
   }
   const auto* active = ActiveFieldOptions();
-  auto& tracker = _tracker.emplace(_directory->Fs(), _directory->Root(),
-                                   FileName(id), 0, _directory->Released());
+  auto& tracker =
+    _tracker.emplace(_directory->Fs(), _directory->Root(), FileName(id), 0,
+                     _directory->Released(), _directory->Registry());
   _col_writer = std::make_unique<ColWriter>(_directory->Db(), tracker);
   _col_writer->SetFieldOptions(active);
   _fields.SetNormsWriter(&_norms_writer.emplace(tracker));

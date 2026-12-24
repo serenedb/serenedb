@@ -114,8 +114,7 @@ TEST(segment_registry_tests, a_dropped_store_finishes_while_another_holds) {
   auto first = stores.Hold(stores.a);
   auto second = stores.Hold(stores.b);
   bool dropped = false;
-  stores.a->Drop(
-    [&](std::vector<irs::ReleasedSegment>) noexcept { dropped = true; });
+  stores.a->Drop([&]() noexcept { dropped = true; });
   ASSERT_FALSE(dropped);
   first.reset();
   ASSERT_TRUE(dropped);
@@ -145,6 +144,37 @@ TEST(segment_registry_tests, holding_a_queued_part_again_cancels_its_removal) {
   ASSERT_TRUE(stores.registry->Empty());
   again.reset();
   ASSERT_EQ(1, stores.registry->Take().size());
+}
+
+TEST(segment_registry_tests, unfinished_files_wait_until_they_can_be_removed) {
+  struct RefusingFileSystem final : duckdb::LocalFileSystem {
+    void RemoveFiles(const std::vector<std::string>&,
+                     duckdb::optional_ptr<duckdb::FileOpener>) final {
+      throw duckdb::IOException{"refused"};
+    }
+  };
+  Stores stores;
+  RefusingFileSystem refusing;
+  const auto abandon = [&](duckdb::FileSystem& fs,
+                           std::shared_ptr<irs::SegmentRegistry> registry) {
+    irs::FileTracker tracker{fs,     "root",   irs::FileName(kPart),
+                             kKinds, stores.a, std::move(registry)};
+    tracker.Remove();
+  };
+  const auto expect_left = [](const std::vector<irs::ReleasedSegment>& left) {
+    ASSERT_EQ(1, left.size());
+    ASSERT_EQ(irs::FileName(kPart), left.front().name);
+    ASSERT_EQ(kKinds, left.front().kinds);
+  };
+  abandon(stores.fs, stores.registry);
+  ASSERT_TRUE(stores.registry->Empty());
+  ASSERT_TRUE(stores.a->Empty());
+  abandon(refusing, stores.registry);
+  ASSERT_TRUE(stores.a->Empty());
+  expect_left(stores.registry->Take());
+  abandon(refusing, nullptr);
+  ASSERT_TRUE(stores.registry->Empty());
+  expect_left(stores.a->Take());
 }
 
 TEST(segment_registry_tests, stores_read_a_part_under_its_first_cache_id) {

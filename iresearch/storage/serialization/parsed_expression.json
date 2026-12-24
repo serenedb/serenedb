@@ -357,15 +357,6 @@
         "type": "ParsedExpression*",
         "accessor_mut": "RightMutable()",
         "accessor": "Right()"
-      },
-      {
-        "id": 202,
-        "name": "syntax_type",
-        "type": "LambdaSyntaxType",
-        "default": "LambdaSyntaxType::SINGLE_ARROW_STORAGE",
-        "equals_skip": true,
-        "accessor_mut": "GetLambdaSyntaxTypeMutable()",
-        "accessor": "GetLambdaSyntaxType()"
       }
     ]
   },

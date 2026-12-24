@@ -187,8 +187,11 @@ def main():
     for tool in ("clang", "make", "perl", "git"):
         if shutil.which(tool) is None:
             sys.exit(f"missing {tool}")
-    epoch = subprocess.run(["git", "log", "-1", "--format=%ct", "--", "VERSION.dat"], cwd=SOURCE, check=True,
-                           capture_output=True, text=True).stdout.strip()
+    epoch, *parents = subprocess.run(["git", "log", "-1", "--format=%ct %P", "--", "VERSION.dat"], cwd=SOURCE,
+                                     check=True, capture_output=True, text=True).stdout.split()
+    if not parents:
+        sys.exit("third_party/openssl lacks the history of VERSION.dat, whose last change dates the build: "
+                 "run git -C third_party/openssl fetch --unshallow")
     env = {**os.environ, "CC": "clang", "SOURCE_DATE_EPOCH": epoch}
     missing, extra = {}, {}
     with tempfile.TemporaryDirectory() as tree:

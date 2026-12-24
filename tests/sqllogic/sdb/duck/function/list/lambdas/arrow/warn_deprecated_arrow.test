@@ -6,7 +6,8 @@ control comparemode duckdb
 statement error
 SELECT list_reduce([1, 2, 3], (x, y) -> x + y);
 ----
-db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
 
 
 query
@@ -27,7 +28,8 @@ SELECT log_level, message[0:37] FROM sdb_logs WHERE message LIKE 'Deprecated lam
 statement error
 SELECT [split('01:08:22', ':'), x -> CAST (x AS INTEGER)];
 ----
-<REGEX>:.*failed to bind function, either.*This scalar function does not support lambdas!.*Referenced column.*was not found because the FROM clause is missing.*
+db error: ERROR: Referenced column "x" was not found because the FROM clause is missing
+HINT: Write a lambda as "lambda x: x + 1".
 
 
 query
@@ -47,4 +49,5 @@ SELECT log_level, message[0:37] FROM sdb_logs WHERE message LIKE 'Deprecated lam
 statement error
 PREPARE arrow_param AS SELECT list_transform($1, x -> x + 1);
 ----
-db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".

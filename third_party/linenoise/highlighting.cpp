@@ -56,6 +56,8 @@ static std::vector<highlightToken> GetParseTokens(char *buf, size_t len) {
 		highlightToken new_token;
 		if (token.unterminated) {
 			new_token.type = tokenType::TOKEN_ERROR;
+		} else if (token.type == TokenType::IDENTIFIER && keyword_helper.IsGrammarWord(token.text)) {
+			new_token.type = tokenType::TOKEN_KEYWORD;
 		} else {
 			new_token.type = convertToken(token.type);
 		}

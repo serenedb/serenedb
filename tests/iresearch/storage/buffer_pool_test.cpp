@@ -67,18 +67,11 @@ using duckdb::BufferPool;
 using duckdb::LocalBudget;
 using duckdb::MemoryTag;
 using duckdb::SharedBudget;
+using tests::EvictEverything;
+using tests::EvictFor;
 
 constexpr uint64_t kKiB = uint64_t{1} << 10;
 constexpr uint64_t kMiB = uint64_t{1} << 20;
-
-void EvictFor(uint64_t bytes,
-              const duckdb::GlobalObjectCache::Handle& requester = {}) {
-  auto& pool = BufferPool::Get();
-  EXPECT_TRUE(pool.Reclaim(
-    [&] { return SharedBudget::Failure{&pool.Root(), bytes}; }, requester));
-}
-
-void EvictEverything() { EvictFor(std::numeric_limits<int64_t>::max()); }
 
 class MemoryLimit {
  public:

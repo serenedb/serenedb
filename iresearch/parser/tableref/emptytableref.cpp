@@ -11,7 +11,9 @@ bool EmptyTableRef::Equals(const TableRef &other) const {
 }
 
 std::unique_ptr<TableRef> EmptyTableRef::Copy() {
-	return std::make_unique<EmptyTableRef>();
+	auto copy = std::make_unique<EmptyTableRef>();
+	CopyProperties(*copy);
+	return std::move(copy);
 }
 
 } // namespace duckdb

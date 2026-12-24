@@ -100,10 +100,10 @@ foreach mode wait try
 
 connection default
 query
-SELECT acquire_mode FROM postgres_configure_pool(catalog_name := 'cpw_${__DATABASE__}', acquire_mode := '${mode}');
+SELECT acquire_mode = '${mode}' AS configured FROM postgres_configure_pool(catalog_name := 'cpw_${__DATABASE__}', acquire_mode := '${mode}');
 ----
-acquire_mode
-${mode}
+configured
+t
 
 
 connection default

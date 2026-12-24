@@ -158,6 +158,10 @@ constexpr auto kFieldParameters = std::to_array<FieldParameter>({
 
 // What the parameters that would change a result have to be.
 constexpr auto kFixedParameters = std::to_array<FieldParameter>({
+  {"fielddata", "false"},
+  {"fielddata_frequency_filter", ""},
+  {"locale", "en"},
+  {"on_script_error", ""},
   {"script", ""},
   {"split_queries_on_whitespace", "false"},
   {"time_series_dimension", "false"},
@@ -169,19 +173,26 @@ constexpr auto kKeptParameters = std::to_array<FieldParameter>({
   {"coerce", "true"},
   {"copy_to", "[]"},
   {"doc_values", "true"},
+  {"eager_global_ordinals", "false"},
   {"format", kEsDateFormat},
   {"ignore_above", kEsNoIgnoreAbove},
   {"ignore_malformed", "false"},
   {"index", "true"},
   {"index_options", "docs"},
+  {"index_phrases", "false"},
+  {"index_prefixes", "null"},
   {"meta", ""},
   {"normalizer", "null"},
   {"norms", "false"},
   {"null_value", "null"},
+  {"position_increment_gap", "100"},
   {"search_analyzer", "default"},
   {"search_quote_analyzer", "default"},
   {"similarity", "null"},
   {"store", "false"},
+  {"synthetic_source_keep", ""},
+  {"term_vector", "no"},
+  {"time_series_metric", "null"},
 });
 
 // Of `text`, where they differ.
@@ -199,10 +210,13 @@ constexpr auto kTextParameters = std::to_array<std::string_view>({
   "search_analyzer",
   "search_quote_analyzer",
   "similarity",
+  "synthetic_source_keep",
+  "term_vector",
+  "time_series_metric",
 });
 
-constexpr auto kNullParameters =
-  std::to_array<std::string_view>({"normalizer", "similarity"});
+constexpr auto kNullParameters = std::to_array<std::string_view>(
+  {"index_prefixes", "normalizer", "similarity", "time_series_metric"});
 
 bool IsJsonFloat(std::string_view token) {
   return token.find_first_of(".eE") != std::string_view::npos;
@@ -233,18 +247,64 @@ std::string ParseBoolean(std::string_view token) {
   return std::string{token};
 }
 
-std::string ParseIndexOptions(std::string_view type, std::string_view token) {
-  const std::vector<std::string_view> accepted =
-    type == "text"
-      ? std::vector<std::string_view>{"positions", "docs", "freqs", "offsets"}
-      : std::vector<std::string_view>{"docs", "freqs"};
+std::string ParseChoice(std::string_view parameter, std::string_view token,
+                        std::span<const std::string_view> accepted) {
   if (!absl::c_linear_search(accepted, token)) {
-    RefuseEsMapping(
-      absl::StrCat("Unknown value [", token,
-                   "] for field [index_options] - accepted values are [",
-                   absl::StrJoin(accepted, ", "), "]"));
+    RefuseEsMapping(absl::StrCat("Unknown value [", token, "] for field [",
+                                 parameter, "] - accepted values are [",
+                                 absl::StrJoin(accepted, ", "), "]"));
   }
   return std::string{token};
+}
+
+std::string ParseIndexPrefixes(std::string_view name, std::string_view token) {
+  utils::JsonParser json;
+  simdjson::ondemand::object given;
+  if (json.Parse(token) != simdjson::SUCCESS ||
+      json.Document().get_object().get(given) != simdjson::SUCCESS) {
+    RefuseEsMapping(
+      absl::StrCat("[index_prefixes] on field [", name, "] must be an object"));
+  }
+  int32_t least = 2;
+  int32_t most = 5;
+  for (auto entry : given) {
+    const std::string_view key = entry.unescaped_key();
+    simdjson::ondemand::value value = entry.value();
+    const auto text = Unquoted(Token(value));
+    if (key != "min_chars" && key != "max_chars") {
+      RefuseEsMapping(absl::StrCat("Mapping definition for [", name,
+                                   "] has unsupported parameters:  [", key,
+                                   " : ", text, "]"));
+    }
+    if (!absl::SimpleAtoi(text, key == "min_chars" ? &least : &most)) {
+      RefuseEsMapping(absl::StrCat("For input string: \"", text, "\""));
+    }
+  }
+  if (least > most) {
+    RefuseEsMapping(absl::StrCat("min_chars [", least,
+                                 "] must be less than max_chars [", most, "]"));
+  }
+  if (least < 1) {
+    RefuseEsMapping(
+      absl::StrCat("min_chars [", least, "] must be greater than zero"));
+  }
+  if (most >= 20) {
+    RefuseEsMapping(
+      absl::StrCat("max_chars [", most, "] must be less than 20"));
+  }
+  return absl::StrCat(R"({"min_chars":)", least, R"(,"max_chars":)", most, "}");
+}
+
+std::string ParsePositionGap(std::string_view token) {
+  int32_t gap = 0;
+  if (!absl::SimpleAtoi(token, &gap)) {
+    RefuseEsMapping(absl::StrCat("For input string: \"", token, "\""));
+  }
+  if (gap < 0) {
+    RefuseEsMapping(absl::StrCat(
+      "[position_increment_gap] must be positive, got [", gap, "]"));
+  }
+  return absl::StrCat(gap);
 }
 
 // As the mapping shows it.
@@ -342,6 +402,73 @@ std::string ParseCopyTo(simdjson::ondemand::value value) {
   }
   sb.AppendRaw("]");
   return std::string{sb.View()};
+}
+
+// The value of a parameter as the mapping keeps it.
+std::string ParseParameter(std::string_view key, std::string_view name,
+                           const EsFieldMapping& field,
+                           std::string_view token) {
+  const auto text = Unquoted(token);
+  if (key == "ignore_above") {
+    return ParseIgnoreAbove(name, text);
+  }
+  if (key == "meta" || key == "format" || key == "copy_to") {
+    return std::string{token};
+  }
+  if (key == "null_value") {
+    return ParseNullValue(name, field, token);
+  }
+  if (key == "index_prefixes") {
+    return ParseIndexPrefixes(name, token);
+  }
+  if (key == "position_increment_gap") {
+    return ParsePositionGap(text);
+  }
+  if (key == "index_options") {
+    static constexpr auto kAccepted = std::to_array<std::string_view>(
+      {"positions", "docs", "freqs", "offsets"});
+    const std::span accepted{kAccepted};
+    return ParseChoice(
+      key, text, field.type == "text" ? accepted : accepted.subspan(1, 2));
+  }
+  if (key == "term_vector") {
+    static constexpr auto kAccepted = std::to_array<std::string_view>(
+      {"no", "yes", "with_positions", "with_offsets", "with_positions_offsets",
+       "with_positions_payloads", "with_positions_offsets_payloads"});
+    return ParseChoice(key, text, kAccepted);
+  }
+  if (key == "synthetic_source_keep") {
+    static constexpr auto kAccepted =
+      std::to_array<std::string_view>({"none", "arrays", "all"});
+    return ParseChoice(key, text, kAccepted);
+  }
+  if (key == "time_series_metric") {
+    if (text == "counter") {
+      RefuseEsMapping(absl::StrCat("[time_series_metric] on field [", name,
+                                   "] is not supported yet: [counter]"));
+    }
+    static constexpr auto kAccepted =
+      std::to_array<std::string_view>({"gauge", "counter"});
+    return ParseChoice(key, text, kAccepted);
+  }
+  return absl::c_linear_search(kTextParameters, key) ? std::string{text}
+                                                     : ParseBoolean(text);
+}
+
+// What a parameter needs of the index of its field.
+void CheckIndexed(std::string_view name, const EsFieldMapping& field) {
+  for (const std::string_view key : {"index_phrases", "index_prefixes"}) {
+    if (!field.Get(key).empty() && !field.Indexed()) {
+      RefuseEsMapping(
+        absl::StrCat("Cannot set ", key, " on unindexed field [", name, "]"));
+    }
+  }
+  const auto options = field.Get("index_options");
+  if (!field.Get("index_phrases").empty() &&
+      (options == "docs" || options == "freqs")) {
+    RefuseEsMapping(absl::StrCat("Cannot set index_phrases on field [", name,
+                                 "] if positions are not enabled"));
+  }
 }
 
 // A search analyzer counts only if it differs from the one before it.
@@ -515,14 +642,7 @@ EsFieldMapping ParseField(std::string_view name,
       RefuseEsMapping(
         absl::StrCat("[", key, "] on field [", name, "] is not supported yet"));
     }
-    auto normalized =
-      key == "ignore_above" ? ParseIgnoreAbove(name, Unquoted(token))
-      : key == "meta" || key == "format" || key == "copy_to" ? token
-      : key == "null_value"    ? ParseNullValue(name, field, token)
-      : key == "index_options" ? ParseIndexOptions(field.type, Unquoted(token))
-      : absl::c_linear_search(kTextParameters, key)
-        ? std::string{Unquoted(token)}
-        : ParseBoolean(Unquoted(token));
+    auto normalized = ParseParameter(key, name, field, token);
     if (normalized == EsParameterValue(key, field.type, {}) &&
         !key.starts_with("search_") && key != "coerce" &&
         key != "ignore_malformed") {
@@ -533,6 +653,7 @@ EsFieldMapping ParseField(std::string_view name,
     }
     field.parameters.emplace(key, std::move(normalized));
   }
+  CheckIndexed(name, field);
   ReduceAnalyzers(field);
   if (!field.fields.empty() && field.type != "keyword" &&
       field.type != "text") {

@@ -137,7 +137,8 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 - A `text` or `keyword` field can have subfields of the types `keyword` and `text`, see [Subfields](#subfields). A subfield of another type and one under a field of another type fail with `400 mapper_parsing_exception`.
 - `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
 - `numeric_detection` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
-- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: an analyzer that is not [supported](#text-analysis), and `null_value` on a subfield. The others that Elasticsearch has for the type are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
+- Parameters that would change an answer fail with `400 mapper_parsing_exception`: `fielddata: true`, `fielddata_frequency_filter`, `script`, `split_queries_on_whitespace: true`, `time_series_dimension: true`, a `locale` other than `en`, an analyzer that is not [supported](#text-analysis), and `null_value` on a subfield. So does a parameter Elasticsearch doesn't have for the type.
+- `index_phrases`, `index_prefixes`, `term_vector`, `eager_global_ordinals`, `position_increment_gap`, `synthetic_source_keep` and `time_series_metric: gauge` are kept and returned, and have no effect.
 - `_routing` with `required`, `_source` with `enabled: false`, `includes` or `excludes`, and `runtime` fields fail with `400 mapper_parsing_exception`. `_meta` is kept and returned.
 - `settings` are described in [Settings](#settings).
 - A field that appears twice in a document fails the document with `400 document_parsing_exception`. Inside objects, in fields that are not mapped, and where the first value is `null`, the second one is not noticed.

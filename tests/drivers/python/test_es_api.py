@@ -8045,3 +8045,46 @@ def test_text_subfields(conn, fresh_indices, parent):
     assert _request(conn, "POST", f"/{name}/_forcemerge")[0] == 200
     _assert_finds(conn, name, {"match": {"f.late": "cafe"}}, ["0"])
     _assert_finds(conn, name, {"match": {"f.w": "cafe"}}, ["0", "1"])
+
+
+KEPT = {"index_phrases": True, "index_prefixes": {"min_chars": 2, "max_chars": 5}, "term_vector": "yes",
+        "position_increment_gap": 0, "eager_global_ordinals": True, "synthetic_source_keep": "arrays"}
+
+
+def test_parameters_without_effect(conn, fresh_indices):
+    name = fresh_indices("no_effect")
+    fields = {"t": {"type": "text", **KEPT}, "n": {"type": "long", "time_series_metric": "gauge"}}
+    given = {**fields, "d": {"type": "text", "index_phrases": False, "term_vector": "no", "position_increment_gap": "100",
+                             "fielddata": False, "eager_global_ordinals": False, "index_prefixes": None}}
+    given["t"] = {**given["t"], "index_prefixes": {}}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": given}})[0] == 200
+    shown = {**fields, "d": {"type": "text"}}
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == shown
+    for parameter in ("index_phrases", "index_prefixes", "term_vector", "position_increment_gap"):
+        changed = {key: value for key, value in fields["t"].items() if key != parameter}
+        _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"t": changed}}), f"Cannot update parameter [{parameter}]")
+    later = {key: value for key, value in fields["t"].items() if key not in ("eager_global_ordinals", "synthetic_source_keep")}
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {"t": later}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"]["t"] == later
+
+
+@pytest.mark.parametrize("field, reason", [
+    ({"fielddata": True}, "[fielddata] on field [f] is not supported yet"),
+    ({"fielddata_frequency_filter": {"min": 0.1}}, "[fielddata_frequency_filter] on field [f] is not supported yet"),
+    ({"position_increment_gap": -1}, "[position_increment_gap] must be positive, got [-1]"),
+    ({"position_increment_gap": "x"}, 'For input string: "x"'),
+    ({"index_prefixes": {"min_chars": 3, "max_chars": 2}}, "min_chars [3] must be less than max_chars [2]"),
+    ({"index_prefixes": {"min_chars": 0}}, "min_chars [0] must be greater than zero"),
+    ({"index_prefixes": {"max_chars": 20}}, "max_chars [20] must be less than 20"),
+    ({"index_prefixes": {"x": 1}}, "has unsupported parameters:  [x : 1]"),
+    ({"index_prefixes": {}, "index": False}, "Cannot set index_prefixes on unindexed field [f]"),
+    ({"index_phrases": True, "index_options": "freqs"}, "Cannot set index_phrases on field [f] if positions are not enabled"),
+    ({"term_vector": "x"}, "Unknown value [x] for field [term_vector] - accepted values are [no, yes, with_positions"),
+    ({"type": "date", "locale": "de"}, "[locale] on field [f] is not supported yet"),
+    ({"type": "long", "time_series_metric": "counter"}, "[time_series_metric] on field [f] is not supported yet"),
+    ({"type": "keyword", "split_queries_on_whitespace": True}, "[split_queries_on_whitespace] on field [f] is not supported yet"),
+    ({"type": "long", "on_script_error": "continue"}, "[on_script_error] on field [f] is not supported yet")])
+def test_parameters_with_effect_refused(conn, fresh_indices, field, reason):
+    name = fresh_indices("effect")
+    _refused(_request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"f": {"type": "text", **field}}}}), reason,
+             kind="mapper_parsing_exception")

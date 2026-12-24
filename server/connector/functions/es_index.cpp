@@ -732,11 +732,16 @@ constexpr auto kEsFixedParameters = std::to_array<std::string_view>({
   "format",
   "index",
   "index_options",
+  "index_phrases",
+  "index_prefixes",
   "norms",
   "normalizer",
   "null_value",
+  "position_increment_gap",
   "similarity",
   "store",
+  "term_vector",
+  "time_series_metric",
 });
 
 // What a search needs to know of a field beyond what the mapping shows.
@@ -1199,8 +1204,10 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
       set(std::move(tag), EsFieldJson(mapping));
     }
     for (const std::string_view parameter :
-         {"analyzer", "coerce", "copy_to", "doc_values", "ignore_malformed",
-          "meta", "norms", "search_analyzer", "search_quote_analyzer"}) {
+         {"analyzer", "coerce", "copy_to", "doc_values",
+          "eager_global_ordinals", "ignore_malformed", "meta", "norms",
+          "search_analyzer", "search_quote_analyzer",
+          "synthetic_source_keep"}) {
       set(absl::StrCat(kEsParameterTag, parameter),
           std::string{field.Get(parameter)});
     }

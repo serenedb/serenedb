@@ -1646,7 +1646,8 @@ static std::vector<Identifier> ResolveArguments(const SimpleFunction &function, 
 		}
 
 		if (param.AcceptsPosition() && param_idx < passed_count) {
-			add_argument(std::move(positional_arguments[param_idx]), param.GetName());
+			add_argument(std::move(positional_arguments[param_idx]),
+			             param.AcceptsName() ? param.GetName() : Identifier());
 		} else if (keyword_arguments[param_idx]) {
 			add_argument(std::move(keyword_arguments[param_idx]), param.GetName());
 		} else if (param.HasDefaultValue()) {

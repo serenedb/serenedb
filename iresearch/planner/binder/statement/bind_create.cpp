@@ -74,6 +74,7 @@
 #include "iresearch/common/sql_identifier.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -670,6 +671,10 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 
 	using vector_of_logical_type_set_t =
 	    irs::containers::NodeHashSet<std::vector<LogicalType>, VectorOfLogicalTypeHash, VectorOfLogicalTypeEquality>;
+
+	const auto statement_mode = GetBindingMode();
+	SetBindingMode(BindingMode::STANDARD_BINDING);
+	absl::Cleanup restore_mode = [&] { SetBindingMode(statement_mode); };
 
 	// Bind the catalog/schema
 	SearchSchema(info);

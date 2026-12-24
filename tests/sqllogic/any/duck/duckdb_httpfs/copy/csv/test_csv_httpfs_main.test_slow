@@ -98,6 +98,9 @@ count
 1265
 
 #Add test for 5924
+system ok
+cp "$TEST_RESOURCES/duckdb_httpfs/data/csv/stock_exchanges.csv" '$__TEST_DIR__/'
+
 query rowsort
 select * from read_csv_auto(getvariable('fixture_url') || '/meripaterson/stock-exchanges');
 ----

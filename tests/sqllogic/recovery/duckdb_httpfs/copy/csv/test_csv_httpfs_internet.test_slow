@@ -40,6 +40,9 @@ column00	column01	column02	column03	column04	column05	column06	column07	column08
 include ../../../../any/duck/duckdb_httpfs/copy/csv/fixture.inc
 
 #Add test for 5924
+system ok
+cp "$TEST_RESOURCES/duckdb_httpfs/data/csv/stock_exchanges.csv" '$__TEST_DIR__/'
+
 query rowsort
 select * from read_csv_auto(getvariable('fixture_url') || '/meripaterson/stock-exchanges');
 ----

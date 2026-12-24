@@ -52,7 +52,7 @@ query
 SELECT mac, ip, r, c::TEXT AS c, m, bx FROM cfa_back WHERE id = 1;
 ----
 mac	ip	r	c	m	bx
-{08:00:2b:01:02:03,NULL}	{127.0.0.1,::1}	{"[1,3)",empty}	{pg_class,pg_type}	{$1.50,-$2.00}	{(1,1),(0,0);(3,3),(2,2)}
+{08:00:2b:01:02:03,NULL}	{127.0.0.1,::1}	{"[1,3)",empty}	[pg_class, pg_type]	{$1.50,-$2.00}	{(1,1),(0,0);(3,3),(2,2)}
 
 
 query

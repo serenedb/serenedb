@@ -326,6 +326,7 @@ BoundStatement Binder::Bind(JoinRef& ref) {
 
   join.type = ref.type;
   join.delim_flipped = ref.delim_flipped;
+  join.left_per_outer_row = ref.left_per_outer_row;
   join.left = left_binder.BindJoin(*this, *ref.left);
   {
     LateralBinder lateral_binder{left_binder, context};

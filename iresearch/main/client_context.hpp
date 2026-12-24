@@ -361,7 +361,8 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
     std::unique_ptr<SQLStatement> statement, const QueryParameters& parameters);
   std::shared_ptr<PreparedStatementData> CreatePreparedStatement(
     std::unique_ptr<SQLStatement> statement, const QueryParameters& parameters);
-  void CheckWrites(const StatementProperties& properties, StatementType type);
+  void CheckWrites(const StatementProperties& properties,
+                   std::string_view command);
   std::shared_ptr<BufferedData> StartExecutor(
     std::shared_ptr<PreparedStatementData> prepared,
     const QueryParameters& parameters,

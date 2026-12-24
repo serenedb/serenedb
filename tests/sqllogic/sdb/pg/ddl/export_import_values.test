@@ -65,7 +65,7 @@ query
 SELECT id, ivs, tzs, field::TEXT AS field, macs::TEXT AS macs FROM eiv_t ORDER BY id;
 ----
 id	ivs	tzs	field	macs
-1	{"-1 mons",NULL}	{00:30:00-03,NULL}	(10:00:00.123456+00,0110,-170141183460469231731687303715884105728,"{happy,NULL}")	{"(a,08:00:2b:01:02:04)","(b,)"}
+1	{"-1 mons",NULL}	{00:30:00-03,NULL}	{'tz': '10:00:00.123456+00', 'bits': 0110, 'big': -170141183460469231731687303715884105728, 'moods': [happy, NULL]}	{a='08:00:2b:01:02:04', b=NULL}
 2	NULL	NULL	NULL	NULL
 
 statement ok
@@ -226,7 +226,7 @@ statement error
 EXPORT DATABASE '${__TEST_DIR__}/eiv_refused' (FORMAT ${format});
 ----
 db error: ERROR: cannot export column "v" of table "public.eiv_v" with FORMAT ${format}
-DETAIL: The file cannot hold every value of type variant.
+DETAIL: The file cannot hold every value of type VARIANT.
 HINT: Use FORMAT arrow.
 
 

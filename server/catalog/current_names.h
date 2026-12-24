@@ -52,6 +52,8 @@ std::unique_ptr<duckdb::ParsedExpression> WithCurrentNames(
 std::unique_ptr<duckdb::QueryNode> WithCurrentNames(
   const Printer& printer, const duckdb::QueryNode& tree,
   const Object* trigger = nullptr);
+std::unique_ptr<duckdb::QueryNode> WithCurrentNames(
+  const Printer& printer, const duckdb::QueryNode& tree, bool& renames_star);
 std::unique_ptr<duckdb::QueryNode> WithOutputNames(
   const Printer& printer, const duckdb::QueryNode& tree,
   std::span<const duckdb::Identifier> names, size_t columns);

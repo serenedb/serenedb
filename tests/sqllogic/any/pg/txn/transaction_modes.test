@@ -40,6 +40,38 @@ transaction_read_only
 on
 
 
+# The default holds for a statement outside of BEGIN too.
+statement error
+INSERT INTO tm_t VALUES (1);
+----
+db error: ERROR: cannot execute INSERT in a read-only transaction
+
+
+query
+SELECT count(*) AS n FROM tm_t;
+----
+n
+0
+
+
+statement error
+CREATE TABLE tm_u (a INT);
+----
+db error: ERROR: cannot execute CREATE TABLE in a read-only transaction
+
+
+statement error
+DROP TABLE tm_t;
+----
+db error: ERROR: cannot execute DROP TABLE in a read-only transaction
+
+
+statement error
+CREATE VIEW tm_v AS SELECT 1 AS a;
+----
+db error: ERROR: cannot execute CREATE VIEW in a read-only transaction
+
+
 statement ok
 RESET default_transaction_read_only;
 

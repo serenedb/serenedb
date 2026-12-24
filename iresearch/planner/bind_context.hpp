@@ -203,8 +203,9 @@ ColumnNames ListedNames(const SeenRelation& seen,
 ColumnNames NamesOf(const BoundStatement& statement);
 bool MakeDistinct(std::vector<Identifier>& names);
 void NameColumns(BoundStatement& statement, const ColumnNames& names);
-ColumnNames AliasColumnNames(std::string_view table, ColumnNames names,
+ColumnNames AliasColumnNames(std::string_view alias, ColumnNames names,
                              std::span<const Identifier> column_aliases,
-                             idx_t more_columns = 0);
+                             idx_t more_columns = 0,
+                             std::string_view noun = "table");
 
 }  // namespace duckdb

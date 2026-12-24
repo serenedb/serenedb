@@ -44,7 +44,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	std::vector<std::unique_ptr<Expression>> key_targets, payload_aggregates;
 
 	// names are picked from the LHS, unless aliases are explicitly specified
-	const auto names = AliasColumnNames(ctename, NamesOf(left), statement.aliases);
+	const auto names = AliasColumnNames(ctename, NamesOf(left), statement.aliases, 0, "WITH query");
 	result.sources = left.sources;
 	NameColumns(result, names);
 	NotePositions(left.sources, statement.aliases.size());

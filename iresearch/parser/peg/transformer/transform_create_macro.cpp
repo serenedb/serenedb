@@ -156,10 +156,6 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateMacroStmt(
     info->type = type;
     info->overloads.push_back(std::move(overload.function));
   }
-  if (info->overloads.size() > 1 && info->type == Type::Function) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("only macros can have several definitions"));
-  }
   return info;
 }
 
@@ -204,7 +200,9 @@ FunctionWithType PEGTransformerFactory::TransformMacroDefinition(
   if (sql) {
     transformer.ClearParameters();
   }
-  result.of_language = sql || returned;
+  const bool is_query =
+    function.returns_set || std::holds_alternative<Queries>(function.body);
+  result.of_language = sql || (returned && is_query);
   return result;
 }
 

@@ -1,6 +1,7 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/common/query_location.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
 #include "iresearch/parser/sql_statement.hpp"

@@ -491,8 +491,12 @@ std::string ViewText(const Printer& printer, const Object& object) {
     info.query = WithOutputNames(printer, *query, names, names.size());
   }
   if (!info.query) {
+    bool renames_star = false;
+    info.query = WithCurrentNames(printer, *query, renames_star);
+    if (names.empty() && renames_star) {
+      names = NamesOf(printer.ColumnsOf(object));
+    }
     info.columns = std::move(names);
-    info.query = Current(printer, query);
   }
   info.secure = view.secure;
   info.security_invoker = view.security_invoker;
@@ -1412,11 +1416,13 @@ std::string Printer::ViewQuery(const Object& view) const {
       return named->ToString();
     }
   }
-  const auto query = WithCurrentNames(*this, *definition.query);
-  if (names.empty() && definition.has_star && MayRepeatNames(*query)) {
+  bool renames_star = false;
+  const auto query = WithCurrentNames(*this, *definition.query, renames_star);
+  if (names.empty() && definition.has_star &&
+      (renames_star || MayRepeatNames(*query))) {
     const auto columns = ColumnsOf(view);
     const auto* now = KnownColumns(_view, definition);
-    if (now && now->renamed) {
+    if (renames_star || (now && now->renamed)) {
       names = NamesOf(columns);
     }
   }

@@ -1,11 +1,8 @@
 control substitution on
 
-# description: A member drop keeps the entry's dependencies, so it is conservative
+# description: Every overload of a macro has references of its own, which go with it
 
-# dependencies register per entry: a member drop keeps the entry's whole list, including what only
-# the removed member referenced
-
-# a qualification probe is a conservative dependency when binding defers on an untyped parameter
+# a macro refers to what its body calls, also when an untyped parameter leaves the body unbound
 statement ok
 CREATE MACRO dependency_leaf() AS 7;
 
@@ -24,54 +21,32 @@ DROP MACRO dependency_holder;
 statement ok
 DROP MACRO dependency_leaf;
 
-# a dependency only the removed member had stays: it still blocks, and a cascade takes the macro along
+# what only the dropped overload used is free again, and the other overload stays
 statement ok
 CREATE TABLE dep_source(i INTEGER);
 
 statement ok
 CREATE MACRO dep_survivor(x INTEGER) AS x + 1, (x VARCHAR) AS (SELECT count(*) FROM dep_source);
 
+statement error
+DROP TABLE dep_source;
+----
+db error: ERROR: cannot drop table dep_source because other objects depend on it
+DETAIL: function dep_survivor(text) depends on table dep_source
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
 statement ok
 DROP MACRO dep_survivor(VARCHAR);
+
+statement ok
+DROP TABLE dep_source;
 
 query
 SELECT dep_survivor(1);
 ----
 dep_survivor
 2
-
-statement error
-DROP TABLE dep_source;
-----
-db error: ERROR: cannot drop table dep_source because other objects depend on it
-DETAIL: function dep_survivor(integer) depends on table dep_source
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
-
-
-statement ok
-DROP TABLE dep_source CASCADE;
-
-statement error
-SELECT dep_survivor(1);
-----
-<REGEX>:.*Scalar Function with name dep_survivor does not exist.*
-
-
-# only dropping the whole macro releases what the removed member referenced
-statement ok
-CREATE TABLE dep_released(i INTEGER);
-
-statement ok
-CREATE MACRO dep_release(x INTEGER) AS x, (x VARCHAR) AS (SELECT count(*) FROM dep_released);
-
-statement ok
-DROP MACRO dep_release(VARCHAR);
-
-statement ok
-DROP MACRO dep_release;
-
-statement ok
-DROP TABLE dep_released;
 
 # a dependency of a surviving member is retained: RESTRICT still blocks the referenced table
 statement ok
@@ -95,7 +70,7 @@ DROP TABLE dep_kept CASCADE;
 statement error
 SELECT dep_holder(1);
 ----
-<REGEX>:.*Scalar Function with name dep_holder does not exist.*
+db error: ERROR: function "dep_holder" does not exist<slt:ignore>
 
 
 # an unqualified reference records the entry its CREATE bind resolved, wherever the session was
@@ -212,7 +187,7 @@ DROP SCHEMA sh_s2 CASCADE;
 statement ok
 DROP SCHEMA sh_s1 CASCADE;
 
-# both the survivor's and the removed member's references stay registered
+# the overload that is left keeps its references, those of the dropped one are gone
 statement ok
 CREATE SCHEMA at_a;
 
@@ -241,14 +216,9 @@ DROP TABLE at_b.src;
 <REGEX>:.*depend.*
 
 
-# at_a.src belonged only to the removed member, and is kept too
-statement error
+# only the dropped overload used at_a.src
+statement ok
 DROP TABLE at_a.src;
-----
-db error: ERROR: cannot drop table at_a.src because other objects depend on it
-DETAIL: function at_a.f(integer) depends on table at_a.src
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
-
 
 statement ok
 SET schema = 'public';
@@ -316,7 +286,7 @@ DROP MACRO signature_dep_dst.public.cpd(VARCHAR);
 
 # the copied survivor protects the copied table
 statement error
-DROP TABLE signature_dep_dst.cpd_table;
+DROP TABLE signature_dep_dst.public.cpd_table;
 ----
 <REGEX>:.*depend.*
 
@@ -325,7 +295,7 @@ statement ok
 DROP MACRO signature_dep_dst.public.cpd;
 
 statement ok
-DROP TABLE signature_dep_dst.cpd_table;
+DROP TABLE signature_dep_dst.public.cpd_table;
 
 statement ok
 DROP DATABASE signature_dep_src;
@@ -333,7 +303,7 @@ DROP DATABASE signature_dep_src;
 statement ok
 DROP DATABASE signature_dep_dst;
 
-# a dependency stays while any member survives, even after the last member referencing it is gone
+# a table is protected until the last overload that uses it is gone
 statement ok
 CREATE TABLE shared_src(i INTEGER);
 
@@ -352,19 +322,11 @@ DROP TABLE shared_src;
 statement ok
 DROP MACRO shared_dep(INTEGER);
 
-statement error
+statement ok
 DROP TABLE shared_src;
-----
-db error: ERROR: cannot drop table shared_src because other objects depend on it
-DETAIL: macro function shared_dep depends on table shared_src
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
-
 
 statement ok
 DROP MACRO shared_dep;
-
-statement ok
-DROP TABLE shared_src;
 
 # a rolled back member drop leaves the original entry and its dependencies in place
 statement ok
@@ -455,7 +417,7 @@ DROP MACRO blocked_f(INTEGER) CASCADE;
 statement error
 SELECT blocked_g();
 ----
-<REGEX>:.*Scalar Function with name blocked_g does not exist.*
+db error: ERROR: function "blocked_g" does not exist<slt:ignore>
 
 
 # a trigger using a macro whose unused argument references another catalog still binds: the
@@ -464,7 +426,7 @@ statement ok
 CREATE DATABASE signature_dep_probe_other;
 
 statement ok
-CREATE MACRO signature_dep_probe_other.helper() AS 1;
+CREATE MACRO signature_dep_probe_other.public.helper() AS 1;
 
 # only the unused argument crosses into another database
 statement ok
@@ -474,28 +436,28 @@ statement ok
 CREATE MACRO signature_dep_probe.public.probe_ignore(x) AS 42;
 
 statement ok
-CREATE MACRO signature_dep_probe.public.probe_callee() AS signature_dep_probe.public.probe_ignore(signature_dep_probe_other.helper());
+CREATE MACRO signature_dep_probe.public.probe_callee() AS signature_dep_probe.public.probe_ignore(signature_dep_probe_other.public.helper());
 
 statement ok
-CREATE TABLE signature_dep_probe.probe_t(i INT);
+CREATE TABLE signature_dep_probe.public.probe_t(i INT);
 
 statement ok
-CREATE TABLE signature_dep_probe.probe_log(i INT);
+CREATE TABLE signature_dep_probe.public.probe_log(i INT);
 
 statement ok
-CREATE TRIGGER probe_tr AFTER INSERT ON signature_dep_probe.probe_t FOR EACH STATEMENT INSERT INTO signature_dep_probe.probe_log VALUES (signature_dep_probe.public.probe_callee());
+CREATE TRIGGER probe_tr AFTER INSERT ON signature_dep_probe.public.probe_t FOR EACH STATEMENT INSERT INTO signature_dep_probe.public.probe_log VALUES (signature_dep_probe.public.probe_callee());
 
 statement ok
-INSERT INTO signature_dep_probe.probe_t VALUES (1);
+INSERT INTO signature_dep_probe.public.probe_t VALUES (1);
 
 query
-SELECT i FROM signature_dep_probe.probe_log;
+SELECT i FROM signature_dep_probe.public.probe_log;
 ----
 i
 42
 
 statement ok
-DROP TRIGGER probe_tr ON signature_dep_probe.probe_t;
+DROP TRIGGER probe_tr ON signature_dep_probe.public.probe_t;
 
 statement ok
 DROP DATABASE signature_dep_probe;

@@ -36,7 +36,10 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/logical_execute.hpp"
 #include "iresearch/planner/planner.hpp"
 #include "iresearch/planner/routine.hpp"
@@ -53,6 +56,7 @@ struct RefusedArgument {
   Identifier name;
   LogicalType wanted;
   ErrorData error;
+  bool has_cast;
 };
 
 bool AreNumbered(const identifier_map_t<idx_t>& parameters) {
@@ -117,6 +121,22 @@ bool HasCast(ClientContext& context, const LogicalType& from,
              const LogicalType& to) {
   GetCastFunctionInput input{context};
   return !CastFunctionSet::Get().GetCastFunction(from, to, input).IsNullCast();
+}
+
+bool HasFailingCast(LogicalOperator& plan) {
+  bool fails = absl::c_any_of(
+    plan.children, [](const auto& child) { return HasFailingCast(*child); });
+  LogicalOperatorVisitor::EnumerateExpressions(
+    plan, [&](std::unique_ptr<Expression>* root) {
+      ExpressionIterator::EnumerateExpression(
+        *root, [&](std::unique_ptr<Expression>& expression) {
+          fails |= BoundCastExpression::IsCast(*expression) &&
+                   BoundCastExpression::GetBoundCast(
+                     expression->Cast<BoundFunctionExpression>())
+                     .IsNullCast();
+        });
+    });
+  return fails;
 }
 
 void Convert(Binder& binder, const Identifier& name, LogicalType type,
@@ -204,7 +224,8 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     try {
       Convert(*this, name, WithoutModifiers(type), false, location, argument);
     } catch (const std::exception& ex) {
-      refused.emplace_back(name, type, ErrorData{ex});
+      refused.emplace_back(name, type, ErrorData{ex},
+                           HasCast(context, argument.GetValue().type(), type));
     }
   };
   for (auto& [name, argument] : arguments) {
@@ -244,8 +265,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     return true;
   };
   const auto changes_result = [&] {
-    return (prepared->types != stored->types ||
-            prepared->names != stored->names) &&
+    return prepared->types != stored->types &&
            FixesResultTypes(*stored, arguments);
   };
   bool is_custom = stored->RequireRebind(context, arguments);
@@ -268,8 +288,10 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
       const bool is_wanted_still =
         parameter != prepared->value_map.end() &&
         parameter->second->return_type == argument.wanted;
-      if (is_wanted_still || (stored->properties.bound_all_parameters &&
-                              prepared->types != stored->types)) {
+      if (is_wanted_still ||
+          (stored->properties.bound_all_parameters &&
+           prepared->types != stored->types) ||
+          (!argument.has_cast && HasFailingCast(*plan))) {
         argument.error.Throw();
       }
     }

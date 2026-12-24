@@ -76,7 +76,8 @@ n
 statement ok
 UPDATE ppv_key SET region = 'e' WHERE id = 1;
 
-statement error
+query
 EXECUTE ppv_point;
 ----
-db error: ERROR: cached plan must not change result type
+e
+1

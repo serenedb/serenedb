@@ -1018,9 +1018,9 @@ void NameColumns(BoundStatement& statement, const ColumnNames& names) {
   }
 }
 
-ColumnNames AliasColumnNames(std::string_view table, ColumnNames names,
+ColumnNames AliasColumnNames(std::string_view alias, ColumnNames names,
                              std::span<const Identifier> column_aliases,
-                             idx_t more_columns) {
+                             idx_t more_columns, std::string_view noun) {
   idx_t used = 0;
   for (idx_t i = 0; i < names.bound.size() && used < column_aliases.size();
        ++i) {
@@ -1036,7 +1036,7 @@ ColumnNames AliasColumnNames(std::string_view table, ColumnNames names,
   if (const auto count = used + more_columns; column_aliases.size() > count) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
-      ERR_MSG("table \"", table, "\" has ", count, " columns available but ",
+      ERR_MSG(noun, " \"", alias, "\" has ", count, " columns available but ",
               column_aliases.size(), " columns specified"));
   }
   return names;

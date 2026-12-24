@@ -70,10 +70,12 @@ std::unique_ptr<SubqueryRef> TableOf(std::unique_ptr<QueryNode> node,
 
 std::unique_ptr<QueryNode> RowsBeside(std::unique_ptr<TableRef> values,
                                       std::unique_ptr<TableRef> rows,
-                                      const Identifier& alias) {
+                                      const Identifier& alias,
+                                      bool in_select_list) {
   auto join = std::make_unique<JoinRef>(JoinRefType::CROSS);
   join->left = std::move(values);
   join->right = std::move(rows);
+  join->left_per_outer_row = in_select_list;
   return SelectNode::Of(std::make_unique<StarExpression>(alias),
                         std::move(join));
 }
@@ -235,7 +237,8 @@ UnfoldedQuery Binder::UnfoldRoutine(
       rows->in_select_list = ref.in_select_list;
       return {
         .function = &function,
-        .node = RowsBeside(std::move(lifted), std::move(rows), name),
+        .node = RowsBeside(std::move(lifted), std::move(rows), name,
+                           ref.in_select_list),
       };
     }
   }
@@ -286,7 +289,8 @@ UnfoldedQuery Binder::UnfoldRoutine(
   PlaceArguments(binder, *node, caller);
   if (values) {
     const Identifier rows{"0_macro_body"};
-    node = RowsBeside(std::move(values), TableOf(std::move(node), rows), rows);
+    node = RowsBeside(std::move(values), TableOf(std::move(node), rows), rows,
+                      ref.in_select_list);
   }
   if (body.query && !definition.result.empty()) {
     node = WithResultNames(std::move(node), function);

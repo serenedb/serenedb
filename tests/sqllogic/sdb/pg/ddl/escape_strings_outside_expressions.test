@@ -1,5 +1,8 @@
 # An escape string (E'...') is decoded wherever a string literal appears, not only where it is an expression:
-# a comment, a role's expiry, a typed literal and a string that names a column, a table or a file see the decoded text.
+# a comment, a role's expiry, a typed literal, a label of an enum, the delimiter of COPY, a connection string and a
+# string that names a column, a table or a file see the decoded text.
+
+control substitution on
 
 statement ok
 CREATE TABLE esc_t (a INTEGER);
@@ -39,6 +42,33 @@ t
 
 statement ok
 DROP ROLE esc_valid;
+
+statement ok
+CREATE TYPE esc_e AS ENUM (E'x\ty');
+
+query
+SELECT enum_first(NULL::esc_e)::text = 'x' || chr(9) || 'y' AS decoded;
+----
+decoded
+t
+
+statement ok
+DROP TYPE esc_e;
+
+statement ok
+COPY (SELECT 1 AS a, 2 AS b) TO '${__TEST_DIR__}/esc.csv' DELIMITER E'\t';
+
+query
+SELECT content = '1' || chr(9) || '2' || chr(10) AS decoded FROM read_text('${__TEST_DIR__}/esc.csv');
+----
+decoded
+t
+
+statement error
+CREATE SUBSCRIPTION esc_s CONNECTION E'host=127.0.0.1 port=1 application_name=a\tb' PUBLICATION p WITH (connect = false);
+----
+db error: ERROR: invalid connection string syntax: missing "=" after "b" in connection info string
+
 
 query
 SELECT 1 AS E'col\x41';

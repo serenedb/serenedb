@@ -124,6 +124,26 @@ s
 5
 
 
+# an argument in FROM is computed once
+
+statement ok
+CREATE SEQUENCE srl_f;
+
+
+query
+SELECT count(*) AS n FROM generate_series(1, nextval('srl_f'));
+----
+n
+1
+
+
+query
+SELECT currval('srl_f') AS s;
+----
+s
+1
+
+
 query
 SELECT n, count(*) AS calls FROM (SELECT i, srl_nexts() AS n FROM generate_series(1, 2) i) q GROUP BY n ORDER BY n;
 ----

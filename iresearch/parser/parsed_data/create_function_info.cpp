@@ -129,7 +129,9 @@ std::string ParsedFunction::Returns() const {
 
 std::string ParsedFunction::ToString(Type type) const {
   if (IsMacro(type)) {
+    const auto returns = Returns();
     return absl::StrCat("(", Arguments(type, " := "), ")",
+                        returns.empty() ? "" : " RETURNS ", returns,
                         attributes.ToString(), " AS ", MacroBody(*this));
   }
   auto sql = absl::StrCat("(", Arguments(type, " DEFAULT "), ")\n");

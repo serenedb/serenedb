@@ -80,7 +80,7 @@ SELECT trim(BOTH 'a' FROM c) AS r1, trim(LEADING 'a' FROM c) AS r2, trim(TRAILIN
 SELECT current_user = session_user AS r1, current_date IS NOT NULL AS r2, localtime IS NOT NULL AS r3, current_timestamp IS NOT NULL AS r4
 SELECT twice(a) AS r1, s.half(b) AS r2, "My F"(a) AS r3, "My F"(a, y := 7) AS r4, add1(a) AS r5 FROM t
 SELECT a <+> b AS r1, a OPERATOR(public.<+>) b AS r2, a OPERATOR(s.<+>) b AS r3, OPERATOR(s.-) a AS r4 FROM t
-SELECT nextval('sq') IS NOT NULL AS r1, 'sq'::regclass AS r2, 't1'::regclass::oid = 't1'::regclass AS r3
+SELECT nextval('sq') IS NOT NULL AS r1, 'sq'::regclass IS NOT NULL AS r2, 't1'::regclass::oid = 't1'::regclass AS r3
 SELECT k, w FROM t1 WHERE (k, w) IN ((1, 'a'), (2, 'z')) OR ROW(k, w) = ROW(3, 'c')
 """
 

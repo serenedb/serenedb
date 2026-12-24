@@ -4027,6 +4027,28 @@ def test_txn_begin_then_sync(conn):
     conn.drain_to_ready()
 
 
+def test_txn_begin_behind_a_statement_of_the_same_query(conn):
+    # BEGIN makes the implicit block of a query string a regular transaction
+    # with the modes it names, without a warning.
+    def simple(sql):
+        conn.send("Q", _cstr(sql))
+        return conn.drain_to_ready()
+
+    _fresh_pt(conn)
+    m = simple("SELECT 1; BEGIN READ ONLY; INSERT INTO pt VALUES (1); COMMIT")
+    assert sqlstates(m) == ["25006"], errors(m)
+    assert notices(m) == []
+    assert statuses(m) == ["E"]
+    simple("ROLLBACK")
+    assert _pt_count(conn) == 0
+
+    m = simple("SET application_name = 'x'; BEGIN ISOLATION LEVEL READ COMMITTED; "
+               "SHOW transaction_isolation; COMMIT")
+    assert errors(m) == [] and notices(m) == []
+    assert statuses(m) == ["I"]
+    assert first_field(m) == b"read committed"
+
+
 def test_txn_begin_first_no_spurious_notice(conn):
     # A batch whose FIRST command is BEGIN must reach the transaction operator
     # directly (not be wrapped in our implicit block): a wrapped BEGIN would

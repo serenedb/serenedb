@@ -385,6 +385,8 @@ class CurrentNames final {
     return true;
   }
 
+  bool RenamesStar() const noexcept { return _renames_star; }
+
  private:
   void Enter(const duckdb::QueryNode& node);
   void Leave(const duckdb::QueryNode& node);
@@ -508,6 +510,7 @@ class CurrentNames final {
   bool _in_trigger = false;
   bool _is_caught = false;
   bool _is_unclear = false;
+  bool _renames_star = false;
   size_t _clock = 0;
   size_t _next_output = 0;
   Scope* _scope = nullptr;
@@ -1649,6 +1652,7 @@ void CurrentNames::Write(std::unique_ptr<duckdb::TableRef>& node) {
   auto& table = node->Cast<duckdb::BaseTableRef>();
   const auto* item = ItemOf(table);
   if (item && item->is_listed) {
+    _renames_star |= table.seen.starred && !table.seen.complete;
     node = ListOf(table, *item);
     return;
   }
@@ -2052,6 +2056,15 @@ std::unique_ptr<duckdb::QueryNode> WithCurrentNames(
   const Object* trigger) {
   auto copy = tree.Copy();
   CurrentNames{printer, trigger}.WriteInto(*copy);
+  return copy;
+}
+
+std::unique_ptr<duckdb::QueryNode> WithCurrentNames(
+  const Printer& printer, const duckdb::QueryNode& tree, bool& renames_star) {
+  auto copy = tree.Copy();
+  CurrentNames current{printer, nullptr};
+  current.WriteInto(*copy);
+  renames_star = current.RenamesStar();
   return copy;
 }
 

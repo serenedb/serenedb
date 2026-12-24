@@ -65,6 +65,7 @@
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/timeout.hpp"
+#include "pg/command_tag.h"
 
 namespace duckdb {
 namespace {
@@ -525,14 +526,14 @@ std::shared_ptr<PreparedStatementData> ClientContext::CreatePreparedStatement(
 }
 
 void ClientContext::CheckWrites(const StatementProperties& properties,
-                                StatementType type) {
+                                std::string_view command) {
   if (!properties.writes) {
     return;
   }
   auto& transaction = Transaction();
   if (transaction.ReadOnly()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
-                    ERR_MSG("cannot execute ", StatementTypeToString(type),
+                    ERR_MSG("cannot execute ", command,
                             " in a read-only transaction"));
   }
   transaction.WriteTo(*properties.writes);
@@ -684,8 +685,9 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
     }
     PreparedStatement::VerifyParameters(ArgumentsOf(parameters),
                                         statement->named_param_map, this);
+    const auto command = sdb::pg::BuildCommandTag(executed, *this).tag;
     auto prepared = CreatePreparedStatement(std::move(statement), parameters);
-    CheckWrites(prepared->properties, type);
+    CheckWrites(prepared->properties, command);
     result = SubmitPlan(lock, std::move(prepared), parameters);
   } catch (const std::exception& ex) {
     result = std::make_unique<QueryResult>(Failed(ex, query));
@@ -851,9 +853,9 @@ class ClientContext::NestedQuery final {
 
 void ClientContext::RunNested(std::unique_ptr<SQLStatement> statement) {
   const NestedQuery nested{*this, statement->query};
-  const auto type = statement->type;
+  const auto command = sdb::pg::BuildCommandTag(*statement, *this).tag;
   auto prepared = CreatePreparedStatement(std::move(statement), {});
-  CheckWrites(prepared->properties, type);
+  CheckWrites(prepared->properties, command);
   RunToEnd(std::move(prepared));
   Transaction().EndStatement(*this);
 }

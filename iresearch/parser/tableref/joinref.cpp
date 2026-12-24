@@ -108,6 +108,7 @@ std::unique_ptr<TableRef> JoinRef::Copy() {
 		copy->duplicate_eliminated_columns.emplace_back(col->Copy());
 	}
 	copy->is_implicit = is_implicit;
+	copy->left_per_outer_row = left_per_outer_row;
 	if (ranking_expression) {
 		copy->ranking_expression = ranking_expression->Copy();
 	}

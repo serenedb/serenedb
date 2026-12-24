@@ -635,12 +635,14 @@ static constexpr std::string_view SUGGESTED_TYPES[] = {
     "VARCHAR",  "CHAR",      "BPCHAR",    "TEXT",
     "STRING",   "MAP(INTEGER, VARCHAR)", "UNION(num INTEGER, text VARCHAR)"};
 
-LogicalType ParseTypeName(std::string_view str) {
+LogicalType ParseTypeName(std::string_view str, ClientContext &context) {
 	if (absl::EqualsIgnoreCase(str, "null")) {
 		return LogicalType::SQLNULL;
 	}
 	try {
-		return Parser::GetBuiltinParser().ParseType(str);
+		return Parser {context.GetParserOptions()}.ParseType(str);
+	} catch (const OutOfMemoryException &) {
+		throw;
 	} catch (const std::exception &) {
 		const std::vector<std::string> candidates {std::begin(SUGGESTED_TYPES), std::end(SUGGESTED_TYPES)};
 		THROW_SQL_ERROR(

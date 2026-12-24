@@ -255,9 +255,6 @@ RoutineBody::RoutineBody(const FunctionDefinition& definition) {
                },
              },
              definition.body);
-  if (IsMacro(definition)) {
-    return;
-  }
 
   const auto names = InputNamesOf(definition);
   if (query) {

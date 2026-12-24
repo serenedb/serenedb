@@ -454,7 +454,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PrepareDependentJoi
 		// only push the dependent join to the left side, if there is correlation.
 		if (RequiresDomain(op)) {
 			auto old_left_bindings = op.children[0]->GetColumnBindings();
-			if (RequiresDomain(*op.children[0])) {
+			if (op.left_per_outer_row ? RequiresDomain(*op.children[0]) : GetSubtreeAccess(*op.children[0]).correlated) {
 				result = PushDownCorrelatedNode(op.children[0], propagate_null_values, std::move(result.bindings));
 			} else {
 				result = AttachDomainToIndependentSubtree(op.children[0], propagate_null_values);

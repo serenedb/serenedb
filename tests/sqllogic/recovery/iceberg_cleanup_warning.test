@@ -68,7 +68,7 @@ RESET logging_level;
 
 
 query
-SELECT count(*) FROM sdb_logs WHERE log_level = 'WARNING' AND message LIKE 'Iceberg COPY cleanup%';
+SELECT count(*) FROM sdb_logs WHERE log_level = 'WARNING' AND message LIKE 'Iceberg Transaction Cleanup, failed to delete%';
 ----
 count
 1

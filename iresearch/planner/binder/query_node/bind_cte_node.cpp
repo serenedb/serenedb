@@ -223,7 +223,8 @@ void CTEBindState::Bind(CTEBinding& binding) {
     }
     binding.node = cte.rows_of;
   }
-  names = AliasColumnNames(binding.GetAlias(), NamesOf(query), cte.aliases);
+  names = AliasColumnNames(binding.GetAlias(), NamesOf(query), cte.aliases, 0,
+                           "WITH query");
   parent_binder.NotePositions(query.sources, cte.aliases.size());
 }
 

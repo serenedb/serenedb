@@ -141,7 +141,7 @@ void Binder::BindLogicalType(LogicalType& type) {
 }
 
 LogicalType Binder::GetNamedType(std::string_view text) {
-  auto type = ParseTypeName(text);
+  auto type = ParseTypeName(text, context);
   const auto* constant = KnownText(text, true);
   if (!constant || type.id() != LogicalTypeId::UNBOUND) {
     BindLogicalType(type);

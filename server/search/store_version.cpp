@@ -272,6 +272,9 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
   }
   if (const auto* prev_terms = prev._terms.TryGet()) {
     _terms.Get([&] {
+      if (added.empty() && removed.empty()) {
+        return prev.SharedTerms();
+      }
       Terms terms;
       terms.reserve(prev_terms->size());
       for (const auto& [key, stats] : *prev_terms) {
@@ -284,7 +287,7 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
         AddTerms(terms, segment, /*keep_sorted=*/true);
       }
       PublishTerms(terms);
-      return terms;
+      return std::make_shared<const Terms>(std::move(terms));
     });
   }
   if (const auto* prev_columns = prev._columns.TryGet()) {
@@ -431,7 +434,7 @@ StoreVersion::Columns StoreVersion::BuildColumns() const {
   return columns;
 }
 
-StoreVersion::Terms StoreVersion::BuildTerms() const {
+std::shared_ptr<const StoreVersion::Terms> StoreVersion::BuildTerms() const {
   Open();
   Terms terms;
   for (const auto& view : _views) {
@@ -441,15 +444,20 @@ StoreVersion::Terms StoreVersion::BuildTerms() const {
     absl::c_stable_sort(stats.segments, kByMin);
   }
   PublishTerms(terms);
-  return terms;
+  return std::make_shared<const Terms>(std::move(terms));
 }
 
 const StoreVersion::Columns& StoreVersion::LoadedColumns() const {
   return _columns.Get([&] { return BuildColumns(); });
 }
 
-const StoreVersion::Terms& StoreVersion::LoadedTerms() const {
+const std::shared_ptr<const StoreVersion::Terms>& StoreVersion::SharedTerms()
+  const {
   return _terms.Get([&] { return BuildTerms(); });
+}
+
+const StoreVersion::Terms& StoreVersion::LoadedTerms() const {
+  return *SharedTerms();
 }
 
 void StoreVersion::LoadStats() const {

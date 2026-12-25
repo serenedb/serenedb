@@ -150,9 +150,10 @@ class StoreVersion {
                      std::span<const irs::SegmentView> removed,
                      std::span<const ReplacedColumn> replaced) const;
   const Columns& LoadedColumns() const;
+  const std::shared_ptr<const Terms>& SharedTerms() const;
   const Terms& LoadedTerms() const;
   Columns BuildColumns() const;
-  Terms BuildTerms() const;
+  std::shared_ptr<const Terms> BuildTerms() const;
   void PublishColumns(Columns& columns) const;
   static void PublishTerms(Terms& terms);
   static void AddColumns(Columns& columns, const irs::SegmentView& segment);
@@ -166,7 +167,8 @@ class StoreVersion {
   uint64_t _live = 0;
   uint64_t _patched = 0;
   irs::Lazy<Columns> _columns;
-  irs::Lazy<Terms> _terms;
+  // Shared by versions of the same segments: a delete changes no term.
+  irs::Lazy<std::shared_ptr<const Terms>> _terms;
 };
 
 }  // namespace sdb::search

@@ -37,3 +37,16 @@ count
 
 statement ok
 DROP TABLE pudge_analyze;
+
+
+# A system view is skipped with a warning.
+statement ok
+VACUUM information_schema.tables
+
+
+statement ok
+ANALYZE pg_catalog.pg_tables
+
+
+statement ok
+VACUUM (ANALYZE) pg_catalog.pg_views

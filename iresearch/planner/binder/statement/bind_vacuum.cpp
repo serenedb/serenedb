@@ -325,11 +325,11 @@ std::string CheckTarget(Binder& binder, const VacuumInfo& info) {
   const auto* local = std::get_if<sdb::catalog::LocalRelation>(&found);
   const auto* system = std::get_if<sdb::catalog::SystemRelation>(&found);
   const auto& relation = local ? *local->object : *system->object;
-  const auto* sql =
-    system ? &sdb::pg::SystemTableOf(relation)->Sql() : nullptr;
+  const auto* table = system ? sdb::pg::SystemTableOf(relation) : nullptr;
+  const auto* sql = table ? &table->Sql() : nullptr;
   const bool is_table =
-    sql ? sql->relkind == 'r'
-        : relation.header.kind == Kind::Table && local->part == 0;
+    system ? sql && sql->relkind == 'r'
+           : relation.header.kind == Kind::Table && local->part == 0;
   const auto verb = VerbOf(info.options);
   if (!is_table) {
     return absl::StrCat("skipping \"", info.target.name, "\" --- cannot ", verb,

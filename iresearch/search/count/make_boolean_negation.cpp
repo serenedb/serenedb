@@ -30,7 +30,7 @@
 #include "iresearch/search/count/live_count.hpp"
 #include "iresearch/search/count/make.hpp"
 #include "iresearch/search/count/subtract.hpp"
-#include "iresearch/search/detail/boolean_builder.hpp"
+#include "iresearch/search/detail/boolean_planner.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/with_mask.hpp"
 

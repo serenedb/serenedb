@@ -34,7 +34,6 @@
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/empty.hpp"
-#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -56,14 +55,6 @@ struct BoundPair {
   uint32_t freq;
   uint32_t norm;
 };
-
-template<size_t W>
-IRS_FORCE_INLINE uint32_t CountLess(const uint16_t* begin,
-                                    uint32_t value) noexcept {
-  static_assert(W == 16);
-  return simd::CountTrue(simd::Load<simd::Vec<uint16_t, W>>(begin) <
-                         static_cast<uint16_t>(value));
-}
 
 class BlockIndex {
  public:
@@ -133,38 +124,7 @@ class BlockIndex {
   }
 
   void Reset(const byte_type* data, uint32_t blocks, BlockIndexShape shape,
-             uint8_t flags) noexcept {
-    SDB_ASSERT(blocks != 0);
-    SDB_ASSERT(reinterpret_cast<uintptr_t>(data) % sizeof(uint32_t) == 0);
-    const uint64_t n = blocks;
-    const uint64_t r = Runs(blocks);
-    _blocks = blocks;
-    _wide_end = (flags & kWideEnd) != 0;
-    _wide_group = (flags & kWideGroup) != 0;
-    _narrow = (flags & kNarrowRuns) != 0;
-    SDB_ASSERT(!_narrow || !_wide_end);
-    _landing_bytes = LandingBytes(shape, flags);
-    _group_at = EndBytes(flags);
-    _index_at = _group_at + GroupBytes(flags);
-    _pay_at = _index_at + sizeof(uint16_t);
-    _narrow_bounds = (flags & kNarrowBounds) != 0;
-    if (_narrow) {
-      _base = absl::little_endian::Load32(data);
-      data += sizeof(uint32_t);
-      _run_last = reinterpret_cast<const doc_id_t*>(data);
-      _run_end = reinterpret_cast<const uint32_t*>(_run_last + r);
-      _last16 = reinterpret_cast<const uint16_t*>(_run_end + r);
-      _landing = data + 2 * sizeof(uint32_t) * r + sizeof(uint16_t) * kRun * r;
-    } else {
-      _last = reinterpret_cast<const doc_id_t*>(data);
-      _run_last = _last + n;
-      _landing = data + sizeof(uint32_t) * (n + r);
-    }
-    if (shape.bounds) {
-      _bound = _landing + uint64_t{_landing_bytes} * (n - 1);
-      _run_bound = _bound + BoundBytes(flags) * n;
-    }
-  }
+             uint8_t flags) noexcept;
 
   uint32_t Size() const noexcept { return _blocks; }
 
@@ -220,79 +180,13 @@ class BlockIndex {
   }
 
  private:
-  static constexpr uint32_t kWindow = 64;
-
-  IRS_NO_INLINE uint32_t FindAfter(uint32_t from,
-                                   doc_id_t target) const noexcept {
-    const auto n = _blocks;
-    if (_narrow) {
-      return FindNarrow(from, target);
-    }
-    auto k = from + 1;
-    if (k + kWindow <= n) {
-      if (_last[k + kWindow - 1] >= target) {
-        return k + CountLess<kWindow>(_last + k, target);
-      }
-    } else {
-      while (k != n && _last[k] < target) {
-        ++k;
-      }
-      return k;
-    }
-    const auto runs = Runs(n);
-    auto r = k / kRun;
-    while (r + kWindow <= runs && _run_last[r + kWindow - 1] < target) {
-      r += kWindow;
-    }
-    if (r + kWindow <= runs) {
-      r += CountLess<kWindow>(_run_last + r, target);
-    } else {
-      while (r != runs && _run_last[r] < target) {
-        ++r;
-      }
-      if (r == runs) {
-        return n;
-      }
-    }
-    auto b = std::max(k, r * kRun);
-    const auto e = std::min(n, (r + 1) * kRun);
-    if (b == r * kRun && e == b + kRun) {
-      return b + CountLess<kRun>(_last + b, target);
-    }
-    while (b != e && _last[b] < target) {
-      ++b;
-    }
-    return b;
-  }
+  uint32_t FindAfter(uint32_t from, doc_id_t target) const noexcept;
 
   doc_id_t RunBase(uint32_t r) const noexcept {
     return r == 0 ? _base : _run_last[r - 1];
   }
 
-  uint32_t FindNarrow(uint32_t from, doc_id_t target) const noexcept {
-    const auto runs = Runs(_blocks);
-    auto r = from / kRun;
-    if (_run_last[r] < target) {
-      ++r;
-      while (r + kWindow <= runs && _run_last[r + kWindow - 1] < target) {
-        r += kWindow;
-      }
-      if (r + kWindow <= runs) {
-        r += CountLess<kWindow>(_run_last + r, target);
-      } else {
-        while (r != runs && _run_last[r] < target) {
-          ++r;
-        }
-        if (r == runs) {
-          return _blocks;
-        }
-      }
-    }
-    const auto base = RunBase(r);
-    const uint32_t rel = target > base ? target - base : 0;
-    SDB_ASSERT(rel <= kNarrowSpan);
-    return std::max(from, r * kRun + CountLess<kRun>(_last16 + r * kRun, rel));
-  }
+  uint32_t FindNarrow(uint32_t from, doc_id_t target) const noexcept;
 
   const byte_type* Landing(uint32_t k) const noexcept {
     return _landing + size_t{_landing_bytes} * k;
@@ -358,6 +252,8 @@ class BlockCursor {
   }
 
   bool Armed() const noexcept { return _docs_count != 0; }
+
+  bool Bounded() const noexcept { return Armed() && _shape.bounds; }
 
   doc_id_t UpperBound() const noexcept { return _upper; }
 
@@ -451,29 +347,7 @@ class BlockCursor {
     return _docs_count - b * doc_limits::kBlockSize;
   }
 
-  void Load(const InputType& in) {
-    _pending = false;
-    const auto blocks = BlockIndex::Blocks(_docs_count);
-    const auto data = _offs + 1 + BlockIndex::Pad(_offs + 1);
-    const byte_type* index;
-    byte_type flags;
-    if constexpr (InputType::CONTIGUOUS) {
-      flags = in.Data()[_offs];
-      const auto& file = *in.File().get();
-      if (const auto extent =
-            data + BlockIndex::Bytes(blocks, _shape, flags) - _offs;
-          extent > kPrefetchBytes && !file.IsResident(_offs + extent - 1, 1)) {
-        file.Hint(_offs, extent);
-      }
-      index = in.Data() + data;
-    } else {
-      flags = *in.Pin(_offs, 1).Ptr();
-      _pin = in.PinShared(data, BlockIndex::Bytes(blocks, _shape, flags));
-      index = _pin.Ptr();
-    }
-    SDB_ASSERT(reinterpret_cast<uintptr_t>(index) % sizeof(uint32_t) == 0);
-    _index.Reset(index, blocks, _shape, flags);
-  }
+  void Load(const InputType& in);
 
  private:
   BlockIndex _index;
@@ -490,6 +364,36 @@ class BlockCursor {
   BlockIndexShape _shape;
   bool _pending = false;
 };
+
+template<typename InputType>
+void BlockCursor<InputType>::Load(const InputType& in) {
+  _pending = false;
+  const auto blocks = BlockIndex::Blocks(_docs_count);
+  const auto data = _offs + 1 + BlockIndex::Pad(_offs + 1);
+  const byte_type* index;
+  byte_type flags;
+  if constexpr (InputType::CONTIGUOUS) {
+    flags = in.Data()[_offs];
+    const auto& file = *in.File().get();
+    if (const auto extent =
+          data + BlockIndex::Bytes(blocks, _shape, flags) - _offs;
+        extent > kPrefetchBytes && !file.IsResident(_offs + extent - 1, 1)) {
+      file.Hint(_offs, extent);
+    }
+    index = in.Data() + data;
+  } else {
+    flags = *in.Pin(_offs, 1).Ptr();
+    _pin = in.PinShared(data, BlockIndex::Bytes(blocks, _shape, flags));
+    index = _pin.Ptr();
+  }
+  SDB_ASSERT(reinterpret_cast<uintptr_t>(index) % sizeof(uint32_t) == 0);
+  _index.Reset(index, blocks, _shape, flags);
+}
+
+extern template void BlockCursor<duckdb::MemoryReader>::Load(
+  const duckdb::MemoryReader&);
+extern template void BlockCursor<duckdb::InputFileReader>::Load(
+  const duckdb::InputFileReader&);
 
 class BlockIndexWriter {
  public:

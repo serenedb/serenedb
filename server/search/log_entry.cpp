@@ -212,6 +212,19 @@ void WriteChunks(duckdb::BinarySerializer& object, const LoggedRows& rows) {
   object.OnListEnd();
 }
 
+// So few bytes take longer to compress than to write.
+constexpr uint64_t kPackBytesMin = 2048;
+
+irs::compression::Compressed Plain(const message::FrameStream& raw,
+                                   uint64_t bytes) {
+  irs::compression::Compressed plain{
+    .frames = {.raw_bytes = bytes},
+    .slots = std::make_unique_for_overwrite<irs::byte_type[]>(bytes)};
+  auto* at = plain.slots.get();
+  raw.ForEachFrame([&](irs::bytes_view in) { at = absl::c_copy(in, at); });
+  return plain;
+}
+
 void PackBlobs(std::span<LoggedRows* const> runs,
                std::span<const PackJob> values, uint32_t frame_bytes,
                irs::Parallel parallel) {
@@ -232,14 +245,27 @@ void PackBlobs(std::span<LoggedRows* const> runs,
       serializer.End();
     }
   }
-  auto staged = irs::compression::Compress(
-    irs::compression::kZstd1, frame_bytes, blobs,
-    [&](size_t i, irs::compression::FrameVisitor visit) {
-      raws[i].ForEachFrame(visit);
-    },
-    parallel);
+  std::vector<uint64_t> bytes(blobs);
   for (size_t i = 0; i != blobs; ++i) {
-    if (!irs::compression::Pays(staged[i])) {
+    raws[i].ForEachFrame([&](irs::bytes_view in) { bytes[i] += in.size(); });
+  }
+  std::vector<irs::compression::Compressed> staged;
+  if (absl::c_accumulate(bytes, uint64_t{0}) < kPackBytesMin) {
+    staged.reserve(blobs);
+    for (size_t i = 0; i != blobs; ++i) {
+      staged.push_back(Plain(raws[i], bytes[i]));
+    }
+  } else {
+    staged = irs::compression::Compress(
+      irs::compression::kZstd1, frame_bytes, blobs,
+      [&](size_t i, irs::compression::FrameVisitor visit) {
+        raws[i].ForEachFrame(visit);
+      },
+      parallel);
+  }
+  for (size_t i = 0; i != blobs; ++i) {
+    if (!irs::compression::IsPlain(staged[i]) &&
+        !irs::compression::Pays(staged[i])) {
       irs::compression::KeepPlain(staged[i],
                                   [&](irs::compression::FrameVisitor visit) {
                                     raws[i].ForEachFrame(visit);

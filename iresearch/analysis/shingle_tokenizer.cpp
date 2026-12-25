@@ -54,8 +54,8 @@ TokenizerOptions ShingleTokenizer::Bind(Options def,
 }
 
 ShingleTokenizer::ShingleTokenizer(Tokenizer::ptr base, const Options& options)
-  : TypedTokenizer{
-      TraitsOver(base ? base->Traits() : KeywordTokenizer::kTraits, options)},
+  : TypedTokenizer{TraitsOver(base ? base->Traits() : KeywordTokenizer::kTraits,
+                              options)},
     _analyzer{std::move(base)},
     _min{options.min_shingle_size},
     _max{options.max_shingle_size},

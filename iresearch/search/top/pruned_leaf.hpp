@@ -433,15 +433,14 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
       visit(std::begin(_docs), doc_limits::kBlockSize);
     }
 
-  tail:
-    {
-      auto* const begin = std::end(_docs) - _left_in_leaf;
-      auto* const end = FirstNotBelow(begin, max);
-      _left_in_leaf = static_cast<uint32_t>(std::end(_docs) - end);
-      if (end != begin) {
-        visit(begin, static_cast<uint32_t>(end - begin));
-      }
+  tail: {
+    auto* const begin = std::end(_docs) - _left_in_leaf;
+    auto* const end = FirstNotBelow(begin, max);
+    _left_in_leaf = static_cast<uint32_t>(std::end(_docs) - end);
+    if (end != begin) {
+      visit(begin, static_cast<uint32_t>(end - begin));
     }
+  }
 
   done:
     if (_left_in_leaf != 0) {

@@ -81,9 +81,9 @@ std::vector<doc_id_t> Merged(const Lists& lists) {
 class Union : public irs::lead::DisjointDisjunction<ListLead> {
  public:
   explicit Union(const Lists& lists)
-    : DisjointDisjunction{
-        lists.size(), [&](ListLead& lead, size_t i) { lead.Reset(lists[i]); }} {
-  }
+    : DisjointDisjunction{lists.size(), [&](ListLead& lead, size_t i) {
+                            lead.Reset(lists[i]);
+                          }} {}
 };
 
 std::vector<doc_id_t> Random(std::mt19937& rng, size_t size, doc_id_t from,

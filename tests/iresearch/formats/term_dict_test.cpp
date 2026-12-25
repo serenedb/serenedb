@@ -2132,8 +2132,8 @@ std::vector<EncodedRecord> MakeRecords(const RecordShape& shape,
       meta.last = meta.first;
     } else {
       const bool big = percent(shape.big);
-      meta.docs_count = big           ? irs::doc_limits::kBlockSize + 1 +
-                                          static_cast<uint32_t>(below(1 << 20))
+      meta.docs_count = big ? irs::doc_limits::kBlockSize + 1 +
+                                static_cast<uint32_t>(below(1 << 20))
                         : percent(25) ? 2
                                       : 2 + static_cast<uint32_t>(below(127));
       meta.first = below(uint64_t{1} << 30);

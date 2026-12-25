@@ -119,7 +119,7 @@ inline uint64_t _wymix(uint64_t A, uint64_t B) {
 
 // read functions
 #if (WYHASH_LITTLE_ENDIAN)
-inline uint64_t _wyr8(const uint8_t* p) {
+inline uint64_t _wyr8(uint8_t const* p) {
   uint64_t v;
   memcpy(&v, p, 8);
   return v;
@@ -130,7 +130,7 @@ inline uint64_t _wyr4(const uint8_t* p) {
   return v;
 }
 #elif defined(__GNUC__) || defined(__INTEL_COMPILER) || defined(__clang__)
-inline uint64_t _wyr8(const uint8_t* p) {
+inline uint64_t _wyr8(uint8_t const* p) {
   uint64_t v;
   memcpy(&v, p, 8);
   return __builtin_bswap64(v);
@@ -141,7 +141,7 @@ inline uint64_t _wyr4(const uint8_t* p) {
   return __builtin_bswap32(v);
 }
 #elif defined(_MSC_VER)
-inline uint64_t _wyr8(const uint8_t* p) {
+inline uint64_t _wyr8(uint8_t const* p) {
   uint64_t v;
   memcpy(&v, p, 8);
   return _byteswap_uint64(v);
@@ -152,7 +152,7 @@ inline uint64_t _wyr4(const uint8_t* p) {
   return _byteswap_ulong(v);
 }
 #else
-inline uint64_t _wyr8(const uint8_t* p) {
+inline uint64_t _wyr8(uint8_t const* p) {
   uint64_t v;
   memcpy(&v, p, 8);
   return (((v >> 56) & 0xff) | ((v >> 40) & 0xff00) | ((v >> 24) & 0xff0000) |
@@ -167,7 +167,7 @@ inline uint64_t _wyr4(const uint8_t* p) {
           ((v << 24) & 0xff000000));
 }
 #endif
-inline uint64_t _wyr3(const uint8_t* p, size_t k) {
+inline uint64_t _wyr3(uint8_t const* p, size_t k) {
   return (((uint64_t)p[0]) << 16) | (((uint64_t)p[k >> 1]) << 8) | p[k - 1];
 }
 // wyhash main function

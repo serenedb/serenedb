@@ -164,8 +164,9 @@ class CreateTSDictionaryOptions : public OptionsParser {
   CreateTSDictionaryOptions(std::string_view type, Options options,
                             TokenizerOptionsList children,
                             std::string_view operation)
-    : OptionsParser{
-        std::move(options), kTSDictionaryGroup, {.operation = operation}},
+    : OptionsParser{std::move(options),
+                    kTSDictionaryGroup,
+                    {.operation = operation}},
       _children{std::move(children)} {
     ParseOptions([&] { Dispatch(type, _config); });
   }
@@ -715,7 +716,7 @@ class CreateTSDictionaryOptions : public OptionsParser {
          &Build<&Self::BuildWordnetSynonyms>},
         {HtmlStripTokenizer::type_name(), &Build<&Self::BuildHtmlStrip>},
         {FilterTokensTokenizer::type_name(), &Build<&Self::BuildFilterTokens>},
-    };
+      };
     const auto it = kBuilders.find(type);
     SDB_ASSERT(it != kBuilders.end());
     it->second(*this, out);

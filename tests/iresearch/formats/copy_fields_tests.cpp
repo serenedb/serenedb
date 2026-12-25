@@ -416,7 +416,7 @@ std::string_view BeforeEndMarker(std::string_view input) {
       const char next = input[i + 2];
       const bool end =
         line_break == '\0' ? next == '\n' || next == '\r'
-        : !crlf ? next == line_break
+        : !crlf            ? next == line_break
                 : next == '\r' && i + 3 < input.size() && input[i + 3] == '\n';
       if (end) {
         return input.substr(0, i);

@@ -560,7 +560,7 @@ std::optional<AnnFunctionInfo> GetAnnFunctionInfo(
       {connector::kL1Norm, kL1NormInfo},
       {connector::kL2Norm, kL2NormInfo},
       {"vector_norm", kL2NormInfo},
-  };
+    };
   const auto it =
     kFunctions.find(func.Function().GetName().GetIdentifierName());
   if (it == kFunctions.end()) {

@@ -89,8 +89,8 @@ class MixedSetLeaves {
   template<typename FirstArgs, typename SecondArgs>
   MixedSetLeaves(std::piecewise_construct_t, FirstArgs&& first,
                  SecondArgs&& second)
-    : _first{
-        std::make_from_tuple<SetLeaves<First>>(std::forward<FirstArgs>(first))},
+    : _first{std::make_from_tuple<SetLeaves<First>>(
+        std::forward<FirstArgs>(first))},
       _second{std::make_from_tuple<SetLeaves<Second>>(
         std::forward<SecondArgs>(second))} {}
 

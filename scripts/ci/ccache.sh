@@ -4,6 +4,10 @@ CCACHE_PORT=8641
 CCACHE_CONF=/usr/local/etc/ccache.conf
 CCACHE_CACHE=/mnt/data/.ccache
 
+on_aws() {
+	[[ "$(cat "${CCACHE_HOST_VENDOR:-/sys/class/dmi/id/sys_vendor}" 2>/dev/null)" == "Amazon EC2" ]]
+}
+
 ccache_s3() {
 	if [[ ! "$1" =~ ^s3://([a-z0-9.-]+)(/[^?]+)?\?region=([a-z0-9-]+)$ ]]; then
 		echo "expecting s3://<bucket>[/<prefix>]?region=<region>" >&2

@@ -44,7 +44,7 @@ fi
 mkdir -p "$WORKSPACE/out/logs" "$WORKSPACE/out/home" "$CARGO_HOME_CACHE" "$CARGO_TARGET_CACHE"
 
 network=()
-if [[ -n "${SDB_STORE_S3:-}" ]]; then
+if [[ -n "${SDB_STORE_S3:-}" ]] && on_aws; then
 	ccache_s3 "$SDB_STORE_S3"
 	if signer=$(docker run -d --rm \
 		${SDB_DOCKER_OWNER:+--label "serenedb.owner=$SDB_DOCKER_OWNER"} \

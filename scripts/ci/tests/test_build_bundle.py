@@ -42,7 +42,8 @@ class NoBundles(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def build(tmp_path, stubs, **env):
+def build(tmp_path, stubs, vendor="Amazon EC2", **env):
+    (tmp_path / "sys_vendor").write_text(f"{vendor}\n")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, body in stubs.items():
@@ -55,6 +56,7 @@ def build(tmp_path, stubs, **env):
     full = {k: v for k, v in os.environ.items() if k not in ("SDB_STORE_S3", "SDB_DOCKER_OWNER", "GITHUB_OUTPUT")}
     full.update(PATH=f"{bin_dir}:{os.environ['PATH']}", DOCKER_LOG=str(log), WORKSPACE=str(workspace),
                 CCACHE_HOST_DIR=str(tmp_path / "data" / ".ccache"), CCACHE_HOST_CONF=str(tmp_path / "ccache.conf"),
+                CCACHE_HOST_VENDOR=str(tmp_path / "sys_vendor"),
                 CARGO_HOME_CACHE=str(tmp_path / "cargo-home"), CARGO_TARGET_CACHE=str(tmp_path / "cargo-target"),
                 SDB_BUNDLE_CACHE=str(tmp_path / "bundles"), SDB_MACHINE_LOCKS=str(tmp_path / "locks"), **env)
     res = subprocess.run(["bash", str(SCRIPTS / "build_bundle.sh"), "dev", "--suite", "sdb"], env=full,
@@ -74,7 +76,15 @@ def test_the_compiler_cache_of_a_fresh_machine_is_the_builds_own_before_docker_m
     assert "--network" not in compile["args"]
 
 
-def test_a_build_with_the_store_compiles_beside_a_signer_of_its_own_and_removes_it(tmp_path):
+def test_a_build_on_our_own_machine_never_asks_s3(tmp_path):
+    (tmp_path / "ccache.conf").write_text("remote_storage = http://192.0.2.2:8641 read-only\n")
+    [compile] = build(tmp_path, {"docker": DOCKER_STUB, "python3": CI_STUB}, vendor="Supermicro",
+                      SDB_STORE_S3="s3://some-bucket?region=eu-central-1")
+    assert "--network" not in compile["args"]
+    assert "CCACHE_REMOTE_STORAGE=http://192.0.2.2:8641 read-only" in compile["args"]
+
+
+def test_a_build_on_an_aws_vm_compiles_beside_a_signer_of_its_own_and_removes_it(tmp_path):
     signer, compile, removed = build(tmp_path, {"docker": DOCKER_STUB, "python3": CI_STUB},
                                      SDB_STORE_S3="s3://some-bucket?region=eu-central-1", SDB_DOCKER_OWNER="ci-box-1")
     assert signer["args"][:5] == ["run", "-d", "--rm", "--label", "serenedb.owner=ci-box-1"]

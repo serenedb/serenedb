@@ -10,6 +10,7 @@ SELECT strftime(ts, '%d.%m.%Y %H:%M')::TIME AS k, count(*) AS n FROM gbtt GROUP 
 ----
 db error: ERROR: time field value out of range: "15.01.2024 01:10", expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])
 
+
 query
 SELECT strftime(ts, '%Y-%m-%d %H:%M')::TIME AS k, count(*) AS n FROM gbtt GROUP BY 1 ORDER BY 1;
 ----

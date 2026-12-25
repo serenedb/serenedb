@@ -647,6 +647,7 @@ public:
 
 	std::unique_ptr<irs::FoundGroups> found_groups;
 	std::unique_ptr<irs::FirstGroups> first_groups;
+	std::unique_ptr<irs::GroupsInBound> groups_in_bound;
 	std::unique_ptr<irs::BoundedGroups> bounded_groups;
 };
 
@@ -692,6 +693,7 @@ void RadixHTLocalSinkState::ResetForReuse(const RadixPartitionedHashTable &radix
 	abandoned_exported_data.clear();
 	found_groups.reset();
 	first_groups.reset();
+	groups_in_bound.reset();
 	bounded_groups.reset();
 	sampled = false;
 	last_bytes = 0;
@@ -1203,14 +1205,15 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 		}
 	} else if (gstate.group_bound) {
 		if (!lstate.bounded_groups) {
-			lstate.bounded_groups = std::make_unique<irs::BoundedGroups>(
-			    BufferAllocator::Get(context.client), *gstate.group_bound, gstate.number_of_threads);
+			auto &allocator = BufferAllocator::Get(context.client);
+			lstate.groups_in_bound = std::make_unique<irs::GroupsInBound>(allocator, *gstate.group_bound);
+			lstate.bounded_groups =
+			    std::make_unique<irs::BoundedGroups>(allocator, *gstate.group_bound, gstate.number_of_threads);
 		}
-		const auto count = lstate.bounded_groups->Select(group_chunk);
-		if (count == 0) {
+		if (lstate.groups_in_bound->Select(group_chunk, payload_input) == 0) {
 			return SinkResultType::NEED_MORE_INPUT;
 		}
-		lstate.bounded_groups->AddTo(ht, group_chunk, payload_input, filter, count);
+		lstate.bounded_groups->AddTo(ht, *lstate.groups_in_bound, filter);
 	} else {
 		ht.AddChunk(group_chunk, payload_input, filter);
 	}

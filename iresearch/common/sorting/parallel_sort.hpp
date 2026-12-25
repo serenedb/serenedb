@@ -79,7 +79,7 @@ class ParallelSort {
 
   template<typename Use>
   void ReadRows(const Use& use) {
-    const auto merging = _sorter.StartMerge(1, {});
+    const auto merging = _sorter.StartMerge(STANDARD_VECTOR_SIZE, {});
     Scan(merging, [&](size_t, RowMerge::Scan& scan, const auto& visit) {
       size_t row = scan.First();
       visit([&](duckdb::DataChunk& rows) {

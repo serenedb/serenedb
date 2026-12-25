@@ -1241,7 +1241,7 @@ void AsOfLocalSourceState::FinishTask() {
 
 void AsOfLocalSourceState::InitializeTask() {
 	task_begin = task->begin_idx;
-	task_progress.Start();
+	task_progress.Start(1);
 
 	switch (task->stage) {
 	case AsOfJoinSourceStage::SORT:

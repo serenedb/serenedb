@@ -61,9 +61,8 @@ public:
 	                           const std::vector<std::unique_ptr<Expression>> &aggregates,
 	                           const std::vector<GroupingSet> &grouping_sets, bool has_grouping_functions);
 	static bool LimitFitsInMemory(ClientContext &context, idx_t limit);
-	static bool LimitCutsGroups(ClientContext &context, idx_t limit, idx_t groups, idx_t rows, bool has_aggregates);
-	static bool LimitSavesRows(ClientContext &context, idx_t limit, double part_read, idx_t rows);
-	static bool TopCutsGroups(ClientContext &context, idx_t limit, idx_t groups, idx_t rows);
+	static bool LimitCutsGroups(ClientContext &context, idx_t limit, idx_t groups);
+	static bool BoundCutsGroups(ClientContext &context, idx_t limit, idx_t groups, idx_t rows);
 
 	void InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups, std::vector<std::unique_ptr<Expression>> expressions,
 	                       std::vector<std::vector<ProjectionIndex>> grouping_functions);

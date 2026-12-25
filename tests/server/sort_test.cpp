@@ -65,6 +65,7 @@
 #include <iresearch/storage/temporary_compression.hpp>
 #include <iresearch/storage/temporary_file_manager.hpp>
 #include <iresearch/storage/temporary_memory_manager.hpp>
+#include <iresearch/utils/math_utils.hpp>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -455,26 +456,33 @@ class SortTest : public ::testing::Test {
       [&] { CheckOnce(table, orders, projection, threads); });
   }
 
-  void CheckParts(const Table& table, size_t batch_rows) {
+  static void ExpectWholeBatches(const Table& table, size_t batch_rows,
+                                 const std::vector<size_t>& sizes) {
+    ASSERT_EQ(irs::math::DivCeil64(table.rows, batch_rows), sizes.size());
+    for (size_t batch = 0; batch != sizes.size(); ++batch) {
+      ASSERT_EQ(std::min(batch_rows, table.rows - batch * batch_rows),
+                sizes[batch])
+        << batch;
+    }
+  }
+
+  void CheckBatches(const Table& table, size_t batch_rows) {
     const std::vector<Order> orders{
       {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+    const auto sort = [&] {
+      return SortTable(table, orders, {0, 1}, 3, batch_rows);
+    };
     InMemoryAndThroughFiles([&] {
       CheckOnce(table, orders, {0, 1}, 3, batch_rows);
-      const auto sizes =
-        PartSizes(SortTable(table, orders, {0, 1}, 3, batch_rows), table, 4);
-      ASSERT_FALSE(sizes.empty());
-      const size_t part_rows = sizes.front();
-      if (sizes.size() > 1) {
-        ASSERT_EQ(0, part_rows % batch_rows);
-      }
-      if (_connection.context->config.verify_parallelism) {
-        ASSERT_EQ(std::min(batch_rows, table.rows), part_rows);
-      }
-      for (size_t part = 0; part != sizes.size(); ++part) {
-        ASSERT_EQ(std::min(part_rows, table.rows - part * part_rows),
-                  sizes[part])
-          << part;
-      }
+      ExpectWholeBatches(table, batch_rows, BatchSizes(sort(), table, 4));
+      std::vector<size_t> sizes;
+      ReadWithOneReader(sort(), table.types,
+                        [&](duckdb::DataChunk& chunk, size_t batch) {
+                          ASSERT_LE(sizes.size(), batch + 1);
+                          sizes.resize(batch + 1);
+                          sizes[batch] += chunk.size();
+                        });
+      ExpectWholeBatches(table, batch_rows, sizes);
     });
   }
 
@@ -620,8 +628,8 @@ class SortTest : public ::testing::Test {
       });
   }
 
-  std::vector<size_t> PartSizes(const Sorted& sorted, const Table& table,
-                                size_t threads) {
+  std::vector<size_t> BatchSizes(const Sorted& sorted, const Table& table,
+                                 size_t threads) {
     const auto& sort = *sorted.sort;
     absl::Mutex mutex;
     std::vector<size_t> sizes;
@@ -633,15 +641,15 @@ class SortTest : public ::testing::Test {
       chunk.Initialize(duckdb::Allocator::DefaultAllocator(), table.types);
       while (sort.GetData(execution, chunk, input) !=
              duckdb::SourceResultType::FINISHED) {
-        const size_t part =
+        const size_t batch =
           sort
             .GetPartitionData(execution, chunk, *sorted.source, *local,
                               duckdb::OperatorPartitionInfo::BatchIndex())
             .batch_index;
         {
           const absl::MutexLock lock{&mutex};
-          sizes.resize(std::max(sizes.size(), part + 1));
-          sizes[part] += chunk.size();
+          sizes.resize(std::max(sizes.size(), batch + 1));
+          sizes[batch] += chunk.size();
         }
         chunk.Reset();
       }
@@ -1847,7 +1855,7 @@ TEST_F(SortTest, OneReaderGetsALargeSortInSmallParts) {
   EXPECT_GT(parts, 8 * kThreads + kThreads);
 }
 
-TEST_F(SortTest, PartsHoldWholeBatchesOfTheSink) {
+TEST_F(SortTest, EveryBatchOfTheSinkIsWhole) {
   std::mt19937_64 rng{5};
   const auto numbers =
     MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT}, 260000, rng);
@@ -1856,9 +1864,9 @@ TEST_F(SortTest, PartsHoldWholeBatchesOfTheSink) {
   for (const auto* const table : {&numbers, &texts}) {
     for (const bool small_parts : {false, true}) {
       _connection.context->config.verify_parallelism = small_parts;
-      CheckParts(*table, 7000);
-      CheckParts(*table, 100000);
-      CheckParts(*table, DEFAULT_ROW_GROUP_SIZE);
+      CheckBatches(*table, 7000);
+      CheckBatches(*table, 100000);
+      CheckBatches(*table, DEFAULT_ROW_GROUP_SIZE);
     }
   }
 }
@@ -1880,17 +1888,17 @@ TEST_F(SortTest, SmallPartsOfEveryKindOfInput) {
   std::mt19937_64 rng{6};
   for (size_t round = 0; round != 6; ++round) {
     SCOPED_TRACE(round);
-    CheckParts(
+    CheckBatches(
       MakeTable({LogicalType::UBIGINT, AllTypes()[rng() % AllTypes().size()]},
                 1 + rng() % 70000, rng),
       STANDARD_VECTOR_SIZE);
   }
-  CheckParts(MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT},
-                       3 * STANDARD_VECTOR_SIZE + 1, rng),
-             STANDARD_VECTOR_SIZE);
+  CheckBatches(MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT},
+                         3 * STANDARD_VECTOR_SIZE + 1, rng),
+               STANDARD_VECTOR_SIZE);
   for (const size_t period : {1, 100, 32768, 1 << 30}) {
     SCOPED_TRACE(period);
-    CheckParts(RepeatingTable(150000, period), STANDARD_VECTOR_SIZE);
+    CheckBatches(RepeatingTable(150000, period), STANDARD_VECTOR_SIZE);
   }
 }
 

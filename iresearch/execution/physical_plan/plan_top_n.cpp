@@ -60,8 +60,7 @@ static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const
 	}
 	const auto filters_scan = data.group_limit.FilterColumn() == group_limit.columns[0];
 	if (group_limit.LeadsByGroup(data.groups.size()) && !filters_scan &&
-	    !GroupedAggregateData::TopCutsGroups(context, limit, aggregate->estimated_cardinality,
-	                                         aggregate->children[0].get().estimated_cardinality)) {
+	    !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality)) {
 		return false;
 	}
 	if (filters_scan) {

@@ -10,6 +10,7 @@
 #include "iresearch/function/aggregate_state_layout.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
@@ -187,11 +188,10 @@ struct SortedAggregateState : ListAggState {};
 struct SortedAggregateFinalizeState : FunctionLocalState {
 	static constexpr idx_t ROWS_OF_TASK = idx_t(1) << 16;
 	static constexpr idx_t ROWS_OF_LARGE_GROUP = 2 * ROWS_OF_TASK;
-	static constexpr idx_t BYTES_OF_TASK = idx_t(1) << 25;
-	static constexpr idx_t BYTES_OF_LARGE_GROUP = 2 * BYTES_OF_TASK;
 
 	explicit SortedAggregateFinalizeState(const SortedAggregateBindData &order_bind_p)
 	    : order_bind(order_bind_p), state_size(InnerStateSize(order_bind)),
+	      bytes_of_task(BytesOfTask(order_bind.context)),
 	      allocator(BufferManager::GetBufferManager(order_bind.context).GetBufferAllocator()),
 	      keys(KeyTypes(order_bind), KeyModifiers(order_bind), 0, irs::KeyColumns::TextOwner::Caller) {
 		key_chunk.InitializeEmpty(KeyTypes(order_bind));
@@ -208,8 +208,17 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 		return std::make_unique<SortedAggregateFinalizeState>(bind_data->Cast<SortedAggregateBindData>());
 	}
 
-	static bool IsLarge(const idx_t row_count, const idx_t bytes) {
-		return row_count >= ROWS_OF_LARGE_GROUP || bytes >= BYTES_OF_LARGE_GROUP;
+	static idx_t BytesOfTask(ClientContext &context) {
+		static constexpr idx_t LEAST = idx_t(1) << 20;
+		static constexpr idx_t MOST = idx_t(1) << 25;
+		static constexpr idx_t TASKS_IN_SHARE = 8;
+		const auto share = BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() /
+		                   TaskScheduler::QueryThreads(context);
+		return std::clamp(share / TASKS_IN_SHARE, LEAST, MOST);
+	}
+
+	bool IsLarge(const idx_t row_count, const idx_t bytes) const {
+		return row_count >= ROWS_OF_LARGE_GROUP || bytes >= 2 * bytes_of_task;
 	}
 
 	std::span<const LinkedList *const> Buffer(std::span<const LinkedList *const> groups) {
@@ -235,7 +244,7 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 		for (; buffered < most; ++buffered) {
 			const auto &group = *groups[buffered];
 			const auto nested_bytes = order_bind.buffered_funcs.NestedBytes(group);
-			if (buffered != 0 && (bytes + nested_bytes > BYTES_OF_TASK || IsLarge(group.total_capacity, nested_bytes))) {
+			if (buffered != 0 && (bytes + nested_bytes > bytes_of_task || IsLarge(group.total_capacity, nested_bytes))) {
 				break;
 			}
 			order_bind.buffered_funcs.BuildListVector(group, rows.data[0], buffered_rows);
@@ -303,6 +312,7 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
 
 	const SortedAggregateBindData &order_bind;
 	const idx_t state_size;
+	const idx_t bytes_of_task;
 	Allocator &allocator;
 	DataChunk rows;
 	idx_t capacity = 0;
@@ -436,7 +446,7 @@ struct SortedAggregateFunction {
 			segments.push_back(segment);
 		}
 		const auto tasks = std::clamp<idx_t>(std::max(group.total_capacity / SortedAggregateFinalizeState::ROWS_OF_TASK,
-		                                              bytes / SortedAggregateFinalizeState::BYTES_OF_TASK),
+		                                              bytes / finalize_state.bytes_of_task),
 		                                     1, segments.size());
 		sort.Append(tasks, [&](const idx_t task, const auto &append) {
 			const auto begin = task * segments.size() / tasks;
@@ -542,7 +552,7 @@ struct SortedAggregateFunction {
 		for (idx_t begin = 0; begin < count;) {
 			order_bind.context.InterruptCheck();
 			const auto bytes = order_bind.buffered_funcs.NestedBytes(*groups[begin]);
-			const auto is_large = SortedAggregateFinalizeState::IsLarge(groups[begin]->total_capacity, bytes);
+			const auto is_large = finalize_state.IsLarge(groups[begin]->total_capacity, bytes);
 			const auto next = std::span<const LinkedList *const>(groups).subspan(begin);
 			const auto buffered = is_large ? next.first(1) : finalize_state.Buffer(next);
 			const auto batch = buffered.size();

@@ -69,6 +69,7 @@ struct RowRange {
 struct MergeParts {
   size_t count = 1;
   size_t exact_rows = 0;
+  size_t batch_rows = std::numeric_limits<size_t>::max();
   RowRange range;
 };
 
@@ -88,6 +89,9 @@ class RowMerge {
   size_t Parts() const { return _parts; }
   size_t Pieces() const { return _pieces.size(); }
   size_t Rows() const { return _range.end - _range.begin; }
+  size_t BatchOf(size_t part, size_t row) const {
+    return _exact_rows == 0 ? part : (part * _exact_rows + row) / _batch_rows;
+  }
   bool HasRuns() const { return !_runs.empty(); }
   size_t FreedBytes() const {
     return _freed_bytes.load(std::memory_order_relaxed);
@@ -259,6 +263,7 @@ class RowMerge {
   std::vector<KeyRange> _ranges;
   RowFormat::Plan _plan;
   size_t _exact_rows;
+  size_t _batch_rows;
   RowRange _range;
   size_t _rows = 0;
   size_t _parts = 1;
@@ -296,6 +301,7 @@ class RowMerge::Scan {
   PartSource _source;
   std::optional<ordering::SortedMerge<PartSource>> _merge;
   ordering::MergedRows<ordering::WordRow> _given;
+  size_t _left_in_batch;
 };
 
 }  // namespace irs

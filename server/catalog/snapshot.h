@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <absl/base/call_once.h>
 #include <absl/synchronization/mutex.h>
 
 #include <iresearch/catalog/catalog.hpp>
@@ -29,6 +28,7 @@
 #include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/lazy.hpp>
 #include <memory>
 #include <string_view>
 #include <vector>
@@ -42,13 +42,15 @@ class Derived final {
  public:
   template<typename Build>
   const T& Get(Build&& build) const {
-    absl::call_once(_once, [&] { build(_value); });
-    return _value;
+    return _value.Get([&] {
+      T value;
+      build(value);
+      return value;
+    });
   }
 
  private:
-  mutable absl::once_flag _once;
-  mutable T _value;
+  irs::Lazy<T> _value;
 };
 
 struct CatalogKey {

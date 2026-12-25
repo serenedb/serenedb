@@ -750,6 +750,7 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
         ? part_rows
         : std::max(part_rows, std::min(of_thread, kMostExactRows));
     parts.exact_rows = math::DivCeil64(exact_rows, batch_rows) * batch_rows;
+    parts.batch_rows = batch_rows;
   }
   const size_t page_bytes = PageBytes();
   const size_t runs = _runs.size();

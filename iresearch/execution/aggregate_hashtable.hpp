@@ -44,6 +44,22 @@ public:
 	TupleDataScanState scan_states;
 };
 
+class GroupRuns {
+public:
+	void Hash(DataChunk &groups, Vector &hashes);
+
+	idx_t count = 0;
+	SelectionVector starts {STANDARD_VECTOR_SIZE};
+	DataChunk groups;
+
+private:
+	idx_t Select(DataChunk &chunk);
+
+	validity_t bits[ValidityMask::STANDARD_ENTRY_COUNT];
+	idx_t skip = 0;
+	idx_t backoff = 1;
+};
+
 //! Scratch shared by mutable append probes and task-local read-only lookups.
 struct AggregateHTProbeState {
 public:
@@ -186,6 +202,8 @@ public:
 	//! computed but instead just assigned.
 	idx_t AddChunk(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter);
 	idx_t AddChunk(DataChunk &groups, Vector &group_hashes, DataChunk &payload, const std::vector<idx_t> &filter);
+	idx_t AddChunk(DataChunk &groups, GroupRuns &runs, Vector &run_hashes, DataChunk &payload,
+	               const std::vector<idx_t> &filter);
 	idx_t AddChunk(DataChunk &groups, DataChunk &payload, AggregateType filter);
 	using before_update_callback_t =
 	    std::function<void(const Vector &group_addresses, const SelectionVector &new_groups, idx_t new_group_count)>;
@@ -195,6 +213,7 @@ public:
 	//! Adds a chunk and returns the stable row-start addresses and input indexes of newly created groups.
 	idx_t AddChunkAndGetNewGroups(DataChunk &groups, DataChunk &payload, AggregateType filter,
 	                              Vector &new_group_addresses, SelectionVector &new_groups_out);
+	static bool MayBeCompressed(const DataChunk &groups);
 	optional_idx TryAddCompressedGroups(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter);
 	optional_idx TryAddDictionaryGroups(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter);
 	optional_idx TryAddDictionaryCombinationGroups(DataChunk &groups, DataChunk &payload,
@@ -382,12 +401,8 @@ private:
 		SelectionVector new_groups;
 		AggregateDictionaryState dict_state;
 
-		validity_t run_bits[ValidityMask::STANDARD_ENTRY_COUNT];
-		SelectionVector run_starts {STANDARD_VECTOR_SIZE};
+		GroupRuns runs;
 		sel_t row_runs[STANDARD_VECTOR_SIZE];
-		DataChunk run_groups;
-		idx_t run_skip = 0;
-		idx_t run_backoff = 1;
 
 		RowOperationsState row_state;
 	} state;
@@ -454,7 +469,6 @@ private:
 	                                 idx_t dict_size, const std::string &dictionary_id, const SelectionVector &offsets,
 	                                 const SLICE &slice);
 
-	idx_t SelectRuns(DataChunk &groups);
 	void UpdateAggregates(DataChunk &payload, const std::vector<idx_t> &filter, idx_t count,
 	                      bool ht_offsets_valid = true);
 	bool UpdateAggregatesClustered(DataChunk &payload, const std::vector<idx_t> &filter, idx_t count,

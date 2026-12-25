@@ -21,7 +21,6 @@
 #include "connector/functions/es.h"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/call_once.h>
 #include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
@@ -58,6 +57,7 @@
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/blocking_once.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
@@ -1110,7 +1110,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
   std::vector<size_t> starts;
   std::vector<size_t> ends;
   EarliestFailure failure;
-  absl::once_flag lines_once;
+  irs::BlockingOnce lines_once;
   std::vector<size_t> chunk_lines;
 
   duckdb::idx_t MaxThreads() const final {
@@ -1118,7 +1118,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
   }
 
   size_t LinesBefore(size_t pos) {
-    absl::call_once(lines_once, [&] {
+    lines_once.Call([&] {
       chunk_lines.resize(chunks);
       size_t lines = 0;
       for (size_t chunk = 0; chunk < chunks; ++chunk) {

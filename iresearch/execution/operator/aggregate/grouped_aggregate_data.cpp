@@ -1,12 +1,10 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 
-#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <cmath>
 
 namespace duckdb {
 
@@ -41,53 +39,27 @@ bool GroupedAggregateData::CanLimitGroups(const std::vector<std::unique_ptr<Expr
 	return true;
 }
 
-static constexpr idx_t MAXIMUM_THREADS_WITH_LOOKUPS = 2;
-
 bool GroupedAggregateData::LimitFitsInMemory(ClientContext &context, const idx_t limit) {
 	static constexpr idx_t MEMORY_PER_GROUP = 512;
 	return limit <= BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() / MEMORY_PER_GROUP;
 }
 
-static bool BoundSavesRows(ClientContext &context, const idx_t limit, const idx_t groups, const idx_t rows,
-                           const double rows_per_kept_group) {
-	if (limit > groups / 2) {
+bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t groups) {
+	return limit <= MAXIMUM_UNPARTITIONED_GROUPS || (limit <= groups / 2 && LimitFitsInMemory(context, limit));
+}
+
+bool GroupedAggregateData::BoundCutsGroups(ClientContext &context, const idx_t limit, const idx_t groups,
+                                           const idx_t rows) {
+	static constexpr double ROWS_OF_BOOKKEEPING = 4;
+	if (limit <= MAXIMUM_UNPARTITIONED_GROUPS) {
+		return true;
+	}
+	if (!LimitCutsGroups(context, limit, groups)) {
 		return false;
 	}
-	const auto threads = TaskScheduler::QueryThreads(context);
-	if (threads <= MAXIMUM_THREADS_WITH_LOOKUPS) {
-		return true;
-	}
-	const auto count = static_cast<double>(groups);
-	const auto part = static_cast<double>(limit) / count;
-	const auto rows_per_group = static_cast<double>(rows) / count;
-	const auto times_kept = std::min(static_cast<double>(threads), rows_per_group) - std::log(part);
-	return rows_per_kept_group * part * times_kept <= rows_per_group * (1 - part);
-}
-
-bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t groups,
-                                           const idx_t rows, const bool has_aggregates) {
-	if (limit <= MAXIMUM_UNPARTITIONED_GROUPS) {
-		return true;
-	}
-	return LimitFitsInMemory(context, limit) &&
-	       (has_aggregates ? BoundSavesRows(context, limit, groups, rows, ROWS_PER_KEPT_GROUP) : limit <= groups / 2);
-}
-
-bool GroupedAggregateData::TopCutsGroups(ClientContext &context, const idx_t limit, const idx_t groups,
-                                         const idx_t rows) {
-	static constexpr double ROWS_PER_TOP_GROUP = 3;
-	if (limit <= MAXIMUM_UNPARTITIONED_GROUPS) {
-		return true;
-	}
-	return LimitFitsInMemory(context, limit) && BoundSavesRows(context, limit, groups, rows, ROWS_PER_TOP_GROUP);
-}
-
-bool GroupedAggregateData::LimitSavesRows(ClientContext &context, const idx_t limit, const double part_read,
-                                          const idx_t rows) {
-	static constexpr double ROWS_PER_FOUND_GROUP = 7;
-	const auto looks_up = TaskScheduler::QueryThreads(context) <= MAXIMUM_THREADS_WITH_LOOKUPS;
-	const auto all_rows = static_cast<double>(rows);
-	return looks_up || part_read * all_rows + ROWS_PER_FOUND_GROUP * static_cast<double>(limit) < all_rows;
+	const auto rows_per_group = static_cast<double>(rows) / static_cast<double>(groups);
+	const auto part = static_cast<double>(limit) / static_cast<double>(groups);
+	return 2 * part * (rows_per_group + ROWS_OF_BOOKKEEPING) <= rows_per_group;
 }
 
 void GroupedAggregateData::InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups,

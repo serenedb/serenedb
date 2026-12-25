@@ -85,8 +85,8 @@ private:
 	mutable std::atomic<idx_t> max_fraction {0};
 };
 
-//! Progress of a source that executes a known number of tasks - every task contributes UNITS_PER_TASK units once it
-//! is finished, and threads report the units of the task they are working on as it advances
+//! Progress of a source that executes a known number of tasks - every task contributes UNITS_PER_TASK units for each
+//! unit of its weight once it is finished, and threads report the units of the task they are working on as it advances
 struct TaskProgress {
 public:
 	static constexpr idx_t UNITS_PER_TASK = 1 << 20;
@@ -94,9 +94,9 @@ public:
 	void AddUnits(idx_t count) {
 		units.fetch_add(count, std::memory_order_relaxed);
 	}
-	ProgressData GetProgress(idx_t task_count) const {
+	ProgressData GetProgress(idx_t weight_of_tasks) const {
 		ProgressData result;
-		result.total = static_cast<double>(task_count);
+		result.total = static_cast<double>(weight_of_tasks);
 		result.done = static_cast<double>(units.load(std::memory_order_relaxed)) / static_cast<double>(UNITS_PER_TASK);
 		if (result.done > result.total) {
 			result.done = result.total;
@@ -115,19 +115,20 @@ private:
 struct TaskProgressTracker {
 public:
 	//! Starts reporting a new task
-	void Start() {
+	void Start(idx_t weight) {
+		task_units = weight * TaskProgress::UNITS_PER_TASK;
 		reported_units = 0;
 	}
 	//! Reports that the current task has done "done" out of "total" work
 	void Update(TaskProgress &progress, idx_t done, idx_t total) {
-		idx_t task_units = TaskProgress::UNITS_PER_TASK;
+		idx_t done_units = task_units;
 		if (total > 0 && done < total) {
-			task_units = static_cast<idx_t>(static_cast<double>(TaskProgress::UNITS_PER_TASK) *
-			                                static_cast<double>(done) / static_cast<double>(total));
+			done_units = static_cast<idx_t>(static_cast<double>(task_units) * static_cast<double>(done) /
+			                                static_cast<double>(total));
 		}
-		if (task_units > reported_units) {
-			progress.AddUnits(task_units - reported_units);
-			reported_units = task_units;
+		if (done_units > reported_units) {
+			progress.AddUnits(done_units - reported_units);
+			reported_units = done_units;
 		}
 	}
 	//! Reports that the current task is finished
@@ -136,6 +137,7 @@ public:
 	}
 
 private:
+	idx_t task_units = TaskProgress::UNITS_PER_TASK;
 	idx_t reported_units = 0;
 };
 

@@ -525,6 +525,14 @@ bool HasNarrowKeys(const ScanGlobalState& g) {
          !duckdb::TypeIsConstantSize(g.order_type.InternalType());
 }
 
+uint64_t RowCount(const ScanGlobalState& g) {
+  uint64_t rows = 0;
+  for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
+    rows += g.reader[seg].LiveDocs();
+  }
+  return rows;
+}
+
 duckdb::idx_t CostOfFilters(const ScanGlobalState& g) {
   return absl::c_accumulate(
     g.col_filters, duckdb::idx_t{0},
@@ -534,13 +542,15 @@ duckdb::idx_t CostOfFilters(const ScanGlobalState& g) {
     });
 }
 
-bool GainsFromSiblings(const ScanGlobalState& g) {
+bool GainsFromSiblings(const ScanGlobalState& g, uint64_t threads) {
+  constexpr uint64_t kRowsOfLongScan = uint64_t{1} << 20;
   constexpr duckdb::idx_t kMany = 8192;
   constexpr duckdb::idx_t kCostly = 50;
   const auto& order = *g.Bind().scan_order;
   const auto& kept =
     order.group_limit.IsValid() ? order.group_limit : order.row_limit;
-  return !kept.IsValid() || kept.GetIndex() >= kMany || HasNarrowKeys(g) ||
+  return RowCount(g) >= threads * kRowsOfLongScan || !kept.IsValid() ||
+         kept.GetIndex() >= kMany || HasNarrowKeys(g) ||
          CostOfFilters(g) >= kCostly;
 }
 
@@ -560,7 +570,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   auto threads =
     static_cast<uint64_t>(duckdb::TaskScheduler::QueryThreads(context));
   if (ordered && g.shape == ScanShape::ColScan && !g.remote &&
-      !GainsFromSiblings(g)) {
+      !GainsFromSiblings(g, threads)) {
     threads =
       std::min(threads, static_cast<uint64_t>(irs::CountCoresOfAffinity()));
   }

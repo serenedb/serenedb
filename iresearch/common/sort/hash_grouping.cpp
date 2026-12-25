@@ -189,6 +189,13 @@ bool HashGrouping::SortsFaster() const {
 	constexpr idx_t NARROW_ROW_BYTES = 32;
 	constexpr idx_t SAMPLED = 1024;
 	constexpr idx_t PARTITION_BYTES = HashPartitionTable::BYTES_PER_PARTITION;
+	const auto keys = std::span(hashed_sort.sort_ids).first(hashed_sort.partition_key_count);
+	const auto is_costly_to_sort = [&](const column_t column) {
+		return !TypeIsConstantSize(hashed_sort.payload_types[column].InternalType());
+	};
+	if (absl::c_any_of(keys, is_costly_to_sort)) {
+		return false;
+	}
 	const auto row_bytes = rows.SizeInBytes() / count;
 	const auto read_bytes = std::min<idx_t>(row_bytes, ABSL_CACHELINE_SIZE);
 	const auto cache = irs::CacheOfThread(TaskScheduler::QueryThreads(client)) * (unordered ? 1 : 2);

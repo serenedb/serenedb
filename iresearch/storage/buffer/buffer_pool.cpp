@@ -430,6 +430,7 @@ bool BufferPool::TryEvict(EvictionRequest &request, const idx_t bytes, const Evi
 
 idx_t BufferPool::MissingFor(const idx_t bytes) {
 	static constexpr idx_t UNCOUNTED = SharedCounter::kSlots * SharedCounter::kBatch;
+	static constexpr idx_t BYTES_AT_ONCE = idx_t(1) << 22;
 	if (root.Estimate() + UNCOUNTED + bytes <= root.Limit()) {
 		return 0;
 	}
@@ -443,7 +444,7 @@ idx_t BufferPool::MissingFor(const idx_t bytes) {
 	};
 	EvictionRequest request {};
 	const auto failure = EvictUntil(fits, [&](const idx_t missing, const EvictionGenerations seen) {
-		return TryEvict(request, missing, seen, {});
+		return TryEvict(request, std::min(missing, BYTES_AT_ONCE), seen, {});
 	});
 	return failure.missing;
 }

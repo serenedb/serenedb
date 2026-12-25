@@ -1,0 +1,36 @@
+control substitution on
+
+# description: A thread that fails in a table of groups it shares with others ends its query, not the server
+
+statement ok
+CREATE TABLE visits AS SELECT (hash(i) % 150000)::BIGINT * 1000003 AS page FROM range(6000000) t(i);
+
+statement ok
+SET GLOBAL threads = 64;
+
+statement ok
+SET sdb_faults = 'large_group_table_throws';
+
+loop i 0 5
+
+statement error
+SELECT max(c) FROM (SELECT page, count(*) AS c FROM visits GROUP BY page ORDER BY page LIMIT 100000) q;
+----
+db error: ERROR: failed to allocate a table of 262144 groups
+
+endloop
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT count(*) AS groups, sum(c) = (SELECT count(*) FROM visits WHERE page < 100000 * 1000003) AS complete FROM (SELECT page, count(*) AS c FROM visits GROUP BY page ORDER BY page LIMIT 100000) q;
+----
+groups	complete
+100000	t
+
+statement ok
+DROP TABLE visits;
+
+statement ok
+RESET GLOBAL threads;

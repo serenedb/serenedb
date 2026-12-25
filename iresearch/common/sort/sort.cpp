@@ -190,6 +190,8 @@ public:
 	irs::RowGatherer gatherer;
 	irs::RowMerge::Scan::Buffers buffers;
 	idx_t part = 0;
+	idx_t rows_of_part = 0;
+	idx_t batch = 0;
 	idx_t unreported_rows = 0;
 	std::optional<irs::RowMerge::Scan> scan;
 	std::unique_ptr<irs::PartsAhead> ahead;
@@ -269,7 +271,13 @@ SourceResultType Sort::GetData(ExecutionContext &, DataChunk &chunk, OperatorSou
 	static constexpr idx_t PROGRESS_STEPS = 1024;
 	auto &gstate = input.global_state.Cast<SortGlobalSourceState>();
 	auto &lstate = input.local_state.Cast<SortLocalSourceState>();
+	const auto last_part = lstate.part;
 	const auto result = NextChunk(gstate, lstate, chunk, input.interrupt_state);
+	if (result == SourceResultType::HAVE_MORE_OUTPUT) {
+		const auto begin = lstate.part == last_part ? lstate.rows_of_part : 0;
+		lstate.batch = gstate.merging.merge->BatchOf(lstate.part, begin);
+		lstate.rows_of_part = begin + chunk.size();
+	}
 	lstate.unreported_rows += chunk.size();
 	if (result == SourceResultType::FINISHED || lstate.unreported_rows >= gstate.rows / PROGRESS_STEPS) {
 		gstate.given_rows.fetch_add(std::exchange(lstate.unreported_rows, 0), std::memory_order_relaxed);
@@ -287,7 +295,7 @@ ProgressData Sort::GetProgress(ClientContext &, GlobalSourceState &gstate_p) con
 
 OperatorPartitionData Sort::GetPartitionData(ExecutionContext &, DataChunk &, GlobalSourceState &,
                                              LocalSourceState &lstate, const OperatorPartitionInfo &) const {
-	return OperatorPartitionData(lstate.Cast<SortLocalSourceState>().part);
+	return OperatorPartitionData(lstate.Cast<SortLocalSourceState>().batch);
 }
 
 //===--------------------------------------------------------------------===//
@@ -307,7 +315,7 @@ void Sort::MaterializeColumnData(ExecutionContext &context, OperatorSourceInput 
 		if (GetData(context, chunk, input) == SourceResultType::FINISHED) {
 			break;
 		}
-		local_column_data->Append(chunk, input.local_state.Cast<SortLocalSourceState>().part);
+		local_column_data->Append(chunk, input.local_state.Cast<SortLocalSourceState>().batch);
 	}
 	const absl::MutexLock guard {gstate.lock};
 	if (!gstate.column_data) {

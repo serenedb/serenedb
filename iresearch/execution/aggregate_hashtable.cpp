@@ -388,6 +388,12 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
 	const auto old_entries = entries;
 	const auto old_capacity = capacity;
 	capacity = size;
+	SDB_IF_FAILURE("large_group_table_throws") {
+		static constexpr idx_t LARGE = idx_t(1) << 18;
+		if (size >= LARGE) {
+			throw OutOfMemoryException("failed to allocate a table of %llu groups", size);
+		}
+	}
 	hash_map = buffer_manager.GetBufferAllocator().TryAllocateHuge(capacity * sizeof(ht_entry_t));
 	entries = reinterpret_cast<ht_entry_t *>(hash_map.get());
 	ClearPointerTable();
@@ -862,6 +868,13 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(DataChunk &groups, 
 	return new_group_count;
 }
 
+bool GroupedAggregateHashTable::MayBeCompressed(const DataChunk &groups) {
+	return groups.AllConstant() || absl::c_all_of(groups.data, [](const Vector &column) {
+		       return column.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+		              DictionaryVector::DictionarySize(column).IsValid();
+	       });
+}
+
 optional_idx GroupedAggregateHashTable::TryAddCompressedGroups(DataChunk &groups, DataChunk &payload,
                                                                const std::vector<idx_t> &filter) {
 	// all groups must be compressed
@@ -1013,19 +1026,32 @@ void ExpandRuns(Vector &vector, const sel_t *row_runs, idx_t count) {
 	FlatVector::SetSize(vector, count_t(count));
 }
 
-idx_t GroupedAggregateHashTable::SelectRuns(DataChunk &groups) {
-	if (state.run_skip != 0) {
-		state.run_skip--;
-		return groups.size();
+idx_t GroupRuns::Select(DataChunk &chunk) {
+	if (skip != 0) {
+		skip--;
+		return chunk.size();
 	}
-	const auto runs = SelectRunStarts(groups, state.run_bits, state.run_starts);
-	if (runs != groups.size()) {
-		state.run_backoff = 1;
+	const auto runs = SelectRunStarts(chunk, bits, starts);
+	if (runs != chunk.size()) {
+		backoff = 1;
 		return runs;
 	}
-	state.run_skip = state.run_backoff;
-	state.run_backoff = std::min(state.run_backoff * 2, MAX_RUN_SKIP);
+	skip = backoff;
+	backoff = std::min(backoff * 2, MAX_RUN_SKIP);
 	return runs;
+}
+
+void GroupRuns::Hash(DataChunk &chunk, Vector &hashes) {
+	count = Select(chunk);
+	if (count == chunk.size()) {
+		chunk.Hash(hashes);
+		return;
+	}
+	if (groups.ColumnCount() == 0) {
+		groups.InitializeEmpty(chunk.GetTypes());
+	}
+	groups.Slice(chunk, starts, count);
+	groups.Hash(hashes);
 }
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter) {
@@ -1035,32 +1061,31 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload,
 		sink_count += groups.size();
 		return result.GetIndex();
 	}
-	const auto runs = SelectRuns(groups);
-	if (runs == groups.size()) {
-		groups.Hash(state.hashes);
-		return AddChunk(groups, state.hashes, payload, filter);
+	state.runs.Hash(groups, state.hashes);
+	return AddChunk(groups, state.runs, state.hashes, payload, filter);
+}
+
+idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, GroupRuns &runs, Vector &run_hashes, DataChunk &payload,
+                                          const std::vector<idx_t> &filter) {
+	if (runs.count == groups.size()) {
+		return AddChunk(groups, run_hashes, payload, filter);
 	}
 	sink_count += groups.size();
-	if (state.run_groups.ColumnCount() == 0) {
-		state.run_groups.InitializeEmpty(groups.GetTypes());
-	}
-	state.run_groups.Slice(groups, state.run_starts, runs);
-	state.run_groups.Hash(state.hashes);
-	const auto new_group_count = FindOrCreateGroups(state.run_groups, state.hashes, state.addresses, state.new_groups);
+	const auto new_group_count = FindOrCreateGroups(runs.groups, run_hashes, state.addresses, state.new_groups);
 	auto &aggregates = layout_ptr->GetAggregates();
 	if (aggregates.empty()) {
 		return new_group_count;
 	}
 	if (clustered_state.all_clustered) {
 		ClusteredAggr clustered;
-		clustered_state.BuildRuns(clustered, state.run_starts.data(), runs,
+		clustered_state.BuildRuns(clustered, runs.starts.data(), runs.count,
 		                          FlatVector::GetData<data_ptr_t>(state.addresses), layout_ptr->GetAggrOffset());
 		RowOperations::UpdateStatesClustered(state.row_state, aggregates, &filter_set, &filter, state.addresses,
 		                                     payload, clustered, true);
 		Verify();
 		return new_group_count;
 	}
-	SelectRowRuns(state.run_starts.data(), runs, state.row_runs);
+	SelectRowRuns(runs.starts.data(), runs.count, state.row_runs);
 	ExpandRuns<data_ptr_t>(state.addresses, state.row_runs, groups.size());
 	ExpandRuns<uint64_t>(state.ht_offsets, state.row_runs, groups.size());
 	VectorOperations::AddInPlace(state.addresses, NumericCast<int64_t>(layout_ptr->GetAggrOffset()));

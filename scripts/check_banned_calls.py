@@ -61,6 +61,11 @@ BANNED = [
         ),
         "fast_float::from_chars",
     ),
+    (
+        re.compile(r"\b(absl::(?:call_once|once_flag))\b"),
+        "irs::Lazy or irs::BlockingOnce (a thread that waits for a function that "
+        "throws is never woken by absl)",
+    ),
 ]
 
 EXCEPTIONS: dict[str, set[str]] = {

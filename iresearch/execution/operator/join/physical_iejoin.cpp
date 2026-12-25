@@ -302,6 +302,11 @@ public:
 		return stage_begin[size_t(IEJoinSourceStage::DONE)];
 	}
 
+	static idx_t WeightOf(IEJoinSourceStage stage) {
+		static constexpr idx_t STAGES_BEFORE_INNER = 8;
+		return stage == IEJoinSourceStage::INNER ? STAGES_BEFORE_INNER : 1;
+	}
+
 	//! Are there any more tasks?
 	bool HasMoreTasks() const {
 		return !stopped && started < total_tasks;
@@ -631,7 +636,7 @@ void IEJoinLocalSourceState::FinishTask() {
 }
 
 void IEJoinLocalSourceState::InitializeTask() {
-	task_progress.Start();
+	task_progress.Start(IEJoinGlobalSourceState::WeightOf(task->stage));
 
 	auto &gsink = gsource.gsink;
 	auto &left_table = *gsink.tables[0];
@@ -1464,7 +1469,8 @@ ProgressData IEJoinGlobalSourceState::GetProgress() const {
 		res.SetInvalid();
 		return res;
 	}
-	return task_progress.GetProgress(count);
+	const auto inner_tasks = GetStageCount(IEJoinSourceStage::INNER);
+	return task_progress.GetProgress(count + (WeightOf(IEJoinSourceStage::INNER) - 1) * inner_tasks);
 }
 std::unique_ptr<GlobalSourceState> PhysicalIEJoin::GetGlobalSourceState(ClientContext &client) const {
 	auto &gsink = sink_state->Cast<IEJoinGlobalState>();

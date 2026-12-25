@@ -87,6 +87,7 @@ RowMerge::RowMerge(duckdb::ClientContext& context, const RowFormat& format,
     _ranges{RangesOf(format.Columns().Keys().size(), _pieces, _runs)},
     _plan{format.PlanFor(_ranges)},
     _exact_rows{parts.exact_rows},
+    _batch_rows{parts.batch_rows},
     _range{parts.range},
     _finished{FreesFinishedRows() ? std::make_unique<Finished>() : nullptr} {
   for (const SortedPiece& piece : _pieces) {
@@ -809,7 +810,9 @@ void RowMerge::PartSource::LoadLocated(
 }
 
 RowMerge::Scan::Scan(RowMerge& merge, size_t part, Buffers& buffers)
-  : _source{merge, part}, _merge{std::in_place, _source, buffers} {}
+  : _source{merge, part},
+    _merge{std::in_place, _source, buffers},
+    _left_in_batch{merge._batch_rows} {}
 
 size_t RowMerge::Scan::Next(std::span<ordering::WordRow> rows) {
   return Take(rows.size(),
@@ -875,11 +878,16 @@ size_t RowMerge::Scan::Next(RowGatherer& gatherer, duckdb::DataChunk& to,
                             size_t most) {
   duckdb::data_ptr_t* const locations = gatherer.Rows();
   const size_t count =
-    Take(most, [&](size_t at, std::span<const ordering::WordRow> rows) {
-      for (size_t i = 0; i < rows.size(); ++i) {
-        locations[at + i] = RowAt(rows[i].row);
-      }
-    });
+    Take(std::min(most, _left_in_batch),
+         [&](size_t at, std::span<const ordering::WordRow> rows) {
+           for (size_t i = 0; i < rows.size(); ++i) {
+             locations[at + i] = RowAt(rows[i].row);
+           }
+         });
+  _left_in_batch -= count;
+  if (_left_in_batch == 0) {
+    _left_in_batch = _source.Merge()._batch_rows;
+  }
   if (count != 0) {
     std::array<duckdb::data_ptr_t, STANDARD_VECTOR_SIZE> next;
     const auto ahead = std::span{next}.first(gatherer.RowsAhead());

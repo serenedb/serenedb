@@ -675,7 +675,7 @@ optional_ptr<Binding> BindContext::FindInScopes(
     return binding;
   }
   for (const bool searched_last : {false, true}) {
-    for (auto& enclosing : std::views::reverse(binder.GetEnclosingScopes())) {
+    for (auto& enclosing : std::views::reverse(binder.ScopesOfBody())) {
       if (enclosing.get().searched_last != searched_last) {
         continue;
       }

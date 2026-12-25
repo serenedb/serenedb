@@ -1,0 +1,229 @@
+# The body of a function never reads a column of the query that calls it.
+
+statement ok
+CREATE TABLE fbc_t (c INT, d INT);
+
+
+statement ok
+CREATE TABLE fbc_u (c INT);
+
+
+statement ok
+INSERT INTO fbc_u VALUES (42);
+
+
+statement ok
+CREATE FUNCTION fbc_value() RETURNS INT LANGUAGE sql AS 'SELECT c FROM fbc_t';
+
+
+statement ok
+CREATE FUNCTION fbc_rows() RETURNS SETOF INT LANGUAGE sql AS 'SELECT c FROM fbc_t';
+
+
+statement ok
+CREATE FUNCTION fbc_max() RETURNS INT LANGUAGE sql AS 'SELECT max(c) FROM fbc_t';
+
+
+statement ok
+CREATE FUNCTION fbc_definer() RETURNS INT LANGUAGE sql SECURITY DEFINER AS 'SELECT c FROM fbc_t';
+
+
+statement ok
+ALTER TABLE fbc_t DROP COLUMN c;
+
+
+statement error (column "c" does not exist|Referenced column "c" not found in FROM clause)
+SELECT fbc_value() FROM fbc_u;
+
+
+statement error (column "c" does not exist|Referenced column "c" not found in FROM clause)
+SELECT r FROM fbc_u, LATERAL fbc_rows() r;
+
+
+statement error (column "c" does not exist|Referenced column "c" not found in FROM clause)
+SELECT (SELECT r FROM fbc_rows() r) FROM fbc_u;
+
+
+statement error (column "c" does not exist|Referenced column "c" not found in FROM clause)
+SELECT fbc_max() FROM fbc_u;
+
+
+statement error (column "c" does not exist|Referenced column "c" not found in FROM clause)
+SELECT fbc_definer() FROM fbc_u;
+
+
+statement ok
+DROP FUNCTION fbc_value, fbc_rows, fbc_max, fbc_definer;
+
+
+# The same for a body without a FROM, which CREATE FUNCTION doesn't check here.
+
+statement ok
+SET check_function_bodies = off;
+
+
+statement ok
+CREATE FUNCTION fbc_plain() RETURNS INT LANGUAGE sql AS 'SELECT c';
+
+
+statement ok
+CREATE FUNCTION fbc_added(x INT) RETURNS INT LANGUAGE sql AS 'SELECT c + x';
+
+
+statement ok
+CREATE FUNCTION fbc_qualified() RETURNS INT LANGUAGE sql AS 'SELECT fbc_u.c';
+
+
+statement ok
+CREATE FUNCTION fbc_nested() RETURNS INT LANGUAGE sql AS 'SELECT (SELECT c)';
+
+
+statement ok
+CREATE FUNCTION fbc_count() RETURNS BIGINT LANGUAGE sql AS 'SELECT count(c)';
+
+
+statement ok
+CREATE FUNCTION fbc_grouping() RETURNS INT LANGUAGE sql AS 'SELECT GROUPING(c) FROM (SELECT 1 AS d) s GROUP BY d';
+
+
+statement ok
+CREATE FUNCTION fbc_row() RETURNS TEXT LANGUAGE sql AS 'SELECT fbc_u::text';
+
+
+statement ok
+RESET check_function_bodies;
+
+
+statement error column "c"
+SELECT fbc_plain() FROM fbc_u;
+
+
+statement error column "c"
+SELECT fbc_added(1) FROM fbc_u;
+
+
+statement error (missing FROM-clause entry for table "fbc_u"|Referenced table "fbc_u" not found)
+SELECT fbc_qualified() FROM fbc_u;
+
+
+statement error column "c"
+SELECT fbc_nested() FROM fbc_u;
+
+
+statement error column "c"
+SELECT fbc_count() FROM fbc_u;
+
+
+statement error (column "c" does not exist|GROUPING)
+SELECT fbc_grouping() FROM fbc_u GROUP BY c;
+
+
+statement error column "fbc_u"
+SELECT fbc_row() FROM fbc_u;
+
+
+statement ok
+DROP FUNCTION fbc_plain, fbc_added, fbc_qualified, fbc_nested, fbc_count, fbc_grouping, fbc_row;
+
+
+# USER in a body is the current user, whatever columns the caller has.
+
+statement ok
+CREATE FUNCTION fbc_text() RETURNS TEXT LANGUAGE sql AS 'SELECT user';
+
+
+statement ok
+CREATE FUNCTION fbc_where() RETURNS TEXT LANGUAGE sql AS 'SELECT user WHERE true';
+
+
+statement ok
+CREATE FUNCTION fbc_return() RETURNS TEXT LANGUAGE sql RETURN user;
+
+
+statement ok
+CREATE FUNCTION fbc_atomic() RETURNS TEXT LANGUAGE sql BEGIN ATOMIC SELECT user; END;
+
+
+statement ok
+CREATE FUNCTION fbc_calls() RETURNS TEXT LANGUAGE sql AS 'SELECT upper(fbc_text())';
+
+
+statement ok
+CREATE FUNCTION fbc_set() RETURNS SETOF TEXT LANGUAGE sql AS 'SELECT user';
+
+
+statement ok
+CREATE FUNCTION fbc_default(x TEXT DEFAULT user) RETURNS TEXT LANGUAGE sql AS 'SELECT x';
+
+
+query
+SELECT fbc_text() = current_user AS text, fbc_where() = current_user AS with_where, fbc_return() = current_user AS returned, fbc_atomic() = current_user AS atomic, fbc_calls() = upper(current_user) AS calls, fbc_default() = current_user AS default_value FROM (SELECT 'x' AS "user") s;
+----
+text	with_where	returned	atomic	calls	default_value
+t	t	t	t	t	t
+
+
+query
+SELECT r = current_user AS rows FROM (SELECT 'x' AS "user") s, LATERAL fbc_set() r;
+----
+rows
+t
+
+
+query
+SELECT fbc_text() = current_user AS grouped FROM (SELECT 'x' AS "user") s GROUP BY "user";
+----
+grouped
+t
+
+
+query
+SELECT fbc_default("user") AS given FROM (SELECT 'x' AS "user") s;
+----
+given
+x
+
+
+statement ok
+DROP FUNCTION fbc_calls, fbc_text, fbc_where, fbc_return, fbc_atomic, fbc_set, fbc_default;
+
+
+# The arguments are the caller's, in every place of a call.
+
+statement ok
+CREATE FUNCTION fbc_sum(a INT) RETURNS INT LANGUAGE sql AS 'SELECT count(*)::int + a FROM fbc_t';
+
+
+statement ok
+CREATE FUNCTION fbc_series(a INT) RETURNS SETOF INT LANGUAGE sql AS 'SELECT g + a FROM generate_series(1, a) g';
+
+
+query
+SELECT c, fbc_sum(c) AS plain, fbc_sum((SELECT max(c) FROM fbc_u i WHERE i.c = o.c)) AS from_query, (SELECT s FROM fbc_sum(o.c + 1) s) AS nested FROM fbc_u o;
+----
+c	plain	from_query	nested
+42	42	42	43
+
+
+query
+SELECT c, s, r FROM (SELECT 2 AS c) o, LATERAL fbc_sum(o.c) s, LATERAL fbc_series(o.c) r ORDER BY r;
+----
+c	s	r
+2	2	3
+2	2	4
+
+
+statement error (column "missing" does not exist|Referenced column "missing" not found in FROM clause)
+SELECT fbc_sum(missing) FROM fbc_u;
+
+
+statement error (column o.missing does not exist|Table "o" does not have a column named "missing")
+SELECT * FROM fbc_u o, LATERAL fbc_series(o.missing) r;
+
+
+statement ok
+DROP FUNCTION fbc_sum, fbc_series;
+
+
+statement ok
+DROP TABLE fbc_t, fbc_u;

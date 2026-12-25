@@ -200,6 +200,7 @@ CTEBindState::~CTEBindState() = default;
 void CTEBindState::Bind(CTEBinding& binding) {
   query_binder = Binder::CreateBinder(parent_binder.context, parent_binder);
   if (cte.trigger) {
+    query_binder->HideScopes();
     query_binder->EnterTrigger(*cte.trigger);
   }
   const auto scopes = parent_binder.SaveScopesAfter(active_binder_count);

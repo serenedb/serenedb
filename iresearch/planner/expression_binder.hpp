@@ -371,7 +371,6 @@ protected:
 	                                      std::unique_ptr<ParsedExpression> &expr, idx_t depth);
 	MacroFunctionLookup LookupMacroFunction(const FunctionExpression &function);
 	const MacroBodyUse &GetMacroBodyUse(const sdb::catalog::Object &function);
-	bool InlinesQueryBody(const ParsedExpression &item);
 	bool IsAggregate(const FunctionExpression &function);
 	bool HasAggregate(const ParsedExpression &expr);
 	std::unique_ptr<ParsedExpression> LiteralOf(const Expression &bound, bool of_caller = true);

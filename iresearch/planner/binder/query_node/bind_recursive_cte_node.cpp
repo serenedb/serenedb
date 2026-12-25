@@ -55,7 +55,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 
 	// Create temporary binder to bind expressions
 	auto aggregate_binder = Binder::CreateBinder(context, this);
-	aggregate_binder->active_binders.clear();
+	aggregate_binder->FinishSubqueryBind();
 	ErrorData error;
 	FunctionBinder function_binder(*aggregate_binder);
 	aggregate_binder->bind_context.AddBinding(

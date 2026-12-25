@@ -152,6 +152,22 @@ db error: ERROR: column reference "total" is ambiguous
 HINT: Several names differ only in case. Write the one you mean with quotes.
 
 
+# DOCS_TEST: subquery_column
+
+# DOCS_TEST_BODY
+
+query
+SELECT name
+FROM (VALUES (1, 'anna'), (2, 'bert')) users(userid, name)
+WHERE EXISTS (
+    SELECT 1
+    FROM (SELECT 2 AS "UserId") logins
+    WHERE UserId = users.userid
+);
+----
+name
+bert
+
 # DOCS_TEST: keywords_case
 
 # DOCS_TEST_BODY

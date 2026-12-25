@@ -103,7 +103,7 @@ In the body, a parameter is a value of the call: it can stand next to an aggrega
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_040" />
 
-Inside a query of the body, a column of that query, or of a query of the body around it, takes precedence over a parameter of the same name. The parameter is then reached by qualifying it with the name of the function, as `function_name.parameter`, which also works anywhere else in the body. A parameter of a composite type gives its fields as `parameter.field`:
+Inside a query of the body, a column of that query, or of a query of the body around it, takes precedence over a parameter of the same name. The parameter is then reached by qualifying it with the name of the function, as `function_name.parameter`, which also works anywhere else in the body. A column whose name differs from the parameter's only in case does not: beside a parameter `userid`, the column `UserId` needs quotes. A parameter of a composite type gives its fields as `parameter.field`:
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_044" />
 
@@ -111,7 +111,11 @@ Inside a query of the body, a column of that query, or of a query of the body ar
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_045" />
 
-A parameter takes a default after `DEFAULT` or `=`, as well as after `:=`. `IMMUTABLE`, `STABLE` and `VOLATILE`, volatile by default, are shown in `pg_proc.provolatile` and in the function's definition; what a call evaluates follows its body. `pg_proc.prosrc` shows a body given as a string as it was written.
+A parameter takes a default after `DEFAULT` or `=`, as well as after `:=`. Each call that leaves the argument out computes the default, with the privileges of its caller. A default can call functions, but cannot use columns, other parameters or subqueries:
+
+<SqlLogicTest id="reference/sql/statements/create-macro/parameter_default" />
+
+`IMMUTABLE`, `STABLE` and `VOLATILE`, volatile by default, are shown in `pg_proc.provolatile` and in the function's definition; what a call evaluates follows its body. `pg_proc.prosrc` shows a body given as a string as it was written.
 
 A function runs with the privileges of the role that calls it, also when a view calls it: the tables its body reads and the functions it calls are checked for that role, and `current_user` returns it. `SECURITY DEFINER` runs the body with the privileges of the function's owner instead, and `current_user` in the body returns the owner, while the arguments are still evaluated with the caller's privileges. The names the body looks up while it runs, such as `'myschema.t'::regclass`, `to_regclass('myschema.t')` or the object of `has_table_privilege('myschema.t', 'SELECT')`, are looked up as the owner too. The body of a `SECURITY DEFINER` function cannot change the session's role: `set_config('role', ...)` and `set_config('session_authorization', ...)` there fail with `cannot set parameter "role" within security-definer function`. `SECURITY INVOKER` is the default, and `pg_proc.prosecdef` shows which one a function uses. `SECURITY DEFINER` does not make a call slower: either way the body is optimized together with the query that calls it. A `SECURITY DEFINER` function cannot be called as a window function. Creating a function checks no privileges on the tables its body reads or writes and the functions it calls: the role the body runs as needs them when it runs. Every role may use the function's language, `sql`: the built-in languages take no [`GRANT` or `REVOKE`](../../../operate/security/privileges.md#available-privileges).
 

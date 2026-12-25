@@ -935,7 +935,7 @@ The rule works both ways: a table created with a quoted name is not found under 
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_006" />
 
-Columns are the exception. A query finds a column written without quotes whatever its case is, so `SELECT userid` reads the column `UserId` of a file or of a table, where PostgreSQL needs the quotes. A column in lowercase goes first, as in PostgreSQL. See [Columns in queries](../sql/identifiers-and-keywords.md#columns-in-queries). `serenedb shell` follows the same rules.
+Columns are the exception. A query finds a column written without quotes whatever its case is, so `SELECT userid` reads the column `UserId` of a file or of a table, where PostgreSQL needs the quotes. A column in lowercase goes first, as in PostgreSQL. In a subquery, `userid` means a column `UserId` of its own `FROM` clause before a column `userid` of the outer query. See [Columns in queries](../sql/identifiers-and-keywords.md#columns-in-queries). `serenedb shell` follows the same rules.
 
 <a id="using-double-equality-sign-for-comparison"></a>
 

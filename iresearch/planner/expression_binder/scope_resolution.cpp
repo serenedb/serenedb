@@ -169,8 +169,13 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, st
 	if (macro_parameter.IsValid()) {
 		caller = binder.global_binder_state->macro_parameters[macro_parameter.GetIndex()].caller;
 	}
+	const auto last_of_body =
+	    colref.IsMacroArgument() ? binder.GetEnclosingScopes().size() : binder.ScopesOfBody().size();
 	for (idx_t place = 0; place < scopes.size(); place++) {
 		const auto depth = scopes[place];
+		if (depth > last_of_body) {
+			continue;
+		}
 		auto &scope = ScopeAt(depth);
 		if (macro_parameter.IsValid() && &scope == caller.get()) {
 			break;
@@ -291,7 +296,7 @@ optional_idx ExpressionBinder::ResolveAggregateOwner(FunctionExpression &aggrega
 }
 
 optional_idx ExpressionBinder::ResolveOuterGroup(std::vector<std::reference_wrapper<ParsedExpression>> &expressions, idx_t start) {
-	for (idx_t depth = start; depth < ScopeCount(); depth++) {
+	for (idx_t depth = start; depth <= binder.ScopesOfBody().size(); depth++) {
 		bool all_match = true;
 		for (auto &expr : expressions) {
 			if (!ScopeAt(depth).MatchesGroup(expr.get())) {

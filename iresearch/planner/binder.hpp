@@ -658,7 +658,19 @@ class Binder : public std::enable_shared_from_this<Binder> {
   optional_ptr<CTEBinding> GetCTEBinding(const QualifiedName& name);
 
   void BeginSubqueryBind(Binder& parent, ExpressionBinder& binder);
-  void FinishSubqueryBind() { active_binders.clear(); }
+  void FinishSubqueryBind() {
+    active_binders.clear();
+    outside_body = 0;
+  }
+  void HideScopes() { outside_body = active_binders.size(); }
+  void StartBody() {
+    cte_barrier = true;
+    HideScopes();
+  }
+  std::span<const std::reference_wrapper<ExpressionBinder>> ScopesOfBody()
+    const {
+    return std::span{active_binders}.subspan(outside_body);
+  }
   ExpressionBinder& GetInnermostScope() { return active_binders.back(); }
   bool HasEnclosingScope() const { return !active_binders.empty(); }
   const std::vector<std::reference_wrapper<ExpressionBinder>>&
@@ -1018,6 +1030,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::shared_ptr<GlobalBinderState> global_binder_state;
   BodyScope* scope;
   std::vector<std::reference_wrapper<ExpressionBinder>> active_binders;
+  size_t outside_body = 0;
   idx_t from_level = 0;
   bool is_outside_flattened = true;
   bool inside_subquery = false;

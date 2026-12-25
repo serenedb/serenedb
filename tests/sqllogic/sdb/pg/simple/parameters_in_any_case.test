@@ -68,6 +68,25 @@ a
 102
 
 
+statement ok
+CREATE FUNCTION pac_filter(y INT) RETURNS INT LANGUAGE sql AS 'SELECT y FROM pac_t WHERE y < 10';
+
+
+statement ok
+CREATE MACRO pac_from(y) AS TABLE SELECT y AS r FROM pac_t;
+
+
+statement ok
+CREATE FUNCTION pac_subquery(y INT) RETURNS INT LANGUAGE sql RETURN (SELECT max(y) FROM pac_t);
+
+
+query
+SELECT pac_filter(3) AS a, (SELECT r FROM pac_from(3)) AS b, pac_subquery(3) AS c;
+----
+a	b	c
+3	3	3
+
+
 # Of two parameters the lower case one is meant.
 statement ok
 CREATE FUNCTION pac_both("X" INT, x INT) RETURNS INT LANGUAGE sql AS 'SELECT x * 10 + "X"';
@@ -110,7 +129,7 @@ a
 
 
 statement ok
-DROP FUNCTION pac_return, pac_text, pac_named, pac_method, pac_column, pac_both;
+DROP FUNCTION pac_return, pac_text, pac_named, pac_method, pac_column, pac_filter, pac_subquery, pac_both;
 
 
 statement ok
@@ -127,6 +146,10 @@ DROP MACRO pac_lambda;
 
 statement ok
 DROP MACRO TABLE pac_rows;
+
+
+statement ok
+DROP MACRO TABLE pac_from;
 
 
 statement ok

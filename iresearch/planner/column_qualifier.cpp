@@ -146,10 +146,7 @@ void ReplaceColumns(
     return;
   }
   const auto& written = expression->Cast<ColumnRefExpression>();
-  auto column = KeywordFunction(written);
-  if (!column && written.column != 0) {
-    column = replace(written.column);
-  }
+  auto column = written.column != 0 ? replace(written.column) : nullptr;
   if (!column) {
     return;
   }
@@ -317,10 +314,6 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveUnqualified(
   if (auto found = ResolveInTables(column, sought)) {
     return found;
   }
-  if (!column.MacroParameter().IsValid() && _binder.macro_binding &&
-      _binder.macro_binding->HasMatchingBinding(name)) {
-    return ReferenceTo(column, *_binder.macro_binding, {.name = name}, 0);
-  }
   const auto other =
     _binder.bind_context.OtherSpelling(sought, column.GetQueryLocation());
   if (!other.empty()) {
@@ -365,9 +358,10 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveInBody(
       return parameter;
     }
   }
-  const auto* name = body_parameters->FindParameter(column, 0);
-  return name ? ReferenceTo(column, *body_parameters, {.name = *name}, 0)
-              : Resolved{};
+  if (const auto* name = body_parameters->FindParameter(column, 0)) {
+    return ReferenceTo(column, *body_parameters, {.name = *name}, 0);
+  }
+  return {.expression = KeywordFunction(column)};
 }
 
 ColumnQualifier::Resolved ColumnQualifier::ResolveQualified(

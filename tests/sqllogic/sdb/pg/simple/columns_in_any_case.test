@@ -403,6 +403,13 @@ inner_one	outer_one
 7	2
 
 
+query
+SELECT s.userid FROM ciac_sql s WHERE EXISTS (SELECT 1 FROM '${__TEST_DIR__}/users.csv' WHERE UserId = s.userid + 1) ORDER BY 1;
+----
+userid
+1
+
+
 # Names of tables, lambda parameters and windows are exact.
 
 statement error missing FROM-clause entry for table "t"|Referenced table "t" not found

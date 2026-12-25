@@ -659,3 +659,25 @@ SELECT percentage(2, 3) AS share;
 ----
 share
 67
+
+# DOCS_TEST: parameter_default
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SEQUENCE ticket;
+
+statement ok
+CREATE FUNCTION ticket_name(n bigint DEFAULT nextval('ticket')) RETURNS text LANGUAGE sql AS 'SELECT ''T-'' || n';
+
+query
+SELECT ticket_name() AS name;
+----
+name
+T-1
+
+query
+SELECT ticket_name() AS name;
+----
+name
+T-2

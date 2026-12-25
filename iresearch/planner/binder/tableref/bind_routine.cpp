@@ -98,6 +98,10 @@ void ReadFrom(const SubqueryRef& values,
   }
 }
 
+bool IsLiteral(const std::unique_ptr<ParsedExpression>& argument) {
+  return argument->GetExpressionClass() == ExpressionClass::CONSTANT;
+}
+
 std::unique_ptr<QueryNode> OneRowOf(std::unique_ptr<QueryNode> rows) {
   auto first = SelectNode::AllOf(TableOf(std::move(rows)));
   auto limit = std::make_unique<LimitModifier>();
@@ -240,8 +244,9 @@ UnfoldedQuery Binder::UnfoldRoutine(
   const bool own_names = own_scope || !IsMacro(definition);
   if (own_names) {
     binder.FoldArguments(arguments);
-    if (own_scope ? NeedCaller(binder, body_scope, arguments)
-                  : binder.RunsOutside(arguments)) {
+    if (body.writes ? !absl::c_all_of(arguments, IsLiteral)
+        : own_scope ? NeedCaller(binder, body_scope, arguments)
+                    : binder.RunsOutside(arguments)) {
       const Identifier values{
         absl::StrCat(DummyBinding::VALUES_NAME,
                      global_binder_state->shared_macro_arguments++)};
@@ -264,6 +269,8 @@ UnfoldedQuery Binder::UnfoldRoutine(
       }
       ReadFrom(*lifted, arguments);
       result.values = std::move(lifted);
+    } else {
+      binder.KeepArguments(arguments);
     }
   }
 
@@ -278,7 +285,7 @@ UnfoldedQuery Binder::UnfoldRoutine(
     node = body.query->Copy();
     if (body.expression) {
       node = OneRowOf(std::move(node));
-    } else {
+    } else if (!result.values) {
       values = binder.BindTableMacroArguments(body_scope, *node, *parameters,
                                               arguments);
     }
@@ -304,9 +311,6 @@ UnfoldedQuery Binder::UnfoldRoutine(
     if (body.from_query) {
       return result;
     }
-  }
-  if (!IsMacro(definition) && !result.values) {
-    binder.KeepArguments(arguments);
   }
   PlaceArguments(binder, *node, caller);
   if (values) {
@@ -355,8 +359,9 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
       child->allow_procedure_call = allow_procedure_call;
       return child->BindNode(*unfolded.node);
     }
-    child->cte_barrier =
-      unfolded.scope.get() != scope || !IsMacro(definition);
+    if (unfolded.scope.get() != scope || !IsMacro(definition)) {
+      child->StartBody();
+    }
     child->Enter(*unfolded.scope);
     auto rows =
       InBody(function, [&] { return child->BindNode(*unfolded.node); });

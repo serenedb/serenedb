@@ -505,6 +505,7 @@ BoundStatement Binder::BindRowTrigger(const Object& trigger, QueryNode& body,
   const auto outside = CreateBinder(context, this);
   outside->bind_context.AddBinding(std::move(row));
   ExpressionBinder scope{*outside, context};
+  outside->HideScopes();
   outside->PushScope(scope);
   const auto binder = CreateBinder(context, outside);
   binder->EnterTrigger(trigger);

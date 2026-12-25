@@ -120,11 +120,14 @@ Binder::Binder(ClientContext& context, std::shared_ptr<Binder> parent_binder,
   scope = parent->scope;
   at_clause = parent->at_clause;
   inside_subquery = parent->inside_subquery;
-  cte_barrier = parent->binds_function_body;
   if (binder_type != BinderType::VIEW_BINDER) {
     macro_binding = parent->macro_binding;
     active_binders = parent->active_binders;
+    outside_body = parent->outside_body;
     from_level = parent->from_level;
+  }
+  if (parent->binds_function_body) {
+    StartBody();
   }
 }
 
@@ -314,6 +317,7 @@ optional_ptr<LogicalGet> Binder::GetPassthroughTableFunctionGet(
 void Binder::BeginSubqueryBind(Binder& parent, ExpressionBinder& binder) {
   active_binders = parent.active_binders;
   active_binders.push_back(binder);
+  outside_body = cte_barrier ? active_binders.size() : parent.outside_body;
 }
 
 std::vector<std::reference_wrapper<ExpressionBinder>> Binder::SaveScopesAfter(

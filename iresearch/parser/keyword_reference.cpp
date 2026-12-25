@@ -50,6 +50,7 @@ std::unique_ptr<ParsedExpression> KeywordFunction(
   }
   auto function = FunctionExpression::OfKeyword(column.GetColumnName());
   function->SetQueryLocation(column.GetQueryLocation());
+  function->SetAlias(column.GetName());
   return function;
 }
 

@@ -31,6 +31,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -45,13 +46,19 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/lambda_functions.hpp"
+#include "iresearch/parser/expression/cast_expression.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/parameter_expression.hpp"
+#include "iresearch/parser/expression/subquery_expression.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/body_error.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/expression_binder/row_binder.hpp"
@@ -197,6 +204,48 @@ Gives WhatGives(const FunctionDefinition& function, const RoutineBody& body) {
   return GivesFields(function, *body.query) ? Gives::Fields : Gives::Rows;
 }
 
+bool Fits(ClientContext& context, const LogicalType& type,
+          const LogicalType& wanted) {
+  GetCastFunctionInput input{context};
+  return type.id() == LogicalTypeId::UNKNOWN ||
+         !ResultNeedsCast(type, wanted) ||
+         !CastFunctionSet::Get()
+            .GetCastFunction(type, wanted, input)
+            .IsNullCast();
+}
+
+bool IsLiteral(const ParsedExpression& tree) {
+  return tree.GetExpressionClass() == ExpressionClass::CAST
+           ? IsLiteral(tree.Cast<CastExpression>().Child())
+           : tree.GetExpressionClass() == ExpressionClass::CONSTANT;
+}
+
+template<typename Pointer>
+void ReplaceKeywords(Pointer& tree) {
+  const auto replace = [](std::unique_ptr<ParsedExpression>& child) {
+    ReplaceKeywords(child);
+  };
+  if constexpr (std::is_same_v<typename Pointer::element_type, QueryNode>) {
+    ParsedExpressionIterator::EnumerateQueryNodeChildren(*tree, replace);
+  } else {
+    switch (tree->GetExpressionClass()) {
+      case ExpressionClass::COLUMN_REF:
+        if (auto function =
+              KeywordFunction(tree->template Cast<ColumnRefExpression>())) {
+          tree = std::move(function);
+        }
+        return;
+      case ExpressionClass::SUBQUERY:
+        ReplaceKeywords(
+          tree->template Cast<SubqueryExpression>().SubqueryMutable()->node);
+        break;
+      default:
+        break;
+    }
+    ParsedExpressionIterator::EnumerateChildren(*tree, replace);
+  }
+}
+
 void CheckResult(ClientContext& context, const FunctionDefinition& function,
                  std::span<const LogicalType> types, Gives gives) {
   const auto& declared = function.result;
@@ -213,18 +262,10 @@ void CheckResult(ClientContext& context, const FunctionDefinition& function,
       ERR_MSG("return type mismatch in function declared to return ", type),
       ERR_DETAIL(detail));
   };
-  const auto fits = [&](const LogicalType& type, const LogicalType& wanted) {
-    GetCastFunctionInput input{context};
-    return type.id() == LogicalTypeId::UNKNOWN ||
-           !ResultNeedsCast(type, wanted) ||
-           !CastFunctionSet::Get()
-              .GetCastFunction(type, wanted, input)
-              .IsNullCast();
-  };
   const auto wanted = ResultTypeOf(function);
   if (gives == Gives::Value ||
       (gives == Gives::Rows && declared.size() == 1)) {
-    if (!fits(types.front(), wanted)) {
+    if (!Fits(context, types.front(), wanted)) {
       refuse(name_of(wanted), absl::StrCat("Actual return type is ",
                                            name_of(types.front()), "."));
     }
@@ -237,7 +278,8 @@ void CheckResult(ClientContext& context, const FunctionDefinition& function,
   const auto name = gives == Gives::Fields ? name_of(wanted) : "record";
   const auto& columns = StructType::GetChildTypes(wanted);
   for (size_t i = 0; i != std::min(types.size(), columns.size()); ++i) {
-    if (const auto& column = columns[i].second; !fits(types[i], column)) {
+    if (const auto& column = columns[i].second;
+        !Fits(context, types[i], column)) {
       refuse(name, absl::StrCat("Final statement returns ", name_of(types[i]),
                                 " instead of ", name_of(column), " at column ",
                                 i + 1, "."));
@@ -312,6 +354,8 @@ class Creation final {
         }
         return bound->GetReturnType();
       }
+      case StoredPlace::ParameterDefault:
+        return BindDefault(tree, copy);
       case StoredPlace::DomainCheck: {
         binder->bind_context.AddGenericBinding(
           binder->GenerateTableIndex(), Identifier{"domain"},
@@ -336,45 +380,6 @@ class Creation final {
         return ExpressionBinder::GetExpressionReturnType(*bound);
       }
     }
-  }
-
-  sdb::catalog::StoredExpression FoldDefault(const ParsedExpression& tree) {
-    const auto refuse = [&](std::string_view why) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
-                      ERR_MSG("Default value '", tree.ToString(),
-                              "' for parameter \"", in.parameter, "\" ", why));
-    };
-    const bool is_literal =
-      tree.GetExpressionClass() == ExpressionClass::CONSTANT;
-    const auto value = [&] {
-      if (is_literal) {
-        return tree.Cast<ConstantExpression>().GetLiteral().ToValue();
-      }
-      ConstantBinder constant{
-        *binder, binder->context,
-        absl::StrCat("Default value for parameter \"", in.parameter, "\"")};
-      auto copy = tree.Copy();
-      const auto bound = constant.Bind(copy);
-      if (!bound->IsFoldable()) {
-        refuse("is not a constant expression.");
-      }
-      return ExpressionExecutor::EvaluateScalar(binder->context, *bound);
-    }();
-    const auto& type = value.type();
-    if (in.target.id() != LogicalTypeId::ANY) {
-      const bool is_integer =
-        is_literal && type.IsIntegral() && !value.IsNull();
-      if (CastFunctionSet::Get().ImplicitCastCost(
-            is_integer ? LogicalType::INTEGER_LITERAL(value) : type,
-            in.target) < 0) {
-        refuse(absl::StrCat("cannot be implicitly cast to '",
-                            in.target.ToString(),
-                            "'. Please add an explicit type cast."));
-      }
-    }
-    return is_literal || type.ContainsNamed()
-             ? nullptr
-             : ConstantExpression::FromValue(value);
   }
 
   void Finish(StoredResult& result) const {
@@ -456,6 +461,32 @@ class Creation final {
     return expression.Bind(tree);
   }
 
+  LogicalType BindDefault(const ParsedExpression& tree,
+                          std::unique_ptr<ParsedExpression>& copy) {
+    ConstantBinder constant{
+      *binder, binder->context,
+      absl::StrCat("Default value for parameter \"", in.parameter, "\"")};
+    auto bound = constant.Bind(copy);
+    auto type = bound->GetReturnType();
+    if (in.target.id() == LogicalTypeId::ANY) {
+      return type;
+    }
+    if (!Fits(binder->context, type, in.target)) {
+      const auto& lookup = binder->GetLookup();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG("argument of DEFAULT must be type ",
+                              sdb::catalog::TypeName(lookup, in.target),
+                              ", not type ",
+                              sdb::catalog::TypeName(lookup, type)));
+    }
+    if (IsLiteral(tree)) {
+      ExpressionExecutor::EvaluateScalar(
+        binder->context, *BoundCastExpression::AddCastToType(
+                           *binder, std::move(bound), in.target));
+    }
+    return type;
+  }
+
   std::unique_ptr<Expression> BindRow(const Object& relation,
                                       RowBinder::Clause clause,
                                       std::unique_ptr<ParsedExpression>& tree) {
@@ -534,11 +565,11 @@ class Creation final {
 };
 
 template<typename Result, typename Tree>
-Result Written(Creation& creation, const std::shared_ptr<Tree>& tree,
-               Result result) {
+Result Written(Creation& creation, std::shared_ptr<Tree> tree, Result result) {
   creation.recorder.Write(*tree);
   creation.Finish(result);
-  result.tree = tree;
+  ReplaceKeywords(tree);
+  result.tree = std::move(tree);
   return result;
 }
 
@@ -548,11 +579,11 @@ StoredQueryTree Store(Binder& binder, const StoredIn& in,
                       const QueryNode& parsed) {
   CheckStorable(parsed, HasPositions(in.holder));
   Creation creation{binder, in};
-  const std::shared_ptr<QueryNode> tree{parsed.Copy()};
+  std::shared_ptr<QueryNode> tree{parsed.Copy()};
   creation.recorder.Number(*tree);
   StoredQueryTree result;
   creation.BindQuery(tree, result);
-  return Written(creation, tree, std::move(result));
+  return Written(creation, std::move(tree), std::move(result));
 }
 
 StoredExpressionTree Store(Binder& binder, const StoredIn& in,
@@ -564,17 +595,12 @@ StoredExpressionTree Store(Binder& binder, const StoredIn& in,
   creation.recorder.Number(*tree);
   StoredExpressionTree result;
   if (in.place == StoredPlace::FunctionBody) {
-    const std::shared_ptr<ParsedExpression> body{std::move(tree)};
+    std::shared_ptr<ParsedExpression> body{std::move(tree)};
     creation.BindBody(body, result);
-    return Written(creation, body, std::move(result));
+    return Written(creation, std::move(body), std::move(result));
   }
-  if (in.place != StoredPlace::ParameterDefault) {
-    result.types.push_back(WithoutRemoteName(creation.BindValue(*tree)));
-    creation.recorder.TakeColumnsOfRow(tree);
-  } else if (auto constant = creation.FoldDefault(*tree)) {
-    result.tree = std::move(constant);
-    return result;
-  }
+  result.types.push_back(WithoutRemoteName(creation.BindValue(*tree)));
+  creation.recorder.TakeColumnsOfRow(tree);
   return Written(creation, std::shared_ptr<ParsedExpression>{std::move(tree)},
                  std::move(result));
 }

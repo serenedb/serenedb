@@ -44,7 +44,7 @@ statement error
 SELECT qcn_db.t.r.x FROM qcn_db.s1.t;
 ----
 db error: ERROR: Referenced table "qcn_db.t" not found!
-Candidate tables: "qcn_db.s1.t"
+Candidate tables: "s1.t"
 
 
 query

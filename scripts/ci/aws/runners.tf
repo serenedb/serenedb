@@ -109,6 +109,7 @@ module "runners" {
           runner_extra_labels                  = pool.labels
           runner_name_prefix                   = "aws-build-"
           instance_types                       = pool.instance_types
+          userdata_post_install                = "sysctl -w kernel.randomize_va_space=0"
           instance_allocation_strategy         = "capacity-optimized-prioritized"
           runners_maximum_count                = -1
           minimum_running_time_in_minutes      = var.build_runner_idle_minutes

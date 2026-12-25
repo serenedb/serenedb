@@ -1936,7 +1936,7 @@ void Linenoise::LogMessageRecursive(std::string_view msg, std::vector<ExceptionF
 #endif
 		lndebug_fp = fopen(path.c_str(), "a");
 	}
-	auto log_message = Exception::ConstructMessageRecursive(msg, values);
+	auto log_message = Exception::FormatMessage(msg, values);
 	fwrite(log_message.data(), 1, log_message.size(), lndebug_fp);
 	fflush(lndebug_fp);
 }

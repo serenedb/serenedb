@@ -37,6 +37,7 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/codecs/dictionary_cache.hpp>
 #include <iresearch/formats/column/codecs/numeric/alp_primitives.hpp>
+#include <iresearch/formats/column/codecs/numeric/numeric_block_kernels.hpp>
 #include <iresearch/formats/column/codecs/numeric/numeric_kernels.hpp>
 #include <iresearch/formats/column/codecs/numeric/numeric_layout.hpp>
 #include <iresearch/formats/column/codecs/numeric/numeric_reader.hpp>

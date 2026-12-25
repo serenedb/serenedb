@@ -24,14 +24,6 @@ public:
 	StorageIndex(idx_t index, std::vector<StorageIndex> child_indexes_p);
 	StorageIndex(const std::string &field, std::vector<StorageIndex> child_indexes_p);
 
-	inline bool operator==(const StorageIndex &rhs) const {
-		return index == rhs.index;
-	}
-	inline bool operator<(const StorageIndex &rhs) const {
-		return index < rhs.index;
-	}
-
-public:
 	static StorageIndex FromColumnIndex(const ColumnIndex &column_id);
 
 public:

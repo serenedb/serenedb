@@ -60,15 +60,23 @@ bool PEGTransformerFactory::TransformFunctionTypeRoutine(PEGTransformer &transfo
 	return false;
 }
 
-std::unique_ptr<DropStatement>
-PEGTransformerFactory::TransformDropTableFunction(PEGTransformer &transformer, const CatalogType &comment_macro_table,
-                                                  const std::optional<bool> &if_exists,
-                                                  const std::vector<QualifiedName> &qualified_name) {
-	auto info = std::make_unique<DropInfo>();
-	info->type = comment_macro_table;
-	info->is_macro = true;
-	info->if_not_found = if_exists ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
-	return MakeDropStatement(std::move(info), qualified_name);
+static void AddDroppedRoutines(PEGTransformer &transformer, ListParseResult &drop, DropInfo &info) {
+	info.if_not_found =
+	    drop.Child<OptionalParseResult>(1).HasResult() ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
+	for (auto &routine : PEGTransformerFactory::ExtractParseResultsFromList(drop.GetChild(2))) {
+		info.objects.push_back(PEGTransformerFactory::TransformRoutineReference(transformer, routine));
+	}
+}
+
+std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropTableFunction(PEGTransformer &transformer,
+                                                                            ParseResult &parse_result) {
+	auto &list_pr = parse_result.Cast<ListParseResult>();
+	auto result = std::make_unique<DropStatement>();
+	auto &info = *result->info;
+	info.type = CatalogType::TABLE_MACRO_ENTRY;
+	info.is_macro = true;
+	AddDroppedRoutines(transformer, list_pr, info);
+	return result;
 }
 
 // DropFunction <- FunctionTypeMacro IfExists? List(DropFunctionItem)
@@ -84,15 +92,7 @@ std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropFunction(PEGT
 	const auto &keyword = kind.Child<ChoiceParseResult>(0).GetResult().Name();
 	info.is_macro = keyword == "FunctionTypeMacroKeyword";
 	info.is_routine = keyword == "FunctionTypeRoutine";
-	info.if_not_found = list_pr.Child<OptionalParseResult>(1).HasResult() ? OnEntryNotFound::RETURN_NULL
-	                                                                      : OnEntryNotFound::THROW_EXCEPTION;
-	for (auto &item : ExtractParseResultsFromList(list_pr.Child<ListParseResult>(2))) {
-		auto &item_pr = item.get().Cast<ListParseResult>();
-		ObjectReference function {transformer.Transform<QualifiedName>(item_pr.Child<ListParseResult>(0))};
-		function.has_func_args = TransformFunctionArgumentTypes(transformer, item_pr.Child<OptionalParseResult>(1),
-		                                                        function.func_parameters);
-		info.objects.push_back(std::move(function));
-	}
+	AddDroppedRoutines(transformer, list_pr, info);
 	return result;
 }
 

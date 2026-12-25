@@ -495,7 +495,7 @@ TEST_F(FileSystemTest, RemoveFilesLeavesOtherPathsAlone) {
   fs->RemoveDirectory(directory);
 }
 
-TEST_F(FileSystemTest, ExtractOnlyRegisteredEnabledSubsystems) {
+TEST_F(FileSystemTest, ExtractOnlyRegisteredSubsystems) {
   VirtualFileSystem vfs;
   auto local = FileSystem::CreateLocal();
   auto* original = local.get();
@@ -507,8 +507,7 @@ TEST_F(FileSystemTest, ExtractOnlyRegisteredEnabledSubsystems) {
   const auto name = extracted->GetName();
   EXPECT_FALSE(vfs.ExtractSubSystem(name));
   vfs.RegisterSubSystem(std::move(extracted));
-  vfs.SetDisabledFileSystems({name});
-  EXPECT_FALSE(vfs.ExtractSubSystem(name));
+  EXPECT_EQ(vfs.ExtractSubSystem(name).get(), original);
 }
 
 TEST_F(FileSystemTest, RejectDuplicateRegistration) {
@@ -538,12 +537,14 @@ class PrefixFileSystem final : public duckdb::LocalFileSystem {
     return path.starts_with(_prefix);
   }
 
+  std::string PathSeparator(const std::string&) final { return _name; }
+
  private:
   std::string _name;
   std::string _prefix;
 };
 
-TEST_F(FileSystemTest, PathLookupsDuringRegistrationAndDisabling) {
+TEST_F(FileSystemTest, PathLookupsDuringRegistration) {
   duckdb::DBConfig config;
   config.options.maximum_threads = 5;
   auto db = tests::NewInstance(config);
@@ -566,8 +567,7 @@ TEST_F(FileSystemTest, PathLookupsDuringRegistrationAndDisabling) {
               ++shrunk;
             }
             seen = names.size();
-            vfs.IsDisabledForPath("fs3://file");
-            vfs.SubSystemIsDisabled("fs7");
+            vfs.PathSeparator("fs3://file");
           }
         },
         "FileSystemTestTask");
@@ -576,36 +576,24 @@ TEST_F(FileSystemTest, PathLookupsDuringRegistrationAndDisabling) {
       vfs.RegisterSubSystem(
         std::make_unique<PrefixFileSystem>(absl::StrCat("fs", i)));
     }
-    vfs.SetDisabledFileSystems({"fs3"});
-    vfs.SetDisabledFileSystems({"fs3", "fs7"});
   }
   executor.WorkOnTasks();
   EXPECT_EQ(shrunk.load(), 0);
   EXPECT_EQ(vfs.ListSubSystems().size(), kSystems);
-  EXPECT_TRUE(vfs.IsDisabledForPath("fs3://file"));
-  EXPECT_TRUE(vfs.SubSystemIsDisabled("fs7"));
+  EXPECT_EQ(vfs.PathSeparator("fs3://file"), "fs3");
 }
 
-TEST_F(FileSystemTest, DisableBeforeRegistrationAndReleasePathsOnRemoval) {
+TEST_F(FileSystemTest, ReleasePathsOnRemoval) {
   VirtualFileSystem vfs;
-  vfs.SetDisabledFileSystems({"fs1"});
-  EXPECT_TRUE(vfs.SubSystemIsDisabled("fs1"));
-  EXPECT_FALSE(vfs.SubSystemIsDisabled("fs2"));
   vfs.RegisterSubSystem(std::make_unique<PrefixFileSystem>("fs1"));
   vfs.RegisterSubSystem(std::make_unique<PrefixFileSystem>("fs2"));
-  EXPECT_TRUE(vfs.SubSystemIsDisabled("fs1"));
-  EXPECT_TRUE(vfs.IsDisabledForPath("fs1://file"));
-  EXPECT_THROW(vfs.PathSeparator("fs1://file"), duckdb::PermissionException);
-  EXPECT_FALSE(vfs.IsDisabledForPath("fs2://file"));
-  vfs.UnregisterSubSystem("fs1");
+  EXPECT_EQ(vfs.PathSeparator("fs2://file"), "fs2");
   vfs.UnregisterSubSystem("fs2");
   EXPECT_EQ(vfs.ListSubSystems(), std::vector<std::string>{"fs1"});
-  vfs.SetDisabledFileSystems({"fs1", "fs2"});
-  EXPECT_TRUE(vfs.SubSystemIsDisabled("fs2"));
-  EXPECT_FALSE(vfs.IsDisabledForPath("fs2://file"));
+  EXPECT_NE(vfs.PathSeparator("fs2://file"), "fs2");
   vfs.RegisterSubSystem(std::make_unique<PrefixFileSystem>("fs2"));
   EXPECT_EQ(vfs.ListSubSystems(), (std::vector<std::string>{"fs1", "fs2"}));
-  EXPECT_TRUE(vfs.IsDisabledForPath("fs2://file"));
+  EXPECT_EQ(vfs.PathSeparator("fs2://file"), "fs2");
 }
 
 TEST_F(FileSystemTest, EnforceSubsystemCapacity) {

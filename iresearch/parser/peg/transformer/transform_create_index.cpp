@@ -71,6 +71,12 @@ std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt
 }
 
 Value PEGTransformerFactory::ConstantOptionValue(const ParsedExpression &value, std::string_view option_kind) {
+	if (value.GetExpressionClass() == ExpressionClass::COLUMN_REF) {
+		auto &column_ref = value.Cast<ColumnRefExpression>();
+		if (!column_ref.IsQualified()) {
+			return Value(column_ref.GetColumnName().GetIdentifierName());
+		}
+	}
 	if (value.GetExpressionClass() != ExpressionClass::CONSTANT) {
 		throw InvalidInputException("%s option must be a constant value", option_kind);
 	}

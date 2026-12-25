@@ -340,18 +340,6 @@ static std::vector<AutoCompleteCandidate> SuggestFileName(ClientContext &context
 	return result;
 }
 
-// The following functions have been moved to autocomplete_core.cpp:
-// - UnicodeSpace struct
-// - ReplaceUnicodeSpaces
-// - IsValidDollarQuotedStringTagFirstChar
-// - IsValidDollarQuotedStringTagSubsequentChar
-// - StripUnicodeSpaces
-// - AutoCompleteTokenizer class
-// - GenerateAutoCompleteSuggestions
-
-// Forward declaration for StripUnicodeSpaces (defined in autocomplete_core.cpp)
-bool StripUnicodeSpaces(const std::string &query_str, std::string &new_query);
-
 // ClientContext-based provider — wraps existing Suggest* functions for in-process use.
 class ClientContextCatalogProvider : public AutoCompleteCatalogProvider {
 public:
@@ -487,20 +475,14 @@ static std::unique_ptr<SQLTokenizeFunctionData> GenerateTokens(ClientContext &co
 	auto &compiled_grammar = CompiledGrammar::Get(context);
 	std::vector<MatcherToken> tokens;
 	HighlightTokenizerBehavior behavior(sql, tokens);
-	compiled_grammar.GetTokenizer().TokenizeInput(behavior);
+	auto &tokenizer = compiled_grammar.GetTokenizer();
+	tokenizer.TokenizeInput(behavior);
 
 	// use the parser to annotate any tokens
 	std::vector<MatcherSuggestion> suggestions;
-	ParseResultAllocator parse_allocator;
-	idx_t max_token_index = 0;
-	TokenIterator token_iterator(tokens);
-	auto identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(context);
-	MatchContext match_context(suggestions, parse_allocator, max_token_index, MatchMode::RECOGNIZE_ONLY,
-	                           identifier_case_mode);
-	match_context.annotate_tokens = true;
-	MatchState state(token_iterator, match_context);
-
-	compiled_grammar.ProgramMatcher().MatchParseResult(state);
+	TokenIterator token_iterator(tokens, tokenizer.literal_table);
+	RecognizeStatements(compiled_grammar.GetMatchProgram(), token_iterator, BufferAllocator::Get(context), suggestions,
+	                    true);
 
 	return std::make_unique<SQLTokenizeFunctionData>(std::move(tokens));
 }
@@ -512,7 +494,7 @@ std::unique_ptr<GlobalTableFunctionState> SQLTokenizeInit(ClientContext &context
 static std::unique_ptr<FunctionData> SQLTokenizeBind(ClientContext &context, TableFunctionBindInput &input,
                                                 std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	if (input.inputs[0].IsNull()) {
-		throw BinderException("sql_auto_complete first parameter cannot be NULL");
+		throw BinderException("sql_tokenize first parameter cannot be NULL");
 	}
 
 	names.emplace_back("start");
@@ -563,7 +545,7 @@ static std::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &context, 
                                                            std::vector<LogicalType> &return_types,
                                                            std::vector<Identifier> &names) {
 	if (input.inputs[0].IsNull()) {
-		throw BinderException("sql_auto_complete first parameter cannot be NULL");
+		throw BinderException("check_peg_parser first parameter cannot be NULL");
 	}
 	names.emplace_back("success");
 	return_types.emplace_back(LogicalType::BOOLEAN);
@@ -571,32 +553,19 @@ static std::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &context, 
 	const auto sql = StringValue::Get(input.inputs[0]);
 
 	std::vector<MatcherToken> root_tokens;
-	std::vector<char> clean_sql;
-	ParserTokenizerBehavior behavior(Parser::StripUnicodeSpaces(sql, clean_sql), root_tokens);
+	ParserTokenizerBehavior behavior(sql, root_tokens);
 	auto &compiled_grammar = CompiledGrammar::Get(context);
-	if (!compiled_grammar.GetTokenizer().TokenizeInput(behavior)) {
-		return nullptr;
-	}
-
-	if (root_tokens.empty()) {
-		return nullptr;
-	}
+	auto &tokenizer = compiled_grammar.GetTokenizer();
+	tokenizer.TokenizeInput(behavior);
 
 	std::vector<MatcherSuggestion> suggestions;
-	ParseResultAllocator parse_allocator;
-	idx_t max_token_index = 0;
-	TokenIterator token_iterator(root_tokens);
-	auto identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(context);
-	MatchContext match_context(suggestions, parse_allocator, max_token_index, MatchMode::RECOGNIZE_ONLY,
-	                           identifier_case_mode);
-	MatchState state(token_iterator, match_context);
-
-	auto match_result = compiled_grammar.ProgramMatcher().MatchParseResult(state);
+	TokenIterator token_iterator(root_tokens, tokenizer.literal_table);
+	RecognizeStatements(compiled_grammar.GetMatchProgram(), token_iterator, BufferAllocator::Get(context), suggestions);
 	// `+ 1` accounts for the EOI sentinel — the matcher walk may report success without
 	// consuming it.
-	if (!match_result.IsSuccess() || state.token_iterator.Position() + 1 < root_tokens.size()) {
+	if (token_iterator.Position() + 1 < root_tokens.size()) {
 		std::string_view error_token = "<eof>";
-		auto current = state.token_iterator.Current();
+		auto current = token_iterator.Current();
 		if (current && current->type != TokenType::END_OF_INPUT &&
 		    current->type != TokenType::END_OF_INPUT_AUTOCOMPLETE) {
 			error_token = current->text;
@@ -608,7 +577,7 @@ static std::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &context, 
 		});
 		throw BinderException(
 		    "Failed to parse query \"%s\" - did not consume all tokens (got to token %d - %s)\nTokens:\n%s", sql,
-		    state.token_iterator.Position(), error_token, token_list);
+		    token_iterator.Position(), error_token, token_list);
 	}
 	return nullptr;
 }

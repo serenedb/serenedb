@@ -61,6 +61,42 @@ SELECT E'escape\n'
 ?column?
 t
 
+# Every part of an escape string is one, and the next string is not
+query
+SELECT E'it'
+'\'s' -- the next part isn't the last
+'\t\\' = 'it''s' || chr(9) || chr(92) AS parts, E'a' AS a, 'b\' = 'b' || chr(92) AS next;
+----
+parts	a	next
+t	a	t
+
+# An escape sequence ends with its part
+query
+SELECT E'\x4'
+'1' = chr(4) || '1' AS hex, E'\1'
+'01' = chr(1) || '01' AS octal;
+----
+hex	octal
+t	t
+
+statement error invalid Unicode escape
+SELECT E'\u00'
+'41';
+
+statement error invalid Unicode surrogate pair
+SELECT E'\uD83D'
+'\uDE00';
+
+statement error unterminated
+SELECT E'a'
+'b\';
+
+# A string with a prefix starts anew, also after one that continues another
+statement error syntax error at or near "E'c'"
+SELECT 'a'
+'b'
+E'c';
+
 onlyif postgres
 query
 SELECT X'48656C6C6F'
@@ -90,6 +126,10 @@ SELECT 'same-line' 'whitespace';
 
 statement error syntax error at or near "'block comment'"
 SELECT 'same-line' /* comment */ 'block comment';
+
+statement error syntax error at or near "'b'"
+SELECT 'a'
+/* comment */ 'b';
 
 # A newline inside a dollar-quoted literal is not a separator between literals
 statement error syntax error at or near "'b'"

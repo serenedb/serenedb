@@ -79,11 +79,6 @@ std::string ModelLocation() {
   return TestEnv::resource("model_cooking.bin").string();
 }
 
-bool HasModel() {
-  std::error_code ec;
-  return std::filesystem::exists(ModelLocation(), ec);
-}
-
 const std::filesystem::path& FixtureDir() {
   static const struct Fixture {
     Fixture()
@@ -1010,9 +1005,6 @@ void AddSynonyms(std::vector<Spec>& out) {
 }
 
 void AddModels(std::vector<Spec>& out) {
-  if (!HasModel()) {
-    return;
-  }
   Add(out, {.name = "classification[top1]",
             .config =
               [] {
@@ -1446,8 +1438,6 @@ void AddSql(std::vector<Spec>& out) {
 }
 
 }  // namespace
-
-bool ModelsAvailable() { return HasModel(); }
 
 duckdb::Connection Connect() {
   return duckdb::Connection{irs::Runtime::Get().Db()};

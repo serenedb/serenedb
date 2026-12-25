@@ -188,11 +188,12 @@ SELECT j->('a'->>'b') FROM t;
 ?column?
 NULL
 
-# the operand of the last -> extends over the comparison, so this is not a chain
-statement error
-SELECT j->'a' = 'x' FROM t;
+# the comparison takes the result of a single -> too
+query
+SELECT j->'a'->'b' = '"x"' FROM t;
 ----
-<slt:ignore>json_extract(JSON, BOOLEAN)<slt:ignore>
+?column?
+t
 
 
 # arrow chains in the lambda body
@@ -214,29 +215,33 @@ SELECT list_filter([j], lambda x: x->'a'->>'b' = 'x' AND x->'a'->>'b' <> 'z') = 
 ?column?
 t
 
-# the single-arrow lambda is DuckDB's deprecated syntax, which serened does not take
+# an arrow is not a lambda
 query error
 SELECT list_transform([1, 2, 3], x -> x + 1 > 2);
 ----
-db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
 
 
 query error
 SELECT list_filter([1, 2, 3], x -> x > 1 AND x < 3);
 ----
-db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
 
 
 query error
 SELECT list_reduce([1, 2, 3], (x, y) -> x + y);
 ----
-db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
 
 
 query error
 SELECT list_transform([j], x -> (x->'a'->>'b') = 'x') FROM t;
 ----
-db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
 
 
 query
@@ -248,7 +253,8 @@ t
 query error
 SELECT list_transform([[j]], x -> list_transform(x, y -> (y->'a'->>'b') || '!')) FROM t;
 ----
-db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
 
 
 query
@@ -257,11 +263,11 @@ SELECT list_transform([j], lambda x: CASE WHEN x->'a'->>'b' = 'x' THEN x->'a'->'
 list_transform
 {y}
 
-# a lambda body that starts with an arrow chain is parsed as a chain, as before
-statement error
+query error
 SELECT list_transform([j], x -> x->>'a') FROM t;
 ----
-<REGEX>:.*Referenced column "x" not found.*
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
 
 
 query

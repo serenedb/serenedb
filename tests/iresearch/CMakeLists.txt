@@ -1,4 +1,5 @@
-set(IRS_TEST_RESOURCE_DIR ${CMAKE_SOURCE_DIR}/resources/tests/iresearch)
+set(IRS_TEST_RESOURCE_DIR ${CMAKE_SOURCE_DIR}/tests/resources/iresearch)
+set(IRS_LOAD_TEST_RESOURCE_DIR ${CMAKE_SOURCE_DIR}/resources/tests/iresearch)
 configure_file(tests_config.hpp.in tests_config.hpp)
 
 add_library(iresearch-test-object-store STATIC store/simulated_object_store.cpp)
@@ -104,6 +105,7 @@ add_library(
     duckdb/text_parse_tests.cpp
     duckdb/utf8_tests.cpp
     duckdb/adaptive_filter_tests.cpp
+    duckdb/async_write_queue_tests.cpp
     duckdb/buffer_manager_pins_tests.cpp
     duckdb/caching_file_system_wrapper_tests.cpp
     duckdb/gzip_file_system_tests.cpp
@@ -179,6 +181,7 @@ add_library(
     formats/term_dict_test.cpp
     formats/value_parsers_tests.cpp
     formats/variant_tests.cpp
+    iceberg/delete_data_tests.cpp
     index/assert_format.cpp
     index/compaction_policy_tests.cpp
     index/doc_generator.cpp
@@ -216,7 +219,9 @@ add_library(
     parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
     parser/owner_role_tests.cpp
+    parser/peg_grammar_tests.cpp
     parser/query_completeness_tests.cpp
+    parser/statement_tests.cpp
     search/all_filter_tests.cpp
     search/bitset_docs_test.cpp
     search/block_scoring_test.cpp
@@ -327,6 +332,7 @@ add_library(
     pg/handshake_test.cpp
     pg/scram_test.cpp
     pg/wire_test.cpp
+    utils/cgroup_test.cpp
     utils/number_of_cores_test.cpp
     utils/registry_test.cpp
     utils/remap_executable_test.cpp

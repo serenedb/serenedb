@@ -390,6 +390,8 @@ class _Handler(Handler):
         if self._admin(bucket, key, query) or self._expired() or self._throttled():
             return
         if not key and "list-type" in query:
+            if self._stalled("LIST", query.get("prefix", [""])[0]):
+                return
             self.fake.count("LIST")
             began = time.monotonic()
             self._wait()

@@ -588,7 +588,9 @@ TEST(HttpClientTest, LogsTheUserAgentItSends) {
     return Reply{Ok(head)};
   }};
   duckdb::Connection connection;
-  ASSERT_FALSE(connection.Query("CALL enable_logging('HTTP')")->HasError());
+  ASSERT_FALSE(
+    connection.Query("CALL enable_logging('HTTP', storage := 'memory')")
+      ->HasError());
   auto options = Fast();
   options.logger = connection.context->logger;
   auto response = Fetch({.url = server.Url("/none")}, options);
@@ -600,6 +602,7 @@ TEST(HttpClientTest, LogsTheUserAgentItSends) {
     "SELECT list(request.headers['User-Agent'] ORDER BY request.url) "
     "FROM sdb_logs_parsed('HTTP')");
   connection.Query("CALL disable_logging()");
+  connection.Query("SET GLOBAL logging_storage = 'stdout'");
   ASSERT_FALSE(logged->HasError()) << logged->GetError();
   EXPECT_EQ(logged->Fetch()->GetValue(0, 0).ToString(), "['', NULL]");
 }

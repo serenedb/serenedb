@@ -113,9 +113,15 @@ class CopyFromTest : public TestBase {
     }
   }
 
-  duckdb::Connection _connection;
+  duckdb::Connection _connection{OfClient()};
 
  private:
+  static sdb::SessionIdentity OfClient() {
+    auto login = sdb::EmbeddedLogin();
+    login.client = true;
+    return {.login = std::move(login)};
+  }
+
   bool _created = false;
 };
 

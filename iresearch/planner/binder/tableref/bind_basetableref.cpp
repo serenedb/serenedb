@@ -572,30 +572,29 @@ std::span<const ViewColumn> Binder::ColumnsOfView(
     }
     return definition.columns;
   }
-  if (const auto* known = definition.text_columns.Newest()) {
-    return known->value;
-  }
-  const auto binder = CreateBinder(context);
-  const auto& system = RoleAccess::System();
-  auto& body = binder->ScopeOf(view, binder->GetLookup().Scope().place,
-                               {
-                                 .lookups = &system,
-                                 .privileges = &system,
-                                 .current_user = &system,
-                                 .security_definer = true,
-                               },
-                               true);
-  body.unchecked = true;
-  auto bound = binder->BindBody(view, body, nullptr);
-  std::vector<ViewColumn> columns;
-  columns.reserve(bound.types.size());
-  for (const auto& column : binder->OutputOf(view, bound)) {
-    columns.push_back({
-      .name = std::string{column.name},
-      .type = *column.type,
-    });
-  }
-  return definition.text_columns.Add(std::move(columns));
+  return definition.text_columns.Get([&] {
+    const auto binder = CreateBinder(context);
+    const auto& system = RoleAccess::System();
+    auto& body = binder->ScopeOf(view, binder->GetLookup().Scope().place,
+                                 {
+                                   .lookups = &system,
+                                   .privileges = &system,
+                                   .current_user = &system,
+                                   .security_definer = true,
+                                 },
+                                 true);
+    body.unchecked = true;
+    auto bound = binder->BindBody(view, body, nullptr);
+    std::vector<ViewColumn> columns;
+    columns.reserve(bound.types.size());
+    for (const auto& column : binder->OutputOf(view, bound)) {
+      columns.push_back({
+        .name = std::string{column.name},
+        .type = *column.type,
+      });
+    }
+    return columns;
+  });
 }
 
 std::vector<LogicalType> Binder::TypesOfView(

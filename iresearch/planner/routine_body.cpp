@@ -338,10 +338,10 @@ bool GivesFields(const FunctionDefinition& function, const QueryNode& body) {
 
 const RoutineBody& RoutineBody::Of(const sdb::catalog::Object& function) {
   const auto& definition = function.As<FunctionDefinition>();
-  const auto* known = definition.prepared.Newest();
-  return known ? known->value
-               : definition.prepared.Add(RoutineBody{
-                   definition, sdb::catalog::IsBuiltin(function.header.oid)});
+  return definition.prepared.Get([&] {
+    return RoutineBody{definition,
+                       sdb::catalog::IsBuiltin(function.header.oid)};
+  });
 }
 
 void ThrowNoParameter(const ParameterExpression& parameter) {

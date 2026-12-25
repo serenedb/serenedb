@@ -20,41 +20,26 @@
 
 #pragma once
 
-#include <atomic>
-#include <memory>
 #include <utility>
+
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/lazy.hpp"
 
 namespace irs {
 
 template<typename T>
 class Derived final {
  public:
-  struct Entry {
-    const T value;
-    const Entry* older = nullptr;
-  };
-
   Derived() = default;
   Derived(const Derived&) noexcept {}
-  Derived& operator=(const Derived& other) noexcept {
-    if (this != &other) {
-      Clear();
-    }
+  Derived& operator=(const Derived&) noexcept {
+    SDB_ASSERT(!_value.Done());
     return *this;
   }
-  ~Derived() { Clear(); }
 
-  const Entry* Newest() const noexcept {
-    return _newest.load(std::memory_order_acquire);
-  }
-  const T& Add(T value) const {
-    auto entry = std::make_unique<Entry>(
-      std::move(value), _newest.load(std::memory_order_relaxed));
-    while (!_newest.compare_exchange_weak(entry->older, entry.get(),
-                                          std::memory_order_release,
-                                          std::memory_order_relaxed)) {
-    }
-    return entry.release()->value;
+  template<typename Make>
+  const T& Get(Make&& make) const {
+    return _value.Get(std::forward<Make>(make));
   }
 
   bool operator==(const Derived&) const noexcept { return true; }
@@ -66,15 +51,7 @@ class Derived final {
   }
 
  private:
-  void Clear() noexcept {
-    std::unique_ptr<const Entry> entry{
-      _newest.exchange(nullptr, std::memory_order_acquire)};
-    while (entry) {
-      entry.reset(entry->older);
-    }
-  }
-
-  mutable std::atomic<const Entry*> _newest{nullptr};
+  Lazy<T> _value;
 };
 
 }  // namespace irs

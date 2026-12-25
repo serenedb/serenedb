@@ -121,11 +121,8 @@ std::unique_ptr<duckdb::QueryNode> ParseBuiltinQuery(std::string_view text) {
 }
 
 const ViewQuery::Tree& ViewQuery::Get() const {
-  if (_text.empty()) {
-    return _stored;
-  }
-  const auto* made = _made.Newest();
-  return made ? made->value : _made.Add(ParseBuiltinQuery(_text));
+  return _text.empty() ? _stored
+                       : _made.Get([&] { return ParseBuiltinQuery(_text); });
 }
 
 }  // namespace sdb::catalog

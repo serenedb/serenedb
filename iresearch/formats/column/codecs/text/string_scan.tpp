@@ -352,8 +352,7 @@ struct EntryFrames {
   void WriteRange(duckdb::Vector& result, idx_t result_offset, uint32_t first,
                   uint32_t end) {
     EnsureRange(first, end);
-    WriteRefs(result, result_offset, end - first,
-              [first](idx_t i) { return first + i; });
+    WriteRefs(result, result_offset, end - first, EntryRun{first});
   }
 
   template<typename Entry>
@@ -383,15 +382,13 @@ struct EntryFrames {
     }
   }
 
-  template<typename Entry>
-  void EnsureSparse(idx_t count, Entry entry_at, uint32_t window_first,
-                    uint32_t window_end) {
+  void EnsureSparse(idx_t count, SelectedEntries entry_at) {
     if (Complete()) {
       return;
     }
     auto f = sparse_frame;
     for (idx_t i = 0; i < count;) {
-      const auto e = static_cast<uint32_t>(entry_at(i));
+      const auto e = entry_at(i);
       SDB_ASSERT(f == kNoFrame || e >= frames[f].first_entry);
       if (f == kNoFrame || e >= FrameEnd(f)) {
         f = FrameOf(e);
@@ -402,7 +399,7 @@ struct EntryFrames {
       uint64_t distinct = 1;
       auto j = i + 1;
       for (; j < count; ++j) {
-        const auto next = static_cast<uint32_t>(entry_at(j));
+        const auto next = entry_at(j);
         SDB_ASSERT(next >= first);
         if (next >= end) {
           break;
@@ -411,8 +408,8 @@ struct EntryFrames {
         last = next;
       }
       if (!decoded[f]) {
-        const auto lo = std::max(window_first, first);
-        const auto hi = std::min(window_end, end);
+        const auto lo = std::max(entry_at.first, first);
+        const auto hi = std::min(entry_at.end, end);
         SDB_ASSERT(lo < hi);
         const uint64_t range = hi - lo;
         const uint64_t entry_bytes = frames[f].raw_len / (end - first);
@@ -420,7 +417,7 @@ struct EntryFrames {
             distinct * (entry_bytes + entry_bytes / 8 + kSingleRowCost) <=
               range * (entry_bytes + kFrameRowCost)) {
           for (auto k = i; k < j; ++k) {
-            leaf->EnsureEntry(*this, static_cast<uint32_t>(entry_at(k)), f);
+            leaf->EnsureEntry(*this, entry_at(k), f);
           }
         } else {
           DecodeFrame(f);

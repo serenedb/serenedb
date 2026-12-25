@@ -633,17 +633,16 @@ struct Scan {
     arena.ShrinkHead(capacity + kFrameSlack - written);
   }
 
-  template<typename Frames, typename Entry>
+  template<typename Frames>
   void Select(Frames& s, duckdb::Vector& result, duckdb::idx_t result_offset,
-              duckdb::idx_t count, Entry entry_at, uint32_t window_first,
-              uint32_t window_end) {
+              duckdb::idx_t count, SelectedEntries entry_at) {
     auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count,
                                                                result_offset);
     auto& arena = duckdb::StringVector::GetStringAllocator(result);
     bool referenced = false;
     auto f = group_frame;
     for (duckdb::idx_t i = 0; i < count;) {
-      const auto e = static_cast<uint32_t>(entry_at(i));
+      const auto e = entry_at(i);
       SDB_ASSERT(f == kNoFrame || e >= s.frames[f].first_entry);
       if (f == kNoFrame || e >= s.FrameEnd(f)) {
         f = s.FrameOf(e);
@@ -659,7 +658,7 @@ struct Scan {
       uint64_t touched = 1;
       auto j = i + 1;
       for (; j < count; ++j) {
-        const auto next = static_cast<uint32_t>(entry_at(j));
+        const auto next = entry_at(j);
         SDB_ASSERT(next >= first);
         if (next >= end) {
           break;
@@ -669,8 +668,8 @@ struct Scan {
         last = group;
       }
       if (!s.decoded[f]) {
-        const auto lo = std::max(window_first, first);
-        const auto hi = std::min(window_end, end);
+        const auto lo = std::max(entry_at.first, first);
+        const auto hi = std::min(entry_at.end, end);
         SDB_ASSERT(lo < hi);
         const uint64_t range =
           (hi - 1 - first) / kChainRestart - (lo - first) / kChainRestart + 1;
@@ -682,11 +681,10 @@ struct Scan {
             (j - i) * entry_bytes + touched * kChainGroupCost <=
               range * kChainRestart * entry_bytes) {
           while (i < j) {
-            const auto group =
-              (static_cast<uint32_t>(entry_at(i)) - first) / kChainRestart;
+            const auto group = (entry_at(i) - first) / kChainRestart;
             uint32_t rows = 0;
             for (; i < j; ++i) {
-              const auto at = static_cast<uint32_t>(entry_at(i)) - first;
+              const auto at = entry_at(i) - first;
               if (at / kChainRestart != group) {
                 break;
               }

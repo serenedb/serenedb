@@ -1175,22 +1175,21 @@ struct Scan {
     }
   }
 
-  template<typename Frames, typename Entry>
+  template<typename Frames>
   void Select(Frames& s, duckdb::Vector& result, duckdb::idx_t result_offset,
-              duckdb::idx_t count, Entry entry_at, uint32_t window_first,
-              uint32_t window_end) {
+              duckdb::idx_t count, SelectedEntries entry_at) {
     auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count,
                                                                result_offset);
     auto& arena = duckdb::StringVector::GetStringAllocator(result);
     bool referenced = false;
     for (duckdb::idx_t i = 0; i < count;) {
-      auto e = static_cast<uint32_t>(entry_at(i));
+      auto e = entry_at(i);
       const auto f = s.FrameOf(e);
       const auto first = s.frames[f].first_entry;
       const auto end = s.FrameEnd(f);
       auto j = i + 1;
       for (; j < count; ++j) {
-        const auto next = static_cast<uint32_t>(entry_at(j));
+        const auto next = entry_at(j);
         SDB_ASSERT(e < next);
         if (next >= end) {
           break;
@@ -1210,8 +1209,8 @@ struct Scan {
                                     ? kInlineHitCost
                                     : kHitCost;
         const bool done =
-          end <= window_end ||
-          count * uint64_t{end - window_end} < window_end - window_first;
+          end <= entry_at.end ||
+          count * uint64_t{end - entry_at.end} < entry_at.end - entry_at.first;
         if (done &&
             inflated * entry_bytes * kInflateByteCost +
                 prefix * kPrefixEntryCost +
@@ -1284,9 +1283,10 @@ struct Scan {
              };
   }
 
-  template<typename Frames, typename Entry, typename Writer>
+  template<typename Frames, typename Writer>
   void EmitRows(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t j,
-                Entry entry_at, duckdb::ArenaAllocator& arena, Writer& writer) {
+                SelectedEntries entry_at, duckdb::ArenaAllocator& arena,
+                Writer& writer) {
     const auto value_at = InflateThrough(s, f, entry_at(j - 1));
     uint64_t bytes = 0;
     for (auto k = i; k < j; ++k) {

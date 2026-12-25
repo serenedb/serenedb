@@ -397,11 +397,10 @@ struct EntryScan {
     s.WriteRange(result, result_offset, first, end);
   }
 
-  template<typename Frames, typename Entry>
+  template<typename Frames>
   void Select(Frames& s, duckdb::Vector& result, duckdb::idx_t result_offset,
-              duckdb::idx_t count, Entry entry_at, uint32_t window_first,
-              uint32_t window_end) {
-    s.EnsureSparse(count, entry_at, window_first, window_end);
+              duckdb::idx_t count, SelectedEntries entry_at) {
+    s.EnsureSparse(count, entry_at);
     s.WriteRefs(result, result_offset, count, entry_at);
   }
 

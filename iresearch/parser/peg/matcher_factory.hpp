@@ -1,7 +1,6 @@
 #pragma once
 
 #include "iresearch/common/string_map_set.hpp"
-#include <optional>
 #include <queue>
 #include "iresearch/parser/peg/matcher/list.hpp"
 
@@ -36,23 +35,14 @@ public:
 
 public:
 	Matcher &CreateRootMatcher(const std::string &root_rule);
-	//! Look up a matcher for a rule that was built by CreateRootMatcher. Throws if the rule has not been built.
-	Matcher &GetMatcher(const std::string &rule_name);
 
 protected:
 	// Base primitives
 	KeywordMatcher &Keyword(std::string_view keyword) const;
-	ListMatcher &List() const;
-	ListMatcher &List(std::vector<std::reference_wrapper<Matcher>> matchers) const;
+	ListMatcher &List(std::vector<std::reference_wrapper<Matcher>> matchers = {}) const;
 	ChoiceMatcher &Choice(std::vector<std::reference_wrapper<Matcher>> &&matchers) const;
 	OptionalMatcher &Optional(Matcher &matcher) const;
 	RepeatMatcher &Repeat(Matcher &matcher) const;
-
-	virtual std::unique_ptr<KeywordMatcher> CreateKeyword(const std::string &keyword, const KeywordInfo &info) const;
-	virtual std::unique_ptr<ListMatcher> CreateList() const;
-	virtual std::unique_ptr<ChoiceMatcher> CreateChoice(std::vector<std::reference_wrapper<Matcher>> &&matchers) const;
-	virtual std::unique_ptr<OptionalMatcher> CreateOptional(Matcher &matcher) const;
-	virtual std::unique_ptr<RepeatMatcher> CreateRepeat(Matcher &matcher) const;
 
 	void AddKeywordOverride(const char *name, KeywordInfo keyword_info);
 	void AddRuleOverride(const char *name, std::unique_ptr<Matcher> &&matcher_p);

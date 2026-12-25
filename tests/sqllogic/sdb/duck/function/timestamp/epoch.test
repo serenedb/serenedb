@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 control comparemode duckdb
 
@@ -9,6 +8,6 @@ statement error Epoch seconds out of range for TIMESTAMP WITH TIME ZONE
 SELECT to_timestamp(1284352323::DOUBLE * 100000000);
 
 query
-SELECT epoch_ms(-9223372036854775808), epoch_ms(-9223372036854775807), epoch_ms(9223372036854775807)
+SELECT make_timestamp_ms(-9223372036854775808), make_timestamp_ms(-9223372036854775807), make_timestamp_ms(9223372036854775807)
 ----
--Infinity	-Infinity	Infinity
+-infinity	-infinity	infinity

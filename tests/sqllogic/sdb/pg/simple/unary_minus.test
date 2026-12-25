@@ -172,6 +172,23 @@ i	n
 1001	-1
 
 query
+SELECT i, TRY(-(-t)) AS t, TRY(-(-s)) AS s, TRY(-(-n)) AS n, TRY(-(-b)) AS b, TRY(-(-h)) AS h
+FROM unary_minus_min WHERE i BETWEEN 999 AND 1001 ORDER BY i;
+----
+i	t	s	n	b	h
+999	99	99	99	99	99
+1000	NULL	NULL	NULL	NULL	NULL
+1001	1	1	1	1	1
+
+query
+SELECT count(TRY(-(-t))) AS t, count(TRY(-(-s))) AS s, count(TRY(-(-n))) AS n, count(TRY(-(-b))) AS b,
+       count(TRY(-(-h))) AS h
+FROM unary_minus_min;
+----
+t	s	n	b	h
+4999	4999	4999	4999	4999
+
+query
 SELECT -(-128)::TINYINT AS t, -(-32768)::SMALLINT AS s, -(-2147483648)::INTEGER AS n,
        -(-9223372036854775807 - 1)::BIGINT AS b;
 ----

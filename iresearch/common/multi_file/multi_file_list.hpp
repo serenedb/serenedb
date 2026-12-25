@@ -120,7 +120,6 @@ public:
 	virtual std::vector<OpenFileInfo> GetDisplayFileList(optional_idx max_files = optional_idx()) const;
 
 	virtual std::unique_ptr<NodeStatistics> GetCardinality(ClientContext &context) const;
-	virtual std::unique_ptr<MultiFileList> Copy() const;
 
 protected:
 	//! Whether or not the file at the index is available instantly - or if this requires additional I/O

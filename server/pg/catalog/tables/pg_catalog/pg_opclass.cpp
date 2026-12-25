@@ -18,13 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <iresearch/pg/types/mapping.hpp>
 #include <string_view>
 
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/tokenizer.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {
@@ -42,9 +42,9 @@ struct Opclass {
 };
 
 constexpr std::array kOpclasses{
-  Opclass{kPgOpclassIvf, catalog::kIVFKind, kFloat4Array},
-  Opclass{kPgOpclassHnsw, catalog::kHNSWKind, kFloat4Array},
-  Opclass{kPgOpclassIncluded, catalog::kIncludedKind, kAny},
+  Opclass{kPgOpclassIvf, catalog::kIVFKind, irs::pg::kFloat4Array},
+  Opclass{kPgOpclassHnsw, catalog::kHNSWKind, irs::pg::kFloat4Array},
+  Opclass{kPgOpclassIncluded, catalog::kIncludedKind, irs::pg::kAny},
 };
 
 class PgOpclass final : public SystemTableScan<kPgOpclassSql> {
@@ -60,7 +60,7 @@ class PgOpclass final : public SystemTableScan<kPgOpclassSql> {
 
   static constexpr auto kBuiltin = Shape<kSql, const Opclass>(
     Col<"oid">(&Opclass::oid), kOpclassMethod, Col<"opcname">(&Opclass::name),
-    Col<"opcnamespace">([](const auto&) { return kPgCatalogSchema; }),
+    Col<"opcnamespace">([](const auto&) { return irs::pg::kPgCatalogSchema; }),
     Col<"opcowner">([](const auto&) { return kRootUser; }),
     Col<"opcintype">(&Opclass::type));
 
@@ -71,7 +71,7 @@ class PgOpclass final : public SystemTableScan<kPgOpclassSql> {
       Col<"opcnamespace">(&duckdb::CatalogEntry::ParentSchemaOid),
       Col<"opcowner">(
         [](const auto& opclass) { return opclass.permissions.owner; }),
-      Col<"opcintype">([](const auto&) { return int64_t{kText}; }));
+      Col<"opcintype">([](const auto&) { return int64_t{irs::pg::kText}; }));
 
   void Row(const Opclass& opclass) { Emit<kBuiltin>(opclass); }
 

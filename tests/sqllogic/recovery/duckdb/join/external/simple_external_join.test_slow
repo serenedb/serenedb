@@ -20,10 +20,10 @@ insert into t2 select concat(range::VARCHAR, repeat('0', 50)) j from range(90000
 # we want tight memory settings for the external joins
 # with 1 thread we can do a tighter memory limit
 statement ok
-pragma threads=1
+SET threads=1
 
 statement ok
-pragma memory_limit='100mb'
+SET memory_limit='100mb'
 
 query
 select count(*) from t1, t2 where i = j
@@ -32,7 +32,7 @@ select count(*) from t1, t2 where i = j
 
 # now with more threads
 statement ok
-pragma threads=4
+SET threads=4
 
 query
 select count(*) from t1, t2 where i = j
@@ -42,7 +42,7 @@ select count(*) from t1, t2 where i = j
 # now trigger repartitioning
 # we need more memory for repartitioning
 statement ok
-pragma memory_limit='250mb'
+SET memory_limit='250mb'
 
 query
 select count(*) from t1, t2 where i = j
@@ -51,7 +51,7 @@ select count(*) from t1, t2 where i = j
 
 # higher memory limit for this because the strings are so large
 statement ok
-pragma memory_limit='200mb'
+SET memory_limit='200mb'
 
 # add some strings that are longer than Storage::BLOCK_SIZE
 statement ok

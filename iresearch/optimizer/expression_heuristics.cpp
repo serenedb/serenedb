@@ -70,7 +70,7 @@ std::vector<ExpressionCosts> ReorderFast(std::vector<std::unique_ptr<Expression>
 			max_cost = 0;
 		} else {
 			non_failing.push_back(i);
-			max_cost = MaxValue(max_cost, costs[i]);
+			max_cost = std::max(max_cost, costs[i]);
 		}
 	}
 	sort(non_failing.begin(), non_failing.end(), [&](idx_t l, idx_t r) { return costs[l] < costs[r]; });

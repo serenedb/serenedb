@@ -132,13 +132,9 @@ struct HashTypeInfo {
 	}
 };
 
-//! The set of encoding functions
-struct ArrowTypeExtensionSet {
-	ArrowTypeExtensionSet() {};
-	static void Initialize(const DBConfig &config);
-	absl::Mutex lock;
-	irs::containers::NodeHashMap<ArrowExtensionMetadata, ArrowTypeExtension, HashArrowTypeExtension> type_extensions;
-	irs::containers::NodeHashMap<TypeInfo, std::vector<ArrowExtensionMetadata>, HashTypeInfo> type_to_info;
-};
+DUCKDB_API ArrowTypeExtension GetArrowExtension(ArrowExtensionMetadata info);
+DUCKDB_API ArrowTypeExtension GetArrowExtension(const LogicalType &type);
+DUCKDB_API bool HasArrowExtension(const LogicalType &type);
+DUCKDB_API bool HasArrowExtension(ArrowExtensionMetadata info);
 
 } // namespace duckdb

@@ -52,8 +52,8 @@ QueryBuilder::ptr PrepareExactVectors(
   if (radius != std::numeric_limits<float>::max()) {
     threshold = RadiusThreshold(metric, radius);
   }
-  auto built = memory::make_tracked<ExactVectorQuery>(
-    ctx.memory, segment, *column, segment.Base().Reader(),
+  auto built = std::make_unique<ExactVectorQuery>(
+    segment, *column, segment.Base().Reader(),
     std::vector<float>{query.begin(), query.end()}, metric, ctx.boost * boost,
     PrefilterOf(std::move(inner), index_part, has_column_part, segment, ctx),
     std::move(codes), threshold, inclusive);

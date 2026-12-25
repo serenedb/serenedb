@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -33,6 +28,7 @@ SELECT count(*)
 FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.partitioned_paths_default')
 WHERE file_path LIKE '%=%/%';
 ----
+count
 2
 
 statement ok
@@ -50,7 +46,8 @@ query
 SELECT * FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.partitioned_paths_flat')
 WHERE key = 'write.object-storage.partitioned-paths';
 ----
-write.object-storage.partitioned-paths	f
+key	value
+write.object-storage.partitioned-paths	false
 
 statement ok
 INSERT INTO my_datalake.default_${__DATABASE__}.partitioned_paths_flat VALUES
@@ -63,4 +60,5 @@ SELECT
   count_if(file_path LIKE '%=%/%') AS hive_style_files
 FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.partitioned_paths_flat');
 ----
+total_files	hive_style_files
 2	0

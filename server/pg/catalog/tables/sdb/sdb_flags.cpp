@@ -29,6 +29,8 @@
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 
+using irs::pg::kText;
+
 namespace sdb::pg {
 namespace {
 
@@ -45,7 +47,7 @@ constexpr SystemSqlColumn kSdbFlagsColumns[] = {
   {"max_val", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"boot_val", kText, 0, false, false, kCCollation, 0, SystemKey::None},
   {"reset_val", kText, 0, false, false, kCCollation, 0, SystemKey::None},
-  {"pending_restart", kBool, 0, false, false, 0, 0, SystemKey::None},
+  {"pending_restart", irs::pg::kBool, 0, false, false, 0, 0, SystemKey::None},
 };
 
 constexpr SystemSql kSdbFlagsSql{

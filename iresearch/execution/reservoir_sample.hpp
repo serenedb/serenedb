@@ -169,12 +169,12 @@ public:
 
 	constexpr static idx_t FIXED_SAMPLE_SIZE_MULTIPLIER = 10;
 	// size is small enough, then the threshold to switch
-	// MinValue between std vec size and fixed sample size.
+	// The smaller of the std vec size and the fixed sample size.
 	// During 'fast' sampling, we want every new vector to have the potential
 	// to add to the sample. If the threshold is too far below the standard vector size, then
 	// samples in the sample have a higher weight than new samples coming in.
 	// i.e during vector_size=2, 2 new samples will not be significant compared 2048 samples from 204800 tuples.
-	constexpr static idx_t FAST_TO_SLOW_THRESHOLD = MinValue<idx_t>(STANDARD_VECTOR_SIZE, 60);
+	constexpr static idx_t FAST_TO_SLOW_THRESHOLD = std::min<idx_t>(STANDARD_VECTOR_SIZE, 60);
 
 	// If the table has less than 204800 rows, this is the percentage
 	// of values we save when serializing/returning a sample.
@@ -253,10 +253,10 @@ private:
 	// This is used to shuffle selection vector indexes
 	std::vector<uint32_t> GetRandomizedVector(uint32_t range, uint32_t size) const;
 
+	bool stats_sample;
 	idx_t sample_count;
 	Allocator &allocator;
 	std::unique_ptr<ReservoirChunk> reservoir_chunk;
-	bool stats_sample;
 	SelectionVector sel;
 	idx_t sel_size;
 };
@@ -285,6 +285,9 @@ public:
 	static std::unique_ptr<BlockingSample> Deserialize(Deserializer &deserializer);
 
 private:
+	//! Whether or not the stream is finalized. The stream is automatically finalized on the first call to
+	//! GetChunkAndShrink();
+	bool is_finalized;
 	Allocator &allocator;
 	//! The sample_size to sample
 	double sample_percentage;
@@ -299,9 +302,6 @@ private:
 
 	//! The amount of tuples that have been processed so far (not put in the reservoir, just processed)
 	idx_t current_count = 0;
-	//! Whether or not the stream is finalized. The stream is automatically finalized on the first call to
-	//! GetChunkAndShrink();
-	bool is_finalized;
 };
 
 } // namespace duckdb

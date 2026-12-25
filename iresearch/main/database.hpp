@@ -14,6 +14,8 @@
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/valid_checker.hpp"
+#include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/storage/object_cache.hpp"
 
 namespace duckdb {
 class LocalDatabaseFileSystem;
@@ -27,6 +29,7 @@ class TransactionManager;
 class ConnectionManager;
 class FileSystem;
 class TaskScheduler;
+class GlobalObjectCache;
 class ObjectCache;
 class SharedObjectCache;
 struct AttachInfo;
@@ -40,10 +43,13 @@ class ResultSetManager;
 
 class DatabaseInstance : public std::enable_shared_from_this<DatabaseInstance> {
 	friend class DuckDB;
+	friend class GlobalObjectCache;
 
 public:
 	DUCKDB_API DatabaseInstance();
 	DUCKDB_API ~DatabaseInstance();
+
+	DUCKDB_API void Stop();
 
 	DBConfig config;
 
@@ -61,7 +67,6 @@ public:
 	DUCKDB_API ExternalFileCache &GetExternalFileCache();
 	DUCKDB_API ResultSetManager &GetResultSetManager();
 	DUCKDB_API TaskScheduler &GetScheduler();
-	DUCKDB_API ObjectCache &GetObjectCache();
 	DUCKDB_API SharedObjectCache &GetSharedObjectCache();
 	DUCKDB_API ConnectionManager &GetConnectionManager();
 	DUCKDB_API ValidChecker &GetValidChecker();
@@ -71,9 +76,6 @@ public:
 	DUCKDB_API static DatabaseInstance &GetDatabase(ClientContext &context);
 
 	DUCKDB_API SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) const;
-
-	DUCKDB_API std::shared_ptr<EncryptionUtil> GetEncryptionUtil(bool read_only = false);
-	std::shared_ptr<EncryptionUtil> GetMbedTLSUtil(bool force_mbedtls) const;
 
 	std::shared_ptr<AttachedDatabase> CreateAttachedDatabase(ClientContext &context, AttachInfo &info,
 	                                                    AttachOptions &options);
@@ -93,8 +95,7 @@ private:
 	void InitializeInstance(const char *path, DBConfig *config);
 	//! Launches the scheduler threads; last, since storage init races on the catalog otherwise.
 	void StartScheduler();
-	void CheckUnrecognizedOptions();
-	void RegisterBuiltinExtensions();
+	void RegisterBuiltins();
 
 	void Configure(DBConfig &config, const char *path);
 
@@ -104,7 +105,7 @@ private:
 	std::unique_ptr<ExternalResourceTypeRegistry> external_resource_type_registry;
 	std::unique_ptr<ExternalResourcesManager> external_resources_manager;
 	std::unique_ptr<TaskScheduler> scheduler;
-	std::unique_ptr<ObjectCache> object_cache;
+	GlobalObjectCache::Scope object_cache;
 	std::unique_ptr<SharedObjectCache> shared_object_cache;
 	std::unique_ptr<ConnectionManager> connection_manager;
 	ValidChecker db_validity;
@@ -122,6 +123,7 @@ private:
 	std::shared_ptr<const SecuritySnapshot> security;
 	idx_t security_version = 0;
 	std::atomic<const SecuritySnapshot *> current_security {nullptr};
+	bool registered_with_buffer_pool = false;
 };
 
 //! The database object. This object holds the catalog and all the
@@ -143,7 +145,6 @@ public:
 public:
 	DUCKDB_API static const char *SourceID();
 	DUCKDB_API static const char *LibraryVersion();
-	DUCKDB_API static const char *ReleaseCodename();
 	DUCKDB_API static idx_t StandardVectorSize();
 	DUCKDB_API static std::string Platform();
 };

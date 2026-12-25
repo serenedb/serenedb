@@ -1,11 +1,21 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
-show-column-names false
-
 # description: Test sqlite_master function
 
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
+
+# SereneDB lists its tables, indexes and views in its own catalog functions
+skipif duckdb
+statement ok
+CREATE TEMP VIEW sqlite_master AS
+SELECT 'table' AS type, table_name AS name, table_name AS tbl_name, 0 AS rootpage, replace(sql, 'public.', '') AS sql
+FROM sdb_tables WHERE database_name = current_database()
+UNION ALL
+SELECT 'index', index_name, table_name, 0, replace(sql, 'public.', '')
+FROM sdb_indexes WHERE database_name = current_database()
+UNION ALL
+SELECT 'view', view_name, view_name, 0, replace(sql, 'public.', '')
+FROM sdb_views WHERE database_name = current_database() AND NOT internal;
 
 statement ok
 CREATE TABLE integers(i INTEGER);
@@ -13,26 +23,31 @@ CREATE TABLE integers(i INTEGER);
 query
 SELECT * FROM sqlite_master;
 ----
+type	name	tbl_name	rootpage	sql
 table	integers	integers	0	CREATE TABLE integers(i INTEGER);
 
 query
-SELECT EXISTS(SELECT * FROM sqlite_master)
+SELECT EXISTS(SELECT * FROM sqlite_master) AS exists
 ----
+exists
 t
 
 query
-SELECT EXISTS(SELECT * FROM sqlite_master OFFSET 1)
+SELECT EXISTS(SELECT * FROM sqlite_master OFFSET 1) AS exists
 ----
+exists
 f
 
 query
-SELECT COUNT(*) FROM sqlite_master WHERE name='test'
+SELECT COUNT(*) AS count FROM sqlite_master WHERE name='test'
 ----
+count
 0
 
 query
-SELECT COUNT(*) FROM sqlite_master WHERE name='integers'
+SELECT COUNT(*) AS count FROM sqlite_master WHERE name='integers'
 ----
+count
 1
 
 statement ok
@@ -41,6 +56,7 @@ create table tconstraint1(i integer primary key default(3), j blob not null);
 query
 SELECT * FROM sqlite_master WHERE name='tconstraint1';
 ----
+type	name	tbl_name	rootpage	sql
 table	tconstraint1	tconstraint1	0	CREATE TABLE tconstraint1(i INTEGER DEFAULT(3) PRIMARY KEY, j BLOB NOT NULL);
 
 statement ok
@@ -49,15 +65,25 @@ create table tconstraint2(i integer, j integer, k integer, l integer unique, pri
 query
 SELECT * FROM sqlite_master WHERE name='tconstraint2';
 ----
+type	name	tbl_name	rootpage	sql
 table	tconstraint2	tconstraint2	0	CREATE TABLE tconstraint2(i INTEGER, j INTEGER, k INTEGER, l INTEGER UNIQUE, PRIMARY KEY(i, j, k));
 
 statement ok
 CREATE INDEX i_index ON integers(i);
 
+onlyif duckdb
 query
 SELECT * REPLACE (trim(sql, chr(10)) as sql) FROM sqlite_master WHERE name='i_index';
 ----
+type	name	tbl_name	rootpage	sql
 index	i_index	integers	0	CREATE INDEX i_index ON integers(i);
+
+skipif duckdb
+query
+SELECT * REPLACE (trim(sql, chr(10)) as sql) FROM sqlite_master WHERE name='i_index';
+----
+type	name	tbl_name	rootpage	sql
+index	i_index	integers	0	CREATE INDEX i_index ON integers USING inverted (i);
 
 statement ok
 CREATE VIEW v1 AS SELECT 42
@@ -65,4 +91,5 @@ CREATE VIEW v1 AS SELECT 42
 query
 SELECT "type", "name", "tbl_name", rootpage FROM sqlite_master WHERE name='v1';
 ----
+type	name	tbl_name	rootpage
 view	v1	v1	0

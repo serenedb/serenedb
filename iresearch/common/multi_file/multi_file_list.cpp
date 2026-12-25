@@ -181,7 +181,7 @@ bool MultiFileList::Scan(MultiFileListScanData &iterator, OpenFileInfo &result_f
 		return false;
 	}
 
-	result_file = maybe_file;
+	result_file = std::move(maybe_file);
 	iterator.current_file_idx++;
 	return true;
 }
@@ -235,10 +235,6 @@ OpenFileInfo MultiFileList::GetFirstFile() const {
 
 bool MultiFileList::IsEmpty() const {
 	return GetExpandResult() == FileExpandResult::NO_FILES;
-}
-
-std::unique_ptr<MultiFileList> MultiFileList::Copy() const {
-	return std::make_unique<SimpleMultiFileList>(GetAllFiles());
 }
 
 bool MultiFileList::FileIsAvailable(idx_t i) const {

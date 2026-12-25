@@ -10,13 +10,12 @@ CALL sdb_functions();
 # DOCS_TEST_BODY
 
 query
-CALL pragma_table_info('pg_am');
+CALL range(3);
 ----
-cid	name	type	notnull	dflt_value	pk
-0	oid	oid	t	NULL	f
-1	amname	name	t	NULL	f
-2	amhandler	regproc	t	NULL	f
-3	amtype	char	t	NULL	f
+range
+0
+1
+2
 
 # DOCS_TEST: example_003
 

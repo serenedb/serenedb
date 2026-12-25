@@ -326,8 +326,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 				}
 				break;
 			}
-		} else if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
-		           prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
+		} else if ((prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
+		            prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) &&
+		           !condition->IsVolatile() && !filter.children[0]->HasVolatileExpressions()) {
 			// filter is always false or null; this entire filter should be replaced by an empty result block
 			ReplaceWithEmptyResult(node_ptr);
 			return std::make_unique<NodeStatistics>(0U, 0U);

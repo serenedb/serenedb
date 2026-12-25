@@ -6,7 +6,7 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/execution/execution_context.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 

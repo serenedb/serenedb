@@ -1,7 +1,8 @@
 #include "iresearch/iceberg/planning/deletes/iceberg_delete_file_scanner.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_positional_delete.hpp"
 #include "iresearch/iceberg/core/metadata/puffin/iceberg_puffin_metadata.hpp"
@@ -14,7 +15,6 @@
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
-#include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/iceberg/planning/metadata_io/deletes/iceberg_deletes_file_reader.hpp"
 
 #include <absl/strings/match.h>
@@ -62,14 +62,9 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 		throw InvalidConfigurationException("Puffin delete file is missing 'referenced_data_file'");
 	}
 
-	auto puffin_path = data_file.file_path;
-	if (context.options.allow_moved_paths) {
-		puffin_path = IcebergUtils::GetFullPath(context.table_path, puffin_path, context.fs);
-	}
-
 	FileOpenFlags flags = FileFlags::FILE_FLAGS_READ;
 	flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
-	auto file_handle = context.fs.OpenFile(puffin_path, flags);
+	auto file_handle = context.fs.OpenFile(data_file.file_path, flags);
 	if (!data_file.content_offset) {
 		throw InvalidConfigurationException("Puffin delete file is missing 'content_offset");
 	}
@@ -83,14 +78,14 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 	context.fs.Read(*file_handle, local_buffer.get(), length, offset);
 
 	Value skip_verification;
-	if (!context.context.TryGetCurrentSetting(SKIP_PUFFIN_VERIFICATION_CONFIG_VARIABLE, skip_verification) ||
+	if (!context.context.TryGetCurrentSetting(IcebergUnsafeSkipPuffinVerificationSetting::Name, skip_verification) ||
 	    !skip_verification.GetValue<bool>()) {
 		auto verification_result = VerifyPuffinDeletionVector(context.fs, *file_handle, offset, length);
 		if (auto error = std::get_if<std::string>(&verification_result)) {
 			throw InvalidConfigurationException("%s. Older versions of DuckDB wrote deletion vector files as bare "
 			                                    "blobs. To read those files, run \"SET "
 			                                    "%s = true\"",
-			                                    *error, SKIP_PUFFIN_VERIFICATION_CONFIG_VARIABLE);
+			                                    *error, IcebergUnsafeSkipPuffinVerificationSetting::Name);
 		}
 	}
 
@@ -153,6 +148,7 @@ static void ScanPositionalDeleteFile(const IcebergDeleteExecutionContext &contex
 
 static void InitializeFromOtherChunk(DataChunk &target, DataChunk &other, const std::vector<column_t> &column_ids) {
 	std::vector<LogicalType> types;
+	types.reserve(column_ids.size());
 	for (auto id : column_ids) {
 		types.push_back(other.data[id].GetType());
 	}
@@ -171,6 +167,7 @@ static void ColumnsReferencedByEqualityIds(DataChunk &source, DataChunk &result,
 	}
 
 	std::vector<column_t> column_ids;
+	column_ids.reserve(equality_ids.size());
 	for (auto id : equality_ids) {
 		auto entry = id_to_column.find(id);
 		if (entry == id_to_column.end()) {
@@ -273,18 +270,14 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 	for (auto &scan_entry_ref : scan_entries) {
 		auto &data_file = scan_entry_ref.get().file;
 		D_ASSERT(data_file.content == content);
-		auto delete_file_path = data_file.file_path;
-		if (context.options.allow_moved_paths) {
-			delete_file_path = IcebergUtils::GetFullPath(context.table_path, delete_file_path, context.fs);
-		}
-		delete_file_paths.emplace_back(delete_file_path);
-		delete_file_infos.emplace_back(delete_file_path);
+		delete_file_paths.emplace_back(data_file.file_path);
+		delete_file_infos.emplace_back(data_file.file_path);
 		auto &file_info = delete_file_infos.back();
 		file_info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-		file_info.extended_info->options["file_size"] = Value::UBIGINT(data_file.file_size_in_bytes);
+		file_info.extended_info->file_size = UnsafeNumericCast<idx_t>(data_file.file_size_in_bytes);
 		file_info.extended_info->options["validate_external_file_cache"] = Value::BOOLEAN(false);
-		file_info.extended_info->options["etag"] = Value("");
-		file_info.extended_info->options["last_modified"] = Value::TIMESTAMP(timestamp_t(0));
+		file_info.extended_info->etag = std::string();
+		file_info.extended_info->last_modified = timestamp_t(0);
 	}
 
 	auto iceberg_deletes_scan = IcebergFunctions::GetIcebergDeletesScanFunction(context.context);
@@ -319,6 +312,7 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 	ThreadContext thread_context(context.context);
 	ExecutionContext execution_context(context.context, thread_context, nullptr);
 	std::vector<column_t> column_ids;
+	column_ids.reserve(return_types.size());
 	for (idx_t i = 0; i < return_types.size(); i++) {
 		column_ids.push_back(i);
 	}
@@ -329,6 +323,8 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 
 	std::vector<std::reference_wrapper<IcebergEqualityDeleteFile>> equality_delete_files;
 	if (content == IcebergManifestEntryContentType::EQUALITY_DELETES) {
+		equality_delete_files.reserve(scan_entries.size());
+		irs::containers::ReserveMore(scan_result.equality_delete_data, scan_entries.size());
 		for (auto &scan_entry_ref : scan_entries) {
 			auto &scan_entry = scan_entry_ref.get();
 			auto &data_file = scan_entry.file;

@@ -1,0 +1,108 @@
+query
+SELECT setting IS NULL AS unset, context
+FROM pg_settings
+WHERE name = 's3_enable_deprecated_url_parameters';
+----
+unset	context
+t	superuser
+
+
+statement error
+SET SESSION s3_enable_deprecated_url_parameters = true;
+----
+db error: ERROR: parameter "s3_enable_deprecated_url_parameters" cannot be set locally
+
+
+statement error
+SELECT * FROM read_blob('r2://bucket/key?s3_url_style=path');
+----
+db error: ERROR: R2 requires an endpoint; set ACCOUNT_ID or ENDPOINT in the R2 secret
+S3 URL parameters are disabled by default: '?' and the following text are part of the object key. If this workflow requires legacy behavior, opt in with SET s3_enable_deprecated_url_parameters = true. URL compatibility mode must also be disabled to interpret URL parameters. The setting cannot be re-enabled in this database instance after it has been explicitly set to false.
+
+
+statement ok
+SET GLOBAL s3_enable_deprecated_url_parameters = true;
+
+
+statement error
+SELECT * FROM read_blob('r2://bucket/key?s3_url_style=path');
+----
+db error: ERROR: R2 requires an endpoint; set ACCOUNT_ID or ENDPOINT in the R2 secret
+
+
+statement error
+SELECT * FROM read_blob('r2://bucket/key?s3_access_key_id=key&s3_bucket=other');
+----
+db error: ERROR: Invalid query parameters found. Supported parameters are:
+'s3_region', 's3_access_key_id', 's3_secret_access_key', 's3_session_token',
+'s3_endpoint', 's3_url_style', 's3_use_ssl', 's3_requester_pays', 's3_sse_c_key', 's3_version_id'
+
+
+statement ok
+SET GLOBAL s3_url_compatibility_mode = true;
+
+
+statement error
+SELECT * FROM read_blob('r2://bucket/key?s3_url_style=path');
+----
+db error: ERROR: R2 requires an endpoint; set ACCOUNT_ID or ENDPOINT in the R2 secret
+
+
+statement ok
+RESET GLOBAL s3_url_compatibility_mode;
+
+
+statement ok
+SET GLOBAL s3_enable_deprecated_url_parameters = NULL;
+
+
+statement ok
+SET GLOBAL s3_enable_deprecated_url_parameters = true;
+
+
+statement ok
+RESET GLOBAL s3_enable_deprecated_url_parameters;
+
+
+statement ok
+SET GLOBAL s3_enable_deprecated_url_parameters = false;
+
+
+statement ok
+SET GLOBAL s3_enable_deprecated_url_parameters = false;
+
+
+statement error
+SET GLOBAL s3_enable_deprecated_url_parameters = true;
+----
+db error: ERROR: s3_enable_deprecated_url_parameters cannot be changed after being explicitly disabled
+
+
+connection other
+statement error
+SET GLOBAL s3_enable_deprecated_url_parameters = NULL;
+----
+db error: ERROR: s3_enable_deprecated_url_parameters cannot be changed after being explicitly disabled
+
+
+connection other
+statement error
+RESET GLOBAL s3_enable_deprecated_url_parameters;
+----
+db error: ERROR: s3_enable_deprecated_url_parameters cannot be changed after being explicitly disabled
+
+
+connection other
+query
+SELECT current_setting('s3_enable_deprecated_url_parameters') AS enabled;
+----
+enabled
+off
+
+
+connection other
+statement error
+SELECT * FROM read_blob('r2://bucket/key?s3_url_style=path');
+----
+db error: ERROR: R2 requires an endpoint; set ACCOUNT_ID or ENDPOINT in the R2 secret
+S3 URL parameters are disabled by default: '?' and the following text are part of the object key. If this workflow requires legacy behavior, opt in with SET s3_enable_deprecated_url_parameters = true. URL compatibility mode must also be disabled to interpret URL parameters. The setting cannot be re-enabled in this database instance after it has been explicitly set to false.

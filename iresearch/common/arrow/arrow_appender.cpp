@@ -343,11 +343,8 @@ std::unique_ptr<ArrowAppendData> ArrowAppender::InitializeChild(const LogicalTyp
 	const bool bitshift_boolean = type.id() == LogicalTypeId::BOOLEAN && !options.arrow_lossless_conversion;
 	if (bitshift_boolean) {
 		effective_extension = nullptr;
-	} else if (!effective_extension && options.client_context) {
-		const auto &db_config = DBConfig::GetConfig(*options.client_context);
-		if (db_config.HasArrowExtension(type)) {
-			effective_extension = db_config.GetArrowExtension(type).GetTypeExtension();
-		}
+	} else if (!effective_extension && options.client_context && HasArrowExtension(type)) {
+		effective_extension = GetArrowExtension(type).GetTypeExtension();
 	}
 
 	LogicalType array_type = type;

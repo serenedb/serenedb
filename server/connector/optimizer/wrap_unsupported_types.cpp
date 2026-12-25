@@ -26,7 +26,7 @@
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/operator/logical_explain.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
-#include <iresearch/planner/planner_extension.hpp>
+#include <iresearch/planner/planner_pass.hpp>
 #include <iresearch/utils/assert.hpp>
 
 namespace sdb::optimizer {
@@ -80,6 +80,7 @@ duckdb::LogicalType ClientCastTarget(const duckdb::LogicalType& type) {
     case duckdb::LogicalTypeId::TUPLE:
     case duckdb::LogicalTypeId::STRUCT: {
       duckdb::child_list_t<duckdb::LogicalType> children;
+      children.reserve(duckdb::StructType::GetChildTypes(type).size());
       for (const auto& [name, field] :
            duckdb::StructType::GetChildTypes(type)) {
         children.emplace_back(name, ClientCastTarget(field));
@@ -141,7 +142,7 @@ std::unique_ptr<duckdb::LogicalOperator> WrapPlan(
 
 }  // namespace
 
-void WrapVariantOutputs(duckdb::PlannerExtensionInput& input,
+void WrapVariantOutputs(duckdb::PlannerPassInput& input,
                         duckdb::BoundStatement& statement) {
   if (!statement.plan) {
     return;

@@ -85,7 +85,7 @@ struct FirstStringStateBase {
 	idx_t alloc_size;
 
 	void Assign(string_t input, AggregateInputData &input_data) {
-		if (input.IsInlined()) {
+		if (input.IsInlined() || input_data.borrow_strings) {
 			value = input;
 			alloc_size = 0;
 		} else {
@@ -117,6 +117,8 @@ struct FirstSortKeyState : FirstStringStateBase {
 };
 
 struct FirstFunctionBase {
+	static constexpr bool PLAIN_STATE = true;
+
 	static bool IgnoreNull() {
 		return false;
 	}
@@ -200,7 +202,7 @@ struct FirstFunction : public FirstFunctionBase {
 
 	template <class STATE, class OP>
 	static void Combine(const STATE &source, STATE &target, AggregateInputData &) {
-		if (!target.is_set) {
+		if (source.is_set && (LAST || !target.is_set)) {
 			target = source;
 		}
 	}
@@ -286,7 +288,7 @@ struct FirstFunctionString : FirstFunctionStringBase<LAST, SKIP_NULLS> {
 		if (!state.is_set || !state.value_is_valid) {
 			finalize_data.ReturnNull();
 		} else {
-			target = StringVector::AddStringOrBlob(finalize_data.result, state.value);
+			target = StringVector::CopyBlob(finalize_data.result, state.value);
 		}
 	}
 };
@@ -397,6 +399,8 @@ AggregateFunction GetFirstAggregateTemplated(const LogicalType &type) {
 	                      AggregateFunction::StateCombine<FirstState<T>, FirstFunction<LAST, SKIP_NULLS>>,
 	                      AggregateFunction::StateFinalize<FirstState<T>, T, FirstFunction<LAST, SKIP_NULLS>>,
 	                      FunctionNullHandling::DEFAULT_NULL_HANDLING, FirstFunctionClusterUpdate<T, LAST, SKIP_NULLS>);
+	using OP = FirstFunction<LAST, SKIP_NULLS>;
+	AggregateFunction::WireFrameKernels<AggregateUnaryFrameReader<FirstState<T>, T, OP>, FirstState<T>, T, OP>(result);
 	AggregateFunction::WireStructStateType<FirstState<T>>(result);
 	return result;
 }

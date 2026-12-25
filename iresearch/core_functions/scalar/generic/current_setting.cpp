@@ -107,7 +107,11 @@ std::unique_ptr<FunctionData> CurrentSettingBind(BindScalarFunctionInput &input)
 		return std::make_unique<FunctionSettingsBindData>(std::move(function_path));
 	}
 
-	auto key_val = input.GetNonNullConstant(0);
+	auto key_val = input.GetConstant(0);
+	if (key_val.IsNull()) {
+		bound_function.SetReturnType(LogicalType::VARCHAR);
+		return std::make_unique<CurrentSettingBindData>(Value(LogicalType::VARCHAR));
+	}
 	auto key = key_val.GetValue<Identifier>();
 	if (key.empty()) {
 		throw ParserException("Key name for current_setting must not be empty");

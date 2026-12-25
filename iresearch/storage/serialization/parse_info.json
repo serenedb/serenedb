@@ -1880,5 +1880,56 @@
         "default": "Identifier()"
       }
     ]
+  },
+  {
+    "class": "AlterDomainInfo",
+    "base": "AlterInfo",
+    "enum": "ALTER_DOMAIN",
+    "includes": [
+      "iresearch/parser/parsed_data/alter_domain_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 300,
+        "name": "alter_domain_type",
+        "type": "AlterDomainType"
+      },
+      {
+        "id": 301,
+        "name": "default_value",
+        "type": "std::unique_ptr<ParsedExpression>",
+        "default": "nullptr"
+      },
+      {
+        "id": 302,
+        "name": "constraint",
+        "type": "std::unique_ptr<Constraint>",
+        "default": "nullptr"
+      },
+      {
+        "id": 303,
+        "name": "constraint_name",
+        "type": "std::string",
+        "default": "std::string()"
+      },
+      {
+        "id": 304,
+        "name": "new_constraint_name",
+        "type": "std::string",
+        "default": "std::string()"
+      },
+      {
+        "id": 305,
+        "name": "constraint_if_exists",
+        "type": "bool",
+        "default": "false"
+      },
+      {
+        "id": 306,
+        "name": "new_name",
+        "type": "Identifier",
+        "default": "Identifier()"
+      }
+    ]
   }
 ]

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -12,25 +11,30 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 CALL dbgen(sf=0.01);
 
+# serened's COPY TO writes a CSV file without a header, as PostgreSQL does; HEADER asks for the one DuckDB writes
 statement ok
 copy (select l_orderkey,l_partkey,l_suppkey,l_linenumber,l_quantity,l_extendedprice,l_discount,l_tax,l_returnflag,l_linestatus,l_shipdate,l_commitdate,l_receiptdate,l_shipinstruct,l_shipmode,l_comment from lineitem limit 10000 offset 0)
-  to '${__TEST_DIR__}/lineitem_part1.csv';
+  to '${__TEST_DIR__}/lineitem_part1.csv' (HEADER);
 
+# as above
 statement ok
 copy (select l_orderkey,l_partkey,l_suppkey,l_linenumber,l_quantity,l_extendedprice,l_tax,l_discount,l_returnflag,l_linestatus,l_shipdate,l_commitdate,l_receiptdate,l_shipinstruct,l_shipmode,l_comment from lineitem limit 10000 offset 10000)
-  to '${__TEST_DIR__}/lineitem_part2.csv';
+  to '${__TEST_DIR__}/lineitem_part2.csv' (HEADER);
 
+# as above
 statement ok
 copy (select l_comment,l_orderkey,l_partkey,l_suppkey,l_linenumber,l_quantity,l_extendedprice,l_tax,l_discount,l_returnflag,l_linestatus,l_shipdate,l_commitdate,l_receiptdate,l_shipinstruct,l_shipmode from lineitem limit 10000 offset 20000)
-  to '${__TEST_DIR__}/lineitem_part3.csv';
+  to '${__TEST_DIR__}/lineitem_part3.csv' (HEADER);
 
+# as above
 statement ok
 copy (select l_comment,l_orderkey,l_returnflag,l_linestatus,l_shipdate,l_commitdate,l_receiptdate,l_shipinstruct,l_partkey,l_suppkey,l_linenumber,l_quantity,l_extendedprice,l_tax,l_discount,l_shipmode from lineitem limit 10000 offset 30000)
-  to '${__TEST_DIR__}/lineitem_part4.csv';
+  to '${__TEST_DIR__}/lineitem_part4.csv' (HEADER);
 
+# as above
 statement ok
 copy (select l_comment,l_orderkey,l_returnflag,l_linestatus,l_shipdate,l_commitdate,l_receiptdate,l_shipinstruct,l_partkey,l_suppkey,l_linenumber,l_quantity,l_extendedprice,l_tax,l_discount,l_shipmode,l_shipmode as shipmode2 from lineitem limit 10000 offset 40000)
-  to '${__TEST_DIR__}/lineitem_part5.csv';
+  to '${__TEST_DIR__}/lineitem_part5.csv' (HEADER);
 
 statement ok
 create table t as from read_csv(['${__TEST_DIR__}/lineitem_part1.csv', '${__TEST_DIR__}/lineitem_part3.csv']);

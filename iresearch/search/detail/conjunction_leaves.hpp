@@ -39,7 +39,7 @@ inline constexpr size_t kMergeBlock = 8;
 
 inline IRS_FORCE_INLINE uint32_t CommonLanes(const doc_id_t* a,
                                              const doc_id_t* b) noexcept {
-  const auto lanes = simd::Load<simd::U32x8>(a);
+  const auto lanes = simd::Load<simd::I32x8>(a);
   return [&]<size_t... K>(std::index_sequence<K...>) IRS_FORCE_INLINE {
     return simd::MoveMask(std::bit_cast<simd::I8x32>(((lanes == b[K]) | ...)));
   }(std::make_index_sequence<kMergeBlock>{});
@@ -51,7 +51,7 @@ inline IRS_FORCE_INLINE bool WithinBlock(std::span<const doc_id_t> docs,
   if (docs.size() < kMergeBlock) {
     return docs.front() == doc;
   }
-  return simd::MoveMask(simd::Load<simd::U32x8>(docs.data()) == doc) != 0;
+  return simd::MoveMask(simd::Load<simd::I32x8>(docs.data()) == doc) != 0;
 }
 
 inline doc_id_t FirstCommon(std::span<const doc_id_t> a,

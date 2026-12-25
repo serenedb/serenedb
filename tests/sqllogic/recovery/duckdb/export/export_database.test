@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3074
 show-column-names false
 control comparemode duckdb
 
@@ -77,7 +76,8 @@ INSERT INTO "table ""." ("col "".") VALUES ('quote_escaped_quote_''')
 statement ok
 CREATE TABLE "SAME_NAME"(i INTEGER, j INTEGER);
 
-statement error
+# serened matches a quoted name exactly, as PostgreSQL does, so "same_name" is another table
+statement ok
 CREATE TABLE "same_name"(i INTEGER, j INTEGER);
 
 statement ok

@@ -20,6 +20,7 @@
 #include "iresearch/logging/file_system_logger.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
+#include "iresearch/utils/posix.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -235,12 +236,10 @@ static idx_t GetLocalFileSystemDelay(optional_ptr<DatabaseInstance> db) {
 }
 
 static void ApplyLocalFileSystemDelay(optional_ptr<DatabaseInstance> db) {
-#ifndef DUCKDB_NO_THREADS
 	auto delay_ms = GetLocalFileSystemDelay(db);
 	if (delay_ms > 0) {
 		ThreadUtil::SleepMs(delay_ms);
 	}
-#endif
 }
 
 static void ApplyLocalFileSystemDelay(optional_ptr<FileOpener> opener) {
@@ -274,6 +273,15 @@ public:
 			DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
 		}
 	};
+	bool IsPipe() override {
+		const auto file_type = Type();
+		return file_type == FileType::FILE_TYPE_FIFO || file_type == FileType::FILE_TYPE_CHARDEV;
+	}
+	FileType Type();
+	FileMetadata Stats();
+
+private:
+	std::atomic<FileType> type {FileType::FILE_TYPE_INVALID};
 };
 
 static void CloseFileAndAppendError(int fd, std::string &extended_error) {
@@ -285,11 +293,7 @@ static void CloseFileAndAppendError(int fd, std::string &extended_error) {
 static FileMetadata StatsFromStruct(struct stat s) {
 	FileMetadata file_metadata;
 	file_metadata.file_size = s.st_size;
-#ifdef __APPLE__
-	const auto &modification_time = s.st_mtimespec;
-#else
-	const auto &modification_time = s.st_mtim;
-#endif
+	const auto modification_time = irs::ModificationTime(s);
 	// with the fraction of a second, so that a file rewritten within the same second gets another version tag
 	const auto modification_seconds = Timestamp::FromEpochSeconds(static_cast<int64_t>(modification_time.tv_sec));
 	file_metadata.last_modification_time =
@@ -545,6 +549,32 @@ idx_t LocalFileSystem::GetFilePointer(FileHandle &handle) {
 	return UnsafeNumericCast<idx_t>(position);
 }
 
+bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location) {
+#if defined(__linux__) && defined(RWF_NOWAIT)
+	auto &unix_handle = handle.Cast<UnixFileHandle>();
+	if (GetLocalFileSystemDelay(unix_handle.db) > 0) {
+		return false;
+	}
+	const auto bytes_to_read = nr_bytes;
+	const auto start = location;
+	auto read_buffer = char_ptr_cast(buffer);
+	while (nr_bytes > 0) {
+		iovec io {read_buffer, nr_bytes};
+		const auto bytes_read = ::preadv2(unix_handle.fd, &io, 1, NumericCast<off_t>(location), RWF_NOWAIT);
+		if (bytes_read <= 0) {
+			return false;
+		}
+		read_buffer += bytes_read;
+		nr_bytes -= NumericCast<idx_t>(bytes_read);
+		location += NumericCast<idx_t>(bytes_read);
+	}
+	DUCKDB_LOG_FILE_SYSTEM_READ(handle, bytes_to_read, start);
+	return true;
+#else
+	return false;
+#endif
+}
+
 void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
 	auto bytes_to_read = nr_bytes;
 	auto &unix_handle = handle.Cast<UnixFileHandle>();
@@ -665,7 +695,7 @@ int64_t LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_byte
 	auto bytes_to_write = nr_bytes;
 	while (bytes_to_write > 0) {
 		auto bytes_to_write_this_call =
-		    MinValue<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(bytes_to_write));
+		    std::min<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(bytes_to_write));
 		int64_t current_bytes_written = write(fd, buffer, bytes_to_write_this_call);
 		if (current_bytes_written <= 0 || idx_t(current_bytes_written) > bytes_to_write_this_call) {
 			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not write file \"%s\": %s", handle.path,
@@ -703,23 +733,30 @@ bool LocalFileSystem::Trim(FileHandle &handle, idx_t offset_bytes, idx_t length_
 }
 
 int64_t LocalFileSystem::GetFileSize(FileHandle &handle) {
-	const auto file_metadata = Stats(handle);
-	return file_metadata.file_size;
+	return handle.Cast<UnixFileHandle>().Stats().file_size;
 }
 
 timestamp_t LocalFileSystem::GetLastModifiedTime(FileHandle &handle) {
-	const auto file_metadata = Stats(handle);
-	return file_metadata.last_modification_time;
+	return handle.Cast<UnixFileHandle>().Stats().last_modification_time;
+}
+
+FileMetadata UnixFileHandle::Stats() {
+	auto stats = StatsInternal(fd, path);
+	type.store(stats.file_type, std::memory_order_relaxed);
+	return stats;
+}
+
+FileType UnixFileHandle::Type() {
+	const auto known = type.load(std::memory_order_relaxed);
+	return known == FileType::FILE_TYPE_INVALID ? Stats().file_type : known;
 }
 
 FileType LocalFileSystem::GetFileType(FileHandle &handle) {
-	const auto file_metadata = Stats(handle);
-	return file_metadata.file_type;
+	return handle.Cast<UnixFileHandle>().Type();
 }
 
 FileMetadata LocalFileSystem::Stats(FileHandle &handle) {
-	int fd = handle.Cast<UnixFileHandle>().fd;
-	auto file_metadata = StatsInternal(fd, handle.GetPath());
+	auto file_metadata = handle.Cast<UnixFileHandle>().Stats();
 	file_metadata.version_tag = VersionTagFromMetadata(file_metadata);
 	return file_metadata;
 }
@@ -785,7 +822,7 @@ bool LocalFileSystem::CreateDirectoryExtended(const std::string &directory, cons
 	}
 	ApplyLocalFileSystemDelay(opener);
 	auto normalized_dir = ExpandPath(directory, opener);
-	if (mkdir(normalized_dir.c_str(), 0755) == 0) {
+	if (mkdir(normalized_dir.c_str(), options.owner_only ? 0700 : 0755) == 0) {
 		if (options.sync) {
 			SyncDirectory(Path::FromString(normalized_dir).Parent().ToString(), opener);
 		}
@@ -929,14 +966,13 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 			continue;
 		}
 		// now stat the file to figure out if it is a regular file or directory
-		std::string full_path = JoinPath(normalized_dir, name);
 		struct stat status;
-		auto res = stat(full_path.c_str(), &status);
+		auto res = fstatat(dirfd(dir), name.c_str(), &status, 0);
 		if (res != 0) {
 			const int error = errno;
 			if (options.strict && error != ENOENT) {
-				throw IOException({{"errno", absl::StrCat(error)}}, "Could not stat \"%s\": %s", full_path,
-				                  strerror(error));
+				throw IOException({{"errno", absl::StrCat(error)}}, "Could not stat \"%s\": %s",
+				                  JoinPath(normalized_dir, name), strerror(error));
 			}
 			continue;
 		}
@@ -944,15 +980,9 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 			// not a file or directory: skip
 			continue;
 		}
-		// create extended info
 		info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-		auto &options = info.extended_info->options;
-		// file type
-		Value file_type(S_ISDIR(status.st_mode) ? "directory" : "file");
-		auto file_metadata = StatsFromStruct(status);
-		options.emplace("type", std::move(file_type));
-
-		FillFileOptions(file_metadata, options);
+		info.extended_info->directory = S_ISDIR(status.st_mode);
+		FillFileOptions(StatsFromStruct(status), *info.extended_info);
 
 		// invoke callback
 		callback(info);
@@ -1134,6 +1164,7 @@ public:
 	void Close() override;
 	void Advise(MappedFileAccess access) override;
 	void Prefetch(idx_t location, idx_t nr_bytes) override;
+	void Populate(idx_t location, idx_t nr_bytes) override;
 	void Evict(idx_t location, idx_t nr_bytes) override;
 	void Release(idx_t location, idx_t nr_bytes) override;
 	bool IsCached(idx_t location, idx_t nr_bytes) override;
@@ -1215,9 +1246,9 @@ void UnixMemoryMappedFile::Prefetch(idx_t location, idx_t nr_bytes) {
 	if (location >= size) {
 		return;
 	}
-	nr_bytes = MinValue(nr_bytes, size - location);
+	nr_bytes = std::min(nr_bytes, size - location);
 	for (idx_t at = 0; at < nr_bytes; at += WILL_NEED_CHUNK) {
-		const auto chunk = MinValue(WILL_NEED_CHUNK, nr_bytes - at);
+		const auto chunk = std::min(WILL_NEED_CHUNK, nr_bytes - at);
 #ifdef __APPLE__
 		radvisory advice;
 		advice.ra_offset = NumericCast<off_t>(location + at);
@@ -1229,11 +1260,25 @@ void UnixMemoryMappedFile::Prefetch(idx_t location, idx_t nr_bytes) {
 	}
 }
 
+void UnixMemoryMappedFile::Populate(idx_t location, idx_t nr_bytes) {
+	if (location >= size) {
+		return;
+	}
+	nr_bytes = std::min(nr_bytes, size - location);
+	Prefetch(location, nr_bytes);
+#ifdef MADV_POPULATE_READ
+	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
+	const auto begin = location / page * page;
+	const auto end = AlignValue(location + nr_bytes, page);
+	::madvise(data + begin, end - begin, MADV_POPULATE_READ);
+#endif
+}
+
 std::pair<idx_t, idx_t> UnixMemoryMappedFile::DropPages(idx_t location, idx_t nr_bytes) {
 	if (location >= size) {
 		return {0, 0};
 	}
-	nr_bytes = MinValue(nr_bytes, size - location);
+	nr_bytes = std::min(nr_bytes, size - location);
 	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
 	const auto begin = AlignValue(location, page);
 	const auto end = (location + nr_bytes) / page * page;
@@ -1263,7 +1308,7 @@ bool UnixMemoryMappedFile::IsCached(idx_t location, idx_t nr_bytes) {
 	if (location >= size) {
 		return true;
 	}
-	nr_bytes = MinValue(nr_bytes, size - location);
+	nr_bytes = std::min(nr_bytes, size - location);
 	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
 	const auto begin = location / page * page;
 	const auto end = AlignValue(location + nr_bytes, page);
@@ -1320,7 +1365,7 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileI
 	// needs to be remapped; read-only mappings just span the existing file.
 	idx_t mapping_size;
 	if (open_write) {
-		mapping_size = MaxValue<idx_t>(initial_file_size, options.reserve_size);
+		mapping_size = std::max<idx_t>(initial_file_size, options.reserve_size);
 		if (initial_file_size < mapping_size) {
 			if (ftruncate(fd, NumericCast<off_t>(mapping_size)) != 0) {
 				int saved_errno = errno;
@@ -1682,6 +1727,10 @@ static DWORD FSInternalRead(FileHandle &handle, HANDLE hFile, void *buffer, int6
 	return bytes_read;
 }
 
+bool LocalFileSystem::TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location) {
+	return false;
+}
+
 void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
 	HANDLE hFile = ((WindowsFileHandle &)handle).fd;
 	auto bytes_read = FSInternalRead(handle, hFile, buffer, nr_bytes, location);
@@ -1726,7 +1775,7 @@ static DWORD FSInternalWrite(FileHandle &handle, HANDLE hFile, void *buffer, int
 static int64_t FSWrite(FileHandle &handle, HANDLE hFile, void *buffer, int64_t nr_bytes, idx_t location) {
 	int64_t bytes_written = 0;
 	while (nr_bytes > 0) {
-		auto bytes_to_write = MinValue<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(nr_bytes));
+		auto bytes_to_write = std::min<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(nr_bytes));
 		DWORD current_bytes_written = FSInternalWrite(handle, hFile, buffer, bytes_to_write, location);
 		if (current_bytes_written <= 0 || current_bytes_written > bytes_to_write) {
 			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not write file \"%s\": %s", handle.path,
@@ -1966,14 +2015,11 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 			if (name != "." && name != "..") {
 				OpenFileInfo info(name);
 				info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-				auto &options = info.extended_info->options;
-				// file type
-				Value file_type(entry->FileAttributes & FILE_ATTRIBUTE_DIRECTORY ? "directory" : "file");
-				options.emplace("type", std::move(file_type));
+				info.extended_info->directory = (entry->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 
 				auto metadata = StatsFromDirInfo(*entry);
 				metadata.device_id = volume_serial_number;
-				FillFileOptions(metadata, options);
+				FillFileOptions(metadata, *info.extended_info);
 
 				callback(info);
 			}
@@ -2300,7 +2346,7 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileI
 	// needs to be remapped; read-only mappings just span the existing file.
 	idx_t mapping_size;
 	if (open_write) {
-		mapping_size = MaxValue<idx_t>(initial_file_size, options.reserve_size);
+		mapping_size = std::max<idx_t>(initial_file_size, options.reserve_size);
 		if (initial_file_size < mapping_size) {
 			// Sparse so the SetEndOfFile below doesn't allocate the untouched range.
 			DWORD bytes_returned = 0;
@@ -2479,13 +2525,10 @@ std::string LocalFileSystem::VersionTagFromMetadata(const FileMetadata &stats) {
 	return std::string(char_ptr_cast(version_tag), sizeof(uint64_t) * 4);
 }
 
-void LocalFileSystem::FillFileOptions(const FileMetadata &file_metadata, irs::containers::NodeHashMap<std::string, Value> &options) {
-	// file size
-	options.emplace("file_size", Value::BIGINT(file_metadata.file_size));
-	// last modified time
-	options.emplace("last_modified", Value::TIMESTAMP(file_metadata.last_modification_time));
-	// version tag
-	options.emplace("etag", Value::BLOB_RAW(VersionTagFromMetadata(file_metadata)));
+void LocalFileSystem::FillFileOptions(const FileMetadata &file_metadata, ExtendedOpenFileInfo &info) {
+	info.file_size = NumericCast<idx_t>(file_metadata.file_size);
+	info.last_modified = file_metadata.last_modification_time;
+	info.etag = VersionTagFromMetadata(file_metadata);
 }
 
 std::string LocalFileSystem::GetVersionTag(FileHandle &handle) {
@@ -2525,26 +2568,34 @@ static bool IsSymbolicLink(const std::string &path) {
 #endif
 }
 
+std::optional<FileType> LocalFileSystem::DescribeFile(OpenFileInfo &file, optional_ptr<FileOpener> opener) {
+	auto file_metadata = GetStatsIfExists(file, opener);
+	if (!file_metadata) {
+		return std::nullopt;
+	}
+	// a regular file comes with its type, size, modification time and version tag, as from a glob
+	if (file_metadata->file_type == FileType::FILE_TYPE_REGULAR) {
+		file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
+		file.extended_info->directory = false;
+		FillFileOptions(*file_metadata, *file.extended_info);
+	}
+	return file_metadata->file_type;
+}
+
 std::vector<OpenFileInfo> LocalFileSystem::FetchFileWithoutGlob(const std::string &path, optional_ptr<FileOpener> opener,
                                                            bool absolute_path) {
 	std::vector<OpenFileInfo> result;
-	// a regular file comes with its type, size, modification time and version tag, as from a glob
-	auto add_file = [&](const std::string &file_path) {
-		OpenFileInfo info(file_path);
-		auto file_metadata = GetStatsIfExists(info, opener);
-		if (file_metadata) {
-			info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-			auto &options = info.extended_info->options;
-			options.emplace("type", Value("file"));
-			FillFileOptions(*file_metadata, options);
+	const auto add = [&](std::string candidate) {
+		OpenFileInfo file(std::move(candidate));
+		const auto type = DescribeFile(file, opener);
+		if (type != FileType::FILE_TYPE_REGULAR && type != FileType::FILE_TYPE_FIFO &&
+		    type != FileType::FILE_TYPE_CHARDEV) {
+			return false;
 		}
-		result.push_back(std::move(info));
+		result.push_back(std::move(file));
+		return true;
 	};
-	if (FileExists(path, opener)) {
-		add_file(path);
-	} else if (IsPipe(path, opener)) {
-		result.emplace_back(path);
-	} else if (!absolute_path) {
+	if (!add(path) && !absolute_path) {
 		Value value;
 		if (opener && opener->TryGetCurrentSetting("file_search_path", value)) {
 			auto search_paths_str = value.ToString();
@@ -2553,12 +2604,7 @@ std::vector<OpenFileInfo> LocalFileSystem::FetchFileWithoutGlob(const std::strin
 				search_paths.pop_back();
 			}
 			for (auto search_path : search_paths) {
-				auto joined_path = JoinPath(search_path, path);
-				if (FileExists(joined_path, opener)) {
-					add_file(joined_path);
-				} else if (IsPipe(joined_path, opener)) {
-					result.emplace_back(joined_path);
-				}
+				add(JoinPath(search_path, path));
 			}
 		}
 	}
@@ -2754,9 +2800,10 @@ bool LocalGlobResult::ExpandNextPath() const {
 		} else {
 			if (is_last_component) {
 				// last component - we are emitting a result here
-				auto filename = fs.JoinPath(current_path, next_component);
-				if (fs.FileExists(filename, opener) || fs.DirectoryExists(filename, opener)) {
-					expanded_files.emplace_back(std::move(filename));
+				OpenFileInfo file(fs.JoinPath(current_path, next_component));
+				const auto type = fs.DescribeFile(file, opener);
+				if (type == FileType::FILE_TYPE_REGULAR || type == FileType::FILE_TYPE_DIR) {
+					expanded_files.push_back(std::move(file));
 				}
 			} else {
 				// not the last component - add the next directory as "to-be-expanded"

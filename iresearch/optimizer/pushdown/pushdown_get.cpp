@@ -108,6 +108,19 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(std::unique_ptr<Log
 		}
 		barrier_filters.clear();
 	};
+	auto push_remaining_filters = [&]() {
+		restore_barrier_filters();
+		if (!get.function.pushdown_remaining_filter) {
+			return;
+		}
+		idx_t kept = 0;
+		for (auto &filter : filters) {
+			if (!get.function.pushdown_remaining_filter(get, filter->filter)) {
+				filters[kept++] = std::move(filter);
+			}
+		}
+		filters.resize(kept);
+	};
 
 	bool has_parameters = false;
 	if (get.function.pushdown_complex_filter || get.function.filter_pushdown) {
@@ -139,7 +152,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(std::unique_ptr<Log
 			require_rebind();
 		}
 		if (expressions.empty()) {
-			restore_barrier_filters();
+			push_remaining_filters();
 			return PushFinalFilters(std::move(op));
 		}
 		// re-generate the filters
@@ -164,7 +177,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(std::unique_ptr<Log
 	if (get.table_filters.HasFilters() || !get.function.filter_pushdown || requires_partial_pushdown ||
 	    assigns_ordinality) {
 		// these filters cannot be pushed into the scan: push a LogicalFilter on top
-		restore_barrier_filters();
+		push_remaining_filters();
 		return FinishPushdown(std::move(op));
 	}
 	if (PushFilters() == FilterResult::UNSATISFIABLE) {
@@ -222,7 +235,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(std::unique_ptr<Log
 	}
 
 	PushdownBarrierFilters(get, barrier_filters);
-	restore_barrier_filters();
+	push_remaining_filters();
 
 	//! Now we try to pushdown the remaining filters to perform zonemap checking
 	return FinishPushdown(std::move(op));

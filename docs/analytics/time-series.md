@@ -145,3 +145,5 @@ The bounds of the calendar are dates cast to `TIMESTAMP`, which gives midnight o
 <SqlLogicTest id="analytics/time-series/timestamps_005" />
 
 The timestamp at midnight of the 31st falls within `BETWEEN` the 30th and the 31st, and so it would be counted in two neighbouring days. Write the bounds as explicit comparisons, `>=` for the start and `<` for the end, instead of `BETWEEN`.
+
+[Analytical SQL](./analytical-sql.md#window-functions) computes running totals and moving averages over such periods with window functions.

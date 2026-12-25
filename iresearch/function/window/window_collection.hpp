@@ -36,13 +36,19 @@ public:
 		return types;
 	}
 
+	void Reference(const ColumnDataCollection &rows, std::vector<column_t> column_ids);
+	bool IsReference() const {
+		return !input_ids.empty();
+	}
+	void RecordNulls(const DataChunk &chunk);
 	//! Update a thread-local collection for appending data to a given row
 	void GetCollection(idx_t row_idx, ColumnDataCollectionSpec &spec);
 	//! Single-threaded, idempotent ordered combining of all the appended data.
 	void Combine(const ColumnSet &build_validity);
+	std::vector<column_t> InputIds(const std::vector<column_t> &column_ids) const;
 
 	//! The collection data. May be null if the column count is 0.
-	ColumnDataCollectionPtr inputs;
+	optional_ptr<const ColumnDataCollection> inputs;
 	//! Global validity mask
 	std::vector<std::atomic<bool>> all_valids;
 	//! Optional validity mask for the entire collection
@@ -62,6 +68,11 @@ public:
 	//! The (sorted) collection ranges
 	using Range = std::pair<idx_t, idx_t>;
 	std::vector<Range> ranges;
+
+private:
+	ColumnDataCollectionPtr appended;
+	std::vector<column_t> input_ids;
+	bool combined = false;
 };
 
 class WindowBuilder {
@@ -136,21 +147,27 @@ public:
 		VectorOperations::Copy(source, target, index + 1, index, target_offset);
 	}
 
+	void CopyRows(idx_t col_idx, const idx_t *rows, idx_t count, Vector &target);
+
 	std::unique_ptr<WindowCursor> Copy() const {
-		return std::make_unique<WindowCursor>(paged, state.column_ids);
+		return std::make_unique<WindowCursor>(paged, column_ids);
 	}
 
 	//! The pageable data
 	const WindowCollection &paged;
+	const std::vector<column_t> column_ids;
 	//! The state used for reading the collection
 	ColumnDataScanState state;
 	//! The data chunk read into
 	DataChunk chunk;
+
+private:
+	SelectionVector copied;
 };
 
 class WindowCollectionChunkScanner {
 public:
-	WindowCollectionChunkScanner(ColumnDataCollection &collection, const std::vector<column_t> &scan_ids,
+	WindowCollectionChunkScanner(const ColumnDataCollection &collection, const std::vector<column_t> &scan_ids,
 	                             const idx_t begin_idx)
 	    : collection(collection), curr_idx(0) {
 		collection.InitializeScan(state, scan_ids);
@@ -186,7 +203,7 @@ public:
 	//! Reference the chunk into a struct vector matching the keys
 	static void ReferenceStructColumns(DataChunk &chunk, Vector &vec, column_t end, column_t begin = 0);
 
-	ColumnDataCollection &collection;
+	const ColumnDataCollection &collection;
 	ColumnDataScanState state;
 	DataChunk chunk;
 	idx_t curr_idx;
@@ -271,12 +288,13 @@ static void WindowDeltaScanner(ColumnDataCollection &collection, idx_t block_beg
 			curr = &next;
 		}
 
-		//	Reference the comparison prefix as a struct to simplify the compares.
-		scanner.ReferenceStructColumns(*prev, compare_prev, key_count);
-		scanner.ReferenceStructColumns(*curr, compare_curr, key_count);
-
-		const auto ndistinct =
-		    VectorOperations::DistinctFrom(compare_curr, compare_prev, nullptr, count, &distinct, &matching);
+		idx_t ndistinct = 0;
+		if (key_count) {
+			//	Reference the comparison prefix as a struct to simplify the compares.
+			scanner.ReferenceStructColumns(*prev, compare_prev, key_count);
+			scanner.ReferenceStructColumns(*curr, compare_curr, key_count);
+			ndistinct = VectorOperations::DistinctFrom(compare_curr, compare_prev, nullptr, count, &distinct, &matching);
+		}
 
 		//	If n is 0, neither SV has been filled in?
 		auto match_sel = ndistinct ? &matching : FlatVector::IncrementalSelectionVector();

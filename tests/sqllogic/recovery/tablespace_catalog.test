@@ -72,7 +72,7 @@ t
 query
 SELECT "Name" = 'cat_ts_${__DATABASE__}' AS name, "Owner" = current_user AS owner,
        "Location" = '${__TEST_DIR__}/cat/ts' AS location, "Access privileges" IS NULL AS no_privileges,
-       "Options" IS NULL AS no_options, "Size" LIKE '% kB' OR "Size" LIKE '% KiB' AS sized, "Description" IS NULL AS no_description
+       "Options" IS NULL AS no_options, "Size" ~ '^[0-9]+ (bytes|kB|MB)$' AS sized, "Description" IS NULL AS no_description
 FROM (
   SELECT spcname AS "Name",
     pg_catalog.pg_get_userbyid(spcowner) AS "Owner",

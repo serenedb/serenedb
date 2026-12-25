@@ -49,6 +49,7 @@
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -181,6 +182,7 @@ double EstimateLeftParts(std::span<const AlpRdLeftPartInfo> left_parts,
   uint32_t exceptions_count = 0;
   if (left_parts.size() > kMaxDictionarySize) {
     counts.clear();
+    irs::containers::ReserveMore(counts, left_parts.size());
     for (const auto& part : left_parts) {
       counts.push_back(part.count);
     }

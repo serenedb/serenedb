@@ -50,7 +50,8 @@ void IResearchPushdownComplexFilter(
   duckdb::FunctionData* bind_data,
   std::vector<std::unique_ptr<duckdb::Expression>>& filters);
 
-void RegisterIResearchPlanOptimizer(duckdb::DatabaseInstance& db);
+bool IResearchPushdownRemainingFilter(
+  duckdb::LogicalGet& get, std::unique_ptr<duckdb::Expression>& filter);
 
 const duckdb::BoundColumnRefExpression* ScoreAnchor(
   const duckdb::BoundFunctionExpression& call);

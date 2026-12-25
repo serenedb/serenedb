@@ -103,6 +103,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(std::unique_
 	// a barrier: those are never pushed past an operator inside the view that removes rows, and are always
 	// evaluated after the filters they end up next to.
 	auto &secure_view = op->Cast<LogicalSecureView>();
+	if (!filters.empty() && !secure_view.propagate_statistics && !op->has_estimated_cardinality) {
+		op->SetEstimatedCardinality(op->children[0]->EstimateCardinality(optimizer.context));
+	}
 	FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
 	bool index_conditions = false;
 	ColumnDefinitions definitions;

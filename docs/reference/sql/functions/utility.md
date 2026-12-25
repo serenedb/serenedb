@@ -23,7 +23,6 @@ This page gathers general-purpose functions that don't belong to one data type. 
 | :--------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`alias(column)`](#aliascolumn)                                                                      | The name of the column. |
 | [`can_cast_implicitly(source_value, target_value)`](#can_cast_implicitlysource_value-target_value)   | Whether the type of `source_value` casts to the type of `target_value` without an explicit cast. |
-| [`checkpoint(database)`](#checkpointdatabase)                                                        | Write a snapshot of every database of the server while other transactions run. The `database` argument is optional.                                                                                                                                                                                                                                                                 |
 | [`coalesce(expr, ...)`](#coalesceexpr-)                                                              | The first argument that isn't `NULL`. Takes one or more arguments of any kind of expression. |
 | [`constant_or_null(arg1, arg2)`](#constant_or_nullarg1-arg2)                                         | `NULL` when `arg2` is `NULL`, and `arg1` otherwise. |
 | [`count_if(x)`](#count_ifx)                                                                          | Aggregate function; counts the rows for which the `BOOLEAN` argument `x` is `true`.                                                                                                                                                                                                                                                                                                  |
@@ -37,7 +36,6 @@ This page gathers general-purpose functions that don't belong to one data type. 
 | [`currval('sequence_name')`](#currvalsequence_name)                                                  | The value `nextval` last returned for the sequence in this session. `nextval` must run before it. |
 | [`error(message)`](#errormessage)                                                                    | Fails the query with `message` as the error. |
 | [`equi_width_bins(min, max, bincount, nice := false)`](#equi_width_binsmin-max-bincount-nice--false) | The upper bounds of `bincount` bins of equal width between `min` and `max`, to pass to functions such as [`histogram`](aggregates.md#histogramarg-boundaries). With `nice = true`, the bounds and the bin count can shift to rounder numbers. |
-| [`force_checkpoint(database)`](#force_checkpointdatabase)                                            | Does the same as `checkpoint(database)`.                                                                                                                                                                                                                                                                                                                                            |
 | [`format_type(type_oid, typemod)`](#format_typetype_oid-typemod)                                     | Returns the SQL name of the type with the given oid and type modifier, such as `numeric(10,2)`.                                                                                                                                                                                                                                                                                     |
 | [`gen_random_uuid()`](#gen_random_uuid)                                                              | A random UUID, such as `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`. |
 | [`getenv(var)`](#getenvvar)                                                                          | The value of the environment variable `var`, in the command line client (`serenedb shell`) only. |
@@ -61,6 +59,7 @@ This page gathers general-purpose functions that don't belong to one data type. 
 | [`pg_cancel_backend(pid)`](#pg_cancel_backendpid)                                                    | Cancels the statement that the session with the ID `pid` is running.                                                                                                                                                                                                                                                                                                                |
 | [`pg_database_size(database)`](#pg_database_sizedatabase)                                            | Returns the size of a database in bytes.                                                                                                                                                                                                                                                                                                                                            |
 | [`pg_relation_size(relation)`](#pg_relation_sizerelation)                                            | Returns the size of a table in bytes. `pg_table_size` and `pg_total_relation_size` return the same.                                                                                                                                                                                                                                                                                 |
+| [`pg_size_pretty(size)`](#pg_size_prettysize)                                                        | A number of bytes as a text with a unit, such as `10 kB` or `10 MB`. |
 | [`pg_typeof(expression)`](#pg_typeofexpression)                                                      | The type of the expression's result, in lower case, as PostgreSQL names it. |
 | [`query(`_`query_string`_`)`](#queryquery_string)                                                    | Table function that runs the query in _`query_string`_ and returns its rows. |
 | [`query_table(`_`tbl_name`_`)`](#query_tabletbl_name)                                                | Table function that returns the rows of the table named _`tbl_name`_. |
@@ -97,11 +96,10 @@ Returns whether a value of the type of `source_value` would be cast to the type 
 
 <SqlLogicTest id="reference/sql/functions/utility/can_cast_implicitly" />
 
-#### `checkpoint(database)`
+<a id="checkpointdatabase"></a>
+<a id="force_checkpointdatabase"></a>
 
-Write a snapshot of the catalog and of every table, then remove the write-ahead log (WAL) files it covers, so that a restart replays less. Other transactions keep running meanwhile. The `database` argument is optional, and the snapshot always covers every database of the server. The function requires a superuser or a member of `pg_checkpoint`. See [Durability](../../../search/visibility-and-maintenance.md#durability).
-
-<SqlLogicTest id="reference/sql/functions/utility/checkpoint" />
+The [`CHECKPOINT`](../statements/checkpoint.md) statement writes a snapshot of every database of the server at once.
 
 #### `coalesce(expr, ...)`
 
@@ -149,7 +147,7 @@ Returns the text of the query that calls it.
 
 #### `current_schema()`
 
-Returns the name of the schema in use. The default is `public`.
+Returns the name of the schema in use. The default is `public`. With an empty `search_path` no schema is in use, and the result is `NULL`.
 
 <SqlLogicTest id="reference/sql/functions/utility/current_schema" />
 
@@ -184,12 +182,6 @@ Fails the query with the error `message`.
 Splits the range from `min` to `max` into `bincount` bins of equal width and returns the upper bound of each, for functions such as [`histogram`](aggregates.md#histogramarg-boundaries). With `nice = true`, `min`, `max` and `bincount` can change so that the bounds are round numbers that are easier to read.
 
 <SqlLogicTest id="reference/sql/functions/utility/equi_width_bins" />
-
-#### `force_checkpoint(database)`
-
-Does the same as [`checkpoint(database)`](#checkpointdatabase), and so does the `FORCE CHECKPOINT` statement:
-
-<SqlLogicTest id="reference/sql/functions/utility/force_checkpoint" />
 
 #### `format_type(type_oid, typemod)`
 
@@ -313,7 +305,13 @@ Returns the size of the tables and indexes of a database in bytes. The argument 
 
 #### `pg_relation_size(relation)`
 
-Returns the size in bytes of a table with its indexes, or of an inverted index on a view. `pg_table_size(relation)` and `pg_total_relation_size(relation)` return the same. An index on a table has no storage of its own, so its size is `0`. [`pg_size_pretty`](text.md#format_bytesinteger) adds a unit: `pg_size_pretty(pg_relation_size('events'))` returns a text such as `10.5 MiB`.
+Returns the size in bytes of a table with its indexes, or of an inverted index on a view. `pg_table_size(relation)` and `pg_total_relation_size(relation)` return the same. An index on a table has no storage of its own, so its size is `0`. [`pg_size_pretty`](#pg_size_prettysize) adds a unit: `pg_size_pretty(pg_relation_size('events'))` returns a text such as `10 MB`.
+
+#### `pg_size_pretty(size)`
+
+Converts `size`, a number of bytes given as a `BIGINT` or a `NUMERIC`, to a text with a unit: `bytes`, `kB`, `MB`, `GB`, `TB` or `PB`, each 1024 times the one before. The unit is the largest one that leaves at least 10 of it, and the number is rounded half away from zero; below 10240 the text is `size` itself followed by `bytes`. Negative sizes keep their sign.
+
+<SqlLogicTest id="reference/sql/functions/utility/pg_size_pretty" />
 
 #### `pg_typeof(expression)`
 

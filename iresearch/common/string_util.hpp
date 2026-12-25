@@ -26,17 +26,6 @@ namespace duckdb {
 class Identifier;
 struct string_t;
 
-#ifndef DUCKDB_QUOTE_DEFINE
-// Preprocessor trick to allow text to be converted to C-string / string
-// Expected use is:
-//	#ifdef SOME_DEFINE
-//	string str = DUCKDB_QUOTE_DEFINE(SOME_DEFINE)
-//	...do something with str
-//	#endif SOME_DEFINE
-#define DUCKDB_QUOTE_DEFINE_IMPL(x) #x
-#define DUCKDB_QUOTE_DEFINE(x)      DUCKDB_QUOTE_DEFINE_IMPL(x)
-#endif
-
 /**
  * String Utility Functions
  * Note that these are not the most efficient implementations (i.e., they copy

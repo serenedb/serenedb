@@ -65,6 +65,11 @@ WITH (
 	'commit.manifest-merge.enabled' = 'false'
 );
 
+# the commit sends the catalog 2050 manifests, which took longer than http_timeout's default of 30 s on CI's
+# sanitizer builds
+statement ok
+SET http_timeout = 300;
+
 statement ok
 begin
 

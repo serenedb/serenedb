@@ -32,14 +32,14 @@
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/cast/bound_cast_data.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/main/settings.hpp>
-#include <iresearch/optimizer/optimizer_extension.hpp>
+#include <iresearch/optimizer/optimizer_pass.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -124,17 +124,17 @@ struct TsDictStub {
 };
 
 template<int Tag>
-void RegisterTsDictStub(duckdb::ExtensionLoader& loader, std::string_view name,
+void RegisterTsDictStub(duckdb::BuiltinFunctions& loader, std::string_view name,
                         const duckdb::LogicalType& ret) {
   duckdb::AggregateFunction fn(
     duckdb::Identifier{name}, {duckdb::LogicalType::ANY}, ret,
     TsDictStub<Tag>::StateSize, TsDictStub<Tag>::Init, TsDictStub<Tag>::Update,
     TsDictStub<Tag>::Combine, TsDictStub<Tag>::Finalize,
     duckdb::FunctionNullHandling::DEFAULT_NULL_HANDLING);
-  loader.RegisterFunction(std::move(fn));
+  loader.AddFunction(std::move(fn));
 }
 
-void RegisterTsDictFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterTsDictFunctions(duckdb::BuiltinFunctions& loader) {
   const auto list = [](const duckdb::LogicalType& el) {
     return duckdb::LogicalType::LIST(el);
   };
@@ -148,7 +148,7 @@ void RegisterTsDictFunctions(duckdb::ExtensionLoader& loader) {
   RegisterTsDictStub<6>(loader, kTsDictMax, duckdb::LogicalType::VARCHAR);
 }
 
-void RegisterScorerFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterScorerFunctions(duckdb::BuiltinFunctions& loader) {
   using S = catalog::ScorerOptions;
   using LT = duckdb::LogicalType;
   struct Scorer {
@@ -178,16 +178,16 @@ void RegisterScorerFunctions(duckdb::ExtensionLoader& loader) {
       set.AddFunction(
         duckdb::ScalarFunction(std::move(args), LT::FLOAT, ScorerStubFn));
     }
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
   duckdb::ScalarFunctionSet explain{duckdb::Identifier{kExplain}};
   explain.AddFunction(
     duckdb::ScalarFunction({LT::BIGINT}, LT::VARIANT(), ScorerStubFn));
-  loader.RegisterFunction(std::move(explain));
+  loader.AddFunction(std::move(explain));
   duckdb::ScalarFunctionSet explain_json{duckdb::Identifier{kExplainJson}};
   explain_json.AddFunction(
     duckdb::ScalarFunction({LT::VARIANT()}, LT::JSON(), ExplainJsonFunction));
-  loader.RegisterFunction(std::move(explain_json));
+  loader.AddFunction(std::move(explain_json));
 }
 
 // ts_offsets(col [, limit]) -> INTEGER[] of interleaved start/end pairs.
@@ -196,7 +196,7 @@ void RegisterScorerFunctions(duckdb::ExtensionLoader& loader) {
 // call (derived offsets). Standalone form: ts_offsets(dict, body, filter
 // [, limit]) -- always runs OffsetsScalarFn against an in-memory
 // mini-segment built per chunk.
-void RegisterPositionFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterPositionFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunctionSet set{duckdb::Identifier{kOffsets}};
   const auto list_int = duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER);
 
@@ -220,7 +220,7 @@ void RegisterPositionFunctions(duckdb::ExtensionLoader& loader) {
   add_standalone({duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR,
                   MakeTSQueryType(), duckdb::LogicalType::INTEGER});
 
-  loader.RegisterFunction(std::move(set));
+  loader.AddFunction(std::move(set));
 }
 
 // ST_* geo predicates. All are stubs at runtime -- the filter builder claims
@@ -228,7 +228,7 @@ void RegisterPositionFunctions(duckdb::ExtensionLoader& loader) {
 // GeoDistanceFilter calls. Field and centroid each accept VARCHAR
 // (GeoJSON-text literal) or GEOMETRY('OGC:CRS84'); the catalog gates JSON-vs-
 // GEOMETRY column types separately at CREATE INDEX time.
-void RegisterGeoFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterGeoFunctions(duckdb::BuiltinFunctions& loader) {
   // Pin GEOMETRY signatures to CRS84 so DuckDB's bind-time geo cast rules
   // apply: matching-CRS values pass through unchanged (CRS metadata
   // preserved), cross-CRS values throw BinderException, bare-GEOMETRY values
@@ -262,7 +262,7 @@ void RegisterGeoFunctions(duckdb::ExtensionLoader& loader) {
            duckdb::LogicalType::BOOLEAN}));
       }
     }
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
 
   // ST_Distance_Centroid(field, centroid) -> DOUBLE
@@ -280,7 +280,7 @@ void RegisterGeoFunctions(duckdb::ExtensionLoader& loader) {
           SearchPredicate({field_t, centroid_t}, duckdb::LogicalType::DOUBLE));
       }
     }
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
 
   // ST_Intersects(field, shape) -> bool    (commutative; either arg may be
@@ -298,7 +298,7 @@ void RegisterGeoFunctions(duckdb::ExtensionLoader& loader) {
         set.AddFunction(SearchPredicate({a, b}));
       }
     }
-    loader.RegisterFunction(std::move(set));
+    loader.AddFunction(std::move(set));
   }
 }
 
@@ -377,7 +377,7 @@ duckdb::optional_ptr<catalog::TokenizerCatalogEntry> BindDictionary(
 }
 
 void RegisterSearchFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader(db, "serenedb");
+  duckdb::BuiltinFunctions loader(db);
   RegisterScorerFunctions(loader);
   RegisterPositionFunctions(loader);
   RegisterGeoFunctions(loader);

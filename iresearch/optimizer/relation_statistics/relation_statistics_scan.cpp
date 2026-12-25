@@ -22,7 +22,7 @@ static idx_t CapMinMaxDistinctCount(uint64_t distinct_count, idx_t base_table_ca
 	if (base_table_cardinality == 0 || distinct_count == 0) {
 		return 0;
 	}
-	auto capped_distinct_count = MinValue<idx_t>(distinct_count, base_table_cardinality);
+	auto capped_distinct_count = std::min<idx_t>(distinct_count, base_table_cardinality);
 	return capped_distinct_count == NumericLimits<idx_t>::Maximum() ? 0 : capped_distinct_count;
 }
 
@@ -151,7 +151,7 @@ RelationStats RelationStatisticsHelper::ExtractGetStats(LogicalGet &get, ClientC
 					continue;
 				}
 				cardinality_after_filters =
-				    MinValue(cardinality_after_filters,
+				    std::min(cardinality_after_filters,
 				             InspectTableFilter(base_table_cardinality, entry.Filter(), *column_statistics));
 			}
 			if (!ExpressionFilter::IsOptionalFilter(entry.Filter())) {
@@ -160,7 +160,7 @@ RelationStats RelationStatisticsHelper::ExtractGetStats(LogicalGet &get, ClientC
 		}
 		if (cardinality_after_filters == base_table_cardinality && has_non_optional_filters) {
 			cardinality_after_filters =
-			    MaxValue<idx_t>(LossyNumericCast<idx_t>(double(base_table_cardinality) * DEFAULT_SELECTIVITY), 1);
+			    std::max<idx_t>(LossyNumericCast<idx_t>(double(base_table_cardinality) * DEFAULT_SELECTIVITY), 1);
 		}
 		if (base_table_cardinality == 0) {
 			cardinality_after_filters = 0;
@@ -249,7 +249,7 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression &expr, 
 			if (cardinality == 0) {
 				return 0;
 			}
-			return MaxValue<idx_t>(LossyNumericCast<idx_t>(static_cast<double>(cardinality) *
+			return std::max<idx_t>(LossyNumericCast<idx_t>(static_cast<double>(cardinality) *
 			                                               (1.0 - RelationStatisticsHelper::DEFAULT_SELECTIVITY)),
 			                       1);
 		}
@@ -258,7 +258,7 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression &expr, 
 		auto &conjunction = expr.Cast<BoundConjunctionExpression>();
 		for (auto &child : conjunction.GetChildren()) {
 			cardinality_after_filters =
-			    MinValue(cardinality_after_filters, InspectFilterExpression(cardinality, *child, base_stats));
+			    std::min(cardinality_after_filters, InspectFilterExpression(cardinality, *child, base_stats));
 		}
 		return cardinality_after_filters;
 	}

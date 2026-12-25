@@ -6,6 +6,8 @@ split: page
 
 SereneDB reads and writes tables in PostgreSQL and ClickHouse databases, and joins them with its own tables in one query. The ways to connect differ in how long the connection lasts and in who can query the data.
 
+[Zero-ETL search](https://serenedb.com/use-cases/zero-etl-search) shows how to search the tables of these databases in place, with an index over a view.
+
 ## Ways to connect
 
 | Way | What it does | How long it lasts | Who can query the data |
@@ -37,3 +39,7 @@ A server with `iceberg_fdw` opens an Iceberg REST catalog, and you query its tab
 ## SereneDB databases
 
 A server with `serenedb_fdw` opens a database from the server directory of another SereneDB server, read-only. See [Read-only SereneDB databases](../../reference/sql/statements/create-server.md#read-only-serenedb-databases).
+
+## MySQL and SQLite
+
+SereneDB doesn't connect to MySQL databases or open SQLite files. `ATTACH ... (TYPE mysql)` and `ATTACH ... (TYPE sqlite)` fail with `Unrecognized storage type`, and `sqlite_scan` doesn't exist. Export their tables to CSV or Parquet files and [load the files](../../data/index.md#query-and-load-files).

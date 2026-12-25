@@ -8,7 +8,6 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/copy_database_statement.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
-#include "iresearch/parser/statement/pragma_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
 namespace duckdb {
@@ -44,7 +43,9 @@ void SetCopyOptions(std::unique_ptr<CopyInfo> &info, std::vector<GenericCopyOpti
 				info->parsed_options[option.name] = std::move(row_func);
 			}
 		} else if (option.name == "HEADER" || option.name == "ESCAPE") {
-			if (option.children.empty()) {
+			if (option.expression) {
+				info->parsed_options[option.name] = std::move(option.expression);
+			} else if (option.children.empty()) {
 				info->parsed_options[option.name] = nullptr;
 			} else {
 				info->parsed_options[option.name] = ConstantExpression::FromValue(option.children[0]);
@@ -106,11 +107,7 @@ PEGTransformerFactory::TransformCopyFromDatabaseWithFlag(PEGTransformer &transfo
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyFromDatabaseWithoutFlag(PEGTransformer &transformer,
                                                                                      const Identifier &col_id,
                                                                                      const Identifier &col_id_1) {
-	auto result = std::make_unique<PragmaStatement>();
-	result->info->name = "copy_database";
-	result->info->parameters.emplace_back(ConstantExpression::String(col_id.GetIdentifierName()));
-	result->info->parameters.emplace_back(ConstantExpression::String(col_id_1.GetIdentifierName()));
-	return std::move(result);
+	return std::make_unique<CopyDatabaseStatement>(col_id, col_id_1, CopyDatabaseType::COPY_SCHEMA_AND_DATA);
 }
 
 CopyDatabaseType PEGTransformerFactory::TransformCopyDatabaseFlag(PEGTransformer &transformer,

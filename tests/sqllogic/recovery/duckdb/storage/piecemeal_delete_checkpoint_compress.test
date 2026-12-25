@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -45,6 +44,10 @@ SELECT COUNT(*), MIN(i), MAX(i) FROM tbl
 
 # an old snapshot must still block the compression: deletes that are not yet visible to all
 # transactions are not compressed
+# the import dropped immediate_transaction_mode, which serened has too (docs/reference/settings.md): con1's BEGIN takes its snapshot before con2's delete
+statement ok
+SET immediate_transaction_mode=true
+
 connection con1
 statement ok
 BEGIN

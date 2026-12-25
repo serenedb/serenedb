@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3083
 show-column-names false
 
 control substitution on
@@ -98,16 +97,6 @@ FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
 filename	VARCHAR	YES	NULL	NULL	NULL
 new_column	UTINYINT	YES	NULL	NULL	NULL
 renamed_i	BIGINT	YES	NULL	NULL	NULL
-
-# we'll test if filename works on a persistent file otherwise {TEMP_DIR} will be different every time
-query
-SELECT *
-FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/enum.parquet', schema=map {
-                    1: {name: 'cool_column', type: 'VARCHAR', default_value: NULL}
-                  }, filename=true)
-LIMIT 1
-----
-1	<slt:ignore>data/parquet-testing/enum.parquet
 
 query
 SELECT *

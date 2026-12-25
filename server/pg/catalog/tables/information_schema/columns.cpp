@@ -24,6 +24,7 @@
 
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <ranges>
 
@@ -32,8 +33,8 @@
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/utils/types.h"
 #include "pg/sql_utils.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {
@@ -45,8 +46,8 @@ constexpr SystemIndex kIndexes[] = {
 
 struct ColumnTypeInfo {
   ColumnType described;
-  const BuiltinType* builtin;
-  const BuiltinType* base;
+  const irs::pg::BuiltinType* builtin;
+  const irs::pg::BuiltinType* base;
   const BuiltinCollation* collation;
   duckdb::optional_ptr<duckdb::CatalogEntry> entry;
   bool array;
@@ -72,13 +73,14 @@ struct InfoColumn {
       return *info;
     }
     const auto described = DescribeColumn(type, system);
-    const auto* builtin =
-      described.oid < kMaxSystem ? FindBuiltinType(described.oid) : nullptr;
+    const auto* builtin = described.oid < irs::pg::kMaxSystem
+                            ? FindBuiltinType(described.oid)
+                            : nullptr;
     if (!builtin) {
       auto entry = scan.FindById(described.oid);
       const auto array = !entry;
       if (array) {
-        entry = scan.FindById(TypeElementOid(described.oid));
+        entry = scan.FindById(irs::pg::TypeElementOid(described.oid));
       }
       if (entry && !scan.Shows(*entry)) {
         entry = nullptr;
@@ -137,10 +139,10 @@ constexpr std::tuple kTypeColumns{
     if (info.base->elem != 0 && info.base->len == -1) {
       return std::string_view{"ARRAY"};
     }
-    if (info.base->nsp != kPgCatalogSchema) {
+    if (info.base->nsp != irs::pg::kPgCatalogSchema) {
       return std::string_view{"USER-DEFINED"};
     }
-    if (const auto name = SqlTypeName(info.base->oid); !name.empty()) {
+    if (const auto name = irs::pg::SqlTypeName(info.base->oid); !name.empty()) {
       return name;
     }
     if (RequiresQuotes(info.base->name)) {
@@ -151,7 +153,7 @@ constexpr std::tuple kTypeColumns{
   Col<"udt_schema">([](const auto& row) -> std::optional<std::string_view> {
     const auto& info = row.Info();
     if (info.builtin) {
-      return FindSystemObject(kSystemNamespaces, info.base->nsp)->name;
+      return FindSystemObject(irs::pg::kSystemNamespaces, info.base->nsp)->name;
     }
     if (!info.entry) {
       return std::nullopt;
@@ -177,11 +179,12 @@ constexpr std::tuple kTypeColumns{
   }),
   Col<"domain_schema">([](const auto& row) {
     const auto& info = row.Info();
-    return IsDomain(info) ? std::optional<std::string_view>{FindSystemObject(
-                                                              kSystemNamespaces,
-                                                              info.builtin->nsp)
-                                                              ->name}
-                          : std::nullopt;
+    return IsDomain(info)
+             ? std::optional<std::string_view>{FindSystemObject(
+                                                 irs::pg::kSystemNamespaces,
+                                                 info.builtin->nsp)
+                                                 ->name}
+             : std::nullopt;
   }),
   Col<"domain_name">([](const auto& row) {
     const auto& info = row.Info();

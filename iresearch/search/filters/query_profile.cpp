@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <iresearch/common/fault_points.hpp>
 #include <limits>
 #include <typeinfo>
 
@@ -292,7 +293,7 @@ class ProfiledChecks final : public detail::TableFilter {
 
 template<typename Wrapper, typename Ptr>
 Ptr WrapPart(QueryProfile& profile, Ptr node, uint32_t id) {
-  if (typeid(*node) == typeid(memory::OnHeap<Wrapper>)) {
+  if (typeid(*node) == typeid(Wrapper)) {
     node = utils::downCast<Wrapper>(*node).Release();
   }
   return profile.WrapAs<Wrapper>(std::move(node), id);
@@ -385,10 +386,11 @@ Ptr QueryProfile::WrapRootAs(Ptr root, uint32_t id, uint64_t ticks,
   if (!root || !WrapsRoot(id)) {
     return root;
   }
+  SDB_IF_FAILURE("profile_zero_ticks") { ticks = 0; }
   auto& slot = Plan(id, typeid(*root));
-  slot.plan_ticks.fetch_add(ticks, std::memory_order_relaxed);
-  return memory::make_managed<Wrapper>(std::move(root), slot,
-                                       std::move(checks));
+  slot.plan_ticks.fetch_add(std::max<uint64_t>(ticks, 1),
+                            std::memory_order_relaxed);
+  return std::make_unique<Wrapper>(std::move(root), slot, std::move(checks));
 }
 
 docs::Root::ptr QueryProfile::WrapRoot(docs::Root::ptr root, uint32_t id,

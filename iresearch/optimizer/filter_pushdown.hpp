@@ -129,6 +129,7 @@ private:
 	// Finish pushing down at this operator, creating a LogicalFilter to store any of the stored filters and recursively
 	// pushing down into its children (if any)
 	std::unique_ptr<LogicalOperator> FinishPushdown(std::unique_ptr<LogicalOperator> op);
+	void RewriteChild(LogicalOperator &op, idx_t child_idx);
 	//! Adds a filter to the set of filters. Returns FilterResult::UNSATISFIABLE if the subtree should be stripped, or
 	//! FilterResult::SUCCESS otherwise
 

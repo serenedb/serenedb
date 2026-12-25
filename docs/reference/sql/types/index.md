@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/data_types
     - /docs/sql/data_types/literal_types
-title: Data types
+title: "SQL data types and literals"
+sidebar_label: Data types
 description: "Look up every SQL data type in SereneDB with its aliases, compare the nested types, and write literals for numbers, strings, NULL and typed constants."
 sidebar_position: 5
 split: headings
@@ -18,11 +19,13 @@ The table lists each built-in type with its other names. A query can use any nam
 
 `SMALLSERIAL`, `SERIAL` and `BIGSERIAL`, also written `SERIAL2`, `SERIAL4` and `SERIAL8`, are not aliases: each declares the corresponding integer type, attaches a sequence to the column, makes it `NOT NULL` and defaults it to the next value of that sequence, so the column can't also declare `NULL` or a `DEFAULT`. They declare columns only, in [`CREATE TABLE`](../statements/create-table.md) or [`ALTER TABLE ... ADD COLUMN`](../statements/alter-table.md#add-column), and can't be used as a type anywhere else, such as in a cast. The sequence is named `⟨table⟩_⟨column⟩_seq`, with a number appended when that name is taken, and `pg_get_serial_sequence('⟨table⟩', '⟨column⟩')` returns it. It belongs to the table's owner, gets the owner's default privileges for sequences, changes owner only with the table through `ALTER TABLE ... OWNER TO`, and is dropped with the column or the table.
 
+A domain is a named type over one of these types with constraints that every value must meet; [`CREATE DOMAIN`](../statements/create-domain.md) creates one.
+
 | Name | Aliases | Description |
 | :--- | :--- | :--- |
 | `BIGINT` | `INT8`, `LONG`, `INT64` | Signed integer, 8 bytes |
 | `BIGNUM` | `VARINT` | Integer of any length |
-| `BIT` | `BITSTRING` | Sequence of 1s and 0s, see [Binary](./binary.md) |
+| `BIT` | `BITSTRING` | Sequence of 1s and 0s, see [Binary](./binary.md) and [bit string functions](../functions/binary.md) |
 | `BLOB` | `BYTEA`, `BINARY`, `VARBINARY` | Binary data of any length, see [Binary](./binary.md) |
 | `BOOLEAN` | `BOOL`, `LOGICAL` | `true` or `false`, see [Boolean](./boolean.md) |
 | `CIDR` | | IPv4 or IPv6 network address, see [Inet](./inet.md#cidr) |

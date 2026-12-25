@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -11,46 +10,54 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 CREATE TABLE numbers ( x bignum );
 
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query
-select sum(x) from (values ('1'::bignum), ('-2'::bignum)) t(x), range(100000) t(y);
+select sum(x)::TEXT from (values ('1'::bignum), ('-2'::bignum)) t(x), range(100000) t(y);
 ----
 -100000
 
 statement ok
 INSERT INTO numbers (x) VALUES (9223372036854775808::BIGNUM), (1::BIGNUM);
 
+# as above
 query
-select (-1)::BIGNUM +  9223372036854775807::BIGNUM
+select ((-1)::BIGNUM +  9223372036854775807::BIGNUM)::TEXT
 ----
 9223372036854775806
 
+# as above
 query
-select 9223372036854775808::BIGNUM + 1::BIGNUM
+select (9223372036854775808::BIGNUM + 1::BIGNUM)::TEXT
 ----
 9223372036854775809
 
+# as above
 query
-select (-10)::BIGNUM + (-1)::BIGNUM
+select ((-10)::BIGNUM + (-1)::BIGNUM)::TEXT
 ----
 -11
 
+# as above
 query
-select (-999999999)::BIGNUM + (-1)::BIGNUM
+select ((-999999999)::BIGNUM + (-1)::BIGNUM)::TEXT
 ----
 -1000000000
 
+# as above
 query
-select 9223372036854775808::BIGNUM + (-1)::BIGNUM
+select (9223372036854775808::BIGNUM + (-1)::BIGNUM)::TEXT
 ----
 9223372036854775807
 
+# as above
 query
-select (-1000)::BIGNUM +  (-1000)::BIGNUM
+select ((-1000)::BIGNUM +  (-1000)::BIGNUM)::TEXT
 ----
 -2000
 
+# as above
 query
-SELECT sum(x)::bignum FROM numbers;
+SELECT sum(x)::bignum::TEXT FROM numbers;
 ----
 9223372036854775809
 
@@ -63,8 +70,9 @@ CREATE TABLE numbers ( x bignum );
 statement ok
 INSERT INTO numbers (x) VALUES (255::BIGNUM), (255::BIGNUM);
 
+# as above
 query
-SELECT sum(x)::bignum FROM numbers;
+SELECT sum(x)::bignum::TEXT FROM numbers;
 ----
 510
 
@@ -77,8 +85,9 @@ CREATE TABLE numbers ( x bignum );
 statement ok
 INSERT INTO numbers (x) VALUES (1::BIGNUM), (99999999::BIGNUM);
 
+# as above
 query
-SELECT sum(x)::bignum FROM numbers;
+SELECT sum(x)::bignum::TEXT FROM numbers;
 ----
 100000000
 
@@ -91,20 +100,23 @@ CREATE TABLE bignum_nulls (a BIGNUM, b BIGNUM);
 statement ok
 INSERT INTO bignum_nulls VALUES (NULL, 1::BIGNUM), (2::BIGNUM, NULL), (NULL, NULL);
 
+# as above
 query rowsort
-SELECT a + b FROM bignum_nulls;
+SELECT (a + b)::TEXT FROM bignum_nulls;
 ----
 NULL
 NULL
 NULL
 
+# as above
 query
-SELECT sum(a)::BIGNUM FROM bignum_nulls;
+SELECT sum(a)::BIGNUM::TEXT FROM bignum_nulls;
 ----
 2
 
+# as above
 query
-SELECT sum(b)::BIGNUM FROM bignum_nulls;
+SELECT sum(b)::BIGNUM::TEXT FROM bignum_nulls;
 ----
 1
 
@@ -119,18 +131,21 @@ CREATE TABLE bignum_zero (x BIGNUM);
 statement ok
 INSERT INTO bignum_zero VALUES (0::BIGNUM), (0::BIGNUM), ((-0)::BIGNUM);
 
+# as above
 query
-SELECT sum(x)::BIGNUM FROM bignum_zero;
+SELECT sum(x)::BIGNUM::TEXT FROM bignum_zero;
 ----
 0
 
+# as above
 query
-SELECT 0::BIGNUM + 0::BIGNUM;
+SELECT (0::BIGNUM + 0::BIGNUM)::TEXT;
 ----
 0
 
+# as above
 query
-SELECT (-0)::BIGNUM + 0::BIGNUM;
+SELECT ((-0)::BIGNUM + 0::BIGNUM)::TEXT;
 ----
 0
 
@@ -138,31 +153,36 @@ statement ok
 DROP TABLE bignum_zero;
 
 # Large positive + small negative
+# as above
 query
-SELECT 10000000000000000000::BIGNUM + (-5)::BIGNUM;
+SELECT (10000000000000000000::BIGNUM + (-5)::BIGNUM)::TEXT;
 ----
 9999999999999999995
 
+# as above
 query
-SELECT (-5)::BIGNUM + 10000000000000000000::BIGNUM;
+SELECT ((-5)::BIGNUM + 10000000000000000000::BIGNUM)::TEXT;
 ----
 9999999999999999995
 
 # Large negative + small positive
+# as above
 query
-SELECT (-10000000000000000000)::BIGNUM + 5::BIGNUM;
+SELECT ((-10000000000000000000)::BIGNUM + 5::BIGNUM)::TEXT;
 ----
 -9999999999999999995
 
 # Positive overflow-ish range
+# as above
 query
-SELECT 18446744073709551615::BIGNUM + 1::BIGNUM;
+SELECT (18446744073709551615::BIGNUM + 1::BIGNUM)::TEXT;
 ----
 18446744073709551616
 
 # Negative underflow-ish range
+# as above
 query
-SELECT (-18446744073709551615)::BIGNUM + (-1)::BIGNUM;
+SELECT ((-18446744073709551615)::BIGNUM + (-1)::BIGNUM)::TEXT;
 ----
 -18446744073709551616
 
@@ -176,48 +196,54 @@ INSERT INTO mixed_values VALUES
     (1::BIGNUM),
     ((-1)::BIGNUM);
 
+# as above
 query
-SELECT sum(x)::BIGNUM FROM mixed_values;
+SELECT sum(x)::BIGNUM::TEXT FROM mixed_values;
 ----
 0
 
 statement ok
 INSERT INTO mixed_values VALUES (9223372036854775808::BIGNUM)
 
+# as above
 query
-SELECT sum(x)::BIGNUM FROM mixed_values;
+SELECT sum(x)::BIGNUM::TEXT FROM mixed_values;
 ----
 9223372036854775808
 
 statement ok
 INSERT INTO mixed_values VALUES ((-9223372036854775808)::BIGNUM)
 
+# as above
 query
-SELECT sum(x)::BIGNUM FROM mixed_values;
+SELECT sum(x)::BIGNUM::TEXT FROM mixed_values;
 ----
 0
 
 statement ok
 INSERT INTO mixed_values VALUES ((100)::BIGNUM)
 
+# as above
 query
-SELECT sum(x)::BIGNUM FROM mixed_values;
+SELECT sum(x)::BIGNUM::TEXT FROM mixed_values;
 ----
 100
 
 statement ok
 INSERT INTO mixed_values VALUES ((-100)::BIGNUM)
 
+# as above
 query
-SELECT sum(x)::BIGNUM FROM mixed_values;
+SELECT sum(x)::BIGNUM::TEXT FROM mixed_values;
 ----
 0
 
 statement ok
 INSERT INTO mixed_values VALUES (NULL)
 
+# as above
 query
-SELECT sum(x)::BIGNUM FROM mixed_values;
+SELECT sum(x)::BIGNUM::TEXT FROM mixed_values;
 ----
 0
 
@@ -225,55 +251,65 @@ statement ok
 DROP TABLE mixed_values;
 
 # Chained operations
+# as above
 query
-select (-500)::BIGNUM + 1000::BIGNUM
+select ((-500)::BIGNUM + 1000::BIGNUM)::TEXT
 ----
 500
 
+# as above
 query
-SELECT ((-500)::BIGNUM + 1000::BIGNUM) + ((-250)::BIGNUM);
+SELECT (((-500)::BIGNUM + 1000::BIGNUM) + ((-250)::BIGNUM))::TEXT;
 ----
 250
 
+# as above
 query
-SELECT (-500)::BIGNUM + (1000::BIGNUM + ((-250)::BIGNUM));
+SELECT ((-500)::BIGNUM + (1000::BIGNUM + ((-250)::BIGNUM)))::TEXT;
 ----
 250
 
+# as above
 query
-select (-1)::BIGNUM +  9223372036854775807::BIGNUM
+select ((-1)::BIGNUM +  9223372036854775807::BIGNUM)::TEXT
 ----
 9223372036854775806
 
 # Big bignum addition over INT128 range
+# as above
 query
-SELECT 170141183460469231731687303715884105728::BIGNUM + 1::BIGNUM;
+SELECT (170141183460469231731687303715884105728::BIGNUM + 1::BIGNUM)::TEXT;
 ----
 170141183460469231731687303715884105729
 
+# as above
 query
-select (170141183460469231731687::BIGNUM - 170141183460469231731686::BIGNUM) + 1::BIGNUM
+select ((170141183460469231731687::BIGNUM - 170141183460469231731686::BIGNUM) + 1::BIGNUM)::TEXT
 ----
 2
 
 # Even bigger bignum addition
+# as above
 query
-SELECT 340282366920938463463374607431768211456::BIGNUM + 340282366920938463463374607431768211456::BIGNUM;
+SELECT (340282366920938463463374607431768211456::BIGNUM + 340282366920938463463374607431768211456::BIGNUM)::TEXT;
 ----
 680564733841876926926749214863536422912
 
+# as above
 query
-select '-21474836460000000000958214748364600000000009582147483646000000000095821474836460000000000958'::bignum + '1000'::bignum;
+select ('-21474836460000000000958214748364600000000009582147483646000000000095821474836460000000000958'::bignum + '1000'::bignum)::TEXT;
 ----
 -21474836460000000000958214748364600000000009582147483646000000000095821474836459999999999958
 
+# as above
 query
-select '-21474836460000000000958214748364600000000009582147483646000000000095821474836459999999999958'::bignum + '-1000'::bignum;
+select ('-21474836460000000000958214748364600000000009582147483646000000000095821474836459999999999958'::bignum + '-1000'::bignum)::TEXT;
 ----
 -21474836460000000000958214748364600000000009582147483646000000000095821474836460000000000958
 
+# as above
 query
-select '1'::bignum + '-2'::bignum
+select ('1'::bignum + '-2'::bignum)::TEXT
 ----
 -1
 

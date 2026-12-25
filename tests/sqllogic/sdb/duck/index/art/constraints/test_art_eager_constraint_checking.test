@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3076
 show-column-names false
 control comparemode duckdb
 
@@ -26,10 +25,11 @@ INSERT INTO u_7182 VALUES (1, NULL);
 statement ok
 UPDATE u_7182 SET ju = 1 WHERE iu = 1;
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 query
 SELECT iu, ju, rowid FROM u_7182 WHERE iu = 1;
 ----
-1	1	1
+1	1	0
 
 # Original issue: 5807
 
@@ -42,10 +42,11 @@ INSERT INTO tunion_5807 SELECT 1, 41;
 statement ok
 UPDATE tunion_5807 SET u = 42 WHERE id = 1;
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 query
 SELECT id, u, rowid FROM tunion_5807 WHERE id = 1;
 ----
-1	42	1
+1	42	0
 
 # Original issue: 5771
 
@@ -64,10 +65,11 @@ UPDATE workers_5771 SET phone = '345' WHERE id = 1;
 statement ok
 UPDATE workers_5771 SET worker = 'leo' WHERE id = 1;
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 query
 SELECT id, worker, phone, rowid FROM workers_5771 WHERE id = 1;
 ----
-1	leo	345	1
+1	leo	345	0
 
 # Original issue: 4886
 
@@ -89,21 +91,24 @@ INSERT INTO test_4886 VALUES (1);
 statement ok
 COMMIT
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 query
 SELECT i, rowid FROM test_4886 ORDER BY ALL;
 ----
-1	2
-4	1
+1	1
+4	0
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 query
 SELECT i, rowid FROM test_4886 WHERE i = 1;
 ----
-1	2
+1	1
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 query
 SELECT i, rowid FROM test_4886 WHERE i = 4;
 ----
-4	1
+4	0
 
 # Original issue: 1631
 
@@ -119,11 +124,12 @@ INSERT INTO tbl_1631 VALUES (1, 'abc', 'def'), (2, 'asdf', 'jkl');
 statement ok
 UPDATE tbl_1631 SET c1 = 'ghi', c2 = 'mno' WHERE id = 2;
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 query
 SELECT id, c1, c2, rowid FROM tbl_1631 ORDER BY ALL;
 ----
 1	abc	def	0
-2	ghi	mno	2
+2	ghi	mno	4294967296
 
 # Original issue: 4214
 
@@ -146,10 +152,11 @@ INSERT INTO a_4214 (id, c_id) VALUES (1, 1);
 statement ok
 UPDATE a_4214 SET c_id = 2 WHERE id = 1;
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 query
 SELECT id, c_id, rowid FROM a_4214 WHERE id = 1;
 ----
-1	2	1
+1	2	0
 
 # Original issue: 8764 (altered)
 
@@ -173,10 +180,11 @@ INSERT INTO tag_8764 (key, name, value) VALUES ('key1', 'name1', 'value1');
 statement ok
 UPDATE tag_8764 SET value = 'new_value' WHERE key = 'key1' AND name = 'name1';
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 query
 SELECT key, name, value, rowid FROM tag_8764;
 ----
-key1	name1	new_value	1
+key1	name1	new_value	0
 
 # Original issue: 11288
 
@@ -205,10 +213,11 @@ INSERT INTO t_4807 SELECT 1, 41;
 statement ok
 UPDATE t_4807 SET u = 42 WHERE id = 1;
 
+# serened's rowid is the row's position in storage, as its docs on Row IDs say
 query
 SELECT id, u, rowid FROM t_4807;
 ----
-1	42	1
+1	42	0
 
 # Original issue: 14133
 

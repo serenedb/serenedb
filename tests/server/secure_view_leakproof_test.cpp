@@ -24,9 +24,9 @@
 
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <string>
 
 namespace {
@@ -56,20 +56,20 @@ void ExpectOnlyRowOne(duckdb::Connection& con, const std::string& sql) {
 }
 
 TEST(SecureViewLeakproof, RunsAFunctionNotMarkedLeakproofOnlyOnReturnedRows) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
-  duckdb::ExtensionLoader loader{db, "secure_view_leakproof_test"};
-  loader.RegisterFunction(duckdb::ScalarFunction{"svl_reveal",
-                                                 {duckdb::LogicalType::VARCHAR},
-                                                 duckdb::LogicalType::BOOLEAN,
-                                                 Reveal});
+  const auto connection = irs::Runtime::Get().CreateConnection();
+  auto& con = *connection;
+  duckdb::BuiltinFunctions builtins{*con.context->db};
+  builtins.AddFunction(duckdb::ScalarFunction{"svl_reveal",
+                                              {duckdb::LogicalType::VARCHAR},
+                                              duckdb::LogicalType::BOOLEAN,
+                                              Reveal});
   duckdb::ScalarFunction leakproof{"svl_reveal_leakproof",
                                    {duckdb::LogicalType::VARCHAR},
                                    duckdb::LogicalType::BOOLEAN,
                                    Reveal};
   leakproof.SetLeakproof();
-  loader.RegisterFunction(std::move(leakproof));
+  builtins.AddFunction(std::move(leakproof));
 
-  duckdb::Connection con{db};
   absl::Cleanup drop = [&] {
     con.Query("DROP VIEW IF EXISTS svl_joined");
     con.Query("DROP TABLE IF EXISTS svl_secrets");

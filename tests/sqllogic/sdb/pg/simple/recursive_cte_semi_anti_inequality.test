@@ -1,0 +1,44 @@
+# A SEMI or ANTI JOIN on an inequality runs in every iteration of a recursive query.
+
+statement ok
+CREATE TABLE rsa AS SELECT i AS ofs FROM range(0, 100) t(i);
+
+
+query
+WITH RECURSIVE t(lvl, i) AS (
+  SELECT 0, x FROM range(1, 11) g(x)
+  UNION ALL
+  SELECT t.lvl + 1, t.i + 1 FROM t SEMI JOIN rsa f ON t.i < f.ofs WHERE t.lvl < 3)
+SELECT count(*) AS n, max(i) AS top FROM t;
+----
+n	top
+40	13
+
+
+query
+WITH RECURSIVE t(lvl, i) AS (
+  SELECT 0, x FROM range(1, 11) g(x)
+  UNION ALL
+  SELECT t.lvl + 1, t.i + 1 FROM t ANTI JOIN rsa f ON f.ofs > t.i + 100 WHERE t.lvl < 3)
+SELECT count(*) AS n, max(i) AS top FROM t;
+----
+n	top
+40	13
+
+
+query
+WITH RECURSIVE t(lvl, i) AS (
+  SELECT 0, x FROM range(1, 11) g(x)
+  UNION ALL
+  SELECT t.lvl + 1, t.i + 40 FROM t SEMI JOIN rsa f ON t.i < f.ofs WHERE t.lvl < 9)
+SELECT lvl, count(*) AS n FROM t GROUP BY lvl ORDER BY lvl;
+----
+lvl	n
+0	10
+1	10
+2	10
+3	10
+
+
+statement ok
+DROP TABLE rsa;

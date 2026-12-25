@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 # description: Test division by zero across numeric types
 
 statement ok
@@ -20,16 +19,18 @@ foreach type FLOAT DOUBLE
 endloop
 
 # intervals
+# serened words this error as DuckDB does
 statement error
 SELECT INTERVAL '1 day' / 0
 ----
-db error: ERROR: division by zero
+<REGEX>:.*(division by zero|Division by zero in expression).*
 
 
+# as above
 statement error
 SELECT INTERVAL '1 day' / i FROM numbers
 ----
-db error: ERROR: division by zero
+<REGEX>:.*(division by zero|Division by zero in expression).*
 
 
 query

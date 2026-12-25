@@ -11,41 +11,40 @@ add_library(
     database_directory_test.cpp
     drain_gate_test.cpp
     docs_search_test.cpp
+    docs_shell_backend_test.cpp
     fd_table_test.cpp
     duckdb_roundtrip_test.cpp
     duckdb_threads_test.cpp
     frame_stream_test.cpp
+    loser_tree_test.cpp
+    presorted_merge_test.cpp
+    row_sort_test.cpp
     json_serde_test.cpp
     json_serde_types_test.cpp
     lifecycle_test.cpp
     meta_transaction_snapshot_test.cpp
     metrics_test.cpp
-    network_duck_executor_test.cpp
+    network_acceptor_test.cpp
     network_duck_pump_test.cpp
-    network_gate_test.cpp
     network_h1_codec_test.cpp
     network_header_test.cpp
     network_http_compression_test.cpp
     network_http_test.cpp
     network_listen_spec_test.cpp
     network_pg_bind_decoder_test.cpp
-    network_pg_codec_test.cpp
-    network_pg_frame_reader_test.cpp
     network_pg_frames_test.cpp
     network_pg_hba_test.cpp
-    replication_conninfo_test.cpp
-    network_tls_client_test.cpp
     network_pg_implicit_txn_test.cpp
+    network_pg_oauth_test.cpp
     network_pg_protocol_state_test.cpp
     network_pg_scram_test.cpp
     network_pg_simple_query_test.cpp
     network_pg_startup_test.cpp
     network_proxy_protocol_test.cpp
     network_router_test.cpp
-    number_of_cores_test.cpp
     pointer_union_test.cpp
     query_prepared_cache_test.cpp
-    runtime_test.cpp
+    query_result_on_finished_test.cpp
     scorer_bounds_test.cpp
     search_compaction_claims_test.cpp
     search_engine_test.cpp
@@ -55,8 +54,11 @@ add_library(
     secure_view_leakproof_test.cpp
     serializer_binary_test.cpp
     serializer_test.cpp
+    sql_functions_test.cpp
     stack_trace_test.cpp
     striped_counters_test.cpp
+    text_tree_renderer_test.cpp
+    variant_cast_test.cpp
     catalog/log_test.cpp
     catalog/pins_test.cpp
     catalog/entry/tokenizer_test.cpp
@@ -78,11 +80,11 @@ add_library(
     connector/row_position_deduplicator_test.cpp
     connector/row_position_test.cpp
     connector/scan_profile_test.cpp
-    connector/scram_client_test.cpp
     connector/search_filter_printer_test.cpp
     connector/subscription_lsn_test.cpp
     connector/ts_query_codec_test.cpp
     connector/vector_explain_test.cpp
+    search/compaction/merge_executor_test.cpp
 )
 
 target_link_libraries(
@@ -92,6 +94,8 @@ target_link_libraries(
         serene_listeners
         gtest
         serene_docs_corpus
+        iresearch-merge-support
+        serene_docs_shell
         iresearch-test-object-store
         iresearch-test-writer
         serenedb-gtest-command

@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/planner/planner_extension.hpp"
+#include "iresearch/planner/planner_pass.hpp"
 
 namespace duckdb {
 
@@ -22,8 +22,7 @@ private:
 
 class IcebergPlanner {
 public:
-	static PlannerExtension Create();
-	static void PostBind(PlannerExtensionInput &input, BoundStatement &statement);
+	static void PostBind(PlannerPassInput &input, BoundStatement &statement);
 };
 
 } // namespace duckdb

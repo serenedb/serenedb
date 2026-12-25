@@ -1,0 +1,202 @@
+control substitution on
+
+# description: RETURNS declares a result type on any scalar macro member, enforced as a cast
+
+statement ok
+CREATE MACRO m(x) RETURNS INTEGER AS x + 1;
+
+query
+SELECT m(1), typeof(m(1)) AS t;
+----
+m	t
+2	INTEGER
+
+# RETURNS has standard CAST semantics: NULL passes through
+query
+SELECT m(NULL);
+----
+m
+NULL
+
+# ... and a value the type cannot represent is a runtime conversion error
+statement error
+SELECT m(2147483647::BIGINT * 2);
+----
+db error: ERROR: Type INT64 with value 4294967295 can't be cast because the value is out of range for the destination type INT32
+
+
+statement ok
+DROP MACRO m;
+
+# the cast narrows a wider body result
+statement ok
+CREATE MACRO wide(x INTEGER) RETURNS SMALLINT AS x * 2;
+
+query
+SELECT typeof(wide(3)) AS t;
+----
+t
+SMALLINT
+
+statement error
+SELECT wide(100000);
+----
+db error: ERROR: Type INT32 with value 200000 can't be cast because the value is out of range for the destination type INT16
+
+
+# per-member RETURNS in one entry
+statement ok
+CREATE MACRO multi(x INTEGER) RETURNS BIGINT AS x, (x INTEGER, y INTEGER) RETURNS VARCHAR AS x + y;
+
+query
+SELECT typeof(multi(1)) AS t1, typeof(multi(1, 2)) AS t2;
+----
+t1	t2
+BIGINT	VARCHAR
+
+# RETURNS applies to window macros too
+statement ok
+CREATE MACRO wm(x) RETURNS DOUBLE AS sum(x);
+
+query
+SELECT typeof(wm(i) OVER ()) AS t FROM range(3) r(i) LIMIT 1;
+----
+t
+DOUBLE
+
+# the declared type shows in sdb_functions
+query
+SELECT return_type, macro_definition
+FROM sdb_functions()
+WHERE function_name = 'multi' AND database_name = current_database()
+ORDER BY return_type;
+----
+return_type	macro_definition
+BIGINT	x
+VARCHAR	(x + y)
+
+# RETURNS round-trips through EXPORT/IMPORT
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/macro_returns_type_export';
+
+statement ok
+DROP MACRO multi;
+
+statement ok
+DROP MACRO wide;
+
+statement ok
+DROP MACRO wm;
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/macro_returns_type_export';
+
+query
+SELECT typeof(multi(1)) AS t1, typeof(multi(1, 2)) AS t2;
+----
+t1	t2
+BIGINT	VARCHAR
+
+# a RETURNS type naming a user type resolves at CREATE, and an untyped parameter gets its type at the call
+statement ok
+CREATE TYPE rtype AS ENUM ('a', 'b');
+
+statement ok
+CREATE MACRO typed_return(x) RETURNS rtype AS x;
+
+query
+SELECT typed_return('a');
+----
+typed_return
+a
+
+statement error
+SELECT typed_return('c');
+----
+db error: ERROR: Could not convert string 'c' to rtype
+
+
+# a table macro takes RETURNS for its only column
+statement ok
+CREATE MACRO tm(x) RETURNS SMALLINT AS TABLE SELECT x;
+
+query
+SELECT tm, typeof(tm) AS t FROM tm(1);
+----
+tm	t
+1	SMALLINT
+
+statement error
+CREATE MACRO tm_two() RETURNS INTEGER AS TABLE SELECT 1, 2;
+----
+db error: ERROR: return type mismatch in function declared to return integer
+DETAIL: Final statement must return exactly one column.
+
+
+# protection test: macros without RETURNS keep their inferred types
+statement ok
+CREATE MACRO plain(x) AS x + 1;
+
+query
+SELECT typeof(plain(1::SMALLINT)) AS t;
+----
+t
+SMALLINT
+
+# a collation is part of a declared type
+statement ok
+CREATE MACRO collated() RETURNS VARCHAR('nocase') AS true;
+
+statement ok
+CREATE MACRO collated_param(p VARCHAR('nocase')) AS p = 'A';
+
+query
+SELECT collated() = 'TRUE' AS returned, collated_param('a') AS parameter;
+----
+returned	parameter
+t	t
+
+# the FUNCTION keyword with a plain body and RETURNS parses through the CreateMacroStmt path
+statement ok
+CREATE FUNCTION fn_kw(x) RETURNS INTEGER AS x + 1;
+
+query
+SELECT fn_kw(1), typeof(fn_kw(1)) AS t;
+----
+fn_kw	t
+2	INTEGER
+
+statement ok
+DROP FUNCTION fn_kw;
+
+# another database, and a temporary macro
+statement ok
+CREATE DATABASE returns_type_db;
+
+statement ok
+CREATE MACRO returns_type_db.public.gated() RETURNS INTEGER AS 1;
+
+statement ok
+USE returns_type_db;
+
+statement ok
+CREATE TEMP MACRO gated_temp() RETURNS INTEGER AS 1;
+
+query
+SELECT typeof(gated()) AS t1, typeof(pg_temp.gated_temp()) AS t2;
+----
+t1	t2
+INTEGER	INTEGER
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+DROP DATABASE returns_type_db;
+
+# plan inspection serializes RETURNS definitions
+query
+SELECT json_serialize_plan('CREATE MACRO jm() RETURNS VARCHAR AS 42') LIKE '%"error":false%' AS serialized;
+----
+serialized
+t

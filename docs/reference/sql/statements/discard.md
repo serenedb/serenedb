@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/discard
-title: DISCARD
+title: "DISCARD: reset a session"
+sidebar_label: DISCARD
 description: "Reset a session with DISCARD ALL, as connection poolers do between clients, or drop its temporary tables and other objects with DISCARD TEMP."
 split: headings
 sidebar_position: 26
@@ -9,7 +10,7 @@ sidebar_position: 26
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `DISCARD` statement releases state the current session has built up, so a connection can be handed to the next client as if it were new. Connection poolers run `DISCARD ALL` between clients.
+The `DISCARD` statement releases state the current session has built up, so a connection can be handed to the next client as if it were new. Connection poolers run `DISCARD ALL` between clients. [Connection pools](../../../get-started/connect.md#connection-pools) describes what a pool needs from the server.
 
 ## Targets
 

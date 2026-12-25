@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/sql/statements/create_macro
 title: CREATE MACRO
-description: "Define scalar and table macros with CREATE MACRO, and SQL functions with CREATE FUNCTION and LANGUAGE sql. Overload them by the number or types of parameters."
+description: "Define scalar and table macros with CREATE MACRO, and SQL functions with CREATE FUNCTION and LANGUAGE sql, overloaded by parameter count or types."
 split: headings
 sidebar_position: 13
 ---
@@ -60,6 +60,10 @@ Create a macro `arr_append` (with a functionality equivalent to `array_append`):
 Create a macro with a typed parameter:
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_009" />
+
+Declare the type of the result with `RETURNS`. The value of the expression is cast to it:
+
+<SqlLogicTest id="reference/sql/statements/create-macro/example_050" />
 
 ### Table Macros
 
@@ -141,9 +145,13 @@ An argument list after the name moves that overload alone, and the function's on
 
 It is possible to overload a macro based on the types or the number of its parameters; this works for both scalar and table macros.
 
-Functions and procedures share one set of signatures: `CREATE`, `RENAME TO` and `SET SCHEMA` refuse to give a function the name and arguments of a procedure in the same schema, and the other way round.
+A procedure runs with [`CALL`](./call.md), a function from a query. Functions and procedures share one set of signatures: `CREATE`, `RENAME TO` and `SET SCHEMA` refuse to give a function the name and arguments of a procedure in the same schema, and the other way round.
 
-`DROP`, `ALTER`, `COMMENT ON`, `GRANT` and `REVOKE` name the kind of routine they act on: the `PROCEDURE` forms refuse a function with `name(...) is not a procedure`, the `FUNCTION` forms refuse a procedure with `name(...) is not a function`, and the `ROUTINE` forms take either. A routine that doesn't exist is reported as `function name(...) does not exist`, or `could not find a function named "..."` when the statement gives no argument list, with `procedure` for the `PROCEDURE` forms.
+`DROP`, `ALTER`, [`COMMENT ON`](./comment-on.md), `GRANT` and `REVOKE` name the kind of routine they act on: the `PROCEDURE` forms refuse a function with `name(...) is not a procedure`, the `FUNCTION` forms refuse a procedure with `name(...) is not a function`, and the `ROUTINE` forms take either. A routine that doesn't exist is reported as `function name(...) does not exist`, or `could not find a function named "..."` when the statement gives no argument list, with `procedure` for the `PROCEDURE` forms.
+
+An argument list after the name picks one overload. A parameter declared without a type is `ANY` in that list, or `unknown`, the name the catalog shows for it. `DROP` with a list keeps the other overloads:
+
+<SqlLogicTest id="reference/sql/statements/create-macro/example_049" />
 
 `ALTER FUNCTION`, `ALTER PROCEDURE` and `ALTER ROUTINE` rename a function with `RENAME TO` and change its owner with `OWNER TO`, for the overload the argument list after the name names, or for the function's only overload when the list is left out; with several overloads and no list, the statement fails with `function name "..." is not unique`. A renamed overload joins the overloads of its new name, and `RENAME TO` fails with `function name(...) already exists in schema "..."` when the new name has an overload with the same arguments. The only overload of a name renamed to an unused name keeps its `oid`; an overload renamed away from other overloads of its name, or to a name that has overloads, gets a new `oid`.
 

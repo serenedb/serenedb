@@ -27,6 +27,7 @@ add_library_unity(
   plan_insert.cpp
   plan_limit.cpp
   plan_lookup_join.cpp
+  plan_maintenance.cpp
   plan_merge_into.cpp
   plan_order.cpp
   plan_pivot.cpp

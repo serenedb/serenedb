@@ -1,5 +1,6 @@
 #include "iresearch/function/scalar/operator_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/exception.hpp"
@@ -27,12 +28,13 @@ static BoundCastInfo BindDefaultCastScalarFunction(const LogicalType &source, co
 	return cast_functions.GetCastFunction(source, target, input);
 }
 
-//! Casts to UNION types must run even for constant NULL inputs (the union member tag is set even for NULL values),
-//! so we disable the executor's constant-NULL short-circuit for those. For all other targets casts propagate NULLs
-//! normally, and using default NULL handling keeps Expression::PropagatesNullValues() accurate for the optimizer.
+//! Casts to UNION types must run even for constant NULL inputs (the union member tag is set even for NULL values), and
+//! so must casts to a domain, which may reject NULL, so we disable the executor's constant-NULL short-circuit for those.
+//! For all other targets casts propagate NULLs normally, and using default NULL handling keeps
+//! Expression::PropagatesNullValues() accurate for the optimizer.
 template <class FUNC>
 static void SetCastNullHandling(FUNC &function, const LogicalType &target_type) {
-	if (target_type.id() == LogicalTypeId::UNION) {
+	if (target_type.id() == LogicalTypeId::UNION || TypeCatalogEntry::IsDomain(target_type)) {
 		function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	}
 }
@@ -207,8 +209,12 @@ std::unique_ptr<Expression> BoundCastExpression::CreateDefault(std::unique_ptr<E
 }
 
 bool BoundCastExpression::IsCast(const Expression &expr) {
-	return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-	       expr.GetExpressionType() == ExpressionType::OPERATOR_CAST;
+	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
+	    expr.GetExpressionType() != ExpressionType::OPERATOR_CAST) {
+		return false;
+	}
+	auto &cast = expr.Cast<BoundFunctionExpression>();
+	return !TypeCatalogEntry::IsDomain(cast.GetReturnType()) || !cast.BindInfo() || IsDefaultCast(cast);
 }
 
 const Expression &BoundCastExpression::Child(const BoundFunctionExpression &cast_expr) {

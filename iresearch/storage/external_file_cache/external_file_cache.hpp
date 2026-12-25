@@ -41,6 +41,8 @@ struct ExternalFileCacheFileInfo {
 	bool can_seek = true;
 	//! A file on local disk, read again as cheaply as a temporary file, so its evicted blocks are dropped
 	bool on_disk = false;
+	//! The version comes from a record of the file's write, which no read has confirmed
+	bool recorded = false;
 };
 
 //! A block held in the cache, or bytes read into a buffer the pin owns: they stay valid and unchanged while the pin
@@ -377,13 +379,13 @@ private:
 			return 0;
 		}
 		const auto first = offset / PageResidency::PAGE_SIZE;
-		const auto last = (MinValue(offset + nr_bytes, length) - 1) / PageResidency::PAGE_SIZE;
+		const auto last = (std::min(offset + nr_bytes, length) - 1) / PageResidency::PAGE_SIZE;
 		const auto pages = residency.Test(first, last);
 		if (pages > last - first) {
 			return nr_bytes;
 		}
 		const auto warm = (first + pages) * PageResidency::PAGE_SIZE;
-		return warm - MinValue(warm, offset);
+		return warm - std::min(warm, offset);
 	}
 	//! Whether the residency map of a paged file has every one of the bytes and the calling thread still trusts it
 	[[gnu::always_inline]] bool Trusted(idx_t offset, idx_t nr_bytes) const noexcept {

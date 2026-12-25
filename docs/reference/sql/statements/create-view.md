@@ -1,6 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/statements/create_view
+    - /docs/reference/statements/create-view
 title: "CREATE VIEW: save a query as a view"
 sidebar_label: CREATE VIEW
 description: "CREATE VIEW saves a query under a name that other queries read like a table. Examples cover CREATE OR REPLACE VIEW, column names, grants and secure views."
@@ -61,7 +62,7 @@ With fewer names than columns, the remaining columns keep the names from the que
 
 <SqlLogicTest id="reference/sql/statements/create-view/replace" />
 
-The new query must return the existing columns first, with the same names and types. It can add columns at the end. Anything else is an error:
+The new query must return the existing columns first, with the same names, in the same letter case, and the same types. It can add columns at the end. Anything else is an error:
 
 <SqlLogicTest id="reference/sql/statements/create-view/replace_error" />
 

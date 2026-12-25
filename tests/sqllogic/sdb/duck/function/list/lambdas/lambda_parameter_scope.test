@@ -1,0 +1,75 @@
+# A lambda's parameters hide the columns and macro parameters of the same name
+# wherever the lambda stands, also in a macro called over a window, and the
+# other names in its body keep their meaning.
+
+statement ok
+CREATE MACRO window_reduce(x, f) AS list_reduce(list(x), f);
+
+
+statement ok
+CREATE MACRO shadowing(a) AS TABLE
+SELECT v, window_reduce(v, lambda a, b: a + b) OVER () AS own, window_reduce(v, lambda x, y: x + y + a) OVER () AS argument,
+  window_reduce(v, lambda a, b: a + b) OVER (ORDER BY v) AS running
+FROM (VALUES (1), (2)) t(v);
+
+
+query
+SELECT * FROM shadowing(10) ORDER BY v;
+----
+v	own	argument	running
+1	3	13	1
+2	3	13	3
+
+
+statement ok
+CREATE MACRO shadowing_query(a) AS (
+  SELECT max(r) FROM (SELECT window_reduce(v, lambda a, b: a + b) OVER () AS r FROM (VALUES (1), (2)) t(v)));
+
+
+statement ok
+CREATE MACRO shadowing_window(a) AS window_reduce(a, lambda a, b: a + b) OVER ();
+
+
+query
+SELECT v, shadowing_query(10) AS query, shadowing_window(v) AS window, window_reduce(v, lambda v, b: v + b) OVER () AS column
+FROM (VALUES (1), (2)) t(v) ORDER BY v;
+----
+v	query	window	column
+1	3	3	3
+2	3	3	3
+
+
+statement ok
+CREATE TABLE lambda_upsert (id INT PRIMARY KEY, n INT, l INT[]);
+
+
+statement ok
+INSERT INTO lambda_upsert VALUES (1, 5, [1, 2]);
+
+
+statement ok
+INSERT INTO lambda_upsert VALUES (1, 7, [3, 4])
+ON CONFLICT (id) DO UPDATE SET l = list_transform(excluded.l, lambda x: n);
+
+
+query
+SELECT * FROM lambda_upsert;
+----
+id	n	l
+1	5	{5,5}
+
+
+statement ok
+INSERT INTO lambda_upsert VALUES (1, 7, [3, 4])
+ON CONFLICT (id) DO UPDATE SET n = excluded.n, l = list_transform(excluded.l, lambda n: n);
+
+
+query
+SELECT * FROM lambda_upsert;
+----
+id	n	l
+1	7	{3,4}
+
+
+statement ok
+DROP TABLE lambda_upsert;

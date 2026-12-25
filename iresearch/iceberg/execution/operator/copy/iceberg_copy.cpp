@@ -2,6 +2,7 @@
 
 #include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
 #include <set>
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/logging/logger.hpp"
 
 #include "iresearch/iceberg/function/copy/iceberg_copy_function.hpp"
@@ -56,9 +57,13 @@ static void CheckNoExistingTable(FileSystem &fs, const CopyIcebergBindData &bind
 static void RemoveFilesBestEffort(ClientContext &context, FileSystem &fs, const std::vector<std::string> &files) {
 	for (auto &file : files) {
 		try {
+			SDB_IF_FAILURE("iceberg_cleanup_delete_fails") {
+				throw IOException("intentional debug error");
+			}
 			fs.RemoveFile(file);
 		} catch (std::exception &ex) {
-			DUCKDB_LOG_WARNING(context, "Iceberg COPY cleanup, failed to delete %s: %s", file, ErrorData(ex).Message());
+			DUCKDB_LOG_WARNING(*context.db, "Iceberg COPY cleanup, failed to delete %s: %s", file,
+			                   ErrorData(ex).Message());
 		}
 	}
 }
@@ -130,6 +135,7 @@ static void WriteIcebergMetadata(ClientContext &context, CopyIcebergBindData &bi
 
 	// Everything this COPY writes, so it can be removed again if another COPY commits a table here first
 	std::vector<std::string> files_written;
+	files_written.reserve(written_files.size());
 	for (auto &entry : written_files) {
 		files_written.push_back(entry.data_file.file_path);
 	}

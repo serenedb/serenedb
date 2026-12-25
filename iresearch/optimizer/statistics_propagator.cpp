@@ -5,7 +5,6 @@
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/compressed_materialization.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/expression/list.hpp"
@@ -187,7 +186,10 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(std::u
 #endif
 	auto stats = PropagateExpression(*expr, expr);
 	D_ASSERT(expr->GetReturnType() != return_type || expr->GetReturnType().EqualsIncludingCollation(return_type));
-	if (Settings::Get<DebugVerifyStatsSetting>(context) && stats) {
+	if (!stats || expr->IsVolatile()) {
+		return nullptr;
+	}
+	SDB_IF_FAILURE("verify_stats") {
 		expr->SetVerificationStats(stats->ToUnique());
 	}
 	return stats;

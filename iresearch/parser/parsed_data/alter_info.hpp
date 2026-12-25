@@ -39,7 +39,8 @@ enum class AlterType : uint8_t {
 	ALTER_TABLESPACE = 206,
 	ALTER_OWNED = 207,
 	ALTER_SUBSCRIPTION = 208,
-	ALTER_DATABASE_SETTINGS = 209
+	ALTER_DATABASE_SETTINGS = 209,
+	ALTER_DOMAIN = 210
 };
 
 enum class AlterBindMode { BIND_ON_ALTER, SKIP_BINDING, BIND_ON_CREATE };
@@ -72,9 +73,9 @@ public:
 	OnEntryNotFound if_not_found = OnEntryNotFound::THROW_EXCEPTION;
 	//! Allow altering internal entries
 	bool allow_internal = false;
-	idx_t oid = 0;
 	//! Determine whether to skip Bind
 	AlterBindMode bind_mode = AlterBindMode::BIND_ON_ALTER;
+	idx_t oid = 0;
 	//! New dependencies for the altered entry (set during binding)
 	std::unique_ptr<LogicalDependencyList> new_dependencies;
 

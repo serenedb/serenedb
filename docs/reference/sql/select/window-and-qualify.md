@@ -28,6 +28,8 @@ Without `QUALIFY`, such a filter needs a subquery or a [`WITH` clause](with.md) 
 
 In a `SELECT` statement, `QUALIFY` comes after the `WINDOW` clause, if there is one, and before [`ORDER BY`](index.md#order-by).
 
+[Analytical SQL](../../../analytics/analytical-sql.md#filter-rows-with-qualify) uses `QUALIFY` to keep the top customers of each region.
+
 ## Examples
 
 ### Named windows

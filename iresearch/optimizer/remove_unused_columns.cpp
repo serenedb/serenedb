@@ -368,6 +368,9 @@ static void RemapPrunedProjectionMap(LogicalOperator &op, idx_t child_index,
 		ResolveProjectionBindings(binding, new_binding_set, replacements, active_bindings, rewritten_bindings,
 		                          ProjectionBindingResolution::SELECTED);
 	}
+	column_binding_set_t unique_bindings;
+	std::erase_if(rewritten_bindings,
+	              [&](const ColumnBinding &binding) { return !unique_bindings.insert(binding).second; });
 	if (rewritten_bindings.empty()) {
 		if (new_child_bindings.size() > 1) {
 			*projection_map = {ProjectionIndex(0)};
@@ -540,6 +543,26 @@ void RemoveUnusedColumns::PruneCTEReferences(LogicalOperator &subtree,
 	column_binding_replacer.VisitOperator(subtree);
 }
 
+static bool IsDuplicateCondition(const std::vector<JoinCondition> &conditions, const JoinCondition &cond) {
+	if (cond.IsComparison() ? (cond.GetLHS().IsVolatile() || cond.GetRHS().IsVolatile())
+	                        : cond.GetJoinExpression().IsVolatile()) {
+		return false;
+	}
+	for (auto &other : conditions) {
+		if (cond.IsComparison() && other.IsComparison()) {
+			if (cond.GetComparisonType() == other.GetComparisonType() && cond.GetLHS().Equals(other.GetLHS()) &&
+			    cond.GetRHS().Equals(other.GetRHS())) {
+				return true;
+			}
+		} else if (!cond.IsComparison() && !other.IsComparison()) {
+			if (cond.GetJoinExpression().Equals(other.GetJoinExpression())) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void RemoveUnusedColumns::VisitOperator(std::unique_ptr<LogicalOperator> &op_ref) {
 	if (op_ref->type != LogicalOperatorType::LOGICAL_MATERIALIZED_CTE || root.cte_region ||
 	    mode != RemoveUnusedColumnsMode::APPLY ||
@@ -560,6 +583,7 @@ void RemoveUnusedColumns::PruneOperator(std::unique_ptr<LogicalOperator> &op_ref
 	StackDepth::Check();
 	const bool analyze = mode == RemoveUnusedColumnsMode::ANALYZE;
 	auto &op = *op_ref;
+	std::vector<std::pair<ColumnBinding, idx_t>> join_key_replacements;
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_WINDOW: {
 		auto &window = op.Cast<LogicalWindow>();
@@ -656,7 +680,8 @@ void RemoveUnusedColumns::PruneOperator(std::unique_ptr<LogicalOperator> &op_ref
 		// we can replace any references to the RHS (Y) to references to the LHS (X)
 		// this reduces the amount of columns we need to extract from the join hash table
 		// (except in the case of floating point numbers which have +0 and -0, equal but different).
-		for (auto &cond : comp_join.conditions) {
+		for (idx_t condition_idx = 0; condition_idx < comp_join.conditions.size(); condition_idx++) {
+			auto &cond = comp_join.conditions[condition_idx];
 			if (!cond.IsComparison() || cond.GetComparisonType() != ExpressionType::COMPARE_EQUAL) {
 				continue;
 			}
@@ -685,6 +710,16 @@ void RemoveUnusedColumns::PruneOperator(std::unique_ptr<LogicalOperator> &op_ref
 				auto &colref = entry.get();
 				colref.BindingMutable() = lhs_col.Binding();
 				AddBinding(colref);
+			}
+			join_key_replacements.emplace_back(rhs_col.Binding(), condition_idx);
+			if (auto &projection_map = comp_join.left_projection_map; !projection_map.empty()) {
+				const auto lhs_bindings = comp_join.children[0]->GetColumnBindings();
+				const auto lhs_entry = absl::c_find(lhs_bindings, lhs_col.Binding());
+				D_ASSERT(lhs_entry != lhs_bindings.end());
+				const ProjectionIndex lhs_index(lhs_entry - lhs_bindings.begin());
+				if (!absl::c_linear_search(projection_map, lhs_index)) {
+					projection_map.push_back(lhs_index);
+				}
 			}
 			column_references.erase(rhs_col.Binding());
 		}
@@ -1084,6 +1119,12 @@ void RemoveUnusedColumns::PruneOperator(std::unique_ptr<LogicalOperator> &op_ref
 	LogicalOperatorVisitor::VisitOperatorExpressions(op);
 	VisitPrunableChildren(op);
 
+	// Join conditions track child rewrites, including further key substitution and column renumbering.
+	for (const auto &[replaced, condition_idx] : join_key_replacements) {
+		auto &key = op.Cast<LogicalComparisonJoin>().conditions[condition_idx].GetLHS();
+		root.projection_map_replacements[replaced] = {key.Cast<BoundColumnRefExpression>().Binding()};
+	}
+
 	if (!analyze &&
 	    (op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN || op.type == LogicalOperatorType::LOGICAL_DELIM_JOIN ||
 	     op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN)) {
@@ -1091,22 +1132,7 @@ void RemoveUnusedColumns::PruneOperator(std::unique_ptr<LogicalOperator> &op_ref
 		// after removing duplicate columns we may have duplicate join conditions (if the join graph is cyclical)
 		std::vector<JoinCondition> unique_conditions;
 		for (auto &cond : comp_join.conditions) {
-			bool found = false;
-			for (auto &unique_cond : unique_conditions) {
-				if (cond.IsComparison() && unique_cond.IsComparison()) {
-					if (cond.GetComparisonType() == unique_cond.GetComparisonType() &&
-					    cond.GetLHS().Equals(unique_cond.GetLHS()) && cond.GetRHS().Equals(unique_cond.GetRHS())) {
-						found = true;
-						break;
-					}
-				} else if (!cond.IsComparison() && !unique_cond.IsComparison()) {
-					if (cond.GetJoinExpression().Equals(unique_cond.GetJoinExpression())) {
-						found = true;
-						break;
-					}
-				}
-			}
-			if (!found) {
+			if (!IsDuplicateCondition(unique_conditions, cond)) {
 				unique_conditions.push_back(std::move(cond));
 			}
 		}
@@ -1898,10 +1924,9 @@ void BaseColumnPruner::AddBinding(BoundColumnRefExpression &col) {
 }
 
 static bool TryGetCastChild(std::unique_ptr<Expression> &expr, optional_ptr<std::unique_ptr<Expression>> &child) {
-	if (expr->GetExpressionType() != ExpressionType::OPERATOR_CAST) {
+	if (!BoundCastExpression::IsCast(*expr)) {
 		return false;
 	}
-	D_ASSERT(BoundCastExpression::IsCast(*expr));
 	auto &cast = expr->Cast<BoundFunctionExpression>();
 	if (BoundCastExpression::IsTryCast(cast)) {
 		return false;

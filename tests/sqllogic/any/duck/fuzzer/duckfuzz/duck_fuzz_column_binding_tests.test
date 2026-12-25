@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3020
 show-column-names false
 
 # description: test why column bindings fail.
@@ -7,8 +6,12 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# the queries name DuckDB's default schema, main; serened's is public, as PostgreSQL's is, so the file creates main and the table in it
 statement ok
-create table all_types as select * exclude(small_enum, medium_enum, large_enum) from test_all_types() limit 0;
+CREATE SCHEMA IF NOT EXISTS main;
+
+statement ok
+create table main.all_types as select * exclude(small_enum, medium_enum, large_enum) from test_all_types() limit 0;
 
 # https://github.com/duckdb/duckdb-fuzzer/issues/1357
 # simplified query

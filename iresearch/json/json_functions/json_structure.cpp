@@ -1,6 +1,7 @@
 #include "iresearch/json/json_structure.hpp"
 
 #include <magic_enum/magic_enum.hpp>
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/formats/value_parsers.hpp"
@@ -54,6 +55,7 @@ JSONStructureNode::JSONStructureNode(JSONStructureNode &&other) noexcept {
 
 static void DetachChildren(JSONStructureNode &node, std::vector<JSONStructureNode> &pending) {
 	for (auto &description : node.descriptions) {
+		irs::containers::ReserveMore(pending, description.children.size());
 		for (auto &child : description.children) {
 			pending.push_back(std::move(child));
 		}
@@ -214,7 +216,7 @@ void JSONStructureNode::RefineCandidateTypesArray(const JSONNode *vals[], const 
 
 	idx_t offset = 0;
 	auto child_vals = reinterpret_cast<const JSONNode **>(
-	    allocator.AllocateAligned(MaxValue<idx_t>(total_list_size, 1) * sizeof(const JSONNode *)));
+	    allocator.AllocateAligned(std::max<idx_t>(total_list_size, 1) * sizeof(const JSONNode *)));
 
 	for (idx_t i = 0; i < val_count; i++) {
 		if (vals[i] && vals[i]->type != JSONValueType::JSON_NULL) {
@@ -238,11 +240,11 @@ void JSONStructureNode::RefineCandidateTypesObject(const JSONNode *vals[], const
 	child_vals.reserve(child_count);
 	for (idx_t child_idx = 0; child_idx < child_count; child_idx++) {
 		child_vals.emplace_back(reinterpret_cast<const JSONNode **>(
-		    allocator.AllocateAligned(MaxValue<idx_t>(val_count, 1) * sizeof(const JSONNode *))));
+		    allocator.AllocateAligned(std::max<idx_t>(val_count, 1) * sizeof(const JSONNode *))));
 	}
 
 	const auto found_keys =
-	    reinterpret_cast<bool *>(allocator.AllocateAligned(sizeof(bool) * MaxValue<idx_t>(child_count, 1)));
+	    reinterpret_cast<bool *>(allocator.AllocateAligned(sizeof(bool) * std::max<idx_t>(child_count, 1)));
 
 	for (idx_t i = 0; i < val_count; i++) {
 		if (vals[i] && vals[i]->type != JSONValueType::JSON_NULL) {

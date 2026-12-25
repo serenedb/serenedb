@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/parser/parsed_data/create_info.hpp"
+#include "iresearch/parser/parsed_data/domain_info.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 
 #include "iresearch/common/identifier.hpp"
@@ -34,6 +35,8 @@ struct CreateTypeInfo : public CreateInfo {
 	std::unique_ptr<SQLStatement> query;
 	//! The constructors used to bind type modifiers to the type
 	TypeConstructorSet constructors;
+	std::unique_ptr<DomainInfo> domain_info;
+	std::string collation;
 
 public:
 	std::unique_ptr<CreateInfo> Copy() const override;

@@ -67,11 +67,11 @@ ALTER JOB exrj_case_idx RENAME TO "EXRJ_CASE_IDX";
 
 
 statement ok
-CREATE MACRO exrj_refresh() AS TABLE SELECT * FROM execute_job('exrj_idx');
+CREATE JOB exrj_refresh AFTER 1 HOUR SUSPENDED AS EXECUTE JOB exrj_idx;
 
 
 statement ok
-CREATE VIEW exrj_paused_run AS SELECT * FROM execute_job('exrj_paused_idx');
+CREATE JOB exrj_paused_run AFTER 1 HOUR SUSPENDED AS EXECUTE JOB exrj_paused_idx;
 
 
 query
@@ -84,6 +84,8 @@ exrj_idx	AFTER INTERVAL '01:00:00'	f
 exrj_monthly_idx	AFTER INTERVAL '1 mon'	f
 exrj_old_idx	AFTER INTERVAL '00:15:00'	f
 exrj_paused_idx	AFTER INTERVAL '00:10:00'	t
+exrj_paused_run	AFTER INTERVAL '01:00:00'	t
+exrj_refresh	AFTER INTERVAL '01:00:00'	t
 
 
 statement ok
@@ -129,14 +131,16 @@ ALTER JOB public.exrj_old_idx SET SCHEDULE AFTER INTERVAL '00:15:00';
 ALTER JOB public.exrj_paused_idx SET SCHEDULE AFTER INTERVAL '00:10:00';
 ALTER JOB public.exrj_paused_idx SUSPEND;
 ALTER JOB public.exrj_renamed_idx RENAME TO exrj_old_idx;
+CREATE JOB public.exrj_paused_run AFTER INTERVAL '01:00:00' SUSPENDED AS EXECUTE JOB exrj_paused_idx;
+CREATE JOB public.exrj_refresh AFTER INTERVAL '01:00:00' SUSPENDED AS EXECUTE JOB exrj_idx;
 
 
 query
-SELECT position('CREATE INDEX exrj_idx ' IN content) < position('exrj_refresh' IN content) AS macro_after_index,
-       position('CREATE INDEX exrj_paused_idx ' IN content) < position('exrj_paused_run' IN content) AS view_after_index
+SELECT position('CREATE INDEX exrj_idx ' IN content) BETWEEN 1 AND position('CREATE JOB public.exrj_refresh ' IN content) - 1 AS refresh_after_index,
+       position('CREATE INDEX exrj_paused_idx ' IN content) BETWEEN 1 AND position('CREATE JOB public.exrj_paused_run ' IN content) - 1 AS paused_run_after_index
 FROM read_text('${__TEST_DIR__}/exrj_export/schema.sql');
 ----
-macro_after_index	view_after_index
+refresh_after_index	paused_run_after_index
 t	t
 
 
@@ -170,6 +174,12 @@ exrj_idx	AFTER INTERVAL '01:00:00'	f
 exrj_monthly_idx	AFTER INTERVAL '1 mon'	f
 exrj_old_idx	AFTER INTERVAL '00:15:00'	f
 exrj_paused_idx	AFTER INTERVAL '00:10:00'	t
+exrj_paused_run	AFTER INTERVAL '01:00:00'	t
+exrj_refresh	AFTER INTERVAL '01:00:00'	t
+
+
+statement ok
+EXECUTE JOB exrj_refresh;
 
 
 query
@@ -177,14 +187,6 @@ SELECT body FROM exrj_idx WHERE id = 2;
 ----
 body
 arelav is skuf
-
-
-query
-SELECT (SELECT count(*) FROM sdb_functions() WHERE database_name = current_database() AND function_name = 'exrj_refresh') AS macros,
-       (SELECT count(*) FROM sdb_views() WHERE database_name = current_database() AND view_name = 'exrj_paused_run') AS views;
-----
-macros	views
-1	1
 
 
 statement ok

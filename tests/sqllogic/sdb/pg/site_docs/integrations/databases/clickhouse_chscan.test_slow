@@ -7,7 +7,7 @@ DROP SERVER IF EXISTS chdocs_${__DATABASE__};
 
 # DOCS_TEST_RAW
 #| CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
-#|   OPTIONS (host 'localhost', port '9000', database 'shop');
+#|   OPTIONS (host 'localhost', port '8123', database 'shop');
 
 # DOCS_TEST_BODY
 
@@ -91,7 +91,7 @@ widget	1
 # DOCS_TEST: attach
 
 # DOCS_TEST_RAW
-#| ATTACH 'host=localhost port=9000 database=shop' AS ch (TYPE clickhouse);
+#| ATTACH 'host=localhost port=8123 database=shop' AS ch (TYPE clickhouse);
 
 # DOCS_TEST_BODY
 
@@ -104,7 +104,7 @@ DETACH cha_${__DATABASE__};
 # DOCS_TEST: attach_uri
 
 # DOCS_TEST_RAW
-#| ATTACH 'clickhouse://default@localhost:9000/shop' AS ch (TYPE clickhouse);
+#| ATTACH 'clickhouse://default@localhost:8123/shop' AS ch (TYPE clickhouse);
 
 # DOCS_TEST_BODY
 
@@ -129,7 +129,7 @@ DETACH chu_${__DATABASE__};
 #| CREATE SECRET clickhouse_reader (
 #|     TYPE clickhouse,
 #|     host 'localhost',
-#|     port '9000',
+#|     port '8123',
 #|     user 'default'
 #| );
 #|
@@ -246,7 +246,7 @@ orders
 # DOCS_TEST: read_only
 
 # DOCS_TEST_RAW
-#| ATTACH 'host=localhost port=9000 database=shop' AS ch (TYPE clickhouse, READ_ONLY);
+#| ATTACH 'host=localhost port=8123 database=shop' AS ch (TYPE clickhouse, READ_ONLY);
 
 # DOCS_TEST_BODY
 

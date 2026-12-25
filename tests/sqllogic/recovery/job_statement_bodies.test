@@ -1,0 +1,57 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE jsbr_t (v INT);
+
+
+statement ok
+INSERT INTO jsbr_t VALUES (1), (2);
+
+
+statement ok
+CREATE JOB jsbr_vacuum AFTER 1 HOUR SUSPENDED AS VACUUM (COMPACT_TABLE) jsbr_t;
+
+
+statement ok
+CREATE JOB jsbr_reindex AFTER 1 HOUR SUSPENDED AS REINDEX INDEX CONCURRENTLY jsbr_s.jsbr_idx;
+
+
+statement ok
+CREATE JOB jsbr_import AFTER 1 HOUR SUSPENDED AS IMPORT DATABASE '${__TEST_DIR__}/jsbr_dump';
+
+
+statement ok
+CREATE JOB jsbr_copy AFTER 1 HOUR SUSPENDED AS COPY FROM DATABASE jsbr_a TO jsbr_b;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection r1
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT job_name, replace(body, '${__TEST_DIR__}', 'DIR') AS body FROM sdb_jobs() WHERE starts_with(job_name, 'jsbr_') ORDER BY job_name;
+----
+job_name	body
+jsbr_copy	COPY FROM DATABASE jsbr_a TO jsbr_b
+jsbr_import	IMPORT DATABASE 'DIR/jsbr_dump';
+jsbr_reindex	REINDEX INDEX CONCURRENTLY jsbr_s.jsbr_idx;
+jsbr_vacuum	VACUUM (COMPACT_TABLE) jsbr_t;
+
+
+connection r1
+statement ok
+EXECUTE JOB jsbr_vacuum;
+
+
+connection r1
+query
+SELECT run_count, last_status FROM sdb_jobs() WHERE job_name = 'jsbr_vacuum';
+----
+run_count	last_status
+1	success

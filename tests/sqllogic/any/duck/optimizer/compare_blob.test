@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 # description: Test case simplification
@@ -39,8 +38,9 @@ INSERT INTO t1(c0) VALUES ('2119350449');
 statement ok
 INSERT INTO t1(c0) VALUES ( X'48656C6C6F');
 
+# serened reads a string as PostgreSQL's bytea input, where \x starts one hex string: from_hex() gives both engines the bytes DuckDB reads
 statement ok
-INSERT INTO t1(c0) VALUES (E'\\xabcd');
+INSERT INTO t1(c0) VALUES (from_hex('ab6364'));
 
 statement ok
 INSERT INTO t1(c0) VALUES (CAST('' AS BLOB));
@@ -111,8 +111,9 @@ INSERT INTO t1(c0) VALUES ('2119350449');
 statement ok
 INSERT INTO t1(c0) VALUES ( X'48656C6C6F');
 
+# as above
 statement ok
-INSERT INTO t1(c0) VALUES (E'\\xabcd');
+INSERT INTO t1(c0) VALUES (from_hex('ab6364'));
 
 statement ok
 INSERT INTO t1(c0) VALUES (CAST('' AS BLOB));

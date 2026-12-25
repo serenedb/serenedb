@@ -20,7 +20,6 @@
 #include "iresearch/duckdb.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/encryption_state.hpp"
 #include "iresearch/common/exception.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/atomic.hpp"
@@ -56,7 +55,6 @@ class Deserializer;
 class ColumnWriterStatistics;
 struct CopyFunctionFileStatistics;
 class ClientContext;
-class EncryptionUtil;
 class GeoParquetFileMetadata;
 class ParquetWriter;
 class PhysicalOperator;
@@ -322,7 +320,6 @@ private:
 private:
 	ClientContext &context;
 	ParquetWriterOptions options;
-	std::shared_ptr<EncryptionUtil> encryption_util;
 
 	std::unique_ptr<CopyFileWriter> file;
 	std::unique_ptr<CopyFileWriter::Batch> batch;

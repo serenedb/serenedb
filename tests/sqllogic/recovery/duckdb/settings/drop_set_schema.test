@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3090
 show-column-names false
 control comparemode duckdb
 
@@ -9,10 +8,11 @@ statement ok
 create schema my_schema;
 
 # Verify that 'main' is the default
+# serened's default schema is public, as in PostgreSQL
 query
 select current_schema();
 ----
-main
+public
 
 # Set it as the default schema
 statement ok

@@ -4,7 +4,7 @@
 #include <string_view>
 
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/optimizer/optimizer_extension.hpp"
+#include "iresearch/optimizer/optimizer_pass.hpp"
 
 #include "iresearch/database_connector/query/query_writer.hpp"
 
@@ -29,7 +29,7 @@ public:
 	                           query::QuoteEscapeStyle escape_style, std::string table_scan_name,
 	                           query::Dialect dialect);
 
-	static void Optimize(const Config &config, duckdb::OptimizerExtensionInput &input,
+	static void Optimize(const Config &config, duckdb::OptimizerPassInput &input,
 	                     std::unique_ptr<duckdb::LogicalOperator> &op);
 };
 

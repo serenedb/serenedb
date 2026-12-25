@@ -1,9 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/query_syntax/prepared_statements
-title: "Prepared Statements: PREPARE, EXECUTE and DEALLOCATE"
+title: "Prepared statements: PREPARE and EXECUTE"
 sidebar_label: Prepared Statements
-description: "Prepare a query once and run it with EXECUTE, passing parameters as ?, $1 or $name. See what makes it build a fresh plan, and list it in pg_prepared_statements."
+description: "Prepare a query once and run it with EXECUTE, passing parameters as ?, $1 or $name. See when it gets a fresh plan and list it in pg_prepared_statements."
 sidebar_position: 1
 split: headings
 ---
@@ -108,9 +108,10 @@ Names follow the rules for identifiers: an unquoted name is folded to lower case
 Statements a client prepares through the extended query protocol share these names, exactly as the client sends them: `EXECUTE` runs them, `DEALLOCATE` drops them, and `PREPARE` cannot reuse their names. `EXECUTE` fails with SQLSTATE `0A000` for such a statement when it is one of these:
 
 - `COPY ... FROM STDIN` or `COPY ... TO STDOUT`
-- an empty query
-- a `TRUNCATE` of several tables
+- a `TRUNCATE` that empties several tables, named in the statement or reached through `CASCADE`, or that restarts a sequence with `RESTART IDENTITY`
 - an `ALTER TABLE ... ADD COLUMN` with `NOT NULL`, `UNIQUE` or `PRIMARY KEY`, with a serial type, or with a default that isn't a constant, such as `now()` or `1 + 1`
+
+An empty query fails too, with SQLSTATE `XX000`.
 
 ## Listing Prepared Statements
 

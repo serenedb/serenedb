@@ -5,7 +5,7 @@
 #include "iresearch/main/secret/secret.hpp"
 
 namespace duckdb {
-class ExtensionLoader;
+class BuiltinFunctions;
 class ClientContext;
 class BaseSecret;
 class IcebergCatalog;
@@ -21,7 +21,7 @@ class IcebergTableSecretProvider {
 public:
 	static const char *Provider();
 	static bool SupportsStorageType(const std::string &storage_type);
-	static void Register(ExtensionLoader &loader);
+	static void Register(BuiltinFunctions &loader);
 	static void AddHTTPSecretsToOptions(SecretEntry &http_secret_entry, case_insensitive_map_t<Value> &options);
 	static std::unique_ptr<SecretEntry> GetHTTPSecretForCatalog(ClientContext &context, IcebergCatalog &catalog);
 	static Value MakeRefreshInfo(const std::string &catalog_name, const std::string &schema_name, const std::string &table_name);

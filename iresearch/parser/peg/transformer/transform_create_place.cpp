@@ -149,21 +149,6 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateServerStmt(
   return info;
 }
 
-std::string PEGTransformerFactory::TransformServerType(
-  PEGTransformer& transformer, std::string type) {
-  return type;
-}
-
-std::string PEGTransformerFactory::TransformServerVersion(
-  PEGTransformer& transformer, std::string version) {
-  return version;
-}
-
-std::vector<ServerOption> PEGTransformerFactory::TransformServerOptions(
-  PEGTransformer& transformer, const std::vector<ServerOption>& options) {
-  return options;
-}
-
 ServerOption PEGTransformerFactory::TransformServerOption(
   PEGTransformer& transformer, std::string name, std::string value) {
   return {.name = std::move(name), .value = std::move(value)};
@@ -215,16 +200,6 @@ PEGTransformerFactory::TransformCreateTablespaceStmt(
   return info;
 }
 
-RoleSpec PEGTransformerFactory::TransformTablespaceOwner(
-  PEGTransformer& transformer, const RoleSpec& owner) {
-  return owner;
-}
-
-Identifier PEGTransformerFactory::TransformTablespaceClause(
-  PEGTransformer& transformer, const Identifier& name) {
-  return name;
-}
-
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateSchemaStmt(
   PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
   const std::optional<QualifiedName>& name,
@@ -246,16 +221,6 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateSchemaStmt(
     info->options = std::move(*options);
   }
   return info;
-}
-
-RoleSpec PEGTransformerFactory::TransformSchemaAuthorization(
-  PEGTransformer& transformer, const RoleSpec& owner) {
-  return owner;
-}
-
-ParsedOptions PEGTransformerFactory::TransformWithOptionList(
-  PEGTransformer& transformer, ParsedOptions options) {
-  return options;
 }
 
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateDictionaryStmt(

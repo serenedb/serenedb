@@ -71,9 +71,4 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateSecretStmt(
   return info;
 }
 
-Identifier PEGTransformerFactory::TransformSecretName(
-  PEGTransformer& transformer, const Identifier& name) {
-  return name;
-}
-
 }  // namespace duckdb

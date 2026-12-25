@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <iresearch/common/name_lookup.hpp>
 #include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/settings.hpp>
@@ -97,30 +98,6 @@ bool IsOnlyOurs(const Object& type) noexcept {
   return IsBuiltin(oid) && oid >= static_cast<Oid>(irs::pg::kMinSystem);
 }
 
-bool Takes(const FunctionDefinition& function, const ArgumentNames& arguments) {
-  auto positional = arguments.count - arguments.names.size();
-  size_t named = 0;
-  for (const auto& parameter : function.parameters) {
-    if (!parameter.IsInput()) {
-      continue;
-    }
-    const bool by_name = absl::c_linear_search(arguments.names, parameter.name);
-    if (positional != 0) {
-      if (by_name) {
-        return false;
-      }
-      positional =
-        parameter.mode == Parameter::Mode::Variadic ? 0 : positional - 1;
-    } else if (by_name) {
-      ++named;
-    } else if (!parameter.default_value &&
-               parameter.mode != Parameter::Mode::Variadic) {
-      return false;
-    }
-  }
-  return positional == 0 && named == arguments.names.size();
-}
-
 bool Takes(const duckdb::FunctionSignature& signature,
            const ArgumentNames& arguments) {
   return signature.GetRequiredParameterCount() <= arguments.count &&
@@ -169,7 +146,7 @@ bool Takes(const Object& function, const ArgumentNames& arguments) {
     return true;
   }
   if (const auto* own = function.If<FunctionDefinition>()) {
-    return Takes(*own, arguments);
+    return PlacesOf(*own, arguments).has_value();
   }
   return AnyOverload(function, [&](const duckdb::FunctionSignature& signature) {
     return Takes(signature, arguments);
@@ -1239,6 +1216,41 @@ Acting Complete(Acting acting, const duckdb::ClientContext& context) {
 }
 
 }  // namespace
+
+std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
+                                       const ArgumentNames& arguments) {
+  const auto& parameters = function.parameters;
+  const auto positional = arguments.count - arguments.names.size();
+  ArgumentPlaces places(parameters.size(), kOmittedArgument);
+  uint32_t argument = 0;
+  for (size_t i = 0; i < places.size() && argument < positional; ++i) {
+    if (parameters[i].IsInput()) {
+      places[i] = argument++;
+    }
+  }
+  if (argument < positional) {
+    return {};
+  }
+  for (const auto name : arguments.names) {
+    const auto match = duckdb::FindName(
+      parameters, name, duckdb::CaseOf(name),
+      [](const Parameter& parameter) -> std::string_view {
+        return parameter.IsInput() ? std::string_view{parameter.name}
+                                   : std::string_view{};
+      });
+    if (!match || places[match.position] != kOmittedArgument) {
+      return {};
+    }
+    places[match.position] = argument++;
+  }
+  for (size_t i = 0; i < places.size(); ++i) {
+    if (places[i] == kOmittedArgument && parameters[i].IsInput() &&
+        !parameters[i].default_value) {
+      return {};
+    }
+  }
+  return places;
+}
 
 Lookup::Lookup(duckdb::ClientContext& context, const CatalogView& view,
                NameScope scope, Acting acting)

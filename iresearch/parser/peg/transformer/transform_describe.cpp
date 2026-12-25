@@ -145,11 +145,6 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformDescribeByName(
   return Describe(type, SelectNode::AllOf(std::move(*target)));
 }
 
-Identifier PEGTransformerFactory::TransformShowSettingName(
-  PEGTransformer& transformer, const Identifier& name) {
-  return name;
-}
-
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformDescribeBaseTableName(
   PEGTransformer& transformer, std::unique_ptr<BaseTableRef> table) {
   return table;
@@ -175,11 +170,6 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAliasedSetting(
 ShowType PEGTransformerFactory::TransformSummarizeRule(
   PEGTransformer& transformer) {
   return ShowType::SUMMARY;
-}
-
-ShowType PEGTransformerFactory::TransformSummarize(PEGTransformer& transformer,
-                                                   const ShowType& type) {
-  return type;
 }
 
 ShowType PEGTransformerFactory::TransformShowRule(PEGTransformer& transformer) {

@@ -34,11 +34,6 @@ using Expressions = std::vector<std::unique_ptr<ParsedExpression>>;
 
 }  // namespace
 
-std::vector<PivotColumn> PEGTransformerFactory::TransformPivotOn(
-  PEGTransformer& transformer, std::vector<PivotColumn> columns) {
-  return columns;
-}
-
 std::vector<PivotColumn> PEGTransformerFactory::TransformPivotColumnList(
   PEGTransformer& transformer, std::vector<PivotColumn> columns) {
   for (const auto& column : columns) {
@@ -124,13 +119,6 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformPivotStatement(
     pivot->groups = StringsToIdentifiers(*groups);
   }
   return std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(pivot)));
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformPivotUsing(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> aggregates) {
-  return aggregates;
 }
 
 std::vector<std::string> PEGTransformerFactory::TransformUnpivotHeaderSingle(

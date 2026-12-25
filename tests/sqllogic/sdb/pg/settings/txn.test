@@ -156,3 +156,83 @@ threads
 
 statement ok
 RESET ALL;
+
+
+# A RESET after SET LOCAL holds after the commit, also when the local value is the default already.
+statement ok
+SET threads = 7;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL threads TO DEFAULT;
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SHOW threads;
+----
+threads
+7
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL threads TO DEFAULT;
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_setting('threads') = (SELECT reset_val FROM pg_settings WHERE name = 'threads') AS is_default, source
+FROM pg_settings
+WHERE name = 'threads';
+----
+is_default	source
+t	default
+
+
+statement ok
+SET threads = 7;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL threads TO DEFAULT;
+
+
+statement ok
+RESET ALL;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_setting('threads') = '7' AS is_old;
+----
+is_old
+f

@@ -38,7 +38,7 @@ Targeting a specific table, optionally with a column list, is also accepted and 
 
 <SqlLogicTest id="reference/sql/statements/vacuum/example_005" />
 
-`VACUUM` and `ANALYZE` of a table need the `MAINTAIN` privilege on it or ownership of it. For a table the role may not maintain, they emit the warning `permission denied to vacuum "<table>", skipping it` (or `analyze`) and change nothing. For a view or an index the warning is `skipping "<name>" --- cannot vacuum non-tables or special system tables`.
+`VACUUM` and `ANALYZE` of a table need the `MAINTAIN` privilege on it, or ownership of it or of its database. For a table the role may not maintain, they emit the warning `permission denied to vacuum "<table>", skipping it` (or `analyze`) and change nothing. For a view or an index the warning is `skipping "<name>" --- cannot vacuum non-tables or special system tables`.
 
 `VACUUM`, with or without the options below, cannot run inside a transaction block. `ANALYZE` can.
 
@@ -93,7 +93,7 @@ Object names may be qualified, for example `VACUUM (FLUSH_TABLE) mydb.public.art
 
 The statistics of a table and its indexes follow its segments as they are written and compacted, so there is no option to recompute them.
 
-A table you lack the `MAINTAIN` privilege on is skipped with a warning such as `permission denied to compact "articles", skipping it`; an index is maintained under the privileges of its table or view. A read-only database, such as one attached with `READ_ONLY`, refuses the options that name an object.
+A table you may not maintain is skipped with a warning such as `permission denied to compact "articles", skipping it`; an index is maintained under the privileges of its table or view. A read-only database, such as one attached with `READ_ONLY`, refuses the options that name an object.
 
 ### Combining options
 

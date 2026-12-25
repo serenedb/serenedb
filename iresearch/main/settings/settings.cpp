@@ -142,16 +142,21 @@ void ResetOption(ClientContext& context, const ConfigurationOption& option,
     return;
   }
   const auto& session = context.config;
-  if (!LivesInSession(option) && !session.user_settings.IsSet(option.index)) {
-    return;
-  }
+  const bool is_set =
+    LivesInSession(option) || session.user_settings.IsSet(option.index);
   const auto kept = session.session_defaults.find(option.index);
   const bool has_default = kept != session.session_defaults.end();
-  if (!has_default ||
-      !Value::NotDistinctFrom(OwnValue(context, option), kept->second)) {
-    Settings::CheckLock(context, option.name);
-  } else if (!option.set_callback) {
+  const bool is_default =
+    has_default &&
+    Value::NotDistinctFrom(OwnValue(context, option), kept->second);
+  if (!is_set || (is_default && !option.set_callback)) {
+    if (context.Session().InTransactionBlock()) {
+      NoteChange(context, option, scope);
+    }
     return;
+  }
+  if (!is_default) {
+    Settings::CheckLock(context, option.name);
   }
   if (has_default) {
     Store(context, option, scope, kept->second, /*is_reset=*/true);
@@ -357,6 +362,8 @@ void Settings::Reset(ClientContext& context, std::string_view name,
         own == session.custom_settings.end() ||
         !Value::NotDistinctFrom(own->second, kept->second)) {
       StoreCustom(context, name, scope, has_default ? kept->second : Value{});
+    } else if (context.Session().InTransactionBlock()) {
+      context.OnSettingChange(name, scope, own->second);
     }
     return;
   }

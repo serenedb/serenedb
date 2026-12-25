@@ -214,20 +214,6 @@ struct ScopedScope {
 	const MatchRecognizeScope saved;
 };
 
-//! Whether an enclosing lambda binds this name. A pattern variable and a lambda parameter can be
-//! spelled the same way, and the lambda's is the one in scope.
-static bool BoundByLambda(optional_ptr<std::vector<DummyBinding>> lambda_bindings, const Identifier &name) {
-	if (!lambda_bindings) {
-		return false;
-	}
-	for (auto &binding : *lambda_bindings) {
-		if (binding.HasMatchingBinding(name)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 //===--------------------------------------------------------------------===//
 // Reading the rows of a pattern variable
 //===--------------------------------------------------------------------===//
@@ -590,7 +576,7 @@ BindResult MatchRecognizeDefineBinder::BindExpression(std::unique_ptr<ParsedExpr
 		auto &colref = expr.Cast<ColumnRefExpression>();
 		auto &names = colref.ColumnNames();
 		const auto qualifier =
-		    names.size() >= 2 && !BoundByLambda(lambda_bindings, names[0]) ? names[0].GetIdentifierName() : std::string();
+		    names.size() >= 2 && !IsLambdaParameter(names[0]) ? names[0].GetIdentifierName() : std::string();
 		if (!qualifier.empty() && qualifier == define_name) {
 			// the variable being defined is the row being tested, so it is the row itself
 			expr_ptr = MatchRecognizeWithoutQualifier(colref);
@@ -883,7 +869,7 @@ BindResult MatchRecognizeMeasureBinder::BindExpression(std::unique_ptr<ParsedExp
 		return BindGenerated(expr_ptr, depth, root_expression);
 	}
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF && !scoped &&
-	    !BoundByLambda(lambda_bindings, expr.Cast<ColumnRefExpression>().ColumnNames()[0])) {
+	    !IsLambdaParameter(expr.Cast<ColumnRefExpression>().ColumnNames()[0])) {
 		auto &colref = expr.Cast<ColumnRefExpression>();
 		auto &names = colref.ColumnNames();
 		auto entry = names.size() >= 2 ? symbols.find(names[0].GetIdentifierName()) : symbols.end();

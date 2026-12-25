@@ -135,6 +135,7 @@ public:
 
 	// Returns true if the ColumnRef could be an alias reference (unqualified or qualified with table name "alias")
 	static bool IsPotentialAlias(const ColumnRefExpression &colref);
+	bool IsLambdaParameter(const Identifier &name) const;
 
 	std::span<const sdb::catalog::Object *const> RoutinesToCall(const FunctionExpression &function,
 	                                                            const FoundFunctions &found,

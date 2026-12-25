@@ -83,21 +83,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAttachStatement(
   return std::make_unique<AttachStatement>(std::move(info));
 }
 
-Identifier PEGTransformerFactory::TransformAttachAlias(
-  PEGTransformer& transformer, const Identifier& name) {
-  return name;
-}
-
-std::vector<GenericCopyOption> PEGTransformerFactory::TransformAttachOptions(
-  PEGTransformer& transformer, const std::vector<GenericCopyOption>& options) {
-  return options;
-}
-
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDatabasePath(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> path) {
-  return path;
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDetachStatement(
   PEGTransformer& transformer, const bool& database_keyword,
   const std::optional<bool>& if_exists, const Identifier& name) {
@@ -134,11 +119,6 @@ QualifiedName PEGTransformerFactory::TransformUsePlace(
   return QualifiedName{Identifier{std::move(name)}};
 }
 
-Identifier PEGTransformerFactory::TransformDotIdentifier(
-  PEGTransformer& transformer, const Identifier& name) {
-  return name;
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExportStatement(
   PEGTransformer& transformer, const std::optional<QualifiedName>& database,
   std::string directory,
@@ -170,11 +150,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExportStatement(
     result->database = *database;
   }
   return result;
-}
-
-QualifiedName PEGTransformerFactory::TransformExportSource(
-  PEGTransformer& transformer, const QualifiedName& name) {
-  return name;
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformImportStatement(

@@ -83,7 +83,7 @@ ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression &expr) {
 	// first check the group alias map, if expr is a ColumnRefExpression
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &colref = expr.Cast<ColumnRefExpression>();
-		if (!colref.IsQualified() && !colref.MacroParameter().IsValid()) {
+		if (!colref.IsQualified() && !colref.MacroParameter().IsValid() && !IsLambdaParameter(colref.ColumnNames()[0])) {
 			const auto alias = node.bind_state.group_alias_map.Find(colref.ColumnNames()[0], colref.CaseOfPart(0));
 			if (alias) {
 				// found entry!

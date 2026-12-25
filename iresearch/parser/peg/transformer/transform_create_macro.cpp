@@ -235,11 +235,6 @@ FunctionBodyClause PEGTransformerFactory::TransformTableMacroDefinition(
   return {.body = std::move(queries)};
 }
 
-std::vector<ParameterClause> PEGTransformerFactory::TransformMacroParameters(
-  PEGTransformer& transformer, std::vector<ParameterClause> parameters) {
-  return parameters;
-}
-
 ParameterClause PEGTransformerFactory::TransformDefaultParameter(
   PEGTransformer& transformer, ParameterClause parameter,
   std::unique_ptr<ParsedExpression> value) {

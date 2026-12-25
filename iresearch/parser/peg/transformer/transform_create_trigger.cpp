@@ -66,11 +66,6 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTriggerStmt(
   return info;
 }
 
-Identifier PEGTransformerFactory::TransformTriggerName(
-  PEGTransformer& transformer, const Identifier& name) {
-  return name;
-}
-
 TriggerTiming PEGTransformerFactory::TransformTriggerBefore(
   PEGTransformer& transformer) {
   return TriggerTiming::BEFORE;

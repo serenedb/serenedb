@@ -413,11 +413,6 @@ std::vector<Identifier> PEGTransformerFactory::TransformColumnPath(
   return path;
 }
 
-Identifier PEGTransformerFactory::TransformIdentifierDot(
-  PEGTransformer& transformer, const Identifier& name) {
-  return name;
-}
-
 TableActionClause PEGTransformerFactory::TransformSetDefault(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> value) {
   return AlterTableInfo::SetDefault{.value = std::move(value)};
@@ -460,12 +455,6 @@ TableActionClause PEGTransformerFactory::TransformAlterType(
     change.expression = std::move(*conversion);
   }
   return change;
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformUsingExpression(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression) {
-  return expression;
 }
 
 TableActionClause PEGTransformerFactory::TransformSetCompressionDefault(

@@ -388,7 +388,7 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
                        ELSE substr(o, 1, strpos(o, '=') - 1) END AS TEXT) AS option_name,
              CAST(CASE WHEN strpos(o, '=') = 0 THEN NULL
                        ELSE substr(o, strpos(o, '=') + 1) END AS TEXT) AS option_value
-      FROM unnest(opts) AS t(o))"},
+      FROM unnest(CAST(opts AS TEXT[])) AS t(o))"},
 
   // --- Real, PG-faithful privilege / row-security oracles. These return PG's
   // actual answer for every reachable input (not permissive placeholders). ---

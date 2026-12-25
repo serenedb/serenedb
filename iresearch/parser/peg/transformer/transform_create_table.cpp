@@ -403,11 +403,6 @@ TableClause PEGTransformerFactory::TransformCreateTableAs(
   return {.info = std::move(info)};
 }
 
-std::vector<Identifier> PEGTransformerFactory::TransformIdentifierList(
-  PEGTransformer&, const std::vector<Identifier>& names) {
-  return names;
-}
-
 bool PEGTransformerFactory::TransformWithDataOnly(PEGTransformer&) {
   return true;
 }
@@ -443,11 +438,6 @@ TableClause PEGTransformerFactory::TransformCreateColumnList(
     }
   }
   return result;
-}
-
-std::vector<TableElement> PEGTransformerFactory::TransformCreateTableColumnList(
-  PEGTransformer&, std::vector<TableElement> elements) {
-  return elements;
 }
 
 TableElement PEGTransformerFactory::TransformCreateTableColumnDefinition(
@@ -604,16 +594,6 @@ bool PEGTransformerFactory::TransformDeleteFirstKeyActions(
   return true;
 }
 
-bool PEGTransformerFactory::TransformUpdateAction(PEGTransformer&,
-                                                  const bool& action) {
-  return action;
-}
-
-bool PEGTransformerFactory::TransformDeleteAction(PEGTransformer&,
-                                                  const bool& action) {
-  return action;
-}
-
 bool PEGTransformerFactory::TransformSupportedKeyAction(PEGTransformer&) {
   return true;
 }
@@ -658,19 +638,9 @@ ParsedConstraint PEGTransformerFactory::TransformTopForeignKeyConstraint(
   return constraint;
 }
 
-Identifier PEGTransformerFactory::TransformConstraintNameClause(
-  PEGTransformer&, const Identifier& name) {
-  return name;
-}
-
 std::vector<std::string> PEGTransformerFactory::TransformColumnIdList(
   PEGTransformer&, const std::vector<Identifier>& columns) {
   return IdentifiersToStrings(columns);
-}
-
-bool PEGTransformerFactory::TransformCommitAction(PEGTransformer&,
-                                                  const bool& preserve) {
-  return preserve;
 }
 
 bool PEGTransformerFactory::TransformPreserveRows(PEGTransformer&) {
@@ -746,11 +716,6 @@ std::vector<std::string> PEGTransformerFactory::TransformDottedIdentifier(
     absl::c_copy(*labels, std::back_inserter(parts));
   }
   return parts;
-}
-
-std::string PEGTransformerFactory::TransformDotColLabel(
-  PEGTransformer&, std::string label) {
-  return label;
 }
 
 }  // namespace duckdb

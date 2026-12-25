@@ -127,11 +127,6 @@ int64_t PEGTransformerFactory::TransformArrayKeyword(
   return -1;
 }
 
-int64_t PEGTransformerFactory::TransformArrayKeywordWithBounds(
-  PEGTransformer& transformer, const int64_t& size) {
-  return size;
-}
-
 int64_t PEGTransformerFactory::TransformSquareBracketsArray(
   PEGTransformer& transformer,
   std::optional<std::unique_ptr<ParsedExpression>> size) {
@@ -175,11 +170,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformTimeType(
                     ERR_MSG("TIMESTAMP only supports a single modifier"));
   }
   return TypeNamed(TimestampWithPrecision(*modifiers->front(), with_time_zone));
-}
-
-bool PEGTransformerFactory::TransformTimeZone(PEGTransformer& transformer,
-                                              const bool& with) {
-  return with;
 }
 
 bool PEGTransformerFactory::TransformWithRule(PEGTransformer& transformer) {
@@ -537,11 +527,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNumberLiteral(
 std::string PEGTransformerFactory::TransformStringLiteral(
   PEGTransformer& transformer, ParseResult& parse_result) {
   return std::string{parse_result.Cast<StringLiteralParseResult>().result};
-}
-
-Identifier PEGTransformerFactory::TransformConstraintName(
-  PEGTransformer& transformer, const Identifier& name) {
-  return name;
 }
 
 }  // namespace duckdb

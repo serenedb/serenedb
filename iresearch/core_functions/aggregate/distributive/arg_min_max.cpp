@@ -902,7 +902,7 @@ void AddArgMinMaxNFunction(AggregateFunctionSet &set) {
 	function.GetSignature()
 	    .AddParameter("arg", LogicalTypeId::ANY)
 	    .AddParameter("val", LogicalTypeId::ANY)
-	    .AddParameter("N", LogicalType::BIGINT);
+	    .AddParameter("n", LogicalType::BIGINT);
 
 	set.AddFunction(function);
 }

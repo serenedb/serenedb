@@ -51,7 +51,7 @@ query
 SELECT current_schemas(false) AS a;
 ----
 a
-{"qin\"s",public}
+{"qin\\"s",public}
 
 
 statement ok

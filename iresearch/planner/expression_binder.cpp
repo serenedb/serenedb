@@ -281,6 +281,12 @@ bool ExpressionBinder::IsSelectListSetReturningFunction(const Identifier &functi
 	return function_name == "generate_series";
 }
 
+bool ExpressionBinder::IsLambdaParameter(const Identifier &name) const {
+	return lambda_bindings && absl::c_any_of(*lambda_bindings, [&](const DummyBinding &lambda) {
+		       return lambda.HasMatchingBinding(name);
+	       });
+}
+
 bool ExpressionBinder::IsPotentialAlias(const ColumnRefExpression &colref) {
 	// traditional alias (unqualified), or qualified with table name "alias"
 	if (!colref.IsQualified()) {

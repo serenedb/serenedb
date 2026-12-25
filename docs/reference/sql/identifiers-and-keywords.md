@@ -80,7 +80,7 @@ When several columns of the `FROM` clause differ only in case, the lowercase one
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/several_spellings" />
 
-This holds for every place of a statement that reads or writes a column, such as `WHERE`, `USING`, `EXCLUDE`, the column list of an `INSERT`, and options that name columns, such as `PARTITION_BY`. `UNION BY NAME`, `INSERT ... BY NAME` and files read together match columns that differ only in case, and keep the first spelling.
+This holds for every place of a statement that reads or writes a column, such as `WHERE`, `USING`, `EXCLUDE`, the column list of an `INSERT`, and options that name columns, such as `PARTITION_BY`. The named arguments of a function call, such as `f(userid => 1)`, find their parameters the same way. `UNION BY NAME`, `INSERT ... BY NAME` and files read together match columns that differ only in case, and keep the first spelling.
 
 Statements that change the columns of a table or the rights on them, such as `ALTER TABLE`, `COMMENT` and `GRANT`, match only the exact name, and so does `NATURAL JOIN`.
 

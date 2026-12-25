@@ -28,7 +28,7 @@ statement ok
 INSERT INTO qcn_db.public.r VALUES (1000);
 
 query
-SELECT qcn_db.s1.t.a AS a1, s1.t.a AS a2, t.a AS a3, "S1".T.A AS a4 FROM qcn_db.s1.t;
+SELECT qcn_db.s1.t.a AS a1, s1.t.a AS a2, t.a AS a3, S1.T.A AS a4 FROM qcn_db.s1.t;
 ----
 a1	a2	a3	a4
 1	1	1	1
@@ -44,6 +44,14 @@ SELECT s1.t.a AS a1, qcn_db.s2.t.a AS a2, s2.t.b AS b FROM qcn_db.s1.t, qcn_db.s
 ----
 a1	a2	b
 1	10	20
+
+# quotes keep the case of a name
+statement error
+SELECT "S1".t.a FROM qcn_db.s1.t;
+----
+db error: ERROR: Referenced table "S1.t" not found!
+Candidate tables: "qcn_db.s1.t"
+
 
 # a table goes before a column of the same name
 query

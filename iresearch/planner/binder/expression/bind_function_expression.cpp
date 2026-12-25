@@ -426,7 +426,7 @@ std::unique_ptr<Expression> ExpressionBinder::BindLambdaSource(std::unique_ptr<P
 }
 
 FoundFunctions ExpressionBinder::FindFunctions(FunctionExpression &function) {
-	ColumnQualifier qualifier(binder);
+	ColumnQualifier qualifier(binder, lambda_bindings);
 	auto found = qualifier.QualifyFunction(function);
 	if (!found) {
 		binder.GetLookup().GetFunctions({.name = function.GetQualifiedName(), .location = function.GetQueryLocation()},

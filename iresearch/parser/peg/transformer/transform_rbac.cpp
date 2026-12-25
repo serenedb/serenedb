@@ -347,11 +347,6 @@ RoleSpec PEGTransformerFactory::TransformAllRoles(PEGTransformer& transformer) {
   return {};
 }
 
-QualifiedName PEGTransformerFactory::TransformInDatabase(
-  PEGTransformer& transformer, const QualifiedName& name) {
-  return name;
-}
-
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRoleAttributes(
   PEGTransformer& transformer, std::string_view kind, const RoleSpec& role,
   const bool& with, const std::vector<RoleAttributes>& options) {
@@ -442,11 +437,6 @@ std::vector<RoleSpec> PEGTransformerFactory::TransformDefaultPrivForRole(
   return roles;
 }
 
-std::vector<QualifiedName> PEGTransformerFactory::TransformDefaultPrivInSchema(
-  PEGTransformer& transformer, const std::vector<QualifiedName>& schemas) {
-  return schemas;
-}
-
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDefaultPrivGrant(
   PEGTransformer& transformer, const std::vector<PrivilegeClause>& privileges,
   const ObjectType& type, const std::vector<RoleSpec>& grantees,
@@ -525,11 +515,6 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformGrantMembership(
   return info;
 }
 
-std::vector<RoleSpec> PEGTransformerFactory::TransformMemberList(
-  PEGTransformer& transformer, const std::vector<RoleSpec>& members) {
-  return members;
-}
-
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformRevokeMembership(
   PEGTransformer& transformer, const std::vector<Identifier>& roles,
   const std::vector<RoleSpec>& members,
@@ -549,11 +534,6 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformRevokeMemberOption(
   std::unique_ptr<AlterInfo> membership) {
   OptionOf(membership->Cast<MembershipInfo>(), option) = false;
   return membership;
-}
-
-RoleSpec PEGTransformerFactory::TransformGrantedBy(PEGTransformer& transformer,
-                                                   const RoleSpec& role) {
-  return role;
 }
 
 GrantTargetClause PEGTransformerFactory::TransformGrantAllInSchema(
@@ -605,12 +585,6 @@ ObjectType PEGTransformerFactory::TransformGrantNamedType(
   return ObjectTypeOf(parse_result);
 }
 
-std::vector<MemberOptionClause> PEGTransformerFactory::TransformMemberOptionList(
-  PEGTransformer& transformer,
-  const std::vector<MemberOptionClause>& options) {
-  return options;
-}
-
 MemberOptionClause PEGTransformerFactory::TransformMemberOption(
   PEGTransformer& transformer, std::string name,
   const std::optional<bool>& value, const bool& option_keyword) {
@@ -627,11 +601,6 @@ RoleSpec PEGTransformerFactory::TransformPublicGrantee(
   return RoleSpec{Identifier{"public"}};
 }
 
-RoleSpec PEGTransformerFactory::TransformGroupGrantee(
-  PEGTransformer& transformer, const RoleSpec& role) {
-  return role;
-}
-
 std::vector<PrivilegeClause> PEGTransformerFactory::TransformAllPrivileges(
   PEGTransformer& transformer, const bool& privileges_keyword,
   const std::optional<std::vector<Identifier>>& columns) {
@@ -642,11 +611,6 @@ std::vector<PrivilegeClause> PEGTransformerFactory::TransformAllPrivileges(
   return {std::move(all)};
 }
 
-std::vector<PrivilegeClause> PEGTransformerFactory::TransformSomePrivileges(
-  PEGTransformer& transformer, const std::vector<PrivilegeClause>& privileges) {
-  return privileges;
-}
-
 PrivilegeClause PEGTransformerFactory::TransformPrivilege(
   PEGTransformer& transformer, std::string_view keyword,
   const std::optional<std::vector<Identifier>>& columns) {
@@ -655,11 +619,6 @@ PrivilegeClause PEGTransformerFactory::TransformPrivilege(
     privilege.columns = *columns;
   }
   return privilege;
-}
-
-std::vector<Identifier> PEGTransformerFactory::TransformPrivilegeColumns(
-  PEGTransformer& transformer, const std::vector<Identifier>& columns) {
-  return columns;
 }
 
 std::unique_ptr<SQLStatement>

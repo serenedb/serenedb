@@ -93,7 +93,9 @@ class ColumnQualifier final {
   void QualifyColumnNames(std::unique_ptr<ParsedExpression>& expression,
                           std::vector<identifier_set_t>& lambda_params,
                           bool within_function = false);
-  FoundFunctions QualifyFunction(FunctionExpression& function);
+  FoundFunctions QualifyFunction(
+    FunctionExpression& function,
+    const std::vector<identifier_set_t>& lambda_params = {});
 
   optional_ptr<const DummyBinding> body_parameters;
   bool report_errors = true;

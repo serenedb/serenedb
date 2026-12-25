@@ -660,7 +660,7 @@ void ColumnQualifier::QualifyColumnNames(
     case ExpressionType::FUNCTION: {
       auto& function = expression->Cast<FunctionExpression>();
       if (!ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
-        QualifyFunction(function);
+        QualifyFunction(function, lambda_params);
       }
       children_within_function = true;
       break;
@@ -726,13 +726,18 @@ void TakeQualifier(FunctionExpression& call,
   call.SetQualifiedName(Identifier{call.FunctionName()});
 }
 
-FoundFunctions ColumnQualifier::QualifyFunction(FunctionExpression& function) {
+FoundFunctions ColumnQualifier::QualifyFunction(
+  FunctionExpression& function,
+  const std::vector<identifier_set_t>& lambda_params) {
   SDB_ASSERT(!ExpressionBinder::IsUnnestFunction(function.FunctionName()));
   auto found = FindCall(_binder, function);
   if (found.takes_qualifier) {
     auto column = QualifierOf(_binder, function);
-    ErrorData error;
-    auto argument = QualifyColumnName(*column, error);
+    std::unique_ptr<ParsedExpression> argument;
+    if (!LambdaExpression::IsLambdaParameter(lambda_params, *column)) {
+      ErrorData error;
+      argument = QualifyColumnName(*column, error);
+    }
     if (!argument) {
       argument = std::move(column);
     }

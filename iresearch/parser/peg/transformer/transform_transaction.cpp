@@ -97,11 +97,6 @@ TransactionIsolationLevel PEGTransformerFactory::TransformSerializable(
   return TransactionIsolationLevel::SERIALIZABLE;
 }
 
-TransactionInfo PEGTransformerFactory::TransformReadOrWrite(
-  PEGTransformer&, const TransactionInfo& mode) {
-  return mode;
-}
-
 TransactionInfo PEGTransformerFactory::TransformReadOnly(PEGTransformer&) {
   return {.modifier = TransactionModifierType::TRANSACTION_READ_ONLY};
 }

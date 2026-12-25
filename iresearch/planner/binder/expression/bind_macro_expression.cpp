@@ -14,6 +14,7 @@
 #include "iresearch/planner/routine_body.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -329,6 +330,21 @@ bool NamesOnlyParameters(ParsedExpression &expr, DummyBinding &parameters, std::
 	return only;
 }
 
+const MacroParameterUse *UseOf(const MacroBodyUse &use, const FunctionArgument &argument, idx_t position) {
+	if (argument.HasName()) {
+		const auto match = FindName(use.names, argument.GetName(), CaseOf(argument.GetName()));
+		if (!match) {
+			return nullptr;
+		}
+		position = match.position;
+	}
+	if (position >= use.names.size()) {
+		return nullptr;
+	}
+	const auto found = use.parameters.find(use.names[position]);
+	return found == use.parameters.end() ? nullptr : &found->second;
+}
+
 bool AggregatesOnlyParameters(ParsedExpression &expr, DummyBinding &parameters,
                               std::vector<identifier_set_t> &lambda_params) {
 	bool names_parameter = false;
@@ -414,7 +430,7 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 				use.level_independent &= overload_use.level_independent;
 				use.subquery |= overload_use.subquery;
 				const bool takes_named = absl::c_all_of(function.GetArguments(), [&](const FunctionArgument &argument) {
-					return !argument.HasName() || overload_use.parameters.contains(argument.GetName());
+					return !argument.HasName() || UseOf(overload_use, argument, 0);
 				});
 				if (function.GetArguments().size() <= overload_use.parameters.size() && takes_named) {
 					overloads.push_back(overload);
@@ -442,14 +458,12 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 			auto &child = *argument.GetExpressionMutable();
 			bool child_shareable = shareable;
 			bool inner_aggregated = false;
-			const bool named = argument.HasName();
 			for (const auto *overload : overloads) {
-				auto &inner_use = GetMacroBodyUse(*overload);
-				const auto parameter = inner_use.parameters.find(named ? argument.GetName() : inner_use.names[position]);
-				child_shareable &= parameter != inner_use.parameters.end() && parameter->second.shareable;
-				inner_aggregated |= parameter != inner_use.parameters.end() && parameter->second.aggregated;
+				const auto *parameter = UseOf(GetMacroBodyUse(*overload), argument, position);
+				child_shareable &= parameter && parameter->shareable;
+				inner_aggregated |= parameter && parameter->aggregated;
 			}
-			if (!named) {
+			if (!argument.HasName()) {
 				position++;
 			}
 			const bool child_aggregated =
@@ -663,9 +677,9 @@ std::vector<bool> ExpressionBinder::MacroArgumentsBindInPlace(FunctionExpression
 			if (!use.body) {
 				return false;
 			}
-			const auto entry = use.parameters.find(named ? arguments[i].GetName() : use.names[position]);
-			return entry != use.parameters.end() && !entry->second.caller_aggregated &&
-			       (entry->second.shareable || use.query_body || use.subquery);
+			const auto *parameter = UseOf(use, arguments[i], position);
+			return parameter && !parameter->caller_aggregated &&
+			       (parameter->shareable || use.query_body || use.subquery);
 		});
 		if (in_place) {
 			auto &scan = ScanMacroArgument(expression, scans[i]);

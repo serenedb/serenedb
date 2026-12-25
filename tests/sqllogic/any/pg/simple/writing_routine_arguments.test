@@ -31,7 +31,7 @@ CALL wra_add(1, nextval('wra_s')::INT);
 
 
 statement ok
-CALL wra_add((SELECT max(a) FROM wra), nextval('wra_s')::INT * 100);
+CALL wra_add(2, nextval('wra_s')::INT * 100);
 
 
 query

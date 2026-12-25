@@ -79,6 +79,12 @@ struct ArgumentNames {
   const std::vector<duckdb::LogicalType>* types = nullptr;
 };
 
+using ArgumentPlaces = absl::InlinedVector<uint32_t, 8>;
+inline constexpr auto kOmittedArgument = std::numeric_limits<uint32_t>::max();
+
+std::optional<ArgumentPlaces> PlacesOf(const FunctionDefinition& function,
+                                       const ArgumentNames& arguments);
+
 struct CreateTarget {
   Oid schema = 0;
   bool temporary = false;

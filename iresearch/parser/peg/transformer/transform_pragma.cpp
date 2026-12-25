@@ -45,12 +45,6 @@ std::unique_ptr<ParsedExpression> NameAsText(
 
 }  // namespace
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformPragmaStatement(
-  PEGTransformer& transformer,
-  std::unique_ptr<SQLStatement> pragma_assign_or_function) {
-  return pragma_assign_or_function;
-}
-
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformPragmaAssign(
   PEGTransformer& transformer, const Identifier& setting_name,
   std::vector<std::unique_ptr<ParsedExpression>> variable_list) {
@@ -96,13 +90,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformPragmaFunction(
       std::move(comparison.RightMutable()));
   }
   return result;
-}
-
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformPragmaParameters(
-  PEGTransformer& transformer,
-  std::vector<std::unique_ptr<ParsedExpression>> expression) {
-  return expression;
 }
 
 }  // namespace duckdb

@@ -22,4 +22,4 @@ A view or an index is left out with the warning `skipping "<name>" --- cannot an
 
 ## Privileges
 
-Analyzing a table needs the `MAINTAIN` privilege on it or ownership of it; reading the table is not required. For a table the role may not maintain, `ANALYZE` emits the warning `permission denied to analyze "<table>", skipping it` and changes nothing. `VACUUM` follows the same rule.
+Analyzing a table needs the `MAINTAIN` privilege on it, or ownership of it or of its database; reading the table is not required. For a table the role may not maintain, `ANALYZE` emits the warning `permission denied to analyze "<table>", skipping it` and changes nothing. `VACUUM` follows the same rule.

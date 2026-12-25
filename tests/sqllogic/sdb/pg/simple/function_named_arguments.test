@@ -22,3 +22,148 @@ SELECT concat('a', bogus := 'b');
 db error: ERROR: No function matches the given name and argument types 'concat(STRING_LITERAL, "bogus" := STRING_LITERAL)'. You might need to add explicit type casts.
 	Candidate functions:
 	concat(value ANY, *args ANY) -> ANY
+
+
+# Without quotes an argument finds its parameter in any case, with quotes only the exact spelling does.
+statement ok
+CREATE FUNCTION fna_one("X" INT, y INT DEFAULT 5) RETURNS INT LANGUAGE sql AS 'SELECT "X" * 100 + y';
+
+
+query
+SELECT fna_one(3) AS positional, fna_one("X" => 3) AS quoted, fna_one(x => 3) AS plain, fna_one(y => 4, x => 3) AS swapped, fna_one(3, y => 4) AS mixed;
+----
+positional	quoted	plain	swapped	mixed
+305	305	305	304	304
+
+
+statement error
+SELECT fna_one(x => 3, "Y" => 4);
+----
+db error: ERROR: Macro fna_one() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate macros:
+	fna_one(X INTEGER, y INTEGER := 5)
+
+
+statement error
+SELECT fna_one(3, x => 4);
+----
+db error: ERROR: Macro fna_one() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate macros:
+	fna_one(X INTEGER, y INTEGER := 5)
+
+
+statement error
+SELECT fna_one("X" => 3, x => 4);
+----
+db error: ERROR: Macro fna_one() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate macros:
+	fna_one(X INTEGER, y INTEGER := 5)
+
+
+# Of two that differ only in case the lower case one is meant.
+statement ok
+CREATE FUNCTION fna_both("X" INT DEFAULT 1, x INT DEFAULT 2) RETURNS INT LANGUAGE sql AS 'SELECT "X" * 100 + x';
+
+
+query
+SELECT fna_both(x => 7) AS lower_case, fna_both("X" => 7) AS upper_case, fna_both(x => 8, "X" => 7) AS both;
+----
+lower_case	upper_case	both
+107	702	708
+
+
+# None of these is in lower case, so the name is not clear.
+statement ok
+CREATE FUNCTION fna_neither("Xa" INT DEFAULT 1, "xA" INT DEFAULT 2) RETURNS INT LANGUAGE sql AS 'SELECT "Xa" * 100 + "xA"';
+
+
+statement error
+SELECT fna_neither(xa => 1);
+----
+db error: ERROR: Macro fna_neither() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate macros:
+	fna_neither(Xa INTEGER := 1, xA INTEGER := 2)
+
+
+statement ok
+CREATE MACRO fna_macro("X", y := 1) AS "X" + y;
+
+
+query
+SELECT fna_macro(x := 1) AS plain, fna_macro(sum(v), y := 2) AS aggregated, sum(fna_macro(x := v)) AS inside FROM (VALUES (1), (2)) t(v);
+----
+plain	aggregated	inside
+2	5	5
+
+
+statement ok
+CREATE FUNCTION fna_table("X" INT) RETURNS TABLE (y INT) LANGUAGE sql AS 'SELECT "X" + 1';
+
+
+query
+SELECT * FROM fna_table(x => 3);
+----
+y
+4
+
+
+statement ok
+CREATE TABLE fna_log (v INT);
+
+
+statement ok
+CREATE PROCEDURE fna_procedure("V" INT) LANGUAGE sql AS 'INSERT INTO fna_log VALUES ("V")';
+
+
+statement ok
+CALL fna_procedure(v => 7);
+
+
+query
+SELECT * FROM fna_log;
+----
+v
+7
+
+
+statement ok
+CREATE VIEW fna_view AS SELECT fna_one(x => 3) AS stored;
+
+
+query
+SELECT stored, pg_get_viewdef('fna_view'::regclass) AS definition FROM fna_view;
+----
+stored	definition
+305	<slt:ignore>
+
+
+statement ok
+DROP VIEW fna_view;
+
+
+statement ok
+DROP PROCEDURE fna_procedure;
+
+
+statement ok
+DROP TABLE fna_log;
+
+
+statement ok
+DROP FUNCTION fna_table;
+
+
+statement ok
+DROP MACRO fna_macro;
+
+
+statement ok
+DROP FUNCTION fna_neither;
+
+
+statement ok
+DROP FUNCTION fna_both;
+
+
+statement ok
+DROP FUNCTION fna_one;

@@ -126,11 +126,6 @@ DropInfo PEGTransformerFactory::TransformDropSequence(
   return Drop(ObjectType::Sequence, if_exists, names);
 }
 
-Identifier PEGTransformerFactory::TransformCollationName(
-  PEGTransformer& transformer, const Identifier& name) {
-  return name;
-}
-
 DropInfo PEGTransformerFactory::TransformDropCollation(
   PEGTransformer& transformer, const std::optional<bool>& if_exists,
   const std::vector<Identifier>& names) {

@@ -82,11 +82,6 @@ bool PEGTransformerFactory::TransformUniqueIndex(PEGTransformer& transformer) {
   return true;
 }
 
-Identifier PEGTransformerFactory::TransformIndexType(
-  PEGTransformer& transformer, const Identifier& method) {
-  return method;
-}
-
 IndexColumnsClause PEGTransformerFactory::TransformIndexKeyColumns(
   PEGTransformer& transformer, std::vector<ParsedIndexKey> keys,
   std::optional<IndexColumnsClause> included) {
@@ -161,11 +156,6 @@ OptionClause PEGTransformerFactory::TransformIndexOpclassOption(
           value ? SharedExpression{std::move(*value)} : SharedExpression{}};
 }
 
-ParsedOptions PEGTransformerFactory::TransformWithList(
-  PEGTransformer& transformer, ParsedOptions options) {
-  return options;
-}
-
 ParsedOptions PEGTransformerFactory::TransformRelOptionList(
   PEGTransformer& transformer, std::vector<OptionClause> options) {
   return DistinctOptions(std::move(options), [](const Identifier& name) {
@@ -216,12 +206,6 @@ std::string PEGTransformerFactory::TransformDottedColLabel(
     }
   }
   return name;
-}
-
-std::unique_ptr<ParsedExpression>
-PEGTransformerFactory::TransformRelOptionArgumentOpt(
-  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> value) {
-  return value;
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefArgNull(

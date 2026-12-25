@@ -146,7 +146,12 @@ VACUUM (FLUSH_TABLE) mrg_waits;
 statement ok
 CREATE DATABASE mrg_other;
 
+connection mrg_busy_conn database=mrg_other
+statement ok
+CREATE TABLE mrg_elsewhere (id INTEGER) WITH (compaction_interval = 0);
+
 # a VACUUM merge parked in its first part is listed while it runs
+connection default
 statement ok
 SET sdb_faults = 'pause_merge_unit';
 

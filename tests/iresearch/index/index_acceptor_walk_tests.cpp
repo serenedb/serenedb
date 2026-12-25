@@ -1445,7 +1445,7 @@ TEST(empty_term_reader_test, holds_its_docs_but_no_terms) {
   expect_empty(reader.iterator(*pattern));
   const auto description = irs::MakeParametricDescription(1, false);
   const auto fuzzy =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+    std::make_shared<const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
       description, irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>("abc"sv));
   expect_empty(reader.iterator(*fuzzy));

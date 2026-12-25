@@ -14,11 +14,15 @@ statement ok
 CREATE INDEX mehod_orders_idx ON mehod_other.public.mehod_orders (a)
 
 
+statement ok
+CREATE TABLE mehod_ordering (a INTEGER)
+
+
 statement error
 SELECT * FROM mehod_order
 ----
 db error: ERROR: Table with name mehod_order does not exist!
-Did you mean "pg_trigger"?
+Did you mean "mehod_ordering"?
 
 
 statement error

@@ -40,7 +40,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/file_name_extensions.hpp>
 #include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/formats/block_codecs.hpp>
+#include <iresearch/common/compressed_file_system.hpp>
 #include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/formats/copy_options.hpp>
 #include <iresearch/formats/row_stream.hpp>
@@ -1541,8 +1541,8 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
     this->_recv.RetainConsumed(nullptr);
     batches.Release(std::move(retained));
   };
-  std::optional<duckdb::BlockStreamDecoder> decoder;
-  std::string prefix;
+  std::optional<duckdb::FileStreamDecoder> decoder;
+  duckdb::CompressionProbe probe;
   std::array<char, 65536> output;
   const auto feeding = [&] {
     return (!eod || decoder.has_value()) && !failed && !batches.Aborted();
@@ -1550,6 +1550,9 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
   const auto guarded = [&](auto&& step) {
     try {
       step();
+    } catch (const duckdb::IOException& error) {
+      failed = true;
+      fail(ERRCODE_BAD_COPY_FILE_FORMAT, duckdb::ErrorData(error).Message());
     } catch (...) {
       failed = true;
       closed = true;
@@ -1588,28 +1591,17 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
       guarded([&] { emit(bytes, stable); });
       co_return {};
     }
-    auto* in = reinterpret_cast<const uint8_t*>(bytes.data());
-    duckdb::idx_t left = bytes.size();
     bool drain = false;
-    while ((left || drain) && feeding()) {
+    while ((!bytes.empty() || drain) && feeding()) {
       guarded([&] {
         if (!decoder) {
-          decoder.emplace(compression == duckdb::FileCompressionType::GZIP
-                            ? duckdb::BlockCodec::GZIP
-                            : duckdb::BlockCodec::ZSTD);
+          decoder.emplace(compression, "STDIN");
         }
-        auto* out = reinterpret_cast<uint8_t*>(output.data());
-        duckdb::idx_t room = output.size();
-        std::string error;
-        if (!decoder->Decode(in, left, out, room, error)) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-                          ERR_MSG("Failed to decode ", compression.ToString(),
-                                  " stream: ", error));
+        const auto count = decoder->Decode(bytes, output);
+        if (count) {
+          emit({output.data(), count}, false);
         }
-        if (room != output.size()) {
-          emit({output.data(), output.size() - room}, false);
-        }
-        drain = !room;
+        drain = count == output.size();
       });
       if (builder.Ready()) {
         co_await publish();
@@ -1667,16 +1659,12 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
         if (feeding()) {
           auto piece = chunk.substr(0, take);
           if (compression.IsAutoDetect()) {
-            const auto n = std::min(piece.size(), 4 - prefix.size());
-            prefix.append(piece.substr(0, n));
-            piece.remove_prefix(n);
-            compression = duckdb::DetectFileCompression(prefix, false);
+            compression = probe.Feed(piece);
             if (compression.IsUncompressed()) {
               this->_recv.RetainConsumed(&retained);
             }
             if (!compression.IsAutoDetect()) {
-              co_await decode(prefix, false);
-              prefix.clear();
+              co_await decode(probe.Bytes(), false);
             }
           }
           if (!piece.empty() && feeding()) {
@@ -1698,16 +1686,12 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
       if (feeding()) {
         guarded([&] {
           if (compression.IsAutoDetect()) {
-            compression = duckdb::DetectFileCompression(prefix);
-            if (compression.IsUncompressed()) {
-              emit(prefix, false);
+            emit(probe.Bytes(), false);
+          } else if (compression.IsCompressed()) {
+            if (!decoder) {
+              decoder.emplace(compression, "STDIN");
             }
-          }
-          if (compression.IsCompressed() &&
-              (!decoder || !decoder->Started() || decoder->InStream())) {
-            THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
-              ERR_MSG("Unexpected end of ", compression.ToString(), " stream"));
+            decoder->Finish();
           }
           if (is_text && !eod) {
             builder.Feed(scanner.Finish(), false);

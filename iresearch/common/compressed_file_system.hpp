@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/allocator.hpp"
+#include "iresearch/formats/block_codecs.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -126,9 +127,22 @@ public:
 	DUCKDB_API virtual std::unique_ptr<PieceDecompressor> CreateDecompressor();
 };
 
-enum class BlockCodec : uint8_t;
+class FileStreamDecoder {
+public:
+	FileStreamDecoder(const FileCompressionType &type, std::string_view path);
+	idx_t Decode(std::string_view &input, std::span<char> output);
+	void Finish() const;
+	void IgnoreChecksums() {
+		decoder.IgnoreChecksums();
+	}
 
-DUCKDB_API std::unique_ptr<StreamWrapper> CreateCodecStream(BlockCodec codec, std::string name, bool require_stream);
+private:
+	BlockStreamDecoder decoder;
+	const char *name;
+	std::string_view path;
+};
+
+DUCKDB_API std::unique_ptr<StreamWrapper> CreateCodecStream(const FileCompressionType &type);
 DUCKDB_API std::unique_ptr<PieceCompressor> CreateCodecPieceCompressor(BlockCodec codec, int level, bool whole_frames,
                                                                   bool crc);
 

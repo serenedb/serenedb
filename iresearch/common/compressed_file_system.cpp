@@ -13,68 +13,71 @@ namespace duckdb {
 
 static constexpr idx_t DIRECT_READ_BYTES = 1 << 16;
 
+FileStreamDecoder::FileStreamDecoder(const FileCompressionType &type, std::string_view path)
+    : decoder(type == FileCompressionType::GZIP ? BlockCodec::GZIP : BlockCodec::ZSTD),
+      name(type == FileCompressionType::GZIP ? "GZIP" : "ZSTD"), path(path) {
+	D_ASSERT(type == FileCompressionType::GZIP || type == FileCompressionType::ZSTD);
+}
+
+idx_t FileStreamDecoder::Decode(std::string_view &input, std::span<char> output) {
+	auto in = const_data_ptr_cast(input.data());
+	auto out = data_ptr_cast(output.data());
+	idx_t left = input.size();
+	idx_t room = output.size();
+	std::string error;
+	if (!decoder.Decode(in, left, out, room, error)) {
+		if (error == "incorrect header check") {
+			throw IOException("Input is not a %s stream: %s", name, std::string(path));
+		}
+		throw IOException("Failed to decode %s stream %s: %s", name, std::string(path), error);
+	}
+	input.remove_prefix(input.size() - left);
+	return output.size() - room;
+}
+
+void FileStreamDecoder::Finish() const {
+	if (!decoder.Started()) {
+		throw IOException("Input is not a %s stream: %s", name, std::string(path));
+	}
+	if (decoder.InStream()) {
+		throw IOException("Unexpected end of %s stream: %s", name, std::string(path));
+	}
+}
+
 namespace {
 
 class CodecStreamWrapper : public StreamWrapper {
 public:
-	CodecStreamWrapper(BlockCodec codec_p, std::string name_p, bool require_stream_p)
-	    : codec(codec_p), name(std::move(name_p)), require_stream(require_stream_p) {
+	explicit CodecStreamWrapper(const FileCompressionType &type) : type(type) {
 	}
 
-	void Initialize(QueryContext context, CompressedFile &file_p, bool write) override {
+	void Initialize(QueryContext, CompressedFile &file, bool write) override {
 		D_ASSERT(!write);
-		file = &file_p;
-		started = false;
-		decoder = std::make_unique<BlockStreamDecoder>(codec);
-		if (file->ignore_checksums) {
+		decoder.emplace(type, file.path);
+		if (file.ignore_checksums) {
 			decoder->IgnoreChecksums();
 		}
 	}
 	bool Read(StreamData &sd) override {
-		if (sd.in_buff_start == sd.in_buff_end) {
-			return false;
-		}
-		started = true;
-		const_data_ptr_t in = sd.in_buff_start;
-		idx_t in_size = NumericCast<idx_t>(sd.in_buff_end - sd.in_buff_start);
-		data_ptr_t out = sd.out_buff_end;
-		idx_t out_size = NumericCast<idx_t>(sd.out_buff_limit - sd.out_buff_end);
-		std::string error;
-		if (!decoder->Decode(in, in_size, out, out_size, error)) {
-			if (require_stream && error == "incorrect header check") {
-				throw IOException("Input is not a %s stream: %s", name, file->path);
-			}
-			throw IOException("Failed to decode %s stream %s: %s", name, file->path, error);
-		}
-		sd.in_buff_start = const_cast<data_ptr_t>(in);
-		sd.out_buff_end = out;
+		std::string_view input(const_char_ptr_cast(sd.in_buff_start), NumericCast<idx_t>(sd.in_buff_end - sd.in_buff_start));
+		sd.out_buff_end += decoder->Decode(input, {char_ptr_cast(sd.out_buff_end),
+		                                           NumericCast<idx_t>(sd.out_buff_limit - sd.out_buff_end)});
+		sd.in_buff_start = sd.in_buff_end - input.size();
 		return false;
 	}
 	void FinalizeRead(StreamData &) override {
-		if (require_stream && !started) {
-			throw IOException("Input is not a %s stream: %s", name, file->path);
-		}
-		if (decoder->InStream()) {
-			throw IOException("Unexpected end of %s stream: %s", name, file->path);
-		}
+		decoder->Finish();
 	}
 	void IgnoreChecksums() override {
-		if (decoder) {
-			decoder->IgnoreChecksums();
-		}
+		decoder->IgnoreChecksums();
 	}
 	void Close() override {
 		decoder.reset();
-		file = nullptr;
 	}
 
 private:
-	const BlockCodec codec;
-	const std::string name;
-	const bool require_stream;
-	CompressedFile *file = nullptr;
-	std::unique_ptr<BlockStreamDecoder> decoder;
-	bool started = false;
+	FileCompressionType type;
+	std::optional<FileStreamDecoder> decoder;
 };
 
 class CodecPieceCompressor : public PieceCompressor {
@@ -108,8 +111,8 @@ private:
 
 } // namespace
 
-std::unique_ptr<StreamWrapper> CreateCodecStream(BlockCodec codec, std::string name, bool require_stream) {
-	return std::make_unique<CodecStreamWrapper>(codec, std::move(name), require_stream);
+std::unique_ptr<StreamWrapper> CreateCodecStream(const FileCompressionType &type) {
+	return std::make_unique<CodecStreamWrapper>(type);
 }
 
 std::unique_ptr<PieceCompressor> CreateCodecPieceCompressor(BlockCodec codec, int level, bool whole_frames, bool crc) {

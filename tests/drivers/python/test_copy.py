@@ -61,6 +61,7 @@ def _drop(conn: psycopg.Connection, table: str) -> None:
     ("FORMAT jsonl, COMPRESSION gzip", gzip.compress(b'{"x":3,"label":"alias"}\n'), [(3, "alias")]),
     ("FORMAT json", gzip.compress(b'{"x":3,"label":"fragmented"}\n'), [(3, "fragmented")]),
     ("FORMAT text", gzip.compress(b"1\tone\n\\.\n2\ttwo\n"), [(1, "one")]),
+    ("FORMAT csv", gzip.compress(b"1,a\n") + gzip.compress(b"2,b\n"), [(1, "a"), (2, "b")]),
     ("FORMAT csv", b"", []),
 ])
 def test_copy_stdin_file_compression(conn, table_name, options, payload, expected):
@@ -124,7 +125,7 @@ def test_copy_stdin_rejects_bad_gzip_checksum(conn):
     conn.execute("CREATE TEMP TABLE damaged(id int)")
     packed = bytearray(gzip.compress(b"42\n"))
     packed[-8] ^= 1
-    with pytest.raises(psycopg.errors.BadCopyFileFormat, match="Failed to decode gzip"):
+    with pytest.raises(psycopg.errors.BadCopyFileFormat, match="Failed to decode GZIP"):
         with conn.cursor().copy("COPY damaged FROM STDIN (FORMAT csv)") as cp:
             cp.write(bytes(packed))
     assert conn.execute("SELECT count(*) FROM damaged").fetchone() == (0,)

@@ -105,7 +105,7 @@ std::unique_ptr<FileHandle> GZipFileSystem::OpenCompressedFile(QueryContext cont
 }
 
 std::unique_ptr<StreamWrapper> GZipFileSystem::CreateStream() {
-	return CreateCodecStream(BlockCodec::GZIP, "GZIP", true);
+	return CreateCodecStream(FileCompressionType::GZIP);
 }
 
 std::unique_ptr<PiecedFile> GZipFileSystem::CreatePieces(std::optional<int64_t> level) {

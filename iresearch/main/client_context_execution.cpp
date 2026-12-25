@@ -505,7 +505,7 @@ std::shared_ptr<PreparedStatementData> ClientContext::Plan(
     prepared->physical_plan =
       PhysicalPlanGenerator{*this}.Plan(std::move(planner.plan));
   }
-  uses = nullptr;
+  uses.reset();
   ReleaseShellResult(*this);
   return prepared;
 }

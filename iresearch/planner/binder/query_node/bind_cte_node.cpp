@@ -303,7 +303,7 @@ std::unique_ptr<LogicalOperator> Binder::WithOpenCTEs(
 }
 
 void Binder::DependOnRows(LogicalOperator& source) {
-  if (auto* uses = context.uses; uses && ReadsKnownData(source, *uses) &&
+  if (const auto& uses = context.uses; uses && ReadsKnownData(source, *uses) &&
                                  LogicalSubtreeIsRepeatable(source)) {
     uses->DependsOnData();
   } else {

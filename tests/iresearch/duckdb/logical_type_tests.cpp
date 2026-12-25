@@ -57,6 +57,15 @@ TEST(logical_type_test, naming_preserves_shared_list_and_its_child) {
             duckdb::ListType::GetChildType(named));
 }
 
+TEST(logical_type_test, takes_a_type_that_is_a_part_of_it) {
+  auto type = LogicalType::LIST(LogicalType::LIST(LogicalType::INTEGER));
+  type = duckdb::ListType::GetChildType(type);
+  EXPECT_EQ(LogicalType::LIST(LogicalType::INTEGER), type);
+  type = LogicalType::INTEGER_LITERAL(duckdb::Value::INTEGER(42));
+  type = duckdb::IntegerLiteral::GetType(type);
+  EXPECT_EQ(LogicalType{LogicalType::INTEGER}, type);
+}
+
 TEST(logical_type_test, renaming_keeps_the_original) {
   const auto first =
     LogicalType::LIST(LogicalType::INTEGER).WithOid(kOid, "first");

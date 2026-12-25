@@ -312,7 +312,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   irs::containers::FlatHashMap<std::string,
                                std::shared_ptr<PreparedStatementEntry>>
     prepared_statements;
-  sdb::catalog::PlanUses* uses = nullptr;
+  std::shared_ptr<sdb::catalog::PlanUses> uses;
   optional_ptr<const AccessScope> access_scope;
   optional_ptr<const StatementProperties> planned_properties;
 

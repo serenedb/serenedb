@@ -234,9 +234,9 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   auto prepared = std::make_shared<PreparedStatementData>(statement->type);
   prepared->unbound_statement = statement->Copy();
   if (keep) {
-    prepared->uses = std::make_unique<sdb::catalog::PlanUses>(context);
+    prepared->uses = std::make_shared<sdb::catalog::PlanUses>(context);
   }
-  context.uses = prepared->uses.get();
+  context.uses = prepared->uses;
   binder->SetBindingMode(BindingMode::PREPARE);
   CreatePlan(std::move(statement));
   prepared->names = names;

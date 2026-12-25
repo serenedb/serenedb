@@ -56,7 +56,7 @@ class PreparedStatementData {
 
   StatementType statement_type;
   std::unique_ptr<SQLStatement> unbound_statement;
-  std::unique_ptr<sdb::catalog::PlanUses> uses;
+  std::shared_ptr<sdb::catalog::PlanUses> uses;
   std::unique_ptr<PhysicalPlan> physical_plan;
   std::shared_ptr<PlanningReads> reads;
   std::vector<Identifier> names;

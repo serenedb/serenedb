@@ -6,11 +6,11 @@
 
 namespace duckdb {
 
-vector<TableIndex> LogicalDelimGet::GetTableIndex() const {
-	return vector<TableIndex> {table_index};
+std::vector<TableIndex> LogicalDelimGet::GetTableIndex() const {
+	return std::vector<TableIndex> {table_index};
 }
 
-string LogicalDelimGet::GetName() const {
+std::string LogicalDelimGet::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);

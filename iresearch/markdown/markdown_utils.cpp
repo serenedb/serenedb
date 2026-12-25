@@ -1,6 +1,8 @@
 #include "iresearch/markdown/markdown_utils.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -12,7 +14,7 @@
 #include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include <algorithm>
 #include <cctype>
 #include <memory>
@@ -94,7 +96,7 @@ public:
 			return ptr;
 		}
 		auto result = Allocate(size);
-		memcpy(result, ptr, MinValue(old_size, size));
+		memcpy(result, ptr, std::min(old_size, size));
 		return result;
 	}
 
@@ -143,8 +145,8 @@ private:
 			chunks[current].used = 0;
 			return;
 		}
-		const size_t grown = chunks.empty() ? FIRST_CHUNK_BYTES : MinValue(chunks.back().size * 2, MAX_CHUNK_BYTES);
-		const size_t size = MaxValue(total, grown);
+		const size_t grown = chunks.empty() ? FIRST_CHUNK_BYTES : std::min(chunks.back().size * 2, MAX_CHUNK_BYTES);
+		const size_t size = std::max(total, grown);
 		Chunk chunk {static_cast<uint8_t *>(Chunks().calloc(1, size)), size, 0};
 		retained += size;
 		if (next < chunks.size()) {
@@ -516,8 +518,8 @@ MarkdownMetadata ExtractMetadata(std::string_view markdown_str) {
 			if (colon_pos != std::string_view::npos) {
 				std::string key(line.substr(0, colon_pos));
 				std::string value(line.substr(colon_pos + 1));
-				StringUtil::Trim(key);
-				StringUtil::Trim(value);
+				absl::StripAsciiWhitespace(&key);
+				absl::StripAsciiWhitespace(&value);
 
 				// Remove surrounding quotes if present (guard against empty value)
 				if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
@@ -657,8 +659,12 @@ MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
 	}
 
 	stats.char_count = markdown_str.length();
-	stats.line_count =
-	    markdown_str.empty() ? 0 : static_cast<idx_t>(absl::c_count(markdown_str, '\n')) + 1;
+	stats.line_count = markdown_str.ends_with('\n') || markdown_str.ends_with('\r') ? 1 : 0;
+	size_t line_position = 0;
+	std::string_view line;
+	while (NextLine(markdown_str, line_position, line)) {
+		stats.line_count++;
+	}
 
 	// Exact mode: the three structural counts come from cmark's AST instead of
 	// the scanners below. Everything above (word/char/line) is textual and the
@@ -677,11 +683,9 @@ MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
 	stats.heading_count = 0;
 	{
 		bool in_fence = false;
-		size_t line_start = 0;
-		while (line_start < markdown_str.size()) {
-			const size_t line_end = std::min(markdown_str.find('\n', line_start), markdown_str.size());
-			const std::string_view heading_line = markdown_str.substr(line_start, line_end - line_start);
-			line_start = line_end + 1;
+		size_t position = 0;
+		std::string_view heading_line;
+		while (NextLine(markdown_str, position, heading_line)) {
 			if (IsCodeFenceLine(heading_line)) {
 				in_fence = !in_fence;
 				continue;
@@ -759,11 +763,7 @@ MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
 //===--------------------------------------------------------------------===//
 
 static std::string SectionSlug(std::string_view heading_text) {
-	// Convert to lowercase. StringUtil::Lower is ASCII-only and byte-safe; passing a
-	// raw `char` to ::tolower is undefined for any UTF-8 byte >= 0x80 (signed char ->
-	// negative, which is neither EOF nor a valid unsigned char). Non-ASCII bytes are mapped to '-' below
-	// either way, so this is behaviour-preserving.
-	std::string id = StringUtil::Lower(heading_text);
+	std::string id = absl::AsciiStrToLower(heading_text);
 
 	// Linear replacement for the three std::regex passes that previously ran
 	// on (untrusted, possibly large) heading text:
@@ -883,7 +883,7 @@ std::vector<CodeBlock> ExtractCodeBlocks(std::string_view markdown_str_in, const
 			block.language = FenceLanguage(block.info_string);
 
 			// Apply language filter if specified
-			if (language_filter.empty() || StringUtil::CIEquals(block.language, language_filter)) {
+			if (language_filter.empty() || absl::EqualsIgnoreCase(block.language, language_filter)) {
 				code_blocks.push_back(std::move(block));
 			}
 		}
@@ -1080,7 +1080,7 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str, int3
 				} else {
 					// Truncate at max_length with indicator
 					auto cut = effective_max_length;
-					while (cut > 0 && Utf8Proc::IsContinuation(content_text[cut])) {
+					while (cut > 0 && irs::utf8_utils::IsContinuation(content_text[cut])) {
 						cut--;
 					}
 					auto truncated = content_text.substr(0, cut);
@@ -2214,10 +2214,10 @@ std::vector<MarkdownWikilink> ExtractWikilinks(std::string_view markdown_str_in)
 					MarkdownWikilink wl;
 					wl.is_embed = (open > 0 && line[open - 1] == '!');
 					wl.target = target;
-					StringUtil::Trim(wl.target);
+					absl::StripAsciiWhitespace(&wl.target);
 					wl.anchor = anchor;
 					wl.alias = alias;
-					StringUtil::Trim(wl.alias);
+					absl::StripAsciiWhitespace(&wl.alias);
 					wl.line_number = line_number;
 					wikilinks.push_back(std::move(wl));
 					i = j + 2; // continue after the closing ]]

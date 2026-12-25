@@ -9,7 +9,8 @@
 #pragma once
 
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/operator_extension.hpp"
+#include "iresearch/execution/physical_plan_generator.hpp"
+#include "iresearch/planner/binder.hpp"
 
 namespace duckdb {
 
@@ -25,21 +26,21 @@ public:
 public:
 	LogicalExtensionOperator() : LogicalOperator(LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR) {
 	}
-	explicit LogicalExtensionOperator(vector<unique_ptr<Expression>> expressions)
+	explicit LogicalExtensionOperator(std::vector<std::unique_ptr<Expression>> expressions)
 	    : LogicalOperator(LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR, std::move(expressions)) {
 	}
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
 
 	virtual PhysicalOperator &CreatePlan(ClientContext &context, PhysicalPlanGenerator &planner) = 0;
 
 	//! Return a non-empty stable identity to opt into standard traversal and exact output binding/type verification
-	virtual optional_ptr<const string> GetTypeBindingVerificationIdentifier() const noexcept {
+	optional_ptr<const std::string> GetTypeBindingVerificationIdentifier() const noexcept {
 		return nullptr;
 	}
 
-	virtual void ResolveColumnBindings(ColumnBindingResolver &res, vector<ColumnBinding> &bindings);
-	virtual string GetExtensionName() const;
+	virtual void ResolveColumnBindings(ColumnBindingResolver &res, std::vector<ColumnBinding> &bindings);
+	virtual std::string GetExtensionName() const;
 };
 } // namespace duckdb

@@ -18,12 +18,12 @@ class DistributivityRule : public Rule {
 public:
 	explicit DistributivityRule(ExpressionRewriter &rewriter);
 
-	unique_ptr<Expression> Apply(LogicalOperator &op, vector<reference<Expression>> &bindings, bool &changes_made,
+	std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings, bool &changes_made,
 	                             bool is_root) override;
 
 private:
-	void AddExpressionSet(Expression &expr, hashed_expression_set_t<Expression> &set);
-	unique_ptr<Expression> ExtractExpression(BoundConjunctionExpression &conj, idx_t idx, const Expression &expr);
+	idx_t AddExpressionSet(Expression &expr, hashed_expression_set_t<Expression> &set, bool merge_volatile);
+	std::unique_ptr<Expression> ExtractExpression(BoundConjunctionExpression &conj, idx_t idx, const Expression &expr);
 };
 
 } // namespace duckdb

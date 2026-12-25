@@ -158,6 +158,8 @@ class ListIngest {
 
   ListParts Take();
 
+  uint64_t Bytes() const noexcept;
+
  private:
   static constexpr uint32_t kNoRep = std::numeric_limits<uint32_t>::max();
   static constexpr uint64_t kNoCode = std::numeric_limits<uint64_t>::max();

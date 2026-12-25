@@ -32,8 +32,8 @@ public:
 
 	DataChunk slice_chunk;
 
-	vector<unique_ptr<DataChunk>> partition_buffers;
-	vector<unique_ptr<ColumnDataAppendState>> partition_append_states;
+	std::vector<std::unique_ptr<DataChunk>> partition_buffers;
+	std::vector<std::unique_ptr<ColumnDataAppendState>> partition_append_states;
 
 public:
 	template <bool fixed>
@@ -74,15 +74,15 @@ enum class PartitionedColumnDataType : uint8_t {
 
 //! Shared allocators for parallel partitioning
 struct PartitionColumnDataAllocators {
-	mutex lock;
-	vector<shared_ptr<ColumnDataAllocator>> allocators;
+	absl::Mutex lock;
+	std::vector<std::shared_ptr<ColumnDataAllocator>> allocators;
 };
 
 //! PartitionedColumnData represents partitioned columnar data, which serves as an interface for different types of
 //! partitioning, e.g., radix, hive
 class PartitionedColumnData {
 public:
-	unique_ptr<PartitionedColumnData> CreateShared();
+	std::unique_ptr<PartitionedColumnData> CreateShared();
 	virtual ~PartitionedColumnData();
 
 public:
@@ -95,7 +95,7 @@ public:
 	//! Combine another PartitionedColumnData into this PartitionedColumnData
 	void Combine(PartitionedColumnData &other);
 	//! Get the partitions in this PartitionedColumnData
-	vector<unique_ptr<ColumnDataCollection>> &GetPartitions();
+	std::vector<std::unique_ptr<ColumnDataCollection>> &GetPartitions();
 
 protected:
 	//===--------------------------------------------------------------------===//
@@ -103,7 +103,7 @@ protected:
 	//===--------------------------------------------------------------------===//
 	//! Size of the buffers in the append states for this type of partitioning (default 128)
 	virtual idx_t BufferSize() const {
-		return MinValue<idx_t>(128, STANDARD_VECTOR_SIZE);
+		return std::min<idx_t>(128, STANDARD_VECTOR_SIZE);
 	}
 	//! Initialize a PartitionedColumnDataAppendState for this type of partitioning (optional)
 	virtual void InitializeAppendStateInternal(PartitionedColumnDataAppendState &state) const {
@@ -123,7 +123,7 @@ protected:
 
 protected:
 	//! PartitionedColumnData can only be instantiated by derived classes
-	PartitionedColumnData(PartitionedColumnDataType type, ClientContext &context, vector<LogicalType> types);
+	PartitionedColumnData(PartitionedColumnDataType type, ClientContext &context, std::vector<LogicalType> types);
 	PartitionedColumnData(const PartitionedColumnData &other);
 
 	//! If the buffer is half full, we append to the partition
@@ -144,20 +144,20 @@ protected:
 	template <bool fixed>
 	void AppendInternal(PartitionedColumnDataAppendState &state, DataChunk &input);
 	//! Create a collection for a specific a partition
-	unique_ptr<ColumnDataCollection> CreatePartitionCollection(idx_t partition_index) const {
-		return make_uniq<ColumnDataCollection>(allocators->allocators[partition_index], types);
+	std::unique_ptr<ColumnDataCollection> CreatePartitionCollection(idx_t partition_index) const {
+		return std::make_unique<ColumnDataCollection>(allocators->allocators[partition_index], types);
 	}
 	//! Create a DataChunk used for buffering appends to the partition
-	unique_ptr<DataChunk> CreatePartitionBuffer() const;
+	std::unique_ptr<DataChunk> CreatePartitionBuffer() const;
 
 protected:
 	PartitionedColumnDataType type;
 	ClientContext &context;
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 
-	mutex lock;
-	shared_ptr<PartitionColumnDataAllocators> allocators;
-	vector<unique_ptr<ColumnDataCollection>> partitions;
+	absl::Mutex lock;
+	std::shared_ptr<PartitionColumnDataAllocators> allocators;
+	std::vector<std::unique_ptr<ColumnDataCollection>> partitions;
 
 public:
 	template <class TARGET>

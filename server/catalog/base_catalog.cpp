@@ -49,6 +49,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "catalog/dependency.h"
+#include "catalog/entry/inverted_index.h"
 #include "catalog/record.h"
 #include "catalog/transaction.h"
 
@@ -172,7 +173,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> BaseCatalog::CreateSchema(
       _schemas.Drop(transaction, name);
     }
   }
-  auto entry = duckdb::make_uniq<Schema>(*this, info);
+  auto entry = std::make_unique<Schema>(*this, info);
   auto* result = entry.get();
   if (!_schemas.Create(transaction, std::move(entry))) {
     if (info.on_conflict == duckdb::OnCreateConflict::ERROR_ON_CONFLICT) {
@@ -259,6 +260,7 @@ void BaseCatalog::AlterSchemaEntry(duckdb::CatalogTransaction transaction,
   auto& set = SchemaSet(transaction, schema);
   std::vector<PendingDefault> defaults;
   std::vector<duckdb::idx_t> tables;
+  std::vector<duckdb::idx_t> indexes;
   const auto old_name = schema.name;
   if (const auto new_name = info.GetNewName();
       new_name && !set.SameName(*new_name, schema.name) &&
@@ -268,12 +270,26 @@ void BaseCatalog::AlterSchemaEntry(duckdb::CatalogTransaction transaction,
       .Set(duckdb::CatalogType::TABLE_ENTRY)
       .Scan(transaction,
             [&](duckdb::CatalogEntry& table) { tables.push_back(table.oid); });
+    schema.ScanSchemaTree(transaction, [&](duckdb::SchemaCatalogEntry& tree) {
+      tree.Cast<Schema>()
+        .Set(duckdb::CatalogType::INDEX_ENTRY)
+        .Scan(transaction, [&](duckdb::CatalogEntry& index) {
+          if (IsInvertedIndex(index.Cast<duckdb::IndexCatalogEntry>())) {
+            indexes.push_back(index.oid);
+          }
+        });
+    });
   }
   catalog::AlterEntry(transaction, set, schema, info);
   SetDefaults(transaction, *this, defaults);
   for (const auto oid : tables) {
     auto table = LookupOid(transaction, oid);
     FollowReferences(transaction, *table, old_name, table->name);
+  }
+  for (const auto oid : indexes) {
+    auto index = LookupOid(transaction, oid);
+    index->Cast<InvertedIndexEntry>().RetargetReindexJob(transaction,
+                                                         index->name);
   }
 }
 
@@ -355,12 +371,12 @@ duckdb::optional_ptr<duckdb::CatalogEntry> BaseCatalog::OwnerOf(
   return catalog::OwnerOf(transaction, owned);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> BaseCatalog::MakeTable(
+std::unique_ptr<duckdb::CatalogEntry> BaseCatalog::MakeTable(
   duckdb::CatalogTransaction, Schema&, duckdb::BoundCreateTableInfo&) {
   RefuseWrites(*this);
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> BaseCatalog::MakeIndex(
+std::unique_ptr<duckdb::CatalogEntry> BaseCatalog::MakeIndex(
   duckdb::CatalogTransaction, Schema&, duckdb::CreateIndexInfo&,
   duckdb::CatalogEntry&) {
   RefuseWrites(*this);
@@ -368,7 +384,7 @@ duckdb::unique_ptr<duckdb::CatalogEntry> BaseCatalog::MakeIndex(
 
 duckdb::optional_ptr<duckdb::CatalogEntry> BaseCatalog::AddTo(
   EntrySet& set, duckdb::CatalogTransaction transaction,
-  duckdb::unique_ptr<duckdb::CatalogEntry> entry,
+  std::unique_ptr<duckdb::CatalogEntry> entry,
   duckdb::OnCreateConflict on_conflict) {
   DeclareModified(transaction, *this);
   const auto type = entry->type;
@@ -446,7 +462,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> BaseCatalog::LookupEntry(
 
 void BaseCatalog::DropEntries(
   duckdb::ClientContext& context, const duckdb::catalog_entry_vector_t& entries,
-  duckdb::catalog_entry_map_t<duckdb::vector<duckdb::DropInfo>>& drops) {
+  duckdb::catalog_entry_map_t<std::vector<duckdb::DropInfo>>& drops) {
   auto transaction = GetCatalogTransaction(context);
   if (entries.size() > 1 && !drops[entries.front()].front().cascade) {
     RefuseDroppingTogether(transaction, entries);
@@ -552,7 +568,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> BaseCatalog::FindRelation(
 }
 
 void BaseCatalog::ReplayCreate(duckdb::ClientContext& context,
-                               duckdb::unique_ptr<duckdb::CreateInfo> info) {
+                               std::unique_ptr<duckdb::CreateInfo> info) {
   switch (info->type) {
     case duckdb::CatalogType::SCHEMA_ENTRY:
       CreateSchema(context, info->Cast<duckdb::CreateSchemaInfo>());

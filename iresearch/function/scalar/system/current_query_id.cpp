@@ -3,7 +3,6 @@
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
-#include "utf8proc.hpp"
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
@@ -15,15 +14,15 @@ struct CurrentQueryIdData : FunctionData {
 	}
 	Value query_id;
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<CurrentQueryIdData>(query_id);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<CurrentQueryIdData>(query_id);
 	}
 	bool Equals(const FunctionData &other_p) const override {
 		return query_id == other_p.Cast<CurrentQueryIdData>().query_id;
 	}
 };
 
-unique_ptr<FunctionData> CurrentQueryIdBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> CurrentQueryIdBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	Value query_id;
 	if (context.transaction.HasActiveTransaction()) {
@@ -31,7 +30,7 @@ unique_ptr<FunctionData> CurrentQueryIdBind(BindScalarFunctionInput &input) {
 	} else {
 		query_id = Value();
 	}
-	return make_uniq<CurrentQueryIdData>(query_id);
+	return std::make_unique<CurrentQueryIdData>(query_id);
 }
 
 void CurrentQueryIdFunction(DataChunk &args, ExpressionState &state, Vector &result) {

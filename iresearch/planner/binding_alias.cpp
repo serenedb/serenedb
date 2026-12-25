@@ -6,12 +6,14 @@
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <algorithm>
 
 namespace duckdb {
 
 //! Build a QualifiedName holding [schema path..., alias], skipping empty schema components
-static QualifiedName MakeSchemaAlias(const vector<Identifier> &schema_path, Identifier alias) {
-	vector<Identifier> path;
+static QualifiedName MakeSchemaAlias(const std::vector<Identifier> &schema_path, Identifier alias) {
+	std::vector<Identifier> path;
+	path.reserve(schema_path.size() + 1);
 	for (auto &schema : schema_path) {
 		// an empty identifier means the schema is absent
 		if (!schema.empty()) {
@@ -28,14 +30,14 @@ BindingAlias::BindingAlias(Identifier alias_p) : qualified_name(std::move(alias_
 }
 
 BindingAlias::BindingAlias(Identifier schema_p, Identifier alias_p)
-    : qualified_name(MakeSchemaAlias({std::move(schema_p)}, std::move(alias_p))) {
+    : qualified_name(Identifier(), std::move(schema_p), std::move(alias_p)) {
 }
 
 BindingAlias::BindingAlias(Identifier catalog_p, Identifier schema_p, Identifier alias_p)
-    : catalog(std::move(catalog_p)), qualified_name(MakeSchemaAlias({std::move(schema_p)}, std::move(alias_p))) {
+    : catalog(std::move(catalog_p)), qualified_name(Identifier(), std::move(schema_p), std::move(alias_p)) {
 }
 
-BindingAlias::BindingAlias(Identifier catalog_p, const vector<Identifier> &schema_path_p, Identifier alias_p)
+BindingAlias::BindingAlias(Identifier catalog_p, const std::vector<Identifier> &schema_path_p, Identifier alias_p)
     : catalog(std::move(catalog_p)), qualified_name(MakeSchemaAlias(schema_path_p, std::move(alias_p))) {
 }
 
@@ -54,16 +56,16 @@ const Identifier &BindingAlias::GetAlias() const {
 	return qualified_name.Name();
 }
 
-vector<Identifier> BindingAlias::GetSchemaPath() const {
+std::span<const Identifier> BindingAlias::GetSchemaPath() const {
 	auto &path = qualified_name.Path();
 	// the path is [schema path..., alias] - everything but the trailing alias is the schema path
 	if (path.empty()) {
 		return {};
 	}
-	return vector<Identifier>(path.begin(), path.end() - 1);
+	return std::span(path).first(path.size() - 1);
 }
 
-string BindingAlias::ToString() const {
+std::string BindingAlias::ToString() const {
 	auto path = absl::StrJoin(qualified_name.Path(), ".", SQLIdentifierFormatter());
 	if (catalog.empty()) {
 		return path;
@@ -76,28 +78,22 @@ bool BindingAlias::Matches(const BindingAlias &other) const {
 	// we match based on the specificity of the other (reference) entry
 	// i.e. "tbl" matches "catalog.schema.tbl", and "schema2.tbl" matches "catalog.schema1.schema2.tbl"
 	// but "schema1.tbl" does not match "catalog.schema1.schema2.tbl" (schema1 is not the immediate schema)
-	if (qualified_name.Name() != other.qualified_name.Name()) {
-		return false;
-	}
-	if (!other.catalog.empty()) {
+	return qualified_name.Name() == other.qualified_name.Name() &&
+	       MatchesQualification(other.catalog, other.GetSchemaPath());
+}
+
+bool BindingAlias::MatchesQualification(const Identifier &other_catalog,
+                                        std::span<const Identifier> other_schema_path) const {
+	if (!other_catalog.empty()) {
 		// the reference specifies a catalog - it must be present and equal
-		if (catalog != other.catalog) {
+		if (catalog != other_catalog) {
 			return false;
 		}
 	}
 	// the reference's schema qualification must be a suffix of this binding's (nested) schema path
-	auto &path = qualified_name.Path();
-	auto &other_path = other.qualified_name.Path();
-	if (other_path.size() > path.size()) {
-		return false;
-	}
-	// compare the schema components, from the immediate schema outwards (the alias itself already matched)
-	for (idx_t i = 1; i < other_path.size(); i++) {
-		if (path[path.size() - 1 - i] != other_path[other_path.size() - 1 - i]) {
-			return false;
-		}
-	}
-	return true;
+	const auto schema_path = GetSchemaPath();
+	return other_schema_path.size() <= schema_path.size() &&
+	       std::ranges::equal(other_schema_path, schema_path.last(other_schema_path.size()));
 }
 
 bool BindingAlias::operator==(const BindingAlias &other) const {

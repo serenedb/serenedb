@@ -18,9 +18,9 @@ const Identifier &CreateSchemaInfo::SchemaCatalog() const {
 	return GetQualifiedName().Catalog();
 }
 
-vector<Identifier> CreateSchemaInfo::ParentSchemas() const {
+std::vector<Identifier> CreateSchemaInfo::ParentSchemas() const {
 	auto &path = GetQualifiedName().Path();
-	vector<Identifier> result;
+	std::vector<Identifier> result;
 	// everything between the catalog and the new schema is a parent schema (the last two slots are
 	// the new schema and the empty trailing name)
 	for (idx_t i = 1; i + 2 < path.size(); i++) {
@@ -33,8 +33,8 @@ bool CreateSchemaInfo::IsNested() const {
 	return GetQualifiedName().Path().size() > 3;
 }
 
-unique_ptr<CreateInfo> CreateSchemaInfo::Copy() const {
-	auto result = make_uniq<CreateSchemaInfo>();
+std::unique_ptr<CreateInfo> CreateSchemaInfo::Copy() const {
+	auto result = std::make_unique<CreateSchemaInfo>();
 	CopyProperties(*result);
 	for (auto &option : options) {
 		result->options.emplace(option.first, option.second->Copy());
@@ -43,11 +43,11 @@ unique_ptr<CreateInfo> CreateSchemaInfo::Copy() const {
 	return std::move(result);
 }
 
-string CreateSchemaInfo::ToString() const {
-	const auto parent = SchemaName().empty() ? string() : GetQualifiedName().Parent().ToString();
+std::string CreateSchemaInfo::ToString() const {
+	const auto parent = SchemaName().empty() ? std::string() : GetQualifiedName().Parent().ToString();
 	const bool has_authorization = !authorization.empty();
 	const bool has_options = !options.empty();
-	auto options_sql = absl::StrJoin(options, ", ", [](string *out, const auto &entry) {
+	auto options_sql = absl::StrJoin(options, ", ", [](std::string *out, const auto &entry) {
 		absl::StrAppend(out, SQLString::ToString(entry.first), "=", entry.second->ToString());
 	});
 	return absl::StrCat(on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT ? "CREATE OR REPLACE " : "CREATE ",
@@ -57,7 +57,7 @@ string CreateSchemaInfo::ToString() const {
 	                    !has_authorization ? ""
 	                    : parent.empty()   ? "AUTHORIZATION "
 	                                       : " AUTHORIZATION ",
-	                    has_authorization ? authorization.ToString() : string(), has_options ? " WITH (" : "",
+	                    has_authorization ? authorization.ToString() : std::string(), has_options ? " WITH (" : "",
 	                    options_sql, has_options ? ")" : "",
 	                    on_conflict == OnCreateConflict::ALTER_ON_CONFLICT ? " ON CONFLICT INSERT OR REPLACE;" : ";");
 }

@@ -1,66 +1,25 @@
+#include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/main/client_context.hpp"
 #include "iresearch/main/profiler/metrics_manager.hpp"
 
 namespace duckdb {
+namespace {
 
-struct DuckDBMetricsData : public GlobalTableFunctionState {
-	DuckDBMetricsData() : offset(0) {
-	}
-
-	vector<MetricInfo> metrics;
-	idx_t offset;
+constexpr std::tuple METRIC_COLUMNS {
+    Col {"metric_name", &MetricInfo::name},
+    Col {"metric_type", &MetricInfo::metric_type},
+    Col {"description", &MetricInfo::description},
+    Col {"unit", &MetricInfo::unit},
 };
 
-static unique_ptr<FunctionData> DuckDBMetricsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                  vector<LogicalType> &return_types, vector<Identifier> &names) {
-	names.emplace_back("metric_name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("metric_type");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("description");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("unit");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	return nullptr;
+ListedRows<MetricInfo> ListMetrics(ClientContext &context, TableFunctionInitInput &) {
+	return MetricsManager::Get(context).GetAllMetrics();
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBMetricsInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = make_uniq<DuckDBMetricsData>();
-	result->metrics = MetricsManager::Get(context).GetAllMetrics();
-	return std::move(result);
-}
-
-void DuckDBMetricsFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
-	auto &data = data_p.global_state->Cast<DuckDBMetricsData>();
-	if (data.offset >= data.metrics.size()) {
-		return;
-	}
-
-	idx_t count = 0;
-	auto &metric_name = output.data[0];
-	auto &metric_type = output.data[1];
-	auto &description = output.data[2];
-	auto &unit = output.data[3];
-
-	while (data.offset < data.metrics.size() && count < STANDARD_VECTOR_SIZE) {
-		auto &entry = data.metrics[data.offset++];
-
-		metric_name.Append(Value(entry.name));
-		metric_type.Append(Value(entry.metric_type));
-		description.Append(Value(entry.description));
-		unit.Append(Value(entry.unit));
-		count++;
-	}
-}
+} // namespace
 
 void DuckDBMetricsFun::RegisterFunction(BuiltinFunctions &set) {
-	set.AddFunction(TableFunction(set.SystemObjectName("available_metrics"), {}, DuckDBMetricsFunction,
-	                              DuckDBMetricsBind, DuckDBMetricsInit));
+	set.AddFunction(ListingFunction<METRIC_COLUMNS, ListMetrics>("sdb_available_metrics"));
 }
 
 } // namespace duckdb

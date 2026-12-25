@@ -8,15 +8,17 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <cmath>
+#include <span>
 
 namespace duckdb {
 
-RecursiveCTEPartialKeySpec::RecursiveCTEPartialKeySpec(vector<idx_t> indices_p, idx_t full_key_count)
+RecursiveCTEPartialKeySpec::RecursiveCTEPartialKeySpec(std::vector<idx_t> indices_p, idx_t full_key_count)
     : indices(std::move(indices_p)) {
 	if (indices.empty() || indices.size() >= full_key_count || !absl::c_is_sorted(indices) ||
 	    absl::c_adjacent_find(indices) != indices.end() || indices.back() >= full_key_count) {
@@ -25,20 +27,20 @@ RecursiveCTEPartialKeySpec::RecursiveCTEPartialKeySpec(vector<idx_t> indices_p, 
 }
 
 struct RecursiveCTEDistinctPartition {
-	RecursiveCTEDistinctPartition(ClientContext &context, const vector<LogicalType> &types)
+	RecursiveCTEDistinctPartition(ClientContext &context, const std::vector<LogicalType> &types)
 	    : ht(context, BufferAllocator::Get(context), types) {
 	}
 
-	mutex lock;
+	absl::Mutex lock;
 	GroupedAggregateHashTable ht;
 };
 
 PhysicalRecursiveCTE::PhysicalRecursiveCTE(PhysicalPlan &physical_plan, Identifier ctename, TableIndex table_index,
-                                           vector<LogicalType> types, bool union_all, PhysicalOperator &top,
+                                           std::vector<LogicalType> types, bool union_all, PhysicalOperator &top,
                                            PhysicalOperator &bottom, idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::RECURSIVE_CTE, std::move(types), estimated_cardinality),
       ctename(std::move(ctename)), table_index(table_index), union_all(union_all),
-      shared_executor_pool(make_shared_ptr<RecursiveExecutorPool>()) {
+      shared_executor_pool(std::make_shared<RecursiveExecutorPool>()) {
 	children.push_back(top);
 	children.push_back(bottom);
 }
@@ -54,15 +56,15 @@ idx_t PhysicalRecursiveCTE::NextMetricsInvocation() const {
 // Sink State
 //===--------------------------------------------------------------------===//
 RecursiveCTEState::RecursiveCTEState(ClientContext &context, const PhysicalRecursiveCTE &op)
-    : op(op), executor(context), new_group_addresses(LogicalType::POINTER), new_groups(STANDARD_VECTOR_SIZE),
-      allow_executor_reuse(Settings::Get<EnableCachingOperatorsSetting>(context)), metrics(context, op),
+    : allow_executor_reuse(!SDB_FAILURE_ARMED("disable_caching_operators")), op(op), executor(context),
+      new_group_addresses(LogicalType::POINTER), new_groups(STANDARD_VECTOR_SIZE), metrics(context, op),
       scheduler(op.shared_executor_pool, allow_executor_reuse),
       intermediate_table(context, op.using_key ? op.internal_types : op.GetTypes()), context(context),
       preaggregation_hashes(LogicalType::HASH, nullptr, 0) {
 	if (metrics.Enabled()) {
-		epoch_metrics = make_uniq<RecursiveCTEEpochMetrics>();
+		epoch_metrics = std::make_unique<RecursiveCTEEpochMetrics>();
 	}
-	vector<LogicalType> aggr_input_types;
+	std::vector<LogicalType> aggr_input_types;
 	for (idx_t i = 0; i < op.payload_aggregates.size(); i++) {
 		D_ASSERT(op.payload_aggregates[i]->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE);
 		auto &bound_aggr_expr = op.payload_aggregates[i]->Cast<BoundAggregateExpression>();
@@ -73,7 +75,7 @@ RecursiveCTEState::RecursiveCTEState(ClientContext &context, const PhysicalRecur
 		payload_aggregate_objects.emplace_back(bound_aggr_expr);
 	}
 	if (!op.key_normalizers.empty()) {
-		key_executor = make_uniq<ExpressionExecutor>(context);
+		key_executor = std::make_unique<ExpressionExecutor>(context);
 		for (auto &normalizer : op.key_normalizers) {
 			key_executor->AddExpression(*normalizer);
 		}
@@ -82,7 +84,7 @@ RecursiveCTEState::RecursiveCTEState(ClientContext &context, const PhysicalRecur
 	payload_rows.Initialize(Allocator::Get(context), aggr_input_types);
 	for (auto &comparison : op.payload_comparisons) {
 		if (comparison) {
-			payload_comparison_executors.push_back(make_uniq<ExpressionExecutor>(context, *comparison));
+			payload_comparison_executors.push_back(std::make_unique<ExpressionExecutor>(context, *comparison));
 			has_payload_comparison_executors = true;
 		} else {
 			payload_comparison_executors.push_back(nullptr);
@@ -93,7 +95,7 @@ RecursiveCTEState::RecursiveCTEState(ClientContext &context, const PhysicalRecur
 		ht = CreateUsingKeyHashTable();
 		for (auto &spec : op.partial_key_index_specs) {
 			partial_key_indexes.push_back(
-			    make_uniq<RecursiveCTEPartialKeyIndex>(Allocator::Get(context), op.hash_key_types, spec.Indices()));
+			    std::make_unique<RecursiveCTEPartialKeyIndex>(Allocator::Get(context), op.hash_key_types, spec.Indices()));
 		}
 		if (!op.union_all) {
 			can_preaggregate_using_key = true;
@@ -146,10 +148,10 @@ RecursiveCTEState::RecursiveCTEState(ClientContext &context, const PhysicalRecur
 					break;
 				}
 			}
-			key_delta = make_uniq<RecursiveCTEKeyDeltaState>(context, op);
+			key_delta = std::make_unique<RecursiveCTEKeyDeltaState>(context, op);
 		}
 	} else if (!op.union_all) {
-		ht = make_uniq<GroupedAggregateHashTable>(context, BufferAllocator::Get(context), op.distinct_types);
+		ht = std::make_unique<GroupedAggregateHashTable>(context, BufferAllocator::Get(context), op.distinct_types);
 	}
 	if (op.using_key) {
 		distinct_rows.Initialize(Allocator::DefaultAllocator(), op.hash_key_types);
@@ -166,8 +168,8 @@ RecursiveCTEState::RecursiveCTEState(ClientContext &context, const PhysicalRecur
 	}
 }
 
-unique_ptr<GroupedAggregateHashTable> RecursiveCTEState::CreateUsingKeyHashTable() const {
-	return make_uniq<GroupedAggregateHashTable>(context, BufferAllocator::Get(context), op.hash_key_types,
+std::unique_ptr<GroupedAggregateHashTable> RecursiveCTEState::CreateUsingKeyHashTable() const {
+	return std::make_unique<GroupedAggregateHashTable>(context, BufferAllocator::Get(context), op.hash_key_types,
 	                                            op.aggregate_types, payload_aggregate_objects);
 }
 
@@ -178,7 +180,7 @@ RecursiveCTEState::~RecursiveCTEState() {
 	}
 }
 
-const RecursiveCTEPartialKeyIndex &RecursiveCTEState::GetPartialKeyIndex(const vector<idx_t> &key_indices) const {
+const RecursiveCTEPartialKeyIndex &RecursiveCTEState::GetPartialKeyIndex(const std::vector<idx_t> &key_indices) const {
 	for (auto &index : partial_key_indexes) {
 		if (index->key_indices == key_indices) {
 			return *index;
@@ -195,7 +197,7 @@ void RecursiveCTEState::AppendOutput(DataChunk &chunk) {
 	const auto collect_metrics = metrics.Enabled();
 	const auto before_lock =
 	    collect_metrics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
-	lock_guard<mutex> guard(intermediate_table_lock);
+	absl::MutexLock guard(intermediate_table_lock);
 	const auto after_lock =
 	    collect_metrics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
 	// USING KEY collects updates without mutating the hash state read by recurring.T in this epoch.
@@ -213,7 +215,7 @@ void RecursiveCTEState::CombineOutput(ColumnDataCollection &output) {
 	const auto collect_metrics = metrics.Enabled();
 	const auto before_lock =
 	    collect_metrics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
-	lock_guard<mutex> guard(intermediate_table_lock);
+	absl::MutexLock guard(intermediate_table_lock);
 	const auto after_lock =
 	    collect_metrics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
 	const auto row_count = output.Count();
@@ -231,13 +233,13 @@ void RecursiveCTEState::CombineOutput(ColumnDataCollection &output) {
 	}
 }
 
-void RecursiveCTEState::RegisterLocalPreaggregation(unique_ptr<GroupedAggregateHashTable> local_ht,
+void RecursiveCTEState::RegisterLocalPreaggregation(std::unique_ptr<GroupedAggregateHashTable> local_ht,
                                                     idx_t candidate_rows, idx_t classification_work_ns,
                                                     idx_t preaggregation_work_ns) {
 	D_ASSERT(local_ht && candidate_rows > 0 && local_ht->Count() <= candidate_rows);
 	const auto group_count = local_ht->Count();
 	{
-		lock_guard<mutex> guard(intermediate_table_lock);
+		absl::MutexLock guard(intermediate_table_lock);
 		local_preaggregate_candidate_count += candidate_rows;
 		local_preaggregates.push_back(std::move(local_ht));
 	}
@@ -273,7 +275,7 @@ void RecursiveCTEState::FinalizeAggregateRows(RowOperationsState &row_state, Vec
 	aggregates.Reset();
 	aggregates.SetChildCardinality(count);
 	{
-		lock_guard<mutex> guard(ht_finalize_lock);
+		absl::MutexLock guard(ht_finalize_lock);
 		RowOperations::FinalizeStates(row_state, *GetHashTable().GetLayoutPtr(), addresses, aggregates, 0);
 	}
 }
@@ -369,8 +371,8 @@ void RecursiveCTEState::RebindRecursiveScans() {
 	}
 }
 
-unique_ptr<GlobalSinkState> PhysicalRecursiveCTE::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<RecursiveCTEState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalRecursiveCTE::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<RecursiveCTEState>(context, *this);
 }
 
 enum class RecursiveCTELocalPreaggregationDecision : uint8_t { DEFER, PREAGGREGATE, DIRECT };
@@ -379,7 +381,7 @@ class RecursiveCTELocalPreaggregationState {
 public:
 	RecursiveCTELocalPreaggregationState(ClientContext &context_p, const PhysicalRecursiveCTE &op_p)
 	    : context(context_p), op(op_p), payload_executor(context), hashes(LogicalType::HASH) {
-		vector<LogicalType> aggregate_input_types;
+		std::vector<LogicalType> aggregate_input_types;
 		for (auto &payload_aggregate : op.payload_aggregates) {
 			auto &bound_aggregate = payload_aggregate->Cast<BoundAggregateExpression>();
 			for (auto &child : bound_aggregate.GetChildren()) {
@@ -389,7 +391,7 @@ public:
 			aggregates.emplace_back(bound_aggregate);
 		}
 		if (!op.key_normalizers.empty()) {
-			key_executor = make_uniq<ExpressionExecutor>(context);
+			key_executor = std::make_unique<ExpressionExecutor>(context);
 			for (auto &normalizer : op.key_normalizers) {
 				key_executor->AddExpression(*normalizer);
 			}
@@ -418,7 +420,7 @@ public:
 		}
 		// Keep sampling across vector boundaries, but bound the extra hashing for unique streams.
 		static constexpr idx_t MAX_SAMPLE_VECTORS = 8;
-		const auto sample_size = MaxValue<idx_t>(STANDARD_VECTOR_SIZE, 16);
+		const auto sample_size = std::max<idx_t>(STANDARD_VECTOR_SIZE, 16);
 		if (sampled_candidate_count >= sample_size * MAX_SAMPLE_VECTORS) {
 			return RecursiveCTELocalPreaggregationDecision::DIRECT;
 		}
@@ -430,8 +432,8 @@ public:
 		sampled_candidate_count = 0;
 	}
 
-	unique_ptr<GroupedAggregateHashTable> Preaggregate(ColumnDataCollection &candidates) {
-		auto result = make_uniq<GroupedAggregateHashTable>(context, BufferAllocator::Get(context), op.hash_key_types,
+	std::unique_ptr<GroupedAggregateHashTable> Preaggregate(ColumnDataCollection &candidates) {
+		auto result = std::make_unique<GroupedAggregateHashTable>(context, BufferAllocator::Get(context), op.hash_key_types,
 		                                                   op.aggregate_types, aggregates);
 		ColumnDataScanState scan_state;
 		candidates.InitializeScan(scan_state);
@@ -468,8 +470,8 @@ private:
 	ClientContext &context;
 	const PhysicalRecursiveCTE &op;
 	ExpressionExecutor payload_executor;
-	unique_ptr<ExpressionExecutor> key_executor;
-	vector<AggregateObject> aggregates;
+	std::unique_ptr<ExpressionExecutor> key_executor;
+	std::vector<AggregateObject> aggregates;
 	DataChunk raw_keys;
 	DataChunk keys;
 	DataChunk payload;
@@ -485,7 +487,7 @@ public:
 	    : context(context), op(op), hashes(LogicalType::HASH), partition_hashes(LogicalType::HASH),
 	      dummy_addresses(LogicalType::POINTER), new_groups(STANDARD_VECTOR_SIZE) {
 		if (!op.using_key) {
-			output = make_uniq<ColumnDataCollection>(context, op.GetTypes());
+			output = std::make_unique<ColumnDataCollection>(context, op.GetTypes());
 			output->InitializeAppend(append_state);
 		}
 		if (!op.using_key && !op.union_all) {
@@ -495,20 +497,20 @@ public:
 
 	ClientContext &context;
 	const PhysicalRecursiveCTE &op;
-	unique_ptr<ColumnDataCollection> output;
+	std::unique_ptr<ColumnDataCollection> output;
 	ColumnDataAppendState append_state;
 	Vector hashes;
 	Vector partition_hashes;
 	Vector dummy_addresses;
 	SelectionVector new_groups;
 	DataChunk partition_chunk;
-	vector<SelectionVector> partition_selections;
-	vector<idx_t> partition_counts;
+	std::vector<SelectionVector> partition_selections;
+	std::vector<idx_t> partition_counts;
 	idx_t using_key_candidate_count = 0;
 	idx_t using_key_classification_work_ns = 0;
 	bool buffer_using_key_output = false;
 	bool direct_using_key_output = false;
-	unique_ptr<RecursiveCTELocalPreaggregationState> using_key_preaggregation;
+	std::unique_ptr<RecursiveCTELocalPreaggregationState> using_key_preaggregation;
 
 	void SinkUsingKeyOutput(DataChunk &chunk, RecursiveCTEState &gstate) {
 		D_ASSERT(op.using_key && !op.union_all);
@@ -517,7 +519,7 @@ public:
 			BufferUsingKeyOutput(chunk);
 			return;
 		}
-		const auto sample_size = MaxValue<idx_t>(STANDARD_VECTOR_SIZE, 16);
+		const auto sample_size = std::max<idx_t>(STANDARD_VECTOR_SIZE, 16);
 		const auto coalesce_small_chunks = chunk.size() < sample_size && (using_key_candidate_count >= sample_size ||
 		                                                                  gstate.CurrentInputCount() >= sample_size);
 		if (direct_using_key_output || !gstate.CanPreaggregateUsingKey()) {
@@ -548,7 +550,7 @@ public:
 		D_ASSERT(output && output->Count() >= STANDARD_VECTOR_SIZE && !buffer_using_key_output &&
 		         !direct_using_key_output);
 		if (!using_key_preaggregation) {
-			using_key_preaggregation = make_uniq<RecursiveCTELocalPreaggregationState>(context, op);
+			using_key_preaggregation = std::make_unique<RecursiveCTELocalPreaggregationState>(context, op);
 		}
 		const auto classification_start = std::chrono::steady_clock::now();
 		const auto decision = using_key_preaggregation->Classify(*output);
@@ -562,13 +564,13 @@ public:
 	void BufferUsingKeyOutput(DataChunk &chunk) {
 		D_ASSERT(op.using_key && !op.union_all);
 		if (!output) {
-			output = make_uniq<ColumnDataCollection>(context, op.internal_types);
+			output = std::make_unique<ColumnDataCollection>(context, op.internal_types);
 			output->InitializeAppend(append_state);
 		}
 		output->Append(append_state, chunk);
 	}
 
-	unique_ptr<GroupedAggregateHashTable> Preaggregate(idx_t &preaggregation_work_ns) {
+	std::unique_ptr<GroupedAggregateHashTable> Preaggregate(idx_t &preaggregation_work_ns) {
 		D_ASSERT(output && op.using_key && !op.union_all);
 		D_ASSERT(buffer_using_key_output && using_key_preaggregation);
 		const auto preaggregation_start = std::chrono::steady_clock::now();
@@ -615,8 +617,8 @@ public:
 	}
 };
 
-unique_ptr<LocalSinkState> PhysicalRecursiveCTE::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<RecursiveCTELocalState>(context.client, *this);
+std::unique_ptr<LocalSinkState> PhysicalRecursiveCTE::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<RecursiveCTELocalState>(context.client, *this);
 }
 
 void RecursiveCTEState::SinkSerialDistinct(DataChunk &chunk, RecursiveCTELocalState &lstate) {
@@ -627,7 +629,7 @@ void RecursiveCTEState::SinkSerialDistinct(DataChunk &chunk, RecursiveCTELocalSt
 	    collect_metrics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
 	idx_t new_group_count;
 	{
-		lock_guard<mutex> guard(intermediate_table_lock);
+		absl::MutexLock guard(intermediate_table_lock);
 		const auto after_lock =
 		    collect_metrics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
 		if (collect_metrics) {
@@ -685,7 +687,7 @@ void RecursiveCTEState::SinkDistinct(DataChunk &chunk, RecursiveCTELocalState &l
 		    collect_sink_metrics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
 		idx_t new_group_count;
 		{
-			lock_guard<mutex> guard(partition.lock);
+			absl::MutexLock guard(partition.lock);
 			const auto after_lock =
 			    collect_sink_metrics ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
 			if (metrics.Enabled()) {
@@ -725,7 +727,7 @@ void RecursiveCTEState::PromoteDistinctState(ClientContext &context, idx_t parti
 	    metrics.Enabled() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
 	distinct_partitions.reserve(partition_count);
 	for (idx_t partition_idx = 0; partition_idx < partition_count; partition_idx++) {
-		distinct_partitions.push_back(make_uniq<RecursiveCTEDistinctPartition>(context, op.distinct_types));
+		distinct_partitions.push_back(std::make_unique<RecursiveCTEDistinctPartition>(context, op.distinct_types));
 	}
 
 	RecursiveCTELocalState migration_state(context, op);
@@ -1013,7 +1015,7 @@ void RecursiveCTEState::ApplyPreaggregatedUsingKeyUpdates(GroupedAggregateHashTa
 }
 
 template <bool COLLECT_METRICS>
-void RecursiveCTEState::CommitMixedUsingKeyUpdatesInternal(unique_ptr<GroupedAggregateHashTable> epoch_ht,
+void RecursiveCTEState::CommitMixedUsingKeyUpdatesInternal(std::unique_ptr<GroupedAggregateHashTable> epoch_ht,
                                                            idx_t preaggregated_candidate_count) {
 	D_ASSERT(op.using_key && !op.union_all && key_delta && epoch_ht && preaggregated_candidate_count > 0);
 	auto &delta = *key_delta;
@@ -1161,12 +1163,12 @@ void RecursiveCTEState::CommitUsingKeyUpdates() {
 
 class RecursiveCTEStateScanGlobalState : public GlobalSourceState {
 public:
-	mutex lock;
+	absl::Mutex lock;
 	AggregateHTScanState scan_state;
 	bool initialized = false;
 	//! The number of groups in the hash table and the number of groups scanned (for progress)
-	atomic<idx_t> total_groups {0};
-	atomic<idx_t> scanned_groups {0};
+	std::atomic<idx_t> total_groups {0};
+	std::atomic<idx_t> scanned_groups {0};
 };
 
 class RecursiveCTEStateScanLocalState : public LocalSourceState {
@@ -1185,29 +1187,29 @@ public:
 	RowOperationsState row_state;
 };
 
-PhysicalRecursiveCTEStateScan::PhysicalRecursiveCTEStateScan(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalRecursiveCTEStateScan::PhysicalRecursiveCTEStateScan(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                                              idx_t estimated_cardinality, TableIndex cte_index)
     : PhysicalColumnDataScan(physical_plan, std::move(types), PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN,
                              estimated_cardinality, cte_index) {
 }
 
-unique_ptr<GlobalSourceState> PhysicalRecursiveCTEStateScan::GetGlobalSourceState(ClientContext &context) const {
+std::unique_ptr<GlobalSourceState> PhysicalRecursiveCTEStateScan::GetGlobalSourceState(ClientContext &context) const {
 	return GetGlobalSourceState(context, OperatorPartitionInfo::NoPartitionInfo());
 }
 
-unique_ptr<GlobalSourceState>
+std::unique_ptr<GlobalSourceState>
 PhysicalRecursiveCTEStateScan::GetGlobalSourceState(ClientContext &context,
                                                     const OperatorPartitionInfo &partition_info) const {
 	(void)partition_info;
-	return make_uniq<RecursiveCTEStateScanGlobalState>();
+	return std::make_unique<RecursiveCTEStateScanGlobalState>();
 }
 
-unique_ptr<LocalSourceState> PhysicalRecursiveCTEStateScan::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalRecursiveCTEStateScan::GetLocalSourceState(ExecutionContext &context,
                                                                                 GlobalSourceState &gstate) const {
 	if (!recursive_cte) {
 		throw InternalException("USING KEY state scan is not linked to its recursive CTE");
 	}
-	return make_uniq<RecursiveCTEStateScanLocalState>(context.client, *recursive_cte);
+	return std::make_unique<RecursiveCTEStateScanLocalState>(context.client, *recursive_cte);
 }
 
 SourceResultType PhysicalRecursiveCTEStateScan::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -1233,7 +1235,7 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataFromState(DataChunk &chun
 	auto &lstate = input.local_state.Cast<RecursiveCTEStateScanLocalState>();
 	while (true) {
 		{
-			lock_guard<mutex> guard(gstate.lock);
+			absl::MutexLock guard(gstate.lock);
 			if (!gstate.initialized) {
 				recursive_state.GetHashTable().InitializeScan(gstate.scan_state);
 				gstate.total_groups = recursive_state.GetHashTable().Count();
@@ -1267,13 +1269,13 @@ ProgressData PhysicalRecursiveCTEStateScan::GetProgress(ClientContext &context, 
 	auto &gstate = gstate_p.Cast<RecursiveCTEStateScanGlobalState>();
 	idx_t total_groups = gstate.total_groups;
 	ProgressData progress;
-	progress.total = static_cast<double>(MaxValue<idx_t>(total_groups, 1));
-	progress.done = static_cast<double>(MinValue<idx_t>(gstate.scanned_groups, total_groups));
+	progress.total = static_cast<double>(std::max<idx_t>(total_groups, 1));
+	progress.done = static_cast<double>(std::min<idx_t>(gstate.scanned_groups, total_groups));
 	return progress;
 }
 
-InsertionOrderPreservingMap<string> PhysicalRecursiveCTEStateScan::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalRecursiveCTEStateScan::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["CTE Index"] = absl::StrCat(cte_index.index);
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
@@ -1367,13 +1369,13 @@ SourceResultType PhysicalRecursiveCTE::GetDataInternal(ExecutionContext &context
 	return gstate.GetData(context, chunk, input);
 }
 
-unique_ptr<GlobalSourceState> PhysicalRecursiveCTE::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<RecursiveCTEGlobalSourceState>(TaskScheduler::QueryThreads(context));
+std::unique_ptr<GlobalSourceState> PhysicalRecursiveCTE::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<RecursiveCTEGlobalSourceState>(TaskScheduler::QueryThreads(context));
 }
 
-unique_ptr<LocalSourceState> PhysicalRecursiveCTE::GetLocalSourceState(ExecutionContext &context,
+std::unique_ptr<LocalSourceState> PhysicalRecursiveCTE::GetLocalSourceState(ExecutionContext &context,
                                                                        GlobalSourceState &gstate) const {
-	return make_uniq<RecursiveCTELocalSourceState>();
+	return std::make_unique<RecursiveCTELocalSourceState>();
 }
 
 SourceResultType RecursiveCTEState::GetData(ExecutionContext &context, DataChunk &chunk, OperatorSourceInput &input) {
@@ -1475,7 +1477,7 @@ SourceResultType RecursiveCTEState::GetUnionData(ExecutionContext &context, Data
 	auto &local = input.local_state.Cast<RecursiveCTELocalSourceState>();
 	while (true) {
 		if (!local.scanning) {
-			annotated_lock_guard<annotated_mutex> guard(source.lock);
+			absl::MutexLock guard(source.lock);
 			switch (source.union_phase) {
 			case RecursiveCTESourcePhase::INITIAL:
 				InitializeUnionScan(source);
@@ -1503,7 +1505,7 @@ SourceResultType RecursiveCTEState::GetUnionData(ExecutionContext &context, Data
 		}
 		local.scan_state.current_chunk_state.handles.clear();
 		{
-			annotated_lock_guard<annotated_mutex> guard(source.lock);
+			absl::MutexLock guard(source.lock);
 			if (--source.active_union_scans > 0) {
 				local.scanning = false;
 				return source.BlockSource(input.interrupt_state);
@@ -1516,9 +1518,9 @@ SourceResultType RecursiveCTEState::GetUnionData(ExecutionContext &context, Data
 			source.union_phase = RecursiveCTESourcePhase::ADVANCING_UNION;
 		}
 		const auto has_output = AdvanceUnionIteration(context);
-		vector<InterruptState> woken_tasks;
+		std::vector<InterruptState> woken_tasks;
 		{
-			annotated_lock_guard<annotated_mutex> guard(source.lock);
+			absl::MutexLock guard(source.lock);
 			if (has_output) {
 				InitializeUnionScan(source);
 				source.union_phase = RecursiveCTESourcePhase::SCANNING_UNION;
@@ -1599,7 +1601,7 @@ bool RecursiveCTEState::AdvanceUnionIteration(ExecutionContext &context) {
 }
 
 void RecursiveCTEGlobalSourceState::StartIteration(idx_t row_count) {
-	lock_guard<mutex> guard(iteration_lock);
+	absl::MutexLock guard(iteration_lock);
 	if (iterations == 0) {
 		anchor_rows = row_count;
 	}
@@ -1610,7 +1612,7 @@ void RecursiveCTEGlobalSourceState::StartIteration(idx_t row_count) {
 }
 
 void RecursiveCTEGlobalSourceState::StartFinalDrain(idx_t row_count) {
-	lock_guard<mutex> guard(iteration_lock);
+	absl::MutexLock guard(iteration_lock);
 	draining = true;
 	iteration_start_rows = emitted_rows.load(std::memory_order_relaxed);
 	iteration_rows = row_count;
@@ -1623,7 +1625,7 @@ ProgressData RecursiveCTEGlobalSourceState::GetProgress() {
 	auto emitted = static_cast<double>(emitted_rows.load(std::memory_order_relaxed));
 	double fraction;
 	{
-		lock_guard<mutex> guard(iteration_lock);
+		absl::MutexLock guard(iteration_lock);
 		if (draining) {
 			// the final state of a USING KEY recursion is emitted in one go - its size is known
 			auto total = static_cast<double>(iteration_start_rows + iteration_rows);
@@ -1632,7 +1634,7 @@ ProgressData RecursiveCTEGlobalSourceState::GetProgress() {
 			// the total number of rows is unknown - converge towards 100% as rows are emitted, logarithmically in the
 			// number of rows relative to the first iteration (50% after one anchor's worth of rows, 67% after 3, 91%
 			// after ~1000)
-			auto anchor = static_cast<double>(MaxValue<idx_t>(anchor_rows, 1));
+			auto anchor = static_cast<double>(std::max<idx_t>(anchor_rows, 1));
 			fraction = 1 - 1 / (1 + std::log2(1 + emitted / anchor));
 			// if the iterations are shrinking, extrapolate the remaining rows as a geometric series
 			if (iteration_rows < previous_iteration_rows) {
@@ -1640,29 +1642,35 @@ ProgressData RecursiveCTEGlobalSourceState::GetProgress() {
 				auto ratio = current / static_cast<double>(previous_iteration_rows);
 				auto total = static_cast<double>(iteration_start_rows) + current + current * ratio / (1 - ratio);
 				if (total > 0) {
-					fraction = MaxValue<double>(fraction, emitted / total);
+					fraction = std::max<double>(emitted / total, fraction);
 				}
 			}
 			// we are not done until the recursion finishes
-			fraction = MinValue<double>(fraction, 0.999);
+			fraction = std::min<double>(0.999, fraction);
 		}
 	}
 	// the estimate can drop when an iteration is larger than expected
-	return progress.Update(ProgressData {MinValue<double>(fraction, 1.0), 1.0, false});
+	return progress.Update(ProgressData {std::min<double>(1.0, fraction), 1.0, false});
 }
 
 ProgressData PhysicalRecursiveCTE::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {
 	return gstate.Cast<RecursiveCTEGlobalSourceState>().GetProgress();
 }
 
-vector<const_reference<PhysicalOperator>> PhysicalRecursiveCTE::GetSources() const {
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalRecursiveCTE::GetSources() const {
 	return {*this};
 }
 
-InsertionOrderPreservingMap<string> PhysicalRecursiveCTE::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalRecursiveCTE::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["CTE Name"] = ctename.GetIdentifierName();
 	result["Table Index"] = absl::StrCat(table_index.index);
+	if (using_key) {
+		result["Keys"] =
+		    absl::StrJoin(distinct_idx, "\n", [](std::string *out, idx_t index) { absl::StrAppend(out, "#", index); });
+		result["Aggregates"] =
+		    absl::StrJoin(std::span(payload_aggregates.data(), payload_idx.size()), "\n", AggregateNameFormatter());
+	}
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

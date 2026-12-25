@@ -24,12 +24,12 @@ public:
 	LogicalIndex index;
 
 public:
-	DUCKDB_API string ToString() const override;
+	DUCKDB_API std::string ToString() const override;
 
-	DUCKDB_API unique_ptr<Constraint> Copy() const override;
+	DUCKDB_API std::unique_ptr<Constraint> Copy() const override;
 
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
-	DUCKDB_API static unique_ptr<Constraint> Deserialize(Deserializer &deserializer);
+	DUCKDB_API static std::unique_ptr<Constraint> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

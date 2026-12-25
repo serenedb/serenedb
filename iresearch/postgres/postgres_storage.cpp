@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -5,6 +6,7 @@
 #include "iresearch/main/config.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/main/settings.hpp"
@@ -14,18 +16,18 @@
 #include "iresearch/postgres/storage/postgres_catalog.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
 #include "iresearch/postgres/storage/postgres_transaction_manager.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace duckdb {
 
-static vector<string> ExtractSchemas(Value &value) {
+static std::vector<std::string> ExtractSchemas(Value &value) {
 	if (value.IsNull()) {
 		throw BinderException("Value for \"SCHEMA\" option must not be null");
 	}
 	switch (value.type().id()) {
 	case LogicalTypeId::VARCHAR: {
-		vector<string> res;
-		const string &name = StringValue::Get(value);
+		std::vector<std::string> res;
+		const std::string &name = StringValue::Get(value);
 		if (name.empty()) {
 			throw BinderException("Value \"SCHEMA\" option must be not empty");
 		}
@@ -38,12 +40,13 @@ static vector<string> ExtractSchemas(Value &value) {
 			    "Value for \"SCHEMA\" option must be either \"VARCHAR\" or \"VARCHAR[]\", was: \"%s\"",
 			    value.type().ToString());
 		}
-		vector<string> res;
+		std::vector<std::string> res;
+		irs::containers::ReserveMore(res, ListValue::GetChildren(value).size());
 		for (const Value &en : ListValue::GetChildren(value)) {
 			if (en.IsNull()) {
 				throw BinderException("Values for \"SCHEMA\" option must not be null");
 			}
-			const string &name = StringValue::Get(en);
+			const std::string &name = StringValue::Get(en);
 			if (name.empty()) {
 				throw BinderException("Values \"SCHEMA\" option must be not empty");
 			}
@@ -59,7 +62,7 @@ static vector<string> ExtractSchemas(Value &value) {
 
 //! The connect display is rendered verbatim into the shell prompt, so reject anything that could take over the
 //! terminal or trip up the code that renders it
-static string ExtractConnectDisplay(Value &value) {
+static std::string ExtractConnectDisplay(Value &value) {
 	if (value.IsNull()) {
 		throw BinderException("Value for \"CONNECT_DISPLAY\" option must not be null");
 	}
@@ -69,7 +72,7 @@ static string ExtractConnectDisplay(Value &value) {
 	auto display = value.ToString();
 	// this has to happen before anything below inspects the string - RenderWidth walks UTF-8 sequences and
 	// relies on them being well formed
-	if (!Utf8Proc::IsValid(display.c_str(), display.size())) {
+	if (!irs::utf8_utils::IsValid(display.c_str(), display.size())) {
 		throw BinderException("Value for \"CONNECT_DISPLAY\" option must be valid UTF-8");
 	}
 	for (idx_t i = 0; i < display.size(); i++) {
@@ -86,7 +89,7 @@ static string ExtractConnectDisplay(Value &value) {
 			                      "value is rendered directly into the shell prompt");
 		}
 	}
-	auto width = Utf8Proc::RenderWidth(display);
+	auto width = irs::utf8_utils::RenderWidth(display);
 	if (width > max_width) {
 		throw BinderException("Value for \"CONNECT_DISPLAY\" option must be at most %d columns wide, was %d", max_width,
 		                      idx_t(width));
@@ -102,7 +105,7 @@ static PostgresTextProtocolMode ExtractTextProtocolMode(Value &value) {
 		return BooleanValue::Get(value) ? PostgresTextProtocolMode::TEXT : PostgresTextProtocolMode::BINARY;
 	}
 	auto param = value.ToString();
-	auto lparam = StringUtil::Lower(param);
+	auto lparam = absl::AsciiStrToLower(param);
 	if (lparam == "auto") {
 		return PostgresTextProtocolMode::AUTO;
 	}
@@ -115,34 +118,34 @@ static PostgresTextProtocolMode ExtractTextProtocolMode(Value &value) {
 	throw BinderException("Invalid value \"%s\" for use_text_protocol, expected TRUE, FALSE or AUTO", param);
 }
 
-static unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
-                                          AttachedDatabase &db, const string &name, AttachInfo &info,
+static std::unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo> storage_info, ClientContext &context,
+                                          AttachedDatabase &db, const std::string &name, AttachInfo &info,
                                           AttachOptions &attach_options) {
 	auto &config = DBConfig::GetConfig(context);
 	if (!Settings::Get<EnableExternalAccessSetting>(context)) {
 		throw PermissionException("Attaching Postgres databases is disabled through configuration");
 	}
-	string attach_path = info.path;
+	std::string attach_path = info.path;
 
-	string secret_name;
-	vector<string> schemas_to_load;
+	std::string secret_name;
+	std::vector<std::string> schemas_to_load;
 	PostgresIsolationLevel isolation_level = PostgresIsolationLevel::REPEATABLE_READ;
 	PostgresTextProtocolMode text_protocol_mode = PostgresTextProtocolMode::AUTO;
 	PostgresRemoteMode remote_mode = PostgresRemoteMode::AUTO;
-	string secret_storage_table_name;
+	std::string secret_storage_table_name;
 	bool secret_storage_table_specified_explicitly = false;
-	string connect_display;
-	string connection_options;
-	string credentials;
+	std::string connect_display;
+	std::string connection_options;
+	std::string credentials;
 	for (auto &entry : attach_options.options) {
-		auto lower_name = StringUtil::Lower(entry.first);
+		auto lower_name = absl::AsciiStrToLower(entry.first);
 		if (lower_name == "secret") {
 			secret_name = entry.second.ToString();
 		} else if (lower_name == "schema") {
 			schemas_to_load = ExtractSchemas(entry.second);
 		} else if (lower_name == "isolation_level") {
 			auto param = entry.second.ToString();
-			auto lparam = StringUtil::Lower(param);
+			auto lparam = absl::AsciiStrToLower(param);
 			if (lparam == "read committed") {
 				isolation_level = PostgresIsolationLevel::READ_COMMITTED;
 			} else if (lparam == "repeatable read") {
@@ -181,16 +184,16 @@ static unique_ptr<Catalog> PostgresAttach(optional_ptr<StorageExtensionInfo> sto
 	attach_path.insert(0, connection_options);
 	SecretStorageTable secret_storage_table(std::move(secret_storage_table_name),
 	                                        secret_storage_table_specified_explicitly);
-	return make_uniq<PostgresCatalog>(context, db, std::move(attach_path), std::move(credentials),
+	return std::make_unique<PostgresCatalog>(context, db, std::move(attach_path), std::move(credentials),
 	                                  attach_options.access_mode, std::move(schemas_to_load), isolation_level,
 	                                  secret_name, std::move(secret_storage_table), text_protocol_mode, remote_mode,
 	                                  std::move(connect_display));
 }
 
-static unique_ptr<TransactionManager> PostgresCreateTransactionManager(optional_ptr<StorageExtensionInfo> storage_info,
+static std::unique_ptr<TransactionManager> PostgresCreateTransactionManager(optional_ptr<StorageExtensionInfo> storage_info,
                                                                        AttachedDatabase &db, Catalog &catalog) {
 	auto &postgres_catalog = catalog.Cast<PostgresCatalog>();
-	return make_uniq<PostgresTransactionManager>(db, postgres_catalog);
+	return std::make_unique<PostgresTransactionManager>(db, postgres_catalog);
 }
 
 PostgresStorageExtension::PostgresStorageExtension() {

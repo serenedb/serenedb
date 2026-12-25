@@ -1,6 +1,7 @@
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/tableref/joinref.hpp"
@@ -29,7 +30,7 @@ LogicalPlanVerificationPath LogicalPlanSQLExportHelpers::PlanExpressionPath(cons
 	return SQLExportHelpers::ChildPath(path, ordinal, LogicalPlanVerificationPathComponentType::OPERATOR_EXPRESSION);
 }
 
-LogicalPlanVerificationResult<unique_ptr<ParsedExpression>>
+LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
 LogicalPlanSQLExportHelpers::ExportTypedNull(const LogicalType &type, const LogicalPlanVerificationPath &path) {
 	auto result = BoundExpressionSQLExporter::Export(BoundConstantExpression(Value(type)), {});
 	if (!result.HasError()) {
@@ -40,12 +41,12 @@ LogicalPlanSQLExportHelpers::ExportTypedNull(const LogicalType &type, const Logi
 		issue.path = path;
 		issue.phase = LogicalPlanVerificationPhase::PLAN_EXPORT;
 	}
-	return LogicalPlanVerificationResult<unique_ptr<ParsedExpression>>::Failure(std::move(issues));
+	return LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>::Failure(std::move(issues));
 }
 
 LogicalPlanVerificationIssue
-LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(const LogicalPlanVerificationPath &path, string feature,
-                                                    string message) {
+LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(const LogicalPlanVerificationPath &path, std::string feature,
+                                                    std::string message) {
 	return SQLExportHelpers::MakeIssue(
 	    LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE, LogicalPlanVerificationPhase::PLAN_EXPORT, path,
 	    LogicalPlanVerificationConstructIdentity::ExportFeature(std::move(feature)), std::move(message));
@@ -75,7 +76,7 @@ LogicalPlanVerificationFunctionIdentity LogicalPlanSQLExportHelpers::LogicalSour
 
 LogicalPlanVerificationIssue
 LogicalPlanSQLExportHelpers::UnsupportedSource(const LogicalPlanVerificationPath &path,
-                                               LogicalPlanVerificationFunctionIdentity source, string guard) {
+                                               LogicalPlanVerificationFunctionIdentity source, std::string guard) {
 	auto issue = SQLExportHelpers::MakeIssue(
 	    LogicalPlanVerificationIssueCode::UNSUPPORTED_SOURCE, LogicalPlanVerificationPhase::PLAN_EXPORT, path,
 	    LogicalPlanVerificationConstructIdentity::SourceFunction(std::move(source)),
@@ -92,7 +93,7 @@ LogicalPlanSQLFieldResult LogicalPlanSQLExportHelpers::CreateFields(LogicalOpera
                                                                     const LogicalPlanVerificationPath &path) {
 	auto bindings = op.GetColumnBindings();
 	D_ASSERT(bindings.size() == op.types.size());
-	vector<LogicalPlanSQLExportField> fields;
+	std::vector<LogicalPlanSQLExportField> fields;
 	for (idx_t i = 0; i < bindings.size(); i++) {
 		D_ASSERT(bindings[i].table_index.IsValid() && bindings[i].column_index.IsValid());
 		if (!SQLExportHelpers::IsSQLValueType(op.types[i])) {
@@ -111,8 +112,8 @@ LogicalPlanSQLFieldResult LogicalPlanSQLExportHelpers::CreateFields(LogicalOpera
 
 BoundExpressionSQLExportContext
 LogicalPlanSQLExportHelpers::CreateBindingContext(ClientContext &context,
-                                                  const vector<reference<const LogicalPlanSQLExportedChild>> &children,
-                                                  const vector<optional_ptr<const SelectNode>> &plain_scopes) {
+                                                  const std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> &children,
+                                                  const std::vector<optional_ptr<const SelectNode>> &plain_scopes) {
 	D_ASSERT(plain_scopes.empty() || plain_scopes.size() == children.size());
 	column_binding_map_t<ResolvedSQLColumnReference> entries;
 	for (idx_t child_index = 0; child_index < children.size(); child_index++) {
@@ -122,7 +123,7 @@ LogicalPlanSQLExportHelpers::CreateBindingContext(ClientContext &context,
 			auto &field = child.relation.fields[i];
 			auto names =
 			    plain ? plain->select_list[i]->Cast<ColumnRefExpression>().ColumnNames()
-			          : vector<Identifier> {child.relation_alias, LogicalPlanSQLExportHelpers::FieldIdentifier(i)};
+			          : std::vector<Identifier> {child.relation_alias, LogicalPlanSQLExportHelpers::FieldIdentifier(i)};
 			entries.emplace(field.source_binding,
 			                ResolvedSQLColumnReference {std::move(names), field.type, field.optimizer_type});
 		}
@@ -131,7 +132,7 @@ LogicalPlanSQLExportHelpers::CreateBindingContext(ClientContext &context,
 	result.client_context = &context;
 	result.discard_optimizer_metadata = true;
 	result.resolve_binding =
-	    [entries = std::move(entries)](const ColumnBinding &binding) -> optional<ResolvedSQLColumnReference> {
+	    [entries = std::move(entries)](const ColumnBinding &binding) -> std::optional<ResolvedSQLColumnReference> {
 		auto entry = entries.find(binding);
 		if (entry != entries.end()) {
 			return entry->second;
@@ -142,7 +143,7 @@ LogicalPlanSQLExportHelpers::CreateBindingContext(ClientContext &context,
 }
 
 void LogicalPlanSQLExportHelpers::PropagateSemanticTypes(
-    vector<LogicalPlanSQLExportField> &fields, const vector<reference<const LogicalPlanSQLExportedChild>> &children) {
+    std::vector<LogicalPlanSQLExportField> &fields, const std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> &children) {
 	for (auto &field : fields) {
 		for (auto &child : children) {
 			for (auto &child_field : child.get().relation.fields) {
@@ -156,32 +157,32 @@ void LogicalPlanSQLExportHelpers::PropagateSemanticTypes(
 	}
 }
 
-unique_ptr<TableRef> LogicalPlanSQLExportHelpers::CreateSubquery(LogicalPlanSQLExportedChild child) {
-	auto statement = make_uniq<SelectStatement>();
+std::unique_ptr<TableRef> LogicalPlanSQLExportHelpers::CreateSubquery(LogicalPlanSQLExportedChild child) {
+	auto statement = std::make_unique<SelectStatement>();
 	statement->node = std::move(child.relation.query);
-	auto result = make_uniq<SubqueryRef>(std::move(statement), std::move(child.relation_alias));
+	auto result = std::make_unique<SubqueryRef>(std::move(statement), std::move(child.relation_alias));
 	for (idx_t i = 0; i < child.relation.fields.size(); i++) {
 		result->column_name_alias.push_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
 	}
 	return std::move(result);
 }
 
-unique_ptr<ParsedExpression> LogicalPlanSQLExportHelpers::ChildColumn(const LogicalPlanSQLExportedChild &child,
+std::unique_ptr<ParsedExpression> LogicalPlanSQLExportHelpers::ChildColumn(const LogicalPlanSQLExportedChild &child,
                                                                       idx_t field_index,
                                                                       optional_ptr<const SelectNode> plain) {
 	D_ASSERT(field_index < child.relation.fields.size());
 	if (plain) {
 		return plain->select_list[field_index]->Copy();
 	}
-	return make_uniq<ColumnRefExpression>(LogicalPlanSQLExportHelpers::FieldIdentifier(field_index),
+	return std::make_unique<ColumnRefExpression>(LogicalPlanSQLExportHelpers::FieldIdentifier(field_index),
 	                                      child.relation_alias);
 }
 
-vector<reference<const Expression>> LogicalPlanSQLExportHelpers::CollectExpressions(const LogicalOperator &op) {
-	vector<reference<const Expression>> expressions;
-	LogicalOperatorVisitor::EnumerateExpressions(op, [&](const unique_ptr<Expression> *expression) {
+std::vector<std::reference_wrapper<const Expression>> LogicalPlanSQLExportHelpers::CollectExpressions(const LogicalOperator &op) {
+	std::vector<std::reference_wrapper<const Expression>> expressions;
+	LogicalOperatorVisitor::EnumerateExpressions(op, [&](const std::unique_ptr<Expression> *expression) {
 		D_ASSERT(expression && *expression);
-		expressions.push_back(reference<const Expression>(**expression));
+		expressions.push_back(std::reference_wrapper<const Expression>(**expression));
 	});
 	return expressions;
 }
@@ -247,11 +248,11 @@ void LogicalPlanSQLExportHelpers::SetChildScope(SelectNode &select, LogicalPlanS
 	}
 	auto &source = child.relation.query->Cast<SelectNode>();
 	select.from_table = std::move(source.from_table);
-	select.where_clause = SQLExportHelpers::Conjoin(std::move(source.where_clause), std::move(select.where_clause));
+	select.where_clause = ConjunctionExpression::Conjoin(std::move(source.where_clause), std::move(select.where_clause));
 }
 
 bool LogicalPlanSQLExportHelpers::IsIdentityProjection(const LogicalProjection &projection,
-                                                       const vector<LogicalPlanSQLExportField> &fields) {
+                                                       const std::vector<LogicalPlanSQLExportField> &fields) {
 	if (projection.expressions.size() != fields.size()) {
 		return false;
 	}

@@ -59,8 +59,8 @@ struct AverageDecimalBindData : public FunctionData {
 	double scale;
 
 public:
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<AverageDecimalBindData>(scale);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<AverageDecimalBindData>(scale);
 	};
 
 	bool Equals(const FunctionData &other_p) const override {
@@ -200,29 +200,9 @@ struct IntervalAverageOperation : public BaseSumOperation<AverageSetOperation, I
 		if (state.count == 0) {
 			finalize_data.ReturnNull();
 		} else {
-			// DivideOperator does not borrow fractions right,
-			// TODO: Maybe it should?
-			// Copy PG implementation.
-			const auto &value = state.value;
-			const auto count = UnsafeNumericCast<int64_t>(state.count);
-
-			target.months = value.months / count;
-			auto months_remainder = value.months % count;
-
-			target.days = value.days / count;
-			auto days_remainder = value.days % count;
-
-			target.micros = value.micros / count;
-			auto micros_remainder = value.micros % count;
-
-			//	Shift the remainders right
-			months_remainder *= Interval::DAYS_PER_MONTH;
-			target.days += months_remainder / count;
-			days_remainder += months_remainder % count;
-
-			days_remainder *= Interval::MICROS_PER_DAY;
-			micros_remainder += days_remainder / count;
-			target.micros += micros_remainder;
+			if (!TryDivideInterval(state.value, static_cast<double>(state.count), target)) {
+				throw OutOfRangeException("interval out of range");
+			}
 		}
 	}
 };
@@ -303,7 +283,7 @@ AggregateFunction GetAverageAggregate(PhysicalType type) {
 	}
 }
 
-unique_ptr<FunctionData> BindDecimalAvg(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindDecimalAvg(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto decimal_type = arguments[0]->GetReturnType();
@@ -311,7 +291,7 @@ unique_ptr<FunctionData> BindDecimalAvg(BindAggregateFunctionInput &input) {
 	function.SetName("avg");
 	function.GetArguments()[0] = decimal_type;
 	function.SetReturnType(LogicalType::DOUBLE);
-	return make_uniq<AverageDecimalBindData>(
+	return std::make_unique<AverageDecimalBindData>(
 	    Hugeint::Cast<double>(Hugeint::POWERS_OF_TEN[DecimalType::GetScale(decimal_type)]));
 }
 

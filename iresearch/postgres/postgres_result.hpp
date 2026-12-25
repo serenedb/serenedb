@@ -18,62 +18,48 @@ namespace duckdb {
 
 class PostgresResult {
 public:
-	PostgresResult(PGresult *res_p) : res(res_p) {
-	}
-	~PostgresResult() {
-		if (res) {
-			PQclear(res);
-		}
-	}
-	PGresult *res = nullptr;
+	irs::pg::Result result;
 
 public:
-	string GetString(idx_t row, idx_t col) {
-		D_ASSERT(res);
-		return string(GetValueInternal(row, col));
+	std::string GetString(idx_t row, idx_t col) {
+		return std::string(GetValueInternal(row, col));
 	}
 	string_t GetStringRef(idx_t row, idx_t col) {
-		return string_t(GetValueInternal(row, col), PQgetlength(res, row, col));
+		auto value = GetValueInternal(row, col);
+		return string_t(value.data(), static_cast<uint32_t>(value.size()));
 	}
 
 	int64_t GetInt64(idx_t row, idx_t col) {
 		return ParseInt64(GetValueInternal(row, col));
 	}
 	bool GetBool(idx_t row, idx_t col) {
-		return strcmp(GetValueInternal(row, col), "t") == 0;
+		return GetValueInternal(row, col) == "t";
 	}
 	bool IsNull(idx_t row, idx_t col) {
-		return PQgetisnull(res, row, col);
+		return result.IsNull(row, col);
 	}
 	idx_t Count() {
-		D_ASSERT(res);
-		return PQntuples(res);
+		return result.Rows();
 	}
 	idx_t ColumnCount() {
-		D_ASSERT(res);
-		return PQnfields(res);
+		return result.Columns();
 	}
 	int64_t AffectedRows() {
-		char *affected = PQcmdTuples(res);
-		if (!affected || strlen(affected) == 0) {
-			return -1;
-		}
-		return ParseInt64(affected);
+		return result.AffectedRows();
 	}
 
 private:
 	static int64_t ParseInt64(std::string_view text) {
-		int64_t result = 0;
-		fast_float::from_chars(text.data(), text.data() + text.size(), result);
-		return result;
+		int64_t value = 0;
+		fast_float::from_chars(text.data(), text.data() + text.size(), value);
+		return value;
 	}
 
-	char *GetValueInternal(idx_t row, idx_t col) {
-		auto val = PQgetvalue(res, row, col);
-		if (!val) {
+	std::string_view GetValueInternal(idx_t row, idx_t col) {
+		if (row >= result.Rows() || col >= result.Columns()) {
 			throw InternalException("Postgres scanner - failed to fetch value for row %llu col %llu", row, col);
 		}
-		return val;
+		return result.Value(row, col);
 	}
 };
 

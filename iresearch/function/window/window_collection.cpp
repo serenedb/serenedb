@@ -10,12 +10,8 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // WindowCollection
 //===--------------------------------------------------------------------===//
-WindowCollection::WindowCollection(BufferManager &buffer_manager, idx_t count, const vector<LogicalType> &types)
+WindowCollection::WindowCollection(BufferManager &buffer_manager, idx_t count, const std::vector<LogicalType> &types)
     : all_valids(types.size()), types(types), count(count), buffer_manager(buffer_manager) {
-	if (!types.empty()) {
-		inputs = make_uniq<ColumnDataCollection>(buffer_manager, types);
-	}
-
 	validities.resize(types.size());
 
 	// Atomic vectors can't be constructed with a given value
@@ -24,14 +20,40 @@ WindowCollection::WindowCollection(BufferManager &buffer_manager, idx_t count, c
 	}
 }
 
+void WindowCollection::Reference(const ColumnDataCollection &rows, std::vector<column_t> column_ids) {
+	D_ASSERT(column_ids.size() == types.size());
+	inputs = rows;
+	input_ids = std::move(column_ids);
+}
+
+std::vector<column_t> WindowCollection::InputIds(const std::vector<column_t> &column_ids) const {
+	if (!IsReference()) {
+		return column_ids;
+	}
+	std::vector<column_t> result;
+	result.reserve(column_ids.size());
+	for (const auto col_idx : column_ids) {
+		result.emplace_back(input_ids[col_idx]);
+	}
+	return result;
+}
+
+void WindowCollection::RecordNulls(const DataChunk &chunk) {
+	for (column_t col_idx = 0; col_idx < chunk.ColumnCount(); ++col_idx) {
+		if (all_valids[col_idx] && chunk.data[col_idx].Validity().CanHaveNull()) {
+			all_valids[col_idx] = false;
+		}
+	}
+}
+
 void WindowCollection::GetCollection(idx_t row_idx, ColumnDataCollectionSpec &spec) {
 	if (spec.second && row_idx == spec.first + spec.second->Count()) {
 		return;
 	}
 
-	lock_guard<mutex> collection_guard(lock);
+	absl::MutexLock collection_guard(lock);
 
-	auto collection = make_uniq<ColumnDataCollection>(buffer_manager, types);
+	auto collection = std::make_unique<ColumnDataCollection>(buffer_manager, types);
 	spec = {row_idx, collection.get()};
 	Range probe {row_idx, collections.size()};
 	auto i = absl::c_upper_bound(ranges, probe);
@@ -40,38 +62,34 @@ void WindowCollection::GetCollection(idx_t row_idx, ColumnDataCollectionSpec &sp
 }
 
 void WindowCollection::Combine(const ColumnSet &validity_cols) {
-	lock_guard<mutex> collection_guard(lock);
+	absl::MutexLock collection_guard(lock);
 
 	// If there are no columns (COUNT(*)) then this is a NOP
-	if (types.empty()) {
+	if (types.empty() || combined) {
 		return;
 	}
+	combined = true;
 
-	// Have we already combined?
-	if (inputs->Count()) {
-		D_ASSERT(collections.empty());
-		D_ASSERT(ranges.empty());
-		return;
+	if (!IsReference()) {
+		// If there are columns, we should have data
+		D_ASSERT(!collections.empty());
+		D_ASSERT(!ranges.empty());
+
+		appended = std::make_unique<ColumnDataCollection>(buffer_manager, types);
+		for (auto &range : ranges) {
+			appended->Combine(*collections[range.second]);
+		}
+		collections.clear();
+		ranges.clear();
+		inputs = *appended;
 	}
-
-	// If there are columns, we should have data
-	D_ASSERT(!collections.empty());
-	D_ASSERT(!ranges.empty());
-
-	for (auto &range : ranges) {
-		inputs->Combine(*collections[range.second]);
-	}
-	collections.clear();
-	ranges.clear();
 
 	if (validity_cols.empty()) {
 		return;
 	}
 
-	D_ASSERT(inputs.get());
-
 	//	Find all columns with NULLs
-	vector<column_t> invalid_cols;
+	std::vector<column_t> invalid_cols;
 	for (auto &col_idx : validity_cols) {
 		if (!all_valids[col_idx]) {
 			invalid_cols.emplace_back(col_idx);
@@ -108,21 +126,11 @@ void WindowBuilder::Sink(DataChunk &chunk, idx_t input_idx) {
 	}
 	sink.second->Append(appender, chunk);
 
-	// Record NULLs
-	for (column_t col_idx = 0; col_idx < chunk.ColumnCount(); ++col_idx) {
-		if (!collection.all_valids[col_idx]) {
-			continue;
-		}
-
-		// Column was valid, make sure it still is.
-		auto validity_entries = chunk.data[col_idx].Validity();
-		if (validity_entries.CanHaveNull()) {
-			collection.all_valids[col_idx] = false;
-		}
-	}
+	collection.RecordNulls(chunk);
 }
 
-WindowCursor::WindowCursor(const WindowCollection &paged, vector<column_t> column_ids) : paged(paged) {
+WindowCursor::WindowCursor(const WindowCollection &paged, std::vector<column_t> column_ids_p)
+    : paged(paged), column_ids(std::move(column_ids_p)) {
 	D_ASSERT(paged.collections.empty());
 	D_ASSERT(paged.ranges.empty());
 	if (column_ids.empty()) {
@@ -137,13 +145,34 @@ WindowCursor::WindowCursor(const WindowCollection &paged, vector<column_t> colum
 	} else if (chunk.data.empty()) {
 		auto &inputs = paged.inputs;
 		D_ASSERT(inputs.get());
-		inputs->InitializeScan(state, std::move(column_ids));
+		inputs->InitializeScan(state, paged.InputIds(column_ids));
 		inputs->InitializeScanChunk(state, chunk);
 	}
 }
 
 WindowCursor::WindowCursor(const WindowCollection &paged, column_t col_idx)
-    : WindowCursor(paged, vector<column_t>(1, col_idx)) {
+    : WindowCursor(paged, std::vector<column_t>(1, col_idx)) {
+}
+
+void WindowCursor::CopyRows(const idx_t col_idx, const idx_t *rows, const idx_t count, Vector &target) {
+	D_ASSERT(chunk.ColumnCount() > col_idx);
+	D_ASSERT(count <= STANDARD_VECTOR_SIZE);
+	if (!copied.IsSet()) {
+		copied.Initialize(STANDARD_VECTOR_SIZE);
+	}
+	for (idx_t i = 0; i < count;) {
+		if (rows[i] == DConstants::INVALID_INDEX) {
+			++i;
+			continue;
+		}
+		Seek(rows[i]);
+		const auto target_offset = i;
+		idx_t n = 0;
+		for (; i < count && RowIsVisible(rows[i]); ++i) {
+			copied.set_index(n++, RowOffset(rows[i]));
+		}
+		VectorOperations::Copy(chunk.data[col_idx], target, copied, n, 0, target_offset);
+	}
 }
 
 LogicalType WindowCollectionChunkScanner::PrefixStructType(column_t end, column_t begin) {

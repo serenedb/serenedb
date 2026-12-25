@@ -9,9 +9,9 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 class ClientContext;
@@ -25,8 +25,8 @@ public:
 	void AddConnection(ClientContext &context);
 	void RemoveConnection(ClientContext &context);
 
-	vector<shared_ptr<ClientContext>> GetConnectionList();
-	const reference_map_t<ClientContext, weak_ptr<ClientContext>> &GetConnectionListReference() const {
+	std::vector<std::shared_ptr<ClientContext>> GetConnectionList();
+	const reference_map_t<ClientContext, std::weak_ptr<ClientContext>> &GetConnectionListReference() const {
 		return connections;
 	}
 	idx_t GetConnectionCount() const;
@@ -37,10 +37,10 @@ public:
 	static ConnectionManager &Get(ClientContext &context);
 
 private:
-	mutex connections_lock;
-	reference_map_t<ClientContext, weak_ptr<ClientContext>> connections;
-	atomic<idx_t> connection_count;
-	atomic<connection_t> current_connection_id;
+	absl::Mutex connections_lock;
+	reference_map_t<ClientContext, std::weak_ptr<ClientContext>> connections;
+	std::atomic<idx_t> connection_count;
+	std::atomic<connection_t> current_connection_id;
 };
 
 } // namespace duckdb

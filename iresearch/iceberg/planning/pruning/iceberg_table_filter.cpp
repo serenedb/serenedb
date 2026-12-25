@@ -6,30 +6,32 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
 namespace {
 
-static unique_ptr<Expression> CreateReferenceExpression(const LogicalType &type) {
-	return make_uniq<BoundReferenceExpression>(type, 0ULL);
+static std::unique_ptr<Expression> CreateReferenceExpression(const LogicalType &type) {
+	return std::make_unique<BoundReferenceExpression>(type, 0ULL);
 }
 
-static void AppendColumnPath(const ColumnIndex &column_index, vector<idx_t> &path) {
+static void AppendColumnPath(const ColumnIndex &column_index, std::vector<idx_t> &path) {
+	irs::containers::ReserveMore(path, column_index.GetChildIndexes().size());
 	for (auto &child_index : column_index.GetChildIndexes()) {
 		path.push_back(child_index.GetPrimaryIndex());
 		AppendColumnPath(child_index, path);
 	}
 }
 
-static vector<idx_t> GetColumnPath(const ColumnIndex &column_index) {
+static std::vector<idx_t> GetColumnPath(const ColumnIndex &column_index) {
 	column_index.VerifySinglePath();
-	vector<idx_t> path;
+	std::vector<idx_t> path;
 	AppendColumnPath(column_index, path);
 	return path;
 }
 
-static bool TryGetFilterPath(const Expression &expr, vector<idx_t> &path) {
+static bool TryGetFilterPath(const Expression &expr, std::vector<idx_t> &path) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_REF:
 	case ExpressionClass::BOUND_COLUMN_REF:
@@ -53,8 +55,8 @@ static bool TryGetFilterPath(const Expression &expr, vector<idx_t> &path) {
 
 enum class FilterPathMatch : uint8_t { NONE, MATCH, OTHER };
 
-static FilterPathMatch GetFilterPathMatch(const Expression &expr, const vector<idx_t> &path) {
-	vector<idx_t> expr_path;
+static FilterPathMatch GetFilterPathMatch(const Expression &expr, const std::vector<idx_t> &path) {
+	std::vector<idx_t> expr_path;
 	if (TryGetFilterPath(expr, expr_path)) {
 		return expr_path == path ? FilterPathMatch::MATCH : FilterPathMatch::OTHER;
 	}
@@ -73,21 +75,21 @@ static FilterPathMatch GetFilterPathMatch(const Expression &expr, const vector<i
 	return result;
 }
 
-static bool MatchesFilterPath(const Expression &expr, const vector<idx_t> &path) {
-	vector<idx_t> expr_path;
+static bool MatchesFilterPath(const Expression &expr, const std::vector<idx_t> &path) {
+	std::vector<idx_t> expr_path;
 	return TryGetFilterPath(expr, expr_path) && expr_path == path;
 }
 
-static void ReplaceFilterPathExpressions(unique_ptr<Expression> &expr, const vector<idx_t> &path) {
+static void ReplaceFilterPathExpressions(std::unique_ptr<Expression> &expr, const std::vector<idx_t> &path) {
 	if (MatchesFilterPath(*expr, path)) {
 		expr = CreateReferenceExpression(expr->GetReturnType());
 		return;
 	}
 	ExpressionIterator::EnumerateChildren(
-	    *expr, [&](unique_ptr<Expression> &child) { ReplaceFilterPathExpressions(child, path); });
+	    *expr, [&](std::unique_ptr<Expression> &child) { ReplaceFilterPathExpressions(child, path); });
 }
 
-static unique_ptr<Expression> ExtractFilterExpressionForPath(const Expression &expr, const vector<idx_t> &path) {
+static std::unique_ptr<Expression> ExtractFilterExpressionForPath(const Expression &expr, const std::vector<idx_t> &path) {
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
 		auto &func = expr.Cast<BoundFunctionExpression>();
 		if (func.Function().GetName() == OptionalFilterScalarFun::NAME && func.BindInfo()) {
@@ -102,7 +104,7 @@ static unique_ptr<Expression> ExtractFilterExpressionForPath(const Expression &e
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION &&
 	    expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
 		auto &conjunction = expr.Cast<BoundConjunctionExpression>();
-		auto result = make_uniq<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
+		auto result = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
 		for (auto &child : conjunction.GetChildren()) {
 			auto extracted_child = ExtractFilterExpressionForPath(*child, path);
 			if (extracted_child) {
@@ -127,7 +129,7 @@ static unique_ptr<Expression> ExtractFilterExpressionForPath(const Expression &e
 
 } // namespace
 
-unique_ptr<ExpressionFilter> IcebergTableFilters::GetFilterForColumnIndex(const ColumnIndex &column_index) const {
+std::unique_ptr<ExpressionFilter> IcebergTableFilters::GetFilterForColumnIndex(const ColumnIndex &column_index) const {
 	auto filter = TryGetFilterByColumnIndex(column_index);
 	if (!filter && column_index.HasChildren()) {
 		// Filters on struct fields can be registered for the top-level column. The path extraction below ensures
@@ -147,7 +149,7 @@ unique_ptr<ExpressionFilter> IcebergTableFilters::GetFilterForColumnIndex(const 
 	if (!child_expr) {
 		return nullptr;
 	}
-	return make_uniq<ExpressionFilter>(std::move(child_expr));
+	return std::make_unique<ExpressionFilter>(std::move(child_expr));
 }
 
 } // namespace duckdb

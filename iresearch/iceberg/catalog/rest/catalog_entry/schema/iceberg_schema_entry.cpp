@@ -29,8 +29,10 @@
 #include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/common/exception/http_exception.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -50,7 +52,7 @@ IcebergTransaction &GetICTransaction(CatalogTransaction transaction) {
 }
 
 bool IcebergSchemaEntry::HandleCreateConflict(CatalogTransaction &transaction, CatalogType catalog_type,
-                                              const string &entry_name, OnCreateConflict on_conflict) {
+                                              const std::string &entry_name, OnCreateConflict on_conflict) {
 	auto existing_entry = GetEntry(transaction, catalog_type, Identifier(entry_name));
 	if (on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
 		throw NotImplementedException(
@@ -261,7 +263,7 @@ optional_ptr<CatalogEntry> IcebergSchemaEntry::CreateView(CatalogTransaction tra
 	auto view_key = IcebergTable::GetTableKey(catalog.Cast<IcebergCatalog>(), namespace_items,
 	                                          info.GetViewName().GetIdentifierName());
 
-	auto view_info = unique_ptr_cast<CreateInfo, CreateViewInfo>(info.Copy());
+	auto view_info = irs::utils::downCast<CreateViewInfo>(info.Copy());
 	// Preserve the SELECT SQL — ViewCatalogEntry::Initialize() will move the query out,
 	// so we need the SQL string available at commit time for the REST API request.
 	if (view_info->query) {
@@ -315,7 +317,7 @@ static void VerifySchemaEvolution(const IcebergTableMetadata &table_metadata, co
                                   const LogicalType &target_type) {
 	auto &original_type = column.type;
 
-	string extra_info;
+	std::string extra_info;
 	int32_t sort_order_id;
 	auto sort_order_field = FindCurrentSortOrderFieldBySourceId(table_metadata, column.id, sort_order_id);
 	if (sort_order_field) {
@@ -415,7 +417,7 @@ FindCurrentSortOrderFieldBySourceId(const IcebergTableMetadata &table_metadata, 
 }
 
 static void ThrowIfColumnReferencedBySortOrder(const IcebergTableMetadata &table_metadata, idx_t column_id,
-                                               const string &column_name, const string &action) {
+                                               const std::string &column_name, const std::string &action) {
 	int32_t sort_order_id;
 	auto sort_order_field = FindCurrentSortOrderFieldBySourceId(table_metadata, column_id, sort_order_id);
 	if (!sort_order_field) {
@@ -428,7 +430,7 @@ static void ThrowIfColumnReferencedBySortOrder(const IcebergTableMetadata &table
 }
 
 void IntroduceNewSchema(IcebergTable &updated_table, IcebergTransactionData &transaction_data,
-                        shared_ptr<IcebergTableSchema> new_schema) {
+                        std::shared_ptr<IcebergTableSchema> new_schema) {
 	auto &schemas = updated_table.table_metadata.GetSchemasMutable();
 	auto new_schema_id = static_cast<int32_t>(updated_table.GetMaxSchemaId() + 1);
 	new_schema->schema_id = new_schema_id;
@@ -444,7 +446,7 @@ void IntroduceNewSchema(IcebergTable &updated_table, IcebergTransactionData &tra
 }
 
 template <typename T>
-IcebergColumnDefinition &ResolveColumn(T &alter_table_info, const shared_ptr<IcebergTableSchema> &new_schema) {
+IcebergColumnDefinition &ResolveColumn(T &alter_table_info, const std::shared_ptr<IcebergTableSchema> &new_schema) {
 	auto &column_name = alter_table_info.column_path[0];
 
 	auto column_p = new_schema->GetMutableFromPath({column_name}, nullptr);
@@ -517,7 +519,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 		auto &column = *column_p;
 		column.doc = std::nullopt;
 		if (!comment_info.comment_value.IsNull()) {
-			column.doc = comment_info.comment_value.GetValue<string>();
+			column.doc = comment_info.comment_value.GetValue<std::string>();
 		}
 
 		IntroduceNewSchema(updated_table, transaction_data, new_schema);
@@ -685,10 +687,10 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 			}
 			last_column_id = field_id - 1;
 			if (column.initial_default) {
-				column.initial_default = make_uniq<Value>(column.type);
+				column.initial_default = std::make_unique<Value>(column.type);
 			}
 			if (column.write_default) {
-				column.write_default = make_uniq<Value>(column.type);
+				column.write_default = std::make_unique<Value>(column.type);
 			}
 		}
 		column.type = change_type_info.target_type;
@@ -747,7 +749,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 		TableFunctionBinder property_binder(*binder_ptr, context, "SET TABLE OPTIONS");
 
 		optional_idx new_format_version;
-		case_insensitive_map_t<string> new_properties;
+		case_insensitive_map_t<std::string> new_properties;
 
 		for (auto &option : set_options_info.table_options) {
 			auto &key = option.first;
@@ -761,7 +763,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 				throw BinderException("NULL is not supported as a valid option for '%s'", key);
 			}
 
-			if (StringUtil::CIEquals(key, "format-version")) {
+			if (absl::EqualsIgnoreCase(key, "format-version")) {
 				auto casted_val = val.DefaultTryCastAs(LogicalType::INTEGER, nullptr, true);
 				if (!casted_val) {
 					throw InvalidInputException("Can't cast 'format-version' property (%s) to INTEGER", val.ToString());
@@ -772,7 +774,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 				if (!casted_val) {
 					throw InvalidInputException("Can't cast '%s' property (%s) to VARCHAR", key, val.ToString());
 				}
-				new_properties[key] = casted_val->GetValue<string>();
+				new_properties[key] = casted_val->GetValue<std::string>();
 			}
 		}
 
@@ -802,7 +804,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 	case AlterTableType::RESET_TABLE_OPTIONS: {
 		auto &reset_options_info = alter_table_info.Cast<ResetTableOptionsInfo>();
 
-		vector<string> properties_to_remove(reset_options_info.table_options.begin(),
+		std::vector<std::string> properties_to_remove(reset_options_info.table_options.begin(),
 		                                    reset_options_info.table_options.end());
 		if (!properties_to_remove.empty()) {
 			transaction_data.TableRemoveProperties(properties_to_remove);
@@ -1067,7 +1069,8 @@ void IcebergSchemaEntry::LoadProperties(ClientContext &context) {
 	auto get_namespace_result = IRCAPI::GetNamespace(context, ic_catalog, *this);
 	if (get_namespace_result.error_) {
 		throw HTTPException(absl::StrCat("GetNamespace endpoint returned response code ",
-		                                 magic_enum::enum_name(get_namespace_result.status_), " with message \"",
+		                                 magic_enum::enum_name(ToHTTPStatusCode(get_namespace_result.status_)),
+		                                 " with message \"",
 		                                 get_namespace_result.error_->_error.message, "\""));
 	}
 

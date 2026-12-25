@@ -24,7 +24,7 @@ double ParseBoundingBoxValue(const Value &value) {
 
 } // namespace
 
-IcebergColumnStats IcebergColumnStats::ParseColumnStats(const LogicalType &type, const vector<Value> &col_stats,
+IcebergColumnStats IcebergColumnStats::ParseColumnStats(const LogicalType &type, const std::vector<Value> &col_stats,
                                                         ClientContext &context) {
 	IcebergColumnStats column_stats(type);
 	for (idx_t stats_idx = 0; stats_idx < col_stats.size(); stats_idx++) {

@@ -81,10 +81,10 @@ class ViewIndexSourceBase : public irs::IndexSource {
 
   ViewFastPath _fast_path;
   std::vector<duckdb::idx_t> _real_proj_slots;
-  duckdb::vector<duckdb::LogicalType> _scratch_types;
-  duckdb::vector<duckdb::LogicalType> _projected_types;
-  std::vector<duckdb::unique_ptr<duckdb::ExpressionExecutor>> _cast_executors;
-  std::vector<duckdb::unique_ptr<duckdb::Expression>> _cast_expressions;
+  std::vector<duckdb::LogicalType> _scratch_types;
+  std::vector<duckdb::LogicalType> _projected_types;
+  std::vector<std::unique_ptr<duckdb::ExpressionExecutor>> _cast_executors;
+  std::vector<std::unique_ptr<duckdb::Expression>> _cast_expressions;
 
   duckdb::DataChunk _tf_target;
 

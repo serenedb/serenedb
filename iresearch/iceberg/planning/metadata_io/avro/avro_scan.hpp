@@ -22,35 +22,35 @@ class BaseManifestReader;
 
 class AvroScan {
 public:
-	AvroScan(const string &path, ClientContext &context, shared_ptr<IcebergAvroScanInfo> avro_scan_info);
+	AvroScan(const std::string &path, ClientContext &context, std::shared_ptr<IcebergAvroScanInfo> avro_scan_info);
 
 public:
-	static unique_ptr<AvroScan> ScanManifestList(const IcebergSnapshotScanInfo &snapshot_info,
+	static std::unique_ptr<AvroScan> ScanManifestList(const IcebergSnapshotScanInfo &snapshot_info,
 	                                             const IcebergTableMetadata &metadata, ClientContext &context,
-	                                             const string &path, vector<IcebergManifestListEntry> &result);
-	static unique_ptr<AvroScan> ScanManifest(const IcebergSnapshotScanInfo &snapshot_info,
-	                                         vector<IcebergManifestListEntry> &manifest_files,
-	                                         const IcebergOptions &options, FileSystem &fs, const string &iceberg_path,
+	                                             const std::string &path, std::vector<IcebergManifestListEntry> &result);
+	static std::unique_ptr<AvroScan> ScanManifest(const IcebergSnapshotScanInfo &snapshot_info,
+	                                         std::vector<IcebergManifestListEntry> &manifest_files,
+	                                         const IcebergOptions &options, const std::string &iceberg_path,
 	                                         const IcebergTableMetadata &metadata, ClientContext &context,
 	                                         optional_ptr<ManifestEntryReadState> read_state = nullptr,
-	                                         vector<idx_t> manifest_indexes = {});
+	                                         std::vector<idx_t> manifest_indexes = {});
 
 public:
 	void InitializeChunk(DataChunk &chunk) const;
-	const vector<column_t> &GetColumnIds() const;
+	const std::vector<column_t> &GetColumnIds() const;
 	idx_t IcebergVersion() const;
 
 public:
-	string path;
+	std::string path;
 	optional_ptr<const TableFunction> avro_scan;
 	ClientContext &context;
-	unique_ptr<FunctionData> bind_data;
-	unique_ptr<GlobalTableFunctionState> global_state;
-	vector<LogicalType> return_types;
-	vector<Identifier> return_names;
-	vector<column_t> column_ids;
+	std::unique_ptr<FunctionData> bind_data;
+	std::unique_ptr<GlobalTableFunctionState> global_state;
+	std::vector<LogicalType> return_types;
+	std::vector<Identifier> return_names;
+	std::vector<column_t> column_ids;
 
-	shared_ptr<IcebergAvroScanInfo> scan_info;
+	std::shared_ptr<IcebergAvroScanInfo> scan_info;
 	bool finished = false;
 };
 

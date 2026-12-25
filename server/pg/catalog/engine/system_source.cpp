@@ -34,6 +34,8 @@
 #include "pg/catalog/oids.h"
 #include "pg/catalog/utils/lookup.h"
 
+using irs::pg::kSystemNamespaces;
+
 namespace sdb::pg {
 namespace {
 
@@ -135,7 +137,8 @@ SystemEntries SystemScan::Resolve(const CatalogSource& source) const {
     }
     switch (index.lookup) {
       case SystemLookup::Kind: {
-        const bool chars = _table.Sql().columns[index.column].type == kChar;
+        const bool chars =
+          _table.Sql().columns[index.column].type == irs::pg::kChar;
         for (const auto type : source.types) {
           if (absl::c_none_of(index.kinds, [&](const SystemKindTypes& kind) {
                 return absl::c_linear_search(kind.types, type) &&
@@ -454,7 +457,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> SystemScan::FindOwned(
   }
   auto owner = FindOwner(oid);
   if (!owner) {
-    const auto element = TypeElementOid(oid);
+    const auto element = irs::pg::TypeElementOid(oid);
     owner = FindOwner(element);
     if (owner && owner->type != duckdb::CatalogType::TYPE_ENTRY &&
         RowTypeOid(*owner) != element) {

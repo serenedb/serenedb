@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/expressions/collations
-title: "Collations: COLLATE nocase, noaccent and language sort orders"
-description: "A collation sets how text compares and sorts. Add COLLATE nocase to ignore case, COLLATE noaccent to ignore accents or COLLATE de for German order, to one value, a column or every query."
+title: "COLLATE nocase, noaccent and language order"
+sidebar_label: Collations
+description: "COLLATE nocase ignores case, noaccent ignores accents and de sorts in German order. Set a collation on one value, a column or every query."
 sidebar_position: 6
 split: headings
 ---
@@ -55,7 +56,7 @@ This example compares three pairs of strings with `nocase`, `noaccent` and both:
 
 ## Language collations
 
-A language collation compares and sorts text by the rules of a language. The rules are those of the [Unicode Collation Algorithm](https://www.unicode.org/reports/tr10/), with the changes for each language from the [CLDR](https://cldr.unicode.org/) locale data. The name of a language collation is a language code, such as `de` for German, or a language and a region, such as `de_at` for German in Austria. German sorts `Ä` with `A`:
+A language collation compares and sorts text by the rules of a language. The rules are those of the [Unicode Collation Algorithm](https://www.unicode.org/reports/tr10/), with the changes for each language from the [CLDR](https://cldr.unicode.org/) locale data: the rules [ICU](https://icu.unicode.org/) implements. SereneDB carries these rules and their data itself, so the order doesn't depend on an ICU library installed on the machine. The name of a language collation is a language code, such as `de` for German, or a language and a region, such as `de_at` for German in Austria. German sorts `Ä` with `A`:
 
 <SqlLogicTest id="reference/sql/expressions/collations/order" />
 
@@ -151,7 +152,7 @@ Only a superuser can change the server-wide value. Other users get an error:
 
 <SqlLogicTest id="reference/sql/expressions/collations/default_session" />
 
-[SET and RESET](../../../sql/statements/set/index.md) describes the scopes of a setting.
+[SET and RESET](../statements/set.md) describes the scopes of a setting.
 
 ## Where collations apply
 

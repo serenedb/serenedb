@@ -42,8 +42,8 @@ double HyperLogLogBase::HLLTau(double x) {
 	return z / 3;
 }
 
-unique_ptr<HyperLogLog> HyperLogLog::Copy() const {
-	auto result = make_uniq<HyperLogLog>();
+std::unique_ptr<HyperLogLog> HyperLogLog::Copy() const {
+	auto result = std::make_unique<HyperLogLog>();
 	memcpy(result->k, this->k, sizeof(k));
 	D_ASSERT(result->Count() == Count());
 	return result;
@@ -54,8 +54,8 @@ void HyperLogLog::Serialize(Serializer &serializer) const {
 	serializer.WriteProperty(101, "data", k, sizeof(k));
 }
 
-unique_ptr<HyperLogLog> HyperLogLog::Deserialize(Deserializer &deserializer) {
-	auto result = make_uniq<HyperLogLog>();
+std::unique_ptr<HyperLogLog> HyperLogLog::Deserialize(Deserializer &deserializer) {
+	auto result = std::make_unique<HyperLogLog>();
 	auto storage_type = deserializer.ReadProperty<HLLStorageType>(100, "type");
 	switch (storage_type) {
 	case HLLStorageType::HLL_V1:

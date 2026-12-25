@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 
 #include <absl/strings/str_cat.h>
 
@@ -22,11 +22,11 @@ public:
 		typedef int status; // NOLINT
 	};
 
-	explicit HTTPException(const string &message) : Exception(ExceptionType::HTTP, message) {
+	explicit HTTPException(const std::string &message) : Exception(ExceptionType::HTTP, message) {
 	}
 
 	template <class RESPONSE, typename ResponseShape<decltype(RESPONSE::status)>::status = 0, typename... ARGS>
-	explicit HTTPException(RESPONSE &response, const string &msg, ARGS &&...params)
+	explicit HTTPException(RESPONSE &response, const std::string &msg, ARGS &&...params)
 	    : HTTPException(static_cast<int>(response.status), response.body, response.headers, response.reason, msg,
 	                    std::forward<ARGS>(params)...) {
 	}
@@ -37,22 +37,22 @@ public:
 	};
 
 	template <class RESPONSE, typename ResponseWrapperShape<decltype(RESPONSE::code)>::code = 0, typename... ARGS>
-	explicit HTTPException(RESPONSE &response, const string &msg, ARGS &&...params)
+	explicit HTTPException(RESPONSE &response, const std::string &msg, ARGS &&...params)
 	    : HTTPException(static_cast<int>(response.code), response.body, response.headers, response.error, msg,
 	                    std::forward<ARGS>(params)...) {
 	}
 
 	template <class HEADERS, typename... ARGS>
-	explicit HTTPException(int status_code, const string &response_body, const HEADERS &headers, const string &reason,
-	                       const string &msg, ARGS &&...params)
+	explicit HTTPException(int status_code, const std::string &response_body, const HEADERS &headers, const std::string &reason,
+	                       const std::string &msg, ARGS &&...params)
 	    : Exception(HTTPExtraInfo(status_code, response_body, headers, reason), ExceptionType::HTTP,
 	                ConstructMessage(msg, std::forward<ARGS>(params)...)) {
 	}
 
 	template <class HEADERS>
-	static unordered_map<string, string> HTTPExtraInfo(int status_code, const string &response_body,
-	                                                   const HEADERS &headers, const string &reason) {
-		unordered_map<string, string> extra_info;
+	static irs::containers::NodeHashMap<std::string, std::string> HTTPExtraInfo(int status_code, const std::string &response_body,
+	                                                   const HEADERS &headers, const std::string &reason) {
+		irs::containers::NodeHashMap<std::string, std::string> extra_info;
 		extra_info["status_code"] = absl::StrCat(status_code);
 		extra_info["reason"] = reason;
 		extra_info["response_body"] = response_body;

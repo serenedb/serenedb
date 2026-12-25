@@ -21,15 +21,15 @@ namespace datetime {
 //! the cycle in the year field.
 class ChineseCalendar : public FieldCalendar {
 public:
-	explicit ChineseCalendar(unique_ptr<TimeZone> zone)
+	explicit ChineseCalendar(std::unique_ptr<TimeZone> zone)
 	    : FieldCalendar(std::move(zone)), has_leap_month_between_solstices(false) {
 	}
 
 	const char *GetType() const override {
 		return "chinese";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new ChineseCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new ChineseCalendar(*this));
 	}
 	int32_t GetActualMaximum(CalendarField field) override;
 
@@ -94,14 +94,14 @@ protected:
 //! astronomical calculations in Korean local time
 class DangiCalendar : public ChineseCalendar {
 public:
-	explicit DangiCalendar(unique_ptr<TimeZone> zone) : ChineseCalendar(std::move(zone)) {
+	explicit DangiCalendar(std::unique_ptr<TimeZone> zone) : ChineseCalendar(std::move(zone)) {
 	}
 
 	const char *GetType() const override {
 		return "dangi";
 	}
-	unique_ptr<Calendar> Copy() const override {
-		return unique_ptr<Calendar>(new DangiCalendar(*this));
+	std::unique_ptr<Calendar> Copy() const override {
+		return std::unique_ptr<Calendar>(new DangiCalendar(*this));
 	}
 
 protected:

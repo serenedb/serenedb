@@ -31,8 +31,8 @@ LateMaterialization::LateMaterialization(Optimizer &optimizer) : optimizer(optim
 	lookup_max_row_count = Settings::Get<LateMaterializationLookupMaxRowsSetting>(optimizer.context);
 }
 
-static void MapThroughProjectionMap(vector<ProjectionIndex> &projection_map, LogicalOperator &child,
-                                    const vector<ColumnBinding> &bindings) {
+static void MapThroughProjectionMap(std::vector<ProjectionIndex> &projection_map, LogicalOperator &child,
+                                    const std::vector<ColumnBinding> &bindings) {
 	auto child_bindings = child.GetColumnBindings();
 	for (auto &binding : bindings) {
 		auto entry = absl::c_find(child_bindings, binding);
@@ -44,11 +44,11 @@ static void MapThroughProjectionMap(vector<ProjectionIndex> &projection_map, Log
 	}
 }
 
-vector<ColumnBinding> LateMaterialization::ConstructRHS(unique_ptr<LogicalOperator> &op,
-                                                        const vector<ProjectionIndex> &indexes) {
+std::vector<ColumnBinding> LateMaterialization::ConstructRHS(std::unique_ptr<LogicalOperator> &op,
+                                                        const std::vector<ProjectionIndex> &indexes) {
 	// traverse down until we reach the LogicalGet
-	vector<reference<LogicalOperator>> stack;
-	reference<LogicalOperator> child = *op->children[0];
+	std::vector<std::reference_wrapper<LogicalOperator>> stack;
+	std::reference_wrapper<LogicalOperator> child = *op->children[0];
 	while (child.get().type != LogicalOperatorType::LOGICAL_GET) {
 		stack.push_back(child);
 		D_ASSERT(child.get().children.size() == 1);
@@ -57,9 +57,9 @@ vector<ColumnBinding> LateMaterialization::ConstructRHS(unique_ptr<LogicalOperat
 	auto &get = child.get().Cast<LogicalGet>();
 
 	// project the columns up the stack
-	vector<ColumnBinding> bindings;
-	vector<Identifier> names;
-	vector<LogicalType> types;
+	std::vector<ColumnBinding> bindings;
+	std::vector<Identifier> names;
+	std::vector<LogicalType> types;
 	for (auto &index : indexes) {
 		auto &column_index = get.GetColumnIds()[index];
 		bindings.emplace_back(get.table_index, index);
@@ -82,7 +82,7 @@ vector<ColumnBinding> LateMaterialization::ConstructRHS(unique_ptr<LogicalOperat
 					    proj.table_index, ProjectionIndex(NumericCast<idx_t>(existing - proj.expressions.begin())));
 					continue;
 				}
-				auto column_ref = make_uniq<BoundColumnRefExpression>(names[c], types[c], bindings[c]);
+				auto column_ref = std::make_unique<BoundColumnRefExpression>(names[c], types[c], bindings[c]);
 				bindings[c] = ColumnBinding(proj.table_index,
 				                            ColumnBinding::PushExpression(proj.expressions, std::move(column_ref)));
 			}
@@ -115,7 +115,7 @@ vector<ColumnBinding> LateMaterialization::ConstructRHS(unique_ptr<LogicalOperat
 }
 
 void LateMaterialization::ReplaceTopLevelTableIndex(LogicalOperator &root, TableIndex new_index) {
-	reference<LogicalOperator> current_op = root;
+	std::reference_wrapper<LogicalOperator> current_op = root;
 	while (true) {
 		auto &op = current_op.get();
 		switch (op.type) {
@@ -156,14 +156,14 @@ void LateMaterialization::ReplaceTopLevelTableIndex(LogicalOperator &root, Table
 	}
 }
 
-void LateMaterialization::ReplaceTableReferences(unique_ptr<Expression> &root_expr, TableIndex new_table_index) {
+void LateMaterialization::ReplaceTableReferences(std::unique_ptr<Expression> &root_expr, TableIndex new_table_index) {
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-	    root_expr, [&](BoundColumnRefExpression &bound_column_ref, unique_ptr<Expression> &expr) {
+	    root_expr, [&](BoundColumnRefExpression &bound_column_ref, std::unique_ptr<Expression> &expr) {
 		    bound_column_ref.BindingMutable().table_index = new_table_index;
 	    });
 }
 
-unique_ptr<Expression> LateMaterialization::GetExpression(LogicalOperator &op, ProjectionIndex column_index) {
+std::unique_ptr<Expression> LateMaterialization::GetExpression(LogicalOperator &op, ProjectionIndex column_index) {
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_GET: {
 		auto &get = op.Cast<LogicalGet>();
@@ -171,7 +171,7 @@ unique_ptr<Expression> LateMaterialization::GetExpression(LogicalOperator &op, P
 		auto &column_id = get.GetColumnIndex(column_binding);
 		auto column_name = get.GetColumnName(column_id);
 		auto &column_type = get.GetColumnType(column_id);
-		auto expr = make_uniq<BoundColumnRefExpression>(Identifier(column_name), column_type, column_binding);
+		auto expr = std::make_unique<BoundColumnRefExpression>(Identifier(column_name), column_type, column_binding);
 		return std::move(expr);
 	}
 	case LogicalOperatorType::LOGICAL_PROJECTION: {
@@ -185,18 +185,18 @@ unique_ptr<Expression> LateMaterialization::GetExpression(LogicalOperator &op, P
 	}
 }
 
-void LateMaterialization::ReplaceExpressionReferences(LogicalOperator &next_op, unique_ptr<Expression> &root_expr) {
+void LateMaterialization::ReplaceExpressionReferences(LogicalOperator &next_op, std::unique_ptr<Expression> &root_expr) {
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-	    root_expr, [&](BoundColumnRefExpression &bound_column_ref, unique_ptr<Expression> &expr) {
+	    root_expr, [&](BoundColumnRefExpression &bound_column_ref, std::unique_ptr<Expression> &expr) {
 		    expr = GetExpression(next_op, bound_column_ref.Binding().column_index);
 	    });
 }
 
-static vector<TableColumn> GetVirtualColumns(const LogicalGet &get, const vector<column_t> &column_ids) {
+static std::vector<TableColumn> GetVirtualColumns(const LogicalGet &get, const std::vector<column_t> &column_ids) {
 	if (column_ids.empty()) {
 		throw InternalException("Row Id Columns must not be empty");
 	}
-	vector<TableColumn> result;
+	std::vector<TableColumn> result;
 	for (auto &col_id : column_ids) {
 		auto entry = get.virtual_columns.find(col_id);
 		if (entry == get.virtual_columns.end()) {
@@ -212,20 +212,20 @@ void LateMaterialization::LoadRowIdColumns(LogicalGet &get) {
 	row_id_columns = GetVirtualColumns(get, row_id_column_ids);
 }
 
-static vector<unique_ptr<Expression>> RowIdReferences(const vector<TableColumn> &columns, const vector<string> &names,
-                                                      const vector<ColumnBinding> &bindings) {
-	vector<unique_ptr<Expression>> result;
+static std::vector<std::unique_ptr<Expression>> RowIdReferences(const std::vector<TableColumn> &columns, const std::vector<std::string> &names,
+                                                      const std::vector<ColumnBinding> &bindings) {
+	std::vector<std::unique_ptr<Expression>> result;
 	for (idx_t i = 0; i < columns.size(); i++) {
 		auto name = i < names.size() ? Identifier(names[i]) : columns[i].name;
-		result.push_back(make_uniq<BoundColumnRefExpression>(std::move(name), columns[i].type, bindings[i]));
+		result.push_back(std::make_unique<BoundColumnRefExpression>(std::move(name), columns[i].type, bindings[i]));
 	}
 	return result;
 }
 
-vector<unique_ptr<Expression>>
+std::vector<std::unique_ptr<Expression>>
 LateMaterialization::ConstructFinalProjection(LogicalGet &lhs_get, idx_t lhs_columns,
-                                              const vector<reference<LogicalOperator>> &source_operators) {
-	vector<unique_ptr<Expression>> final_proj_list;
+                                              const std::vector<std::reference_wrapper<LogicalOperator>> &source_operators) {
+	std::vector<std::unique_ptr<Expression>> final_proj_list;
 	// construct the final projection list from either (1) the root projection, or (2) the logical get
 	if (!source_operators.empty()) {
 		// construct the columns from the root projection
@@ -273,13 +273,13 @@ bool LateMaterialization::SupportsLookup(LogicalGet &get, TableFunctionLookupInf
 	return get.function.supports_lookup(optimizer.context, get, info);
 }
 
-bool LateMaterialization::TryLookupJoin(unique_ptr<LogicalOperator> &op, LogicalGet &get,
-                                        const vector<reference<LogicalOperator>> &source_operators,
+bool LateMaterialization::TryLookupJoin(std::unique_ptr<LogicalOperator> &op, LogicalGet &get,
+                                        const std::vector<std::reference_wrapper<LogicalOperator>> &source_operators,
                                         const column_binding_set_t &required_columns,
                                         const TableFunctionLookupInfo &info) {
 	const auto column_count = info.fetchable.size();
-	vector<bool> fetched(column_count);
-	vector<bool> from_source(column_count);
+	std::vector<bool> fetched(column_count);
+	std::vector<bool> from_source(column_count);
 	bool index_lookup = false;
 	bool source_lookup = false;
 	bool key_resolved = false;
@@ -297,8 +297,8 @@ bool LateMaterialization::TryLookupJoin(unique_ptr<LogicalOperator> &op, Logical
 	if (!absl::c_linear_search(fetched, true)) {
 		return false;
 	}
-	vector<ProjectionIndex> source_columns;
-	unique_ptr<LogicalGet> lookup_source;
+	std::vector<ProjectionIndex> source_columns;
+	std::unique_ptr<LogicalGet> lookup_source;
 	if (source_lookup && (key_resolved || index_lookup || info.prefer_source_lookup)) {
 		for (idx_t i = 0; i < column_count; i++) {
 			if (fetched[i] && from_source[i]) {
@@ -323,12 +323,12 @@ bool LateMaterialization::TryLookupJoin(unique_ptr<LogicalOperator> &op, Logical
 	if (source_operators.empty() && !get.projection_ids.empty()) {
 		for (idx_t i = 0; i < final_proj_list.size(); i++) {
 			if (!absl::c_linear_search(get.projection_ids, ProjectionIndex(i))) {
-				final_proj_list[i] = make_uniq<BoundConstantExpression>(Value(final_proj_list[i]->GetReturnType()));
+				final_proj_list[i] = std::make_unique<BoundConstantExpression>(Value(final_proj_list[i]->GetReturnType()));
 			}
 		}
 	}
 
-	vector<ProjectionIndex> carried;
+	std::vector<ProjectionIndex> carried;
 	for (auto &expr : final_proj_list) {
 		ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
 		    *expr, [&](const BoundColumnRefExpression &colref) {
@@ -340,11 +340,11 @@ bool LateMaterialization::TryLookupJoin(unique_ptr<LogicalOperator> &op, Logical
 		    });
 	}
 
-	vector<ProjectionIndex> indexes;
+	std::vector<ProjectionIndex> indexes;
 	if (index_lookup) {
 		indexes = LateMaterializationHelper::GetOrInsertRowIds(get, row_id_column_ids, row_id_columns);
 	}
-	vector<TableColumn> key_columns;
+	std::vector<TableColumn> key_columns;
 	if (lookup_source) {
 		key_columns = GetVirtualColumns(get, info.source_row_id_columns);
 	}
@@ -365,7 +365,7 @@ bool LateMaterialization::TryLookupJoin(unique_ptr<LogicalOperator> &op, Logical
 
 	for (auto &expr : final_proj_list) {
 		ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-		    expr, [&](BoundColumnRefExpression &colref, unique_ptr<Expression> &) {
+		    expr, [&](BoundColumnRefExpression &colref, std::unique_ptr<Expression> &) {
 			    auto &binding = colref.BindingMutable();
 			    if (binding.table_index != source_index) {
 				    return;
@@ -382,9 +382,9 @@ bool LateMaterialization::TryLookupJoin(unique_ptr<LogicalOperator> &op, Logical
 	}
 
 	const auto row_id_count = index_lookup ? row_id_columns.size() : 0;
-	vector<ColumnBinding> key_bindings(rhs_bindings.begin() + NumericCast<int64_t>(row_id_count),
+	std::vector<ColumnBinding> key_bindings(rhs_bindings.begin() + NumericCast<int64_t>(row_id_count),
 	                                   rhs_bindings.begin() + NumericCast<int64_t>(carried_offset));
-	unique_ptr<LogicalOperator> join = std::move(op);
+	std::unique_ptr<LogicalOperator> join = std::move(op);
 	if (index_lookup) {
 		if (lookup_source && !key_resolved) {
 			for (auto &index :
@@ -392,14 +392,14 @@ bool LateMaterialization::TryLookupJoin(unique_ptr<LogicalOperator> &op, Logical
 				key_bindings.emplace_back(source_index, index);
 			}
 		}
-		join = make_uniq<LogicalLookupJoin>(std::move(join), std::move(source),
+		join = std::make_unique<LogicalLookupJoin>(std::move(join), std::move(source),
 		                                    RowIdReferences(row_id_columns, info.row_id_names, rhs_bindings));
 	}
 	if (lookup_source) {
-		join = make_uniq<LogicalLookupJoin>(std::move(join), std::move(lookup_source),
+		join = std::make_unique<LogicalLookupJoin>(std::move(join), std::move(lookup_source),
 		                                    RowIdReferences(key_columns, info.source_row_id_names, key_bindings));
 	}
-	auto proj = make_uniq<LogicalProjection>(final_index, std::move(final_proj_list));
+	auto proj = std::make_unique<LogicalProjection>(final_index, std::move(final_proj_list));
 	if (join->has_estimated_cardinality) {
 		proj->SetEstimatedCardinality(join->estimated_cardinality);
 	}
@@ -412,7 +412,7 @@ bool LateMaterialization::TryLookupJoin(unique_ptr<LogicalOperator> &op, Logical
 	return true;
 }
 
-bool LateMaterialization::TryLateMaterialization(unique_ptr<LogicalOperator> &op, idx_t row_count, bool semi_join,
+bool LateMaterialization::TryLateMaterialization(std::unique_ptr<LogicalOperator> &op, idx_t row_count, bool semi_join,
                                                  bool unfiltered_lookup) {
 	// check if we can benefit from late materialization
 	// we need to see how many columns we require in the pipeline versus how many columns we emit in the scan
@@ -422,12 +422,12 @@ bool LateMaterialization::TryLateMaterialization(unique_ptr<LogicalOperator> &op
 	// and we can only do it for scans that support the row-id pushdown (currently only DuckDB table scans)
 
 	// visit the expressions for each operator in the chain
-	vector<reference<LogicalOperator>> source_operators;
+	std::vector<std::reference_wrapper<LogicalOperator>> source_operators;
 	bool filters_rows = false;
 
 	column_references.clear();
 	VisitOperatorExpressions(*op);
-	reference<LogicalOperator> child = *op->children[0];
+	std::reference_wrapper<LogicalOperator> child = *op->children[0];
 	while (child.get().type != LogicalOperatorType::LOGICAL_GET) {
 		switch (child.get().type) {
 		case LogicalOperatorType::LOGICAL_PROJECTION: {
@@ -443,7 +443,7 @@ bool LateMaterialization::TryLateMaterialization(unique_ptr<LogicalOperator> &op
 			}
 
 			// figure out which projection expressions we are currently referencing
-			set<idx_t> referenced_columns;
+			std::set<idx_t> referenced_columns;
 			for (auto &entry : column_references) {
 				auto &column_binding = entry.first;
 				if (column_binding.table_index == proj.table_index) {
@@ -520,7 +520,7 @@ bool LateMaterialization::TryLateMaterialization(unique_ptr<LogicalOperator> &op
 	auto lhs_index = lhs_get.table_index;
 	auto lhs_columns = lhs_get.GetColumnIds().size();
 	auto lhs_row_indexes = LateMaterializationHelper::GetOrInsertRowIds(lhs_get, row_id_column_ids, row_id_columns);
-	vector<ColumnBinding> lhs_bindings;
+	std::vector<ColumnBinding> lhs_bindings;
 	for (auto &lhs_row_index : lhs_row_indexes) {
 		lhs_bindings.emplace_back(lhs_index, lhs_row_index);
 	}
@@ -530,7 +530,7 @@ bool LateMaterialization::TryLateMaterialization(unique_ptr<LogicalOperator> &op
 	auto final_proj_list = ConstructFinalProjection(lhs_get, lhs_columns, source_operators);
 
 	// we need to re-order again at the end
-	vector<BoundOrderByNode> final_orders;
+	std::vector<BoundOrderByNode> final_orders;
 	auto root_type = op->type;
 	if (root_type == LogicalOperatorType::LOGICAL_TOP_N) {
 		// for top-n we need to re-order by the top-n conditions
@@ -544,7 +544,7 @@ bool LateMaterialization::TryLateMaterialization(unique_ptr<LogicalOperator> &op
 		for (idx_t r_idx = 0; r_idx < row_id_columns.size(); r_idx++) {
 			auto &row_id_col = row_id_columns[r_idx];
 			auto row_id_expr =
-			    make_uniq<BoundColumnRefExpression>(row_id_col.name, row_id_col.type, lhs_bindings[r_idx]);
+			    std::make_unique<BoundColumnRefExpression>(row_id_col.name, row_id_col.type, lhs_bindings[r_idx]);
 			final_orders.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST, std::move(row_id_expr));
 		}
 	}
@@ -571,15 +571,15 @@ bool LateMaterialization::TryLateMaterialization(unique_ptr<LogicalOperator> &op
 	}
 
 	// construct a semi join between the lhs and rhs
-	auto join = make_uniq<LogicalComparisonJoin>(JoinType::SEMI);
+	auto join = std::make_unique<LogicalComparisonJoin>(JoinType::SEMI);
 	join->children.push_back(std::move(lhs));
 	join->children.push_back(std::move(op));
 
 	for (idx_t r_idx = 0; r_idx < row_id_columns.size(); r_idx++) {
 		auto &row_id_col = row_id_columns[r_idx];
 		JoinCondition condition(
-		    make_uniq<BoundColumnRefExpression>(row_id_col.name, row_id_col.type, lhs_bindings[r_idx]),
-		    make_uniq<BoundColumnRefExpression>(row_id_col.name, row_id_col.type, rhs_bindings[r_idx]),
+		    std::make_unique<BoundColumnRefExpression>(row_id_col.name, row_id_col.type, lhs_bindings[r_idx]),
+		    std::make_unique<BoundColumnRefExpression>(row_id_col.name, row_id_col.type, rhs_bindings[r_idx]),
 		    ExpressionType::COMPARE_EQUAL);
 		join->conditions.push_back(std::move(condition));
 	}
@@ -589,7 +589,7 @@ bool LateMaterialization::TryLateMaterialization(unique_ptr<LogicalOperator> &op
 	auto proj_index = final_index;
 	if (root_type == LogicalOperatorType::LOGICAL_TOP_N) {
 		// for top-n we need to order on expressions, so we need to order AFTER the final projection
-		auto proj = make_uniq<LogicalProjection>(proj_index, std::move(final_proj_list));
+		auto proj = std::make_unique<LogicalProjection>(proj_index, std::move(final_proj_list));
 		if (join->has_estimated_cardinality) {
 			proj->SetEstimatedCardinality(join->estimated_cardinality);
 		}
@@ -598,7 +598,7 @@ bool LateMaterialization::TryLateMaterialization(unique_ptr<LogicalOperator> &op
 		for (auto &order : final_orders) {
 			ReplaceTableReferences(order.expression, proj_index);
 		}
-		auto order = make_uniq<LogicalOrder>(std::move(final_orders));
+		auto order = std::make_unique<LogicalOrder>(std::move(final_orders));
 		if (proj->has_estimated_cardinality) {
 			order->SetEstimatedCardinality(proj->estimated_cardinality);
 		}
@@ -608,13 +608,13 @@ bool LateMaterialization::TryLateMaterialization(unique_ptr<LogicalOperator> &op
 	} else {
 		// for limit/sample we order on row-id, so we need to order BEFORE the final projection
 		// because the final projection removes row-ids
-		auto order = make_uniq<LogicalOrder>(std::move(final_orders));
+		auto order = std::make_unique<LogicalOrder>(std::move(final_orders));
 		if (join->has_estimated_cardinality) {
 			order->SetEstimatedCardinality(join->estimated_cardinality);
 		}
 		order->children.push_back(std::move(join));
 
-		auto proj = make_uniq<LogicalProjection>(proj_index, std::move(final_proj_list));
+		auto proj = std::make_unique<LogicalProjection>(proj_index, std::move(final_proj_list));
 		if (order->has_estimated_cardinality) {
 			proj->SetEstimatedCardinality(order->estimated_cardinality);
 		}
@@ -644,7 +644,7 @@ bool LateMaterialization::OptimizeLargeLimit(LogicalLimit &limit, idx_t limit_va
 		return false;
 	}
 	// we only support large limits if they are directly below the source
-	reference<LogicalOperator> current_op = *limit.children[0];
+	std::reference_wrapper<LogicalOperator> current_op = *limit.children[0];
 	while (current_op.get().type != LogicalOperatorType::LOGICAL_GET) {
 		if (current_op.get().type != LogicalOperatorType::LOGICAL_PROJECTION) {
 			return false;
@@ -659,7 +659,7 @@ bool LateMaterialization::OptimizeLargeLimit(LogicalLimit &limit, idx_t limit_va
 	return true;
 }
 
-unique_ptr<LogicalOperator> LateMaterialization::Optimize(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> LateMaterialization::Optimize(std::unique_ptr<LogicalOperator> op) {
 	switch (op->type) {
 	case LogicalOperatorType::LOGICAL_LIMIT: {
 		auto &limit = op->Cast<LogicalLimit>();
@@ -708,8 +708,9 @@ unique_ptr<LogicalOperator> LateMaterialization::Optimize(unique_ptr<LogicalOper
 	default:
 		break;
 	}
-	for (auto &child : op->children) {
-		child = Optimize(std::move(child));
+	for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
+		LogicalOperatorVisitor::RewriteChild(
+		    *op, child_idx, [&](std::unique_ptr<LogicalOperator> &child) { child = Optimize(std::move(child)); });
 	}
 	LogicalProjection::TryInlineChild(*op, final_projections);
 	return op;

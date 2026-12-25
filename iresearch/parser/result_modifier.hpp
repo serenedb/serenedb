@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 
@@ -38,10 +38,10 @@ public:
 	virtual bool Equals(const ResultModifier &other) const;
 
 	//! Create a copy of this ResultModifier
-	virtual unique_ptr<ResultModifier> Copy() const = 0;
+	virtual std::unique_ptr<ResultModifier> Copy() const = 0;
 
 	virtual void Serialize(Serializer &serializer) const;
-	static unique_ptr<ResultModifier> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ResultModifier> Deserialize(Deserializer &deserializer);
 
 public:
 	template <class TARGET>
@@ -63,7 +63,7 @@ public:
 
 //! Single node in ORDER BY statement
 struct OrderByNode {
-	OrderByNode(OrderType type, OrderByNullType null_order, unique_ptr<ParsedExpression> expression)
+	OrderByNode(OrderType type, OrderByNullType null_order, std::unique_ptr<ParsedExpression> expression)
 	    : type(type), null_order(null_order), expression(std::move(expression)) {
 	}
 
@@ -72,10 +72,10 @@ struct OrderByNode {
 	//! The NULL sort order, NULLS_FIRST or NULLS_LAST
 	OrderByNullType null_order;
 	//! Expression to order by
-	unique_ptr<ParsedExpression> expression;
+	std::unique_ptr<ParsedExpression> expression;
 
 public:
-	string ToString() const;
+	std::string ToString() const;
 
 	void Serialize(Serializer &serializer) const;
 	static OrderByNode Deserialize(Deserializer &deserializer);
@@ -89,19 +89,19 @@ public:
 	LimitModifier() : ResultModifier(ResultModifierType::LIMIT_MODIFIER) {
 	}
 
-	//! LIMIT
-	unique_ptr<ParsedExpression> limit;
-	//! OFFSET
-	unique_ptr<ParsedExpression> offset;
 	//! Limit type (row count or percentage)
 	LimitValueType limit_type = LimitValueType::ROW_COUNT;
+	//! LIMIT
+	std::unique_ptr<ParsedExpression> limit;
+	//! OFFSET
+	std::unique_ptr<ParsedExpression> offset;
 
 public:
 	bool Equals(const ResultModifier &other) const override;
-	unique_ptr<ResultModifier> Copy() const override;
+	std::unique_ptr<ResultModifier> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ResultModifier> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ResultModifier> Deserialize(Deserializer &deserializer);
 };
 
 class OrderModifier : public ResultModifier {
@@ -113,16 +113,16 @@ public:
 	}
 
 	//! List of order nodes
-	vector<OrderByNode> orders;
+	std::vector<OrderByNode> orders;
 
 public:
 	bool Equals(const ResultModifier &other) const override;
-	unique_ptr<ResultModifier> Copy() const override;
+	std::unique_ptr<ResultModifier> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ResultModifier> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ResultModifier> Deserialize(Deserializer &deserializer);
 
-	static bool Equals(const unique_ptr<OrderModifier> &left, const unique_ptr<OrderModifier> &right);
+	static bool Equals(const std::unique_ptr<OrderModifier> &left, const std::unique_ptr<OrderModifier> &right);
 };
 
 class DistinctModifier : public ResultModifier {
@@ -134,14 +134,14 @@ public:
 	}
 
 	//! list of distinct on targets (if any)
-	vector<unique_ptr<ParsedExpression>> distinct_on_targets;
+	std::vector<std::unique_ptr<ParsedExpression>> distinct_on_targets;
 
 public:
 	bool Equals(const ResultModifier &other) const override;
-	unique_ptr<ResultModifier> Copy() const override;
+	std::unique_ptr<ResultModifier> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ResultModifier> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ResultModifier> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

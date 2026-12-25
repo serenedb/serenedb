@@ -10,12 +10,12 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/deque.hpp"
+#include <deque>
 #include "iresearch/common/enums/operator_result_type.hpp"
 #include "iresearch/common/enums/order_preservation_type.hpp"
-#include "iresearch/common/map.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/set.hpp"
+#include <map>
+#include <absl/synchronization/mutex.h>
+#include <set>
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/execution/partition_info.hpp"
 #include "iresearch/execution/progress_data.hpp"
@@ -72,8 +72,8 @@ private:
 	OperatorPartitionData GetSourcePartitionData(const SourcePartitionInfo &partition_info) const;
 	optional_idx GetSourceMinBatchIndex(const SourcePartitionInfo &partition_info) const;
 
-	vector<unique_ptr<PipelineExecutor>> direct_executors;
-	vector<unique_ptr<DataChunk>> direct_input_chunks;
+	std::vector<std::unique_ptr<PipelineExecutor>> direct_executors;
+	std::vector<std::unique_ptr<DataChunk>> direct_input_chunks;
 	idx_t direct_idx = 0;
 	idx_t direct_next_batch_idx = 0;
 	idx_t direct_min_batch_idx = 0;
@@ -89,11 +89,11 @@ class PipelineBroadcastExchange {
 
 public:
 	PipelineBroadcastExchange(
-	    ClientContext &context, vector<LogicalType> types_p, PipelineBroadcastExchangeCompletionMode completion_mode_p,
+	    ClientContext &context, std::vector<LogicalType> types_p, PipelineBroadcastExchangeCompletionMode completion_mode_p,
 	    OrderPreservationType source_order_p, bool use_batch_index_p,
 	    PipelineBroadcastExchangeBufferMode buffer_mode_p = PipelineBroadcastExchangeBufferMode::THROTTLE_PRODUCER);
 
-	const vector<LogicalType> &Types() const {
+	const std::vector<LogicalType> &Types() const {
 		return types;
 	}
 	bool RunToCompletion() const {
@@ -112,17 +112,18 @@ public:
 		return source_order;
 	}
 
-	unique_ptr<PipelineBroadcastExchangeLocalState> GetLocalState(ClientContext &context,
+	std::unique_ptr<PipelineBroadcastExchangeLocalState> GetLocalState(ClientContext &context,
 	                                                              idx_t producer_base_batch_index) const;
-	shared_ptr<PipelineBroadcastExchangeScanState> GetScanState() const;
+	std::shared_ptr<PipelineBroadcastExchangeScanState> GetScanState() const;
 
-	void SetProducerPipelines(const vector<shared_ptr<Pipeline>> &pipelines);
+	void SetProducerPipelines(const std::vector<std::shared_ptr<Pipeline>> &pipelines);
 	idx_t RegisterConsumer();
 	bool CanRegisterDirectConsumer(Pipeline &pipeline) const;
 	void SelectDirectConsumer(Pipeline &pipeline, idx_t consumer_idx);
-	vector<reference<Pipeline>> GetProducerPipelines() const;
+	std::vector<std::reference_wrapper<Pipeline>> GetProducerPipelines() const;
 	void SelectBufferedConsumer(idx_t consumer_idx, PipelineBroadcastExchangeScanMode scan_mode);
 	void SelectMaterializedConsumer(idx_t consumer_idx);
+	void DemoteBufferedConsumerToMaterialized(idx_t consumer_idx);
 	void ResetConsumerRegistrations();
 	void Reset();
 	void SetLogOperator(const PhysicalOperator &op);
@@ -202,9 +203,9 @@ private:
 		PipelineBroadcastExchangeScanMode scan_mode = PipelineBroadcastExchangeScanMode::CHUNK;
 		ConsumerLifecycle lifecycle = ConsumerLifecycle::ACTIVE;
 		bool exhausted = false;
-		set<idx_t> in_flight_reads;
+		std::set<idx_t> in_flight_reads;
 		//! Claimed batch sequence to next unread chunk position
-		map<idx_t, idx_t> active_batch_positions;
+		std::map<idx_t, idx_t> active_batch_positions;
 	};
 
 public:
@@ -217,80 +218,80 @@ private:
 	SinkResultType CompletePush(DataChunk &chunk, PipelineBroadcastExchangeLocalState &lstate,
 	                            BufferedPushState buffered_state);
 	void RecordProducedRows(idx_t count);
-	void ResetExchangeStateLocked() DUCKDB_REQUIRES(lock);
-	void ResetConsumerReadStateLocked(ConsumerState &consumer, idx_t position) DUCKDB_REQUIRES(lock);
-	void ResetConsumerRegistrationLocked(ConsumerState &consumer) DUCKDB_REQUIRES(lock);
-	void ResetConsumerExecutionLocked(ConsumerState &consumer) DUCKDB_REQUIRES(lock);
-	void DeactivateConsumerLocked(ConsumerState &consumer, idx_t position) DUCKDB_REQUIRES(lock);
-	PipelineBroadcastExchangeConsumerSummary GetConsumerSummaryLocked() const DUCKDB_REQUIRES(lock);
-	AppendAdmission PrepareAppendLocked(const InterruptState &interrupt_state, vector<ExchangeLogEntry> &log_entries)
-	    DUCKDB_REQUIRES(lock);
+	void ResetExchangeStateLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void ResetConsumerReadStateLocked(ConsumerState &consumer, idx_t position) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void ResetConsumerRegistrationLocked(ConsumerState &consumer) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void ResetConsumerExecutionLocked(ConsumerState &consumer) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void DeactivateConsumerLocked(ConsumerState &consumer, idx_t position) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	PipelineBroadcastExchangeConsumerSummary GetConsumerSummaryLocked() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	AppendAdmission PrepareAppendLocked(const InterruptState &interrupt_state, std::vector<ExchangeLogEntry> &log_entries)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	AppendAdmission ReserveAppendLocked(idx_t batch_index, const InterruptState &interrupt_state,
-	                                    AppendReservation &reservation, vector<ExchangeLogEntry> &log_entries)
-	    DUCKDB_REQUIRES(lock);
+	                                    AppendReservation &reservation, std::vector<ExchangeLogEntry> &log_entries)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	AppendAdmission PrepareStageLocked(idx_t batch_index, const InterruptState &interrupt_state,
-	                                   vector<ExchangeLogEntry> &log_entries) DUCKDB_REQUIRES(lock);
-	BufferedPushState CompleteAppendLocked(const AppendReservation &reservation, shared_ptr<DataChunk> copy,
-	                                       idx_t row_count, bool record_produced_rows, vector<InterruptState> &readers,
-	                                       vector<InterruptState> &appenders, vector<ExchangeLogEntry> &log_entries)
-	    DUCKDB_REQUIRES(lock);
-	void AbortAppendReservation(vector<InterruptState> &readers, vector<InterruptState> &writers,
-	                            vector<InterruptState> &appenders) DUCKDB_REQUIRES(lock);
+	                                   std::vector<ExchangeLogEntry> &log_entries) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	BufferedPushState CompleteAppendLocked(const AppendReservation &reservation, std::shared_ptr<DataChunk> copy,
+	                                       idx_t row_count, bool record_produced_rows, std::vector<InterruptState> &readers,
+	                                       std::vector<InterruptState> &appenders, std::vector<ExchangeLogEntry> &log_entries)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void AbortAppendReservation(std::vector<InterruptState> &readers, std::vector<InterruptState> &writers,
+	                            std::vector<InterruptState> &appenders) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	SourceResultType ReserveScanLocked(idx_t consumer_idx, const InterruptState &interrupt_state,
 	                                   PipelineBroadcastExchangeScanState &scan_state,
-	                                   shared_ptr<DataChunk> &next_chunk, optional_idx &batch_index,
+	                                   std::shared_ptr<DataChunk> &next_chunk, optional_idx &batch_index,
 	                                   SourceBatchIndexState &batch_index_state, SpoolReadReservation &spool_read,
-	                                   vector<InterruptState> &readers, vector<InterruptState> &writers,
-	                                   vector<ExchangeLogEntry> &log_entries) DUCKDB_REQUIRES(lock);
+	                                   std::vector<InterruptState> &readers, std::vector<InterruptState> &writers,
+	                                   std::vector<ExchangeLogEntry> &log_entries) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	SourceResultType ReserveBatchScanLocked(idx_t consumer_idx, const InterruptState &interrupt_state,
 	                                        PipelineBroadcastExchangeScanState &scan_state,
-	                                        shared_ptr<DataChunk> &next_chunk, optional_idx &batch_index,
+	                                        std::shared_ptr<DataChunk> &next_chunk, optional_idx &batch_index,
 	                                        SourceBatchIndexState &batch_index_state, SpoolReadReservation &spool_read,
-	                                        vector<InterruptState> &readers, vector<InterruptState> &writers,
-	                                        vector<ExchangeLogEntry> &log_entries) DUCKDB_REQUIRES(lock);
+	                                        std::vector<InterruptState> &readers, std::vector<InterruptState> &writers,
+	                                        std::vector<ExchangeLogEntry> &log_entries) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	void CompleteSpoolReadLocked(idx_t consumer_idx, const SpoolReadReservation &spool_read, DataChunk &chunk,
-	                             vector<InterruptState> &readers, vector<InterruptState> &writers,
-	                             vector<ExchangeLogEntry> &log_entries) DUCKDB_REQUIRES(lock);
-	idx_t GetConsumerBatchFloorLocked(const ConsumerState &consumer) const DUCKDB_REQUIRES(lock);
-	bool ShouldStopProducerLocked() const DUCKDB_REQUIRES(lock);
-	bool ShouldThrottleProducerLocked() const DUCKDB_REQUIRES(lock);
-	bool ShouldCreateSharedSpoolLocked() const DUCKDB_REQUIRES(lock);
-	void CreateSharedSpoolLocked(vector<ExchangeLogEntry> &log_entries) DUCKDB_REQUIRES(lock);
-	void RetireChunksLocked() DUCKDB_REQUIRES(lock);
-	void TryReleaseBufferedStorageLocked() DUCKDB_REQUIRES(lock);
-	void DeactivateAllConsumersLocked() DUCKDB_REQUIRES(lock);
-	void WakeReadersLocked(vector<InterruptState> &readers, ReaderWakeMode mode = ReaderWakeMode::ALL)
-	    DUCKDB_REQUIRES(lock);
-	void WakeWritersLocked(vector<InterruptState> &writers, vector<ExchangeLogEntry> &log_entries,
-	                       WriterWakeMode mode = WriterWakeMode::LOW_WATERMARK) DUCKDB_REQUIRES(lock);
-	void WakeAppendersLocked(vector<InterruptState> &appenders) DUCKDB_REQUIRES(lock);
-	void LogTransitions(const vector<ExchangeLogEntry> &log_entries) const;
-	static void CallbackAll(vector<InterruptState> &interrupts);
+	                             std::vector<InterruptState> &readers, std::vector<InterruptState> &writers,
+	                             std::vector<ExchangeLogEntry> &log_entries) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	idx_t GetConsumerBatchFloorLocked(const ConsumerState &consumer) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	bool ShouldStopProducerLocked() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	bool ShouldThrottleProducerLocked() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	bool ShouldCreateSharedSpoolLocked() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void CreateSharedSpoolLocked(std::vector<ExchangeLogEntry> &log_entries) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void RetireChunksLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void TryReleaseBufferedStorageLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void DeactivateAllConsumersLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void WakeReadersLocked(std::vector<InterruptState> &readers, ReaderWakeMode mode = ReaderWakeMode::ALL)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void WakeWritersLocked(std::vector<InterruptState> &writers, std::vector<ExchangeLogEntry> &log_entries,
+	                       WriterWakeMode mode = WriterWakeMode::LOW_WATERMARK) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void WakeAppendersLocked(std::vector<InterruptState> &appenders) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+	void LogTransitions(const std::vector<ExchangeLogEntry> &log_entries) const;
+	static void CallbackAll(std::vector<InterruptState> &interrupts);
 
 private:
 	ClientContext &context;
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	PipelineBroadcastExchangeCompletionMode completion_mode;
 	PipelineBroadcastExchangeBufferMode buffer_mode;
 	PipelineBroadcastExchangeOrderMode order_mode;
 	OrderPreservationType source_order;
 	idx_t max_threads;
-	vector<reference<Pipeline>> producer_pipelines;
-	unique_ptr<BufferState> buffer;
+	std::vector<std::reference_wrapper<Pipeline>> producer_pipelines;
+	std::unique_ptr<BufferState> buffer;
 
-	mutable annotated_mutex lock;
-	vector<ConsumerState> consumers;
-	vector<reference<Pipeline>> direct_pipelines;
+	mutable absl::Mutex lock;
+	std::vector<ConsumerState> consumers;
+	std::vector<std::reference_wrapper<Pipeline>> direct_pipelines;
 	//! Readers waiting for data in the shared stream or their claimed batch
-	vector<InterruptState> blocked_readers;
+	std::vector<InterruptState> blocked_readers;
 	//! Batch readers waiting for a new range to claim
-	vector<InterruptState> blocked_batch_claim_readers;
-	vector<InterruptState> blocked_writers;
-	vector<InterruptState> blocked_appenders;
-	AppendReservationState append_reservation_state DUCKDB_GUARDED_BY(lock) = AppendReservationState::IDLE;
+	std::vector<InterruptState> blocked_batch_claim_readers;
+	std::vector<InterruptState> blocked_writers;
+	std::vector<InterruptState> blocked_appenders;
+	AppendReservationState append_reservation_state ABSL_GUARDED_BY(lock) = AppendReservationState::IDLE;
 	idx_t active_consumers = 0;
-	bool has_batch_scan_consumer DUCKDB_GUARDED_BY(lock) = false;
-	atomic<idx_t> produced_rows {0};
+	bool has_batch_scan_consumer ABSL_GUARDED_BY(lock) = false;
+	std::atomic<idx_t> produced_rows {0};
 	ProducerState producer_state = ProducerState::ACTIVE;
 	WatermarkState watermark_state = WatermarkState::BELOW_HIGH_WATERMARK;
 	optional_ptr<const PhysicalOperator> log_operator;

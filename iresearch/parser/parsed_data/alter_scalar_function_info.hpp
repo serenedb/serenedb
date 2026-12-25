@@ -34,7 +34,7 @@ struct AlterScalarFunctionInfo : public AlterInfo, public RoutineReference {
 public:
 	CatalogType GetCatalogType() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 protected:
 	explicit AlterScalarFunctionInfo(AlterScalarFunctionType type);
@@ -52,10 +52,10 @@ struct RenameScalarFunctionInfo : public RenameEntryInfo<RenameScalarFunctionInf
 	using RenameEntryInfo::RenameEntryInfo;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterScalarFunctionInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterScalarFunctionInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	RenameScalarFunctionInfo() = default;
@@ -71,13 +71,13 @@ struct AlterFunctionAttributesInfo : public AlterScalarFunctionInfo {
 	bool set_strict = false;
 	bool strict = false;
 	bool replace_config = false;
-	vector<string> config;
+	std::vector<std::string> config;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterScalarFunctionInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterScalarFunctionInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	AlterFunctionAttributesInfo();
@@ -87,14 +87,14 @@ private:
 // AddScalarFunctionOverloadInfo
 //===--------------------------------------------------------------------===//
 struct AddScalarFunctionOverloadInfo : public AlterScalarFunctionInfo {
-	AddScalarFunctionOverloadInfo(const AlterEntryData &data, unique_ptr<CreateScalarFunctionInfo> new_overloads);
+	AddScalarFunctionOverloadInfo(const AlterEntryData &data, std::unique_ptr<CreateScalarFunctionInfo> new_overloads);
 	~AddScalarFunctionOverloadInfo() override;
 
-	unique_ptr<CreateScalarFunctionInfo> new_overloads;
+	std::unique_ptr<CreateScalarFunctionInfo> new_overloads;
 
 public:
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

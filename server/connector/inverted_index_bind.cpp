@@ -41,6 +41,7 @@
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_lambda_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
@@ -52,6 +53,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
 #include <string>
@@ -66,7 +68,6 @@
 #include "connector/term_dict.h"
 #include "connector/view_fast_path.h"
 #include "pg/connection_context.h"
-#include "pg/types/logical.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
 
@@ -671,13 +672,13 @@ void ApplyIncludedOpclass(
 }
 
 float ReadIVFSampleFactor(duckdb::ClientContext& context) {
-  const auto f = GetDoubleSetting(context, "sdb_ivf_sample_factor");
+  const auto f = irs::GetDoubleSetting(context, "sdb_ivf_sample_factor");
   SDB_ASSERT(f > 0.0 && f <= 1.0);
   return static_cast<float>(f);
 }
 
 uint32_t ReadIVFPostingSize(duckdb::ClientContext& context) {
-  const auto n = GetIntSetting(context, "sdb_ivf_posting_size");
+  const auto n = irs::GetIntSetting(context, "sdb_ivf_posting_size");
   SDB_ASSERT(n >= 1);
   return n;
 }
@@ -941,7 +942,7 @@ void ValidateInvertedIndexKey(std::string_view label,
       ERR_MSG("Unknown built-in opclass '", opclass.name, "' on '", label,
               "' (known: ", DescribeKnownOpclassTypes(), ")"));
   }
-  if (pg::IsInetOrCidr(type)) {
+  if (irs::pg::IsInetOrCidr(type)) {
     if (!opclass.name.empty()) {
       const auto& type_name = type.GetAlias();
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
@@ -1046,7 +1047,7 @@ void ApplyOpclassToEntry(
     ThrowUnknownOpclassError(opclass.name, label, schema.GetSchemaName());
   }
   ValidateColumn(label, value_type, dict->Config());
-  duckdb::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
+  std::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
   try {
     tokenizer = dict->Bind(context, ColumnInput(value_type));
   } catch (const std::exception& e) {
@@ -1080,7 +1081,7 @@ PkColumnKind ResolvePkColumn(
   bool has_pk, bool single_key, bool file_row) {
   std::string store_pk = "auto";
   if (auto* v = catalog::FindOption(with, catalog::kStorePkOption)) {
-    store_pk = duckdb::StringUtil::Lower(
+    store_pk = absl::AsciiStrToLower(
       v->DefaultCastAs(duckdb::LogicalType::VARCHAR).GetValue<std::string>());
     if (store_pk == "true") {
       store_pk = "auto";
@@ -1134,7 +1135,7 @@ duckdb::optional_ptr<const duckdb::BoundColumnRefExpression> AsColumnRef(
 }
 
 bool ContainsRegLike(const duckdb::Expression& expr) {
-  if (duckdb::TypeVisitor::Contains(expr.GetReturnType(), pg::IsRegLike)) {
+  if (duckdb::TypeVisitor::Contains(expr.GetReturnType(), irs::pg::IsRegLike)) {
     return true;
   }
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_LAMBDA) {
@@ -1171,7 +1172,7 @@ void ValidateConstantParts(const duckdb::Expression& expr,
 std::shared_ptr<InvertedIndexConfig> DeriveKeys(
   const duckdb::IndexCatalogEntry& entry, duckdb::ClientContext& context,
   duckdb::CatalogEntry& relation,
-  const duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>& exprs) {
+  const std::vector<std::unique_ptr<duckdb::Expression>>& exprs) {
   const auto* search_table =
     dynamic_cast<const catalog::SearchTableEntry*>(&relation);
   const auto relation_column_ids = KeyColumnIds(relation, entry.column_ids);
@@ -1315,8 +1316,7 @@ std::vector<ColumnId> KeyColumnIds(const duckdb::CatalogEntry& relation,
 std::shared_ptr<const catalog::InvertedIndexConfig> BindInvertedIndexConfig(
   duckdb::ClientContext& context, const duckdb::IndexCatalogEntry& entry,
   duckdb::CatalogEntry& relation,
-  const duckdb::vector<duckdb::unique_ptr<duckdb::Expression>>&
-    bound_expressions,
+  const std::vector<std::unique_ptr<duckdb::Expression>>& bound_expressions,
   const duckdb::LogicalType& generated_pk_type) {
   const bool table_backed = relation.type == duckdb::CatalogType::TABLE_ENTRY;
   auto top_k_scorer = catalog::TopKScorer(context, entry.options);

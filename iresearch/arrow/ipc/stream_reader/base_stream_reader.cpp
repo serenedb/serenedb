@@ -21,7 +21,7 @@ void IPCStreamReader::DecodeSchema() {
 }
 
 void IPCStreamReader::SetSchema(ArrowIpcSchema schema) {
-	auto new_decoder = make_uniq<ArrowIpcDecoder>(schema, allocator);
+	auto new_decoder = std::make_unique<ArrowIpcDecoder>(schema, allocator);
 	new_decoder->SetValidation(validation);
 	if (decoder) {
 		new_decoder->ShareDictionaries(decoder->Dictionaries());
@@ -63,14 +63,14 @@ bool IPCStreamReader::GetNextBatch(ArrowArray *out) {
 	return true;
 }
 
-void IPCStreamReader::SetColumnProjection(const vector<idx_t> &column_indexes) {
+void IPCStreamReader::SetColumnProjection(const std::vector<idx_t> &column_indexes) {
 	if (column_indexes.empty()) {
 		throw InternalException("Can't request zero fields projected from IpcStreamReader");
 	}
 	// Ensure we have a file schema to work with
 	GetBaseSchema();
 	ArrowSchemaWrapper schema;
-	ArrowSchemaInitOwned(schema.arrow_schema, "+s", string(), column_indexes.size());
+	ArrowSchemaInitOwned(schema.arrow_schema, "+s", std::string(), column_indexes.size());
 	for (idx_t i = 0; i < column_indexes.size(); i++) {
 		ArrowSchemaCopy(*base_schema->children[column_indexes[i]], *schema->children[i]);
 	}
@@ -114,7 +114,7 @@ ArrowIpcMessageType IPCStreamReader::DecodeMessage() {
 	return message.type;
 }
 
-ArrowIpcMessageType IPCStreamReader::ReadNextMessage(vector<ArrowIpcMessageType> expected_types,
+ArrowIpcMessageType IPCStreamReader::ReadNextMessage(std::vector<ArrowIpcMessageType> expected_types,
                                                      bool end_of_stream_ok) {
 	const auto actual_type = ReadNextMessage();
 	if (end_of_stream_ok && actual_type == ArrowIpcMessageType::NONE) {
@@ -125,7 +125,7 @@ ArrowIpcMessageType IPCStreamReader::ReadNextMessage(vector<ArrowIpcMessageType>
 			return actual_type;
 		}
 	}
-	const auto expected = absl::StrJoin(expected_types, " or ", [](string *out, ArrowIpcMessageType type) {
+	const auto expected = absl::StrJoin(expected_types, " or ", [](std::string *out, ArrowIpcMessageType type) {
 		out->append(MessageTypeString(type));
 	});
 	const char *actual = actual_type == ArrowIpcMessageType::NONE ? "end of stream" : MessageTypeString(actual_type);

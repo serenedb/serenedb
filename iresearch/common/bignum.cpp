@@ -1,7 +1,7 @@
 #include "iresearch/common/bignum.hpp"
 #include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/printer.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 
 #include <absl/strings/str_cat.h>
 
@@ -237,7 +237,7 @@ void BignumIntermediate::NegateInPlace() {
 	}
 }
 
-string ProduceOverUnderFlowError(bool is_result_negative, idx_t actual_start, idx_t data_size) {
+std::string ProduceOverUnderFlowError(bool is_result_negative, idx_t actual_start, idx_t data_size) {
 	// We must throw an error, usually we should print the numbers, but I have a feeling that it won't be possible
 	// here.
 	return absl::StrCat(is_result_negative ? "Underflow" : "Overflow",

@@ -28,7 +28,7 @@ public:
 	explicit LogicalDependentJoin(JoinType type);
 
 	//! The condition of the dependent join, if any
-	unique_ptr<Expression> condition;
+	std::unique_ptr<Expression> condition;
 	//! The list of columns that have correlations with the right
 	CorrelatedColumns correlated_columns;
 

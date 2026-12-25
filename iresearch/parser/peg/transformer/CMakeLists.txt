@@ -3,7 +3,7 @@ add_library_unity(
   OBJECT
   peg_transformer.cpp
   peg_transformer_factory.cpp
-  ${SDB_GENERATED}/parser/peg/transformer/transform_generated_trampoline.cpp
+  ${SDB_GENERATED}/parser/peg/transformer/transform_generated.cpp
   transform_alter.cpp
   transform_analyze.cpp
   transform_attach.cpp
@@ -16,6 +16,7 @@ add_library_unity(
   transform_external_resource_source.cpp
   transform_copy.cpp
   transform_create_database.cpp
+  transform_create_domain.cpp
   transform_create_index.cpp
   transform_create_macro.cpp
   transform_create_schema.cpp

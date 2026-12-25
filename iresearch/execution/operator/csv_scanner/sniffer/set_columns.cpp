@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-SetColumns::SetColumns(const vector<LogicalType> *types_p, const vector<Identifier> *names_p)
+SetColumns::SetColumns(const std::vector<LogicalType> *types_p, const std::vector<Identifier> *names_p)
     : types(types_p), names(names_p) {
 	if (!types) {
 		D_ASSERT(!types && !names);
@@ -55,10 +55,10 @@ bool SetColumns::IsCandidateUnacceptable(const idx_t num_cols, bool null_padding
 	return true;
 }
 
-string SetColumns::ToString() const {
+std::string SetColumns::ToString() const {
 	return absl::StrCat("columns = { ",
 	                    absl::StrJoin(std::views::iota(idx_t {0}, Size()), ", ",
-	                                  [&](string *out, idx_t i) {
+	                                  [&](std::string *out, idx_t i) {
 		                                  absl::StrAppend(out, "'", names->at(i).GetIdentifierName(), "' : '",
 		                                                  types->at(i).ToString(), "'");
 	                                  }),

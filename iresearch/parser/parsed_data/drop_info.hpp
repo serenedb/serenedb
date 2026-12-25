@@ -39,10 +39,11 @@ public:
 	bool is_procedure = false;
 	bool is_routine = false;
 	bool is_macro = false;
-	vector<ObjectReference> objects;
+	bool is_domain = false;
+	std::vector<ObjectReference> objects;
 
 	//! Extra info related to this drop
-	unique_ptr<ExtraDropInfo> extra_drop_info;
+	std::unique_ptr<ExtraDropInfo> extra_drop_info;
 
 public:
 	const QualifiedName &GetQualifiedName() const {
@@ -68,11 +69,11 @@ public:
 	}
 
 public:
-	virtual unique_ptr<DropInfo> Copy() const;
-	string ToString() const;
+	virtual std::unique_ptr<DropInfo> Copy() const;
+	std::string ToString() const;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	//! Qualified name of the entry to drop (catalog.schema.name)

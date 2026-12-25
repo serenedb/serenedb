@@ -1,0 +1,34 @@
+control substitution on
+
+# description: This test triggers the http prefetch mechanism.
+
+#FIXME: remote changed?
+
+# Add test for 3731
+statement ok
+SET VARIABLE imdb_rows = (SELECT count(*) FROM read_csv_auto('https://datasets.imdbws.com/name.basics.tsv.gz', delim='\t', quote=''));
+
+query
+SELECT getvariable('imdb_rows') >= 12783090 AS result;
+----
+result
+t
+
+statement ok
+  copy (
+    SELECT *
+      REPLACE (
+        str_split(primaryProfession,',') as primaryProfession,
+        str_split(knownForTitles,',') as knownForTitles,
+        case WHEN regexp_matches(deathYear,'[0-9]+') THEN CAST(deathYear as integer) END as deathYear,
+        case WHEN regexp_matches(birthYear,'[0-9]+') THEN CAST(birthYear as integer) END as birthYear
+      )
+    FROM read_csv_auto('https://datasets.imdbws.com/name.basics.tsv.gz', delim='\t', quote='')
+  ) to '${__TEST_DIR__}/name_basics.parquet' (FORMAT 'parquet', CODEC 'ZSTD')
+
+query
+SELECT count(*) = getvariable('imdb_rows') AS result
+FROM '${__TEST_DIR__}/name_basics.parquet';
+----
+result
+t

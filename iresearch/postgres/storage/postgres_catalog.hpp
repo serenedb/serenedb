@@ -34,15 +34,15 @@ class PostgresSchemaEntry;
 
 class PostgresCatalog : public Catalog {
 public:
-	explicit PostgresCatalog(ClientContext &ctx, AttachedDatabase &db_p, string attach_path, string credentials,
-	                         AccessMode access_mode, vector<string> schemas_to_load,
-	                         PostgresIsolationLevel isolation_level, const string &secret_name,
+	explicit PostgresCatalog(ClientContext &ctx, AttachedDatabase &db_p, std::string attach_path, std::string credentials,
+	                         AccessMode access_mode, std::vector<std::string> schemas_to_load,
+	                         PostgresIsolationLevel isolation_level, const std::string &secret_name,
 	                         SecretStorageTable secret_storage_table_p, PostgresTextProtocolMode text_protocol_mode,
-	                         PostgresRemoteMode remote_mode, string connect_display = {});
+	                         PostgresRemoteMode remote_mode, std::string connect_display = {});
 	~PostgresCatalog();
 
-	string attach_path;
-	string credentials;
+	std::string attach_path;
+	std::string credentials;
 	AccessMode access_mode;
 	PostgresIsolationLevel isolation_level;
 	PostgresTextProtocolMode text_protocol_mode;
@@ -50,14 +50,14 @@ public:
 
 public:
 	void Initialize(bool load_builtin) override;
-	string GetCatalogType() override {
+	std::string GetCatalogType() override {
 		return "postgres";
 	}
-	optional<Identifier> GetDefaultSchema() const override {
+	std::optional<Identifier> GetDefaultSchema() const override {
 		return default_schema.empty() ? Identifier("public") : default_schema;
 	}
 
-	string GetConnectionString();
+	std::string GetConnectionString();
 
 	optional_ptr<CatalogEntry> CreateSchema(CatalogTransaction transaction, CreateSchemaInfo &info) override;
 
@@ -77,8 +77,8 @@ public:
 	PhysicalOperator &PlanMergeInto(ClientContext &context, PhysicalPlanGenerator &planner, LogicalMergeInto &op,
 	                                PhysicalOperator &plan) override;
 
-	unique_ptr<LogicalOperator> BindCreateIndex(Binder &binder, CreateStatement &stmt, TableCatalogEntry &table,
-	                                            unique_ptr<LogicalOperator> plan) override;
+	std::unique_ptr<LogicalOperator> BindCreateIndex(Binder &binder, CreateStatement &stmt, TableCatalogEntry &table,
+	                                            std::unique_ptr<LogicalOperator> plan) override;
 
 	DatabaseSize GetDatabaseSize(ClientContext &context) override;
 
@@ -105,23 +105,24 @@ public:
 	//! Label all postgres scans in the sub-tree as requiring materialization
 	//! This is used for e.g. insert queries that have both (1) a scan from a postgres table, and (2) a sink into one
 	static void MaterializePostgresScans(PhysicalOperator &op);
-	static bool IsPostgresScan(const string &name);
+	static bool IsPostgresScan(const std::string &name);
 
 	//! Whether or not this is an in-memory Postgres database
 	bool InMemory() override;
-	string GetDBPath() override;
+	std::string GetDBPath() override;
 
 	bool Supports(RemoteCapability capability) const override {
-		return capability == RemoteCapability::IS_REMOTE || capability == RemoteCapability::CONNECT;
+		return capability == RemoteCapability::IS_REMOTE || capability == RemoteCapability::CONNECT ||
+		       capability == RemoteCapability::APPLY_DEFAULTS || capability == RemoteCapability::UNIQUE_KEYS;
 	}
-	unique_ptr<TableRef> RemoteExecute(ClientContext &context, const string &sql) override;
-	string GetConnectDisplay() override;
+	std::unique_ptr<TableRef> RemoteExecute(ClientContext &context, const std::string &sql) override;
+	std::string GetConnectDisplay() override;
 
 	PostgresConnectionPool &GetConnectionPool() {
 		return *connection_pool;
 	}
 
-	shared_ptr<PostgresConnectionPool> GetConnectionPoolPtr() {
+	std::shared_ptr<PostgresConnectionPool> GetConnectionPoolPtr() {
 		return connection_pool;
 	}
 
@@ -135,13 +136,13 @@ public:
 	//! per-bind PQprepare/PQdescribePrepared round trips; cleared with
 	//! ClearCache.
 	struct DescribeCacheEntry {
-		vector<Identifier> names;
-		vector<LogicalType> types;
-		vector<PostgresType> postgres_types;
-		vector<Oid> param_types;
+		std::vector<Identifier> names;
+		std::vector<LogicalType> types;
+		std::vector<PostgresType> postgres_types;
+		std::vector<Oid> param_types;
 	};
-	bool TryGetDescribe(const string &key, DescribeCacheEntry &out) {
-		lock_guard<mutex> guard(describe_cache_lock);
+	bool TryGetDescribe(const std::string &key, DescribeCacheEntry &out) {
+		absl::MutexLock guard(describe_cache_lock);
 		auto it = describe_cache.find(key);
 		if (it == describe_cache.end()) {
 			return false;
@@ -149,8 +150,8 @@ public:
 		out = it->second;
 		return true;
 	}
-	void StoreDescribe(const string &key, DescribeCacheEntry entry) {
-		lock_guard<mutex> guard(describe_cache_lock);
+	void StoreDescribe(const std::string &key, DescribeCacheEntry entry) {
+		absl::MutexLock guard(describe_cache_lock);
 		describe_cache.emplace(key, std::move(entry));
 	}
 
@@ -173,22 +174,22 @@ private:
 
 	void RegisterSecretStorage();
 
-	static unique_ptr<SecretEntry> GetSecretEntry(ClientContext &ctx, const std::string &secret_name);
-	static string CreateConnectionString(optional_ptr<SecretEntry> secret_entry, const string &attach_path);
+	static std::unique_ptr<SecretEntry> GetSecretEntry(ClientContext &ctx, const std::string &secret_name);
+	static std::string CreateConnectionString(optional_ptr<SecretEntry> secret_entry, const std::string &attach_path);
 
 private:
 	PostgresVersion version;
 	PostgresSchemaSet schemas;
-	shared_ptr<PostgresConnectionPool> connection_pool;
-	mutex describe_cache_lock;
-	unordered_map<string, DescribeCacheEntry> describe_cache;
+	std::shared_ptr<PostgresConnectionPool> connection_pool;
+	absl::Mutex describe_cache_lock;
+	irs::containers::NodeHashMap<std::string, DescribeCacheEntry> describe_cache;
 	Identifier default_schema;
 	SecretStorageTable secret_storage_table;
 	//! Overrides what the shell prompt displays for this catalog - see GetConnectDisplay
-	string connect_display;
+	std::string connect_display;
 
 	PostgresAwsRdsTokenConfig rds_token_config;
-	mutex rds_token_mutex;
+	absl::Mutex rds_token_mutex;
 	std::string rds_token ABSL_GUARDED_BY(rds_token_mutex);
 	std::chrono::steady_clock::time_point rds_token_last_refreshed ABSL_GUARDED_BY(rds_token_mutex);
 	std::string connection_string;

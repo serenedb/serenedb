@@ -187,7 +187,7 @@ private:
 	//! The offset of the window in the file
 	idx_t start = 0;
 	optional_ptr<InputFile> file;
-	unique_ptr<Block> block;
+	std::unique_ptr<Block> block;
 	ReadAheadWindow<> ahead;
 };
 

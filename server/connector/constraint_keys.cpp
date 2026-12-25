@@ -38,6 +38,7 @@
 #include <iresearch/planner/expression_binder.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 
 #include "connector/index_expression.hpp"
 
@@ -47,14 +48,14 @@ namespace {
 const duckdb::OrderModifiers kKeyOrder{duckdb::OrderType::ASCENDING,
                                        duckdb::OrderByNullType::NULLS_LAST};
 
-duckdb::vector<duckdb::Value> DecodeKey(
-  std::string_view key, const duckdb::vector<duckdb::LogicalType>& types) {
+std::vector<duckdb::Value> DecodeKey(
+  std::string_view key, const std::vector<duckdb::LogicalType>& types) {
   duckdb::DataChunk chunk;
   chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types, 1);
-  duckdb::vector<duckdb::OrderModifiers> modifiers(types.size(), kKeyOrder);
+  std::vector<duckdb::OrderModifiers> modifiers(types.size(), kKeyOrder);
   duckdb::CreateSortKeyHelpers::DecodeSortKey(duckdb::string_t::Unsafe(key),
                                               chunk, 0, modifiers);
-  duckdb::vector<duckdb::Value> values;
+  std::vector<duckdb::Value> values;
   values.reserve(types.size());
   for (auto& column : chunk.data) {
     values.push_back(column.GetValue(0));
@@ -106,16 +107,18 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
   _prepared = std::make_unique<Prepared>(*_context);
   auto& prepared = *_prepared;
   const auto parts = _key.columns.size();
-  duckdb::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::LogicalType> types;
+  irs::containers::ReserveMore(prepared.parts, parts);
+  types.reserve(parts);
   for (size_t i = 0; i != parts; ++i) {
-    duckdb::unique_ptr<duckdb::Expression> part;
+    std::unique_ptr<duckdb::Expression> part;
     if (i < _expressions.size() && _expressions[i]) {
       part = ResolveOverChunk(*_expressions[i], chunk, _table_id, column_ids);
     } else {
       const auto slot =
         absl::c_find(column_ids, _key.columns[i]) - column_ids.begin();
       SDB_ASSERT(static_cast<size_t>(slot) < column_ids.size());
-      part = duckdb::make_uniq<duckdb::BoundReferenceExpression>(
+      part = std::make_unique<duckdb::BoundReferenceExpression>(
         chunk.data[slot].GetType(), static_cast<duckdb::idx_t>(slot));
     }
     if (!_key.types.empty() && part->GetReturnType() != _key.types[i]) {
@@ -192,9 +195,9 @@ std::optional<std::string> ConstraintKeyText(
 }
 
 KeyEncoder::KeyEncoder(duckdb::Allocator& allocator,
-                       const duckdb::vector<duckdb::LogicalType>& types)
+                       const std::vector<duckdb::LogicalType>& types)
   : _modifiers(types.size(), kKeyOrder) {
-  duckdb::vector<duckdb::LogicalType> intervals;
+  std::vector<duckdb::LogicalType> intervals;
   for (size_t i = 0; i != types.size(); ++i) {
     if (types[i].id() == duckdb::LogicalTypeId::INTERVAL) {
       _intervals.push_back(i);
@@ -244,7 +247,7 @@ std::string EncodeKeyValue(const duckdb::Value& value) {
 
 std::string KeyValueText(std::string_view key,
                          const duckdb::LogicalType& type) {
-  return DecodeKey(key, duckdb::vector<duckdb::LogicalType>{type})
+  return DecodeKey(key, std::vector<duckdb::LogicalType>{type})
     .front()
     .ToString();
 }

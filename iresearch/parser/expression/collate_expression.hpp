@@ -18,34 +18,34 @@ public:
 	static constexpr const ExpressionClass TYPE = ExpressionClass::COLLATE;
 
 public:
-	CollateExpression(string collation, unique_ptr<ParsedExpression> child);
+	CollateExpression(std::string collation, std::unique_ptr<ParsedExpression> child);
 
 public:
 	const ParsedExpression &Child() const {
 		return *child;
 	}
-	unique_ptr<ParsedExpression> &ChildMutable() {
+	std::unique_ptr<ParsedExpression> &ChildMutable() {
 		return child;
 	}
-	const string &Collation() const {
+	const std::string &Collation() const {
 		return collation;
 	}
 
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const ParsedExpression &other) const override;
 	hash_t NodeHash() const override;
 
-	unique_ptr<ParsedExpression> Copy() const override;
+	std::unique_ptr<ParsedExpression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
 
 private:
 	//! The child of the cast expression
-	unique_ptr<ParsedExpression> child;
+	std::unique_ptr<ParsedExpression> child;
 	//! The collation clause
-	string collation;
+	std::string collation;
 
 private:
 	CollateExpression();

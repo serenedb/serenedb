@@ -18,7 +18,7 @@ ExternalResourceTypeRegistry &ExternalResourceTypeRegistry::Get(ClientContext &c
 
 //! The callbacks are stored as names and only resolved when the resource type is invoked, so reject an unusable
 //! name here - the registry is append-only, and a bad entry would squat its name until restart.
-static void ValidateFunctionName(const ExternalResourceType &type, const string &key, const string &value) {
+static void ValidateFunctionName(const ExternalResourceType &type, const std::string &key, const std::string &value) {
 	QualifiedName qname;
 	try {
 		qname = QualifiedName::Parse(value);
@@ -69,7 +69,7 @@ static void ValidateType(const ExternalResourceType &type) {
 
 void ExternalResourceTypeRegistry::Add(ExternalResourceType type) {
 	ValidateType(type);
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	// First-wins: a name is claimed by its first registration and cannot be redefined.
 	for (auto &existing : types) {
 		if (existing.name == type.name) {
@@ -79,17 +79,17 @@ void ExternalResourceTypeRegistry::Add(ExternalResourceType type) {
 	types.push_back(std::move(type));
 }
 
-vector<ExternalResourceType> ExternalResourceTypeRegistry::List() const {
-	lock_guard<mutex> guard(lock);
+std::vector<ExternalResourceType> ExternalResourceTypeRegistry::List() const {
+	absl::MutexLock guard(lock);
 	return types;
 }
 
-unique_ptr<ExternalResourceType> ExternalResourceTypeRegistry::Lookup(const string &name) const {
-	lock_guard<mutex> guard(lock);
+std::unique_ptr<ExternalResourceType> ExternalResourceTypeRegistry::Lookup(const std::string &name) const {
+	absl::MutexLock guard(lock);
 	// Names are unique (see Add), so there is at most one match.
 	for (auto &type : types) {
 		if (type.name == name) {
-			return make_uniq<ExternalResourceType>(type);
+			return std::make_unique<ExternalResourceType>(type);
 		}
 	}
 	return nullptr;

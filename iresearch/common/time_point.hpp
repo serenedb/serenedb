@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/chrono.hpp"
+#include <chrono>
 #include "iresearch/common/common.hpp"
 
 #include <absl/base/internal/cycleclock.h>

@@ -55,7 +55,7 @@ uint64_t PreviousPowerOfTwo(uint64_t v) {
 	return NextPowerOfTwo((v / 2) + 1);
 }
 
-bool IsInvalidCatalog(const string &str) {
+bool IsInvalidCatalog(const std::string &str) {
 	return str.empty();
 }
 

@@ -1,4 +1,5 @@
 #include "iresearch/parser/query_node/merge_query_node.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -22,17 +23,17 @@ std::string_view MergeQueryNode::ActionConditionToString(MergeActionCondition co
 	}
 }
 
-string MergeQueryNode::ToString() const {
-	const auto action_list = absl::StrJoin(actions, "", [](string *out, const auto &entry) {
+std::string MergeQueryNode::ToString() const {
+	const auto action_list = absl::StrJoin(actions, "", [](std::string *out, const auto &entry) {
 		const auto condition = MergeQueryNode::ActionConditionToString(entry.first);
-		out->append(absl::StrJoin(entry.second, "", [&](string *entry_out, const auto &action) {
+		out->append(absl::StrJoin(entry.second, "", [&](std::string *entry_out, const auto &action) {
 			absl::StrAppend(entry_out, " ", condition, " ", action->ToString());
 		}));
 	});
 	return absl::StrCat(cte_map.ToString(), "MERGE INTO ", target->ToString(), " USING ", source->ToString(),
 	                    join_condition ? " ON " : " USING (",
 	                    join_condition ? join_condition->ToString()
-	                                   : absl::StrJoin(using_columns, ", ", IdentifierNameFormatter()),
+	                                   : absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()),
 	                    join_condition ? "" : ")", action_list, returning_list.empty() ? "" : " RETURNING ",
 	                    SelectListToString(returning_list));
 }
@@ -85,8 +86,8 @@ bool MergeQueryNode::Equals(const QueryNode *other_p) const {
 	return true;
 }
 
-unique_ptr<QueryNode> MergeQueryNode::Copy() const {
-	auto result = make_uniq<MergeQueryNode>();
+std::unique_ptr<QueryNode> MergeQueryNode::Copy() const {
+	auto result = std::make_unique<MergeQueryNode>();
 	result->target = target ? target->Copy() : nullptr;
 	result->source = source ? source->Copy() : nullptr;
 	result->join_condition = join_condition ? join_condition->Copy() : nullptr;

@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test parallel order-preserving insert
@@ -16,9 +12,13 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET threads=16
 
-query
+statement count 10000000
 CREATE TABLE integers AS SELECT * FROM range(10_000_000) tbl(i);
+
+query
+SELECT count(*) FROM integers
 ----
+count
 10000000
 
 statement ok
@@ -26,6 +26,8 @@ COPY integers TO '${__TEST_DIR__}/integers.parquet' (ROW_GROUP_SIZE 77777)
 
 statement ok
 CREATE TABLE integers_parquet AS FROM '${__TEST_DIR__}/integers.parquet';
+
+mode skip https://github.com/serenedb/serenedb/issues/2105
 
 query rowsort
 SELECT * FROM integers_parquet LIMIT 5
@@ -45,6 +47,8 @@ SELECT * FROM integers_parquet LIMIT 5 OFFSET 773654
 773657
 773658
 
+mode unskip
+
 # FIXME: does this even make sense?
 # Verify that reading without preserving insertion order creates a same size table.
 statement ok
@@ -52,3 +56,12 @@ SET preserve_insertion_order=false
 
 statement ok
 CREATE TABLE integers_parquet_no_order AS FROM '${__TEST_DIR__}/integers.parquet'
+
+query
+SELECT count(*), min(i), max(i), sum(i) FROM integers_parquet
+UNION ALL
+SELECT count(*), min(i), max(i), sum(i) FROM integers_parquet_no_order
+----
+count	min	max	sum
+10000000	0	9999999	49999995000000
+10000000	0	9999999	49999995000000

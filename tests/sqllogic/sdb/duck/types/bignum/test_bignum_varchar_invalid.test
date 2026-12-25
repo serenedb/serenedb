@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -14,7 +13,8 @@ SELECT '12ä34'::BIGNUM
 statement error
 SELECT '€'::BIGNUM
 
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query
-SELECT '12345'::BIGNUM
+SELECT '12345'::BIGNUM::TEXT
 ----
 12345

@@ -8,89 +8,89 @@
 #include "iresearch/common/serializer/deserializer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+
+namespace {
+
+QualifiedName WithLowercaseName(QualifiedName function_name) {
+	Identifier name(absl::AsciiStrToLower(function_name.Name().GetIdentifierName()));
+	return std::move(function_name).WithName(std::move(name));
+}
+
+std::vector<FunctionArgument> UnnamedArguments(std::vector<std::unique_ptr<ParsedExpression>> children) {
+	std::vector<FunctionArgument> arguments;
+	arguments.reserve(children.size());
+	for (auto &child : children) {
+		arguments.emplace_back(std::move(child));
+	}
+	return arguments;
+}
+
+} // namespace
 
 FunctionExpression::FunctionExpression() : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION) {
 }
 
-FunctionExpression::FunctionExpression(const QualifiedName &function_name,
-                                       vector<unique_ptr<ParsedExpression>> children_p,
-                                       unique_ptr<ParsedExpression> filter, unique_ptr<OrderModifier> order_bys_p,
-                                       bool distinct, bool is_operator, bool export_state_p)
-    : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION),
-      qualified_name(function_name.WithName(Identifier(StringUtil::Lower(function_name.Name().GetIdentifierName())))),
-      is_operator(is_operator), distinct(distinct), filter(std::move(filter)), order_bys(std::move(order_bys_p)),
-      export_state(export_state_p) {
-	arguments.reserve(children_p.size());
-	for (auto &child : children_p) {
-		arguments.emplace_back(std::move(child));
-	}
-	D_ASSERT(!function_name.Name().empty());
-	if (!order_bys) {
-		order_bys = make_uniq<OrderModifier>();
-	}
-}
-
-FunctionExpression::FunctionExpression(const Identifier &function_name, vector<unique_ptr<ParsedExpression>> children_p,
-                                       unique_ptr<ParsedExpression> filter, unique_ptr<OrderModifier> order_bys,
-                                       bool distinct, bool is_operator, bool export_state_p)
-    : FunctionExpression(QualifiedName(function_name), std::move(children_p), std::move(filter), std::move(order_bys),
-                         distinct, is_operator, export_state_p) {
-}
-
-FunctionExpression::FunctionExpression(const QualifiedName &function_name, vector<FunctionArgument> children,
-                                       unique_ptr<ParsedExpression> filter, unique_ptr<OrderModifier> order_bys_p,
+FunctionExpression::FunctionExpression(QualifiedName function_name, std::vector<std::unique_ptr<ParsedExpression>> children,
+                                       std::unique_ptr<ParsedExpression> filter, std::unique_ptr<OrderModifier> order_bys,
                                        bool distinct, bool is_operator, bool export_state)
-    : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION),
-      qualified_name(function_name.WithName(Identifier(StringUtil::Lower(function_name.Name().GetIdentifierName())))),
-      is_operator(is_operator), arguments(std::move(children)), distinct(distinct), filter(std::move(filter)),
-      order_bys(std::move(order_bys_p)), export_state(export_state) {
-	D_ASSERT(!function_name.Name().empty());
+    : FunctionExpression(std::move(function_name), UnnamedArguments(std::move(children)), std::move(filter),
+                         std::move(order_bys), distinct, is_operator, export_state) {
+}
+
+FunctionExpression::FunctionExpression(Identifier function_name, std::vector<std::unique_ptr<ParsedExpression>> children,
+                                       std::unique_ptr<ParsedExpression> filter, std::unique_ptr<OrderModifier> order_bys,
+                                       bool distinct, bool is_operator, bool export_state)
+    : FunctionExpression(QualifiedName(std::move(function_name)), UnnamedArguments(std::move(children)),
+                         std::move(filter), std::move(order_bys), distinct, is_operator, export_state) {
+}
+
+FunctionExpression::FunctionExpression(QualifiedName function_name, std::vector<FunctionArgument> children,
+                                       std::unique_ptr<ParsedExpression> filter, std::unique_ptr<OrderModifier> order_bys_p,
+                                       bool distinct, bool is_operator, bool export_state)
+    : ParsedExpression(ExpressionType::FUNCTION, ExpressionClass::FUNCTION), is_operator(is_operator),
+      distinct(distinct), export_state(export_state), qualified_name(WithLowercaseName(std::move(function_name))),
+      arguments(std::move(children)), filter(std::move(filter)), order_bys(std::move(order_bys_p)) {
+	D_ASSERT(!FunctionName().empty());
 	if (!order_bys) {
-		this->order_bys = make_uniq<OrderModifier>();
+		order_bys = std::make_unique<OrderModifier>();
 	}
 }
 
-FunctionExpression::FunctionExpression(const Identifier &function_name, vector<FunctionArgument> children,
-                                       unique_ptr<ParsedExpression> filter, unique_ptr<OrderModifier> order_bys,
+FunctionExpression::FunctionExpression(Identifier function_name, std::vector<FunctionArgument> children,
+                                       std::unique_ptr<ParsedExpression> filter, std::unique_ptr<OrderModifier> order_bys,
                                        bool distinct, bool is_operator, bool export_state)
-    : FunctionExpression(QualifiedName(function_name), std::move(children), std::move(filter), std::move(order_bys),
-                         distinct, is_operator, export_state) {
+    : FunctionExpression(QualifiedName(std::move(function_name)), std::move(children), std::move(filter),
+                         std::move(order_bys), distinct, is_operator, export_state) {
 }
 
-unique_ptr<FunctionExpression> FunctionExpression::Builtin(const Identifier &function_name,
-                                                           vector<unique_ptr<ParsedExpression>> children) {
-	auto result = make_uniq<FunctionExpression>(function_name, std::move(children));
+std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(const Identifier &function_name,
+                                                           std::vector<std::unique_ptr<ParsedExpression>> children) {
+	auto result = std::make_unique<FunctionExpression>(function_name, std::move(children));
 	result->builtin = true;
 	return result;
 }
 
-unique_ptr<FunctionExpression> FunctionExpression::Builtin(const Identifier &function_name,
-                                                           vector<FunctionArgument> arguments) {
-	auto result = make_uniq<FunctionExpression>(function_name, std::move(arguments));
+std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(const Identifier &function_name,
+                                                           std::vector<FunctionArgument> arguments) {
+	auto result = std::make_unique<FunctionExpression>(function_name, std::move(arguments));
 	result->builtin = true;
 	return result;
 }
 
-static string &BuiltinPrefix() {
-	static string prefix = "\"system\".main.";
-	return prefix;
-}
-
-void FunctionExpression::SetBuiltinPrefix(string prefix) {
-	BuiltinPrefix() = std::move(prefix);
-}
-
-string FunctionExpression::ToString() const {
+std::string FunctionExpression::ToString() const {
 	if (is_operator) {
 		// built-in operator
 		D_ASSERT(!distinct);
 		if (arguments.size() == 1) {
-			if (StringUtil::Contains(qualified_name.Name().GetIdentifierName(), "__postfix")) {
+			if (absl::StrContains(qualified_name.Name().GetIdentifierName(), "__postfix")) {
 				return absl::StrCat("((", arguments[0].ToString(), ")",
 				                    absl::StrReplaceAll(qualified_name.Name().GetIdentifierName(), {{"__postfix", ""}}),
 				                    ")");
@@ -104,12 +104,12 @@ string FunctionExpression::ToString() const {
 	}
 	// standard function call - render the full qualification, the schema path can be nested (e.g. s1.s2.s3.my_macro)
 	const bool ordered = order_bys && !order_bys->orders.empty();
-	return absl::StrCat(builtin ? BuiltinPrefix() : qualified_name.QualificationToString(),
+	return absl::StrCat(builtin ? std::string() : qualified_name.QualificationToString(),
 	                    SQLIdentifier::ToString(qualified_name.Name()), "(", distinct ? "DISTINCT " : "",
 	                    absl::StrJoin(arguments, ", ", ToStringFormatter()),
 	                    ordered && arguments.empty() ? ") WITHIN GROUP (" : "", ordered ? " ORDER BY " : "",
-	                    ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter()) : string(), ")",
-	                    filter ? " FILTER (WHERE " : "", filter ? filter->ToString() : string(), filter ? ")" : "",
+	                    ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter()) : std::string(), ")",
+	                    filter ? " FILTER (WHERE " : "", filter ? filter->ToString() : std::string(), filter ? ")" : "",
 	                    export_state ? " EXPORT_STATE" : "");
 }
 
@@ -118,10 +118,6 @@ void FunctionExpression::Verify() const {
 }
 
 optional_ptr<ParsedExpression> FunctionExpression::IsLambdaFunction() {
-	// Ignore the ->> operator (JSON extension).
-	if (qualified_name.Name() == "->>") {
-		return nullptr;
-	}
 	// Check the children for lambda expressions.
 	for (auto &child : arguments) {
 		if (child.GetExpression().GetExpressionClass() == ExpressionClass::LAMBDA) {
@@ -146,13 +142,13 @@ void FunctionExpression::Serialize(Serializer &serializer) const {
 	                                          : qualified_name;
 	serializer.WritePropertyWithDefault<Identifier>(200, "function_name", written.Name());
 	serializer.WritePropertyWithDefault<Identifier>(201, "schema", written.Schema());
-	serializer.WritePropertyWithDefault<unique_ptr<ParsedExpression>>(203, "filter", filter);
-	serializer.WritePropertyWithDefault<unique_ptr<OrderModifier>>(204, "order_bys", order_bys);
+	serializer.WritePropertyWithDefault<std::unique_ptr<ParsedExpression>>(203, "filter", filter);
+	serializer.WritePropertyWithDefault<std::unique_ptr<OrderModifier>>(204, "order_bys", order_bys);
 	serializer.WritePropertyWithDefault<bool>(205, "distinct", distinct);
 	serializer.WritePropertyWithDefault<bool>(206, "is_operator", is_operator);
 	serializer.WritePropertyWithDefault<bool>(207, "export_state", export_state);
 	serializer.WritePropertyWithDefault<Identifier>(208, "catalog", written.Catalog());
-	serializer.WritePropertyWithDefault<vector<FunctionArgument>>(209, "arguments", arguments);
+	serializer.WritePropertyWithDefault<std::vector<FunctionArgument>>(209, "arguments", arguments);
 	serializer.WriteProperty<QualifiedName>(210, "qualified_name", written);
 	if (serenedb) {
 		serializer.WritePropertyWithDefault<bool>(16584, "from_operator", from_operator);
@@ -160,19 +156,19 @@ void FunctionExpression::Serialize(Serializer &serializer) const {
 	}
 }
 
-unique_ptr<ParsedExpression> FunctionExpression::Deserialize(Deserializer &deserializer) {
-	auto result = duckdb::unique_ptr<FunctionExpression>(new FunctionExpression());
+std::unique_ptr<ParsedExpression> FunctionExpression::Deserialize(Deserializer &deserializer) {
+	auto result = std::unique_ptr<FunctionExpression>(new FunctionExpression());
 	auto function_name = deserializer.ReadPropertyWithDefault<Identifier>(200, "function_name");
 	auto schema = deserializer.ReadPropertyWithDefault<Identifier>(201, "schema");
-	deserializer.ReadPropertyWithDefault<unique_ptr<ParsedExpression>>(203, "filter", result->filter);
-	auto order_bys = deserializer.ReadPropertyWithDefault<unique_ptr<ResultModifier>>(204, "order_bys");
-	result->order_bys = unique_ptr_cast<ResultModifier, OrderModifier>(std::move(order_bys));
+	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(203, "filter", result->filter);
+	auto order_bys = deserializer.ReadPropertyWithDefault<std::unique_ptr<ResultModifier>>(204, "order_bys");
+	result->order_bys = irs::utils::downCast<OrderModifier>(std::move(order_bys));
 	deserializer.ReadPropertyWithDefault<bool>(205, "distinct", result->distinct);
 	deserializer.ReadPropertyWithDefault<bool>(206, "is_operator", result->is_operator);
 	deserializer.ReadPropertyWithDefault<bool>(207, "export_state", result->export_state);
 	auto catalog = deserializer.ReadPropertyWithDefault<Identifier>(208, "catalog");
 	result->SetQualifiedName(std::move(catalog), std::move(schema), std::move(function_name));
-	deserializer.ReadPropertyWithDefault<vector<FunctionArgument>>(209, "arguments", result->arguments);
+	deserializer.ReadPropertyWithDefault<std::vector<FunctionArgument>>(209, "arguments", result->arguments);
 
 	auto qualified_name =
 	    deserializer.ReadPropertyWithExplicitDefault<QualifiedName>(210, "qualified_name", QualifiedName());

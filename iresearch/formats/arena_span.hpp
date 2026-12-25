@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/storage/arena_allocator.hpp"
 
 #include <cstring>

@@ -27,7 +27,7 @@ static bool JoinTypeUsesStandardSyntax(JoinType type) {
 	}
 }
 
-string JoinRef::ToString() const {
+std::string JoinRef::ToString() const {
 	const auto type_name = magic_enum::enum_name(type);
 	const auto [join_prefix, join_type, join_suffix] = [&]() -> std::array<std::string_view, 3> {
 		switch (ref_type) {
@@ -64,8 +64,8 @@ string JoinRef::ToString() const {
 	                    condition   ? " ON ("
 	                    : has_using ? " USING ("
 	                                : "",
-	                    condition ? condition->ToString() : string(),
-	                    has_using ? absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()) : string(),
+	                    condition ? condition->ToString() : std::string(),
+	                    has_using ? absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()) : std::string(),
 	                    condition || has_using ? ")" : "", is_implicit ? "" : ")");
 }
 
@@ -88,12 +88,13 @@ bool JoinRef::Equals(const TableRef &other_p) const {
 	}
 	return left->Equals(*other.left) && right->Equals(*other.right) &&
 	       ParsedExpression::Equals(condition, other.condition) &&
-	       ParsedExpression::Equals(ranking_expression, other.ranking_expression) && type == other.type;
+	       ParsedExpression::Equals(ranking_expression, other.ranking_expression) && type == other.type &&
+	       ref_type == other.ref_type;
 }
 
-unique_ptr<TableRef> JoinRef::Copy() {
+std::unique_ptr<TableRef> JoinRef::Copy() {
 	StackDepth::Check();
-	auto copy = make_uniq<JoinRef>(ref_type);
+	auto copy = std::make_unique<JoinRef>(ref_type);
 	copy->left = left->Copy();
 	copy->right = right->Copy();
 	if (condition) {
@@ -101,7 +102,6 @@ unique_ptr<TableRef> JoinRef::Copy() {
 	}
 	copy->type = type;
 	copy->ref_type = ref_type;
-	copy->alias = alias;
 	copy->using_columns = using_columns;
 	copy->delim_flipped = delim_flipped;
 	for (auto &col : duplicate_eliminated_columns) {
@@ -114,6 +114,7 @@ unique_ptr<TableRef> JoinRef::Copy() {
 	copy->nearest_count = nearest_count;
 	copy->nearest_order_type = nearest_order_type;
 	copy->nearest_approx = nearest_approx;
+	CopyProperties(*copy);
 	return std::move(copy);
 }
 

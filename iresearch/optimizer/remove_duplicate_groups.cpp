@@ -20,7 +20,7 @@ namespace {
 struct GroupRemoval {
 	ProjectionIndex removed_idx;
 	ProjectionIndex target_idx;
-	unique_ptr<Expression> derived_expr;
+	std::unique_ptr<Expression> derived_expr;
 	bool constant = false;
 };
 
@@ -58,7 +58,7 @@ bool BaseTypeAllowsCollapse(const LogicalType &type) {
 
 // Derived groups must reference a single bare column-ref base; non-colref bases would need a
 // per-derived injectivity proof.
-void CollectGroupRemovals(const LogicalAggregate &aggr, vector<GroupRemoval> &removals, bool &any_derived) {
+void CollectGroupRemovals(const LogicalAggregate &aggr, std::vector<GroupRemoval> &removals, bool &any_derived) {
 	const auto &groups = aggr.groups;
 
 	column_binding_map_t<ProjectionIndex> first_occurrence;
@@ -99,7 +99,7 @@ void CollectGroupRemovals(const LogicalAggregate &aggr, vector<GroupRemoval> &re
 		any_derived = true;
 	}
 
-	vector<bool> removed(groups.size(), false);
+	std::vector<bool> removed(groups.size(), false);
 	for (auto &r : removals) {
 		removed[r.removed_idx.GetIndex()] = true;
 	}
@@ -126,13 +126,13 @@ void CollectGroupRemovals(const LogicalAggregate &aggr, vector<GroupRemoval> &re
 // Compacts survivors, fixes grouping sets, and fills group_binding_map with the pre/post-shift
 // mapping. Derived expressions move into removals[*].derived_expr (caller rebinds them above the
 // aggregate); same-binding duplicates move into stored_expressions.
-void ApplyGroupRemovals(LogicalAggregate &aggr, vector<GroupRemoval> &removals,
-                        vector<unique_ptr<Expression>> &stored_expressions,
+void ApplyGroupRemovals(LogicalAggregate &aggr, std::vector<GroupRemoval> &removals,
+                        std::vector<std::unique_ptr<Expression>> &stored_expressions,
                         column_binding_map_t<ColumnBinding> &group_binding_map) {
 	auto &groups = aggr.groups;
 	const idx_t num_original_groups = groups.size();
 
-	vector<bool> removed_flag(num_original_groups, false);
+	std::vector<bool> removed_flag(num_original_groups, false);
 	for (auto &r : removals) {
 		auto &expr = groups[r.removed_idx];
 		if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
@@ -144,7 +144,7 @@ void ApplyGroupRemovals(LogicalAggregate &aggr, vector<GroupRemoval> &removals,
 	}
 
 	// Compact survivors and record their post-shift indices.
-	vector<idx_t> old_to_post(num_original_groups, 0);
+	std::vector<idx_t> old_to_post(num_original_groups, 0);
 	idx_t write_pos = 0;
 	for (idx_t i = 0; i < num_original_groups; i++) {
 		if (!removed_flag[i]) {
@@ -179,23 +179,23 @@ void ApplyGroupRemovals(LogicalAggregate &aggr, vector<GroupRemoval> &removals,
 // Builds a passthrough projection mirroring the pre-removal aggregate output, with derived slots
 // replaced by the rewritten derived expression. Fills derived_remap for the caller's
 // ReplaceBinding pass.
-unique_ptr<LogicalProjection>
+std::unique_ptr<LogicalProjection>
 BuildDerivedProjection(LogicalAggregate &aggr, idx_t num_original_groups, idx_t num_aggregate_outputs,
                        TableIndex original_group_index, TableIndex original_aggregate_index,
-                       vector<GroupRemoval> &removals, const column_binding_map_t<ColumnBinding> &group_binding_map,
+                       std::vector<GroupRemoval> &removals, const column_binding_map_t<ColumnBinding> &group_binding_map,
                        Optimizer &optimizer, column_binding_map_t<ColumnBinding> &derived_remap) {
 	const auto new_proj_idx = optimizer.binder.GenerateTableIndex();
-	vector<unique_ptr<Expression>> select_list;
+	std::vector<std::unique_ptr<Expression>> select_list;
 	select_list.reserve(num_original_groups + num_aggregate_outputs);
 
 	for (auto orig : ProjectionIndex::GetIndexes(num_original_groups)) {
 		auto post = group_binding_map.at(ColumnBinding(original_group_index, orig));
 		select_list.emplace_back(
-		    make_uniq<BoundColumnRefExpression>(aggr.groups[post.column_index]->GetReturnType(), post));
+		    std::make_unique<BoundColumnRefExpression>(aggr.groups[post.column_index]->GetReturnType(), post));
 		derived_remap.emplace(ColumnBinding(original_group_index, orig), ColumnBinding(new_proj_idx, orig));
 	}
 	for (auto k : ProjectionIndex::GetIndexes(num_aggregate_outputs)) {
-		select_list.emplace_back(make_uniq<BoundColumnRefExpression>(aggr.expressions[k.GetIndex()]->GetReturnType(),
+		select_list.emplace_back(std::make_unique<BoundColumnRefExpression>(aggr.expressions[k.GetIndex()]->GetReturnType(),
 		                                                             ColumnBinding(original_aggregate_index, k)));
 		derived_remap.emplace(ColumnBinding(original_aggregate_index, k),
 		                      ColumnBinding(new_proj_idx, ProjectionIndex(num_original_groups + k.GetIndex())));
@@ -219,7 +219,7 @@ BuildDerivedProjection(LogicalAggregate &aggr, idx_t num_original_groups, idx_t 
 		select_list[r.removed_idx.GetIndex()] = std::move(r.derived_expr);
 	}
 
-	return make_uniq<LogicalProjection>(new_proj_idx, std::move(select_list));
+	return std::make_unique<LogicalProjection>(new_proj_idx, std::move(select_list));
 }
 
 } // namespace
@@ -267,7 +267,7 @@ void RemoveDuplicateGroups::VisitAggregate(LogicalAggregate &aggr) {
 		return;
 	}
 
-	vector<GroupRemoval> removals;
+	std::vector<GroupRemoval> removals;
 	bool any_derived = false;
 	CollectGroupRemovals(aggr, removals, any_derived);
 	if (removals.empty()) {

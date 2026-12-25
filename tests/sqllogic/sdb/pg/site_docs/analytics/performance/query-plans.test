@@ -1,0 +1,416 @@
+control substitution on
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+# DOCS_TEST: example_001
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+CREATE TABLE tbl (
+    id INTEGER,
+    name VARCHAR,
+    col1 DOUBLE,
+    col2 DOUBLE,
+    "Some Column Name" VARCHAR,
+    i INTEGER,
+    a INTEGER,
+    b INTEGER,
+    c INTEGER,
+    number INTEGER,
+    number1 INTEGER,
+    number2 INTEGER
+);
+
+statement ok
+INSERT INTO tbl VALUES
+    (1, 'mark', 1, 2, 'alpha', 1, 10, 20, 30, 10, 100, 1000),
+    (3, 'bookmark', 4, 5, 'beta', 2, 11, 21, 31, 20, 200, 2000),
+    (7, 'other', 9, 16, 'gamma', 3, 12, 22, 32, NULL, 300, 3000);
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM tbl;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=3) Table: tbl; Projections: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2
+
+# DOCS_TEST: example_002
+
+statement ok
+CREATE TABLE students (name VARCHAR, sid INTEGER);
+
+statement ok
+CREATE TABLE exams (eid INTEGER, subject VARCHAR, sid INTEGER);
+
+statement ok
+INSERT INTO students VALUES ('Mark', 1), ('Joe', 2), ('Matthew', 3);
+
+statement ok
+INSERT INTO exams VALUES (10, 'Physics', 1), (20, 'Chemistry', 2), (30, 'Literature', 3);
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact)
+    SELECT name
+    FROM students
+    JOIN exams USING (sid)
+    WHERE name LIKE 'Ma%';
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: name
+  HASH_JOIN (est=1) Join Type: INNER; Conditions: sid = sid
+    IRESEARCH_SCAN (est=3) Table: exams; Projections: sid
+    IRESEARCH_SCAN (est=1) Table: students; Projections: sid, name; Column Filter: (name >= 'Ma')
+
+# DOCS_TEST: example_003
+
+statement ok
+SET explain_output = 'physical_only';
+
+# DOCS_TEST_RAW
+#| SET explain_output = 'physical_only';
+#| EXPLAIN (FORMAT compact) SELECT * FROM tbl;
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM tbl;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=3) Table: tbl; Projections: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2
+
+# DOCS_TEST: example_004
+
+statement ok
+SET explain_output = 'optimized_only';
+
+# DOCS_TEST_RAW
+#| SET explain_output = 'optimized_only';
+#| EXPLAIN (FORMAT compact) SELECT * FROM tbl;
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM tbl;
+----
+QUERY PLAN
+PROJECTION (est=3) Expressions: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2
+  IRESEARCH_SCAN (est=3) Table: tbl
+
+# DOCS_TEST: example_005
+
+statement ok
+SET explain_output = 'all';
+
+# DOCS_TEST_RAW
+#| SET explain_output = 'all';
+#| EXPLAIN (FORMAT compact) SELECT * FROM tbl;
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM tbl;
+----
+QUERY PLAN
+logical_plan
+PROJECTION Expressions: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2
+  IRESEARCH_SCAN Table: tbl
+logical_opt
+PROJECTION (est=3) Expressions: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2
+  IRESEARCH_SCAN (est=3) Table: tbl
+physical_plan
+IRESEARCH_SCAN (est=3) Table: tbl; Projections: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2
+
+# DOCS_TEST: example_006
+
+statement ok
+SET explain_output = 'physical_only';
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM tbl WHERE i > 1;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: tbl; Projections: id, name, col1, col2, Some Column Name, i, a, b, c, number, number1, number2; Column Filter: (i > 1)
+
+# DOCS_TEST: statement_001
+
+# DOCS_TEST_BODY
+
+statement ok
+EXPLAIN
+    SELECT count(*)
+    FROM generate_series(1, 100) AS t(i)
+    WHERE i % 2 = 0;
+
+
+# DOCS_TEST: statement_002
+
+# DOCS_TEST_BODY
+
+statement ok
+EXPLAIN ANALYZE
+    SELECT count(*)
+    FROM generate_series(1, 100) AS t(i)
+    WHERE i % 2 = 0;
+
+
+# DOCS_TEST: analyze_001
+
+# DOCS_TEST_RAW
+#| EXPLAIN ANALYZE SELECT * FROM tbl;
+#| ----
+#| QUERY PLAN
+#| ╭─ Summary ───────────╮
+#| │ Total Time: 0.0005s │
+#| ╰─────────────────────╯
+#| ╭─ TABLE_SCAN ───────────────────╮
+#| │ Table: tbl                     │
+#| │ Projections: id, name, col1,   │
+#| │              col2,             │
+#| │              Some Column Name, │
+#| │              i, a, b, c,       │
+#| │              number, number1,  │
+#| │              number2           │
+#| │                                │
+#| ├─ Index Filter Prepare ─────────┤
+#| │                                │
+#| │ Total: 0µs                     │
+#| │ Snapshot: 0µs                  │
+#| │ Segments: 1 of 1               │
+#| │                                │
+#| ├────────────────────────────────┤
+#| │ 3 rows                    66µs │
+#| ╰────────────────────────────────╯
+
+# DOCS_TEST_BODY
+
+statement ok
+EXPLAIN ANALYZE SELECT * FROM tbl;
+
+# DOCS_TEST: analyze_002
+
+# DOCS_TEST_RAW
+#| EXPLAIN ANALYZE
+#|     SELECT name
+#|     FROM students
+#|     JOIN exams USING (sid)
+#|     WHERE name LIKE 'Ma%';
+#| ----
+#| QUERY PLAN
+#| ╭─ Summary ───────────╮
+#| │ Total Time: 0.0013s │
+#| ╰─────────────────────╯
+#| ╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+#| │ Projections:                                                                                                             │
+#| │ __internal_decompress_string(#1)                                                                                         │
+#| │ 2 rows                                                                                                               4µs │
+#| ╰─────────────────────────────────────────────────────────────┒┎───────────────────────────────────────────────────────────╯
+#| ╭─ HASH_JOIN ─────────────────────────────────────────────────┚┖───────────────────────────────────────────────────────────╮
+#| │ Join Type: INNER                                                                                                         │
+#| │ Conditions: sid = sid                                                                                                    │
+#| │ 2 rows                                                                                                              97µs │
+#| ╰─────────────────────────────────────────────────────────────┰┰───────────────────────────────────────────────────────────╯
+#|                                                               ┃┠───────────────────────────────────────────────────────────────────────────────────┰┒
+#| ╭─ PROJECTION ────────────────────────────────────────────────┚┖───────────────────────────────────────────────────────────╮  ╭─ PROJECTION ───────┚┖───────────────────╮
+#| │ Projections: CAST(#0 AS TINYINT)                                                                                         │  │ Projections:                            │
+#| │ 2 rows                                                                                                               1µs │  │ CAST(#0 AS TINYINT),                    │
+#| ╰─────────────────────────────────────────────────────────────┒┎───────────────────────────────────────────────────────────╯  │ __internal_compress_string_ubigint(#1)  │
+#| ╭─ TABLE_SCAN ────────────────────────────────────────────────┚┖───────────────────────────────────────────────────────────╮  │ 2 rows                              7µs │
+#| │ Table: exams                                                                                                             │  ╰────────────────────┒┎───────────────────╯
+#| │ Projections: sid                                                                                                         │  ╭─ TABLE_SCAN ───────┚┖───────────────────╮
+#| │                                                                                                                          │  │ Table: students                         │
+#| ├─ Index Filter Prepare ───────────────────────────────────────────────────────────────────────────────────────────────────┤  │ Projections: sid, name                  │
+#| │                                                                                                                          │  │                                         │
+#| │ Total: 0µs                                                                                                               │  ├─ Index Filter Prepare ──────────────────┤
+#| │ Snapshot: 0µs                                                                                                            │  │                                         │
+#| │ Segments: 1 of 1                                                                                                         │  │ Total: 0µs                              │
+#| │                                                                                                                          │  │ Snapshot: 0µs                           │
+#| ├─ Column Filter ──────────────────────────────────────────────────────────────────────────────────────────────────────────┤  │ Segments: 1 of 1                        │
+#| │                                                                                                                          │  │                                         │
+#| │ ╭─ Column ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮ │  ├─ Column Filter ─────────────────────────┤
+#| │ │ Field: sid                                                                                                           │ │  │                                         │
+#| │ │ Check:                                                                                                               │ │  │ ╭─ Column ────────────╮                 │
+#| │ │ optional: ((TRY_CAST(sid AS TINYINT) IS NULL) OR (TRY_CAST(sid AS TINYINT) IN (1, 3))) AND optional: sid IN PRF(sid) │ │  │ │ Field: name         │                 │
+#| │ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯ │  │ │ Check: name >= 'Ma' │                 │
+#| │                                                                                                                          │  │ ╰─────────────────────╯                 │
+#| ├──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤  │                                         │
+#| │ 2 rows                                                                                                              56µs │  ├─────────────────────────────────────────┤
+#| ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯  │ 2 rows                             57µs │
+#|                                                                                                                               ╰─────────────────────────────────────────╯
+
+# DOCS_TEST_BODY
+
+statement ok
+EXPLAIN ANALYZE
+    SELECT name
+    FROM students
+    JOIN exams USING (sid)
+    WHERE name LIKE 'Ma%';
+
+
+# DOCS_TEST: profiling_001
+
+# DOCS_TEST_BODY
+
+statement ok
+EXPLAIN (FORMAT html) SELECT 42 AS x;
+
+# DOCS_TEST: profiling_002
+
+# DOCS_TEST_RAW
+#| CALL enable_profiling(
+#|     format := 'json',
+#|     save_location := '/path/to/output.json',
+#|     coverage := 'select',
+#|     metrics := ['QUERY_NAME', 'LATENCY', 'OPERATOR_TIMING']
+#| );
+
+# DOCS_TEST_BODY
+
+query
+CALL enable_profiling(
+    format := 'json',
+    save_location := '${__TEST_DIR__}/contribution_profiling_example_002_output.json',
+    coverage := 'select',
+    metrics := ['QUERY_NAME', 'LATENCY', 'OPERATOR_TIMING']
+);
+----
+Success
+
+# DOCS_TEST: profiling_003
+
+# DOCS_TEST_BODY
+
+query
+CALL enable_profiling(['LATENCY', 'RESULT_SET_SIZE']);
+----
+Success
+
+# DOCS_TEST: profiling_004
+
+# DOCS_TEST_BODY
+
+query
+CALL disable_profiling();
+----
+Success
+
+# DOCS_TEST: profiling_005
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY profiling_words AS
+    split_text(case := 'lower')
+    WITH (frequency, position);
+
+statement ok
+CREATE TABLE articles (id INTEGER PRIMARY KEY, body VARCHAR, year INTEGER);
+
+statement ok
+INSERT INTO articles
+SELECT i,
+       CASE WHEN i % 7 = 0 THEN 'new york city'
+            WHEN i % 5 = 0 THEN 'new york town'
+            WHEN i % 3 = 0 THEN 'york city'
+            ELSE 'other words here' END,
+       2000 + i % 30
+FROM range(0, 100000) t(i);
+
+statement ok
+CREATE INDEX articles_idx ON articles USING inverted (id, body profiling_words) INCLUDE (year);
+
+# DOCS_TEST_RAW
+#| EXPLAIN ANALYZE
+#| SELECT id
+#| FROM articles_idx
+#| WHERE body @@ ts_phrase('new york') AND (body @@ 'city' OR body @@ 'town')
+#| ORDER BY bm25(articles_idx.tableoid) DESC
+#| LIMIT 10;
+#| ----
+#| QUERY PLAN
+#| ╭─ Summary ───────────╮
+#| │ Total Time: 0.0012s │
+#| ╰─────────────────────╯
+#| ╭─ TABLE_SCAN ────────────────────────────────────────────────────────────────╮
+#| │ Index: articles_idx                                                         │
+#| │ Lookup: search                                                              │
+#| │ Score: bm25(k1=1.2, b=0.75)                                                 │
+#| │ Top: 10                                                                     │
+#| │ Projections: id                                                             │
+#| │                                                                             │
+#| ├─ Index Filter Prepare ──────────────────────────────────────────────────────┤
+#| │                                                                             │
+#| │ Total: 20µs                                                                 │
+#| │ Snapshot: 0µs                                                               │
+#| │ Segments: 1 of 1                                                            │
+#| │ Stats: 1µs                                                                  │
+#| │                                                                             │
+#| │ ╭─ And ────────────────────────────────────╮                                │
+#| │ │ Estimated Matches: 11,096                │                                │
+#| │ │ Total: 18µs                              │                                │
+#| │ │ Time: 2µs                                │                                │
+#| │ ╰─────────────────────┬────────────────────╯                                │
+#| │                       ├─────────────────────────────────────╮               │
+#| │ ╭─ Phrase ────────────┴────────────────────╮  ╭─ Or ────────┴─────────────╮ │
+#| │ │ Field: body(string)                      │  │ Posting Lists: 2          │ │
+#| │ │ Parts: Term:new(0, 0); Term:york(1, 1);  │  │ Estimated Matches: 47,919 │ │
+#| │ │ Posting Lists: 2                         │  │ Postings: 54,286          │ │
+#| │ │ Estimated Matches: 23,156                │  │ Time: 9µs                 │ │
+#| │ │ Postings: 85,714                         │  ╰─────────────┬─────────────╯ │
+#| │ │ Time: 7µs                                │  ╭─ Terms ─────┴─────────────╮ │
+#| │ ╰──────────────────────────────────────────╯  │ Field: body(string)       │ │
+#| │                                               │ Values: 'city', 'town'    │ │
+#| │                                               ╰───────────────────────────╯ │
+#| │                                                                             │
+#| ├─ Index Filter Execute ──────────────────────────────────────────────────────┤
+#| │                                                                             │
+#| │ Total: 561µs                                                                │
+#| │ Rows: 31,428                                                                │
+#| │                                                                             │
+#| │ ╭─ top::Walk<lead::BooleanSparse> ─╮                                        │
+#| │ │ Plans: 1                         │                                        │
+#| │ │ Calls: 1                         │                                        │
+#| │ │ Plan: 18µs                       │                                        │
+#| │ │ Time: 542µs                      │                                        │
+#| │ │ Rows: 31,428                     │                                        │
+#| │ ╰──────────────────────────────────╯                                        │
+#| │                                                                             │
+#| ├─────────────────────────────────────────────────────────────────────────────┤
+#| │ 10 rows                                                               636µs │
+#| ╰─────────────────────────────────────────────────────────────────────────────╯
+
+# DOCS_TEST_BODY
+
+statement ok
+EXPLAIN ANALYZE
+SELECT id
+FROM articles_idx
+WHERE body @@ ts_phrase('new york') AND (body @@ 'city' OR body @@ 'town')
+ORDER BY bm25(articles_idx.tableoid) DESC
+LIMIT 10;
+
+# DOCS_TEST: metrics
+
+# DOCS_TEST_BODY
+
+query
+SELECT metric_name, metric_type, description
+FROM sdb_available_metrics()
+WHERE metric_name LIKE 'query.%'
+ORDER BY metric_name;
+----
+metric_name	metric_type	description
+query.cpu_time	double	CPU time spent on the query
+query.sql	string	The SQL string of the query
+query.total_intermediate_rows	uint64	Cumulative number of intermediate rows produced by the query
+query.total_intermediate_size_bytes	uint64	Cumulative size in bytes of all intermediate results produced by the query
+query.total_row_groups_scanned	uint64	Cumulative number of row groups scanned by the query
+query.total_row_groups_to_scan	uint64	Cumulative total number of row groups available to scan
+query.total_rows_scanned	uint64	Cumulative number of rows scanned by the query
+query.total_time	double	Time spent executing the entire query

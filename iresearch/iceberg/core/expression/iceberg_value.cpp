@@ -9,7 +9,7 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
@@ -172,7 +172,7 @@ static DeserializeResult DeserializeUUID(const string_t &blob, const LogicalType
 //! FIXME: because of schema evolution, there are rules for inferring the correct type that we need to apply:
 //! See https://iceberg.apache.org/spec/#schema-evolution
 DeserializeResult IcebergValue::DeserializeValue(const string_t &blob, const LogicalType &type,
-                                                 optional<SerializeBound> bound) {
+                                                 std::optional<SerializeBound> bound) {
 	switch (type.id()) {
 	case LogicalTypeId::INTEGER: {
 		if (blob.GetSize() != sizeof(int32_t)) {
@@ -248,7 +248,7 @@ DeserializeResult IcebergValue::DeserializeValue(const string_t &blob, const Log
 	case LogicalTypeId::VARCHAR: {
 		auto data = blob.GetData();
 		auto size = blob.GetSize();
-		if (Utf8Proc::IsValid(data, size)) {
+		if (irs::utf8_utils::IsValid(data, size)) {
 			return Value(std::string_view {data, size});
 		}
 		if (!bound) {
@@ -257,7 +257,7 @@ DeserializeResult IcebergValue::DeserializeValue(const string_t &blob, const Log
 		// Previous versions of DuckDB-Iceberg truncated string metrics to N bytes,
 		// which could split a multi-byte character and produce invalid UTF-8.
 		// Repair the bound from its longest valid UTF-8 prefix.
-		const idx_t len = Utf8Proc::ValidPrefixLength(data, size);
+		const idx_t len = irs::utf8_utils::ValidPrefixLength(data, size);
 		if (len == 0) {
 			return DeserializeError(blob, type);
 		}
@@ -265,7 +265,7 @@ DeserializeResult IcebergValue::DeserializeValue(const string_t &blob, const Log
 			return Value(std::string_view {data, len});
 		}
 		// The stored bytes continue past the prefix, so the prefix itself is too small.
-		string rounded;
+		std::string rounded;
 		if (!TruncateAndIncrementString(std::string_view {data, size}, rounded, len)) {
 			return DeserializeError(blob, type);
 		}
@@ -348,7 +348,7 @@ std::string_view IcebergValue::TruncateString(std::string_view input, idx_t max_
 	return input.substr(0, TruncateToCodePointBoundary(input, max_length));
 }
 
-bool IcebergValue::TruncateAndIncrementString(std::string_view input, string &result, idx_t max_length) {
+bool IcebergValue::TruncateAndIncrementString(std::string_view input, std::string &result, idx_t max_length) {
 	// If the whole value fits within the bound length it is itself a valid
 	// (exact) upper bound; nothing to truncate or increment.
 	if (input.size() <= max_length) {
@@ -375,14 +375,14 @@ bool IcebergValue::TruncateAndIncrementString(std::string_view input, string &re
 		}
 		int cp_size;
 		int32_t codepoint =
-		    Utf8Proc::UTF8ToCodepoint(input.data() + last_start, cp_size, input.size() - last_start) + 1;
+		    irs::utf8_utils::Utf8ToCodepoint(input.data() + last_start, cp_size, input.size() - last_start) + 1;
 		if (codepoint >= 0xD800 && codepoint <= 0xDFFF) {
 			// skip the surrogate range to the next valid scalar value
 			codepoint = 0xE000;
 		}
 		char encoded[4];
 		int encoded_size;
-		if (Utf8Proc::CodepointToUtf8(codepoint, encoded_size, encoded)) {
+		if (irs::utf8_utils::CodepointToUtf8(codepoint, encoded_size, encoded)) {
 			result = absl::StrCat(input.substr(0, last_start),
 			                      std::string_view {encoded, static_cast<size_t>(encoded_size)});
 			return true;
@@ -414,8 +414,8 @@ SerializeResult IcebergValue::SerializeValue(Value input_value, const LogicalTyp
 		return ret;
 	}
 	case LogicalTypeId::VARCHAR: {
-		auto input = input_value.GetValue<string>();
-		string incremented;
+		auto input = input_value.GetValue<std::string>();
+		std::string incremented;
 		std::string_view val;
 		if (bound_type == SerializeBound::UPPER_BOUND) {
 			// an upper bound must be truncated and rounded up to stay >= every value
@@ -505,15 +505,15 @@ SerializeResult IcebergValue::SerializeValue(Value input_value, const LogicalTyp
 		return SerializeResult(column_type, serialized_val);
 	}
 	case LogicalTypeId::DECIMAL: {
-		auto decimal_as_string = input_value.GetValue<string>();
+		auto decimal_as_string = input_value.GetValue<std::string>();
 		auto dec_pos = decimal_as_string.find(".");
 		// remove the decimal point if found (when scale is 0 there is no decimal point)
-		if (dec_pos != string::npos) {
+		if (dec_pos != std::string::npos) {
 			decimal_as_string.erase(dec_pos, 1);
 		}
 		auto unscaled = Value(decimal_as_string).DefaultCastAs(LogicalType::HUGEINT);
 		auto unscaled_hugeint = unscaled.GetValue<hugeint_t>();
-		vector<uint8_t> big_endian_bytes;
+		std::vector<uint8_t> big_endian_bytes;
 		bool needs_positive_padding = false;
 		bool needs_negative_padding = false;
 		auto huge_int_bytes = sizeof(hugeint_t);
@@ -569,7 +569,7 @@ SerializeResult IcebergValue::SerializeValue(Value input_value, const LogicalTyp
 			return SerializeResult(column_type, input_value);
 		}
 		const auto &hex = StringValue::Get(input_value);
-		string bytes;
+		std::string bytes;
 		if (!absl::HexStringToBytes(hex, &bytes)) {
 			throw ConversionException("Cannot write a blob bound from '%s': it is not a hex string", hex);
 		}

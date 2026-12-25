@@ -14,11 +14,11 @@
 namespace duckdb {
 
 PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(PhysicalPlan &physical_plan, ClientContext &context,
-                                                           vector<LogicalType> types_p,
-                                                           vector<unique_ptr<Expression>> aggregates_p,
-                                                           vector<unique_ptr<Expression>> groups_p,
-                                                           const vector<unique_ptr<BaseStatistics>> &group_stats,
-                                                           vector<idx_t> required_bits_p, idx_t estimated_cardinality)
+                                                           std::vector<LogicalType> types_p,
+                                                           std::vector<std::unique_ptr<Expression>> aggregates_p,
+                                                           std::vector<std::unique_ptr<Expression>> groups_p,
+                                                           const std::vector<std::unique_ptr<BaseStatistics>> &group_stats,
+                                                           std::vector<idx_t> required_bits_p, idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::PERFECT_HASH_GROUP_BY, std::move(types_p),
                        estimated_cardinality),
       groups(std::move(groups_p)), aggregates(std::move(aggregates_p)), required_bits(std::move(required_bits_p)) {
@@ -34,8 +34,8 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(PhysicalPlan &physica
 		group_types.push_back(expr->GetReturnType());
 	}
 
-	vector<BoundAggregateExpression *> bindings;
-	vector<LogicalType> payload_types_filters;
+	std::vector<BoundAggregateExpression *> bindings;
+	std::vector<LogicalType> payload_types_filters;
 	for (auto &expr : aggregates) {
 		D_ASSERT(expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE);
 		D_ASSERT(expr->IsAggregate());
@@ -78,9 +78,9 @@ PhysicalPerfectHashAggregate::PhysicalPerfectHashAggregate(PhysicalPlan &physica
 	}
 }
 
-unique_ptr<PerfectAggregateHashTable> PhysicalPerfectHashAggregate::CreateHT(Allocator &allocator,
+std::unique_ptr<PerfectAggregateHashTable> PhysicalPerfectHashAggregate::CreateHT(Allocator &allocator,
                                                                              ClientContext &context) const {
-	return make_uniq<PerfectAggregateHashTable>(context, allocator, group_types, payload_types, aggregate_objects,
+	return std::make_unique<PerfectAggregateHashTable>(context, allocator, group_types, payload_types, aggregate_objects,
 	                                            group_minima, required_bits);
 }
 
@@ -94,9 +94,9 @@ public:
 	}
 
 	//! The lock for updating the global aggregate state
-	mutex lock;
+	absl::Mutex lock;
 	//! The global aggregate hash table
-	unique_ptr<PerfectAggregateHashTable> ht;
+	std::unique_ptr<PerfectAggregateHashTable> ht;
 };
 
 class PerfectHashAggregateLocalState : public LocalSinkState {
@@ -109,17 +109,17 @@ public:
 	}
 
 	//! The local aggregate hash table
-	unique_ptr<PerfectAggregateHashTable> ht;
+	std::unique_ptr<PerfectAggregateHashTable> ht;
 	DataChunk group_chunk;
 	DataChunk aggregate_input_chunk;
 };
 
-unique_ptr<GlobalSinkState> PhysicalPerfectHashAggregate::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<PerfectHashAggregateGlobalState>(*this, context);
+std::unique_ptr<GlobalSinkState> PhysicalPerfectHashAggregate::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<PerfectHashAggregateGlobalState>(*this, context);
 }
 
-unique_ptr<LocalSinkState> PhysicalPerfectHashAggregate::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<PerfectHashAggregateLocalState>(*this);
+std::unique_ptr<LocalSinkState> PhysicalPerfectHashAggregate::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<PerfectHashAggregateLocalState>(*this);
 }
 
 SinkResultType PhysicalPerfectHashAggregate::Sink(ExecutionContext &context, DataChunk &chunk,
@@ -174,7 +174,7 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(ExecutionContext &co
 		return SinkCombineResultType::FINISHED;
 	}
 
-	lock_guard<mutex> l(gstate.lock);
+	absl::MutexLock l(gstate.lock);
 	gstate.ht->Combine(*lstate.ht);
 
 	return SinkCombineResultType::FINISHED;
@@ -190,11 +190,11 @@ public:
 
 	//! The current position to scan the HT for output tuples
 	idx_t ht_scan_position;
-	atomic<idx_t> scanned_slots {0};
+	std::atomic<idx_t> scanned_slots {0};
 };
 
-unique_ptr<GlobalSourceState> PhysicalPerfectHashAggregate::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<PerfectHashAggregateState>();
+std::unique_ptr<GlobalSourceState> PhysicalPerfectHashAggregate::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<PerfectHashAggregateState>();
 }
 
 ProgressData PhysicalPerfectHashAggregate::GetProgress(ClientContext &context, GlobalSourceState &gstate_p) const {
@@ -224,8 +224,8 @@ SourceResultType PhysicalPerfectHashAggregate::GetDataInternal(ExecutionContext 
 	}
 }
 
-InsertionOrderPreservingMap<string> PhysicalPerfectHashAggregate::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalPerfectHashAggregate::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	result["Groups"] = absl::StrJoin(groups, "\n", ExpressionNameFormatter());
 	result["Aggregates"] = absl::StrJoin(aggregates, "\n", AggregateNameFormatter());
 	SetEstimatedCardinality(result, estimated_cardinality);

@@ -10,21 +10,10 @@
 
 #include "simdutf.h"
 
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
-
-constexpr const char *Blob::HEX_TABLE;
-const int Blob::HEX_MAP[256] = {
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 0,  1,  2,  3,  4,  5,  6,  7,  8,  9,
-    -1, -1, -1, -1, -1, -1, -1, 10, 11, 12, 13, 14, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 10, 11, 12, 13, 14, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-    -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 
 bool IsRegularCharacter(data_t c) {
 	return c >= 32 && c <= 126 && c != '\\' && c != '\'' && c != '"';
@@ -55,28 +44,24 @@ void Blob::ToString(string_t blob, char *output) {
 			// ascii characters are rendered as-is
 			output[str_idx++] = UnsafeNumericCast<char>(data[i]);
 		} else {
-			auto byte_a = data[i] >> 4;
-			auto byte_b = data[i] & 0x0F;
-			D_ASSERT(byte_a >= 0 && byte_a < 16);
-			D_ASSERT(byte_b >= 0 && byte_b < 16);
 			// non-ascii characters are rendered as hexadecimal (e.g. \x00)
 			output[str_idx++] = '\\';
 			output[str_idx++] = 'x';
-			output[str_idx++] = Blob::HEX_TABLE[byte_a];
-			output[str_idx++] = Blob::HEX_TABLE[byte_b];
+			absl::BytesToHexStringInternal<true>(data + i, output + str_idx, 1);
+			str_idx += 2;
 		}
 	}
 	D_ASSERT(str_idx == GetStringSize(blob));
 }
 
-string Blob::ToString(string_t blob) {
+std::string Blob::ToString(string_t blob) {
 	auto str_len = GetStringSize(blob);
-	auto buffer = make_unsafe_uniq_array_uninitialized<char>(str_len);
+	auto buffer = std::make_unique_for_overwrite<char[]>(str_len);
 	Blob::ToString(blob, buffer.get());
-	return string(buffer.get(), str_len);
+	return std::string(buffer.get(), str_len);
 }
 
-static string BlobTextError(string_t str, const TextParsed &parsed) {
+static std::string BlobTextError(string_t str, const TextParsed &parsed) {
 	switch (parsed.failure) {
 	case TextFailure::UNTERMINATED:
 		return absl::StrCat("Invalid hex escape code encountered in string -> blob conversion of string \"",
@@ -127,19 +112,19 @@ bool Blob::TryToBlob(string_t str, data_ptr_t output, idx_t &size, CastParameter
 	return false;
 }
 
-string Blob::ToBlob(string_t str) {
+std::string Blob::ToBlob(string_t str) {
 	CastParameters parameters;
 	return Blob::ToBlob(str, parameters);
 }
 
-string Blob::ToBlob(string_t str, CastParameters &parameters) {
-	string result(GetBlobSize(str, parameters), '\0');
+std::string Blob::ToBlob(string_t str, CastParameters &parameters) {
+	std::string result(GetBlobSize(str, parameters), '\0');
 	Blob::ToBlob(str, data_ptr_cast(result.data()));
 	return result;
 }
 
-string Blob::ToBase64(string_t blob) {
-	string result;
+std::string Blob::ToBase64(string_t blob) {
+	std::string result;
 	result.resize_and_overwrite(Blob::ToBase64Size(blob), [&](char *data, size_t size) {
 		Blob::ToBase64(blob, data);
 		return size;
@@ -169,8 +154,8 @@ static bool TryFromBase64(string_t str, char *output, size_t &output_size) {
 	return result.error == simdutf::error_code::SUCCESS;
 }
 
-string Blob::FromBase64(string_t blob) {
-	string result;
+std::string Blob::FromBase64(string_t blob) {
+	std::string result;
 	bool success = false;
 	result.resize_and_overwrite(FromBase64Size(blob), [&](char *data, size_t size) {
 		success = TryFromBase64(blob, data, size);

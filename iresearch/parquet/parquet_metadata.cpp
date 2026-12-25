@@ -8,6 +8,7 @@
 
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/parquet/parquet_metadata.hpp"
@@ -24,27 +25,21 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/pair.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/execution/partition_info.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/table_function.hpp"
-#include "iresearch/original/std/memory.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
@@ -53,6 +48,7 @@
 #include "parquet_types.h"
 #include "iresearch/parquet/thrift_tools.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 class ClientContext;
@@ -62,28 +58,28 @@ enum class VertexType : uint8_t;
 
 struct ParquetMetadataFilePaths {
 	MultiFileListScanData scan_data;
-	shared_ptr<MultiFileList> file_list;
-	mutex file_lock;
+	std::shared_ptr<MultiFileList> file_list;
+	absl::Mutex file_lock;
 
 	bool NextFile(OpenFileInfo &result) {
 		D_ASSERT(file_list);
-		unique_lock<mutex> lock(file_lock);
+		absl::MutexLock lock(file_lock);
 		return file_list->Scan(scan_data, result);
 	}
 
 	FileExpandResult GetExpandResult() {
 		D_ASSERT(file_list);
-		unique_lock<mutex> lock(file_lock);
+		absl::MutexLock lock(file_lock);
 		return file_list->GetExpandResult();
 	}
 };
 
 struct ParquetMetaDataBindData : public TableFunctionData {
-	unique_ptr<ParquetMetadataFilePaths> file_paths;
+	std::unique_ptr<ParquetMetadataFilePaths> file_paths;
 };
 
 struct ParquetBloomProbeBindData : public ParquetMetaDataBindData {
-	string probe_column_name;
+	std::string probe_column_name;
 	Value probe_constant;
 };
 
@@ -105,7 +101,7 @@ public:
 	}
 	virtual void InitializeInternal(ClientContext &context, ParquetReader &reader) {};
 	virtual idx_t TotalRowCount(ParquetReader &reader) = 0;
-	virtual void ReadRow(vector<reference<Vector>> &output, idx_t row_idx, ParquetReader &reader) = 0;
+	virtual void ReadRow(std::vector<std::reference_wrapper<Vector>> &output, idx_t row_idx, ParquetReader &reader) = 0;
 	virtual bool ForceFlush() {
 		return false;
 	}
@@ -114,24 +110,24 @@ public:
 class ParquetMetaDataOperator {
 public:
 	template <ParquetMetadataOperatorType OP_TYPE>
-	static unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
-	                                     vector<LogicalType> &return_types, vector<Identifier> &names);
-	static unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input);
+	static std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input,
+	                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names);
+	static std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input);
 	template <ParquetMetadataOperatorType OP_TYPE>
-	static unique_ptr<LocalTableFunctionState> InitLocal(ExecutionContext &context, TableFunctionInitInput &input,
+	static std::unique_ptr<LocalTableFunctionState> InitLocal(ExecutionContext &context, TableFunctionInitInput &input,
 	                                                     GlobalTableFunctionState *global_state);
 	static void Function(ClientContext &context, TableFunctionInput &data_p, DataChunk &output);
 	static double Progress(ClientContext &context, const FunctionData *bind_data_p,
 	                       const GlobalTableFunctionState *global_state);
 
 	template <ParquetMetadataOperatorType OP_TYPE>
-	static void BindSchema(vector<LogicalType> &return_types, vector<Identifier> &names);
+	static void BindSchema(std::vector<LogicalType> &return_types, std::vector<Identifier> &names);
 
 	static OperatorPartitionData GetPartitionData(ClientContext &context, TableFunctionGetPartitionInput &input);
 };
 
 struct ParquetMetadataGlobalState : public GlobalTableFunctionState {
-	ParquetMetadataGlobalState(unique_ptr<ParquetMetadataFilePaths> file_paths_p, ClientContext &context)
+	ParquetMetadataGlobalState(std::unique_ptr<ParquetMetadataFilePaths> file_paths_p, ClientContext &context)
 	    : file_paths(std::move(file_paths_p)) {
 		auto expand_result = file_paths->GetExpandResult();
 		if (expand_result == FileExpandResult::MULTIPLE_FILES) {
@@ -151,20 +147,20 @@ struct ParquetMetadataGlobalState : public GlobalTableFunctionState {
 
 	double GetProgress() const {
 		// Not the most accurate, instantly assumes all files are done and equal
-		unique_lock<mutex> lock(file_paths->file_lock);
+		absl::MutexLock lock(file_paths->file_lock);
 		return static_cast<double>(file_paths->scan_data.current_file_idx) /
 		       static_cast<double>(file_paths->file_list->GetTotalFileCount());
 	}
 
-	unique_ptr<ParquetMetadataFilePaths> file_paths;
+	std::unique_ptr<ParquetMetadataFilePaths> file_paths;
 	idx_t max_threads;
-	mutex lock;
+	absl::Mutex lock;
 	idx_t current_file = 0;
 };
 
 struct ParquetMetadataLocalState : public LocalTableFunctionState {
-	unique_ptr<ParquetReader> reader;
-	unique_ptr<ParquetMetadataFileProcessor> processor;
+	std::unique_ptr<ParquetReader> reader;
+	std::unique_ptr<ParquetMetadataFileProcessor> processor;
 	bool file_exhausted = true;
 	idx_t row_idx = 0;
 	idx_t total_rows = 0;
@@ -172,7 +168,7 @@ struct ParquetMetadataLocalState : public LocalTableFunctionState {
 
 	void Initialize(ClientContext &context, OpenFileInfo &file_info, idx_t next_file_idx) {
 		ParquetOptions parquet_options(context);
-		reader = make_uniq<ParquetReader>(context, file_info, parquet_options);
+		reader = std::make_unique<ParquetReader>(context, file_info, parquet_options);
 		processor->Initialize(context, *reader);
 		total_rows = processor->TotalRowCount(*reader);
 		row_idx = 0;
@@ -182,14 +178,14 @@ struct ParquetMetadataLocalState : public LocalTableFunctionState {
 };
 
 template <class T>
-static string ConvertParquetElementToString(T &&entry) {
+static std::string ConvertParquetElementToString(T &&entry) {
 	std::ostringstream ss;
 	ss << entry;
 	return std::move(ss).str();
 }
 
 template <class T>
-static string PrintParquetElementToString(T &&entry) {
+static std::string PrintParquetElementToString(T &&entry) {
 	std::ostringstream ss;
 	ThriftPrint(ss, entry);
 	return std::move(ss).str();
@@ -241,15 +237,15 @@ class ParquetRowGroupMetadataProcessor : public ParquetMetadataFileProcessor {
 public:
 	void InitializeInternal(ClientContext &context, ParquetReader &reader) override;
 	idx_t TotalRowCount(ParquetReader &reader) override;
-	void ReadRow(vector<reference<Vector>> &output, idx_t row_idx, ParquetReader &reader) override;
+	void ReadRow(std::vector<std::reference_wrapper<Vector>> &output, idx_t row_idx, ParquetReader &reader) override;
 
 private:
-	vector<ParquetColumnSchema> column_schemas;
+	std::vector<ParquetColumnSchema> column_schemas;
 };
 
 template <>
-void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::META_DATA>(vector<LogicalType> &return_types,
-                                                                                 vector<Identifier> &names) {
+void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::META_DATA>(std::vector<LogicalType> &return_types,
+                                                                                 std::vector<Identifier> &names) {
 	names.emplace_back("file_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -406,7 +402,7 @@ static Value ConvertParquetEncodingStats(const duckdb_parquet::ColumnMetaData &c
 	if (!col_meta.__isset.encoding_stats) {
 		return Value(LogicalType::LIST(stat_type));
 	}
-	vector<Value> stats;
+	std::vector<Value> stats;
 	stats.reserve(col_meta.encoding_stats.size());
 	for (auto &entry : col_meta.encoding_stats) {
 		stats.push_back(Value::STRUCT({
@@ -422,7 +418,7 @@ static Value ConvertParquetGeoStatsTypes(const duckdb_parquet::GeospatialStatist
 	if (!stats.__isset.geospatial_types) {
 		return Value(LogicalType::LIST(LogicalType::VARCHAR));
 	}
-	vector<Value> types;
+	std::vector<Value> types;
 	types.reserve(stats.geospatial_types.size());
 
 	GeometryTypeSet type_set = GeometryTypeSet::Empty();
@@ -463,7 +459,7 @@ idx_t ParquetRowGroupMetadataProcessor::TotalRowCount(ParquetReader &reader) {
 	return meta_data->row_groups.size() * column_schemas.size();
 }
 
-void ParquetRowGroupMetadataProcessor::ReadRow(vector<reference<Vector>> &output, idx_t row_idx,
+void ParquetRowGroupMetadataProcessor::ReadRow(std::vector<std::reference_wrapper<Vector>> &output, idx_t row_idx,
                                                ParquetReader &reader) {
 	auto meta_data = reader.GetFileMetadata();
 	idx_t col_idx = row_idx % column_schemas.size();
@@ -512,7 +508,7 @@ void ParquetRowGroupMetadataProcessor::ReadRow(vector<reference<Vector>> &output
 	// compression
 	output[16].get().Append(duckdb_parquet::to_string(col_meta.codec));
 	// encodings
-	output[17].get().Append(Value(absl::StrJoin(col_meta.encodings, ", ", [](string *out, const auto &encoding) {
+	output[17].get().Append(Value(absl::StrJoin(col_meta.encodings, ", ", [](std::string *out, const auto &encoding) {
 		out->append(duckdb_parquet::to_string(encoding));
 	})));
 	// index_page_offset
@@ -527,7 +523,9 @@ void ParquetRowGroupMetadataProcessor::ReadRow(vector<reference<Vector>> &output
 	// total_uncompressed_size
 	output[22].get().Append(Value::BIGINT(col_meta.total_uncompressed_size));
 	// key_value_metadata
-	vector<Value> map_keys, map_values;
+	std::vector<Value> map_keys, map_values;
+	irs::containers::ReserveMore(map_keys, col_meta.key_value_metadata.size());
+	irs::containers::ReserveMore(map_values, col_meta.key_value_metadata.size());
 	for (auto &entry : col_meta.key_value_metadata) {
 		map_keys.push_back(Value::BLOB_RAW(entry.key));
 		map_values.push_back(Value::BLOB_RAW(entry.value));
@@ -564,12 +562,12 @@ void ParquetRowGroupMetadataProcessor::ReadRow(vector<reference<Vector>> &output
 class ParquetSchemaProcessor : public ParquetMetadataFileProcessor {
 public:
 	idx_t TotalRowCount(ParquetReader &reader) override;
-	void ReadRow(vector<reference<Vector>> &output, idx_t row_idx, ParquetReader &reader) override;
+	void ReadRow(std::vector<std::reference_wrapper<Vector>> &output, idx_t row_idx, ParquetReader &reader) override;
 };
 
 template <>
-void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::SCHEMA>(vector<LogicalType> &return_types,
-                                                                              vector<Identifier> &names) {
+void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::SCHEMA>(std::vector<LogicalType> &return_types,
+                                                                              std::vector<Identifier> &names) {
 	names.emplace_back("file_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -669,7 +667,7 @@ idx_t ParquetSchemaProcessor::TotalRowCount(ParquetReader &reader) {
 	return reader.GetFileMetadata()->schema.size();
 }
 
-void ParquetSchemaProcessor::ReadRow(vector<reference<Vector>> &output, idx_t row_idx, ParquetReader &reader) {
+void ParquetSchemaProcessor::ReadRow(std::vector<std::reference_wrapper<Vector>> &output, idx_t row_idx, ParquetReader &reader) {
 	auto meta_data = reader.GetFileMetadata();
 	const auto &column = meta_data->schema[row_idx];
 
@@ -713,12 +711,12 @@ void ParquetSchemaProcessor::ReadRow(vector<reference<Vector>> &output, idx_t ro
 class ParquetKeyValueMetadataProcessor : public ParquetMetadataFileProcessor {
 public:
 	idx_t TotalRowCount(ParquetReader &reader) override;
-	void ReadRow(vector<reference<Vector>> &output, idx_t row_idx, ParquetReader &reader) override;
+	void ReadRow(std::vector<std::reference_wrapper<Vector>> &output, idx_t row_idx, ParquetReader &reader) override;
 };
 
 template <>
 void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::KEY_VALUE_META_DATA>(
-    vector<LogicalType> &return_types, vector<Identifier> &names) {
+    std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("file_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -733,7 +731,7 @@ idx_t ParquetKeyValueMetadataProcessor::TotalRowCount(ParquetReader &reader) {
 	return reader.GetFileMetadata()->key_value_metadata.size();
 }
 
-void ParquetKeyValueMetadataProcessor::ReadRow(vector<reference<Vector>> &output, idx_t row_idx,
+void ParquetKeyValueMetadataProcessor::ReadRow(std::vector<std::reference_wrapper<Vector>> &output, idx_t row_idx,
                                                ParquetReader &reader) {
 	auto meta_data = reader.GetFileMetadata();
 	auto &entry = meta_data->key_value_metadata[row_idx];
@@ -750,12 +748,12 @@ void ParquetKeyValueMetadataProcessor::ReadRow(vector<reference<Vector>> &output
 class ParquetFileMetadataProcessor : public ParquetMetadataFileProcessor {
 public:
 	idx_t TotalRowCount(ParquetReader &reader) override;
-	void ReadRow(vector<reference<Vector>> &output, idx_t row_idx, ParquetReader &reader) override;
+	void ReadRow(std::vector<std::reference_wrapper<Vector>> &output, idx_t row_idx, ParquetReader &reader) override;
 };
 
 template <>
-void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::FILE_META_DATA>(vector<LogicalType> &return_types,
-                                                                                      vector<Identifier> &names) {
+void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::FILE_META_DATA>(std::vector<LogicalType> &return_types,
+                                                                                      std::vector<Identifier> &names) {
 	names.emplace_back("file_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -791,7 +789,7 @@ idx_t ParquetFileMetadataProcessor::TotalRowCount(ParquetReader &reader) {
 	return 1;
 }
 
-void ParquetFileMetadataProcessor::ReadRow(vector<reference<Vector>> &output, idx_t row_idx, ParquetReader &reader) {
+void ParquetFileMetadataProcessor::ReadRow(std::vector<std::reference_wrapper<Vector>> &output, idx_t row_idx, ParquetReader &reader) {
 	auto meta_data = reader.GetFileMetadata();
 
 	// file_name
@@ -817,7 +815,7 @@ void ParquetFileMetadataProcessor::ReadRow(vector<reference<Vector>> &output, id
 	// column_orders
 	Value column_orders_value;
 	if (meta_data->__isset.column_orders) {
-		vector<Value> column_orders;
+		std::vector<Value> column_orders;
 		column_orders.reserve(meta_data->column_orders.size());
 		for (auto &column_order : meta_data->column_orders) {
 			column_orders.push_back(Value(ConvertParquetElementToString(column_order)));
@@ -833,26 +831,26 @@ void ParquetFileMetadataProcessor::ReadRow(vector<reference<Vector>> &output, id
 
 class ParquetBloomProbeProcessor : public ParquetMetadataFileProcessor {
 public:
-	ParquetBloomProbeProcessor(const string &probe_column, const Value &probe_value);
+	ParquetBloomProbeProcessor(const std::string &probe_column, const Value &probe_value);
 
 	void InitializeInternal(ClientContext &context, ParquetReader &reader) override;
 	idx_t TotalRowCount(ParquetReader &reader) override;
-	void ReadRow(vector<reference<Vector>> &output, idx_t row_idx, ParquetReader &reader) override;
+	void ReadRow(std::vector<std::reference_wrapper<Vector>> &output, idx_t row_idx, ParquetReader &reader) override;
 
 private:
-	string probe_column_name;
+	std::string probe_column_name;
 	Value probe_constant;
 	optional_idx probe_column_idx;
 
-	unique_ptr<ThriftFileTransport> transport;
+	std::unique_ptr<ThriftFileTransport> transport;
 	optional_ptr<Allocator> allocator;
-	unique_ptr<ExpressionFilter> filter;
-	optional<ParquetBloomFilterHashStrategy> hash_strategy;
+	std::unique_ptr<ExpressionFilter> filter;
+	std::optional<ParquetBloomFilterHashStrategy> hash_strategy;
 };
 
 template <>
-void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::BLOOM_PROBE>(vector<LogicalType> &return_types,
-                                                                                   vector<Identifier> &names) {
+void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::BLOOM_PROBE>(std::vector<LogicalType> &return_types,
+                                                                                   std::vector<Identifier> &names) {
 	names.emplace_back("file_name");
 	return_types.emplace_back(LogicalType::VARCHAR);
 
@@ -863,7 +861,7 @@ void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::BLOOM_PROB
 	return_types.emplace_back(LogicalType::BOOLEAN);
 }
 
-ParquetBloomProbeProcessor::ParquetBloomProbeProcessor(const string &probe_column, const Value &probe_value)
+ParquetBloomProbeProcessor::ParquetBloomProbeProcessor(const std::string &probe_column, const Value &probe_value)
     : probe_column_name(probe_column), probe_constant(probe_value) {
 }
 
@@ -881,7 +879,7 @@ void ParquetBloomProbeProcessor::InitializeInternal(ClientContext &context, Parq
 		throw InvalidInputException("Column %s not found in %s", probe_column_name, reader.file.path);
 	}
 
-	transport = make_uniq<ThriftFileTransport>(context, reader.GetHandle(), false);
+	transport = std::make_unique<ThriftFileTransport>(context, reader.GetHandle(), false);
 	allocator = &BufferAllocator::Get(context);
 	auto column_type = reader.GetColumns()[probe_column_idx.GetIndex()].type;
 	filter = ExpressionFilter::CreateComparisonFilter(ExpressionType::COMPARE_EQUAL,
@@ -895,7 +893,7 @@ idx_t ParquetBloomProbeProcessor::TotalRowCount(ParquetReader &reader) {
 	return reader.GetFileMetadata()->row_groups.size();
 }
 
-void ParquetBloomProbeProcessor::ReadRow(vector<reference<Vector>> &output, idx_t row_idx, ParquetReader &reader) {
+void ParquetBloomProbeProcessor::ReadRow(std::vector<std::reference_wrapper<Vector>> &output, idx_t row_idx, ParquetReader &reader) {
 	auto meta_data = reader.GetFileMetadata();
 	auto &row_group = meta_data->row_groups[row_idx];
 	auto &column = row_group.columns[probe_column_idx.GetIndex()];
@@ -922,7 +920,7 @@ public:
 
 	void InitializeInternal(ClientContext &context, ParquetReader &reader) override;
 	idx_t TotalRowCount(ParquetReader &reader) override;
-	void ReadRow(vector<reference<Vector>> &output, idx_t row_idx, ParquetReader &reader) override;
+	void ReadRow(std::vector<std::reference_wrapper<Vector>> &output, idx_t row_idx, ParquetReader &reader) override;
 	bool ForceFlush() override {
 		return true;
 	}
@@ -953,7 +951,8 @@ void FullMetadataProcessor::PopulateMetadata(ParquetMetadataFileProcessor &proce
 	FlatVector::ValidityMutable(output).SetValid(output_idx);
 	FlatVector::SetSize(output, output_idx + 1);
 
-	vector<reference<Vector>> vectors;
+	std::vector<std::reference_wrapper<Vector>> vectors;
+	vectors.reserve(result_struct_entries.size());
 	for (auto &entry : result_struct_entries) {
 		vectors.push_back(std::ref(entry));
 		entry.SetVectorType(VectorType::FLAT_VECTOR);
@@ -967,45 +966,49 @@ void FullMetadataProcessor::PopulateMetadata(ParquetMetadataFileProcessor &proce
 }
 
 template <>
-void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::FULL_METADATA>(vector<LogicalType> &return_types,
-                                                                                     vector<Identifier> &names) {
+void ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::FULL_METADATA>(std::vector<LogicalType> &return_types,
+                                                                                     std::vector<Identifier> &names) {
 	names.emplace_back("parquet_file_metadata");
-	vector<LogicalType> file_meta_types;
-	vector<Identifier> file_meta_names;
+	std::vector<LogicalType> file_meta_types;
+	std::vector<Identifier> file_meta_names;
 	ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::FILE_META_DATA>(file_meta_types, file_meta_names);
 	child_list_t<LogicalType> file_meta_children;
+	file_meta_children.reserve(file_meta_types.size());
 	for (idx_t i = 0; i < file_meta_types.size(); i++) {
-		file_meta_children.emplace_back(make_pair(file_meta_names[i].GetIdentifierName(), file_meta_types[i]));
+		file_meta_children.emplace_back(std::make_pair(file_meta_names[i].GetIdentifierName(), file_meta_types[i]));
 	}
 	return_types.emplace_back(LogicalType::LIST(LogicalType::STRUCT(std::move(file_meta_children))));
 
 	names.emplace_back("parquet_metadata");
-	vector<LogicalType> row_group_types;
-	vector<Identifier> row_group_names;
+	std::vector<LogicalType> row_group_types;
+	std::vector<Identifier> row_group_names;
 	ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::META_DATA>(row_group_types, row_group_names);
 	child_list_t<LogicalType> row_group_children;
+	row_group_children.reserve(row_group_types.size());
 	for (idx_t i = 0; i < row_group_types.size(); i++) {
-		row_group_children.emplace_back(make_pair(row_group_names[i].GetIdentifierName(), row_group_types[i]));
+		row_group_children.emplace_back(std::make_pair(row_group_names[i].GetIdentifierName(), row_group_types[i]));
 	}
 	return_types.emplace_back(LogicalType::LIST(LogicalType::STRUCT(std::move(row_group_children))));
 
 	names.emplace_back("parquet_schema");
-	vector<LogicalType> schema_types;
-	vector<Identifier> schema_names;
+	std::vector<LogicalType> schema_types;
+	std::vector<Identifier> schema_names;
 	ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::SCHEMA>(schema_types, schema_names);
 	child_list_t<LogicalType> schema_children;
+	schema_children.reserve(schema_types.size());
 	for (idx_t i = 0; i < schema_types.size(); i++) {
-		schema_children.emplace_back(make_pair(schema_names[i].GetIdentifierName(), schema_types[i]));
+		schema_children.emplace_back(std::make_pair(schema_names[i].GetIdentifierName(), schema_types[i]));
 	}
 	return_types.emplace_back(LogicalType::LIST(LogicalType::STRUCT(std::move(schema_children))));
 
 	names.emplace_back("parquet_kv_metadata");
-	vector<LogicalType> kv_types;
-	vector<Identifier> kv_names;
+	std::vector<LogicalType> kv_types;
+	std::vector<Identifier> kv_names;
 	ParquetMetaDataOperator::BindSchema<ParquetMetadataOperatorType::KEY_VALUE_META_DATA>(kv_types, kv_names);
 	child_list_t<LogicalType> kv_children;
+	kv_children.reserve(kv_types.size());
 	for (idx_t i = 0; i < kv_types.size(); i++) {
-		kv_children.emplace_back(make_pair(kv_names[i].GetIdentifierName(), kv_types[i]));
+		kv_children.emplace_back(std::make_pair(kv_names[i].GetIdentifierName(), kv_types[i]));
 	}
 	return_types.emplace_back(LogicalType::LIST(LogicalType::STRUCT(std::move(kv_children))));
 }
@@ -1021,7 +1024,7 @@ idx_t FullMetadataProcessor::TotalRowCount(ParquetReader &reader) {
 	return 1;
 }
 
-void FullMetadataProcessor::ReadRow(vector<reference<Vector>> &output, idx_t row_idx, ParquetReader &reader) {
+void FullMetadataProcessor::ReadRow(std::vector<std::reference_wrapper<Vector>> &output, idx_t row_idx, ParquetReader &reader) {
 	PopulateMetadata(file_processor, output[0].get(), reader);
 	PopulateMetadata(row_group_processor, output[1].get(), reader);
 	PopulateMetadata(schema_processor, output[2].get(), reader);
@@ -1033,26 +1036,26 @@ void FullMetadataProcessor::ReadRow(vector<reference<Vector>> &output, idx_t row
 //===--------------------------------------------------------------------===//
 
 template <ParquetMetadataOperatorType OP_TYPE>
-unique_ptr<FunctionData> ParquetMetaDataOperator::Bind(ClientContext &context, TableFunctionBindInput &input,
-                                                       vector<LogicalType> &return_types, vector<Identifier> &names) {
+std::unique_ptr<FunctionData> ParquetMetaDataOperator::Bind(ClientContext &context, TableFunctionBindInput &input,
+                                                       std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	// Extract file paths from input using MultiFileReader (handles both single files and arrays)
 	auto multi_file_reader = MultiFileReader::CreateDefault("ParquetMetadata");
 	auto glob_input = FileGlobInput(FileGlobOptions::FALLBACK_GLOB, "parquet");
 
-	auto result = make_uniq<ParquetMetaDataBindData>();
+	auto result = std::make_unique<ParquetMetaDataBindData>();
 	// Bind schema based on operation type
 	if (OP_TYPE == ParquetMetadataOperatorType::BLOOM_PROBE) {
-		auto probe_bind_data = make_uniq<ParquetBloomProbeBindData>();
+		auto probe_bind_data = std::make_unique<ParquetBloomProbeBindData>();
 		D_ASSERT(input.inputs.size() == 3);
 		if (input.inputs[1].IsNull() || input.inputs[2].IsNull()) {
 			throw InvalidInputException("Can't have NULL parameters for parquet_bloom_probe");
 		}
-		probe_bind_data->probe_column_name = input.inputs[1].CastAs(context, LogicalType::VARCHAR).GetValue<string>();
+		probe_bind_data->probe_column_name = input.inputs[1].CastAs(context, LogicalType::VARCHAR).GetValue<std::string>();
 		probe_bind_data->probe_constant = input.inputs[2];
 		result = std::move(probe_bind_data);
 	}
 
-	result->file_paths = make_uniq<ParquetMetadataFilePaths>();
+	result->file_paths = std::make_unique<ParquetMetadataFilePaths>();
 	result->file_paths->file_list = multi_file_reader->CreateFileList(context, input.inputs[0], glob_input);
 	D_ASSERT(!result->file_paths->file_list->IsEmpty());
 	result->file_paths->file_list->InitializeScan(result->file_paths->scan_data);
@@ -1062,45 +1065,45 @@ unique_ptr<FunctionData> ParquetMetaDataOperator::Bind(ClientContext &context, T
 	return std::move(result);
 }
 
-unique_ptr<GlobalTableFunctionState> ParquetMetaDataOperator::InitGlobal(ClientContext &context,
+std::unique_ptr<GlobalTableFunctionState> ParquetMetaDataOperator::InitGlobal(ClientContext &context,
                                                                          TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->CastNoConst<ParquetMetaDataBindData>();
-	return make_uniq<ParquetMetadataGlobalState>(std::move(bind_data.file_paths), context);
+	return std::make_unique<ParquetMetadataGlobalState>(std::move(bind_data.file_paths), context);
 }
 
 template <ParquetMetadataOperatorType OP_TYPE>
-unique_ptr<LocalTableFunctionState> ParquetMetaDataOperator::InitLocal(ExecutionContext &context,
+std::unique_ptr<LocalTableFunctionState> ParquetMetaDataOperator::InitLocal(ExecutionContext &context,
                                                                        TableFunctionInitInput &input,
                                                                        GlobalTableFunctionState *global_state) {
 	auto &bind_data = input.bind_data->Cast<ParquetMetaDataBindData>();
-	auto res = make_uniq<ParquetMetadataLocalState>();
+	auto res = std::make_unique<ParquetMetadataLocalState>();
 	switch (OP_TYPE) {
 	case ParquetMetadataOperatorType::META_DATA:
-		res->processor = make_uniq<ParquetRowGroupMetadataProcessor>();
+		res->processor = std::make_unique<ParquetRowGroupMetadataProcessor>();
 		break;
 	case ParquetMetadataOperatorType::SCHEMA:
-		res->processor = make_uniq<ParquetSchemaProcessor>();
+		res->processor = std::make_unique<ParquetSchemaProcessor>();
 		break;
 	case ParquetMetadataOperatorType::KEY_VALUE_META_DATA:
-		res->processor = make_uniq<ParquetKeyValueMetadataProcessor>();
+		res->processor = std::make_unique<ParquetKeyValueMetadataProcessor>();
 		break;
 	case ParquetMetadataOperatorType::FILE_META_DATA:
-		res->processor = make_uniq<ParquetFileMetadataProcessor>();
+		res->processor = std::make_unique<ParquetFileMetadataProcessor>();
 		break;
 	case ParquetMetadataOperatorType::BLOOM_PROBE: {
 		const auto &probe_bind_data = static_cast<const ParquetBloomProbeBindData &>(bind_data);
 		res->processor =
-		    make_uniq<ParquetBloomProbeProcessor>(probe_bind_data.probe_column_name, probe_bind_data.probe_constant);
+		    std::make_unique<ParquetBloomProbeProcessor>(probe_bind_data.probe_column_name, probe_bind_data.probe_constant);
 		break;
 	}
 	case ParquetMetadataOperatorType::FULL_METADATA: {
-		res->processor = make_uniq<FullMetadataProcessor>();
+		res->processor = std::make_unique<FullMetadataProcessor>();
 		break;
 	}
 	default:
 		throw InternalException("Unsupported ParquetMetadataOperatorType");
 	}
-	return unique_ptr_cast<LocalTableFunctionState, ParquetMetadataLocalState>(std::move(res));
+	return irs::utils::downCast<ParquetMetadataLocalState>(std::move(res));
 }
 
 void ParquetMetaDataOperator::Function(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -1109,7 +1112,8 @@ void ParquetMetaDataOperator::Function(ClientContext &context, TableFunctionInpu
 
 	idx_t output_count = 0;
 
-	vector<reference<Vector>> output_vectors;
+	std::vector<std::reference_wrapper<Vector>> output_vectors;
+	output_vectors.reserve(output.ColumnCount());
 	for (idx_t i = 0; i < output.ColumnCount(); i++) {
 		output_vectors.push_back(std::ref(output.data[i]));
 	}
@@ -1124,7 +1128,7 @@ void ParquetMetaDataOperator::Function(ClientContext &context, TableFunctionInpu
 			idx_t next_file_idx;
 			OpenFileInfo next_file;
 			{
-				lock_guard<mutex> guard(global_state.lock);
+				absl::MutexLock guard(global_state.lock);
 				if (!global_state.file_paths->NextFile(next_file)) {
 					break; // No more files to process
 				}

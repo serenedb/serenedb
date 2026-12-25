@@ -14,7 +14,7 @@ LogicalDelete::LogicalDelete(TableCatalogEntry &table, TableIndex table_index)
       return_chunk(false) {
 }
 
-LogicalDelete::LogicalDelete(ClientContext &context, const unique_ptr<CreateInfo> &table_info)
+LogicalDelete::LogicalDelete(ClientContext &context, const std::unique_ptr<CreateInfo> &table_info)
     : LogicalOperator(LogicalOperatorType::LOGICAL_DELETE),
       table(Catalog::GetEntry<TableCatalogEntry>(context, table_info->GetQualifiedName())) {
 	auto binder = Binder::CreateBinder(context);
@@ -25,11 +25,11 @@ idx_t LogicalDelete::EstimateCardinality(ClientContext &context) {
 	return return_chunk ? LogicalOperator::EstimateCardinality(context) : 1;
 }
 
-vector<TableIndex> LogicalDelete::GetTableIndex() const {
-	return vector<TableIndex> {table_index};
+std::vector<TableIndex> LogicalDelete::GetTableIndex() const {
+	return std::vector<TableIndex> {table_index};
 }
 
-vector<ColumnBinding> LogicalDelete::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalDelete::GetColumnBindings() {
 	if (return_chunk) {
 		// Include table columns + virtual columns (e.g., rowid)
 		return GenerateColumnBindings(table_index, table.GetTypes().size() + returning_virtual_columns.size());
@@ -52,7 +52,7 @@ void LogicalDelete::ResolveTypes() {
 	}
 }
 
-string LogicalDelete::GetName() const {
+std::string LogicalDelete::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);

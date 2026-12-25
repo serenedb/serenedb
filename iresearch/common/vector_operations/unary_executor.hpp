@@ -8,8 +8,7 @@
 #pragma once
 
 #include "iresearch/common/enums/function_errors.hpp"
-#include "iresearch/common/optional.hpp"
-#include "iresearch/common/smaller_binary.hpp"
+#include <optional>
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector_operations/scalar_executor.hpp"
@@ -22,15 +21,15 @@ namespace duckdb {
 
 struct UnaryOperatorWrapper {
 	template <class OP, class INPUT_TYPE, class RESULT_TYPE, class DATA_TYPE>
-	static inline RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
+	static inline RESULT_TYPE Operation(const INPUT_TYPE &input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
 	}
 };
 
 struct UnaryLambdaWrapper {
 	template <class FUNC, class INPUT_TYPE, class RESULT_TYPE, class DATA_TYPE>
-	static inline RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
-		if constexpr (std::is_same<decltype(data(input)), optional<RESULT_TYPE>>::value) {
+	static inline RESULT_TYPE Operation(const INPUT_TYPE &input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
+		if constexpr (std::is_same<decltype(data(input)), std::optional<RESULT_TYPE>>::value) {
 			auto result = data(input);
 			if (!result.has_value()) {
 				mask.SetInvalid(idx);
@@ -45,7 +44,7 @@ struct UnaryLambdaWrapper {
 
 struct GenericUnaryWrapper {
 	template <class OP, class INPUT_TYPE, class RESULT_TYPE, class DATA_TYPE>
-	static inline RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
+	static inline RESULT_TYPE Operation(const INPUT_TYPE &input, ValidityMask &mask, idx_t idx, DATA_TYPE &data) {
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, mask, idx, data);
 	}
 };
@@ -53,7 +52,7 @@ struct GenericUnaryWrapper {
 template <class OP>
 struct UnaryStringOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, ValidityMask &mask, idx_t idx, StringHeap &heap) {
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input, heap);
 	}
 };
@@ -65,7 +64,7 @@ struct UnaryScalarAdapter {
 	explicit UnaryScalarAdapter(DATA_TYPE &data_p) : data(data_p) {
 	}
 
-	inline RESULT_TYPE Operation(ValidityMask &mask, idx_t idx, INPUT_TYPE input) {
+	inline RESULT_TYPE Operation(ValidityMask &mask, idx_t idx, const INPUT_TYPE &input) {
 		return OPWRAPPER::template Operation<OP, INPUT_TYPE, RESULT_TYPE>(input, mask, idx, data);
 	}
 
@@ -77,11 +76,11 @@ struct UnarySelectAdapter {
 	explicit UnarySelectAdapter(FUNC &fun_p) : fun(fun_p) {
 	}
 
-	inline bool Operation(INPUT_TYPE input) {
+	inline bool Operation(const INPUT_TYPE &input) {
 		return fun(input);
 	}
 
-	inline bool OperationNoNull(INPUT_TYPE input) {
+	inline bool OperationNoNull(const INPUT_TYPE &input) {
 		return Operation(input);
 	}
 
@@ -91,27 +90,15 @@ struct UnarySelectAdapter {
 struct UnaryExecutor {
 private:
 	struct ExecutePolicy {
-#if !DUCKDB_SMALLER_BINARY(unary_executor_flat)
 		static constexpr bool SPECIALIZE_FLAT = true;
-#else
-		static constexpr bool SPECIALIZE_FLAT = false;
-#endif
 		static constexpr bool SPECIALIZE_NULLABLE_GENERIC_SELECTIONS = false;
 		static constexpr bool SPECIALIZE_NON_NULL_GENERIC_SELECTIONS = false;
 		static constexpr bool PRESERVE_RESULT_VALIDITY = true;
 	};
 
 	struct SelectPolicy {
-#if !DUCKDB_SMALLER_BINARY(unary_executor_select_flat)
 		static constexpr uint64_t SPECIALIZED_MASKS = 1;
-#else
-		static constexpr uint64_t SPECIALIZED_MASKS = 0;
-#endif
-#if !DUCKDB_SMALLER_BINARY(unary_executor_select_flags)
 		static constexpr bool SPECIALIZE_OUTPUTS = true;
-#else
-		static constexpr bool SPECIALIZE_OUTPUTS = false;
-#endif
 		static constexpr uint64_t DIRECT_TRUE_FLAT_MASKS = 0;
 	};
 
@@ -120,7 +107,6 @@ private:
 	                                   FunctionErrors errors) {
 		UnaryScalarAdapter<INPUT_TYPE, RESULT_TYPE, OPWRAPPER, OP, DATA_TYPE, ADDS_NULLS> adapter(data);
 
-#if !DUCKDB_SMALLER_BINARY(unary_executor_flat)
 		if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR && errors == FunctionErrors::CANNOT_ERROR) {
 			static constexpr idx_t DICTIONARY_THRESHOLD = 2;
 			auto dictionary_size = DictionaryVector::DictionarySize(input);
@@ -137,7 +123,6 @@ private:
 				}
 			}
 		}
-#endif
 
 		std::array<ScalarExecutor::VectorRef, 1> inputs = {{input}};
 		ScalarExecutor::Execute<ExecutePolicy, RESULT_TYPE, decltype(adapter), INPUT_TYPE>(inputs, result, count,
@@ -156,7 +141,7 @@ public:
 	static void Execute(const Vector &input, Vector &result, idx_t count, FUNC fun,
 	                    FunctionErrors errors = FunctionErrors::CAN_THROW_RUNTIME_ERROR) {
 		constexpr bool adds_nulls =
-		    std::is_same<std::invoke_result_t<FUNC &, INPUT_TYPE>, optional<RESULT_TYPE>>::value;
+		    std::is_same<std::invoke_result_t<FUNC &, INPUT_TYPE>, std::optional<RESULT_TYPE>>::value;
 		ExecuteInternal<adds_nulls, INPUT_TYPE, RESULT_TYPE, UnaryLambdaWrapper, FUNC>(input, result, count, fun,
 		                                                                               errors);
 	}

@@ -28,7 +28,7 @@ public:
 	}
 	idx_t GetDataSize(const LogicalType &type, idx_t count) const override;
 	idx_t GetAllocationSize() const override;
-	string ToString(const LogicalType &type, idx_t count) const override;
+	std::string ToString(const LogicalType &type, idx_t count) const override;
 	Value GetValue(const LogicalType &type, idx_t index) const override;
 	void SetVectorType(VectorType new_vector_type) override;
 	bool TrySerialize(Serializer &serializer, const LogicalType &type, bool compressed_serialization) const override;
@@ -42,7 +42,7 @@ protected:
 	void VerifyInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) const override;
 
 private:
-	unique_ptr<Vector> shredded_data;
+	std::unique_ptr<Vector> shredded_data;
 };
 
 struct ShreddedVector {

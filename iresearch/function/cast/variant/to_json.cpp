@@ -22,7 +22,7 @@ namespace duckdb {
 namespace {
 
 template <class MEMBER, class KEY, class EMIT>
-void WriteOrderedMembers(vector<MEMBER> &members, KEY &&key, EMIT &&emit) {
+void WriteOrderedMembers(std::vector<MEMBER> &members, KEY &&key, EMIT &&emit) {
 	const auto by_key = [&](const MEMBER &lhs, const MEMBER &rhs) {
 		return key(lhs) < key(rhs);
 	};
@@ -119,7 +119,7 @@ struct JSONConverterBase {
 	}
 
 	static void VisitFloat(float val, VariantJSONWriter &json) {
-		json.Writer().Double(val);
+		json.Writer().Float(val);
 	}
 
 	static void VisitDouble(double val, VariantJSONWriter &json) {
@@ -253,7 +253,7 @@ void VariantJSONWriter::WriteScalar(LogicalTypeId id, uint8_t width, uint8_t sca
 	                                           : scalars[static_cast<uint8_t>(id)];
 	if (!entry) {
 		const auto type = id == LogicalTypeId::DECIMAL ? LogicalType::DECIMAL(width, scale) : LogicalType(id);
-		entry = make_uniq<ScalarText>();
+		entry = std::make_unique<ScalarText>();
 		entry->format.sel = FlatVector::IncrementalSelectionVector();
 		entry->format.physical_type = type.InternalType();
 		entry->format.data = static_cast<const_data_ptr_t>(value);
@@ -287,22 +287,22 @@ char *VariantJSONWriter::ScalarBuffer(idx_t size) {
 	return scalar_buffer.data();
 }
 
-vector<std::pair<std::string_view, uint32_t>> &VariantJSONWriter::UnifiedMembers(idx_t depth) {
+std::vector<std::pair<std::string_view, uint32_t>> &VariantJSONWriter::UnifiedMembers(idx_t depth) {
 	while (unified_members.size() <= depth) {
-		unified_members.push_back(make_uniq<vector<std::pair<std::string_view, uint32_t>>>());
+		unified_members.push_back(std::make_unique<std::vector<std::pair<std::string_view, uint32_t>>>());
 	}
 	return *unified_members[depth];
 }
 
-vector<VariantObjectEntry> &VariantJSONWriter::NodeMembers(idx_t depth) {
+std::vector<VariantObjectEntry> &VariantJSONWriter::NodeMembers(idx_t depth) {
 	while (node_members.size() <= depth) {
-		node_members.push_back(make_uniq<vector<VariantObjectEntry>>());
+		node_members.push_back(std::make_unique<std::vector<VariantObjectEntry>>());
 	}
 	return *node_members[depth];
 }
 
 template <class VISIT>
-optional<string_t> VariantJSONWriter::Into(StringHeap &target, idx_t blob_size, string &error, VISIT &&visit) {
+std::optional<string_t> VariantJSONWriter::Into(StringHeap &target, idx_t blob_size, std::string &error, VISIT &&visit) {
 	string_t result;
 	const bool written = JSONWriteToHeap(target, 2 * blob_size, writer, result, [&]() {
 		try {
@@ -319,13 +319,13 @@ optional<string_t> VariantJSONWriter::Into(StringHeap &target, idx_t blob_size, 
 	return result;
 }
 
-optional<string_t> VariantJSONWriter::Write(const UnifiedVariantVectorData &variant, idx_t row, uint32_t values_idx,
-                                            StringHeap &target, string &error) {
+std::optional<string_t> VariantJSONWriter::Write(const UnifiedVariantVectorData &variant, idx_t row, uint32_t values_idx,
+                                            StringHeap &target, std::string &error) {
 	return Into(target, variant.GetData(row).GetSize(), error,
 	            [&]() { VariantVisitor<JSONConverter>::Visit(variant, row, values_idx, 0, *this); });
 }
 
-optional<string_t> VariantJSONWriter::WriteText(const VariantNode &variant, StringHeap &target, string &error) {
+std::optional<string_t> VariantJSONWriter::WriteText(const VariantNode &variant, StringHeap &target, std::string &error) {
 	return Into(target, variant.BlobSize(), error,
 	            [&]() { VariantVisitor<NodeJSONConverter<true>>::Visit(variant, 0, *this); });
 }

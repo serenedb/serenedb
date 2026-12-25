@@ -22,7 +22,7 @@ static bool IsValidTypeLookup(optional_ptr<CatalogEntry> entry) {
 }
 
 BindResult ExpressionBinder::BindExpression(TypeExpression &type_expr, idx_t depth) {
-	auto result_expr = make_uniq<BoundConstantExpression>(Value::TYPE(BindTypeExpression(type_expr)));
+	auto result_expr = std::make_unique<BoundConstantExpression>(Value::TYPE(BindTypeExpression(type_expr)));
 	result_expr->SetQueryLocation(type_expr.GetQueryLocation());
 	return BindResult(std::move(result_expr));
 }
@@ -89,7 +89,7 @@ LogicalType ExpressionBinder::BindTypeExpression(TypeExpression &type_expr) {
 	auto &unbound_parameters = type_expr.GetChildren();
 
 	// Bind value parameters
-	vector<TypeArgument> bound_parameters;
+	std::vector<TypeArgument> bound_parameters;
 
 	for (auto &param : unbound_parameters) {
 		if (param->GetExpressionClass() == ExpressionClass::TYPE) {

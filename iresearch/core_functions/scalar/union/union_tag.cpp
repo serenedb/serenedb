@@ -9,7 +9,7 @@ namespace duckdb {
 
 namespace {
 
-unique_ptr<FunctionData> UnionTagBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> UnionTagBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments.empty()) {

@@ -20,25 +20,25 @@ public:
 
 public:
 	PhysicalAsOfJoin(PhysicalPlan &physical_plan, LogicalComparisonJoin &op, PhysicalOperator &left,
-	                 PhysicalOperator &right, vector<column_t> lhs_partition_cols, vector<column_t> rhs_partition_cols);
+	                 PhysicalOperator &right, std::vector<column_t> lhs_partition_cols, std::vector<column_t> rhs_partition_cols);
 
-	vector<LogicalType> join_key_types;
-	vector<column_t> null_sensitive;
+	std::vector<LogicalType> join_key_types;
+	std::vector<column_t> null_sensitive;
 	ExpressionType comparison_type;
 
 	// Equalities
-	vector<unique_ptr<Expression>> lhs_partitions;
-	vector<unique_ptr<Expression>> rhs_partitions;
+	std::vector<std::unique_ptr<Expression>> lhs_partitions;
+	std::vector<std::unique_ptr<Expression>> rhs_partitions;
 
 	// Inequality Only
-	vector<BoundOrderByNode> lhs_orders;
-	vector<BoundOrderByNode> rhs_orders;
+	std::vector<BoundOrderByNode> lhs_orders;
+	std::vector<BoundOrderByNode> rhs_orders;
 
 	// Projection mappings
-	vector<idx_t> right_projection_map;
+	std::vector<idx_t> right_projection_map;
 
 	//! The partitions over which the children are grouped (if any)
-	vector<OperatorPartitionInfo> partition_infos;
+	std::vector<OperatorPartitionInfo> partition_infos;
 	//! RequiredPartitionInfo doesn't get passed the global sink state...
 	mutable size_t child = 1;
 
@@ -49,9 +49,9 @@ protected:
 
 public:
 	// Source interface
-	unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
+	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
 	                                                 GlobalSourceState &gstate) const override;
-	unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
 
@@ -69,8 +69,8 @@ public:
 
 public:
 	// Sink Interface
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
 	OperatorPartitionInfo RequiredPartitionInfo() const override;
 	SinkNextBatchType NextBatch(ExecutionContext &context, OperatorSinkNextBatchInput &input) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;

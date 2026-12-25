@@ -20,19 +20,19 @@ namespace duckdb {
 
 class IcebergUpdate : public PhysicalOperator {
 public:
-	IcebergUpdate(PhysicalPlan &physical_plan, IcebergTableSchemaVersion &table, vector<PhysicalIndex> columns,
-	              PhysicalOperator &child, PhysicalOperator &delete_op, vector<unique_ptr<Expression>> expressions,
-	              vector<unique_ptr<Expression>> bound_defaults);
+	IcebergUpdate(PhysicalPlan &physical_plan, IcebergTableSchemaVersion &table, std::vector<PhysicalIndex> columns,
+	              PhysicalOperator &child, PhysicalOperator &delete_op, std::vector<std::unique_ptr<Expression>> expressions,
+	              std::vector<std::unique_ptr<Expression>> bound_defaults);
 
 	//! The table to update
 	IcebergTableSchemaVersion &table;
 	//! The order of to-be-inserted columns
-	vector<PhysicalIndex> columns;
+	std::vector<PhysicalIndex> columns;
 	//! The delete operator for deleting the old data
 	PhysicalOperator &delete_op;
 	//! Index of the _row_id column in the input scan chunk (v3 only)
 	optional_idx row_id_index;
-	vector<unique_ptr<Expression>> expressions;
+	std::vector<std::unique_ptr<Expression>> expressions;
 
 public:
 	static IcebergUpdate &PlanUpdateOperator(ClientContext &context, PhysicalPlanGenerator &planner,
@@ -41,8 +41,8 @@ public:
 
 public:
 	// Operator interface
-	unique_ptr<GlobalOperatorState> GetGlobalOperatorState(ClientContext &context) const override;
-	unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalOperatorState> GetGlobalOperatorState(ClientContext &context) const override;
+	std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const override;
 	OperatorResultType Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
 	                           GlobalOperatorState &gstate, OperatorState &state) const override;
 	OperatorFinalizeResultType FinalExecute(ExecutionContext &context, DataChunk &chunk, GlobalOperatorState &gstate,
@@ -62,8 +62,8 @@ public:
 		return true;
 	}
 
-	string GetName() const override;
-	InsertionOrderPreservingMap<string> ParamsToString() const override;
+	std::string GetName() const override;
+	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 };
 
 } // namespace duckdb

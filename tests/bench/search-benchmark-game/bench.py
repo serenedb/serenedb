@@ -176,3 +176,18 @@ class SearchBenchmarkGame(api.Benchmark):
         if wrong:
             raise RuntimeError(f"{side.name}: {len(wrong)} of {len(reference)} counts differ from "
                                f"{REFERENCE}, first {wrong[0]!r}: {found.get(wrong[0])} not {reference[wrong[0]]}")
+
+    def published(self, run):
+        checkout = run.clone("search-benchmark-game", "engines/iresearch", "src")
+        tools = checkout / "engines" / "iresearch" / "build" / "bin"
+        tools.mkdir(parents=True, exist_ok=True)
+        ours = {name: run.binary(name) for name in (BUILD, QUERY)}
+        for name, path in ours.items():
+            (tools / name).symlink_to(path)
+        (checkout / "results.json").unlink(missing_ok=True)
+        for target in (["corpus"], ["index", "ENGINES=iresearch"], ["bench", "ENGINES=iresearch"], ["merge"]):
+            run.sh(["make", *target], checkout)
+        replaced = [n for n, p in ours.items() if not (tools / n).is_symlink() or os.readlink(tools / n) != p]
+        if replaced:
+            raise RuntimeError(f"the game's driver replaced {', '.join(replaced)}, so it did not measure this build")
+        return run.load(checkout / "results.json")

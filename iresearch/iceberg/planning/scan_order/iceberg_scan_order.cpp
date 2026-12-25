@@ -32,13 +32,13 @@ IcebergScanOrder::IcebergScanOrder() {
 IcebergScanOrder::~IcebergScanOrder() {
 }
 
-void IcebergScanOrder::Set(unique_ptr<RowGroupOrderOptions> new_options) {
+void IcebergScanOrder::Set(std::unique_ptr<RowGroupOrderOptions> new_options) {
 	options = std::move(new_options);
 	applied = false;
 }
 
-unique_ptr<RowGroupOrderOptions> IcebergScanOrder::CopyOptions() const {
-	return options ? make_uniq<RowGroupOrderOptions>(*options) : nullptr;
+std::unique_ptr<RowGroupOrderOptions> IcebergScanOrder::CopyOptions() const {
+	return options ? std::make_unique<RowGroupOrderOptions>(*options) : nullptr;
 }
 
 optional_ptr<const RowGroupOrderOptions> IcebergScanOrder::GetOptions() const {
@@ -50,7 +50,7 @@ bool IcebergScanOrder::IsPending() const {
 }
 
 void IcebergScanOrder::Apply(ClientContext &context, const IcebergTableSchema &schema,
-                             bool has_matching_delete_manifests, vector<BoundIcebergManifestEntry> &manifest_entries) {
+                             bool has_matching_delete_manifests, std::vector<BoundIcebergManifestEntry> &manifest_entries) {
 	if (!options || applied) {
 		return;
 	}
@@ -73,7 +73,7 @@ void IcebergScanOrder::Apply(ClientContext &context, const IcebergTableSchema &s
 	auto field_id = order_column.id;
 
 	bool can_prune = opts.row_limit.IsValid();
-	vector<IcebergOrderEntry> order_entries;
+	std::vector<IcebergOrderEntry> order_entries;
 	order_entries.reserve(manifest_entries.size());
 	for (idx_t i = 0; i < manifest_entries.size(); i++) {
 		auto &data_file = manifest_entries[i].entry.data_file;
@@ -140,7 +140,7 @@ void IcebergScanOrder::Apply(ClientContext &context, const IcebergTableSchema &s
 		           order_entries.size(), opts.row_limit.GetIndex());
 	}
 
-	vector<BoundIcebergManifestEntry> reordered;
+	std::vector<BoundIcebergManifestEntry> reordered;
 	reordered.reserve(keep);
 	for (idx_t i = 0; i < keep; i++) {
 		reordered.push_back(manifest_entries[order_entries[i].entry_idx]);

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -8,7 +7,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 # Issue #22849: a payload that is a scalar function of a base column (parse_filename(path))
 # was rebuilt by the rowid semi-join as the raw base column, dropping the function.
@@ -77,11 +76,12 @@ CREATE TABLE casted (a VARCHAR, b BOOLEAN, c VARCHAR)
 statement ok
 INSERT INTO casted VALUES ('x', false, '2024-01-01')
 
+# serened's table scan takes part in late materialization only through lookups by rowid, so the rewrite packs the columns into a struct
 query
 EXPLAIN WITH cte AS (SELECT a, b, c::TIMESTAMPTZ AS c FROM casted)
 SELECT * FROM cte QUALIFY row_number() OVER (PARTITION BY a ORDER BY c DESC) = 1
 ----
-logical_opt	<REGEX>:.*COMPARISON_JOIN.*rowid = rowid.*
+logical_opt	<REGEX>:.*arg_max\(struct_pack\(.*
 
 query
 WITH cte AS (SELECT a, b, c::TIMESTAMPTZ AS c FROM casted)

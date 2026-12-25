@@ -1,12 +1,14 @@
-mode skip https://github.com/serenedb/serenedb/issues/3069
 show-column-names false
 control comparemode duckdb
 
-statement error CREATE DATABASE is not supported by a duckdb catalog
-CREATE DATABASE mydb;
+# serened creates and drops PostgreSQL databases (docs/reference/sql/statements/create-database.md); a database is
+# server-wide, so its name starts with the file's
+statement ok
+CREATE DATABASE create_database_mydb;
 
 statement error syntax error at or near "FROM"
 CREATE DATABASE mydb FROM './path';
 
-statement error DROP DATABASE is not supported by a duckdb catalog
-DROP DATABASE mydb
+# as above
+statement ok
+DROP DATABASE create_database_mydb

@@ -9,6 +9,7 @@
 #include <absl/strings/str_join.h>
 
 #include <ranges>
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -19,7 +20,7 @@ InsertQueryNode::InsertQueryNode()
 
 namespace {
 
-string OnConflictToString(const OnConflictInfo &conflict_info) {
+std::string OnConflictToString(const OnConflictInfo &conflict_info) {
 	const bool has_target = !conflict_info.indexed_columns.empty();
 	const auto *set_info = conflict_info.set_info.get();
 	D_ASSERT(!set_info || conflict_info.action_type == OnConflictAction::UPDATE);
@@ -29,22 +30,22 @@ string OnConflictToString(const OnConflictInfo &conflict_info) {
 	    " ON CONFLICT ", has_target ? "(" : "",
 	    absl::StrJoin(conflict_info.indexed_columns, ", ",
 	                  [](std::string *out, const Identifier &column) {
-		                  out->append(StringUtil::Lower(column.GetIdentifierName()));
+		                  out->append(SQLIdentifier::ToString(column.GetIdentifierName(), false));
 	                  }),
-	    has_target ? " )" : "", conflict_info.condition ? " WHERE " : "",
-	    conflict_info.condition ? conflict_info.condition->ToString() : string(), " ",
+	    has_target ? ")" : "", conflict_info.condition ? " WHERE " : "",
+	    conflict_info.condition ? conflict_info.condition->ToString() : std::string(), " ",
 	    OnConflictInfo::ActionToString(conflict_info.action_type), set_info ? " SET " : "",
-	    absl::StrJoin(std::views::iota(idx_t {0}, set_info ? set_info->columns.size() : 0), ", ",
-	                  [&](std::string *out, idx_t i) {
-		                  absl::StrAppend(out, StringUtil::Lower(set_info->columns[i].GetIdentifierName()), " = ",
-		                                  set_info->expressions[i]->ToString());
+	    absl::StrJoin(std::views::iota(size_t {0}, set_info ? set_info->columns.size() : 0), ", ",
+	                  [&](std::string *out, size_t i) {
+		                  absl::StrAppend(out, SQLIdentifier::ToString(set_info->columns[i].GetIdentifierName(), false),
+		                                  " = ", set_info->expressions[i]->ToString());
 	                  }),
-	    has_set_condition ? " WHERE " : "", has_set_condition ? set_info->condition->ToString() : string());
+	    has_set_condition ? " WHERE " : "", has_set_condition ? set_info->condition->ToString() : std::string());
 }
 
 } // namespace
 
-string InsertQueryNode::ToString() const {
+std::string InsertQueryNode::ToString() const {
 	const bool or_replace_shorthand_set =
 	    on_conflict_info && on_conflict_info->action_type == OnConflictAction::REPLACE;
 	const bool has_alias = table_ref && !table_ref->alias.empty();
@@ -53,14 +54,14 @@ string InsertQueryNode::ToString() const {
 	D_ASSERT(default_values == (!values_list && !select_statement));
 	return absl::StrCat(cte_map.ToString(), "INSERT", or_replace_shorthand_set ? " OR REPLACE" : "", " INTO ",
 	                    qualified_name.ToString(), has_alias ? " AS " : "",
-	                    has_alias ? SQLIdentifier::ToString(table_ref->alias) : string(),
+	                    has_alias ? SQLIdentifier::ToString(table_ref->alias) : std::string(),
 	                    column_order == InsertColumnOrder::INSERT_BY_NAME ? " BY NAME" : "",
 	                    columns.empty() ? "" : " (", absl::StrJoin(columns, ", ", SQLIdentifierFormatter()),
 	                    columns.empty() ? " " : ") ",
 	                    values_list        ? values_list->ValuesToString()
 	                    : select_statement ? select_statement->ToString()
 	                                       : "DEFAULT VALUES",
-	                    has_conflict ? OnConflictToString(*on_conflict_info) : string(),
+	                    has_conflict ? OnConflictToString(*on_conflict_info) : std::string(),
 	                    returning_list.empty() ? "" : " RETURNING ", SelectListToString(returning_list));
 }
 
@@ -109,14 +110,14 @@ bool InsertQueryNode::Equals(const QueryNode *other_p) const {
 	return true;
 }
 
-unique_ptr<QueryNode> InsertQueryNode::Copy() const {
-	auto result = make_uniq<InsertQueryNode>();
+std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
+	auto result = std::make_unique<InsertQueryNode>();
 	result->qualified_name = qualified_name;
 	result->columns = columns;
 	result->default_values = default_values;
 	result->column_order = column_order;
 	if (select_statement) {
-		result->select_statement = unique_ptr_cast<SQLStatement, SelectStatement>(select_statement->Copy());
+		result->select_statement = irs::utils::downCast<SelectStatement>(select_statement->Copy());
 	}
 	for (auto &expr : returning_list) {
 		result->returning_list.push_back(expr->Copy());

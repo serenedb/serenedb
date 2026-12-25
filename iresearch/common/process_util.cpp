@@ -69,7 +69,7 @@ bool ProcessUtil::ProcessIsRunning(int64_t pid) {
 
 namespace {
 
-string FormatProcessDescription(std::string_view process_name, std::string_view process_owner, int64_t pid) {
+std::string FormatProcessDescription(std::string_view process_name, std::string_view process_owner, int64_t pid) {
 	return absl::StrCat(process_name, process_name.empty() ? "PID " : " (PID ", pid, process_name.empty() ? "" : ")",
 	                    process_owner.empty() ? "" : " by user ", process_owner);
 }
@@ -78,8 +78,8 @@ string FormatProcessDescription(std::string_view process_name, std::string_view 
 
 #if defined(__APPLE__) && !TARGET_OS_IPHONE
 
-string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
-	string process_name, process_owner;
+std::string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
+	std::string process_name, process_owner;
 	// macOS >= 10.7 has PROC_PIDT_SHORTBSDINFO
 #ifdef PROC_PIDT_SHORTBSDINFO
 	struct proc_bsdshortinfo proc;
@@ -92,7 +92,7 @@ string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
 		}
 	}
 #else
-	return string();
+	return std::string();
 #endif
 	// try to get a better process name (full path)
 	char full_exec_path[PROC_PIDPATHINFO_MAXSIZE];
@@ -104,8 +104,8 @@ string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
 
 #elif defined(__linux__)
 
-string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
-	string process_name, process_owner;
+std::string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
+	std::string process_name, process_owner;
 
 	try {
 		auto cmdline_file = fs.OpenFile(absl::StrCat("/proc/", pid, "/cmdline"), FileFlags::FILE_FLAGS_READ);
@@ -146,12 +146,12 @@ string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
 
 #elif defined(_WIN32)
 
-string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
+std::string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
 	auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
 	if (!process) {
-		return string();
+		return std::string();
 	}
-	string process_name;
+	std::string process_name;
 	WCHAR full_path[MAX_PATH];
 	DWORD full_path_size = MAX_PATH;
 	if (QueryFullProcessImageNameW(process, 0, full_path, &full_path_size) && full_path_size <= MAX_PATH) {
@@ -164,8 +164,8 @@ string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
 
 #else
 
-string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
-	return string();
+std::string ProcessUtil::GetProcessDescription(FileSystem &fs, int64_t pid) {
+	return std::string();
 }
 
 #endif

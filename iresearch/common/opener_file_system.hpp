@@ -27,8 +27,8 @@ public:
 	}
 
 	void VerifyNoOpener(optional_ptr<FileOpener> opener);
-	void VerifyCanAccessDirectory(const string &path, RoleCapability sufficient);
-	void VerifyCanAccessFile(const string &path, RoleCapability sufficient);
+	void VerifyCanAccessDirectory(const std::string &path, RoleCapability sufficient);
+	void VerifyCanAccessFile(const std::string &path, RoleCapability sufficient);
 	void Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) override {
 		GetFileSystem().Read(handle, buffer, nr_bytes, location);
 	}
@@ -58,7 +58,7 @@ public:
 	timestamp_t GetLastModifiedTime(FileHandle &handle) override {
 		return GetFileSystem().GetLastModifiedTime(handle);
 	}
-	string GetVersionTag(FileHandle &handle) override {
+	std::string GetVersionTag(FileHandle &handle) override {
 		return GetFileSystem().GetVersionTag(handle);
 	}
 	FileType GetFileType(FileHandle &handle) override {
@@ -80,12 +80,12 @@ public:
 		GetFileSystem().HintWriteback(handle, location, nr_bytes);
 	}
 
-	void SyncDirectory(const string &directory, optional_ptr<FileOpener> opener) override {
+	void SyncDirectory(const std::string &directory, optional_ptr<FileOpener> opener) override {
 		VerifyNoOpener(opener);
 		VerifyCanAccessDirectory(directory, RoleCapability::WriteServerFiles);
 		GetFileSystem().SyncDirectory(directory, GetOpener());
 	}
-	void SyncFiles(const vector<string> &paths, optional_ptr<FileOpener> opener) override {
+	void SyncFiles(const std::vector<std::string> &paths, optional_ptr<FileOpener> opener) override {
 		VerifyNoOpener(opener);
 		for (auto &path : paths) {
 			VerifyCanAccessFile(path, RoleCapability::WriteServerFiles);
@@ -93,7 +93,7 @@ public:
 		GetFileSystem().SyncFiles(paths, GetOpener());
 	}
 
-	FileExistence TryDirectoryExists(const string &directory, optional_ptr<FileOpener> opener,
+	FileExistence TryDirectoryExists(const std::string &directory, optional_ptr<FileOpener> opener,
 	                                 optional_ptr<ErrorData> error) override {
 		VerifyNoOpener(opener);
 		try {
@@ -103,10 +103,10 @@ public:
 		}
 		return GetFileSystem().TryDirectoryExists(directory, GetOpener(), error);
 	}
-	void CreateDirectory(const string &directory, optional_ptr<FileOpener> opener) override {
+	void CreateDirectory(const std::string &directory, optional_ptr<FileOpener> opener) override {
 		CreateDirectoryExtended(directory, {CreateDirectoryMode::SINGLE}, opener);
 	}
-	bool CreateDirectoryExtended(const string &directory, const CreateDirectoryOptions &options,
+	bool CreateDirectoryExtended(const std::string &directory, const CreateDirectoryOptions &options,
 	                             optional_ptr<FileOpener> opener) override {
 		if (options.mode == CreateDirectoryMode::RECURSIVE) {
 			return FileSystem::CreateDirectoryExtended(directory, options, opener);
@@ -115,80 +115,80 @@ public:
 		VerifyCanAccessDirectory(directory, RoleCapability::WriteServerFiles);
 		return GetFileSystem().CreateDirectoryExtended(directory, options, GetOpener());
 	}
-	void CreateDirectoriesRecursive(const string &path, optional_ptr<FileOpener> opener = nullptr) override {
+	void CreateDirectoriesRecursive(const std::string &path, optional_ptr<FileOpener> opener = nullptr) override {
 		CreateDirectoryExtended(path, {CreateDirectoryMode::RECURSIVE}, opener);
 	}
 
-	void RemoveDirectory(const string &directory, optional_ptr<FileOpener> opener) override {
+	void RemoveDirectory(const std::string &directory, optional_ptr<FileOpener> opener) override {
 		RemoveDirectoryExtended(directory, {RemoveDirectoryMode::RECURSIVE}, opener);
 	}
-	bool RemoveDirectoryExtended(const string &directory, const RemoveDirectoryOptions &options,
+	bool RemoveDirectoryExtended(const std::string &directory, const RemoveDirectoryOptions &options,
 	                             optional_ptr<FileOpener> opener) override {
 		VerifyNoOpener(opener);
 		VerifyCanAccessDirectory(directory, RoleCapability::WriteServerFiles);
 		return GetFileSystem().RemoveDirectoryExtended(directory, options, GetOpener());
 	}
 
-	void MoveFile(const string &source, const string &target, optional_ptr<FileOpener> opener) override {
+	void MoveFile(const std::string &source, const std::string &target, optional_ptr<FileOpener> opener) override {
 		VerifyNoOpener(opener);
 		VerifyCanAccessFile(source, RoleCapability::WriteServerFiles);
 		VerifyCanAccessFile(target, RoleCapability::WriteServerFiles);
 		GetFileSystem().MoveFile(source, target, GetOpener());
 	}
 
-	void CopyFile(const string &source, const string &target, optional_ptr<FileOpener> opener) override {
+	void CopyFile(const std::string &source, const std::string &target, optional_ptr<FileOpener> opener) override {
 		VerifyNoOpener(opener);
 		VerifyCanAccessFile(source, RoleCapability::ReadServerFiles);
 		VerifyCanAccessFile(target, RoleCapability::WriteServerFiles);
 		GetFileSystem().CopyFile(source, target, GetOpener());
 	}
 
-	bool DirectoryExists(const string &directory) {
+	bool DirectoryExists(const std::string &directory) {
 		return FileSystem::DirectoryExists(directory, nullptr);
 	}
-	void CreateDirectory(const string &directory) {
+	void CreateDirectory(const std::string &directory) {
 		CreateDirectory(directory, nullptr);
 	}
-	bool CreateDirectoryExtended(const string &directory, const CreateDirectoryOptions &options) {
+	bool CreateDirectoryExtended(const std::string &directory, const CreateDirectoryOptions &options) {
 		return CreateDirectoryExtended(directory, options, nullptr);
 	}
-	void RemoveDirectory(const string &directory) {
+	void RemoveDirectory(const std::string &directory) {
 		RemoveDirectory(directory, nullptr);
 	}
-	bool RemoveDirectoryExtended(const string &directory, const RemoveDirectoryOptions &options) {
+	bool RemoveDirectoryExtended(const std::string &directory, const RemoveDirectoryOptions &options) {
 		return RemoveDirectoryExtended(directory, options, nullptr);
 	}
-	void MoveFile(const string &source, const string &target) {
+	void MoveFile(const std::string &source, const std::string &target) {
 		MoveFile(source, target, nullptr);
 	}
-	optional<FileMetadata> GetStatsIfExists(const OpenFileInfo &file) {
+	std::optional<FileMetadata> GetStatsIfExists(const OpenFileInfo &file) {
 		return GetStatsIfExists(file, nullptr);
 	}
-	bool FileExists(const string &filename) {
+	bool FileExists(const std::string &filename) {
 		return FileSystem::FileExists(filename, nullptr);
 	}
-	bool IsPipe(const string &filename) {
+	bool IsPipe(const std::string &filename) {
 		return IsPipe(filename, nullptr);
 	}
-	void RemoveFile(const string &filename) {
+	void RemoveFile(const std::string &filename) {
 		RemoveFile(filename, nullptr);
 	}
-	bool TryRemoveFile(const string &filename) {
+	bool TryRemoveFile(const std::string &filename) {
 		return TryRemoveFile(filename, nullptr);
 	}
-	void RemoveFiles(const vector<string> &filenames) {
+	void RemoveFiles(const std::vector<std::string> &filenames) {
 		RemoveFiles(filenames, nullptr);
 	}
 
-	string GetHomeDirectory() override {
+	std::string GetHomeDirectory() override {
 		return FileSystem::GetHomeDirectory(GetOpener());
 	}
 
-	string ExpandPath(const string &path) override {
+	std::string ExpandPath(const std::string &path) override {
 		return FileSystem::ExpandPath(path, GetOpener());
 	}
 
-	FileExistence TryFileExists(const string &filename, optional_ptr<FileOpener> opener,
+	FileExistence TryFileExists(const std::string &filename, optional_ptr<FileOpener> opener,
 	                            optional_ptr<ErrorData> error) override {
 		VerifyNoOpener(opener);
 		try {
@@ -199,29 +199,29 @@ public:
 		return GetFileSystem().TryFileExists(filename, GetOpener(), error);
 	}
 
-	optional<FileMetadata> GetStatsIfExists(const OpenFileInfo &file, optional_ptr<FileOpener> opener) override {
+	std::optional<FileMetadata> GetStatsIfExists(const OpenFileInfo &file, optional_ptr<FileOpener> opener) override {
 		VerifyNoOpener(opener);
 		VerifyCanAccessFile(file.path, RoleCapability::ReadServerFiles | RoleCapability::WriteServerFiles);
 		return GetFileSystem().GetStatsIfExists(file, GetOpener());
 	}
 
-	bool IsPipe(const string &filename, optional_ptr<FileOpener> opener) override {
+	bool IsPipe(const std::string &filename, optional_ptr<FileOpener> opener) override {
 		VerifyNoOpener(opener);
 		return GetFileSystem().IsPipe(filename, GetOpener());
 	}
-	void RemoveFile(const string &filename, optional_ptr<FileOpener> opener) override {
+	void RemoveFile(const std::string &filename, optional_ptr<FileOpener> opener) override {
 		VerifyNoOpener(opener);
 		VerifyCanAccessFile(filename, RoleCapability::WriteServerFiles);
 		GetFileSystem().RemoveFile(filename, GetOpener());
 	}
 
-	bool TryRemoveFile(const string &filename, optional_ptr<FileOpener> opener) override {
+	bool TryRemoveFile(const std::string &filename, optional_ptr<FileOpener> opener) override {
 		VerifyNoOpener(opener);
 		VerifyCanAccessFile(filename, RoleCapability::WriteServerFiles);
 		return GetFileSystem().TryRemoveFile(filename, GetOpener());
 	}
 
-	void RemoveFiles(const vector<string> &filenames, optional_ptr<FileOpener> opener) override {
+	void RemoveFiles(const std::vector<std::string> &filenames, optional_ptr<FileOpener> opener) override {
 		VerifyNoOpener(opener);
 		for (const auto &filename : filenames) {
 			VerifyCanAccessFile(filename, RoleCapability::WriteServerFiles);
@@ -229,11 +229,11 @@ public:
 		GetFileSystem().RemoveFiles(filenames, GetOpener());
 	}
 
-	string PathSeparator(const string &path) override {
+	std::string PathSeparator(const std::string &path) override {
 		return GetFileSystem().PathSeparator(path);
 	}
 
-	vector<OpenFileInfo> Glob(const string &path, FileOpener *opener = nullptr) override {
+	std::vector<OpenFileInfo> Glob(const std::string &path, FileOpener *opener = nullptr) override {
 		VerifyNoOpener(opener);
 		VerifyCanAccessFile(path, RoleCapability::ReadServerFiles);
 		return GetFileSystem().Glob(path, GetOpener().get());
@@ -243,42 +243,42 @@ public:
 		return absl::StrCat("OpenerFileSystem - ", GetFileSystem().GetName());
 	}
 
-	void RegisterSubSystem(unique_ptr<FileSystem> sub_fs) override {
+	void RegisterSubSystem(std::unique_ptr<FileSystem> sub_fs) override {
 		GetFileSystem().RegisterSubSystem(std::move(sub_fs));
 	}
 
-	void RegisterCompressionFilesystem(unique_ptr<CompressedFileSystem> fs) override;
+	void RegisterCompressionFilesystem(std::unique_ptr<CompressedFileSystem> fs) override;
 	optional_ptr<CompressedFileSystem> GetCompressedFileSystem(const FileCompressionType &compression,
-	                                                           const string &path) override {
+	                                                           const std::string &path) override {
 		return GetFileSystem().GetCompressedFileSystem(compression, path);
 	}
 
-	void UnregisterSubSystem(const string &name) override {
+	void UnregisterSubSystem(const std::string &name) override {
 		GetFileSystem().UnregisterSubSystem(name);
 	}
 
-	unique_ptr<FileSystem> ExtractSubSystem(const string &name) override {
+	std::unique_ptr<FileSystem> ExtractSubSystem(const std::string &name) override {
 		return GetFileSystem().ExtractSubSystem(name);
 	}
 
-	void SetDisabledFileSystems(const vector<string> &names) override {
+	void SetDisabledFileSystems(const std::vector<std::string> &names) override {
 		GetFileSystem().SetDisabledFileSystems(names);
 	}
 
-	bool SubSystemIsDisabled(const string &name) override {
+	bool SubSystemIsDisabled(const std::string &name) override {
 		return GetFileSystem().SubSystemIsDisabled(name);
 	}
 
-	bool IsDisabledForPath(const string &path) override {
+	bool IsDisabledForPath(const std::string &path) override {
 		return GetFileSystem().IsDisabledForPath(path);
 	}
 
-	vector<string> ListSubSystems() override {
+	std::vector<std::string> ListSubSystems() override {
 		return GetFileSystem().ListSubSystems();
 	}
 
 protected:
-	unique_ptr<FileHandle> OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,
+	std::unique_ptr<FileHandle> OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,
 	                                        optional_ptr<FileOpener> opener = nullptr) override {
 		VerifyNoOpener(opener);
 		VerifyCanAccessFile(file.path, flags.OpenForWriting() ? RoleCapability::WriteServerFiles
@@ -291,15 +291,16 @@ protected:
 	}
 
 public:
-	unique_ptr<MemoryMappedFile> MemoryMapFile(const OpenFileInfo &path, FileOpenFlags flags,
+	std::unique_ptr<MemoryMappedFile> MemoryMapFile(const OpenFileInfo &path, FileOpenFlags flags,
 	                                           const MMapOptions &options,
 	                                           optional_ptr<FileOpener> opener = nullptr) override;
-	shared_ptr<InputFile> OpenBlockFile(const string &path) override;
-	unique_ptr<FileWriter> OpenFileWriter(const string &path, optional_ptr<FileOpener> opener = nullptr) override;
-	void Compact(const vector<string> &paths) override;
+	std::shared_ptr<InputFile> OpenBlockFile(const std::string &path,
+	                                    optional_ptr<const WrittenFile> written = nullptr) override;
+	std::unique_ptr<FileWriter> OpenFileWriter(const std::string &path, optional_ptr<FileOpener> opener = nullptr) override;
+	void Compact(const std::vector<std::string> &paths) override;
 
 protected:
-	bool ListFilesExtended(const string &directory, const std::function<void(OpenFileInfo &info)> &callback,
+	bool ListFilesExtended(const std::string &directory, const std::function<void(OpenFileInfo &info)> &callback,
 	                       optional_ptr<FileOpener> opener, const ListFilesOptions &options) override {
 		VerifyNoOpener(opener);
 		VerifyCanAccessDirectory(directory, RoleCapability::ReadServerFiles);
@@ -310,20 +311,20 @@ protected:
 		return true;
 	}
 
-	unique_ptr<MultiFileList> GlobFilesExtended(const string &path, const FileGlobInput &input,
+	std::unique_ptr<MultiFileList> GlobFilesExtended(const std::string &path, const FileGlobInput &input,
 	                                            optional_ptr<FileOpener> opener) override;
 
 	bool SupportsGlobExtended() const override {
 		return true;
 	}
 
-	string CanonicalizePath(const string &path_p, optional_ptr<FileOpener> opener = nullptr) override {
+	std::string CanonicalizePath(const std::string &path_p, optional_ptr<FileOpener> opener = nullptr) override {
 		VerifyNoOpener(opener);
 		return GetFileSystem().CanonicalizePath(path_p, GetOpener());
 	}
 
 private:
-	void VerifyCanAccessFileInternal(const string &path, FileType type, RoleCapability sufficient);
+	void VerifyCanAccessFileInternal(const std::string &path, FileType type, RoleCapability sufficient);
 };
 
 } // namespace duckdb

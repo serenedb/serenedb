@@ -21,19 +21,19 @@ public:
 	                              const std::function<void(const ParsedExpression &child)> &callback);
 	static void EnumerateChildren(ParsedExpression &expr, const std::function<void(ParsedExpression &child)> &callback);
 	static void EnumerateChildren(ParsedExpression &expr,
-	                              const std::function<void(unique_ptr<ParsedExpression> &child)> &callback);
+	                              const std::function<void(std::unique_ptr<ParsedExpression> &child)> &callback);
 
 	static void EnumerateTableRefChildren(TableRef &ref,
-	                                      const std::function<void(unique_ptr<ParsedExpression> &child)> &expr_callback,
+	                                      const std::function<void(std::unique_ptr<ParsedExpression> &child)> &expr_callback,
 	                                      const std::function<void(TableRef &ref)> &ref_callback = DefaultRefCallback);
 	static void
 	EnumerateQueryNodeChildren(QueryNode &node,
-	                           const std::function<void(unique_ptr<ParsedExpression> &child)> &expr_callback,
+	                           const std::function<void(std::unique_ptr<ParsedExpression> &child)> &expr_callback,
 	                           const std::function<void(TableRef &ref)> &ref_callback = DefaultRefCallback);
 
 	static void
 	EnumerateQueryNodeModifiers(QueryNode &node,
-	                            const std::function<void(unique_ptr<ParsedExpression> &child)> &expr_callback);
+	                            const std::function<void(std::unique_ptr<ParsedExpression> &child)> &expr_callback);
 
 	static void VisitExpressionClass(const ParsedExpression &expr, ExpressionClass expr_class,
 	                                 const std::function<void(const ParsedExpression &child)> &callback);

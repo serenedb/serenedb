@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/helper.hpp"
@@ -17,11 +17,11 @@ namespace duckdb {
 
 struct IcebergColumnDefinition {
 public:
-	static unique_ptr<IcebergColumnDefinition> ParseStructField(const rest_api_objects::StructField &field);
+	static std::unique_ptr<IcebergColumnDefinition> ParseStructField(const rest_api_objects::StructField &field);
 
 public:
 	static LogicalType ParsePrimitiveType(const rest_api_objects::PrimitiveType &type);
-	static LogicalType ParsePrimitiveTypeString(const string &type_str);
+	static LogicalType ParsePrimitiveTypeString(const std::string &type_str);
 	static LogicalType ParseDecimalType(std::string_view type_str);
 	static Value ParsePrimitiveValue(const LogicalType &type,
 	                                 const rest_api_objects::PrimitiveTypeValue &primitive_value);
@@ -29,16 +29,16 @@ public:
 
 	ColumnDefinition GetColumnDefinition() const;
 	MultiFileColumnDefinition GetMultiFileColumnDefinition() const;
-	unique_ptr<IcebergColumnDefinition> Copy() const;
+	std::unique_ptr<IcebergColumnDefinition> Copy() const;
 	bool Equals(const IcebergColumnDefinition &other) const;
 	void SetWriteDefault(const Value &default_value, idx_t iceberg_version);
 
 public:
-	void AddChild(unique_ptr<IcebergColumnDefinition> &&child);
-	void RemoveChild(const string &name);
-	optional_ptr<const IcebergColumnDefinition> GetChild(const string &name) const;
+	void AddChild(std::unique_ptr<IcebergColumnDefinition> &&child);
+	void RemoveChild(const std::string &name);
+	optional_ptr<const IcebergColumnDefinition> GetChild(const std::string &name) const;
 	optional_ptr<const IcebergColumnDefinition> GetChild(idx_t index) const;
-	const vector<unique_ptr<IcebergColumnDefinition>> &GetChildren() const;
+	const std::vector<std::unique_ptr<IcebergColumnDefinition>> &GetChildren() const;
 	idx_t GetChildCount() const;
 	void RewriteType();
 
@@ -58,16 +58,16 @@ private:
 
 public:
 	int32_t id;
-	optional<string> doc;
-	string name;
+	std::optional<std::string> doc;
+	std::string name;
 	LogicalType type;
-	unique_ptr<Value> initial_default;
-	unique_ptr<Value> write_default;
+	std::unique_ptr<Value> initial_default;
+	std::unique_ptr<Value> write_default;
 	bool required;
 
 private:
 	optional_ptr<IcebergColumnDefinition> parent;
-	vector<unique_ptr<IcebergColumnDefinition>> children;
+	std::vector<std::unique_ptr<IcebergColumnDefinition>> children;
 };
 
 } // namespace duckdb

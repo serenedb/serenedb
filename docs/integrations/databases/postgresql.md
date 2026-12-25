@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/statements/attach/postgres
     - /docs/cookbook/database_integration/postgres
-title: PostgreSQL
+title: "Query and sync PostgreSQL tables from SereneDB"
+sidebar_label: PostgreSQL
 description: "Attach a PostgreSQL database to query, join and write its tables from SereneDB. Keep tables in sync with a subscription, or copy a database once."
 sidebar_position: 1
 split: headings
@@ -20,7 +21,7 @@ PostgreSQL support is built into SereneDB. Queries read the tables on the Postgr
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/attach" />
 
-Another SereneDB server attaches the same way, since SereneDB speaks the PostgreSQL protocol.
+Any PostgreSQL-compatible database attaches the same way, not only PostgreSQL itself. That includes another SereneDB server, since SereneDB speaks the PostgreSQL protocol.
 
 Without `TYPE postgres`, `ATTACH` reads the connection string as a file name and fails with `DuckDB database files are not supported`. A connection string that starts with `postgres:`, such as `'postgres:host=localhost dbname=shop'`, needs no `TYPE`.
 
@@ -48,24 +49,46 @@ The options follow `TYPE postgres` in the parentheses. `READ_ONLY` attaches a da
 
 ## PostgreSQL connection string {#connection-string}
 
-The connection string is a list of `key=value` pairs separated by spaces. `ATTACH`, `postgres_scan` and `CREATE SUBSCRIPTION` take the same keys. The common ones are:
+The connection string is a list of `key=value` pairs separated by spaces, such as `host=pg.internal port=5432 dbname=shop user=app`, or a URI, such as `postgresql://app:secret@pg.internal:5432/shop?sslmode=require`. `ATTACH`, `postgres_scan` and `CREATE SUBSCRIPTION` take the same keys:
 
-| Key | Meaning | Default |
-| --- | --- | --- |
-| `host` | Host name, or the directory of a Unix socket | the Unix socket in `/tmp` |
-| `hostaddr` | Host IP address, used instead of looking up `host` | |
-| `port` | Port | `5432` |
-| `user` | PostgreSQL user | the operating system user that runs SereneDB |
-| `password` | Password | |
-| `dbname` | Database | the user name |
-| `passfile` | File with passwords | `~/.pgpass` of the operating system user that runs SereneDB |
-| `sslmode` | When to use TLS, such as `require` or `verify-full` | `prefer` |
+- `host`, `hostaddr` and `port` may list several servers, tried in order, or in random order with `load_balance_hosts=random`; `target_session_attrs` skips servers in the wrong state. A `host` starting with `/` is the directory of a Unix-domain socket, and without `host` or `hostaddr` the connection goes to the socket in `/tmp`. `port` defaults to `5432`.
+- `user`, `password`, `dbname`, `application_name`, `fallback_application_name`, `options`, `client_encoding` and `connect_timeout`; `keepalives`, `keepalives_idle`, `keepalives_interval`, `keepalives_count` and `tcp_user_timeout` for the TCP connection.
+- `passfile` and `service`, read like libpq reads `~/.pgpass` and `pg_service.conf`. An option the string does not set comes from the environment of the server process (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` and the other libpq variables); `user` defaults to the operating system user that runs SereneDB, and `dbname` to `user`.
+- `sslmode` (`prefer` by default), `sslnegotiation`, `sslrootcert`, `sslcert`, `sslkey`, `sslpassword`, `sslcertmode`, `sslcrl`, `sslcrldir`, `sslsni`, `ssl_min_protocol_version` and `ssl_max_protocol_version`, with the meanings they have for a [subscription](../../reference/sql/statements/create-subscription.md#create-subscription).
+- `require_auth`, `channel_binding`, `requirepeer`, `min_protocol_version` and `max_protocol_version`.
+
+The server may require `trust`, `password`, `md5`, `scram-sha-256` or OAuth authentication; the OAuth bearer token comes from the [`pg_oauth_token`](../../reference/settings.md#database-connectors) setting. GSSAPI and Kerberos are not supported: `gssencmode=require` fails, and `krbsrvname`, `gsslib`, `gssdelegation`, the `oauth_*` options, `sslcompression` and `sslkeylogfile` are accepted and ignored.
 
 A subscription connects with other defaults. Without `user`, it connects with the name of the role that owns the subscription. It reads `~/.pgpass` and the `PG*` environment variables only when that role is a superuser.
 
-`ATTACH`, `postgres_scan` and `CREATE SUBSCRIPTION` also take a URI, such as `postgresql://postgres@localhost:5432/shop`. [The PostgreSQL documentation](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING) describes both forms and every key.
+A [`postgres` secret](../../data/object-storage/credentials.md#postgres-secrets) holds these options, so that `ATTACH` and `CREATE SERVER` need no password. An `ATTACH` that a secret or a connection option such as `CONNECT_TIMEOUT` applies to needs the `key=value` form: a URI then fails with `missing "=" after "postgresql://..." in connection info string`.
 
-A [`postgres` secret](../../configuration/secrets_manager.md#postgres-secrets) holds these options, so that `ATTACH` and `CREATE SERVER` need no password. An `ATTACH` that a secret or a connection option such as `CONNECT_TIMEOUT` applies to needs the `key=value` form: a URI then fails with `missing "=" after "postgresql://..." in connection info string`.
+## PostgreSQL type mapping {#type-mapping}
+
+The columns of an attached table, and of the result of `postgres_query`, take these types:
+
+| PostgreSQL | SereneDB |
+| --- | --- |
+| `boolean`, `smallint`, `integer`, `bigint`, `real`, `double precision`, `uuid` | `BOOLEAN`, `SMALLINT`, `INTEGER`, `BIGINT`, `FLOAT`, `DOUBLE`, `UUID` |
+| `numeric(p, s)` | `DECIMAL(p, s)`: `DECIMAL(s, s)` for a scale above the precision, `DECIMAL(p - s, 0)` for a negative scale, and at most 38 digits, so `numeric(50, 4)` is `DECIMAL(38, 4)` |
+| `numeric` without a precision | `DECIMAL(38, 10)` |
+| `text`, `varchar(n)`, `char(n)` | `VARCHAR`, without the trailing spaces PostgreSQL pads a `char(n)` value with |
+| `json`, `jsonb` | `JSON` |
+| `bytea` | `BLOB` |
+| `bit(n)`, `bit varying(n)` | `BIT` |
+| `date`, `time`, `time with time zone`, `timestamp`, `timestamp with time zone`, `interval` | the same types |
+| `"char"`, `name`, `oid`, `tid`, `xid`, `xid8`, `cid`, `pg_lsn`, `int2vector`, `oidvector`, `refcursor`, `xml`, `money`, `inet`, `cidr`, `macaddr`, `macaddr8` | the same types |
+| `point`, `line`, `lseg`, `box`, `path`, `polygon`, `circle` | the same types |
+| `int4range`, `int8range`, `numrange`, `tsrange`, `tstzrange`, `daterange` and their multiranges | the same types; the bounds of a `numrange` are `DECIMAL(18, 3)` |
+| arrays | arrays of the element type, one level per dimension |
+| enum types | `ENUM` |
+| composite types | `STRUCT` with the type's fields |
+| PostGIS `geometry` | `GEOMETRY`, with the column's SRID as its CRS |
+| `regclass` and the other `reg*` types, `aclitem`, `tsvector`, `tsquery`, domains and any other type | `VARCHAR`, holding PostgreSQL's text output of the value |
+
+A `numeric` value with more digits after the point than its `DECIMAL` is rounded; one with more digits before the point, or an infinite one, fails the query. A `NaN` reads as `NULL` while [`pg_numeric_nan_as_null`](../../reference/settings.md#database-connectors) is on, the default, and fails the query otherwise.
+
+`INSERT` and `UPDATE` write each value as the PostgreSQL type of its column. A `DECIMAL` keeps every digit of its scale, so a `numeric` value read as `DECIMAL(38, 10)` and written back shows ten digits after the point. `CREATE TABLE`, also with `AS`, `ALTER TABLE … ADD COLUMN` and `CREATE TYPE` give each column or field the PostgreSQL type that maps to its type in the table above, so an `INET` column becomes `inet` and an `INET[]` column `inet[]`. `BIT` becomes `bit varying`, in arrays too, so a value of any length keeps all its bits. Types PostgreSQL lacks become the nearest one: `TINYINT` becomes `smallint`; `UTINYINT`, `USMALLINT` and `UINTEGER` become `bigint`; `UBIGINT` becomes `numeric(20, 0)`; `HUGEINT` becomes `double precision`; `TIMESTAMP_S`, `TIMESTAMP_MS` and `TIMESTAMP_NS` become `timestamp`. An unnamed `STRUCT` or `ENUM` cannot be created this way, and any other type becomes `varchar`.
 
 ## Write to PostgreSQL tables {#write-to-the-attached-database}
 
@@ -73,7 +96,13 @@ A [`postgres` secret](../../configuration/secrets_manager.md#postgres-secrets) h
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/write" />
 
+`DESCRIBE` and `sdb_columns()` show the default expressions reported by PostgreSQL. Those expressions may include PostgreSQL casts and functions. A table you copy with `COPY FROM DATABASE` keeps its rows but not these defaults.
+
+PostgreSQL fills in the columns that an `INSERT`, `MERGE` or `INSERT … ON CONFLICT` leaves out, and those given as `DEFAULT`, also in `UPDATE … SET c = DEFAULT`: with the default, identity or stored generated value that it computes for each row. An explicit `NULL` stays `NULL`. In a `VALUES` list, `DEFAULT` for a column with a default must be in every row or in none. `ON CONFLICT DO UPDATE SET c = excluded.c` sets the default when the `INSERT` leaves `c` out; any other expression that reads the `excluded.c` of a column with a default then fails. `ON CONFLICT` can't check a unique key when the `INSERT` leaves out one of its columns. The row then counts as new, also for `DO NOTHING`, and the statement fails with PostgreSQL's duplicate key error if the table already has the key with that default. Give the column a value to skip or update such a row.
+
 `CREATE SCHEMA`, `CREATE TABLE` and `DROP TABLE` work on an attached database too, and create or drop the objects on the PostgreSQL server.
+
+`CREATE`, `ALTER` and `DROP` on an attached PostgreSQL database take effect within the transaction. After `ROLLBACK`, or after a `COMMIT` that PostgreSQL refuses, the next query sees the original objects and columns again.
 
 ## Read one table with `postgres_scan` {#scan-a-single-table}
 
@@ -87,7 +116,7 @@ A foreign server stores the connection in the catalog. It survives restarts, and
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/create_server" />
 
-[CREATE SERVER](../../sql/statements/create_server/index.md) describes its options and privileges.
+[CREATE SERVER](../../reference/sql/statements/create-server.md) describes its options and privileges.
 
 ## LIMIT queries on remote servers {#remote-servers}
 
@@ -138,7 +167,7 @@ A change that commits on PostgreSQL after that, such as this row, arrives in the
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/subscribed_rows" />
 
-A subscription belongs to the SereneDB database it is created in. Creating one needs the `pg_create_subscription` role and `CREATE` on that database. [CREATE SUBSCRIPTION](../../sql/statements/create_subscription/index.md) describes its options, such as `copy_data` and `binary`.
+A subscription belongs to the SereneDB database it is created in. Creating one needs the `pg_create_subscription` role and `CREATE` on that database. [CREATE SUBSCRIPTION](../../reference/sql/statements/create-subscription.md) describes its options, such as `copy_data` and `binary`.
 
 ## Keep a subscription running
 
@@ -158,7 +187,7 @@ PostgreSQL doesn't replicate schema changes. To add a column, add it to the Sere
 
 To replicate one more table, add it to the publication on PostgreSQL and create it in SereneDB. Then run `ALTER SUBSCRIPTION shop_sub REFRESH PUBLICATION`, which copies its rows.
 
-SereneDB applies each PostgreSQL transaction once. After a restart, a subscription continues from the last change it applied. A server restored from a backup starts with its subscriptions disabled, see [Restoring from a backup](../../sql/statements/create_subscription/index.md#restoring-from-a-backup).
+SereneDB applies each PostgreSQL transaction once. After a restart, a subscription continues from the last change it applied. A server restored from a backup starts with its subscriptions disabled, see [Restoring from a backup](../../reference/sql/statements/create-subscription.md#restoring-from-a-backup).
 
 While a subscription is disabled or can't connect, PostgreSQL keeps the WAL that the subscription's replication slot needs, and its disk use grows. Drop a subscription you no longer need. `DROP SUBSCRIPTION` also drops its replication slot on PostgreSQL:
 
@@ -173,7 +202,7 @@ While a subscription is disabled or can't connect, PostgreSQL keeps the WAL that
 ## See also
 
 - [Query other databases](./index.md)
-- [ATTACH and DETACH](../../sql/statements/attach/index.md)
-- [CREATE SERVER](../../sql/statements/create_server/index.md)
-- [CREATE SUBSCRIPTION](../../sql/statements/create_subscription/index.md)
+- [ATTACH and DETACH](../../reference/sql/statements/attach.md)
+- [CREATE SERVER](../../reference/sql/statements/create-server.md)
+- [CREATE SUBSCRIPTION](../../reference/sql/statements/create-subscription.md)
 - [Move PostgreSQL full-text search to SereneDB](../../get-started/migration/postgresql-full-text-search.md)

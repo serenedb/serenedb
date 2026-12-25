@@ -14,26 +14,26 @@ RetainedResultCollection::~RetainedResultCollection() {
 //===--------------------------------------------------------------------===//
 // ChunkRetainedCollection
 //===--------------------------------------------------------------------===//
-ChunkRetainedCollection::ChunkRetainedCollection(ClientContext &context, const vector<LogicalType> &types,
+ChunkRetainedCollection::ChunkRetainedCollection(ClientContext &context, const std::vector<LogicalType> &types,
                                                  QueryResultMemoryType memory_type, bool batch_ordered_p)
     : batch_ordered(batch_ordered_p) {
 	switch (memory_type) {
 	case QueryResultMemoryType::IN_MEMORY:
 		if (batch_ordered) {
-			batched = make_uniq<BatchedDataCollection>(context, types);
+			batched = std::make_unique<BatchedDataCollection>(context, types);
 		} else {
-			collection = make_uniq<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
+			collection = std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
 		}
 		break;
 	case QueryResultMemoryType::BUFFER_MANAGED:
 		// The database's buffer manager, because the result can outlive the ClientContext
 		if (batch_ordered) {
 			batched =
-			    make_uniq<BatchedDataCollection>(context, types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR,
+			    std::make_unique<BatchedDataCollection>(context, types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR,
 			                                     ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES);
 		} else {
 			collection =
-			    make_uniq<ColumnDataCollection>(BufferManager::GetBufferManager(*context.db), types,
+			    std::make_unique<ColumnDataCollection>(BufferManager::GetBufferManager(*context.db), types,
 			                                    ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES);
 		}
 		break;
@@ -42,7 +42,7 @@ ChunkRetainedCollection::ChunkRetainedCollection(ClientContext &context, const v
 	}
 }
 
-ChunkRetainedCollection::ChunkRetainedCollection(unique_ptr<ColumnDataCollection> collection_p)
+ChunkRetainedCollection::ChunkRetainedCollection(std::unique_ptr<ColumnDataCollection> collection_p)
     : batch_ordered(false), collection(std::move(collection_p)) {
 }
 
@@ -90,12 +90,12 @@ ColumnDataCollection &ChunkRetainedCollection::Get() {
 	return *collection;
 }
 
-unique_ptr<DataChunk> ChunkRetainedCollection::FetchRaw() {
+std::unique_ptr<DataChunk> ChunkRetainedCollection::FetchRaw() {
 	D_ASSERT(collection);
 	if (scan_exhausted) {
 		return nullptr;
 	}
-	auto result = make_uniq<DataChunk>();
+	auto result = std::make_unique<DataChunk>();
 	collection->InitializeScanChunk(*result);
 	if (!scan_initialized) {
 		// Disallow zero copy so the chunk is independently usable even after the collection is destroyed

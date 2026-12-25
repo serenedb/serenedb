@@ -1,5 +1,6 @@
 #include "iresearch/postgres/storage/postgres_secret_storage.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/substitute.h>
@@ -22,9 +23,9 @@
 
 namespace duckdb {
 
-string SecretStorageTable::default_name = "duckdb_secrets";
+std::string SecretStorageTable::default_name = "duckdb_secrets";
 
-SecretStorageTable::SecretStorageTable(string name_p, bool specified_explicitly_p)
+SecretStorageTable::SecretStorageTable(std::string name_p, bool specified_explicitly_p)
     : name(specified_explicitly_p ? std::move(name_p) : default_name), specified_explicitly(specified_explicitly_p) {
 }
 
@@ -35,8 +36,8 @@ bool SecretStorageTable::Exists(PostgresConnection &connection) {
 
 	// Check whether the table exists, 'to_regclass' should require the least priviliges
 	{
-		string query = absl::StrCat("SELECT to_regclass('", name, "')");
-		string err_msg;
+		std::string query = absl::StrCat("SELECT to_regclass('", name, "')");
+		std::string err_msg;
 		auto res = connection.TryQuery(nullptr, query, &err_msg);
 		if (err_msg.empty()) {
 			return !res->IsNull(0, 0);
@@ -47,7 +48,7 @@ bool SecretStorageTable::Exists(PostgresConnection &connection) {
 	// or we are talking with a Postgres-lookalike that does not have 'to_regclass()',
 	// lets try the SQL standard way instead
 	{
-		string query = absl::Substitute(R"(SELECT EXISTS (
+		std::string query = absl::Substitute(R"(SELECT EXISTS (
 			SELECT 1
 			FROM information_schema.tables
 			WHERE table_schema = 
@@ -63,7 +64,7 @@ bool SecretStorageTable::Exists(PostgresConnection &connection) {
 				END
 	))",
 		                                name);
-		string err_msg;
+		std::string err_msg;
 		auto res = connection.TryQuery(nullptr, query, &err_msg);
 		if (!err_msg.empty()) {
 			// Information schema query also errored, giving up
@@ -73,10 +74,10 @@ bool SecretStorageTable::Exists(PostgresConnection &connection) {
 	}
 }
 
-string SecretStorageTable::Create(PostgresConnection &connection) {
+std::string SecretStorageTable::Create(PostgresConnection &connection) {
 	// Create the table to store secrets, 'IF NOT EXISTS' added due to the race on the
 	// existence pre-check in PostgresCatalog::Initialize
-	string create_table_query = absl::StrCat(R"(
+	std::string create_table_query = absl::StrCat(R"(
 		CREATE TABLE IF NOT EXISTS )",
 	                                         name, R"( (
 			secret_name VARCHAR PRIMARY KEY,
@@ -84,7 +85,7 @@ string SecretStorageTable::Create(PostgresConnection &connection) {
 			serialized_secret BYTEA NOT NULL
 		)
 	)");
-	string err_msg;
+	std::string err_msg;
 	connection.TryQuery(nullptr, create_table_query, &err_msg);
 	return err_msg;
 }
@@ -100,8 +101,8 @@ int64_t PostgresSecretStorage::GetNextTieBreakOffset() {
 	return next_tie_break_offset.fetch_add(1, std::memory_order_acq_rel);
 }
 
-PostgresSecretStorage::PostgresSecretStorage(const string &storage_name, string attached_database_name_p,
-                                             string secrets_table_name_p)
+PostgresSecretStorage::PostgresSecretStorage(const std::string &storage_name, std::string attached_database_name_p,
+                                             std::string secrets_table_name_p)
     : SecretStorage(storage_name, GetNextTieBreakOffset()), attached_database_name(std::move(attached_database_name_p)),
       secrets_table_name(std::move(secrets_table_name_p)) {
 	persistent = true;
@@ -123,9 +124,9 @@ optional_ptr<PostgresCatalog> PostgresSecretStorage::GetPostgresCatalog(ClientCo
 	return &catalog.Cast<PostgresCatalog>();
 }
 
-unique_ptr<const BaseSecret> PostgresSecretStorage::DeserializeSecret(PostgresCatalog &postgres_catalog,
-                                                                      const string &hex_string_ref,
-                                                                      const string &secret_name) {
+std::unique_ptr<const BaseSecret> PostgresSecretStorage::DeserializeSecret(PostgresCatalog &postgres_catalog,
+                                                                      const std::string &hex_string_ref,
+                                                                      const std::string &secret_name) {
 	// Parse the hex string (format: \x followed by hex digits)
 	if (hex_string_ref.size() < 2 || hex_string_ref[0] != '\\' || hex_string_ref[1] != 'x') {
 		return nullptr;
@@ -135,7 +136,7 @@ unique_ptr<const BaseSecret> PostgresSecretStorage::DeserializeSecret(PostgresCa
 	auto hex_size = hex_string_ref.size() - 2;
 
 	// Convert hex to binary
-	vector<uint8_t> binary_data;
+	std::vector<uint8_t> binary_data;
 	binary_data.reserve(hex_size / 2);
 
 	for (idx_t i = 0; i < hex_size; i += 2) {
@@ -166,7 +167,7 @@ unique_ptr<const BaseSecret> PostgresSecretStorage::DeserializeSecret(PostgresCa
 	return secret;
 }
 
-unique_ptr<SecretEntry> PostgresSecretStorage::StoreSecret(unique_ptr<const BaseSecret> secret,
+std::unique_ptr<SecretEntry> PostgresSecretStorage::StoreSecret(std::unique_ptr<const BaseSecret> secret,
                                                            OnCreateConflict on_conflict,
                                                            optional_ptr<CatalogTransaction> transaction) {
 	const auto &secret_name = secret->GetName().GetIdentifierName();
@@ -185,7 +186,7 @@ unique_ptr<SecretEntry> PostgresSecretStorage::StoreSecret(unique_ptr<const Base
 	}
 
 	// Serialize the secret BEFORE moving it
-	string serialized = SerializeSecret(*secret);
+	std::string serialized = SerializeSecret(*secret);
 
 	// Get the Postgres catalog and transaction
 	auto &context = transaction->GetContext();
@@ -208,7 +209,7 @@ unique_ptr<SecretEntry> PostgresSecretStorage::StoreSecret(unique_ptr<const Base
 	                                serialized, "')", on_conflict_clause);
 
 	PostgresConnection &conn = postgres_transaction.GetConnection();
-	string err_msg;
+	std::string err_msg;
 	conn.TryQuery(postgres_transaction.GetContext(), query, &err_msg);
 
 	// Report the error filtering out the secret
@@ -221,14 +222,14 @@ unique_ptr<SecretEntry> PostgresSecretStorage::StoreSecret(unique_ptr<const Base
 	}
 
 	// Return the secret entry
-	auto secret_entry = make_uniq<SecretEntry>(std::move(secret));
+	auto secret_entry = std::make_unique<SecretEntry>(std::move(secret));
 	secret_entry->storage_mode = storage_name;
 	secret_entry->persist_type = SecretPersistType::PERSISTENT;
 	return secret_entry;
 }
 
-vector<SecretEntry> PostgresSecretStorage::AllSecrets(optional_ptr<CatalogTransaction> transaction) {
-	vector<SecretEntry> result;
+std::vector<SecretEntry> PostgresSecretStorage::AllSecrets(optional_ptr<CatalogTransaction> transaction) {
+	std::vector<SecretEntry> result;
 
 	auto &context = transaction->GetContext();
 	auto postgres_catalog_ptr = GetPostgresCatalog(context);
@@ -284,7 +285,7 @@ void PostgresSecretStorage::DropSecretByName(const Identifier &name, OnEntryNotF
 	                                        SQLString::ToString(name.GetIdentifierName())));
 }
 
-SecretMatch PostgresSecretStorage::LookupSecret(const string &path, const string &type,
+SecretMatch PostgresSecretStorage::LookupSecret(const std::string &path, const std::string &type,
                                                 optional_ptr<CatalogTransaction> transaction) {
 	auto best_match = SecretMatch();
 
@@ -300,7 +301,7 @@ SecretMatch PostgresSecretStorage::LookupSecret(const string &path, const string
 
 	auto query_result = postgres_transaction.Query(absl::StrCat("SELECT secret_name, serialized_secret FROM ",
 	                                                            secrets_table_name, " WHERE LOWER(secret_type) = ",
-	                                                            SQLString::ToString(StringUtil::Lower(type))));
+	                                                            SQLString::ToString(absl::AsciiStrToLower(type))));
 
 	for (idx_t i = 0; i < query_result->Count(); i++) {
 		auto secret_name = query_result->GetString(i, 0);
@@ -318,7 +319,7 @@ SecretMatch PostgresSecretStorage::LookupSecret(const string &path, const string
 	return best_match;
 }
 
-unique_ptr<SecretEntry> PostgresSecretStorage::GetSecretByName(const string &name,
+std::unique_ptr<SecretEntry> PostgresSecretStorage::GetSecretByName(const std::string &name,
                                                                optional_ptr<CatalogTransaction> transaction) {
 	auto &context = transaction->GetContext();
 	auto postgres_catalog_ptr = GetPostgresCatalog(context);
@@ -342,13 +343,13 @@ unique_ptr<SecretEntry> PostgresSecretStorage::GetSecretByName(const string &nam
 		return nullptr;
 	}
 
-	auto secret_entry = make_uniq<SecretEntry>(std::move(secret));
+	auto secret_entry = std::make_unique<SecretEntry>(std::move(secret));
 	secret_entry->storage_mode = storage_name;
 	secret_entry->persist_type = SecretPersistType::PERSISTENT;
 	return secret_entry;
 }
 
-string PostgresSecretStorage::SerializeSecret(const BaseSecret &secret) {
+std::string PostgresSecretStorage::SerializeSecret(const BaseSecret &secret) {
 	// Serialize the secret to a binary format
 	MemoryStream stream;
 	BinarySerializer serializer(stream);

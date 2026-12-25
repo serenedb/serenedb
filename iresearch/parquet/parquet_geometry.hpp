@@ -12,16 +12,15 @@
 #include <string>
 
 #include "iresearch/parquet/column_writer.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "parquet_types.h"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unique_ptr.hpp"
+#include <memory>
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 
 namespace duckdb_parquet {
@@ -37,7 +36,7 @@ class ColumnReader;
 class ClientContext;
 
 struct GeometryColumnReader {
-	static unique_ptr<ColumnReader> Create(const ParquetReader &reader, const ParquetColumnSchema &schema,
+	static std::unique_ptr<ColumnReader> Create(const ParquetReader &reader, const ParquetColumnSchema &schema,
 	                                       ClientContext &context);
 };
 
@@ -84,7 +83,7 @@ struct GeoParquetColumnMetadata {
 	GeometryStatsData stats;
 
 	// The crs of the geometry column (if any) in PROJJSON format
-	string projjson;
+	std::string projjson;
 
 	// Used to track the "primary" geometry column (if any)
 	idx_t insertion_index = 0;
@@ -99,15 +98,15 @@ class GeoParquetFileMetadata {
 public:
 	explicit GeoParquetFileMetadata(GeoParquetVersion geo_parquet_version) : version(geo_parquet_version) {
 	}
-	void AddGeoParquetStats(ClientContext &context, const string &column_name, const LogicalType &type,
+	void AddGeoParquetStats(ClientContext &context, const std::string &column_name, const LogicalType &type,
 	                        const GeometryStatsData &stats, GeoParquetVersion version);
 	bool MetadataEntry(ParquetWriter &parquet_writer, duckdb_parquet::KeyValue &kv);
 
 	// Try to read GeoParquet metadata. Returns nullptr if not found, invalid or the required spatial extension is not
 	// available.
-	static unique_ptr<GeoParquetFileMetadata> TryRead(const duckdb_parquet::FileMetaData &file_meta_data,
+	static std::unique_ptr<GeoParquetFileMetadata> TryRead(const duckdb_parquet::FileMetaData &file_meta_data,
 	                                                  ClientContext &context);
-	const unordered_map<string, GeoParquetColumnMetadata> &GetColumnMeta() const;
+	const irs::containers::NodeHashMap<std::string, GeoParquetColumnMetadata> &GetColumnMeta() const;
 	optional_ptr<const GeoParquetColumnMetadata> GetColumnMeta(std::string_view column_name) const;
 
 	bool IsGeometryColumn(std::string_view column_name) const;
@@ -115,8 +114,8 @@ public:
 	static bool IsGeoParquetConversionEnabled(const ClientContext &context);
 
 private:
-	mutex write_lock;
-	unordered_map<string, GeoParquetColumnMetadata> geometry_columns;
+	absl::Mutex write_lock;
+	irs::containers::NodeHashMap<std::string, GeoParquetColumnMetadata> geometry_columns;
 	GeoParquetVersion version;
 };
 

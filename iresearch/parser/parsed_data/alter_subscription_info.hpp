@@ -24,8 +24,8 @@ struct AlterSubscriptionInfo : public AlterInfo {
 	~AlterSubscriptionInfo() override = default;
 
 	AlterSubscriptionType alter_subscription_type;
-	string connection;
-	vector<string> publications;
+	std::string connection;
+	std::vector<std::string> publications;
 	case_insensitive_map_t<Value> options;
 	Identifier new_name;
 
@@ -33,11 +33,11 @@ public:
 	CatalogType GetCatalogType() const override {
 		return CatalogType::SUBSCRIPTION_ENTRY;
 	}
-	unique_ptr<AlterInfo> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<AlterInfo> Copy() const override;
+	std::string ToString() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
+	static std::unique_ptr<AlterInfo> Deserialize(Deserializer &deserializer);
 
 private:
 	AlterSubscriptionInfo();

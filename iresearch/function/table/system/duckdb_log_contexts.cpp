@@ -12,7 +12,7 @@
 namespace duckdb {
 
 struct DuckDBLogContextData : public GlobalTableFunctionState {
-	explicit DuckDBLogContextData(shared_ptr<LogStorage> log_storage_p) : log_storage(std::move(log_storage_p)) {
+	explicit DuckDBLogContextData(std::shared_ptr<LogStorage> log_storage_p) : log_storage(std::move(log_storage_p)) {
 		scan_state = log_storage->CreateScanState(LoggingTargetTable::LOG_CONTEXTS);
 		log_storage->InitializeScan(*scan_state);
 	}
@@ -20,12 +20,12 @@ struct DuckDBLogContextData : public GlobalTableFunctionState {
 	}
 
 	//! The log storage we are scanning
-	shared_ptr<LogStorage> log_storage;
-	unique_ptr<LogStorageScanState> scan_state;
+	std::shared_ptr<LogStorage> log_storage;
+	std::unique_ptr<LogStorageScanState> scan_state;
 };
 
-static unique_ptr<FunctionData> DuckDBLogContextBind(ClientContext &context, TableFunctionBindInput &input,
-                                                     vector<LogicalType> &return_types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> DuckDBLogContextBind(ClientContext &context, TableFunctionBindInput &input,
+                                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	names.emplace_back("context_id");
 	return_types.emplace_back(LogicalType::UBIGINT);
 
@@ -47,11 +47,11 @@ static unique_ptr<FunctionData> DuckDBLogContextBind(ClientContext &context, Tab
 	return nullptr;
 }
 
-unique_ptr<GlobalTableFunctionState> DuckDBLogContextInit(ClientContext &context, TableFunctionInitInput &input) {
+std::unique_ptr<GlobalTableFunctionState> DuckDBLogContextInit(ClientContext &context, TableFunctionInitInput &input) {
 	if (LogManager::Get(context).CanScan(LoggingTargetTable::LOG_CONTEXTS)) {
-		return make_uniq<DuckDBLogContextData>(LogManager::Get(context).GetLogStorage());
+		return std::make_unique<DuckDBLogContextData>(LogManager::Get(context).GetLogStorage());
 	}
-	return make_uniq<DuckDBLogContextData>();
+	return std::make_unique<DuckDBLogContextData>();
 }
 
 void DuckDBLogContextFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -61,7 +61,7 @@ void DuckDBLogContextFunction(ClientContext &context, TableFunctionInput &data_p
 	}
 }
 
-static unique_ptr<TableRef> DuckDBLogContextsBindReplace(ClientContext &context, TableFunctionBindInput &input) {
+static std::unique_ptr<TableRef> DuckDBLogContextsBindReplace(ClientContext &context, TableFunctionBindInput &input) {
 	auto log_storage = LogManager::Get(context).GetLogStorage();
 
 	// Attempt to let the storage BindReplace the scan function
@@ -69,7 +69,7 @@ static unique_ptr<TableRef> DuckDBLogContextsBindReplace(ClientContext &context,
 }
 
 void DuckDBLogContextFun::RegisterFunction(BuiltinFunctions &set) {
-	auto fun = TableFunction(set.SystemObjectName("log_contexts"), {}, DuckDBLogContextFunction, DuckDBLogContextBind,
+	auto fun = TableFunction(Identifier("sdb_log_contexts"), {}, DuckDBLogContextFunction, DuckDBLogContextBind,
 	                         DuckDBLogContextInit);
 	fun.bind_replace = DuckDBLogContextsBindReplace;
 	fun.required_capability = RoleCapability::Superuser;

@@ -22,10 +22,10 @@
 
 #include <cstddef>
 #include <iresearch/common/enums/statement_type.hpp>
-#include <iresearch/common/unique_ptr.hpp>
-#include <iresearch/common/vector.hpp>
 #include <iresearch/parser/sql_statement.hpp>
+#include <memory>
 #include <string_view>
+#include <vector>
 
 #include "pg/command_tag.h"
 
@@ -46,7 +46,7 @@ class ImplicitTxnState;
 class SimpleQuery {
  public:
   struct Step {
-    duckdb::unique_ptr<duckdb::SQLStatement> statement;
+    std::unique_ptr<duckdb::SQLStatement> statement;
     duckdb::StatementType type = duckdb::StatementType::INVALID_STATEMENT;
     sdb::pg::CommandTag tag;
     bool ends_raw = false;
@@ -71,8 +71,8 @@ class SimpleQuery {
   duckdb::ClientContext& _context;
   ConnectionContext& _connection;
   ImplicitTxnState& _txn;
-  duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> _parsed;
-  duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> _peel;
+  std::vector<std::unique_ptr<duckdb::SQLStatement>> _parsed;
+  std::vector<std::unique_ptr<duckdb::SQLStatement>> _peel;
   sdb::pg::CommandTag _tag;
   size_t _raw = 0;
   size_t _peeled = 0;

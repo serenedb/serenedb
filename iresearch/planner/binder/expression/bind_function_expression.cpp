@@ -13,6 +13,8 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
+#include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/srf_utils.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -76,7 +78,7 @@ public:
 	const LogicalType accumulator_type;
 };
 
-LogicalType ListReduceBindLambdaOverride(ClientContext &context, const vector<LogicalType> &function_child_types,
+LogicalType ListReduceBindLambdaOverride(ClientContext &context, const std::vector<LogicalType> &function_child_types,
                                          const idx_t parameter_idx,
                                          optional_ptr<BindLambdaContext> bind_lambda_context) {
 	D_ASSERT(bind_lambda_context);
@@ -105,25 +107,25 @@ LogicalType ListReduceBindLambdaOverride(ClientContext &context, const vector<Lo
 }
 
 using bind_lambda_expression_t =
-    std::function<BindResult(LambdaExpression &, idx_t, const vector<LogicalType> &,
+    std::function<BindResult(LambdaExpression &, idx_t, const std::vector<LogicalType> &,
                              optional_ptr<bind_lambda_function_t>, optional_ptr<BindLambdaContext>)>;
 
 struct ListReduceRebindResult {
 	bool did_rebind = false;
-	vector<LogicalType> capture_child_types;
+	std::vector<LogicalType> capture_child_types;
 	bind_lambda_function_t override_bind_lambda = nullptr;
-	unique_ptr<BindLambdaContext> override_bind_lambda_context;
+	std::unique_ptr<BindLambdaContext> override_bind_lambda_context;
 	LogicalType override_accumulator_type_storage;
 	bool override_has_accumulator_type = false;
 };
 
 ListReduceRebindResult MaybeRebindListReduceLambda(ClientContext &context, idx_t depth,
-                                                   const vector<LogicalType> &function_child_types,
+                                                   const std::vector<LogicalType> &function_child_types,
                                                    bind_lambda_function_t bind_lambda_function,
                                                    BindResult &bind_lambda_result,
                                                    const bind_lambda_expression_t &bind_lambda_expression,
                                                    optional_ptr<BindLambdaContext> bind_lambda_context,
-                                                   const unique_ptr<ParsedExpression> &lambda_expr_copy) {
+                                                   const std::unique_ptr<ParsedExpression> &lambda_expr_copy) {
 	ListReduceRebindResult result;
 	result.capture_child_types = function_child_types;
 
@@ -194,7 +196,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(ClientContext &context, idx_t
 		}
 		auto &lambda_expr_rebind = lambda_expr_copy->Cast<LambdaExpression>();
 		result.override_bind_lambda = &ListReduceBindLambdaOverride;
-		result.override_bind_lambda_context = make_uniq<ListReduceBindLambdaContext>(accumulator_type);
+		result.override_bind_lambda_context = std::make_unique<ListReduceBindLambdaContext>(accumulator_type);
 		bind_lambda_result = bind_lambda_expression(lambda_expr_rebind, depth, function_child_types,
 		                                            &result.override_bind_lambda, *result.override_bind_lambda_context);
 		if (bind_lambda_result.HasError()) {
@@ -221,6 +223,53 @@ bool IsLambdaArgument(const FunctionArgument &argument) {
 	return ExpressionBinder::HoldsLambda(argument.GetExpression());
 }
 
+optional_idx ParameterIndex(const FunctionSignature &signature, const FunctionArgument &argument, idx_t position) {
+	if (argument.HasName()) {
+		return signature.GetParameterIndexByName(argument.GetName());
+	}
+	return position < signature.GetPositionalParameterCount() ? optional_idx(position) : optional_idx();
+}
+
+bool TakesOnlyLambda(const ScalarFunctionCatalogEntry &func, const FunctionArgument &argument, idx_t position) {
+	bool takes_lambda = false;
+	for (auto &overload : func.functions.functions) {
+		auto &signature = overload->GetSignature();
+		const auto index = ParameterIndex(signature, argument, position);
+		if (!index.IsValid()) {
+			continue;
+		}
+		if (signature.GetParameter(index.GetIndex()).GetType().id() != LogicalTypeId::LAMBDA) {
+			return false;
+		}
+		takes_lambda = true;
+	}
+	return takes_lambda;
+}
+
+void RejectArrowLambdas(const FunctionExpression &function, const ScalarFunctionCatalogEntry &func) {
+	auto &args = function.GetArguments();
+	for (idx_t i = 0; i < args.size(); i++) {
+		if (TakesOnlyLambda(func, args[i], i)) {
+			ExpressionBinder::RejectArrowLambda(args[i].GetExpression(), false);
+		}
+	}
+}
+
+bool ReadsAsParameterNames(const ParsedExpression &expr, bool takes_value) {
+	if (expr.GetExpressionClass() == ExpressionClass::COLUMN_REF) {
+		auto &name = expr.Cast<ColumnRefExpression>();
+		return !takes_value || !(name.IsQualified() || name.MacroParameter().IsValid());
+	}
+	if (expr.GetExpressionClass() != ExpressionClass::FUNCTION ||
+	    expr.Cast<FunctionExpression>().FunctionName() != "row") {
+		return false;
+	}
+	auto &names = expr.Cast<FunctionExpression>().GetArguments();
+	return !takes_value || (!names.empty() && absl::c_all_of(names, [](const FunctionArgument &name) {
+		       return ReadsAsParameterNames(name.GetExpression(), true);
+	       }));
+}
+
 //! Whether the call passes a lambda, or a list literal holding one, where an overload of the function takes a lambda
 //! source, at the parameter's position or by its name, and no overload that takes a lambda there can take the call by
 //! its positions and names
@@ -230,8 +279,8 @@ bool TakesLambdaSource(ClientContext &context, const FunctionExpression &functio
 	if (absl::c_none_of(args, IsLambdaArgument)) {
 		return false;
 	}
-	vector<LogicalType> positional;
-	vector<pair<Identifier, LogicalType>> named;
+	std::vector<LogicalType> positional;
+	std::vector<std::pair<Identifier, LogicalType>> named;
 	for (auto &arg : args) {
 		if (arg.HasName()) {
 			named.emplace_back(arg.GetName(), LogicalType::UNKNOWN);
@@ -247,9 +296,7 @@ bool TakesLambdaSource(ClientContext &context, const FunctionExpression &functio
 		}
 		for (auto &overload : func.functions.functions) {
 			auto &signature = overload->GetSignature();
-			const auto index = args[i].HasName() ? signature.GetParameterIndexByName(args[i].GetName())
-			                   : i < signature.GetPositionalParameterCount() ? optional_idx(i)
-			                                                                 : optional_idx();
+			const auto index = ParameterIndex(signature, args[i], i);
 			if (!index.IsValid()) {
 				continue;
 			}
@@ -265,15 +312,18 @@ bool TakesLambdaSource(ClientContext &context, const FunctionExpression &functio
 	return source;
 }
 
-constexpr const char *DEPRECATED_LAMBDA_ARROW =
-    "Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, "
-    "i.e., lambda x, i: x + i.";
-
 } // namespace
 
-void ExpressionBinder::VerifyLambdaSyntax(LambdaSyntaxType syntax_type) {
-	if (syntax_type == LambdaSyntaxType::SINGLE_ARROW) {
-		throw BinderException(DEPRECATED_LAMBDA_ARROW);
+void ExpressionBinder::RejectArrowLambda(const ParsedExpression &expr, bool takes_value) {
+	if (expr.GetExpressionType() == ExpressionType::ARROW &&
+	    ReadsAsParameterNames(*expr.Cast<OperatorExpression>().GetChildren().front(), takes_value)) {
+		auto extra_info = Exception::InitializeExtraInfo(expr);
+		extra_info["hint"] = LAMBDA_SYNTAX_HINT;
+		throw BinderException(extra_info, "\"->\" is the JSON operator, not a lambda");
+	}
+	if (expr.GetExpressionClass() != ExpressionClass::LAMBDA) {
+		ParsedExpressionIterator::EnumerateChildren(
+		    expr, [&](const ParsedExpression &child) { RejectArrowLambda(child, takes_value); });
 	}
 }
 
@@ -292,16 +342,14 @@ bool ExpressionBinder::HoldsLambda(const ParsedExpression &expr) {
 	return false;
 }
 
-unique_ptr<Expression> ExpressionBinder::BindLambdaSource(unique_ptr<ParsedExpression> &expr, idx_t depth,
+std::unique_ptr<Expression> ExpressionBinder::BindLambdaSource(std::unique_ptr<ParsedExpression> &expr, idx_t depth,
                                                           ErrorData &error) {
 	if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
-		auto &lambda = expr->Cast<LambdaExpression>();
-		VerifyLambdaSyntax(lambda.GetLambdaSyntaxType());
-		return make_uniq<BoundConstantExpression>(
-		    Value(lambda.ToString()).WithType(FunctionSignature::LambdaSourceType()));
+		return std::make_unique<BoundConstantExpression>(
+		    Value(expr->ToString()).WithType(FunctionSignature::LambdaSourceType()));
 	}
 	auto &list = expr->Cast<FunctionExpression>();
-	vector<unique_ptr<Expression>> elements;
+	std::vector<std::unique_ptr<Expression>> elements;
 	for (auto &element : list.GetArgumentsMutable()) {
 		auto &child = element.GetExpressionMutable();
 		elements.push_back(HoldsLambda(*child) ? BindLambdaSource(child, depth, error)
@@ -313,42 +361,6 @@ unique_ptr<Expression> ExpressionBinder::BindLambdaSource(unique_ptr<ParsedExpre
 	FunctionBinder function_binder(binder);
 	return function_binder.BindScalarFunction(Identifier::DefaultSchema(), "list_value", std::move(elements), false,
 	                                          &binder);
-}
-
-BindResult ExpressionBinder::TryBindLambdaOrJson(FunctionExpression &function, idx_t depth, CatalogEntry &func,
-                                                 const LambdaSyntaxType syntax_type) {
-	if (syntax_type == LambdaSyntaxType::LAMBDA_KEYWORD) {
-		// lambda x: x + 1 syntax.
-		return BindLambdaFunction(function, func.Cast<ScalarFunctionCatalogEntry>(), depth);
-	}
-
-	BindResult lambda_bind_result;
-	ErrorData error;
-	try {
-		lambda_bind_result = BindLambdaFunction(function, func.Cast<ScalarFunctionCatalogEntry>(), depth);
-	} catch (const std::exception &ex) {
-		error = ErrorData(ex);
-	}
-
-	if (error.HasError()) {
-		if (error.Type() == ExceptionType::PARAMETER_NOT_RESOLVED) {
-			VerifyLambdaSyntax(syntax_type);
-		}
-		error.Throw();
-	}
-
-	if (!lambda_bind_result.HasError()) {
-		VerifyLambdaSyntax(syntax_type);
-		return lambda_bind_result;
-	}
-
-	auto json_bind_result = BindFunction(function, func.Cast<ScalarFunctionCatalogEntry>(), depth);
-	if (!json_bind_result.HasError()) {
-		return json_bind_result;
-	}
-
-	return BindResult(absl::StrCat("failed to bind function, either: ", lambda_bind_result.error.RawMessage(),
-	                               "\n or: ", json_bind_result.error.RawMessage()));
 }
 
 CatalogEntryLookup ExpressionBinder::BindFunction(FunctionExpression &function) {
@@ -374,7 +386,7 @@ CatalogEntryLookup ExpressionBinder::BindFunction(FunctionExpression &function) 
 }
 
 template <class T>
-static void CheapestOverload(ClientContext &context, const FunctionSet<T> &functions, const vector<LogicalType> &types,
+static void CheapestOverload(ClientContext &context, const FunctionSet<T> &functions, const std::vector<LogicalType> &types,
                              optional_idx &cheapest) {
 	for (auto &overload : functions.functions) {
 		auto cost = FunctionOverloads::Cost(context, *overload, types, {});
@@ -394,7 +406,7 @@ bool ExpressionBinder::PrefersShadowedRoutine(FunctionExpression &function, cons
 	default:
 		return false;
 	}
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	ExpressionBinder probe(binder, context);
 	probe.lambda_bindings = lambda_bindings;
 	for (auto &argument : function.GetArguments()) {
@@ -444,10 +456,10 @@ static BindResult BindWithoutSetReturningExpansionImpl(ExpressionBinder &binder,
 }
 
 BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t depth,
-                                            unique_ptr<ParsedExpression> &expr_ptr) {
+                                            std::unique_ptr<ParsedExpression> &expr_ptr) {
 	const bool whole_row = std::exchange(whole_row_call, false);
 	auto found = BindFunction(function);
-	reference<CatalogEntry> func = *found.entry;
+	std::reference_wrapper<CatalogEntry> func = *found.entry;
 	if (found.shadowed &&
 	    PrefersShadowedRoutine(function,
 	                           EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, function.GetQualifiedName(),
@@ -495,7 +507,7 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 	case CatalogType::SCALAR_FUNCTION_ENTRY: {
 		auto &scalar = func.get().Cast<ScalarFunctionCatalogEntry>();
 		if (TakesLambdaSource(context, function, scalar)) {
-			vector<pair<Identifier, unique_ptr<Expression>>> arguments;
+			std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
 			ErrorData error;
 			for (auto &arg : function.GetArgumentsMutable()) {
 				auto child = IsLambdaArgument(arg) ? BindLambdaSource(arg.GetExpressionMutable(), depth, error)
@@ -517,16 +529,14 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 			}
 			return BindResult(std::move(result));
 		}
-		auto child = function.IsLambdaFunction();
-		if (child) {
-			auto syntax_type = child->Cast<LambdaExpression>().GetLambdaSyntaxType();
+		if (function.IsLambdaFunction()) {
 			// A lambda function consumes its argument as a LIST, so a set-returning
 			// function there has to stay scalar -- list_apply(generate_series(1, n), ...)
-			auto result = BindWithoutSetReturningExpansionImpl(
-			    *this, [&]() { return TryBindLambdaOrJson(function, depth, func, syntax_type); });
-			return result;
+			return BindWithoutSetReturningExpansionImpl(
+			    *this, [&]() { return BindLambdaFunction(function, scalar, depth); });
 		}
-		return BindFunction(function, func.get().Cast<ScalarFunctionCatalogEntry>(), depth);
+		RejectArrowLambdas(function, scalar);
+		return BindFunction(function, scalar, depth);
 	}
 	case CatalogType::MACRO_ENTRY:
 		// macro function
@@ -553,7 +563,7 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 		// PG compat: table functions in SELECT -> unnest their results as rows.
 		// Routes through SelectBinder::BindUnnest, sharing BoundUnnestNode with other SRFs.
 		const bool record = func.get().type == CatalogType::TABLE_MACRO_ENTRY || whole_row;
-		auto unnest_func = make_uniq<FunctionExpression>("unnest", vector<unique_ptr<ParsedExpression>> {});
+		auto unnest_func = std::make_unique<FunctionExpression>("unnest", std::vector<std::unique_ptr<ParsedExpression>> {});
 		unnest_func->GetArgumentsMutable().push_back(WrapTableFuncAsList(function.Copy(), record));
 		if (record) {
 			unnest_func->GetArgumentsMutable().emplace_back(Identifier("set_returning"),
@@ -569,7 +579,7 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 }
 
 BindResult ExpressionBinder::BindAggregateInEnclosingScope(FunctionExpression &aggregate, idx_t owner, idx_t depth,
-                                                           unique_ptr<ParsedExpression> &expr_ptr) {
+                                                           std::unique_ptr<ParsedExpression> &expr_ptr) {
 	// Bind a copy at each candidate scope. Binding rewrites the nodes it manages to bind - a column
 	// reference becomes the qualified form of the scope that owns it - so a failed attempt must not be
 	// handed to the next scope out. Moving the original aside also keeps `aggregate` valid throughout,
@@ -596,7 +606,7 @@ BindResult ExpressionBinder::BindFunction(FunctionExpression &function, ScalarFu
 	ErrorData error;
 
 	// bind each child
-	vector<unique_ptr<Expression>> bound_children;
+	std::vector<std::unique_ptr<Expression>> bound_children;
 	for (idx_t i = 0; i < function.GetArguments().size(); i++) {
 		bound_children.push_back(BindChild(function.GetArgumentsMutable()[i].GetExpressionMutable(), depth, error));
 	}
@@ -606,13 +616,13 @@ BindResult ExpressionBinder::BindFunction(FunctionExpression &function, ScalarFu
 	}
 	if (binder.GetBindingMode() == BindingMode::EXTRACT_NAMES ||
 	    binder.GetBindingMode() == BindingMode::EXTRACT_QUALIFIED_NAMES) {
-		return BindResult(make_uniq<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
+		return BindResult(std::make_unique<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
 	}
 
 	// all children bound successfully - collect them (with their explicit names, if any) into the full argument list.
 	// The positional/named split (and, for capturing functions, the alias capture) is resolved later per candidate
 	// overload.
-	vector<pair<Identifier, unique_ptr<Expression>>> arguments;
+	std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
 	arguments.reserve(function.GetArguments().size());
 	for (idx_t i = 0; i < function.GetArgumentsMutable().size(); i++) {
 		auto &arg = function.GetArgumentsMutable()[i];
@@ -660,19 +670,21 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression &function, Sc
 		return BindResult("This scalar function requires a lambda expression!");
 	}
 
-	vector<LogicalType> function_child_types;
-	vector<unique_ptr<Expression>> bound_children(function.GetArguments().size());
+	for (idx_t i = 0; i < args.size(); i++) {
+		if (i != lambda_expr_idx && args[i].GetExpression().GetExpressionClass() == ExpressionClass::LAMBDA) {
+			return BindResult(absl::StrCat("No function matches the given name and argument types: '",
+			                               function.ToString(), "'. You might need to add explicit type casts."));
+		}
+	}
+
+	std::vector<LogicalType> function_child_types;
+	std::vector<std::unique_ptr<Expression>> bound_children(function.GetArguments().size());
 	ErrorData error;
 
 	for (idx_t i = 0; i < function.GetArguments().size(); i++) {
 		if (i == lambda_expr_idx) {
 			function_child_types.push_back(LogicalType::LAMBDA);
 			continue;
-		}
-
-		if (args[i].GetExpression().GetExpressionClass() == ExpressionClass::LAMBDA) {
-			return BindResult(absl::StrCat("No function matches the given name and argument types: '",
-			                               function.ToString(), "'. You might need to add explicit type casts."));
 		}
 
 		bound_children[i] = BindChild(function.GetArgumentsMutable()[i].GetExpressionMutable(), depth, error);
@@ -701,12 +713,12 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression &function, Sc
 
 BindResult ExpressionBinder::BindLambdaFunction(const FunctionExpression &function, ScalarFunctionCatalogEntry &func,
                                                 LambdaExpression &lambda_expr, idx_t lambda_expr_idx,
-                                                vector<unique_ptr<Expression>> bound_children,
-                                                vector<LogicalType> function_child_types, idx_t depth) {
+                                                std::vector<std::unique_ptr<Expression>> bound_children,
+                                                std::vector<LogicalType> function_child_types, idx_t depth) {
 	auto bind_lambda_function = func.functions.functions.front()->GetBindLambdaCallback();
 	ErrorData error;
 
-	unique_ptr<ParsedExpression> lambda_expr_copy;
+	std::unique_ptr<ParsedExpression> lambda_expr_copy;
 	const bool is_list_reduce = func.name == "list_reduce";
 	if (is_list_reduce) {
 		// We have to make this copy before binding in case we have to double-bind
@@ -717,13 +729,13 @@ BindResult ExpressionBinder::BindLambdaFunction(const FunctionExpression &functi
 	    BindExpression(lambda_expr, depth, function_child_types, &bind_lambda_function, nullptr);
 	bind_lambda_function_t override_bind_lambda_storage = nullptr;
 	optional_ptr<bind_lambda_function_t> capture_bind_lambda = &bind_lambda_function;
-	unique_ptr<BindLambdaContext> override_bind_lambda_context;
+	std::unique_ptr<BindLambdaContext> override_bind_lambda_context;
 	auto capture_child_types = function_child_types;
 
 	if (bind_lambda_result.HasError()) {
 		return BindResult(bind_lambda_result.error);
 	}
-	auto bind_lambda_expression = [&](LambdaExpression &expr, idx_t lambda_depth, const vector<LogicalType> &types,
+	auto bind_lambda_expression = [&](LambdaExpression &expr, idx_t lambda_depth, const std::vector<LogicalType> &types,
 	                                  optional_ptr<bind_lambda_function_t> bind_lambda_fn,
 	                                  optional_ptr<BindLambdaContext> bind_lambda_context) {
 		return BindExpression(expr, lambda_depth, types, bind_lambda_fn, bind_lambda_context);
@@ -755,7 +767,7 @@ BindResult ExpressionBinder::BindLambdaFunction(const FunctionExpression &functi
 	bound_children[lambda_expr_idx] = std::move(bind_lambda_result.expression);
 
 	if (binder.GetBindingMode() == BindingMode::EXTRACT_NAMES) {
-		return BindResult(make_uniq<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
+		return BindResult(std::make_unique<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
 	}
 
 	// all children bound successfully
@@ -769,7 +781,7 @@ BindResult ExpressionBinder::BindLambdaFunction(const FunctionExpression &functi
 	if (captured_body) {
 		bound_lambda_expr.SetLambdaExpr(std::move(captured_body));
 	}
-	vector<bool> used_parameters;
+	std::vector<bool> used_parameters;
 	if (lambda_bindings) {
 		const auto parameter_count = bound_lambda_expr.ParameterCount();
 		idx_t enclosing_count = 0;
@@ -783,9 +795,9 @@ BindResult ExpressionBinder::BindLambdaFunction(const FunctionExpression &functi
 				callback(body.Cast<BoundReferenceExpression>());
 				return;
 			}
-			ExpressionIterator::EnumerateChildren(body, [&](unique_ptr<Expression> &child) {
+			ExpressionIterator::EnumerateChildren(body, [&](std::unique_ptr<Expression> &child) {
 				ExpressionIterator::VisitExpressionMutable<BoundReferenceExpression>(
-				    child, [&](BoundReferenceExpression &reference, unique_ptr<Expression> &) { callback(reference); });
+				    child, [&](BoundReferenceExpression &reference, std::unique_ptr<Expression> &) { callback(reference); });
 			});
 		};
 		visit_references([&](BoundReferenceExpression &reference) {
@@ -794,7 +806,7 @@ BindResult ExpressionBinder::BindLambdaFunction(const FunctionExpression &functi
 				used_parameters[index - parameter_count] = true;
 			}
 		});
-		vector<idx_t> kept_index(enclosing_count);
+		std::vector<idx_t> kept_index(enclosing_count);
 		idx_t kept = 0;
 		for (idx_t i = 0; i < enclosing_count; i++) {
 			kept_index[i] = kept;
@@ -814,7 +826,7 @@ BindResult ExpressionBinder::BindLambdaFunction(const FunctionExpression &functi
 	}
 
 	FunctionBinder function_binder(binder);
-	unique_ptr<Expression> result =
+	std::unique_ptr<Expression> result =
 	    function_binder.BindScalarFunction(func, std::move(children), error, function.IsOperator(), &binder);
 	if (!result) {
 		error.AddQueryLocation(function);
@@ -841,7 +853,7 @@ BindResult ExpressionBinder::BindLambdaFunction(const FunctionExpression &functi
 
 			for (idx_t column_idx = column_names.size(); column_idx > 0; column_idx--) {
 				if (used_parameters[offset]) {
-					bound_function_expr.GetChildrenMutable().push_back(make_uniq<BoundReferenceExpression>(
+					bound_function_expr.GetChildrenMutable().push_back(std::make_unique<BoundReferenceExpression>(
 					    column_names[column_idx - 1], column_types[column_idx - 1], offset));
 				}
 				offset++;
@@ -879,15 +891,15 @@ BindResult ExpressionBinder::BindStar(StarExpression &expr, idx_t depth, bool ro
 void ExpressionBinder::ThrowIfUnnestInLambda(const ColumnBinding &column_binding) {
 }
 
-string ExpressionBinder::UnsupportedAggregateMessage() {
+std::string ExpressionBinder::UnsupportedAggregateMessage() {
 	return "Aggregate functions are not supported here";
 }
 
-string ExpressionBinder::UnsupportedWindowMessage() {
+std::string ExpressionBinder::UnsupportedWindowMessage() {
 	return "Window functions are not supported here";
 }
 
-string ExpressionBinder::UnsupportedUnnestMessage() {
+std::string ExpressionBinder::UnsupportedUnnestMessage() {
 	return "UNNEST not supported here";
 }
 

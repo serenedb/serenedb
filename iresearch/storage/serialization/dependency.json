@@ -34,8 +34,8 @@
 			{
 				"id": 103,
 				"name": "schema_path",
-				"type": "vector<Identifier>",
-				"default": "vector<Identifier>()"
+				"type": "std::vector<Identifier>",
+				"default": "std::vector<Identifier>()"
 			},
 			{
 				"id": 104,

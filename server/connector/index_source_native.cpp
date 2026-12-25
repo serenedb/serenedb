@@ -33,6 +33,7 @@
 #include <iresearch/parallel/thread_context.hpp>
 #include <iresearch/transaction/transaction.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -73,16 +74,17 @@ NativeIndexSource::NativeIndexSource(
     _local = _lookup.init_local(exec, init, _global.get());
   }
   if (_by_file) {
-    _keys.Initialize(context, duckdb::vector<duckdb::LogicalType>{
+    _keys.Initialize(context, std::vector<duckdb::LogicalType>{
                                 duckdb::LogicalType::UBIGINT,
                                 duckdb::LogicalType::BIGINT,
                               });
   } else {
     _keys.InitializeEmpty(
-      duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::ROW_TYPE});
+      std::vector<duckdb::LogicalType>{duckdb::LogicalType::ROW_TYPE});
   }
   if (HasDerivedColumns()) {
-    duckdb::vector<duckdb::LogicalType> types;
+    std::vector<duckdb::LogicalType> types;
+    types.reserve(_source->GetColumnIds().size());
     for (const auto& column : _source->GetColumnIds()) {
       types.push_back(_source->GetColumnType(column));
     }
@@ -162,8 +164,9 @@ void NativeIndexSource::BindFiles(
     const auto file_type = duckdb::LogicalType::STRUCT(
       {{duckdb::Identifier{duckdb::MultiFileReader::FILE_PATH_FIELD},
         duckdb::LogicalType::VARCHAR}});
-    duckdb::vector<duckdb::Value> paths;
+    std::vector<duckdb::Value> paths;
     paths.reserve(files.size());
+    irs::containers::ReserveMore(_paths, files.size());
     for (const auto* file : files) {
       _file_positions.emplace(file->file_id, _paths.size());
       _paths.push_back(file->path);
@@ -228,7 +231,7 @@ void NativeIndexSource::BuildPushedFilters(
     return;
   }
   const auto filter_of =
-    [&](duckdb::idx_t column) -> duckdb::unique_ptr<duckdb::ExpressionFilter> {
+    [&](duckdb::idx_t column) -> std::unique_ptr<duckdb::ExpressionFilter> {
     const auto filter = input_filters->TryGetFilterByColumnIndex(
       duckdb::ProjectionIndex(_real_proj_slots[column]));
     if (!filter) {
@@ -238,7 +241,7 @@ void NativeIndexSource::BuildPushedFilters(
              *filter, "NativeIndexSource::BuildPushedFilters")
       .Copy();
   };
-  auto set = duckdb::make_uniq<duckdb::TableFilterSet>();
+  auto set = std::make_unique<duckdb::TableFilterSet>();
   for (duckdb::idx_t k = 0; k < _lookup_columns.size(); ++k) {
     if (_lookup_columns[k] == duckdb::DConstants::INVALID_INDEX) {
       continue;

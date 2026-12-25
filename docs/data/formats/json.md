@@ -15,13 +15,15 @@ redirect_from:
     - /docs/guides/import/json_export
     - /docs/preview/guides/file_formats/json_export
     - /docs/stable/guides/file_formats/json_export
-title: "Read and Write JSON Files with SQL"
-description: "Query a JSON or NDJSON file with SELECT * FROM 'file.json': SereneDB finds the layout, the columns and their types. Load JSON into tables with COPY and write query results as JSON."
+title: "Import and query JSON files with SQL"
+sidebar_label: JSON
+description: "Query a JSON or NDJSON file with SELECT * FROM 'file.json', load it into a table with COPY and write results as JSON. Types are detected."
 sidebar_position: 3
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
+import useBaseUrl from "@docusaurus/useBaseUrl";
 
 <a id="about-json"></a>
 
@@ -90,7 +92,7 @@ SereneDB finds the types from the first 20,480 records, across at most 32 files.
 
 A key matches a column name in any case, and an exact match wins. A record without the key gets `NULL`. The names in `columns` follow the rules for identifiers: `{userId: 'BIGINT'}` reads the key `userId` into a column named `userid`, and `{"userId": 'BIGINT'}` keeps the case.
 
-Dates and timestamps in another format need `dateformat` and `timestampformat`, written with the [format specifiers](../../sql/functions/dateformat.md) of `strptime`:
+Dates and timestamps in another format need `dateformat` and `timestampformat`, written with the [format specifiers](../../reference/sql/functions/date-formatting.md) of `strptime`:
 
 <SqlLogicTest id="data/formats/json/date_formats" />
 
@@ -105,6 +107,8 @@ Dates and timestamps in another format need `dateformat` and `timestampformat`, 
 | `newline_delimited` (or `nd`) | one JSON value per line, as [NDJSON](https://github.com/ndjson/ndjson-spec) defines |
 | `array` | one JSON array, whose elements are the records |
 | `unstructured` | JSON values one after another, each of which may span several lines |
+
+To try the layouts, download <a href={useBaseUrl("/files/docs/records.json")} download>`records.json`</a> (newline-delimited), <a href={useBaseUrl("/files/docs/records-in-array.json")} download>`records-in-array.json`</a> (an array) and <a href={useBaseUrl("/files/docs/unstructured.json")} download>`unstructured.json`</a> (unstructured). <a href={useBaseUrl("/files/docs/arrays.json")} download>`arrays.json`</a> holds JSON arrays that are not objects, and <a href={useBaseUrl("/files/docs/todos.json")} download>`todos.json`</a> a larger array of to-do items.
 
 <a id="format-array"></a>
 
@@ -162,7 +166,7 @@ A `format` that does not match the file fails, and the error suggests another:
 
 <SqlLogicTest id="data/formats/json/many_files" />
 
-A query can name the `filename` column, the path of the file each row came from, without asking for it. `SELECT *` includes it only with `filename = true`. The parameters `hive_partitioning` and `union_by_name` work as for [many Parquet files](parquet.md#tips-for-reading-parquet-files); see [Multiple Files](../../data_import_and_export/multiple_files/overview.md).
+A query can name the `filename` column, the path of the file each row came from, without asking for it. `SELECT *` includes it only with `filename = true`. The parameters `hive_partitioning` and `union_by_name` work as for [many Parquet files](parquet.md#tips-for-reading-parquet-files); see [Multiple Files](../many-files.md).
 
 A file whose name ends in `.gz` or `.zst` is decompressed while it is read. For other names, `compression` names the codec, `gzip` or `zstd`:
 
@@ -257,11 +261,11 @@ cat events.json | serenedb shell -c "SELECT * FROM read_json('/dev/stdin')"
 
 ## Write JSON files
 
-`COPY ... TO` a name that ends in `.json` writes one JSON object per row, one per line, with the column names as keys:
+`COPY ... TO` a name that ends in `.json` writes one JSON object per row, one per line, with the column names as keys. That layout is [newline-delimited JSON](https://en.wikipedia.org/wiki/JSON_streaming#NDJSON):
 
 <SqlLogicTest id="data/formats/json/copy_to" />
 
-To build the objects of a file in SQL, such as nested documents, see [Create JSON in SQL](../../data_import_and_export/json/creating_json.md).
+To build the objects of a file in SQL, such as nested documents, see [Create JSON in SQL](../../reference/sql/functions/json.md).
 
 A table name in place of the query writes the whole table:
 
@@ -301,16 +305,16 @@ A name that ends in `.json.gz` or `.json.zst` writes a compressed file, and `COM
 
 ### Write options
 
-`COPY ... TO` takes these options for JSON files, beside the [options of every format](../../sql/statements/copy/index.md#copy--to-options) such as `PARTITION_BY`:
+`COPY ... TO` takes these options for JSON files, beside the [options of every format](../../reference/sql/statements/copy.md#copy--to-options) such as `PARTITION_BY`:
 
 | Option | Default | Description |
 | :-- | :-- | :-- |
 | `ARRAY` | `false` | Writes one JSON array of the rows. Without it, each row is a line of its own. `ARRAY` alone means `ARRAY true`. |
 | `COMPRESSION` | from the name | `gzip`, `zstd` or `none`. A name ending in `.gz` or `.zst` selects `gzip` or `zstd`. |
 | `COMPRESSION_LEVEL` | `6` for `gzip`, `3` for `zstd` | The level of the codec: 0 to 9 for `gzip`, -131072 to 22 for `zstd`. |
-| `DATEFORMAT` | `YYYY-MM-DD` | The [format](../../sql/functions/dateformat.md) of dates. |
-| `TIMESTAMPFORMAT` | `YYYY-MM-DD HH:MM:SS` | The [format](../../sql/functions/dateformat.md) of timestamps. |
-| `ENCODING` | `UTF8` | The character encoding of the file; see [Encoding](../../sql/statements/copy/index.md#encoding). |
+| `DATEFORMAT` | `YYYY-MM-DD` | The [format](../../reference/sql/functions/date-formatting.md) of dates. |
+| `TIMESTAMPFORMAT` | `YYYY-MM-DD HH:MM:SS` | The [format](../../reference/sql/functions/date-formatting.md) of timestamps. |
+| `ENCODING` | `UTF8` | The character encoding of the file; see [Encoding](../../reference/sql/statements/copy.md#encoding). |
 
 An option that does not apply to JSON, such as `HEADER`, fails with `Unknown option for COPY ... TO ... (FORMAT JSON)`.
 
@@ -320,7 +324,7 @@ An option that does not apply to JSON, such as `HEADER`, fails with `Unknown opt
 
 <SqlLogicTest id="data/formats/json/export_database" />
 
-See [`EXPORT DATABASE` and `IMPORT DATABASE`](../../sql/statements/export_and_import_database/index.md).
+See [`EXPORT DATABASE` and `IMPORT DATABASE`](../../reference/sql/statements/export-import-database.md).
 
 ## GeoJSON
 
@@ -361,7 +365,7 @@ A table column of type `json` holds the same values. Square brackets take a key 
 
 <a id="jsonpath-and-json-pointer-syntax"></a>
 
-A path after `->` matches no key and returns `NULL`. `json_value` finds a value by a JSONPath, such as `$.species[0]`, or by a [JSON Pointer](https://datatracker.ietf.org/doc/html/rfc6901), such as `/species/0`. A JSONPath counts from the end with `#-1`. On text, `json_extract` and `json_extract_string` take a JSONPath with the wildcard `*` and return a list:
+A path after `->` matches no key and returns `NULL`. `json_value` finds a value by a [JSONPath](https://goessner.net/articles/JsonPath/), such as `$.species[0]`, or by a [JSON Pointer](https://datatracker.ietf.org/doc/html/rfc6901), such as `/species/0`. A JSONPath counts from the end with `#-1`. On text, `json_extract` and `json_extract_string` take a JSONPath with the wildcard `*` and return a list:
 
 <SqlLogicTest id="data/formats/json/json_path" />
 
@@ -373,7 +377,7 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 
 <SqlLogicTest id="data/formats/json/json_equality" />
 
-[JSON Functions](../../data_import_and_export/json/json_functions.md) lists the operators and functions that extract, build and transform JSON, and [JSON Type](../../data_import_and_export/json/json_type.md) describes the `json` type.
+[JSON Functions](../../reference/sql/functions/json.md) lists the operators and functions that extract, build and transform JSON, and [JSON Type](../../reference/sql/types/json.md) describes the `json` type.
 
 <a id="parameters"></a>
 <a id="parameters-1"></a>
@@ -398,7 +402,7 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 | `ignore_errors` | `BOOLEAN` | `false` | Turns values that do not convert, and lines that do not parse in newline-delimited files, into `NULL`. |
 | `strict` | `BOOLEAN` | `false` | Refuses `NaN`, `Infinity` and trailing commas. |
 | `utf8_validation` | `VARCHAR` | `strict` | What text that is not valid UTF-8 does: `strict` fails the query, `replace` turns each invalid byte sequence into `?`, and `ignore` drops it. |
-| `rendering` | `VARCHAR` | `duckdb` | How values convert to the column types. With `postgres`, they are read with PostgreSQL's input functions, so `"on"` reads as `true` in a `BOOLEAN` column and `1.5` fails in an `INTEGER` one; see [Rendering](../../sql/statements/copy/index.md#rendering). |
+| `rendering` | `VARCHAR` | `duckdb` | How values convert to the column types. With `postgres`, a value for a column that is not text, a list, a struct or a map is read with the PostgreSQL input function of the column's type, so `"on"` reads as `true` in a `BOOLEAN` column and `1.5` fails in an `INTEGER` one. Lists, structs and maps still need JSON arrays and objects; see [Rendering](../../reference/sql/statements/copy.md#rendering). |
 | `filename` | `BOOLEAN` | `false` | Adds the `filename` column, the path of the file each row came from, to `SELECT *`. A query can name the column without it. |
 | `hive_partitioning` | `BOOLEAN` | detected | Turns `key=value` folder names in the paths into columns. |
 | `hive_types` | `STRUCT` | none | The types of the partition columns, such as `{'year': 'SMALLINT'}`. |
@@ -416,19 +420,19 @@ Comparisons and sorting of `json` values use their text. Values that differ in s
 | `array` | `BOOLEAN` | none | `true` is `format = 'array'`, `false` is `format = 'newline_delimited'`. |
 | `sample_size` | `BIGINT` | `20480` | The number of records to find the types from. `-1` reads all of them. |
 | `maximum_sample_files` | `BIGINT` | `32` | The number of files to find the types from. `-1` reads all of them. |
-| `dateformat` | `VARCHAR` | ISO 8601 | The [format](../../sql/functions/dateformat.md) of dates in the file. `date_format` is another name. |
-| `timestampformat` | `VARCHAR` | ISO 8601 | The [format](../../sql/functions/dateformat.md) of timestamps in the file. `timestamp_format` is another name. |
+| `dateformat` | `VARCHAR` | ISO 8601 | The [format](../../reference/sql/functions/date-formatting.md) of dates in the file. `date_format` is another name. |
+| `timestampformat` | `VARCHAR` | ISO 8601 | The [format](../../reference/sql/functions/date-formatting.md) of timestamps in the file. `timestamp_format` is another name. |
 | `convert_strings_to_integers` | `BOOLEAN` | `false` | Gives `BIGINT` to keys whose values are all strings of digits, such as `"123"`. Strings with a leading zero, such as `"007"`, stay text. |
 | `maximum_depth` | `BIGINT` | `-1` | How deep into nested objects the detection goes. Deeper values become `JSON`. `-1` has no limit. |
-| `field_appearance_threshold` | `DOUBLE` | `0.1` | Between 0 and 1. An object whose keys appear, on average, in a smaller share of the records becomes a `MAP` column. |
+| `field_appearance_threshold` | `DOUBLE` | `0.1` | Between 0 and 1. An object whose keys appear, on average, in a smaller share of the records becomes a `MAP` column. The map's value type merges the types of the values: integers give `BIGINT`, integers mixed with fractional numbers `DOUBLE`, and values of different kinds `JSON`. |
 | `map_inference_threshold` | `BIGINT` | `200` | An object with more keys than this, of similar types, becomes a `MAP` column. `-1` keeps such objects as composite types. |
 | `geojson` | `BOOLEAN` | from the name | Reads the file as GeoJSON; see [GeoJSON](#geojson). |
 
 ## See also
 
-- [JSON Functions](../../data_import_and_export/json/json_functions.md)
-- [JSON Type](../../data_import_and_export/json/json_type.md)
-- [Create JSON in SQL](../../data_import_and_export/json/creating_json.md)
-- [`COPY`](../../sql/statements/copy/index.md)
-- [Multiple Files](../../data_import_and_export/multiple_files/overview.md)
+- [JSON Functions](../../reference/sql/functions/json.md)
+- [JSON Type](../../reference/sql/types/json.md)
+- [Create JSON in SQL](../../reference/sql/functions/json.md)
+- [`COPY`](../../reference/sql/statements/copy.md)
+- [Multiple Files](../many-files.md)
 - [Parquet](parquet.md)

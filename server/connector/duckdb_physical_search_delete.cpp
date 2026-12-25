@@ -71,11 +71,10 @@ struct SearchDeleteSourceState final : duckdb::GlobalSourceState {
 
 SereneDBSearchDelete::SereneDBSearchDelete(
   duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> expressions,
-  duckdb::vector<duckdb::LogicalType> types,
-  duckdb::idx_t estimated_cardinality, bool return_chunk,
-  duckdb::vector<duckdb::idx_t> return_columns,
-  const duckdb::vector<duckdb::column_t>& returning_virtual_columns,
+  std::vector<std::unique_ptr<duckdb::Expression>> expressions,
+  std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
+  bool return_chunk, std::vector<duckdb::idx_t> return_columns,
+  const std::vector<duckdb::column_t>& returning_virtual_columns,
   duckdb::RowIdHandling row_id_handling)
   : duckdb::PhysicalOperator(plan, duckdb::PhysicalOperatorType::EXTENSION,
                              std::move(types), estimated_cardinality),
@@ -117,10 +116,10 @@ SereneDBSearchDelete::ParamsToString() const {
   return result;
 }
 
-duckdb::unique_ptr<duckdb::GlobalSinkState>
+std::unique_ptr<duckdb::GlobalSinkState>
 SereneDBSearchDelete::GetGlobalSinkState(duckdb::ClientContext& context) const {
   auto& transaction = catalog::SessionOf(context, _table->catalog);
-  auto state = duckdb::make_uniq<SearchTableDeleteState>();
+  auto state = std::make_unique<SearchTableDeleteState>();
   state->search_table = _table->Storage();
   transaction.SearchTxn().RegisterWriter(state->search_table, *_table);
 
@@ -137,10 +136,9 @@ SereneDBSearchDelete::GetGlobalSinkState(duckdb::ClientContext& context) const {
   return state;
 }
 
-duckdb::unique_ptr<duckdb::LocalSinkState>
-SereneDBSearchDelete::GetLocalSinkState(
+std::unique_ptr<duckdb::LocalSinkState> SereneDBSearchDelete::GetLocalSinkState(
   duckdb::ExecutionContext& context) const {
-  auto lstate = duckdb::make_uniq<SearchDeleteLocalState>();
+  auto lstate = std::make_unique<SearchDeleteLocalState>();
   if (_return_chunk) {
     lstate->returned.emplace(context.client, GetTypes());
   }
@@ -219,10 +217,10 @@ duckdb::SinkFinalizeType SereneDBSearchDelete::Finalize(
   return duckdb::SinkFinalizeType::READY;
 }
 
-duckdb::unique_ptr<duckdb::GlobalSourceState>
+std::unique_ptr<duckdb::GlobalSourceState>
 SereneDBSearchDelete::GetGlobalSourceState(
   duckdb::ClientContext& /*context*/) const {
-  auto state = duckdb::make_uniq<SearchDeleteSourceState>();
+  auto state = std::make_unique<SearchDeleteSourceState>();
   auto& gstate = sink_state->Cast<SearchTableDeleteState>();
   if (gstate.returned) {
     gstate.returned->InitializeScan(state->scan);

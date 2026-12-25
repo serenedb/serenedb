@@ -19,9 +19,9 @@ public:
 
 public:
 	StructColumnReader(const ParquetReader &reader, const ParquetColumnSchema &schema,
-	                   vector<unique_ptr<ColumnReader>> child_readers_p);
+	                   std::vector<std::unique_ptr<ColumnReader>> child_readers_p);
 
-	vector<unique_ptr<ColumnReader>> child_readers;
+	std::vector<std::unique_ptr<ColumnReader>> child_readers;
 
 public:
 	void InitializeRead(idx_t row_group_idx_p, idx_t row_group_num_rows, const ArenaSpan<ColumnChunk> &columns,

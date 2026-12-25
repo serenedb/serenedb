@@ -15,43 +15,42 @@
 #include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/parser/expression/collate_expression.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 
 #include <cmath>
 
 namespace duckdb {
 
-unique_ptr<ConstantExpression> ConstantExpression::FromLiteral(Literal literal) {
-	return make_uniq<ConstantExpression>(std::move(literal));
+std::unique_ptr<ConstantExpression> ConstantExpression::FromLiteral(Literal literal) {
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return std::move(literal); });
 }
 
-unique_ptr<ConstantExpression> ConstantExpression::Null() {
-	return FromLiteral(Literal::Null());
+std::unique_ptr<ConstantExpression> ConstantExpression::Null() {
+	return std::make_unique<ConstantExpression>(std::in_place, [] { return Literal::Null(); });
 }
 
-unique_ptr<ConstantExpression> ConstantExpression::Boolean(bool value) {
-	return FromLiteral(Literal::Boolean(value));
+std::unique_ptr<ConstantExpression> ConstantExpression::Boolean(bool value) {
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Boolean(value); });
 }
 
-unique_ptr<ConstantExpression> ConstantExpression::Integer(int64_t value) {
-	return FromLiteral(Literal::Integer(value));
+std::unique_ptr<ConstantExpression> ConstantExpression::Integer(int64_t value) {
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Integer(value); });
 }
 
-unique_ptr<ConstantExpression> ConstantExpression::Number(std::string_view text) {
-	return FromLiteral(Literal::Number(text));
+std::unique_ptr<ConstantExpression> ConstantExpression::Number(std::string_view text) {
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Number(text); });
 }
 
-unique_ptr<ConstantExpression> ConstantExpression::String(string text) {
-	return FromLiteral(Literal::String(std::move(text)));
+std::unique_ptr<ConstantExpression> ConstantExpression::String(std::string text) {
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::String(std::move(text)); });
 }
 
-unique_ptr<ConstantExpression> ConstantExpression::Hex(string text) {
-	return FromLiteral(Literal::Hex(std::move(text)));
+std::unique_ptr<ConstantExpression> ConstantExpression::Hex(std::string text) {
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Hex(std::move(text)); });
 }
 
-unique_ptr<ConstantExpression> ConstantExpression::Bit(string text) {
-	return FromLiteral(Literal::Bit(std::move(text)));
+std::unique_ptr<ConstantExpression> ConstantExpression::Bit(std::string text) {
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Bit(std::move(text)); });
 }
 
 //! Whether binding the literal yields exactly this value (same type, same contents)
@@ -60,27 +59,27 @@ static bool RoundTrips(const Literal &literal, const Value &value) {
 	return bound.type() == value.type() && !ValueOperations::DistinctFrom(bound, value);
 }
 
-static unique_ptr<ParsedExpression> CastTo(const LogicalType &type, unique_ptr<ParsedExpression> child) {
-	return make_uniq<CastExpression>(type, std::move(child));
+static std::unique_ptr<ParsedExpression> CastTo(const LogicalType &type, std::unique_ptr<ParsedExpression> child) {
+	return std::make_unique<CastExpression>(type, std::move(child));
 }
 
-static unique_ptr<ParsedExpression> LiteralOrCast(Literal literal, const Value &value) {
+static std::unique_ptr<ParsedExpression> LiteralOrCast(Literal literal, const Value &value) {
 	if (RoundTrips(literal, value)) {
 		return ConstantExpression::FromLiteral(std::move(literal));
 	}
 	return CastTo(value.type(), ConstantExpression::FromLiteral(std::move(literal)));
 }
 
-static unique_ptr<ParsedExpression> StringCast(const Value &value) {
+static std::unique_ptr<ParsedExpression> StringCast(const Value &value) {
 	return CastTo(value.type(), ConstantExpression::String(value.ToString()));
 }
 
-static unique_ptr<ParsedExpression> ListValueExpression(vector<unique_ptr<ParsedExpression>> children) {
+static std::unique_ptr<ParsedExpression> ListValueExpression(std::vector<std::unique_ptr<ParsedExpression>> children) {
 	return FunctionExpression::Builtin("list_value", std::move(children));
 }
 
-static vector<unique_ptr<ParsedExpression>> ChildExpressions(const vector<Value> &values) {
-	vector<unique_ptr<ParsedExpression>> result;
+static std::vector<std::unique_ptr<ParsedExpression>> ChildExpressions(const std::vector<Value> &values) {
+	std::vector<std::unique_ptr<ParsedExpression>> result;
 	result.reserve(values.size());
 	for (auto &child : values) {
 		result.push_back(ConstantExpression::FromValue(child));
@@ -88,23 +87,23 @@ static vector<unique_ptr<ParsedExpression>> ChildExpressions(const vector<Value>
 	return result;
 }
 
-static unique_ptr<ParsedExpression> NamedArgument(const Identifier &name, const Value &value,
+static std::unique_ptr<ParsedExpression> NamedArgument(const Identifier &name, const Value &value,
                                                   const char *function_name) {
 	// the parser sets both the argument name and the alias, and the binders read the alias
 	auto child = ConstantExpression::FromValue(value);
 	child->SetAlias(name);
-	vector<FunctionArgument> arguments;
+	std::vector<FunctionArgument> arguments;
 	arguments.emplace_back(name, std::move(child));
 	return FunctionExpression::Builtin(Identifier(function_name), std::move(arguments));
 }
 
-static unique_ptr<ParsedExpression> StructExpression(const Value &value) {
+static std::unique_ptr<ParsedExpression> StructExpression(const Value &value) {
 	auto &type = value.type();
 	auto &children = StructValue::GetChildren(value);
 	if (StructType::IsUnnamed(type)) {
 		return FunctionExpression::Builtin("row", ChildExpressions(children));
 	}
-	vector<FunctionArgument> arguments;
+	std::vector<FunctionArgument> arguments;
 	for (idx_t i = 0; i < children.size(); i++) {
 		auto &name = StructType::GetChildName(type, i);
 		auto child = ConstantExpression::FromValue(children[i]);
@@ -114,64 +113,64 @@ static unique_ptr<ParsedExpression> StructExpression(const Value &value) {
 	return FunctionExpression::Builtin("struct_pack", std::move(arguments));
 }
 
-static unique_ptr<ParsedExpression> MapExpression(const Value &value) {
-	vector<unique_ptr<ParsedExpression>> keys;
-	vector<unique_ptr<ParsedExpression>> values;
+static std::unique_ptr<ParsedExpression> MapExpression(const Value &value) {
+	std::vector<std::unique_ptr<ParsedExpression>> keys;
+	std::vector<std::unique_ptr<ParsedExpression>> values;
 	for (auto &entry : MapValue::GetChildren(value)) {
 		auto &pair = StructValue::GetChildren(entry);
 		keys.push_back(ConstantExpression::FromValue(pair[0]));
 		values.push_back(ConstantExpression::FromValue(pair[1]));
 	}
-	vector<unique_ptr<ParsedExpression>> arguments;
+	std::vector<std::unique_ptr<ParsedExpression>> arguments;
 	arguments.push_back(ListValueExpression(std::move(keys)));
 	arguments.push_back(ListValueExpression(std::move(values)));
 	// the map constructor cannot reproduce empty or NULL-only key/value types
 	return CastTo(value.type(), FunctionExpression::Builtin("map", std::move(arguments)));
 }
 
-static unique_ptr<ParsedExpression> ValueFunction(const string &name, vector<unique_ptr<ParsedExpression>> arguments) {
+static std::unique_ptr<ParsedExpression> ValueFunction(const std::string &name, std::vector<std::unique_ptr<ParsedExpression>> arguments) {
 	return FunctionExpression::Builtin(Identifier(name), std::move(arguments));
 }
 
-static unique_ptr<ParsedExpression> IntervalExpression(const interval_t &value) {
-	vector<unique_ptr<ParsedExpression>> parts;
-	for (auto &part : vector<pair<string, Value>> {{"to_months", Value::INTEGER(value.months)},
+static std::unique_ptr<ParsedExpression> IntervalExpression(const interval_t &value) {
+	std::vector<std::unique_ptr<ParsedExpression>> parts;
+	for (auto &part : std::vector<std::pair<std::string, Value>> {{"to_months", Value::INTEGER(value.months)},
 	                                               {"to_days", Value::INTEGER(value.days)},
 	                                               {"to_microseconds", Value::BIGINT(value.micros)}}) {
-		vector<unique_ptr<ParsedExpression>> arguments;
+		std::vector<std::unique_ptr<ParsedExpression>> arguments;
 		arguments.push_back(ConstantExpression::FromValue(part.second));
 		parts.push_back(ValueFunction(part.first, std::move(arguments)));
 	}
-	vector<unique_ptr<ParsedExpression>> sum;
+	std::vector<std::unique_ptr<ParsedExpression>> sum;
 	sum.push_back(std::move(parts[0]));
 	sum.push_back(std::move(parts[1]));
 	auto months_and_days = ValueFunction("add", std::move(sum));
-	vector<unique_ptr<ParsedExpression>> result;
+	std::vector<std::unique_ptr<ParsedExpression>> result;
 	result.push_back(std::move(months_and_days));
 	result.push_back(std::move(parts[2]));
 	return ValueFunction("add", std::move(result));
 }
 
-static unique_ptr<ParsedExpression> GeometryExpression(const Value &value) {
+static std::unique_ptr<ParsedExpression> GeometryExpression(const Value &value) {
 	auto &type = value.type();
-	unique_ptr<ParsedExpression> result;
+	std::unique_ptr<ParsedExpression> result;
 	if (value.IsNull()) {
 		auto geometry = GeoType::HasCRS(type) ? Value("GEOMETRYCOLLECTION EMPTY") : Value();
 		result = CastTo(LogicalType::GEOMETRY(), ConstantExpression::FromValue(geometry));
 	} else {
-		vector<unique_ptr<ParsedExpression>> arguments;
+		std::vector<std::unique_ptr<ParsedExpression>> arguments;
 		arguments.push_back(ConstantExpression::FromValue(Value::BLOB_RAW(StringValue::Get(value))));
 		result = ValueFunction("st_geomfromwkb", std::move(arguments));
 	}
 	if (!GeoType::HasCRS(type)) {
 		return result;
 	}
-	vector<unique_ptr<ParsedExpression>> arguments;
+	std::vector<std::unique_ptr<ParsedExpression>> arguments;
 	arguments.push_back(std::move(result));
 	arguments.push_back(ConstantExpression::String(GeoType::GetCRS(type).GetDefinition()));
 	result = ValueFunction("st_setcrs", std::move(arguments));
 	if (value.IsNull()) {
-		auto typed_null = make_uniq<CaseExpression>();
+		auto typed_null = std::make_unique<CaseExpression>();
 		typed_null->CaseChecksMutable().push_back({ConstantExpression::Boolean(false), std::move(result)});
 		typed_null->ElseMutable() = ConstantExpression::Null();
 		result = std::move(typed_null);
@@ -208,7 +207,7 @@ bool ConstantExpression::RequiresTypeWitness(const LogicalType &type) {
 	});
 }
 
-static unique_ptr<ParsedExpression> NestedValueExpression(const LogicalType &type, optional_ptr<const Value> value) {
+static std::unique_ptr<ParsedExpression> NestedValueExpression(const LogicalType &type, optional_ptr<const Value> value) {
 	if (type.IsAggregateState() || type.id() == LogicalTypeId::GEOMETRY || type.id() == LogicalTypeId::TYPE ||
 	    (type.id() != LogicalTypeId::TUPLE && TypeExpression::CanRepresent(type) &&
 	     !ConstantExpression::RequiresTypeWitness(type))) {
@@ -217,14 +216,14 @@ static unique_ptr<ParsedExpression> NestedValueExpression(const LogicalType &typ
 	const bool empty_list =
 	    value && !value->IsNull() && type.id() == LogicalTypeId::LIST && ListValue::GetChildren(*value).empty();
 	if (value && (value->IsNull() || empty_list)) {
-		auto result = make_uniq<CaseExpression>();
+		auto result = std::make_unique<CaseExpression>();
 		result->CaseChecksMutable().push_back(
 		    {ConstantExpression::Boolean(false), NestedValueExpression(type, nullptr)});
 		result->ElseMutable() = empty_list ? ListValueExpression({}) : ConstantExpression::Null();
 		return std::move(result);
 	}
 	if (type.id() == LogicalTypeId::MAP) {
-		vector<Value> keys, values;
+		std::vector<Value> keys, values;
 		if (value) {
 			for (auto &entry : MapValue::GetChildren(*value)) {
 				auto &children = StructValue::GetChildren(entry);
@@ -232,16 +231,16 @@ static unique_ptr<ParsedExpression> NestedValueExpression(const LogicalType &typ
 				values.push_back(children[1]);
 			}
 		}
-		vector<unique_ptr<ParsedExpression>> arguments;
+		std::vector<std::unique_ptr<ParsedExpression>> arguments;
 		arguments.push_back(ConstantExpression::FromValue(Value::LIST(MapType::KeyType(type), std::move(keys))));
 		arguments.push_back(ConstantExpression::FromValue(Value::LIST(MapType::ValueType(type), std::move(values))));
 		auto result = ValueFunction("map", std::move(arguments));
 		return type.HasAlias() ? CastTo(type, std::move(result)) : std::move(result);
 	}
-	vector<FunctionArgument> arguments;
+	std::vector<FunctionArgument> arguments;
 	child_list_t<LogicalType> child_types;
-	optional_ptr<const vector<Value>> children;
-	string function;
+	optional_ptr<const std::vector<Value>> children;
+	std::string function;
 	switch (type.id()) {
 	case LogicalTypeId::TUPLE:
 	case LogicalTypeId::STRUCT:
@@ -274,11 +273,11 @@ static unique_ptr<ParsedExpression> NestedValueExpression(const LogicalType &typ
 		child->SetAlias(name);
 		arguments.emplace_back(name, std::move(child));
 	}
-	unique_ptr<ParsedExpression> result = FunctionExpression::Builtin(Identifier(function), std::move(arguments));
+	std::unique_ptr<ParsedExpression> result = FunctionExpression::Builtin(Identifier(function), std::move(arguments));
 	return type.HasAlias() ? CastTo(type, std::move(result)) : std::move(result);
 }
 
-unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &value) {
+std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &value) {
 	StackDepth::Check();
 	auto &type = value.type();
 	if (type.IsAggregateState()) {
@@ -297,13 +296,13 @@ unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &value) {
 		if (type.HasAlias()) {
 			result = CastTo(type, std::move(result));
 		}
-		return make_uniq<CollateExpression>(string(StringType::GetCollation(type)), std::move(result));
+		return std::make_unique<CollateExpression>(std::string(StringType::GetCollation(type)), std::move(result));
 	}
 	if (type.id() == LogicalTypeId::TYPE) {
 		if (value.IsNull()) {
 			return CastTo(type, Null());
 		}
-		vector<unique_ptr<ParsedExpression>> arguments;
+		std::vector<std::unique_ptr<ParsedExpression>> arguments;
 		arguments.push_back(FromValue(Value(TypeValue::GetType(value))));
 		return ValueFunction("get_type", std::move(arguments));
 	}
@@ -363,7 +362,7 @@ unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &value) {
 	case LogicalTypeId::DECIMAL:
 		return LiteralOrCast(Literal::Number(value.ToString()), value);
 	case LogicalTypeId::BLOB: {
-		return LiteralOrCast(Literal::Hex(absl::AsciiStrToUpper(absl::BytesToHexString(StringValue::Get(value)))), value);
+		return LiteralOrCast(Literal::Hex(absl::BytesToHexString<true>(StringValue::Get(value))), value);
 	}
 	case LogicalTypeId::BIT:
 		return LiteralOrCast(Literal::Bit(value.ToString()), value);

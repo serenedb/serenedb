@@ -32,7 +32,7 @@ bool EncodeString(const BaseStatistics &stats, bool min, OrderModifiers modifier
 		return false;
 	}
 	const auto value = min ? StringStats::GetMinUnsafe(stats) : StringStats::GetMaxUnsafe(stats);
-	const string_t prefix(value.data(), UnsafeNumericCast<uint32_t>(MinValue<idx_t>(value.size(), STRING_PREFIX_SIZE)));
+	const string_t prefix(value.data(), UnsafeNumericCast<uint32_t>(std::min<idx_t>(value.size(), STRING_PREFIX_SIZE)));
 	CreateSortKeyHelpers::CreateSortKey(stats.GetType(), const_data_ptr_cast(&prefix), modifiers, key);
 	return true;
 }
@@ -58,8 +58,8 @@ struct RowGroupOffsetEntry {
 //! The partitions ordered by the statistics of the order column - the key of each, its index and those statistics,
 //! sorted by key and then by index
 using PartitionMap =
-    vector<pair<RowGroupOrderKey, pair<idx_t, reference<const RowGroupReorderer::PartitionOrderStatistics>>>>;
-using RowGroupOffsetMap = multimap<RowGroupOrderKey, RowGroupOffsetEntry>;
+    std::vector<std::pair<RowGroupOrderKey, std::pair<idx_t, std::reference_wrapper<const RowGroupReorderer::PartitionOrderStatistics>>>>;
+using RowGroupOffsetMap = std::multimap<RowGroupOrderKey, RowGroupOffsetEntry>;
 
 bool IsNullOnly(const BaseStatistics &stats) {
 	return !stats.CanHaveNoNull();
@@ -118,7 +118,7 @@ idx_t GetMinimumQualifyingTupleCount(idx_t partition, const RowGroupReorderer::P
 	return 0;
 }
 
-bool AddRowGroups(PartitionMap::iterator it, const PartitionMap::iterator end, vector<idx_t> &ordered_row_groups,
+bool AddRowGroups(PartitionMap::iterator it, const PartitionMap::iterator end, std::vector<idx_t> &ordered_row_groups,
                   const idx_t row_limit, const OrderByColumnType column_type, const OrderByStatistics order_by,
                   const OrderType order_type, const RowGroupReorderer::PartitionRowCount &row_count) {
 	const auto opposite_stat_type = Opposite(order_by);
@@ -174,11 +174,11 @@ bool AddRowGroups(PartitionMap::iterator it, const PartitionMap::iterator end, v
 
 bool SetRowGroupVector(PartitionMap &row_group_map, const optional_idx row_limit, const idx_t row_group_offset,
                        const OrderByStatistics order_by, const OrderType order_type,
-                       const OrderByColumnType column_type, vector<idx_t> &ordered_row_groups,
+                       const OrderByColumnType column_type, std::vector<idx_t> &ordered_row_groups,
                        const RowGroupReorderer::PartitionRowCount &row_count) {
 	const auto end = row_group_map.end();
 	auto it =
-	    std::next(row_group_map.begin(), NumericCast<int64_t>(MinValue<idx_t>(row_group_offset, row_group_map.size())));
+	    std::next(row_group_map.begin(), NumericCast<int64_t>(std::min<idx_t>(row_group_offset, row_group_map.size())));
 	if (it == end) {
 		return false;
 	}
@@ -192,7 +192,7 @@ bool SetRowGroupVector(PartitionMap &row_group_map, const optional_idx row_limit
 	return false;
 }
 
-void AppendRowGroups(const vector<idx_t> &source, idx_t offset, vector<idx_t> &target) {
+void AppendRowGroups(const std::vector<idx_t> &source, idx_t offset, std::vector<idx_t> &target) {
 	for (idx_t i = offset; i < source.size(); i++) {
 		target.push_back(source[i]);
 	}
@@ -273,7 +273,7 @@ RowGroupOrderKey RowGroupOrderKeys::Get(const Value &value, OrderType order_type
 	if (value.type().InternalType() == PhysicalType::VARCHAR) {
 		// the key of a string holds its prefix, like the keys of string statistics do
 		auto &str = StringValue::Get(value);
-		const string_t prefix(str.data(), UnsafeNumericCast<uint32_t>(MinValue<idx_t>(str.size(), STRING_PREFIX_SIZE)));
+		const string_t prefix(str.data(), UnsafeNumericCast<uint32_t>(std::min<idx_t>(str.size(), STRING_PREFIX_SIZE)));
 		CreateSortKeyHelpers::CreateSortKey(value.type(), const_data_ptr_cast(&prefix), modifiers,
 		                                    data_ptr_cast(&key.part0));
 	} else {
@@ -305,7 +305,7 @@ OffsetPruningResult RowGroupReorderer::GetOffsetAfterPruning(const OrderByStatis
                                                              const OrderByNullType null_order,
                                                              const StorageIndex &storage_index, const idx_t row_offset,
                                                              const bool single_order_key,
-                                                             vector<PartitionStatistics> &stats) {
+                                                             std::vector<PartitionStatistics> &stats) {
 	RowGroupOffsetMap ordered_row_groups;
 	idx_t new_row_offset = row_offset;
 	idx_t leading_null_group_offset = 0;
@@ -369,11 +369,11 @@ OffsetPruningResult RowGroupReorderer::GetOffsetAfterPruning(const OrderByStatis
 	return result;
 }
 
-vector<idx_t> RowGroupReorderer::OrderPartitions(const RowGroupOrderOptions &options,
-                                                 const vector<PartitionOrderStatistics> &statistics,
+std::vector<idx_t> RowGroupReorderer::OrderPartitions(const RowGroupOrderOptions &options,
+                                                 const std::vector<PartitionOrderStatistics> &statistics,
                                                  const PartitionRowCount &row_count) {
-	vector<idx_t> null_only_groups;
-	vector<idx_t> ambiguous_groups;
+	std::vector<idx_t> null_only_groups;
+	std::vector<idx_t> ambiguous_groups;
 	PartitionMap row_group_map;
 	row_group_map.reserve(statistics.size());
 	for (idx_t i = 0; i < statistics.size(); i++) {
@@ -387,7 +387,7 @@ vector<idx_t> RowGroupReorderer::OrderPartitions(const RowGroupOrderOptions &opt
 			ambiguous_groups.push_back(i);
 			break;
 		case RowGroupPlacement::ORDERED:
-			row_group_map.emplace_back(comparison_value, make_pair(i, std::cref(stats)));
+			row_group_map.emplace_back(comparison_value, std::make_pair(i, std::cref(stats)));
 			break;
 		}
 	}
@@ -395,7 +395,7 @@ vector<idx_t> RowGroupReorderer::OrderPartitions(const RowGroupOrderOptions &opt
 		return std::tie(lhs.first, lhs.second.first) < std::tie(rhs.first, rhs.second.first);
 	});
 
-	vector<idx_t> ordered_row_groups;
+	std::vector<idx_t> ordered_row_groups;
 	if (options.null_order == OrderByNullType::NULLS_FIRST) {
 		AppendRowGroups(null_only_groups, options.leading_null_group_offset, ordered_row_groups);
 		AppendRowGroups(ambiguous_groups, 0, ordered_row_groups);

@@ -11,7 +11,7 @@
 
 namespace duckdb {
 
-PhysicalLimitPercent::PhysicalLimitPercent(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalLimitPercent::PhysicalLimitPercent(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                            BoundLimitNode limit_val_p, BoundLimitNode offset_val_p,
                                            idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::LIMIT_PERCENT, std::move(types), estimated_cardinality),
@@ -51,16 +51,15 @@ public:
 		}
 	}
 
+	bool is_limit_set = false;
 	idx_t current_offset;
 	double limit_percent;
 	optional_idx offset;
 	ColumnDataCollection data;
-
-	bool is_limit_set = false;
 };
 
-unique_ptr<GlobalSinkState> PhysicalLimitPercent::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<LimitPercentGlobalState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalLimitPercent::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<LimitPercentGlobalState>(context, *this);
 }
 
 SinkResultType PhysicalLimitPercent::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
@@ -109,15 +108,15 @@ public:
 	ColumnDataScanState scan_state;
 	optional_idx limit;
 	idx_t current_offset;
-	atomic<bool> limit_validated;
 	//! The number of rows that will be emitted, the rows scanned so far and whether the source finished
-	atomic<idx_t> total_rows {0};
-	atomic<idx_t> scanned_rows {0};
-	atomic<bool> finished {false};
+	std::atomic<idx_t> total_rows {0};
+	std::atomic<idx_t> scanned_rows {0};
+	std::atomic<bool> finished {false};
+	std::atomic<bool> limit_validated;
 };
 
-unique_ptr<GlobalSourceState> PhysicalLimitPercent::GetGlobalSourceState(ClientContext &context) const {
-	return make_uniq<LimitPercentOperatorState>(*this);
+std::unique_ptr<GlobalSourceState> PhysicalLimitPercent::GetGlobalSourceState(ClientContext &context) const {
+	return std::make_unique<LimitPercentOperatorState>(*this);
 }
 
 ProgressData PhysicalLimitPercent::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {
@@ -129,7 +128,7 @@ ProgressData PhysicalLimitPercent::GetProgress(ClientContext &context, GlobalSou
 	if (total_rows == 0) {
 		return ProgressData {0.0, 1.0, false};
 	}
-	auto scanned_rows = MinValue<idx_t>(state.scanned_rows.load(std::memory_order_relaxed), total_rows);
+	auto scanned_rows = std::min<idx_t>(state.scanned_rows.load(std::memory_order_relaxed), total_rows);
 	return ProgressData {double(scanned_rows), double(total_rows), false};
 }
 
@@ -170,7 +169,7 @@ SourceResultType PhysicalLimitPercent::GetDataInternal(ExecutionContext &context
 		} else {
 			limit = idx_t(limit_percentage);
 		}
-		state.total_rows.store(MinValue<idx_t>(limit.GetIndex(), gstate.data.Count()), std::memory_order_relaxed);
+		state.total_rows.store(std::min<idx_t>(limit.GetIndex(), gstate.data.Count()), std::memory_order_relaxed);
 		state.limit_validated.store(true, std::memory_order_relaxed);
 		if (limit == 0) {
 			return SourceResultType::FINISHED;
@@ -190,8 +189,8 @@ SourceResultType PhysicalLimitPercent::GetDataInternal(ExecutionContext &context
 	return SourceResultType::HAVE_MORE_OUTPUT;
 }
 
-InsertionOrderPreservingMap<string> PhysicalLimitPercent::ParamsToString() const {
-	InsertionOrderPreservingMap<string> result;
+InsertionOrderPreservingMap<std::string> PhysicalLimitPercent::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
 	if (limit_val.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {
 		result["Limit"] = absl::StrFormat("%f%%", limit_val.GetConstantPercentage());
 	}

@@ -8,8 +8,8 @@
 
 namespace duckdb {
 
-static vector<LogicalType> GetPreviousStateTypes(const PhysicalRecursiveCTE &op) {
-	vector<LogicalType> types {LogicalType::POINTER};
+static std::vector<LogicalType> GetPreviousStateTypes(const PhysicalRecursiveCTE &op) {
+	std::vector<LogicalType> types {LogicalType::POINTER};
 	types.insert(types.end(), op.payload_types.begin(), op.payload_types.end());
 	return types;
 }
@@ -92,7 +92,7 @@ RecursiveCTEKeyDeltaState::RecursiveCTEKeyDeltaState(ClientContext &context, con
 	changed_rows.Initialize(Allocator::Get(context), op.GetTypes());
 	previous_scan_rows.Initialize(Allocator::Get(context), GetPreviousStateTypes(op));
 	key_scan_rows.Initialize(Allocator::Get(context), op.hash_key_types);
-	vector<LogicalType> comparison_types;
+	std::vector<LogicalType> comparison_types;
 	comparison_types.reserve(op.payload_types.size() * 2);
 	comparison_types.insert(comparison_types.end(), op.payload_types.begin(), op.payload_types.end());
 	comparison_types.insert(comparison_types.end(), op.payload_types.begin(), op.payload_types.end());
@@ -503,7 +503,7 @@ idx_t RecursiveCTEState::FinalizeUsingKeyDelta(bool update_partial_indexes, bool
 	};
 
 	for (idx_t offset = 0; offset < delta.new_group_addresses.size(); offset += STANDARD_VECTOR_SIZE) {
-		const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, delta.new_group_addresses.size() - offset);
+		const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, delta.new_group_addresses.size() - offset);
 		Vector group_addresses(LogicalType::POINTER,
 		                       reinterpret_cast<data_ptr_t>(delta.new_group_addresses.data() + offset), count);
 		finalize_new_groups(group_addresses, count);

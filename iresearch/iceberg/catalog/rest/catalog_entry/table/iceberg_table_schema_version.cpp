@@ -3,7 +3,7 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/storage/table_storage_info.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
@@ -42,7 +42,7 @@ const ColumnList &IcebergTableSchemaVersion::GetColumns() const {
 	return columns;
 }
 
-unique_ptr<BaseStatistics> IcebergTableSchemaVersion::GetStatistics(ClientContext &context, column_t column_id) {
+std::unique_ptr<BaseStatistics> IcebergTableSchemaVersion::GetStatistics(ClientContext &context, column_t column_id) {
 	return nullptr;
 }
 
@@ -50,7 +50,7 @@ void IcebergTableSchemaVersion::PrepareIcebergScanFromEntry(ClientContext &conte
 	table_info.LoadCredentials(context);
 }
 
-TableFunction IcebergTableSchemaVersion::GetScanFunction(ClientContext &context, unique_ptr<FunctionData> &bind_data,
+TableFunction IcebergTableSchemaVersion::GetScanFunction(ClientContext &context, std::unique_ptr<FunctionData> &bind_data,
                                                          const EntryLookupInfo &lookup) {
 	auto iceberg_scan_function_set =
 	    Catalog::GetBuiltinEntry<TableFunctionCatalogEntry>(DatabaseInstance::GetDatabase(context), "iceberg_scan");
@@ -81,20 +81,20 @@ TableFunction IcebergTableSchemaVersion::GetScanFunction(ClientContext &context,
 
 	auto &fs = FileSystem::GetFileSystem(context);
 	auto scan_info =
-	    make_shared_ptr<IcebergScanInfo>(metadata.GetMetadataPath(fs), metadata, snapshot_info, iceberg_schema);
+	    std::make_shared<IcebergScanInfo>(metadata.GetMetadataPath(fs), metadata, snapshot_info, iceberg_schema);
 	if (table_info.transaction_data && snapshot_lookup.IsLatest()) {
 		scan_info->transaction_data = table_info.transaction_data.get();
 	}
 
 	iceberg_scan_function.function_info = scan_info;
 	named_argument_map_t param_map;
-	vector<LogicalType> return_types;
-	vector<Identifier> names;
+	std::vector<LogicalType> return_types;
+	std::vector<Identifier> names;
 	TableFunctionRef empty_ref;
 
 	// Set the S3 path as input to table function
 	const auto &storage_location = metadata.location;
-	vector<Value> inputs = {storage_location};
+	std::vector<Value> inputs = {storage_location};
 	BoundTableFunction bound_table_function(iceberg_scan_function);
 	TableFunctionBindInput bind_input(inputs, param_map, return_types, names, nullptr, nullptr, bound_table_function,
 	                                  empty_ref);
@@ -108,7 +108,7 @@ TableFunction IcebergTableSchemaVersion::GetScanFunction(ClientContext &context,
 	return iceberg_scan_function;
 }
 
-TableFunction IcebergTableSchemaVersion::GetScanFunction(ClientContext &context, unique_ptr<FunctionData> &bind_data) {
+TableFunction IcebergTableSchemaVersion::GetScanFunction(ClientContext &context, std::unique_ptr<FunctionData> &bind_data) {
 	throw InternalException("IcebergTableSchemaVersion::GetScanFunction called without entry lookup info");
 }
 
@@ -132,8 +132,8 @@ virtual_column_map_t IcebergTableSchemaVersion::VirtualColumns(int32_t iceberg_v
 }
 
 //! NOTE: IcebergDelete::FindIcebergScan needs to change in tandem with this method
-vector<column_t> IcebergTableSchemaVersion::GetRowIdColumns() const {
-	vector<column_t> result;
+std::vector<column_t> IcebergTableSchemaVersion::GetRowIdColumns() const {
+	std::vector<column_t> result;
 	auto &table_metadata = table_info.table_metadata;
 	if (table_metadata.iceberg_version >= 3) {
 		//! Project the _row_id column as part of the row-id-columns
@@ -153,7 +153,7 @@ LogicalType IcebergTableSchemaVersion::GetExpectedTypeForInsert(const ColumnDefi
 	return type;
 }
 
-unique_ptr<Expression>
+std::unique_ptr<Expression>
 IcebergTableSchemaVersion::GetDefaultExpressionForColumn(ClientContext &context, const LogicalType &input_type,
                                                          const LogicalType &result_type, ColumnBinding binding,
                                                          const Expression &constant_value) const {

@@ -20,14 +20,14 @@ public:
 public:
 	explicit VacuumStatement(const VacuumOptions &options);
 
-	unique_ptr<VacuumInfo> info;
+	std::unique_ptr<VacuumInfo> info;
 
 protected:
 	VacuumStatement(const VacuumStatement &other);
 
 public:
-	unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 };
 
 } // namespace duckdb

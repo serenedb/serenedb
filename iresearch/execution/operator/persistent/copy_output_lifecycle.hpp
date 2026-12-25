@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/vector.hpp"
+#include <absl/synchronization/mutex.h>
+#include <string>
+#include <vector>
 
 namespace duckdb {
 
@@ -29,26 +29,26 @@ public:
 	~CopyOutputLifecycle();
 
 public:
-	void RegisterFile(string path) DUCKDB_EXCLUDES(lock);
-	void RegisterCreatedDirectory(string path) DUCKDB_EXCLUDES(lock);
-	void MarkSuccessful() noexcept DUCKDB_EXCLUDES(lock);
+	void RegisterFile(std::string path) ABSL_LOCKS_EXCLUDED(lock);
+	void RegisterCreatedDirectory(std::string path) ABSL_LOCKS_EXCLUDED(lock);
+	void MarkSuccessful() noexcept ABSL_LOCKS_EXCLUDED(lock);
 
 private:
 	struct FileEntry {
-		string path;
+		std::string path;
 		CopyOutputOwnership ownership = CopyOutputOwnership::PRESERVE;
 	};
 
 private:
-	CopyOutputOwnership GetOwnership(const string &path) const DUCKDB_EXCLUDES(lock);
-	void Cleanup() DUCKDB_EXCLUDES(lock);
+	CopyOutputOwnership GetOwnership(const std::string &path) const ABSL_LOCKS_EXCLUDED(lock);
+	void Cleanup() ABSL_LOCKS_EXCLUDED(lock);
 
 private:
 	ClientContext &context;
-	annotated_mutex lock;
-	vector<FileEntry> files DUCKDB_GUARDED_BY(lock);
-	vector<string> created_directories DUCKDB_GUARDED_BY(lock);
-	bool successful DUCKDB_GUARDED_BY(lock) = false;
+	absl::Mutex lock;
+	std::vector<FileEntry> files ABSL_GUARDED_BY(lock);
+	std::vector<std::string> created_directories ABSL_GUARDED_BY(lock);
+	bool successful ABSL_GUARDED_BY(lock) = false;
 };
 
 } // namespace duckdb

@@ -9,8 +9,8 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/vector.hpp"
+#include <absl/synchronization/mutex.h>
+#include <vector>
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/atomic.hpp"
 

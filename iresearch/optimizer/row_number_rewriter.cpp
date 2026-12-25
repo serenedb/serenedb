@@ -1,11 +1,55 @@
 #include "iresearch/optimizer/row_number_rewriter.hpp"
 
+#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/planner/operator/logical_insert.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
+
+static bool HasVolatile(const std::vector<std::unique_ptr<Expression>> &expressions) {
+	return absl::c_any_of(expressions, [](const auto &expression) { return expression && expression->IsVolatile(); });
+}
+
+static bool DependsOnInputOrder(const std::unique_ptr<Expression> &expression) {
+	const auto &aggregate = expression->Cast<BoundAggregateExpression>();
+	return aggregate.Function().GetOrderDependent() == AggregateOrderDependent::ORDER_DEPENDENT &&
+	       !aggregate.GetOrderBys();
+}
+
+static bool ShowsInputOrder(LogicalOperator &op, const bool shows_output_order) {
+	if (HasVolatile(op.expressions)) {
+		return true;
+	}
+	switch (op.type) {
+	case LogicalOperatorType::LOGICAL_PROJECTION:
+	case LogicalOperatorType::LOGICAL_FILTER:
+	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
+	case LogicalOperatorType::LOGICAL_UNION:
+		return shows_output_order;
+	case LogicalOperatorType::LOGICAL_ORDER_BY:
+	case LogicalOperatorType::LOGICAL_TOP_N:
+	case LogicalOperatorType::LOGICAL_CREATE_TABLE:
+		return false;
+	case LogicalOperatorType::LOGICAL_DISTINCT:
+		return op.Cast<LogicalDistinct>().distinct_type != DistinctType::DISTINCT;
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+		return absl::c_any_of(op.expressions, DependsOnInputOrder);
+	case LogicalOperatorType::LOGICAL_INSERT: {
+		const auto &insert = op.Cast<LogicalInsert>();
+		return insert.return_chunk || insert.action_type != OnConflictAction::THROW ||
+		       HasVolatile(insert.bound_defaults);
+	}
+	default:
+		return true;
+	}
+}
 
 bool RowNumberRewriter::CanOptimize(LogicalOperator &op) {
 	if (op.type != LogicalOperatorType::LOGICAL_WINDOW) {
@@ -20,7 +64,7 @@ bool RowNumberRewriter::CanOptimize(LogicalOperator &op) {
 		return false;
 	}
 	auto &window_expr = expression->Cast<BoundWindowExpression>();
-	if (!window_expr.Partitions().empty() || !window_expr.OrderBy().empty()) {
+	if (!window_expr.Partitions().empty() || !window_expr.OrderBy().empty() || !window_expr.ArgOrders().empty()) {
 		return false;
 	}
 
@@ -32,11 +76,6 @@ bool RowNumberRewriter::CanOptimize(LogicalOperator &op) {
 
 	auto &get = window_ch->Cast<LogicalGet>();
 
-	// the get must support the row_number virtual column
-	if (get.virtual_columns.find(COLUMN_IDENTIFIER_ROW_NUMBER) == get.virtual_columns.end()) {
-		return false;
-	}
-
 	// only rewrite for a base-table scan: its virtual row_number column has SQL
 	// window semantics (dense, over the visible rows of this scan). A table
 	// function can also expose a row_number virtual column, but
@@ -46,20 +85,18 @@ bool RowNumberRewriter::CanOptimize(LogicalOperator &op) {
 		return false;
 	}
 
-	// cannot rewrite if there are table filters pushed into the scan
-	// the virtual row_number column counts absolute row positions in storage,
-	// which does not match row_number() over() when rows are filtered out
-	if (get.table_filters.HasFilters()) {
+	// the virtual row_number column counts every visible row of the table,
+	// which does not match row_number() over() when the scan drops some of them
+	if (get.table_filters.HasFilters() || get.extra_info.sample_options || !get.function.get_virtual_columns) {
 		return false;
 	}
-
-	return true;
+	return get.function.get_virtual_columns(context, get.bind_data.get()).contains(COLUMN_IDENTIFIER_ROW_NUMBER);
 }
 
-unique_ptr<LogicalOperator> RowNumberRewriter::Optimize(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<LogicalOperator> RowNumberRewriter::Optimize(std::unique_ptr<LogicalOperator> op) {
 	ColumnBindingReplacer replacer;
 	LogicalOperator *root = op.get();
-	op = RewritePlan(std::move(op), replacer);
+	op = RewritePlan(std::move(op), true, replacer);
 
 	if (!replacer.replacement_bindings.empty()) {
 		replacer.VisitOperator(*root);
@@ -68,17 +105,20 @@ unique_ptr<LogicalOperator> RowNumberRewriter::Optimize(unique_ptr<LogicalOperat
 	return op;
 }
 
-unique_ptr<LogicalOperator> RowNumberRewriter::RewriteGet(unique_ptr<LogicalOperator> op,
+std::unique_ptr<LogicalOperator> RowNumberRewriter::RewriteGet(std::unique_ptr<LogicalOperator> op,
                                                           ColumnBindingReplacer &replacer) {
 	auto &window = op->Cast<LogicalWindow>();
 	auto &child = window.children[0];
 	auto &get = child->Cast<LogicalGet>();
 
 	// Add virtual row_number column to the LogicalGet
-	auto proj_index = get.AddColumnId(COLUMN_IDENTIFIER_ROW_NUMBER);
-	if (!get.projection_ids.empty()) {
-		get.projection_ids.push_back(proj_index);
+	if (get.projection_ids.empty()) {
+		get.projection_ids.reserve(get.GetColumnIds().size() + 1);
+		for (const auto index : ProjectionIndex::GetIndexes(get.GetColumnIds().size())) {
+			get.projection_ids.push_back(index);
+		}
 	}
+	get.projection_ids.push_back(get.AddColumnId(COLUMN_IDENTIFIER_ROW_NUMBER));
 	get.types.push_back(LogicalType::BIGINT);
 
 	const auto child_bindings = get.GetColumnBindings();
@@ -103,15 +143,17 @@ unique_ptr<LogicalOperator> RowNumberRewriter::RewriteGet(unique_ptr<LogicalOper
 	return std::move(window.children[0]);
 }
 
-unique_ptr<LogicalOperator> RowNumberRewriter::RewritePlan(unique_ptr<LogicalOperator> op,
+std::unique_ptr<LogicalOperator> RowNumberRewriter::RewritePlan(std::unique_ptr<LogicalOperator> op,
+                                                           const bool shows_output_order,
                                                            ColumnBindingReplacer &replacer) {
-	if (CanOptimize(*op)) {
+	if (!shows_output_order && CanOptimize(*op)) {
 		return RewriteGet(std::move(op), replacer);
 	}
 
 	// Recurse into children
+	const auto shows_input_order = ShowsInputOrder(*op, shows_output_order);
 	for (auto &child : op->children) {
-		child = RewritePlan(std::move(child), replacer);
+		child = RewritePlan(std::move(child), shows_input_order, replacer);
 	}
 	return op;
 }

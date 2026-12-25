@@ -17,9 +17,9 @@ namespace duckdb {
 
 class PerfectAggregateHashTable : public BaseAggregateHashTable {
 public:
-	PerfectAggregateHashTable(ClientContext &context, Allocator &allocator, const vector<LogicalType> &group_types,
-	                          vector<LogicalType> payload_types_p, vector<AggregateObject> aggregate_objects,
-	                          vector<Value> group_minima, vector<idx_t> required_bits);
+	PerfectAggregateHashTable(ClientContext &context, Allocator &allocator, const std::vector<LogicalType> &group_types,
+	                          std::vector<LogicalType> payload_types_p, std::vector<AggregateObject> aggregate_objects,
+	                          std::vector<Value> group_minima, std::vector<idx_t> required_bits);
 	~PerfectAggregateHashTable() override;
 
 public:
@@ -40,7 +40,7 @@ protected:
 	Vector addresses;
 	Vector new_state_addresses;
 	//! The required bits per group
-	vector<idx_t> required_bits;
+	std::vector<idx_t> required_bits;
 	//! The total required bits for the HT (this determines the max capacity)
 	idx_t total_required_bits;
 	//! The total amount of groups
@@ -53,20 +53,20 @@ protected:
 	// The actual pointer to the data
 	data_ptr_t data;
 	//! The owned data of the HT
-	unsafe_unique_array<data_t> owned_data;
+	std::unique_ptr<data_t[]> owned_data;
 	//! Information on whether or not a specific group has any entries
-	unsafe_unique_array<bool> group_is_set;
+	std::unique_ptr<bool[]> group_is_set;
 
 	//! The minimum values for each of the group columns
-	vector<Value> group_minima;
+	std::vector<Value> group_minima;
 
 	//! Reused selection vector
 	SelectionVector sel;
 
 	//! The active arena allocator used by the aggregates for their internal state
-	unique_ptr<ArenaAllocator> aggregate_allocator;
+	std::unique_ptr<ArenaAllocator> aggregate_allocator;
 	//! Owning arena allocators that this HT has data from
-	vector<unique_ptr<ArenaAllocator>> stored_allocators;
+	std::vector<std::unique_ptr<ArenaAllocator>> stored_allocators;
 
 	ClusteredAggrState clustered_state;
 

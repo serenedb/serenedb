@@ -8,6 +8,8 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
+#include <cstdlib>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -23,8 +25,8 @@ struct DecimalDivBindData : public FunctionData {
 	explicit DecimalDivBindData(int32_t scale_exp_p) : scale_exp(scale_exp_p) {
 	}
 
-	unique_ptr<FunctionData> Copy() const override {
-		return make_uniq<DecimalDivBindData>(scale_exp);
+	std::unique_ptr<FunctionData> Copy() const override {
+		return std::make_unique<DecimalDivBindData>(scale_exp);
 	}
 
 	bool Equals(const FunctionData &other) const override {
@@ -45,7 +47,7 @@ static void DecimalDivExecute(DataChunk &args, ExpressionState &state, Vector &r
 	auto &bind_data = state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<DecimalDivBindData>();
 
 	bool scale_divisor = bind_data.scale_exp < 0;
-	uint8_t abs_exp = UnsafeNumericCast<uint8_t>(AbsValue(bind_data.scale_exp));
+	uint8_t abs_exp = UnsafeNumericCast<uint8_t>(std::abs(bind_data.scale_exp));
 
 	COMPUTE_TYPE scale_factor;
 	if constexpr (std::is_same_v<COMPUTE_TYPE, int64_t>) {
@@ -164,7 +166,7 @@ static scalar_function_t GetDecimalDivExecuteFunction(PhysicalType result_physic
 //   result_scale = max(6, s1 + p2 + 1)
 //   result_width = p1 - s1 + s2 + result_scale
 // Both are capped at Decimal::MAX_WIDTH_DECIMAL (38).
-static unique_ptr<FunctionData> DecimalDivisionBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> DecimalDivisionBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 
@@ -184,7 +186,7 @@ static unique_ptr<FunctionData> DecimalDivisionBind(BindScalarFunctionInput &inp
 		}
 		result_scale = UnsafeNumericCast<uint8_t>(scale_i);
 	} else {
-		result_scale = MaxValue<uint8_t>(6, s1 + p2 + 1);
+		result_scale = std::max<uint8_t>(6, s1 + p2 + 1);
 	}
 	// result_width uses signed arithmetic to catch underflow before casting.
 	auto result_width_i = p1 - s1 + s2 + result_scale;
@@ -224,7 +226,7 @@ static unique_ptr<FunctionData> DecimalDivisionBind(BindScalarFunctionInput &inp
 
 	auto lhs_physical = arguments[0]->GetReturnType().InternalType();
 	auto rhs_physical = arguments[1]->GetReturnType().InternalType();
-	auto wider = MaxValue<PhysicalType>(lhs_physical, rhs_physical);
+	auto wider = std::max<PhysicalType>(lhs_physical, rhs_physical);
 
 	int32_t scale_exp = s2 + result_scale - s1;
 	int32_t abs_scale_exp = scale_exp < 0 ? -scale_exp : scale_exp;
@@ -283,7 +285,7 @@ static unique_ptr<FunctionData> DecimalDivisionBind(BindScalarFunctionInput &inp
 		break;
 	}
 
-	return make_uniq<DecimalDivBindData>(scale_exp);
+	return std::make_unique<DecimalDivBindData>(scale_exp);
 }
 
 //===--------------------------------------------------------------------===//

@@ -73,6 +73,8 @@ static AggregateFunction GetUnaryAggregate(const LogicalType &type) {
 }
 
 struct MinMaxBase {
+	static constexpr bool PLAIN_STATE = true;
+
 	template <class INPUT_TYPE, class STATE, class OP>
 	static void ConstantOperation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &unary_input,
 	                              idx_t count) {
@@ -165,7 +167,7 @@ struct BaseMinMaxStringState {
 	idx_t alloc_size;
 
 	void Assign(string_t input, AggregateInputData &input_data) {
-		if (input.IsInlined()) {
+		if (input.IsInlined() || input_data.borrow_strings) {
 			value = input;
 			alloc_size = 0;
 		} else {
@@ -199,7 +201,7 @@ struct StringMinMaxBase : public MinMaxBase {
 		if (!state.is_set) {
 			finalize_data.ReturnNull();
 		} else {
-			target = StringVector::AddStringOrBlob(finalize_data.result, state.value);
+			target = StringVector::CopyBlob(finalize_data.result, state.value);
 		}
 	}
 
@@ -292,7 +294,7 @@ struct VectorMinMaxBase {
 		}
 	}
 
-	static unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
+	static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput &input) {
 		auto &function = input.GetBoundFunction();
 		auto &arguments = input.GetArguments();
 		function.GetArguments()[0] = arguments[0]->GetReturnType();
@@ -337,8 +339,8 @@ static AggregateFunction GetMinMaxOperator(const LogicalType &type) {
 	}
 }
 
-shared_ptr<const AggregateFunction> GetCollatedMinMaxFunction(ClientContext &context, const Identifier &name,
-                                                              const vector<LogicalType> &types) {
+std::shared_ptr<const AggregateFunction> GetCollatedMinMaxFunction(ClientContext &context, const Identifier &name,
+                                                              const std::vector<LogicalType> &types) {
 	const auto function_name = name == "min" ? "arg_min" : "arg_max";
 	QueryErrorContext error_context;
 	auto func = Catalog::GetEntry<AggregateFunctionCatalogEntry>(
@@ -361,7 +363,7 @@ shared_ptr<const AggregateFunction> GetCollatedMinMaxFunction(ClientContext &con
 }
 
 template <class OP, class OP_STRING, class OP_VECTOR>
-unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -380,7 +382,7 @@ unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput &input) {
 	if (collation && ExpressionBinder::PushCollation(context, collated_arg, collated_arg->GetReturnType())) {
 		// If aggr function is min/max and uses collations, replace bound_function with arg_min/arg_max
 		// to make sure the result's correctness.
-		vector<LogicalType> types {arguments[0]->GetReturnType(), collated_arg->GetReturnType()};
+		std::vector<LogicalType> types {arguments[0]->GetReturnType(), collated_arg->GetReturnType()};
 		function.ReplaceImplementation(*GetCollatedMinMaxFunction(context, function.GetName(), types));
 		function.SetSingleValueIdentity(true);
 
@@ -389,7 +391,7 @@ unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput &input) {
 		function.GetArguments()[0] = arguments[0]->GetReturnType();
 		function.GetArguments()[1] = arguments[1]->GetReturnType();
 		function.SetReturnType(arguments[0]->GetReturnType());
-		return make_uniq<ArgMinMaxFunctionData>();
+		return std::make_unique<ArgMinMaxFunctionData>();
 	}
 
 	if (input_type.id() == LogicalTypeId::UNKNOWN) {
@@ -418,7 +420,7 @@ unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput &input) {
 
 //! BindMinMax replaces a collated min/max with arg_min/arg_max over the collation key, so the bound call has one
 //! more argument than the definition and must be rendered under the replacement's own name
-static unique_ptr<FunctionExpression> MinMaxUnbind(AggregateFunctionUnbindInput &input) {
+static std::unique_ptr<FunctionExpression> MinMaxUnbind(AggregateFunctionUnbindInput &input) {
 	auto &function = input.expression.Function();
 	auto name = function.GetDefinition()->GetQualifiedName();
 	if (input.children.size() == function.GetLogicalArguments().size() + 1) {
@@ -426,11 +428,11 @@ static unique_ptr<FunctionExpression> MinMaxUnbind(AggregateFunctionUnbindInput 
 	} else if (input.children.size() != function.GetLogicalArguments().size()) {
 		return nullptr;
 	}
-	return make_uniq<FunctionExpression>(name, std::move(input.children));
+	return std::make_unique<FunctionExpression>(name, std::move(input.children));
 }
 
 template <class OP, class OP_STRING, class OP_VECTOR>
-AggregateFunction GetMinMaxOperator(const string &name) {
+AggregateFunction GetMinMaxOperator(const std::string &name) {
 	AggregateFunction fun(Identifier(name), {}, LogicalType::ANY, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
 	                      BindMinMax<OP, OP_STRING, OP_VECTOR>);
 	fun.GetSignature().AddParameter("arg", LogicalTypeId::ANY);
@@ -588,7 +590,7 @@ void SpecializeMinMaxNFunction(PhysicalType arg_type, BoundAggregateFunction &fu
 }
 
 template <class COMPARATOR>
-unique_ptr<FunctionData> MinMaxNBind(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> MinMaxNBind(BindAggregateFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -598,13 +600,13 @@ unique_ptr<FunctionData> MinMaxNBind(BindAggregateFunctionInput &input) {
 		}
 	}
 	const auto arg_type = arguments[0]->GetReturnType();
-	unique_ptr<Expression> collation_probe = make_uniq<BoundReferenceExpression>(arg_type, storage_t(0));
+	std::unique_ptr<Expression> collation_probe = std::make_unique<BoundReferenceExpression>(arg_type, storage_t(0));
 	if (ExpressionBinder::PushCollation(context, collation_probe, arg_type)) {
-		vector<LogicalType> types {arguments[0]->GetReturnType(), arguments[0]->GetReturnType(),
+		std::vector<LogicalType> types {arguments[0]->GetReturnType(), arguments[0]->GetReturnType(),
 		                           arguments[1]->GetReturnType()};
 		auto collated_function = GetCollatedMinMaxFunction(context, function.GetName(), types);
 
-		vector<unique_ptr<Expression>> collated_arguments;
+		std::vector<std::unique_ptr<Expression>> collated_arguments;
 		collated_arguments.reserve(3);
 		collated_arguments.push_back(arguments[0]->Copy());
 		collated_arguments.push_back(std::move(arguments[0]));

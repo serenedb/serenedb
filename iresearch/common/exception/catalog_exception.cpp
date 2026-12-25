@@ -1,19 +1,20 @@
 #include "iresearch/common/exception/catalog_exception.hpp"
 #include "iresearch/common/query_location.hpp"
-#include "iresearch/common/to_string.hpp"
+#include <string>
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/catalog/entry_lookup_info.hpp"
 #include "iresearch/planner/tableref/bound_at_clause.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 namespace duckdb {
 
-CatalogException::CatalogException(const string &msg) : Exception(ExceptionType::CATALOG, msg) {
+CatalogException::CatalogException(const std::string &msg) : Exception(ExceptionType::CATALOG, msg) {
 }
 
-CatalogException::CatalogException(const unordered_map<string, string> &extra_info, const string &msg)
+CatalogException::CatalogException(const irs::containers::NodeHashMap<std::string, std::string> &extra_info, const std::string &msg)
     : Exception(extra_info, ExceptionType::CATALOG, msg) {
 }
 
@@ -23,9 +24,9 @@ CatalogException CatalogException::MissingEntry(const EntryLookupInfo &lookup_in
 	auto &name = lookup_info.GetEntryName();
 	auto at_clause = lookup_info.GetAtClause();
 
-	string version_info;
+	std::string version_info;
 	if (at_clause) {
-		version_info = absl::StrCat(" at ", StringUtil::Lower(at_clause->Unit().GetIdentifierName()), " ",
+		version_info = absl::StrCat(" at ", absl::AsciiStrToLower(at_clause->Unit().GetIdentifierName()), " ",
 		                            at_clause->GetValue().ToString());
 	}
 
@@ -49,7 +50,7 @@ CatalogException CatalogException::MissingEntry(CatalogType type, const Identifi
 }
 
 CatalogException CatalogException::MissingEntry(std::string_view type, const Identifier &name,
-                                                const vector<Identifier> &suggestions, QueryErrorContext context) {
+                                                const std::vector<Identifier> &suggestions, QueryErrorContext context) {
 	auto extra_info = Exception::InitializeExtraInfo("MISSING_ENTRY", context.query_location);
 	extra_info["error_subtype"] = "MISSING_ENTRY";
 	extra_info["name"] = name.GetIdentifierName();
@@ -63,7 +64,7 @@ CatalogException CatalogException::MissingEntry(std::string_view type, const Ide
 	    absl::StrCat("unrecognized ", type, " ", SQLQuotedIdentifier::ToString(name), has_suggestions ? "\n" : "",
 	                 has_suggestions ? StringUtil::CandidatesErrorMessage(IdentifiersToStrings(suggestions),
 	                                                                      name.GetIdentifierName(), "Did you mean")
-	                                 : string()));
+	                                 : std::string()));
 }
 
 CatalogException CatalogException::EntryAlreadyExists(CatalogType type, const Identifier &name,

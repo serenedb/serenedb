@@ -1,5 +1,7 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
+#include "iresearch/execution/index/index_type.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/planner/operator/logical_create_index.hpp"
@@ -38,7 +40,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCreateIndex &op) {
 	}
 
 	// If we get here and the index type is not valid index type, we throw an exception.
-	const auto index_type = context.db->config.GetIndexTypes().FindByName(op.info->index_type);
+	const auto index_type = FindIndexType(op.info->index_type);
 	if (!index_type) {
 		throw BinderException(absl::StrCat("Unknown index type: ", op.info->index_type));
 	}

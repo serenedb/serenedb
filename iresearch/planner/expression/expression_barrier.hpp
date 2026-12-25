@@ -25,7 +25,7 @@ struct ExpressionBarrier {
 	//! barrier before it can be pushed into a secure view
 	static bool Required(const Expression &expr);
 	//! Wrap the given expression in a barrier
-	static unique_ptr<Expression> Wrap(unique_ptr<Expression> expr);
+	static std::unique_ptr<Expression> Wrap(std::unique_ptr<Expression> expr);
 };
 
 } // namespace duckdb

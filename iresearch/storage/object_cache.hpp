@@ -9,244 +9,194 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/memory_tag.hpp"
-#include "iresearch/common/lru_cache.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/string.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
+#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/storage/buffer/memory_budget.hpp"
+#include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/type_id.hpp"
 
-#include <absl/strings/str_cat.h>
+#include <absl/base/no_destructor.h>
+#include <absl/functional/function_ref.h>
+#include <absl/hash/hash.h>
+#include <absl/synchronization/mutex.h>
+
+#include <atomic>
+#include <concepts>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace duckdb {
+
+class AttachedDatabase;
 class ClientContext;
+class DatabaseInstance;
+class ObjectCache;
 
-struct BufferPoolPayload {
-	explicit BufferPoolPayload(unique_ptr<TempBufferPoolReservation> &&res) : reservation(std::move(res)) {
+namespace object_cache {
+
+using Key = std::pair<irs::TypeInfo::type_id, std::string>;
+using KeyView = std::pair<irs::TypeInfo::type_id, std::string_view>;
+
+struct KeyHash {
+	using is_transparent = void;
+
+	size_t operator()(KeyView key) const noexcept {
+		return absl::HashOf(key);
 	}
-	~BufferPoolPayload() {
-		reservation->Resize(0);
-	}
-	idx_t GetWeight() const {
-		return reservation->size;
-	}
-	unique_ptr<BufferPoolReservation> reservation;
 };
 
-// Forward declaration.
-class BufferPool;
+struct KeyEqual {
+	using is_transparent = void;
 
-//! ObjectCache is the base class for objects caches in DuckDB
+	bool operator()(KeyView lhs, KeyView rhs) const noexcept {
+		return lhs == rhs;
+	}
+};
+
+}
+
 class ObjectCacheEntry {
+	friend class ObjectCache;
+
 public:
-	virtual ~ObjectCacheEntry() {
+	virtual ~ObjectCacheEntry();
+	virtual idx_t GetEstimatedCacheMemory() const = 0;
+
+private:
+	virtual idx_t UnaccountedMemory() const {
+		return GetEstimatedCacheMemory();
 	}
-
-	virtual string GetObjectType() = 0;
-
-	//! Get the rough cache memory usage in bytes for this entry.
-	//! Used for eviction decisions. Return invalid index to prevent eviction.
-	virtual optional_idx GetEstimatedCacheMemory() const = 0;
+	SharedBudget::Failure TryReserve();
+	std::atomic<idx_t> reserved {0};
 };
 
-struct CleanupBufferPool {
-	void operator()(unique_ptr<BufferPoolReservation> &buffer) {
-		D_ASSERT(buffer);
-		buffer->Resize(0);
-	}
-};
+class GlobalObjectCache final {
+	friend class absl::NoDestructor<GlobalObjectCache>;
+	friend class ObjectCache;
 
-class ObjectCache {
 public:
-	//! Default max memory 8GiB for non-evictable cache entries.
+	class Handle;
+	class Scope final {
+		friend class Handle;
+		friend class AttachedDatabase;
+		friend class DatabaseInstance;
+
+	public:
+		Scope();
+		~Scope();
+		Scope(const Scope &) = delete;
+		Scope &operator=(const Scope &) = delete;
+
+	private:
+		explicit Scope(std::nullptr_t) noexcept {
+		}
+		void Close();
+		std::shared_ptr<ObjectCache> cache;
+	};
+
+	class Handle {
+		friend class GlobalObjectCache;
+
+	public:
+		Handle() = default;
+		explicit Handle(const DatabaseInstance &db);
+		explicit Handle(const AttachedDatabase &db);
+		explicit Handle(ClientContext &context);
+		explicit Handle(const Scope &scope) : cache(scope.cache) {
+		}
+
+		explicit operator bool() const {
+			return cache != nullptr;
+		}
+		friend bool operator==(const Handle &, const Handle &) = default;
+
+	private:
+		std::shared_ptr<ObjectCache> cache;
+	};
+
+	static GlobalObjectCache &Get();
+
+	template <typename T>
+	std::shared_ptr<T> Get(const Handle &target, std::string_view key = {}) {
+		if constexpr (std::derived_from<T, ObjectCacheEntry>) {
+			return irs::utils::downCast<T>(GetObject(target, {irs::Type<T>::id(), key}));
+		} else {
+			return std::static_pointer_cast<T>(GetPersistent(target, {irs::Type<T>::id(), key}));
+		}
+	}
+
+	template <typename T, typename... Args>
+		requires (!std::derived_from<T, ObjectCacheEntry>)
+	std::shared_ptr<T> GetOrCreate(const Handle &target, std::string_view key = {}, Args &&...args) {
+		return std::static_pointer_cast<T>(GetOrCreatePersistent(target, {irs::Type<T>::id(), key}, [&]() -> std::shared_ptr<void> {
+			return std::make_shared<T>(std::forward<Args>(args)...);
+		}));
+	}
+
+	template <std::derived_from<ObjectCacheEntry> T>
+	void Put(const Handle &target, std::string key, std::shared_ptr<T> value) {
+		PutObject(target, {irs::Type<T>::id(), std::move(key)}, std::move(value));
+	}
+
+	template <std::derived_from<ObjectCacheEntry> T>
+	void Delete(const Handle &target, std::string_view key) {
+		DeleteObject(target, {irs::Type<T>::id(), key});
+	}
+
+	bool CanAdmit(const Handle &target, idx_t bytes, bool scan = false) const;
+
+	idx_t EvictToReduceMemory(idx_t target_bytes, const Handle &requester = {});
+	size_t GetEntryCount(const Handle &target) const;
+
 	static constexpr idx_t DEFAULT_MAX_MEMORY = 8ULL * 1024 * 1024 * 1024;
 	static constexpr idx_t MIN_AUTOMATIC_MAX_MEMORY = 256ULL * 1024 * 1024;
 	static idx_t DefaultMaxMemory(idx_t maximum_memory) {
 		if (maximum_memory == DConstants::INVALID_INDEX) {
 			return DEFAULT_MAX_MEMORY;
 		}
-		return MaxValue<idx_t>(MIN_AUTOMATIC_MAX_MEMORY, maximum_memory / 8);
+		return std::max<idx_t>(MIN_AUTOMATIC_MAX_MEMORY, maximum_memory / 8);
 	}
-
-	explicit ObjectCache(BufferPool &buffer_pool_p) : ObjectCache(DEFAULT_MAX_MEMORY, buffer_pool_p) {
-	}
-
-	ObjectCache(idx_t max_memory, BufferPool &buffer_pool_p) : lru_cache(max_memory), buffer_pool(buffer_pool_p) {
-	}
-
-	shared_ptr<ObjectCacheEntry> GetObject(std::string_view key) {
-		const lock_guard<mutex> lock(lock_mutex);
-		auto non_evictable_it = non_evictable_entries.find(key);
-		if (non_evictable_it != non_evictable_entries.end()) {
-			return non_evictable_it->second;
-		}
-		return lru_cache.Get(key);
-	}
-
-	template <class T>
-	shared_ptr<T> Get(std::string_view key) {
-		shared_ptr<ObjectCacheEntry> object = GetObject(key);
-		if (!object || object->GetObjectType() != T::ObjectType()) {
-			return nullptr;
-		}
-		return shared_ptr_cast<ObjectCacheEntry, T>(object);
-	}
-
-	template <class T, class... ARGS>
-	shared_ptr<T> GetOrCreate(std::string_view key, ARGS &&... args) {
-		const lock_guard<mutex> lock(lock_mutex);
-
-		// Check non-evictable entries first
-		auto non_evictable_it = non_evictable_entries.find(key);
-		if (non_evictable_it != non_evictable_entries.end()) {
-			auto &existing = non_evictable_it->second;
-			if (existing->GetObjectType() != T::ObjectType()) {
-				return nullptr;
-			}
-			return shared_ptr_cast<ObjectCacheEntry, T>(existing);
-		}
-
-		// Check evictable cache
-		auto existing = lru_cache.Get(key);
-		if (existing) {
-			if (existing->GetObjectType() != T::ObjectType()) {
-				return nullptr;
-			}
-			return shared_ptr_cast<ObjectCacheEntry, T>(existing);
-		}
-
-		// Create new entry while holding lock
-		auto value = make_shared_ptr<T>(std::forward<ARGS>(args)...);
-		const auto estimated_memory = value->GetEstimatedCacheMemory();
-		const bool is_evictable = estimated_memory.IsValid();
-		if (!is_evictable) {
-			non_evictable_entries.emplace(key, value);
-			return value;
-		}
-
-		auto reservation =
-		    make_uniq<TempBufferPoolReservation>(MemoryTag::OBJECT_CACHE, buffer_pool, estimated_memory.GetIndex());
-		lru_cache.Put(string(key), value, std::move(reservation));
-		return value;
-	}
-
-	void Put(string key, shared_ptr<ObjectCacheEntry> value) {
-		if (!value) {
-			return;
-		}
-
-		const lock_guard<mutex> lock(lock_mutex);
-		const auto estimated_memory = value->GetEstimatedCacheMemory();
-		const bool is_evictable = estimated_memory.IsValid();
-		if (!is_evictable) {
-			non_evictable_entries[std::move(key)] = std::move(value);
-			return;
-		}
-
-		auto reservation =
-		    make_uniq<TempBufferPoolReservation>(MemoryTag::OBJECT_CACHE, buffer_pool, estimated_memory.GetIndex());
-		lru_cache.Put(std::move(key), std::move(value), std::move(reservation));
-	}
-
-	void Delete(std::string_view key) {
-		const lock_guard<mutex> lock(lock_mutex);
-		auto iter = non_evictable_entries.find(key);
-		if (iter != non_evictable_entries.end()) {
-			non_evictable_entries.erase(iter);
-			return;
-		}
-		lru_cache.Delete(key);
-	}
-
-	//! Type-prefixed variants of the methods above. These namespace the caller-provided key with the entry's
-	//! ObjectType so that callers can pass a natural key (e.g. a file path) without having to build a unique
-	//! cache key themselves.
-	template <class T>
-	shared_ptr<T> GetWithTypePrefix(std::string_view key) {
-		return Get<T>(MakeCacheKey<T>(key));
-	}
-
-	template <class T, class... ARGS>
-	shared_ptr<T> GetOrCreateWithTypePrefix(std::string_view key, ARGS &&... args) {
-		return GetOrCreate<T>(MakeCacheKey<T>(key), std::forward<ARGS>(args)...);
-	}
-
-	template <class T>
-	void PutWithTypePrefix(std::string_view key,
-	                       shared_ptr<ObjectCacheEntry> value) { // NOLINT(performance-unnecessary-value-param)
-		Put(MakeCacheKey<T>(key), std::move(value));
-	}
-
-	template <class T>
-	void DeleteWithTypePrefix(std::string_view key) {
-		Delete(MakeCacheKey<T>(key));
-	}
-
-	DUCKDB_API static ObjectCache &GetObjectCache(ClientContext &context);
 
 	idx_t GetMaxMemory() const {
-		const lock_guard<mutex> lock(lock_mutex);
-		return lru_cache.Capacity();
-	}
-	void SetMaxMemory(idx_t max_memory) {
-		const lock_guard<mutex> lock(lock_mutex);
-		explicit_max_memory = true;
-		lru_cache.SetCapacity(max_memory);
-	}
-	void SetAutomaticMaxMemory(idx_t maximum_memory) {
-		const lock_guard<mutex> lock(lock_mutex);
-		explicit_max_memory = false;
-		lru_cache.SetCapacity(DefaultMaxMemory(maximum_memory));
-	}
-	void FollowMemoryLimit(idx_t maximum_memory) {
-		const lock_guard<mutex> lock(lock_mutex);
-		if (!explicit_max_memory) {
-			lru_cache.SetCapacity(DefaultMaxMemory(maximum_memory));
-		}
+		return max_memory.load();
 	}
 	idx_t GetCurrentMemory() const {
-		const lock_guard<mutex> lock(lock_mutex);
-		return lru_cache.CurrentTotalWeight();
+		return current_memory.load();
 	}
-	idx_t GetMaxMemoryRacy() const {
-		return lru_cache.CapacityRacy();
-	}
-	idx_t GetCurrentMemoryRacy() const {
-		return lru_cache.CurrentTotalWeightRacy();
-	}
-	size_t GetEntryCount() const {
-		const lock_guard<mutex> lock(lock_mutex);
-		return lru_cache.Size() + non_evictable_entries.size();
-	}
-	bool IsEmpty() const {
-		const lock_guard<mutex> lock(lock_mutex);
-		return lru_cache.IsEmpty() && non_evictable_entries.empty();
-	}
-
-	idx_t EvictToReduceMemory(idx_t target_bytes) {
-		const lock_guard<mutex> lock(lock_mutex);
-		return lru_cache.EvictToReduceAtLeast(target_bytes);
-	}
+	std::optional<idx_t> ExplicitMaxMemory() const;
+	void SetMaxMemory(idx_t max_memory);
+	void SetMaxMemory(std::optional<idx_t> max_memory);
+	void SetAutomaticMaxMemory(idx_t maximum_memory);
+	void FollowMemoryLimit(idx_t maximum_memory);
 
 private:
-	//! Build the internal cache key for a typed entry by namespacing the caller-provided key with the entry's
-	//! ObjectType.
-	template <class T>
-	static string MakeCacheKey(std::string_view key) {
-		return absl::StrCat(T::ObjectType(), "-", key);
-	}
+	enum class LimitMode : uint8_t { Explicit, Automatic, Follow };
 
-private:
-	mutable mutex lock_mutex;
-	//! LRU cache for evictable entries
+	GlobalObjectCache();
+	void UpdateMaxMemory(idx_t bytes, LimitMode mode);
+	std::shared_ptr<ObjectCache> Register();
+	void Unregister(const std::shared_ptr<ObjectCache> &cache);
+	std::shared_ptr<void> GetPersistent(const Handle &target, object_cache::KeyView key);
+	std::shared_ptr<void> GetOrCreatePersistent(const Handle &target, object_cache::KeyView key,
+	                                            absl::FunctionRef<std::shared_ptr<void>()> create);
+	std::shared_ptr<ObjectCacheEntry> GetObject(const Handle &target, object_cache::KeyView key);
+	void PutObject(const Handle &target, object_cache::Key key, std::shared_ptr<ObjectCacheEntry> value);
+	void DeleteObject(const Handle &target, object_cache::KeyView key);
+	idx_t Excess() const;
+	idx_t Evict(ObjectCache *requester, std::optional<idx_t> target_bytes);
 
-	SharedLruCache<string, ObjectCacheEntry, duckdb::BufferPoolPayload> lru_cache;
-	//! Separate storage for non-evictable entries (i.e., encryption keys)
-	unordered_map<string, shared_ptr<ObjectCacheEntry>> non_evictable_entries;
+	using Caches = std::vector<std::shared_ptr<ObjectCache>>;
+	mutable absl::Mutex mutex;
+	Caches caches;
+	std::shared_ptr<const Caches> snapshot;
+	size_t next = 0;
 	bool explicit_max_memory = false;
-	//! Used to create buffer pool reservation on entries creation.
-	BufferPool &buffer_pool;
+	std::atomic<idx_t> max_memory;
+	std::atomic<idx_t> current_memory {0};
 };
 
 } // namespace duckdb

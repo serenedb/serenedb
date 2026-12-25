@@ -39,8 +39,8 @@
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <map>
 #include <memory>
 #include <string>
@@ -65,9 +65,7 @@ constexpr irs::field_id kField = 0;
 constexpr std::string_view kSeg = "bench_seg";
 constexpr std::string_view kRoot = "memory://bench";
 
-duckdb::DatabaseInstance& CsDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
 
 struct Layout {
   const char* name;
@@ -119,7 +117,7 @@ void FillBatch(duckdb::Vector& vec, const Layout& layout, uint64_t base,
   }
 }
 
-void Check(const duckdb::unique_ptr<duckdb::QueryResult>& r) {
+void Check(const std::unique_ptr<duckdb::QueryResult>& r) {
   if (r->HasError()) {
     std::fprintf(stderr, "validity_codecs: %s\n", r->GetError().c_str());
     std::abort();
@@ -230,7 +228,7 @@ const Seg& GetSeg(size_t layout, Arm arm) {
       CsDb(),
       irs::format_utils::OpenInput(fs, root.string(),
                                    irs::FileName(kSeg, irs::kColFile),
-                                   tracker.Written(0).Size(irs::kColFile),
+                                   tracker.Written(0).Size(irs::kColFile), {},
                                    duckdb::MappedFileAccess::RANDOM),
       std::move(meta));
     slot->col = slot->reader->Column(kField);

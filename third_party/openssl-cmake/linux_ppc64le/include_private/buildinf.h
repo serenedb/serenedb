@@ -11,7 +11,7 @@
  */
 
 #define PLATFORM "platform: linux-ppc64le"
-#define DATE "built on: Tue Oct 21 14:58:20 2025 UTC"
+#define DATE "built on: Tue Dec  1 14:25:11 2026 UTC"
 
 /*
  * Generate compiler_flags as an array of individual characters. This is a

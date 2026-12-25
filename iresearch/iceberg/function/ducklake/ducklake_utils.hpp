@@ -1,9 +1,10 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -13,8 +14,8 @@ namespace iceberg {
 namespace ducklake {
 
 struct DuckLakeUtils {
-	static unordered_map<LogicalTypeId, string> &GetDuckLakeTypeMap() {
-		static unordered_map<LogicalTypeId, string> type_map {{LogicalTypeId::BOOLEAN, "boolean"},
+	static irs::containers::NodeHashMap<LogicalTypeId, std::string> &GetDuckLakeTypeMap() {
+		static irs::containers::NodeHashMap<LogicalTypeId, std::string> type_map {{LogicalTypeId::BOOLEAN, "boolean"},
 		                                                      {LogicalTypeId::TINYINT, "int8"},
 		                                                      {LogicalTypeId::SMALLINT, "int16"},
 		                                                      {LogicalTypeId::INTEGER, "int32"},
@@ -44,24 +45,24 @@ struct DuckLakeUtils {
 		return type_map;
 	}
 
-	static pair<int64_t, string> GetSnapshots(timestamp_t begin, bool has_end, timestamp_t end,
-	                                          const map<timestamp_t, DuckLakeSnapshot> &snapshots) {
+	static std::pair<int64_t, std::string> GetSnapshots(timestamp_t begin, bool has_end, timestamp_t end,
+	                                          const std::map<timestamp_t, DuckLakeSnapshot> &snapshots) {
 		auto &begin_snapshot = snapshots.at(begin);
 
-		string end_snapshot;
+		std::string end_snapshot;
 		if (has_end) {
 			auto &snapshot = snapshots.at(end);
 			end_snapshot = absl::StrCat(snapshot.snapshot_id.GetIndex());
 		} else {
 			end_snapshot = "NULL";
 		}
-		return make_pair<int64_t, string>(begin_snapshot.snapshot_id.GetIndex(), std::move(end_snapshot));
+		return std::make_pair<int64_t, std::string>(begin_snapshot.snapshot_id.GetIndex(), std::move(end_snapshot));
 	}
 
-	static LogicalType FromStringBaseType(const string &type_string) {
+	static LogicalType FromStringBaseType(const std::string &type_string) {
 		auto &type_map = GetDuckLakeTypeMap();
 
-		if (StringUtil::StartsWith(type_string, "decimal")) {
+		if (absl::StartsWith(type_string, "decimal")) {
 			return IcebergColumnDefinition::ParseDecimalType(type_string);
 		}
 
@@ -73,17 +74,17 @@ struct DuckLakeUtils {
 		throw InvalidInputException("Can't convert type string (%s) to DuckLake type", type_string);
 	}
 
-	static string ToStringBaseType(const LogicalType &type) {
+	static std::string ToStringBaseType(const LogicalType &type) {
 		auto &type_map = GetDuckLakeTypeMap();
 
 		auto it = type_map.find(type.id());
 		if (it == type_map.end()) {
-			throw InvalidInputException("Failed to convert DuckDB type to DuckLake - unsupported type %s", type);
+			throw InvalidInputException("Failed to convert SereneDB type to DuckLake - unsupported type %s", type);
 		}
 		return it->second;
 	}
 
-	static string ToDuckLakeColumnType(const LogicalType &type) {
+	static std::string ToDuckLakeColumnType(const LogicalType &type) {
 		if (type.HasAlias()) {
 			if (type.IsJSONType()) {
 				return "json";

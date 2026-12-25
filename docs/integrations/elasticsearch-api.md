@@ -11,7 +11,7 @@ split: headings
 
 A SereneDB server can answer a subset of the Elasticsearch REST API over HTTP. Code and tools written for Elasticsearch, such as the official client libraries, ingestion jobs that post to `_bulk` and `curl` scripts, can create indices, write documents and search them without changes, as long as they stay inside the subset this page describes.
 
-Every index is an ordinary table, so the same documents are queryable with SQL, and SQL remains the full interface to them. Use this API to keep existing Elasticsearch code working and SQL for everything it does not cover. To port the queries themselves, see [Migrating from Elasticsearch](../sql/indexes/inverted/migrating-from-elasticsearch.md).
+Every index is an ordinary table, so the same documents are queryable with SQL, and SQL remains the full interface to them. Use this API to keep existing Elasticsearch code working and SQL for everything it does not cover. To port the queries themselves, see [Migrating from Elasticsearch](../get-started/migration/elasticsearch/index.md).
 
 ## Enabling the API
 
@@ -25,7 +25,7 @@ serened ./data --listen 'postgres://127.0.0.1:7890,http://127.0.0.1:9200?api=es'
 
 Indices live in the listener's database, which is `postgres` unless `db=` names another one, as in `?api=es&db=shop`. That database must exist, or the server does not start and logs `database 'shop' does not exist`.
 
-The Elasticsearch API needs a listener of its own: its index routes (`PUT /<index>`, `GET /<index>` and the rest) take every path at the root, so another API on the same port would hide some index names. A listener that names `es` with another API stops the server at startup with `needs a listener of its own`. Serve the other HTTP APIs on another endpoint, for example the [MCP endpoint](../sql/functions/docs.md#documentation-for-ai-agents-over-mcp):
+The Elasticsearch API needs a listener of its own: its index routes (`PUT /<index>`, `GET /<index>` and the rest) take every path at the root, so another API on the same port would hide some index names. A listener that names `es` with another API stops the server at startup with `needs a listener of its own`. Serve the other HTTP APIs on another endpoint, for example the [MCP endpoint](../reference/sql/functions/docs.md#documentation-for-ai-agents-over-mcp):
 
 ```bash
 serened ./data --listen 'postgres://127.0.0.1:7890,http://127.0.0.1:9200?api=es,http://127.0.0.1:8080?api=mcp&api=otel'
@@ -44,29 +44,29 @@ curl -s -u postgres: http://127.0.0.1:9200/
 ```
 
 ```json
-{"name":"serenedb","cluster_name":"serenedb","version":{"number":"8.11.0","build_flavor":"default"},"tagline":"You Know, for Search"}
+{"name":"serenedb","cluster_name":"serenedb","version":{"number":"9.6.0","build_flavor":"default"},"tagline":"You Know, for Search"}
 ```
 
-The server reports version 8.11.0. Responses from its endpoints carry the `X-Elastic-Product: Elasticsearch` header that the official clients check before they accept a server.
+The listener targets the Elasticsearch 9.6.0 REST API for the operations on this page. Responses carry the `X-Elastic-Product: Elasticsearch` header that the official clients check before they accept a server.
 
 ## Authentication
 
 Every request needs credentials, from the local machine too. A request without them or with wrong ones gets `401` with a `WWW-Authenticate: Basic` challenge, and a `Bearer` one too where an `oauth` or `jwt` rule applies.
 
-The `Authorization` header carries a catalog role and its [password](../security/client_authentication.md#passwords), the same credentials `psql` uses, as base64 of `<role>:<password>` after any of these schemes, or a token alone after `Bearer`:
+The `Authorization` header carries a catalog role and its [password](../operate/security/client-authentication.md#passwords), the same credentials `psql` uses, as base64 of `<role>:<password>` after any of these schemes, or a token alone after `Bearer`:
 
 | Scheme | Header |
 |---|---|
 | `Basic` | `Authorization: Basic <base64 of role:password>` |
 | `ApiKey` | `Authorization: ApiKey <base64 of role:password>` |
 | `Bearer` | `Authorization: Bearer <base64 of role:password>` |
-| `Bearer` | `Authorization: Bearer <JWT>`, under an [`oauth` or `jwt` rule](../security/client_authentication.md), which maps the token to its role |
+| `Bearer` | `Authorization: Bearer <JWT>`, under an [`oauth` or `jwt` rule](../operate/security/client-authentication.md#logins-to-the-http-apis), which maps the token to its role |
 
 Over `https://`, a client certificate a `cert` rule accepts logs in without the header, as the role it maps to. A listener started with `anonymous_role=<role>` lets a request without credentials in as that role, when a rule (`trust`) admits it.
 
 `GET /_security/_authenticate` returns the role a request runs as, with the method that admitted it as the realm (`native` for passwords and `trust`, `ldap`, `pki` for certificates, `jwt` for tokens). A request with the header `es-security-runas-user: <role>` runs as that role, as after `SET ROLE`: the login must be a member of it, otherwise the request gets `403`.
 
-A login follows the server's [client authentication rules](../security/client_authentication.md), as a `psql` login does, whatever the scheme: with the default rules `postgres` is trusted from a loopback address, which is why the examples on this page use `-u postgres:`, and every other role needs its password. A role that does not exist or has no `LOGIN`, a role whose `VALID UNTIL` has passed, a wrong password and a login a rule rejects get `401`.
+A login follows the server's [client authentication rules](../operate/security/client-authentication.md#logins-to-the-http-apis), as a `psql` login does, whatever the scheme: with the default rules `postgres` is trusted from a loopback address, which is why the examples on this page use `-u postgres:`, and every other role needs its password. A role that does not exist or has no `LOGIN`, a role whose `VALID UNTIL` has passed, a wrong password and a login a rule rejects get `401`.
 
 `ApiKey` and `Bearer` serve clients that send only those schemes:
 
@@ -76,7 +76,7 @@ curl -s -H "Authorization: ApiKey $(printf 'postgres:' | base64)" http://127.0.0
 
 ## Privileges
 
-An index is a table in the `es` schema (see [Indices in SQL](#indices-in-sql)), so a request needs the [privileges](../security/privileges.md) its role would need in SQL:
+An index is a table in the `es` schema (see [Indices in SQL](#indices-in-sql)), so a request needs the [privileges](../operate/security/privileges.md) its role would need in SQL:
 
 | Request | Privilege |
 |---|---|
@@ -213,7 +213,7 @@ EOF
 
 - `?refresh=true`, `?refresh=wait_for` or a bare `?refresh` on a write, `POST /<index>/_refresh` and `POST /_refresh` are accepted and change nothing: a document is searchable as soon as its write returns. See [Visibility](#visibility).
 - A request body is at most 100 MiB, Elasticsearch's default `http.max_content_length`. A larger one gets `413`.
-- A request body can be compressed. A body sent with `Content-Encoding` is decompressed before the request reaches the API; see [HTTP Compression](../configuration/http_compression.md#compressed-request-bodies) for the codings and limits.
+- A request body can be compressed. A body sent with `Content-Encoding` is decompressed before the request reaches the API; see [HTTP Compression](../reference/http-apis/index.md#compressed-request-bodies) for the codings and limits.
 
 ## Reading documents
 
@@ -228,7 +228,7 @@ EOF
 
 ## Indices in SQL
 
-An index is a table in the `es` schema of the listener's database. The table has `_id` as its primary key, one column per mapped field in alphabetical order and `_source`, which holds the document as sent. The `text` fields are indexed together in an [inverted index](../sql/indexes/inverted/index.md) named `<index>$text`.
+An index is a table in the `es` schema of the listener's database. The table has `_id` as its primary key, one column per mapped field in alphabetical order and `_source`, which holds the document as sent. The `text` fields are indexed together in an [inverted index](../search/index.md) named `<index>$text`.
 
 ```text
 postgres=# \d es.articles
@@ -246,7 +246,7 @@ Indexes:
     "articles$text"
 ```
 
-Plain predicates go against the table. Full-text predicates go against the `<index>$text` index relation, as with [any inverted index](../sql/indexes/inverted/index.md#querying-an-inverted-index):
+Plain predicates go against the table. Full-text predicates go against the `<index>$text` index relation, as with [any inverted index](../search/index.md#querying-an-inverted-index):
 
 ```sql
 SELECT _id, title, views FROM es.articles WHERE tag = 'search' ORDER BY views DESC;
@@ -319,7 +319,7 @@ In the URL, `size` and `from` apply unless the body sets them, `explain=true` ex
 | `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text"}}` | on a `text` field, the terms adjacent and in order; on other fields, the exact value |
 | `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field the value is analyzed first, so `"Quick"` finds `quick` |
 | `range` | `{"<field>": {"gte": a, "lt": b}}` with any of `gt`, `gte`, `lt` and `lte` | values inside the bounds |
-| `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries) |
+| `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries), and [Elasticsearch bool query in SQL](../get-started/migration/elasticsearch/bool-query.md) for the same queries in SQL |
 
 A `match`, `match_phrase` or `term` on a `text` field is a full-text clause. The rest of this page uses that name.
 
@@ -334,10 +334,10 @@ A `match`, `match_phrase` or `term` on a `text` field is a full-text clause. The
 
 - `must` and `filter` both require all their clauses, and a full-text clause scores in either of them.
 - `must_not` excludes the documents that match any of its clauses.
-- Without `must` or `filter`, at least one `should` clause has to match.
+- Without `must` or `filter`, at least one `should` clause has to match, unless `minimum_should_match` is `0`: the `should` clauses are then ignored and every document matches.
 - With `must` or `filter`, `should` clauses are ignored: they neither filter nor add to the score. Set `minimum_should_match` to `1` to require one of them.
 - `minimum_should_match` accepts only the integers `0` and `1`.
-- A `should` group cannot mix full-text clauses with other clauses.
+- A `should` group cannot mix full-text clauses with other clauses, unless it is ignored.
 - Each group takes one clause or an array of clauses.
 
 ```bash
@@ -359,13 +359,13 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 ### Scores
 
-- A query with a full-text clause and no `sort` is ranked by [BM25](../sql/indexes/inverted/ranking.md): hits come in score order, `_score` is the BM25 score and `max_score` the highest one.
+- A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md): hits come in score order, `_score` is the BM25 score and `max_score` the highest one.
 - Without a full-text clause, every hit scores `1.0`.
 - With a `sort`, `_score` and `max_score` are `null`.
 
 ### Explaining scores
 
-With `"explain": true`, each hit carries an `_explanation`: how its BM25 score was computed, clause by clause, in Elasticsearch's layout of `value`, `description` and `details`, as [`ts_explain_json`](../sql/functions/search/scoring.md#ts_explain) returns it. Its `value` equals the hit's `_score`. A query without a full-text clause explains the constant `1.0`, and a query with a `sort` still explains the BM25 score its hits would have. A scroll search cannot have `explain`.
+With `"explain": true`, each hit carries an `_explanation`: how its BM25 score was computed, clause by clause, in Elasticsearch's layout of `value`, `description` and `details`, as [`ts_explain_json`](../reference/sql/functions/search/scoring.md#ts_explain) returns it. Its `value` equals the hit's `_score`. A query without a full-text clause explains the constant `1.0`, and a query with a `sort` still explains the BM25 score its hits would have. A scroll search cannot have `explain`.
 
 `GET` or `POST` on `/<index>/_explain/<id>` explains one document for the `query` in the body, the only key it accepts:
 
@@ -468,7 +468,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_count \
 
 ## Using a client library
 
-Point an Elasticsearch client at the listener and give it role credentials. This example runs with the official Python client, versions 8.19 and 9.5:
+Point an Elasticsearch client at the listener and give it role credentials. This example uses the official Python client (`pip install elasticsearch==9.6.2`):
 
 ```python
 from elasticsearch import Elasticsearch, helpers

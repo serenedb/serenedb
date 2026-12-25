@@ -19,14 +19,14 @@ public:
 	static constexpr const PhysicalOperatorType TYPE = PhysicalOperatorType::CREATE_SCHEMA;
 
 public:
-	explicit PhysicalCreateSchema(PhysicalPlan &physical_plan, unique_ptr<CreateSchemaInfo> info,
+	explicit PhysicalCreateSchema(PhysicalPlan &physical_plan, std::unique_ptr<CreateSchemaInfo> info,
 	                              idx_t estimated_cardinality)
 	    : PhysicalOperator(physical_plan, PhysicalOperatorType::CREATE_SCHEMA, {LogicalType::BIGINT},
 	                       estimated_cardinality),
 	      info(std::move(info)) {
 	}
 
-	unique_ptr<CreateSchemaInfo> info;
+	std::unique_ptr<CreateSchemaInfo> info;
 
 public:
 	// Source interface

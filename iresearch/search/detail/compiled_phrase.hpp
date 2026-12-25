@@ -54,6 +54,7 @@ std::vector<PhraseWordStat> PhraseWordStats(
 
 struct CompiledPhrase {
   static constexpr uint32_t kMaxBits = 64;
+  static constexpr uint32_t kMaxComparedSlots = 8;
 
   struct Slot {
     PosAttr::value_t offs_min = 0;
@@ -101,6 +102,8 @@ struct CompiledPhrase {
   std::vector<Slot> slots;
   std::vector<bstring> terms;
   Slop slop;
+  bool open = false;
+  bool compare_words = false;
   analysis::dict::StringMap<std::string_view, Accept> accept;
   std::vector<uint32_t> pattern_slots;
   std::optional<Anchor> anchor;
@@ -141,6 +144,21 @@ void ForEachSlot(const CompiledPhrase& phrase, const duckdb::string_t& term,
     }
   }
   ForEachPattern(phrase, term, visit);
+}
+
+template<typename Visitor>
+void ForEachAccepting(const CompiledPhrase& phrase,
+                      const duckdb::string_t& term, Visitor&& visit) {
+  if (!phrase.compare_words) {
+    ForEachSlot(phrase, term, visit);
+    return;
+  }
+  const auto n = static_cast<uint32_t>(phrase.slots.size());
+  for (uint32_t slot = 0; slot != n; ++slot) {
+    if (*phrase.slots[slot].word == term) {
+      visit(slot);
+    }
+  }
 }
 
 }  // namespace irs

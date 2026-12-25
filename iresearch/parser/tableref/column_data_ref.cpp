@@ -3,12 +3,12 @@
 
 namespace duckdb {
 
-ColumnDataRef::ColumnDataRef(optionally_owned_ptr<ColumnDataCollection> collection_p, vector<Identifier> expected_names)
+ColumnDataRef::ColumnDataRef(optionally_owned_ptr<ColumnDataCollection> collection_p, std::vector<Identifier> expected_names)
     : TableRef(TableReferenceType::COLUMN_DATA), expected_names(std::move(expected_names)),
       collection(std::move(collection_p)) {
 }
 
-string ColumnDataRef::ToString() const {
+std::string ColumnDataRef::ToString() const {
 	return BaseToString(collection->ToString(), expected_names);
 }
 
@@ -40,7 +40,7 @@ bool ColumnDataRef::Equals(const TableRef &other_p) const {
 			return false;
 		}
 	}
-	string unused;
+	std::string unused;
 	if (!ColumnDataCollection::ResultEquals(*collection, *other.collection, unused, true)) {
 		return false;
 	}
@@ -51,7 +51,7 @@ optionally_owned_ptr<ColumnDataCollection> CopyCollection(optionally_owned_ptr<C
 	auto &unique = collection.get_owned_unique();
 	if (unique) {
 		// uniquely owned - need to copy over all the data and make a new collection
-		auto new_collection = make_uniq<ColumnDataCollection>(collection->GetAllocator(), collection->Types());
+		auto new_collection = std::make_unique<ColumnDataCollection>(collection->GetAllocator(), collection->Types());
 		new_collection->Append(*collection);
 		return std::move(new_collection);
 	}
@@ -64,9 +64,9 @@ optionally_owned_ptr<ColumnDataCollection> CopyCollection(optionally_owned_ptr<C
 	return collection.get();
 }
 
-unique_ptr<TableRef> ColumnDataRef::Copy() {
+std::unique_ptr<TableRef> ColumnDataRef::Copy() {
 	auto copied_collection = CopyCollection(collection);
-	auto result = make_uniq<ColumnDataRef>(std::move(copied_collection), expected_names);
+	auto result = std::make_unique<ColumnDataRef>(std::move(copied_collection), expected_names);
 	CopyProperties(*result);
 	return std::move(result);
 }

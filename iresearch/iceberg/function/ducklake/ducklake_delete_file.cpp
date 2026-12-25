@@ -1,6 +1,7 @@
 #include "iresearch/iceberg/function/ducklake/ducklake_delete_file.hpp"
 #include "iresearch/iceberg/function/ducklake/ducklake_utils.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -9,13 +10,13 @@ namespace iceberg {
 
 namespace ducklake {
 
-DuckLakeDeleteFile::DuckLakeDeleteFile(const IcebergManifestEntry &manifest_entry, const string &table_name) {
+DuckLakeDeleteFile::DuckLakeDeleteFile(const IcebergManifestEntry &manifest_entry, const std::string &table_name) {
 	auto &data_file = manifest_entry.data_file;
 	path = data_file.file_path;
 	record_count = data_file.record_count;
 	file_size_bytes = data_file.file_size_in_bytes;
 
-	file_format = StringUtil::Lower(data_file.file_format);
+	file_format = absl::AsciiStrToLower(data_file.file_format);
 	if (file_format == "parquet") {
 		//! Find lower and upper bounds for the 'file_path' of the position delete file
 		auto lower_bound_it = data_file.lower_bounds.find(2147483546);
@@ -38,7 +39,7 @@ DuckLakeDeleteFile::DuckLakeDeleteFile(const IcebergManifestEntry &manifest_entr
 			throw InvalidInputException("For a Position Delete File to be eligible for conversion to DuckLake, it can "
 			                            "only reference a single data file");
 		}
-		data_file_path = lower_bound.GetValue<string>();
+		data_file_path = lower_bound.GetValue<std::string>();
 	} else if (file_format == "puffin") {
 		if (!data_file.content_offset) {
 			throw InvalidConfigurationException("Puffin delete file is missing 'content_offset'");
@@ -67,8 +68,8 @@ DuckLakeDeleteFile::DuckLakeDeleteFile(const IcebergManifestEntry &manifest_entr
 	}
 }
 
-string DuckLakeDeleteFile::FinalizeEntry(int64_t table_id, vector<DuckLakeDataFile> &all_data_files,
-                                         const map<timestamp_t, DuckLakeSnapshot> &snapshots) {
+std::string DuckLakeDeleteFile::FinalizeEntry(int64_t table_id, std::vector<DuckLakeDataFile> &all_data_files,
+                                         const std::map<timestamp_t, DuckLakeSnapshot> &snapshots) {
 	auto &snapshot = snapshots.at(start_snapshot);
 	int64_t delete_file_id = snapshot.base_file_id + file_id_offset;
 	this->delete_file_id = delete_file_id;

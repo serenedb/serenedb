@@ -39,16 +39,31 @@ statement error
 PRAGMA random_unknown_pragma
 
 # Call pragma in wrong way
+onlyif duckdb
 statement error
 PRAGMA table_info = 3
+
+skipif duckdb
+statement error syntax error at or near "="
+PRAGMA storage_info = 3
 
 statement ok
 CREATE TABLE integers(i INTEGER)
 
 # Now it should work
+onlyif duckdb
 statement ok
 PRAGMA table_info('integers');
 
+skipif duckdb
+statement ok
+PRAGMA storage_info('integers');
+
 # Parsing also works with extra spaces
+onlyif duckdb
 statement ok
   PRAGMA    table_info  ('integers');
+
+skipif duckdb
+statement ok
+  PRAGMA    storage_info  ('integers');

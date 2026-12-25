@@ -29,7 +29,7 @@
 #include "iresearch/common/enums/vector_type.hpp"
 #include "iresearch/parquet/parquet_codecs.hpp"
 #include "iresearch/common/limits.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/datetime.hpp"
 #include "iresearch/common/types/timestamp.hpp"
@@ -50,76 +50,6 @@ using duckdb_parquet::ConvertedType;
 using duckdb_parquet::Encoding;
 using duckdb_parquet::PageType;
 using duckdb_parquet::Type;
-
-const uint64_t ParquetDecodeUtils::BITPACK_MASKS[] = {0,
-                                                      1,
-                                                      3,
-                                                      7,
-                                                      15,
-                                                      31,
-                                                      63,
-                                                      127,
-                                                      255,
-                                                      511,
-                                                      1023,
-                                                      2047,
-                                                      4095,
-                                                      8191,
-                                                      16383,
-                                                      32767,
-                                                      65535,
-                                                      131071,
-                                                      262143,
-                                                      524287,
-                                                      1048575,
-                                                      2097151,
-                                                      4194303,
-                                                      8388607,
-                                                      16777215,
-                                                      33554431,
-                                                      67108863,
-                                                      134217727,
-                                                      268435455,
-                                                      536870911,
-                                                      1073741823,
-                                                      2147483647,
-                                                      4294967295,
-                                                      8589934591,
-                                                      17179869183,
-                                                      34359738367,
-                                                      68719476735,
-                                                      137438953471,
-                                                      274877906943,
-                                                      549755813887,
-                                                      1099511627775,
-                                                      2199023255551,
-                                                      4398046511103,
-                                                      8796093022207,
-                                                      17592186044415,
-                                                      35184372088831,
-                                                      70368744177663,
-                                                      140737488355327,
-                                                      281474976710655,
-                                                      562949953421311,
-                                                      1125899906842623,
-                                                      2251799813685247,
-                                                      4503599627370495,
-                                                      9007199254740991,
-                                                      18014398509481983,
-                                                      36028797018963967,
-                                                      72057594037927935,
-                                                      144115188075855871,
-                                                      288230376151711743,
-                                                      576460752303423487,
-                                                      1152921504606846975,
-                                                      2305843009213693951,
-                                                      4611686018427387903,
-                                                      9223372036854775807,
-                                                      18446744073709551615ULL};
-
-const uint64_t ParquetDecodeUtils::BITPACK_MASKS_SIZE = sizeof(ParquetDecodeUtils::BITPACK_MASKS) / sizeof(uint64_t);
-
-const uint8_t ParquetDecodeUtils::BITPACK_DLEN = 8;
 
 ColumnReader::ColumnReader(const ParquetReader &reader, const ParquetColumnSchema &schema_p)
     : column_schema(schema_p), reader(reader), page_rows_available(0), dictionary_decoder(*this),
@@ -146,7 +76,7 @@ void ColumnReader::RegisterPrefetch(ThriftFileTransport &transport, bool allow_m
 	}
 }
 
-unique_ptr<BaseStatistics> ColumnReader::Stats(idx_t row_group_idx_p, const ArenaSpan<ColumnChunk> &columns) {
+std::unique_ptr<BaseStatistics> ColumnReader::Stats(idx_t row_group_idx_p, const ArenaSpan<ColumnChunk> &columns) {
 	return Schema().Stats(*reader.GetFileMetadata(), reader.parquet_options, row_group_idx_p, columns);
 }
 
@@ -178,7 +108,7 @@ idx_t ColumnReader::FileOffset() const {
 			                            "dictionary page offset (%lld)",
 			                            reader.GetFileName(), chunk->meta_data.dictionary_page_offset);
 		}
-		min_offset = MinValue<idx_t>(min_offset, NumericCast<idx_t>(chunk->meta_data.dictionary_page_offset));
+		min_offset = std::min<idx_t>(min_offset, NumericCast<idx_t>(chunk->meta_data.dictionary_page_offset));
 	}
 	if (chunk->meta_data.__isset.index_page_offset) {
 		if (chunk->meta_data.index_page_offset < 0) {
@@ -186,14 +116,14 @@ idx_t ColumnReader::FileOffset() const {
 			                            "index page offset (%lld)",
 			                            reader.GetFileName(), chunk->meta_data.index_page_offset);
 		}
-		min_offset = MinValue<idx_t>(min_offset, NumericCast<idx_t>(chunk->meta_data.index_page_offset));
+		min_offset = std::min<idx_t>(min_offset, NumericCast<idx_t>(chunk->meta_data.index_page_offset));
 	}
 	if (chunk->meta_data.data_page_offset < 0) {
 		throw InvalidInputException("Failed to read file \"%s\": metadata is corrupt. Column has invalid "
 		                            "data page offset (%lld)",
 		                            reader.GetFileName(), chunk->meta_data.data_page_offset);
 	}
-	min_offset = MinValue<idx_t>(min_offset, NumericCast<idx_t>(chunk->meta_data.data_page_offset));
+	min_offset = std::min<idx_t>(min_offset, NumericCast<idx_t>(chunk->meta_data.data_page_offset));
 
 	return min_offset;
 }
@@ -224,12 +154,12 @@ void ColumnReader::Plain(ByteBuffer &plain_data, uint8_t *defines, idx_t num_val
 	throw NotImplementedException("Plain not implemented");
 }
 
-void ColumnReader::Plain(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
+void ColumnReader::Plain(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
                          idx_t result_offset, Vector &result) {
 	Plain(*plain_data, defines, num_values, result_offset, result);
 }
 
-void ColumnReader::PlainSelect(shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
+void ColumnReader::PlainSelect(std::shared_ptr<ResizeableBuffer> &plain_data, uint8_t *defines, idx_t num_values,
                                Vector &result, const SelectionVector &sel, idx_t count, idx_t result_offset) {
 	throw NotImplementedException("PlainSelect not implemented");
 }
@@ -375,7 +305,7 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter, optional_
 		// No prefetch yet, prefetch the full header in one go (so thrift won't read byte-by-byte from storage)
 		// 256 bytes should cover almost all headers (unless it's a V2 header with really LONG string statistics)
 		static constexpr idx_t ASSUMED_HEADER_SIZE = 256;
-		const auto prefetch_size = MinValue(trans.GetSize() - trans.GetLocation(), ASSUMED_HEADER_SIZE);
+		const auto prefetch_size = std::min(trans.GetSize() - trans.GetLocation(), ASSUMED_HEADER_SIZE);
 		trans.Prefetch(trans.GetLocation(), prefetch_size);
 		Read(page_hdr);
 		trans.ClearPrefetch();
@@ -418,7 +348,7 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter, optional_
 			throw InvalidInputException("Failed to read file \"%s\": Invalid dictionary page header (num_values < 0)",
 			                            Reader().GetFileName());
 		}
-		dictionary_decoder.InitializeDictionary(dictionary_size, filter, filter_state, HasDefines());
+		dictionary_decoder.InitializeDictionary(dictionary_size, filter_state, HasDefines());
 		break;
 	}
 	default:
@@ -514,7 +444,7 @@ void ColumnReader::PreparePageV2(PageHeader &page_hdr) {
 
 void ColumnReader::AllocateBlock(idx_t size) {
 	if (!block || block.use_count() > 1) {
-		block = make_shared_ptr<ResizeableBuffer>(GetAllocator(), size + 1);
+		block = std::make_shared<ResizeableBuffer>(GetAllocator(), size + 1);
 	} else {
 		block->resize(GetAllocator(), size + 1);
 	}
@@ -576,7 +506,7 @@ void ColumnReader::DecompressInternal(CompressionCodec::type codec, const_data_p
 		                            "options are uncompressed, brotli, gzip, lz4_raw, snappy or zstd",
 		                            Reader().GetFileName(), duckdb_parquet::to_string(codec));
 	} // LCOV_EXCL_STOP
-	string error;
+	std::string error;
 	if (!decompressor.TryDecompress(block_codec, src, src_size, dst, dst_size, error)) {
 		throw InvalidInputException("Failed to read file \"%s\": %s decompression failure: %s", Reader().GetFileName(),
 		                            duckdb_parquet::to_string(codec), error);
@@ -605,7 +535,7 @@ void ColumnReader::PrepareDataPage(PageHeader &page_hdr) {
 		uint32_t rep_length = is_v1 ? block->read<uint32_t>() : v2_header.repetition_levels_byte_length;
 		block->available(rep_length);
 		repeated_decoder =
-		    make_uniq<RleBpDecoder>(block->ptr, rep_length, RleBpDecoder::ComputeBitWidthFromMaxValue(MaxRepeat()));
+		    std::make_unique<RleBpDecoder>(block->ptr, rep_length, RleBpDecoder::ComputeBitWidthFromMaxValue(MaxRepeat()));
 		block->inc(rep_length);
 	} else if (is_v2 && v2_header.repetition_levels_byte_length > 0) {
 		block->inc(v2_header.repetition_levels_byte_length);
@@ -615,7 +545,7 @@ void ColumnReader::PrepareDataPage(PageHeader &page_hdr) {
 		uint32_t def_length = is_v1 ? block->read<uint32_t>() : v2_header.definition_levels_byte_length;
 		block->available(def_length);
 		defined_decoder =
-		    make_uniq<RleBpDecoder>(block->ptr, def_length, RleBpDecoder::ComputeBitWidthFromMaxValue(MaxDefine()));
+		    std::make_unique<RleBpDecoder>(block->ptr, def_length, RleBpDecoder::ComputeBitWidthFromMaxValue(MaxDefine()));
 		block->inc(def_length);
 	} else if (is_v2 && v2_header.definition_levels_byte_length > 0) {
 		block->inc(v2_header.definition_levels_byte_length);
@@ -683,7 +613,7 @@ idx_t ColumnReader::ReadPageHeaders(idx_t max_read, optional_ptr<const TableFilt
 		PrepareRead(filter, filter_state, rows_to_skip);
 		page_ordinal++;
 	}
-	return MinValue<idx_t>(MinValue<idx_t>(max_read, page_rows_available), STANDARD_VECTOR_SIZE);
+	return std::min<idx_t>(std::min<idx_t>(max_read, page_rows_available), STANDARD_VECTOR_SIZE);
 }
 
 bool ColumnReader::PrepareRead(idx_t read_now, data_ptr_t define_out, data_ptr_t repeat_out, idx_t result_offset) {
@@ -885,13 +815,14 @@ void ColumnReader::DirectFilter(ColumnReaderInput &input, Vector &result, const 
 	auto &repeat_out = input.repeat_out;
 
 	auto to_read = num_values;
+	dictionary_decoder.ResetFilter(filter_state);
 
 	// prepare the first read if we haven't yet
 	BeginRead(define_out, repeat_out);
 	auto read_now = ReadPageHeaders(to_read, &filter, &filter_state);
 
 	// we can only push the filter into the decoder if we are reading the ENTIRE vector in one go
-	if (encoding == ColumnEncoding::DICTIONARY && read_now == to_read && dictionary_decoder.HasFilter()) {
+	if (encoding == ColumnEncoding::DICTIONARY && read_now == to_read && dictionary_decoder.HasFilter(filter_state)) {
 		if (page_is_filtered_out) {
 			// the page has been filtered out entirely - skip
 			approved_tuple_count = 0;
@@ -989,16 +920,16 @@ void ColumnReader::ApplyPendingSkips(data_ptr_t define_out, data_ptr_t repeat_ou
 // Create Column Reader
 //===--------------------------------------------------------------------===//
 template <class T>
-static unique_ptr<ColumnReader> CreateDecimalReader(const ParquetReader &reader, const ParquetColumnSchema &schema) {
+static std::unique_ptr<ColumnReader> CreateDecimalReader(const ParquetReader &reader, const ParquetColumnSchema &schema) {
 	switch (schema.type.InternalType()) {
 	case PhysicalType::INT16:
-		return make_uniq<TemplatedColumnReader<int16_t, TemplatedParquetValueConversion<T>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<int16_t, TemplatedParquetValueConversion<T>>>(reader, schema);
 	case PhysicalType::INT32:
-		return make_uniq<TemplatedColumnReader<int32_t, TemplatedParquetValueConversion<T>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<int32_t, TemplatedParquetValueConversion<T>>>(reader, schema);
 	case PhysicalType::INT64:
-		return make_uniq<TemplatedColumnReader<int64_t, TemplatedParquetValueConversion<T>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<int64_t, TemplatedParquetValueConversion<T>>>(reader, schema);
 	case PhysicalType::INT128:
-		return make_uniq<TemplatedColumnReader<hugeint_t, TemplatedParquetValueConversion<T>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<hugeint_t, TemplatedParquetValueConversion<T>>>(reader, schema);
 	default:
 		throw NotImplementedException("Unimplemented internal type for CreateDecimalReader");
 	}
@@ -1018,45 +949,45 @@ static_assert(ParquetTimeLogicalType(ParquetExtraTypeInfo::UNIT_NS) != LogicalTy
 static_assert(ParquetTimeLogicalType(ParquetExtraTypeInfo::UNIT_MS) != LogicalTypeId::TIME_NS);
 static_assert(ParquetTimeLogicalType(ParquetExtraTypeInfo::UNIT_MICROS) != LogicalTypeId::TIME_NS);
 
-unique_ptr<ColumnReader> ColumnReader::CreateReader(const ParquetReader &reader, const ParquetColumnSchema &schema) {
+std::unique_ptr<ColumnReader> ColumnReader::CreateReader(const ParquetReader &reader, const ParquetColumnSchema &schema) {
 	switch (schema.type.id()) {
 	case LogicalTypeId::BOOLEAN:
-		return make_uniq<BooleanColumnReader>(reader, schema);
+		return std::make_unique<BooleanColumnReader>(reader, schema);
 	case LogicalTypeId::UTINYINT:
-		return make_uniq<TemplatedColumnReader<uint8_t, TemplatedParquetValueConversion<uint32_t>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<uint8_t, TemplatedParquetValueConversion<uint32_t>>>(reader, schema);
 	case LogicalTypeId::USMALLINT:
-		return make_uniq<TemplatedColumnReader<uint16_t, TemplatedParquetValueConversion<uint32_t>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<uint16_t, TemplatedParquetValueConversion<uint32_t>>>(reader, schema);
 	case LogicalTypeId::UINTEGER:
-		return make_uniq<TemplatedColumnReader<uint32_t, TemplatedParquetValueConversion<uint32_t>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<uint32_t, TemplatedParquetValueConversion<uint32_t>>>(reader, schema);
 	case LogicalTypeId::UBIGINT:
-		return make_uniq<TemplatedColumnReader<uint64_t, TemplatedParquetValueConversion<uint64_t>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<uint64_t, TemplatedParquetValueConversion<uint64_t>>>(reader, schema);
 	case LogicalTypeId::TINYINT:
-		return make_uniq<TemplatedColumnReader<int8_t, TemplatedParquetValueConversion<int32_t>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<int8_t, TemplatedParquetValueConversion<int32_t>>>(reader, schema);
 	case LogicalTypeId::SMALLINT:
-		return make_uniq<TemplatedColumnReader<int16_t, TemplatedParquetValueConversion<int32_t>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<int16_t, TemplatedParquetValueConversion<int32_t>>>(reader, schema);
 	case LogicalTypeId::INTEGER:
-		return make_uniq<TemplatedColumnReader<int32_t, TemplatedParquetValueConversion<int32_t>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<int32_t, TemplatedParquetValueConversion<int32_t>>>(reader, schema);
 	case LogicalTypeId::BIGINT:
-		return make_uniq<TemplatedColumnReader<int64_t, TemplatedParquetValueConversion<int64_t>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<int64_t, TemplatedParquetValueConversion<int64_t>>>(reader, schema);
 	case LogicalTypeId::FLOAT:
 		if (schema.type_info == ParquetExtraTypeInfo::FLOAT16) {
-			return make_uniq<CallbackColumnReader<uint16_t, float, Float16ToFloat32>>(reader, schema);
+			return std::make_unique<CallbackColumnReader<uint16_t, float, Float16ToFloat32>>(reader, schema);
 		}
-		return make_uniq<TemplatedColumnReader<float, TemplatedParquetValueConversion<float>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<float, TemplatedParquetValueConversion<float>>>(reader, schema);
 	case LogicalTypeId::DOUBLE:
 		if (schema.type_info == ParquetExtraTypeInfo::DECIMAL_BYTE_ARRAY) {
 			return ParquetDecimalUtils::CreateReader(reader, schema);
 		}
-		return make_uniq<TemplatedColumnReader<double, TemplatedParquetValueConversion<double>>>(reader, schema);
+		return std::make_unique<TemplatedColumnReader<double, TemplatedParquetValueConversion<double>>>(reader, schema);
 	case LogicalTypeId::TIMESTAMP:
 	case LogicalTypeId::TIMESTAMP_TZ:
 		switch (schema.type_info) {
 		case ParquetExtraTypeInfo::IMPALA_TIMESTAMP:
-			return make_uniq<CallbackColumnReader<Int96, timestamp_t, ImpalaTimestampToTimestamp>>(reader, schema);
+			return std::make_unique<CallbackColumnReader<Int96, timestamp_t, ImpalaTimestampToTimestamp>>(reader, schema);
 		case ParquetExtraTypeInfo::UNIT_MS:
-			return make_uniq<CallbackColumnReader<int64_t, timestamp_t, ParquetTimestampMsToTimestamp>>(reader, schema);
+			return std::make_unique<CallbackColumnReader<int64_t, timestamp_t, ParquetTimestampMsToTimestamp>>(reader, schema);
 		case ParquetExtraTypeInfo::UNIT_MICROS:
-			return make_uniq<CallbackColumnReader<int64_t, timestamp_t, ParquetTimestampMicrosToTimestamp>>(reader,
+			return std::make_unique<CallbackColumnReader<int64_t, timestamp_t, ParquetTimestampMicrosToTimestamp>>(reader,
 			                                                                                                schema);
 		default:
 			throw InternalException("TIMESTAMP requires type info");
@@ -1065,43 +996,43 @@ unique_ptr<ColumnReader> ColumnReader::CreateReader(const ParquetReader &reader,
 	case LogicalTypeId::TIMESTAMP_TZ_NS:
 		switch (schema.type_info) {
 		case ParquetExtraTypeInfo::UNIT_NS:
-			return make_uniq<CallbackColumnReader<int64_t, timestamp_ns_t, ParquetTimestampNsToTimestampNs>>(reader,
+			return std::make_unique<CallbackColumnReader<int64_t, timestamp_ns_t, ParquetTimestampNsToTimestampNs>>(reader,
 			                                                                                                 schema);
 		default:
 			throw InternalException("TIMESTAMP_NS requires type info");
 		}
 	case LogicalTypeId::DATE:
-		return make_uniq<CallbackColumnReader<int32_t, date_t, ParquetIntToDate>>(reader, schema);
+		return std::make_unique<CallbackColumnReader<int32_t, date_t, ParquetIntToDate>>(reader, schema);
 	case LogicalTypeId::TIME:
 		switch (schema.type_info) {
 		case ParquetExtraTypeInfo::UNIT_MS:
-			return make_uniq<CallbackColumnReader<int32_t, dtime_t, ParquetMsIntToTime>>(reader, schema);
+			return std::make_unique<CallbackColumnReader<int32_t, dtime_t, ParquetMsIntToTime>>(reader, schema);
 		case ParquetExtraTypeInfo::UNIT_MICROS:
-			return make_uniq<CallbackColumnReader<int64_t, dtime_t, ParquetIntToTime>>(reader, schema);
+			return std::make_unique<CallbackColumnReader<int64_t, dtime_t, ParquetIntToTime>>(reader, schema);
 		default:
 			throw InternalException("TIME requires type info");
 		}
 	case LogicalTypeId::TIME_NS:
 		switch (schema.type_info) {
 		case ParquetExtraTypeInfo::UNIT_NS:
-			return make_uniq<CallbackColumnReader<int64_t, dtime_ns_t, ParquetIntToTimeNs>>(reader, schema);
+			return std::make_unique<CallbackColumnReader<int64_t, dtime_ns_t, ParquetIntToTimeNs>>(reader, schema);
 		default:
 			throw InternalException("TIME requires type info");
 		}
 	case LogicalTypeId::TIME_TZ:
 		switch (schema.type_info) {
 		case ParquetExtraTypeInfo::UNIT_MS:
-			return make_uniq<CallbackColumnReader<int32_t, dtime_tz_t, ParquetIntToTimeMsTZ>>(reader, schema);
+			return std::make_unique<CallbackColumnReader<int32_t, dtime_tz_t, ParquetIntToTimeMsTZ>>(reader, schema);
 		case ParquetExtraTypeInfo::UNIT_MICROS:
-			return make_uniq<CallbackColumnReader<int64_t, dtime_tz_t, ParquetIntToTimeTZ>>(reader, schema);
+			return std::make_unique<CallbackColumnReader<int64_t, dtime_tz_t, ParquetIntToTimeTZ>>(reader, schema);
 		case ParquetExtraTypeInfo::UNIT_NS:
-			return make_uniq<CallbackColumnReader<int64_t, dtime_tz_t, ParquetIntToTimeNsTZ>>(reader, schema);
+			return std::make_unique<CallbackColumnReader<int64_t, dtime_tz_t, ParquetIntToTimeNsTZ>>(reader, schema);
 		default:
 			throw InternalException("TIME_TZ requires type info");
 		}
 	case LogicalTypeId::BLOB:
 	case LogicalTypeId::VARCHAR:
-		return make_uniq<StringColumnReader>(reader, schema);
+		return std::make_unique<StringColumnReader>(reader, schema);
 	case LogicalTypeId::DECIMAL:
 		// we have to figure out what kind of int we need
 		switch (schema.type_info) {
@@ -1115,11 +1046,11 @@ unique_ptr<ColumnReader> ColumnReader::CreateReader(const ParquetReader &reader,
 			throw NotImplementedException("Unrecognized Parquet type for Decimal");
 		}
 	case LogicalTypeId::UUID:
-		return make_uniq<UUIDColumnReader>(reader, schema);
+		return std::make_unique<UUIDColumnReader>(reader, schema);
 	case LogicalTypeId::INTERVAL:
-		return make_uniq<IntervalColumnReader>(reader, schema);
+		return std::make_unique<IntervalColumnReader>(reader, schema);
 	case LogicalTypeId::SQLNULL:
-		return make_uniq<NullColumnReader>(reader, schema);
+		return std::make_unique<NullColumnReader>(reader, schema);
 	default:
 		break;
 	}

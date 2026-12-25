@@ -1,11 +1,10 @@
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/main/extension_callback_manager.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/catalog/catalog.hpp"
 
@@ -13,6 +12,8 @@
 #include "iresearch/catalog/catalog_entry/coordinate_system_catalog_entry.hpp"
 #include "fast_float/fast_float.h"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <limits>
@@ -63,25 +64,25 @@ class WKTKeyword final : public WKTValue {
 public:
 	static constexpr auto TYPE = Type::KEYWORD;
 
-	const string &GetName() const {
+	const std::string &GetName() const {
 		return name;
 	}
 
-	const vector<unique_ptr<WKTValue>> &GetChildren() const {
+	const std::vector<std::unique_ptr<WKTValue>> &GetChildren() const {
 		return children;
 	}
 
 	bool Match(const char *keyword) const {
-		return StringUtil::CIEquals(name, keyword);
+		return absl::EqualsIgnoreCase(name, keyword);
 	}
 
-	explicit WKTKeyword(string name, vector<unique_ptr<WKTValue>> children_p)
+	explicit WKTKeyword(std::string name, std::vector<std::unique_ptr<WKTValue>> children_p)
 	    : WKTValue(TYPE), name(std::move(name)), children(std::move(children_p)) {
 	}
 
 private:
-	string name;
-	vector<unique_ptr<WKTValue>> children;
+	std::string name;
+	std::vector<std::unique_ptr<WKTValue>> children;
 };
 
 class WKTNumber final : public WKTValue {
@@ -103,20 +104,20 @@ class WKTString final : public WKTValue {
 public:
 	static constexpr auto TYPE = Type::STRING;
 
-	const string &GetValue() const {
+	const std::string &GetValue() const {
 		return value;
 	}
 
-	explicit WKTString(string value) : WKTValue(TYPE), value(std::move(value)) {
+	explicit WKTString(std::string value) : WKTValue(TYPE), value(std::move(value)) {
 	}
 
 private:
-	string value;
+	std::string value;
 };
 
 class WKTParser {
 public:
-	static unique_ptr<WKTValue> Parse(std::string_view wkt) {
+	static std::unique_ptr<WKTValue> Parse(std::string_view wkt) {
 		WKTParser parser(wkt.data(), wkt.size());
 
 		// Skip initial whitespace
@@ -156,13 +157,13 @@ private:
 		}
 	}
 
-	bool TryMatchText(string &result) {
+	bool TryMatchText(std::string &result) {
 		const auto start = pos;
 		// First character must be alphabetic or underscore
-		if (pos < end && (StringUtil::CharacterIsAlpha(*pos) || *pos == '_')) {
+		if (pos < end && (absl::ascii_isalpha(*pos) || *pos == '_')) {
 			pos++;
 			// Subsequent characters can also include digits
-			while (pos < end && (StringUtil::CharacterIsAlphaNumeric(*pos) || *pos == '_')) {
+			while (pos < end && (absl::ascii_isalnum(*pos) || *pos == '_')) {
 				pos++;
 			}
 		}
@@ -176,12 +177,12 @@ private:
 		return true;
 	}
 
-	unique_ptr<WKTValue> ParseStringNode() {
+	std::unique_ptr<WKTValue> ParseStringNode() {
 		if (!TryMatch('"')) {
 			return nullptr;
 		}
 		const char *start = pos;
-		string result;
+		std::string result;
 		while (pos < end) {
 			if (*pos == '"') {
 				// Check for escaped quote (doubled quote)
@@ -207,12 +208,12 @@ private:
 		Match('"');
 		SkipWhitespace();
 
-		return make_uniq<WKTString>(std::move(result));
+		return std::make_unique<WKTString>(std::move(result));
 	}
 
-	unique_ptr<WKTValue> ParseKeywordNode() {
-		string name;
-		vector<unique_ptr<WKTValue>> children;
+	std::unique_ptr<WKTValue> ParseKeywordNode() {
+		std::string name;
+		std::vector<std::unique_ptr<WKTValue>> children;
 
 		if (!TryMatchText(name)) {
 			return nullptr;
@@ -228,7 +229,7 @@ private:
 			} while (TryMatch(','));
 
 			Match(']');
-			return make_uniq<WKTKeyword>(std::move(name), std::move(children));
+			return std::make_unique<WKTKeyword>(std::move(name), std::move(children));
 		}
 
 		if (TryMatch('(')) {
@@ -240,14 +241,14 @@ private:
 				children.push_back(std::move(child));
 			} while (TryMatch(','));
 			Match(')');
-			return make_uniq<WKTKeyword>(std::move(name), std::move(children));
+			return std::make_unique<WKTKeyword>(std::move(name), std::move(children));
 		}
 
 		// Nodes don't have to have children
-		return make_uniq<WKTKeyword>(std::move(name), std::move(children));
+		return std::make_unique<WKTKeyword>(std::move(name), std::move(children));
 	}
 
-	unique_ptr<WKTValue> ParseNumberNode() {
+	std::unique_ptr<WKTValue> ParseNumberNode() {
 		if (pos != end) {
 			double num;
 			const auto res = duckdb_fast_float::from_chars(pos, end, num);
@@ -256,19 +257,19 @@ private:
 			}
 			pos = res.ptr;    // update position to the end of the parsed number
 			SkipWhitespace(); // remove trailing whitespace
-			return make_uniq<WKTNumber>(num);
+			return std::make_unique<WKTNumber>(num);
 		}
 
 		return nullptr;
 	}
 
-	unique_ptr<WKTValue> ParseNode() {
+	std::unique_ptr<WKTValue> ParseNode() {
 		// Increment depth to avoid stack overflow on malicious input
 		if (depth++ > 1000) {
 			throw InvalidInputException("WKT input is too deeply nested to parse");
 		}
 
-		unique_ptr<WKTValue> node = nullptr;
+		std::unique_ptr<WKTValue> node = nullptr;
 
 		node = ParseStringNode();
 		if (node) {
@@ -289,13 +290,13 @@ private:
 	}
 
 	void SkipWhitespace() {
-		while (pos < end && StringUtil::CharacterIsSpace(*pos)) {
+		while (pos < end && absl::ascii_isspace(*pos)) {
 			pos++;
 		}
 	}
 };
 
-static string TryExtractIDFromWKTNode(const WKTKeyword &keyword) {
+static std::string TryExtractIDFromWKTNode(const WKTKeyword &keyword) {
 	auto &children = keyword.GetChildren();
 	for (const auto &child : children) {
 		if (!child->IsKeyword()) {
@@ -330,10 +331,10 @@ static string TryExtractIDFromWKTNode(const WKTKeyword &keyword) {
 		if (second->IsString()) {
 			return absl::StrCat(code_auth, ":", second->As<WKTString>().GetValue());
 		}
-		return string();
+		return std::string();
 	}
 
-	return string();
+	return std::string();
 }
 
 } // namespace
@@ -428,7 +429,7 @@ bool CoordinateReferenceSystem::TryParseWKT2(std::string_view text, CoordinateRe
 
 		// Also trim text
 		// TODO: Normalize WKT Input
-		StringUtil::Trim(result.definition);
+		absl::StripAsciiWhitespace(&result.definition);
 
 		return true;
 	}
@@ -452,7 +453,7 @@ bool CoordinateReferenceSystem::TryParseWKT2(std::string_view text, CoordinateRe
 
 	// Also trim text
 	// TODO: Normalize WKT Input
-	StringUtil::Trim(result.definition);
+	absl::StripAsciiWhitespace(&result.definition);
 
 	return true;
 }
@@ -496,7 +497,7 @@ bool CoordinateReferenceSystem::TryParsePROJJSON(std::string_view text, Coordina
 	auto target_val = root;
 
 	// Special case for BoundCRS, use the name of the transformation instead
-	if (StringUtil::CIEquals(type_str, "BoundCRS")) {
+	if (absl::EqualsIgnoreCase(type_str, "BoundCRS")) {
 		auto trans_val = root.GetMember("transformation");
 		if (!trans_val.IsObject()) {
 			return false;
@@ -547,13 +548,13 @@ bool CoordinateReferenceSystem::TryParseAuthCode(std::string_view text, Coordina
 
 	// Remove whitespace
 	while (beg != end) {
-		if (!StringUtil::CharacterIsSpace(*beg)) {
+		if (!absl::ascii_isspace(*beg)) {
 			break;
 		}
 		beg++;
 	}
 	while (end != beg) {
-		if (!StringUtil::CharacterIsSpace(*(end - 1))) {
+		if (!absl::ascii_isspace(*(end - 1))) {
 			break;
 		}
 		end--;
@@ -563,7 +564,7 @@ bool CoordinateReferenceSystem::TryParseAuthCode(std::string_view text, Coordina
 		if (*colon_pos == ':') {
 			bool auth_valid = true;
 			for (auto ptr = beg; ptr != colon_pos; ptr++) {
-				if (!StringUtil::CharacterIsAlpha(*ptr)) {
+				if (!absl::ascii_isalpha(*ptr)) {
 					auth_valid = false;
 					break;
 				}
@@ -571,7 +572,7 @@ bool CoordinateReferenceSystem::TryParseAuthCode(std::string_view text, Coordina
 
 			bool code_valid = true;
 			for (auto ptr = colon_pos + 1; ptr != end; ptr++) {
-				if (!StringUtil::CharacterIsAlphaNumeric(*ptr)) {
+				if (!absl::ascii_isalnum(*ptr)) {
 					code_valid = false;
 					break;
 				}
@@ -601,7 +602,7 @@ void CoordinateReferenceSystem::ParseDefinition(std::string_view definition, Coo
 	// Check if the text is all whitespace
 	auto all_space = true;
 	for (const auto c : definition) {
-		if (!StringUtil::CharacterIsSpace(c)) {
+		if (!absl::ascii_isspace(c)) {
 			all_space = false;
 			break;
 		}
@@ -631,12 +632,12 @@ void CoordinateReferenceSystem::ParseDefinition(std::string_view definition, Coo
 }
 
 void CoordinateReferenceSystem::Serialize(Serializer &serializer) const {
-	serializer.WritePropertyWithDefault<string>(100, "definition", definition, string());
+	serializer.WritePropertyWithDefault<std::string>(100, "definition", definition, std::string());
 }
 
 CoordinateReferenceSystem CoordinateReferenceSystem::Deserialize(Deserializer &deserializer) {
-	string definition;
-	deserializer.ReadPropertyWithExplicitDefault<string>(100, "definition", definition, string());
+	std::string definition;
+	deserializer.ReadPropertyWithExplicitDefault<std::string>(100, "definition", definition, std::string());
 
 	// If this fails for whatever reason, just return an invalid CRS
 	CoordinateReferenceSystem result;
@@ -653,12 +654,12 @@ CoordinateReferenceSystem CoordinateReferenceSystem::Deserialize(Deserializer &d
 // Coordinate Reference System Manager
 //----------------------------------------------------------------------------------------------------------------------
 
-unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(ClientContext &context,
+std::unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(ClientContext &context,
                                                                             const CoordinateReferenceSystem &source_crs,
                                                                             CoordinateReferenceSystemType target_type) {
 	if (source_crs.type == target_type && source_crs.IsComplete()) {
 		// No conversion needed
-		return make_uniq<CoordinateReferenceSystem>(source_crs);
+		return std::make_unique<CoordinateReferenceSystem>(source_crs);
 	}
 
 	auto entry = Catalog::GetBuiltinEntry(context, CatalogType::COORDINATE_SYSTEM_ENTRY,
@@ -674,22 +675,22 @@ unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(Clie
 		if (crs_entry.authority.empty() || crs_entry.code.empty()) {
 			return nullptr;
 		}
-		return make_uniq<CoordinateReferenceSystem>(absl::StrCat(crs_entry.authority, ":", crs_entry.code));
+		return std::make_unique<CoordinateReferenceSystem>(absl::StrCat(crs_entry.authority, ":", crs_entry.code));
 	}
 	case CoordinateReferenceSystemType::SRID: {
-		return make_uniq<CoordinateReferenceSystem>(crs_entry.name.GetIdentifierName());
+		return std::make_unique<CoordinateReferenceSystem>(crs_entry.name.GetIdentifierName());
 	}
 	case CoordinateReferenceSystemType::PROJJSON: {
 		if (crs_entry.projjson_definition.empty()) {
 			return nullptr;
 		}
-		return make_uniq<CoordinateReferenceSystem>(crs_entry.projjson_definition);
+		return std::make_unique<CoordinateReferenceSystem>(crs_entry.projjson_definition);
 	}
 	case CoordinateReferenceSystemType::WKT2_2019: {
 		if (crs_entry.wkt2_2019_definition.empty()) {
 			return nullptr;
 		}
-		return make_uniq<CoordinateReferenceSystem>(crs_entry.wkt2_2019_definition);
+		return std::make_unique<CoordinateReferenceSystem>(crs_entry.wkt2_2019_definition);
 	}
 	default:
 		break;
@@ -698,14 +699,14 @@ unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(Clie
 	return nullptr;
 }
 
-unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(ClientContext &context,
+std::unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert(ClientContext &context,
                                                                             std::string_view source_crs,
                                                                             CoordinateReferenceSystemType target_type) {
 	const CoordinateReferenceSystem source(source_crs);
 	return TryConvert(context, source, target_type);
 }
 
-unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryIdentify(ClientContext &context,
+std::unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryIdentify(ClientContext &context,
                                                                              std::string_view source_crs) {
 	CoordinateReferenceSystem source(source_crs);
 
@@ -742,7 +743,7 @@ unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryIdentify(Cli
 		return nullptr;
 	}
 
-	return make_uniq<CoordinateReferenceSystem>(std::move(source));
+	return std::make_unique<CoordinateReferenceSystem>(std::move(source));
 }
 
 } // namespace duckdb

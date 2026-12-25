@@ -38,56 +38,56 @@ struct TopNWindowEliminationParameters {
 class TopNWindowElimination : public BaseColumnPruner {
 public:
 	explicit TopNWindowElimination(ClientContext &context, Optimizer &optimizer,
-	                               optional_ptr<column_binding_map_t<unique_ptr<BaseStatistics>>> stats_p);
+	                               optional_ptr<column_binding_map_t<std::unique_ptr<BaseStatistics>>> stats_p);
 
-	unique_ptr<LogicalOperator> Optimize(unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 
 private:
 	bool CanOptimize(LogicalOperator &op);
-	unique_ptr<LogicalOperator> OptimizeInternal(unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
+	std::unique_ptr<LogicalOperator> OptimizeInternal(std::unique_ptr<LogicalOperator> op, ColumnBindingReplacer &replacer);
 
-	unique_ptr<LogicalOperator> CreateAggregateOperator(LogicalWindow &window, vector<unique_ptr<Expression>> args,
+	std::unique_ptr<LogicalOperator> CreateAggregateOperator(LogicalWindow &window, std::vector<std::unique_ptr<Expression>> args,
 	                                                    const TopNWindowEliminationParameters &params) const;
-	unique_ptr<LogicalOperator> TryCreateUnnestOperator(unique_ptr<LogicalOperator> op,
+	std::unique_ptr<LogicalOperator> TryCreateUnnestOperator(std::unique_ptr<LogicalOperator> op,
 	                                                    const TopNWindowEliminationParameters &params) const;
-	unique_ptr<LogicalOperator> CreateProjectionOperator(unique_ptr<LogicalOperator> op,
+	std::unique_ptr<LogicalOperator> CreateProjectionOperator(std::unique_ptr<LogicalOperator> op,
 	                                                     const TopNWindowEliminationParameters &params,
-	                                                     const map<idx_t, idx_t> &group_idxs) const;
+	                                                     const std::map<idx_t, idx_t> &group_idxs) const;
 
-	vector<unique_ptr<Expression>> GenerateAggregatePayload(const vector<ColumnBinding> &bindings,
-	                                                        const LogicalWindow &window, map<idx_t, idx_t> &group_idxs);
-	bool TraverseProjectionBindings(const vector<ColumnBinding> &old_bindings, reference<LogicalOperator> &op,
-	                                vector<ColumnBinding> &new_bindings);
-	unique_ptr<Expression> CreateAggregateExpression(vector<unique_ptr<Expression>> aggregate_params, bool requires_arg,
+	std::vector<std::unique_ptr<Expression>> GenerateAggregatePayload(const std::vector<ColumnBinding> &bindings,
+	                                                        const LogicalWindow &window, std::map<idx_t, idx_t> &group_idxs);
+	bool TraverseProjectionBindings(const std::vector<ColumnBinding> &old_bindings, std::reference_wrapper<LogicalOperator> &op,
+	                                std::vector<ColumnBinding> &new_bindings);
+	std::unique_ptr<Expression> CreateAggregateExpression(std::vector<std::unique_ptr<Expression>> aggregate_params, bool requires_arg,
 	                                                 const TopNWindowEliminationParameters &params) const;
-	unique_ptr<Expression> CreateRowNumberGenerator(unique_ptr<Expression> aggregate_column_ref) const;
-	void AddStructExtractExprs(vector<unique_ptr<Expression>> &exprs, const LogicalType &struct_type,
-	                           const unique_ptr<BoundColumnRefExpression> &aggregate_column_ref) const;
-	unique_ptr<LogicalOperator>
-	UpdateTopmostBindings(TableIndex window_idx, unique_ptr<LogicalOperator> op, const vector<LogicalType> &types,
-	                      const map<idx_t, idx_t> &group_idxs, const vector<ColumnBinding> &topmost_bindings,
-	                      vector<ColumnBinding> &new_bindings, ColumnBindingReplacer &replacer,
+	std::unique_ptr<Expression> CreateRowNumberGenerator(std::unique_ptr<Expression> aggregate_column_ref) const;
+	void AddStructExtractExprs(std::vector<std::unique_ptr<Expression>> &exprs, const LogicalType &struct_type,
+	                           const std::unique_ptr<BoundColumnRefExpression> &aggregate_column_ref) const;
+	std::unique_ptr<LogicalOperator>
+	UpdateTopmostBindings(TableIndex window_idx, std::unique_ptr<LogicalOperator> op, const std::vector<LogicalType> &types,
+	                      const std::map<idx_t, idx_t> &group_idxs, const std::vector<ColumnBinding> &topmost_bindings,
+	                      std::vector<ColumnBinding> &new_bindings, ColumnBindingReplacer &replacer,
 	                      const TopNWindowEliminationParameters &params);
 	TopNWindowEliminationParameters ExtractOptimizerParameters(const LogicalWindow &window, const LogicalFilter &filter,
-	                                                           const vector<ColumnBinding> &bindings,
-	                                                           vector<unique_ptr<Expression>> &aggregate_payload);
+	                                                           const std::vector<ColumnBinding> &bindings,
+	                                                           std::vector<std::unique_ptr<Expression>> &aggregate_payload);
 
 	// Semi-join reduction methods
-	unique_ptr<LogicalOperator> TryPrepareLateMaterialization(const LogicalWindow &window,
-	                                                          vector<unique_ptr<Expression>> &args,
+	std::unique_ptr<LogicalOperator> TryPrepareLateMaterialization(const LogicalWindow &window,
+	                                                          std::vector<std::unique_ptr<Expression>> &args,
 	                                                          TopNWindowEliminationParameters &params);
-	unique_ptr<LogicalOperator> ConstructLHS(LogicalGet &rhs, vector<ProjectionIndex> &projections) const;
-	unique_ptr<LogicalOperator> ConstructJoin(unique_ptr<LogicalOperator> lhs, unique_ptr<LogicalOperator> rhs,
+	std::unique_ptr<LogicalOperator> ConstructLHS(LogicalGet &rhs, std::vector<ProjectionIndex> &projections) const;
+	std::unique_ptr<LogicalOperator> ConstructJoin(std::unique_ptr<LogicalOperator> lhs, std::unique_ptr<LogicalOperator> rhs,
 	                                          idx_t aggregate_offset, const TopNWindowEliminationParameters &params);
-	bool CanUseLateMaterialization(const LogicalWindow &window, vector<unique_ptr<Expression>> &args,
-	                               vector<ProjectionIndex> &projections, vector<reference<LogicalOperator>> &stack,
+	bool CanUseLateMaterialization(const LogicalWindow &window, std::vector<std::unique_ptr<Expression>> &args,
+	                               std::vector<ProjectionIndex> &projections, std::vector<std::reference_wrapper<LogicalOperator>> &stack,
 	                               TopNWindowEliminationParameters &params);
-	bool ExtractSingleBinding(unique_ptr<Expression> *expr, ColumnBinding &binding,
+	bool ExtractSingleBinding(std::unique_ptr<Expression> *expr, ColumnBinding &binding,
 	                          bool require_direct_column_ref = false);
 
 private:
 	ClientContext &context;
 	Optimizer &optimizer;
-	optional_ptr<column_binding_map_t<unique_ptr<BaseStatistics>>> stats;
+	optional_ptr<column_binding_map_t<std::unique_ptr<BaseStatistics>>> stats;
 };
 } // namespace duckdb

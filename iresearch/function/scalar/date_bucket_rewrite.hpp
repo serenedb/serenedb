@@ -41,10 +41,10 @@ struct DateBucketSpec {
 
 class DelegatingBucketRewrite : public BucketRewrite {
 public:
-	explicit DelegatingBucketRewrite(unique_ptr<BucketRewrite> inner_p) : inner(std::move(inner_p)) {
+	explicit DelegatingBucketRewrite(std::unique_ptr<BucketRewrite> inner_p) : inner(std::move(inner_p)) {
 	}
 
-	unique_ptr<Expression> UnbucketCore(unique_ptr<Expression> bucket) const override {
+	std::unique_ptr<Expression> UnbucketCore(std::unique_ptr<Expression> bucket) const override {
 		return inner->UnbucketCore(std::move(bucket));
 	}
 	BucketGrid Grid() const override {
@@ -53,18 +53,18 @@ public:
 	bool Contains(const BucketGrid &finer) const override {
 		return inner->Contains(finer);
 	}
-	unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext &context, Expression &input) const override {
+	std::unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext &context, Expression &input) const override {
 		return inner->TryTimeOfDay(context, input);
 	}
 	bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) const override {
 		return inner->TryBucketRange(input_stats, min_bucket, max_bucket);
 	}
-	unique_ptr<Expression> Bucket(unique_ptr<Expression> input) const override {
+	std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const override {
 		return inner->Bucket(std::move(input));
 	}
 
 protected:
-	unique_ptr<BucketRewrite> inner;
+	std::unique_ptr<BucketRewrite> inner;
 };
 
 class DateBucketRewrite : public BucketRewrite {
@@ -77,9 +77,9 @@ public:
 	BucketGrid Grid() const override;
 	bool Contains(const BucketGrid &finer) const override;
 	bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) const override;
-	unique_ptr<Expression> Bucket(unique_ptr<Expression> input) const override;
-	unique_ptr<Expression> Unbucket(unique_ptr<Expression> bucket) const override;
-	unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext &context, Expression &input) const override;
+	std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const override;
+	std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override;
+	std::unique_ptr<BucketRewrite> TryTimeOfDay(ClientContext &context, Expression &input) const override;
 	void RequireYearSpanBelow(int64_t years) {
 		max_year_span = years;
 	}
@@ -96,45 +96,45 @@ private:
 
 class FunctionBucketRewrite : public DelegatingBucketRewrite {
 public:
-	FunctionBucketRewrite(unique_ptr<BucketRewrite> inner, const BoundFunctionExpression &expr, idx_t input_index);
+	FunctionBucketRewrite(std::unique_ptr<BucketRewrite> inner, const BoundFunctionExpression &expr, idx_t input_index);
 
 	idx_t InputIndex() const override;
-	unique_ptr<Expression> Unbucket(unique_ptr<Expression> bucket) const override;
+	std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override;
 
 private:
 	BoundScalarFunction function;
-	vector<unique_ptr<Expression>> arguments;
-	unique_ptr<FunctionData> bind_info;
+	std::vector<std::unique_ptr<Expression>> arguments;
+	std::unique_ptr<FunctionData> bind_info;
 	idx_t input_index;
 };
 
 class TimeOfDayBucketRewrite : public BucketRewrite {
 public:
-	TimeOfDayBucketRewrite(ClientContext &context, ScalarFunction bucket_function, unique_ptr<FunctionData> bind_info,
-	                       idx_t input_index, int64_t width, unique_ptr<Expression> shell,
-	                       unique_ptr<Expression> template_input, optional_ptr<Expression> custom_input);
+	TimeOfDayBucketRewrite(ClientContext &context, ScalarFunction bucket_function, std::unique_ptr<FunctionData> bind_info,
+	                       idx_t input_index, int64_t width, std::unique_ptr<Expression> shell,
+	                       std::unique_ptr<Expression> template_input, optional_ptr<Expression> custom_input);
 
 	idx_t InputIndex() const override;
 	optional_ptr<Expression> CustomInput() const override;
 	bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) const override;
-	unique_ptr<Expression> Bucket(unique_ptr<Expression> input) const override;
-	unique_ptr<Expression> Unbucket(unique_ptr<Expression> bucket) const override;
+	std::unique_ptr<Expression> Bucket(std::unique_ptr<Expression> input) const override;
+	std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override;
 
 private:
 	ClientContext &context;
 	ScalarFunction bucket_function;
-	unique_ptr<FunctionData> bind_info;
+	std::unique_ptr<FunctionData> bind_info;
 	idx_t input_index;
 	int64_t width;
-	unique_ptr<Expression> shell;
-	unique_ptr<Expression> template_input;
+	std::unique_ptr<Expression> shell;
+	std::unique_ptr<Expression> template_input;
 	optional_ptr<Expression> custom_input;
 };
 
-unique_ptr<BucketRewrite> TimeOfDayRewrite(ClientContext &context, ScalarFunction bucket_function,
-                                           unique_ptr<FunctionData> bind_info, idx_t input_index, int64_t width,
+std::unique_ptr<BucketRewrite> TimeOfDayRewrite(ClientContext &context, ScalarFunction bucket_function,
+                                           std::unique_ptr<FunctionData> bind_info, idx_t input_index, int64_t width,
                                            const Value &format, optional_ptr<Expression> custom_input = nullptr);
-bool TryGetTimeOfDayWidth(const string &format, int64_t &width);
+bool TryGetTimeOfDayWidth(const std::string &format, int64_t &width);
 bool TimeOfDayGrid(int64_t width, int64_t anchor);
 
 class CyclicBucketRewrite : public BucketRewrite {
@@ -144,7 +144,7 @@ public:
 	idx_t InputIndex() const override;
 	bool TryConstantRange(int64_t &min_bucket, int64_t &max_bucket) const override;
 	bool TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket, int64_t &max_bucket) const override;
-	unique_ptr<Expression> Unbucket(unique_ptr<Expression> bucket) const override;
+	std::unique_ptr<Expression> Unbucket(std::unique_ptr<Expression> bucket) const override;
 
 protected:
 	ScalarFunction unbucket_function;
@@ -184,7 +184,7 @@ struct DateCoordinates {
 	bool second = false;
 	bool two_digit_year = false;
 
-	bool AddFormat(const string &format);
+	bool AddFormat(const std::string &format);
 	bool AddPart(DatePartSpecifier part);
 	bool TryResolve(bool sub_day_constant, DatePartSpecifier &part) const;
 	bool TimeOfDayOnly() const;
@@ -193,21 +193,21 @@ private:
 	void Raise(Level level);
 };
 
-unique_ptr<Expression> MakeBucketCall(const ScalarFunction &function, vector<unique_ptr<Expression>> arguments,
-                                      unique_ptr<FunctionData> bind_info = nullptr);
-unique_ptr<Expression> RebuildShell(ClientContext &context, const Expression &shell, const Expression &template_input,
-                                    unique_ptr<Expression> value);
+std::unique_ptr<Expression> MakeBucketCall(const ScalarFunction &function, std::vector<std::unique_ptr<Expression>> arguments,
+                                      std::unique_ptr<FunctionData> bind_info = nullptr);
+std::unique_ptr<Expression> RebuildShell(ClientContext &context, const Expression &shell, const Expression &template_input,
+                                    std::unique_ptr<Expression> value);
 std::string_view DateTruncPartName(DatePartSpecifier part);
-bool TryGetStrfTimeGranularity(const string &format, bool sub_day_constant, DatePartSpecifier &part,
+bool TryGetStrfTimeGranularity(const std::string &format, bool sub_day_constant, DatePartSpecifier &part,
                                bool &two_digit_year);
 bool TryGetMicrosRange(const BaseStatistics &stats, int64_t &min, int64_t &max, bool &zoned);
 
-unique_ptr<BucketRewrite> DateTruncBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
-unique_ptr<BucketRewrite> TimeBucketBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
-unique_ptr<BucketRewrite> StrfTimeBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
-unique_ptr<BucketRewrite> MonthNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
-unique_ptr<BucketRewrite> DayNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
-unique_ptr<BucketRewrite> LastDayBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
-unique_ptr<BucketRewrite> DateBinBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
+std::unique_ptr<BucketRewrite> DateTruncBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
+std::unique_ptr<BucketRewrite> TimeBucketBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
+std::unique_ptr<BucketRewrite> StrfTimeBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
+std::unique_ptr<BucketRewrite> MonthNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
+std::unique_ptr<BucketRewrite> DayNameBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
+std::unique_ptr<BucketRewrite> LastDayBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
+std::unique_ptr<BucketRewrite> DateBinBucketRewrite(ClientContext &context, const BoundFunctionExpression &expr);
 
 } // namespace duckdb

@@ -12,7 +12,7 @@
 
 namespace duckdb {
 
-enum class CopyDatabaseType { COPY_SCHEMA, COPY_DATA };
+enum class CopyDatabaseType { COPY_SCHEMA, COPY_DATA, COPY_SCHEMA_AND_DATA };
 
 class CopyDatabaseStatement : public SQLStatement {
 public:
@@ -29,8 +29,8 @@ protected:
 	CopyDatabaseStatement(const CopyDatabaseStatement &other);
 
 public:
-	DUCKDB_API unique_ptr<SQLStatement> Copy() const override;
-	string ToString() const override;
+	DUCKDB_API std::unique_ptr<SQLStatement> Copy() const override;
+	std::string ToString() const override;
 
 private:
 };

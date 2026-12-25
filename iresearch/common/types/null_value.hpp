@@ -47,8 +47,8 @@ inline char *NullValue() {
 }
 
 template <>
-inline string NullValue() {
-	return string(NullValue<const char *>());
+inline std::string NullValue() {
+	return std::string(NullValue<const char *>());
 }
 
 template <>

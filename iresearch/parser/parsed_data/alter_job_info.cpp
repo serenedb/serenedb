@@ -7,16 +7,16 @@
 
 namespace duckdb {
 
-unique_ptr<AlterInfo> AlterJobInfo::Copy() const {
-	auto result = make_uniq<AlterJobInfo>(alter_job_type, GetAlterEntryData());
+std::unique_ptr<AlterInfo> AlterJobInfo::Copy() const {
+	auto result = std::make_unique<AlterJobInfo>(alter_job_type, GetAlterEntryData());
 	result->schedule = schedule;
 	result->parsed_schedule = parsed_schedule ? parsed_schedule->Copy() : nullptr;
 	result->new_name = new_name;
 	return std::move(result);
 }
 
-string AlterJobInfo::ToString() const {
-	const auto [action, argument] = [&]() -> std::pair<std::string_view, string> {
+std::string AlterJobInfo::ToString() const {
+	const auto [action, argument] = [&]() -> std::pair<std::string_view, std::string> {
 		switch (alter_job_type) {
 		case AlterJobType::SUSPEND:
 			return {" SUSPEND", ""};

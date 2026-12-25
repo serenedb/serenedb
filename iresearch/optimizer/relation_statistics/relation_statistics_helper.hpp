@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/optional.hpp"
+#include <optional>
 #include "iresearch/optimizer/relation_statistics/relation_statistics.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/logical_operator.hpp"
@@ -39,21 +39,21 @@ public:
 	static RelationStats ExtractExpressionGetStats(LogicalExpressionGet &expression_get, ClientContext &context);
 	static RelationStats ExtractColumnDataGetStats(LogicalColumnDataGet &column_data_get, ClientContext &context);
 	static RelationStats ExtractExplainStats(LogicalOperator &op);
-	static optional<RelationStats> ExtractOperatorStats(LogicalOperator &op, ClientContext &context,
-	                                                    const vector<reference<const RelationStats>> &child_stats);
-	static optional<RelationStats> ExtractProjectionStats(LogicalProjection &projection,
+	static std::optional<RelationStats> ExtractOperatorStats(LogicalOperator &op, ClientContext &context,
+	                                                    const std::vector<std::reference_wrapper<const RelationStats>> &child_stats);
+	static std::optional<RelationStats> ExtractProjectionStats(LogicalProjection &projection,
 	                                                      const RelationStats &child_stats);
-	static optional<RelationStats> ExtractAggregationStats(LogicalAggregate &aggregate,
+	static std::optional<RelationStats> ExtractAggregationStats(LogicalAggregate &aggregate,
 	                                                       const RelationStats &child_stats);
-	static optional<RelationStats> ExtractWindowStats(LogicalWindow &window, const RelationStats &child_stats);
-	static optional<RelationStats> ExtractDistinctStats(LogicalDistinct &distinct, const RelationStats &child_stats);
+	static std::optional<RelationStats> ExtractWindowStats(LogicalWindow &window, const RelationStats &child_stats);
+	static std::optional<RelationStats> ExtractDistinctStats(LogicalDistinct &distinct, const RelationStats &child_stats);
 	static RelationStats ExtractEmptyResultStats(LogicalEmptyResult &empty);
-	static optional<RelationStats> ProjectOutputStats(const RelationStats &stats, LogicalOperator &op);
-	static optional<RelationStats> RebindOutputStats(const RelationStats &stats, LogicalOperator &op);
-	static idx_t EstimateDistinctCardinality(const vector<DistinctCount> &distinct_counts, idx_t input_cardinality);
+	static std::optional<RelationStats> ProjectOutputStats(const RelationStats &stats, LogicalOperator &op);
+	static std::optional<RelationStats> RebindOutputStats(const RelationStats &stats, LogicalOperator &op);
+	static idx_t EstimateDistinctCardinality(const std::vector<DistinctCount> &distinct_counts, idx_t input_cardinality);
 
 private:
-	static unique_ptr<BaseStatistics> GetColumnStatistics(LogicalGet &get, ClientContext &context,
+	static std::unique_ptr<BaseStatistics> GetColumnStatistics(LogicalGet &get, ClientContext &context,
 	                                                      const ColumnIndex &column_id);
 	static DistinctCount GetDistinctCount(LogicalGet &get, ClientContext &context, const ColumnIndex &column_id,
 	                                      idx_t base_table_cardinality);

@@ -22,11 +22,11 @@
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/collectors.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/search/scorers/score_function.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <set>
 
 #include "formats/column/test_cs_helpers.hpp"
@@ -409,8 +409,7 @@ TEST(GeoDistanceFilterTest, query) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   ::tests::Reader reader;
 
   // index data
@@ -450,32 +449,13 @@ TEST(GeoDistanceFilterTest, query) {
   ASSERT_EQ(docs.size(), reader.LiveDocs());
 
   auto execute_query = [&reader](GeoDistanceFilter q,
-                                 const std::vector<uint64_t>& costs,
-                                 size_t at_least = 0) {
+                                 const std::vector<uint64_t>& costs) {
     std::set<std::string> actual_results;
 
     auto optimized = ::tests::Optimized(std::move(q));
 
-    struct MaxMemoryCounter final : irs::IResourceManager {
-      void Reset() noexcept {
-        current = 0;
-        max = 0;
-      }
-
-      void Increase(size_t value) final {
-        current += value;
-        max = std::max(max, current);
-      }
-
-      void Decrease(size_t value) noexcept final { current -= value; }
-
-      size_t current{0};
-      size_t max{0};
-    };
-
-    MaxMemoryCounter counter;
     std::optional<::tests::PreparedFilter> prepared{std::in_place, *optimized,
-                                                    reader, nullptr, counter};
+                                                    reader};
     auto expected_cost = costs.begin();
     for (size_t i = 0; auto& segment : reader) {
       const auto* column = segment.Column(kName);
@@ -533,8 +513,6 @@ TEST(GeoDistanceFilterTest, query) {
     EXPECT_EQ(expected_cost, costs.end());
 
     prepared.reset();
-    EXPECT_EQ(counter.current, 0);
-    EXPECT_GE(counter.max, at_least);
 
     return actual_results;
   };
@@ -551,7 +529,7 @@ TEST(GeoDistanceFilterTest, query) {
     range.max_type = irs::BoundType::Inclusive;
     range.max = 300;
 
-    ASSERT_EQ(expected, execute_query(q, {1, 1}, 1));
+    ASSERT_EQ(expected, execute_query(q, {1, 1}));
   }
 
   {
@@ -915,8 +893,7 @@ TEST(GeoDistanceFilterTest, checkScorer) {
     { "name": "2", "geometry": { "type": "Point", "coordinates": [ 37.525177, 55.802825 ] } }
   ])");
 
-  ::tests::IndexDir dir{irs::DuckDBEngine::Instance().instance(),
-                        TestEnv::MemoryRoot()};
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   ::tests::Reader reader;
 
   // index data

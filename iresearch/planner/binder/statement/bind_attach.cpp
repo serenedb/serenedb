@@ -43,7 +43,7 @@ BoundStatement Binder::Bind(AttachStatement &stmt) {
 
 	// bind the options
 	TableFunctionBinder option_binder(*this, context, "Attach", "Attach parameter", true);
-	unordered_map<string, Value> kv_options;
+	irs::containers::NodeHashMap<std::string, Value> kv_options;
 	for (auto &entry : stmt.info->parsed_options) {
 		auto bound_expr = option_binder.Bind(entry.second);
 		auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr);
@@ -60,7 +60,7 @@ BoundStatement Binder::Bind(AttachStatement &stmt) {
 		BindExternalResource(*stmt.info->external_resource);
 	}
 
-	result.plan = make_uniq<LogicalAttach>(std::move(stmt.info));
+	result.plan = std::make_unique<LogicalAttach>(std::move(stmt.info));
 
 	auto &properties = GetStatementProperties();
 	properties.result_eagerness = ResultEagerness::FORCED;

@@ -29,7 +29,7 @@ def get_file_list():
         source_base = os.path.join(args.root, "iresearch", directory)
         target_base = os.path.join(args.out, "iresearch", directory)
         for fname in sorted(os.listdir(source_base)):
-            if ".json" not in fname:
+            if ".json" not in fname or fname == "settings.json":
                 continue
             file_list.append(
                 {
@@ -80,7 +80,7 @@ SERIALIZE_ELEMENT_FORMAT = (
 
 BASE_SERIALIZE_FORMAT = "\t{base_class_name}::Serialize(serializer);\n"
 
-POINTER_RETURN_FORMAT = "{pointer}<{class_name}>"
+POINTER_RETURN_FORMAT = "std::{pointer}<{class_name}>"
 
 DESERIALIZE_BASE_FORMAT = """
 {deserialize_return} {class_name}::Deserialize(Deserializer &deserializer) {{
@@ -109,12 +109,12 @@ SWITCH_STATEMENT_FORMAT = (
 )
 
 DESERIALIZE_ELEMENT_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<{property_type}>({property_id}, "{property_key}"{property_default});\n'
-DESERIALIZE_ELEMENT_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n'
+DESERIALIZE_ELEMENT_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<std::unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n'
 DESERIALIZE_ELEMENT_CLASS_FORMAT = '\tdeserializer.ReadProperty<{property_type}>({property_id}, "{property_key}", result{assignment}{property_name}{property_default});\n'
-DESERIALIZE_ELEMENT_CLASS_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n\tresult{assignment}{property_name} = unique_ptr_cast<{base_property}, {derived_property}>(std::move({property_name}));\n'
+DESERIALIZE_ELEMENT_CLASS_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<std::unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n\tresult{assignment}{property_name} = irs::utils::downCast<{derived_property}>(std::move({property_name}));\n'
 
 MOVE_LIST = [
-    "string",
+    "std::string",
     "Identifier",
     "RoleSpec",
     "ParsedExpression*",
@@ -133,7 +133,7 @@ def is_container(type):
 
 
 def is_pointer(type):
-    return type.endswith("*") or type.startswith("shared_ptr<")
+    return type.endswith("*") or type.startswith("std::shared_ptr<")
 
 
 def is_zeroable(type):
@@ -160,7 +160,7 @@ def requires_move(type):
 
 
 def replace_pointer(type):
-    return re.sub("([a-zA-Z0-9]+)[*]", "unique_ptr<\\1>", type)
+    return re.sub("([a-zA-Z0-9]+)[*]", "std::unique_ptr<\\1>", type)
 
 
 def get_default_argument(default_value):
@@ -313,7 +313,7 @@ def has_default_by_default(type):
         if "CSVOption" in type:
             return False
         return True
-    if type == "string":
+    if type == "std::string":
         return True
     if type in ("Identifier", "duckdb::Identifier", "RoleSpec"):
         # Identifier behaves like string: the empty identifier is its default
@@ -629,7 +629,7 @@ class SerializableClass:
             if parameters != "":
                 parameters = f"({parameters})"
             return f"\t{self.return_class} result{parameters};\n"
-        return f"\tauto result = duckdb::{self.pointer_type}<{self.return_class}>(new {self.return_class}({parameters}));\n"
+        return f"\tauto result = std::{self.pointer_type}<{self.return_class}>(new {self.return_class}({parameters}));\n"
 
 
 def generate_base_class_code(base_class: SerializableClass):
@@ -656,7 +656,7 @@ def generate_base_class_code(base_class: SerializableClass):
             property_type=entry.type, property_name=entry.name
         )
 
-    base_class_deserialize += f"\t{base_class.pointer_type}<{base_class.name}> result;\n"
+    base_class_deserialize += f"\tstd::{base_class.pointer_type}<{base_class.name}> result;\n"
     switch_cases = ""
     for expr in expressions:
         enum_value = expr[0]

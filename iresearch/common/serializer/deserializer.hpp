@@ -15,8 +15,8 @@
 #include "iresearch/parser/role_spec.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/uhugeint.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
 
@@ -286,14 +286,14 @@ private:
 	// Deserialize a optionally_owned_ptr
 	template <class T, typename ELEMENT_TYPE = typename is_optionally_owned_ptr<T>::ELEMENT_TYPE>
 	inline typename std::enable_if<is_optionally_owned_ptr<T>::value, T>::type Read(this auto &self) {
-		return optionally_owned_ptr<ELEMENT_TYPE>(self.template Read<unique_ptr<ELEMENT_TYPE>>());
+		return optionally_owned_ptr<ELEMENT_TYPE>(self.template Read<std::unique_ptr<ELEMENT_TYPE>>());
 	}
 
 	// Deserialize unique_ptr if the element type has a Deserialize method
 	template <class T, typename ELEMENT_TYPE = typename is_unique_ptr<T>::ELEMENT_TYPE>
 	inline typename std::enable_if<is_unique_ptr<T>::value && has_deserialize<ELEMENT_TYPE>::value, T>::type
 	Read(this auto &self) {
-		unique_ptr<ELEMENT_TYPE> ptr = nullptr;
+		std::unique_ptr<ELEMENT_TYPE> ptr = nullptr;
 		auto is_present = self.OnNullableBegin();
 		if (is_present) {
 			self.OnObjectBegin();
@@ -308,11 +308,11 @@ private:
 	template <class T, typename ELEMENT_TYPE = typename is_unique_ptr<T>::ELEMENT_TYPE>
 	inline typename std::enable_if<is_unique_ptr<T>::value && !has_deserialize<ELEMENT_TYPE>::value, T>::type
 	Read(this auto &self) {
-		unique_ptr<ELEMENT_TYPE> ptr = nullptr;
+		std::unique_ptr<ELEMENT_TYPE> ptr = nullptr;
 		auto is_present = self.OnNullableBegin();
 		if (is_present) {
 			self.OnObjectBegin();
-			ptr = make_uniq<ELEMENT_TYPE>(self.template Read<ELEMENT_TYPE>());
+			ptr = std::make_unique<ELEMENT_TYPE>(self.template Read<ELEMENT_TYPE>());
 			self.OnObjectEnd();
 		}
 		self.OnNullableEnd();
@@ -323,7 +323,7 @@ private:
 	template <typename T = void>
 	inline typename std::enable_if<is_shared_ptr<T>::value, T>::type Read(this auto &self) {
 		using ELEMENT_TYPE = typename is_shared_ptr<T>::ELEMENT_TYPE;
-		shared_ptr<ELEMENT_TYPE> ptr = nullptr;
+		std::shared_ptr<ELEMENT_TYPE> ptr = nullptr;
 		auto is_present = self.OnNullableBegin();
 		if (is_present) {
 			self.OnObjectBegin();
@@ -356,19 +356,6 @@ private:
 			vec.push_back(self.template Read<ELEMENT_TYPE>());
 		}
 		self.OnListEnd();
-		return vec;
-	}
-
-	template <typename T = void>
-	inline typename std::enable_if<is_unsafe_vector<T>::value, T>::type Read(this auto &self) {
-		using ELEMENT_TYPE = typename is_unsafe_vector<T>::ELEMENT_TYPE;
-		T vec;
-		auto size = self.OnListBegin();
-		for (idx_t i = 0; i < size; i++) {
-			vec.push_back(self.template Read<ELEMENT_TYPE>());
-		}
-		self.OnListEnd();
-
 		return vec;
 	}
 
@@ -553,7 +540,7 @@ private:
 
 	// Deserialize a string
 	template <typename T = void>
-	inline typename std::enable_if<std::is_same<T, string>::value, T>::type Read(this auto &self) {
+	inline typename std::enable_if<std::is_same<T, std::string>::value, T>::type Read(this auto &self) {
 		return self.ReadString();
 	}
 
@@ -652,7 +639,7 @@ public:
 	virtual uhugeint_t ReadUhugeInt() = 0;
 	virtual float ReadFloat() = 0;
 	virtual double ReadDouble() = 0;
-	virtual string ReadString() = 0;
+	virtual std::string ReadString() = 0;
 	virtual void ReadDataPtr(data_ptr_t &ptr, idx_t count) = 0;
 };
 

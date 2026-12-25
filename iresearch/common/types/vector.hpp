@@ -99,7 +99,7 @@ public:
 	DUCKDB_API void Initialize(VectorDataInitialization data_initialize = VectorDataInitialization::UNINITIALIZED,
 	                           idx_t capacity = STANDARD_VECTOR_SIZE);
 
-	DUCKDB_API string ToString() const;
+	DUCKDB_API std::string ToString() const;
 
 	//! Flatten the vector, removing any compression and turning it into a FLAT_VECTOR
 	//! While Flatten mutates the buffers / vector type, it does not change the *logical* representation of a vector
@@ -134,7 +134,7 @@ public:
 	//! Sets the [index] element of the Vector to the specified Value.
 	DUCKDB_API void SetValue(idx_t index, const Value &val);
 
-	void AddAuxiliaryData(unique_ptr<AuxiliaryDataHolder> data);
+	void AddAuxiliaryData(std::unique_ptr<AuxiliaryDataHolder> data);
 	void AddHeapReference(const Vector &other);
 
 	DUCKDB_API void Append(const Value &value, VectorAppendMode append_mode = VectorAppendMode::ERROR_ON_NO_SPACE);

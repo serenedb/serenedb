@@ -2,11 +2,12 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
-Value PEGTransformerFactory::GetConstantExpressionValue(unique_ptr<ParsedExpression> &expr) {
+Value PEGTransformerFactory::GetConstantExpressionValue(std::unique_ptr<ParsedExpression> &expr) {
 	if (expr->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
 		return expr->Cast<ConstantExpression>().GetLiteral().ToValue();
 	}
@@ -16,20 +17,20 @@ Value PEGTransformerFactory::GetConstantExpressionValue(unique_ptr<ParsedExpress
 	return Value();
 }
 
-unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSecretStmt(
-    PEGTransformer &transformer, const optional<bool> &if_not_exists, const optional<Identifier> &secret_name,
-    const optional<Identifier> &secret_storage_specifier, const vector<GenericCopyOption> &generic_copy_option_list) {
-	auto result = make_uniq<CreateStatement>();
+std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSecretStmt(
+    PEGTransformer &transformer, const std::optional<bool> &if_not_exists, const std::optional<Identifier> &secret_name,
+    const std::optional<Identifier> &secret_storage_specifier, const std::vector<GenericCopyOption> &generic_copy_option_list) {
+	auto result = std::make_unique<CreateStatement>();
 	auto on_conflict = if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
-	auto info = make_uniq<CreateSecretInfo>(on_conflict, SecretPersistType::DEFAULT);
+	auto info = std::make_unique<CreateSecretInfo>(on_conflict, SecretPersistType::DEFAULT);
 	if (secret_name) {
 		info->SetSecretName(*secret_name);
 	}
 	if (secret_storage_specifier) {
-		info->storage_type = Identifier(StringUtil::Lower(secret_storage_specifier->GetIdentifierName()));
+		info->storage_type = Identifier(absl::AsciiStrToLower(secret_storage_specifier->GetIdentifierName()));
 	}
 	for (const auto &option : generic_copy_option_list) {
-		auto lower_name = StringUtil::Lower(option.name.GetIdentifierName());
+		auto lower_name = absl::AsciiStrToLower(option.name.GetIdentifierName());
 		if (lower_name == "scope") {
 			info->scope = option.GetFirstChildOrExpression();
 			continue;
@@ -57,7 +58,7 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSecretStmt(
 			    "Can not combine a non-constant expression for the secret type with a default-named secret. Either "
 			    "provide an explicit secret name or use a constant expression for the secret type.");
 		}
-		info->SetSecretName(Identifier(absl::StrCat("__default_", StringUtil::Lower(value.ToString()))));
+		info->SetSecretName(Identifier(absl::StrCat("__default_", absl::AsciiStrToLower(value.ToString()))));
 	}
 	result->info = std::move(info);
 	return result;

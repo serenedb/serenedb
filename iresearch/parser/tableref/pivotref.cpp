@@ -20,8 +20,8 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // PivotColumn
 //===--------------------------------------------------------------------===//
-string PivotColumn::ToString() const {
-	string result;
+std::string PivotColumn::ToString() const {
+	std::string result;
 	if (!unpivot_names.empty()) {
 		D_ASSERT(pivot_expressions.empty());
 		// unpivot
@@ -121,7 +121,7 @@ PivotColumnEntry PivotColumnEntry::Copy() const {
 //===--------------------------------------------------------------------===//
 // PivotRef
 //===--------------------------------------------------------------------===//
-string PivotRef::ToString() const {
+std::string PivotRef::ToString() const {
 	auto result = source->ToString();
 	if (!aggregates.empty()) {
 		// pivot
@@ -137,9 +137,9 @@ string PivotRef::ToString() const {
 	const bool has_column_aliases = !alias.empty() && !column_name_alias.empty();
 	absl::StrAppend(&result, " FOR", pivots.empty() ? "" : " ", absl::StrJoin(pivots, " ", ToStringFormatter()),
 	                groups.empty() ? "" : " GROUP BY ", absl::StrJoin(groups, ", ", SQLIdentifierFormatter()), ")",
-	                alias.empty() ? "" : " AS ", alias.empty() ? string() : SQLIdentifier::ToString(alias),
+	                alias.empty() ? "" : " AS ", alias.empty() ? std::string() : SQLIdentifier::ToString(alias),
 	                has_column_aliases ? "(" : "",
-	                has_column_aliases ? absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter()) : string(),
+	                has_column_aliases ? absl::StrJoin(column_name_alias, ", ", SQLIdentifierFormatter()) : std::string(),
 	                has_column_aliases ? ")" : "");
 	return result;
 }
@@ -178,8 +178,8 @@ bool PivotRef::Equals(const TableRef &other_p) const {
 	return true;
 }
 
-unique_ptr<TableRef> PivotRef::Copy() {
-	auto copy = make_uniq<PivotRef>();
+std::unique_ptr<TableRef> PivotRef::Copy() {
+	auto copy = std::make_unique<PivotRef>();
 	copy->source = source->Copy();
 	for (auto &aggr : aggregates) {
 		copy->aggregates.push_back(aggr->Copy());
@@ -191,7 +191,7 @@ unique_ptr<TableRef> PivotRef::Copy() {
 	copy->groups = groups;
 	copy->column_name_alias = column_name_alias;
 	copy->include_nulls = include_nulls;
-	copy->alias = alias;
+	CopyProperties(*copy);
 	return std::move(copy);
 }
 

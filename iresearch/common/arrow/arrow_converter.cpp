@@ -7,8 +7,8 @@
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/sel_cache.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/vector.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include <vector>
 #include "iresearch/main/config.hpp"
 
 #include "iresearch/common/arrow/arrow_appender.hpp"
@@ -22,8 +22,8 @@
 
 namespace duckdb {
 
-unsafe_unique_array<char> AddName(std::string_view name) {
-	auto name_ptr = make_unsafe_uniq_array_uninitialized<char>(name.size() + 1);
+std::unique_ptr<char[]> AddName(std::string_view name) {
+	auto name_ptr = std::make_unique_for_overwrite<char[]>(name.size() + 1);
 	name.copy(name_ptr.get(), name.size());
 	name_ptr[name.size()] = '\0';
 	return name_ptr;
@@ -102,9 +102,8 @@ void SetArrowMapFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child,
 
 bool SetArrowExtension(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, const LogicalType &type,
                        ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	if (config.HasArrowExtension(type)) {
-		auto arrow_extension = config.GetArrowExtension(type);
+	if (HasArrowExtension(type)) {
+		auto arrow_extension = GetArrowExtension(type);
 		arrow_extension.PopulateArrowSchema(root_holder, child, type, context, arrow_extension);
 		return true;
 	}
@@ -247,7 +246,7 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 				bit_width = 128;
 				break;
 			default:
-				throw NotImplementedException("Unsupported internal type For DUCKDB Decimal -> Arrow ");
+				throw NotImplementedException("Unsupported internal type for a DECIMAL converted to Arrow");
 			}
 		}
 
@@ -398,13 +397,13 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 	}
 }
 
-void ArrowConverter::ToArrowSchema(ArrowSchema *out_schema, const vector<LogicalType> &types,
-                                   const vector<string> &names, ClientProperties &options) {
+void ArrowConverter::ToArrowSchema(ArrowSchema *out_schema, const std::vector<LogicalType> &types,
+                                   const std::vector<std::string> &names, ClientProperties &options) {
 	D_ASSERT(out_schema);
 	D_ASSERT(types.size() == names.size());
 	const idx_t column_count = types.size();
 	// Allocate as unique_ptr first to clean-up properly on error
-	auto root_holder = make_uniq<DuckDBArrowSchemaHolder>();
+	auto root_holder = std::make_unique<DuckDBArrowSchemaHolder>();
 
 	// Allocate the children
 	root_holder->children.resize(column_count);

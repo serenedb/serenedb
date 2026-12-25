@@ -11,7 +11,7 @@
 #include "iresearch/parser/tableref.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 
@@ -26,23 +26,23 @@ public:
 	}
 
 	//! Value list like in a VALUES statement.
-	vector<vector<unique_ptr<ParsedExpression>>> values;
+	std::vector<std::vector<std::unique_ptr<ParsedExpression>>> values;
 	//! Expected table types.
-	vector<LogicalType> expected_types;
+	std::vector<LogicalType> expected_types;
 	//! Expected table names.
-	vector<Identifier> expected_names;
+	std::vector<Identifier> expected_names;
 	bool case_sensitive_names = false;
 
 public:
-	string ToString() const override;
+	std::string ToString() const override;
 	//! The VALUES list without its alias
-	string ValuesToString() const;
+	std::string ValuesToString() const;
 	bool Equals(const TableRef &other_p) const override;
 
-	unique_ptr<TableRef> Copy() override;
+	std::unique_ptr<TableRef> Copy() override;
 
 	//! Deserializes a blob back into a ExpressionListRef
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<TableRef> Deserialize(Deserializer &source);
+	static std::unique_ptr<TableRef> Deserialize(Deserializer &source);
 };
 } // namespace duckdb

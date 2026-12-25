@@ -1,34 +1,45 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
-query
+# serened can't send a TYPE value to the client (https://github.com/serenedb/serenedb/issues/3715)
+statement error
 SELECT get_type(NULL);
 ----
-"NULL"
+db error: ERROR: Type 'TYPE' is not supported
 
-query
+
+# as above
+statement error
 SELECT get_type(1);
 ----
-INTEGER
+db error: ERROR: Type 'TYPE' is not supported
 
-query
+
+# as above
+statement error
 SELECT get_type('hello');
 ----
-VARCHAR
+db error: ERROR: Type 'TYPE' is not supported
 
-query
+
+# as above
+statement error
 SELECT make_type('STRUCT', a := make_type('INTEGER'), b := make_type('VARCHAR'));
 ----
-STRUCT(a INTEGER, b VARCHAR)
+db error: ERROR: Type 'TYPE' is not supported
 
+
+# serened's error names a built-in type in lower case, as recovery/builtin_type_names_in_errors.test checks
 statement error
 SELECT make_type('STRUCT', make_type('INTEGER'), b := make_type('VARCHAR'));
 ----
-<REGEX>:.*Type "STRUCT" does not accept type parameters.*
+db error: ERROR: Type "struct" does not accept type parameters (TYPE, b := TYPE)
+	Candidate definitions:
+	struct(kwargs := TYPE...)
 
 
-query
+# serened can't send a TYPE value to the client (https://github.com/serenedb/serenedb/issues/3715)
+statement error
 SELECT make_type('LIST', make_type('STRUCT', a := make_type('STRUCT', x := make_type('INTEGER')), b := make_type('VARCHAR')));
 ----
-STRUCT(a STRUCT(x INTEGER), b VARCHAR)[]
+db error: ERROR: Type 'TYPE' is not supported

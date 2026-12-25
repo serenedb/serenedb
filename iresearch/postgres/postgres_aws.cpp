@@ -3,6 +3,7 @@
 #include "iresearch/main/database.hpp"
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -45,7 +46,7 @@ static void RunQuery(Connection &conn, const std::string &query, std::string_vie
 	}
 }
 
-static unique_ptr<SecretEntry> GetRdsSecret(SecretManager &secret_manager, Connection &conn, const std::string &name) {
+static std::unique_ptr<SecretEntry> GetRdsSecret(SecretManager &secret_manager, Connection &conn, const std::string &name) {
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(*conn.context);
 	auto secret_entry = secret_manager.GetSecretByName(transaction, name);
 	if (!secret_entry) {
@@ -98,7 +99,7 @@ static std::string ExtractString(const KeyValueSecret &kv, std::string_view name
 		return {};
 	}
 	std::string str = StringValue::Get(val);
-	StringUtil::Trim(str);
+	absl::StripAsciiWhitespace(&str);
 	return str;
 }
 
@@ -121,7 +122,7 @@ PostgresAwsRdsTokenConfig PostgresAws::ExtractTokenConfigFromSecret(optional_ptr
 	}
 
 	// Build the base connection string (without password)
-	for (const string &opt_name : PostgresSecrets::ConnectionOptionNames()) {
+	for (const std::string &opt_name : PostgresSecrets::ConnectionOptionNames()) {
 		if (opt_name == "password" || opt_name == "passfile") {
 			continue;
 		}

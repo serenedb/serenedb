@@ -1,7 +1,7 @@
 #include "iresearch/parser/parsed_data/create_coordinate_system_info.hpp"
 #include "iresearch/catalog/default/default_coordinate_systems.hpp"
 #include "iresearch/catalog/catalog_entry/coordinate_system_catalog_entry.hpp"
-#include "iresearch/common/array.hpp"
+#include <array>
 
 namespace duckdb {
 class CoordinateSystemCatalogEntry;
@@ -43,7 +43,7 @@ DefaultCoordinateSystemGenerator::DefaultCoordinateSystemGenerator(Catalog &cata
     : DefaultGenerator(catalog), schema(schema) {
 }
 
-unique_ptr<CatalogEntry> DefaultCoordinateSystemGenerator::CreateDefaultEntry(ClientContext &context,
+std::unique_ptr<CatalogEntry> DefaultCoordinateSystemGenerator::CreateDefaultEntry(ClientContext &context,
                                                                               const Identifier &entry_name) {
 	if (!ServesDefaults(schema.name, DEFAULT_SCHEMA)) {
 		return nullptr;
@@ -54,7 +54,7 @@ unique_ptr<CatalogEntry> DefaultCoordinateSystemGenerator::CreateDefaultEntry(Cl
 			CreateCoordinateSystemInfo info(crs_definition.name, crs_definition.auth_code, crs_definition.srid,
 			                                crs_definition.projjson, crs_definition.wkt2_2019);
 
-			auto result = make_uniq<CoordinateSystemCatalogEntry>(catalog, schema, info);
+			auto result = std::make_unique<CoordinateSystemCatalogEntry>(catalog, schema, info);
 			return std::move(result);
 		}
 	}
@@ -62,12 +62,12 @@ unique_ptr<CatalogEntry> DefaultCoordinateSystemGenerator::CreateDefaultEntry(Cl
 	return nullptr;
 }
 
-vector<Identifier> DefaultCoordinateSystemGenerator::GetDefaultEntries() {
+std::vector<Identifier> DefaultCoordinateSystemGenerator::GetDefaultEntries() {
 	if (!ServesDefaults(schema.name, DEFAULT_SCHEMA)) {
 		return {};
 	}
 
-	vector<Identifier> entries;
+	std::vector<Identifier> entries;
 	for (const auto &crs_definition : DEFAULT_CRS_DEFINITIONS) {
 		entries.emplace_back(crs_definition.name);
 	}

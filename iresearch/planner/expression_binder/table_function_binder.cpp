@@ -10,8 +10,8 @@
 
 namespace duckdb {
 
-TableFunctionBinder::TableFunctionBinder(Binder &binder, ClientContext &context, string table_function_name_p,
-                                         string clause_p, bool identifiers_are_strings_p)
+TableFunctionBinder::TableFunctionBinder(Binder &binder, ClientContext &context, std::string table_function_name_p,
+                                         std::string clause_p, bool identifiers_are_strings_p)
     : ExpressionBinder(binder, context), table_function_name(std::move(table_function_name_p)),
       clause(std::move(clause_p)), identifiers_are_strings(identifiers_are_strings_p) {
 }
@@ -22,7 +22,7 @@ BindResult TableFunctionBinder::BindLambdaReference(LambdaRefExpression &expr, i
 	return (*lambda_bindings)[expr.LambdaIndex()].Bind(lambda_ref, depth);
 }
 
-BindResult TableFunctionBinder::BindColumnReference(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
+BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
                                                     bool root_expression) {
 	auto &col_ref = expr_ptr->Cast<ColumnRefExpression>();
 	if (!col_ref.IsQualified()) {
@@ -74,12 +74,12 @@ BindResult TableFunctionBinder::BindColumnReference(unique_ptr<ParsedExpression>
 	}
 
 	if (identifiers_are_strings || inside_struct_literal) {
-		return BindResult(make_uniq<BoundConstantExpression>(Value(std::move(result_name))));
+		return BindResult(std::make_unique<BoundConstantExpression>(Value(std::move(result_name))));
 	}
 	throw BinderException(query_location, "Referenced column \"%s\" not found in FROM clause!", result_name);
 }
 
-BindResult TableFunctionBinder::BindExpression(unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
+BindResult TableFunctionBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
                                                bool root_expression) {
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
@@ -111,7 +111,7 @@ BindResult TableFunctionBinder::BindExpression(unique_ptr<ParsedExpression> &exp
 	}
 }
 
-string TableFunctionBinder::UnsupportedAggregateMessage() {
+std::string TableFunctionBinder::UnsupportedAggregateMessage() {
 	return absl::StrCat(clause, " cannot contain aggregates!");
 }
 

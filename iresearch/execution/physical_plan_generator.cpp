@@ -14,7 +14,6 @@
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/execution/operator/helper/physical_verify_vector.hpp"
-#include "iresearch/main/settings.hpp"
 
 namespace duckdb {
 
@@ -24,13 +23,13 @@ PhysicalPlanGenerator::PhysicalPlanGenerator(ClientContext &context) : context(c
 PhysicalPlanGenerator::~PhysicalPlanGenerator() {
 }
 
-unique_ptr<PhysicalPlan> PhysicalPlanGenerator::Plan(unique_ptr<LogicalOperator> op) {
+std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::Plan(std::unique_ptr<LogicalOperator> op) {
 	auto &plan = ResolveAndPlan(std::move(op));
 	plan.Verify();
 	return std::move(physical_plan);
 }
 
-PhysicalOperator &PhysicalPlanGenerator::ResolveAndPlan(unique_ptr<LogicalOperator> op) {
+PhysicalOperator &PhysicalPlanGenerator::ResolveAndPlan(std::unique_ptr<LogicalOperator> op) {
 	auto &profiler = QueryProfiler::Get(context);
 
 	// Resolve the types of each operator.
@@ -56,15 +55,15 @@ PhysicalOperator &PhysicalPlanGenerator::ResolveAndPlan(unique_ptr<LogicalOperat
 	return physical_plan->Root();
 }
 
-unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(LogicalOperator &op) {
+std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(LogicalOperator &op) {
 	if (!physical_plan) {
-		physical_plan = make_uniq<PhysicalPlan>(Allocator::Get(context));
+		physical_plan = std::make_unique<PhysicalPlan>(Allocator::Get(context));
 	}
 	op.estimated_cardinality = op.EstimateCardinality(context);
 	physical_plan->SetRoot(CreatePlan(op));
 	physical_plan->Root().estimated_cardinality = op.estimated_cardinality;
 
-	auto debug_verify_vector = Settings::Get<DebugVerifyVectorSetting>(context);
+	const auto debug_verify_vector = ArmedDebugVectorVerification();
 	if (debug_verify_vector != DebugVectorVerification::NONE) {
 		if (debug_verify_vector != DebugVectorVerification::DICTIONARY_EXPRESSION &&
 		    debug_verify_vector != DebugVectorVerification::VARIANT_VECTOR &&
@@ -87,7 +86,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalOperator &op) {
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
 		LogicalOperatorVisitor::EnumerateExpressions(
-		    op, [](unique_ptr<Expression> *expr) { LowerEqualityToILike::Rewrite(*expr); });
+		    op, [](std::unique_ptr<Expression> *expr) { LowerEqualityToILike::Rewrite(*expr); });
 		break;
 	default:
 		break;
@@ -206,6 +205,14 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlanInternal(LogicalOperator &op)
 		return CreatePlan(op.Cast<LogicalConnect>());
 	case LogicalOperatorType::LOGICAL_DISCONNECT:
 		return CreatePlan(op.Cast<LogicalDisconnect>());
+	case LogicalOperatorType::LOGICAL_DISCARD:
+		return CreatePlan(op.Cast<LogicalDiscard>());
+	case LogicalOperatorType::LOGICAL_CHECKPOINT:
+		return CreatePlan(op.Cast<LogicalCheckpoint>());
+	case LogicalOperatorType::LOGICAL_EXECUTE_JOB:
+		return CreatePlan(op.Cast<LogicalExecuteJob>());
+	case LogicalOperatorType::LOGICAL_REINDEX:
+		return CreatePlan(op.Cast<LogicalReindex>());
 	case LogicalOperatorType::LOGICAL_EXTERNAL_RESOURCE:
 		return CreatePlan(op.Cast<LogicalExternalResource>());
 	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:

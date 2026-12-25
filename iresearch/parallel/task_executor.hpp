@@ -52,7 +52,7 @@ public:
 	//! must not be something a drain is expected to observe.
 	virtual void Cancel() {
 	}
-	virtual string TaskType() const {
+	virtual std::string TaskType() const {
 		return "UnnamedTask";
 	}
 
@@ -65,7 +65,7 @@ class TaskExecutor {
 public:
 	explicit TaskExecutor(ClientContext &context, TaskSchedulerType type = TaskSchedulerType::REGULAR);
 	explicit TaskExecutor(TaskScheduler &scheduler, TaskSchedulerType type = TaskSchedulerType::REGULAR);
-	TaskExecutor(TaskScheduler &scheduler, shared_ptr<SchedulerAccount> account,
+	TaskExecutor(TaskScheduler &scheduler, std::shared_ptr<SchedulerAccount> account,
 	             TaskSchedulerType type = TaskSchedulerType::REGULAR);
 	~TaskExecutor();
 
@@ -81,18 +81,18 @@ public:
 	bool IsCancelled() const;
 
 	//! Schedule a new task
-	void ScheduleTask(unique_ptr<BaseExecutorTask> task);
+	void ScheduleTask(std::unique_ptr<BaseExecutorTask> task);
 	//! Schedule a new task once fewer than [limit] of the executor's tasks are unfinished. While it waits, the caller
 	//! works on the executor's queued tasks itself, so the limit holds whatever the number of worker threads. Threads
 	//! that schedule at once can overshoot it by one task each
-	void ScheduleTask(unique_ptr<BaseExecutorTask> task, idx_t limit);
+	void ScheduleTask(std::unique_ptr<BaseExecutorTask> task, idx_t limit);
 	//! Runs [task], which a caller waits for, at once on a thread the scheduler starts for it outside the CPU slots.
 	//! False, leaving [task] with the caller, when the scheduler has no thread for it
-	bool StartTask(unique_ptr<BaseExecutorTask> &task);
+	bool StartTask(std::unique_ptr<BaseExecutorTask> &task);
 	//! Schedule [function] as a task, held inside the task; with a [limit], as the overload above
 	template <class F>
 	void ScheduleTask(F function, const char *task_type, idx_t limit = 0) {
-		auto task = make_uniq<FunctionTask<F>>(*this, std::move(function), task_type);
+		auto task = std::make_unique<FunctionTask<F>>(*this, std::move(function), task_type);
 		if (limit == 0) {
 			ScheduleTask(std::move(task));
 		} else {
@@ -102,13 +102,15 @@ public:
 
 	//! Work on tasks until all tasks are finished. Throws an exception if any error occurred while executing the tasks.
 	void WorkOnTasks();
+	//! As WorkOnTasks, unless [interrupts] fire first: false then, and the tasks left go on
+	bool WorkOnTasks(InterruptListeners *interrupts);
 	//! Work on tasks until all tasks are finished. Cancels nothing and does not throw: an error stays recorded.
 	void Join();
 	//! Cancel tasks that have not started yet and work on tasks until all tasks are finished. Does not throw.
 	void CancelAndDrain();
 
 	//! Get a task - returns true if a task was found
-	bool GetTask(shared_ptr<Task> &task);
+	bool GetTask(std::shared_ptr<Task> &task);
 	void WaitForProgress();
 
 public:
@@ -134,7 +136,7 @@ private:
 		void ExecuteTask() override {
 			function();
 		}
-		string TaskType() const override {
+		std::string TaskType() const override {
 			return task_type;
 		}
 
@@ -154,10 +156,10 @@ private:
 	TaskScheduler &scheduler;
 	const TaskSchedulerType type;
 	TaskErrorManager error_manager;
-	unique_ptr<ProducerToken> token;
-	idx_t completed_tasks DUCKDB_GUARDED_BY(token->producer_lock) = 0;
-	idx_t total_tasks DUCKDB_GUARDED_BY(token->producer_lock) = 0;
-	atomic<bool> cancelled {false};
+	std::unique_ptr<ProducerToken> token;
+	idx_t completed_tasks ABSL_GUARDED_BY(token->producer_lock) = 0;
+	idx_t total_tasks ABSL_GUARDED_BY(token->producer_lock) = 0;
+	std::atomic<bool> cancelled {false};
 	optional_ptr<ClientContext> context;
 };
 

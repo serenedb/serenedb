@@ -9,10 +9,10 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/perfect_map_set.hpp"
-#include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/vector.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <vector>
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/common/arena_containers/arena_vector.hpp"
 
@@ -24,7 +24,7 @@ struct TupleDataSegment;
 
 struct TupleDataChunkPart {
 public:
-	explicit TupleDataChunkPart(mutex &lock);
+	explicit TupleDataChunkPart(absl::Mutex &lock);
 
 	//! Disable copy constructors
 	TupleDataChunkPart(const TupleDataChunkPart &other) = delete;
@@ -51,7 +51,7 @@ public:
 	//! Tuple count for this chunk part
 	uint32_t count;
 	//! Lock for recomputing heap pointers
-	reference<mutex> lock;
+	std::reference_wrapper<absl::Mutex> lock;
 
 private:
 	//! Marker for empty heaps
@@ -69,8 +69,8 @@ public:
 			min_id = block_id;
 			max_id = block_id;
 		} else {
-			min_id = MinValue(min_id, block_id);
-			max_id = MaxValue(max_id, block_id);
+			min_id = std::min(min_id, block_id);
+			max_id = std::max(max_id, block_id);
 		}
 	}
 
@@ -100,12 +100,6 @@ public:
 		return End() - Start();
 	}
 
-	void DecrementMax() {
-		D_ASSERT(!Empty());
-		D_ASSERT(Size() > 1);
-		max_id--;
-	}
-
 private:
 	static constexpr uint32_t INVALID_INDEX = static_cast<uint32_t>(-1);
 	uint32_t min_id;
@@ -114,7 +108,7 @@ private:
 
 struct TupleDataChunk {
 public:
-	explicit TupleDataChunk(mutex &lock_p);
+	explicit TupleDataChunk(absl::Mutex &lock_p);
 
 	//! Disable copy constructors
 	TupleDataChunk(const TupleDataChunk &other) = delete;
@@ -125,9 +119,7 @@ public:
 	TupleDataChunk &operator=(TupleDataChunk &&) noexcept;
 
 	//! Add a part to this chunk
-	TupleDataChunkPart &AddPart(TupleDataSegment &segment, unsafe_arena_ptr<TupleDataChunkPart> part_ptr);
-	//! Tries to merge the last chunk part into the second-to-last one
-	void MergeLastChunkPart(TupleDataSegment &segment);
+	TupleDataChunkPart &AddPart(TupleDataSegment &segment, arena_ptr<TupleDataChunkPart> part_ptr);
 	//! Verify counts of the parts in this chunk
 	void Verify(const TupleDataSegment &segment) const;
 
@@ -142,7 +134,7 @@ public:
 	//! Tuple count for this chunk
 	idx_t count;
 	//! Lock for recomputing heap pointers
-	reference<mutex> lock;
+	std::reference_wrapper<absl::Mutex> lock;
 };
 
 struct TupleDataSegment {
@@ -150,7 +142,7 @@ struct TupleDataSegment {
 	friend struct TupleDataChunk;
 
 public:
-	explicit TupleDataSegment(shared_ptr<TupleDataAllocator> allocator);
+	explicit TupleDataSegment(std::shared_ptr<TupleDataAllocator> allocator);
 
 	~TupleDataSegment();
 
@@ -171,23 +163,23 @@ public:
 
 public:
 	//! The allocator and layout for this segment
-	shared_ptr<TupleDataAllocator> allocator;
+	std::shared_ptr<TupleDataAllocator> allocator;
 	const TupleDataLayout &layout;
 	//! The chunks of this segment
-	unsafe_vector<unsafe_arena_ptr<TupleDataChunk>> chunks;
+	std::vector<arena_ptr<TupleDataChunk>> chunks;
 	//! The chunk parts of this segment
-	unsafe_vector<unsafe_arena_ptr<TupleDataChunkPart>> chunk_parts;
+	std::vector<arena_ptr<TupleDataChunkPart>> chunk_parts;
 	//! The tuple count of this segment
 	idx_t count;
 	//! The data size of this segment
 	idx_t data_size;
 
 	//! Lock for modifying pinned_handles
-	mutex pinned_handles_lock;
+	absl::Mutex pinned_handles_lock;
 	//! Where handles to row blocks will be stored with TupleDataPinProperties::KEEP_EVERYTHING_PINNED
-	unsafe_arena_vector<BufferHandle> pinned_row_handles;
+	arena_vector<BufferHandle> pinned_row_handles;
 	//! Where handles to heap blocks will be stored with TupleDataPinProperties::KEEP_EVERYTHING_PINNED
-	unsafe_arena_vector<BufferHandle> pinned_heap_handles;
+	arena_vector<BufferHandle> pinned_heap_handles;
 };
 
 template <>

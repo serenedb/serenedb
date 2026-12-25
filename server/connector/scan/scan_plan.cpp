@@ -44,6 +44,7 @@
 #include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/search/explain/plan.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -85,7 +86,7 @@ std::optional<duckdb::LogicalType> VirtualIndexColumnType(ColumnId col_id) {
   return std::nullopt;
 }
 
-duckdb::unique_ptr<duckdb::TableFilter> MakeNotNullReplacement(
+std::unique_ptr<duckdb::TableFilter> MakeNotNullReplacement(
   const duckdb::TableFilter& filter, const duckdb::LogicalType& type) {
   const auto& expr_filter = duckdb::ExpressionFilter::GetExpressionFilter(
     filter, "MakeNotNullReplacement");
@@ -107,15 +108,15 @@ duckdb::unique_ptr<duckdb::TableFilter> MakeNotNullReplacement(
     }
   }
   auto not_null = duckdb::ExpressionFilter::CreateNullCheckExpression(
-    duckdb::make_uniq<duckdb::BoundReferenceExpression>(type, 0ULL),
+    std::make_unique<duckdb::BoundReferenceExpression>(type, 0ULL),
     duckdb::ExpressionType::OPERATOR_IS_NOT_NULL);
-  return duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(not_null));
+  return std::make_unique<duckdb::ExpressionFilter>(std::move(not_null));
 }
 
-duckdb::unique_ptr<duckdb::Expression> EvaluateDynamicFilters(
+std::unique_ptr<duckdb::Expression> EvaluateDynamicFilters(
   const duckdb::Expression& expr) {
   if (expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND) {
-    auto result = duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
+    auto result = std::make_unique<duckdb::BoundConjunctionExpression>(
       duckdb::ExpressionType::CONJUNCTION_AND);
     for (const auto& child :
          expr.Cast<duckdb::BoundConjunctionExpression>().GetChildren()) {
@@ -175,8 +176,8 @@ void EmitScoreFilterExec(duckdb::DataChunk& args, duckdb::ExpressionState&,
     [](float score) { return ApplyScoreEmit(E, score); });
 }
 
-duckdb::unique_ptr<duckdb::Expression> WrapScoreEmit(
-  duckdb::unique_ptr<duckdb::Expression> score_ref, ScoreEmit emit) {
+std::unique_ptr<duckdb::Expression> WrapScoreEmit(
+  std::unique_ptr<duckdb::Expression> score_ref, ScoreEmit emit) {
   duckdb::scalar_function_t exec;
   switch (emit) {
     case ScoreEmit::SqrtNeg:
@@ -197,20 +198,20 @@ duckdb::unique_ptr<duckdb::Expression> WrapScoreEmit(
   duckdb::ScalarFunction fn(duckdb::Identifier{"sdb_score_emit"},
                             {duckdb::LogicalType::FLOAT},
                             duckdb::LogicalType::FLOAT, std::move(exec));
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> children;
+  std::vector<std::unique_ptr<duckdb::Expression>> children;
   children.push_back(std::move(score_ref));
-  return duckdb::make_uniq<duckdb::BoundFunctionExpression>(
+  return std::make_unique<duckdb::BoundFunctionExpression>(
     duckdb::BoundScalarFunction(fn), std::move(children), nullptr);
 }
 
-void WrapScoreRefsWithEmit(duckdb::unique_ptr<duckdb::Expression>& expr,
+void WrapScoreRefsWithEmit(std::unique_ptr<duckdb::Expression>& expr,
                            ScoreEmit emit) {
   if (expr->GetExpressionClass() == duckdb::ExpressionClass::BOUND_REF) {
     expr = WrapScoreEmit(std::move(expr), emit);
     return;
   }
   duckdb::ExpressionIterator::EnumerateChildren(
-    *expr, [&](duckdb::unique_ptr<duckdb::Expression>& child) {
+    *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
       WrapScoreRefsWithEmit(child, emit);
     });
 }
@@ -228,7 +229,7 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
                         .expr->Copy();
       WrapScoreRefsWithEmit(adjusted, score_emit);
       auto owned =
-        duckdb::make_uniq<duckdb::ExpressionFilter>(std::move(adjusted));
+        std::make_unique<duckdb::ExpressionFilter>(std::move(adjusted));
       pushed = owned.get();
       state.emit_score_filters.push_back(std::move(owned));
     }
@@ -270,7 +271,7 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
           entry.Filter());
       if (duckdb::ExpressionFilter::GetOptionalDynamicFilterData(expr)) {
         const auto& per_row = state.dynamic_filters.emplace_back(
-          duckdb::make_uniq<duckdb::ExpressionFilter>(
+          std::make_unique<duckdb::ExpressionFilter>(
             EvaluateDynamicFilters(expr),
             duckdb::ExpressionFilter::GetExpressionFilter(entry.Filter(),
                                                           "BuildTableFilter")
@@ -547,6 +548,10 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
       state.projected_types.push_back(file_index ? duckdb::LogicalType::UBIGINT
                                                  : duckdb::LogicalType::BIGINT);
+    } else if (col_id == duckdb::COLUMN_IDENTIFIER_ROW_NUMBER) {
+      state.numbering_output_idx = proj;
+      state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
+      state.projected_types.push_back(duckdb::LogicalType::BIGINT);
     } else if (col_id == duckdb::COLUMN_IDENTIFIER_EMPTY) {
       state.empty_output_idx = proj;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
@@ -751,7 +756,8 @@ ScanShape DecideShape(const ScanGlobalState& g, const ScanBindData& ss) {
     return ScanShape::TopK;
   }
   if (ss.IsMatchAll() && !ss.offsets.Active() && !ss.score.text &&
-      !g.ScanScore() && !g.needs_lookup && g.has_real_column) {
+      !g.ScanScore() && !g.needs_lookup &&
+      (g.has_real_column || g.NumbersRows())) {
     return ScanShape::ColScan;
   }
   return ScanShape::Stream;
@@ -870,6 +876,7 @@ void WriteChunkExplain(FetchLocalState& f, const ScanGlobalState& g,
   }
   const auto* returned =
     scores ? duckdb::FlatVector::GetData<irs::score_t>(*scores) : nullptr;
+  irs::containers::ReserveMore(f.explain_rows, docs.size());
   for (size_t i = 0; i < docs.size(); ++i) {
     f.explain_rows.push_back(f.explainer->Explain(
       docs[i],

@@ -13,7 +13,7 @@
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/reference_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/optimizer/join_order/filter_info.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 
@@ -61,7 +61,7 @@ public:
 
 private:
 	idx_t index;
-	reference<FilterInfo> filter;
+	std::reference_wrapper<FilterInfo> filter;
 	JoinPredicateClass predicate_class;
 	ExpressionType comparison_type;
 	ColumnBinding left_equality_binding;
@@ -75,7 +75,7 @@ public:
 	                          ColumnBinding left_binding, ColumnBinding right_binding);
 
 public:
-	reference<JoinPredicate> predicate;
+	std::reference_wrapper<JoinPredicate> predicate;
 	RelationIndex left_relation;
 	RelationIndex right_relation;
 	ColumnBinding left_binding;
@@ -85,14 +85,14 @@ public:
 struct JoinEqualityClass {
 	idx_t index = DConstants::INVALID_INDEX;
 	column_binding_set_t columns;
-	unordered_set<RelationIndex> relations;
-	vector<JoinEqualityPredicateEdge> edges;
+	irs::containers::NodeHashSet<RelationIndex> relations;
+	std::vector<JoinEqualityPredicateEdge> edges;
 };
 
 struct RelationPairEqualitySummary {
 	bool HasDirectCompositeEquality() const;
 
-	vector<idx_t> direct_equality_class_indices;
+	std::vector<idx_t> direct_equality_class_indices;
 	column_binding_set_t first_relation_bindings;
 	column_binding_set_t second_relation_bindings;
 };
@@ -106,25 +106,25 @@ public:
 	void AddDirectEqualityPairClass(JoinRelationSet &pair, idx_t equality_class_index, ColumnBinding first_binding,
 	                                ColumnBinding second_binding);
 
-	const vector<reference<JoinPredicate>> &GetPredicates() const;
-	const vector<reference<JoinPredicate>> &GetSelectivityPredicates() const;
-	const vector<reference<JoinPredicate>> &GetGraphPredicates() const;
-	const vector<JoinEqualityClass> &GetEqualityClasses() const;
+	const std::vector<std::reference_wrapper<JoinPredicate>> &GetPredicates() const;
+	const std::vector<std::reference_wrapper<JoinPredicate>> &GetSelectivityPredicates() const;
+	const std::vector<std::reference_wrapper<JoinPredicate>> &GetGraphPredicates() const;
+	const std::vector<JoinEqualityClass> &GetEqualityClasses() const;
 	bool HasLeftJoinPredicates() const;
 
 	bool HasDirectCompositeEquality(JoinRelationSet &pair) const;
 
 private:
-	static bool ContainsClassIndex(const vector<idx_t> &class_indices, idx_t equality_class_index);
+	static bool ContainsClassIndex(const std::vector<idx_t> &class_indices, idx_t equality_class_index);
 
 private:
-	vector<unique_ptr<JoinPredicate>> predicates;
-	vector<reference<JoinPredicate>> all_predicates;
-	vector<reference<JoinPredicate>> equality_join_predicates;
-	vector<reference<JoinPredicate>> selectivity_predicates;
-	vector<reference<JoinPredicate>> graph_predicates;
+	std::vector<std::unique_ptr<JoinPredicate>> predicates;
+	std::vector<std::reference_wrapper<JoinPredicate>> all_predicates;
+	std::vector<std::reference_wrapper<JoinPredicate>> equality_join_predicates;
+	std::vector<std::reference_wrapper<JoinPredicate>> selectivity_predicates;
+	std::vector<std::reference_wrapper<JoinPredicate>> graph_predicates;
 	bool has_left_join_predicates = false;
-	vector<JoinEqualityClass> equality_classes;
+	std::vector<JoinEqualityClass> equality_classes;
 	reference_map_t<JoinRelationSet, RelationPairEqualitySummary> equality_pairs;
 };
 

@@ -96,7 +96,7 @@ public:
 	}
 
 	//! Returns a formatted string with the actual value of this option
-	string FormatValue() const {
+	std::string FormatValue() const {
 		return FormatValueInternal(value);
 	}
 

@@ -17,7 +17,12 @@
 
 namespace duckdb {
 
-using std::atomic;
+//! Isolate an atomic from neighboring fields on machines with 64- or 128-byte cache lines.
+template <class T>
+struct alignas(128) PaddedAtomic : public std::atomic<T> {
+	using std::atomic<T>::atomic;
+	using std::atomic<T>::operator=;
+};
 
 template <class T>
 inline void StoreRacy(T &target, T value) {

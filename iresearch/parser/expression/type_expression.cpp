@@ -10,13 +10,14 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/type_visitor.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 namespace duckdb {
 
 bool TypeExpression::IsSQLType(LogicalTypeId id) {
 	static const auto admitted_ids = [] {
 		// TYPE has SQL syntax but is not included in AllTypes.
-		unordered_set<LogicalTypeId> ids {LogicalTypeId::SQLNULL, LogicalTypeId::TYPE};
+		irs::containers::NodeHashSet<LogicalTypeId> ids {LogicalTypeId::SQLNULL, LogicalTypeId::TYPE};
 		for (auto &type : LogicalType::AllTypes()) {
 			ids.insert(type.id());
 		}
@@ -33,17 +34,17 @@ bool TypeExpression::CanRepresent(const LogicalType &type) {
 	       });
 }
 
-TypeExpression::TypeExpression(QualifiedName qualified_name_p, vector<unique_ptr<ParsedExpression>> children_p)
+TypeExpression::TypeExpression(QualifiedName qualified_name_p, std::vector<std::unique_ptr<ParsedExpression>> children_p)
     : ParsedExpression(ExpressionType::TYPE, ExpressionClass::TYPE), qualified_name(std::move(qualified_name_p)),
       children(std::move(children_p)) {
 	D_ASSERT(!qualified_name.Name().empty());
 }
 
-TypeExpression::TypeExpression(Identifier type_name, vector<unique_ptr<ParsedExpression>> children)
+TypeExpression::TypeExpression(Identifier type_name, std::vector<std::unique_ptr<ParsedExpression>> children)
     : TypeExpression(QualifiedName(std::move(type_name)), std::move(children)) {
 }
 
-TypeExpression::TypeExpression(const string &type_name, vector<unique_ptr<ParsedExpression>> children)
+TypeExpression::TypeExpression(const std::string &type_name, std::vector<std::unique_ptr<ParsedExpression>> children)
     : TypeExpression(Identifier(type_name), std::move(children)) {
 }
 
@@ -52,10 +53,10 @@ TypeExpression::TypeExpression() : ParsedExpression(ExpressionType::TYPE, Expres
 
 struct StackItem {
 	optional_ptr<const TypeExpression> node;
-	string text;
+	std::string text;
 };
 
-static void PushChild(vector<StackItem> &stack, const ParsedExpression &child) {
+static void PushChild(std::vector<StackItem> &stack, const ParsedExpression &child) {
 	if (child.GetExpressionClass() == ExpressionClass::TYPE) {
 		stack.push_back(StackItem {&child.Cast<TypeExpression>(), ""});
 	} else {
@@ -63,9 +64,9 @@ static void PushChild(vector<StackItem> &stack, const ParsedExpression &child) {
 	}
 }
 
-string TypeExpression::ToString() const {
-	string output;
-	vector<StackItem> stack;
+std::string TypeExpression::ToString() const {
+	std::string output;
+	std::vector<StackItem> stack;
 	stack.push_back(StackItem {this, ""});
 
 	while (!stack.empty()) {
@@ -91,7 +92,7 @@ string TypeExpression::ToString() const {
 				PushChild(stack, *params[0]);
 			} else if (qual.empty() && (type_name == "STRUCT" || type_name == "UNION")) {
 				// STRUCT and UNION share the NAME(alias type, ...) syntax
-				string head = type_name == "STRUCT" ? "STRUCT" : "UNION";
+				std::string head = type_name == "STRUCT" ? "STRUCT" : "UNION";
 				if (params.empty()) {
 					stack.push_back(StackItem {nullptr, head});
 					continue;
@@ -156,7 +157,7 @@ string TypeExpression::ToString() const {
 
 namespace {
 
-unique_ptr<ParsedExpression> TypeChild(const LogicalType &type, const Identifier &name) {
+std::unique_ptr<ParsedExpression> TypeChild(const LogicalType &type, const Identifier &name) {
 	auto child = TypeExpression::FromLogicalType(type);
 	if (!name.empty()) {
 		child->SetAlias(name);
@@ -165,7 +166,7 @@ unique_ptr<ParsedExpression> TypeChild(const LogicalType &type, const Identifier
 }
 
 // type parameters are the literal atoms the parser would produce for the type's SQL spelling
-unique_ptr<ParsedExpression> LiteralChild(unique_ptr<ConstantExpression> child, const char *label = nullptr) {
+std::unique_ptr<ParsedExpression> LiteralChild(std::unique_ptr<ConstantExpression> child, const char *label = nullptr) {
 	if (label) {
 		child->SetAlias(Identifier(label));
 	}
@@ -264,25 +265,26 @@ const char *BuiltinTypeName(LogicalTypeId id) {
 
 } // namespace
 
-unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &type) {
+std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &type) {
 	StackDepth::Check();
 	if (type.IsUnbound()) {
 		auto &expr = UnboundType::GetTypeExpression(type);
 		if (expr->GetExpressionClass() != ExpressionClass::TYPE) {
 			throw InternalException("Unbound type does not wrap a type expression");
 		}
-		return unique_ptr_cast<ParsedExpression, TypeExpression>(expr->Copy());
+		return irs::utils::downCast<TypeExpression>(expr->Copy());
 	}
 
 	if (type.HasExtensionInfo() && type.GetExtensionInfo()->properties.count(ExtensionTypeInfo::CATALOG_OID_PROPERTY)) {
-		auto extension_info = make_uniq<ExtensionTypeInfo>(*type.GetExtensionInfo());
+		auto extension_info = std::make_unique<ExtensionTypeInfo>(*type.GetExtensionInfo());
 		extension_info->properties.erase(ExtensionTypeInfo::CATALOG_OID_PROPERTY);
+		extension_info->properties.erase(ExtensionTypeInfo::BASE_OID_PROPERTY);
 		auto result = FromLogicalType(type.WithExtensionInfo(std::move(extension_info)));
 		result->bound_type = type;
 		return result;
 	}
 
-	vector<unique_ptr<ParsedExpression>> children;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 
 	// A type that carries an alias is a user-defined type: name it, and let the binder resolve it again.
 	auto alias = type.GetAlias();
@@ -292,7 +294,7 @@ unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &ty
 				children.push_back(ConstantExpression::FromValue(modifier.value));
 			}
 		}
-		return make_uniq<TypeExpression>(Identifier(alias), std::move(children));
+		return std::make_unique<TypeExpression>(Identifier(alias), std::move(children));
 	}
 
 	auto name = BuiltinTypeName(type.id());
@@ -310,7 +312,7 @@ unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &ty
 	case LogicalTypeId::VARCHAR: {
 		auto collation = StringType::GetCollation(type);
 		if (!collation.empty()) {
-			children.push_back(LiteralChild(ConstantExpression::String(string(collation)), "collation"));
+			children.push_back(LiteralChild(ConstantExpression::String(std::string(collation)), "collation"));
 		}
 		break;
 	}
@@ -357,7 +359,13 @@ unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalType &ty
 		break;
 	}
 
-	return make_uniq<TypeExpression>(Identifier(name), std::move(children));
+	return std::make_unique<TypeExpression>(Identifier(name), std::move(children));
+}
+
+std::unique_ptr<TypeExpression> TypeExpression::Bound(const LogicalType &type) {
+	auto result = FromLogicalType(type);
+	result->bound_type = type;
+	return result;
 }
 
 void TypeExpression::Verify() const {

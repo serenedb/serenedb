@@ -11,6 +11,8 @@
 #include "iresearch/json/json_transform.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -27,7 +29,7 @@ void JSONScanData::InitializeFormats() {
 }
 
 void JSONScanData::InitializeFormats(bool auto_detect_p) {
-	type_id_map_t<vector<StrpTimeFormat>> candidate_formats;
+	type_id_map_t<std::vector<StrpTimeFormat>> candidate_formats;
 	// Initialize date_format_map if anything was specified
 	if (!options.date_format.empty()) {
 		DateFormatMap::AddFormat(candidate_formats, LogicalTypeId::DATE, options.date_format);
@@ -37,7 +39,7 @@ void JSONScanData::InitializeFormats(bool auto_detect_p) {
 	}
 
 	if (auto_detect_p) {
-		static const type_id_map_t<vector<const char *>> FORMAT_TEMPLATES = {
+		static const type_id_map_t<std::vector<const char *>> FORMAT_TEMPLATES = {
 		    {LogicalTypeId::DATE, {"%m-%d-%Y", "%m-%d-%y", "%d-%m-%Y", "%d-%m-%y", "%Y-%m-%d", "%y-%m-%d"}},
 		    {LogicalTypeId::TIMESTAMP,
 		     {"%Y-%m-%d %H:%M:%S.%f", "%m-%d-%Y %I:%M:%S %p", "%m-%d-%y %I:%M:%S %p", "%d-%m-%Y %H:%M:%S",
@@ -57,7 +59,7 @@ void JSONScanData::InitializeFormats(bool auto_detect_p) {
 			}
 		}
 	}
-	date_format_map = make_uniq<DateFormatMap>(std::move(candidate_formats));
+	date_format_map = std::make_unique<DateFormatMap>(std::move(candidate_formats));
 }
 
 void JSONScan::Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data_p,
@@ -65,7 +67,7 @@ void JSONScan::Serialize(Serializer &serializer, const optional_ptr<FunctionData
 	throw NotImplementedException("JSONScan Serialize not implemented");
 }
 
-unique_ptr<FunctionData> JSONScan::Deserialize(Deserializer &deserializer, BoundTableFunction &) {
+std::unique_ptr<FunctionData> JSONScan::Deserialize(Deserializer &deserializer, BoundTableFunction &) {
 	throw NotImplementedException("JSONScan Deserialize not implemented");
 }
 
@@ -136,11 +138,11 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 		return true;
 	}
 	if (key == "maximum_object_size") {
-		options.maximum_object_size = MaxValue<idx_t>(UIntegerValue::Get(value), options.maximum_object_size);
+		options.maximum_object_size = std::max<idx_t>(UIntegerValue::Get(value), options.maximum_object_size);
 		return true;
 	}
 	if (key == "format") {
-		auto arg = StringUtil::Lower(StringValue::Get(value));
+		auto arg = absl::AsciiStrToLower(StringValue::Get(value));
 		static const auto FORMAT_OPTIONS =
 		    case_insensitive_map_t<JSONFormat> {{"auto", JSONFormat::AUTO_DETECT},
 		                                        {"unstructured", JSONFormat::UNSTRUCTURED},
@@ -151,7 +153,7 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 		if (lookup == FORMAT_OPTIONS.end()) {
 			throw BinderException("format must be one of [%s], not '%s'",
 			                      absl::StrJoin(FORMAT_OPTIONS, ", ",
-			                                    [](string *out, const auto &pair) {
+			                                    [](std::string *out, const auto &pair) {
 				                                    absl::StrAppend(out, "'", pair.first, "'");
 			                                    }),
 			                      arg);
@@ -289,8 +291,8 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 }
 
 void JSONScan::BindSchema(ClientContext &context, JSONScanData &json_data, MultiFileList &files,
-                          vector<shared_ptr<JsonSource>> &sampled_sources, vector<LogicalType> &return_types,
-                          vector<Identifier> &names) {
+                          std::vector<std::shared_ptr<JsonSource>> &sampled_sources, std::vector<LogicalType> &return_types,
+                          std::vector<Identifier> &names) {
 	auto &options = json_data.options;
 	names = options.name_list;
 	return_types = options.sql_type_list;
@@ -325,7 +327,7 @@ void JSONScan::BindSchema(ClientContext &context, JSONScanData &json_data, Multi
 	if (!options.geojson.has_value()) {
 		const auto first_file = files.GetFirstFile().path;
 		options.geojson =
-		    StringUtil::CIEndsWith(first_file, ".geojson") || StringUtil::CIEndsWith(first_file, ".geojsonl");
+		    absl::EndsWithIgnoreCase(first_file, ".geojson") || absl::EndsWithIgnoreCase(first_file, ".geojsonl");
 	}
 	// COPY ... FROM hardcodes RECORDS because it takes its columns from the target table. For GeoJSON we still
 	// need to know whether those columns live in a Feature's "properties", so let the structure decide.
@@ -343,7 +345,7 @@ void JSONScan::BindSchema(ClientContext &context, JSONScanData &json_data, Multi
 	json_data.key_names = IdentifiersToStrings(names);
 }
 
-void JSONScan::FinalizeBind(JSONScanData &json_data, vector<Identifier> &names) {
+void JSONScan::FinalizeBind(JSONScanData &json_data, std::vector<Identifier> &names) {
 	auto &options = json_data.options;
 	auto &transform_options = json_data.transform_options;
 	transform_options.strict_cast = !options.ignore_errors;
@@ -361,7 +363,7 @@ void JSONScan::FinalizeBind(JSONScanData &json_data, vector<Identifier> &names) 
 	DeduplicateColumnNames(names);
 }
 
-void JSONScan::DeduplicateColumnNames(vector<Identifier> &names) {
+void JSONScan::DeduplicateColumnNames(std::vector<Identifier> &names) {
 	QueryResult::DeduplicateColumns(names, nullptr, "_");
 }
 

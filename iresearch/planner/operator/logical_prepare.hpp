@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
@@ -22,8 +22,8 @@ public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_PREPARE;
 
 public:
-	LogicalPrepare(Identifier name_p, shared_ptr<PreparedStatementData> prepared,
-	               unique_ptr<LogicalOperator> logical_plan)
+	LogicalPrepare(Identifier name_p, std::shared_ptr<PreparedStatementData> prepared,
+	               std::unique_ptr<LogicalOperator> logical_plan)
 	    : LogicalOperator(LogicalOperatorType::LOGICAL_PREPARE), name(std::move(name_p)),
 	      prepared(std::move(prepared)) {
 		if (logical_plan) {
@@ -32,7 +32,7 @@ public:
 	}
 
 	Identifier name;
-	shared_ptr<PreparedStatementData> prepared;
+	std::shared_ptr<PreparedStatementData> prepared;
 
 public:
 	idx_t EstimateCardinality(ClientContext &context) override;

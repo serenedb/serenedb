@@ -36,7 +36,7 @@
 namespace sdb::connector {
 namespace {
 
-using Expr = duckdb::unique_ptr<duckdb::Expression>;
+using Expr = std::unique_ptr<duckdb::Expression>;
 using enum duckdb::ExpressionType;
 
 constexpr double kEps = 1e-12;
@@ -55,12 +55,11 @@ duckdb::BaseStatistics Ints() {
 }
 
 Expr Col(const duckdb::BaseStatistics& stats) {
-  return duckdb::make_uniq<duckdb::BoundReferenceExpression>(stats.GetType(),
-                                                             0);
+  return std::make_unique<duckdb::BoundReferenceExpression>(stats.GetType(), 0);
 }
 
 Expr Const(duckdb::Value value) {
-  return duckdb::make_uniq<duckdb::BoundConstantExpression>(std::move(value));
+  return std::make_unique<duckdb::BoundConstantExpression>(std::move(value));
 }
 
 Expr Num(int32_t value) { return Const(duckdb::Value::INTEGER(value)); }
@@ -71,12 +70,12 @@ Expr Cmp(duckdb::ExpressionType type, Expr left, Expr right) {
 }
 
 Expr Conj(duckdb::ExpressionType type, Expr left, Expr right) {
-  return duckdb::make_uniq<duckdb::BoundConjunctionExpression>(
+  return std::make_unique<duckdb::BoundConjunctionExpression>(
     type, std::move(left), std::move(right));
 }
 
 Expr Op(duckdb::ExpressionType type, std::vector<Expr> children) {
-  auto op = duckdb::make_uniq<duckdb::BoundOperatorExpression>(
+  auto op = std::make_unique<duckdb::BoundOperatorExpression>(
     type, duckdb::LogicalType::BOOLEAN);
   for (auto& child : children) {
     op->GetChildrenMutable().push_back(std::move(child));
@@ -105,11 +104,11 @@ Expr Between(Expr input, Expr lower, Expr upper) {
 
 Expr Fn(Expr arg, duckdb::LogicalType type) {
   const duckdb::ScalarFunction fn{
-    "f", duckdb::vector<duckdb::LogicalType>{arg->GetReturnType()},
+    "f", std::vector<duckdb::LogicalType>{arg->GetReturnType()},
     std::move(type), nullptr};
-  duckdb::vector<Expr> args;
+  std::vector<Expr> args;
   args.push_back(std::move(arg));
-  return duckdb::make_uniq<duckdb::BoundFunctionExpression>(
+  return std::make_unique<duckdb::BoundFunctionExpression>(
     duckdb::BoundScalarFunction{fn}, std::move(args), nullptr);
 }
 

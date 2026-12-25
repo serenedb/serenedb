@@ -18,6 +18,8 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -49,7 +51,7 @@ optional_ptr<BoundCastData> CastStatisticsInput::CastData() const {
 	return bound_cast.GetCastData();
 }
 
-BoundCastInfo::BoundCastInfo(cast_function_t function_p, unique_ptr<BoundCastData> cast_data_p,
+BoundCastInfo::BoundCastInfo(cast_function_t function_p, std::unique_ptr<BoundCastData> cast_data_p,
                              init_cast_local_state_t init_local_state_p)
     : function(function_p), init_local_state(init_local_state_p), cast_data(std::move(cast_data_p)) {
 }
@@ -61,7 +63,7 @@ BoundCastInfo BoundCastInfo::Copy() const {
 	return result;
 }
 
-unique_ptr<BaseStatistics> BoundCastInfo::PropagateStatistics(const LogicalType &source_type,
+std::unique_ptr<BaseStatistics> BoundCastInfo::PropagateStatistics(const LogicalType &source_type,
                                                               const LogicalType &target_type,
                                                               const BaseStatistics &child_stats,
                                                               optional_ptr<ClientContext> context) {
@@ -83,7 +85,7 @@ void HandleCastError::AssignError(std::string_view error_message, CastParameters
 	            error_subtype);
 }
 
-void HandleCastError::AssignError(std::string_view error_message, string *error_message_ptr,
+void HandleCastError::AssignError(std::string_view error_message, std::string *error_message_ptr,
                                   optional_ptr<const Expression> cast_source, QueryLocation error_location,
                                   std::string_view error_subtype) {
 	std::string_view column_prefix;
@@ -108,19 +110,19 @@ namespace {
 
 std::string_view StringToDecimalErrorSubtype(string_t input, char decimal_separator) {
 	std::string_view text(input.GetData(), input.GetSize());
-	while (!text.empty() && StringUtil::CharacterIsSpace(text.front())) {
+	while (!text.empty() && absl::ascii_isspace(text.front())) {
 		text.remove_prefix(1);
 	}
-	while (!text.empty() && StringUtil::CharacterIsSpace(text.back())) {
+	while (!text.empty() && absl::ascii_isspace(text.back())) {
 		text.remove_suffix(1);
 	}
-	if (StringUtil::CIEquals(text, "nan")) {
+	if (absl::EqualsIgnoreCase(text, "nan")) {
 		return HandleCastError::FEATURE_NOT_SUPPORTED;
 	}
 	if (!text.empty() && (text.front() == '+' || text.front() == '-')) {
 		text.remove_prefix(1);
 	}
-	if (StringUtil::CIEquals(text, "infinity") || StringUtil::CIEquals(text, "inf")) {
+	if (absl::EqualsIgnoreCase(text, "infinity") || absl::EqualsIgnoreCase(text, "inf")) {
 		return HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE;
 	}
 	if (TextParse::DecimalSyntax(input.GetData(), input.GetSize(), decimal_separator)) {

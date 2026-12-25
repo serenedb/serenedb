@@ -13,12 +13,12 @@
 #include "iresearch/parser/parsed_data/create_table_function_info.hpp"
 
 namespace duckdb {
-class ExtensionLoader;
+class BuiltinFunctions;
 
 class IcebergFunctions {
 public:
-	static vector<TableFunctionSet> GetTableFunctions(ExtensionLoader &loader);
-	static vector<ScalarFunctionSet> GetScalarFunctions();
+	static std::vector<TableFunctionSet> GetTableFunctions(BuiltinFunctions &loader);
+	static std::vector<ScalarFunctionSet> GetScalarFunctions();
 	static TableFunctionSet GetIcebergDeletesScanFunction(ClientContext &context);
 
 private:
@@ -28,7 +28,7 @@ private:
 	static TableFunctionSet GetIcebergScanPlanFunction();
 	static TableFunctionSet GetIcebergScanTasksFunction();
 	static TableFunctionSet GetIcebergSnapshotsFunction();
-	static TableFunctionSet GetIcebergScanFunction(ExtensionLoader &loader);
+	static TableFunctionSet GetIcebergScanFunction(BuiltinFunctions &loader);
 	static TableFunctionSet GetIcebergMetadataFunction();
 	static TableFunctionSet GetIcebergLoadTableResponseFunction();
 	static TableFunctionSet GetIcebergViewMetadataFunction();

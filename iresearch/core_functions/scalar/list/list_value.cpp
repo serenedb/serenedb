@@ -6,7 +6,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/pair.hpp"
+#include <utility>
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
 #include "iresearch/planner/expression_binder.hpp"
@@ -47,20 +47,20 @@ void PopulateChildFallback(DataChunk &args, Vector &result) {
 	const auto row_count = args.size();
 	const auto column_count = args.ColumnCount();
 	const auto total = row_count * column_count;
-	Vector staged(child_type, MaxValue<idx_t>(total, 1));
+	Vector staged(child_type, std::max<idx_t>(total, 1));
 	for (auto &column : args.data) {
 		if (column.GetType() == child_type) {
 			staged.Append(column, row_count, VectorAppendMode::ALLOW_RESIZE);
 		} else {
 			Vector cast(child_type, row_count);
-			string error;
+			std::string error;
 			if (!VectorOperations::DefaultTryCast(column, cast, row_count, &error)) {
 				throw InvalidInputException("Failed to cast value: %s", error);
 			}
 			staged.Append(cast, row_count, VectorAppendMode::ALLOW_RESIZE);
 		}
 	}
-	SelectionVector interleave(MaxValue<idx_t>(total, 1));
+	SelectionVector interleave(std::max<idx_t>(total, 1));
 	for (idx_t row = 0; row < row_count; row++) {
 		for (idx_t col = 0; col < column_count; col++) {
 			interleave.set_index(row * column_count + col, col * row_count + row);
@@ -141,7 +141,7 @@ bool PopulateChild(DataChunk &args, Vector &result) {
 void ListFunction(DataChunk &args, Vector &result) {
 	const idx_t column_count = args.ColumnCount();
 
-	vector<idx_t> col_offsets;
+	std::vector<idx_t> col_offsets;
 	idx_t offset_sum = 0;
 	for (idx_t col = 0; col < column_count; col++) {
 		col_offsets.push_back(offset_sum);
@@ -156,7 +156,7 @@ void ListFunction(DataChunk &args, Vector &result) {
 	auto &result_child = ListVector::GetChildMutable(result);
 
 	auto unified_format = args.ToUnifiedFormat();
-	vector<const list_entry_t *> col_data;
+	std::vector<const list_entry_t *> col_data;
 	for (idx_t col = 0; col < column_count; col++) {
 		auto &list = args.data[col];
 		col_data.push_back(UnifiedVectorFormat::GetData<list_entry_t>(unified_format[col]));
@@ -194,7 +194,7 @@ bool StructFunction(DataChunk &args, Vector &result) {
 
 	for (idx_t member_idx = 0; member_idx < result_members.size(); member_idx++) {
 		// Same type for each column's member.
-		vector<LogicalType> types;
+		std::vector<LogicalType> types;
 		const auto member_type = result_members[member_idx].GetType();
 		for (idx_t col = 0; col < column_count; col++) {
 			types.push_back(member_type);
@@ -277,7 +277,7 @@ void ListValueFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 	ListVector::SetListSize(result, column_count * args.size());
 }
 
-unique_ptr<FunctionData> UnpivotBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> UnpivotBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
@@ -287,7 +287,7 @@ unique_ptr<FunctionData> UnpivotBind(BindScalarFunctionInput &input) {
 	for (idx_t i = 1; i < arguments.size(); i++) {
 		auto arg_type = ExpressionBinder::GetExpressionReturnType(*arguments[i]);
 		if (!LogicalType::TryGetMaxLogicalType(context, child_type, arg_type, child_type)) {
-			string list_arguments = "Full list: ";
+			std::string list_arguments = "Full list: ";
 			idx_t error_index = list_arguments.size();
 			for (idx_t k = 0; k < arguments.size(); k++) {
 				if (k > 0) {
@@ -314,10 +314,10 @@ unique_ptr<FunctionData> UnpivotBind(BindScalarFunctionInput &input) {
 		function_args.push_back(child_type);
 	}
 	bound_function.SetReturnType(LogicalType::LIST(child_type));
-	return make_uniq<VariableReturnBindData>(bound_function.GetReturnType());
+	return std::make_unique<VariableReturnBindData>(bound_function.GetReturnType());
 }
 
-unique_ptr<BaseStatistics> ListValueStats(ClientContext &context, FunctionStatisticsInput &input) {
+std::unique_ptr<BaseStatistics> ListValueStats(ClientContext &context, FunctionStatisticsInput &input) {
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 	auto list_stats = ListStats::CreateEmpty(expr.GetReturnType());
@@ -333,7 +333,7 @@ unique_ptr<BaseStatistics> ListValueStats(ClientContext &context, FunctionStatis
 
 //! The arguments are cast to the child type of the list at execution time - if any of those casts can throw the
 //! function is fallible
-unique_ptr<FunctionData> ListValueBind(BindScalarFunctionInput &input) {
+std::unique_ptr<FunctionData> ListValueBind(BindScalarFunctionInput &input) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &child_type = ListType::GetChildType(bound_function.GetReturnType());
 	for (auto &argument : input.GetArguments()) {

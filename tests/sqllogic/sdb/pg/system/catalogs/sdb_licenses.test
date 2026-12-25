@@ -76,6 +76,16 @@ TPC-DS dsdgen	LicenseRef-TPC-EULA	f
 TPC-H dbgen	LicenseRef-TPC-EULA	f
 
 
+query
+SELECT license, license_file,
+       license_text LIKE '%PostgreSQL Global Development Group%' AS notice
+FROM sdb_licenses
+WHERE name = 'PostgreSQL';
+----
+license	license_file	notice
+PostgreSQL	resources/licenses/postgresql/COPYRIGHT	t
+
+
 connection courier_licenses user=courier_licenses_reader password=courier_licenses_pw
 query
 SELECT count(*) > 0 AS readable

@@ -125,15 +125,15 @@ void VectorBuffer::SetVectorType(VectorType vector_type) {
 	throw InternalException("VectorBuffer does not support SetVectorType");
 }
 
-string VectorBuffer::ToString(const LogicalType &type, idx_t count) const {
+std::string VectorBuffer::ToString(const LogicalType &type, idx_t count) const {
 	if (vector_type == VectorType::CONSTANT_VECTOR) {
 		return GetValue(type, 0).ToString();
 	}
 	return absl::StrJoin(std::views::iota(idx_t {0}, count), ", ",
-	                     [&](string *out, idx_t i) { out->append(GetValue(type, i).ToString()); });
+	                     [&](std::string *out, idx_t i) { out->append(GetValue(type, i).ToString()); });
 }
 
-string VectorBuffer::ToString(const LogicalType &type) const {
+std::string VectorBuffer::ToString(const LogicalType &type) const {
 	if (vector_type == VectorType::CONSTANT_VECTOR) {
 		return GetValue(type, 0).ToString();
 	}
@@ -304,8 +304,8 @@ void VectorBuffer::Copy(const Vector &source_p, const SelectionVector &source_se
 	}
 	// traverse vector types until we have a flat / constant vector as source
 	SelectionVector owned_sel;
-	const_reference<SelectionVector> sel_ref(source_sel);
-	const_reference<Vector> source_ref(source_p);
+	std::reference_wrapper<const SelectionVector> sel_ref(source_sel);
+	std::reference_wrapper<const Vector> source_ref(source_p);
 	bool finished = false;
 	while (!finished) {
 		auto &source = source_ref.get();

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3046
 show-column-names false
 control comparemode duckdb
 
@@ -144,13 +143,18 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+# threads is a session setting in serened, so the session after the restart sets it again
+statement ok
+SET threads TO 1
+
 statement ok
 SET explain_output_format = 'CLI'
 
+# serened's scan counts the rows that pass the Top N's bound as it tightens, so some counts below differ from DuckDB's
 query
 EXPLAIN ANALYZE SELECT i FROM db.ints ORDER BY i NULLS LAST LIMIT 2
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,049 rows.*
 
 query
 SELECT i FROM db.ints ORDER BY i NULLS LAST LIMIT 2
@@ -188,7 +192,7 @@ NULL
 query
 EXPLAIN ANALYZE SELECT s FROM db.strings ORDER BY s NULLS LAST LIMIT 2
 ----
-analyzed_plan	<REGEX>:.*TABLE_SCAN.*4,096 rows.*
+analyzed_plan	<REGEX>:.*TABLE_SCAN.*2,049 rows.*
 
 query
 SELECT s FROM db.strings ORDER BY s NULLS LAST LIMIT 2

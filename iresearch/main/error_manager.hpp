@@ -10,8 +10,9 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/map.hpp"
-#include "iresearch/common/types/string.hpp"
+#include <map>
+#include <string>
+#include <string_view>
 
 namespace duckdb {
 class ClientContext;
@@ -33,34 +34,31 @@ enum class ErrorType : uint16_t {
 class ErrorManager {
 public:
 	template <typename... ARGS>
-	string FormatException(ErrorType error_type, ARGS &&...params) {
-		vector<ExceptionFormatValue> values;
+	std::string FormatException(ErrorType error_type, ARGS &&...params) {
+		std::vector<ExceptionFormatValue> values;
 		return FormatExceptionRecursive(error_type, values, std::forward<ARGS>(params)...);
 	}
 
-	DUCKDB_API string FormatExceptionRecursive(ErrorType error_type, vector<ExceptionFormatValue> &values);
+	DUCKDB_API std::string FormatExceptionRecursive(ErrorType error_type, std::vector<ExceptionFormatValue> &values);
 
 	template <class T, typename... ARGS>
-	string FormatExceptionRecursive(ErrorType error_type, vector<ExceptionFormatValue> &values, const T &param,
+	std::string FormatExceptionRecursive(ErrorType error_type, std::vector<ExceptionFormatValue> &values, const T &param,
 	                                ARGS &&...params) {
 		values.push_back(ExceptionFormatValue::CreateFormatValue<T>(param));
 		return FormatExceptionRecursive(error_type, values, std::forward<ARGS>(params)...);
 	}
 
 	template <typename... ARGS>
-	static string FormatException(ClientContext &context, ErrorType error_type, ARGS &&...params) {
+	static std::string FormatException(ClientContext &context, ErrorType error_type, ARGS &&...params) {
 		return Get(context).FormatException(error_type, std::forward<ARGS>(params)...);
 	}
 
 	DUCKDB_API static InvalidInputException InvalidUnicodeError(std::string_view input, std::string_view context);
 
-	DUCKDB_API static FatalException InvalidatedDatabase(ClientContext &context, const string &invalidated_msg);
+	DUCKDB_API static FatalException InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg);
 
 	DUCKDB_API static TransactionException InvalidatedTransaction(ClientContext &context);
 
 	DUCKDB_API static ErrorManager &Get(ClientContext &context);
-
-private:
-	map<ErrorType, string> custom_errors;
 };
 } // namespace duckdb

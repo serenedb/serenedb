@@ -1,11 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
 # description: Test OuterJoinSimplification optimizer
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 # First a bunch of plan checks
 statement ok

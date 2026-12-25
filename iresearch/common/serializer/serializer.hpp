@@ -20,10 +20,10 @@
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/uhugeint.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
-#include "iresearch/common/queue.hpp"
-#include "iresearch/common/optional.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
+#include <queue>
+#include <optional>
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/optionally_owned_ptr.hpp"
@@ -182,7 +182,7 @@ public:
 	template <class FUNC>
 	void WritePropertyInParts(this auto &self, const field_id_t field_id, const char *tag, idx_t size, FUNC write) {
 		self.OnPropertyBegin(field_id, tag);
-		optional<MemoryStream> staged;
+		std::optional<MemoryStream> staged;
 		auto stream = self.BeginDataParts(size);
 		if (!stream) {
 			stream = &staged.emplace(size);
@@ -279,13 +279,13 @@ protected:
 
 	// Unique Pointer Ref
 	template <typename T>
-	void WriteValue(this auto &self, const unique_ptr<T> &ptr) {
+	void WriteValue(this auto &self, const std::unique_ptr<T> &ptr) {
 		self.WriteValue(ptr.get());
 	}
 
 	// Shared Pointer Ref
 	template <typename T>
-	void WriteValue(this auto &self, const shared_ptr<T> &ptr) {
+	void WriteValue(this auto &self, const std::shared_ptr<T> &ptr) {
 		self.WriteValue(ptr.get());
 	}
 
@@ -310,7 +310,7 @@ protected:
 
 	// DuckDB Optional
 	template <typename T>
-	void WriteValue(this auto &self, const optional<T> &opt) {
+	void WriteValue(this auto &self, const std::optional<T> &opt) {
 		if (!opt) {
 			self.OnNullableBegin(false);
 			self.OnNullableEnd();
@@ -332,13 +332,13 @@ protected:
 
 	// Reference Wrapper
 	template <class T>
-	void WriteValue(this auto &self, const reference<T> ref) {
+	void WriteValue(this auto &self, const std::reference_wrapper<T> ref) {
 		self.WriteValue(ref.get());
 	}
 
 	// Vector
 	template <class T>
-	void WriteValue(this auto &self, const vector<T> &vec) {
+	void WriteValue(this auto &self, const std::vector<T> &vec) {
 		auto count = vec.size();
 		self.OnListBegin(count);
 		for (const auto &item : vec) {
@@ -347,20 +347,10 @@ protected:
 		self.OnListEnd();
 	}
 
-	template <class T>
-	void WriteValue(this auto &self, const unsafe_vector<T> &vec) {
-		auto count = vec.size();
-		self.OnListBegin(count);
-		for (auto &item : vec) {
-			self.WriteValue(item);
-		}
-		self.OnListEnd();
-	}
-
 	// UnorderedSet
 	// Serialized the same way as a list/vector
 	template <class T, class HASH, class CMP>
-	void WriteValue(this auto &self, const duckdb::unordered_set<T, HASH, CMP> &set) {
+	void WriteValue(this auto &self, const irs::containers::NodeHashSet<T, HASH, CMP> &set) {
 		auto count = set.size();
 		self.OnListBegin(count);
 		for (auto &item : set) {
@@ -372,7 +362,7 @@ protected:
 	// Set
 	// Serialized the same way as a list/vector
 	template <class T, class HASH, class CMP>
-	void WriteValue(this auto &self, const duckdb::set<T, HASH, CMP> &set) {
+	void WriteValue(this auto &self, const std::set<T, HASH, CMP> &set) {
 		auto count = set.size();
 		self.OnListBegin(count);
 		for (auto &item : set) {
@@ -384,7 +374,7 @@ protected:
 	// Map
 	// serialized as a list of pairs
 	template <class K, class V, class HASH, class CMP>
-	void WriteValue(this auto &self, const duckdb::unordered_map<K, V, HASH, CMP> &map) {
+	void WriteValue(this auto &self, const irs::containers::NodeHashMap<K, V, HASH, CMP> &map) {
 		auto count = map.size();
 		self.OnListBegin(count);
 		for (auto &item : map) {
@@ -399,7 +389,7 @@ protected:
 	// Map
 	// serialized as a list of pairs
 	template <class K, class V, class HASH, class CMP>
-	void WriteValue(this auto &self, const duckdb::map<K, V, HASH, CMP> &map) {
+	void WriteValue(this auto &self, const std::map<K, V, HASH, CMP> &map) {
 		auto count = map.size();
 		self.OnListBegin(count);
 		for (auto &item : map) {
@@ -429,7 +419,7 @@ protected:
 	// priority queue
 	template <typename T>
 	void WriteValue(this auto &self, const std::priority_queue<T> &queue) {
-		vector<T> placeholder;
+		std::vector<T> placeholder;
 		auto queue_copy = std::priority_queue<T>(queue);
 		while (queue_copy.size() > 0) {
 			placeholder.emplace_back(queue_copy.top());
@@ -478,7 +468,7 @@ public:
 	virtual void WriteValue(float value) = 0;
 	virtual void WriteValue(double value) = 0;
 	virtual void WriteValue(const string_t value) = 0;
-	virtual void WriteValue(const string &value) = 0;
+	virtual void WriteValue(const std::string &value) = 0;
 	virtual void WriteValue(const char *str) = 0;
 	virtual void WriteDataPtr(const_data_ptr_t ptr, idx_t count) = 0;
 	virtual optional_ptr<WriteStream> BeginDataParts(idx_t size) {

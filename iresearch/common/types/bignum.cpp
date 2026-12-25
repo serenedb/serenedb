@@ -6,6 +6,7 @@
 #include "iresearch/common/typedefs.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 
 #include <cmath>
 #include <span>
@@ -87,9 +88,9 @@ bignum_t Bignum::InitializeBignumZero(Vector &result) {
 	return result_bignum;
 }
 
-string Bignum::InitializeBignumZero() {
+std::string Bignum::InitializeBignumZero() {
 	uint32_t blob_size = 1 + BIGNUM_HEADER_SIZE;
-	string result(blob_size, '0');
+	std::string result(blob_size, '0');
 	SetHeader(&result[0], 1, false);
 	result[3] = 0;
 	return result;
@@ -101,33 +102,7 @@ char Bignum::DigitToChar(int digit) {
 	return static_cast<char>(digit + '0');
 }
 
-static bool ShouldRoundDecimalDigits(const char *data, idx_t decimal_start, idx_t decimal_end) {
-	if (decimal_start >= decimal_end) {
-		return false;
-	}
-	uint64_t decimal = 0;
-	uint16_t decimal_digits = 0;
-	for (idx_t pos = decimal_start; pos < decimal_end; pos++) {
-		auto digit = UnsafeNumericCast<uint8_t>(data[pos] - '0');
-		if (decimal > (NumericLimits<uint64_t>::Maximum() - digit) / 10) {
-			for (; pos < decimal_end; pos++) {
-				if (data[pos] != '0') {
-					return true;
-				}
-			}
-			break;
-		}
-		decimal_digits++;
-		decimal = decimal * 10 + digit;
-	}
-	while (decimal > 10) {
-		decimal /= 10;
-		decimal_digits--;
-	}
-	return decimal_digits == 1 && decimal >= 5;
-}
-
-static void IncrementDecimalString(string &digits) {
+static void IncrementDecimalString(std::string &digits) {
 	int carry = 1;
 	for (int64_t i = static_cast<int64_t>(digits.size()) - 1; i >= 0 && carry; i--) {
 		auto digit = static_cast<int>(digits[static_cast<idx_t>(i)] - '0') + carry;
@@ -139,13 +114,13 @@ static void IncrementDecimalString(string &digits) {
 	}
 }
 
-string Bignum::EncodeVarcharBignum(const string_t &value, idx_t start_pos, idx_t end_pos, bool is_negative,
+std::string Bignum::EncodeVarcharBignum(const string_t &value, idx_t start_pos, idx_t end_pos, bool is_negative,
                                    bool is_zero, bool should_round_up) {
 	if (start_pos == end_pos && !should_round_up) {
 		is_zero = true;
 	}
 	if (should_round_up) {
-		string integer_digits(value.GetData() + start_pos, end_pos - start_pos);
+		std::string integer_digits(value.GetData() + start_pos, end_pos - start_pos);
 		IncrementDecimalString(integer_digits);
 		is_zero = false;
 		string_t rounded_digits(integer_digits);
@@ -192,7 +167,7 @@ bool Bignum::VarcharFormatting(const string_t &value, idx_t &start_pos, idx_t &e
 	}
 	idx_t cur_pos = start_pos;
 	// Verify all is numeric
-	while (cur_pos < end_pos && StringUtil::CharacterIsDigit(int_value_char[cur_pos])) {
+	while (cur_pos < end_pos && absl::ascii_isdigit(int_value_char[cur_pos])) {
 		cur_pos++;
 	}
 	if (cur_pos < end_pos) {
@@ -208,7 +183,7 @@ bool Bignum::VarcharFormatting(const string_t &value, idx_t &start_pos, idx_t &e
 		bool has_digit_after_decimal = false;
 		auto decimal_start = cur_pos;
 		while (cur_pos < end_pos) {
-			if (StringUtil::CharacterIsDigit(int_value_char[cur_pos])) {
+			if (absl::ascii_isdigit(int_value_char[cur_pos])) {
 				has_digit_after_decimal = true;
 				cur_pos++;
 			} else {
@@ -216,7 +191,7 @@ bool Bignum::VarcharFormatting(const string_t &value, idx_t &start_pos, idx_t &e
 				return false;
 			}
 		}
-		should_round_up = ShouldRoundDecimalDigits(int_value_char, decimal_start, end_pos);
+		should_round_up = has_digit_after_decimal && int_value_char[decimal_start] >= '5';
 		// No integer digits before the decimal (e.g. ".5", "0.5" after leading zero trim, "0.").
 		if (possible_end == start_pos) {
 			if (!at_least_one_zero && !has_digit_after_decimal) {
@@ -235,7 +210,7 @@ bool Bignum::VarcharFormatting(const string_t &value, idx_t &start_pos, idx_t &e
 	return true;
 }
 
-string Bignum::EncodeBignum(const string_t &value, idx_t start_pos, idx_t end_pos, bool is_negative, bool is_zero) {
+std::string Bignum::EncodeBignum(const string_t &value, idx_t start_pos, idx_t end_pos, bool is_negative, bool is_zero) {
 	if (is_zero) {
 		// Return Value 0
 		return InitializeBignumZero();
@@ -243,14 +218,14 @@ string Bignum::EncodeBignum(const string_t &value, idx_t start_pos, idx_t end_po
 	auto int_value_char = value.GetData();
 	idx_t actual_size = end_pos - start_pos;
 
-	string result(BIGNUM_HEADER_SIZE, '0');
+	std::string result(BIGNUM_HEADER_SIZE, '0');
 	result.reserve(BIGNUM_HEADER_SIZE + actual_size / 2 + 1);
 	constexpr idx_t max_digits = 16;
 	constexpr uint64_t chunk_base = 10000000000000000ULL;
 	constexpr idx_t inline_chunks = 8;
 	const idx_t chunk_count = (actual_size + max_digits - 1) / max_digits;
 	uint64_t local[inline_chunks];
-	unsafe_vector<uint64_t> heap;
+	std::vector<uint64_t> heap;
 	uint64_t *digits = local;
 	if (chunk_count > inline_chunks) {
 		heap.resize(chunk_count);
@@ -292,7 +267,7 @@ string Bignum::EncodeBignum(const string_t &value, idx_t start_pos, idx_t end_po
 	return result;
 }
 
-void Bignum::GetByteArray(vector<uint8_t> &byte_array, bool &is_negative, const string_t &blob) {
+void Bignum::GetByteArray(std::vector<uint8_t> &byte_array, bool &is_negative, const string_t &blob) {
 	if (blob.GetSize() < 4) {
 		throw InvalidInputException("Invalid blob size.");
 	}
@@ -314,12 +289,12 @@ void Bignum::GetByteArray(vector<uint8_t> &byte_array, bool &is_negative, const 
 
 // typos:ignore-next-line
 // Following CPython and Knuth (TAOCP, Volume 2 (3rd edn), section 4.4, Method 1b).
-string Bignum::BignumToVarchar(const bignum_t &blob) {
-	string decimal_string;
-	vector<uint8_t> byte_array;
+std::string Bignum::BignumToVarchar(const bignum_t &blob) {
+	std::string decimal_string;
+	std::vector<uint8_t> byte_array;
 	bool is_negative;
 	GetByteArray(byte_array, is_negative, blob.data);
-	vector<digit_t> digits;
+	std::vector<digit_t> digits;
 	// Rounding byte_array to digit_bytes multiple size, so that we can process every digit_bytes bytes
 	// at a time without if check in the for loop
 	idx_t padding_size = (-byte_array.size()) & (DIGIT_BYTES - 1);
@@ -368,7 +343,7 @@ string Bignum::BignumToVarchar(const bignum_t &blob) {
 	return decimal_string;
 }
 
-bool Bignum::TryVarcharToBignum(const string_t &value, string &result) {
+bool Bignum::TryVarcharToBignum(const string_t &value, std::string &result) {
 	idx_t start_pos, end_pos;
 	bool is_negative, is_zero, should_round_up;
 	if (!VarcharFormatting(value, start_pos, end_pos, is_negative, is_zero, should_round_up)) {
@@ -379,7 +354,7 @@ bool Bignum::TryVarcharToBignum(const string_t &value, string &result) {
 }
 
 bool Bignum::TryVarcharToBignum(const string_t &value, Vector &result, string_t &out) {
-	string encoded;
+	std::string encoded;
 	if (!TryVarcharToBignum(value, encoded)) {
 		return false;
 	}
@@ -387,12 +362,19 @@ bool Bignum::TryVarcharToBignum(const string_t &value, Vector &result, string_t 
 	return true;
 }
 
-string Bignum::VarcharToBignum(const string_t &value) {
-	string result;
+std::string Bignum::VarcharToBignum(const string_t &value) {
+	std::string result;
 	if (!TryVarcharToBignum(value, result)) {
 		throw ConversionException("Could not convert string \'%s\' to Bignum", value.AsView());
 	}
 	return result;
+}
+
+[[noreturn, gnu::noinline]] void Bignum::ThrowIntRange(bool negative) {
+	if (negative) {
+		throw OutOfRangeException("Negative bignum too small for type");
+	}
+	throw OutOfRangeException("Positive bignum too large for type");
 }
 
 bool Bignum::BignumToDouble(const bignum_t &blob, double &result, bool &strict) {

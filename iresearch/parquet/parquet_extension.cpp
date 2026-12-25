@@ -17,6 +17,7 @@
 #include "iresearch/parquet/writer/variant_column_writer.hpp"
 #include "iresearch/parquet/reader/variant_column_reader.hpp"
 
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <numeric>
@@ -38,11 +39,10 @@
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/pragma_function.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/parquet/parquet_multi_file_info.hpp"
 #include "iresearch/parquet/column_reader.hpp"
@@ -53,20 +53,17 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/limits.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
+#include <mutex>
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/shared_ptr_ipp.hpp"
-#include "iresearch/common/string.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/column/column_data_scan_states.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
 #include "iresearch/execution/execution_context.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/function_set.hpp"
@@ -81,9 +78,11 @@
 #include "iresearch/formats/field_ids.hpp"
 #include "parquet_types.h"
 #include "iresearch/common/types/variant/parquet_variant_iterator.hpp"
-#include "iresearch/main/builtin_extensions.hpp"
+#include "iresearch/main/builtins.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
 
 namespace duckdb {
@@ -92,15 +91,15 @@ class DataChunk;
 class PhysicalOperator;
 
 struct ParquetWriteBindData : public TableFunctionData {
-	vector<LogicalType> sql_types;
-	vector<string> column_names;
+	std::vector<LogicalType> sql_types;
+	std::vector<std::string> column_names;
 	duckdb_parquet::CompressionCodec::type codec = duckdb_parquet::CompressionCodec::ZSTD;
-	vector<pair<string, string>> kv_metadata;
+	std::vector<std::pair<std::string, std::string>> kv_metadata;
 	idx_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
 	idx_t row_group_size_bytes = NumericLimits<idx_t>::Maximum();
 
 	//! Encryption configuration
-	shared_ptr<ParquetEncryptionConfig> encryption_config;
+	std::shared_ptr<ParquetEncryptionConfig> encryption_config;
 
 	//! After how many distinct values should we abandon dictionary compression and bloom filters?
 	//! Defaults to 1/5th of the row group size if unset (in templated_column_writer.hpp)
@@ -126,7 +125,7 @@ struct ParquetWriteBindData : public TableFunctionData {
 	//! The compression level, higher value is more
 	int64_t compression_level = ZStdFileSystem::DefaultCompressionLevel();
 	//! Per-column NOT NULL flags
-	vector<bool> not_null_columns;
+	std::vector<bool> not_null_columns;
 
 	//! Which encodings to include when writing
 	ParquetVersion parquet_version = ParquetVersion::V1;
@@ -141,7 +140,7 @@ struct ParquetWriteBindData : public TableFunctionData {
 	TimeStampIsAdjustedToUTC timestamp_is_adjusted_to_utc = TimeStampIsAdjustedToUTC::AUTO;
 };
 
-ParquetWriteLocalState::ParquetWriteLocalState(ClientContext &context, const vector<LogicalType> &types)
+ParquetWriteLocalState::ParquetWriteLocalState(ClientContext &context, const std::vector<LogicalType> &types)
     : buffer(context, types) {
 	buffer.SetPartitionIndex(0); // Makes the buffer manager less likely to spill this data
 	buffer.InitializeAppend(append_state);
@@ -178,11 +177,11 @@ static void ParquetListCopyOptions(ClientContext &context, CopyOptionsInput &inp
 	copy_options["row_groups_per_file"] = CopyOption(LogicalType::UBIGINT, CopyOptionMode::WRITE_ONLY);
 }
 
-static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFunctionBindInput &input,
-                                                 const vector<Identifier> &names,
-                                                 const vector<LogicalType> &sql_types) {
+static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFunctionBindInput &input,
+                                                 const std::vector<Identifier> &names,
+                                                 const std::vector<LogicalType> &sql_types) {
 	D_ASSERT(names.size() == sql_types.size());
-	auto bind_data = make_uniq<ParquetWriteBindData>();
+	auto bind_data = std::make_unique<ParquetWriteBindData>();
 	const auto compression =
 	    ParseCompressionOptions(input.info.options, PARQUET_BLOCK_CODECS, BlockCodec::ZSTD, "Parquet");
 	bind_data->codec = compression.block ? ParquetCompressionCodec(*compression.block)
@@ -196,7 +195,7 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 		if (option_values.size() != 1) {
 			// All parquet write options require exactly one argument
 			throw BinderException("%s requires exactly one argument",
-			                      StringUtil::Upper(option_name.GetIdentifierName()));
+			                      absl::AsciiStrToUpper(option_name.GetIdentifierName()));
 		}
 		if (option_name == "compression" || option_name == "codec" || option_name == "compression_level") {
 			continue;
@@ -205,7 +204,7 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 			bind_data->field_ids = FieldID::Parse(option_values[0], names, sql_types);
 		} else if (option_name == "shredding") {
 			if (option_values[0].type().id() == LogicalTypeId::VARCHAR &&
-			    StringUtil::CIEquals(StringValue::Get(option_values[0]), "auto")) {
+			    absl::EqualsIgnoreCase(StringValue::Get(option_values[0]), "auto")) {
 				throw NotImplementedException("The 'auto' option is not yet implemented for 'shredding'");
 			} else {
 				identifier_set_t variant_names;
@@ -225,7 +224,7 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 				D_ASSERT(StructType::GetChildTypes(struct_type).size() == struct_children.size());
 				for (idx_t i = 0; i < struct_children.size(); i++) {
 					const auto &col_name =
-					    StringUtil::Lower(StructType::GetChildName(struct_type, i).GetIdentifierName());
+					    absl::AsciiStrToLower(StructType::GetChildName(struct_type, i).GetIdentifierName());
 					auto it = variant_names.find(col_name);
 					if (it == variant_names.end()) {
 						const auto first_named = absl::c_find_if(
@@ -283,7 +282,7 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 			}
 			bind_data->bloom_filter_false_positive_ratio = val;
 		} else if (option_name == "parquet_version") {
-			const auto roption = StringUtil::Upper(option_values[0].ToString());
+			const auto roption = absl::AsciiStrToUpper(option_values[0].ToString());
 			if (roption == "V1") {
 				bind_data->parquet_version = ParquetVersion::V1;
 			} else if (roption == "V2") {
@@ -292,7 +291,7 @@ static unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, CopyFun
 				throw BinderException("Expected parquet_version 'V1' or 'V2'");
 			}
 		} else if (option_name == "geoparquet_version") {
-			const auto roption = StringUtil::Upper(option_values[0].ToString());
+			const auto roption = absl::AsciiStrToUpper(option_values[0].ToString());
 			if (roption == "NONE") {
 				bind_data->geoparquet_version = GeoParquetVersion::NONE;
 			} else if (roption == "V1") {
@@ -334,9 +333,9 @@ static void ParquetCopyToPropagateStatistics(CopyToPropagateStatsInput &input) {
 	}
 }
 
-static unique_ptr<GlobalFunctionData> ParquetWriteInitializeGlobal(ClientContext &context, FunctionData &bind_data,
-                                                                   const string &file_path) {
-	auto global_state = make_uniq<ParquetWriteGlobalState>();
+static std::unique_ptr<GlobalFunctionData> ParquetWriteInitializeGlobal(ClientContext &context, FunctionData &bind_data,
+                                                                   const std::string &file_path) {
+	auto global_state = std::make_unique<ParquetWriteGlobalState>();
 	auto &parquet_bind = bind_data.Cast<ParquetWriteBindData>();
 
 	auto &fs = FileSystem::GetFileSystem(context);
@@ -360,7 +359,7 @@ static unique_ptr<GlobalFunctionData> ParquetWriteInitializeGlobal(ClientContext
 	options.timestamp_is_adjusted_to_utc = parquet_bind.timestamp_is_adjusted_to_utc;
 	options.not_null_columns = parquet_bind.not_null_columns;
 
-	global_state->writer = make_uniq<ParquetWriter>(context, fs, std::move(options), parquet_bind.kv_metadata);
+	global_state->writer = std::make_unique<ParquetWriter>(context, fs, std::move(options), parquet_bind.kv_metadata);
 	return std::move(global_state);
 }
 
@@ -395,7 +394,7 @@ static void ParquetWriteCombine(ExecutionContext &context, FunctionData &bind_da
 		return;
 	}
 
-	unique_lock<mutex> guard(global_state.lock);
+	std::unique_lock<absl::Mutex> guard(global_state.lock);
 	if (global_state.combine_buffer) {
 		// There is still some data, combine it
 		global_state.combine_buffer->Combine(local_state.buffer);
@@ -410,7 +409,7 @@ static void ParquetWriteCombine(ExecutionContext &context, FunctionData &bind_da
 		return;
 	}
 
-	global_state.combine_buffer = make_uniq<ColumnDataCollection>(context.client, local_state.buffer.Types());
+	global_state.combine_buffer = std::make_unique<ColumnDataCollection>(context.client, local_state.buffer.Types());
 	global_state.combine_buffer->Combine(local_state.buffer);
 }
 
@@ -425,15 +424,15 @@ static void ParquetWriteFinalize(ClientContext &context, FunctionData &bind_data
 	global_state.writer->Finalize();
 }
 
-static unique_ptr<LocalFunctionData> ParquetWriteInitializeLocal(ExecutionContext &context, FunctionData &bind_data_p) {
+static std::unique_ptr<LocalFunctionData> ParquetWriteInitializeLocal(ExecutionContext &context, FunctionData &bind_data_p) {
 	auto &bind_data = bind_data_p.Cast<ParquetWriteBindData>();
-	return make_uniq<ParquetWriteLocalState>(context.client, bind_data.sql_types);
+	return std::make_unique<ParquetWriteLocalState>(context.client, bind_data.sql_types);
 }
 
 // LCOV_EXCL_START
 
 static optional_idx SerializeCompressionLevel(const int64_t compression_level) {
-	return compression_level < 0 ? NumericLimits<idx_t>::Maximum() - NumericCast<idx_t>(AbsValue(compression_level))
+	return compression_level < 0 ? NumericLimits<idx_t>::Maximum() - NumericCast<idx_t>(std::abs(compression_level))
 	                             : NumericCast<idx_t>(compression_level);
 }
 
@@ -461,7 +460,7 @@ static void ParquetCopySerialize(Serializer &serializer, const FunctionData &bin
 
 	serializer.WriteProperty(105, "kv_metadata", bind_data.kv_metadata);
 	serializer.WriteProperty(106, "field_ids", bind_data.field_ids);
-	serializer.WritePropertyWithDefault<shared_ptr<ParquetEncryptionConfig>>(107, "encryption_config",
+	serializer.WritePropertyWithDefault<std::shared_ptr<ParquetEncryptionConfig>>(107, "encryption_config",
 	                                                                         bind_data.encryption_config, nullptr);
 
 	// 108 was dictionary_compression_ratio_threshold, but was deleted
@@ -494,20 +493,20 @@ static void ParquetCopySerialize(Serializer &serializer, const FunctionData &bin
 	                                    default_value.timestamp_is_adjusted_to_utc);
 	serializer.WritePropertyWithDefault(119, "write_timestamp_as_int96", bind_data.write_timestamp_as_int96,
 	                                    default_value.write_timestamp_as_int96);
-	serializer.WritePropertyWithDefault<vector<bool>>(120, "not_null_columns", bind_data.not_null_columns,
+	serializer.WritePropertyWithDefault<std::vector<bool>>(120, "not_null_columns", bind_data.not_null_columns,
 	                                                  default_value.not_null_columns);
 	serializer.WritePropertyWithDefault(121, "data_page_size_limit", bind_data.data_page_size_limit,
 	                                    default_value.data_page_size_limit);
 }
 
-static unique_ptr<FunctionData> ParquetCopyDeserialize(Deserializer &deserializer, CopyFunction &function) {
-	auto data = make_uniq<ParquetWriteBindData>();
-	data->sql_types = deserializer.ReadProperty<vector<LogicalType>>(100, "sql_types");
-	data->column_names = deserializer.ReadProperty<vector<string>>(101, "column_names");
+static std::unique_ptr<FunctionData> ParquetCopyDeserialize(Deserializer &deserializer, CopyFunction &function) {
+	auto data = std::make_unique<ParquetWriteBindData>();
+	data->sql_types = deserializer.ReadProperty<std::vector<LogicalType>>(100, "sql_types");
+	data->column_names = deserializer.ReadProperty<std::vector<std::string>>(101, "column_names");
 	data->codec = deserializer.ReadProperty<duckdb_parquet::CompressionCodec::type>(102, "codec");
-	data->kv_metadata = deserializer.ReadProperty<vector<pair<string, string>>>(105, "kv_metadata");
+	data->kv_metadata = deserializer.ReadProperty<std::vector<std::pair<std::string, std::string>>>(105, "kv_metadata");
 	data->field_ids = deserializer.ReadProperty<ChildFieldIDs>(106, "field_ids");
-	deserializer.ReadPropertyWithExplicitDefault<shared_ptr<ParquetEncryptionConfig>>(
+	deserializer.ReadPropertyWithExplicitDefault<std::shared_ptr<ParquetEncryptionConfig>>(
 	    107, "encryption_config", data->encryption_config, std::move(ParquetWriteBindData().encryption_config));
 
 	optional_idx compression_level;
@@ -532,7 +531,7 @@ static unique_ptr<FunctionData> ParquetCopyDeserialize(Deserializer &deserialize
 	data->write_timestamp_as_int96 = deserializer.ReadPropertyWithExplicitDefault(
 	    119, "write_timestamp_as_int96", default_value.write_timestamp_as_int96);
 	data->not_null_columns =
-	    deserializer.ReadPropertyWithExplicitDefault<vector<bool>>(120, "not_null_columns", vector<bool>());
+	    deserializer.ReadPropertyWithExplicitDefault<std::vector<bool>>(120, "not_null_columns", std::vector<bool>());
 	data->data_page_size_limit =
 	    deserializer.ReadPropertyWithExplicitDefault(121, "data_page_size_limit", default_value.data_page_size_limit);
 
@@ -554,12 +553,12 @@ struct ParquetWriteBatchData : public PreparedBatchData {
 	PreparedRowGroup prepared_row_group;
 };
 
-static unique_ptr<PreparedBatchData> ParquetWritePrepareBatch(ClientContext &context, FunctionData &bind_data,
+static std::unique_ptr<PreparedBatchData> ParquetWritePrepareBatch(ClientContext &context, FunctionData &bind_data,
                                                               GlobalFunctionData &gstate,
-                                                              unique_ptr<ColumnDataCollection> collection) {
+                                                              std::unique_ptr<ColumnDataCollection> collection) {
 	auto &global_state = gstate.Cast<ParquetWriteGlobalState>();
-	auto result = make_uniq<ParquetWriteBatchData>();
-	unique_ptr<ParquetWriteTransformData> transform_data;
+	auto result = std::make_unique<ParquetWriteBatchData>();
+	std::unique_ptr<ParquetWriteTransformData> transform_data;
 	global_state.writer->PrepareRowGroup(*collection, result->prepared_row_group, transform_data);
 	return std::move(result);
 }
@@ -585,16 +584,15 @@ static optional_idx ParquetWriteDesiredBatchSize(ClientContext &context, Functio
 //===--------------------------------------------------------------------===//
 // Scan Replacement
 //===--------------------------------------------------------------------===//
-static unique_ptr<TableRef> ParquetScanReplacement(ClientContext &context, ReplacementScanInput &input,
-                                                   optional_ptr<ReplacementScanData> data) {
+std::unique_ptr<TableRef> ParquetScanReplacement(ClientContext &context, ReplacementScanInput &input) {
 	auto table_name = ReplacementScan::GetFullPath(input);
 	if (!ReplacementScan::CanReplace(table_name, {"parquet"})) {
 		return nullptr;
 	}
-	auto table_function = make_uniq<TableFunctionRef>();
-	vector<unique_ptr<ParsedExpression>> children;
+	auto table_function = std::make_unique<TableFunctionRef>();
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.push_back(ConstantExpression::String(table_name));
-	table_function->function = make_uniq<FunctionExpression>("parquet_scan", std::move(children));
+	table_function->function = std::make_unique<FunctionExpression>("parquet_scan", std::move(children));
 
 	if (!FileSystem::HasGlob(table_name)) {
 		auto &fs = FileSystem::GetFileSystem(context);
@@ -668,10 +666,10 @@ static bool IsExtensionGeometryType(const LogicalType &type, ClientContext &cont
 	return GeoParquetFileMetadata::IsGeoParquetConversionEnabled(context);
 }
 
-static vector<unique_ptr<Expression>> ParquetWriteSelect(CopyToSelectInput &input) {
+static std::vector<std::unique_ptr<Expression>> ParquetWriteSelect(CopyToSelectInput &input) {
 	auto &context = input.context;
 
-	vector<unique_ptr<Expression>> result;
+	std::vector<std::unique_ptr<Expression>> result;
 
 	bool any_change = false;
 
@@ -735,9 +733,9 @@ static vector<unique_ptr<Expression>> ParquetWriteSelect(CopyToSelectInput &inpu
 }
 
 //! Bind a COPY ... FROM a parquet file - the reader is the same one read_parquet is built on
-static unique_ptr<FunctionData> ParquetCopyFromBind(ClientContext &context, CopyFromFunctionBindInput &input,
-                                                    vector<Identifier> &expected_names,
-                                                    vector<LogicalType> &expected_types) {
+static std::unique_ptr<FunctionData> ParquetCopyFromBind(ClientContext &context, CopyFromFunctionBindInput &input,
+                                                    std::vector<Identifier> &expected_names,
+                                                    std::vector<LogicalType> &expected_types) {
 	auto info = input.info.Copy();
 	TakeBlockCompressionOptions(info->options, PARQUET_BLOCK_CODECS, "Parquet");
 	CopyFromFunctionBindInput read_input(*info, input.tf, input.table);
@@ -746,51 +744,51 @@ static unique_ptr<FunctionData> ParquetCopyFromBind(ClientContext &context, Copy
 	                                                            ParquetScanFunction::GetMultiFileSettings());
 }
 
-void RegisterParquetExtension(ExtensionLoader &loader) {
+void RegisterParquet(BuiltinFunctions &loader) {
 	auto &db_instance = loader.GetDatabaseInstance();
 	auto &fs = db_instance.GetFileSystem();
-	fs.RegisterCompressionFilesystem(make_uniq<ZStdFileSystem>());
+	fs.RegisterCompressionFilesystem(std::make_unique<ZStdFileSystem>());
 
 	auto scan_fun = MultiFileReader::CreateFunctionSet(ParquetScanFunction::GetMultiFileFunction("read_parquet"));
 	scan_fun.SetName("read_parquet");
-	loader.RegisterFunction(scan_fun);
+	loader.AddFunction(scan_fun);
 	scan_fun.SetName("parquet_scan");
-	loader.RegisterFunction(scan_fun);
+	loader.AddFunction(scan_fun);
 
 	// the single-file parquet reader that the multi-file reader above is built on
 	TableFunctionSet single_file_set("read_single_parquet_file");
 	single_file_set.AddFunction(ParquetScanFunction::GetSingleFileFunction());
-	loader.RegisterFunction(std::move(single_file_set));
+	loader.AddFunction(std::move(single_file_set));
 
 	// parquet_metadata
 	ParquetMetaDataFunction meta_fun;
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(meta_fun));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(meta_fun));
 
 	// parquet_schema
 	ParquetSchemaFunction schema_fun;
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(schema_fun));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(schema_fun));
 
 	// parquet_key_value_metadata
 	ParquetKeyValueMetadataFunction kv_meta_fun;
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(kv_meta_fun));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(kv_meta_fun));
 
 	// parquet_file_metadata
 	ParquetFileMetadataFunction file_meta_fun;
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(file_meta_fun));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(file_meta_fun));
 
 	// parquet_bloom_probe
 	ParquetBloomProbeFunction bloom_probe_fun;
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(bloom_probe_fun));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(bloom_probe_fun));
 
 	// parquet_full_metadata
 	ParquetFullMetadataFunction full_meta_fun;
-	loader.RegisterFunction(MultiFileReader::CreateFunctionSet(full_meta_fun));
+	loader.AddFunction(MultiFileReader::CreateFunctionSet(full_meta_fun));
 
 	// variant_to_parquet_variant
-	loader.RegisterFunction(VariantColumnWriter::GetTransformFunction());
+	loader.AddFunction(VariantColumnWriter::GetTransformFunction());
 
 	// bytes_to_variant
-	loader.RegisterFunction(VariantColumnWriter::GetBytesToVariantFunction());
+	loader.AddFunction(VariantColumnWriter::GetBytesToVariantFunction());
 
 	CopyFunction function("parquet");
 	function.writes_typed_columns = true;
@@ -818,7 +816,7 @@ void RegisterParquetExtension(ExtensionLoader &loader) {
 	function.deserialize = ParquetCopyDeserialize;
 
 	function.extension = "parquet";
-	loader.RegisterFunction(function);
+	loader.AddFunction(function);
 
 	// parquet_key
 	auto parquet_key_fun = PragmaFunction::PragmaCall("add_parquet_key", ParquetCrypto::AddKey,
@@ -826,25 +824,7 @@ void RegisterParquetExtension(ExtensionLoader &loader) {
 	                                                      .AddPositionalOnly("key_name", LogicalType::VARCHAR)
 	                                                      .AddPositionalOnly("key", LogicalType::VARCHAR));
 	parquet_key_fun.required_capability = RoleCapability::Superuser;
-	loader.RegisterFunction(parquet_key_fun);
-
-	auto &config = DBConfig::GetConfig(db_instance);
-	config.replacement_scans.emplace_back(ParquetScanReplacement);
-	config.AddExtensionOption("binary_as_string", "In Parquet files, interpret binary data as a string.",
-	                          LogicalType::BOOLEAN, Value(false));
-	config.AddExtensionOption("disable_parquet_prefetching", "Disable the prefetching mechanism in Parquet",
-	                          LogicalType::BOOLEAN, Value(false));
-	config.AddExtensionOption(
-	    "parquet_prefetch_column_gap",
-	    "Byte gap under which Parquet prefetch I/O ranges are coalesced (NULL lets the cost model adapt it)",
-	    LogicalType::UBIGINT, Value(LogicalType::UBIGINT));
-	config.AddExtensionOption("parquet_metadata_cache",
-	                          "Cache Parquet metadata - useful when reading the same files multiple times",
-	                          LogicalType::BOOLEAN, Value(false));
-	config.AddExtensionOption(
-	    "enable_geoparquet_conversion",
-	    "Attempt to decode/encode geometry data in/as GeoParquet files if the spatial extension is present.",
-	    LogicalType::BOOLEAN, Value::BOOLEAN(true));
+	loader.AddFunction(parquet_key_fun);
 }
 
 } // namespace duckdb

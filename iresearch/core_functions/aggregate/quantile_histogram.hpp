@@ -21,7 +21,7 @@
 #pragma once
 
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 #include <type_traits>
 
@@ -41,7 +41,7 @@ struct QuantileHistogram {
 		}
 		using UNSIGNED = typename std::make_unsigned<T>::type;
 		constexpr UNSIGNED BIAS = std::is_signed<T>::value ? UNSIGNED(UNSIGNED(1) << (8 * sizeof(T) - 1)) : 0;
-		vector<idx_t> counts(DOMAIN_SIZE, 0);
+		std::vector<idx_t> counts(DOMAIN_SIZE, 0);
 		for (idx_t i = 0; i < n; i++) {
 			counts[UNSIGNED(UNSIGNED(data[i]) ^ BIAS)]++;
 		}

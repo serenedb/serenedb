@@ -15,7 +15,7 @@ public:
 	explicit ConstantFoldingExpressionMatcher(ExpressionRewriter &rewriter) : rewriter(rewriter) {
 	}
 
-	bool Match(Expression &expr, vector<reference<Expression>> &bindings) override {
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override {
 		// we also do not match on ConstantExpressions, because we cannot fold those any further
 		if (expr.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
 			return false;
@@ -37,7 +37,7 @@ private:
 };
 
 ConstantFoldingRule::ConstantFoldingRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto op = make_uniq<ConstantFoldingExpressionMatcher>(rewriter);
+	auto op = std::make_unique<ConstantFoldingExpressionMatcher>(rewriter);
 	root = std::move(op);
 }
 
@@ -57,7 +57,7 @@ static bool EvaluatesEveryChild(const Expression &expr) {
 	}
 }
 
-unique_ptr<Expression> ConstantFoldingRule::Apply(LogicalOperator &op, vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> ConstantFoldingRule::Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
                                                   bool &changes_made, bool is_root) {
 	auto &root = bindings[0].get();
 	// the root is a scalar expression that we have to fold
@@ -78,7 +78,7 @@ unique_ptr<Expression> ConstantFoldingRule::Apply(LogicalOperator &op, vector<re
 	}
 	D_ASSERT(result_value.type().InternalType() == root.GetReturnType().InternalType());
 	// now get the value from the result vector and insert it back into the plan as a constant expression
-	return make_uniq<BoundConstantExpression>(result_value);
+	return std::make_unique<BoundConstantExpression>(result_value);
 }
 
 } // namespace duckdb

@@ -11,10 +11,10 @@
 namespace duckdb {
 
 RecursiveCTEPartialKeyIndex::RecursiveCTEPartialKeyIndex(Allocator &allocator,
-                                                         const vector<LogicalType> &full_key_types,
-                                                         vector<idx_t> key_indices_p)
+                                                         const std::vector<LogicalType> &full_key_types,
+                                                         std::vector<idx_t> key_indices_p)
     : key_indices(std::move(key_indices_p)), hashes(LogicalType::HASH) {
-	vector<LogicalType> partial_key_types;
+	std::vector<LogicalType> partial_key_types;
 	for (auto key_idx : key_indices) {
 		D_ASSERT(key_idx < full_key_types.size());
 		partial_key_types.push_back(full_key_types[key_idx]);
@@ -84,7 +84,7 @@ void RecursiveCTEMetricDistribution::Add(idx_t value) {
 	D_ASSERT(bucket < buckets.size());
 	buckets[bucket]++;
 	count++;
-	maximum = MaxValue(maximum, value);
+	maximum = std::max(maximum, value);
 }
 
 idx_t RecursiveCTEMetricDistribution::MedianUpperBound() const {
@@ -116,9 +116,9 @@ void RecursiveCTEEpochMetrics::Record(idx_t frontier_rows_p, idx_t workers_p, id
 	tasks.Add(tasks_p);
 	elapsed_us.Add(elapsed_us_p);
 	frontier_storage_byte_epochs += frontier_storage_bytes;
-	peak_frontier_storage_bytes = MaxValue(peak_frontier_storage_bytes, frontier_storage_bytes);
+	peak_frontier_storage_bytes = std::max(peak_frontier_storage_bytes, frontier_storage_bytes);
 	frontier_allocation_byte_epochs += frontier_allocation_bytes;
-	peak_frontier_allocation_bytes = MaxValue(peak_frontier_allocation_bytes, frontier_allocation_bytes);
+	peak_frontier_allocation_bytes = std::max(peak_frontier_allocation_bytes, frontier_allocation_bytes);
 }
 
 void RecursiveCTEEpochMetrics::RecordDirectProbeLookup(idx_t elapsed_ns) {
@@ -199,9 +199,7 @@ void RecursiveCTEEpochMetrics::RecordDistinctGrouping(idx_t candidate_rows, idx_
 }
 
 void RecursiveCTEEpochMetrics::RecordPipelineWorkers(idx_t workers) {
-	auto current = max_pipeline_workers.load();
-	while (current < workers && !max_pipeline_workers.compare_exchange_weak(current, workers)) {
-	}
+	max_pipeline_workers.fetch_max(workers);
 }
 
 void RecursiveCTEEpochMetrics::RecordPipelineExecution(RecursiveCTEPipelineMetricType metric_type, idx_t elapsed_ns) {
@@ -222,7 +220,7 @@ RecursiveCTEMetrics::RecursiveCTEMetrics(ClientContext &context, const PhysicalR
     : logger(context.logger),
       enabled(logger && logger->ShouldLog(PhysicalOperatorLogType::NAME, PhysicalOperatorLogType::LEVEL)) {
 	if (enabled) {
-		identity = make_uniq<RecursiveCTELogIdentity>(op_p.type, op_p.NextMetricsInvocation());
+		identity = std::make_unique<RecursiveCTELogIdentity>(op_p.type, op_p.NextMetricsInvocation());
 		for (const auto &entry : op_p.ParamsToString()) {
 			identity->operator_parameters.emplace_back(entry.first, entry.second);
 		}
@@ -307,7 +305,7 @@ void RecursiveCTEMetrics::LogDistinctPromotion(idx_t partitions, idx_t migrated_
 	            {"elapsed_us", absl::StrCat(elapsed_us_p)}});
 }
 
-void RecursiveCTEMetrics::Log(const vector<unique_ptr<RecursiveCTEPartialKeyIndex>> &partial_key_indexes) const {
+void RecursiveCTEMetrics::Log(const std::vector<std::unique_ptr<RecursiveCTEPartialKeyIndex>> &partial_key_indexes) const {
 	if (!enabled) {
 		return;
 	}
@@ -420,7 +418,7 @@ void RecursiveCTEMetrics::LogEpochSummary(const RecursiveCTEEpochMetrics &epoch_
 	      absl::StrCat(epoch_metrics.invariant_cte_materialization_execute_work_ns.load())}});
 }
 
-RecursiveCTESchedulerState::RecursiveCTESchedulerState(shared_ptr<RecursiveExecutorPool> executor_pool_p,
+RecursiveCTESchedulerState::RecursiveCTESchedulerState(std::shared_ptr<RecursiveExecutorPool> executor_pool_p,
                                                        bool allow_executor_reuse_p)
     : executor_pool(std::move(executor_pool_p)), allow_executor_reuse(allow_executor_reuse_p) {
 }
@@ -465,17 +463,17 @@ void RecursiveCTESchedulerState::CompleteInlineStage(const RecursiveCTEPipelineS
 }
 
 void RecursiveCTESchedulerState::ClearOperatorResets() {
-	lock_guard<mutex> guard(operator_reset_lock);
+	absl::MutexLock guard(operator_reset_lock);
 	reset_operators.clear();
 }
 
 void RecursiveCTESchedulerState::ResetOperators(Pipeline &pipeline) {
-	lock_guard<mutex> guard(operator_reset_lock);
+	absl::MutexLock guard(operator_reset_lock);
 	pipeline.ResetOperatorsForReschedule(reset_operators);
 }
 
 void RecursiveCTESchedulerState::PrepareExecutorEntry(Pipeline &pipeline) {
-	cached_executors.emplace(reference<Pipeline>(pipeline), vector<unique_ptr<PipelineExecutor>>());
+	cached_executors.emplace(std::reference_wrapper<Pipeline>(pipeline), std::vector<std::unique_ptr<PipelineExecutor>>());
 }
 
 void RecursiveCTESchedulerState::PrepareExecutors(Pipeline &pipeline, idx_t max_threads) {
@@ -490,16 +488,16 @@ void RecursiveCTESchedulerState::PrepareExecutors(Pipeline &pipeline, idx_t max_
 	}
 	if (!allow_executor_reuse) {
 		while (executors.size() < max_threads) {
-			executors.push_back(make_uniq<PipelineExecutor>(pipeline.GetClientContext(), pipeline));
+			executors.push_back(std::make_unique<PipelineExecutor>(pipeline.GetClientContext(), pipeline));
 		}
 		return;
 	}
 	D_ASSERT(executor_pool);
-	lock_guard<mutex> pool_guard(executor_pool->lock);
+	absl::MutexLock pool_guard(executor_pool->lock);
 	auto pool_entry = executor_pool->executors.find(pipeline);
 	if (pool_entry == executor_pool->executors.end()) {
 		pool_entry =
-		    executor_pool->executors.emplace(reference<Pipeline>(pipeline), vector<unique_ptr<PipelineExecutor>>())
+		    executor_pool->executors.emplace(std::reference_wrapper<Pipeline>(pipeline), std::vector<std::unique_ptr<PipelineExecutor>>())
 		        .first;
 	}
 	auto &shared_executors = pool_entry->second;
@@ -508,12 +506,12 @@ void RecursiveCTESchedulerState::PrepareExecutors(Pipeline &pipeline, idx_t max_
 			executors.push_back(std::move(shared_executors.back()));
 			shared_executors.pop_back();
 		} else {
-			executors.push_back(make_uniq<PipelineExecutor>(pipeline.GetClientContext(), pipeline));
+			executors.push_back(std::make_unique<PipelineExecutor>(pipeline.GetClientContext(), pipeline));
 		}
 	}
 }
 
-vector<unique_ptr<PipelineExecutor>> &RecursiveCTESchedulerState::GetExecutors(Pipeline &pipeline) {
+std::vector<std::unique_ptr<PipelineExecutor>> &RecursiveCTESchedulerState::GetExecutors(Pipeline &pipeline) {
 	auto entry = cached_executors.find(pipeline);
 	if (entry == cached_executors.end()) {
 		throw InternalException("Missing recursive pipeline executor cache entry");
@@ -534,11 +532,11 @@ void RecursiveCTESchedulerState::ClearExecutors() {
 		return;
 	}
 	D_ASSERT(executor_pool);
-	lock_guard<mutex> pool_guard(executor_pool->lock);
+	absl::MutexLock pool_guard(executor_pool->lock);
 	for (auto &entry : cached_executors) {
 		auto pool_entry = executor_pool->executors.find(entry.first.get());
 		if (pool_entry == executor_pool->executors.end()) {
-			pool_entry = executor_pool->executors.emplace(entry.first, vector<unique_ptr<PipelineExecutor>>()).first;
+			pool_entry = executor_pool->executors.emplace(entry.first, std::vector<std::unique_ptr<PipelineExecutor>>()).first;
 		}
 		auto &shared_executors = pool_entry->second;
 		for (auto &executor : entry.second) {

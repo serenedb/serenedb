@@ -37,14 +37,14 @@ BaseTableFunction::BaseTableFunction(table_function_t function_, table_function_
       late_materialization(false), return_type(TableFunctionReturnType::TABLE_RETURNING_FUNCTION) {
 }
 
-TableFunction::TableFunction(Identifier name, const vector<LogicalType> &arguments, table_function_t function_,
+TableFunction::TableFunction(Identifier name, const std::vector<LogicalType> &arguments, table_function_t function_,
                              table_function_bind_t bind, table_function_init_global_t init_global,
                              table_function_init_local_t init_local)
     : BaseTableFunction(function_, bind, init_global, init_local),
       SimpleFunction(std::move(name), arguments, LogicalType::INVALID) {
 }
 
-TableFunction::TableFunction(Identifier name, const vector<LogicalType> &arguments, std::nullptr_t,
+TableFunction::TableFunction(Identifier name, const std::vector<LogicalType> &arguments, std::nullptr_t,
                              table_function_bind_t bind, table_function_init_global_t init_global,
                              table_function_init_local_t init_local)
     : BaseTableFunction(nullptr, bind, init_global, init_local),
@@ -73,10 +73,10 @@ BoundTableFunction::BoundTableFunction() : BaseTableFunction(nullptr, nullptr, n
 
 BoundTableFunction::BoundTableFunction(const TableFunction &function)
     // the function does not come from a function set - copy it into a definition of its own
-    : BoundTableFunction(make_shared_ptr<const TableFunction>(function)) {
+    : BoundTableFunction(std::make_shared<const TableFunction>(function)) {
 }
 
-BoundTableFunction::BoundTableFunction(shared_ptr<const TableFunction> function_p)
+BoundTableFunction::BoundTableFunction(std::shared_ptr<const TableFunction> function_p)
     : BaseTableFunction(nullptr, nullptr, nullptr, nullptr) {
 	definition = std::move(function_p);
 	auto &function = *definition;
@@ -99,6 +99,7 @@ BoundTableFunction::BoundTableFunction(shared_ptr<const TableFunction> function_
 	get_metrics = function.get_metrics;
 	pushdown_complex_filter = function.pushdown_complex_filter;
 	pushdown_expression = function.pushdown_expression;
+	pushdown_remaining_filter = function.pushdown_remaining_filter;
 	to_string = function.to_string;
 	to_string_value = function.to_string_value;
 	to_sql = function.to_sql;
@@ -148,7 +149,7 @@ BoundTableFunction::BoundTableFunction(shared_ptr<const TableFunction> function_
 	positional_arguments = arguments.size();
 }
 
-void BoundTableFunction::SetCallArguments(const vector<Value> &parameters,
+void BoundTableFunction::SetCallArguments(const std::vector<Value> &parameters,
                                           const named_argument_map_t &named_parameters) {
 	auto &signature = GetSignature();
 	const auto positional_count = signature.GetPositionalParameterCount();
@@ -164,7 +165,7 @@ void BoundTableFunction::SetCallArguments(const vector<Value> &parameters,
 	const auto positional_argument_count = arguments.size();
 
 	// only the options the signature receives by name, in the order they were passed
-	vector<Identifier> names;
+	std::vector<Identifier> names;
 	for (auto &entry : named_parameters) {
 		auto param_idx = signature.GetParameterIndexByName(entry.first);
 		if (!param_idx.IsValid()) {
@@ -192,13 +193,13 @@ bool BoundTableFunction::operator!=(const BoundTableFunction &rhs) const {
 	return !(*this == rhs);
 }
 
-TableFunction::TableFunction(const vector<LogicalType> &arguments, table_function_t function_,
+TableFunction::TableFunction(const std::vector<LogicalType> &arguments, table_function_t function_,
                              table_function_bind_t bind, table_function_init_global_t init_global,
                              table_function_init_local_t init_local)
     : TableFunction("", arguments, function_, bind, init_global, init_local) {
 }
 
-TableFunction::TableFunction(const vector<LogicalType> &arguments, std::nullptr_t function_, table_function_bind_t bind,
+TableFunction::TableFunction(const std::vector<LogicalType> &arguments, std::nullptr_t function_, table_function_bind_t bind,
                              table_function_init_global_t init_global, table_function_init_local_t init_local)
     : TableFunction("", arguments, function_, bind, init_global, init_local) {
 }
@@ -212,6 +213,7 @@ bool BaseTableFunction::operator==(const BaseTableFunction &rhs) const {
 	       in_out_function == rhs.in_out_function && in_out_function_final == rhs.in_out_function_final &&
 	       statistics == rhs.statistics && dependency == rhs.dependency && cardinality == rhs.cardinality &&
 	       pushdown_complex_filter == rhs.pushdown_complex_filter && pushdown_expression == rhs.pushdown_expression &&
+	       pushdown_remaining_filter == rhs.pushdown_remaining_filter &&
 	       to_string == rhs.to_string && to_sql == rhs.to_sql && table_scan_progress == rhs.table_scan_progress &&
 	       get_partition_data == rhs.get_partition_data && get_bind_info == rhs.get_bind_info &&
 	       projection_expression_pushdown == rhs.projection_expression_pushdown &&

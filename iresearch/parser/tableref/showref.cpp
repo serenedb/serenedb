@@ -8,7 +8,7 @@ namespace duckdb {
 ShowRef::ShowRef() : TableRef(TableReferenceType::SHOW_REF), show_type(ShowType::DESCRIBE) {
 }
 
-string ShowRef::ToString() const {
+std::string ShowRef::ToString() const {
 	if (show_type == ShowType::SHOW) {
 		if (!GetTableName().empty()) {
 			// "SHOW name" / "SHOW schema.table" keeps a describe fallback query, but its canonical form is the name
@@ -30,12 +30,12 @@ string ShowRef::ToString() const {
 	return absl::StrCat(show_type == ShowType::SUMMARY ? "SUMMARIZE "
 	                    : show_from                    ? "SHOW TABLES FROM "
 	                                                   : "DESCRIBE ",
-	                    has_catalog ? SQLIdentifier::ToString(GetCatalogName()) : string(),
+	                    has_catalog ? SQLIdentifier::ToString(GetCatalogName()) : std::string(),
 	                    has_catalog && !GetSchemaName().empty() ? "." : "",
-	                    show_from ? SQLIdentifier::ToString(GetSchemaName()) : string(), query ? "(" : "",
-	                    query ? query->ToString() : string(), query ? ")" : "",
+	                    show_from ? SQLIdentifier::ToString(GetSchemaName()) : std::string(), query ? "(" : "",
+	                    query ? query->ToString() : std::string(), query ? ")" : "",
 	                    special_name ? GetTableName().GetIdentifierName() : std::string_view {},
-	                    named ? qualified_name.ToString() : string());
+	                    named ? qualified_name.ToString() : std::string());
 }
 
 bool ShowRef::Equals(const TableRef &other_p) const {
@@ -51,8 +51,8 @@ bool ShowRef::Equals(const TableRef &other_p) const {
 	return qualified_name == other.qualified_name && show_type == other.show_type;
 }
 
-unique_ptr<TableRef> ShowRef::Copy() {
-	auto copy = make_uniq<ShowRef>();
+std::unique_ptr<TableRef> ShowRef::Copy() {
+	auto copy = std::make_unique<ShowRef>();
 
 	copy->qualified_name = qualified_name;
 	copy->query = query ? query->Copy() : nullptr;

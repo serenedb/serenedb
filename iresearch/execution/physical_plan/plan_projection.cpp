@@ -7,14 +7,14 @@
 
 namespace duckdb {
 
-static bool TryProjectColumns(PhysicalOperator &plan, const vector<idx_t> &columns) {
+static bool TryProjectColumns(PhysicalOperator &plan, const std::vector<idx_t> &columns) {
 	switch (plan.type) {
 	case PhysicalOperatorType::TABLE_SCAN: {
 		auto &scan = plan.Cast<PhysicalTableScan>();
 		if (!scan.function.projection_pushdown || !scan.function.filter_prune) {
 			return false;
 		}
-		vector<idx_t> projection_ids;
+		std::vector<idx_t> projection_ids;
 		for (auto column : columns) {
 			projection_ids.push_back(scan.projection_ids.empty() ? column : scan.projection_ids[column]);
 		}
@@ -23,7 +23,7 @@ static bool TryProjectColumns(PhysicalOperator &plan, const vector<idx_t> &colum
 	}
 	case PhysicalOperatorType::LOOKUP_JOIN: {
 		auto &join = plan.Cast<PhysicalLookupJoin>();
-		vector<idx_t> output_columns;
+		std::vector<idx_t> output_columns;
 		for (auto column : columns) {
 			output_columns.push_back(join.output_columns[column]);
 		}
@@ -65,7 +65,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalProjection &op) {
 			return plan;
 		}
 	}
-	vector<idx_t> columns;
+	std::vector<idx_t> columns;
 	for (auto &expr : op.expressions) {
 		if (expr->GetExpressionType() != ExpressionType::BOUND_REF) {
 			break;

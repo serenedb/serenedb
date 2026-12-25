@@ -107,7 +107,7 @@ public:
 	ArrowArrayStream arrow_array_stream;
 
 public:
-	virtual shared_ptr<ArrowArrayWrapper> GetNextChunk();
+	std::shared_ptr<ArrowArrayWrapper> GetNextChunk();
 
 	const char *GetError();
 

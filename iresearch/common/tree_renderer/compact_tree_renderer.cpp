@@ -8,6 +8,7 @@
 #include "iresearch/planner/logical_operator.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
@@ -20,9 +21,9 @@ void CompactTreeRenderer::Render(const ProfilingNode &op, BaseTreeRenderer &ss) 
 	ToStream(*tree, ss);
 }
 
-void CompactTreeRenderer::Configure(const unordered_map<string, Value> &settings) {
+void CompactTreeRenderer::Configure(const irs::containers::NodeHashMap<std::string, Value> &settings) {
 	for (auto &entry : settings) {
-		if (StringUtil::Lower(entry.first) == "deterministic") {
+		if (absl::EqualsIgnoreCase(entry.first, "deterministic")) {
 			deterministic = entry.second.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
 		}
 	}
@@ -35,9 +36,9 @@ void CompactTreeRenderer::RenderProfiler(const QueryProfiler &profiler, BaseTree
 	auto bytes_written = deterministic ? 0 : metrics.GetBytesWritten();
 	ss << "QUERY ("
 	   << absl::StrCat(StringUtil::Format("time=%.4fs", total_time), bytes_read > 0 ? ", read=" : "",
-	                   bytes_read > 0 ? StringUtil::BytesToHumanReadableString(bytes_read, 1000) : string(),
+	                   bytes_read > 0 ? StringUtil::BytesToHumanReadableString(bytes_read, 1000) : std::string(),
 	                   bytes_written > 0 ? ", written=" : "",
-	                   bytes_written > 0 ? StringUtil::BytesToHumanReadableString(bytes_written, 1000) : string())
+	                   bytes_written > 0 ? StringUtil::BytesToHumanReadableString(bytes_written, 1000) : std::string())
 	   << ")\n";
 	profiler.RenderProfilingNodeTree(*this, ss);
 }
@@ -47,32 +48,32 @@ void CompactTreeRenderer::ToStreamInternal(RenderTree &root, BaseTreeRenderer &s
 }
 
 //! Collapse a (possibly multi-line) property value onto one line, quoted when it holds a separator, a brace or a quote
-static string CompactValue(const string &value) {
-	string joined;
+static std::string CompactValue(const std::string &value) {
+	std::string joined;
 	for (std::string_view line : absl::StrSplit(value, '\n', absl::SkipEmpty())) {
 		auto trimmed = absl::StripAsciiWhitespace(line);
 		if (!trimmed.empty()) {
 			absl::StrAppend(&joined, joined.empty() ? "" : ", ", trimmed);
 		}
 	}
-	if (joined.find_first_of(";{}\"") == string::npos) {
+	if (joined.find_first_of(";{}\"") == std::string::npos) {
 		return joined;
 	}
 	return absl::StrCat("\"", absl::StrReplaceAll(joined, {{"\\", "\\\\"}, {"\"", "\\\""}}), "\"");
 }
 
-static string ValueText(const ExplainValue &value, bool deterministic) {
+static std::string ValueText(const ExplainValue &value, bool deterministic) {
 	return deterministic && value.IsTiming() ? StringUtil::FormatTiming(0) : value.ToString();
 }
 
-static string CompactAttributes(const ExplainNode &node, bool deterministic) {
-	return absl::StrJoin(node.attributes, "; ", [deterministic](string *out, const auto &attr) {
+static std::string CompactAttributes(const ExplainNode &node, bool deterministic) {
+	return absl::StrJoin(node.attributes, "; ", [deterministic](std::string *out, const auto &attr) {
 		absl::StrAppend(out, attr.first, ": ", CompactValue(ValueText(attr.second, deterministic)));
 	});
 }
 
 static void RenderExplainNode(const ExplainNode &node, BaseTreeRenderer &ss, idx_t depth, bool deterministic) {
-	ss << string(depth * 2, ' ') << node.label;
+	ss << std::string(depth * 2, ' ') << node.label;
 	if (!node.attributes.empty()) {
 		ss << " {" << CompactAttributes(node, deterministic) << "}";
 	}
@@ -82,10 +83,10 @@ static void RenderExplainNode(const ExplainNode &node, BaseTreeRenderer &ss, idx
 	}
 }
 
-static void RenderStructured(const string &key, const ExplainValue &value, BaseTreeRenderer &ss, idx_t depth,
+static void RenderStructured(const std::string &key, const ExplainValue &value, BaseTreeRenderer &ss, idx_t depth,
                              bool deterministic) {
 	auto &node = value.Structured();
-	ss << string(depth * 2, ' ') << key << ":";
+	ss << std::string(depth * 2, ' ') << key << ":";
 	if (!value.IsSection()) {
 		ss << '\n';
 		RenderExplainNode(node, ss, depth + 1, deterministic);
@@ -106,17 +107,18 @@ void CompactTreeRenderer::RenderRecursive(RenderTree &tree, BaseTreeRenderer &ss
 	auto &node = *node_p;
 
 	// the row counts and timing go in parentheses right after the name, the remaining properties follow
-	string stats;
-	string properties;
-	vector<pair<string, reference<const ExplainValue>>> structured;
+	std::string stats;
+	std::string properties;
+	std::vector<std::pair<std::string, std::reference_wrapper<const ExplainValue>>> structured;
 	for (auto &entry : node.extra_text) {
 		auto &key = entry.first;
 		if (entry.second.empty()) {
 			continue;
 		}
-		auto display_key = StringUtil::StartsWith(key, "__")
-		                       ? StringUtil::Title(StringUtil::Replace(StringUtil::Replace(key, "__", ""), "_", " "))
-		                       : key;
+		auto display_key =
+		    absl::StartsWith(key, "__")
+		        ? StringUtil::Title(absl::StrReplaceAll(absl::StrReplaceAll(key, {{"__", ""}}), {{"_", " "}}))
+		        : key;
 		if (entry.second.IsStructured()) {
 			structured.emplace_back(std::move(display_key), entry.second);
 			continue;
@@ -134,7 +136,7 @@ void CompactTreeRenderer::RenderRecursive(RenderTree &tree, BaseTreeRenderer &ss
 		}
 	}
 
-	ss << string(depth * 2, ' ') << node.name;
+	ss << std::string(depth * 2, ' ') << node.name;
 	if (!stats.empty()) {
 		ss << " (" << stats << ")";
 	}

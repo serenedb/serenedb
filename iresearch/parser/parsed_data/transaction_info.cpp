@@ -13,7 +13,7 @@ TransactionInfo::TransactionInfo(TransactionType type, TransactionInvalidationPo
       invalidation_policy(invalidation_policy), auto_rollback(auto_rollback) {
 }
 
-string TransactionInfo::ToString() const {
+std::string TransactionInfo::ToString() const {
 	const auto statement = [&]() -> std::string_view {
 		switch (type) {
 		case TransactionType::BEGIN_TRANSACTION:
@@ -44,8 +44,8 @@ string TransactionInfo::ToString() const {
 	return absl::StrCat(statement, access_mode, ";");
 }
 
-unique_ptr<TransactionInfo> TransactionInfo::Copy() const {
-	auto result = make_uniq<TransactionInfo>(type);
+std::unique_ptr<TransactionInfo> TransactionInfo::Copy() const {
+	auto result = std::make_unique<TransactionInfo>(type);
 	result->modifier = modifier;
 	result->invalidation_policy = invalidation_policy;
 	result->auto_rollback = auto_rollback;

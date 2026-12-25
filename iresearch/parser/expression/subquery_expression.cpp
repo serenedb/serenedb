@@ -11,7 +11,7 @@ SubqueryExpression::SubqueryExpression()
       comparison_type(ExpressionType::INVALID) {
 }
 
-string SubqueryExpression::ToString() const {
+std::string SubqueryExpression::ToString() const {
 	switch (subquery_type) {
 	case SubqueryType::ANY:
 		return absl::StrCat("(", child->ToString(), " ", ExpressionTypeToOperator(comparison_type), " ANY(",

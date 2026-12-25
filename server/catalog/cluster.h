@@ -59,7 +59,7 @@ class ClusterCatalog final : public BaseCatalog {
 
   void Initialize(bool load_builtin) final;
 
-  duckdb::optional<duckdb::Identifier> GetDefaultSchema() const final {
+  std::optional<duckdb::Identifier> GetDefaultSchema() const final {
     return duckdb::Identifier{irs::StaticStrings::kPgCatalogSchema};
   }
 
@@ -119,7 +119,7 @@ class ClusterCatalog final : public BaseCatalog {
     duckdb::CatalogTransaction transaction);
 
   void ReplayCreate(duckdb::ClientContext& context,
-                    duckdb::unique_ptr<duckdb::CreateInfo> info) final;
+                    std::unique_ptr<duckdb::CreateInfo> info) final;
   void ReplayDrop(duckdb::ClientContext& context,
                   duckdb::CatalogEntry& entry) final;
 
@@ -165,7 +165,7 @@ ClusterCatalog& ClusterOf(duckdb::ClientContext& context);
 ClusterCatalog& ClusterOf(duckdb::DatabaseInstance& db);
 ClusterCatalog& ClusterOf();
 
-duckdb::shared_ptr<const duckdb::SecuritySnapshot> RolesOf(
+std::shared_ptr<const duckdb::SecuritySnapshot> RolesOf(
   duckdb::ClientContext* context);
 
 template<typename Entry>

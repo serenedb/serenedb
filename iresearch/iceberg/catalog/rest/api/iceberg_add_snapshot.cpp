@@ -1,11 +1,12 @@
 #include "iresearch/iceberg/catalog/rest/api/iceberg_add_snapshot.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/iceberg_manifest_merge.hpp"
 
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
 #include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/common/types/uuid.hpp"
 
@@ -30,18 +31,17 @@ bool IcebergAddSnapshot::IsRetryable() const {
 	return operation == IcebergSnapshotOperationType::APPEND || operation == IcebergSnapshotOperationType::DELETE;
 }
 
-static rest_api_objects::TableUpdate CreateAddSnapshotUpdate(const IcebergTable &table_info,
-                                                             const IcebergSnapshot &snapshot) {
+static rest_api_objects::TableUpdate CreateAddSnapshotUpdate(const IcebergSnapshot &snapshot) {
 	rest_api_objects::TableUpdate table_update;
 
 	table_update.add_snapshot_update = rest_api_objects::AddSnapshotUpdate();
 	auto &update = *table_update.add_snapshot_update;
 	update.base_update.action = "add-snapshot";
-	update.snapshot = snapshot.ToRESTObject(table_info.table_metadata);
+	update.snapshot = snapshot.ToRESTObject();
 	return table_update;
 }
 
-static optional<IcebergManifestListEntry> RewriteManifestFile(const IcebergManifestListEntry &list_entry,
+static std::optional<IcebergManifestListEntry> RewriteManifestFile(const IcebergManifestListEntry &list_entry,
                                                               CopyFunction &avro_copy, DatabaseInstance &db,
                                                               IcebergCommitState &commit_state, int32_t schema_id,
                                                               const VersionedIcebergManifestDeletes &deletes,
@@ -52,7 +52,7 @@ static optional<IcebergManifestListEntry> RewriteManifestFile(const IcebergManif
 	D_ASSERT(loaded_manifest.manifest_metadata);
 	auto &scanned_entries = loaded_manifest.GetManifestEntries();
 
-	vector<IcebergManifestEntry> rewritten_entries;
+	std::vector<IcebergManifestEntry> rewritten_entries;
 	rewritten_entries.reserve(scanned_entries.size());
 	bool removed_any_entries = false;
 	for (auto &manifest_entry : scanned_entries) {
@@ -70,13 +70,13 @@ static optional<IcebergManifestListEntry> RewriteManifestFile(const IcebergManif
 			snapshot_metrics.RemoveManifestEntry(manifest_entry);
 			manifest_entry.status = IcebergManifestEntryStatusType::DELETED;
 			//! Inherits this snapshot, which deleted the file; conflict checks in other engines rely on it
-			manifest_entry.SetSnapshotId(nullopt);
+			manifest_entry.SetSnapshotId(std::nullopt);
 			removed_any_entries = true;
 		}
 		rewritten_entries.push_back(std::move(manifest_entry));
 	}
 	if (!removed_any_entries) {
-		return nullopt;
+		return std::nullopt;
 	}
 	return IcebergManifestMerge::WriteReplacementManifest(*loaded_manifest.manifest_metadata,
 	                                                      std::move(rewritten_entries), avro_copy, db, commit_state,
@@ -146,10 +146,10 @@ static IcebergManifestListEntry WriteManifestListEntry(const IcebergTable &table
 	return new_entry;
 }
 
-static vector<IcebergManifestListEntry>
-CreateCommitManifestFiles(const vector<IcebergPendingManifest> &pending_manifests, const IcebergTable &table_info,
+static std::vector<IcebergManifestListEntry>
+CreateCommitManifestFiles(const std::vector<IcebergPendingManifest> &pending_manifests, const IcebergTable &table_info,
                           IcebergCommitState &commit_state, int64_t sequence_number) {
-	vector<IcebergManifestListEntry> result;
+	std::vector<IcebergManifestListEntry> result;
 	result.reserve(pending_manifests.size());
 	auto &fs = FileSystem::GetFileSystem(commit_state.context);
 	auto next_row_id = commit_state.next_row_id;
@@ -207,6 +207,7 @@ void IcebergAddSnapshot::CreateUpdate(DatabaseInstance &db, ClientContext &conte
 		new_snapshot.added_rows = 0;
 	}
 
+	irs::containers::ReserveMore(commit_state.created_metadata_files, uncommitted_manifest_files.size());
 	for (auto &manifest_list_entry : uncommitted_manifest_files) {
 		auto &manifest_file = manifest_list_entry.file;
 		new_snapshot.metrics.AddManifestListEntry(manifest_list_entry);
@@ -236,8 +237,7 @@ void IcebergAddSnapshot::CreateUpdate(DatabaseInstance &db, ClientContext &conte
 	commit_state.latest_snapshot = commit_state.created_snapshots.back();
 
 	//! Finally add a Iceberg REST Catalog 'TableUpdate' to commit
-	commit_state.table_change.updates.push_back(
-	    CreateAddSnapshotUpdate(commit_state.table_info, *commit_state.latest_snapshot));
+	commit_state.table_change.updates.push_back(CreateAddSnapshotUpdate(*commit_state.latest_snapshot));
 }
 
 void IcebergAddSnapshot::AddPendingManifest(IcebergPendingManifest manifest) {
@@ -248,7 +248,7 @@ void IcebergAddSnapshot::SetManifestDeletes(VersionedIcebergManifestDeletes mani
 	manifest_deletes.emplace(std::move(manifest_deletes_p));
 }
 
-const vector<IcebergPendingManifest> &IcebergAddSnapshot::GetPendingManifests() const {
+const std::vector<IcebergPendingManifest> &IcebergAddSnapshot::GetPendingManifests() const {
 	return pending_manifests;
 }
 

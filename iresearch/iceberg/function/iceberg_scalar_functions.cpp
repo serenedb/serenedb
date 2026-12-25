@@ -24,7 +24,7 @@ namespace duckdb {
 // Iceberg spec: bucket = (murmur3_hash(value) & 0x7FFFFFFF) % num_buckets
 //===--------------------------------------------------------------------===//
 
-static unique_ptr<FunctionData> IcebergBucketBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> IcebergBucketBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto &context = input.GetClientContext();
 
@@ -143,7 +143,7 @@ static void IcebergBucketDecimalHugeInt(DataChunk &input, ExpressionState &state
 	    [](int32_t n, hugeint_t val) -> int32_t { return IcebergBucketOf(n, IcebergHash::HashDecimalHugeInt(val)); });
 }
 
-static unique_ptr<FunctionData> IcebergBucketDecimalBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> IcebergBucketDecimalBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
@@ -219,7 +219,7 @@ ScalarFunctionSet IcebergFunctions::GetIcebergBucketFunction() {
 //   binary:    first L bytes
 //===--------------------------------------------------------------------===//
 
-static unique_ptr<FunctionData> IcebergTruncateBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> IcebergTruncateBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto &context = input.GetClientContext();
 
@@ -273,7 +273,7 @@ static void IcebergTruncateDecimal(DataChunk &input, ExpressionState &state, Vec
 	                                       [](int32_t W, T v) -> T { return IcebergHash::TruncateDecimal(W, v); });
 }
 
-static unique_ptr<FunctionData> IcebergTruncateDecimalBind(BindScalarFunctionInput &input) {
+static std::unique_ptr<FunctionData> IcebergTruncateDecimalBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();

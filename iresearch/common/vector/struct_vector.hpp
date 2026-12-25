@@ -16,7 +16,7 @@ namespace duckdb {
 class VectorStructBuffer : public VectorBuffer {
 public:
 	explicit VectorStructBuffer(const LogicalType &struct_type, capacity_t capacity = capacity_t(STANDARD_VECTOR_SIZE));
-	VectorStructBuffer(vector<Vector> children, capacity_t capacity);
+	VectorStructBuffer(std::vector<Vector> children, capacity_t capacity);
 	VectorStructBuffer(VectorStructBuffer &other, const SelectionVector &sel, count_t count);
 	~VectorStructBuffer() override;
 
@@ -35,10 +35,10 @@ public:
 	const ValidityMask &GetValidityMask() const override {
 		return validity;
 	}
-	const vector<Vector> &GetChildren() const {
+	const std::vector<Vector> &GetChildren() const {
 		return children;
 	}
-	vector<Vector> &GetChildren() {
+	std::vector<Vector> &GetChildren() {
 		return children;
 	}
 	void SetVectorType(VectorType vector_type) override;
@@ -66,14 +66,14 @@ protected:
 private:
 	ValidityMask validity;
 	//! child vectors used for nested data
-	vector<Vector> children;
+	std::vector<Vector> children;
 	//! The capacity of the struct
 	idx_t capacity;
 };
 
 struct StructVector {
-	DUCKDB_API static const vector<Vector> &GetEntries(const Vector &vector);
-	DUCKDB_API static vector<Vector> &GetEntries(Vector &vector);
+	DUCKDB_API static const std::vector<Vector> &GetEntries(const Vector &vector);
+	DUCKDB_API static std::vector<Vector> &GetEntries(Vector &vector);
 };
 
 } // namespace duckdb

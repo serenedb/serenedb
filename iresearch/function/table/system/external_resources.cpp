@@ -1,9 +1,10 @@
+#include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/map.hpp"
-#include "iresearch/common/set.hpp"
+#include <map>
+#include <set>
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/database.hpp"
@@ -11,6 +12,8 @@
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -25,67 +28,42 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 
 struct ExternalResourceRow {
-	string name; // local registration name; empty for a discovered (unmanaged) resource
-	string type;
+	std::string name; // local registration name; empty for a discovered (unmanaged) resource
+	std::string type;
 	Value handle;
-	string uri;
-	string attached_db_type;
+	std::string uri;
+	std::string attached_db_type;
 	bool managed;
-	string reference; // from the type's `list` callback
-	string state;     // from the type's `list` callback
+	std::string reference; // from the type's `list` callback
+	std::string state;     // from the type's `list` callback
 };
 
 struct ExternalResourcesBindData : public TableFunctionData {
 	bool discover = false;
 };
 
-struct ExternalResourcesGlobalState : public GlobalTableFunctionState {
-	ExternalResourcesGlobalState() : offset(0) {
-	}
-	vector<ExternalResourceRow> rows;
-	idx_t offset;
-};
-
-static unique_ptr<FunctionData> ExternalResourcesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                      vector<LogicalType> &return_types, vector<Identifier> &names) {
-	auto result = make_uniq<ExternalResourcesBindData>();
+static std::unique_ptr<FunctionData> ExternalResourcesBind(ClientContext &, TableFunctionBindInput &input) {
+	auto result = std::make_unique<ExternalResourcesBindData>();
 	for (auto &np : input.named_parameters) {
-		if (StringUtil::Lower(np.first.GetIdentifierName()) == "discover" && !np.second.IsNull()) {
+		if (absl::EqualsIgnoreCase(np.first.GetIdentifierName(), "discover") && !np.second.IsNull()) {
 			result->discover = BooleanValue::Get(np.second);
 		}
 	}
-
-	names.emplace_back("name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("type");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("managed");
-	return_types.emplace_back(LogicalType::BOOLEAN);
-	names.emplace_back("state");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("reference");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("uri");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("attached_db_type");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("handle");
-	return_types.emplace_back(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR));
-	return std::move(result);
+	return result;
 }
 
 //! A stable key for a handle, so a discovered resource can be matched against a locally registered one.
 //! Handles are only ever compared within a single type: the durable identity is (type, handle), so a
 //! matching handle under a different type is a different resource.
-static string HandleKey(const Value &handle) {
-	return handle.IsNull() ? string() : handle.ToString();
+static std::string HandleKey(const Value &handle) {
+	return handle.IsNull() ? std::string() : handle.ToString();
 }
 
 //! Call a type's `list` callback and append the resources it discovers that are not already locally
 //! managed (keyed by handle). A misconfigured type is a hard error: a callback that fails or returns the
 //! wrong schema must surface, not be silently dropped as "nothing exists externally".
 static void DiscoverExternalResources(ClientContext &context, const ExternalResourceType &type,
-                                      const set<string> &managed_handles, vector<ExternalResourceRow> &rows) {
+                                      const std::set<std::string> &managed_handles, std::vector<ExternalResourceRow> &rows) {
 	// Separate internal connection (the current connection's context lock is held here), resolving the
 	// callback in the type's registration-time search path.
 	Connection con(DatabaseInstance::GetDatabase(context));
@@ -102,7 +80,7 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	// con.Query reports query errors in-band, but with statement verification active (a global debug setting
 	// the internal connection inherits) a bind-time failure of the callback is thrown instead. Handle both so
 	// the wrapped message is identical in every mode.
-	unique_ptr<QueryResult> res;
+	std::unique_ptr<QueryResult> res;
 	try {
 		res = con.Query(sql);
 	} catch (const std::exception &ex) {
@@ -117,7 +95,7 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	idx_t handle_idx = DConstants::INVALID_INDEX, reference_idx = DConstants::INVALID_INDEX,
 	      state_idx = DConstants::INVALID_INDEX;
 	for (idx_t c = 0; c < res->GetNames().size(); c++) {
-		auto col = StringUtil::Lower(res->ColumnName(c).GetIdentifierName());
+		auto col = absl::AsciiStrToLower(res->ColumnName(c).GetIdentifierName());
 		if (col == "handle") {
 			handle_idx = c;
 		} else if (col == "reference") {
@@ -145,24 +123,35 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 		row.managed = false;
 		if (reference_idx != DConstants::INVALID_INDEX) {
 			auto ref = res_rows.GetValue(reference_idx, r);
-			row.reference = ref.IsNull() ? string() : ref.ToString();
+			row.reference = ref.IsNull() ? std::string() : ref.ToString();
 		}
 		if (state_idx != DConstants::INVALID_INDEX) {
 			auto st = res_rows.GetValue(state_idx, r);
-			row.state = st.IsNull() ? string() : st.ToString();
+			row.state = st.IsNull() ? std::string() : st.ToString();
 		}
 		rows.push_back(std::move(row));
 	}
 }
 
-static unique_ptr<GlobalTableFunctionState> ExternalResourcesInit(ClientContext &context,
-                                                                  TableFunctionInitInput &input) {
+static constexpr std::tuple EXTERNAL_RESOURCE_COLUMNS {
+    Col {"name", [](auto &row) { return NonEmptyText(row.name); }},
+    Col {"type", &ExternalResourceRow::type},
+    Col {"managed", &ExternalResourceRow::managed},
+    Col {"state", [](auto &row) { return NonEmptyText(row.state); }},
+    Col {"reference", [](auto &row) { return NonEmptyText(row.reference); }},
+    Col {"uri", [](auto &row) { return NonEmptyText(row.uri); }},
+    Col {"attached_db_type", [](auto &row) { return NonEmptyText(row.attached_db_type); }},
+    Col {"handle", &ExternalResourceRow::handle,
+         [] { return LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR); }},
+};
+
+static ListedRows<ExternalResourceRow> ListExternalResources(ClientContext &context, TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<ExternalResourcesBindData>();
-	auto result = make_uniq<ExternalResourcesGlobalState>();
+	std::vector<ExternalResourceRow> rows;
 
 	// Locally registered resources — always shown (managed = true).
 	// Handles of the locally registered resources, bucketed per type - handles are only comparable within a type.
-	map<string, set<string>> managed_handles;
+	std::map<std::string, std::set<std::string>> managed_handles;
 	for (auto &instance : ExternalResourcesManager::Get(context).List()) {
 		ExternalResourceRow row;
 		row.name = instance.name;
@@ -172,7 +161,7 @@ static unique_ptr<GlobalTableFunctionState> ExternalResourcesInit(ClientContext 
 		row.attached_db_type = instance.attached_db_type;
 		row.managed = true;
 		managed_handles[instance.type].insert(HandleKey(instance.handle));
-		result->rows.push_back(std::move(row));
+		rows.push_back(std::move(row));
 	}
 
 	// Discovery union: for each type with a `list` callback, add the externally-existing resources that
@@ -183,41 +172,19 @@ static unique_ptr<GlobalTableFunctionState> ExternalResourcesInit(ClientContext 
 				continue;
 			}
 			// operator[] gives an empty bucket for a type with nothing registered locally
-			DiscoverExternalResources(context, type, managed_handles[type.name], result->rows);
+			DiscoverExternalResources(context, type, managed_handles[type.name], rows);
 		}
 	}
-	return std::move(result);
-}
-
-static Value NullableString(const string &s) {
-	return s.empty() ? Value(LogicalType::VARCHAR) : Value(s);
-}
-
-static void ExternalResourcesFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
-	auto &state = data_p.global_state->Cast<ExternalResourcesGlobalState>();
-	auto empty_handle = Value(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR));
-	idx_t count = 0;
-	while (state.offset < state.rows.size() && count < STANDARD_VECTOR_SIZE) {
-		auto &r = state.rows[state.offset++];
-		output.data[0].Append(NullableString(r.name));
-		output.data[1].Append(Value(r.type));
-		output.data[2].Append(Value::BOOLEAN(r.managed));
-		output.data[3].Append(NullableString(r.state));
-		output.data[4].Append(NullableString(r.reference));
-		output.data[5].Append(NullableString(r.uri));
-		output.data[6].Append(NullableString(r.attached_db_type));
-		output.data[7].Append(r.handle.IsNull() ? empty_handle : r.handle);
-		count++;
-	}
+	return rows;
 }
 
 void DuckDBExternalResourcesFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction fn(set.SystemObjectName("external_resources"), {}, ExternalResourcesFunction, ExternalResourcesBind,
-	                 ExternalResourcesInit);
-	fn.GetSignature().WithTypedKwargs("options",
-	                                  [](TypedKwargs &options) { options.Add("discover", LogicalType::BOOLEAN); });
-	fn.required_capability = RoleCapability::Superuser;
-	set.AddFunction(fn);
+	auto function = ListingFunction<EXTERNAL_RESOURCE_COLUMNS, ListExternalResources, ExternalResourcesBind>(
+	    "sdb_external_resources");
+	function.GetSignature().WithTypedKwargs(
+	    "options", [](TypedKwargs &options) { options.Add("discover", LogicalType::BOOLEAN); });
+	function.required_capability = RoleCapability::Superuser;
+	set.AddFunction(std::move(function));
 }
 
 //===--------------------------------------------------------------------===//
@@ -236,10 +203,10 @@ struct RegisterExternalResourceState : public GlobalTableFunctionState {
 	bool done = false;
 };
 
-static unique_ptr<FunctionData> RegisterExternalResourceBind(ClientContext &context, TableFunctionBindInput &input,
-                                                             vector<LogicalType> &return_types,
-                                                             vector<Identifier> &names) {
-	auto result = make_uniq<RegisterExternalResourceBindData>();
+static std::unique_ptr<FunctionData> RegisterExternalResourceBind(ClientContext &context, TableFunctionBindInput &input,
+                                                             std::vector<LogicalType> &return_types,
+                                                             std::vector<Identifier> &names) {
+	auto result = std::make_unique<RegisterExternalResourceBindData>();
 	auto &resource = result->resource;
 	if (input.inputs[0].IsNull() || input.inputs[1].IsNull()) {
 		throw InvalidInputException("register_external_resource: the type and name must not be NULL");
@@ -250,7 +217,7 @@ static unique_ptr<FunctionData> RegisterExternalResourceBind(ClientContext &cont
 	resource.handle = input.inputs[2];
 	resource.deleter_payload = input.inputs[2];
 	for (auto &np : input.named_parameters) {
-		auto key = StringUtil::Lower(np.first.GetIdentifierName());
+		auto key = absl::AsciiStrToLower(np.first.GetIdentifierName());
 		if (np.second.IsNull()) {
 			continue;
 		}
@@ -272,9 +239,9 @@ static unique_ptr<FunctionData> RegisterExternalResourceBind(ClientContext &cont
 	return std::move(result);
 }
 
-static unique_ptr<GlobalTableFunctionState> RegisterExternalResourceInit(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> RegisterExternalResourceInit(ClientContext &context,
                                                                          TableFunctionInitInput &input) {
-	return make_uniq<RegisterExternalResourceState>();
+	return std::make_unique<RegisterExternalResourceState>();
 }
 
 static void RegisterExternalResourceFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
@@ -313,17 +280,17 @@ void RegisterExternalResourceFun::RegisterFunction(BuiltinFunctions &set) {
 //===--------------------------------------------------------------------===//
 
 struct DeregisterExternalResourceBindData : public TableFunctionData {
-	string name;
+	std::string name;
 };
 
 struct DeregisterExternalResourceState : public GlobalTableFunctionState {
 	bool done = false;
 };
 
-static unique_ptr<FunctionData> DeregisterExternalResourceBind(ClientContext &context, TableFunctionBindInput &input,
-                                                               vector<LogicalType> &return_types,
-                                                               vector<Identifier> &names) {
-	auto result = make_uniq<DeregisterExternalResourceBindData>();
+static std::unique_ptr<FunctionData> DeregisterExternalResourceBind(ClientContext &context, TableFunctionBindInput &input,
+                                                               std::vector<LogicalType> &return_types,
+                                                               std::vector<Identifier> &names) {
+	auto result = std::make_unique<DeregisterExternalResourceBindData>();
 	if (input.inputs[0].IsNull() || StringValue::Get(input.inputs[0]).empty()) {
 		throw InvalidInputException("deregister_external_resource: the name must not be NULL or empty");
 	}
@@ -333,9 +300,9 @@ static unique_ptr<FunctionData> DeregisterExternalResourceBind(ClientContext &co
 	return std::move(result);
 }
 
-static unique_ptr<GlobalTableFunctionState> DeregisterExternalResourceInit(ClientContext &context,
+static std::unique_ptr<GlobalTableFunctionState> DeregisterExternalResourceInit(ClientContext &context,
                                                                            TableFunctionInitInput &input) {
-	return make_uniq<DeregisterExternalResourceState>();
+	return std::make_unique<DeregisterExternalResourceState>();
 }
 
 static void DeregisterExternalResourceFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {

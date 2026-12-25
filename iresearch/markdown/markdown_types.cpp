@@ -36,13 +36,13 @@ LogicalType MarkdownTypes::MdBlockType() {
 	//        encoding VARCHAR, attributes MAP(VARCHAR, VARCHAR), element_order INTEGER)
 	// Note: This type is defined by md_block_utils extension; we just use the shape
 	child_list_t<LogicalType> struct_children;
-	struct_children.push_back(make_pair("kind", LogicalType::VARCHAR));         // 'block' or 'inline'
-	struct_children.push_back(make_pair("element_type", LogicalType::VARCHAR)); // 'heading', 'bold', etc.
-	struct_children.push_back(make_pair("content", LogicalType::VARCHAR));
-	struct_children.push_back(make_pair("level", LogicalType::INTEGER));
-	struct_children.push_back(make_pair("encoding", LogicalType::VARCHAR));
-	struct_children.push_back(make_pair("attributes", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)));
-	struct_children.push_back(make_pair("element_order", LogicalType::INTEGER));
+	struct_children.push_back(std::make_pair("kind", LogicalType::VARCHAR));         // 'block' or 'inline'
+	struct_children.push_back(std::make_pair("element_type", LogicalType::VARCHAR)); // 'heading', 'bold', etc.
+	struct_children.push_back(std::make_pair("content", LogicalType::VARCHAR));
+	struct_children.push_back(std::make_pair("level", LogicalType::INTEGER));
+	struct_children.push_back(std::make_pair("encoding", LogicalType::VARCHAR));
+	struct_children.push_back(std::make_pair("attributes", LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR)));
+	struct_children.push_back(std::make_pair("element_order", LogicalType::INTEGER));
 
 	return LogicalType::STRUCT(std::move(struct_children));
 }
@@ -57,7 +57,7 @@ static bool IsMarkdownType(const LogicalType &t) {
 
 static bool MarkdownToHTMLCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
 	bool success = true;
-	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](string_t md_str) -> optional<string_t> {
+	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](string_t md_str) -> std::optional<string_t> {
 		if (md_str.GetSize() == 0) {
 			return string_t();
 		}
@@ -71,7 +71,7 @@ static bool MarkdownToHTMLCast(Vector &source, Vector &result, idx_t count, Cast
 				    absl::StrCat("Error converting Markdown to HTML: ", ErrorData(e).RawMessage()), parameters);
 				success = false;
 			}
-			return nullopt;
+			return std::nullopt;
 		}
 	});
 
@@ -80,7 +80,7 @@ static bool MarkdownToHTMLCast(Vector &source, Vector &result, idx_t count, Cast
 
 static bool MarkdownToTextCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
 	bool success = true;
-	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](string_t md_str) -> optional<string_t> {
+	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](string_t md_str) -> std::optional<string_t> {
 		if (md_str.GetSize() == 0) {
 			return string_t();
 		}
@@ -94,7 +94,7 @@ static bool MarkdownToTextCast(Vector &source, Vector &result, idx_t count, Cast
 				    absl::StrCat("Error converting Markdown to text: ", ErrorData(e).RawMessage()), parameters);
 				success = false;
 			}
-			return nullopt;
+			return std::nullopt;
 		}
 	});
 
@@ -118,7 +118,7 @@ static bool MdBlockListToMarkdownCast(Vector &source, Vector &result, idx_t coun
 // exactly. Registration and shape supplied by md_block_utils, who own the spec.
 static LogicalType MdBlockWithFilenameType() {
 	auto children = StructType::GetChildTypes(MarkdownTypes::MdBlockType());
-	children.push_back(make_pair(Vocab::FIELD_FILENAME, LogicalType::VARCHAR));
+	children.push_back(std::make_pair(Vocab::FIELD_FILENAME, LogicalType::VARCHAR));
 	return LogicalType::STRUCT(std::move(children));
 }
 
@@ -138,18 +138,18 @@ static BoundCastInfo BindDefaultMdBlockCast(BindCastInput &input, const LogicalT
 // Registration
 //===--------------------------------------------------------------------===//
 
-void MarkdownTypes::Register(ExtensionLoader &loader) {
+void MarkdownTypes::Register(BuiltinFunctions &loader) {
 	// Get the Markdown type
 	const auto markdown_type = MarkdownType();
 
 	// Register the Markdown type alias in the catalog
-	loader.RegisterType("markdown", markdown_type);
-	loader.RegisterType("md", markdown_type);
+	loader.AddType("markdown", markdown_type);
+	loader.AddType("md", markdown_type);
 
 	// Register Markdown<->VARCHAR cast functions (isomorphic - raw markdown)
-	loader.RegisterCastFunction(LogicalType(LogicalTypeId::VARCHAR), markdown_type, DefaultCasts::ReinterpretCast,
+	loader.AddCastFunction(LogicalType(LogicalTypeId::VARCHAR), markdown_type, DefaultCasts::ReinterpretCast,
 	                            0); // Implicit cast cost 0
-	loader.RegisterCastFunction(markdown_type, LogicalType(LogicalTypeId::VARCHAR), DefaultCasts::ReinterpretCast,
+	loader.AddCastFunction(markdown_type, LogicalType(LogicalTypeId::VARCHAR), DefaultCasts::ReinterpretCast,
 	                            0); // Implicit cast cost 0
 
 	// Note: md_block type is owned by md_block_utils extension
@@ -158,7 +158,7 @@ void MarkdownTypes::Register(ExtensionLoader &loader) {
 	// Register LIST(md_block shape) -> markdown cast
 	const auto md_block_type = MdBlockType();
 	const auto md_block_list_type = LogicalType::LIST(md_block_type);
-	loader.RegisterCastFunction(md_block_list_type, markdown_type, MdBlockListToMarkdownCast, 1);
+	loader.AddCastFunction(md_block_list_type, markdown_type, MdBlockListToMarkdownCast, 1);
 
 	// Accept the 6.4 widened shape wherever a md_block is taken. Both registrations
 	// are needed and neither is reached through the other by the implicit-cost rule:
@@ -171,8 +171,8 @@ void MarkdownTypes::Register(ExtensionLoader &loader) {
 	// overloaded on its block argument -- each of the three takes exactly one
 	// signature -- which is the condition that makes a single cost safe.
 	const auto md_block_with_filename = MdBlockWithFilenameType();
-	loader.RegisterCastFunction(md_block_with_filename, md_block_type, BindDefaultMdBlockCast, 10);
-	loader.RegisterCastFunction(LogicalType::LIST(md_block_with_filename), md_block_list_type, BindDefaultMdBlockCast,
+	loader.AddCastFunction(md_block_with_filename, md_block_type, BindDefaultMdBlockCast, 10);
+	loader.AddCastFunction(LogicalType::LIST(md_block_with_filename), md_block_list_type, BindDefaultMdBlockCast,
 	                            10);
 }
 

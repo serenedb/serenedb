@@ -32,10 +32,11 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -64,8 +65,8 @@ void BindTarget(duckdb::ClientContext& context,
                 duckdb::optional_ptr<duckdb::Binder> binder,
                 std::string_view schema_name, std::string_view table_name,
                 TargetColumns& data,
-                duckdb::vector<duckdb::LogicalType>& return_types,
-                duckdb::vector<duckdb::Identifier>& names) {
+                std::vector<duckdb::LogicalType>& return_types,
+                std::vector<duckdb::Identifier>& names) {
   const duckdb::EntryLookupInfo lookup{
     duckdb::CatalogType::TABLE_ENTRY,
     duckdb::QualifiedName{duckdb::DatabaseManager::GetDefaultDatabase(context),
@@ -81,9 +82,12 @@ void BindTarget(duckdb::ClientContext& context,
                             "\" does not exist; create the OpenTelemetry "
                             "schema first"));
   }
+  const auto& columns = table->Cast<duckdb::TableCatalogEntry>().GetColumns();
+  irs::containers::ReserveMore(return_types, columns.LogicalColumnCount());
+  irs::containers::ReserveMore(names, columns.LogicalColumnCount());
+  irs::containers::ReserveMore(data.columns, columns.LogicalColumnCount());
   size_t index = 0;
-  for (const auto& column :
-       table->Cast<duckdb::TableCatalogEntry>().GetColumns().Logical()) {
+  for (const auto& column : columns.Logical()) {
     return_types.push_back(column.Type());
     names.emplace_back(column.Name().GetIdentifierName());
     data.columns.emplace(column.Name().GetIdentifierName(), index);
@@ -100,7 +104,7 @@ std::string ReadBodyArgument(const duckdb::Value& argument) {
 }
 
 // `protobuf` payloads are base64 so the binary body survives the SQL literal.
-bool ReadProtobufArgument(const duckdb::vector<duckdb::Value>& inputs) {
+bool ReadProtobufArgument(const std::vector<duckdb::Value>& inputs) {
   if (inputs.size() < 2 || inputs[1].IsNull()) {
     return false;
   }
@@ -365,16 +369,15 @@ duckdb::LogicalType Expected(const schema::Column& column) {
 }
 
 template<typename Source>
-duckdb::unique_ptr<SourceBindData> BindSource(
+std::unique_ptr<SourceBindData> BindSource(
   duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> binder,
-  std::string_view schema_name,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::string_view schema_name, std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   constexpr const auto& table = schema::TableOf(typename Source::Column{});
   TargetColumns target;
   BindTarget(context, binder, schema_name, table.name, target, return_types,
              names);
-  auto data = duckdb::make_uniq<SourceBindData>();
+  auto data = std::make_unique<SourceBindData>();
   data->slots.reserve(table.columns.size());
   for (const auto& column : table.columns) {
     const auto it = target.columns.find(column.name);
@@ -902,10 +905,10 @@ struct SourceState final : duckdb::GlobalTableFunctionState {
     return typename Source::Cursor{request, bounds[batch], bounds[batch + 1]};
   }
 
-  static duckdb::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
     using Request = const typename Source::Request;
-    auto state = duckdb::make_uniq<SourceState>();
+    auto state = std::make_unique<SourceState>();
     const auto& data = input.bind_data->Cast<SourceBindData>();
     const auto* request =
       data.request != nullptr
@@ -927,18 +930,18 @@ template<typename Source>
 struct SourceLocalState final : duckdb::LocalTableFunctionState {
   std::optional<typename Source::Cursor> cursor;
 
-  static duckdb::unique_ptr<duckdb::LocalTableFunctionState> Init(
+  static std::unique_ptr<duckdb::LocalTableFunctionState> Init(
     duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
     duckdb::GlobalTableFunctionState*) {
-    return duckdb::make_uniq<SourceLocalState>();
+    return std::make_unique<SourceLocalState>();
   }
 };
 
 template<typename Source>
-duckdb::unique_ptr<duckdb::FunctionData> SourceBind(
+std::unique_ptr<duckdb::FunctionData> SourceBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   if (input.inputs[0].IsNull()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("schema name cannot be NULL"));
@@ -971,47 +974,45 @@ void SourceExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   output.SetCardinalityUnsafe(row);
 }
 
-void Decode(std::string_view wire, bool protobuf,
-            simdjson::ondemand::parser& parser, otel::ExportLogsRequest& out) {
+void Decode(std::string_view wire, bool protobuf, utils::JsonParser& parser,
+            otel::ExportLogsRequest& out) {
   if (protobuf) {
     otel::DecodeLogsRequest(wire, out);
   } else {
-    otel::ParseLogsRequest(wire, parser, out, /*padded=*/true);
+    otel::ParseLogsRequest(wire, parser, out);
   }
 }
 
-void Decode(std::string_view wire, bool protobuf,
-            simdjson::ondemand::parser& parser,
+void Decode(std::string_view wire, bool protobuf, utils::JsonParser& parser,
             otel::ExportTracesRequest& out) {
   if (protobuf) {
     otel::DecodeTracesRequest(wire, out);
   } else {
-    otel::ParseTracesRequest(wire, parser, out, /*padded=*/true);
+    otel::ParseTracesRequest(wire, parser, out);
   }
 }
 
-void Decode(std::string_view wire, bool protobuf,
-            simdjson::ondemand::parser& parser,
+void Decode(std::string_view wire, bool protobuf, utils::JsonParser& parser,
             otel::ExportMetricsRequest& out) {
   if (protobuf) {
     otel::DecodeMetricsRequest(wire, out);
   } else {
-    otel::ParseMetricsRequest(wire, parser, out, /*padded=*/true);
+    otel::ParseMetricsRequest(wire, parser, out);
   }
 }
 
 template<typename Request>
 struct ParsedPayload {
   std::string wire;
-  simdjson::ondemand::parser parser;
+  utils::JsonParser parser;
   Request request;
 };
 
 template<typename Source>
-duckdb::unique_ptr<duckdb::FunctionData> ParseBind(
+std::unique_ptr<duckdb::FunctionData> ParseBind(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  duckdb::vector<duckdb::LogicalType>& return_types,
-  duckdb::vector<duckdb::Identifier>& names) {
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
   auto data =
     BindSource<Source>(context, input.binder, kOtelSchema, return_types, names);
   const bool protobuf = ReadProtobufArgument(input.inputs);
@@ -1021,7 +1022,7 @@ duckdb::unique_ptr<duckdb::FunctionData> ParseBind(
     parsed->wire = DecodeBase64Payload(parsed->wire);
   }
   const size_t size = parsed->wire.size();
-  parsed->wire.append(otel::kJsonPadding, '\0');
+  parsed->wire.append(simdjson::SIMDJSON_PADDING, '\0');
   Decode(std::string_view{parsed->wire.data(), size}, protobuf, parsed->parser,
          parsed->request);
   parsed->request.wire_bytes = size;
@@ -1033,23 +1034,23 @@ duckdb::unique_ptr<duckdb::FunctionData> ParseBind(
 }  // namespace
 
 void RegisterOtelFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
 
   const auto add = [&]<typename Source>(const char* name) {
     for (auto arguments :
-         {duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
-          duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR,
-                                              duckdb::LogicalType::VARCHAR}}) {
-      loader.RegisterFunction(duckdb::TableFunction{
+         {std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
+          std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR,
+                                           duckdb::LogicalType::VARCHAR}}) {
+      loader.AddFunction(duckdb::TableFunction{
         name, std::move(arguments), SourceExecute<Source>, ParseBind<Source>,
         SourceState<Source>::Init, SourceLocalState<Source>::Init});
     }
   };
 
   const auto source = [&]<typename Source>(std::string_view name) {
-    loader.RegisterFunction(duckdb::TableFunction{
+    loader.AddFunction(duckdb::TableFunction{
       duckdb::Identifier{name},
-      duckdb::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
+      std::vector<duckdb::LogicalType>{duckdb::LogicalType::VARCHAR},
       SourceExecute<Source>, SourceBind<Source>, SourceState<Source>::Init,
       SourceLocalState<Source>::Init});
   };

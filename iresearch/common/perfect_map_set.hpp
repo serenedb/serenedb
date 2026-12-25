@@ -9,8 +9,8 @@
 #pragma once
 
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unordered_map.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
@@ -27,8 +27,8 @@ struct PerfectEquality {
 };
 
 template <typename T>
-using perfect_map_t = unordered_map<idx_t, T, PerfectHash, PerfectEquality>;
+using perfect_map_t = irs::containers::NodeHashMap<idx_t, T, PerfectHash, PerfectEquality>;
 
-using perfect_set_t = unordered_set<idx_t, PerfectHash, PerfectEquality>;
+using perfect_set_t = irs::containers::NodeHashSet<idx_t, PerfectHash, PerfectEquality>;
 
 } // namespace duckdb

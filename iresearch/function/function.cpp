@@ -4,6 +4,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/function_binder.hpp"
+#include "iresearch/function/function_list.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -50,7 +51,7 @@ optional_ptr<const TypedKwarg> TypedKwargs::Find(const Identifier &name) const {
 	return nullptr;
 }
 
-const vector<TypedKwarg> &TypedKwargs::GetOptions() const {
+const std::vector<TypedKwarg> &TypedKwargs::GetOptions() const {
 	return options;
 }
 
@@ -68,8 +69,8 @@ void TypedKwargs::Verify() const {
 	}
 }
 
-vector<Identifier> TypedKwargs::GetNames() const {
-	vector<Identifier> result;
+std::vector<Identifier> TypedKwargs::GetNames() const {
+	std::vector<Identifier> result;
 	for (auto &option : options) {
 		result.push_back(option.name);
 		for (auto &alias : option.aliases) {
@@ -103,7 +104,7 @@ bool FunctionData::Equals(const FunctionData *left, const FunctionData *right) {
 TableFunctionData::~TableFunctionData() {
 }
 
-unique_ptr<FunctionData> TableFunctionData::Copy() const {
+std::unique_ptr<FunctionData> TableFunctionData::Copy() const {
 	throw InternalException("Copy not supported for TableFunctionData");
 }
 
@@ -136,7 +137,7 @@ SimpleFunction::SimpleFunction(Identifier name_p, FunctionSignature signature_p)
     : Function(std::move(name_p)), signature(std::move(signature_p)) {
 }
 
-SimpleFunction::SimpleFunction(Identifier name_p, vector<LogicalType> arguments_p, LogicalType return_type,
+SimpleFunction::SimpleFunction(Identifier name_p, std::vector<LogicalType> arguments_p, LogicalType return_type,
                                LogicalType varargs_p)
     : Function(std::move(name_p)), signature(std::move(arguments_p), std::move(return_type)) {
 	if (varargs_p.id() != LogicalTypeId::INVALID) {
@@ -152,7 +153,7 @@ static bool RequiresCatalogAndSchemaNamePrefix(const Identifier &catalog_name, c
 	       schema_name != Identifier::DefaultSchema();
 }
 
-string FunctionParameter::ToString() const {
+std::string FunctionParameter::ToString() const {
 	if (kind == FunctionParameterKind::VAR_POSITIONAL) {
 		return absl::StrCat("*", SQLIdentifier::ToString(name), " ", type.ToString());
 	}
@@ -170,7 +171,7 @@ static_assert(std::is_nothrow_move_constructible<FunctionSignature>::value, "Fun
 static_assert(std::is_nothrow_move_assignable<FunctionSignature>::value, "FunctionSignature must stay movable");
 
 auto FunctionSignature::AddTypedKwargs(Identifier name, TypedKwargs schema) -> FunctionSignature & {
-	typed_kwargs = make_shared_ptr<TypedKwargs>(std::move(schema));
+	typed_kwargs = std::make_shared<TypedKwargs>(std::move(schema));
 	return AddKwargs(std::move(name), LogicalType::ANY);
 }
 
@@ -187,19 +188,19 @@ auto FunctionSignature::ExtendTypedKwargs(const std::function<void(TypedKwargs &
 	}
 	if (typed_kwargs.use_count() > 1) {
 		// other signatures copied from this one share its schema - extend a copy of it
-		typed_kwargs = make_shared_ptr<TypedKwargs>(*typed_kwargs);
+		typed_kwargs = std::make_shared<TypedKwargs>(*typed_kwargs);
 	}
 	configure(*typed_kwargs);
 	return *this;
 }
 
-string FunctionSignature::ToString() const {
+std::string FunctionSignature::ToString() const {
 	// A keyword-only parameter that no "*args" precedes closes the positional parameters by itself, which Python
 	// spells as a bare "*" in that position; a "/" likewise closes the positional-only parameters
 	const auto positional_only_count = GetPositionalOnlyParameterCount();
 	auto needs_separator = !GetArgs();
 	idx_t param_idx = 0;
-	const auto params = absl::StrJoin(parameters, ", ", [&](string *out, const FunctionParameter &param) {
+	const auto params = absl::StrJoin(parameters, ", ", [&](std::string *out, const FunctionParameter &param) {
 		if (param_idx++ == positional_only_count && positional_only_count > 0) {
 			absl::StrAppend(out, "/, ");
 		}
@@ -217,7 +218,7 @@ string FunctionSignature::ToString() const {
 	return absl::StrCat("(", params, closing, " -> ", return_type.ToString());
 }
 
-string SimpleFunction::ToString() const {
+std::string SimpleFunction::ToString() const {
 	if (RequiresCatalogAndSchemaNamePrefix(GetCatalogName(), GetSchemaName())) {
 		return absl::StrCat(SQLIdentifier::ToString(GetCatalogName()), ".", SQLIdentifier::ToString(GetSchemaName()),
 		                    ".", SQLIdentifier::ToString(name), signature.ToString());
@@ -240,6 +241,8 @@ void BuiltinFunctions::Initialize() {
 	AddCollation("nocase", LowerFun::GetFunction(), true);
 	AddCollation("noaccent", StripAccentsFun::GetFunction(), true);
 	AddCollation("nfc", NFCNormalizeFun::GetFunction());
+
+	FunctionList::RegisterFunctions(*this, FunctionList::GetInternalFunctionList());
 }
 
 LogicalType FunctionSignature::LambdaSourceType() {
@@ -360,16 +363,16 @@ void FunctionSignature::Verify() const {
 	}
 }
 
-string Function::CallToString(const Identifier &catalog_name, const Identifier &schema_name, const Identifier &name,
-                              const vector<LogicalType> &arguments,
-                              const vector<pair<Identifier, LogicalType>> &named_arguments,
+std::string Function::CallToString(const Identifier &catalog_name, const Identifier &schema_name, const Identifier &name,
+                              const std::vector<LogicalType> &arguments,
+                              const std::vector<std::pair<Identifier, LogicalType>> &named_arguments,
                               const LogicalType &varargs) {
 	const auto positional = absl::StrJoin(arguments, ", ", ToStringFormatter());
 	const auto named =
-	    absl::StrJoin(named_arguments, ", ", [](string *out, const pair<Identifier, LogicalType> &arg) {
+	    absl::StrJoin(named_arguments, ", ", [](std::string *out, const std::pair<Identifier, LogicalType> &arg) {
 		    absl::StrAppend(out, SQLQuotedIdentifier::ToString(arg.first), " := ", arg.second.ToString());
 	    });
-	const auto variadic = varargs.IsValid() ? absl::StrCat("[", varargs.ToString(), "...]") : string();
+	const auto variadic = varargs.IsValid() ? absl::StrCat("[", varargs.ToString(), "...]") : std::string();
 	const std::string_view named_separator = arguments.empty() || named_arguments.empty() ? "" : ", ";
 	const std::string_view variadic_separator =
 	    variadic.empty() || (arguments.empty() && named_arguments.empty()) ? "" : ", ";
@@ -382,11 +385,11 @@ string Function::CallToString(const Identifier &catalog_name, const Identifier &
 	                    variadic, ")");
 }
 
-string Function::CallToString(const Identifier &catalog_name, const Identifier &schema_name, const Identifier &name,
-                              const vector<LogicalType> &arguments, const LogicalType &varargs,
+std::string Function::CallToString(const Identifier &catalog_name, const Identifier &schema_name, const Identifier &name,
+                              const std::vector<LogicalType> &arguments, const LogicalType &varargs,
                               const LogicalType &return_type) {
-	string result =
-	    CallToString(catalog_name, schema_name, name, arguments, vector<pair<Identifier, LogicalType>> {}, varargs);
+	std::string result =
+	    CallToString(catalog_name, schema_name, name, arguments, std::vector<std::pair<Identifier, LogicalType>> {}, varargs);
 	absl::StrAppend(&result, " -> ", return_type.ToString());
 	return result;
 }
@@ -399,7 +402,7 @@ hash_t BoundSimpleFunction::Hash() const {
 	return hash;
 }
 
-string BoundSimpleFunction::ToString() const {
+std::string BoundSimpleFunction::ToString() const {
 	return Function::CallToString(GetCatalogName(), GetSchemaName(), GetName(), arguments, LogicalTypeId::INVALID,
 	                              return_type);
 }
@@ -407,7 +410,7 @@ string BoundSimpleFunction::ToString() const {
 bool FunctionSignature::IsSameOverload(const FunctionSignature &other) const {
 	// the parameters a caller can pass by position, "*args" and "**kwargs", in declaration order
 	auto ordered = [](const FunctionSignature &signature) {
-		vector<reference<const FunctionParameter>> result;
+		std::vector<std::reference_wrapper<const FunctionParameter>> result;
 		for (auto &param : signature.GetParameters()) {
 			if (param.GetKind() != FunctionParameterKind::KEYWORD_ONLY) {
 				result.push_back(param);
@@ -459,7 +462,7 @@ bool FunctionSignature::IsSameOverload(const FunctionSignature &other) const {
 //----------------------------------------------------------------------------------------------------------------------
 // Bind Function Input
 //----------------------------------------------------------------------------------------------------------------------
-unique_ptr<Expression> BindFunctionInput::CastToParameter(idx_t arg_idx) const {
+std::unique_ptr<Expression> BindFunctionInput::CastToParameter(idx_t arg_idx) const {
 	auto &types = function.GetArguments();
 	auto &expr = *arguments[arg_idx];
 	if (arg_idx >= types.size() || !types[arg_idx].IsComplete() || expr.GetReturnType() == types[arg_idx]) {
@@ -478,7 +481,7 @@ Value BindFunctionInput::GetConstant(idx_t arg_idx, bool accept_null) const {
 		throw ParameterNotResolvedException();
 	}
 	// Use the argument name if available, otherwise use the argument index
-	string argument_name;
+	std::string argument_name;
 	if (argument_names && arg_idx < argument_names->size() && !argument_names->at(arg_idx).empty()) {
 		argument_name = absl::StrCat("The ", SQLQuotedIdentifier::ToString(argument_names->at(arg_idx)), " argument");
 	} else {
@@ -496,7 +499,7 @@ Value BindFunctionInput::GetConstant(idx_t arg_idx, bool accept_null) const {
 	return value;
 }
 
-optional<Value> BindFunctionInput::TryGetConstant(idx_t arg_idx) const {
+std::optional<Value> BindFunctionInput::TryGetConstant(idx_t arg_idx) const {
 	if (arg_idx >= arguments.size()) {
 		return {};
 	}

@@ -23,8 +23,8 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
-#include "iresearch/common/shared_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 
 namespace duckdb {
 
@@ -46,8 +46,8 @@ public:
 
 	explicit ZoneLUT(const datetime::TimeZone &tz);
 
-	static shared_ptr<const ZoneLUT> Get(const datetime::TimeZone &tz);
-	static shared_ptr<const ZoneLUT> Get(string &tz_name);
+	static std::shared_ptr<const ZoneLUT> Get(const datetime::TimeZone &tz);
+	static std::shared_ptr<const ZoneLUT> Get(std::string &tz_name);
 
 	bool IsValid() const {
 		return valid;
@@ -165,7 +165,7 @@ private:
 		return DateTrunc::FloorDiv(micros, Interval::MICROS_PER_DAY) - DateTruncTable::FIRST_DAY;
 	}
 
-	[[gnu::always_inline]] static inline const ZoneDay *Entry(const unsafe_vector<ZoneDay> &days, int64_t day) {
+	[[gnu::always_inline]] static inline const ZoneDay *Entry(const std::vector<ZoneDay> &days, int64_t day) {
 		if (day < 0 || day >= DateTruncTable::DAY_COUNT) {
 			return nullptr;
 		}
@@ -173,12 +173,12 @@ private:
 		return entry.transition == MULTIPLE_TRANSITIONS ? nullptr : &entry;
 	}
 
-	[[gnu::always_inline]] static inline const ZoneDay *Find(const unsafe_vector<ZoneDay> &days, int64_t micros) {
+	[[gnu::always_inline]] static inline const ZoneDay *Find(const std::vector<ZoneDay> &days, int64_t micros) {
 		return Entry(days, DayIndex(micros));
 	}
 
-	unsafe_vector<ZoneDay> instants;
-	unsafe_vector<ZoneDay> walls;
+	std::vector<ZoneDay> instants;
+	std::vector<ZoneDay> walls;
 	bool valid = true;
 	bool fixed = false;
 	int64_t fixed_offset = 0;
@@ -189,8 +189,8 @@ private:
 	int64_t hour_bucket_first_day = DateTruncTable::DAY_COUNT;
 	int64_t minute_bucket_first_day = DateTruncTable::DAY_COUNT;
 	int64_t day_bucket_first_day = DateTruncTable::DAY_COUNT;
-	vector<int64_t> jump_days;
-	vector<pair<int64_t, int32_t>> repeated_midnights;
+	std::vector<int64_t> jump_days;
+	std::vector<std::pair<int64_t, int32_t>> repeated_midnights;
 };
 
 } // namespace duckdb

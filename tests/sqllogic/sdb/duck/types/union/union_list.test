@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -28,6 +27,7 @@ CREATE TABLE tbl2 (union_with_list UNION(list INT[], num INT));
 statement ok
 INSERT INTO tbl2 VALUES ([1, 2, 3]), (4), ([5]), (6), (NULL), (7), (list_value(8, 9, 10));
 
+# serened sends a UNION value to the client as the text a cast to TEXT gives, as its docs say
 query rowsort
 SELECT * FROM tbl2
 ----
@@ -35,14 +35,15 @@ SELECT * FROM tbl2
 6
 7
 NULL
-{1,2,3}
-{5}
-{8,9,10}
+[1, 2, 3]
+[5]
+[8, 9, 10]
 
+# as above
 query
 SELECT * FROM tbl2 WHERE union_with_list = [5]
 ----
-{5}
+[5]
 
 query rowsort
 SELECT union_with_list.num FROM tbl2;
@@ -84,19 +85,20 @@ INSERT INTO tbl3 VALUES
     (union_value(strs:=NULL)), 
     (union_value(strs:=[1]))
 
+# as above
 query rowsort
 SELECT union_tag(union_with_lists), union_with_lists FROM tbl3
 ----
-nums	{1,2}
-nums	{3,4}
-nums	{5}
-nums	{NULL,6}
+nums	[1, 2]
+nums	[3, 4]
+nums	[5]
+nums	[NULL, 6]
 strs	NULL
-strs	{1}
-strs	{five}
-strs	{one,two}
-strs	{six}
-strs	{three,NULL}
+strs	[1]
+strs	[five]
+strs	[one, two]
+strs	[six]
+strs	[three, NULL]
 
 query
 WITH t(id, l, r) AS (

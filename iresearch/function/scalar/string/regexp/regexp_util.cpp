@@ -2,7 +2,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "re2/re2.h"
 #include "re2/stringpiece.h"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -10,7 +10,7 @@ namespace duckdb {
 
 namespace regexp_util {
 
-bool TryParseConstantPattern(optional<Value> pattern_value, string &constant_string) {
+bool TryParseConstantPattern(std::optional<Value> pattern_value, std::string &constant_string) {
 	if (!pattern_value || pattern_value->IsNull() || pattern_value->type().id() != LogicalTypeId::VARCHAR) {
 		return false;
 	}
@@ -18,7 +18,7 @@ bool TryParseConstantPattern(optional<Value> pattern_value, string &constant_str
 	return true;
 }
 
-void ParseRegexOptions(const string &options, duckdb_re2::RE2::Options &result, bool *global_replace,
+void ParseRegexOptions(const std::string &options, duckdb_re2::RE2::Options &result, bool *global_replace,
                        bool *no_match_returns_input) {
 	for (idx_t i = 0; i < options.size(); i++) {
 		switch (options[i]) {
@@ -82,8 +82,8 @@ void ParseRegexOptions(const Value &options_str, RE2::Options &target, bool *glo
 	ParseRegexOptions(StringValue::Get(options_str), target, global_replace, no_match_returns_input);
 }
 
-void ParseGroupNameList(const string &function_name, const Value &list_val, const string &pattern_string,
-                        RE2::Options &options, bool require_constant_pattern, vector<string> &out_names,
+void ParseGroupNameList(const std::string &function_name, const Value &list_val, const std::string &pattern_string,
+                        RE2::Options &options, bool require_constant_pattern, std::vector<std::string> &out_names,
                         child_list_t<LogicalType> &out_struct_children) {
 	if (list_val.IsNull() || list_val.type().id() != LogicalTypeId::LIST) {
 		throw BinderException("Group specification must be a non-NULL LIST");
@@ -103,7 +103,7 @@ void ParseGroupNameList(const string &function_name, const Value &list_val, cons
 		}
 		name_set.insert(Identifier(name));
 		out_names.push_back(name);
-		out_struct_children.emplace_back(make_pair(name, LogicalType::VARCHAR));
+		out_struct_children.emplace_back(std::make_pair(name, LogicalType::VARCHAR));
 	}
 	if (require_constant_pattern) {
 		duckdb_re2::StringPiece const_piece(pattern_string.c_str(), pattern_string.size());
@@ -125,7 +125,7 @@ idx_t AdvanceOneUTF8Basic(const duckdb_re2::StringPiece &input, idx_t base) {
 	if (base >= input.length()) {
 		return 1; // Out of bounds, just advance one byte
 	}
-	const idx_t char_len = Utf8Proc::ClassifyLead(static_cast<uint8_t>(input[base])).claimed;
+	const idx_t char_len = irs::utf8_utils::ClassifyLead(static_cast<uint8_t>(input[base])).claimed;
 	if (base + char_len > input.length()) {
 		return 1;
 	}
@@ -133,7 +133,7 @@ idx_t AdvanceOneUTF8Basic(const duckdb_re2::StringPiece &input, idx_t base) {
 }
 
 void VerifyUTF8Result(const char *data, idx_t size) {
-	if (!Utf8Proc::IsValid(data, size)) {
+	if (!irs::utf8_utils::IsValid(data, size)) {
 		throw InvalidInputException("Regular expression result is not valid UTF-8 - \\C matched part of a character");
 	}
 }
@@ -150,7 +150,7 @@ RegexPatternCache::RegexPatternCache(duckdb_re2::RE2::Options options_p) : optio
 }
 
 duckdb_re2::RE2 &RegexPatternCache::Get(duckdb_re2::StringPiece pattern) {
-	const auto matches = [&](const string &key) {
+	const auto matches = [&](const std::string &key) {
 		return key.size() == pattern.size() && memcmp(key.data(), pattern.data(), pattern.size()) == 0;
 	};
 	if (last_used < entries.size() && matches(entries[last_used].first)) {
@@ -162,18 +162,18 @@ duckdb_re2::RE2 &RegexPatternCache::Get(duckdb_re2::StringPiece pattern) {
 			return *entries[i].second;
 		}
 	}
-	auto re = make_uniq<duckdb_re2::RE2>(pattern, options);
+	auto re = std::make_unique<duckdb_re2::RE2>(pattern, options);
 	if (!re->ok()) {
 		regexp_util::ThrowPatternError(*re);
 	}
-	string key(pattern.data(), pattern.size());
+	std::string key(pattern.data(), pattern.size());
 	if (entries.size() < CAPACITY) {
 		entries.emplace_back(std::move(key), std::move(re));
 		last_used = entries.size() - 1;
 	} else {
 		last_used = next_replaced;
 		next_replaced = (next_replaced + 1) % CAPACITY;
-		entries[last_used] = make_pair(std::move(key), std::move(re));
+		entries[last_used] = std::make_pair(std::move(key), std::move(re));
 	}
 	return *entries[last_used].second;
 }

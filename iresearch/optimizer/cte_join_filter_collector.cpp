@@ -12,12 +12,12 @@
 
 namespace duckdb {
 
-CTEJoinFilterCollector::CTEJoinFilterCollector(const unordered_map<TableIndex, TableIndex> &targets)
+CTEJoinFilterCollector::CTEJoinFilterCollector(const irs::containers::NodeHashMap<TableIndex, TableIndex> &targets)
     : join_targets(targets) {
 }
 
-vector<CTEJoinFilter> CTEJoinFilterCollector::Collect(LogicalOperator &op,
-                                                      const unordered_map<TableIndex, TableIndex> &targets) {
+std::vector<CTEJoinFilter> CTEJoinFilterCollector::Collect(LogicalOperator &op,
+                                                      const irs::containers::NodeHashMap<TableIndex, TableIndex> &targets) {
 	CTEJoinFilterCollector collector(targets);
 	collector.VisitOperator(op);
 	return std::move(collector.join_filters);
@@ -25,14 +25,14 @@ vector<CTEJoinFilter> CTEJoinFilterCollector::Collect(LogicalOperator &op,
 
 static bool CanPassCTEJoinFilter(LogicalOperator &op) {
 	bool safe = true;
-	LogicalOperatorVisitor::EnumerateExpressions(op, [&](unique_ptr<Expression> *expr) {
+	LogicalOperatorVisitor::EnumerateExpressions(op, [&](std::unique_ptr<Expression> *expr) {
 		safe &= !(*expr)->IsVolatile() && !(*expr)->CanThrow() && !(*expr)->RequiresOrderedExecution() &&
 		        !ExpressionBarrier::Contains(**expr);
 	});
 	return safe;
 }
 
-static bool ContainsCTEJoinKeys(LogicalOperator &op, const vector<ColumnBinding> &keys) {
+static bool ContainsCTEJoinKeys(LogicalOperator &op, const std::vector<ColumnBinding> &keys) {
 	auto bindings = op.GetColumnBindings();
 	for (auto &key : keys) {
 		if (!absl::c_linear_search(bindings, key)) {
@@ -42,7 +42,7 @@ static bool ContainsCTEJoinKeys(LogicalOperator &op, const vector<ColumnBinding>
 	return true;
 }
 
-static bool MapCTEJoinProjection(LogicalProjection &projection, vector<ColumnBinding> &keys) {
+static bool MapCTEJoinProjection(LogicalProjection &projection, std::vector<ColumnBinding> &keys) {
 	for (auto &key : keys) {
 		if (key.table_index != projection.table_index) {
 			return false;
@@ -56,7 +56,7 @@ static bool MapCTEJoinProjection(LogicalProjection &projection, vector<ColumnBin
 	return true;
 }
 
-static optional_ptr<LogicalCTERef> FindCTEJoinSource(LogicalOperator &op, vector<ColumnBinding> &keys) {
+static optional_ptr<LogicalCTERef> FindCTEJoinSource(LogicalOperator &op, std::vector<ColumnBinding> &keys) {
 	if (!ContainsCTEJoinKeys(op, keys)) {
 		return nullptr;
 	}
@@ -87,8 +87,8 @@ void CTEJoinFilterCollector::VisitOperator(LogicalOperator &op) {
 		return;
 	}
 	auto &join = op.Cast<LogicalComparisonJoin>();
-	vector<ColumnBinding> left_keys, right_keys;
-	vector<ExpressionType> comparisons;
+	std::vector<ColumnBinding> left_keys, right_keys;
+	std::vector<ExpressionType> comparisons;
 	for (auto &condition : join.conditions) {
 		if (!condition.IsComparison() ||
 		    (condition.GetComparisonType() != ExpressionType::COMPARE_EQUAL &&
@@ -114,8 +114,8 @@ void CTEJoinFilterCollector::VisitOperator(LogicalOperator &op) {
 }
 
 void CTEJoinFilterCollector::PushFilter(LogicalOperator &op, const LogicalCTERef &source,
-                                        const vector<ColumnBinding> &source_keys, vector<ColumnBinding> target_keys,
-                                        const vector<ExpressionType> &comparisons) {
+                                        const std::vector<ColumnBinding> &source_keys, std::vector<ColumnBinding> target_keys,
+                                        const std::vector<ExpressionType> &comparisons) {
 	if (!ContainsCTEJoinKeys(op, target_keys) || !CanPassCTEJoinFilter(op)) {
 		return;
 	}
@@ -192,9 +192,9 @@ void CTEJoinFilterCollector::PushFilter(LogicalOperator &op, const LogicalCTERef
 }
 
 void CTEJoinFilterCollector::AddFilter(const LogicalCTERef &source, const LogicalCTERef &target,
-                                       const vector<ColumnBinding> &source_keys,
-                                       const vector<ColumnBinding> &target_keys,
-                                       const vector<ExpressionType> &comparisons) {
+                                       const std::vector<ColumnBinding> &source_keys,
+                                       const std::vector<ColumnBinding> &target_keys,
+                                       const std::vector<ExpressionType> &comparisons) {
 	D_ASSERT(!comparisons.empty() && source_keys.size() == comparisons.size() &&
 	         target_keys.size() == comparisons.size());
 	auto target_entry = join_targets.find(target.cte_index);

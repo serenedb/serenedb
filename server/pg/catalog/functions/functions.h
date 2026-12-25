@@ -24,14 +24,14 @@
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
-#include <iresearch/planner/planner_extension.hpp>
+#include <iresearch/planner/planner_pass.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -55,28 +55,28 @@ struct NamedScalar {
   duckdb::scalar_function_t function;
 };
 
-void Register(duckdb::ExtensionLoader& loader, std::string_view schema,
+void Register(duckdb::BuiltinFunctions& loader, std::string_view schema,
               duckdb::FunctionStability stability,
               duckdb::ScalarFunctionSet set);
-void RegisterScalar(duckdb::ExtensionLoader& loader, std::string_view schema,
+void RegisterScalar(duckdb::BuiltinFunctions& loader, std::string_view schema,
                     std::string_view name, duckdb::FunctionStability stability,
                     duckdb::init_local_state_t init,
                     std::span<const duckdb::ScalarFunction> functions);
-void ExtendScalar(duckdb::ExtensionLoader& loader, std::string_view name,
+void ExtendScalar(duckdb::BuiltinFunctions& loader, std::string_view name,
                   duckdb::FunctionStability stability,
                   duckdb::init_local_state_t init,
                   std::span<const duckdb::ScalarFunction> functions);
-void RegisterTable(duckdb::ExtensionLoader& loader, std::string_view schema,
+void RegisterTable(duckdb::BuiltinFunctions& loader, std::string_view schema,
                    duckdb::TableFunction function);
 
-duckdb::unique_ptr<duckdb::Expression> BindNull(
+std::unique_ptr<duckdb::Expression> BindNull(
   duckdb::FunctionBindExpressionInput& input);
 
-inline duckdb::unique_ptr<duckdb::FunctionLocalState> InitSession(
+inline std::unique_ptr<duckdb::FunctionLocalState> InitSession(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
   duckdb::FunctionData*) {
-  return duckdb::make_uniq<SessionState>(&state.GetContext(), expr.BoundRole(),
-                                         expr.BoundSearchPath().get());
+  return std::make_unique<SessionState>(&state.GetContext(), expr.BoundRole(),
+                                        expr.BoundSearchPath().get());
 }
 
 inline const Session& SessionOf(duckdb::ExpressionState& state) {
@@ -93,10 +93,10 @@ struct RowsState final : duckdb::LocalTableFunctionState {
 };
 
 template<typename Row>
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> InitRows(
+std::unique_ptr<duckdb::LocalTableFunctionState> InitRows(
   duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState*) {
-  return duckdb::make_uniq<RowsState<Row>>();
+  return std::make_unique<RowsState<Row>>();
 }
 
 template<typename Row, auto Load, auto Write>
@@ -124,21 +124,21 @@ duckdb::OperatorResultType RowsInOut(duckdb::ExecutionContext& context,
   return duckdb::OperatorResultType::HAVE_MORE_OUTPUT;
 }
 
-void RegisterAclFunctions(duckdb::ExtensionLoader& loader);
-void RegisterDbsizeFunctions(duckdb::ExtensionLoader& loader);
-void RegisterFormatTypeFunctions(duckdb::ExtensionLoader& loader);
-void RegisterRegprocFunctions(duckdb::ExtensionLoader& loader);
-void RegisterRuleutilsFunctions(duckdb::ExtensionLoader& loader);
-void RegisterSequenceFunctions(duckdb::ExtensionLoader& loader);
-void RegisterMiscFunctions(duckdb::ExtensionLoader& loader);
-void RegisterObjectAddressFunctions(duckdb::ExtensionLoader& loader);
-void RegisterSubscriptionFunctions(duckdb::ExtensionLoader& loader);
-void RegisterInformationSchemaFunctions(duckdb::ExtensionLoader& loader);
+void RegisterAclFunctions(duckdb::BuiltinFunctions& loader);
+void RegisterDbsizeFunctions(duckdb::BuiltinFunctions& loader);
+void RegisterFormatTypeFunctions(duckdb::BuiltinFunctions& loader);
+void RegisterRegprocFunctions(duckdb::BuiltinFunctions& loader);
+void RegisterRuleutilsFunctions(duckdb::BuiltinFunctions& loader);
+void RegisterSequenceFunctions(duckdb::BuiltinFunctions& loader);
+void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader);
+void RegisterObjectAddressFunctions(duckdb::BuiltinFunctions& loader);
+void RegisterSubscriptionFunctions(duckdb::BuiltinFunctions& loader);
+void RegisterInformationSchemaFunctions(duckdb::BuiltinFunctions& loader);
 
 void RegisterFunctions(duckdb::DatabaseInstance& db);
 
 duckdb::GetSQLValueFunctionReturnType SystemUserValueFunction(
-  duckdb::PlannerExtensionInput& input, const std::string& column_name,
-  duckdb::unique_ptr<duckdb::ParsedExpression>& result);
+  duckdb::PlannerPassInput& input, const std::string& column_name,
+  std::unique_ptr<duckdb::ParsedExpression>& result);
 
 }  // namespace sdb::pg

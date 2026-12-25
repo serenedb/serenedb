@@ -51,10 +51,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             held = self.fake.held_read
             if held is None or held[0] not in name or len(body) <= held[1]:
                 return body
-            self.fake.held_read = None
+            if not held[2]:
+                self.fake.held_read = None
+        self.fake.read_held.set()
         self.wfile.write(body[:held[1]])
         self.wfile.flush()
-        self.fake.read_held.set()
         if not self.fake.read_resumed.wait(10):
             self.fake.read_held.clear()
         return body[held[1]:]
@@ -96,7 +97,7 @@ class FakeStore:
     def __init__(self, handler: type[Handler], port: int = 0) -> None:
         self.lock = threading.Lock()
         self.requests: collections.Counter[str] = collections.Counter()
-        self.held_read: tuple[str, int] | None = None
+        self.held_read: tuple[str, int, bool] | None = None
         self.read_held = threading.Event()
         self.read_resumed = threading.Event()
         self.trickle = 0
@@ -122,15 +123,15 @@ class FakeStore:
         with self.lock:
             self.requests[kind] += 1
 
-    def hold_read(self, name: str, after: int) -> None:
-        """The next ranged read of more than [after] bytes of an object whose name contains [name]
-        sends [after] of them, sets `read_held`, and sends the rest once `read_resumed` is set. It
-        gives up after ten seconds, before a client's deadline, and clears `read_held`: what
-        returns while `read_held` is set did not wait for the rest."""
+    def hold_read(self, name: str, after: int, every: bool = False) -> None:
+        """The next ranged read of more than [after] bytes of an object whose name contains [name],
+        or each one when [every], sets `read_held`, sends [after] of them, and sends the rest once
+        `read_resumed` is set. It gives up after ten seconds, before a client's deadline, and clears
+        `read_held`: what returns while `read_held` is set did not wait for the rest."""
         self.read_held.clear()
         self.read_resumed.clear()
         with self.lock:
-            self.held_read = (name, after)
+            self.held_read = (name, after, every)
 
 
 def list_page(names: list[str], prefix: str, delimiter: str, after: str,

@@ -7,7 +7,7 @@
 
 namespace duckdb {
 
-PhysicalCrossProduct::PhysicalCrossProduct(PhysicalPlan &physical_plan, vector<LogicalType> types,
+PhysicalCrossProduct::PhysicalCrossProduct(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
                                            PhysicalOperator &left, PhysicalOperator &right, idx_t estimated_cardinality)
     : CachingPhysicalOperator(physical_plan, PhysicalOperatorType::CROSS_PRODUCT, std::move(types),
                               estimated_cardinality) {
@@ -43,7 +43,7 @@ public:
 
 	ColumnDataCollection rhs_materialized;
 	ColumnDataAppendState append_state;
-	mutex rhs_lock;
+	absl::Mutex rhs_lock;
 };
 
 class CrossProductLocalSinkState : public LocalSinkState {
@@ -53,17 +53,17 @@ public:
 	}
 };
 
-unique_ptr<GlobalSinkState> PhysicalCrossProduct::GetGlobalSinkState(ClientContext &context) const {
-	return make_uniq<CrossProductGlobalState>(context, *this);
+std::unique_ptr<GlobalSinkState> PhysicalCrossProduct::GetGlobalSinkState(ClientContext &context) const {
+	return std::make_unique<CrossProductGlobalState>(context, *this);
 }
 
-unique_ptr<LocalSinkState> PhysicalCrossProduct::GetLocalSinkState(ExecutionContext &context) const {
-	return make_uniq<CrossProductLocalSinkState>();
+std::unique_ptr<LocalSinkState> PhysicalCrossProduct::GetLocalSinkState(ExecutionContext &context) const {
+	return std::make_unique<CrossProductLocalSinkState>();
 }
 
 SinkResultType PhysicalCrossProduct::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
 	auto &sink = input.global_state.Cast<CrossProductGlobalState>();
-	lock_guard<mutex> client_guard(sink.rhs_lock);
+	absl::MutexLock client_guard(sink.rhs_lock);
 	sink.rhs_materialized.Append(sink.append_state, chunk);
 	return SinkResultType::NEED_MORE_INPUT;
 }
@@ -177,9 +177,9 @@ public:
 	}
 };
 
-unique_ptr<OperatorState> PhysicalCrossProduct::GetOperatorState(ExecutionContext &context) const {
+std::unique_ptr<OperatorState> PhysicalCrossProduct::GetOperatorState(ExecutionContext &context) const {
 	auto &sink = sink_state->Cast<CrossProductGlobalState>();
-	return make_uniq<CrossProductOperatorState>(sink.rhs_materialized);
+	return std::make_unique<CrossProductOperatorState>(sink.rhs_materialized);
 }
 
 OperatorResultType PhysicalCrossProduct::ExecuteInternal(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
@@ -195,7 +195,7 @@ void PhysicalCrossProduct::BuildPipelines(Pipeline &current, MetaPipeline &meta_
 	PhysicalJoin::BuildJoinPipelines(current, meta_pipeline, *this);
 }
 
-vector<const_reference<PhysicalOperator>> PhysicalCrossProduct::GetSources() const {
+std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalCrossProduct::GetSources() const {
 	return children[0].get().GetSources();
 }
 

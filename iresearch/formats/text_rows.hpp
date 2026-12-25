@@ -10,7 +10,7 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 
@@ -77,7 +77,7 @@ TextColumn BindTextStrings(const TextStringCell &cell) {
 		const VectorRows rows(*cell.data);
 		const auto values = UnifiedVectorFormat::GetData<string_t>(*cell.data);
 		const auto null_size = static_cast<uint32_t>(cell.null_text.size());
-		auto plain = reinterpret_cast<bool *>(cell.arena->Allocate(MaxValue<idx_t>(count, 1)));
+		auto plain = reinterpret_cast<bool *>(cell.arena->Allocate(std::max<idx_t>(count, 1)));
 		for (idx_t i = 0; i < count; i++) {
 			const auto idx = rows.Index(begin + i);
 			if (!rows.Valid(idx)) {
@@ -117,7 +117,7 @@ TextColumn BindTextStrings(const TextStringCell &cell) {
 class TextRenderedColumn {
 public:
 	using Render = void (*)(const void *state, idx_t begin, idx_t count, char **cursors);
-	using Append = void (*)(const void *state, idx_t begin, idx_t count, string &scratch, idx_t *offsets);
+	using Append = void (*)(const void *state, idx_t begin, idx_t count, std::string &scratch, idx_t *offsets);
 
 	TextColumn Bind(Render render, idx_t fixed_bound, const void *state);
 	TextColumn BindAppend(Append append, const void *state);
@@ -132,10 +132,10 @@ private:
 	idx_t fixed_bound = 0;
 	const void *state = nullptr;
 	idx_t first = 0;
-	string scratch;
-	vector<idx_t> offsets;
-	vector<char *> slots;
-	vector<uint32_t> sizes;
+	std::string scratch;
+	std::vector<idx_t> offsets;
+	std::vector<char *> slots;
+	std::vector<uint32_t> sizes;
 };
 
 struct TextListSyntax {
@@ -166,8 +166,8 @@ private:
 	TextColumn child;
 	TextListSyntax syntax;
 	idx_t child_first = 0;
-	vector<uint32_t> child_sizes;
-	vector<char *> child_cursors;
+	std::vector<uint32_t> child_sizes;
+	std::vector<char *> child_cursors;
 };
 
 class TextRows {
@@ -175,35 +175,35 @@ public:
 	static constexpr idx_t ROW_TAG_BYTES = 5;
 	static constexpr idx_t FIELD_LENGTH_BYTES = 4;
 
-	void Measure(const vector<TextColumn> &columns, idx_t begin, idx_t count, const TextRowShape &shape);
+	void Measure(const std::vector<TextColumn> &columns, idx_t begin, idx_t count, const TextRowShape &shape);
 	idx_t RowSize(idx_t row) const {
 		return row_sizes[row];
 	}
-	idx_t Write(const vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t last, char *base);
-	void WriteAt(const vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t last,
+	idx_t Write(const std::vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t last, char *base);
+	void WriteAt(const std::vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t last,
 	             char **row_cursors);
 
 private:
-	void WriteRows(const vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t rows);
+	void WriteRows(const std::vector<TextColumn> &columns, const TextRowShape &shape, idx_t first, idx_t rows);
 
-	vector<uint32_t> field_sizes;
-	vector<idx_t> row_sizes;
-	vector<bool> null_rows;
-	string null_scratch;
-	vector<char *> cursors;
+	std::vector<uint32_t> field_sizes;
+	std::vector<idx_t> row_sizes;
+	std::vector<bool> null_rows;
+	std::string null_scratch;
+	std::vector<char *> cursors;
 	idx_t begin = 0;
 	idx_t count = 0;
 };
 
 class TextNestedColumn {
 public:
-	TextColumn Bind(const vector<TextColumn> &members, const TextRowShape &shape);
+	TextColumn Bind(const std::vector<TextColumn> &members, const TextRowShape &shape);
 
 private:
 	static void Size(const TextColumn &column, idx_t begin, idx_t count, uint32_t *sizes);
 	static void Write(const TextColumn &column, idx_t begin, idx_t count, char **cursors);
 
-	const vector<TextColumn> *members = nullptr;
+	const std::vector<TextColumn> *members = nullptr;
 	TextRowShape shape;
 	TextRows rows;
 	idx_t measured = 0;

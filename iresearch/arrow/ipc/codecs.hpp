@@ -10,8 +10,8 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/mutex.hpp"
-#include "iresearch/common/optional.hpp"
+#include <absl/synchronization/mutex.h>
+#include <optional>
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/formats/arrow_ipc.hpp"
@@ -26,10 +26,10 @@ namespace ext_arrow {
 //! How the bodies of RecordBatch messages are compressed when writing Arrow IPC
 struct ArrowIpcCompressionOptions {
 	ArrowIpcCodec type = ArrowIpcCodec::NONE;
-	optional<int64_t> level;
+	std::optional<int64_t> level;
 
 	static ArrowIpcCompressionOptions Parse(optional_ptr<const Value> compression, optional_ptr<const Value> level);
-	static ArrowIpcCompressionOptions Parse(const identifier_map_t<vector<Value>> &options);
+	static ArrowIpcCompressionOptions Parse(const identifier_map_t<std::vector<Value>> &options);
 };
 
 //! A buffer as a compressed body stores it: its uncompressed length (-1 when kept uncompressed), then its bytes
@@ -56,7 +56,7 @@ private:
 	Allocator &allocator;
 	BlockCompressorPool pool;
 	BlockCompressor local;
-	unique_ptr<TaskExecutor> executor;
+	std::unique_ptr<TaskExecutor> executor;
 };
 
 } // namespace ext_arrow

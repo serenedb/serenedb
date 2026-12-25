@@ -5,6 +5,8 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 namespace {
@@ -30,7 +32,7 @@ enum class PEGParseState {
 
 class PEGExpressionParser {
 public:
-	explicit PEGExpressionParser(const vector<PEGToken> &tokens_p) : tokens(tokens_p), pos(0) {
+	explicit PEGExpressionParser(const std::vector<PEGToken> &tokens_p) : tokens(tokens_p), pos(0) {
 	}
 
 	PEGExpression Parse() {
@@ -42,7 +44,7 @@ public:
 	}
 
 private:
-	const vector<PEGToken> &tokens;
+	const std::vector<PEGToken> &tokens;
 	idx_t pos;
 
 	bool HasNext() const {
@@ -157,24 +159,18 @@ private:
 	}
 };
 
-static PEGExpression BuildExpression(const vector<PEGToken> &tokens) {
+static PEGExpression BuildExpression(const std::vector<PEGToken> &tokens) {
 	PEGExpressionParser parser(tokens);
 	return parser.Parse();
 }
 
 } // namespace
 
-void PEGParser::AddRule(string_t rule_name, PEGRule &&rule) {
-	if (!rules.try_emplace(rule_name.AsView(), std::move(rule)).second) {
-		throw InternalException("Failed to parse grammar - duplicate rule name %s", rule_name.AsView());
-	}
-}
-
 void PEGParser::ParseRules(const char *grammar) {
 	string_t rule_name;
 	PEGParseState parse_state = PEGParseState::RULE_NAME;
 	idx_t bracket_count = 0;
-	vector<PEGToken> tokens;
+	std::vector<PEGToken> tokens;
 	string_map_t<idx_t> parameters;
 	auto clear_state = [&tokens, &parameters]() {
 		tokens.clear();
@@ -194,8 +190,7 @@ void PEGParser::ParseRules(const char *grammar) {
 		if (parse_state == PEGParseState::RULE_DEFINITION && StringUtil::CharacterIsNewline(grammar[c]) &&
 		    bracket_count == 0 && !in_or_clause && !tokens.empty()) {
 			// if we see a newline while we are parsing a rule definition we can complete the rule
-			auto new_rule = PEGRule(std::move(parameters), BuildExpression(tokens));
-			AddRule(rule_name, std::move(new_rule));
+			rules.emplace_back(rule_name, PEGRule(std::move(parameters), BuildExpression(tokens)));
 			parameters = string_map_t<idx_t>();
 			rule_name = string_t();
 			// look for the subsequent rule
@@ -203,7 +198,7 @@ void PEGParser::ParseRules(const char *grammar) {
 			c++;
 			continue;
 		}
-		if (StringUtil::CharacterIsSpace(grammar[c])) {
+		if (absl::ascii_isspace(grammar[c])) {
 			// skip whitespace
 			c++;
 			continue;
@@ -216,7 +211,7 @@ void PEGParser::ParseRules(const char *grammar) {
 				// rules can start with % (%whitespace)
 				c++;
 			}
-			while (grammar[c] && StringUtil::CharacterIsAlphaNumeric(grammar[c])) {
+			while (grammar[c] && absl::ascii_isalnum(grammar[c])) {
 				c++;
 			}
 			if (c == start_pos) {
@@ -235,14 +230,14 @@ void PEGParser::ParseRules(const char *grammar) {
 				// parameter
 				c++;
 				idx_t parameter_start = c;
-				while (grammar[c] && StringUtil::CharacterIsAlphaNumeric(grammar[c])) {
+				while (grammar[c] && absl::ascii_isalnum(grammar[c])) {
 					c++;
 				}
 				if (parameter_start == c) {
 					throw InternalException("Failed to parse grammar - expected a parameter at position %d", c);
 				}
 				parameters.insert(
-				    make_pair(string_t(grammar + parameter_start, UnsafeNumericCast<uint32_t>(c - parameter_start)),
+				    std::make_pair(string_t(grammar + parameter_start, UnsafeNumericCast<uint32_t>(c - parameter_start)),
 				              parameters.size()));
 				if (grammar[c] != ')') {
 					throw InternalException("Failed to parse grammar - expected closing bracket at position %d", c);
@@ -286,10 +281,10 @@ void PEGParser::ParseRules(const char *grammar) {
 					throw InternalException("Failed to parse grammar - unexpected \"i\" found in grammar near rule %s",
 					                        rule_name.AsView());
 				}
-			} else if (StringUtil::CharacterIsAlphaNumeric(grammar[c])) {
+			} else if (absl::ascii_isalnum(grammar[c])) {
 				// alphanumeric character - this is a rule reference
 				idx_t rule_start = c;
-				while (grammar[c] && StringUtil::CharacterIsAlphaNumeric(grammar[c])) {
+				while (grammar[c] && absl::ascii_isalnum(grammar[c])) {
 					c++;
 				}
 				PEGToken token;
@@ -359,8 +354,7 @@ void PEGParser::ParseRules(const char *grammar) {
 		if (tokens.empty()) {
 			throw InternalException("Failed to parse grammar - rule %s is empty", rule_name.AsView());
 		}
-		auto new_rule = PEGRule(std::move(parameters), BuildExpression(tokens));
-		AddRule(rule_name, std::move(new_rule));
+		rules.emplace_back(rule_name, PEGRule(std::move(parameters), BuildExpression(tokens)));
 	}
 }
 

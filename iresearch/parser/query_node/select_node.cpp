@@ -10,13 +10,13 @@ SelectNode::SelectNode()
     : QueryNode(QueryNodeType::SELECT_NODE), aggregate_handling(AggregateHandling::STANDARD_HANDLING) {
 }
 
-string SelectNode::ToString() const {
+std::string SelectNode::ToString() const {
 	if (from_table && from_table->type == TableReferenceType::SHOW_REF) {
 		D_ASSERT(select_list.size() == 1);
 		return from_table->ToString();
 	}
 	// search for a distinct modifier
-	const auto distinct = absl::StrJoin(modifiers, "", [](std::string *out, const unique_ptr<ResultModifier> &modifier) {
+	const auto distinct = absl::StrJoin(modifiers, "", [](std::string *out, const std::unique_ptr<ResultModifier> &modifier) {
 		if (modifier->type != ResultModifierType::DISTINCT_MODIFIER) {
 			return;
 		}
@@ -41,18 +41,17 @@ string SelectNode::ToString() const {
 	const bool group_by_all =
 	    groups.grouping_sets.empty() && aggregate_handling == AggregateHandling::FORCE_AGGREGATES;
 	const bool has_seed = sample && sample->seed.IsValid();
-	return absl::StrCat(
+	return WithResultModifiers(absl::StrCat(
 	    cte_map.ToString(), "SELECT ", distinct, SelectListToString(select_list), has_from ? " FROM " : "",
-	    has_from ? from_table->ToString() : string(), where_clause ? " WHERE " : "",
-	    where_clause ? where_clause->ToString() : string(), groups.grouping_sets.empty() ? "" : " GROUP BY ",
+	    has_from ? from_table->ToString() : std::string(), where_clause ? " WHERE " : "",
+	    where_clause ? where_clause->ToString() : std::string(), groups.grouping_sets.empty() ? "" : " GROUP BY ",
 	    grouping_sets ? "GROUPING SETS (" : "", absl::StrJoin(groups.grouping_sets, ",", grouping_set_formatter),
 	    grouping_sets ? ")" : "", group_by_all ? " GROUP BY ALL" : "", having ? " HAVING " : "",
-	    having ? having->ToString() : string(), qualify ? " QUALIFY " : "", qualify ? qualify->ToString() : string(),
-	    sample ? " USING SAMPLE " : "", sample ? sample->sample_size.ToString() : string(),
+	    having ? having->ToString() : std::string(), qualify ? " QUALIFY " : "", qualify ? qualify->ToString() : std::string(),
+	    sample ? " USING SAMPLE " : "", sample ? sample->sample_size.ToString() : std::string(),
 	    sample && sample->is_percentage ? "%" : "", sample ? " (" : "",
 	    sample ? magic_enum::enum_name(sample->method) : std::string_view(), has_seed ? ", " : "",
-	    has_seed ? absl::StrCat(sample->seed.GetIndex()) : std::string_view(), sample ? ")" : "",
-	    ResultModifiersToString());
+	    has_seed ? absl::StrCat(sample->seed.GetIndex()) : std::string_view(), sample ? ")" : ""));
 }
 
 bool SelectNode::Equals(const QueryNode *other_p) const {
@@ -97,8 +96,8 @@ bool SelectNode::Equals(const QueryNode *other_p) const {
 	return true;
 }
 
-unique_ptr<QueryNode> SelectNode::Copy() const {
-	auto result = make_uniq<SelectNode>();
+std::unique_ptr<QueryNode> SelectNode::Copy() const {
+	auto result = std::make_unique<SelectNode>();
 	for (auto &child : select_list) {
 		result->select_list.push_back(child->Copy());
 	}

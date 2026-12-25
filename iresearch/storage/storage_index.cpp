@@ -7,17 +7,17 @@ StorageIndex::StorageIndex()
 }
 StorageIndex::StorageIndex(idx_t index) : has_index(true), index(index), index_type(StorageIndexType::FULL_READ) {
 }
-StorageIndex::StorageIndex(idx_t index, vector<StorageIndex> child_indexes_p)
+StorageIndex::StorageIndex(idx_t index, std::vector<StorageIndex> child_indexes_p)
     : has_index(true), index(index), index_type(StorageIndexType::FULL_READ),
       child_indexes(std::move(child_indexes_p)) {
 }
-StorageIndex::StorageIndex(const string &field, vector<StorageIndex> child_indexes_p)
+StorageIndex::StorageIndex(const std::string &field, std::vector<StorageIndex> child_indexes_p)
     : has_index(false), field(field), index_type(StorageIndexType::FULL_READ),
       child_indexes(std::move(child_indexes_p)) {
 }
 
 StorageIndex StorageIndex::FromColumnIndex(const ColumnIndex &column_id) {
-	vector<StorageIndex> result;
+	std::vector<StorageIndex> result;
 	for (auto &child_id : column_id.GetChildIndexes()) {
 		result.push_back(StorageIndex::FromColumnIndex(child_id));
 	}
@@ -43,7 +43,7 @@ idx_t StorageIndex::GetPrimaryIndex() const {
 	D_ASSERT(has_index);
 	return index;
 }
-const string &StorageIndex::GetFieldName() const {
+const std::string &StorageIndex::GetFieldName() const {
 	D_ASSERT(!has_index);
 	return field;
 }
@@ -59,7 +59,7 @@ bool StorageIndex::HasChildren() const {
 const StorageIndex &StorageIndex::GetChildIndex(idx_t idx) const {
 	return child_indexes[idx];
 }
-const vector<StorageIndex> &StorageIndex::GetChildIndexes() const {
+const std::vector<StorageIndex> &StorageIndex::GetChildIndexes() const {
 	return child_indexes;
 }
 void StorageIndex::SetType(const LogicalType &type_information) {

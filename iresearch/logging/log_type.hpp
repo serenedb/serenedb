@@ -18,8 +18,6 @@
 namespace duckdb {
 
 struct FileHandle;
-struct BaseRequest;
-struct HTTPResponse;
 class PhysicalOperator;
 enum class PhysicalOperatorType : uint8_t;
 //! Log types provide some structure to the formats that the different log messages can have
@@ -38,7 +36,7 @@ public:
 		}
 	}
 
-	string name;
+	std::string name;
 	LogLevel level;
 
 	bool is_structured;
@@ -61,7 +59,7 @@ public:
 
 	QueryLogType() : LogType(NAME, LEVEL) {};
 
-	static string ConstructLogMessage(std::string_view str);
+	static std::string ConstructLogMessage(std::string_view str);
 };
 
 class FileSystemLogType : public LogType {
@@ -74,8 +72,17 @@ public:
 
 	static LogicalType GetLogType();
 
-	static string ConstructLogMessage(const FileHandle &handle, std::string_view op, int64_t bytes, idx_t pos);
-	static string ConstructLogMessage(const FileHandle &handle, std::string_view op);
+	static std::string ConstructLogMessage(const FileHandle &handle, std::string_view op, int64_t bytes, idx_t pos);
+	static std::string ConstructLogMessage(const FileHandle &handle, std::string_view op);
+};
+
+class HTTPFSInfoLogType : public LogType {
+public:
+	static constexpr const char *NAME = "HTTPFSInfo";
+	static constexpr LogLevel LEVEL = LogLevel::LOG_DEBUG;
+
+	HTTPFSInfoLogType() : LogType(NAME, LEVEL) {
+	}
 };
 
 class HTTPLogType : public LogType {
@@ -87,13 +94,6 @@ public:
 	HTTPLogType();
 
 	static LogicalType GetLogType();
-
-	static string ConstructLogMessage(BaseRequest &request, optional_ptr<HTTPResponse> response);
-
-	// FIXME: HTTPLogType should be structured probably
-	static string ConstructLogMessage(std::string_view str) {
-		return string(str);
-	}
 };
 
 class PhysicalOperatorLogType : public LogType {
@@ -106,10 +106,10 @@ public:
 
 	static LogicalType GetLogType();
 
-	static string ConstructLogMessage(const PhysicalOperator &op, std::string_view class_p, std::string_view event,
+	static std::string ConstructLogMessage(const PhysicalOperator &op, std::string_view class_p, std::string_view event,
 	                                  std::span<const std::pair<std::string_view, std::string_view>> info);
-	static string ConstructLogMessage(PhysicalOperatorType operator_type,
-	                                  const vector<pair<string, string>> &parameters, std::string_view class_p,
+	static std::string ConstructLogMessage(PhysicalOperatorType operator_type,
+	                                  const std::vector<std::pair<std::string, std::string>> &parameters, std::string_view class_p,
 	                                  std::string_view event,
 	                                  std::span<const std::pair<std::string_view, std::string_view>> info);
 };
@@ -124,7 +124,7 @@ public:
 
 	static LogicalType GetLogType();
 
-	static string ConstructLogMessage(std::string_view metric, const Value &value);
+	static std::string ConstructLogMessage(std::string_view metric, const Value &value);
 };
 
 class AdaptiveFilterLogType : public LogType {
@@ -136,8 +136,8 @@ public:
 
 	static LogicalType GetLogType();
 
-	static string ConstructLogMessage(const char *event, std::string_view file_path, const vector<idx_t> &permutation,
-	                                  const vector<pair<string, string>> &info);
+	static std::string ConstructLogMessage(const char *event, std::string_view file_path, const std::vector<idx_t> &permutation,
+	                                  const std::vector<std::pair<std::string, std::string>> &info);
 };
 
 class ParquetPrefetchLogType : public LogType {
@@ -149,9 +149,9 @@ public:
 
 	static LogicalType GetLogType();
 
-	static string ConstructLogMessage(std::string_view file_path, idx_t row_group_id, bool fully_filtered,
-	                                  const char *strategy, const vector<vector<string>> &prefetch_groups,
-	                                  const vector<string> &minimal_filters, uint64_t accepted_column_gap);
+	static std::string ConstructLogMessage(std::string_view file_path, idx_t row_group_id, bool fully_filtered,
+	                                  const char *strategy, const std::vector<std::vector<std::string>> &prefetch_groups,
+	                                  const std::vector<std::string> &minimal_filters, uint64_t accepted_column_gap);
 };
 
 class AsyncTaskScheduleLogType : public LogType {
@@ -163,7 +163,7 @@ public:
 
 	static LogicalType GetLogType();
 
-	static string ConstructLogMessage(std::string_view pool, idx_t task_count);
+	static std::string ConstructLogMessage(std::string_view pool, idx_t task_count);
 };
 
 class ProgressVerificationLogType : public LogType {
@@ -175,7 +175,7 @@ public:
 
 	static LogicalType GetLogType();
 
-	static string ConstructLogMessage(std::string_view invariant, std::string_view operator_name,
+	static std::string ConstructLogMessage(std::string_view invariant, std::string_view operator_name,
 	                                  std::string_view pipeline, std::string_view detail);
 };
 
@@ -190,7 +190,7 @@ public:
 
 	//! One recipe callback invocation (create/status/destroy), logged on response. `error` is empty on
 	//! success (rendered NULL); `resource_name` is empty for an anonymous resource (rendered NULL).
-	static string ConstructLogMessage(std::string_view resource_type, std::string_view resource_name,
+	static std::string ConstructLogMessage(std::string_view resource_type, std::string_view resource_name,
 	                                  std::string_view operation, std::string_view error, const Value &extra_info);
 };
 

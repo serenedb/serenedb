@@ -11,7 +11,7 @@ ParameterExpression::ParameterExpression()
     : ParsedExpression(ExpressionType::VALUE_PARAMETER, ExpressionClass::PARAMETER) {
 }
 
-string ParameterExpression::ToString() const {
+std::string ParameterExpression::ToString() const {
 	return absl::StrCat("$", identifier.GetIdentifierName());
 }
 

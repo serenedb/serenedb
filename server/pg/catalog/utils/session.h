@@ -80,13 +80,13 @@ struct Session {
 
 Session MakeSession(
   duckdb::ClientContext* context, duckdb::optional_idx caller = {},
-  duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
+  duckdb::optional_ptr<const std::vector<duckdb::CatalogSearchEntry>>
     body_search_path = nullptr);
 
 struct SessionState final : duckdb::FunctionLocalState {
   explicit SessionState(
     duckdb::ClientContext* context, duckdb::optional_idx caller,
-    duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
+    duckdb::optional_ptr<const std::vector<duckdb::CatalogSearchEntry>>
       body_search_path)
     : session{MakeSession(context, caller, body_search_path)} {}
 

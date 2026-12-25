@@ -1,11 +1,45 @@
-mode skip https://github.com/serenedb/serenedb/issues/3123
-
 statement ok
 CREATE TABLE ubn_g (i INT UNIQUE, j INT, g INT GENERATED ALWAYS AS (j * 2) VIRTUAL);
 
 
+statement ok
+CREATE TABLE ubn_s (i INT UNIQUE, j INT, s INT GENERATED ALWAYS AS (j * 2) STORED);
+
+
+statement ok
+CREATE TABLE ubn_p (i INT UNIQUE, j INT);
+
+
+statement ok
+CREATE TEMP TABLE ubn_t (i INT UNIQUE, j INT);
+
+
 statement error
-INSERT INTO ubn_g (zz) SELECT 1 ON CONFLICT (i) DO UPDATE SET j = 0;
+INSERT INTO ubn_g BY NAME SELECT 1 AS i, 4 AS g ON CONFLICT (i) DO NOTHING;
+----
+db error: ERROR: Cannot insert into a generated column "g"
+
+
+statement error
+INSERT INTO ubn_g BY NAME SELECT 1 AS i, 4 AS g ON CONFLICT (i) DO UPDATE SET j = 0;
+----
+db error: ERROR: Cannot insert into a generated column "g"
+
+
+statement error
+INSERT OR REPLACE INTO ubn_g BY NAME SELECT 1 AS i, 4 AS g;
+----
+db error: ERROR: Cannot insert into a generated column "g"
+
+
+statement error
+INSERT OR IGNORE INTO ubn_g BY NAME SELECT 1 AS i, 4 AS g;
+----
+db error: ERROR: Cannot insert into a generated column "g"
+
+
+statement error
+INSERT INTO ubn_g BY NAME SELECT 1 AS i, 2 AS zz ON CONFLICT (i) DO UPDATE SET j = 0;
 ----
 db error: ERROR: Table "ubn_g" does not have a column with name "zz"
 
@@ -13,29 +47,207 @@ Did you mean: "g", "i", "j"
 
 
 statement error
-INSERT INTO ubn_g (i, i) SELECT 1, 2 ON CONFLICT (i) DO UPDATE SET j = 0;
+INSERT INTO ubn_p BY NAME SELECT 1 AS i, 2 AS i;
 ----
 db error: ERROR: Duplicate column name "i" in INSERT
 
 
 statement error
-INSERT INTO ubn_g (i) SELECT 7, 8 ON CONFLICT (i) DO UPDATE SET j = 0;
+INSERT INTO ubn_g BY NAME SELECT 1 AS i, 2 AS i ON CONFLICT (i) DO UPDATE SET j = 0;
+----
+db error: ERROR: Duplicate column name "i" in INSERT
+
+
+statement error
+INSERT OR REPLACE INTO ubn_g BY NAME SELECT 1 AS i, 2 AS i;
+----
+db error: ERROR: Duplicate column name "i" in INSERT
+
+
+statement error
+INSERT OR REPLACE INTO ubn_p (zz) SELECT 1;
+----
+db error: ERROR: Table "ubn_p" does not have a column with name "zz"
+
+Did you mean: "i", "j"
+
+
+statement error
+INSERT OR REPLACE INTO ubn_p (i, i) SELECT 1, 2;
+----
+db error: ERROR: Duplicate column name "i" in INSERT
+
+
+statement error
+INSERT OR REPLACE INTO ubn_p (i) SELECT 7, 8;
+----
+db error: ERROR: Column name/value mismatch for insert on "ubn_p": expected 1 columns but 2 values were supplied
+
+
+statement error
+INSERT OR REPLACE INTO ubn_p SELECT 7, 8, 9;
+----
+db error: ERROR: table "ubn_p" has 2 columns but 3 values were supplied
+
+
+statement error
+INSERT OR REPLACE INTO ubn_g (i) SELECT 7, 8;
 ----
 db error: ERROR: Column name/value mismatch for insert on "ubn_g": expected 1 columns but 2 values were supplied
 
 
 statement error
-INSERT INTO ubn_g (g) SELECT 4 ON CONFLICT (i) DO UPDATE SET j = 0;
+INSERT OR REPLACE INTO ubn_g (i, j) VALUES (7);
+----
+db error: ERROR: Column name/value mismatch for insert on "ubn_g": expected 2 columns but 1 values were supplied
+
+
+statement error
+INSERT OR REPLACE INTO ubn_g (i, g) VALUES (1, 4);
+----
+db error: ERROR: Cannot insert a non-DEFAULT value into generated column "g"
+
+
+statement error
+INSERT OR REPLACE INTO ubn_s SELECT 1, 2, 3;
+----
+db error: ERROR: Cannot insert into a generated column "s"
+
+
+statement error
+INSERT OR IGNORE INTO ubn_p (i) SELECT 7, 8;
+----
+db error: ERROR: Column name/value mismatch for insert on "ubn_p": expected 1 columns but 2 values were supplied
+
+
+statement error
+INSERT OR IGNORE INTO ubn_g (g) SELECT 4;
 ----
 db error: ERROR: Cannot insert into a generated column "g"
 
 
-query
-SELECT count(*) AS n FROM ubn_g;
+statement error
+INSERT INTO ubn_t (zz) SELECT 1 ON CONFLICT (i) DO NOTHING;
 ----
-n
-0
+db error: ERROR: Table "ubn_t" does not have a column with name "zz"
+
+Did you mean: "i", "j"
+
+
+statement error
+INSERT INTO ubn_t (i) SELECT 7, 8 ON CONFLICT (i) DO UPDATE SET j = 0;
+----
+db error: ERROR: Column name/value mismatch for insert on "ubn_t": expected 1 columns but 2 values were supplied
+
+
+statement error
+INSERT OR REPLACE INTO ubn_t (i, i) SELECT 1, 2;
+----
+db error: ERROR: Duplicate column name "i" in INSERT
+
+
+statement error
+MERGE INTO ubn_g t USING (SELECT 1 AS i, 4 AS g) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT BY NAME;
+----
+db error: ERROR: Cannot insert into a generated column "g"
+
+
+statement error
+MERGE INTO ubn_s t USING (SELECT 1 AS i, 2 AS j, 3 AS s) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT;
+----
+db error: ERROR: Cannot insert into a generated column "s"
+
+
+query
+SELECT (SELECT count(*) FROM ubn_g) AS g, (SELECT count(*) FROM ubn_s) AS s, (SELECT count(*) FROM ubn_p) AS p, (SELECT count(*) FROM ubn_t) AS t;
+----
+g	s	p	t
+0	0	0	0
+
+
+statement count 1
+INSERT OR REPLACE INTO ubn_p (i, j) SELECT 1, 2;
+
+
+statement count 1
+INSERT OR REPLACE INTO ubn_p (j, i) VALUES (3, 1);
+
+
+statement count 1
+INSERT OR REPLACE INTO ubn_p BY NAME SELECT 2 AS i, 4 AS j;
+
+
+statement count 0
+INSERT OR IGNORE INTO ubn_p (i, j) SELECT 2, 5;
+
+
+query
+SELECT i, j FROM ubn_p ORDER BY i;
+----
+i	j
+1	3
+2	4
+
+
+statement count 1
+INSERT OR REPLACE INTO ubn_g BY NAME SELECT 1 AS i, 5 AS j;
+
+
+statement count 1
+INSERT OR REPLACE INTO ubn_g (i) SELECT 1;
+
+
+statement count 1
+INSERT OR REPLACE INTO ubn_g BY NAME SELECT 2 AS i;
+
+
+statement count 1
+INSERT INTO ubn_g BY NAME SELECT 2 AS i, 6 AS j ON CONFLICT (i) DO UPDATE SET j = excluded.j;
+
+
+query
+SELECT i, j, g FROM ubn_g ORDER BY i;
+----
+i	j	g
+1	5	10
+2	6	12
+
+
+statement count 1
+INSERT INTO ubn_t BY NAME SELECT 1 AS i ON CONFLICT (i) DO UPDATE SET j = 9;
+
+
+statement count 1
+INSERT INTO ubn_t BY NAME SELECT 1 AS i ON CONFLICT (i) DO UPDATE SET j = 9;
+
+
+statement count 1
+INSERT OR REPLACE INTO ubn_t (i, j) VALUES (2, 3);
+
+
+query
+SELECT i, j FROM ubn_t ORDER BY i;
+----
+i	j
+1	9
+2	3
+
+
+statement count 1
+INSERT INTO ubn_s BY NAME SELECT 1 AS i, 3 AS j ON CONFLICT (i) DO UPDATE SET j = excluded.j;
+
+
+statement count 1
+MERGE INTO ubn_s t USING (SELECT 2 AS i, 4 AS j) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT BY NAME;
+
+
+query
+SELECT i, j, s FROM ubn_s ORDER BY i;
+----
+i	j	s
+1	3	6
+2	4	8
 
 
 statement ok
-DROP TABLE ubn_g;
+DROP TABLE ubn_g, ubn_s, ubn_p, ubn_t;

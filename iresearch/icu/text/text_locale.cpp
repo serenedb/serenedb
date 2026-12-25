@@ -1,5 +1,6 @@
 #include "iresearch/icu/text/text_locale.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/icu/text/text_data.hpp"
 
 #include <absl/algorithm/container.h>
@@ -140,6 +141,7 @@ bool ParseVariant(std::string_view id, std::string &variant, size_t &consumed) {
 			variant.push_back('_');
 		}
 		need_separator = true;
+		irs::containers::ReserveMore(variant, limit);
 		for (size_t i = 0; i < limit; i++) {
 			variant.push_back(ToUpper(sub[i]));
 		}
@@ -215,6 +217,7 @@ bool Parse(std::string_view id, ParsedLocale &result) {
 		}
 		length++;
 	}
+	irs::containers::ReserveMore(result.language, length);
 	for (size_t i = 0; i < length; i++) {
 		result.language.push_back(ToLower(id[i]));
 	}
@@ -242,6 +245,7 @@ bool Parse(std::string_view id, ParsedLocale &result) {
 			script_length++;
 		}
 		if (!too_long && script_length == 4) {
+			irs::containers::ReserveMore(result.script, 4);
 			result.script.push_back(ToUpper(sub[0]));
 			for (size_t i = 1; i < 4; i++) {
 				result.script.push_back(ToLower(sub[i]));
@@ -263,6 +267,7 @@ bool Parse(std::string_view id, ParsedLocale &result) {
 			region_length++;
 		}
 		if (!too_long && region_length >= 2) {
+			irs::containers::ReserveMore(result.region, region_length);
 			for (size_t i = 0; i < region_length; i++) {
 				result.region.push_back(ToUpper(sub[i]));
 			}

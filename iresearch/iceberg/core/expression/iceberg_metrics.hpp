@@ -1,7 +1,7 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/string.hpp"
+#include <string>
 
 namespace duckdb {
 
@@ -26,6 +26,6 @@ IcebergMetricsConfig ParseMetricsMode(std::string_view raw);
 IcebergMetricsConfig GetDefaultMetricsConfig(const IcebergTableMetadata &table_metadata);
 // Per-column config: write.metadata.metrics.column.<name> override, else default_config.
 IcebergMetricsConfig GetColumnMetricsConfig(const IcebergTableMetadata &table_metadata,
-                                            const IcebergMetricsConfig &default_config, const string &column_name);
+                                            const IcebergMetricsConfig &default_config, const std::string &column_name);
 
 } // namespace duckdb

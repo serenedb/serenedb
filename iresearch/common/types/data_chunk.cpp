@@ -1,6 +1,6 @@
 #include "iresearch/common/types/data_chunk.hpp"
 
-#include "iresearch/common/array.hpp"
+#include <array>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/printer.hpp"
@@ -9,7 +9,7 @@
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/sel_cache.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 #include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/execution_context.hpp"
@@ -44,16 +44,16 @@ void DataChunk::Initialize(ClientContext &context, std::span<const LogicalType> 
 }
 
 void DataChunk::Initialize(Allocator &allocator, std::span<const LogicalType> types, idx_t capacity_p) {
-	auto initialize = vector<bool>(types.size(), true);
+	auto initialize = std::vector<bool>(types.size(), true);
 	Initialize(allocator, types, initialize, capacity_p);
 }
 
-void DataChunk::Initialize(ClientContext &context, std::span<const LogicalType> types, const vector<bool> &initialize,
+void DataChunk::Initialize(ClientContext &context, std::span<const LogicalType> types, const std::vector<bool> &initialize,
                            idx_t capacity_p) {
 	Initialize(Allocator::Get(context), types, initialize, capacity_p);
 }
 
-void DataChunk::Initialize(Allocator &allocator, std::span<const LogicalType> types, const vector<bool> &initialize,
+void DataChunk::Initialize(Allocator &allocator, std::span<const LogicalType> types, const std::vector<bool> &initialize,
                            idx_t capacity) {
 	D_ASSERT(types.size() == initialize.size());
 	D_ASSERT(data.empty());
@@ -83,8 +83,8 @@ idx_t DataChunk::DeriveSize() const {
 			return v.size();
 		}
 	}
-	if (data.empty()) {
-		// a column-less chunk has nothing to derive a cardinality from; without an explicit count it is empty
+	if (data.empty() || !vector_caches.empty()) {
+		// a column-less chunk, or an initialized chunk whose columns are all unset, is empty without an explicit count
 		return 0;
 	}
 	throw InternalException(
@@ -254,7 +254,7 @@ void DataChunk::Fuse(DataChunk &other) {
 	other.Destroy();
 }
 
-void DataChunk::ReferenceColumns(DataChunk &other, const vector<column_t> &column_ids) {
+void DataChunk::ReferenceColumns(DataChunk &other, const std::vector<column_t> &column_ids) {
 	D_ASSERT(ColumnCount() == column_ids.size());
 	for (idx_t col_idx = 0; col_idx < ColumnCount(); col_idx++) {
 		const auto &other_col = other.data[column_ids[col_idx]];
@@ -305,8 +305,8 @@ void DataChunk::Flatten() {
 	}
 }
 
-vector<LogicalType> DataChunk::GetTypes() const {
-	vector<LogicalType> types;
+std::vector<LogicalType> DataChunk::GetTypes() const {
+	std::vector<LogicalType> types;
 	types.reserve(ColumnCount());
 	for (idx_t i = 0; i < ColumnCount(); i++) {
 		types.push_back(data[i].GetType());
@@ -314,9 +314,9 @@ vector<LogicalType> DataChunk::GetTypes() const {
 	return types;
 }
 
-string DataChunk::ToString() const {
+std::string DataChunk::ToString() const {
 	return absl::StrCat("Chunk - [", ColumnCount(), " Columns]\n",
-	                    absl::StrJoin(data, "", [](string *out, const Vector &column) {
+	                    absl::StrJoin(data, "", [](std::string *out, const Vector &column) {
 		                    absl::StrAppend(out, "- ", column.ToString(), "\n");
 	                    }));
 }
@@ -326,9 +326,7 @@ void DataChunk::Serialize(Serializer &serializer, bool compressed_serialization)
 	auto row_count = size();
 	serializer.WriteProperty<sel_t>(100, "rows", NumericCast<sel_t>(row_count));
 
-	// we should never try to serialize empty data chunks
 	auto column_count = ColumnCount();
-	D_ASSERT(column_count);
 
 	// write the types
 	serializer.WriteList(101, "types", column_count,
@@ -339,7 +337,9 @@ void DataChunk::Serialize(Serializer &serializer, bool compressed_serialization)
 		list.WriteObject([&](Serializer &object) {
 			// Reference the vector to avoid potentially mutating it during serialization
 			Vector serialized_vector(data[i].GetType());
-			serialized_vector.Reference(data[i]);
+			if (data[i].GetBufferRef()) {
+				serialized_vector.Reference(data[i]);
+			}
 			serialized_vector.Serialize(object, compressed_serialization);
 		});
 	});
@@ -350,15 +350,14 @@ void DataChunk::Deserialize(Deserializer &deserializer) {
 	auto row_count = deserializer.ReadProperty<sel_t>(100, "rows");
 
 	// read the types
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	deserializer.ReadList(101, "types", [&](Deserializer::List &list, idx_t i) {
 		auto type = list.ReadElement<LogicalType>();
 		types.push_back(type);
 	});
 
 	// initialize the data chunk
-	D_ASSERT(!types.empty());
-	Initialize(Allocator::DefaultAllocator(), types, MaxValue<idx_t>(row_count, STANDARD_VECTOR_SIZE));
+	Initialize(Allocator::DefaultAllocator(), types, std::max<idx_t>(row_count, STANDARD_VECTOR_SIZE));
 
 	// read the data
 	deserializer.ReadList(102, "columns", [&](Deserializer::List &list, idx_t i) {
@@ -412,8 +411,8 @@ void DataChunk::Slice(idx_t offset, idx_t slice_count) {
 	Slice(sel, slice_count);
 }
 
-unsafe_unique_array<UnifiedVectorFormat> DataChunk::ToUnifiedFormat() {
-	auto unified_data = make_unsafe_uniq_array<UnifiedVectorFormat>(ColumnCount());
+std::unique_ptr<UnifiedVectorFormat[]> DataChunk::ToUnifiedFormat() {
+	auto unified_data = std::make_unique<UnifiedVectorFormat[]>(ColumnCount());
 	for (idx_t col_idx = 0; col_idx < ColumnCount(); col_idx++) {
 		data[col_idx].ToUnifiedFormat(unified_data[col_idx]);
 	}
@@ -433,7 +432,7 @@ void DataChunk::Verify(ClientContext &context) {
 	Verify(DatabaseInstance::GetDatabase(context));
 }
 
-void DataChunk::Verify(shared_ptr<DatabaseInstance> &db) {
+void DataChunk::Verify(std::shared_ptr<DatabaseInstance> &db) {
 	if (db) {
 		Verify(*db);
 	} else {

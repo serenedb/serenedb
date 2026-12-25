@@ -16,19 +16,19 @@
 
 namespace duckdb {
 
-std::optional<TextEncoding> CopyOutputEncoding(const string &name);
+std::optional<TextEncoding> CopyOutputEncoding(const std::string &name);
 
 class CopyEncoder {
 public:
 	explicit CopyEncoder(TextEncoding encoding);
 
-	void Encode(std::string_view input, string &out);
+	void Encode(std::string_view input, std::string &out);
 
 private:
-	void EncodeComplete(std::string_view data, string &out) const;
+	void EncodeComplete(std::string_view data, std::string &out) const;
 
 	const TextEncoding encoding;
-	string carry;
+	std::string carry;
 };
 
 } // namespace duckdb

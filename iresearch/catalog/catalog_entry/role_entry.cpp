@@ -19,8 +19,8 @@ RoleEntry::RoleEntry(Catalog &catalog, CreateRoleInfo &info)
 	tags = info.tags;
 }
 
-unique_ptr<CreateInfo> RoleEntry::GetInfo() const {
-	auto info = make_uniq<CreateRoleInfo>();
+std::unique_ptr<CreateInfo> RoleEntry::GetInfo() const {
+	auto info = std::make_unique<CreateRoleInfo>();
 	info->SetName(name);
 	info->oid = oid;
 	info->options = options;
@@ -34,9 +34,9 @@ unique_ptr<CreateInfo> RoleEntry::GetInfo() const {
 	return std::move(info);
 }
 
-unique_ptr<CatalogEntry> RoleEntry::Copy(ClientContext &context) const {
+std::unique_ptr<CatalogEntry> RoleEntry::Copy(ClientContext &context) const {
 	auto info = GetInfo();
-	return make_uniq<RoleEntry>(catalog, info->Cast<CreateRoleInfo>());
+	return std::make_unique<RoleEntry>(catalog, info->Cast<CreateRoleInfo>());
 }
 
 static void ApplyMembership(ClientContext &context, const Identifier &member, const AlterRoleInfo &alter,
@@ -84,7 +84,7 @@ static void ApplyMembership(ClientContext &context, const Identifier &member, co
 	}
 }
 
-unique_ptr<CatalogEntry> RoleEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
+std::unique_ptr<CatalogEntry> RoleEntry::AlterEntry(ClientContext &context, AlterInfo &info) {
 	if (info.type != AlterType::ALTER_ROLE) {
 		return InCatalogEntry::AlterEntry(context, info);
 	}
@@ -108,7 +108,7 @@ unique_ptr<CatalogEntry> RoleEntry::AlterEntry(ClientContext &context, AlterInfo
 	if (alter.grant_role_id != 0) {
 		ApplyMembership(context, name, alter, next);
 	}
-	return make_uniq<RoleEntry>(catalog, next);
+	return std::make_unique<RoleEntry>(catalog, next);
 }
 
 } // namespace duckdb

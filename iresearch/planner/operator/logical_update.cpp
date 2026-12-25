@@ -15,7 +15,7 @@ LogicalUpdate::LogicalUpdate(TableCatalogEntry &table)
     : LogicalOperator(LogicalOperatorType::LOGICAL_UPDATE), table(table), table_index(0), return_chunk(false) {
 }
 
-LogicalUpdate::LogicalUpdate(ClientContext &context, const unique_ptr<CreateInfo> &table_info)
+LogicalUpdate::LogicalUpdate(ClientContext &context, const std::unique_ptr<CreateInfo> &table_info)
     : LogicalOperator(LogicalOperatorType::LOGICAL_UPDATE),
       table(Catalog::GetEntry<TableCatalogEntry>(context, table_info->GetQualifiedName())) {
 	auto binder = Binder::CreateBinder(context);
@@ -26,7 +26,7 @@ idx_t LogicalUpdate::EstimateCardinality(ClientContext &context) {
 	return return_chunk ? LogicalOperator::EstimateCardinality(context) : 1;
 }
 
-vector<ColumnBinding> LogicalUpdate::GetColumnBindings() {
+std::vector<ColumnBinding> LogicalUpdate::GetColumnBindings() {
 	if (return_chunk) {
 		auto column_count = table.GetTypes().size();
 		if (capture_old_rows) {
@@ -51,7 +51,7 @@ void LogicalUpdate::ResolveTypes() {
 	}
 }
 
-string LogicalUpdate::GetName() const {
+std::string LogicalUpdate::GetName() const {
 #ifdef DEBUG
 	if (DBConfigOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
@@ -87,11 +87,11 @@ void LogicalUpdate::RewriteInPlaceUpdates(LogicalOperator &update_op) {
 	// We're looking for the GET operator that produces this rowid, and therefore produce this binding.
 	// There might be projections in between though, so we need to traverse through them.
 	auto target_binding = rowid_binding;
-	vector<reference<unique_ptr<LogicalOperator>>> stack;
+	std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> stack;
 
 	// Collect all projections along the way, as well as the GET operator, so that we can update them later.
-	vector<reference<unique_ptr<LogicalOperator>>> projections;
-	unique_ptr<LogicalOperator> *get_op = nullptr;
+	std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> projections;
+	std::unique_ptr<LogicalOperator> *get_op = nullptr;
 
 	stack.emplace_back(update_op.children.back());
 
@@ -186,13 +186,13 @@ void LogicalUpdate::RewriteInPlaceUpdates(LogicalOperator &update_op) {
 					// This is the last projection, push the new columns next-to-last so that rowid remains last
 					proj.expressions.insert(
 					    proj.expressions.end() - 1,
-					    make_uniq<BoundColumnRefExpression>(column.Type(), ColumnBinding(prev_tbl_idx, prev_col_idx)));
+					    std::make_unique<BoundColumnRefExpression>(column.Type(), ColumnBinding(prev_tbl_idx, prev_col_idx)));
 
 					prev_col_idx = ProjectionIndex(proj.expressions.size() - 2);
 					prev_tbl_idx = proj.table_index;
 				} else {
 					proj.expressions.push_back(
-					    make_uniq<BoundColumnRefExpression>(column.Type(), ColumnBinding(prev_tbl_idx, prev_col_idx)));
+					    std::make_unique<BoundColumnRefExpression>(column.Type(), ColumnBinding(prev_tbl_idx, prev_col_idx)));
 
 					prev_col_idx = ProjectionIndex(proj.expressions.size() - 1);
 					prev_tbl_idx = proj.table_index;
@@ -202,7 +202,7 @@ void LogicalUpdate::RewriteInPlaceUpdates(LogicalOperator &update_op) {
 			// Finally, add the column to the UPDATE operator too
 			update.columns.push_back(physical_id);
 			update.expressions.push_back(
-			    make_uniq<BoundColumnRefExpression>(column.Type(), ColumnBinding(prev_tbl_idx, prev_col_idx)));
+			    std::make_unique<BoundColumnRefExpression>(column.Type(), ColumnBinding(prev_tbl_idx, prev_col_idx)));
 		}
 	}
 

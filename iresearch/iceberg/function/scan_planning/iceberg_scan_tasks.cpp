@@ -17,27 +17,27 @@ struct IcebergScanTasksBindData : public TableFunctionData {
 };
 
 struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
-	explicit IcebergScanTasksGlobalState(vector<ColumnIndex> column_indexes_p)
+	explicit IcebergScanTasksGlobalState(std::vector<ColumnIndex> column_indexes_p)
 	    : column_indexes(std::move(column_indexes_p)) {
 	}
 
-	const vector<ColumnIndex> column_indexes;
-	mutex lock;
+	const std::vector<ColumnIndex> column_indexes;
+	absl::Mutex lock;
 	idx_t next_task = 0;
-	string metadata_json;
+	std::string metadata_json;
 	Value schema_id;
 	Value snapshot_id;
-	shared_ptr<IcebergTaskExecutionContext> execution;
-	shared_ptr<IcebergTaskExecutor> active;
+	std::shared_ptr<IcebergTaskExecutionContext> execution;
+	std::shared_ptr<IcebergTaskExecutor> active;
 	//! Cache bound filters by SQL text for this execution; all tasks share the same schema.
-	unordered_map<string, unique_ptr<Expression>> row_filters;
+	irs::containers::NodeHashMap<std::string, std::unique_ptr<Expression>> row_filters;
 
 	idx_t MaxThreads() const override {
 		return MAX_THREADS;
 	}
 
 	// Called with lock held. Only the global state advances the input and publishes tasks.
-	shared_ptr<IcebergTaskExecutor> GetTask(ClientContext &context, const IcebergScanTasksBindData &bind) {
+	std::shared_ptr<IcebergTaskExecutor> GetTask(ClientContext &context, const IcebergScanTasksBindData &bind) {
 		if (active || bind.tasks.IsNull()) {
 			return active;
 		}
@@ -65,14 +65,14 @@ struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
 			}
 		} else {
 			auto metadata = TaskCodec::ReadMetadata(text, IntegerValue::Get(schema), snapshot, bind.layout.schema_type);
-			execution = make_shared_ptr<IcebergTaskExecutionContext>(std::move(metadata), IntegerValue::Get(schema));
+			execution = std::make_shared<IcebergTaskExecutionContext>(std::move(metadata), IntegerValue::Get(schema));
 			metadata_json = text;
 			schema_id = schema;
 			snapshot_id = snapshot;
 		}
 		auto task = TaskCodec::ReadTask(descriptor, bind.layout, execution->metadata, execution->schema);
 		auto sql = TaskCodec::ReadValue(descriptor, bind.layout, TaskCodec::ROW_FILTER, true);
-		unique_ptr<Expression> filter;
+		std::unique_ptr<Expression> filter;
 		if (!sql.IsNull()) {
 			auto &text = StringValue::Get(sql);
 			auto entry = row_filters.find(text);
@@ -83,7 +83,7 @@ struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
 			//! The executor rewrites column references to scan positions, so preserve the cached expression.
 			filter = entry->second->Copy();
 		}
-		active = make_shared_ptr<IcebergTaskExecutor>(context, execution, std::move(task), column_indexes,
+		active = std::make_shared<IcebergTaskExecutor>(context, execution, std::move(task), column_indexes,
 		                                              std::move(filter));
 		next_task++;
 		return active;
@@ -92,18 +92,18 @@ struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
 
 struct IcebergScanTasksLocalState : public LocalTableFunctionState {
 	// Release the worker's scanner before the shared task it references.
-	shared_ptr<IcebergTaskExecutor> active;
-	unique_ptr<LocalTableFunctionState> scanner;
+	std::shared_ptr<IcebergTaskExecutor> active;
+	std::unique_ptr<LocalTableFunctionState> scanner;
 };
 
-static unique_ptr<FunctionData> IcebergScanTasksBind(ClientContext &, TableFunctionBindInput &input,
-                                                     vector<LogicalType> &types, vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> IcebergScanTasksBind(ClientContext &, TableFunctionBindInput &input,
+                                                     std::vector<LogicalType> &types, std::vector<Identifier> &names) {
 	auto &tasks = input.inputs[0];
 	if (tasks.type().id() != LogicalTypeId::LIST ||
 	    ListType::GetChildType(tasks.type()).id() != LogicalTypeId::STRUCT) {
 		throw BinderException("iceberg_scan_tasks requires a list of task structs");
 	}
-	auto result = make_uniq<IcebergScanTasksBindData>();
+	auto result = std::make_unique<IcebergScanTasksBindData>();
 	result->layout = TaskCodec::BindInput(ListType::GetChildType(tasks.type()), types, names);
 	result->tasks = tasks;
 	return std::move(result);
@@ -117,7 +117,7 @@ static void IcebergScanTasksFunction(ClientContext &context, TableFunctionInput 
 		context.InterruptCheck();
 		if (!local.active) {
 			{
-				lock_guard<mutex> guard(global.lock);
+				absl::MutexLock guard(global.lock);
 				local.active = global.GetTask(context, bind);
 			}
 			if (!local.active) {
@@ -131,7 +131,7 @@ static void IcebergScanTasksFunction(ClientContext &context, TableFunctionInput 
 			return;
 		}
 		{
-			lock_guard<mutex> guard(global.lock);
+			absl::MutexLock guard(global.lock);
 			// Other workers can still drain assigned row groups from this task. Their
 			// references keep it alive while the global state advances to the next task.
 			if (global.active == local.active) {
@@ -145,12 +145,12 @@ static void IcebergScanTasksFunction(ClientContext &context, TableFunctionInput 
 
 TableFunctionSet IcebergFunctions::GetIcebergScanTasksFunction() {
 	TableFunction function("iceberg_scan_tasks", {LogicalType::ANY}, IcebergScanTasksFunction, IcebergScanTasksBind);
-	function.init_global = [](ClientContext &, TableFunctionInitInput &input) -> unique_ptr<GlobalTableFunctionState> {
-		return make_uniq<IcebergScanTasksGlobalState>(input.column_indexes);
+	function.init_global = [](ClientContext &, TableFunctionInitInput &input) -> std::unique_ptr<GlobalTableFunctionState> {
+		return std::make_unique<IcebergScanTasksGlobalState>(input.column_indexes);
 	};
 	function.init_local = [](ExecutionContext &, TableFunctionInitInput &,
-	                         GlobalTableFunctionState *) -> unique_ptr<LocalTableFunctionState> {
-		return make_uniq<IcebergScanTasksLocalState>();
+	                         GlobalTableFunctionState *) -> std::unique_ptr<LocalTableFunctionState> {
+		return std::make_unique<IcebergScanTasksLocalState>();
 	};
 	function.projection_pushdown = true;
 	function.filter_pushdown = false;

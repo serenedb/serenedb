@@ -1,6 +1,7 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/function/pragma/pragma_functions.hpp"
-#include "iresearch/function/table/system_functions.hpp"
+#include "iresearch/parser/constraints/not_null_constraint.hpp"
+#include "iresearch/parser/constraints/unique_constraint.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
@@ -17,12 +18,12 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/main/settings.hpp"
 
-#include <absl/strings/str_cat.h>
-#include <absl/strings/substitute.h>
+#include <algorithm>
 
 namespace duckdb {
 
@@ -99,19 +100,72 @@ BaseTableColumnInfo FindBaseTableColumn(LogicalOperator &op, idx_t column_index)
 	return FindBaseTableColumn(op, bindings[column_index]);
 }
 
+struct ColumnConstraintInfo {
+	bool not_null = false;
+	bool pk = false;
+	bool unique = false;
+};
+
+static ColumnConstraintInfo CheckConstraints(TableCatalogEntry &table, const ColumnDefinition &column) {
+	ColumnConstraintInfo result;
+	for (auto &constraint : table.GetConstraints()) {
+		switch (constraint->type) {
+		case ConstraintType::NOT_NULL: {
+			auto &not_null = constraint->Cast<NotNullConstraint>();
+			if (not_null.index == column.Logical()) {
+				result.not_null = true;
+			}
+			break;
+		}
+		case ConstraintType::UNIQUE: {
+			auto &unique = constraint->Cast<UniqueConstraint>();
+			bool &constraint_info = unique.IsPrimaryKey() ? result.pk : result.unique;
+			if (unique.HasIndex()) {
+				if (unique.GetIndex() == column.Logical()) {
+					constraint_info = true;
+				}
+			} else {
+				auto &columns = unique.GetColumnNames();
+				if (std::find(columns.begin(), columns.end(), column.GetName()) != columns.end()) {
+					constraint_info = true;
+				}
+			}
+			break;
+		}
+		default:
+			break;
+		}
+	}
+	return result;
+}
+
+static void DescribeTableColumn(TableCatalogEntry &table, const ColumnDefinition &column, DataChunk &output) {
+	auto constraint_info = CheckConstraints(table, column);
+	output.data[0].Append(Value(column.Name()));
+	output.data[1].Append(Value(column.Type().ToString()));
+	output.data[2].Append(Value(constraint_info.not_null ? "NO" : "YES"));
+	Value key;
+	if (constraint_info.pk || constraint_info.unique) {
+		key = Value(constraint_info.pk ? "PRI" : "UNI");
+	}
+	output.data[3].Append(key);
+	output.data[4].Append(column.DefaultSQL());
+	output.data[5].Append(Value());
+}
+
 BoundStatement Binder::BindDescribeQuery(ShowRef &ref) {
 	// bind the child plan of the DESCRIBE statement
 	auto child_binder = Binder::CreateBinder(context, this);
 	auto plan = child_binder->Bind(*ref.query);
 
 	// construct a column data collection with the result
-	vector<Identifier> return_names = {"column_name", "column_type", "null", "key", "default", "extra"};
-	vector<LogicalType> return_types = {LogicalType::VARCHAR, LogicalType::VARCHAR, LogicalType::VARCHAR,
+	std::vector<Identifier> return_names = {"column_name", "column_type", "null", "key", "default", "extra"};
+	std::vector<LogicalType> return_types = {LogicalType::VARCHAR, LogicalType::VARCHAR, LogicalType::VARCHAR,
 	                                    LogicalType::VARCHAR, LogicalType::VARCHAR, LogicalType::VARCHAR};
 	DataChunk output;
 	output.Initialize(Allocator::Get(context), return_types);
 
-	auto collection = make_uniq<ColumnDataCollection>(context, return_types);
+	auto collection = std::make_unique<ColumnDataCollection>(context, return_types);
 	ColumnDataAppendState append_state;
 	collection->InitializeAppend(append_state);
 	for (idx_t column_idx = 0; column_idx < plan.types.size(); column_idx++) {
@@ -121,7 +175,7 @@ BoundStatement Binder::BindDescribeQuery(ShowRef &ref) {
 		auto &alias = plan.names[column_idx];
 		if (result.table) {
 			// we can! emit the information from the base table directly
-			PragmaTableInfo::GetColumnInfo(*result.table, *result.column, output);
+			DescribeTableColumn(*result.table, *result.column, output);
 			// Override the base column name with the alias if one is specified.
 			if (alias != result.column->Name()) {
 				output.data[0].SetValue(row_index, Value(alias));
@@ -157,7 +211,7 @@ BoundStatement Binder::BindDescribeQuery(ShowRef &ref) {
 	BoundStatement result;
 	result.names = return_names;
 	result.types = return_types;
-	result.plan = make_uniq<LogicalColumnDataGet>(table_index, return_types, std::move(collection));
+	result.plan = std::make_unique<LogicalColumnDataGet>(table_index, return_types, std::move(collection));
 	bind_context.AddGenericBinding(table_index, "__show_select", return_names, return_types);
 	return result;
 }
@@ -165,24 +219,19 @@ BoundStatement Binder::BindDescribeQuery(ShowRef &ref) {
 BoundStatement Binder::BindDescribeTable(ShowRef &ref) {
 	auto &lname = ref.GetTableName();
 
-	string sql;
+	std::string sql;
 	if (lname == "\"databases\"") {
 		sql = PragmaShowDatabases(context);
 	} else if (lname == "\"schemas\"") {
-		auto &config = DBConfig::GetConfig(context);
-		sql = absl::StrCat("SELECT "
-		                   " schema.database_name, "
-		                   " schema.schema_name, "
-		                   " coalesce((select current_schema() = schema.schema_name) "
-		                   "  and (select current_database() = schema.database_name), false) \"current\" "
-		                   "FROM ",
-		                   config.SystemObjectName("schemas"),
-		                   "() schema "
-		                   "JOIN ",
-		                   config.SystemObjectName("databases"),
-		                   " dbs USING (database_oid) "
-		                   "WHERE dbs.internal = false "
-		                   "ORDER BY all;");
+		sql = "SELECT "
+		      " schema.database_name, "
+		      " schema.schema_name, "
+		      " coalesce((select current_schema() = schema.schema_name) "
+		      "  and (select current_database() = schema.database_name), false) \"current\" "
+		      "FROM sdb_schemas() schema "
+		      "JOIN sdb_databases dbs USING (database_oid) "
+		      "WHERE dbs.internal = false "
+		      "ORDER BY all;";
 	} else if (lname == "\"tables\"") {
 		sql = PragmaShowTables(context);
 	} else if (ref.show_type == ShowType::SHOW_FROM) {
@@ -199,7 +248,7 @@ BoundStatement Binder::BindDescribeTable(ShowRef &ref) {
 			    Catalog::FindSchema(entry_retriever, catalog_name, {schema_name}, OnEntryNotFound::RETURN_NULL).schema;
 			if (!schema_entry) {
 				// "a.b" can also name a nested schema
-				vector<Identifier> nested_path {catalog_name, schema_name};
+				std::vector<Identifier> nested_path {catalog_name, schema_name};
 				schema_entry =
 				    Catalog::FindSchema(entry_retriever, Identifier(), nested_path, OnEntryNotFound::RETURN_NULL)
 				        .schema;
@@ -229,37 +278,32 @@ BoundStatement Binder::BindDescribeTable(ShowRef &ref) {
 	} else if (lname == "__show_tables_expanded") {
 		sql = PragmaShowTablesExpanded(context);
 	} else {
-		sql = PragmaShow(ref.GetTableName().GetIdentifierName());
+		throw InternalException("Unexpected DESCRIBE target \"%s\"", lname.GetIdentifierName());
 	}
 	auto parser = Parser::GetBuiltinParser();
 	auto select = CreateViewInfo::ParseSelect(parser, sql);
-	auto subquery = make_uniq<SubqueryRef>(std::move(select));
+	auto subquery = std::make_unique<SubqueryRef>(std::move(select));
 	return Bind(*subquery);
 }
 
-static Identifier CanonicalSettingName(ClientContext &context, const Identifier &setting_name) {
+static Identifier CanonicalSettingName(const Identifier &setting_name) {
 	if (auto option = DBConfig::GetOptionByName(setting_name)) {
 		return Identifier(option->name);
-	}
-	auto extension_settings = DBConfig::GetConfig(context).GetExtensionSettings();
-	auto entry = extension_settings.find(setting_name);
-	if (entry != extension_settings.end()) {
-		return entry->first;
 	}
 	return setting_name;
 }
 
 BoundStatement Binder::BindShowSetting(const Identifier &setting_name) {
-	vector<unique_ptr<ParsedExpression>> children;
+	std::vector<std::unique_ptr<ParsedExpression>> children;
 	children.push_back(ConstantExpression::String(setting_name.GetIdentifierName()));
-	auto setting = make_uniq<FunctionExpression>("current_setting", std::move(children));
-	setting->SetAlias(CanonicalSettingName(context, setting_name));
-	auto node = make_uniq<SelectNode>();
+	auto setting = std::make_unique<FunctionExpression>("current_setting", std::move(children));
+	setting->SetAlias(CanonicalSettingName(setting_name));
+	auto node = std::make_unique<SelectNode>();
 	node->select_list.push_back(std::move(setting));
-	node->from_table = make_uniq<EmptyTableRef>();
-	auto select = make_uniq<SelectStatement>();
+	node->from_table = std::make_unique<EmptyTableRef>();
+	auto select = std::make_unique<SelectStatement>();
 	select->node = std::move(node);
-	auto subquery = make_uniq<SubqueryRef>(std::move(select));
+	auto subquery = std::make_unique<SubqueryRef>(std::move(select));
 	return Bind(*subquery);
 }
 

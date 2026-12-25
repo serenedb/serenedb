@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -61,10 +60,11 @@ CREATE FUNCTION count_named_below(v VARCHAR) RETURNS BIGINT LANGUAGE sql AS 'SEL
 statement ok
 CREATE FUNCTION numeric_kind(numeric) RETURNS VARCHAR LANGUAGE sql AS 'SELECT typeof($1)';
 
+# a numeric without precision and scale is DECIMAL(38,10) in serened (docs/reference/sql/types/numeric.md)
 query
 SELECT numeric_kind(5);
 ----
-DECIMAL(18,3)
+DECIMAL(38,10)
 
 statement ok
 CREATE TYPE feeling AS ENUM ('sad', 'ok');
@@ -72,12 +72,14 @@ CREATE TYPE feeling AS ENUM ('sad', 'ok');
 statement ok
 CREATE FUNCTION feeling_kind(feeling) RETURNS VARCHAR RETURN typeof($1);
 
+# typeof names an enum by its type, as pg_typeof does in PostgreSQL
 query
 SELECT feeling_kind('ok'::feeling);
 ----
-ENUM('sad', 'ok')
+feeling
 
-statement error does not support the supplied arguments
+# a string literal converts to the parameter's enum type, as in PostgreSQL
+statement ok
 SELECT feeling_kind('ok');
 
 statement error no_such_type

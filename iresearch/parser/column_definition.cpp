@@ -2,6 +2,7 @@
 #include <absl/strings/str_cat.h>
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/logical_type_info.hpp"
@@ -12,7 +13,7 @@ ColumnDefinition::ColumnDefinition(Identifier name_p, LogicalType type_p)
     : name(std::move(name_p)), type(std::move(type_p)) {
 }
 
-ColumnDefinition::ColumnDefinition(Identifier name_p, LogicalType type_p, unique_ptr<ParsedExpression> expression,
+ColumnDefinition::ColumnDefinition(Identifier name_p, LogicalType type_p, std::unique_ptr<ParsedExpression> expression,
                                    TableColumnType category)
     : name(std::move(name_p)), type(std::move(type_p)), category(category), expression(std::move(expression)) {
 }
@@ -48,17 +49,30 @@ ParsedExpression &ColumnDefinition::DefaultValueMutable() {
 }
 
 bool ColumnDefinition::HasDefaultValue() const {
-	if (Generated()) {
-		return false;
-	}
-	return expression != nullptr;
+	return category == TableColumnType::STANDARD && expression;
 }
 
-void ColumnDefinition::SetDefaultValue(unique_ptr<ParsedExpression> default_value) {
+void ColumnDefinition::SetRemoteDefault(std::string sql) {
+	expression = sql.empty() ? nullptr : ConstantExpression::String(std::move(sql));
+	category = TableColumnType::REMOTE_DEFAULT;
+}
+
+Value ColumnDefinition::DefaultSQL() const {
+	if (!expression) {
+		return Value();
+	}
+	if (category == TableColumnType::REMOTE_DEFAULT) {
+		return expression->Cast<ConstantExpression>().GetLiteral().ToValue();
+	}
+	return Value(expression->ToString());
+}
+
+void ColumnDefinition::SetDefaultValue(std::unique_ptr<ParsedExpression> default_value) {
 	if (Generated()) {
 		throw InternalException("Calling SetDefaultValue() on a generated column");
 	}
-	this->expression = std::move(default_value);
+	category = TableColumnType::STANDARD;
+	expression = std::move(default_value);
 }
 
 const LogicalType &ColumnDefinition::Type() const {
@@ -88,15 +102,15 @@ void ColumnDefinition::SetComment(const Value &comment) {
 	this->comment = comment;
 }
 
-const vector<AclItem> &ColumnDefinition::Acl() const {
+const std::vector<AclItem> &ColumnDefinition::Acl() const {
 	return acl;
 }
 
-void ColumnDefinition::SetAcl(vector<AclItem> new_acl) {
+void ColumnDefinition::SetAcl(std::vector<AclItem> new_acl) {
 	acl = std::move(new_acl);
 }
 
-const InsertionOrderPreservingMap<string> &ColumnDefinition::Tags() const {
+const InsertionOrderPreservingMap<std::string> &ColumnDefinition::Tags() const {
 	return tags;
 }
 
@@ -148,7 +162,7 @@ bool ColumnDefinition::Generated() const {
 	return category == TableColumnType::GENERATED_VIRTUAL || category == TableColumnType::GENERATED_STORED;
 }
 
-string ColumnDefinition::ToSQLString() const {
+std::string ColumnDefinition::ToSQLString() const {
 	auto &column_type = Type();
 	auto &type_info = column_type.GetTypeInfo();
 	std::string_view collation;
@@ -156,9 +170,9 @@ string ColumnDefinition::ToSQLString() const {
 		collation = type_info.Cast<StringTypeInfo>().collation;
 	}
 	const bool generated = Generated();
-	string generated_sql;
+	std::string generated_sql;
 	if (generated) {
-		reference<const ParsedExpression> generated_expression = GeneratedExpression();
+		std::reference_wrapper<const ParsedExpression> generated_expression = GeneratedExpression();
 		if (column_type.id() != LogicalTypeId::ANY) {
 			// We artificially add a cast if the type is specified, need to strip it
 			auto &expr = generated_expression.get();
@@ -173,9 +187,11 @@ string ColumnDefinition::ToSQLString() const {
 	const bool has_level = has_compression && compression_level != 0;
 	return absl::StrCat(
 	    SQLIdentifier::ToString(Name()), " ", column_type.id() != LogicalTypeId::ANY ? column_type.ToString() : "",
-	    collation.empty() ? "" : " COLLATE ", collation, generated ? " GENERATED ALWAYS AS(" : "", generated_sql,
+	    collation.empty() ? "" : " COLLATE ",
+	    collation.empty() ? std::string() : SQLIdentifier::ToString(collation),
+	    generated ? " GENERATED ALWAYS AS(" : "", generated_sql,
 	    generated ? ")" : "", generated && category == TableColumnType::GENERATED_STORED ? " STORED" : "",
-	    has_default ? " DEFAULT(" : "", has_default ? DefaultValue().ToString() : string(), has_default ? ")" : "",
+	    has_default ? " DEFAULT(" : "", has_default ? DefaultValue().ToString() : std::string(), has_default ? ")" : "",
 	    has_compression ? " USING COMPRESSION " : "",
 	    has_compression ? CompressionTypeToString(CompressionType()) : std::string_view(),
 	    has_level ? "(compression_level = " : "",
@@ -186,7 +202,7 @@ string ColumnDefinition::ToSQLString() const {
 // Generated Columns (VIRTUAL)
 //===--------------------------------------------------------------------===//
 
-static void InnerGetListOfDependencies(ParsedExpression &expr, vector<string> &dependencies) {
+static void InnerGetListOfDependencies(ParsedExpression &expr, std::vector<std::string> &dependencies) {
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &columnref = expr.Cast<ColumnRefExpression>();
 		auto &name = columnref.GetColumnName();
@@ -200,7 +216,7 @@ static void InnerGetListOfDependencies(ParsedExpression &expr, vector<string> &d
 	});
 }
 
-void ColumnDefinition::GetListOfDependencies(vector<string> &dependencies) const {
+void ColumnDefinition::GetListOfDependencies(std::vector<std::string> &dependencies) const {
 	D_ASSERT(Generated());
 	InnerGetListOfDependencies(*expression, dependencies);
 }
@@ -217,7 +233,7 @@ void ColumnDefinition::ChangeGeneratedExpressionType(const LogicalType &type) {
 	D_ASSERT(Generated());
 	// First time the type is set, add a cast around the expression
 	D_ASSERT(this->type.id() == LogicalTypeId::ANY);
-	expression = make_uniq_base<ParsedExpression, CastExpression>(type, std::move(expression));
+	expression = std::make_unique<CastExpression>(type, std::move(expression));
 	// Every generated expression should be wrapped in a cast on creation
 	// D_ASSERT(generated_expression->type == ExpressionType::OPERATOR_CAST);
 	// auto &cast_expr = generated_expression->Cast<CastExpression>();

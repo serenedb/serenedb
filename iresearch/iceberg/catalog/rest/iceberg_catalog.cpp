@@ -32,13 +32,13 @@ LoadTableCachePublication::~LoadTableCachePublication() {
 	}
 }
 
-bool LoadTableCachePublication::TryPublish(unique_ptr<const rest_api_objects::LoadTableResult> result) {
+bool LoadTableCachePublication::TryPublish(std::unique_ptr<const rest_api_objects::LoadTableResult> result) {
 	return cache->TryPublish(*this, std::move(result));
 }
 
-unique_ptr<LoadTableCachePublication> LoadTableResultCache::BeginLoad(const string &table_key) {
-	auto publication = unique_ptr<LoadTableCachePublication>(new LoadTableCachePublication(table_key));
-	annotated_lock_guard<annotated_mutex> guard(lock);
+std::unique_ptr<LoadTableCachePublication> LoadTableResultCache::BeginLoad(const std::string &table_key) {
+	auto publication = std::unique_ptr<LoadTableCachePublication>(new LoadTableCachePublication(table_key));
+	absl::MutexLock guard(lock);
 	auto &pending = pending_loads[table_key];
 	pending.latest = publication.get();
 	pending.count++;
@@ -47,7 +47,7 @@ unique_ptr<LoadTableCachePublication> LoadTableResultCache::BeginLoad(const stri
 }
 
 void LoadTableResultCache::Release(LoadTableCachePublication &publication) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	auto it = pending_loads.find(publication.table_key);
 	D_ASSERT(it != pending_loads.end() && it->second.count > 0);
 	it->second.count--;
@@ -58,7 +58,7 @@ void LoadTableResultCache::Release(LoadTableCachePublication &publication) {
 	}
 }
 
-void LoadTableResultCache::InvalidateLoads(const string &table_key) {
+void LoadTableResultCache::InvalidateLoads(const std::string &table_key) {
 	auto it = pending_loads.find(table_key);
 	if (it != pending_loads.end()) {
 		it->second.latest = nullptr;
@@ -66,8 +66,8 @@ void LoadTableResultCache::InvalidateLoads(const string &table_key) {
 }
 
 bool LoadTableResultCache::TryPublish(LoadTableCachePublication &publication,
-                                      unique_ptr<const rest_api_objects::LoadTableResult> result) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+                                      std::unique_ptr<const rest_api_objects::LoadTableResult> result) {
+	absl::MutexLock guard(lock);
 	auto it = pending_loads.find(publication.table_key);
 	if (it == pending_loads.end() || it->second.latest.get() != &publication) {
 		return false;
@@ -77,36 +77,36 @@ bool LoadTableResultCache::TryPublish(LoadTableCachePublication &publication,
 	return true;
 }
 
-void LoadTableResultCache::SetOrOverwrite(const string &table_key,
-                                          unique_ptr<const rest_api_objects::LoadTableResult> result) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+void LoadTableResultCache::SetOrOverwrite(const std::string &table_key,
+                                          std::unique_ptr<const rest_api_objects::LoadTableResult> result) {
+	absl::MutexLock guard(lock);
 	InvalidateLoads(table_key);
 	Store(table_key, std::move(result));
 }
 
-void LoadTableResultCache::Store(const string &table_key, unique_ptr<const rest_api_objects::LoadTableResult> result) {
+void LoadTableResultCache::Store(const std::string &table_key, std::unique_ptr<const rest_api_objects::LoadTableResult> result) {
 	// With staleness disabled, retain the payload for identity-based invalidation but expire it immediately.
-	system_clock::time_point expires_at;
+	std::chrono::system_clock::time_point expires_at;
 	if (attach_options.max_table_staleness_micros.IsValid()) {
 		expires_at =
-		    system_clock::now() + std::chrono::microseconds(attach_options.max_table_staleness_micros.GetIndex());
+		    std::chrono::system_clock::now() + std::chrono::microseconds(attach_options.max_table_staleness_micros.GetIndex());
 	} else {
-		expires_at = system_clock::time_point::min();
+		expires_at = std::chrono::system_clock::time_point::min();
 	}
-	auto epoch_micros = timestamp_t(duration_cast<microseconds>(expires_at.time_since_epoch()).count());
+	auto epoch_micros = timestamp_t(std::chrono::duration_cast<std::chrono::microseconds>(expires_at.time_since_epoch()).count());
 	auto expire_timestamp_ms = timestamp_ms_t(Timestamp::GetEpochMs(epoch_micros));
 	tables.erase(table_key);
 	tables.emplace(table_key, MetadataCacheValue(expire_timestamp_ms, std::move(result)));
 }
 
-void LoadTableResultCache::Evict(const string &table_key) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+void LoadTableResultCache::Evict(const std::string &table_key) {
+	absl::MutexLock guard(lock);
 	InvalidateLoads(table_key);
 	tables.erase(table_key);
 }
 
 void LoadTableResultCache::EvictIfCurrent(const IcebergTable &table) {
-	annotated_lock_guard<annotated_mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	// Even without a matching cached payload, a pre-write fetch must not repopulate the cache.
 	InvalidateLoads(table.GetTableKey());
 	auto it = tables.find(table.GetTableKey());
@@ -120,8 +120,8 @@ void LoadTableResultCache::EvictIfCurrent(const IcebergTable &table) {
 }
 
 IcebergCatalog::IcebergCatalog(AttachedDatabase &db_p, AccessMode access_mode,
-                               unique_ptr<IcebergAuthorization> auth_handler, IcebergAttachOptions &attach_options_p,
-                               const optional<Identifier> &default_schema)
+                               std::unique_ptr<IcebergAuthorization> auth_handler, IcebergAttachOptions &attach_options_p,
+                               const std::optional<Identifier> &default_schema)
     : Catalog(db_p), access_mode(access_mode), auth_handler(std::move(auth_handler)),
       base_uri(attach_options_p.catalog_uri), version("v1"), attach_options(attach_options_p),
       default_schema(default_schema), warehouse(attach_options.warehouse), schemas(*this),
@@ -153,7 +153,7 @@ optional_ptr<SchemaCatalogEntry> IcebergCatalog::LookupSchema(CatalogTransaction
 	return reinterpret_cast<SchemaCatalogEntry *>(entry.get());
 }
 
-optional<Identifier> IcebergCatalog::GetDefaultSchema() const {
+std::optional<Identifier> IcebergCatalog::GetDefaultSchema() const {
 	return default_schema;
 }
 
@@ -185,7 +185,7 @@ optional_ptr<CatalogEntry> IcebergCatalog::CreateSchema(CatalogTransaction trans
 			if (entry) {
 				return entry;
 			}
-			auto new_schema = make_shared_ptr<IcebergSchemaEntry>(*this, info);
+			auto new_schema = std::make_shared<IcebergSchemaEntry>(*this, info);
 			schemas.AddEntry(schema_name, new_schema);
 			iceberg_transaction.schemas[schema_name] = new_schema;
 			return new_schema.get();
@@ -194,7 +194,7 @@ optional_ptr<CatalogEntry> IcebergCatalog::CreateSchema(CatalogTransaction trans
 	}
 
 	// Schema does not exist - stage it locally and defer the server creation and catalog publication to commit
-	auto new_schema = make_shared_ptr<IcebergSchemaEntry>(*this, info);
+	auto new_schema = std::make_shared<IcebergSchemaEntry>(*this, info);
 	auto result = new_schema.get();
 	iceberg_transaction.created_schemas.emplace(schema_name, std::move(new_schema));
 	return result;
@@ -225,9 +225,9 @@ void IcebergCatalog::DropSchema(ClientContext &context, DropInfo &info) {
 	iceberg_transaction.deleted_schemas.insert(info.GetQualifiedName().Name().GetIdentifierName());
 }
 
-unique_ptr<LogicalOperator> IcebergCatalog::BindCreateIndex(Binder &binder, CreateStatement &stmt,
+std::unique_ptr<LogicalOperator> IcebergCatalog::BindCreateIndex(Binder &binder, CreateStatement &stmt,
                                                             TableCatalogEntry &table,
-                                                            unique_ptr<LogicalOperator> plan) {
+                                                            std::unique_ptr<LogicalOperator> plan) {
 	throw NotImplementedException("IcebergCatalog BindCreateIndex");
 }
 
@@ -235,7 +235,7 @@ bool IcebergCatalog::InMemory() {
 	return false;
 }
 
-string IcebergCatalog::GetDBPath() {
+std::string IcebergCatalog::GetDBPath() {
 	return warehouse;
 }
 
@@ -260,7 +260,7 @@ IRCEndpointBuilder IcebergCatalog::GetBaseUrl() const {
 	return url_builder;
 }
 
-unique_ptr<SecretEntry> IcebergCatalog::GetStorageSecret(ClientContext &context, const string &secret_name) {
+std::unique_ptr<SecretEntry> IcebergCatalog::GetStorageSecret(ClientContext &context, const std::string &secret_name) {
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
 
 	case_insensitive_set_t accepted_secret_types {"s3", "aws"};
@@ -302,9 +302,9 @@ IcebergSchemaSet &IcebergCatalog::GetSchemas() {
 	return schemas;
 }
 
-unique_ptr<SecretEntry> IcebergCatalog::GetIcebergSecret(ClientContext &context, const string &secret_name) {
+std::unique_ptr<SecretEntry> IcebergCatalog::GetIcebergSecret(ClientContext &context, const std::string &secret_name) {
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
-	unique_ptr<SecretEntry> secret_entry = nullptr;
+	std::unique_ptr<SecretEntry> secret_entry = nullptr;
 	if (secret_name.empty()) {
 		//! Try to find any secret with type 'iceberg'
 		auto secret_match = context.db->GetSecretManager().LookupSecret(transaction, "", "iceberg");
@@ -410,7 +410,7 @@ void IcebergCatalog::ParsePrefix() {
 	auto default_prefix_it = defaults.find("prefix");
 	auto override_prefix_it = overrides.find("prefix");
 
-	const string *prefix_property = nullptr;
+	const std::string *prefix_property = nullptr;
 	if (default_prefix_it != defaults.end()) {
 		prefix_property = &default_prefix_it->second;
 	}
@@ -434,7 +434,7 @@ void IcebergCatalog::ParseNamespaceSeparator() {
 	auto default_namespace_separator_it = defaults.find("namespace-separator");
 	auto override_namespace_separator_it = overrides.find("namespace-separator");
 
-	const string *namespace_separator_property = nullptr;
+	const std::string *namespace_separator_property = nullptr;
 	if (default_namespace_separator_it != defaults.end()) {
 		namespace_separator_property = &default_namespace_separator_it->second;
 	}
@@ -445,7 +445,7 @@ void IcebergCatalog::ParseNamespaceSeparator() {
 	if (!namespace_separator_property) {
 		return;
 	}
-	namespace_separator = *namespace_separator_property;
+	namespace_separator = StringUtil::URLDecode(*namespace_separator_property);
 }
 
 void IcebergCatalog::GetConfig(ClientContext &context, IcebergEndpointType &endpoint_type) {
@@ -454,7 +454,7 @@ void IcebergCatalog::GetConfig(ClientContext &context, IcebergEndpointType &endp
 	D_ASSERT(prefix.empty());
 
 	// For AWS Glue, ":" means "default account catalog" — omit the warehouse param
-	string effective_warehouse = warehouse;
+	std::string effective_warehouse = warehouse;
 	if (endpoint_type == IcebergEndpointType::AWS_GLUE && warehouse == ":") {
 		effective_warehouse = "";
 	}
@@ -496,11 +496,11 @@ void IcebergCatalog::GetConfig(ClientContext &context, IcebergEndpointType &endp
 
 //! Streamlined initialization for recognized catalog types
 
-void IcebergCatalog::SetAttachOptions(const unordered_map<string, Value> &options) {
+void IcebergCatalog::SetAttachOptions(const irs::containers::NodeHashMap<std::string, Value> &options) {
 	normalized_attach_options = NormalizeIcebergAttachOptions(options);
 }
 
-bool IcebergCatalog::HasConflictingAttachOptions(const string &path, const AttachOptions &options) {
+bool IcebergCatalog::HasConflictingAttachOptions(const std::string &path, const AttachOptions &options) {
 	//! If the base catalog already considers the path or catalog type to conflict, re-attach.
 	if (Catalog::HasConflictingAttachOptions(path, options)) {
 		return true;
@@ -523,8 +523,8 @@ bool IcebergCatalog::HasConflictingAttachOptions(const string &path, const Attac
 	return false;
 }
 
-void IcebergCatalog::VerifyMergeOnRead(const IcebergTableMetadata &metadata, const string &table_name,
-                                       const string &write_mode_property) {
+void IcebergCatalog::VerifyMergeOnRead(const IcebergTableMetadata &metadata, const std::string &table_name,
+                                       const std::string &write_mode_property) {
 	if (metadata.AllowsMergeOnRead(write_mode_property)) {
 		return;
 	}

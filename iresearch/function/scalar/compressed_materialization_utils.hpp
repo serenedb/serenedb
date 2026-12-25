@@ -17,11 +17,11 @@ enum class CMExpressionType : uint8_t { NONE, CAST, COMPRESS, DECOMPRESS };
 
 struct CMUtils {
 	//! The types we compress integral types to
-	static const vector<LogicalType> IntegralTypes();
+	static const std::vector<LogicalType> IntegralTypes();
 	//! The types we compress strings to
-	static const vector<LogicalType> StringTypes();
+	static const std::vector<LogicalType> StringTypes();
 
-	static unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
 	static CMExpressionType GetExpressionType(const BoundFunctionExpression &expression);
 	//! The input wrapped by a compressed materialization expression, or nullptr for any other expression
 	static optional_ptr<const Expression> GetWrappedInput(const Expression &expression);

@@ -191,7 +191,7 @@ static bool DoubleToBignum(T double_value, bignum_t &result_value, Vector &resul
 		result_value = Bignum::InitializeBignumZero(result);
 		return true;
 	}
-	vector<char> value;
+	std::vector<char> value;
 	while (abs_value > 0) {
 		double quotient = abs_value / 256;
 		double truncated = floor(quotient);

@@ -25,7 +25,7 @@ namespace {
 constexpr int64_t DEFAULT_TARGET_FILE_SIZE_BYTES = 512LL * 1024 * 1024;
 constexpr int64_t MIN_TARGET_FILE_SIZE_BYTES = 100;
 
-int64_t ParseTargetFileSizeProperty(const string &value, const string &property) {
+int64_t ParseTargetFileSizeProperty(const std::string &value, const std::string &property) {
 	idx_t parsed_value;
 	if (!TryCast::Operation<string_t, idx_t>(string_t(value), parsed_value)) {
 		auto error = StringUtil::TryParseFormattedBytes(value, parsed_value);
@@ -145,7 +145,7 @@ void SelectCandidates(RewritePlan &plan, const RewriteDataFilesPlanInput &input,
 }
 
 void SelectCandidates(RewritePlan &plan, const RewriteDataFilesPlanInput &input,
-                      absl::btree_map<string, RewriteBucket> &per_partition) {
+                      absl::btree_map<std::string, RewriteBucket> &per_partition) {
 	bool capped;
 	idx_t remaining = RemainingRewriteCap(input, capped);
 	for (auto &kv : per_partition) {
@@ -166,12 +166,12 @@ void AssertCurrentPartitionSpec(const IcebergManifestListEntry &list_entry, int3
 	}
 }
 
-optional<RewriteCandidate> TryMakeRewriteCandidate(const IcebergManifestEntry &entry) {
+std::optional<RewriteCandidate> TryMakeRewriteCandidate(const IcebergManifestEntry &entry) {
 	if (entry.status == IcebergManifestEntryStatusType::DELETED) {
-		return nullopt;
+		return std::nullopt;
 	}
 	if (entry.data_file.content != IcebergManifestEntryContentType::DATA) {
-		return nullopt;
+		return std::nullopt;
 	}
 	RewriteCandidate cand;
 	cand.file_path = entry.data_file.file_path;
@@ -181,7 +181,7 @@ optional<RewriteCandidate> TryMakeRewriteCandidate(const IcebergManifestEntry &e
 	return cand;
 }
 
-void CollectUnpartitionedCandidates(RewriteBucket &bucket, const vector<IcebergManifestListEntry> &manifest_files,
+void CollectUnpartitionedCandidates(RewriteBucket &bucket, const std::vector<IcebergManifestListEntry> &manifest_files,
                                     const RewriteDataFilesPlanInput &input, int32_t default_spec_id,
                                     int64_t target_file_size_bytes) {
 	for (const auto &list_entry : manifest_files) {
@@ -208,11 +208,11 @@ void CollectUnpartitionedCandidates(RewriteBucket &bucket, const vector<IcebergM
 }
 
 //! Canonical partition key used by the bin-packer.
-string PartitionBucketKey(const vector<IcebergPartitionInfo> &partition_info) {
+std::string PartitionBucketKey(const std::vector<IcebergPartitionInfo> &partition_info) {
 	if (partition_info.empty()) {
 		return "";
 	}
-	vector<const IcebergPartitionInfo *> sorted;
+	std::vector<const IcebergPartitionInfo *> sorted;
 	sorted.reserve(partition_info.size());
 	for (auto &p : partition_info) {
 		sorted.push_back(&p);
@@ -221,7 +221,7 @@ string PartitionBucketKey(const vector<IcebergPartitionInfo> &partition_info) {
 		return a->field_id < b->field_id;
 	});
 	//! Length-prefix values so partition keys cannot collide on delimiters.
-	return absl::StrJoin(sorted, "", [](string *out, const IcebergPartitionInfo *p) {
+	return absl::StrJoin(sorted, "", [](std::string *out, const IcebergPartitionInfo *p) {
 		if (p->value.IsNull()) {
 			absl::StrAppend(out, p->field_id, ":NULL;");
 			return;
@@ -231,8 +231,8 @@ string PartitionBucketKey(const vector<IcebergPartitionInfo> &partition_info) {
 	});
 }
 
-void CollectPartitionedCandidates(absl::btree_map<string, RewriteBucket> &per_partition,
-                                  const vector<IcebergManifestListEntry> &manifest_files,
+void CollectPartitionedCandidates(absl::btree_map<std::string, RewriteBucket> &per_partition,
+                                  const std::vector<IcebergManifestListEntry> &manifest_files,
                                   const RewriteDataFilesPlanInput &input, int32_t default_spec_id) {
 	for (const auto &list_entry : manifest_files) {
 		if (list_entry.file.content != IcebergManifestContentType::DATA) {
@@ -317,7 +317,7 @@ RewritePlan PlanRewrite(ClientContext &context, RewriteDataFilesPlanInput input)
 		CollectUnpartitionedCandidates(bucket, manifest_files, input, default_spec_id, plan.target_file_size_bytes);
 		SelectCandidates(plan, input, bucket);
 	} else {
-		absl::btree_map<string, RewriteBucket> per_partition;
+		absl::btree_map<std::string, RewriteBucket> per_partition;
 		CollectPartitionedCandidates(per_partition, manifest_files, input, default_spec_id);
 		SelectCandidates(plan, input, per_partition);
 	}

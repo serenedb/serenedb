@@ -1,7 +1,8 @@
 ---
 redirect_from:
 - /docs/compatibility/keywords_and_identifiers
-title: "Identifiers and keywords: quoting, case sensitivity and reserved words"
+title: "Identifiers: case, quotes, reserved keywords"
+sidebar_label: Identifiers and keywords
 description: "How SereneDB reads names in SQL: unquoted names fold to lowercase, double quotes keep the case and allow any character, and reserved keywords need quotes."
 sidebar_position: 1
 split: headings
@@ -117,7 +118,7 @@ A reserved keyword needs double quotes to name a table, a column or any other ob
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/reserved_names" />
 
-Without `AS`, an output column name cannot be a reserved keyword:
+Without `AS`, an output column name must be an identifier or a keyword PostgreSQL allows there, a bare label. Reserved keywords are not bare labels, and neither are a few others, such as the interval units `day` and `year`, so `SELECT d + 1 day` is a syntax error rather than a column named `day`:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/bare_labels" />
 
@@ -153,7 +154,7 @@ SereneDB keeps names of any length in full. `max_identifier_length` shows 63 for
 
 ## Duplicate column names {#duplicate-identifiers}
 
-A query result can have several columns with the same name, such as the two `id` columns of a join. `CREATE TABLE ... AS` stores such a result with a number added to the repeated name:
+A query result can have several columns with the same name, such as the two `id` columns of a join, and keeps them as they are, as in PostgreSQL. `CREATE TABLE ... AS` stores such a result with a number added to the repeated name:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/duplicates" />
 
@@ -164,6 +165,6 @@ A query result can have several columns with the same name, such as the two `id`
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/temp_name" />
 
-[`sdb_databases()`](../../sql/functions/metadata.md#sdb_databases) lists the databases, `temp` among them:
+[`sdb_databases()`](../system-catalogs/sdb-functions.md#sdb_databases) lists the databases, `temp` among them:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/temp_database" />

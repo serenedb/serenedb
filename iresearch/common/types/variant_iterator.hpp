@@ -13,7 +13,7 @@
 #include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <vector>
 
 namespace duckdb {
 
@@ -70,6 +70,7 @@ public:
 	//! The data BLOB of the row. Returned by reference: the inlined bytes of a returned string_t copy
 	//! would otherwise dangle once the temporary is destroyed.
 	const string_t &GetBlob(idx_t row) const;
+	const_data_ptr_t GetValueData(idx_t row, idx_t value_index) const;
 	//! The key string of keys[key_index]
 	string_t GetKey(idx_t row, idx_t key_index) const;
 	//! The key_id of children[child_index]
@@ -91,7 +92,7 @@ public:
 	//! The unified format of this layer
 	UnifiedVectorFormat unified;
 	//! The children layers (list/array element, or struct fields)
-	vector<ShreddedVariantIterator> children;
+	std::vector<ShreddedVariantIterator> children;
 	//! The logical type of this layer
 	LogicalType logical_type;
 };
@@ -261,7 +262,7 @@ public:
 
 private:
 	//! The owning iterator this array's elements live in (always non-null for a real ARRAY node)
-	reference<const VariantIterator> state;
+	std::reference_wrapper<const VariantIterator> state;
 	idx_t row;
 	idx_t length;
 	bool shredded;
@@ -334,7 +335,7 @@ private:
 
 private:
 	//! The owning iterator this object's values live in (always non-null for a real OBJECT node)
-	reference<const VariantIterator> state;
+	std::reference_wrapper<const VariantIterator> state;
 	idx_t row;
 	VariantIterationOrder order;
 	bool shredded;
@@ -352,7 +353,7 @@ private:
 	idx_t overlay_base;
 
 	//! LEXICOGRAPHIC: the entries materialized and sorted by key up-front
-	vector<VariantObjectEntry> ordered_entries;
+	std::vector<VariantObjectEntry> ordered_entries;
 
 	friend class Iterator;
 };

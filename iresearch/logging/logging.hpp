@@ -9,11 +9,11 @@
 #pragma once
 
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/typedefs.hpp"
 
 #include <magic_enum/magic_enum.hpp>
@@ -47,14 +47,14 @@ struct LogConfig {
 	bool enabled;
 	LogMode mode;
 	LogLevel level;
-	string storage;
+	std::string storage;
 
-	unordered_set<string> enabled_log_types;
-	unordered_set<string> disabled_log_types;
+	irs::containers::NodeHashSet<std::string> enabled_log_types;
+	irs::containers::NodeHashSet<std::string> disabled_log_types;
 
 protected:
-	LogConfig(bool enabled, LogLevel level, LogMode mode, optional_ptr<unordered_set<string>> enabled_log_types,
-	          optional_ptr<unordered_set<string>> disable_loggers);
+	LogConfig(bool enabled, LogLevel level, LogMode mode, optional_ptr<irs::containers::NodeHashSet<std::string>> enabled_log_types,
+	          optional_ptr<irs::containers::NodeHashSet<std::string>> disable_loggers);
 };
 
 struct LoggingContext {
@@ -76,7 +76,7 @@ struct RegisteredLoggingContext {
 
 struct CachedLogConfig {
 	idx_t version = 0;
-	shared_ptr<const LogConfig> config;
+	std::shared_ptr<const LogConfig> config;
 };
 
 } // namespace duckdb

@@ -1,0 +1,34 @@
+show-column-names false
+
+statement ok
+CREATE TABLE t(i INTEGER, j INTEGER, k INTEGER);
+
+statement ok
+INSERT INTO t VALUES (1, 10, 100), (2, 20, 200), (3, 30, 300);
+
+statement ok
+SET sdb_faults = 'force_update_to_del_and_insert';
+
+# the update still produces correct results when forced to del + insert
+statement ok
+UPDATE t SET j=j+1 WHERE i>1;
+
+query
+SELECT * FROM t ORDER BY i
+----
+1	10	100
+2	21	200
+3	31	300
+
+statement ok
+SET sdb_faults = '-force_update_to_del_and_insert';
+
+statement ok
+UPDATE t SET k=k+1;
+
+query
+SELECT * FROM t ORDER BY i
+----
+1	10	101
+2	21	201
+3	31	301

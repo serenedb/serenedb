@@ -30,9 +30,9 @@ public:
 	ResultOrdering ordering;
 
 public:
-	unique_ptr<QueryResult> GetResult(GlobalSinkState &state) const override;
+	std::unique_ptr<QueryResult> GetResult(GlobalSinkState &state) const override;
 	//! Hand the sink the buffer created at submission. Called once, before execution starts
-	void SetResultBuffer(shared_ptr<BufferedData> buffer);
+	void SetResultBuffer(std::shared_ptr<BufferedData> buffer);
 
 	// Sink interface
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
@@ -42,8 +42,8 @@ public:
 	SinkNextBatchType NextBatch(ExecutionContext &context, OperatorSinkNextBatchInput &input) const override;
 	SinkNextBatchType UpdateMinBatchIndex(ExecutionContext &context, OperatorSinkNextBatchInput &input) const override;
 
-	unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
-	unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
+	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 
 	OperatorPartitionInfo RequiredPartitionInfo() const override;
 	bool ParallelSink() const override;
@@ -66,7 +66,7 @@ private:
 	//! Feeds the chunk into the format's unit under construction
 	void AppendChunk(ResultSinkGlobalState &gstate, ResultSinkLocalState &lstate, DataChunk &chunk) const;
 	//! True when the producer parked holding the unit
-	bool HandOver(ResultSinkGlobalState &gstate, ResultSinkLocalState &lstate, unique_ptr<ResultUnit> unit,
+	bool HandOver(ResultSinkGlobalState &gstate, ResultSinkLocalState &lstate, std::unique_ptr<ResultUnit> unit,
 	              const InterruptState &interrupt) const;
 	//! Deliver every unit that has reached the format's cap. One append can finish several, so a
 	//! re-invocation after a blocked hand-over continues from whatever the format still holds
@@ -84,7 +84,7 @@ private:
 
 private:
 	//! The buffer created at submission, which also holds the retention decision
-	shared_ptr<BufferedData> result_buffer;
+	std::shared_ptr<BufferedData> result_buffer;
 };
 
 } // namespace duckdb

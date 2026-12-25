@@ -43,9 +43,9 @@ RowPositionDeduplicator::RowPositionDeduplicator(
   : _segments{static_cast<uint32_t>(view.size())},
     _first_page{std::make_unique<uint32_t[]>(_segments + 1)} {
   for (uint32_t segment = 0; segment != _segments; ++segment) {
+    const uint32_t docs = view[segment].Docs();
     _first_page[segment + 1] =
-      _first_page[segment] +
-      static_cast<uint32_t>(view[segment].Docs() >> kPageShift) + 1;
+      _first_page[segment] + ((docs + kPageLow) >> kPageShift);
   }
   _pages = std::make_unique<std::atomic<Bitset*>[]>(_first_page[_segments]);
 }
@@ -86,7 +86,7 @@ duckdb::idx_t RowPositionDeduplicator::Register(duckdb::DataChunk& chunk,
   uint64_t* words = nullptr;
   for (duckdb::idx_t i = 0; i < count;) {
     const auto first = static_cast<uint64_t>(places.GetValueUnsafe(i));
-    const auto doc = RowPositionDoc(first);
+    const uint32_t doc = RowPositionDoc(first);
     const auto shift = doc % kWordBits;
     duckdb::idx_t run = 1;
     while (i + run < count && shift + run < kWordBits &&

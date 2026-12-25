@@ -3,18 +3,20 @@
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
-unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
-    PEGTransformer &transformer, const optional<bool> &unique_index, const optional<bool> &if_not_exists,
-    const optional<Identifier> &index_name, unique_ptr<BaseTableRef> base_table_name,
-    const optional<Identifier> &index_type, IndexColumnsDefinition index_columns,
-    optional<case_insensitive_map_t<unique_ptr<ParsedExpression>>> with_list,
-    const optional<Identifier> &tablespace_clause, optional<unique_ptr<ParsedExpression>> where_clause) {
-	auto result = make_uniq<CreateStatement>();
-	auto index_info = make_uniq<CreateIndexInfo>();
+std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
+    PEGTransformer &transformer, const std::optional<bool> &unique_index, const bool &concurrently,
+    const std::optional<bool> &if_not_exists, const std::optional<Identifier> &index_name,
+    std::unique_ptr<BaseTableRef> base_table_name,
+    const std::optional<Identifier> &index_type, IndexColumnsDefinition index_columns,
+    std::optional<case_insensitive_map_t<std::unique_ptr<ParsedExpression>>> with_list,
+    const std::optional<Identifier> &tablespace_clause, std::optional<std::unique_ptr<ParsedExpression>> where_clause) {
+	auto result = std::make_unique<CreateStatement>();
+	auto index_info = std::make_unique<CreateIndexInfo>();
 	if (tablespace_clause) {
 		index_info->tablespace = *tablespace_clause;
 	}
@@ -34,7 +36,7 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
 			auto &column_ref = expr->Cast<ColumnRefExpression>();
 			if (!column_ref.IsQualified()) {
 				auto column_name = column_ref.GetColumnName();
-				expr = make_uniq<ColumnRefExpression>(std::move(column_name), base_table_name->Table());
+				expr = std::make_unique<ColumnRefExpression>(std::move(column_name), base_table_name->Table());
 			}
 		}
 		if (expr->GetExpressionType() == ExpressionType::COLLATE) {
@@ -50,9 +52,9 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
 	// "store but don't tokenize/index".
 	for (auto &included : index_columns.included) {
 		index_info->expressions.push_back(
-		    make_uniq<ColumnRefExpression>(Identifier(included.name), base_table_name->Table()));
+		    std::make_unique<ColumnRefExpression>(Identifier(included.name), base_table_name->Table()));
 		index_info->parsed_expressions.push_back(
-		    make_uniq<ColumnRefExpression>(Identifier(included.name), base_table_name->Table()));
+		    std::make_unique<ColumnRefExpression>(Identifier(included.name), base_table_name->Table()));
 		index_info->column_opclasses.push_back(included.opclass);
 		index_info->column_opclass_options.push_back(std::move(included.opclass_options));
 	}
@@ -61,19 +63,22 @@ unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
 	}
 	if (with_list) {
 		for (auto &option_entry : *with_list) {
-			if (option_entry.second->GetExpressionClass() != ExpressionClass::CONSTANT) {
-				throw InvalidInputException("Create index option must be a constant value");
-			}
-			index_info->options[option_entry.first] =
-			    option_entry.second->Cast<ConstantExpression>().GetLiteral().ToValue();
+			index_info->options[option_entry.first] = ConstantOptionValue(*option_entry.second, "Create index");
 		}
 	}
 	result->info = std::move(index_info);
 	return result;
 }
 
-string PEGTransformerFactory::TransformDottedColLabel(PEGTransformer &transformer, const string &col_label,
-                                                      const optional<vector<string>> &dot_col_label) {
+Value PEGTransformerFactory::ConstantOptionValue(const ParsedExpression &value, std::string_view option_kind) {
+	if (value.GetExpressionClass() != ExpressionClass::CONSTANT) {
+		throw InvalidInputException("%s option must be a constant value", option_kind);
+	}
+	return value.Cast<ConstantExpression>().GetLiteral().ToValue();
+}
+
+std::string PEGTransformerFactory::TransformDottedColLabel(PEGTransformer &transformer, const std::string &col_label,
+                                                      const std::optional<std::vector<std::string>> &dot_col_label) {
 	auto result = col_label;
 	if (dot_col_label) {
 		for (const auto &label : *dot_col_label) {
@@ -89,10 +94,10 @@ Identifier PEGTransformerFactory::TransformIndexType(PEGTransformer &transformer
 
 // IndexElement <- Expression IndexOpclass? DescOrAsc? NullsFirstOrLast?
 IndexElementDefinition
-PEGTransformerFactory::TransformIndexElement(PEGTransformer &transformer, unique_ptr<ParsedExpression> expression,
-                                             optional<IndexOpclassDefinition> index_opclass,
-                                             const optional<OrderType> &desc_or_asc,
-                                             const optional<OrderByNullType> &nulls_first_or_last) {
+PEGTransformerFactory::TransformIndexElement(PEGTransformer &transformer, std::unique_ptr<ParsedExpression> expression,
+                                             std::optional<IndexOpclassDefinition> index_opclass,
+                                             const std::optional<OrderType> &desc_or_asc,
+                                             const std::optional<OrderByNullType> &nulls_first_or_last) {
 	// TODO(Dtenwolde): We currently ignore desc_or_asc and nulls_first_or_last
 	IndexElementDefinition result;
 	result.expr = std::move(expression);
@@ -105,8 +110,8 @@ PEGTransformerFactory::TransformIndexElement(PEGTransformer &transformer, unique
 
 IndexColumnsDefinition
 PEGTransformerFactory::TransformIndexKeyColumns(PEGTransformer &transformer,
-                                                vector<IndexElementDefinition> index_element,
-                                                optional<IndexColumnsDefinition> include_clause) {
+                                                std::vector<IndexElementDefinition> index_element,
+                                                std::optional<IndexColumnsDefinition> include_clause) {
 	IndexColumnsDefinition result;
 	if (include_clause) {
 		result = std::move(*include_clause);
@@ -116,7 +121,7 @@ PEGTransformerFactory::TransformIndexKeyColumns(PEGTransformer &transformer,
 }
 
 IndexColumnsDefinition PEGTransformerFactory::TransformIncludeClause(PEGTransformer &transformer,
-                                                                     vector<IncludedColumnDefinition> included_column) {
+                                                                     std::vector<IncludedColumnDefinition> included_column) {
 	IndexColumnsDefinition result;
 	result.included = std::move(included_column);
 	return result;
@@ -127,7 +132,7 @@ IndexColumnsDefinition PEGTransformerFactory::TransformIncludeClause(PEGTransfor
 // requires that opclass to carry an (at least empty) options map.
 IncludedColumnDefinition
 PEGTransformerFactory::TransformIncludedColumn(PEGTransformer &transformer, const Identifier &col_id,
-                                               optional<IndexOpclassDefinition> index_opclass) {
+                                               std::optional<IndexOpclassDefinition> index_opclass) {
 	IncludedColumnDefinition result;
 	result.name = col_id.GetIdentifierName();
 	if (index_opclass) {
@@ -147,8 +152,8 @@ bool PEGTransformerFactory::TransformUniqueIndex(PEGTransformer &transformer) {
 // IndexOpclass <- Identifier DotColLabel? IndexOpclassOptions?
 IndexOpclassDefinition
 PEGTransformerFactory::TransformIndexOpclass(PEGTransformer &transformer, const Identifier &identifier,
-                                             const optional<string> &dot_col_label,
-                                             optional<case_insensitive_map_t<Value>> index_opclass_options) {
+                                             const std::optional<std::string> &dot_col_label,
+                                             std::optional<case_insensitive_map_t<Value>> index_opclass_options) {
 	IndexOpclassDefinition result;
 	result.name = SQLIdentifier::ToString(identifier.GetIdentifierName(), false);
 	if (dot_col_label) {
@@ -163,40 +168,36 @@ PEGTransformerFactory::TransformIndexOpclass(PEGTransformer &transformer, const 
 // list yields an empty map.
 case_insensitive_map_t<Value>
 PEGTransformerFactory::TransformIndexOpclassOptions(PEGTransformer &transformer,
-                                                    const optional<vector<pair<string, Value>>> &index_opclass_option) {
+                                                    const std::optional<std::vector<std::pair<std::string, Value>>> &index_opclass_option) {
 	case_insensitive_map_t<Value> result;
 	if (index_opclass_option) {
 		for (auto &option : *index_opclass_option) {
-			result[StringUtil::Lower(option.first)] = option.second;
+			result[absl::AsciiStrToLower(option.first)] = option.second;
 		}
 	}
 	return result;
 }
 
 // IndexOpclassOption <- ColLabel ('=' DefArg)?
-pair<string, Value> PEGTransformerFactory::TransformIndexOpclassOption(PEGTransformer &transformer,
-                                                                       const string &col_label,
-                                                                       optional<unique_ptr<ParsedExpression>> def_arg) {
+std::pair<std::string, Value> PEGTransformerFactory::TransformIndexOpclassOption(PEGTransformer &transformer,
+                                                                       const std::string &col_label,
+                                                                       std::optional<std::unique_ptr<ParsedExpression>> def_arg) {
 	if (!def_arg) {
 		return {col_label, Value::BOOLEAN(true)};
 	}
-	auto &expr = *def_arg;
-	if (expr->GetExpressionClass() != ExpressionClass::CONSTANT) {
-		throw InvalidInputException("Opclass option must be a constant value");
-	}
-	return {col_label, expr->Cast<ConstantExpression>().GetLiteral().ToValue()};
+	return {col_label, ConstantOptionValue(**def_arg, "Opclass")};
 }
 
-case_insensitive_map_t<unique_ptr<ParsedExpression>>
+case_insensitive_map_t<std::unique_ptr<ParsedExpression>>
 PEGTransformerFactory::TransformWithList(PEGTransformer &transformer,
-                                         case_insensitive_map_t<unique_ptr<ParsedExpression>> rel_option_or_oids) {
+                                         case_insensitive_map_t<std::unique_ptr<ParsedExpression>> rel_option_or_oids) {
 	return rel_option_or_oids;
 }
 
-case_insensitive_map_t<unique_ptr<ParsedExpression>>
+case_insensitive_map_t<std::unique_ptr<ParsedExpression>>
 PEGTransformerFactory::TransformRelOptionList(PEGTransformer &transformer,
-                                              vector<pair<Identifier, unique_ptr<ParsedExpression>>> rel_option) {
-	case_insensitive_map_t<unique_ptr<ParsedExpression>> result;
+                                              std::vector<std::pair<Identifier, std::unique_ptr<ParsedExpression>>> rel_option) {
+	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> result;
 	for (auto &option : rel_option) {
 		auto &name = option.first.GetIdentifierName();
 		if (result.find(name) != result.end()) {
@@ -208,7 +209,7 @@ PEGTransformerFactory::TransformRelOptionList(PEGTransformer &transformer,
 }
 
 // Oids <- WithOrWithoutOids 'OIDS'
-case_insensitive_map_t<unique_ptr<ParsedExpression>>
+case_insensitive_map_t<std::unique_ptr<ParsedExpression>>
 PEGTransformerFactory::TransformOids(PEGTransformer &transformer, const bool &with_or_without_oids) {
 	throw NotImplementedException("OIDS for index are not yet implemented.");
 }
@@ -223,13 +224,13 @@ bool PEGTransformerFactory::TransformWithoutOids(PEGTransformer &transformer) {
 	return false;
 }
 
-Identifier PEGTransformerFactory::TransformRelOptionName(PEGTransformer &transformer, const string &child) {
+Identifier PEGTransformerFactory::TransformRelOptionName(PEGTransformer &transformer, const std::string &child) {
 	return Identifier(child);
 }
 
-pair<Identifier, unique_ptr<ParsedExpression>>
+std::pair<Identifier, std::unique_ptr<ParsedExpression>>
 PEGTransformerFactory::TransformRelOption(PEGTransformer &transformer, const Identifier &rel_option_name,
-                                          optional<unique_ptr<ParsedExpression>> rel_option_argument_opt) {
+                                          std::optional<std::unique_ptr<ParsedExpression>> rel_option_argument_opt) {
 	if (!rel_option_argument_opt) {
 		return {rel_option_name, ConstantExpression::Null()};
 	}
@@ -237,32 +238,32 @@ PEGTransformerFactory::TransformRelOption(PEGTransformer &transformer, const Ide
 }
 
 // RelOptionArgumentOpt <- '=' DefArg
-unique_ptr<ParsedExpression>
+std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformRelOptionArgumentOpt(PEGTransformer &transformer,
-                                                     unique_ptr<ParsedExpression> def_arg) {
+                                                     std::unique_ptr<ParsedExpression> def_arg) {
 	return def_arg;
 }
 
 // DefArgNull <- NullLiteral
-unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefArgNull(PEGTransformer &transformer,
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefArgNull(PEGTransformer &transformer,
                                                                         const Value &null_literal) {
 	return ConstantExpression::Null();
 }
 
 // DefArgKeyword <- ReservedKeyword
-unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefArgKeyword(PEGTransformer &transformer,
-                                                                           const string &reserved_keyword) {
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefArgKeyword(PEGTransformer &transformer,
+                                                                           const std::string &reserved_keyword) {
 	return ConstantExpression::String(reserved_keyword);
 }
 
 // DefArgStringLiteral <- StringLiteral
-unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefArgStringLiteral(PEGTransformer &transformer,
-                                                                                 const string &string_literal) {
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefArgStringLiteral(PEGTransformer &transformer,
+                                                                                 const std::string &string_literal) {
 	return ConstantExpression::String(string_literal);
 }
 
 // NoneLiteral <- 'NONE'
-unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNoneLiteral(PEGTransformer &transformer) {
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNoneLiteral(PEGTransformer &transformer) {
 	return ConstantExpression::Null();
 }
 

@@ -1,6 +1,7 @@
 #include "iresearch/common/stacktrace.hpp"
 #include "iresearch/common/string_util.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
@@ -13,7 +14,7 @@
 namespace duckdb {
 
 #if defined(__GLIBC__) || defined(__APPLE__)
-static string UnmangleSymbol(string symbol) {
+static std::string UnmangleSymbol(std::string symbol) {
 	// find the mangled name
 	idx_t mangle_start = symbol.size();
 	idx_t mangle_end = 0;
@@ -24,7 +25,7 @@ static string UnmangleSymbol(string symbol) {
 		}
 	}
 	for (idx_t i = mangle_start; i < symbol.size(); i++) {
-		if (StringUtil::CharacterIsSpace(symbol[i]) || symbol[i] == ')' || symbol[i] == '+') {
+		if (absl::ascii_isspace(symbol[i]) || symbol[i] == ')' || symbol[i] == '+') {
 			mangle_end = i;
 			break;
 		}
@@ -32,7 +33,7 @@ static string UnmangleSymbol(string symbol) {
 	if (mangle_start >= mangle_end) {
 		return symbol;
 	}
-	string mangled_symbol = symbol.substr(mangle_start, mangle_end - mangle_start);
+	std::string mangled_symbol = symbol.substr(mangle_start, mangle_end - mangle_start);
 
 	int status;
 	auto demangle_result = abi::__cxa_demangle(mangled_symbol.c_str(), nullptr, nullptr, &status);
@@ -45,7 +46,7 @@ static string UnmangleSymbol(string symbol) {
 	return result;
 }
 
-static string CleanupStackTrace(string symbol) {
+static std::string CleanupStackTrace(std::string symbol) {
 #ifdef __APPLE__
 	// structure of frame pointers is [depth] [library] [pointer] [symbol]
 	// we are only interested in [depth] and [symbol]
@@ -53,7 +54,7 @@ static string CleanupStackTrace(string symbol) {
 	// find the depth
 	idx_t start;
 	for (start = 0; start < symbol.size(); start++) {
-		if (!StringUtil::CharacterIsDigit(symbol[start])) {
+		if (!absl::ascii_isdigit(symbol[start])) {
 			break;
 		}
 	}
@@ -64,7 +65,7 @@ static string CleanupStackTrace(string symbol) {
 		if (symbol[i] == '0' && symbol[i + 1] == 'x') {
 			idx_t k;
 			for (k = i + 2; k < symbol.size(); ++k) {
-				if (!StringUtil::CharacterIsHex(symbol[k])) {
+				if (!absl::ascii_isxdigit(symbol[k])) {
 					break;
 				}
 			}
@@ -79,36 +80,36 @@ static string CleanupStackTrace(string symbol) {
 	}
 	idx_t space_count = STACK_TRACE_INDENTATION - start;
 	std::string_view view = symbol;
-	return absl::StrCat(view.substr(0, start), string(space_count, ' '), view.substr(frame_end));
+	return absl::StrCat(view.substr(0, start), std::string(space_count, ' '), view.substr(frame_end));
 #else
 	return symbol;
 #endif
 }
 
-string StackTrace::GetStacktracePointers(idx_t max_depth) {
-	auto callstack = unique_ptr<void *[]>(new void *[max_depth]);
+std::string StackTrace::GetStacktracePointers(idx_t max_depth) {
+	auto callstack = std::unique_ptr<void *[]>(new void *[max_depth]);
 	auto frames = NumericCast<idx_t>(backtrace(callstack.get(), NumericCast<int32_t>(max_depth)));
 	// skip two frames (these are always StackTrace::...)
 	if (frames <= 2) {
 		return {};
 	}
-	return absl::StrJoin(callstack.get() + 2, callstack.get() + frames, ";", [](string *out, void *pointer) {
+	return absl::StrJoin(callstack.get() + 2, callstack.get() + frames, ";", [](std::string *out, void *pointer) {
 		absl::StrAppend(out, CastPointerToValue(pointer));
 	});
 }
 
-string StackTrace::ResolveStacktraceSymbols(std::string_view pointers) {
-	vector<std::string_view> splits = absl::StrSplit(pointers, ';', absl::SkipEmpty());
+std::string StackTrace::ResolveStacktraceSymbols(std::string_view pointers) {
+	std::vector<std::string_view> splits = absl::StrSplit(pointers, ';', absl::SkipEmpty());
 	if (splits.empty()) {
 		splits.push_back(pointers);
 	}
 	idx_t frame_count = splits.size();
-	auto callstack = unique_ptr<void *[]>(new void *[frame_count]);
+	auto callstack = std::unique_ptr<void *[]>(new void *[frame_count]);
 	for (idx_t i = 0; i < frame_count; i++) {
 		callstack[i] = cast_uint64_to_pointer(StringUtil::ToUnsigned(splits[i]));
 	}
 	char **strs = backtrace_symbols(callstack.get(), NumericCast<int>(frame_count));
-	auto result = absl::StrCat("\n", absl::StrJoin(strs, strs + frame_count, "", [](string *out, char *symbol) {
+	auto result = absl::StrCat("\n", absl::StrJoin(strs, strs + frame_count, "", [](std::string *out, char *symbol) {
 		                           absl::StrAppend(out, CleanupStackTrace(UnmangleSymbol(symbol)), "\n");
 	                           }));
 	free(reinterpret_cast<void *>(strs));
@@ -116,12 +117,12 @@ string StackTrace::ResolveStacktraceSymbols(std::string_view pointers) {
 }
 
 #else
-string StackTrace::GetStacktracePointers(idx_t max_depth) {
-	return string();
+std::string StackTrace::GetStacktracePointers(idx_t max_depth) {
+	return std::string();
 }
 
-string StackTrace::ResolveStacktraceSymbols(std::string_view pointers) {
-	return string();
+std::string StackTrace::ResolveStacktraceSymbols(std::string_view pointers) {
+	return std::string();
 }
 #endif
 

@@ -26,24 +26,24 @@ public:
 	//! whether the ALL modifier was used or not
 	bool setop_all = false;
 	//! The children of the set operation
-	vector<unique_ptr<QueryNode>> children;
+	std::vector<std::unique_ptr<QueryNode>> children;
 
 public:
 	//! Convert the query node to a string
-	string ToString() const override;
+	std::string ToString() const override;
 
 	bool Equals(const QueryNode *other) const override;
 	//! Create a copy of this SelectNode
-	unique_ptr<QueryNode> Copy() const override;
+	std::unique_ptr<QueryNode> Copy() const override;
 
 	//! Serializes a QueryNode to a stand-alone binary blob
 	//! Deserializes a blob back into a QueryNode
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<QueryNode> Deserialize(Deserializer &source);
+	static std::unique_ptr<QueryNode> Deserialize(Deserializer &source);
 
 public:
-	SetOperationNode(SetOperationType setop_type, vector<unique_ptr<QueryNode>> children, bool setop_all);
+	SetOperationNode(SetOperationType setop_type, std::vector<std::unique_ptr<QueryNode>> children, bool setop_all);
 };
 
 } // namespace duckdb

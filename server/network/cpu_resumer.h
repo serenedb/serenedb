@@ -23,13 +23,20 @@
 #include <atomic>
 #include <coroutine>
 #include <cstdint>
+#include <iresearch/network/io_executor.hpp>
 #include <iresearch/parallel/task.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <yaclib/exe/job.hpp>
 
-#include "network/io_executor.h"
-
 namespace sdb::network {
+
+class Resumable {
+ public:
+  virtual void RequestRun() noexcept = 0;
+
+ protected:
+  ~Resumable() = default;
+};
 
 // Hosts one long-lived coroutine (a session's duck-side half) as a duckdb::Task
 // on the worker pool. It never migrates: it suspends (Park/Yield) and every
@@ -55,14 +62,14 @@ namespace sdb::network {
 // enable_shared_from_this). Execute touches only this object's own state after
 // Call() returns, so the scheduler co-owns the resumer, never the session --
 // the session's lifetime is independent, owned by Run.
-class CpuResumer final : public duckdb::Task {
+class CpuResumer final : public duckdb::Task, public Resumable {
  public:
   explicit CpuResumer(duckdb::TaskScheduler& scheduler)
     : _scheduler{scheduler},
       _account{scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND)},
       _producer{scheduler.CreateProducer(_account)} {}
 
-  const duckdb::shared_ptr<duckdb::SchedulerAccount>& Account() const noexcept {
+  const std::shared_ptr<duckdb::SchedulerAccount>& Account() const noexcept {
     return _account;
   }
 
@@ -97,7 +104,7 @@ class CpuResumer final : public duckdb::Task {
 
   // The one wake primitive, callable from any thread. Only the 0-> edge
   // enqueues; while running/scheduled a wake just bumps so Execute requeues.
-  void RequestRun() noexcept {
+  void RequestRun() noexcept final {
     if (_run.fetch_add(2, std::memory_order_acq_rel) == 0) {
       _scheduler.ScheduleTask(*_producer, shared_from_this());
     }
@@ -126,8 +133,8 @@ class CpuResumer final : public duckdb::Task {
 
  private:
   duckdb::TaskScheduler& _scheduler;
-  duckdb::shared_ptr<duckdb::SchedulerAccount> _account;
-  duckdb::unique_ptr<duckdb::ProducerToken> _producer;
+  std::shared_ptr<duckdb::SchedulerAccount> _account;
+  std::unique_ptr<duckdb::ProducerToken> _producer;
   yaclib::Job* _job = nullptr;
   duckdb::TaskExecutionResult _result =
     duckdb::TaskExecutionResult::TASK_BLOCKED;

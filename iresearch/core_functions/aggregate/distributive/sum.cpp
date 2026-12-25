@@ -73,7 +73,7 @@ struct ClusteredAddOp {
 		              sizeof(INPUT_TYPE) <= sizeof(int16_t)) {
 			constexpr idx_t BLOCK = 32768;
 			for (idx_t start = 0; start < count; start += BLOCK) {
-				const auto end = MinValue<idx_t>(count, start + BLOCK);
+				const auto end = std::min<idx_t>(count, start + BLOCK);
 				int32_t partial = 0;
 				for (idx_t i = start; i < end; i++) {
 					partial += input[i];
@@ -257,7 +257,7 @@ struct HugeintSumOperation
 	}
 };
 
-unique_ptr<FunctionData> SumNoOverflowBind(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> SumNoOverflowBind(BindAggregateFunctionInput &input) {
 	throw BinderException("sum_no_overflow is for internal use only!");
 }
 
@@ -266,12 +266,12 @@ void SumNoOverflowSerialize(Serializer &serializer, const optional_ptr<FunctionD
 	return;
 }
 
-unique_ptr<FunctionData> SumNoOverflowDeserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
+std::unique_ptr<FunctionData> SumNoOverflowDeserialize(Deserializer &deserializer, BoundAggregateFunction &function) {
 	auto &context = deserializer.Get<ClientContext &>();
 	auto &return_type = deserializer.Get<const LogicalType &>();
 	auto &children = deserializer.Get<const const_expression_list_t &>();
-	vector<unique_ptr<Expression>> arguments;
-	vector<LogicalType> argument_types;
+	std::vector<std::unique_ptr<Expression>> arguments;
+	std::vector<LogicalType> argument_types;
 	for (auto &child : children) {
 		arguments.push_back(child.get().Copy());
 		argument_types.push_back(child.get().GetReturnType());
@@ -327,7 +327,7 @@ AggregateFunction GetSumAggregateNoOverflowDecimal() {
 	return aggr;
 }
 
-unique_ptr<BaseStatistics> SumPropagateStats(ClientContext &context, BoundAggregateExpression &expr,
+std::unique_ptr<BaseStatistics> SumPropagateStats(ClientContext &context, BoundAggregateExpression &expr,
                                              AggregateStatisticsInput &input) {
 	if (!input.node_stats || !input.node_stats->has_max_cardinality) {
 		return nullptr;
@@ -442,7 +442,7 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
 	}
 }
 
-unique_ptr<FunctionData> BindDecimalSum(BindAggregateFunctionInput &input) {
+std::unique_ptr<FunctionData> BindDecimalSum(BindAggregateFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	auto decimal_type = arguments[0]->GetReturnType();

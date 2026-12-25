@@ -15,6 +15,7 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enum_util.hpp"
+#include "iresearch/common/heap.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -26,9 +27,8 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/http/http_transport_manager.hpp"
+#include "iresearch/http/client.hpp"
 #include "iresearch/common/tree_renderer.hpp"
-#include "iresearch/main/extension_callback_manager.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -37,20 +37,15 @@
 #include "iresearch/storage/external_file_cache/external_file_cache.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/storage/object_cache.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/logging/log_manager.hpp"
-#include "iresearch/common/type_visitor.hpp"
-#include "iresearch/function/variant/variant_shredding.hpp"
-#include "iresearch/storage/statistics/variant_stats.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
-
-#include "mbedtls_wrapper.hpp"
 
 namespace duckdb {
 
@@ -75,7 +70,7 @@ static DatabaseInstance &GetDB(DatabaseInstance *db) {
 //! Parse a memory limit that may also be given as a percentage. The base is only computed when a
 //! percentage is actually given, since obtaining it can be expensive or unavailable.
 template <class BASE>
-static idx_t ParseMemoryLimitOrPercentage(const string &input, BASE &&get_base) {
+static idx_t ParseMemoryLimitOrPercentage(const std::string &input, BASE &&get_base) {
 	if (input.empty() || input.back() != '%') {
 		return DBConfig::ParseMemoryLimit(input);
 	}
@@ -132,7 +127,7 @@ bool AccessModeSetting::OnGlobalSet(DatabaseInstance *db, DBConfig &config, cons
 //===----------------------------------------------------------------------===//
 void AllocatorBackgroundThreadsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	RefuseNull(Name, input);
-	Allocator::SetBackgroundThreads(input.GetValue<bool>());
+	Heap::SetBackgroundThreads(input.GetValue<bool>());
 }
 
 //===----------------------------------------------------------------------===//
@@ -142,7 +137,7 @@ void AllocatorBulkDeallocationFlushThresholdSetting::SetGlobal(DatabaseInstance 
                                                                const Value &input) {
 	config.options.allocator_bulk_deallocation_flush_threshold = DBConfig::ParseMemoryLimit(input.ToString());
 	if (db) {
-		BufferManager::GetBufferManager(*db).GetBufferPool().SetAllocatorBulkDeallocationFlushThreshold(
+		BufferPool::Get().SetAllocatorBulkDeallocationFlushThreshold(
 		    config.options.allocator_bulk_deallocation_flush_threshold);
 	}
 }
@@ -151,31 +146,13 @@ void AllocatorBulkDeallocationFlushThresholdSetting::ResetGlobal(DatabaseInstanc
 	config.options.allocator_bulk_deallocation_flush_threshold =
 	    DBConfigOptions().allocator_bulk_deallocation_flush_threshold;
 	if (db) {
-		BufferManager::GetBufferManager(*db).GetBufferPool().SetAllocatorBulkDeallocationFlushThreshold(
+		BufferPool::Get().SetAllocatorBulkDeallocationFlushThreshold(
 		    config.options.allocator_bulk_deallocation_flush_threshold);
 	}
 }
 
-Value AllocatorBulkDeallocationFlushThresholdSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value(StringUtil::BytesToHumanReadableString(config.options.allocator_bulk_deallocation_flush_threshold));
-}
-
-//===----------------------------------------------------------------------===//
-// Delta Only Variant Legacy Encoding
-//===----------------------------------------------------------------------===//
-void DebugDeltaOnlyVariantEncodingEnabledSetting::SetGlobal(DatabaseInstance *db, DBConfig &config,
-                                                            const Value &input) {
-	throw InvalidInputException("This setting is not adjustable by a user");
-}
-
-void DebugDeltaOnlyVariantEncodingEnabledSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	throw InvalidInputException("This setting is not adjustable by a user");
-}
-
-Value DebugDeltaOnlyVariantEncodingEnabledSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value::BOOLEAN(config.options.variant_legacy_encoding);
+Value AllocatorBulkDeallocationFlushThresholdSetting::GetSetting(const ClientContext &) {
+	return Value(StringUtil::BytesToHumanReadableString(BufferPool::Get().GetAllocatorBulkDeallocationFlushThreshold()));
 }
 
 //===----------------------------------------------------------------------===//
@@ -240,7 +217,7 @@ void AllowedConfigsSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) 
 
 Value AllowedConfigsSetting::GetSetting(const ClientContext &context) {
 	auto &config = DBConfig::GetConfig(context);
-	vector<Value> configs;
+	std::vector<Value> configs;
 	for (auto &cfg : config.options.allowed_configs) {
 		configs.emplace_back(cfg);
 	}
@@ -261,7 +238,7 @@ void AllowedDirectoriesSetting::SetGlobal(DatabaseInstance *db, DBConfig &config
 	config.options.allowed_directories.clear();
 	auto &list = ListValue::GetChildren(input);
 	for (auto &val : list) {
-		config.AddAllowedDirectory(val.GetValue<string>());
+		config.AddAllowedDirectory(val.GetValue<std::string>());
 	}
 }
 
@@ -274,7 +251,7 @@ void AllowedDirectoriesSetting::ResetGlobal(DatabaseInstance *db, DBConfig &conf
 
 Value AllowedDirectoriesSetting::GetSetting(const ClientContext &context) {
 	auto &config = DBConfig::GetConfig(context);
-	vector<Value> allowed_directories;
+	std::vector<Value> allowed_directories;
 	for (auto &dir : config.GetAllowedDirectories()) {
 		allowed_directories.emplace_back(dir);
 	}
@@ -296,7 +273,7 @@ void AllowedPathsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, cons
 	config.options.allowed_paths.clear();
 	auto &list = ListValue::GetChildren(input);
 	for (auto &val : list) {
-		config.AddAllowedPath(val.GetValue<string>());
+		config.AddAllowedPath(val.GetValue<std::string>());
 	}
 }
 
@@ -309,7 +286,7 @@ void AllowedPathsSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 
 Value AllowedPathsSetting::GetSetting(const ClientContext &context) {
 	auto &config = DBConfig::GetConfig(context);
-	vector<Value> allowed_paths;
+	std::vector<Value> allowed_paths;
 	for (auto &dir : config.GetAllowedPaths()) {
 		allowed_paths.emplace_back(dir);
 	}
@@ -320,9 +297,14 @@ Value AllowedPathsSetting::GetSetting(const ClientContext &context) {
 // Block Allocator Memory
 //===----------------------------------------------------------------------===//
 void BlockAllocatorMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	const auto size = ParseMemoryLimitOrPercentage(input.ToString(), [&]() { return config.options.maximum_memory; });
+	const auto size = ParseMemoryLimitOrPercentage(input.ToString(), [&]() {
+		if (!db && config.options.maximum_memory != DConstants::INVALID_INDEX) {
+			return config.options.maximum_memory;
+		}
+		return BufferPool::Get().GetMaxMemory();
+	});
 	if (db) {
-		BlockAllocator::Get(*db).Resize(size);
+		BlockAllocator::Get().Resize(size);
 	}
 	config.options.block_allocator_size = size;
 }
@@ -330,21 +312,20 @@ void BlockAllocatorMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &conf
 void BlockAllocatorMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	const auto size = DBConfigOptions().block_allocator_size;
 	if (db) {
-		BlockAllocator::Get(*db).Resize(size);
+		BlockAllocator::Get().Resize(size);
 	}
 	config.options.block_allocator_size = size;
 }
 
-Value BlockAllocatorMemorySetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return StringUtil::BytesToHumanReadableString(config.options.block_allocator_size);
+Value BlockAllocatorMemorySetting::GetSetting(const ClientContext &) {
+	return StringUtil::BytesToHumanReadableString(BlockAllocator::Get().GetPhysicalMemorySize());
 }
 
 //===----------------------------------------------------------------------===//
 // Custom User Agent
 //===----------------------------------------------------------------------===//
 void CustomUserAgentSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	auto new_value = input.GetValue<string>();
+	auto new_value = input.GetValue<std::string>();
 	if (db) {
 		throw InvalidInputException("Cannot change custom_user_agent setting while database is running");
 	}
@@ -400,7 +381,7 @@ void DefaultCollationSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 // Default Null Order
 //===----------------------------------------------------------------------===//
 void DefaultNullOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
-	auto parameter = StringUtil::Lower(input.ToString());
+	auto parameter = absl::AsciiStrToLower(input.ToString());
 
 	if (parameter == "nulls_first" || parameter == "nulls first" || parameter == "null first" || parameter == "first") {
 		input = Value("NULLS_FIRST");
@@ -422,7 +403,7 @@ void DefaultNullOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
 // Default Order
 //===----------------------------------------------------------------------===//
 void DefaultOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
-	auto parameter = StringUtil::Lower(input.ToString());
+	auto parameter = absl::AsciiStrToLower(input.ToString());
 	if (parameter == "ascending" || parameter == "asc") {
 		input = Value("ASC");
 	} else if (parameter == "descending" || parameter == "desc") {
@@ -454,14 +435,14 @@ Value DefaultSecretStorageSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 void DisabledCompressionMethodsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	const auto value = input.ToString();
-	vector<std::string_view> list = absl::StrSplit(value, ",", absl::SkipEmpty());
+	std::vector<std::string_view> list = absl::StrSplit(value, ",", absl::SkipEmpty());
 	if (list.empty()) {
 		list.push_back(value);
 	}
-	vector<CompressionType> disabled_compression_methods;
+	std::vector<CompressionType> disabled_compression_methods;
 	for (auto entry : list) {
-		auto param = StringUtil::Lower(entry);
-		StringUtil::Trim(param);
+		auto param = absl::AsciiStrToLower(entry);
+		absl::StripAsciiWhitespace(&param);
 		if (param.empty()) {
 			continue;
 		}
@@ -486,13 +467,13 @@ void DisabledCompressionMethodsSetting::SetGlobal(DatabaseInstance *db, DBConfig
 }
 
 void DisabledCompressionMethodsSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	vector<CompressionType> disabled_compression_methods;
+	std::vector<CompressionType> disabled_compression_methods;
 	config.SetDisabledCompressionMethods(disabled_compression_methods);
 }
 
 Value DisabledCompressionMethodsSetting::GetSetting(const ClientContext &context) {
 	auto &config = DBConfig::GetConfig(context);
-	return Value(absl::StrJoin(config.GetDisabledCompressionMethods(), ",", [](string *out, CompressionType type) {
+	return Value(absl::StrJoin(config.GetDisabledCompressionMethods(), ",", [](std::string *out, CompressionType type) {
 		absl::StrAppend(out, CompressionTypeToString(type));
 	}));
 }
@@ -510,7 +491,7 @@ void DisabledFilesystemsSetting::SetGlobal(DatabaseInstance *db_p, DBConfig &con
 void DisabledFilesystemsSetting::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
 	auto &db = GetDB<DisabledFilesystemsSetting>(db_p);
 	auto &fs = FileSystem::GetFileSystem(db);
-	fs.SetDisabledFileSystems(vector<string>());
+	fs.SetDisabledFileSystems(std::vector<std::string>());
 }
 
 Value DisabledFilesystemsSetting::GetSetting(const ClientContext &context) {
@@ -520,16 +501,16 @@ Value DisabledFilesystemsSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 // Disabled Optimizers
 //===----------------------------------------------------------------------===//
-static set<OptimizerType> ParseDisabledOptimizers(const Value &input) {
+static std::set<OptimizerType> ParseDisabledOptimizers(const Value &input) {
 	const auto value = input.ToString();
-	vector<std::string_view> list = absl::StrSplit(value, ",", absl::SkipEmpty());
+	std::vector<std::string_view> list = absl::StrSplit(value, ",", absl::SkipEmpty());
 	if (list.empty()) {
 		list.push_back(value);
 	}
-	set<OptimizerType> disabled_optimizers;
+	std::set<OptimizerType> disabled_optimizers;
 	for (auto entry : list) {
-		auto param = StringUtil::Lower(entry);
-		StringUtil::Trim(param);
+		auto param = absl::AsciiStrToLower(entry);
+		absl::StripAsciiWhitespace(&param);
 		if (param.empty()) {
 			continue;
 		}
@@ -558,8 +539,8 @@ void DisabledOptimizersSetting::ResetLocal(ClientContext &context) {
 	config.has_disabled_optimizers = false;
 }
 
-static Value DisabledOptimizersValue(const set<OptimizerType> &disabled) {
-	return Value(absl::StrJoin(disabled, ",", [](string *out, OptimizerType optimizer) {
+static Value DisabledOptimizersValue(const std::set<OptimizerType> &disabled) {
+	return Value(absl::StrJoin(disabled, ",", [](std::string *out, OptimizerType optimizer) {
 		absl::StrAppend(out, OptimizerTypeToString(optimizer));
 	}));
 }
@@ -578,15 +559,6 @@ Value DisabledOptimizersSetting::GetLocal(const ClientContext &context) {
 		return Value();
 	}
 	return DisabledOptimizersValue(client_config.disabled_optimizers);
-}
-
-//===----------------------------------------------------------------------===//
-// Duckdb Api
-//===----------------------------------------------------------------------===//
-void DuckDBAPISetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (info.db) {
-		throw InvalidInputException("Cannot change duckdb_api setting while database is running");
-	}
 }
 
 //===----------------------------------------------------------------------===//
@@ -665,22 +637,19 @@ void ExternalFileCacheRemoteMinBlockSizeSetting::OnSet(SettingCallbackInfo &info
 void ExternalFileCacheMinMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	config.options.external_file_cache_min_memory = ParseSizeOrZero(input);
 	if (db) {
-		BufferManager::GetBufferManager(*db).GetBufferPool().SetExternalFileCacheMinMemory(
-		    config.options.external_file_cache_min_memory);
+		BufferPool::Get().SetExternalFileCacheMinMemory(config.options.external_file_cache_min_memory);
 	}
 }
 
 void ExternalFileCacheMinMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	config.options.external_file_cache_min_memory = DConstants::INVALID_INDEX;
 	if (db) {
-		BufferManager::GetBufferManager(*db).GetBufferPool().SetExternalFileCacheMinMemory(
-		    config.options.external_file_cache_min_memory);
+		BufferPool::Get().SetExternalFileCacheMinMemory(config.options.external_file_cache_min_memory);
 	}
 }
 
-Value ExternalFileCacheMinMemorySetting::GetSetting(const ClientContext &context) {
-	return Value(StringUtil::BytesToHumanReadableString(
-	    BufferManager::GetBufferManager(context).GetBufferPool().GetExternalFileCacheMinMemory()));
+Value ExternalFileCacheMinMemorySetting::GetSetting(const ClientContext &) {
+	return Value(StringUtil::BytesToHumanReadableString(BufferPool::Get().GetExternalFileCacheMinMemory()));
 }
 
 //===----------------------------------------------------------------------===//
@@ -733,86 +702,6 @@ void EnableLogging::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
 }
 
 //===----------------------------------------------------------------------===//
-// Force VARIANT Shredding
-//===----------------------------------------------------------------------===//
-
-void ForceVariantShredding::SetGlobal(DatabaseInstance *_, DBConfig &config, const Value &value) {
-	auto &force_variant_shredding = config.options.force_variant_shredding;
-
-	if (value.type().id() != LogicalTypeId::VARCHAR) {
-		throw InvalidInputException("The argument to 'force_variant_shredding' should be of type VARCHAR, not %s",
-		                            value.type().ToString());
-	}
-
-	auto logical_type = UnboundType::TryParseAndDefaultBind(value.GetValue<string>());
-	if (logical_type.id() == LogicalTypeId::INVALID) {
-		throw InvalidInputException("Could not parse the argument '%s' to 'force_variant_shredding' as a built in type",
-		                            value.GetValue<string>());
-	}
-
-	TypeVisitor::Contains(logical_type, [](const LogicalType &type) {
-		if (type.IsNested()) {
-			if (type.id() != LogicalTypeId::STRUCT && type.id() != LogicalTypeId::LIST) {
-				throw InvalidInputException("Shredding can consist of the nested types LIST (for ARRAY Variant values) "
-				                            "or STRUCT (for OBJECT Variant values), not %s",
-				                            type.ToString());
-			}
-			return false;
-		}
-		switch (type.id()) {
-		case LogicalTypeId::BOOLEAN:
-		case LogicalTypeId::TINYINT:
-		case LogicalTypeId::SMALLINT:
-		case LogicalTypeId::INTEGER:
-		case LogicalTypeId::BIGINT:
-		case LogicalTypeId::HUGEINT:
-		case LogicalTypeId::UTINYINT:
-		case LogicalTypeId::USMALLINT:
-		case LogicalTypeId::UINTEGER:
-		case LogicalTypeId::UBIGINT:
-		case LogicalTypeId::UHUGEINT:
-		case LogicalTypeId::FLOAT:
-		case LogicalTypeId::DOUBLE:
-		case LogicalTypeId::DECIMAL:
-		case LogicalTypeId::DATE:
-		case LogicalTypeId::TIME:
-		case LogicalTypeId::TIME_TZ:
-		case LogicalTypeId::TIMESTAMP_TZ:
-		case LogicalTypeId::TIMESTAMP_TZ_NS:
-		case LogicalTypeId::TIMESTAMP:
-		case LogicalTypeId::TIMESTAMP_SEC:
-		case LogicalTypeId::TIMESTAMP_MS:
-		case LogicalTypeId::TIMESTAMP_NS:
-		case LogicalTypeId::BLOB:
-		case LogicalTypeId::VARCHAR:
-		case LogicalTypeId::UUID:
-		case LogicalTypeId::BIGNUM:
-		case LogicalTypeId::TIME_NS:
-		case LogicalTypeId::INTERVAL:
-		case LogicalTypeId::BIT:
-		case LogicalTypeId::GEOMETRY:
-			break;
-		default:
-			throw InvalidInputException("Variants can not be shredded on type: %s", type.ToString());
-		}
-		return false;
-	});
-
-	auto shredding_type = VariantStats::GetShreddingType(logical_type);
-	force_variant_shredding =
-	    LogicalType::STRUCT({{"unshredded", VariantShredding::GetUnshreddedType()}, {"shredded", shredding_type}});
-}
-
-void ForceVariantShredding::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	config.options.force_variant_shredding = LogicalType::INVALID;
-}
-
-Value ForceVariantShredding::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value(config.options.force_variant_shredding.ToString());
-}
-
-//===----------------------------------------------------------------------===//
 // Logging Mode
 //===----------------------------------------------------------------------===//
 Value LoggingMode::GetSetting(const ClientContext &context) {
@@ -820,7 +709,7 @@ Value LoggingMode::GetSetting(const ClientContext &context) {
 }
 void LoggingMode::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &parameter) {
 	auto &db = GetDB<LoggingMode>(db_p);
-	db.GetLogManager().SetLogMode(EnumFromString<LogMode>(parameter.GetValue<string>()));
+	db.GetLogManager().SetLogMode(EnumFromString<LogMode>(parameter.GetValue<std::string>()));
 }
 
 void LoggingMode::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
@@ -836,7 +725,7 @@ Value LoggingLevel::GetSetting(const ClientContext &context) {
 }
 void LoggingLevel::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &parameter) {
 	auto &db = GetDB<LoggingLevel>(db_p);
-	db.GetLogManager().SetLogLevel(EnumFromString<LogLevel>(parameter.GetValue<string>()));
+	db.GetLogManager().SetLogLevel(EnumFromString<LogLevel>(parameter.GetValue<std::string>()));
 }
 
 void LoggingLevel::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
@@ -852,7 +741,7 @@ Value LoggingStorage::GetSetting(const ClientContext &context) {
 }
 void LoggingStorage::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &parameter) {
 	auto &db = GetDB<LoggingStorage>(db_p);
-	db.GetLogManager().SetLogStorage(db, parameter.GetValue<string>());
+	db.GetLogManager().SetLogStorage(db, parameter.GetValue<std::string>());
 }
 
 void LoggingStorage::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
@@ -869,8 +758,8 @@ Value EnabledLogTypes::GetSetting(const ClientContext &context) {
 void EnabledLogTypes::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &parameter) {
 	auto &db = GetDB<EnabledLogTypes>(db_p);
 
-	const auto value = parameter.GetValue<string>();
-	unordered_set<string> set = absl::StrSplit(value, ",", absl::SkipEmpty());
+	const auto value = parameter.GetValue<std::string>();
+	irs::containers::NodeHashSet<std::string> set = absl::StrSplit(value, ",", absl::SkipEmpty());
 	if (set.empty()) {
 		set.emplace(value);
 	}
@@ -879,7 +768,7 @@ void EnabledLogTypes::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const 
 
 void EnabledLogTypes::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
 	auto &db = GetDB<EnabledLogTypes>(db_p);
-	unordered_set<string> set;
+	irs::containers::NodeHashSet<std::string> set;
 	db.GetLogManager().SetEnabledLogTypes(set);
 }
 
@@ -891,8 +780,8 @@ Value DisabledLogTypes::GetSetting(const ClientContext &context) {
 }
 void DisabledLogTypes::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Value &parameter) {
 	auto &db = GetDB<DisabledLogTypes>(db_p);
-	const auto value = parameter.GetValue<string>();
-	unordered_set<string> set = absl::StrSplit(value, ",", absl::SkipEmpty());
+	const auto value = parameter.GetValue<std::string>();
+	irs::containers::NodeHashSet<std::string> set = absl::StrSplit(value, ",", absl::SkipEmpty());
 	if (set.empty()) {
 		set.emplace(value);
 	}
@@ -901,7 +790,7 @@ void DisabledLogTypes::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const
 
 void DisabledLogTypes::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
 	auto &db = GetDB<DisabledLogTypes>(db_p);
-	unordered_set<string> set;
+	irs::containers::NodeHashSet<std::string> set;
 	db.GetLogManager().SetDisabledLogTypes(set);
 }
 
@@ -909,7 +798,7 @@ void DisabledLogTypes::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
 // Enable Profiling
 //===----------------------------------------------------------------------===//
 void EnableProfilingSetting::SetLocal(ClientContext &context, const Value &input) {
-	auto parameter = StringUtil::Lower(input.ToString());
+	auto parameter = absl::AsciiStrToLower(input.ToString());
 
 	auto &config = ClientConfig::GetConfig(context);
 
@@ -1009,7 +898,7 @@ void ExternalThreadsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 // Force Compression
 //===----------------------------------------------------------------------===//
 void ForceCompressionSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	auto compression = StringUtil::Lower(input.ToString());
+	auto compression = absl::AsciiStrToLower(input.ToString());
 	if (compression == "none" || compression == "auto") {
 		input = "auto";
 	} else {
@@ -1017,10 +906,6 @@ void ForceCompressionSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 		if (compression_type == CompressionType::COMPRESSION_CONSTANT ||
 		    compression_type == CompressionType::COMPRESSION_EMPTY) {
 			throw ParserException("auto / constant cannot be used for force_compression");
-		}
-		if (CompressionTypeIsDeprecated(compression_type)) {
-			throw ParserException("Attempted to force a deprecated compression type (%s)",
-			                      CompressionTypeToString(compression_type));
 		}
 	}
 }
@@ -1046,53 +931,14 @@ void HomeDirectorySetting::OnSet(SettingCallbackInfo &info, Value &input) {
 }
 
 //===----------------------------------------------------------------------===//
-// Enable Mbedtls
-//===----------------------------------------------------------------------===//
-
-void ForceMbedtlsUnsafeSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	config.options.force_mbedtls = input.GetValue<bool>();
-}
-
-void ForceMbedtlsUnsafeSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	SetGlobal(db, config, false);
-}
-
-Value ForceMbedtlsUnsafeSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value::BOOLEAN(config.options.force_mbedtls);
-}
-
-//===----------------------------------------------------------------------===//
 // HTTP Proxy
 //===----------------------------------------------------------------------===//
 void HTTPProxySetting::SetGlobal(DatabaseInstance *, DBConfig &config, const Value &input) {
-	config.options.http_proxy = input.GetValue<string>();
+	config.options.http_proxy = input.GetValue<std::string>();
 }
 
 void HTTPProxySetting::ResetGlobal(DatabaseInstance *, DBConfig &config) {
 	config.options.http_proxy = FileSystem::GetEnvVariable("HTTP_PROXY");
-}
-
-//===----------------------------------------------------------------------===//
-// Log Query Path
-//===----------------------------------------------------------------------===//
-void LogQueryPathSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (!info.context) {
-		throw InvalidInputException("log_query_path can only be set when a context is present");
-	}
-	auto &client_data = ClientData::Get(*info.context);
-	auto path = input.ToString();
-	auto &writer = client_data.log_query_writer;
-	if (path.empty()) {
-		// empty path: clean up query writer
-		writer = nullptr;
-		return;
-	}
-	if (writer && writer->path == path) {
-		writer = nullptr;
-	}
-	writer = make_uniq<BufferedFileWriter>(FileSystem::GetFileSystem(*info.context->db), path,
-	                                       BufferedFileWriter::DEFAULT_OPEN_FLAGS | FileFlags::FILE_FLAGS_APPEND);
 }
 
 //===----------------------------------------------------------------------===//
@@ -1104,26 +950,22 @@ void MaxMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const V
 	    ParseMemoryLimitOrPercentage(input.ToString(), [&]() { return GetAvailableSystemMemory(config); });
 	if (db) {
 		BufferManager::GetBufferManager(*db).SetMemoryLimit(maximum_memory);
-		db->GetObjectCache().FollowMemoryLimit(maximum_memory);
 	}
 	config.options.maximum_memory = maximum_memory;
 }
 
 void MaxMemorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	auto old_memory = config.options.maximum_memory;
-	config.SetDefaultMaxMemory();
-	auto new_memory = config.options.maximum_memory;
-	config.options.maximum_memory = old_memory;
-	if (db) {
-		BufferManager::GetBufferManager(*db).SetMemoryLimit(new_memory);
-		db->GetObjectCache().FollowMemoryLimit(new_memory);
+	if (!db) {
+		config.options.maximum_memory = DBConfigOptions().maximum_memory;
+		return;
 	}
-	config.options.maximum_memory = new_memory;
+	const auto maximum_memory = DBConfig::DefaultMaxMemory(*config.file_system);
+	BufferManager::GetBufferManager(*db).SetMemoryLimit(maximum_memory);
+	config.options.maximum_memory = maximum_memory;
 }
 
-Value MaxMemorySetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value(StringUtil::BytesToHumanReadableString(config.options.maximum_memory));
+Value MaxMemorySetting::GetSetting(const ClientContext &) {
+	return Value(StringUtil::BytesToHumanReadableString(BufferPool::Get().GetMaxMemory()));
 }
 
 //===----------------------------------------------------------------------===//
@@ -1294,10 +1136,14 @@ void ProfilingRendererSettingsSetting::SetLocal(ClientContext &context, const Va
 		                            "(e.g. {'maximum_render_width': 300})",
 		                            input.type().ToString());
 	}
-	unordered_map<string, Value> new_settings;
+	irs::containers::NodeHashMap<std::string, Value> new_settings;
 	for (auto &entry : MapValue::GetChildren(input)) {
 		auto &key_value = StructValue::GetChildren(entry);
-		new_settings[StringUtil::Lower(key_value[0].ToString())] = key_value[1];
+		auto name = absl::AsciiStrToLower(key_value[0].ToString());
+		if (key_value[1].IsNull()) {
+			throw InvalidInputException("Renderer setting \"%s\" must not be NULL", name);
+		}
+		new_settings[std::move(name)] = key_value[1];
 	}
 	// eagerly configure the renderer of the current profiler format to validate the setting values
 	auto renderer = QueryProfiler::Get(context).GetRenderer();
@@ -1314,13 +1160,13 @@ void ProfilingRendererSettingsSetting::ResetLocal(ClientContext &context) {
 Value ProfilingRendererSettingsSetting::GetSetting(const ClientContext &context) {
 	auto &config = ClientConfig::GetConfig(context);
 	// sort the settings by name so that the rendered value is deterministic
-	vector<string> setting_names;
+	std::vector<std::string> setting_names;
 	for (auto &entry : config.profiling_renderer_settings) {
 		setting_names.push_back(entry.first);
 	}
 	absl::c_sort(setting_names);
-	vector<Value> keys;
-	vector<Value> values;
+	std::vector<Value> keys;
+	std::vector<Value> values;
 	for (auto &name : setting_names) {
 		keys.emplace_back(name);
 		values.push_back(config.profiling_renderer_settings.at(name).DefaultCastAs(LogicalType::VARCHAR));
@@ -1443,7 +1289,7 @@ Value SecretDirectorySetting::GetSetting(const ClientContext &context) {
 // Storage Compatibility Version
 //===----------------------------------------------------------------------===//
 void StorageCompatibilityVersionSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	auto version_string = input.GetValue<string>();
+	auto version_string = input.GetValue<std::string>();
 	auto storage_compatibility = StorageCompatibility::FromString(version_string);
 	config.options.storage_compatibility = storage_compatibility;
 }
@@ -1533,7 +1379,7 @@ void TrackedMetricsSetting::SetLocal(ClientContext &context, const Value &input)
 	config.tracked_metrics.clear();
 	if (input.type() == LogicalType::LIST(LogicalType::VARCHAR)) {
 		for (auto &child : ListValue::GetChildren(input)) {
-			config.tracked_metrics.push_back(child.GetValue<string>());
+			config.tracked_metrics.push_back(child.GetValue<std::string>());
 		}
 	} else {
 		throw InvalidInputException("Invalid tracked_metrics type \"%s\", expected LIST(VARCHAR)",
@@ -1547,7 +1393,7 @@ void TrackedMetricsSetting::ResetLocal(ClientContext &context) {
 
 Value TrackedMetricsSetting::GetSetting(const ClientContext &context) {
 	auto &config = ClientConfig::GetConfig(context);
-	vector<Value> children;
+	std::vector<Value> children;
 	for (const auto &pattern : config.tracked_metrics) {
 		children.emplace_back(pattern);
 	}
@@ -1574,7 +1420,7 @@ void ThreadsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Val
 
 void ThreadsSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	idx_t new_maximum_threads =
-	    MinValue<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
+	    std::min<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
 	if (db) {
 		TaskScheduler::GetScheduler(*db).SetThreads(new_maximum_threads, Settings::Get<ExternalThreadsSetting>(config));
 	}
@@ -1624,12 +1470,9 @@ void AsyncThreadsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (async_threads < -1) {
 		throw InvalidInputException("async_threads must be -1 (automatic), 0 or a positive number");
 	}
-	auto &config = info.config;
-	if (info.scope != SetScope::GLOBAL || !info.db ||
-	    config.options.http_client_pool_capacity != DConstants::INVALID_INDEX) {
-		return;
+	if (info.scope == SetScope::GLOBAL && info.db) {
+		irs::http::SetPoolCapacity(info.config.GetHTTPPoolCapacity(async_threads));
 	}
-	config.GetHTTPTransportManager().SetCapacity(HTTPTransportManager::AutomaticCapacity(config, async_threads));
 }
 
 void HTTPClientPoolCapacitySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
@@ -1641,23 +1484,21 @@ void HTTPClientPoolCapacitySetting::SetGlobal(DatabaseInstance *db, DBConfig &co
 		throw InvalidInputException(
 		    "http_client_pool_capacity must be a positive integer, RESET it to return to the automatic value");
 	}
-	auto new_capacity = NumericCast<idx_t>(new_val);
+	config.options.http_client_pool_capacity = NumericCast<idx_t>(new_val);
 	if (db) {
-		config.GetHTTPTransportManager().SetCapacity(new_capacity);
+		irs::http::SetPoolCapacity(config.options.http_client_pool_capacity);
 	}
-	config.options.http_client_pool_capacity = new_capacity;
 }
 
 void HTTPClientPoolCapacitySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	if (db) {
-		config.GetHTTPTransportManager().SetCapacity(HTTPTransportManager::AutomaticCapacity(config));
-	}
 	config.options.http_client_pool_capacity = DConstants::INVALID_INDEX;
+	if (db) {
+		irs::http::SetPoolCapacity(config.GetHTTPPoolCapacity(Settings::Get<AsyncThreadsSetting>(config)));
+	}
 }
 
-Value HTTPClientPoolCapacitySetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value::BIGINT(NumericCast<int64_t>(config.GetHTTPTransportManager().GetCapacity()));
+Value HTTPClientPoolCapacitySetting::GetSetting(const ClientContext &) {
+	return Value::BIGINT(NumericCast<int64_t>(irs::http::PoolCapacity()));
 }
 
 //===----------------------------------------------------------------------===//
@@ -1680,7 +1521,7 @@ void CurrentTransactionInvalidationPolicySetting::OnSet(SettingCallbackInfo &inf
 		    "current_transaction_invalidation_policy can only be set when there is an active client context");
 	}
 	info.context->transaction.SetInvalidationPolicy(
-	    EnumFromString<TransactionInvalidationPolicy>(input.GetValue<string>()));
+	    EnumFromString<TransactionInvalidationPolicy>(input.GetValue<std::string>()));
 }
 
 //===----------------------------------------------------------------------===//

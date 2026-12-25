@@ -16,9 +16,9 @@ namespace duckdb {
 
 class PostgresIndexEntry : public IndexCatalogEntry {
 public:
-	PostgresIndexEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateIndexInfo &info, string table_name);
+	PostgresIndexEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateIndexInfo &info, std::string table_name);
 
-	string table_name;
+	std::string table_name;
 
 public:
 	Identifier GetSchemaName() const override;

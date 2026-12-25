@@ -56,7 +56,7 @@ struct VectorMetaData {
 	//! The number of entries present in this vector
 	uint16_t count;
 	//! Meta data about string pointers
-	vector<SwizzleMetaData> swizzle_data;
+	std::vector<SwizzleMetaData> swizzle_data;
 
 	//! Child data of this vector (used only for lists and structs)
 	//! Note: child indices are stored with one layer of indirection
@@ -73,9 +73,9 @@ struct VectorMetaData {
 
 struct ChunkMetaData {
 	//! The set of vectors of the chunk
-	vector<VectorDataIndex> vector_data;
+	std::vector<VectorDataIndex> vector_data;
 	//! The block ids referenced by the chunk
-	unordered_set<uint32_t> block_ids;
+	irs::containers::NodeHashSet<uint32_t> block_ids;
 	//! The number of entries in the chunk
 	uint16_t count;
 	//! Total allocation size for this chunk
@@ -84,26 +84,26 @@ struct ChunkMetaData {
 
 class ColumnDataCollectionSegment {
 public:
-	ColumnDataCollectionSegment(shared_ptr<ColumnDataAllocator> allocator, vector<LogicalType> types_p);
+	ColumnDataCollectionSegment(std::shared_ptr<ColumnDataAllocator> allocator, std::vector<LogicalType> types_p);
 
 public:
 	//! The allocator and allocation statistics
-	shared_ptr<ColumnDataAllocator> allocator;
+	std::shared_ptr<ColumnDataAllocator> allocator;
 	idx_t total_allocated;
 	idx_t last_chunk_total_allocated;
 
 	//! The types of the chunks
-	vector<LogicalType> types;
+	std::vector<LogicalType> types;
 	//! The number of entries in the internal column data
 	idx_t count;
 	//! Set of chunk meta data
-	vector<ChunkMetaData> chunk_data;
+	std::vector<ChunkMetaData> chunk_data;
 	//! Set of vector meta data
-	vector<VectorMetaData> vector_data;
+	std::vector<VectorMetaData> vector_data;
 	//! The set of child indices
-	vector<VectorDataIndex> child_indices;
+	std::vector<VectorDataIndex> child_indices;
 	//! The string heap for the column data collection (only used for IN_MEMORY_ALLOCATOR)
-	shared_ptr<StringHeap> heap;
+	std::shared_ptr<StringHeap> heap;
 
 public:
 	//! Reset this segment for reuse, clearing all metadata while keeping allocated buffers
@@ -121,9 +121,9 @@ public:
 	                                   VectorDataIndex prev_index = VectorDataIndex());
 
 	void InitializeChunkState(idx_t chunk_index, ChunkManagementState &state);
-	void InitializeChunkState(idx_t chunk_index, ChunkManagementState &state, const vector<column_t> &column_ids);
+	void InitializeChunkState(idx_t chunk_index, ChunkManagementState &state, const std::vector<column_t> &column_ids);
 	void ReadChunk(idx_t chunk_index, ChunkManagementState &state, DataChunk &chunk,
-	               const vector<column_t> &column_ids);
+	               const std::vector<column_t> &column_ids);
 
 	idx_t ReadVector(ChunkManagementState &state, VectorDataIndex vector_index, Vector &result);
 
@@ -146,7 +146,7 @@ public:
 	idx_t GetChunkAllocationSize(idx_t chunk_index) const;
 
 	void FetchChunk(idx_t chunk_idx, DataChunk &result);
-	void FetchChunk(idx_t chunk_idx, DataChunk &result, const vector<column_t> &column_ids);
+	void FetchChunk(idx_t chunk_idx, DataChunk &result, const std::vector<column_t> &column_ids);
 
 	void Verify();
 
@@ -156,7 +156,7 @@ public:
 
 private:
 	idx_t ReadVectorInternal(ChunkManagementState &state, VectorDataIndex vector_index, Vector &result);
-	void CollectBlocks(const LogicalType &type, VectorDataIndex vector_index, vector<uint32_t> &blocks);
+	void CollectBlocks(const LogicalType &type, VectorDataIndex vector_index, std::vector<uint32_t> &blocks);
 	VectorDataIndex AllocateVectorInternal(const LogicalType &type, ChunkMetaData &chunk_meta,
 	                                       ChunkManagementState *chunk_state);
 };

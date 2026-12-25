@@ -7,12 +7,12 @@ namespace duckdb {
 UpdateQueryNode::UpdateQueryNode() : QueryNode(QueryNodeType::UPDATE_QUERY_NODE) {
 }
 
-string UpdateQueryNode::ToString() const {
+std::string UpdateQueryNode::ToString() const {
 	D_ASSERT(table && set_info);
 	auto &condition = set_info->condition;
 	return absl::StrCat(cte_map.ToString(), "UPDATE ", table->ToString(), " ", set_info->ToString(),
-	                    from_table ? " FROM " : "", from_table ? from_table->ToString() : string(),
-	                    condition ? " WHERE " : "", condition ? condition->ToString() : string(),
+	                    from_table ? " FROM " : "", from_table ? from_table->ToString() : std::string(),
+	                    condition ? " WHERE " : "", condition ? condition->ToString() : std::string(),
 	                    returning_list.empty() ? "" : " RETURNING ", SelectListToString(returning_list));
 }
 
@@ -47,8 +47,8 @@ bool UpdateQueryNode::Equals(const QueryNode *other_p) const {
 	return true;
 }
 
-unique_ptr<QueryNode> UpdateQueryNode::Copy() const {
-	auto result = make_uniq<UpdateQueryNode>();
+std::unique_ptr<QueryNode> UpdateQueryNode::Copy() const {
+	auto result = std::make_unique<UpdateQueryNode>();
 	result->table = table->Copy();
 	if (from_table) {
 		result->from_table = from_table->Copy();

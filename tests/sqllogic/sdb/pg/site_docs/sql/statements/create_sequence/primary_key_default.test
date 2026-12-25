@@ -12,7 +12,9 @@ statement ok
 INSERT INTO tbl (s) VALUES ('hello'), ('world');
 
 query
-SELECT * FROM tbl;
+SELECT *
+FROM tbl
+ORDER BY id;
 ----
 id	s
 1	hello

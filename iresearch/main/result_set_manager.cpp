@@ -8,7 +8,7 @@ namespace duckdb {
 ManagedResultSet::ManagedResultSet() : valid(false) {
 }
 
-ManagedResultSet::ManagedResultSet(const weak_ptr<DatabaseInstance> &db_p, vector<shared_ptr<BlockHandle>> &handles_p)
+ManagedResultSet::ManagedResultSet(const std::weak_ptr<DatabaseInstance> &db_p, std::vector<std::shared_ptr<BlockHandle>> &handles_p)
     : valid(true), db(db_p), handles(handles_p) {
 }
 
@@ -16,12 +16,12 @@ bool ManagedResultSet::IsValid() const {
 	return valid;
 }
 
-shared_ptr<DatabaseInstance> ManagedResultSet::GetDatabase() const {
+std::shared_ptr<DatabaseInstance> ManagedResultSet::GetDatabase() const {
 	D_ASSERT(IsValid());
 	return db.lock();
 }
 
-vector<shared_ptr<BlockHandle>> &ManagedResultSet::GetHandles() {
+std::vector<std::shared_ptr<BlockHandle>> &ManagedResultSet::GetHandles() {
 	D_ASSERT(IsValid());
 	return *handles;
 }
@@ -38,13 +38,13 @@ ResultSetManager &ResultSetManager::Get(DatabaseInstance &db_p) {
 }
 
 ManagedResultSet ResultSetManager::Add(ColumnDataAllocator &allocator) {
-	lock_guard<mutex> guard(lock);
-	auto &handles = *open_results.emplace(allocator, make_uniq<vector<shared_ptr<BlockHandle>>>()).first->second;
+	absl::MutexLock guard(lock);
+	auto &handles = *open_results.emplace(allocator, std::make_unique<std::vector<std::shared_ptr<BlockHandle>>>()).first->second;
 	return ManagedResultSet(db, handles);
 }
 
 void ResultSetManager::Remove(ColumnDataAllocator &allocator) {
-	lock_guard<mutex> guard(lock);
+	absl::MutexLock guard(lock);
 	open_results.erase(allocator);
 }
 

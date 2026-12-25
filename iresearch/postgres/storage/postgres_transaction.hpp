@@ -11,7 +11,8 @@
 #include "iresearch/transaction/transaction.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/mutex.hpp"
+#include <absl/synchronization/mutex.h>
+#include <optional>
 #include "iresearch/postgres/postgres_connection.hpp"
 #include "iresearch/postgres/storage/postgres_connection_pool.hpp"
 
@@ -36,17 +37,17 @@ public:
 	PostgresConnection &GetConnection();
 	optional_ptr<ClientContext> GetContext();
 
-	string GetDSN();
-	unique_ptr<PostgresResult> Query(const string &query, const PostgresParameters &params = PostgresParameters());
-	unique_ptr<PostgresResult> QueryWithoutTransaction(const string &query,
+	std::string GetDSN();
+	std::unique_ptr<PostgresResult> Query(const std::string &query, const PostgresParameters &params = PostgresParameters());
+	std::unique_ptr<PostgresResult> QueryWithoutTransaction(const std::string &query,
 	                                                   const PostgresParameters &params = PostgresParameters());
-	vector<unique_ptr<PostgresResult>> ExecuteQueries(ClientContext &context, const string &queries);
+	std::vector<std::unique_ptr<PostgresResult>> ExecuteQueries(ClientContext &context, const std::string &queries);
 	static PostgresTransaction &Get(ClientContext &context, Catalog &catalog);
-	static string GetBeginTransactionQuery(PostgresIsolationLevel isolation_level, AccessMode access_mode);
+	static std::string GetBeginTransactionQuery(PostgresIsolationLevel isolation_level, AccessMode access_mode);
 
-	optional_ptr<CatalogEntry> ReferenceEntry(shared_ptr<CatalogEntry> &entry);
+	optional_ptr<CatalogEntry> ReferenceEntry(std::shared_ptr<CatalogEntry> &entry);
 
-	string GetTemporarySchema();
+	std::string GetTemporarySchema();
 
 	PostgresTransactionState GetTransactionState() const {
 		return transaction_state;
@@ -57,26 +58,32 @@ public:
 	AccessMode GetAccessMode() const {
 		return access_mode;
 	}
-	const string &GetExportedSnapshot();
-	void StageStalenessSignature(PostgresCatalogSet &catalog_set, string signature);
+	const std::string &GetExportedSnapshot();
+	void StageCatalogChange(PostgresCatalogSet &catalog_set, std::optional<std::string> signature = std::nullopt);
 
 private:
 	PostgresPoolConnection connection;
 	PostgresTransactionState transaction_state;
 	AccessMode access_mode;
 	PostgresIsolationLevel isolation_level;
-	string temporary_schema;
-	string exported_snapshot;
-	mutex referenced_entries_lock;
-	reference_map_t<CatalogEntry, shared_ptr<CatalogEntry>> referenced_entries;
-	mutex pending_signatures_lock;
-	vector<pair<reference<PostgresCatalogSet>, string>> pending_signatures;
+	std::string temporary_schema;
+	std::string exported_snapshot;
+	absl::Mutex referenced_entries_lock;
+	reference_map_t<CatalogEntry, std::shared_ptr<CatalogEntry>> referenced_entries;
+	struct CatalogChange {
+		PostgresCatalogSet &set;
+		std::optional<std::string> signature;
+	};
+	absl::Mutex changes_lock;
+	std::vector<CatalogChange> pending_changes;
+	std::vector<CatalogChange> TakeCatalogChanges();
+	void DiscardCatalogChanges();
 
 private:
 	//! Retrieves the connection **without** starting a transaction if none is active
 	PostgresConnection &GetConnectionRaw();
 
-	string GetBeginTransactionQuery();
+	std::string GetBeginTransactionQuery();
 };
 
 } // namespace duckdb

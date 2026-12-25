@@ -8,7 +8,7 @@
 #include "iresearch/catalog/catalog.hpp"
 
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
-#include "iresearch/common/shared_ptr.hpp"
+#include <memory>
 
 #include "iresearch/postgres/postgres_utils.hpp"
 #include "iresearch/postgres/storage/postgres_index_set.hpp"
@@ -20,15 +20,16 @@
 
 namespace duckdb {
 
-PostgresSchemaSet::PostgresSchemaSet(Catalog &catalog, vector<string> schemas_to_load_p)
+PostgresSchemaSet::PostgresSchemaSet(Catalog &catalog, std::vector<std::string> schemas_to_load_p)
     : PostgresCatalogSet(catalog, false), schemas_to_load(std::move(schemas_to_load_p)) {
 }
 
-vector<unique_ptr<PostgresResultSlice>> SliceResult(PostgresResult &schemas, unique_ptr<PostgresResult> to_slice_ptr) {
-	auto shared_result = shared_ptr<PostgresResult>(to_slice_ptr.release());
+std::vector<std::unique_ptr<PostgresResultSlice>> SliceResult(PostgresResult &schemas, std::unique_ptr<PostgresResult> to_slice_ptr) {
+	auto shared_result = std::shared_ptr<PostgresResult>(to_slice_ptr.release());
 	auto &to_slice = *shared_result;
 
-	vector<unique_ptr<PostgresResultSlice>> result;
+	std::vector<std::unique_ptr<PostgresResultSlice>> result;
+	result.reserve(schemas.Count());
 	idx_t current_offset = 0;
 	for (idx_t schema_idx = 0; schema_idx < schemas.Count(); schema_idx++) {
 		auto oid = schemas.GetInt64(schema_idx, 0);
@@ -39,7 +40,7 @@ vector<unique_ptr<PostgresResultSlice>> SliceResult(PostgresResult &schemas, uni
 				break;
 			}
 		}
-		result.push_back(make_uniq<PostgresResultSlice>(shared_result, start, current_offset));
+		result.push_back(std::make_unique<PostgresResultSlice>(shared_result, start, current_offset));
 	}
 	return result;
 }
@@ -47,12 +48,13 @@ vector<unique_ptr<PostgresResultSlice>> SliceResult(PostgresResult &schemas, uni
 // Variant of SliceResult
 // uses field name instead of an integer oid.
 // Used by the information_schema introspection path where namespace oids are'nt available.
-static vector<unique_ptr<PostgresResultSlice>> SliceResultByName(PostgresResult &schemas,
-                                                                 unique_ptr<PostgresResult> to_slice_ptr) {
-	auto shared_result = shared_ptr<PostgresResult>(to_slice_ptr.release());
+static std::vector<std::unique_ptr<PostgresResultSlice>> SliceResultByName(PostgresResult &schemas,
+                                                                 std::unique_ptr<PostgresResult> to_slice_ptr) {
+	auto shared_result = std::shared_ptr<PostgresResult>(to_slice_ptr.release());
 	auto &to_slice = *shared_result;
 
-	vector<unique_ptr<PostgresResultSlice>> result;
+	std::vector<std::unique_ptr<PostgresResultSlice>> result;
+	result.reserve(schemas.Count());
 	idx_t current_offset = 0;
 	for (idx_t schema_idx = 0; schema_idx < schemas.Count(); schema_idx++) {
 		auto name = schemas.GetString(schema_idx, 0);
@@ -62,12 +64,12 @@ static vector<unique_ptr<PostgresResultSlice>> SliceResultByName(PostgresResult 
 				break;
 			}
 		}
-		result.push_back(make_uniq<PostgresResultSlice>(shared_result, start, current_offset));
+		result.push_back(std::make_unique<PostgresResultSlice>(shared_result, start, current_offset));
 	}
 	return result;
 }
 
-string PostgresSchemaSet::GetInitializeQuery(const vector<string> &schemas) {
+std::string PostgresSchemaSet::GetInitializeQuery(const std::vector<std::string> &schemas) {
 	constexpr std::string_view base_query = R"(
 SELECT oid, nspname
 FROM pg_namespace
@@ -76,12 +78,12 @@ ORDER BY oid;
 )";
 	const auto condition =
 	    schemas.empty()
-	        ? string()
+	        ? std::string()
 	        : absl::StrCat("WHERE pg_namespace.nspname IN (", PostgresUtils::WriteLiteralsCommaSeparated(schemas), ")");
 	return absl::StrReplaceAll(base_query, {{"${CONDITION}", condition}});
 }
 
-string PostgresSchemaSet::GetInitializeQueryInformationSchema(const vector<string> &schemas) {
+std::string PostgresSchemaSet::GetInitializeQueryInformationSchema(const std::vector<std::string> &schemas) {
 	constexpr std::string_view base_query = R"(
 SELECT schema_name
 FROM information_schema.schemata
@@ -90,14 +92,14 @@ ${CONDITION}
 ORDER BY schema_name;
 )";
 	const auto condition =
-	    schemas.empty() ? string()
+	    schemas.empty() ? std::string()
 	                    : absl::StrCat("AND schema_name IN (", PostgresUtils::WriteLiteralsCommaSeparated(schemas), ")");
 	return absl::StrReplaceAll(base_query, {{"${CONDITION}", condition}});
 }
 
 void PostgresSchemaSet::LoadEntriesInformationSchema(ClientContext &context, PostgresTransaction &transaction) {
-	string schema_query = GetInitializeQueryInformationSchema(schemas_to_load);
-	string tables_query = PostgresTableSet::GetInitializeQueryInformationSchema(schemas_to_load);
+	std::string schema_query = GetInitializeQueryInformationSchema(schemas_to_load);
+	std::string tables_query = PostgresTableSet::GetInitializeQueryInformationSchema(schemas_to_load);
 	// Reading enums, composite types and indexes differs across DBs that emulate PG
 	// choice to either return those empty or have vendor specific queries for each.
 	// empty for now
@@ -121,7 +123,7 @@ void PostgresSchemaSet::LoadEntriesInformationSchema(ClientContext &context, Pos
 		CreateSchemaInfo info;
 		info.SetSchema(Identifier(schema_name));
 		info.internal = PostgresSchemaEntry::SchemaIsInternal(schema_name);
-		auto schema = make_shared_ptr<PostgresSchemaEntry>(catalog, info, std::move(tables[row]), std::move(enums[row]),
+		auto schema = std::make_shared<PostgresSchemaEntry>(catalog, info, std::move(tables[row]), std::move(enums[row]),
 		                                                   std::move(composite_types[row]), std::move(indexes[row]));
 		CreateEntry(transaction, std::move(schema));
 	}
@@ -134,11 +136,11 @@ void PostgresSchemaSet::LoadEntries(ClientContext &context, PostgresTransaction 
 	}
 	auto &pg_catalog = catalog.Cast<PostgresCatalog>();
 	auto pg_version = pg_catalog.GetPostgresVersion();
-	string schema_query = PostgresSchemaSet::GetInitializeQuery(schemas_to_load);
-	string tables_query = PostgresTableSet::GetInitializeQuery(schemas_to_load);
-	string enum_types_query = PostgresTypeSet::GetInitializeEnumsQuery(pg_version, schemas_to_load);
-	string composite_types_query = PostgresTypeSet::GetInitializeCompositesQuery(schemas_to_load);
-	string index_query = PostgresIndexSet::GetInitializeQuery(schemas_to_load);
+	std::string schema_query = PostgresSchemaSet::GetInitializeQuery(schemas_to_load);
+	std::string tables_query = PostgresTableSet::GetInitializeQuery(schemas_to_load);
+	std::string enum_types_query = PostgresTypeSet::GetInitializeEnumsQuery(pg_version, schemas_to_load);
+	std::string composite_types_query = PostgresTypeSet::GetInitializeCompositesQuery(schemas_to_load);
+	std::string index_query = PostgresIndexSet::GetInitializeQuery(schemas_to_load);
 
 	auto full_query = absl::StrCat(schema_query, tables_query, enum_types_query, composite_types_query, index_query);
 
@@ -158,7 +160,7 @@ void PostgresSchemaSet::LoadEntries(ClientContext &context, PostgresTransaction 
 		info.SetQualifiedName(
 		    QualifiedName(info.GetQualifiedName().Catalog(), Identifier(schema_name), info.GetQualifiedName().Name()));
 		info.internal = PostgresSchemaEntry::SchemaIsInternal(schema_name);
-		auto schema = make_shared_ptr<PostgresSchemaEntry>(catalog, info, std::move(tables[row]), std::move(enums[row]),
+		auto schema = std::make_shared<PostgresSchemaEntry>(catalog, info, std::move(tables[row]), std::move(enums[row]),
 		                                                   std::move(composite_types[row]), std::move(indexes[row]));
 		CreateEntry(transaction, std::move(schema));
 	}
@@ -170,11 +172,12 @@ optional_ptr<CatalogEntry> PostgresSchemaSet::CreateSchema(PostgresTransaction &
 	                               PostgresUtils::WriteIdentifier(info.GetQualifiedName().Schema().GetIdentifierName())));
 	auto info_copy = info.Copy();
 	info.internal = PostgresSchemaEntry::SchemaIsInternal(info_copy->GetQualifiedName().Schema().GetIdentifierName());
-	auto schema_entry = make_shared_ptr<PostgresSchemaEntry>(catalog, info_copy->Cast<CreateSchemaInfo>());
+	auto schema_entry = std::make_shared<PostgresSchemaEntry>(catalog, info_copy->Cast<CreateSchemaInfo>());
+	transaction.StageCatalogChange(*this);
 	return CreateEntry(transaction, std::move(schema_entry));
 }
 
-optional_ptr<CatalogEntry> PostgresSchemaSet::ReloadEntry(PostgresTransaction &transaction, const string &schema_name) {
+optional_ptr<CatalogEntry> PostgresSchemaSet::ReloadEntry(PostgresTransaction &transaction, const std::string &schema_name) {
 	if (!schemas_to_load.empty() && !absl::c_linear_search(schemas_to_load, schema_name)) {
 		return nullptr;
 	}
@@ -189,7 +192,7 @@ optional_ptr<CatalogEntry> PostgresSchemaSet::ReloadEntry(PostgresTransaction &t
 	auto reloaded_schema_name = result->GetString(0, information_schema ? 0 : 1);
 	info.SetSchema(Identifier(reloaded_schema_name));
 	info.internal = PostgresSchemaEntry::SchemaIsInternal(reloaded_schema_name);
-	auto schema_entry = make_shared_ptr<PostgresSchemaEntry>(catalog, info);
+	auto schema_entry = std::make_shared<PostgresSchemaEntry>(catalog, info);
 	schema_entry->MarkChildrenUnloaded();
 	return CreateEntry(transaction, std::move(schema_entry));
 }

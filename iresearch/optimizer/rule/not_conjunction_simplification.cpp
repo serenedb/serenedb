@@ -6,13 +6,13 @@
 namespace duckdb {
 
 NotConjunctionSimplificationRule::NotConjunctionSimplificationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto op = make_uniq<ExpressionMatcher>(ExpressionClass::BOUND_OPERATOR);
-	op->expr_type = make_uniq<SpecificExpressionTypeMatcher>(ExpressionType::OPERATOR_NOT);
+	auto op = std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_OPERATOR);
+	op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::OPERATOR_NOT);
 	root = std::move(op);
 }
 
-unique_ptr<Expression> NotConjunctionSimplificationRule::Apply(LogicalOperator &op,
-                                                               vector<reference<Expression>> &bindings,
+std::unique_ptr<Expression> NotConjunctionSimplificationRule::Apply(LogicalOperator &op,
+                                                               std::vector<std::reference_wrapper<Expression>> &bindings,
                                                                bool &changes_made, bool is_root) {
 	auto &not_expr = bindings[0].get().Cast<BoundOperatorExpression>();
 	D_ASSERT(not_expr.GetExpressionType() == ExpressionType::OPERATOR_NOT);
@@ -34,10 +34,10 @@ unique_ptr<Expression> NotConjunctionSimplificationRule::Apply(LogicalOperator &
 	                        ? ExpressionType::CONJUNCTION_OR
 	                        : ExpressionType::CONJUNCTION_AND;
 
-	auto result = make_uniq<BoundConjunctionExpression>(negated_type);
+	auto result = std::make_unique<BoundConjunctionExpression>(negated_type);
 	result->GetChildrenMutable().reserve(conjunction.GetChildren().size());
 	for (auto &conj_child : conjunction.GetChildrenMutable()) {
-		auto negated_child = make_uniq<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
+		auto negated_child = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
 		negated_child->GetChildrenMutable().push_back(std::move(conj_child));
 		result->GetChildrenMutable().push_back(std::move(negated_child));
 	}

@@ -1,5 +1,6 @@
 #include "iresearch/postgres/storage/postgres_schema_entry.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -14,7 +15,7 @@
 #include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/parser/constraints/list.hpp"
-#include "iresearch/common/unordered_set.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/parser/parsed_data/alter_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
@@ -26,18 +27,18 @@ PostgresSchemaEntry::PostgresSchemaEntry(Catalog &catalog, CreateSchemaInfo &inf
 }
 
 PostgresSchemaEntry::PostgresSchemaEntry(Catalog &catalog, CreateSchemaInfo &info,
-                                         unique_ptr<PostgresResultSlice> tables, unique_ptr<PostgresResultSlice> enums,
-                                         unique_ptr<PostgresResultSlice> composite_types,
-                                         unique_ptr<PostgresResultSlice> indexes)
+                                         std::unique_ptr<PostgresResultSlice> tables, std::unique_ptr<PostgresResultSlice> enums,
+                                         std::unique_ptr<PostgresResultSlice> composite_types,
+                                         std::unique_ptr<PostgresResultSlice> indexes)
     : SchemaCatalogEntry(catalog, info), tables(*this, std::move(tables)), indexes(*this, std::move(indexes)),
       types(*this, std::move(enums), std::move(composite_types)) {
 }
 
-bool PostgresSchemaEntry::SchemaIsInternal(const string &name) {
-	if (StringUtil::StartsWith(name, "pg_temp_")) {
+bool PostgresSchemaEntry::SchemaIsInternal(const std::string &name) {
+	if (absl::StartsWith(name, "pg_temp_")) {
 		return false;
 	}
-	if (name == "information_schema" || StringUtil::StartsWith(name, "pg_")) {
+	if (name == "information_schema" || absl::StartsWith(name, "pg_")) {
 		return true;
 	}
 	return false;
@@ -50,7 +51,7 @@ PostgresTransaction &GetPostgresTransaction(CatalogTransaction transaction) {
 	return transaction.transaction->Cast<PostgresTransaction>();
 }
 
-void PostgresSchemaEntry::TryDropEntry(ClientContext &context, CatalogType catalog_type, const string &name) {
+void PostgresSchemaEntry::TryDropEntry(ClientContext &context, CatalogType catalog_type, const std::string &name) {
 	DropInfo info;
 	info.type = catalog_type;
 	info.SetName(Identifier(name));
@@ -63,7 +64,7 @@ optional_ptr<CatalogEntry> PostgresSchemaEntry::CreateTable(CatalogTransaction t
                                                             BoundCreateTableInfo &info) {
 	auto &postgres_transaction = GetPostgresTransaction(transaction);
 	auto &base_info = info.Base();
-	string table_name = base_info.GetTableName().GetIdentifierName();
+	std::string table_name = base_info.GetTableName().GetIdentifierName();
 	if (base_info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
 		// CREATE OR REPLACE - drop any existing entries first (if any)
 		TryDropEntry(transaction.GetContext(), CatalogType::TABLE_ENTRY, table_name);
@@ -82,13 +83,13 @@ optional_ptr<CatalogEntry> PostgresSchemaEntry::CreateIndex(CatalogTransaction t
 	return indexes.CreateIndex(postgres_transaction, info, table);
 }
 
-string PGGetCreateViewSQL(PostgresSchemaEntry &schema, CreateViewInfo &info) {
+std::string PGGetCreateViewSQL(PostgresSchemaEntry &schema, CreateViewInfo &info) {
 	const auto aliases =
 	    info.aliases.empty()
-	        ? string()
+	        ? std::string()
 	        : absl::StrCat("(",
 	                       absl::StrJoin(info.aliases, ", ",
-	                                     [](string *out, const Identifier &alias) {
+	                                     [](std::string *out, const Identifier &alias) {
 		                                     absl::StrAppend(
 		                                         out, PostgresUtils::QuotePostgresIdentifier(alias.GetIdentifierName()));
 	                                     }),
@@ -115,6 +116,7 @@ optional_ptr<CatalogEntry> PostgresSchemaEntry::CreateView(CatalogTransaction tr
 	}
 	auto &postgres_transaction = GetPostgresTransaction(transaction);
 	postgres_transaction.Query(PGGetCreateViewSQL(*this, info));
+	postgres_transaction.StageCatalogChange(tables);
 	return tables.ReloadEntry(postgres_transaction, info.GetViewName().GetIdentifierName());
 }
 

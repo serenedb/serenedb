@@ -1,0 +1,361 @@
+control substitution on
+
+# description: A member drop is an alter internally: oid preserved, WAL replay, rollback
+
+statement ok
+CREATE MACRO alt(x INTEGER) AS x + 1, (x VARCHAR) AS concat(x, '!'), (x DATE) AS year(x);
+
+# a member drop preserves the entry's oid: the altered entry is the same logical object. Oids are
+# reassigned at load, so both reads share one transaction to keep a restart from separating them
+statement ok
+BEGIN;
+
+statement ok
+CREATE TEMP TABLE oid_before AS SELECT DISTINCT function_oid FROM sdb_functions() WHERE function_name = 'alt';
+
+query
+SELECT count(*) FROM oid_before;
+----
+count
+1
+
+statement ok
+DROP MACRO alt(VARCHAR);
+
+query
+SELECT (SELECT DISTINCT function_oid FROM sdb_functions() WHERE function_name = 'alt')
+     = (SELECT function_oid FROM oid_before);
+----
+?column?
+t
+
+statement ok
+COMMIT;
+
+# the member drop rolls back like any alter
+statement ok
+BEGIN;
+
+statement ok
+DROP MACRO alt(INTEGER);
+
+statement error
+SELECT alt(1);
+----
+<REGEX>:.*Macro alt\(\) does not support the supplied arguments.*
+
+
+statement ok
+ROLLBACK;
+
+query
+SELECT alt(1);
+----
+alt
+2
+
+# the member drop replays from the WAL
+statement ok
+DROP MACRO alt(DATE);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT alt(1);
+----
+alt
+2
+
+statement error
+SELECT alt(DATE '2024-01-01');
+----
+<REGEX>:.*Macro alt\(\) does not support the supplied arguments.*
+
+
+# the member removal and the oid survive the replay
+query
+SELECT count(DISTINCT function_oid) FROM sdb_functions() WHERE function_name = 'alt';
+----
+count
+1
+
+# dropping the last overload drops the macro, which is replayed from the WAL
+statement ok
+DROP MACRO alt(INTEGER);
+
+statement error
+DROP MACRO alt;
+----
+db error: ERROR: could not find a function named "alt"
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement error
+SELECT alt(1);
+----
+<REGEX>:.*Scalar Function with name alt does not exist!.*
+
+
+# the replacement keeps its dependency on the containing schema
+statement ok
+CREATE SCHEMA s;
+
+statement ok
+CREATE MACRO s.sf(x INTEGER) AS x, (x VARCHAR) AS x;
+
+statement ok
+DROP MACRO s.sf(INTEGER);
+
+statement error
+DROP SCHEMA s;
+----
+<REGEX>:.*depend.*
+
+
+query
+SELECT s.sf('a') = 'a';
+----
+?column?
+t
+
+statement ok
+DROP SCHEMA s CASCADE;
+
+statement error
+SELECT s.sf('a');
+----
+<REGEX>:.*Scalar Function with name sf does not exist!.*
+
+
+# a table macro member drop replays from the WAL too
+statement ok
+CREATE MACRO tm(x INTEGER) AS TABLE (SELECT x AS v), (x VARCHAR) AS TABLE (SELECT concat(x, '?') AS v);
+
+statement ok
+DROP MACRO TABLE tm(VARCHAR);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT v FROM tm(7);
+----
+v
+7
+
+statement error
+SELECT v FROM tm('a');
+----
+db error: ERROR: Could not convert string 'a' to INT32
+
+
+# two connections racing member drops of the same entry conflict
+connection con1
+statement ok
+CREATE MACRO ww(x INTEGER) AS 1, (x VARCHAR) AS 2, (x DATE) AS 3;
+
+connection con1
+statement ok
+BEGIN;
+
+connection con1
+statement ok
+DROP MACRO ww(INTEGER);
+
+connection con2
+statement error
+DROP MACRO ww(VARCHAR);
+----
+db error: ERROR: could not serialize access due to concurrent update of "ww"
+
+
+connection con1
+statement ok
+COMMIT;
+
+connection con1
+statement ok
+DROP MACRO ww;
+
+# a member drop in another database
+statement ok
+CREATE DATABASE odb;
+
+statement ok
+CREATE MACRO odb.om(x INTEGER) AS x + 1, (x VARCHAR) AS x;
+
+query
+SELECT odb.om(1), odb.om('a');
+----
+om	om
+2	a
+
+statement ok
+DROP MACRO odb.om(VARCHAR);
+
+query
+SELECT odb.om(1);
+----
+om
+2
+
+statement ok
+DROP MACRO odb.om;
+
+statement ok
+DROP DATABASE odb;
+
+# its replay keeps the dependency list
+statement ok
+CREATE DATABASE ndb;
+
+statement ok
+CREATE TABLE ndb.nsrc(i INTEGER);
+
+statement ok
+CREATE MACRO ndb.nm(x INTEGER) AS (SELECT count(*) FROM ndb.nsrc), (x VARCHAR) AS x, (x DATE) AS 42;
+
+statement ok
+CHECKPOINT ndb;
+
+statement ok
+DROP MACRO ndb.nm(VARCHAR);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT ndb.nm(1), ndb.nm(DATE '2024-01-01');
+----
+nm	nm
+0	42
+
+statement error
+SELECT ndb.nm('a'::VARCHAR);
+----
+<REGEX>:.*Macro nm\(\) does not support the supplied arguments.*
+
+
+# the kept dependency list still protects the surviving member's reference
+statement error
+DROP TABLE ndb.nsrc;
+----
+<REGEX>:.*depend.*
+
+
+# a macro whose overloads views use is not dropped without CASCADE
+statement ok
+CREATE MACRO blk(x INTEGER) AS x, (x VARCHAR) AS x;
+
+statement ok
+CREATE VIEW blk_v1 AS SELECT blk(1) AS a;
+
+statement ok
+CREATE VIEW blk_v2 AS SELECT blk('b') AS b;
+
+statement error
+DROP MACRO blk;
+----
+<REGEX>:.*because other objects depend on it.*
+
+
+# the blocked drop changed nothing
+query
+SELECT blk(1), blk('b');
+----
+blk	blk
+1	b
+
+statement ok
+DROP VIEW blk_v1;
+
+statement ok
+DROP VIEW blk_v2;
+
+statement ok
+DROP MACRO blk(INTEGER);
+
+query
+SELECT blk('b');
+----
+blk
+b
+
+# the last overload is not dropped while a view uses it, and CASCADE drops the view too
+statement ok
+CREATE MACRO last_one(x INTEGER) AS x;
+
+statement ok
+CREATE VIEW last_one_v AS SELECT last_one(1) AS a;
+
+statement error
+DROP MACRO last_one(INTEGER);
+----
+db error: ERROR: cannot drop function last_one(integer) because other objects depend on it
+DETAIL: view last_one_v depends on function last_one(integer)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP MACRO last_one(INTEGER) CASCADE;
+
+statement error
+SELECT * FROM last_one_v;
+----
+<REGEX>:.*Table with name last_one_v does not exist.*
+
+
+statement error
+SELECT last_one(1);
+----
+<REGEX>:.*Scalar Function with name last_one does not exist.*
+
+
+# a list may mix macros with and without a signature
+statement ok
+CREATE MACRO list_a(x INTEGER) AS x;
+
+statement ok
+CREATE MACRO list_b(x INTEGER) AS x, (x VARCHAR) AS x;
+
+statement ok
+DROP MACRO list_a, list_b(INTEGER);
+
+statement error
+SELECT list_a(1);
+----
+<REGEX>:.*Scalar Function with name list_a does not exist.*
+
+
+query
+SELECT list_b('b');
+----
+list_b
+b

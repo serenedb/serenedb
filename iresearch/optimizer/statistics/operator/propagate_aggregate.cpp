@@ -5,8 +5,8 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/common/unique_ptr.hpp"
-#include "iresearch/common/vector.hpp"
+#include <memory>
+#include <vector>
 #include "iresearch/function/partition_stats.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
@@ -26,6 +26,8 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/storage/storage_index.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -64,15 +66,15 @@ struct MaxValueComp : public ValueComparator {
 };
 
 template <typename StatsType>
-unique_ptr<ValueComparator> GetComparator(const Identifier &fun_name) {
+std::unique_ptr<ValueComparator> GetComparator(const Identifier &fun_name) {
 	if (fun_name == "min") {
-		return make_uniq<MinValueComp<StatsType>>();
+		return std::make_unique<MinValueComp<StatsType>>();
 	}
 	D_ASSERT(fun_name == "max");
-	return make_uniq<MaxValueComp<StatsType>>();
+	return std::make_unique<MaxValueComp<StatsType>>();
 }
 
-unique_ptr<ValueComparator> GetComparator(const Identifier &fun_name, const LogicalType &type) {
+std::unique_ptr<ValueComparator> GetComparator(const Identifier &fun_name, const LogicalType &type) {
 	if (type == LogicalType::VARCHAR) {
 		return GetComparator<StringStats>(fun_name);
 	} else if (type.IsNumeric() || type.IsTemporal()) {
@@ -177,15 +179,18 @@ bool GroupingSetCanIntroduceNull(const LogicalAggregate &aggr, idx_t group_idx) 
 
 } // namespace
 
-void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, unique_ptr<LogicalOperator> &node_ptr) {
+void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, std::unique_ptr<LogicalOperator> &node_ptr) {
 	if (!aggr.groups.empty()) {
 		// not possible with groups
 		return;
 	}
+	if (aggr.expressions.empty()) {
+		return;
+	}
 	// check if all aggregates are COUNT(*), MIN or MAX
-	vector<idx_t> count_star_idxs;
-	vector<MinMaxColumnInfo> min_max_columns;
-	vector<unique_ptr<ValueComparator>> comparators;
+	std::vector<idx_t> count_star_idxs;
+	std::vector<MinMaxColumnInfo> min_max_columns;
+	std::vector<std::unique_ptr<ValueComparator>> comparators;
 
 	for (idx_t i = 0; i < aggr.expressions.size(); i++) {
 		auto &aggr_ref = aggr.expressions[i];
@@ -227,7 +232,7 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, unique_p
 	}
 
 	// skip any projections
-	reference<LogicalOperator> child_ref = *aggr.children[0];
+	std::reference_wrapper<LogicalOperator> child_ref = *aggr.children[0];
 	while (child_ref.get().type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		for (auto &column_info : min_max_columns) {
 			auto &proj = child_ref.get().Cast<LogicalProjection>();
@@ -247,6 +252,9 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, unique_p
 
 	if (child_ref.get().type != LogicalOperatorType::LOGICAL_GET) {
 		// child must be a LOGICAL_GET
+		return;
+	}
+	if (aggr.children[0]->HasVolatileExpressions()) {
 		return;
 	}
 	auto &get = child_ref.get().Cast<LogicalGet>();
@@ -269,7 +277,7 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, unique_p
 		return;
 	}
 
-	vector<StorageIndex> min_max_storage_indexes(min_max_columns.size());
+	std::vector<StorageIndex> min_max_storage_indexes(min_max_columns.size());
 	for (idx_t i = 0; i < min_max_columns.size(); i++) {
 		auto &binding = min_max_columns[i].binding;
 		auto &column_index = get.GetColumnIndex(binding);
@@ -280,13 +288,13 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, unique_p
 		}
 	}
 
-	vector<LogicalType> types;
-	vector<unique_ptr<Expression>> agg_results;
+	std::vector<LogicalType> types;
+	std::vector<std::unique_ptr<Expression>> agg_results;
 	bool need_to_scan = false;
-	vector<idx_t> scan_partition_indices;
+	std::vector<idx_t> scan_partition_indices;
 	// we can keep execute eager aggregate if all partitions could be either filtered entirely or remained entirely
 	if (get.table_filters.HasFilters()) {
-		map<StorageIndex, reference<TableFilter>> filter_storage_index_map;
+		std::map<StorageIndex, std::reference_wrapper<TableFilter>> filter_storage_index_map;
 		for (auto &entry : get.table_filters) {
 			auto filter_idx = entry.GetIndex();
 			auto &filter = entry.Filter();
@@ -297,7 +305,7 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, unique_p
 			}
 			filter_storage_index_map.emplace(storage_index, filter);
 		}
-		vector<PartitionStatistics> precomputed_partition_stats;
+		std::vector<PartitionStatistics> precomputed_partition_stats;
 		for (idx_t partition_idx = 0; partition_idx < partition_stats.size(); partition_idx++) {
 			auto &stats = partition_stats[partition_idx];
 			if (!stats.partition_row_group) {
@@ -376,7 +384,7 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, unique_p
 				}
 			}
 			types.push_back(agg_result.type());
-			auto expr = make_uniq<BoundConstantExpression>(agg_result);
+			auto expr = std::make_unique<BoundConstantExpression>(agg_result);
 			agg_results.push_back(std::move(expr));
 		}
 	}
@@ -391,7 +399,7 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, unique_p
 			count += stats.count;
 		}
 		for (const auto count_star_idx : count_star_idxs) {
-			auto count_result = make_uniq<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(count)));
+			auto count_result = std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(count)));
 			agg_results.emplace(agg_results.begin() + NumericCast<int64_t>(count_star_idx), std::move(count_result));
 			types.insert(types.begin() + NumericCast<int64_t>(count_star_idx), LogicalType::BIGINT);
 		}
@@ -408,13 +416,13 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, unique_p
 
 		// Build projection expressions that merge pre-computed values with aggregate results
 		auto proj_index = optimizer.binder.GenerateTableIndex();
-		vector<unique_ptr<Expression>> proj_expressions;
+		std::vector<std::unique_ptr<Expression>> proj_expressions;
 		for (idx_t i = 0; i < aggr.expressions.size(); i++) {
 			auto &aggr_expr = aggr.expressions[i]->Cast<BoundAggregateExpression>();
 			auto &fun_name = aggr_expr.Function().GetName();
 
 			// Reference to the aggregate output column
-			auto agg_col_ref = make_uniq<BoundColumnRefExpression>(
+			auto agg_col_ref = std::make_unique<BoundColumnRefExpression>(
 			    aggr_expr.GetReturnType(), ColumnBinding(aggr.aggregate_index, ProjectionIndex(i)));
 
 			if (fun_name == "count_star") {
@@ -430,7 +438,7 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, unique_p
 				Identifier merge_func((fun_name == "min") ? "least" : "greatest");
 				auto merged = optimizer.BindScalarFunction(merge_func, pre_val_expr->Copy(), std::move(agg_col_ref));
 				auto coalesce =
-				    make_uniq<BoundOperatorExpression>(ExpressionType::OPERATOR_COALESCE, aggr_expr.GetReturnType());
+				    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_COALESCE, aggr_expr.GetReturnType());
 				coalesce->GetChildrenMutable().push_back(std::move(merged));
 				coalesce->GetChildrenMutable().push_back(pre_val_expr->Copy());
 				coalesce->SetAlias(aggr.expressions[i]->GetAlias());
@@ -442,7 +450,7 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, unique_p
 		get.SetPartitionsToScan(std::move(scan_partition_indices));
 
 		// Create LogicalProjection above the aggregate
-		auto projection = make_uniq<LogicalProjection>(proj_index, std::move(proj_expressions));
+		auto projection = std::make_unique<LogicalProjection>(proj_index, std::move(proj_expressions));
 		projection->children.push_back(std::move(node_ptr));
 
 		ColumnBindingReplacer replacer;
@@ -464,17 +472,17 @@ void StatisticsPropagator::TryExecuteAggregates(LogicalAggregate &aggr, unique_p
 		agg_results[expr_idx]->SetAlias(aggr.expressions[expr_idx]->GetAlias());
 	}
 
-	vector<vector<unique_ptr<Expression>>> expressions;
+	std::vector<std::vector<std::unique_ptr<Expression>>> expressions;
 	expressions.push_back(std::move(agg_results));
 	auto expression_get =
-	    make_uniq<LogicalExpressionGet>(aggr.aggregate_index, std::move(types), std::move(expressions));
-	expression_get->children.push_back(make_uniq<LogicalDummyScan>(aggr.group_index));
+	    std::make_unique<LogicalExpressionGet>(aggr.aggregate_index, std::move(types), std::move(expressions));
+	expression_get->children.push_back(std::make_unique<LogicalDummyScan>(aggr.group_index));
 	node_ptr = std::move(expression_get);
 	types_resolved = false;
 }
 
-unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalAggregate &aggr,
-                                                                     unique_ptr<LogicalOperator> &node_ptr) {
+std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalAggregate &aggr,
+                                                                     std::unique_ptr<LogicalOperator> &node_ptr) {
 	// first propagate statistics in the child node
 	node_stats = PropagateStatistics(aggr.children[0]);
 
@@ -535,15 +543,25 @@ unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(LogicalAggr
 	aggr.distinct_validity = distinct_validity;
 
 	const auto is_ungrouped = aggr.groups.empty();
+	const auto grouping_set_count = std::max<idx_t>(aggr.grouping_sets.size(), 1);
+	const auto empty_set_count = NumericCast<idx_t>(
+	    absl::c_count_if(aggr.grouping_sets, [](const GroupingSet &grouping_set) { return grouping_set.empty(); }));
 	// after we propagate statistics - try to directly execute aggregates using statistics
 	TryExecuteAggregates(aggr, node_ptr);
 
 	if (is_ungrouped) {
-		// Ungrouped aggregate always returns exactly one row, even over empty input
-		return make_uniq<NodeStatistics>(1U, 1U);
+		// Each empty grouping set returns exactly one row, even over empty input
+		return std::make_unique<NodeStatistics>(grouping_set_count, grouping_set_count);
 	}
 	// the max cardinality of an aggregate is the max cardinality of the input (i.e. when every row is a unique
-	// group)
+	// group), once for every grouping set with keys
+	if (grouping_set_count > 1 && node_stats) {
+		const auto keyed_set_count = grouping_set_count - empty_set_count;
+		NodeStatistics keyed_sets(keyed_set_count, keyed_set_count);
+		NodeStatistics empty_sets(empty_set_count, empty_set_count);
+		MultiplyCardinalities(node_stats, keyed_sets);
+		AddCardinalities(node_stats, empty_sets);
+	}
 	return std::move(node_stats);
 }
 

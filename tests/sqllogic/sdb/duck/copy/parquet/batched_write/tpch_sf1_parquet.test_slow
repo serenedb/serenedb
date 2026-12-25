@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
-show-column-names false
 control comparemode duckdb
 
 control substitution on
@@ -23,10 +21,14 @@ CREATE VIEW ${tpch_tbl} AS FROM read_parquet('${__TEST_DIR__}/${tpch_tbl}.parque
 
 endloop
 
+mode skip https://github.com/serenedb/serenedb/issues/2105
+
 # verify the data was written/read in the correct order
 query
 select * from lineitem qualify l_orderkey<lag(l_orderkey) over ();
 ----
+
+mode unskip
 
 loop i 1 9
 
@@ -46,13 +48,18 @@ PRAGMA tpch(${i})
 
 endloop
 
+mode skip https://github.com/serenedb/serenedb/issues/2105
+
 query
 SELECT MAX(COLUMNS(*)) FROM (FROM lineitem LIMIT 100000 OFFSET 5000000)
 ----
 5099235	199996	10000	7	50.00	104649.50	0.10	0.08	R	O	1998-11-30	1998-10-30	1998-12-22	TAKE BACK RETURN	TRUCK	zzle-- slyly express accounts sublate c
 
+mode unskip
+
 query
 select * from lineitem order by l_extendedprice desc, l_shipdate limit 2;
 ----
+l_orderkey	l_partkey	l_suppkey	l_linenumber	l_quantity	l_extendedprice	l_discount	l_tax	l_returnflag	l_linestatus	l_shipdate	l_commitdate	l_receiptdate	l_shipinstruct	l_shipmode	l_comment
 2513090	199999	5038	4	50.00	104949.50	0.02	0.04	A	F	1993-10-05	1993-10-17	1993-10-28	TAKE BACK RETURN	FOB	eas are blithely fluffily 
 82823	199998	5037	2	50.00	104899.50	0.04	0.05	A	F	1992-04-30	1992-07-05	1992-05-29	COLLECT COD	SHIP	ts sleep careful

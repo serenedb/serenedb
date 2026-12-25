@@ -14,6 +14,7 @@
 #include "iresearch/common/types/uhugeint.hpp"
 #include "fmt/format.h"
 
+#include <absl/base/internal/endian.h>
 #include <bit>
 #include <cstring>
 #include <type_traits>
@@ -37,7 +38,7 @@
 
 #if defined(__clang__) && defined(__AVX2__)
 #define DUCKDB_NUMBER_TEXT_SIMD 1
-#elif defined(__clang__) && defined(__aarch64__) && defined(__ARM_NEON)
+#elif defined(__clang__) && defined(__aarch64__) && defined(__ARM_NEON) && defined(ABSL_IS_LITTLE_ENDIAN)
 #include <arm_neon.h>
 #define DUCKDB_NUMBER_TEXT_SIMD 1
 #else
@@ -82,7 +83,7 @@ inline uint64_t EightDigitsText(uint64_t value) {
 	uint64_t y = value + ((uint64_t(1) << 32) - 10000) * ((value * uint64_t(109951163)) >> 40);
 	y += ((uint64_t(1) << 16) - 100) * (((y * 5243) >> 19) & 0x7f0000007full);
 	y += ((uint64_t(1) << 8) - 10) * (((y * 103) >> 10) & 0xf000f000f000full);
-	return __builtin_bswap64(y) | 0x3030303030303030ull;
+	return absl::big_endian::FromHost64(y) | 0x3030303030303030ull;
 }
 
 struct WidePowers {
@@ -109,10 +110,9 @@ inline Text16 SixteenDigitsText(uint64_t high, uint64_t low) {
 }
 
 inline int SignificantDigits(Text16 text) {
-	uint64_t halves[2];
-	memcpy(halves, &text, 16);
-	const uint64_t high = halves[1] ^ 0x3030303030303030ull;
-	const uint64_t low = halves[0] ^ 0x3030303030303030ull;
+	const auto *bytes = reinterpret_cast<const uint8_t *>(&text);
+	const auto high = absl::little_endian::Load64(bytes + 8) ^ 0x3030303030303030ull;
+	const auto low = absl::little_endian::Load64(bytes) ^ 0x3030303030303030ull;
 	return high != 0 ? 16 - std::countl_zero(high) / 8 : 8 - std::countl_zero(low) / 8;
 }
 
@@ -517,6 +517,9 @@ struct NumberText {
 
 	struct Portable {
 		static constexpr bool NON_NEGATIVE = false;
+		static inline char *WriteUnsigned(uint64_t value, char *out) {
+			return WriteUnsignedExact(value, Digits(value), out);
+		}
 		static inline char *WriteUnsignedExact(uint64_t value, uint32_t digits, char *out) {
 			char *end = out + digits;
 			char *pos = end;
@@ -714,7 +717,7 @@ struct NumberText {
 				}
 			}
 		}
-		const idx_t sample = MinValue<idx_t>(count, SHAPE_SAMPLE);
+		const idx_t sample = std::min<idx_t>(count, SHAPE_SAMPLE);
 		idx_t changes = 0;
 		uint32_t previous = 0;
 		for (idx_t i = 0; i < sample; i++) {
@@ -834,7 +837,7 @@ struct NumberText {
 		if (scale == 0) {
 			return negative + digits;
 		}
-		return negative + MaxValue<uint32_t>(digits, uint32_t(scale) + 1) + 1;
+		return negative + std::max<uint32_t>(digits, uint32_t(scale) + 1) + 1;
 	}
 
 	template <class ARCH>
@@ -863,7 +866,7 @@ struct NumberText {
 		StoreSixteen<ARCH>(pieces.top, text);
 		StoreSixteen<ARCH>(pieces.middle, text + 16);
 		StoreSixteen<ARCH>(pieces.low, text + 32);
-		const uint32_t digits = MaxValue<uint32_t>(Digits(magnitude), uint32_t(scale) + 1);
+		const uint32_t digits = std::max<uint32_t>(Digits(magnitude), uint32_t(scale) + 1);
 		const uint32_t integer = digits - scale;
 		const char *start = text + 48 - digits;
 		memcpy(out, start, integer);
@@ -918,5 +921,7 @@ template <>
 char *NumberText::WriteFloat<NumberText::DuckDB, float>(float value, char *out);
 template <>
 char *NumberText::WriteFloat<NumberText::Json, double>(double value, char *out);
+template <>
+char *NumberText::WriteFloat<NumberText::Json, float>(float value, char *out);
 
 } // namespace duckdb

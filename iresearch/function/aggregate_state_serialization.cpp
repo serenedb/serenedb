@@ -136,7 +136,7 @@ static void SerializeField(const LogicalType &type, const AggregateStateField &f
 		// an empty linked list is exported as NULL, matching the finalize semantics of list aggregates
 		D_ASSERT(type.id() == LogicalTypeId::LIST);
 		D_ASSERT(field.children.size() == 1);
-		vector<LinkedList> linked_lists;
+		std::vector<LinkedList> linked_lists;
 		linked_lists.reserve(count);
 		for (idx_t i = 0; i < count; i++) {
 			linked_lists.push_back(Load<LinkedList>(addresses[i] + base + field.field_offset));
@@ -258,12 +258,12 @@ static void DeserializeField(const LogicalType &type, const AggregateStateField 
 		// the child is appended through the ListSegmentFunctions API, which physically stores the element type -
 		// sort-key elements are first re-encoded from the logical child into a temporary BLOB child vector
 		optional_ptr<const Vector> physical_child = logical_child;
-		unique_ptr<Vector> encoded_child;
+		std::unique_ptr<Vector> encoded_child;
 		if (element.kind == AggregateFieldKind::SORT_KEY) {
 			const auto child_count = ListVector::GetListSize(input_vec);
 			const OrderModifiers modifiers(element.sort_key_order, OrderByNullType::NULLS_LAST);
 			// the result must be sized for the full (possibly larger than standard) child up front
-			encoded_child = make_uniq<Vector>(LogicalType::BLOB, MaxValue<idx_t>(child_count, 1));
+			encoded_child = std::make_unique<Vector>(LogicalType::BLOB, std::max<idx_t>(child_count, 1));
 			CreateSortKeyHelpers::CreateSortKey(logical_child, child_count, modifiers, *encoded_child);
 			physical_child = *encoded_child;
 		}

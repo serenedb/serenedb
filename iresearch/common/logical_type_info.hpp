@@ -25,8 +25,8 @@ struct DecimalTypeInfo : public LogicalTypeInfo {
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
-	unique_ptr<LogicalTypeInfo> Copy() const override;
+	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
+	std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
 protected:
 	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;
@@ -36,14 +36,14 @@ private:
 };
 
 struct StringTypeInfo : public LogicalTypeInfo {
-	explicit StringTypeInfo(string collation_p);
+	explicit StringTypeInfo(std::string collation_p);
 
-	string collation;
+	std::string collation;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
-	unique_ptr<LogicalTypeInfo> Copy() const override;
+	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
+	std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
 protected:
 	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;
@@ -59,8 +59,8 @@ struct ListTypeInfo : public LogicalTypeInfo {
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
-	unique_ptr<LogicalTypeInfo> Copy() const override;
+	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
+	std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
 protected:
 	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;
@@ -76,8 +76,8 @@ struct StructTypeInfo : public LogicalTypeInfo {
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &deserializer);
-	unique_ptr<LogicalTypeInfo> Copy() const override;
+	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &deserializer);
+	std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
 protected:
 	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;
@@ -101,11 +101,11 @@ public:
 	static PhysicalType DictType(idx_t size);
 
 	static LogicalType CreateType(const Vector &ordered_data, idx_t size);
-	static unique_ptr<LogicalTypeInfo> CreateTypeInfo(const Vector &ordered_data, idx_t size);
+	static std::unique_ptr<LogicalTypeInfo> CreateTypeInfo(const Vector &ordered_data, idx_t size);
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
-	unique_ptr<LogicalTypeInfo> Copy() const override;
+	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
+	std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
 protected:
 	// Equalities are only used in enums with different catalog entries
@@ -125,8 +125,8 @@ struct ArrayTypeInfo : public LogicalTypeInfo {
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &reader);
-	unique_ptr<LogicalTypeInfo> Copy() const override;
+	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &reader);
+	std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
 protected:
 	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;
@@ -140,8 +140,8 @@ struct AnyTypeInfo : public LogicalTypeInfo {
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
-	unique_ptr<LogicalTypeInfo> Copy() const override;
+	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
+	std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
 protected:
 	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;
@@ -157,8 +157,8 @@ struct IntegerLiteralTypeInfo : public LogicalTypeInfo {
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
-	unique_ptr<LogicalTypeInfo> Copy() const override;
+	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
+	std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
 protected:
 	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;
@@ -168,16 +168,16 @@ private:
 };
 
 struct TemplateTypeInfo : public LogicalTypeInfo {
-	explicit TemplateTypeInfo(string name_p);
+	explicit TemplateTypeInfo(std::string name_p);
 
 	// The name of the template, e.g. `T`, or `KEY_TYPE`. Used to distinguish between different template types within
 	// the same function. The binder tries to resolve all templates with the same name to the same concrete type.
-	string name;
+	std::string name;
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
-	unique_ptr<LogicalTypeInfo> Copy() const override;
+	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
+	std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
 protected:
 	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;
@@ -189,8 +189,8 @@ public:
 	GeoTypeInfo();
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
-	unique_ptr<LogicalTypeInfo> Copy() const override;
+	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
+	std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
 	// The Coordinate Reference System associated with this geometry type
 	CoordinateReferenceSystem crs;
@@ -200,13 +200,13 @@ protected:
 };
 
 struct UnboundTypeInfo : public LogicalTypeInfo {
-	explicit UnboundTypeInfo(unique_ptr<ParsedExpression> expr_p);
+	explicit UnboundTypeInfo(std::unique_ptr<ParsedExpression> expr_p);
 
-	unique_ptr<ParsedExpression> expr;
+	std::unique_ptr<ParsedExpression> expr;
 
 	void Serialize(Serializer &serializer) const override;
-	static unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
-	unique_ptr<LogicalTypeInfo> Copy() const override;
+	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
+	std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
 protected:
 	bool EqualsInternal(const LogicalTypeInfo *other_p) const override;

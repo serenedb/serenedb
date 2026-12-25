@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-VectorArrayBuffer::VectorArrayBuffer(unique_ptr<Vector> child_vector, idx_t array_size, capacity_t initial_capacity)
+VectorArrayBuffer::VectorArrayBuffer(std::unique_ptr<Vector> child_vector, idx_t array_size, capacity_t initial_capacity)
     : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::ARRAY_BUFFER, count_t(0)), child(std::move(child_vector)),
       array_size(array_size), capacity(initial_capacity) {
 	D_ASSERT(array_size != 0);
@@ -14,7 +14,7 @@ VectorArrayBuffer::VectorArrayBuffer(unique_ptr<Vector> child_vector, idx_t arra
 }
 
 VectorArrayBuffer::VectorArrayBuffer(const LogicalType &array, capacity_t initial)
-    : VectorArrayBuffer(make_uniq<Vector>(ArrayType::GetChildType(array), initial * ArrayType::GetSize(array)),
+    : VectorArrayBuffer(std::make_unique<Vector>(ArrayType::GetChildType(array), initial * ArrayType::GetSize(array)),
                         ArrayType::GetSize(array), initial) {
 }
 
@@ -102,7 +102,7 @@ buffer_ptr<VectorBuffer> VectorArrayBuffer::FlattenSliceInternal(const LogicalTy
                                                                  idx_t count) const {
 	// now flatten the child vector
 	auto target_child_size = count * array_size;
-	auto child_result = make_uniq<Vector>(Vector::Ref(*child));
+	auto child_result = std::make_unique<Vector>(Vector::Ref(*child));
 
 	SelectionVector child_sel(target_child_size);
 	for (idx_t array_idx = 0; array_idx < count; array_idx++) {
@@ -129,7 +129,7 @@ buffer_ptr<VectorBuffer> VectorArrayBuffer::FlattenSliceInternal(const LogicalTy
 
 buffer_ptr<VectorBuffer> VectorArrayBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
 	auto count = count_t(end - offset);
-	auto new_child = make_uniq<Vector>(*child, offset * array_size, end * array_size);
+	auto new_child = std::make_unique<Vector>(*child, offset * array_size, end * array_size);
 
 	auto result = make_buffer<VectorArrayBuffer>(std::move(new_child), array_size, capacity_t(count));
 	result->GetValidityMask().Slice(validity, offset, count);
@@ -138,7 +138,7 @@ buffer_ptr<VectorBuffer> VectorArrayBuffer::SliceInternal(const LogicalType &typ
 }
 
 buffer_ptr<VectorBuffer> VectorArrayBuffer::ConstantSliceInternal(const LogicalType &type, count_t count) {
-	auto child_vector = make_uniq<Vector>(Vector::Ref(*child));
+	auto child_vector = std::make_unique<Vector>(Vector::Ref(*child));
 	auto result = make_buffer<VectorArrayBuffer>(std::move(child_vector), array_size, capacity_t(1ULL));
 	result->GetValidityMask().Set(0, validity.RowIsValid(0));
 	result->SetVectorType(VectorType::CONSTANT_VECTOR);
@@ -209,7 +209,7 @@ Value VectorArrayBuffer::GetValue(const LogicalType &type, idx_t index) const {
 	}
 	auto stride = ArrayType::GetSize(type);
 	auto offset = index * stride;
-	duckdb::vector<Value> children;
+	std::vector<Value> children;
 	for (idx_t i = offset; i < offset + stride; i++) {
 		children.push_back(child->GetValue(i));
 	}

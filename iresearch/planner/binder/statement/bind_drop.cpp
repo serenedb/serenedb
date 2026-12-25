@@ -6,6 +6,7 @@
 #include "iresearch/catalog/standard_entry.hpp"
 #include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/exception/catalog_exception.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
@@ -104,7 +105,7 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 		auto &path = object.name.Path();
 		auto &catalog = Catalog::GetCatalog(context, path.front());
 		properties.RegisterDBModify(catalog, context, DatabaseModificationType::DROP_CATALOG_ENTRY);
-		const vector<Identifier> schema_path(path.begin() + 1, path.end());
+		const std::vector<Identifier> schema_path(path.begin() + 1, path.end());
 		auto found = entry_retriever.FindSchema(AclMode::Drop, path.front(), schema_path, OnEntryNotFound::RETURN_NULL);
 		if (found.schema || !found.hidden) {
 			return true;
@@ -160,6 +161,12 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 		if (entry->internal) {
 			throw CatalogException("Cannot drop internal catalog entry %s!", entry->name);
 		}
+		if (entry->type == CatalogType::TYPE_ENTRY) {
+			auto &type = entry->Cast<TypeCatalogEntry>();
+			if (!type.IsDomain() && info.is_domain) {
+				throw BinderException("\"%s\" is not a domain", entry->name.GetIdentifierName());
+			}
+		}
 		// keep the entry's full (possibly nested) schema path so execution navigates the same schema
 		object.name = QualifiedName::FromCatalogSchema(
 		    entry->ParentCatalog().GetName(),
@@ -209,7 +216,7 @@ BoundStatement Binder::Bind(DropStatement &stmt) {
 		BindDropTrigger(info, properties);
 		break;
 	default: {
-		vector<ObjectReference> visible;
+		std::vector<ObjectReference> visible;
 		for (auto &object : info.objects) {
 			if (BindDrop(info, object, properties)) {
 				visible.push_back(std::move(object));
@@ -219,7 +226,7 @@ BoundStatement Binder::Bind(DropStatement &stmt) {
 		break;
 	}
 	}
-	result.plan = make_uniq<LogicalDrop>(std::move(stmt.info));
+	result.plan = std::make_unique<LogicalDrop>(std::move(stmt.info));
 	result.names = {"Success"};
 	result.types = {LogicalType::BOOLEAN};
 

@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/spatial/modules/osm/osm_module.hpp"
@@ -33,26 +34,26 @@ int32_t ReadInt32BigEndian(data_ptr_t ptr) {
 //------------------------------------------------------------------------------
 
 struct BindData final : TableFunctionData {
-	string file_name;
+	std::string file_name;
 
-	explicit BindData(string file_name) : file_name(std::move(file_name)) {
+	explicit BindData(std::string file_name) : file_name(std::move(file_name)) {
 	}
 };
 
-unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input, vector<LogicalType> &return_types,
-                              vector<Identifier> &names) {
+std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &input, std::vector<LogicalType> &return_types,
+                              std::vector<Identifier> &names) {
 
 	// Create an enum type for all osm kinds
-	vector<string_t> enum_values = {"node", "way", "relation", "changeset"};
+	std::vector<string_t> enum_values = {"node", "way", "relation", "changeset"};
 	auto varchar_vector = Vector(LogicalType::VARCHAR, enum_values.size());
 	auto varchar_data = FlatVector::GetDataMutable<string_t>(varchar_vector);
 	for (idx_t i = 0; i < enum_values.size(); i++) {
 		auto str = enum_values[i];
-		varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(varchar_vector, str);
+		varchar_data[i] = str.IsInlined() ? str : StringVector::CopyString(varchar_vector, str);
 	}
 
 	// Set return types
-	return_types.push_back(LogicalType::ENUM("OSM_ENTITY_TYPE", varchar_vector, enum_values.size()));
+	return_types.push_back(LogicalType::ENUM(varchar_vector, enum_values.size()));
 	names.push_back("kind");
 
 	return_types.push_back(LogicalType::BIGINT);
@@ -74,22 +75,22 @@ unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInput &in
 	names.push_back("ref_roles");
 
 	// Create an enum type for the member kind
-	vector<string_t> member_enum_values = {"node", "way", "relation"};
+	std::vector<string_t> member_enum_values = {"node", "way", "relation"};
 	auto member_varchar_vector = Vector(LogicalType::VARCHAR, member_enum_values.size());
 	auto member_varchar_data = FlatVector::GetDataMutable<string_t>(member_varchar_vector);
 	for (idx_t i = 0; i < member_enum_values.size(); i++) {
 		auto str = member_enum_values[i];
-		member_varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(member_varchar_vector, str);
+		member_varchar_data[i] = str.IsInlined() ? str : StringVector::CopyString(member_varchar_vector, str);
 	}
 
 	return_types.push_back(
-	    LogicalType::LIST(LogicalType::ENUM("OSM_REF_TYPE", member_varchar_vector, member_enum_values.size())));
+	    LogicalType::LIST(LogicalType::ENUM(member_varchar_vector, member_enum_values.size())));
 	names.push_back("ref_types");
 
 	// Create bind data
 	auto file_name = StringValue::Get(input.inputs[0]);
 	context.CheckFileAccess(file_name, RoleCapability::ReadServerFiles);
-	auto result = make_uniq<BindData>(file_name);
+	auto result = std::make_unique<BindData>(file_name);
 	return std::move(result);
 }
 
@@ -117,7 +118,7 @@ struct FileBlock {
 	}
 };
 
-unique_ptr<FileBlock> DecompressBlob(ClientContext &context, OsmBlob &blob, BlockDecompressor &decompressor) {
+std::unique_ptr<FileBlock> DecompressBlob(ClientContext &context, OsmBlob &blob, BlockDecompressor &decompressor) {
 
 	auto &buffer_manager = BufferManager::GetBufferManager(context);
 	ProtobufReader reader(reinterpret_cast<const char *>(blob.data.get()), blob.size);
@@ -132,27 +133,27 @@ unique_ptr<FileBlock> DecompressBlob(ClientContext &context, OsmBlob &blob, Bloc
 	auto view = reader.ReadView();
 
 	auto uncompressed_handle = buffer_manager.GetBufferAllocator().Allocate(blob_uncompressed_size);
-	string error;
+	std::string error;
 	if (!decompressor.TryDecompress(BlockCodec::ZLIB, const_data_ptr_cast(view.data()), view.size(),
 	                                uncompressed_handle.get(), blob_uncompressed_size, error)) {
 		throw ParserException("Failed to inflate zlib: %s", error);
 	}
 
-	return make_uniq<FileBlock>(blob.type, std::move(uncompressed_handle), blob_uncompressed_size, blob.blob_idx);
+	return std::make_unique<FileBlock>(blob.type, std::move(uncompressed_handle), blob_uncompressed_size, blob.blob_idx);
 };
 
 class GlobalState final : public GlobalTableFunctionState {
-	mutex lock;
-	unique_ptr<FileHandle> handle;
+	absl::Mutex lock;
+	std::unique_ptr<FileHandle> handle;
 	idx_t file_size;
 	idx_t offset;
 	bool done;
 	idx_t blob_index;
-	atomic<idx_t> bytes_read;
+	std::atomic<idx_t> bytes_read;
 	idx_t max_threads;
 
 public:
-	GlobalState(unique_ptr<FileHandle> handle, idx_t file_size, idx_t max_threads)
+	GlobalState(std::unique_ptr<FileHandle> handle, idx_t file_size, idx_t max_threads)
 	    : handle(std::move(handle)), file_size(file_size), offset(0), done(false), blob_index(0), bytes_read(0),
 	      max_threads(max_threads) {
 	}
@@ -165,8 +166,8 @@ public:
 		return max_threads;
 	}
 
-	unique_ptr<OsmBlob> GetNextBlob(ClientContext &context) {
-		lock_guard<mutex> glock(lock);
+	std::unique_ptr<OsmBlob> GetNextBlob(ClientContext &context) {
+		absl::MutexLock glock(lock);
 
 		if (done) {
 			return nullptr;
@@ -229,11 +230,11 @@ public:
 
 		bytes_read = offset;
 
-		return make_uniq<OsmBlob>(type, std::move(blob_buffer), blob_length, blob_index++);
+		return std::make_unique<OsmBlob>(type, std::move(blob_buffer), blob_length, blob_index++);
 	}
 };
 
-unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input) {
+std::unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<BindData>();
 
 	auto &fs = FileSystem::GetFileSystem(context);
@@ -244,7 +245,7 @@ unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFun
 
 	auto max_threads = TaskScheduler::QueryThreads(context);
 
-	auto global_state = make_uniq<GlobalState>(std::move(handle), file_size, max_threads);
+	auto global_state = std::make_unique<GlobalState>(std::move(handle), file_size, max_threads);
 
 	// Read the first blob to get the header
 	auto blob = global_state->GetNextBlob(context);
@@ -257,13 +258,13 @@ unique_ptr<GlobalTableFunctionState> InitGlobal(ClientContext &context, TableFun
 
 struct LocalState final : LocalTableFunctionState {
 	BlockDecompressor decompressor;
-	unique_ptr<FileBlock> block;
-	vector<string> string_table;
+	std::unique_ptr<FileBlock> block;
+	std::vector<std::string> string_table;
 	int32_t granularity;
 	int64_t lat_offset;
 	int64_t lon_offset;
 
-	void SetBlock(unique_ptr<FileBlock> block) {
+	void SetBlock(std::unique_ptr<FileBlock> block) {
 		this->block = std::move(block);
 		Reset();
 	}
@@ -302,11 +303,11 @@ struct LocalState final : LocalTableFunctionState {
 	ProtobufReader group_reader;
 
 	idx_t dense_node_index;
-	vector<int64_t> dense_node_ids;
-	vector<uint32_t> dense_node_tags;
-	vector<list_entry_t> dense_node_tag_entries;
-	vector<int64_t> dense_node_lats;
-	vector<int64_t> dense_node_lons;
+	std::vector<int64_t> dense_node_ids;
+	std::vector<uint32_t> dense_node_tags;
+	std::vector<list_entry_t> dense_node_tag_entries;
+	std::vector<int64_t> dense_node_lats;
+	std::vector<int64_t> dense_node_lons;
 
 	enum class ParseState { Block, Group, DenseNodes, End };
 
@@ -457,6 +458,7 @@ struct LocalState final : LocalTableFunctionState {
 			case 1: { // ID
 				auto ids = dense_nodes.ReadPackedSint64();
 				int64_t last_id = 0;
+				irs::containers::ReserveMore(dense_node_ids, ids.size());
 				for (auto id : ids) {
 					last_id += id;
 					dense_node_ids.push_back(last_id);
@@ -465,6 +467,7 @@ struct LocalState final : LocalTableFunctionState {
 			case 8: { // Lats
 				auto lats = dense_nodes.ReadPackedSint64();
 				int64_t last_lat = 0;
+				irs::containers::ReserveMore(dense_node_lats, lats.size());
 				for (auto lat : lats) {
 					last_lat += lat;
 					dense_node_lats.push_back(last_lat);
@@ -473,6 +476,7 @@ struct LocalState final : LocalTableFunctionState {
 			case 9: { // Lons
 				auto lons = dense_nodes.ReadPackedSint64();
 				int64_t last_lon = 0;
+				irs::containers::ReserveMore(dense_node_lons, lons.size());
 				for (auto lon : lons) {
 					last_lon += lon;
 					dense_node_lons.push_back(last_lon);
@@ -789,14 +793,14 @@ struct LocalState final : LocalTableFunctionState {
 	}
 };
 
-unique_ptr<LocalTableFunctionState> InitLocal(ExecutionContext &context, TableFunctionInitInput &input,
+std::unique_ptr<LocalTableFunctionState> InitLocal(ExecutionContext &context, TableFunctionInitInput &input,
                                               GlobalTableFunctionState *global_state) {
 	auto &global = global_state->Cast<GlobalState>();
 	const auto blob = global.GetNextBlob(context.client);
 	if (blob == nullptr) {
 		return nullptr;
 	}
-	auto result = make_uniq<LocalState>();
+	auto result = std::make_unique<LocalState>();
 	result->SetBlock(DecompressBlob(context.client, *blob, result->decompressor));
 	return std::move(result);
 }
@@ -840,18 +844,16 @@ OperatorPartitionData GetPartitionData(ClientContext &context, TableFunctionGetP
 	return OperatorPartitionData(state.block->block_idx);
 }
 
-unique_ptr<TableRef> ReadOsmPBFReplacementScan(ClientContext &context, ReplacementScanInput &input,
-                                               optional_ptr<ReplacementScanData> data) {
-	auto &table_name = input.table_name;
-	// Check if the table name ends with .osm.pbf
-	if (!StringUtil::EndsWith(StringUtil::Lower(table_name), ".osm.pbf")) {
+std::unique_ptr<TableRef> ReadOsmPBFReplacementScan(ClientContext &context, ReplacementScanInput &input) {
+	const auto &table_name = input.name.Name();
+	if (!table_name.EndsWith(".osm.pbf")) {
 		return nullptr;
 	}
 
-	auto table_function = make_uniq<TableFunctionRef>();
-	vector<unique_ptr<ParsedExpression>> children;
-	children.push_back(ConstantExpression::FromValue(Value(table_name)));
-	table_function->function = make_uniq<FunctionExpression>("ST_ReadOSM", std::move(children));
+	auto table_function = std::make_unique<TableFunctionRef>();
+	std::vector<std::unique_ptr<ParsedExpression>> children;
+	children.push_back(ConstantExpression::FromValue(Value(table_name.GetIdentifierName())));
+	table_function->function = std::make_unique<FunctionExpression>("ST_ReadOSM", std::move(children));
 	return std::move(table_function);
 }
 
@@ -892,25 +894,25 @@ constexpr const char *DOC_EXAMPLE = R"(
 
 } // namespace
 
+std::unique_ptr<TableRef> ReadOsmReplacement(ClientContext &context, ReplacementScanInput &input) {
+	return ReadOsmPBFReplacementScan(context, input);
+}
+
 //------------------------------------------------------------------------------
 //  Register
 //------------------------------------------------------------------------------
-void RegisterOSMModule(ExtensionLoader &loader) {
+void RegisterOSMModule(BuiltinFunctions &loader) {
 	TableFunction read("ST_ReadOSM", FunctionSignature().AddPositionalOnly("path", LogicalType::VARCHAR), Execute, Bind,
 	                   InitGlobal, InitLocal);
 
 	read.get_partition_data = GetPartitionData;
 	read.table_scan_progress = Progress;
 
-	loader.RegisterFunction(read);
+	loader.AddFunction(read);
 
-	InsertionOrderPreservingMap<string> tags;
+	InsertionOrderPreservingMap<std::string> tags;
 	tags.insert("ext", "spatial");
 	FunctionBuilder::AddTableFunctionDocs(loader, "ST_ReadOSM", DOC_DESCRIPTION, DOC_EXAMPLE, tags);
-
-	// Replacement scan
-	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	config.replacement_scans.emplace_back(ReadOsmPBFReplacementScan);
 }
 
 } // namespace duckdb

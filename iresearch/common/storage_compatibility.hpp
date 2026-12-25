@@ -16,7 +16,7 @@ namespace duckdb {
 class StorageCompatibility {
 public:
 	static StorageCompatibility FromIndex(StorageVersion storage_version_p);
-	static StorageCompatibility FromString(const string &input);
+	static StorageCompatibility FromString(const std::string &input);
 	static const StorageCompatibility &SereneDBLatest();
 
 public:
@@ -25,7 +25,7 @@ public:
 
 public:
 	//! The user provided version
-	string version_name;
+	std::string version_name;
 	//! The max storage version that should be serialized
 	StorageVersion storage_version;
 	//! Whether this was set by a manual SET/PRAGMA or default

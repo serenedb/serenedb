@@ -1,18 +1,18 @@
 #include "iresearch/postgres/postgres_hstore.hpp"
 
 #include <absl/strings/match.h>
-#include <absl/strings/str_cat.h>
 
 #include <string_view>
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/json_document.hpp"
 #include "iresearch/function/scalar_function.hpp"
 
 namespace duckdb {
 
 struct HstorePair {
 	std::string key;
-	unique_ptr<std::string> value;
+	std::unique_ptr<std::string> value;
 };
 
 namespace {
@@ -28,7 +28,7 @@ void SkipWhitespace(std::string_view input, size_t &pos) {
 	}
 }
 
-unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_key) {
+std::unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_key) {
 	SkipWhitespace(input, pos);
 	if (pos >= input.size()) {
 		return nullptr;
@@ -43,7 +43,7 @@ unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_k
 			char c = input[pos];
 			++pos;
 			if (c == '"') {
-				return make_uniq<std::string>(std::move(result));
+				return std::make_unique<std::string>(std::move(result));
 			}
 			if (c == '\\') {
 				if (pos >= input.size()) {
@@ -84,7 +84,7 @@ unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool is_k
 	if (!is_key && absl::EqualsIgnoreCase(result, "NULL")) {
 		return nullptr;
 	}
-	return make_uniq<std::string>(std::move(result));
+	return std::make_unique<std::string>(std::move(result));
 }
 
 void ExpectArrow(std::string_view input, size_t &pos) {
@@ -124,102 +124,64 @@ std::vector<HstorePair> ParseHstore(std::string_view input) {
 	return pairs;
 }
 
-void JsonEscapeString(std::string &out, std::string_view s) {
-	out += '"';
-	for (char c : s) {
-		switch (c) {
-		case '"':
-			out += "\\\"";
-			break;
-		case '\\':
-			out += "\\\\";
-			break;
-		case '\b':
-			out += "\\b";
-			break;
-		case '\f':
-			out += "\\f";
-			break;
-		case '\n':
-			out += "\\n";
-			break;
-		case '\r':
-			out += "\\r";
-			break;
-		case '\t':
-			out += "\\t";
-			break;
-		default:
-			if (static_cast<unsigned char>(c) < 0x20) {
-				absl::StrAppend(&out, "\\u", absl::Hex(static_cast<unsigned char>(c), absl::kZeroPad4));
-			} else {
-				out += c;
-			}
-			break;
-		}
-	}
-	out += '"';
-}
-
 void PostgresHstoreGetFun(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &hstore_vector = args.data[0];
 	auto &key_vector = args.data[1];
 
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    hstore_vector, key_vector, result, args.size(), [&](string_t hstore, string_t key) -> optional<string_t> {
+	    hstore_vector, key_vector, result, args.size(), [&](string_t hstore, string_t key) -> std::optional<string_t> {
 		    auto pairs = ParseHstore(hstore.AsView());
 
 		    for (auto it = pairs.rbegin(); it != pairs.rend(); ++it) {
 			    if (it->key == key.AsView()) {
 				    if (!it->value) {
-					    return nullopt;
+					    return std::nullopt;
 				    }
 				    return StringVector::AddString(result, *it->value);
 			    }
 		    }
-		    return nullopt;
+		    return std::nullopt;
 	    });
 }
 
 void PostgresHstoreToJsonFun(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &hstore_vector = args.data[0];
 
-	std::string json;
-	UnaryExecutor::Execute<string_t, string_t>(hstore_vector, result, args.size(),
-	                                           [&](string_t hstore_str) -> string_t {
-		                                           auto pairs = ParseHstore(hstore_str.AsView());
-		                                           json = "{";
-		                                           bool first = true;
-		                                           for (auto &pair : pairs) {
-			                                           if (!first) {
-				                                           json += ", ";
-			                                           }
-			                                           first = false;
-			                                           JsonEscapeString(json, pair.key);
-			                                           json += ": ";
-			                                           if (pair.value) {
-				                                           JsonEscapeString(json, *pair.value);
-			                                           } else {
-				                                           json += "null";
-			                                           }
-		                                           }
-		                                           json += '}';
-		                                           return StringVector::AddString(result, json);
-	                                           });
+	JSONStringWriter json(JSONWriteFlags::ALLOW_INVALID_UNICODE);
+	UnaryExecutor::Execute<string_t, string_t>(hstore_vector, result, args.size(), [&](string_t hstore) -> string_t {
+		json.Clear();
+		json.Raw("{");
+		bool first = true;
+		for (const auto &pair : ParseHstore(hstore.AsView())) {
+			if (!first) {
+				json.Raw(", ");
+			}
+			first = false;
+			json.String(pair.key);
+			json.Raw(": ");
+			if (pair.value) {
+				json.String(*pair.value);
+			} else {
+				json.Null();
+			}
+		}
+		json.Raw("}");
+		return StringVector::AddString(result, json.View());
+	});
 }
 
 } // anonymous namespace
 
-void RegisterHstoreFunctions(ExtensionLoader &loader) {
+void RegisterHstoreFunctions(BuiltinFunctions &loader) {
 	auto hstore_get = ScalarFunction("postgres_hstore_get", {LogicalType::VARCHAR, LogicalType::VARCHAR},
 	                                 LogicalType::VARCHAR, PostgresHstoreGetFun);
 	hstore_get.SetFallible();
-	loader.RegisterFunction(hstore_get);
+	loader.AddFunction(hstore_get);
 
 	auto hstore_to_json =
 	    ScalarFunction("postgres_hstore_to_json", {LogicalType::VARCHAR}, LogicalType::JSON(), PostgresHstoreToJsonFun);
 	hstore_to_json.SetFallible();
-	loader.RegisterFunction(hstore_to_json);
+	loader.AddFunction(hstore_to_json);
 }
 
 } // namespace duckdb

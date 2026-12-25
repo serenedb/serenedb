@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -86,7 +81,8 @@ FROM my_datalake.default_${__DATABASE__}.alter_unknown_type,
      (SELECT "${type}" AS v FROM unknown_type_values) expected
 WHERE id = 1;
 ----
-t	t
+struct_pack	struct_pack
+true	true
 
 statement ok
 INSERT INTO my_datalake.default_${__DATABASE__}.alter_unknown_type
@@ -99,6 +95,7 @@ FROM my_datalake.default_${__DATABASE__}.alter_unknown_type,
      (SELECT "${type}" AS v FROM unknown_type_values) expected
 ORDER BY id;
 ----
+id	?column?	?column?	kept	?column?	?column?
 1	t	t	42	f	f
 2	f	f	7	t	t
 
@@ -149,7 +146,8 @@ SELECT
 FROM my_datalake.default_${__DATABASE__}.alter_unknown_type_containers,
      (SELECT "${type}" AS v FROM unknown_type_values) expected;
 ----
-t	t	t
+struct_pack	struct_pack	struct_pack
+true	true	true
 
 # Verify values, not only successful insertion or the new schema.
 query
@@ -158,6 +156,7 @@ SELECT s.v IS NOT DISTINCT FROM v, map_extract_value(m, 'new') IS NOT DISTINCT F
 FROM my_datalake.default_${__DATABASE__}.alter_unknown_type_containers,
      (SELECT "${type}" AS v FROM unknown_type_values) expected;
 ----
+?column?	?column?	?column?	?column?	cardinality	len	?column?
 t	t	t	t	1	2	t
 
 statement ok
@@ -200,6 +199,7 @@ INSERT INTO my_datalake.default_${__DATABASE__}.alter_unknown_type(id) VALUES (3
 query
 SELECT id, a IS NULL, b IS NULL, c FROM my_datalake.default_${__DATABASE__}.alter_unknown_type ORDER BY id;
 ----
+id	?column?	?column?	c
 1	t	t	NULL
 2	f	f	t
 3	t	t	NULL
@@ -207,6 +207,7 @@ SELECT id, a IS NULL, b IS NULL, c FROM my_datalake.default_${__DATABASE__}.alte
 query
 SELECT a.x, a.y, map_extract_value(b, 9).v FROM my_datalake.default_${__DATABASE__}.alter_unknown_type WHERE id = 2;
 ----
+x	y	v
 42	{7,NULL}	hello
 
 statement ok

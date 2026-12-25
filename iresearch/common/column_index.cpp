@@ -90,8 +90,8 @@ void ColumnIndex::VerifySinglePath() const {
 bool ColumnIndex::IsChildPathOf(const ColumnIndex &path) const {
 	VerifySinglePath();
 	path.VerifySinglePath();
-	reference<const ColumnIndex> a(*this);
-	reference<const ColumnIndex> b(path);
+	std::reference_wrapper<const ColumnIndex> a(*this);
+	std::reference_wrapper<const ColumnIndex> b(path);
 
 	while (true) {
 		if (a.get().HasPrimaryIndex()) {
@@ -128,7 +128,7 @@ bool ColumnIndex::IsChildPathOf(const ColumnIndex &path) const {
 	return true;
 }
 
-string ColumnIndex::GetName(const string &column_name) const {
+std::string ColumnIndex::GetName(const std::string &column_name) const {
 	if (index_type != ColumnIndexType::PUSHDOWN_EXTRACT) {
 		return column_name;
 	}

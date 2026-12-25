@@ -5,10 +5,13 @@
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 
+#include <absl/strings/match.h>
+#include "iresearch/utils/down_cast.hpp"
+
 namespace duckdb {
-unique_ptr<QueryNode> PEGTransformerFactory::ToRecursiveCTE(unique_ptr<QueryNode> node, const Identifier &name,
-                                                            vector<Identifier> &aliases,
-                                                            vector<unique_ptr<ParsedExpression>> &key_targets) {
+std::unique_ptr<QueryNode> PEGTransformerFactory::ToRecursiveCTE(std::unique_ptr<QueryNode> node, const Identifier &name,
+                                                            std::vector<Identifier> &aliases,
+                                                            std::vector<std::unique_ptr<ParsedExpression>> &key_targets) {
 	if (node->type != QueryNodeType::SET_OPERATION_NODE) {
 		return node;
 	}
@@ -23,12 +26,12 @@ unique_ptr<QueryNode> PEGTransformerFactory::ToRecursiveCTE(unique_ptr<QueryNode
 		throw ParserException("Expected at least two children to set operation node in recursive CTE");
 	}
 
-	auto recursive_node = make_uniq<RecursiveCTENode>();
+	auto recursive_node = std::make_unique<RecursiveCTENode>();
 	recursive_node->cte_map = std::move(set_node.cte_map);
 	recursive_node->ctename = name;
 	recursive_node->aliases = aliases;
 
-	auto owned_set_node = unique_ptr_cast<QueryNode, SetOperationNode>(std::move(node));
+	auto owned_set_node = irs::utils::downCast<SetOperationNode>(std::move(node));
 	recursive_node->union_all = owned_set_node->setop_all;
 
 	for (auto &modifier : owned_set_node->modifiers) {
@@ -60,10 +63,10 @@ unique_ptr<QueryNode> PEGTransformerFactory::ToRecursiveCTE(unique_ptr<QueryNode
 	return std::move(recursive_node);
 }
 
-void PEGTransformerFactory::WrapRecursiveView(unique_ptr<CreateViewInfo> &info, unique_ptr<QueryNode> inner_node) {
-	auto outer_select = make_uniq<SelectNode>();
+void PEGTransformerFactory::WrapRecursiveView(std::unique_ptr<CreateViewInfo> &info, std::unique_ptr<QueryNode> inner_node) {
+	auto outer_select = std::make_unique<SelectNode>();
 
-	auto cte_info = make_uniq<CommonTableExpressionInfo>();
+	auto cte_info = std::make_unique<CommonTableExpressionInfo>();
 	cte_info->aliases = info->aliases;
 
 	cte_info->query_node = std::move(inner_node);
@@ -71,37 +74,38 @@ void PEGTransformerFactory::WrapRecursiveView(unique_ptr<CreateViewInfo> &info, 
 	outer_select->cte_map.map.insert(info->GetViewName(), std::move(cte_info));
 
 	for (const auto &column : info->aliases) {
-		outer_select->select_list.push_back(make_uniq<ColumnRefExpression>(column));
+		outer_select->select_list.push_back(std::make_unique<ColumnRefExpression>(column));
 	}
 
-	auto table_description = TableDescription(
-	    QualifiedName(info->GetQualifiedName().Catalog(), info->GetQualifiedName().Schema(), info->GetViewName()));
-	outer_select->from_table = make_uniq<BaseTableRef>(table_description);
+	outer_select->from_table = std::make_unique<BaseTableRef>(TableDescription(QualifiedName(info->GetViewName())));
 
-	auto outer_select_statement = make_uniq<SelectStatement>();
+	auto outer_select_statement = std::make_unique<SelectStatement>();
 	outer_select_statement->node = std::move(outer_select);
 	info->query = std::move(outer_select_statement);
 }
 
-void PEGTransformerFactory::ConvertToRecursiveView(unique_ptr<CreateViewInfo> &info, unique_ptr<QueryNode> &node) {
-	vector<unique_ptr<ParsedExpression>> empty_key_targets;
+void PEGTransformerFactory::ConvertToRecursiveView(std::unique_ptr<CreateViewInfo> &info, std::unique_ptr<QueryNode> &node) {
+	std::vector<std::unique_ptr<ParsedExpression>> empty_key_targets;
 	auto result_node = ToRecursiveCTE(std::move(node), info->GetViewName(), info->aliases, empty_key_targets);
 	WrapRecursiveView(info, std::move(result_node));
 }
 
-unique_ptr<CreateStatement>
-PEGTransformerFactory::TransformCreateViewStmt(PEGTransformer &transformer, const optional<bool> &create_secure,
-                                               const optional<bool> &create_recursive,
-                                               const optional<bool> &if_not_exists, const QualifiedName &qualified_name,
-                                               const optional<vector<string>> &insert_column_list,
-                                               optional<case_insensitive_map_t<unique_ptr<ParsedExpression>>> with_list,
-                                               unique_ptr<SelectStatement> select_statement_internal) {
-	auto result = make_uniq<CreateStatement>();
-	auto info = make_uniq<CreateViewInfo>();
+std::unique_ptr<CreateStatement>
+PEGTransformerFactory::TransformCreateViewStmt(PEGTransformer &transformer, const std::optional<bool> &create_secure,
+                                               const std::optional<bool> &create_recursive,
+                                               const std::optional<bool> &if_not_exists, const QualifiedName &qualified_name,
+                                               const std::optional<std::vector<std::string>> &insert_column_list,
+                                               std::optional<case_insensitive_map_t<std::unique_ptr<ParsedExpression>>> with_list,
+                                               std::unique_ptr<SelectStatement> select_statement_internal) {
+	auto result = std::make_unique<CreateStatement>();
+	auto info = std::make_unique<CreateViewInfo>();
 	info->on_conflict = if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
 	info->SetQualifiedName(qualified_name);
 	if (create_secure) {
 		info->security_type = ViewSecurityType::SECURE_VIEW;
+	}
+	if (create_recursive && !insert_column_list) {
+		throw ParserException("CREATE RECURSIVE VIEW requires a column list");
 	}
 	if (insert_column_list) {
 		info->aliases = StringsToIdentifiers(*insert_column_list);
@@ -110,13 +114,12 @@ PEGTransformerFactory::TransformCreateViewStmt(PEGTransformer &transformer, cons
 	// PostgreSQL; WITH (security_invoker=true) switches it to the caller's rights.
 	if (with_list) {
 		for (auto &option_entry : *with_list) {
-			if (StringUtil::CIEquals(option_entry.first, "security_invoker")) {
+			if (absl::EqualsIgnoreCase(option_entry.first, "security_invoker")) {
 				auto &argument = *option_entry.second;
-				string value;
+				std::string value;
 				if (argument.GetExpressionClass() == ExpressionClass::CONSTANT) {
 					auto &literal = argument.Cast<ConstantExpression>().GetLiteral();
-					int64_t number;
-					value = literal.IsNull() ? "true" : literal.TryGetInt64(number) ? to_string(number) : literal.text;
+					value = literal.IsNull() ? "true" : literal.holds_magnitude ? literal.ToString() : literal.text;
 				} else if (argument.GetExpressionClass() == ExpressionClass::COLUMN_REF &&
 				           !argument.Cast<ColumnRefExpression>().IsQualified()) {
 					value = argument.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName();
@@ -127,7 +130,7 @@ PEGTransformerFactory::TransformCreateViewStmt(PEGTransformer &transformer, cons
 				}
 				continue;
 			}
-			if (!StringUtil::CIEquals(option_entry.first, "defer_binding")) {
+			if (!absl::EqualsIgnoreCase(option_entry.first, "defer_binding")) {
 				throw ParserException(
 				    "Only DEFER_BINDING and SECURITY_INVOKER are currently supported as options for CREATE VIEW");
 			}

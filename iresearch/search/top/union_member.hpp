@@ -22,18 +22,20 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <memory>
 #include <utility>
 
 #include "iresearch/search/top/posting_pruned_disj.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
 
-class UnionMember : public memory::Managed {
+class UnionMember {
  public:
-  using ptr = memory::managed_ptr<UnionMember>;
+  using ptr = std::unique_ptr<UnionMember>;
   using Visit = absl::FunctionRef<void(doc_id_t*, uint32_t, score_t*)>;
+
+  virtual ~UnionMember() = default;
 
   doc_id_t Value() const noexcept { return _doc; }
 
@@ -49,7 +51,7 @@ class UnionMember : public memory::Managed {
                                    uint32_t count, bool required) = 0;
 
  protected:
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 template<typename Input>

@@ -218,6 +218,32 @@ private:
 	string_t constant;
 };
 
+class LengthZonemapChecker final : public ZonemapChecker {
+public:
+	explicit LengthZonemapChecker(const ExpressionFilter::LengthComparison &length_p) : length(length_p) {
+	}
+
+	FilterPropagateResult Check(const BaseStatistics &stats, optional_ptr<ClientContext> context) const final {
+		if (!stats.CanHaveNoNull()) {
+			return AllNullComparisonVerdict(length.comparison);
+		}
+		auto result = FilterPropagateResult::NO_PRUNING_POSSIBLE;
+		if (stats.GetStatsType() == StatisticsType::STRING_STATS) {
+			const auto range = length.function.kind == ExpressionFilter::ColumnFunction::Kind::BYTE_LENGTH
+			                       ? StringStats::TryGetLengthRange(stats)
+			                       : StringStats::TryGetCodePointRange(stats);
+			if (range) {
+				result = NumericStats::CheckRange<int64_t>(length.comparison, NumericCast<int64_t>(range->min),
+				                                           NumericCast<int64_t>(range->max), length.constant);
+			}
+		}
+		return ComparisonVerdict(stats, length.comparison, result);
+	}
+
+private:
+	ExpressionFilter::LengthComparison length;
+};
+
 class StringBetweenZonemapChecker final : public ZonemapChecker {
 public:
 	StringBetweenZonemapChecker(ExpressionType lower_comparison_p, string_t lower_p, ExpressionType upper_comparison_p,
@@ -678,6 +704,10 @@ static CompileResult CompileComparison(const BoundFunctionExpression &func) {
 		return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 	}
 	if (!IsColumnRef(*input)) {
+		if (const auto length = ExpressionFilter::GetLengthComparison(func);
+		    length && IsColumnRef(*length->function.input)) {
+			return std::make_unique<LengthZonemapChecker>(*length);
+		}
 		return CompileRemappedInput(*input);
 	}
 	auto &value = constant_expr->GetValue();

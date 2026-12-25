@@ -1,0 +1,64 @@
+from sqllogic_gen import Test
+
+ROWS = 40000
+BLOCK = 20480
+
+CODECS = ["dict_fsst", "dict_fsst12", "dict_fsst_plus", "dict_onpair", "dict_lz4", "dict_zstd"]
+
+VALUES = {
+    "few": "CASE WHEN i % 17 = 0 THEN NULL WHEN i % 600 = 1 THEN '' "
+           "ELSE 'слово ' || i * 7 % 600 || repeat(' ещё', (i * 7 % 600 % 6)::INT) END",
+    "many": "CASE WHEN i % 23 = 0 THEN NULL "
+            "ELSE 'https://пример.рф/' || i * 7919 % 30011 || repeat('ё', (i % 5)::INT) END",
+    "ascii": "'https://example.com/' || i * 7919 % 30011 || repeat('/x', (i % 9)::INT)",
+}
+
+FORMS = ["octet_length({})", "length({})", "left({}, 7)", "left({}, 21)", "substr({}, 5, 9)"]
+
+SHAPES = [
+    ("a range inside one window", "i BETWEEN 9000 AND 9700"),
+    ("a range over several windows", "i BETWEEN 15000 AND 19500"),
+    ("one row of a hundred and one", "i % 101 = 0"),
+    ("an irregular quarter of the rows", "i % 13 = 5 OR i % 4 = 1"),
+    ("two rows of three", "i % 3 <> 1"),
+    ("every row", "TRUE"),
+]
+
+READS = [
+    ("The object cache has no room, so every read starts from the encoded dictionaries.",
+     "SET GLOBAL sdb_object_cache_size = 1"),
+    ("The cache has room: a dictionary enters it once a query has decoded it whole.",
+     "RESET GLOBAL sdb_object_cache_size"),
+    ("The dictionaries come from the cache.", None),
+]
+
+
+def agree(columns, of):
+    differs = [f"({of(column, 'encoded')} IS DISTINCT FROM {of(name, 'plain')})::INT" for column, _, name in columns]
+    t.expect(f"SELECT {' + '.join(differs)} AS mismatches", ["mismatches"], [[0]])
+
+
+t = Test(
+    "Lengths and slices of dictionary columns that a scan computes for the entries its rows need and keeps, for "
+    "entries one by one and for the whole dictionary, agree with the same functions of the values.")
+columns = [(f"{codec}_{name}", codec, name) for codec in CODECS for name in VALUES]
+t.statement("CREATE TEMP TABLE plain AS SELECT i::INT AS i, "
+            + ", ".join(f"{value} AS {name}" for name, value in VALUES.items()) + f" FROM range({ROWS}) r(i)")
+t.statement("CREATE TABLE encoded (i INT, "
+            + ", ".join(f"{column} TEXT USING COMPRESSION {codec}" for column, codec, _ in columns)
+            + f") WITH (row_group_size = {BLOCK}, compaction_interval = 0)")
+t.statement("INSERT INTO encoded SELECT i, " + ", ".join(name for _, _, name in columns) + " FROM plain")
+t.statement("VACUUM (FLUSH_TABLE) encoded")
+for about, setting in READS:
+    t.section(about)
+    if setting:
+        t.statement(setting)
+    for shape, where in SHAPES:
+        t.section(f"{shape[0].upper()}{shape[1:]}.")
+        for form in FORMS:
+            agree(columns, lambda name, table: f"(SELECT sum(hash(i, {form.format(name)})) FROM {table} WHERE {where})")
+    t.section("The first rows in the order of a column with empty strings, found with a bound that ends at them.")
+    agree([column for column in columns if column[2] == "few"], lambda name, table:
+          f"(SELECT string_agg(i || ':' || {name}, ',' ORDER BY i) FROM (SELECT i, {name} FROM {table} "
+          f"ORDER BY {name}, i LIMIT 40) k)")
+t.write()

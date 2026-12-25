@@ -87,6 +87,7 @@ struct StringStats {
 		idx_t max;
 	};
 	DUCKDB_API static std::optional<LengthRange> TryGetLengthRange(const BaseStatistics &stats);
+	DUCKDB_API static std::optional<LengthRange> TryGetCodePointRange(const BaseStatistics &stats);
 	//! Whether or not the strings can contain unicode
 	DUCKDB_API static bool CanContainUnicode(const BaseStatistics &stats);
 	//! Returns the min value

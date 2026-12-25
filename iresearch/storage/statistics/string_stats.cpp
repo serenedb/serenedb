@@ -161,6 +161,14 @@ std::optional<StringStats::LengthRange> StringStats::TryGetLengthRange(const Bas
 	return range;
 }
 
+std::optional<StringStats::LengthRange> StringStats::TryGetCodePointRange(const BaseStatistics &stats) {
+	auto range = TryGetLengthRange(stats);
+	if (range && CanContainUnicode(stats)) {
+		range->min = (range->min + 3) / 4;
+	}
+	return range;
+}
+
 bool StringStats::CanContainUnicode(const BaseStatistics &stats) {
 	if (stats.GetType().id() == LogicalTypeId::SQLNULL) {
 		return true;

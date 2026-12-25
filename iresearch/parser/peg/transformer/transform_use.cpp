@@ -21,19 +21,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUseStatement(PEGTr
 	return std::make_unique<SetVariableStatement>("schema", std::move(value_expr), SetScope::AUTOMATIC);
 }
 
-// UseTarget <- UseTargetCatalogSchema / SchemaName / CatalogName
-QualifiedName PEGTransformerFactory::TransformSchemaNameAsUseTarget(PEGTransformer &transformer,
-                                                                    const Identifier &schema_name) {
-	QualifiedName result;
-	result = QualifiedName(schema_name);
-	return result;
-}
-
-QualifiedName PEGTransformerFactory::TransformCatalogNameAsUseTarget(PEGTransformer &transformer,
-                                                                     const Identifier &catalog_name) {
-	QualifiedName result;
-	result = QualifiedName(catalog_name);
-	return result;
+QualifiedName PEGTransformerFactory::TransformUseTargetName(PEGTransformer &transformer, const std::string &schema_name) {
+	return QualifiedName(Identifier(schema_name));
 }
 
 // UseTargetCatalogSchema <- CatalogName '.' ReservedSchemaName DotIdentifier*

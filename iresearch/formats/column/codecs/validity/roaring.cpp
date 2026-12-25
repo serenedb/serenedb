@@ -1214,6 +1214,24 @@ void AlignedScan(const validity_t* input, idx_t input_start,
   }
 }
 
+void SelectedScan(const validity_t* input, idx_t input_start,
+                  const duckdb::SelectionVector& sel, idx_t count,
+                  ValidityMask& result_mask, idx_t result_offset) {
+  constexpr auto kBits = ValidityMask::BITS_PER_VALUE;
+  const auto* rows = sel.data();
+  for (idx_t from = 0; from < count; from += kBits) {
+    const auto n = std::min<idx_t>(count - from, kBits);
+    validity_t nulls = 0;
+    for (idx_t i = 0; i < n; ++i) {
+      const idx_t row = input_start + rows[from + i];
+      nulls |= (~input[row / kBits] >> row % kBits & 1) << i;
+    }
+    for (; nulls != 0; nulls &= nulls - 1) {
+      result_mask.SetInvalid(result_offset + from + std::countr_zero(nulls));
+    }
+  }
+}
+
 namespace {
 
 struct ContainerScanState {
@@ -1482,7 +1500,7 @@ struct RoaringScanState final : SegmentScanState {
   std::vector<idx_t> data_start_position;
   idx_t lookup_container = duckdb::DConstants::INVALID_INDEX;
   std::array<idx_t, kCompressedSegmentCount + 1> lookup_starts = {};
-  validity_t boolean_words[STANDARD_VECTOR_SIZE / ValidityMask::BITS_PER_VALUE];
+  validity_t window_words[STANDARD_VECTOR_SIZE / ValidityMask::BITS_PER_VALUE];
 };
 
 struct Container {
@@ -1809,16 +1827,36 @@ void ScanValidity(const ColumnSegment&, ColumnScanState& state,
               result_offset, scan_count);
 }
 
+ValidityMask DecodeWindow(RoaringScanState& scan, idx_t start, idx_t count) {
+  SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
+  std::fill_n(scan.window_words, ValidityMask::EntryCount(count), kAllValid);
+  ValidityMask mask{scan.window_words, count};
+  ScanPartial(scan, start, mask, 0, count);
+  return mask;
+}
+
+void SelectValidity(const ColumnSegment&, ColumnScanState& state,
+                    idx_t vector_count, duckdb::Vector& result,
+                    idx_t result_offset, const duckdb::SelectionVector& sel,
+                    idx_t sel_count, duckdb::ScanVectorType) {
+  auto& scan = state.scan_state->Cast<RoaringScanState>();
+  const auto start = state.GetPositionInSegment();
+  if (!ContainersHaveNulls(scan, start, vector_count)) {
+    return;
+  }
+  result.Flatten();
+  const auto window = DecodeWindow(scan, start, vector_count);
+  SelectedScan(window.GetData(), 0, sel, sel_count,
+               duckdb::FlatVector::ValidityMutable(result), result_offset);
+}
+
 void ScanBoolean(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                  duckdb::Vector& result, idx_t result_offset,
                  duckdb::ScanVectorType) {
-  auto& scan = state.scan_state->Cast<RoaringScanState>();
-  SDB_ASSERT(scan_count <= STANDARD_VECTOR_SIZE);
-  std::fill_n(scan.boolean_words, ValidityMask::EntryCount(scan_count),
-              kAllValid);
-  ValidityMask mask{scan.boolean_words, scan_count};
-  ScanPartial(scan, state.GetPositionInSegment(), mask, 0, scan_count);
-  ExtractValidityMaskToData(mask, result, result_offset, scan_count);
+  ExtractValidityMaskToData(
+    DecodeWindow(state.scan_state->Cast<RoaringScanState>(),
+                 state.GetPositionInSegment(), scan_count),
+    result, result_offset, scan_count);
 }
 
 RoaringScanState& FetchScanState(const ColumnSegment& segment,
@@ -1915,6 +1953,7 @@ void FetchRowsBoolean(const ColumnSegment& segment, ColumnFetchState& state,
 constexpr DecompressionFunction kValidityDecompression{
   .init_scan = InitScan,
   .scan = ScanValidity,
+  .select = SelectValidity,
   .fetch_rows = FetchRowsValidity,
 };
 

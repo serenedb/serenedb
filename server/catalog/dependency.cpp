@@ -383,7 +383,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Resolve(
   duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& dependent,
   duckdb::CatalogType type, const duckdb::QualifiedName& name) {
   auto& catalog = dependent.ParentCatalog().Cast<BaseCatalog>();
-  const duckdb::IdentifierEquality equals{catalog.IsCaseSensitive()};
+  const duckdb::IdentifierEquality equals{true};
   if (!name.Catalog().empty() && !equals(name.Catalog(), catalog.GetName())) {
     return nullptr;
   }
@@ -439,7 +439,7 @@ class Rewriter {
       _dependent{dependent},
       _subject{subject},
       _kind{kind},
-      _equals{subject.ParentCatalog().IsCaseSensitive()},
+      _equals{true},
       _new_schema{new_schema},
       _new_name{new_name},
       _qualify{qualify ||
@@ -589,7 +589,7 @@ class ColumnRewriter {
     : _transaction{transaction},
       _dependent{dependent},
       _table{table},
-      _equals{table.ParentCatalog().IsCaseSensitive()},
+      _equals{true},
       _old_column{old_column},
       _new_column{new_column} {}
 
@@ -1403,7 +1403,7 @@ std::vector<duckdb::Identifier> DropOwnedSequences(
   duckdb::CatalogTransaction transaction, duckdb::TableCatalogEntry& table,
   std::span<const duckdb::LogicalIndex> columns, bool cascade) {
   const auto& list = table.GetColumns();
-  const duckdb::IdentifierEquality same_name{list.IsCaseSensitive()};
+  const duckdb::IdentifierEquality same_name{true};
   const auto dropped = [&](const duckdb::Identifier& name) {
     return absl::c_any_of(columns, [&](duckdb::LogicalIndex column) {
       return same_name(list.GetColumn(column).Name(), name);
@@ -1604,8 +1604,7 @@ void FollowReferences(duckdb::CatalogTransaction transaction,
   if (table.type != duckdb::CatalogType::TABLE_ENTRY) {
     return;
   }
-  const duckdb::IdentifierEquality equals{
-    table.ParentCatalog().IsCaseSensitive()};
+  const duckdb::IdentifierEquality equals{true};
   const auto& schema = table.ParentSchema(transaction).name;
   const auto follow = [&](duckdb::CatalogEntry& referencing) {
     const auto type = &referencing == &table
@@ -1658,8 +1657,7 @@ void FollowReferencedColumnRename(duckdb::CatalogTransaction transaction,
                                   duckdb::TableCatalogEntry& table,
                                   const duckdb::Identifier& old_column,
                                   const duckdb::Identifier& new_column) {
-  const duckdb::IdentifierEquality equals{
-    table.ParentCatalog().IsCaseSensitive()};
+  const duckdb::IdentifierEquality equals{true};
   irs::containers::FlatHashSet<duckdb::idx_t> seen;
   for (const auto& edge : DirectDependents(transaction, table)) {
     auto& referencing = *edge.dependent;
@@ -1750,8 +1748,7 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
     if (dependent.type == duckdb::CatalogType::INDEX_ENTRY) {
       auto info = dependent.GetInfo();
       auto& index = info->Cast<duckdb::CreateIndexInfo>();
-      const duckdb::IdentifierEquality equals{
-        table.ParentCatalog().IsCaseSensitive()};
+      const duckdb::IdentifierEquality equals{true};
       bool renamed = false;
       const auto rename = [&](duckdb::ParsedExpression& expression) {
         duckdb::ParsedExpressionIterator::VisitExpressionMutable<
@@ -1800,8 +1797,7 @@ void FollowColumnRename(duckdb::CatalogTransaction transaction,
       if (rewriter.uncertain) {
         RefuseColumnRename(transaction, table, old_column, dependent);
       }
-      const duckdb::IdentifierEquality equals{
-        table.ParentCatalog().IsCaseSensitive()};
+      const duckdb::IdentifierEquality equals{true};
       const bool renames_output =
         view.aliases.empty() &&
         absl::c_any_of(view.names, [&](const duckdb::Identifier& name) {

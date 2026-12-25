@@ -309,36 +309,77 @@ uint32_t WalkInPlace(const fsst::Decoder<Impl>& fsst, const char* in,
   return end;
 }
 
-template<typename Impl, typename Visit>
-bool ChainHeads(const fsst::Decoder<Impl>& fsst, const char* in,
-                PackedReader& lengths, PackedReader& lcps, uint32_t restart,
-                uint32_t first, uint32_t end, uint64_t& enc_off,
-                uint64_t enc_end, uint64_t limit, std::string& buf,
-                Visit& visit) {
-  const auto want = visit.Want();
-  const auto bytes = std::min(want, limit);
-  auto* out = Reserve(buf, bytes + fsst::kPrefixSlack);
-  auto off = enc_off;
-  uint64_t size = 0;
-  for (auto e = restart; e < end; ++e) {
-    const uint64_t lcp =
-      e == restart ? 0 : std::min<uint64_t>(lcps.At(e), bytes);
-    const uint64_t enc = lengths.At(e);
-    CheckChain(lcp, size, off + enc, enc_end);
-    if (lcp < bytes) {
-      const auto dec =
-        enc == 0 ? 0 : fsst.DecodeHead(in + off, enc, out + lcp, bytes - lcp);
-      size = std::min(lcp + dec, bytes);
+struct Chain {
+  IRS_FORCE_INLINE Chain(PackedReader& lengths, PackedReader& lcps,
+                         uint32_t restart, uint32_t n, uint64_t enc_off,
+                         uint64_t enc_end)
+    : lcp{lcps.ReadChain(restart, n)}, enc{lengths.ReadChain(restart, n)} {
+    lcp[0] = 0;
+    off[0] = enc_off;
+    for (uint32_t i = 0; i < n; ++i) {
+      off[i + 1] = off[i] + enc[i];
     }
-    off += enc;
-    if (e > first && lcp == bytes) {
-      visit.Same(e);
-    } else if (e >= first && !visit.Cut(e, {out, size}, want)) {
-      return false;
+    if (off[n] > enc_end) [[unlikely]] {
+      ThrowCorrupted("text", "front coding is inconsistent");
     }
   }
-  enc_off = off;
-  return true;
+
+  std::array<uint32_t, 2 * kChainRestart> lcp;
+  std::array<uint32_t, 2 * kChainRestart> enc;
+  std::array<uint64_t, kChainRestart + 1> off;
+};
+
+template<typename Impl, typename Visit>
+IRS_FORCE_INLINE uint32_t ChainHeads(const fsst::Decoder<Impl>& fsst,
+                                     const char* in, const Chain& chain,
+                                     uint32_t rows, uint32_t want,
+                                     std::string& buf, Visit&& visit) {
+  auto* out = Reserve(buf, want + fsst::kPrefixSlack);
+  const auto walk = [&](uint32_t used, auto need_of,
+                        auto visits) IRS_FORCE_INLINE {
+    uint64_t size = 0;
+    bool same = false;
+    for (; used != 0; used &= used - 1) {
+      const auto i = static_cast<uint32_t>(std::countr_zero(used));
+      const uint32_t need = need_of(i);
+      const uint64_t from = std::min(chain.lcp[i], need);
+      if (from > size) [[unlikely]] {
+        ThrowCorrupted("text", "front coding is inconsistent");
+      }
+      same &= from == size;
+      size = from;
+      if (from < need && chain.enc[i] != 0) {
+        size += fsst.DecodeHead(in + chain.off[i], chain.enc[i], out + from,
+                                need - from);
+        size = std::min<uint64_t>(size, need);
+        same = false;
+      }
+      if (visits(i)) {
+        if (!visit(std::string_view{out, size}, same)) {
+          return rows >> i << i;
+        }
+        same = true;
+      }
+    }
+    return uint32_t{0};
+  };
+  if (std::has_single_bit(rows + 1)) {
+    return walk(
+      rows, [&](uint32_t) IRS_FORCE_INLINE { return want; },
+      [](uint32_t) IRS_FORCE_INLINE { return true; });
+  }
+  std::array<uint32_t, kChainRestart> needs;
+  auto used = rows;
+  uint32_t need = 0;
+  for (uint32_t i = std::bit_width(rows); i-- > 0;) {
+    need = (rows >> i & 1) != 0 ? want : need;
+    needs[i] = need;
+    used |= uint32_t{chain.lcp[i] < need} << i;
+    need = std::min(chain.lcp[i], need);
+  }
+  return walk(
+    used, [&](uint32_t i) IRS_FORCE_INLINE { return needs[i]; },
+    [&](uint32_t i) IRS_FORCE_INLINE { return (rows >> i & 1) != 0; });
 }
 
 struct ChainTail {
@@ -702,19 +743,13 @@ struct Scan {
     const auto restart = s.frames[f].first_entry + g * kChainRestart;
     const uint32_t n = std::bit_width(rows);
     SDB_ASSERT(n != 0 && n <= kChainRestart && restart + n <= s.FrameEnd(f));
-    std::array<uint64_t, kChainRestart + 1> off;
-    std::array<uint32_t, kChainRestart> lcp;
-    std::array<uint32_t, kChainRestart> enc;
-    s.prefix_reader.Read(restart, n, lcp.data());
-    s.length_reader.Read(restart, n, enc.data());
-    lcp[0] = 0;
-    off[0] = groups.Offset(s.length_reader, s.frames[f], f, g);
-    for (uint32_t i = 0; i < n; ++i) {
-      off[i + 1] = off[i] + enc[i];
-    }
-    if (off[n] > s.header.data_size) [[unlikely]] {
-      ThrowCorrupted("text", "front coding is inconsistent");
-    }
+    const Chain entries{s.length_reader,
+                        s.prefix_reader,
+                        restart,
+                        n,
+                        groups.Offset(s.length_reader, s.frames[f], f, g),
+                        s.header.data_size};
+    const auto& [lcp, enc, off] = entries;
     std::array<uint32_t, kChainRestart> shared;
     uint32_t whole = 0;
     uint32_t heads = 0;
@@ -855,51 +890,89 @@ struct Scan {
       probe, [&](uint32_t, std::string_view v) { return before(v); });
   }
 
-  template<ColumnOutput O, typename Frames, typename Visit>
-  void FrameLengths(Frames& s, uint32_t f, uint32_t from, uint32_t to,
-                    Visit&& visit) {
+  template<typename Frames, typename Entry, typename Visit>
+  IRS_FORCE_INLINE void ForEachChain(Frames& s, uint32_t f, duckdb::idx_t i,
+                                     duckdb::idx_t end, Entry entry_at,
+                                     Visit&& visit) {
     const auto& m = s.frames[f];
-    if constexpr (O == ColumnOutput::ByteLength) {
-      const auto enc_end = CompEnd(m);
-      auto enc_off = groups.EntryOffset(s.length_reader, m, f, from);
-      auto len =
-        from == m.first_entry ? 0 : std::numeric_limits<uint64_t>::max();
-      s.length_reader.ForEach(
-        from, to, [&](duckdb::idx_t e, uint64_t enc) IRS_FORCE_INLINE {
-          const uint64_t lcp = s.prefix_reader.At(e);
-          CheckChain(lcp, len, enc_off + enc, enc_end);
-          len = lcp + decoder.DecodedSize(s.Data() + enc_off, enc);
-          visit(static_cast<uint32_t>(e), len);
-          enc_off += enc;
-        });
-    } else {
-      const auto g = (from - m.first_entry) / kChainRestart;
-      WalkInPlace(decoder, s.Data(), s.length_reader, s.prefix_reader,
-                  m.first_entry + g * kChainRestart, to,
-                  groups.Offset(s.length_reader, m, f, g), CompEnd(m), chain,
-                  [&](uint32_t e, std::string_view v) IRS_FORCE_INLINE {
-                    if (e >= from) {
-                      visit(e, OutputOf<O>(v));
-                    }
-                    return true;
-                  });
+    while (i < end) {
+      const uint32_t g = (entry_at(i) - m.first_entry) / kChainRestart;
+      const auto restart = m.first_entry + g * kChainRestart;
+      const auto next = entry_at.Until(restart + kChainRestart, i, end);
+      const auto rows = entry_at.Bits(restart, i, next);
+      const uint32_t n = std::bit_width(rows);
+      const Chain entries{s.length_reader,
+                          s.prefix_reader,
+                          restart,
+                          n,
+                          groups.Offset(s.length_reader, m, f, g),
+                          CompEnd(m)};
+      visit(i, rows, entries);
+      if (n == kChainRestart) {
+        groups.Learn(f, g + 1, entries.off[n]);
+      }
+      i = next;
     }
   }
 
-  template<typename Frames, typename Visit>
-  void FrameHeads(Frames& s, uint32_t f, uint32_t from, uint32_t to,
-                  Visit& visit) {
+  template<ColumnOutput O, typename Frames, typename Entry, typename Visit>
+  void FrameLengths(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t end,
+                    Entry entry_at, Visit&& visit) {
     const auto& m = s.frames[f];
-    const auto g = (from - m.first_entry) / kChainRestart;
-    auto enc_off = groups.Offset(s.length_reader, m, f, g);
-    for (auto restart = m.first_entry + g * kChainRestart; restart < to;
-         restart += kChainRestart) {
-      while (!ChainHeads(decoder, s.Data(), s.length_reader, s.prefix_reader,
-                         restart, std::max(from, restart),
-                         std::min<uint32_t>(to, restart + kChainRestart),
-                         enc_off, CompEnd(m), m.raw_len, chain, visit)) {
-      }
+    if constexpr (O == ColumnOutput::ByteLength) {
+      const auto* in = s.Data();
+      const uint64_t raw_len = m.raw_len;
+      const auto enc_end = CompEnd(m);
+      groups.ForEach(
+        s.length_reader, m, f, i, end, entry_at,
+        [&](duckdb::idx_t i, uint64_t enc_off, uint64_t enc, uint64_t lcp)
+          IRS_FORCE_INLINE {
+            CheckChain(lcp, raw_len, enc_off + enc, enc_end);
+            visit(i, lcp + decoder.DecodedSize(in + enc_off, enc));
+          },
+        s.prefix_reader);
+    } else {
+      ForEachChain(
+        s, f, i, end, entry_at,
+        [&](duckdb::idx_t i, uint32_t rows, const Chain& entries)
+          IRS_FORCE_INLINE {
+            uint64_t length = 0;
+            ChainHeads(decoder, s.Data(), entries, rows, m.raw_len, chain,
+                       [&](std::string_view value, bool same) IRS_FORCE_INLINE {
+                         if (!same) {
+                           length = OutputOf<O>(value);
+                         }
+                         visit(i++, length);
+                         return true;
+                       });
+          });
     }
+  }
+
+  template<typename Frames, typename Entry>
+  void FrameHeads(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t end,
+                  Entry entry_at, SliceWriter& slices) {
+    const auto& m = s.frames[f];
+    ForEachChain(
+      s, f, i, end, entry_at,
+      [&](duckdb::idx_t i, uint32_t rows, const Chain& entries)
+        IRS_FORCE_INLINE {
+          while (rows != 0) {
+            const auto want = slices.Want();
+            rows = ChainHeads(
+              decoder, s.Data(), entries, rows,
+              static_cast<uint32_t>(std::min<uint64_t>(want, m.raw_len)), chain,
+              [&](std::string_view head, bool same) IRS_FORCE_INLINE {
+                if (same) {
+                  slices.Same(i);
+                } else if (!slices.Cut(i, head, want)) {
+                  return false;
+                }
+                ++i;
+                return true;
+              });
+          }
+        });
   }
 
   uint64_t HeapBytes() const noexcept { return group_heap_bytes; }
@@ -1236,11 +1309,13 @@ Sections start at 8-byte boundaries.
 */
 
 constinit const Codec kDictFsstFrontCodec = text::StringCodec<
-  text::DictionaryScan<text::fsst_front::Scan<text::fsst::Fsst8>>,
+  text::DictionaryScan<text::Outputs<text::fsst_front::Scan<text::fsst::Fsst8>,
+                                     ColumnOutput::Values>>,
   DictFsst<text::fsst::Fsst8>>();
 
 constinit const Codec kDictFsst12FrontCodec = text::StringCodec<
-  text::DictionaryScan<text::fsst_front::Scan<text::fsst::Fsst12>>,
+  text::DictionaryScan<text::Outputs<text::fsst_front::Scan<text::fsst::Fsst12>,
+                                     ColumnOutput::Values>>,
   DictFsst<text::fsst::Fsst12>>();
 
 }  // namespace irs::codecs

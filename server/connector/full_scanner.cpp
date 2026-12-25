@@ -46,7 +46,7 @@ FullScanner::FullScanner(
   std::span<const irs::ColumnstoreProjection> projections,
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
-  irs::ColFilterStateCache& states, bool share_payloads)
+  irs::ColFilterStateCache& states, bool share_payloads, double read_share)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
   _sel_data = duckdb::make_buffer<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -101,7 +101,8 @@ FullScanner::FullScanner(
     b.state = std::make_unique<irs::ColumnReader::ScanState>(
       share_payloads ? column_reader->InitScan(_ctx)
                      : column_reader->InitScan(*_ctx));
-    b.state->st.column = projection.output;
+    b.state->column = projection.output;
+    b.state->read_share = read_share;
   }
 
   _filters.FinishBind();

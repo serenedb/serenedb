@@ -207,6 +207,7 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(BoundFunctionExpression &e
 		// Only a top-level projection cast starts a candidate.
 		if (top_level_casts.count(&expr)) {
 			col_to_cast.emplace(binding->column_index, &expr);
+			binding->analysis.every_row.insert(binding->column_index);
 		}
 	} else if (it->second == nullptr || it->second->GetReturnType() != expr.GetReturnType() ||
 	           BoundCastExpression::IsTryCast(it->second->Cast<BoundFunctionExpression>()) !=

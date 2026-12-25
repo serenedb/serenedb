@@ -71,6 +71,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _batch = 0;
   _compact = false;
   _compact_dense = false;
+  const auto read_share = LargestReadShare(_columns);
   _columns.clear();
   _absent.clear();
   _filters.Clear();
@@ -107,7 +108,8 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     c.out_type = output.Type(r.Type());
     c.list_like = IsListLike(r.Type());
     c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
-    c.state->st.column = output;
+    c.state->column = output;
+    c.state->read_share = read_share;
     if (!_rg_col) {
       _rg_col = &r;
     }
@@ -403,7 +405,7 @@ void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
   if (!dense && column_internal::FetchSparse(
                   c.point, *_col_reader, *c.reader,
                   std::span<const irs::doc_id_t>{&_docs[first], hits}, span,
-                  out, at, c.state.get())) {
+                  out, at, c.state->column)) {
     return;
   }
   column_internal::GatherSelected(*c.reader, *c.state, anchor, _sel, hits, span,

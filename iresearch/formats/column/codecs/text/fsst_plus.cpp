@@ -214,19 +214,20 @@ struct Scan : EntryScan {
     return decoded_prefixes[id] = {out, n};
   }
 
-  template<typename Frames, typename Visit>
-  IRS_FORCE_INLINE void WalkEntries(Frames& s, uint32_t f, uint32_t from,
-                                    uint32_t to, Visit&& visit) {
+  template<typename Frames, typename Entry, typename Visit>
+  IRS_FORCE_INLINE void WalkEntries(Frames& s, uint32_t f, duckdb::idx_t i,
+                                    duckdb::idx_t end, Entry entry_at,
+                                    Visit&& visit) {
     const auto& m = s.frames[f];
     const uint64_t enc_end = CompEnd(m);
-    auto enc_off = groups.EntryOffset(s.length_reader, m, f, from);
-    for (auto e = from; e < to; ++e) {
-      const auto id = s.prefix_reader.At(e);
-      const uint64_t enc = s.length_reader.At(e);
-      CheckEntry(prefixes, id, enc_off + enc, enc_end);
-      visit(e, id, enc_off, enc);
-      enc_off += enc;
-    }
+    groups.ForEach(
+      s.length_reader, m, f, i, end, entry_at,
+      [&](duckdb::idx_t i, uint64_t enc_off, uint64_t enc, uint32_t id)
+        IRS_FORCE_INLINE {
+          CheckEntry(prefixes, id, enc_off + enc, enc_end);
+          visit(i, id, enc_off, enc);
+        },
+      s.prefix_reader);
   }
 
   template<typename Frames, typename Visit>
@@ -316,17 +317,17 @@ struct Scan : EntryScan {
                                             s.Data() + enc_off, enc, out);
   }
 
-  template<ColumnOutput O, typename Frames, typename Visit>
-  void FrameLengths(Frames& s, uint32_t f, uint32_t from, uint32_t to,
-                    Visit&& visit) {
-    WalkEntries(s, f, from, to,
-                [&](uint32_t e, uint32_t id, uint64_t enc_off,
+  template<ColumnOutput O, typename Frames, typename Entry, typename Visit>
+  void FrameLengths(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t end,
+                    Entry entry_at, Visit&& visit) {
+    WalkEntries(s, f, i, end, entry_at,
+                [&](duckdb::idx_t i, uint32_t id, uint64_t enc_off,
                     uint64_t enc) IRS_FORCE_INLINE {
                   const auto* in = s.Data() + enc_off;
                   if constexpr (O == ColumnOutput::ByteLength) {
-                    visit(e, Prefix(id).size() + decoder.DecodedSize(in, enc));
+                    visit(i, Prefix(id).size() + decoder.DecodedSize(in, enc));
                   } else {
-                    visit(e, OutputOf<O>(DecodeAfter<fsst::kMaxExpansion>(
+                    visit(i, OutputOf<O>(DecodeAfter<fsst::kMaxExpansion>(
                                decoder, Prefix(id), in, enc, heads)));
                   }
                 });
@@ -347,23 +348,24 @@ struct Scan : EntryScan {
                                                bytes - prefix.size())};
   }
 
-  template<typename Frames, typename Visit>
-  void FrameHeads(Frames& s, uint32_t f, uint32_t from, uint32_t to,
-                  Visit& visit) {
+  template<typename Frames, typename Entry>
+  void FrameHeads(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t end,
+                  Entry entry_at, SliceWriter& slices) {
     auto prev = std::numeric_limits<uint32_t>::max();
     WalkEntries(
-      s, f, from, to,
-      [&](uint32_t e, uint32_t id, uint64_t enc_off,
-          uint64_t enc) IRS_FORCE_INLINE {
-        const auto prefix = Prefix(id);
-        if (id == std::exchange(prev, id) && prefix.size() >= visit.Want()) {
-          visit.Same(e);
-          return;
-        }
-        visit.Cut(e, s.frames[f].raw_len, [&](uint64_t bytes) IRS_FORCE_INLINE {
-          return Head(prefix, s.Data() + enc_off, enc, bytes);
+      s, f, i, end, entry_at,
+      [&](duckdb::idx_t i, uint32_t id, uint64_t enc_off, uint64_t enc)
+        IRS_FORCE_INLINE {
+          const auto prefix = Prefix(id);
+          if (id == std::exchange(prev, id) && prefix.size() >= slices.Want()) {
+            slices.Same(i);
+            return;
+          }
+          slices.Cut(i, s.frames[f].raw_len,
+                     [&](uint64_t bytes) IRS_FORCE_INLINE {
+                       return Head(prefix, s.Data() + enc_off, enc, bytes);
+                     });
         });
-      });
   }
 
   uint64_t HeapBytes() const noexcept { return entry_heap_bytes + heap_bytes; }
@@ -395,9 +397,9 @@ struct Fetch {
     std::string_view suffix;
   };
 
-  Codes EntryCodes(const Header& h, duckdb::data_ptr_t base,
-                   PackedReader& lengths, uint32_t lo, const FrameMeta& f,
-                   uint32_t entry) {
+  IRS_FORCE_INLINE Codes EntryCodes(const Header& h, duckdb::data_ptr_t base,
+                                    PackedReader& lengths, uint32_t lo,
+                                    const FrameMeta& f, uint32_t entry) {
     if (groups.Empty()) {
       Open(h, base);
     }
@@ -697,7 +699,8 @@ constinit const Codec kFsstPlusCodec =
                     text::fsst_plus::CompressionState<text::PlainRows>>();
 
 constinit const Codec kDictFsstPlusCodec =
-  text::StringCodec<text::DictionaryScan<text::fsst_plus::Scan>,
+  text::StringCodec<text::DictionaryScan<text::Outputs<text::fsst_plus::Scan,
+                                                       ColumnOutput::Values>>,
                     text::fsst_plus::CompressionState<text::DictionaryRows>>();
 
 }  // namespace irs::codecs

@@ -533,3 +533,42 @@ ORDER BY 1;
 v	arr
 10	{10}
 20	{20}
+
+
+query
+SELECT 1 = ALL (SELECT 1) || 'x' AS all_subquery, 1 = ANY (SELECT 1) || 'x' AS any_subquery,
+       1 = ALL (ARRAY[1]) || 'x' AS all_array, 1 = ANY (ARRAY[2]) || 'x' || 'y' AS any_array;
+----
+all_subquery	any_subquery	all_array	any_array
+truex	truex	truex	falsexy
+
+
+query
+SELECT 1 = ANY (ARRAY[2]) = ALL (SELECT false) AS any_then_all, 1 = ALL (ARRAY[1]) = ANY (ARRAY[false]) AS all_then_any,
+       1 <> ALL (ARRAY[1]) = ALL (ARRAY[false]) AS all_then_all;
+----
+any_then_all	all_then_any	all_then_all
+t	f	t
+
+
+query
+SELECT 'a' ~~ ANY (ARRAY['a%']) || 'x' AS like_any, 'a' ~~ ALL (ARRAY['a', 'b']) || 'x' AS like_all,
+       'a' !~~ ALL (ARRAY['b']) = ANY (ARRAY[false]) AS not_like_all, 'a' ~~* ANY (ARRAY['A']) || 'x' AS ilike_any,
+       'a' !~~* ANY (ARRAY['A']) || 'x' AS not_ilike_any;
+----
+like_any	like_all	not_like_all	ilike_any	not_ilike_any
+truex	falsex	f	truex	falsex
+
+
+query
+SELECT 'a' ~ ANY (ARRAY['^b', '^a']) || 'x' AS match_any, 'a' !~* ALL (ARRAY['^A']) || 'x' AS not_match_all;
+----
+match_any	not_match_all
+truex	falsex
+
+
+query
+SELECT v FROM (VALUES (1), (2), (3)) AS t(v) WHERE v = ANY (ARRAY[1, 2]) = ALL (SELECT false);
+----
+v
+3

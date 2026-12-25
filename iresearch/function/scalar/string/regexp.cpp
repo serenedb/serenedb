@@ -149,25 +149,22 @@ static void RegexpMatchesFunction(DataChunk &args, ExpressionState &state, Vecto
 //===--------------------------------------------------------------------===//
 // Regexp Replace
 //===--------------------------------------------------------------------===//
-RegexpReplaceBindData::RegexpReplaceBindData() : global_replace(false), postgres_replacement(false) {
+RegexpReplaceBindData::RegexpReplaceBindData() : global_replace(false) {
 }
 
 RegexpReplaceBindData::RegexpReplaceBindData(duckdb_re2::RE2::Options options, std::string constant_string_p,
-                                             bool constant_pattern, bool global_replace, bool postgres_replacement)
-    : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern), global_replace(global_replace),
-      postgres_replacement(postgres_replacement) {
+                                             bool constant_pattern, bool global_replace)
+    : RegexpBaseBindData(options, std::move(constant_string_p), constant_pattern), global_replace(global_replace) {
 }
 
 std::unique_ptr<FunctionData> RegexpReplaceBindData::Copy() const {
-	auto copy = std::make_unique<RegexpReplaceBindData>(options, constant_string, constant_pattern, global_replace,
-	                                             postgres_replacement);
+	auto copy = std::make_unique<RegexpReplaceBindData>(options, constant_string, constant_pattern, global_replace);
 	return std::move(copy);
 }
 
 bool RegexpReplaceBindData::Equals(const FunctionData &other_p) const {
 	auto &other = other_p.Cast<RegexpReplaceBindData>();
-	return RegexpBaseBindData::Equals(other) && global_replace == other.global_replace &&
-	       postgres_replacement == other.postgres_replacement;
+	return RegexpBaseBindData::Equals(other) && global_replace == other.global_replace;
 }
 
 static void PostgresReplacementToRewrite(const string_t &replace, int groups, std::string &rewrite) {
@@ -203,8 +200,6 @@ static void PostgresReplacementToRewrite(const string_t &replace, int groups, st
 static std::unique_ptr<FunctionData> RegexReplaceBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	auto data = std::make_unique<RegexpReplaceBindData>();
-	data->postgres_replacement = Catalog::DefaultCompatibility(input.GetClientContext()) == SqlCompatibility::POSTGRES;
-
 	data->constant_pattern = TryParseConstantPattern(input.TryGetConstant(1), data->constant_string);
 	if (arguments.size() == 4) {
 		ParseRegexOptions(input.GetConstant(3), data->options, &data->global_replace);
@@ -311,9 +306,6 @@ static void RegexReplaceFunction(DataChunk &args, ExpressionState &state, Vector
 	auto &out =
 	    info.constant_pattern ? local.Cast<RegexLocalState>().replaced : local.Cast<RegexPatternCacheState>().replaced;
 	auto rewrite_of = [&](const RE2 &re, const string_t &replace) {
-		if (!info.postgres_replacement) {
-			return CreateStringPiece(replace);
-		}
 		PostgresReplacementToRewrite(replace, re.NumberOfCapturingGroups(), postgres_rewrite);
 		return duckdb_re2::StringPiece(postgres_rewrite);
 	};

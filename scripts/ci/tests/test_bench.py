@@ -960,6 +960,16 @@ def test_every_bench_machine_has_an_architecture_and_a_disk_the_runner_pools_can
     assert 'jsondecode(file("${path.module}/../bench_machines.json")).machines' in runners
 
 
+def test_the_aws_build_vms_take_builds_but_never_the_benchmarks_of_the_boxes():
+    variables = (ROOT / "scripts" / "ci" / "aws" / "variables.tf").read_text()
+    block = re.search(r'variable "build_pools" \{(.*?)\n\}', variables, re.S).group(1)
+    pools = [set(re.findall(r'"([^"]+)"', found)) for found in re.findall(r"labels\s*=\s*\[([^\]]*)\]", block)]
+    assert pools == [{"linux-amd64", "build"}, {"linux-arm64", "build"}]
+    workflow = (ROOT / ".github" / "workflows" / "bench.yml").read_text()
+    asked = [set(re.findall(r"- (\S+)", block)) for block in re.findall(r"runs-on:\n((?:\s+- \S+\n)+)", workflow)]
+    assert asked and all(labels - pool for labels in asked for pool in pools)
+
+
 def test_case_selection_takes_the_unit_or_its_cases():
     clickbench = SimpleNamespace(name="clickbench", in_all=True)
     assert bench.selector(clickbench, [])("Q01")
@@ -1073,7 +1083,7 @@ def test_benchmark_definitions_are_no_build_input_but_their_tools_are():
     assert not ci._is_build_input("tests/bench/README.md")
     assert not ci._is_build_input("scripts/ci/bench.sh")
     for path in ("scripts/ci/bench_machines.json", "scripts/ci/bench_cloud.py", "scripts/ci/bench_cloud.sh",
-                 "scripts/ci/bench_trigger.py", "scripts/ci/aws/runners.tf",
+                 "scripts/ci/bench_trigger.py", "scripts/ci/rerun_lost.py", "scripts/ci/aws/runners.tf",
                  "scripts/ci/aws/templates/user-data.sh", "scripts/ci/tests/test_bench.py"):
         assert not ci._is_build_input(path), path
     assert ci._is_build_input("tests/bench/search-benchmark-game/build_index.cpp")

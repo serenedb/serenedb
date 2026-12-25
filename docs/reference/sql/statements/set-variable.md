@@ -33,6 +33,10 @@ If `SET VARIABLE` is invoked on an existing variable, it will overwrite its valu
 
 <SqlLogicTest id="reference/sql/statements/set-variable/example_002" />
 
+`$name := value` is a shorthand for `SET VARIABLE name = value`:
+
+<SqlLogicTest id="reference/sql/statements/set-variable/example_008" />
+
 Variables can have different types:
 
 <SqlLogicTest id="reference/sql/statements/set-variable/example_003" />

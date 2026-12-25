@@ -88,6 +88,8 @@ FILTERS = [
     ("i, length({})", "length({}) < i % 40"),
     ("i, left({}, 3)", "{} < 'https://example.com/path/' || i"),
     ("i, {}", "length({}) > 20"),
+    ("i, {}", "{} = ''"),
+    ("i, {}", "{} IS NULL"),
 ]
 
 COMPARISONS = [
@@ -101,10 +103,21 @@ SHAPES = [
     ("every row", "", FILTERS + COMPARISONS),
     ("two rows of three", " WHERE i % 3 <> 1", FILTERS),
     ("an irregular quarter of the rows", " WHERE (i % 13 = 5 OR i % 4 = 1)", FILTERS),
+    ("an irregular tenth of the rows", " WHERE (i % 13 = 5 OR i % 29 = 1)", []),
     ("one row of a hundred and one", " WHERE i % 101 = 0", FILTERS + COMPARISONS),
+    ("a range inside one window", " WHERE i BETWEEN 9000 AND 9700", []),
     ("the last 60 rows, fetched after a sort", " ORDER BY i DESC LIMIT 60", []),
     ("the last 1200 rows, fetched after a sort", " ORDER BY i DESC LIMIT 1200", []),
 ]
+
+HALVES = {
+    "few": ("CASE WHEN i % 7 = 3 THEN NULL WHEN i % 7 = 5 THEN '' ELSE 'слово ' || i % 5 END", "DICT_LZ4"),
+    "own": ("CASE WHEN i % 7 = 3 THEN NULL WHEN i % 11 = 5 THEN '' ELSE 'строка ' || i * 7919 END", "FSST"),
+    "same": ("'константа'", "Constant"),
+    "none": ("NULL", "Constant"),
+}
+SPLIT = 700
+SPANNED = 1500
 
 
 def differs(table, where, listed, test, name):
@@ -143,4 +156,28 @@ for dataset, columns in DATASETS:
             for first in range(0, len(filters), 16):
                 wrong = [differs(table, where, listed, test, name) for listed, test in filters[first:first + 16]]
                 t.expect(f"SELECT {' + '.join(wrong)} AS mismatches", ["mismatches"], [[0]])
+
+t.part()
+t.section("Two segments merge into one with a block for each, so the rows of one vector come from two blocks: of "
+          "different codecs, with NULLs inside the codes or in a mask of their own.")
+halves = {f"{first}_{second}": (HALVES[first], HALVES[second]) for first in HALVES for second in HALVES}
+t.statement("CREATE TABLE spp_halves (i INT, " + ", ".join(f"{name} TEXT" for name in halves)
+            + ") WITH (compaction_interval = 0)")
+for half, rows in enumerate((f"range({SPLIT})", f"range({SPLIT}, {SPANNED})")):
+    t.statement("INSERT INTO spp_halves SELECT i, " + ", ".join(pair[half][0] for pair in halves.values())
+                + f" FROM {rows} r(i)")
+    t.statement("VACUUM (FLUSH_TABLE) spp_halves")
+t.statement(f"CREATE INDEX spp_halves_idx ON spp_halves USING inverted (i) INCLUDE ({', '.join(halves)})")
+t.expect("SELECT column_name, string_agg(start || '+' || count || ' ' || compression, ', ' ORDER BY start) AS blocks "
+         "FROM pragma_storage_info('spp_halves_idx') WHERE column_name <> 'i' AND segment_type <> 'VALIDITY' "
+         "GROUP BY column_name ORDER BY column_name",
+         ["column_name", "blocks"],
+         sorted((name, f"0+{SPLIT} {first}, {SPLIT}+{SPANNED - SPLIT} {second}")
+                for name, ((_, first), (_, second)) in halves.items()))
+for where in ("i % 9 = 1", "i % 40 = 4", "i % 3 = 0", "i BETWEEN 650 AND 760", "i % 3 <> 1", "TRUE"):
+    for form in ("octet_length({})", "length({})", "left({}, 3)", "left({}, 9)", "substr({}, 4, 6)"):
+        computed = ", ".join(f"{form.format(name)} AS {name}" for name in halves)
+        wrong = " OR ".join(f"k.{name} IS DISTINCT FROM " + form.format(f"s.{name} || ''") for name in halves)
+        t.expect(f"SELECT count(*) AS mismatches FROM (SELECT i, {computed} FROM spp_halves_idx WHERE {where}) k "
+                 f"JOIN spp_halves s USING (i) WHERE {wrong}", ["mismatches"], [[0]])
 t.write()

@@ -237,7 +237,9 @@ class Decoder {
 
   IRS_FORCE_INLINE size_t DecodeHead(const char* in, size_t in_length,
                                      char* out, size_t want) const {
-    const auto dec = DecodePrefix(in, in_length, out, want);
+    const auto dec = in_length * kMaxExpansion <= want
+                       ? Decode(in, in_length, out, want)
+                       : DecodePrefix(in, in_length, out, want);
     if (dec > want + kPrefixSlack) [[unlikely]] {
       ThrowCorrupted("text", "entry is inconsistent");
     }

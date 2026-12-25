@@ -42,7 +42,7 @@
 namespace irs::codecs::text::onpair {
 
 inline constexpr size_t kMaxToken = 16;
-inline constexpr size_t kHeadTokens = 4;
+inline constexpr uint64_t kHeadTokens = 4;
 inline constexpr size_t kSymbolTableHeader = 8;
 inline constexpr size_t kPadding = 2;
 inline constexpr uint8_t kDictionaryBits = 12;
@@ -57,18 +57,23 @@ class Table {
 
   uint64_t Decode(const uint8_t* stream, uint64_t first, uint64_t count,
                   char* out, uint64_t capacity) const {
-    return Resolve<BoolAxis>(
-      count * kMaxToken > capacity, [&]<bool Tail>() IRS_FORCE_INLINE {
-        return Copy<Tail>(stream, first, count, out, capacity);
-      });
+    return Resolve<BoolAxis>(count * kMaxToken > capacity,
+                             [&]<bool Tail>() IRS_FORCE_INLINE {
+                               [[clang::noinline]] return Copy<Tail>(
+                                 stream, first, count, out, capacity);
+                             });
   }
 
   uint64_t DecodeHead(const uint8_t* stream, uint64_t first, uint64_t count,
                       char* out, uint64_t bytes) const {
     uint64_t off = 0;
-    for (uint64_t i = 0; i < count && off < bytes; i += kHeadTokens) {
-      const auto n = std::min<uint64_t>(count - i, kHeadTokens);
-      off += Copy<false>(stream, first + i, n, out + off, Capacity(n));
+    while (count != 0 && off < bytes) {
+      const auto batches = 1 + (bytes - off) / (kHeadTokens * kMaxToken);
+      const auto n = std::min(count, batches * kHeadTokens);
+      SDB_ASSERT(off + Capacity(n) <= bytes + Capacity(kHeadTokens));
+      off += Copy<false>(stream, first, n, out + off, Capacity(n));
+      first += n;
+      count -= n;
     }
     return off;
   }

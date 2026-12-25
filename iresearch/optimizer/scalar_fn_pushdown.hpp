@@ -16,12 +16,17 @@ struct ScalarFnCollect final : LogicalOperatorVisitor {
 
 	Analyses &analyses;
 	const Projections &projections;
+	optional_ptr<const LogicalOperator> reader;
+	bool some_rows = false;
 
 	ScalarFnCollect(Analyses &analyses, const Projections &projections);
 	void VisitOperator(LogicalOperator &op) override;
+	std::unique_ptr<Expression> VisitReplace(BoundCaseExpression &expr, std::unique_ptr<Expression> *ptr) override;
 	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitReplace(BoundConjunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
 	std::unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
 	std::unique_ptr<Expression> VisitReplace(BoundOperatorExpression &expr, std::unique_ptr<Expression> *ptr) override;
+	std::unique_ptr<Expression> VisitBranches(std::unique_ptr<Expression> *ptr);
 };
 
 /*

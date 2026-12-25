@@ -155,7 +155,7 @@ class ColFilterChain {
     std::vector<duckdb::idx_t> output_slots;
     const irs::ScanFilter* split = nullptr;
     irs::ScanColumn column;
-    std::optional<irs::ColumnOutput> projected;
+    std::optional<irs::ScanColumn> projected;
     const duckdb::TableFilter* column_filter = nullptr;
     duckdb::TableFilterState* column_state = nullptr;
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped

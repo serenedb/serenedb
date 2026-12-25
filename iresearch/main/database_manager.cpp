@@ -21,8 +21,7 @@
 namespace duckdb {
 
 DatabaseManager::DatabaseManager(DatabaseInstance &db)
-    : db(db), case_sensitive_names(DBConfig::GetConfig(db).options.case_sensitive_database_names),
-      databases(0, IdentifierHashFunction(case_sensitive_names), IdentifierEquality(case_sensitive_names)),
+    : db(db), databases(0, IdentifierHashFunction(true), IdentifierEquality(true)),
       next_oid(FIRST_OID), next_system_oid(FIRST_SYSTEM_OID), current_query_number(1), current_transaction_id(0),
       remote_catalog_count(0) {
 	system = std::make_shared<AttachedDatabase>(db);
@@ -156,7 +155,7 @@ std::shared_ptr<AttachedDatabase> DatabaseManager::FinalizeAttach(ClientContext 
 		absl::MutexLock guard(databases_lock);
 		auto entry = databases.emplace(name, attached_db);
 		if (!entry.second) {
-			if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
+			if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT && entry.first->second->GetStorageExtension()) {
 				// override existing entry
 				detached_db = std::move(entry.first->second);
 				databases[name] = attached_db;
@@ -203,7 +202,7 @@ void DatabaseManager::DetachDatabase(ClientContext &context, const Identifier &n
 
 	auto deleter = attached_db->ExtractDeleter();
 	attached_db->OnDetach(context);
-	if (deleter && context.transaction.HasActiveTransaction()) {
+	if (deleter) {
 		auto &transaction = MetaTransaction::Get(context);
 		if (transaction.HoldsDatabase(*attached_db)) {
 			transaction.DestroyAtEnd(std::move(deleter));
@@ -315,7 +314,7 @@ std::shared_ptr<AttachedDatabase> DatabaseManager::DetachInternal(const Identifi
 }
 
 void DatabaseManager::ReplaceDefaultDatabase(const absl::MutexLock &, const Identifier &detached) {
-	if (default_database != detached || databases.contains(detached)) {
+	if (default_database != detached) {
 		return;
 	}
 	// Fall back to the oldest remaining database (OIDs are assigned in attach order)
@@ -371,7 +370,7 @@ void DatabaseManager::RollbackAttach(optional_ptr<ClientContext> context, MetaTr
 			databases.erase(entry);
 		}
 		restored = replaced && databases.emplace(replaced->GetName(), replaced).second;
-		if (reverted) {
+		if (reverted && !restored) {
 			ReplaceDefaultDatabase(guard, db.GetName());
 		}
 	}

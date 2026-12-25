@@ -125,7 +125,7 @@ static std::unique_ptr<FunctionData> PragmaStorageInfoBind(ClientContext &contex
 	                        OnEntryNotFound::RETURN_NULL)) {
 		auto entry = retriever.GetEntry(AclMode::NoRights, EntryLookupInfo(CatalogType::INDEX_ENTRY, qname),
 		                                OnEntryNotFound::RETURN_NULL);
-		if (entry && entry->ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES) {
+		if (entry && entry->ParentCatalog().IsSereneDBCatalog()) {
 			index = &entry->Cast<IndexCatalogEntry>();
 			qname = index->GetQualifiedName(index->GetTableName());
 		}

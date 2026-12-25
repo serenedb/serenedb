@@ -21,7 +21,6 @@
 #include "iresearch/formats/column/column_reader.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <atomic>
@@ -84,8 +83,12 @@ struct GatherBands {
   uint32_t native;
 };
 
-GatherBands BandsFor(duckdb::CompressionType codec,
+GatherBands BandsFor(const codecs::DecompressionFunction& function,
+                     duckdb::CompressionType codec,
                      const duckdb::LogicalType& type) noexcept {
+  if (function.prefix_bytes && codecs::ShapeOf(codec) == codecs::Shape::Plain) {
+    return {0, 200};
+  }
   const bool text = type.InternalType() == duckdb::PhysicalType::VARCHAR;
   if (!text && codecs::IsNumeric(codec)) {
     return {10, 200};
@@ -118,28 +121,33 @@ bool FewerRuns(const duckdb::SelectionVector& sel, duckdb::idx_t hits,
   return runs < limit;
 }
 
-bool FewStringRuns(const duckdb::LogicalType& type,
+bool FewStringRuns(const duckdb::LogicalType& type, const ScanColumn& column,
                    const duckdb::SelectionVector& sel, duckdb::idx_t hits,
                    duckdb::idx_t span) noexcept {
-  return type.InternalType() == duckdb::PhysicalType::VARCHAR &&
+  return column.KeepsType() &&
+         type.InternalType() == duckdb::PhysicalType::VARCHAR &&
          FewerRuns(sel, hits, (120 * (span - hits) + 999) / 1000);
 }
 
-bool ScatterWins(const ColumnBlockMeta& block, const duckdb::LogicalType& type,
+bool ScatterWins(const codecs::DecompressionFunction& function,
+                 duckdb::CompressionType codec, const duckdb::LogicalType& type,
                  duckdb::idx_t hits, duckdb::idx_t span) noexcept {
-  return hits * 1000 <= BandsFor(block.codec->type, type).flat * span;
+  return hits * 1000 <= BandsFor(function, codec, type).flat * span;
 }
 
-bool SelectsNatively(const ColumnBlockMeta& block,
+bool SelectsNatively(const codecs::DecompressionFunction& function,
+                     duckdb::CompressionType codec,
                      const duckdb::LogicalType& type, duckdb::idx_t hits,
                      duckdb::idx_t span) noexcept {
-  return block.codec->decompression.select &&
-         hits * 1000 <= BandsFor(block.codec->type, type).native * span;
+  return function.select &&
+         hits * 1000 <= BandsFor(function, codec, type).native * span;
 }
 
-bool ScansWindows(const duckdb::LogicalType& type) noexcept {
-  return type.id() != duckdb::LogicalTypeId::VALIDITY &&
-         type.InternalType() != duckdb::PhysicalType::VARCHAR;
+bool ScansWindows(const duckdb::LogicalType& type,
+                  const ScanColumn& column) noexcept {
+  return !column.KeepsType() ||
+         (type.id() != duckdb::LogicalTypeId::VALIDITY &&
+          type.InternalType() != duckdb::PhysicalType::VARCHAR);
 }
 
 duckdb::ValidityMask& ResetAllValid(duckdb::Vector& v, duckdb::idx_t count) {
@@ -323,17 +331,19 @@ bool ColumnReader::NextSegment(BlockWindow& w) const noexcept {
   return true;
 }
 
-std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(size_t block,
-                                                          ReadContext& ctx,
-                                                          ScanState* s) const {
+std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
+  size_t block, ReadContext& ctx, const ScanColumn& column,
+  ScanState* s) const {
   Readahead(block, ctx, s);
   const auto& m = _segments[block];
   const auto& codec = *m.codec;
+  const auto output = column.ForBlock(m.statistics);
   auto segment = std::make_unique<codecs::ColumnSegment>(codecs::ColumnSegment{
-    .function = codec.decompression,
+    .function = codec.Functions(output.Output()),
     .type = m.statistics.GetType(),
     .stats = m.statistics,
     .ctx = ctx,
+    .column = output,
     .count = m.tuple_count,
     .size = m.byte_size,
     .codec = codec.type,
@@ -471,8 +481,8 @@ uint64_t ColumnReader::MeasurePrefix(const duckdb::InputFile& file,
   if (m.byte_size == 0 || !file.IsPaged() || !ReadsPrefix(block, s)) {
     return m.byte_size;
   }
-  const auto bytes = m.codec->decompression.prefix_bytes(
-    file.Data() + m.file_offset, m.byte_size);
+  const auto bytes = Functions(block, s.column)
+                       .prefix_bytes(file.Data() + m.file_offset, m.byte_size);
   if (bytes != m.byte_size) {
     const auto rows = std::max<uint64_t>(1, m.tuple_count);
     const auto measured =
@@ -500,14 +510,8 @@ void ColumnReader::PrefetchPrefix(size_t block, ScanState& s) const noexcept {
 
 bool ColumnReader::ReadsPrefix(size_t block,
                                const ScanState& s) const noexcept {
-  const auto& m = _segments[block];
-  const auto& fn = m.codec->decompression;
-  const auto from_prefix = [&](ColumnOutput output) {
-    return fn.reads_prefix(m.statistics, output);
-  };
-  return s.st.column.Derived() && fn.reads_prefix &&
-         from_prefix(s.st.column.Output()) &&
-         (!s.projected || from_prefix(*s.projected));
+  return Functions(block, s.column).prefix_bytes &&
+         (!s.projected || Functions(block, *s.projected).prefix_bytes);
 }
 
 uint64_t ColumnReader::AheadBytes(size_t block,
@@ -574,16 +578,32 @@ void ShareState(ColumnReader::ScanState& s, codecs::ColumnSegment& segment) {
   segment.shared_state = s.shared_state.get();
 }
 
+double BlockShare(const ColumnReader::ScanState& s) noexcept {
+  return static_cast<double>(s.st.scan_state->rows_read) /
+         std::max<uint64_t>(1, s.segments.back()->count);
+}
+
 }  // namespace
 
+double ReadShare(const ColumnReader::ScanState& s) noexcept {
+  return s.st.scan_state ? std::max(s.read_share, BlockShare(s)) : s.read_share;
+}
+
 void ColumnReader::OpenScanSegment(ScanState& s) const {
+  const auto share = ReadShare(s);
   if (s.st.scan_state) {
+    s.read_share = BlockShare(s);
     s.st.previous_states.emplace_back(std::move(s.st.scan_state));
   }
-  auto& segment = *s.segments.emplace_back(Open(s.window.block, *s.ctx, &s));
+  auto& segment =
+    *s.segments.emplace_back(Open(s.window.block, *s.ctx, s.column, &s));
   ShareState(s, segment);
   s.opened_block = s.window.block;
   s.st.scan_state = segment.function.init_scan(segment);
+  if (s.st.scan_state) {
+    s.st.scan_state->rows_expected =
+      static_cast<uint64_t>(share * segment.count);
+  }
   s.st.internal_index = 0;
   PrefetchPrefix(s.window.block, s);
 }
@@ -705,63 +725,10 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
   return initial - remaining;
 }
 
-ColumnReader::Derivation ColumnReader::DerivationOfBlocks(
-  const ScanState& s, uint64_t first, uint64_t last,
-  codecs::RowAccess access) const noexcept {
-  if (first >= _row_count) {
-    return Derivation::None;
-  }
-  bool computed = true;
-  bool ascii = true;
-  for (auto block = Locate(first, s.window).block;
-       block < _segments.size() && _offsets[block] <= last; ++block) {
-    const auto& m = _segments[block];
-    const auto computes = m.codec->decompression.computes;
-    const bool plain = IsAscii(m.statistics);
-    computed =
-      computed && computes &&
-      computes(ScanColumn::ForSegment(s.st.column.Output(), plain), access);
-    ascii = ascii && plain;
-  }
-  if (computed) {
-    return Derivation::None;
-  }
-  return ascii ? Derivation::Ascii : Derivation::Unicode;
-}
-
-template<typename Read>
-duckdb::idx_t ColumnReader::DeriveRows(ScanState& s, Derivation from, bool flat,
-                                       duckdb::Vector& out, duckdb::idx_t at,
-                                       Read&& read) const {
-  SDB_ASSERT(from != Derivation::None);
-  const auto column = std::exchange(s.st.column, {});
-  const absl::Cleanup restore = [&]() noexcept { s.st.column = column; };
-  if (at == 0) {
-    out.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
-  }
-  const bool in_place = flat && column.Output() == ColumnOutput::Substring;
-  auto& values = in_place ? out : ResetScratch(s.values, _type);
-  const auto first = in_place ? at : 0;
-  const duckdb::idx_t count = read(values, first);
-  column.Derive(values, first, count, out, at, from == Derivation::Ascii);
-  return count;
-}
-
 duckdb::idx_t ColumnReader::ScanValues(ScanState& s, duckdb::Vector& result,
                                        duckdb::idx_t count,
                                        duckdb::ScanVectorType scan_type,
                                        duckdb::idx_t result_offset) const {
-  const auto row = ColumnReader::GatherCursor(s);
-  if (const auto from =
-        DerivationOf(s, row, row + count - 1, codecs::RowAccess::Scan);
-      from != Derivation::None) {
-    return DeriveRows(s, from, true, result, result_offset,
-                      [&](duckdb::Vector& values, duckdb::idx_t at) {
-                        return ScanValues(
-                          s, values, count,
-                          duckdb::ScanVectorType::SCAN_FLAT_VECTOR, at);
-                      });
-  }
   const auto* buffer = result.GetBufferRef().get();
   const auto n = ScanVector(s, result, count, scan_type, result_offset);
   if (!_validity) {
@@ -827,14 +794,13 @@ void ColumnReader::FetchInto(ScanState& s, std::span<const uint64_t> rows,
         s.fetch = {};
       }
       s.fetch_window = Locate(rows[i], s.window);
-      s.fetch.segment = Open(s.fetch_window.block, *s.ctx);
+      s.fetch.segment = Open(s.fetch_window.block, *s.ctx, s.column);
       ShareState(s, *s.fetch.segment);
     }
     auto end = i;
     for (; end < rows.size() && rows[end] < s.fetch_window.end; ++end) {
       in_block[end - i] = rows[end] - s.fetch_window.begin;
     }
-    s.fetch.state.output = s.st.column.Output();
     FetchSegmentRows(*s.fetch.segment, s.fetch.state, in_block.data(), end - i,
                      out, duckdb::SelectionVector{positions + i, end - i}, at);
     i = end;
@@ -853,15 +819,6 @@ bool ColumnReader::FetchSparse(ScanState& s, uint64_t anchor,
   const auto window = Locate(first, s.window);
   if (Opened(s) && window.block == s.window.block) {
     return false;
-  }
-  if (const auto from = DerivationOf(s, first, last, codecs::RowAccess::Fetch);
-      from != Derivation::None) {
-    DeriveRows(s, from, true, out, at,
-               [&](duckdb::Vector& values, duckdb::idx_t values_at) {
-                 FetchSparse(s, anchor, sel, hits, values, values_at);
-                 return hits;
-               });
-    return true;
   }
   SkipTo(s, first);
   if (at == 0) {
@@ -897,26 +854,14 @@ void ColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
                                  const duckdb::SelectionVector& sel,
                                  duckdb::idx_t hits, duckdb::Vector& out,
                                  duckdb::idx_t at) const {
-  const auto span = sel.get_index(hits - 1) - sel.get_index(0) + 1;
-  if (const auto from = DerivationOf(
-        s, anchor + sel.get_index(0), anchor + sel.get_index(hits - 1),
-        hits == span ? codecs::RowAccess::Scan : codecs::RowAccess::Select);
-      from != Derivation::None) {
-    DeriveRows(s, from, true, out, at,
-               [&](duckdb::Vector& values, duckdb::idx_t values_at) {
-                 ColumnReader::GatherScatter(s, anchor, sel, hits, values,
-                                             values_at);
-                 return hits;
-               });
-    return;
-  }
   if (at == 0) {
     NewOutputVector(s);
   }
   if (FetchSparse(s, anchor, sel, hits, out, at)) {
     return;
   }
-  const bool windows = ScansWindows(_type);
+  const auto span = sel.get_index(hits - 1) - sel.get_index(0) + 1;
+  const bool windows = ScansWindows(_type, s.column);
   for (duckdb::idx_t i = 0; i < hits;) {
     const auto first = sel.get_index(i);
     if (anchor + first >= _row_count) {
@@ -926,7 +871,9 @@ void ColumnReader::GatherScatter(ScanState& s, uint64_t anchor,
     auto end = i + 1;
     if (!windows) {
       const auto block = Locate(anchor + first, s.window);
-      if (!SelectsNatively(_segments[block.block], _type, hits, span)) {
+      if (!SelectsNatively(Functions(block.block, s.column),
+                           _segments[block.block].codec->type, _type, hits,
+                           span)) {
         if (anchor + sel.get_index(hits - 1) < block.end) {
           end = hits;
         }
@@ -964,14 +911,16 @@ void ColumnReader::GatherWindow(ScanState& s, uint64_t anchor,
                                 duckdb::Vector& out, duckdb::idx_t at) const {
   SDB_ASSERT(hits > 0 && hits <= span && span <= STANDARD_VECTOR_SIZE &&
              anchor < _row_count);
-  if (hits != span && !ScatterWins(_segments[Locate(anchor, s.window).block],
-                                   _type, hits, span)) {
+  const auto block = Locate(anchor, s.window).block;
+  if (hits != span &&
+      !ScatterWins(Functions(block, s.column), _segments[block].codec->type,
+                   _type, hits, span)) {
     SkipTo(s, anchor);
     if (SelectNative(s, sel, hits, span, out, at,
                      duckdb::ScanVectorType::SCAN_FLAT_VECTOR)) {
       return;
     }
-    if (ScansWindows(_type)) {
+    if (ScansWindows(_type, s.column)) {
       SelectScanned(s, sel, hits, span, out, at);
       return;
     }
@@ -994,17 +943,6 @@ void ColumnReader::GatherDense(ScanState& s, uint64_t anchor,
                                duckdb::idx_t hits, duckdb::idx_t span,
                                duckdb::Vector& out) const {
   SDB_ASSERT(hits > 0 && hits <= span && span <= STANDARD_VECTOR_SIZE);
-  if (const auto from = DerivationOf(
-        s, anchor + sel.get_index(0), anchor + sel.get_index(hits - 1),
-        hits == span ? codecs::RowAccess::Scan : codecs::RowAccess::Select);
-      from != Derivation::None) {
-    DeriveRows(s, from, false, out, 0,
-               [&](duckdb::Vector& values, duckdb::idx_t) {
-                 ColumnReader::GatherDense(s, anchor, sel, hits, span, values);
-                 return hits;
-               });
-    return;
-  }
   NewOutputVector(s);
   if (FetchSparse(s, anchor, sel, hits, out, 0)) {
     return;
@@ -1014,17 +952,19 @@ void ColumnReader::GatherDense(ScanState& s, uint64_t anchor,
     ColumnReader::Scan(s, out, span);
     return;
   }
-  if (anchor < _row_count &&
-      ScatterWins(_segments[Locate(anchor, s.window).block], _type, hits,
-                  span)) {
-    column_internal::ScatterRuns(*this, s, anchor, sel, 0, hits, out, 0);
-    return;
+  if (anchor < _row_count) {
+    const auto block = Locate(anchor, s.window).block;
+    if (ScatterWins(Functions(block, s.column), _segments[block].codec->type,
+                    _type, hits, span)) {
+      column_internal::ScatterRuns(*this, s, anchor, sel, 0, hits, out, 0);
+      return;
+    }
   }
   if (SelectNative(s, sel, hits, span, out, 0,
                    duckdb::ScanVectorType::SCAN_ENTIRE_VECTOR)) {
     return;
   }
-  if (FewStringRuns(_type, sel, hits, span)) {
+  if (FewStringRuns(_type, s.column, sel, hits, span)) {
     column_internal::ScatterRuns(*this, s, anchor, sel, 0, hits, out, 0);
     return;
   }
@@ -1039,10 +979,16 @@ bool ColumnReader::SelectsAcross(const ScanState& s,
       end > _offsets.back()) {
     return false;
   }
+  const auto validity = Functions(s.window.block, s.column).validity;
   for (size_t block = s.window.block; _offsets[block] < end; ++block) {
+    const auto& function = Functions(block, s.column);
+    if (!function.select || function.validity != validity) {
+      return false;
+    }
     const auto type = _segments[block].codec->type;
-    if (!codecs::IsText(type) ||
-        codecs::ShapeOf(type) != codecs::Shape::Plain) {
+    if (!s.column.Derived() &&
+        (!codecs::IsText(type) ||
+         codecs::ShapeOf(type) != codecs::Shape::Plain)) {
       return false;
     }
   }
@@ -1086,10 +1032,10 @@ bool ColumnReader::SelectNative(ScanState& s,
                                 duckdb::ScanVectorType scan_type) const {
   BeginScanVector(s);
   const bool within = RowsLeft(s) >= span;
-  const auto& codec = *_segments[s.window.block].codec;
-  const auto& function = codec.decompression;
-  if (hits * 1000 > BandsFor(codec.type, _type).native * span ||
-      !function.select || (!within && !SelectsAcross(s, span))) {
+  const auto& segment = *s.segments.back();
+  const auto& function = segment.function;
+  if (!SelectsNatively(function, segment.codec, _type, hits, span) ||
+      (!within && !SelectsAcross(s, span))) {
     return false;
   }
   const bool self_valid =
@@ -1097,14 +1043,14 @@ bool ColumnReader::SelectNative(ScanState& s,
   if (_validity && !self_valid) {
     auto& vs = s.child_states[0];
     _validity->BeginScanVector(vs);
+    const auto mask = _validity->_segments[vs.window.block].codec->type;
     if (RowsLeft(vs) < span ||
-        !_validity->_segments[vs.window.block].codec->decompression.select) {
+        (mask == COMPRESSION_ROARING && !s.column.Derived())) {
       return false;
     }
   }
   if (within) {
-    const auto& segment = *s.segments.back();
-    segment.function.select(segment, s.st, span, out, at, sel, hits, scan_type);
+    function.select(segment, s.st, span, out, at, sel, hits, scan_type);
     Advance(s, span);
   } else {
     SelectAcross(s, sel, hits, span, out, at);
@@ -1149,7 +1095,7 @@ bool ColumnReader::FiltersByBlock(const ScanState& s, uint64_t anchor,
     return true;
   }
   for (size_t block = s.window.block; _offsets[block] < end; ++block) {
-    if (_segments[block].codec->decompression.filter) {
+    if (Functions(block, s.column).filter) {
       return true;
     }
   }

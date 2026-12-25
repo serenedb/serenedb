@@ -2,13 +2,13 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/constant_in_list.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
+#include "iresearch/utils/pg/error_mapping.hpp"
 
 #include <absl/container/flat_hash_set.h>
 
@@ -277,11 +277,8 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression &expr, Expression
 			Execute(*expr.GetChildren()[0], &child_state, sel, count, try_result);
 			result.Reference(try_result);
 			return;
-		} catch (ObjectSizeException &) {
-		} catch (std::exception &ex) {
-			ErrorData error(ex);
-			auto error_type = error.Type();
-			if (!Exception::IsExecutionError(error_type)) {
+		} catch (const std::exception &ex) {
+			if (!irs::pg::IsCausedByValue(ex)) {
 				throw;
 			}
 		}
@@ -304,11 +301,8 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression &expr, Expression
 			try {
 				Execute(*expr.GetChildren()[0], &child_state, &selvec, 1, intermediate.data[0]);
 				val = intermediate.GetValue(0, 0);
-			} catch (ObjectSizeException &) {
-			} catch (std::exception &ex) {
-				ErrorData error(ex);
-				auto error_type = error.Type();
-				if (!Exception::IsExecutionError(error_type)) {
+			} catch (const std::exception &ex) {
+				if (!irs::pg::IsCausedByValue(ex)) {
 					throw;
 				}
 			}

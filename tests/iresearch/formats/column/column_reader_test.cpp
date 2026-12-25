@@ -613,8 +613,9 @@ TEST_F(ColumnReaderTest, KeptRowsOfASourceWithDeletesGrowWithItsLiveRows) {
                      .alive_count = kLive},
   };
   irs::ColWriter out{Db(), dir.Tracker("merged")};
-  auto merger = std::make_unique<irs::ColumnMerger>(sources, nullptr, nullptr,
-                                                    Db().GetObjectCache());
+  const duckdb::GlobalObjectCache::Scope cache;
+  auto merger =
+    std::make_unique<irs::ColumnMerger>(sources, nullptr, nullptr, cache);
   merger->Open(kA, out);
   ASSERT_TRUE(
     tests::merge::RunSteps(*merger->MergeColumn(kA, out), [] { return true; }));
@@ -3041,7 +3042,7 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
   auto split_state =
     duckdb::TableFilterState::Initialize(*con.context, *split->filter);
   auto sizes = col.InitScan(r.Ctx());
-  sizes.st.column = split->input;
+  sizes.column = split->input;
   sizes.st.filter_only = true;
   uint64_t kept = 0;
   for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
@@ -3134,16 +3135,18 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     uint64_t strings = 0;
     for (const auto& b : blocks) {
       ASSERT_EQ(b.codec->type, codec);
-      const auto& fn = b.codec->decompression;
+      const auto prefix_bytes = [&](ColumnOutput output) {
+        const auto column = ScanColumn{output}.ForBlock(b.statistics);
+        return b.codec->Functions(column.Output()).prefix_bytes;
+      };
       const auto* at = base + b.file_offset;
       const auto h = duckdb::Load<irs::codecs::Header>(at);
-      EXPECT_FALSE(fn.reads_prefix(b.statistics, ColumnOutput::Values));
-      EXPECT_EQ(fn.reads_prefix(b.statistics, ColumnOutput::ByteLength),
-                stored);
-      EXPECT_EQ(fn.reads_prefix(b.statistics, ColumnOutput::CharLength),
-                stored);
-      EXPECT_TRUE(fn.reads_prefix(b.statistics, ColumnOutput::NonZeroLength));
-      EXPECT_EQ(fn.prefix_bytes(at, b.byte_size), h.off_symtab);
+      EXPECT_FALSE(prefix_bytes(ColumnOutput::Values));
+      EXPECT_EQ(!prefix_bytes(ColumnOutput::ByteLength), !stored);
+      EXPECT_EQ(!prefix_bytes(ColumnOutput::CharLength), !stored);
+      ASSERT_TRUE(prefix_bytes(ColumnOutput::NonZeroLength));
+      EXPECT_EQ(prefix_bytes(ColumnOutput::NonZeroLength)(at, b.byte_size),
+                h.off_symtab);
       const auto first = (b.file_offset + h.off_symtab + kPage - 1) / kPage;
       const auto end = b.file_offset + b.byte_size;
       (string_pages.empty() ? first_strings : strings) +=
@@ -3166,7 +3169,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     const auto scan = [&](const ScanColumn& column) {
       const auto output = column.Output();
       auto state = col.InitScan(ctx);
-      state.st.column = column;
+      state.column = column;
       for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
         duckdb::Vector result{column.Type(col.Type()), STANDARD_VECTOR_SIZE};
         col.Scan(state, result, STANDARD_VECTOR_SIZE);
@@ -9160,7 +9163,8 @@ TEST_F(ColumnReaderTest, PermutedMergesGatherEveryRowThroughThePermutation) {
     }
     {
       irs::ColWriter out{Db(), dir.Tracker("merged")};
-      irs::ColumnMerger merger{sources, nullptr, &order, Db().GetObjectCache()};
+      const duckdb::GlobalObjectCache::Scope cache;
+      irs::ColumnMerger merger{sources, nullptr, &order, cache};
       for (const auto id : merger.Columns()) {
         merger.Open(id, out);
         ASSERT_TRUE(tests::merge::RunSteps(*merger.MergeColumn(id, out),
@@ -9264,8 +9268,8 @@ TEST_F(ColumnReaderTest, MergeItemsAdvanceTheirColumnBoundedPerStep) {
     size_t pads = 0;
     {
       irs::ColWriter out{Db(), dir.Tracker(std::string{c.name})};
-      irs::ColumnMerger merger{sources, nullptr, c.order,
-                               Db().GetObjectCache()};
+      const duckdb::GlobalObjectCache::Scope cache;
+      irs::ColumnMerger merger{sources, nullptr, c.order, cache};
       merger.Open(kId, out);
       const auto item = merger.MergeColumn(kId, out);
       auto& cw = out.OpenedColumn(kId);
@@ -9342,7 +9346,8 @@ TEST_F(ColumnReaderTest, ARefusedStagingGrowthSealsShorterRowGroups) {
   const auto merge = [&](std::string_view name, irs::MergeMemory& memory) {
     std::atomic_uint64_t row_bytes{0};
     irs::ColWriter out{Db(), dir.Tracker(name)};
-    irs::ColumnMerger merger{sources, nullptr, nullptr, Db().GetObjectCache()};
+    const duckdb::GlobalObjectCache::Scope cache;
+    irs::ColumnMerger merger{sources, nullptr, nullptr, cache};
     merger.Open(kId, out);
     const auto item =
       merger.MergeColumn(kId, out, irs::StagingBudget{memory, row_bytes, 0});
@@ -9402,7 +9407,8 @@ TEST_F(ColumnReaderTest, MergedListElementsCountInTheStagingBudget) {
   std::atomic_uint64_t row_bytes{0};
   irs::MergeMemory memory;
   irs::ColWriter out{Db(), dir.Tracker("merged")};
-  irs::ColumnMerger merger{sources, nullptr, nullptr, Db().GetObjectCache()};
+  const duckdb::GlobalObjectCache::Scope cache;
+  irs::ColumnMerger merger{sources, nullptr, nullptr, cache};
   merger.Open(kId, out);
   const auto item =
     merger.MergeColumn(kId, out, irs::StagingBudget{memory, row_bytes, 0});
@@ -9444,7 +9450,8 @@ TEST_F(ColumnReaderTest, ARowGroupShorterThanAChunkLeavesTheRowEstimate) {
   std::atomic_uint64_t row_bytes{kEstimate};
   irs::MergeMemory memory;
   irs::ColWriter out{Db(), dir.Tracker("merged")};
-  irs::ColumnMerger merger{sources, nullptr, nullptr, Db().GetObjectCache()};
+  const duckdb::GlobalObjectCache::Scope cache;
+  irs::ColumnMerger merger{sources, nullptr, nullptr, cache};
   merger.Open(kId, out);
   const auto item =
     merger.MergeColumn(kId, out, irs::StagingBudget{memory, row_bytes, 0});

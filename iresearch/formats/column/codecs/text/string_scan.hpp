@@ -62,10 +62,72 @@ inline constexpr uint64_t kFrameRowCost = 25;
 inline constexpr uint32_t kLazyFilterEntries = 4096;
 inline constexpr duckdb::idx_t kFetchAhead = 16;
 
-constexpr bool FromPrefix(ColumnOutput output, bool stored_sizes) noexcept {
-  return output == ColumnOutput::NonZeroLength ||
-         (stored_sizes && output == ColumnOutput::ByteLength);
-}
+template<ColumnOutput O>
+inline constexpr bool kReadsText =
+  O == ColumnOutput::CharLength || O == ColumnOutput::Substring;
+
+template<typename Leaf, ColumnOutput O>
+inline constexpr bool kFromSizes =
+  O == ColumnOutput::NonZeroLength ||
+  (O == ColumnOutput::ByteLength && Leaf::kStoredSizes);
+
+template<typename Leaf>
+inline constexpr bool kMeasuresCodes = requires { &Leaf::Fetch::ByteLength; };
+
+template<typename Leaf>
+inline constexpr bool kReadsChains =
+  Leaf::kCodec == ByteCodec::Fsst || Leaf::kCodec == ByteCodec::Fsst12;
+
+struct EntryRun {
+  uint32_t first;
+
+  IRS_FORCE_INLINE duckdb::idx_t operator()(duckdb::idx_t i) const noexcept {
+    return first + i;
+  }
+
+  IRS_FORCE_INLINE duckdb::idx_t Reached(duckdb::idx_t i) const noexcept {
+    return first + i;
+  }
+
+  IRS_FORCE_INLINE duckdb::idx_t Until(uint64_t end, duckdb::idx_t,
+                                       duckdb::idx_t count) const noexcept {
+    return std::min<duckdb::idx_t>(count, end - first);
+  }
+
+  IRS_FORCE_INLINE uint32_t Bits(uint32_t base, duckdb::idx_t i,
+                                 duckdb::idx_t end) const noexcept {
+    return ((uint32_t{1} << (end - i)) - 1) << ((*this)(i)-base);
+  }
+};
+
+struct SelectedEntries {
+  uint32_t first;
+  uint32_t end;
+  const duckdb::sel_t* rows;
+
+  IRS_FORCE_INLINE uint32_t operator()(duckdb::idx_t i) const noexcept {
+    return first + rows[i];
+  }
+
+  IRS_FORCE_INLINE duckdb::idx_t Reached(duckdb::idx_t) const noexcept {
+    return end;
+  }
+
+  IRS_FORCE_INLINE duckdb::idx_t Until(uint64_t end, duckdb::idx_t i,
+                                       duckdb::idx_t count) const noexcept {
+    return GallopIndex(
+      i, count, [&](size_t k) IRS_FORCE_INLINE { return (*this)(k) < end; });
+  }
+
+  IRS_FORCE_INLINE uint32_t Bits(uint32_t base, duckdb::idx_t i,
+                                 duckdb::idx_t end) const noexcept {
+    uint32_t bits = 0;
+    for (; i < end; ++i) {
+      bits |= uint32_t{1} << ((*this)(i)-base);
+    }
+    return bits;
+  }
+};
 
 struct PackedReader {
   PackedReader(duckdb::data_ptr_t src, uint8_t width)
@@ -86,18 +148,30 @@ struct PackedReader {
   }
 
   template<typename Visit, typename... Readers>
-  IRS_FORCE_INLINE void ForEach(duckdb::idx_t first, duckdb::idx_t end,
-                                Visit&& visit, Readers&... readers) {
-    while (first < end) {
-      const duckdb::idx_t group = first / kGroup;
+  IRS_FORCE_INLINE void ForEach(EntryRun entries, duckdb::idx_t i,
+                                duckdb::idx_t end, Visit&& visit,
+                                Readers&... readers) {
+    while (i < end) {
+      const duckdb::idx_t group = entries(i) / kGroup;
       Load(group);
       (readers.Load(group), ...);
-      const auto base = group * kGroup;
-      const auto to = std::min<duckdb::idx_t>(end - base, kGroup);
-      for (auto i = first - base; i < to; ++i) {
-        visit(base + i, values[i], readers.values[i]...);
+      const auto stop = entries.Until((group + 1) * kGroup, i, end);
+      const auto base = group * kGroup - entries.first;
+      for (; i < stop; ++i) {
+        visit(i, values[i - base], readers.values[i - base]...);
       }
-      first = base + kGroup;
+    }
+  }
+
+  template<typename Visit, typename... Readers>
+  IRS_FORCE_INLINE void ForEach(SelectedEntries entries, duckdb::idx_t i,
+                                duckdb::idx_t end, Visit&& visit,
+                                Readers&... readers) {
+    for (; i < end; ++i) {
+      const auto entry = entries(i);
+      Load(entry / kGroup);
+      (readers.Load(entry / kGroup), ...);
+      visit(i, values[entry % kGroup], readers.values[entry % kGroup]...);
     }
   }
 
@@ -128,10 +202,26 @@ struct PackedReader {
     }
   }
 
+  IRS_FORCE_INLINE std::array<uint32_t, 2 * kChainRestart> ReadChain(
+    uint32_t restart, uint32_t count) {
+    SDB_ASSERT(count <= kChainRestart);
+    std::array<uint32_t, 2 * kChainRestart> chain;
+    const auto group = restart / kGroup;
+    const auto at = restart % kGroup;
+    Load(group);
+    std::memcpy(chain.data(), values + at, kChainRestart * sizeof(uint32_t));
+    if (at + count > kGroup) {
+      Load(group + 1);
+      std::memcpy(chain.data() + kGroup - at, values,
+                  kChainRestart * sizeof(uint32_t));
+    }
+    return chain;
+  }
+
   duckdb::data_ptr_t src;
   uint8_t width;
   duckdb::idx_t loaded = std::numeric_limits<duckdb::idx_t>::max();
-  alignas(ABSL_CACHELINE_SIZE) uint32_t values[kGroup];
+  alignas(ABSL_CACHELINE_SIZE) uint32_t values[kGroup + kChainRestart];
 };
 
 inline FrameMeta FrameAt(duckdb::const_data_ptr_t table, uint32_t f) noexcept {
@@ -215,6 +305,13 @@ class ChainGroups {
     return offsets[g];
   }
 
+  void Learn(uint32_t f, uint32_t g, uint64_t offset) noexcept {
+    if (g < Groups(f) && _known[f] == g) {
+      _offsets[_base[f] + g] = offset;
+      ++_known[f];
+    }
+  }
+
   uint64_t EntryOffset(PackedReader& lengths, const FrameMeta& m, uint32_t f,
                        uint32_t e) {
     const auto g = (e - m.first_entry) / kChainRestart;
@@ -230,6 +327,42 @@ class ChainGroups {
     _last_entry = e;
     _last_offset = offset;
     return offset;
+  }
+
+  template<typename Entry, typename Visit, typename... Readers>
+  IRS_FORCE_INLINE void ForEach(PackedReader& lengths, const FrameMeta& m,
+                                uint32_t f, duckdb::idx_t i, duckdb::idx_t end,
+                                Entry entry_at, Visit&& visit,
+                                Readers&... readers) {
+    auto next = entry_at(i);
+    auto offset = EntryOffset(lengths, m, f, next);
+    const auto each = [&](duckdb::idx_t i, uint64_t size, auto... others)
+                        IRS_FORCE_INLINE {
+                          visit(i, offset, size, others...);
+                          offset += size;
+                        };
+    if constexpr (std::is_same_v<Entry, EntryRun>) {
+      lengths.ForEach(entry_at, i, end, each, readers...);
+    } else {
+      while (i < end) {
+        const auto e = entry_at(i);
+        offset = e - next < kChainRestart ? offset + lengths.Sum(next, e)
+                                          : EntryOffset(lengths, m, f, e);
+        const auto group = e / kGroup;
+        lengths.Load(group);
+        (readers.Load(group), ...);
+        const auto base = group * kGroup;
+        auto at = e - base;
+        for (; i < end && entry_at(i) - base < kGroup; ++i) {
+          for (; at != entry_at(i) - base; ++at) {
+            offset += lengths.values[at];
+          }
+          each(i, lengths.values[at], readers.values[at]...);
+          ++at;
+        }
+        next = base + at;
+      }
+    }
   }
 
  private:
@@ -296,8 +429,6 @@ struct EntryScan {
 std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot);
 
-bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes);
-
 Header SegmentHeader(duckdb::const_data_ptr_t base,
                      const ColumnSegment& segment, Shape shape,
                      ByteCodec codec);
@@ -344,52 +475,74 @@ inline void Release(duckdb::ArenaAllocator& arena, uint64_t bytes) {
   arena.ShrinkHead(bytes);
 }
 
-template<typename Keep>
-class SliceHeads {
+class SliceWriter {
  public:
-  SliceHeads(OutputArgs args, bool ascii, uint64_t want, Keep keep) noexcept
+  SliceWriter(OutputArgs args, uint64_t want, duckdb::Vector& result,
+              duckdb::string_t* out)
     : _args{args},
-      _ascii{ascii},
-      _least{uint64_t{args.skip} + args.take + (ascii ? 0 : 1)},
+      _least{uint64_t{args.skip} + args.take + (args.ascii ? 0 : 1)},
       _want{std::max(_least, want)},
-      _keep{std::move(keep)} {}
+      _strings{duckdb::StringVector::GetStringHeap(result)},
+      _out{out} {}
 
   uint64_t Want() const noexcept { return _want; }
 
-  IRS_FORCE_INLINE bool Cut(uint32_t e, std::string_view head, uint64_t want) {
-    const auto slice = SliceOf(head, _args, _ascii);
-    if (!_ascii) {
+  IRS_FORCE_INLINE void Same(duckdb::idx_t i) noexcept { _out[i] = _slice; }
+
+  IRS_FORCE_INLINE void Write(duckdb::idx_t i, std::string_view value) {
+    if (const auto slice = OutputOf<ColumnOutput::Substring>(value, _args);
+        slice != _slice) {
+      Put(i, _strings.CopyBlob(slice));
+    } else {
+      Same(i);
+    }
+  }
+
+  IRS_FORCE_INLINE bool Cut(duckdb::idx_t i, std::string_view head,
+                            uint64_t want) {
+    if (head.empty()) {
+      Put(i, duckdb::string_t{});
+      return true;
+    }
+    const auto slice = SliceOf(head, _args);
+    if (!_args.ascii) {
       const uint64_t end =
         slice.empty() ? head.size() : slice.data() + slice.size() - head.data();
       if (end == head.size() && head.size() >= want) [[unlikely]] {
         _want = 2 * want;
         return false;
       }
-      _want = end < _least ? _least : _want;
+      if (end < head.size()) {
+        _want = end < _least ? _least : _want;
+      }
     }
-    _keep(e, slice, false);
+    Put(i, _strings.AddBlob(slice));
     return true;
   }
 
   template<typename Read>
-  IRS_FORCE_INLINE void Cut(uint32_t e, uint64_t limit, Read&& read) {
+  IRS_FORCE_INLINE void Cut(duckdb::idx_t i, uint64_t limit, Read&& read) {
     for (;;) {
       const auto want = _want;
       const std::string_view head = read(std::min(want, limit));
-      if (Cut(e, head, want)) {
+      if (Cut(i, head, want)) {
         return;
       }
     }
   }
 
-  IRS_FORCE_INLINE void Same(uint32_t e) { _keep(e, std::string_view{}, true); }
-
  private:
+  IRS_FORCE_INLINE void Put(duckdb::idx_t i, duckdb::string_t slice) noexcept {
+    _slice = slice;
+    _out[i] = slice;
+  }
+
   OutputArgs _args;
-  bool _ascii;
   uint64_t _least;
   uint64_t _want;
-  Keep _keep;
+  duckdb::StringHeap& _strings;
+  duckdb::string_t* _out;
+  duckdb::string_t _slice{};
 };
 
 template<uint64_t kExpansion, typename Decoder, typename Out>

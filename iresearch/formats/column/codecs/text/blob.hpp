@@ -1234,12 +1234,29 @@ struct Scan {
     }
   }
 
-  template<typename Frames, typename Entry, typename Writer>
-  void EmitRows(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t j,
-                Entry entry_at, duckdb::ArenaAllocator& arena, Writer& writer) {
+  template<ColumnOutput O, typename Frames, typename Entry, typename Visit>
+  void FrameLengths(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t end,
+                    Entry entry_at, Visit&& visit) {
+    const auto value_at = InflateThrough(s, f, entry_at(end - 1));
+    for (; i < end; ++i) {
+      visit(i, OutputOf<O>(value_at(entry_at(i))));
+    }
+  }
+
+  template<typename Frames, typename Entry>
+  void FrameHeads(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t end,
+                  Entry entry_at, SliceWriter& slices) {
+    const auto value_at = InflateThrough(s, f, entry_at(end - 1));
+    for (; i < end; ++i) {
+      slices.Write(i, value_at(entry_at(i)));
+    }
+  }
+
+  template<typename Frames>
+  auto InflateThrough(Frames& s, uint32_t f, uint32_t last) {
     const auto& m = s.frames[f];
     const auto first = m.first_entry;
-    const auto prefix = static_cast<uint32_t>(entry_at(j - 1)) - first + 1;
+    const auto prefix = last - first + 1;
     if (ends.size() < prefix) {
       ends.resize(prefix);
     }
@@ -1259,20 +1276,27 @@ struct Scan {
     if (got.size() < end) [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
     }
-    const auto span = [&](duckdb::idx_t k) {
-      const auto at = static_cast<uint32_t>(entry_at(k)) - first;
-      const auto begin = at == 0 ? 0 : ends[at - 1];
-      return std::string_view{got.data() + begin, ends[at] - begin};
-    };
+    return [data = got.data(), ends = ends.data(), first](uint32_t entry)
+             IRS_FORCE_INLINE {
+               const auto at = entry - first;
+               const auto begin = at == 0 ? 0 : ends[at - 1];
+               return std::string_view{data + begin, ends[at] - begin};
+             };
+  }
+
+  template<typename Frames, typename Entry, typename Writer>
+  void EmitRows(Frames& s, uint32_t f, duckdb::idx_t i, duckdb::idx_t j,
+                Entry entry_at, duckdb::ArenaAllocator& arena, Writer& writer) {
+    const auto value_at = InflateThrough(s, f, entry_at(j - 1));
     uint64_t bytes = 0;
     for (auto k = i; k < j; ++k) {
-      const auto len = span(k).size();
+      const auto len = value_at(entry_at(k)).size();
       bytes += len > duckdb::string_t::INLINE_LENGTH ? len : 0;
     }
     auto* out =
       bytes != 0 ? duckdb::char_ptr_cast(arena.Allocate(bytes)) : nullptr;
     for (auto k = i; k < j; ++k) {
-      const auto value = span(k);
+      const auto value = value_at(entry_at(k));
       const auto len = static_cast<uint32_t>(value.size());
       if (len <= duckdb::string_t::INLINE_LENGTH) {
         writer.WriteStringRef(duckdb::string_t{value.data(), len});

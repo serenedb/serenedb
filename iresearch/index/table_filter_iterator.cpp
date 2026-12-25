@@ -69,7 +69,7 @@ IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
 void ConfigureScan(ColFilterChain::Col& c) {
   c.scan.st.dynamic_filter = c.is_dynamic;
   c.scan.st.filter_only = c.output_slots.empty();
-  c.scan.st.column = c.column;
+  c.scan.column = c.column;
   c.scan.projected = c.projected;
 }
 
@@ -249,7 +249,7 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
       c.column = output;
       return true;
     }
-    c.projected = output.Output();
+    c.projected = output;
   }
   return false;
 }

@@ -24,7 +24,7 @@ std::unique_ptr<DropInfo> DropInfo::Copy() const {
 }
 
 static void ObjectToSQL(std::string *out, const ObjectReference &object) {
-	absl::StrAppend(out, object.name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	absl::StrAppend(out, object.name.ToString(),
 	                object.has_func_args ? "(" : "",
 	                object.has_func_args ? MacroFunction::ParameterTypesToString(object.func_parameters) : std::string(),
 	                object.has_func_args ? ")" : "");

@@ -826,8 +826,8 @@ class ObjectAcls final : public duckdb::FunctionLocalState {
  public:
   ObjectAcls(duckdb::ClientContext& context,
              const duckdb::BoundFunctionExpression& expr)
-    : _session{MakeSession(&context, expr.BoundRole(),
-                           expr.BoundSearchPath().get())},
+    : _session{
+        MakeSession(&context, expr.BoundRole(), expr.BoundSearchPath().get())},
       _roles{catalog::RolesOf(&context)} {}
 
   std::optional<std::span<const duckdb::AclItem>> Of(uint64_t classid,
@@ -1012,8 +1012,8 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
  public:
   PrivilegeCheck(duckdb::ClientContext& context,
                  const duckdb::BoundFunctionExpression& expr)
-    : _session{MakeSession(&context, expr.BoundRole(),
-                           expr.BoundSearchPath().get())},
+    : _session{
+        MakeSession(&context, expr.BoundRole(), expr.BoundSearchPath().get())},
       _roles{catalog::RolesOf(&context)},
       _kind{
         expr.Function().GetExtraFunctionInfo().Cast<PrivilegeKindInfo>().kind} {

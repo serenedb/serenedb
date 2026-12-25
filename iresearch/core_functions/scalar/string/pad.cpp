@@ -1,6 +1,6 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
@@ -43,7 +43,7 @@ static idx_t PaddingByteCount(const idx_t len, const string_t &pad) {
 	if (len == 0 || size == 0) {
 		return 0;
 	}
-	auto pad_chars = PadCountChars(NumericLimits<idx_t>::Maximum(), data, size).second;
+	auto pad_chars = PadCountChars(std::numeric_limits<idx_t>::max(), data, size).second;
 	auto remainder = PadCountChars(len % pad_chars, data, size).first;
 	return (len / pad_chars) * size + remainder;
 }

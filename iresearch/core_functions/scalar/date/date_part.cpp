@@ -1,6 +1,9 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/core_functions/scalar/date_functions.hpp"
+#include "iresearch/core_functions/scalar/date_part_reader.hpp"
+#include "iresearch/core_functions/scalar/zoned_date_functions.hpp"
+#include "iresearch/core_functions/scalar/zoned_timestamp.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include <absl/strings/ascii.h>
@@ -16,6 +19,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/icu/icu-datefunc.hpp"
 
 namespace duckdb {
 
@@ -223,7 +227,38 @@ struct DatePart {
 		D_ASSERT(input.ColumnCount() >= 1);
 		using IOP = PartOperator<OP>;
 		std::nullptr_t no_data = nullptr;
-		UnaryExecutor::GenericExecute<TA, TR, IOP>(input.data[0], result, no_data, true);
+		UnaryExecutor::GenericExecute<TA, TR, IOP>(input.data.back(), result, no_data, true);
+	}
+
+	template <class TR, class OP>
+	static void ZonedFunction(DataChunk &input, ExpressionState &state, Vector &result) {
+		const auto &info = state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<ICUDateFunc::BindData>();
+		UnaryExecutor::Execute<timestamp_tz_t, TR>(
+		    input.data.back(), result, [zone = info.zone.get()](timestamp_tz_t instant) -> std::optional<TR> {
+			    if (!instant.IsFinite()) {
+				    return std::nullopt;
+			    }
+			    return OP::template Operation<ZonedTimestamp, TR>(ZonedTimestamp(instant, zone));
+		    });
+	}
+
+	template <class OP>
+	static std::unique_ptr<BaseStatistics> PropagateZonedStatistics(ClientContext &context, FunctionStatisticsInput &input) {
+		const auto &info = input.bind_data->Cast<ICUDateFunc::BindData>();
+		const auto range = LocalRange::TryGet<timestamp_tz_t>(input.child_stats[0], info.zone.get());
+		timestamp_t local_min;
+		timestamp_t local_max;
+		if (!range || !Timestamp::TryFromDatetime(range->min.date, range->min.time, local_min) ||
+		    !Timestamp::TryFromDatetime(range->max.date, range->max.time, local_max)) {
+			return nullptr;
+		}
+		std::vector<BaseStatistics> local_stats;
+		local_stats.push_back(NumericStats::CreateEmpty(LogicalType::TIMESTAMP));
+		local_stats[0].CopyValidity(input.child_stats[0]);
+		NumericStats::SetMin(local_stats[0], Value::TIMESTAMP(local_min));
+		NumericStats::SetMax(local_stats[0], Value::TIMESTAMP(local_max));
+		FunctionStatisticsInput local_input(input.expr, input.bind_data, local_stats, input.expr_ptr);
+		return OP::template PropagateStatistics<timestamp_t>(context, local_input);
 	}
 
 	struct YearOperator {
@@ -442,7 +477,8 @@ struct DatePart {
 
 		template <class T>
 		static std::unique_ptr<BaseStatistics> PropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {
-			return PropagateDatePartStatistics<T, YearWeekOperator>(input.child_stats);
+			auto result = PropagateDatePartStatistics<T, YearWeekOperator>(input.child_stats);
+			return result && NumericStats::GetMin<int64_t>(*result) > 0 ? std::move(result) : nullptr;
 		}
 	};
 
@@ -1687,6 +1723,79 @@ double DatePart::JulianDayOperator::Operation(dtime_tz_t input) {
 }
 
 template <>
+int64_t DatePart::MicrosecondsOperator::Operation(ZonedTimestamp input) {
+	return MicrosecondsOperator::Operation<dtime_t, int64_t>(input.time);
+}
+
+template <>
+int64_t DatePart::MillisecondsOperator::Operation(ZonedTimestamp input) {
+	return MillisecondsOperator::Operation<dtime_t, int64_t>(input.time);
+}
+
+template <>
+int64_t DatePart::SecondsOperator::Operation(ZonedTimestamp input) {
+	return SecondsOperator::Operation<dtime_t, int64_t>(input.time);
+}
+
+template <>
+int64_t DatePart::MinutesOperator::Operation(ZonedTimestamp input) {
+	return MinutesOperator::Operation<dtime_t, int64_t>(input.time);
+}
+
+template <>
+int64_t DatePart::HoursOperator::Operation(ZonedTimestamp input) {
+	return HoursOperator::Operation<dtime_t, int64_t>(input.time);
+}
+
+template <>
+double DatePart::EpochOperator::Operation(ZonedTimestamp input) {
+	return EpochOperator::Operation<timestamp_t, double>(input.instant);
+}
+
+template <>
+double DatePart::JulianDayOperator::Operation(ZonedTimestamp input) {
+	return double(input.time.value) / Interval::MICROS_PER_DAY + double(Date::ExtractJulianDay(input.date));
+}
+
+template <>
+int64_t DatePart::TimezoneOperator::Operation(ZonedTimestamp input) {
+	return input.offset / Interval::MICROS_PER_SEC;
+}
+
+template <>
+int64_t DatePart::TimezoneHourOperator::Operation(ZonedTimestamp input) {
+	return input.offset / Interval::MICROS_PER_HOUR;
+}
+
+template <>
+int64_t DatePart::TimezoneMinuteOperator::Operation(ZonedTimestamp input) {
+	return (input.offset % Interval::MICROS_PER_HOUR) / Interval::MICROS_PER_MINUTE;
+}
+
+template <>
+std::unique_ptr<BaseStatistics>
+DatePart::PropagateZonedStatistics<DatePart::TimezoneOperator>(ClientContext &context, FunctionStatisticsInput &input) {
+	return PropagateSimpleDatePartStatistics<-Interval::SECS_PER_DAY, Interval::SECS_PER_DAY, timestamp_tz_t>(
+	    input.child_stats);
+}
+
+template <>
+std::unique_ptr<BaseStatistics>
+DatePart::PropagateZonedStatistics<DatePart::TimezoneHourOperator>(ClientContext &context,
+                                                                   FunctionStatisticsInput &input) {
+	return PropagateSimpleDatePartStatistics<-Interval::HOURS_PER_DAY, Interval::HOURS_PER_DAY, timestamp_tz_t>(
+	    input.child_stats);
+}
+
+template <>
+std::unique_ptr<BaseStatistics>
+DatePart::PropagateZonedStatistics<DatePart::TimezoneMinuteOperator>(ClientContext &context,
+                                                                     FunctionStatisticsInput &input) {
+	return PropagateSimpleDatePartStatistics<-Interval::MINS_PER_HOUR, Interval::MINS_PER_HOUR, timestamp_tz_t>(
+	    input.child_stats);
+}
+
+template <>
 void DatePart::StructOperator::Operation(bigint_vec &bigint_values, double_vec &double_values, const dtime_t &input,
                                          const idx_t idx, const part_mask_t mask) {
 	int64_t *part_data;
@@ -2001,23 +2110,26 @@ double ExtractDoubleElement(DatePartSpecifier type, T element) {
 }
 
 template <typename T>
+double ExtractPart(DatePartSpecifier part_code, T element) {
+	if (IsBigintDatepart(part_code)) {
+		return ExtractElement<T>(part_code, element);
+	}
+	return ExtractDoubleElement<T>(part_code, element);
+}
+
+template <typename T>
 void DatePartFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	D_ASSERT(args.ColumnCount() == 2);
 	const auto &spec_arg = args.data[0];
 	const auto &date_arg = args.data[1];
 
+	DatePartReader parts;
 	BinaryExecutor::Execute<string_t, T, double>(
 	    spec_arg, date_arg, result, [&](string_t specifier, T date) -> std::optional<double> {
-		    if (date.IsFinite()) {
-			    const auto part_code = GetDatePartSpecifier(specifier.AsView());
-			    if (IsBigintDatepart(part_code)) {
-				    return ExtractElement<T>(part_code, date);
-			    } else {
-				    return ExtractDoubleElement<T>(part_code, date);
-			    }
-		    } else {
+		    if (!date.IsFinite()) {
 			    return std::nullopt;
 		    }
+		    return ExtractPart<T>(parts.Read(specifier), date);
 	    });
 }
 
@@ -2030,6 +2142,13 @@ static scalar_function_t DatePartUnaryCallback(LogicalTypeId type) {
 	case LogicalType::TIMESTAMP_MS:
 	case LogicalType::TIMESTAMP_NS:
 		result = DatePart::UnaryFunction<timestamp_t, RESULT_TYPE, OP>;
+		break;
+	case LogicalType::TIMESTAMP_TZ:
+		if constexpr (std::is_same_v<OP, DatePart::EpochOperator>) {
+			result = DatePart::UnaryFunction<timestamp_t, RESULT_TYPE, OP>;
+		} else {
+			result = DatePart::ZonedFunction<RESULT_TYPE, OP>;
+		}
 		break;
 	case LogicalType::DATE:
 		result = DatePart::UnaryFunction<date_t, RESULT_TYPE, OP>;
@@ -2116,6 +2235,12 @@ static function_statistics_t DatePartUnaryStatistics(LogicalTypeId type) {
 	case LogicalType::TIMESTAMP_MS:
 	case LogicalType::TIMESTAMP_NS:
 		return OP::template PropagateStatistics<timestamp_t>;
+	case LogicalType::TIMESTAMP_TZ:
+		if constexpr (std::is_same_v<OP, DatePart::EpochOperator>) {
+			return OP::template PropagateStatistics<timestamp_t>;
+		} else {
+			return DatePart::PropagateZonedStatistics<OP>;
+		}
 	case LogicalType::DATE:
 		return OP::template PropagateStatistics<date_t>;
 	case LogicalType::INTERVAL:
@@ -2329,40 +2454,8 @@ struct StructDatePart {
 	};
 
 	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input) {
-		auto &bound_function = input.GetBoundFunction();
-		auto &arguments = input.GetArguments();
-		// collect names and deconflict, construct return type
-		auto parts_list = input.GetConstant(0);
-
-		case_insensitive_set_t name_collision_set;
-		child_list_t<LogicalType> struct_children;
-		part_codes_t part_codes;
-		if (parts_list.type().id() == LogicalTypeId::LIST) {
-			auto &list_children = ListValue::GetChildren(parts_list);
-			if (list_children.empty()) {
-				throw BinderException("%s requires non-empty lists of part names", bound_function.GetName());
-			}
-			for (const auto &part_value : list_children) {
-				if (part_value.IsNull()) {
-					throw BinderException("NULL struct entry name in %s", bound_function.GetName());
-				}
-				const auto part_name = part_value.ToString();
-				const auto part_code = GetDateTypePartSpecifier(part_name, arguments[1]->GetReturnType());
-				if (name_collision_set.find(part_name) != name_collision_set.end()) {
-					throw BinderException("Duplicate struct entry name \"%s\" in %s", part_name,
-					                      bound_function.GetName());
-				}
-				name_collision_set.insert(part_name);
-				part_codes.emplace_back(part_code);
-				const auto part_type = IsBigintDatepart(part_code) ? LogicalType::BIGINT : LogicalType::DOUBLE;
-				struct_children.emplace_back(std::make_pair(part_name, part_type));
-			}
-		} else {
-			throw BinderException("%s can only take constant lists of part names", bound_function.GetName());
-		}
-
-		bound_function.SetReturnType(LogicalType::STRUCT(struct_children));
-		return std::make_unique<BindData>(bound_function.GetReturnType(), part_codes);
+		auto part_codes = BindDatePartStruct(input);
+		return std::make_unique<BindData>(input.GetBoundFunction().GetReturnType(), part_codes);
 	}
 
 	template <typename INPUT_TYPE>
@@ -2499,6 +2592,66 @@ void SetNonDecreasingExceptInterval(ScalarFunctionSet &functions) {
 }
 
 } // namespace
+
+scalar_function_t ZonedDatePart::Function(DatePartSpecifier part) {
+	return DatePartUnaryCallback(part, LogicalTypeId::TIMESTAMP_TZ);
+}
+
+scalar_function_t ZonedDatePart::LastDayFunction() {
+	return DatePart::ZonedFunction<date_t, LastDayOperator>;
+}
+
+scalar_function_t ZonedDatePart::MonthNameFunction() {
+	return DatePart::ZonedFunction<string_t, MonthNameOperator>;
+}
+
+scalar_function_t ZonedDatePart::DayNameFunction() {
+	return DatePart::ZonedFunction<string_t, DayNameOperator>;
+}
+
+function_statistics_t ZonedDatePart::Statistics(DatePartSpecifier part) {
+	return DatePartUnaryStatistics(part, LogicalTypeId::TIMESTAMP_TZ);
+}
+
+double ZonedDatePart::Extract(DatePartSpecifier part, timestamp_tz_t instant, const TimestampTzZone *zone) {
+	return ExtractPart(part, ZonedTimestamp(instant, zone));
+}
+
+std::vector<DatePartSpecifier> BindDatePartStruct(BindScalarFunctionInput &input) {
+	auto &bound_function = input.GetBoundFunction();
+	auto &arguments = input.GetArguments();
+	// collect names and deconflict, construct return type
+	auto parts_list = input.GetConstant(0);
+
+	case_insensitive_set_t name_collision_set;
+	child_list_t<LogicalType> struct_children;
+	std::vector<DatePartSpecifier> part_codes;
+	if (parts_list.type().id() == LogicalTypeId::LIST) {
+		auto &list_children = ListValue::GetChildren(parts_list);
+		if (list_children.empty()) {
+			throw BinderException("%s requires non-empty lists of part names", bound_function.GetName());
+		}
+		for (const auto &part_value : list_children) {
+			if (part_value.IsNull()) {
+				throw BinderException("NULL struct entry name in %s", bound_function.GetName());
+			}
+			const auto part_name = part_value.ToString();
+			const auto part_code = GetDateTypePartSpecifier(part_name, arguments[1]->GetReturnType());
+			if (name_collision_set.find(part_name) != name_collision_set.end()) {
+				throw BinderException("Duplicate struct entry name \"%s\" in %s", part_name, bound_function.GetName());
+			}
+			name_collision_set.insert(part_name);
+			part_codes.emplace_back(part_code);
+			const auto part_type = IsBigintDatepart(part_code) ? LogicalType::BIGINT : LogicalType::DOUBLE;
+			struct_children.emplace_back(std::make_pair(part_name, part_type));
+		}
+	} else {
+		throw BinderException("%s can only take constant lists of part names", bound_function.GetName());
+	}
+
+	bound_function.SetReturnType(LogicalType::STRUCT(struct_children));
+	return part_codes;
+}
 
 ScalarFunctionSet YearFun::GetFunctions() {
 	auto set = GetCachedDatepartFunction<DatePart::YearOperator>();
@@ -2709,7 +2862,7 @@ ScalarFunctionSet HoursFun::GetFunctions() {
 
 ScalarFunctionSet YearWeekFun::GetFunctions() {
 	auto set = GetDatePartFunction<DatePart::YearWeekOperator>();
-	set.SetUnaryArgProperties(ArgProperties().NonDecreasing());
+	set.SetUnaryArgProperties(ArgProperties().NonDecreasingAboveZero());
 	return set;
 }
 

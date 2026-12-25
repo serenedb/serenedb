@@ -26,7 +26,8 @@ std::string UpdateSetInfo::ToString() const {
 	D_ASSERT(columns.size() == expressions.size());
 	return absl::StrCat("SET ",
 	                    absl::StrJoin(std::views::iota(size_t {0}, columns.size()), ", ", [&](std::string *out, size_t i) {
-		                    absl::StrAppend(out, SQLIdentifier::ToString(columns[i]), " = ", expressions[i]->ToString());
+		                    absl::StrAppend(out, SQLIdentifier::ToString(columns[i].GetIdentifierName(), false), " = ",
+		                                    expressions[i]->ToString());
 	                    }));
 }
 
@@ -58,8 +59,7 @@ bool UpdateSetInfo::Equals(const std::unique_ptr<UpdateSetInfo> &left, const std
 UpdateStatement::UpdateStatement() : SQLStatement(StatementType::UPDATE_STATEMENT), node(std::make_unique<UpdateQueryNode>()) {
 }
 
-UpdateStatement::~UpdateStatement() {
-}
+UpdateStatement::~UpdateStatement() = default;
 
 UpdateStatement::UpdateStatement(const UpdateStatement &other)
     : SQLStatement(other), node(irs::utils::downCast<UpdateQueryNode>(other.node->Copy())) {

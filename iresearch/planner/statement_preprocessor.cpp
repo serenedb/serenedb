@@ -361,7 +361,8 @@ std::vector<std::unique_ptr<SQLStatement>> StatementPreprocessor::ExpandImport(c
 	for (const auto *file : {"schema.sql", "load.sql"}) {
 		auto handle = fs.OpenFile(fs.JoinPath(import.directory, file), FileFlags::FILE_FLAGS_READ);
 		const auto size = fs.GetFileSize(*handle);
-		std::string text(NumericCast<size_t>(size), '\0');
+		std::string text;
+		text.resize_and_overwrite(NumericCast<size_t>(size), [](char *, size_t n) { return n; });
 		fs.Read(*handle, text.data(), size);
 		auto parser = RenderedSQLParser(context);
 		parser.ParseQuery(text);

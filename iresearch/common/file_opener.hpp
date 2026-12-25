@@ -29,7 +29,7 @@ class FileOpener {
 public:
 	FileOpener() {
 	}
-	virtual ~FileOpener() {};
+	virtual ~FileOpener() = default;
 
 	virtual SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result, FileOpenerInfo &info);
 	virtual SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) = 0;

@@ -270,10 +270,7 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 			                                                     std::move(exported.GetValue())));
 		}
 		auto call = std::make_unique<FunctionExpression>(get.function.GetQualifiedName(), std::move(parameters));
-		auto &name = call->GetQualifiedNameMutable();
-		if (name.Catalog() == Identifier::SystemCatalog()) {
-			name.StripCatalog();
-		}
+		call->GetQualifiedNameMutable().StripCatalog();
 		function->function = std::move(call);
 		source = std::move(function);
 	}

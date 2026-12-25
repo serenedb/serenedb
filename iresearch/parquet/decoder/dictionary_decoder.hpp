@@ -57,7 +57,7 @@ private:
 	SelectionVector valid_sel;
 	SelectionVector dictionary_selection_vector;
 	idx_t dictionary_size;
-	buffer_ptr<DictionaryEntry> dictionary;
+	std::shared_ptr<DictionaryEntry> dictionary;
 	std::unique_ptr<TableFilterCache> filter_cache;
 	bool filter_rejects_null = false;
 	bool can_have_nulls;

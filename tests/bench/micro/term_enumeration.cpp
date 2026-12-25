@@ -514,11 +514,14 @@ void FuzzyWalk(benchmark::State& state) {
     }
   }
   const auto description = irs::MakeParametricDescription(1, true);
-  std::vector<std::unique_ptr<irs::BasicLevenshteinAcceptor<false>>> compiled;
+  std::vector<
+    std::unique_ptr<irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>>
+    compiled;
   compiled.reserve(targets.size());
   for (const auto& target : targets) {
-    compiled.push_back(std::make_unique<irs::BasicLevenshteinAcceptor<false>>(
-      description, irs::bytes_view{}, AsBytes(target)));
+    compiled.push_back(
+      std::make_unique<irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+        description, irs::bytes_view{}, AsBytes(target)));
   }
   size_t i = 0;
   size_t produced = 0;

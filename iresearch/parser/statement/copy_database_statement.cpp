@@ -11,10 +11,7 @@ CopyDatabaseStatement::CopyDatabaseStatement(Identifier from_database_p, Identif
       to_database(std::move(to_database_p)), copy_type(copy_type) {
 }
 
-CopyDatabaseStatement::CopyDatabaseStatement(const CopyDatabaseStatement &other)
-    : SQLStatement(other), from_database(other.from_database), to_database(other.to_database),
-      copy_type(other.copy_type) {
-}
+CopyDatabaseStatement::CopyDatabaseStatement(const CopyDatabaseStatement &other) = default;
 
 std::unique_ptr<SQLStatement> CopyDatabaseStatement::Copy() const {
 	return std::unique_ptr<CopyDatabaseStatement>(new CopyDatabaseStatement(*this));

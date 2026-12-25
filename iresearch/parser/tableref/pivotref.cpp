@@ -3,7 +3,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include "iresearch/parser/expression_util.hpp"
-#include "iresearch/common/limits.hpp"
 
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"

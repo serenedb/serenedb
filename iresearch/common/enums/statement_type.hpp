@@ -94,13 +94,7 @@ struct StatementProperties {
 		idx_t catalog_oid;
 		optional_idx catalog_version;
 
-		bool operator==(const CatalogIdentity &rhs) const {
-			return catalog_oid == rhs.catalog_oid && catalog_version == rhs.catalog_version;
-		}
-
-		bool operator!=(const CatalogIdentity &rhs) const {
-			return !operator==(rhs);
-		}
+		bool operator==(const CatalogIdentity &rhs) const = default;
 	};
 
 	struct ModificationInfo {

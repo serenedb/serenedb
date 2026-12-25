@@ -3,7 +3,7 @@
 #include "iresearch/catalog/catalog_entry/macro_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/role_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
@@ -121,7 +121,7 @@ static bool NamesCatalog(CatalogEntryRetriever &retriever, std::span<const Ident
 		         .schema) {
 			continue;
 		}
-		if (local.size() == 1 && catalog_ptr->Compatibility() == SqlCompatibility::POSTGRES) {
+		if (local.size() == 1) {
 			return false;
 		}
 		throw BinderException("Ambiguous reference to catalog or schema %s - use a fully qualified path like '%s.%s'",
@@ -320,11 +320,11 @@ SchemaCatalogEntry &Binder::BindSchema(CreateInfo &info, AclMode use) {
 
 void Binder::BindOwnedBy(const std::vector<Identifier> &path, const Catalog &catalog,
                          const std::vector<Identifier> &schema_path) {
-	if (path.size() < 2 || catalog.Compatibility() != SqlCompatibility::POSTGRES) {
+	if (path.size() < 2 || !catalog.IsSereneDBCatalog()) {
 		return;
 	}
 	const auto qualification = std::span<const Identifier>(path).first(path.size() - 2);
-	const IdentifierEquality equals {catalog.IsCaseSensitive()};
+	const IdentifierEquality equals {true};
 	const bool with_catalog =
 	    qualification.size() > schema_path.size() && equals(qualification.front(), catalog.GetName());
 	if (!qualification.empty() &&
@@ -550,7 +550,7 @@ void Binder::BindView(ClientContext &context, const RoleAccess &lookups, const S
 
 	auto copy = stmt.Copy();
 	auto query_node = view_binder->Bind(*copy);
-	const bool views_depend_on_columns = catalog.Compatibility() == SqlCompatibility::POSTGRES;
+	const bool views_depend_on_columns = catalog.IsSereneDBCatalog();
 	if (dependencies && views_depend_on_columns) {
 		ViewColumnDependencies(catalog, *dependencies).VisitOperator(*query_node.plan);
 	}
@@ -604,9 +604,7 @@ void Binder::BindCreateViewInfo(CreateViewInfo &base) {
 
 idx_t Binder::MergeMacroOverloads(CreateInfo &info) {
 	SearchSchema(info);
-	auto &catalog = Catalog::GetCatalog(context, info.GetQualifiedName().Catalog());
-	const bool merge_overloads = catalog.Compatibility() == SqlCompatibility::POSTGRES;
-	if (!merge_overloads || info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
+	if (info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
 		return 0;
 	}
 	EntryLookupInfo lookup(info.type, info.GetQualifiedName());
@@ -654,22 +652,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		}
 	};
 
-	struct VectorOfLogicalTypeEquality {
-		bool operator()(const std::vector<LogicalType> &a, const std::vector<LogicalType> &b) const {
-			if (a.size() != b.size()) {
-				return false;
-			}
-			for (idx_t i = 0; i < a.size(); i++) {
-				if (a[i] != b[i]) {
-					return false;
-				}
-			}
-			return true;
-		}
-	};
-
-	using vector_of_logical_type_set_t =
-	    irs::containers::NodeHashSet<std::vector<LogicalType>, VectorOfLogicalTypeHash, VectorOfLogicalTypeEquality>;
+	using vector_of_logical_type_set_t = irs::containers::NodeHashSet<std::vector<LogicalType>, VectorOfLogicalTypeHash>;
 
 	// Bind the catalog/schema
 	SearchSchema(info);
@@ -813,7 +796,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		ErrorData error;
 		auto types_compatible = [&](const LogicalType &actual, const LogicalType &expected) -> bool {
 			GetCastFunctionInput input(context);
-			return !MacroFunction::ResultNeedsCast(actual, expected) ||
+			return actual.id() == LogicalTypeId::UNKNOWN || !MacroFunction::ResultNeedsCast(actual, expected) ||
 			       !CastFunctionSet::Get(context).GetCastFunction(actual, expected, input).IsNullCast();
 		};
 		for (auto &return_type : function->return_types) {
@@ -947,7 +930,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 			try {
 				auto &declared = function->return_types;
 				auto bound = dummy_binder->Bind(*query_node);
-				if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
+				if (catalog.IsSereneDBCatalog()) {
 					ViewColumnDependencies(catalog, dependencies).VisitOperator(*bound.plan);
 				}
 
@@ -1260,19 +1243,19 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 
 std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<CreateInfo> info) {
 	auto &schema = BindCreateSchema(*info);
-	return BindCreateTypeInfo(std::move(info), schema);
+	return BindCreateTypeInfo(std::move(info), schema, false);
 }
 
 std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<CreateInfo> info_p,
-                                                           SchemaCatalogEntry &schema) {
+                                                           SchemaCatalogEntry &schema, bool inherit_default) {
 	auto result = irs::utils::downCast<CreateTypeInfo>(std::move(info_p));
 	auto &info = *result;
 	auto &catalog = schema.ParentCatalog();
 	info.dependencies = LogicalDependencyList();
 	auto &dependencies = info.dependencies;
 	if (info.domain_info) {
-		if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
-			throw NotImplementedException("domains are supported only in a PostgreSQL-compatible database");
+		if (!catalog.IsSereneDBCatalog()) {
+			throw NotImplementedException("domains are supported only in SereneDB databases");
 		}
 		QualifyUserFunctions(schema, *info.domain_info);
 	}
@@ -1324,7 +1307,7 @@ std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<Creat
 		                              base_domain->name.GetIdentifierName());
 	}
 	domain_info.base_domain_oid = base_domain ? base_domain->oid : 0;
-	if (!domain_info.default_value && base_domain && base_domain->domain_info->default_value) {
+	if (inherit_default && !domain_info.default_value && base_domain && base_domain->domain_info->default_value) {
 		domain_info.default_value = base_domain->domain_info->default_value->Copy();
 	}
 	BindDomainInfo(schema, info.GetTypeName(), domain_info, TypeCatalogEntry::WithoutDomain(info.type), dependencies);
@@ -1398,12 +1381,11 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		auto &base = stmt.info->Cast<CreateViewInfo>();
 		// bind the schema
 		auto &schema = BindCreateSchema(*stmt.info);
-		const bool replace_alters_entry = schema.catalog.Compatibility() == SqlCompatibility::POSTGRES;
+		const bool replace_alters_entry = schema.catalog.IsSereneDBCatalog();
 		if (replace_alters_entry && stmt.info->on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
 			stmt.info->on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
 		}
-		const bool binds_on_create = schema.catalog.Compatibility() == SqlCompatibility::POSTGRES;
-		if (binds_on_create && base.binding_mode == CreateViewBindingMode::SKIP_BINDING) {
+		if (base.binding_mode == CreateViewBindingMode::SKIP_BINDING) {
 			throw BinderException("unrecognized parameter \"defer_binding\"");
 		}
 		if (stmt.info->on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
@@ -1512,7 +1494,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		auto &create_info = stmt.info->Cast<CreateTableInfo>();
 		auto &table_schema = BindCreateSchema(create_info);
 		auto &table_catalog = table_schema.ParentCatalog();
-		if (table_catalog.Compatibility() == SqlCompatibility::POSTGRES) {
+		if (table_catalog.IsSereneDBCatalog()) {
 			QualifyUserFunctions(table_schema, create_info);
 		}
 		auto bound_info = BindCreateTableInfo(std::move(stmt.info), table_schema, AlterBindMode::BIND_ON_CREATE);
@@ -1572,7 +1554,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 			result.plan->AddChild(std::move(query));
 		} else {
 			result.plan = std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TYPE,
-			                                              BindCreateTypeInfo(std::move(stmt.info), schema), &schema);
+			                                              BindCreateTypeInfo(std::move(stmt.info), schema, true), &schema);
 		}
 		break;
 	}

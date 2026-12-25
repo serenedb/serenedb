@@ -34,7 +34,7 @@ FROM
 ----
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 statement ok
 SET explain_output_format = 'CLI'

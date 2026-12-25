@@ -70,8 +70,7 @@ struct ObjectReference : public RoutineReference {
 struct ParseInfo {
 	explicit ParseInfo(ParseInfoType info_type) : info_type(info_type) {
 	}
-	virtual ~ParseInfo() {
-	}
+	virtual ~ParseInfo() = default;
 
 	ParseInfoType info_type;
 

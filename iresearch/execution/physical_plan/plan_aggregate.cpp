@@ -244,9 +244,11 @@ static bool CanUsePerfectHashAggregate(ClientContext &context, LogicalAggregate 
 	return true;
 }
 
-static bool HasSmallPerfectHashTable(const std::vector<idx_t> &required_bits) {
+static bool HoldsFewGroups(const std::vector<idx_t> &required_bits, idx_t kept_groups) {
 	static constexpr idx_t MAX_SMALL_TABLE_BITS = 8;
-	return absl::c_accumulate(required_bits, idx_t(0)) <= MAX_SMALL_TABLE_BITS;
+	static constexpr idx_t MIN_GROUPS_PER_KEPT_GROUP = 4;
+	const auto table_bits = absl::c_accumulate(required_bits, idx_t(0));
+	return table_bits <= MAX_SMALL_TABLE_BITS || kept_groups > (idx_t(1) << table_bits) / MIN_GROUPS_PER_KEPT_GROUP;
 }
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
@@ -301,9 +303,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 		return group_by;
 	}
 
-	const bool filters_table = filters_scan && op.removes_duplicates && op.group_limit.filter_counts_nulls;
-	if (!filters_table && CanUsePerfectHashAggregate(context, op, required_bits) &&
-	    (!drops_groups || filters_scan || HasSmallPerfectHashTable(required_bits))) {
+	if (!(drops_groups && op.removes_duplicates) && CanUsePerfectHashAggregate(context, op, required_bits) &&
+	    (!drops_groups || filters_scan || HoldsFewGroups(required_bits, op.group_limit.filter_groups))) {
 		auto &group_by = Make<PhysicalPerfectHashAggregate>(context, op.types, std::move(op.expressions),
 		                                                    std::move(op.groups), std::move(op.group_stats),
 		                                                    std::move(required_bits), op.estimated_cardinality);

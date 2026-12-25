@@ -5,6 +5,9 @@
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/execution/run_starts.hpp"
+
+#include <bit>
 
 namespace duckdb {
 
@@ -120,12 +123,30 @@ static void ComputeGroupLocation(const Vector &group, Value &min, uintptr_t *add
 	}
 }
 
-static bool IsOneGroup(const uintptr_t *groups, idx_t count) {
-	uintptr_t differences = count == 0;
-	for (idx_t i = 0; i < count; i++) {
-		differences |= groups[i] ^ groups[0];
+void PerfectAggregateHashTable::VerifyGroup(idx_t group) const {
+	if (group >= total_groups) {
+		throw InvalidInputException("Perfect hash aggregate: aggregate group %llu exceeded total groups %llu. This "
+		                            "likely means that the statistics in your data source are corrupt.\n* PRAGMA "
+		                            "disable_optimizer to disable optimizations that rely on correct statistics",
+		                            group, total_groups);
 	}
-	return differences == 0;
+}
+
+void PerfectAggregateHashTable::MarkGroups(const uintptr_t *groups, idx_t count) {
+	if (count == 0) {
+		return;
+	}
+	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+	validity_t starts[STANDARD_VECTOR_SIZE / BITS] = {1};
+	MarkRunStarts(groups, count, starts);
+	idx_t new_count = 0;
+	for (idx_t begin = 0; begin < count; begin += BITS) {
+		for (auto rows = starts[begin / BITS]; rows != 0; rows &= rows - 1) {
+			const auto group = groups[begin + std::countr_zero(rows)];
+			VerifyGroup(group);
+			SetGroup(group, new_count);
+		}
+	}
 }
 
 void PerfectAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload) {
@@ -148,30 +169,20 @@ void PerfectAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload) 
 		ComputeGroupLocation(groups.data[i], group_minima[i], address_data, current_shift, count);
 	}
 
-	if (has_aggregates && AddChunkClustered(address_data, payload)) {
+	if (!has_aggregates) {
+		MarkGroups(address_data, count);
 		return;
 	}
-	if (!has_aggregates && IsOneGroup(address_data, count)) {
-		count = 1;
+	if (AddChunkClustered(address_data, payload)) {
+		return;
 	}
 
 	// Non-clustered path: convert group ids to state pointers and update aggregates.
 	idx_t new_count = 0;
 	for (idx_t i = 0; i < count; i++) {
 		const auto group = address_data[i];
-		if (group >= total_groups) {
-			throw InvalidInputException("Perfect hash aggregate: aggregate group %llu exceeded total groups %llu. This "
-			                            "likely means that the statistics in your data source are corrupt.\n* PRAGMA "
-			                            "disable_optimizer to disable optimizations that rely on correct statistics",
-			                            group, total_groups);
-		}
-		const auto state = SetGroup(group, new_count);
-		if (has_aggregates) {
-			address_data[i] = uintptr_t(state);
-		}
-	}
-	if (!has_aggregates) {
-		return;
+		VerifyGroup(group);
+		address_data[i] = uintptr_t(SetGroup(group, new_count));
 	}
 	InitializeNewStates(new_count);
 

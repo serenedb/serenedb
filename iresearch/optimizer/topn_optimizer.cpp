@@ -28,6 +28,38 @@ namespace duckdb {
 TopN::TopN(ClientContext &context_p) : context(context_p) {
 }
 
+static optional_ptr<LogicalAggregate> GroupLimitAggregate(LogicalOperator &op) {
+	auto child = op.children[0].get();
+	while (child->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+		child = child->children[0].get();
+	}
+	if (child->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+		return nullptr;
+	}
+	auto &aggregate = child->Cast<LogicalAggregate>();
+	D_ASSERT(!aggregate.group_limit.limit.IsValid());
+	if (!GroupedAggregateData::CanLimitGroups(aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
+	                                          !aggregate.grouping_functions.empty()) ||
+	    !GroupedAggregateData::SortKeysMatchValues(aggregate.groups)) {
+		return nullptr;
+	}
+	return aggregate;
+}
+
+static bool KeepsFirstGroups(ClientContext &context, LogicalLimit &limit) {
+	const auto total = limit.TotalRows();
+	auto order = limit.children[0].get();
+	while (order->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+		order = order->children[0].get();
+	}
+	if (!total.IsValid() || order->type != LogicalOperatorType::LOGICAL_ORDER_BY) {
+		return false;
+	}
+	auto aggregate = GroupLimitAggregate(*order);
+	return aggregate &&
+	       GroupedAggregateData::LimitCutsGroups(context, total.GetIndex(), aggregate->EstimateCardinality(context));
+}
+
 bool TopN::CanOptimize(LogicalOperator &op, optional_ptr<ClientContext> context) {
 	if (op.type == LogicalOperatorType::LOGICAL_LIMIT) {
 		auto &limit = op.Cast<LogicalLimit>();
@@ -57,7 +89,8 @@ bool TopN::CanOptimize(LogicalOperator &op, optional_ptr<ClientContext> context)
 
 			// if the limit is > 0.7% of the child cardinality, sorting the whole table is faster
 			bool limit_is_large = constant_limit > 5000;
-			if (constant_limit > child_card * 0.007 && limit_is_large) {
+			if (constant_limit > child_card * 0.007 && limit_is_large &&
+			    !(context && KeepsFirstGroups(*context, limit))) {
 				return false;
 			}
 		}
@@ -104,24 +137,6 @@ void TopN::PushdownDynamicFilters(LogicalTopN &op) {
 	// put the filter into the Top-N clause
 	const auto scans = JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*op.children[0], colref.Binding());
 	op.dynamic_filter = PushDynamicFilterIntoScans(scans, type, nulls_first, comparison_type);
-}
-
-static optional_ptr<LogicalAggregate> GroupLimitAggregate(LogicalOperator &op) {
-	auto child = op.children[0].get();
-	while (child->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-		child = child->children[0].get();
-	}
-	if (child->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-		return nullptr;
-	}
-	auto &aggregate = child->Cast<LogicalAggregate>();
-	D_ASSERT(!aggregate.group_limit.limit.IsValid());
-	if (!GroupedAggregateData::CanLimitGroups(aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
-	                                          !aggregate.grouping_functions.empty()) ||
-	    !GroupedAggregateData::SortKeysMatchValues(aggregate.groups)) {
-		return nullptr;
-	}
-	return aggregate;
 }
 
 static optional_idx OrderColumn(LogicalOperator &op, const Expression &expr, const LogicalAggregate &aggregate) {
@@ -229,7 +244,8 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 		                                     first.null_order == OrderByNullType::NULLS_FIRST);
 		group_limit.filter_groups = total;
 		group_limit.filter_counts_nulls = first.null_order == OrderByNullType::NULLS_FIRST;
-		group_limit.drops_most_groups = (group_limit.filter || ordered_groups.size() == aggregate->groups.size()) &&
+		group_limit.drops_most_groups = (group_limit.filter || aggregate->removes_duplicates ||
+		                                 ordered_groups.size() == aggregate->groups.size()) &&
 		                                KeepsFewGroups(context, *aggregate, total);
 	}
 	return true;

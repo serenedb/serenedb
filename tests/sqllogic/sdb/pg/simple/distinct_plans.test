@@ -61,9 +61,8 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT day FROM ev ORDER BY day DESC LIMIT 3;
 ----
 QUERY PLAN
-TOP_N (est=3) Top: 3; Order By: day DESC
-  PERFECT_HASH_GROUP_BY (est=500) Groups: #0
-    IRESEARCH_SCAN (est=500000) Table: ev; Projections: day; Column Filter: optional: Dynamic Filter (day >= ?)
+HASH_GROUP_BY (est=500) Groups: #0; Top: 3; Order By: #0 DESC
+  IRESEARCH_SCAN (est=500000) Table: ev; Projections: day; Column Filter: optional: Dynamic Filter (day >= ?)
 
 
 query
@@ -416,10 +415,9 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT day, kind + 1 AS next FROM ev ORDER BY day, next LIMIT 3;
 ----
 QUERY PLAN
-TOP_N (est=3) Top: 3; Order By: day ASC, next ASC
-  PERFECT_HASH_GROUP_BY (est=3325) Groups: #0, #1
-    PROJECTION (est=500000) Projections: day, next
-      IRESEARCH_SCAN (est=500000) Table: ev; Projections: day, kind; Column Filter: optional: Dynamic Filter (day <= ?)
+HASH_GROUP_BY (est=3325) Groups: #0, #1; Top: 3; Order By: #0 ASC, #1 ASC
+  PROJECTION (est=500000) Projections: day, next
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: day, kind; Column Filter: optional: Dynamic Filter (day <= ?)
 
 
 query
@@ -441,11 +439,11 @@ next	day	n
 
 
 query
-EXPLAIN (FORMAT compact) SELECT DISTINCT kind + 1 AS next, day % 8 AS d FROM ev ORDER BY next, d LIMIT 3;
+EXPLAIN (FORMAT compact) SELECT kind + 1 AS next, day % 8 AS d FROM ev GROUP BY 1, 2 ORDER BY next, d LIMIT 3;
 ----
 QUERY PLAN
 TOP_N (est=3) Top: 3; Order By: next ASC, d ASC
-  PERFECT_HASH_GROUP_BY (est=3325) Groups: #0, #1
+  PERFECT_HASH_GROUP_BY (est=250000) Groups: #0, #1
     PROJECTION (est=500000) Projections: next, d
       IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
 
@@ -478,6 +476,27 @@ CTE (est=500000) CTE Name: __grouping_sets_cte_9; Table Index: 9; Execution Mode
 
 
 
+# A DISTINCT ON under a LIMIT keeps the first groups of a date, and a LIMIT of many groups needs no full sort.
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT ON (date_trunc('day', ts)) date_trunc('day', ts) AS d, id, kind FROM (SELECT TIMESTAMP '2020-01-01' + INTERVAL (id) MINUTE AS ts, id, kind FROM ev) q ORDER BY d, kind, id LIMIT 2;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=316060) Groups: #0; Aggregates: arg_min_null(#1, #2), arg_min_null(#3, #2); Top: 2; Order By: #0 ASC
+  PROJECTION (est=500000) Projections: d, #1, create_sort_key(kind, 'ASC NULLS LAST', id, 'ASC NULLS LAST'), #2
+    PROJECTION (est=500000) Projections: d, id, kind
+      PROJECTION (est=500000) Projections: ts, id, kind
+        IRESEARCH_SCAN (est=500000) Table: ev; Projections: id, kind
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT id FROM ev ORDER BY id LIMIT 6000;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=316060) Groups: #0; Top: 6000; Order By: #0 ASC
+  IRESEARCH_SCAN (est=500000) Table: ev; Projections: id; Column Filter: optional: Dynamic Filter (id <= ?)
+
+
 # The columns that DISTINCT ON only carries are stored in as few bytes as their values need.
 
 statement ok
@@ -505,6 +524,22 @@ SELECT count(*) AS n, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ev_wide e WHE
 ----
 n	of_one_row
 50000	50000
+
+
+# With several sort keys the columns are narrowed before the keys are joined into one.
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT ON (k) k, a, s, t FROM ev_wide ORDER BY k, a DESC, n;
+----
+QUERY PLAN
+PROJECTION (est=43233) Projections: CAST(#0 AS BIGINT), CAST(#1 AS BIGINT), __internal_decompress_string(#2), #3
+  ORDER_BY (est=43233) Order By: k ASC
+    HASH_GROUP_BY (est=43233) Groups: #0; Aggregates: arg_min_null(#1, #2), arg_min_null(#3, #2), arg_min_null(#4, #2)
+      PROJECTION (est=100000) Projections: k, #1, #5, #2, #3
+        PROJECTION (est=100000) Projections: #0, #1, #2, #3, #4, create_sort_key(a, 'DESC NULLS LAST', #4, 'ASC NULLS LAST')
+          PROJECTION (est=100000) Projections: CAST(#0 AS USMALLINT), CAST(#1 AS UTINYINT), __internal_compress_string_uinteger(#3), #4, CAST(#5 AS TINYINT)
+            PROJECTION (est=100000) Projections: k, #1, true, #2, #3, #4
+              IRESEARCH_SCAN (est=100000) Table: ev_wide; Projections: k, a, s, t, n
 
 
 statement ok

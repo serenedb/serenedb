@@ -518,3 +518,43 @@ SELECT count(*) AS n, sum(c) AS total FROM (SELECT k, count(*) AS c FROM (SELECT
 ----
 n	total
 1000	100000
+
+
+# The row that DISTINCT ON keeps is the same when its sort keys are stored narrow: NULLs, descending keys and text.
+
+statement ok
+CREATE TABLE narrow_keys(k INT, a BIGINT, b TEXT, v TEXT);
+
+
+statement ok
+INSERT INTO narrow_keys VALUES (1, NULL, 'x', 'null first'), (1, 5000000001, 'b', 'large b'), (1, 5000000001, 'a', 'large a'), (1, -7, 'c', 'small'), (2, 3, NULL, 'no text'), (2, 3, 'zz', 'zz'), (3, NULL, NULL, 'all null');
+
+
+query
+SELECT DISTINCT ON (k) k, a, b, v FROM narrow_keys ORDER BY k, a DESC NULLS LAST, b;
+----
+k	a	b	v
+1	5000000001	a	large a
+2	3	zz	zz
+3	NULL	NULL	all null
+
+
+query
+SELECT DISTINCT ON (k) k, a, b, v FROM narrow_keys ORDER BY k DESC, a NULLS FIRST, b DESC NULLS FIRST;
+----
+k	a	b	v
+3	NULL	NULL	all null
+2	3	NULL	no text
+1	NULL	x	null first
+
+
+query
+SELECT DISTINCT ON (k % 2) k % 2 AS m, v FROM narrow_keys ORDER BY k % 2, a NULLS LAST, b NULLS LAST, k;
+----
+m	v
+0	zz
+1	small
+
+
+statement ok
+DROP TABLE narrow_keys;

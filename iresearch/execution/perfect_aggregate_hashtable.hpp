@@ -122,6 +122,8 @@ private:
 		return state;
 	}
 	void InitializeNewStates(idx_t new_count);
+	void VerifyGroup(idx_t group) const;
+	void MarkGroups(const uintptr_t *groups, idx_t count);
 	//! Destroy the perfect aggregate HT (called automatically by the destructor)
 	void Destroy();
 };

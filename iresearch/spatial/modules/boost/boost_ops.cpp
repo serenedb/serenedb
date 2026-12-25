@@ -80,19 +80,14 @@ BoostGeometry Collapsed(const BoostPoint &first, const BoostPoint &last) {
 }
 
 template <class G>
-G WithoutRepeatedPoints(G geom) {
-	bg::unique(geom);
-	const auto keep_both_ends = [](BoostLinestring &line) {
-		if (line.size() == 1) {
-			line.push_back(line.front());
-		}
-	};
+void KeepBothEnds(G &geom) {
 	if constexpr (std::is_same_v<G, BoostLinestring>) {
-		keep_both_ends(geom);
+		if (geom.size() == 1) {
+			geom.push_back(geom.front());
+		}
 	} else if constexpr (std::is_same_v<G, BoostMultiLinestring>) {
-		absl::c_for_each(geom, keep_both_ends);
+		absl::c_for_each(geom, KeepBothEnds<BoostLinestring>);
 	}
-	return geom;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -719,7 +714,8 @@ BoostGeometry Simplify(const BoostGeometry &geom, const double tolerance) {
 		    } else {
 			    G out;
 			    bg::simplify(g, out, tolerance);
-			    return BoostGeometry(BoostSingle {WithoutRepeatedPoints(std::move(out))});
+			    KeepBothEnds(out);
+			    return BoostGeometry(BoostSingle {std::move(out)});
 		    }
 	    },
 	    single);
@@ -822,7 +818,10 @@ BoostGeometry RemoveRepeatedPoints(const BoostGeometry &geom) {
 		    if constexpr (std::is_same_v<G, BoostPoint>) {
 			    return BoostGeometry(BoostSingle {g});
 		    } else {
-			    return BoostGeometry(BoostSingle {WithoutRepeatedPoints(g)});
+			    G out = g;
+			    bg::unique(out);
+			    KeepBothEnds(out);
+			    return BoostGeometry(BoostSingle {std::move(out)});
 		    }
 	    },
 	    single);

@@ -749,12 +749,7 @@ FieldValue ReadFieldValue(simdjson::ondemand::value& value,
 }
 
 template<typename T>
-bool ParseText(std::string_view text, T& out) {
-  if (duckdb::TextParse::Number<duckdb::TextForm::DuckDBStrict>(
-        text.data(), text.size(), text.data() + text.size(), '.', out)
-        .Ok()) [[likely]] {
-    return true;
-  }
+[[gnu::noinline]] bool ParseLooseText(std::string_view text, T& out) {
   text = absl::StripAsciiWhitespace(text);
   const char* const end = text.data() + text.size();
   const fast_float::parse_options options{
@@ -764,6 +759,14 @@ bool ParseText(std::string_view text, T& out) {
   const auto [ptr, ec] =
     fast_float::from_chars_advanced(text.data(), end, out, options);
   return ec == std::errc{} && ptr == end;
+}
+
+template<typename T>
+bool ParseText(std::string_view text, T& out) {
+  return duckdb::TextParse::Number<duckdb::TextForm::DuckDBStrict>(
+           text.data(), text.size(), text.data() + text.size(), '.', out)
+           .Ok() ||
+         ParseLooseText(text, out);
 }
 
 // ES default coercion: numeric fields accept JSON strings ("42") and

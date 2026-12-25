@@ -241,7 +241,7 @@ db error: ERROR: Unknown opclass 'test_english' on column 'a': no text dictionar
 statement error
 CREATE INDEX index_ts on tstest USING inverted(c test_english (foo=bar));
 ----
-db error: ERROR: Opclass option must be a constant value
+db error: ERROR: Unknown built-in opclass 'test_english' on 'c' (known: included, ivf, hnsw)
 
 
 statement error

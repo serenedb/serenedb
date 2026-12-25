@@ -435,7 +435,7 @@ public:
 	//! Wrap a single-file table function into a multi-file table function.
 	//! The wrapped function and the settings are kept in the result's "function_info", where the default bind reads
 	//! them. A format whose function is bound through a TableFunction other than this one - because a caller copies
-	//! it and puts info of its own in that slot, as DuckLake, Iceberg and Delta do with the parquet scan - passes a
+	//! it and puts info of its own in that slot, as Iceberg does with the parquet scan - passes a
 	//! "bind" of its own here instead, built on MultiFileBindWith. No info is then stored, leaving the slot free.
 	static TableFunction CreateFunction(TableFunction single_file_function, Identifier name,
 	                                    TableFunctionMultiFileSettings settings = TableFunctionMultiFileSettings(),

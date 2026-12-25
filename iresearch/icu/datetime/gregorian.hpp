@@ -31,8 +31,8 @@ public:
 	//! extension, but the calendars that are derived from this one keep the historical cutover.
 	explicit GregorianCalendar(std::unique_ptr<TimeZone> zone, bool proleptic = false)
 	    : FieldCalendar(std::move(zone)),
-	      cutover_julian_day(proleptic ? NumericLimits<int32_t>::Minimum() : PAPAL_CUTOVER_JULIAN_DAY),
-	      cutover_year(proleptic ? NumericLimits<int32_t>::Minimum() : PAPAL_CUTOVER_YEAR), is_gregorian(true),
+	      cutover_julian_day(proleptic ? std::numeric_limits<int32_t>::min() : PAPAL_CUTOVER_JULIAN_DAY),
+	      cutover_year(proleptic ? std::numeric_limits<int32_t>::min() : PAPAL_CUTOVER_YEAR), is_gregorian(true),
 	      invert_gregorian(false) {
 	}
 

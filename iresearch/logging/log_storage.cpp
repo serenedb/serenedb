@@ -102,8 +102,7 @@ std::unique_ptr<TableRef> LogStorage::BindReplace(ClientContext &context, TableF
 	return nullptr;
 }
 
-CSVLogStorage::~CSVLogStorage() {
-}
+CSVLogStorage::~CSVLogStorage() = default;
 
 CSVLogStorage::CSVLogStorage(DatabaseInstance &db, bool normalize, idx_t buffer_size)
     : BufferingLogStorage(db, buffer_size, normalize) {
@@ -280,8 +279,7 @@ StdOutLogStorage::StdOutLogStorage(DatabaseInstance &db) : CSVLogStorage(db, fal
 	RegisterWriter(target_table, std::move(writer));
 }
 
-StdOutLogStorage::~StdOutLogStorage() {
-}
+StdOutLogStorage::~StdOutLogStorage() = default;
 
 FileLogStorage::FileLogStorage(DatabaseInstance &db_p) : CSVLogStorage(db_p, true, STANDARD_VECTOR_SIZE), db(db_p) {
 	tables[LoggingTargetTable::ALL_LOGS] = TableWriter();
@@ -293,8 +291,7 @@ FileLogStorage::FileLogStorage(DatabaseInstance &db_p) : CSVLogStorage(db_p, tru
 	GetCSVReaderOptions().dialect_options.state_machine_options.delimiter = CSVOption<std::string>(",");
 }
 
-FileLogStorage::~FileLogStorage() {
-}
+FileLogStorage::~FileLogStorage() = default;
 
 void FileLogStorage::InitializeFile(DatabaseInstance &db, LoggingTargetTable table) {
 	auto &table_writer = tables[table];
@@ -586,8 +583,7 @@ void BufferingLogStorage::ResetAllBuffers() {
 
 InMemoryLogStorageScanState::InMemoryLogStorageScanState(LoggingTargetTable table) : LogStorageScanState(table) {
 }
-InMemoryLogStorageScanState::~InMemoryLogStorageScanState() {
-}
+InMemoryLogStorageScanState::~InMemoryLogStorageScanState() = default;
 
 InMemoryLogStorage::InMemoryLogStorage(DatabaseInstance &db_p) : BufferingLogStorage(db_p, STANDARD_VECTOR_SIZE, true) {
 	log_storage_buffers[LoggingTargetTable::LOG_ENTRIES] =
@@ -612,11 +608,9 @@ ColumnDataCollection &InMemoryLogStorage::GetBuffer(LoggingTargetTable table) co
 	return *res->second;
 }
 
-InMemoryLogStorage::~InMemoryLogStorage() {
-}
+InMemoryLogStorage::~InMemoryLogStorage() = default;
 
-BufferingLogStorage::~BufferingLogStorage() {
-}
+BufferingLogStorage::~BufferingLogStorage() = default;
 
 static void WriteLoggingContextsToChunk(DataChunk &chunk, const RegisteredLoggingContext &context, idx_t &col) {
 	auto size = chunk.size();

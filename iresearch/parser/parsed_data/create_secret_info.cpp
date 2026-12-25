@@ -11,8 +11,7 @@ CreateSecretInfo::CreateSecretInfo(OnCreateConflict on_conflict_p, SecretPersist
 	on_conflict = on_conflict_p;
 }
 
-CreateSecretInfo::~CreateSecretInfo() {
-}
+CreateSecretInfo::~CreateSecretInfo() = default;
 
 std::unique_ptr<CreateInfo> CreateSecretInfo::Copy() const {
 	auto result = std::make_unique<CreateSecretInfo>(on_conflict, persist_type);

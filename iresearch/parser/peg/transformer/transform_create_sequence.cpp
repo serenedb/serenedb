@@ -45,8 +45,8 @@ std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateSequenceS
 	bool has_start_value = false;
 	bool min_value_set = false;
 	bool max_value_set = false;
-	auto type_min = NumericLimits<int64_t>::Minimum();
-	auto type_max = NumericLimits<int64_t>::Maximum();
+	auto type_min = std::numeric_limits<int64_t>::min();
+	auto type_max = std::numeric_limits<int64_t>::max();
 	std::string type_name;
 	auto as_type = sequence_options.find("as");
 	if (as_type != sequence_options.end()) {
@@ -280,8 +280,8 @@ QualifiedName PEGTransformerFactory::TransformSeqOwnerNone(PEGTransformer &trans
 	return QualifiedName();
 }
 
-QualifiedName PEGTransformerFactory::TransformSeqOwnerTable(PEGTransformer &transformer, const Identifier &identifier) {
-	return QualifiedName(identifier);
+QualifiedName PEGTransformerFactory::TransformSeqOwnerTable(PEGTransformer &transformer, Identifier identifier) {
+	return QualifiedName(std::move(identifier));
 }
 
 std::string PEGTransformerFactory::TransformMinValue(PEGTransformer &transformer) {

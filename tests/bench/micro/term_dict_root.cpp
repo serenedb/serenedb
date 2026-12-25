@@ -489,16 +489,17 @@ void Fuzzy(benchmark::State& state, const std::string& base, uint8_t distance,
   const auto targets = typos ? TyposOf(data) : TargetsOf(data);
   state.counters["targets"] = static_cast<double>(targets.size());
   const auto& description = irs::DefaultPDP(distance, false);
-  std::vector<std::shared_ptr<const irs::BasicLevenshteinAcceptor<false>>>
+  std::vector<std::shared_ptr<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>>
     fuzzy;
   std::vector<std::shared_ptr<const irs::FuzzyConjunction>> dfas;
   for (const auto& target : targets) {
     fuzzy.push_back(
-      std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+      std::make_shared<
+        const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
         description, bytes_view{}, target));
-    dfas.push_back(
-      irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>::Make(
-        fuzzy.back()));
+    dfas.push_back(irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<
+                     irs::TextUnit::Character>>::Make(fuzzy.back()));
   }
   size_t terms = 0;
   for (auto _ : state) {
@@ -646,7 +647,8 @@ void WalkCheck(benchmark::State& state, const std::string& base) {
       irs::RegexpAcceptor::WildcardTag{},
       irs::ViewCast<irs::byte_type>(pattern)));
   }
-  std::vector<std::shared_ptr<const irs::BasicLevenshteinAcceptor<false>>>
+  std::vector<std::shared_ptr<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>>
     fuzzy;
   std::vector<std::shared_ptr<const irs::FuzzyConjunction>> dfas;
   for (const bool typos : {false, true}) {
@@ -655,11 +657,11 @@ void WalkCheck(benchmark::State& state, const std::string& base) {
       const auto& description = irs::DefaultPDP(distance, false);
       for (size_t i = 0; i != std::min(kChecked, targets.size()); ++i) {
         fuzzy.push_back(
-          std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+          std::make_shared<
+            const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
             description, bytes_view{}, targets[i]));
-        dfas.push_back(
-          irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>::Make(
-            fuzzy.back()));
+        dfas.push_back(irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<
+                         irs::TextUnit::Character>>::Make(fuzzy.back()));
       }
     }
   }

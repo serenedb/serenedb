@@ -59,19 +59,19 @@ public:
 	DUCKDB_API ClientContext &GetClientContext();
 
 private:
-	//! Tokenize the full input once (grammar-free); no-op if already tokenized.
+	//! Tokenize the full input once; no-op if already tokenized.
 	void EnsureTokenized();
 
 private:
 	ClientContext &context;
 	std::string_view sql;
-	std::vector<char> stripped;
 	//! Parser instance kept alive across Peek calls so its PEG matcher / transformer caches
 	//! stay warm. Constructed lazily on the first Peek.
 	std::unique_ptr<Parser> parser;
 	std::vector<MatcherToken> tokens;
 	//! Tokenized view of `sql` and its current position. Populated once on the first Peek.
 	std::unique_ptr<TokenIterator> token_iterator;
+	idx_t next_statement_offset = 0;
 	//! Single-statement buffer holding the result of the most recent Peek. Cleared by
 	//! GetStatement.
 	std::unique_ptr<SQLStatement> current_statement;

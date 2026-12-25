@@ -1,7 +1,6 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
 #include "iresearch/common/exception/parser_exception.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/parser/statement/multi_statement.hpp"
@@ -30,7 +29,7 @@ std::string_view ParseResult::Name() const {
 
 void ParseResult::ThrowCastError(ParseResultType target) const {
 	throw InternalException("Failed to cast parse result of type %s to type %s for rule %s",
-	                        ParseResultToString(target), ParseResultToString(type), Name());
+	                        ParseResultToString(type), ParseResultToString(target), Name());
 }
 
 void ParseResult::ThrowChildIndexError() {
@@ -57,349 +56,25 @@ void ParseResult::ThrowEmptyOptionalError() {
 	throw InternalException("OptionalParseResult is null");
 }
 
-TransformStep TransformStep::Child(TransformInput input) {
-	return TransformStep(input, nullptr);
+void PEGTransformer::ThrowMissingTransform(const ParseResult &parse_result) {
+	throw InternalException("No transform is registered for rule '%s'", parse_result.Name());
 }
 
-TransformStep TransformStep::Complete(arena_ptr<TransformResultValue> result) {
-	D_ASSERT(result);
-	return TransformStep(std::nullopt, std::move(result));
-}
-
-std::optional<TransformInput> TransformStep::GetChild() {
-	return child;
-}
-
-arena_ptr<TransformResultValue> TransformStep::TakeResult() {
-	D_ASSERT(!child);
-	D_ASSERT(result);
-	return std::move(result);
-}
-
-GeneratedTransformProcess::GeneratedTransformProcess(PEGTransformer &transformer_p, TransformInput input,
-                                                     const TransformFrameOps &info_p)
-    : parse_result(input.parse_result), info(info_p), transformer(transformer_p) {
-	if (!info.initialize || !info.finalize) {
-		throw InternalException("Incomplete transformer process for rule '%s'", info.name);
-	}
-	info.initialize(transformer, *this);
-}
-
-GeneratedTransformProcess::~GeneratedTransformProcess() {
-	for (idx_t i = 0; i < child_results.count; i++) {
-		std::destroy_at(child_results.slots + i);
-	}
-}
-
-void GeneratedTransformProcess::ResizeChildSlots(idx_t count) {
-	auto data =
-	    transformer.allocator.AllocateAligned(count * (sizeof(arena_ptr<TransformResultValue>) + sizeof(PendingChild)));
-	auto slots = reinterpret_cast<arena_ptr<TransformResultValue> *>(data);
-	auto pending = reinterpret_cast<PendingChild *>(data + count * sizeof(arena_ptr<TransformResultValue>));
-	for (idx_t i = 0; i < count; i++) {
-		if (i < child_results.count) {
-			new (slots + i) arena_ptr<TransformResultValue>(std::move(child_results.slots[i]));
-		} else {
-			new (slots + i) arena_ptr<TransformResultValue>();
-		}
-	}
-	for (idx_t i = 0; i < child_results.count; i++) {
-		std::destroy_at(child_results.slots + i);
-	}
-	for (idx_t i = 0; i < pending_count; i++) {
-		new (pending + i) PendingChild(pending_children[i]);
-	}
-	child_results.slots = slots;
-	child_results.count = count;
-	pending_children = pending;
-	pending_capacity = count;
-}
-
-void GeneratedTransformProcess::ThrowMissingResult(idx_t slot) const {
-	throw InternalException("Missing transformer result for slot %llu in rule '%s'", slot, info.name);
-}
-
-void GeneratedTransformProcess::ThrowUnexpectedResult(idx_t slot) const {
-	throw InternalException("Unexpected transformer result type for slot %llu in rule '%s'", slot, info.name);
-}
-
-void GeneratedTransformProcess::SetChildResult(idx_t slot, arena_ptr<TransformResultValue> result) {
-	if (slot >= child_results.size()) {
-		throw InternalException("Invalid transformer result slot %llu for rule '%s'", slot, info.name);
-	}
-	if (!result) {
-		throw InternalException("Cannot set nullptr transformer result for slot %llu in rule '%s'", slot, info.name);
-	}
-	if (child_results[slot]) {
-		throw InternalException("Duplicate transformer result for slot %llu in rule '%s'", slot, info.name);
-	}
-	child_results[slot] = std::move(result);
-}
-
-void GeneratedTransformProcess::PushChild(TransformInput input, idx_t slot) {
-	if (slot >= child_results.size() || pending_count >= pending_capacity) {
-		throw InternalException("Invalid transformer child slot %llu for rule '%s'", slot, info.name);
-	}
-	new (pending_children + pending_count++) PendingChild {input.rule, slot, input.parse_result};
-}
-
-TransformStep GeneratedTransformProcess::NextStep() {
-	if (pending_count > 0) {
-		auto &child = pending_children[--pending_count];
-		child_result_slot = child.slot;
-		TransformInput input(child.parse_result.get());
-		input.rule = child.rule;
-		return TransformStep::Child(input);
-	}
-	auto result = info.finalize(transformer, *this);
-	if (result) {
-		completed = true;
-		return TransformStep::Complete(std::move(result));
-	}
-	if (pending_count == 0) {
-		throw InternalException("Transformer process for rule '%s' returned nullptr without requesting a child",
-		                        info.name);
-	}
-	return NextStep();
-}
-
-arena_ptr<TransformProcess> CompiledGrammarRule::StartTransform(PEGTransformer &transformer,
-                                                                ParseResult &parse_result) const {
-	if (!transform_process) {
-		throw NotImplementedException("No transform process found for rule '%s'", parse_result.Name());
-	}
-	auto result = transform_process(transformer, parse_result);
-	if (!result) {
-		throw InternalException("Transform process factory for rule '%s' returned a nullptr", parse_result.Name());
-	}
-	return result;
-}
-
-TransformStep GeneratedTransformProcess::Resume(arena_ptr<TransformResultValue> child_result) {
-	D_ASSERT(!completed);
-	D_ASSERT(child_result_slot.IsValid() == bool(child_result));
-	if (child_result) {
-		SetChildResult(child_result_slot.GetIndex(), std::move(child_result));
-		child_result_slot = optional_idx();
-	}
-	return NextStep();
-}
-
-TransformStackFrame::TransformStackFrame(TransformInput input)
-    : rule(input.GetRule()), parse_result(input.parse_result) {
-}
-
-TransformStack::TransformStack(PEGTransformer &transformer_p)
-    : transformer(transformer_p), generated_ops(PEGTransformerFactory::GeneratedTransformFrameOps()) {
-}
-
-void TransformStack::PushFrame(TransformInput input) {
-	frames.emplace_back(input);
-}
-
-void TransformStack::InitializeFrame(TransformStackFrame &frame) {
-	if (!frame.rule) {
-		throw InternalException("No registered data exists for rule '%s'", frame.parse_result.Name());
-	}
-	frame.process = frame.rule->StartTransform(transformer, frame.parse_result);
-}
-
-arena_ptr<TransformResultValue> TransformStack::ExecuteFrame(TransformStackFrame &frame) {
-	transformer.running_frame = frame;
-	if (!frame.process) {
-		InitializeFrame(frame);
-	}
-	D_ASSERT(frame.process);
-	auto step = frame.process->Resume(std::move(frame.child_result));
-	auto child = step.GetChild();
-	if (!child) {
-		return step.TakeResult();
-	}
-	PushFrame(*child);
-	return nullptr;
-}
-
-arena_ptr<TransformResultValue>
-TransformStack::FinishFrame(TransformStackFrame &frame, arena_ptr<TransformResultValue> result, idx_t &result_height) {
-	result_height = frame.height + 1;
-#ifdef D_ASSERT_IS_ENABLED
-	transformer.VerifyResultHeight(frame.parse_result, *result, result_height);
-#endif
-	transformer.SetResultLocation(frame.parse_result, *result);
-	return result;
-}
-
-template <class PROCESS>
-arena_ptr<TransformResultValue> TransformStack::RunProcess(PROCESS &process, TransformStackFrame &frame, idx_t depth) {
-	arena_ptr<TransformResultValue> child_result;
-	while (true) {
-		transformer.running_frame = frame;
-		auto step = process.Resume(std::move(child_result));
-		auto child = step.GetChild();
-		if (!child) {
-			return step.TakeResult();
-		}
-		idx_t child_height;
-		child_result = ExecuteRecursive(*child, depth + 1, child_height);
-		frame.height = std::max(frame.height, child_height);
-	}
-}
-
-arena_ptr<TransformResultValue> TransformStack::RunProcess(GeneratedTransformProcess &process,
-                                                           TransformStackFrame &frame, idx_t depth) {
-	while (true) {
-		while (process.HasPendingChild()) {
-			idx_t slot;
-			auto child = process.PopPendingChild(slot);
-			idx_t child_height;
-			auto child_result = ExecuteRecursive(child, depth + 1, child_height);
-			frame.height = std::max(frame.height, child_height);
-			process.SetChildResult(slot, std::move(child_result));
-		}
-		transformer.running_frame = frame;
-		auto result = process.Finalize();
-		if (result) {
-			return result;
-		}
-		if (!process.HasPendingChild()) {
-			throw InternalException("Transformer process for rule '%s' returned nullptr without requesting a child",
-			                        process.info.name);
-		}
-	}
-}
-
-arena_ptr<TransformResultValue> TransformStack::ExecuteRecursive(TransformInput input, idx_t depth,
-                                                                 idx_t &result_height) {
-	if (depth >= MAX_RECURSION_DEPTH) {
-		return ExecuteFrames(input, result_height);
-	}
-	TransformStackFrame frame(input);
-	if (!frame.rule) {
-		throw InternalException("No registered data exists for rule '%s'", frame.parse_result.Name());
-	}
-	transformer.running_frame = frame;
-	arena_ptr<TransformResultValue> result;
-	auto generated_transform = frame.rule->generated_transform;
-	if (generated_transform.IsValid()) {
-		GeneratedTransformProcess process(transformer, TransformInput {frame.parse_result},
-		                                  *generated_ops[generated_transform.GetIndex()].second);
-		result = RunProcess(process, frame, depth);
-	} else {
-		auto process = frame.rule->StartTransform(transformer, frame.parse_result);
-		result = RunProcess(*process, frame, depth);
-	}
-	return FinishFrame(frame, std::move(result), result_height);
-}
-
-arena_ptr<TransformResultValue> TransformStack::ExecuteFrames(TransformInput input, idx_t &result_height) {
-	D_ASSERT(frames.empty());
-	if (frames.capacity() == 0) {
-		frames.reserve(INITIAL_FRAME_CAPACITY);
-	}
-	PushFrame(input);
-	while (!frames.empty()) {
-		auto &frame = frames.back();
-		auto result = ExecuteFrame(frame);
-		if (!result) {
-			continue;
-		}
-		idx_t frame_height;
-		result = FinishFrame(frame, std::move(result), frame_height);
-		frames.pop_back();
-		if (frames.empty()) {
-			result_height = frame_height;
-			return result;
-		}
-		auto &parent = frames.back();
-		D_ASSERT(!parent.child_result);
-		parent.child_result = std::move(result);
-		parent.height = std::max(parent.height, frame_height);
-	}
-	throw InternalException("Transformer stack completed without a result");
-}
-
-arena_ptr<TransformResultValue> TransformStack::Execute(TransformInput input) {
-	D_ASSERT(frames.empty());
-	return ExecuteRecursive(input, 0, height);
-}
-
-#ifdef DEBUG
-#endif
-
-arena_ptr<TransformResultValue> PEGTransformer::TransformInternal(ParseResult &parse_result) {
-	auto rule = parse_result.GetRule();
-	if (!rule) {
-		throw InternalException("No registered data exists for rule '%s'", parse_result.Name());
-	}
-	TransformInput input {*rule, parse_result};
-	auto caller = running_frame;
-	TransformStack stack(*this);
-	auto result = stack.Execute(input);
-	running_frame = caller;
-	if (caller) {
-		caller->height = std::max(caller->height, stack.Height());
-	} else {
-		statement_height = std::max(statement_height, stack.Height());
-	}
-	return result;
-}
-
-PEGTransformer::PEGTransformer(ArenaAllocator &allocator, TokenIterator &token_iterator, ParserOptions &options_p,
-                               const CompiledGrammar &grammar_p)
-    : allocator(allocator), token_iterator(token_iterator), options(options_p), grammar(grammar_p) {
-}
-
-void PEGTransformer::AddDepth(idx_t levels) {
-	running_frame->height += levels;
+void PEGTransformer::ThrowUnexpectedResult(const ParseResult &parse_result) {
+	throw InternalException("Transformer for rule '%s' returned an unexpected type.", parse_result.Name());
 }
 
 #ifdef D_ASSERT_IS_ENABLED
-void PEGTransformer::VerifyResultHeight(const ParseResult &parse_result, TransformResultValue &result, idx_t height) {
+void PEGTransformer::VerifyHeight(const ParseResult &parse_result, ParsedExpression &expr) const {
 	DUCKDB_DEBUG_VERIFY_GUARD();
 	ExpressionDepthCheck measure;
-	auto verify = [&](ParsedExpression *expr) {
-		if (expr) {
-			measure.Verify(*expr);
-		}
-	};
-	if (auto expr = TryGetTransformResult<std::unique_ptr<ParsedExpression>>(result)) {
-		verify(expr->get());
-	} else if (auto window = TryGetTransformResult<std::unique_ptr<WindowExpression>>(result)) {
-		verify(window->get());
-	} else if (auto list = TryGetTransformResult<std::vector<std::unique_ptr<ParsedExpression>>>(result)) {
-		for (auto &entry : *list) {
-			verify(entry.get());
-		}
-	} else if (auto named = TryGetTransformResult<std::pair<Identifier, std::unique_ptr<ParsedExpression>>>(result)) {
-		verify(named->second.get());
-	} else if (auto named_string = TryGetTransformResult<std::pair<std::string, std::unique_ptr<ParsedExpression>>>(result)) {
-		verify(named_string->second.get());
-	}
+	measure.Verify(expr);
 	if (measure.deepest > height) {
 		throw InternalException("Rule %s built an expression %llu levels deep at height %llu", parse_result.Name(),
 		                        measure.deepest, height);
 	}
 }
 #endif
-
-void PEGTransformer::SetResultLocation(ParseResult &parse_result, TransformResultValue &result) {
-	if (!parse_result.location.IsValid()) {
-		return;
-	}
-	auto expression_result = TryGetTransformResult<std::unique_ptr<ParsedExpression>>(result);
-	if (expression_result && *expression_result && !(*expression_result)->HasQueryLocation()) {
-		SetQueryLocation(**expression_result, parse_result.GetLocation());
-		return;
-	}
-	auto table_ref_result = TryGetTransformResult<std::unique_ptr<TableRef>>(result);
-	if (table_ref_result && *table_ref_result && !(*table_ref_result)->query_location.IsValid()) {
-		SetQueryLocation(**table_ref_result, parse_result.GetLocation());
-	}
-	auto base_table_result = TryGetTransformResult<std::unique_ptr<BaseTableRef>>(result);
-	if (base_table_result && *base_table_result && !(*base_table_result)->query_location.IsValid()) {
-		SetQueryLocation(**base_table_result, parse_result.GetLocation());
-	}
-}
 
 void PEGTransformer::ParamTypeCheck(PreparedParamType last_type, PreparedParamType new_type) {
 	// Mixing positional/auto-increment and named parameters is not supported
@@ -440,13 +115,6 @@ void PEGTransformer::ClearParameters() {
 	last_param_type = PreparedParamType::INVALID;
 	named_parameter_map.clear();
 	has_anonymous_parameters = false;
-}
-
-void PEGTransformer::Clear() {
-	ClearParameters();
-	pivot_entries.clear();
-	stored_cte_map.clear();
-	window_clauses.clear();
 }
 
 idx_t PEGTransformer::ParamCount() const {
@@ -511,7 +179,6 @@ std::unique_ptr<SQLStatement> PEGTransformer::CreatePivotStatement(std::unique_p
 		enum_stmt->query = enum_stmt->ToString();
 		result->statements.push_back(std::move(enum_stmt));
 	}
-	result->stmt_location = statement->stmt_location;
 	statement->query = statement->ToString();
 	result->written_statement = result->statements.size();
 	result->statements.push_back(std::move(statement));
@@ -548,39 +215,20 @@ bool PEGTransformer::IsWindowFrameDefault(WindowBoundary start, WindowBoundary e
 }
 
 void PEGTransformer::RegisterWindowClause(const Identifier &window_name, const WindowExpression &window) {
-	if (window_clauses.empty()) {
-		throw InternalException("WINDOW clause registered outside of a SELECT");
-	}
-	auto &current_windows = window_clauses.back();
-	if (current_windows.find(window_name) != current_windows.end()) {
+	D_ASSERT(named_windows);
+	if (named_windows->contains(window_name)) {
 		throw ParserException("window %s is already defined", window_name);
 	}
-	D_ASSERT(running_frame);
-	current_windows[window_name] = {irs::utils::downCast<WindowExpression>(window.Copy()),
-	                                running_frame->height};
+	(*named_windows)[window_name] = {irs::utils::downCast<WindowExpression>(window.Copy()), height};
 }
 
 std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(const Identifier &window_name) {
-	if (window_clauses.empty()) {
+	if (!named_windows || !named_windows->contains(window_name)) {
 		throw ParserException("window %s does not exist", window_name);
 	}
-	auto &current_windows = window_clauses.back();
-	auto it = current_windows.find(window_name);
-	if (it == current_windows.end()) {
-		throw ParserException("window %s does not exist", window_name);
-	}
-	if (running_frame) {
-		running_frame->height = std::max(running_frame->height, it->second.height);
-	}
-	return irs::utils::downCast<WindowExpression>(it->second.window->Copy());
-}
-
-void PEGTransformer::SetQueryLocation(ParsedExpression &expr, QueryLocation query_location) {
-	expr.SetQueryLocation(query_location);
-}
-
-void PEGTransformer::SetQueryLocation(TableRef &ref, QueryLocation query_location) {
-	ref.query_location = query_location;
+	auto &named_window = named_windows->at(window_name);
+	height = std::max(height, named_window.height);
+	return irs::utils::downCast<WindowExpression>(named_window.window->Copy());
 }
 
 } // namespace duckdb

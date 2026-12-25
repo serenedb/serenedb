@@ -71,6 +71,7 @@ public:
 
 public:
 	DUCKDB_API virtual std::string ToString() const = 0;
+	std::string NameToString() const;
 
 	DUCKDB_API virtual std::unique_ptr<Constraint> Copy() const = 0;
 	DUCKDB_API virtual bool Equals(const Constraint &other) const;

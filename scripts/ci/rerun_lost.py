@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 import argparse
-import datetime as dt
 import json
 import subprocess
 import sys
+import time
 import urllib.parse
 
 WORKFLOWS = {"build-manual.yml": True, "jobs-schedule.yml": True, "bench-cloud-manual.yml": False}
 LOST = ("lost communication with the server", "received a shutdown signal")
 RERUNS = 5
-WINDOW = dt.timedelta(days=1)
+WAIT = 600
+POLL = 10
 
 
 def gh(path, method="GET"):
@@ -49,37 +50,48 @@ def decide(run, newer, jobs, lost):
     return ("rerun-job", gone[0]["id"])
 
 
-def plan(repo, now, api):
-    actions = []
-    since = urllib.parse.quote(">=" + (now - WINDOW).strftime("%Y-%m-%dT%H:%M:%SZ"))
-    for workflow, replaced_by_newer in WORKFLOWS.items():
-        runs = list(pages(f"repos/{repo}/actions/workflows/{workflow}/runs?created={since}", "workflow_runs", api))
-        for run in runs:
-            if run.get("status") != "completed" or run.get("conclusion") != "failure":
-                continue
-            newer = replaced_by_newer and any(r["id"] != run["id"] and r.get("head_branch") == run.get("head_branch")
-                                              and r["created_at"] > run["created_at"] for r in runs)
-            jobs = list(pages(f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest", "jobs", api))
-            lost = {j["id"] for j in jobs
-                    if on_aws_failed(j) and vm_lost(api(f"repos/{repo}/check-runs/{j['id']}/annotations"))}
-            action = decide(run, newer, jobs, lost)
-            if action:
-                actions.append((*action, run.get("html_url", ""), run.get("run_attempt", 1)))
-    return actions
+def finished(repo, run_id, attempt, api, sleep):
+    for _ in range(WAIT // POLL):
+        run = api(f"repos/{repo}/actions/runs/{run_id}")
+        if run.get("run_attempt", 1) != attempt or run.get("status") == "completed":
+            return run
+        sleep(POLL)
+    raise SystemExit(f"attempt {attempt} of run {run_id} did not finish in {WAIT // 60} minutes")
+
+
+def plan(repo, run_id, attempt, api, sleep=time.sleep):
+    run = finished(repo, run_id, attempt, api, sleep)
+    workflow = (run.get("path") or "").rsplit("/", 1)[-1]
+    if run.get("run_attempt", 1) != attempt or workflow not in WORKFLOWS:
+        return run, None
+    branch = urllib.parse.quote(run.get("head_branch") or "")
+    newer = WORKFLOWS[workflow] and any(
+        r["id"] != run["id"] and r["created_at"] > run["created_at"]
+        for r in api(f"repos/{repo}/actions/workflows/{workflow}/runs?branch={branch}&per_page=100")["workflow_runs"])
+    jobs = list(pages(f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest", "jobs", api))
+    lost = {j["id"] for j in jobs
+            if on_aws_failed(j) and vm_lost(api(f"repos/{repo}/check-runs/{j['id']}/annotations"))}
+    return run, decide(run, newer, jobs, lost)
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="rerun the jobs of the CI's AWS runs that lost their VM, such as a spot "
+    ap = argparse.ArgumentParser(description="rerun the jobs of a failed CI run that lost their AWS VM, such as a spot "
                                              "VM that AWS took back")
     ap.add_argument("--repo", required=True)
+    ap.add_argument("--run", type=int, required=True)
+    ap.add_argument("--attempt", type=int, required=True)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
-    for kind, target, url, attempt in plan(args.repo, dt.datetime.now(dt.timezone.utc), gh):
-        print(f"{kind} {target} of {url} (attempt {attempt})")
-        if not args.dry_run:
-            path = (f"repos/{args.repo}/actions/runs/{target}/rerun-failed-jobs" if kind == "rerun-failed-jobs"
-                    else f"repos/{args.repo}/actions/jobs/{target}/rerun")
-            gh(path, method="POST")
+    run, action = plan(args.repo, args.run, args.attempt, gh)
+    where = f"attempt {args.attempt} of {run.get('html_url') or args.run}"
+    if not action:
+        print(f"{where}: nothing to rerun (now attempt {run.get('run_attempt', 1)}, {run.get('conclusion')})")
+        return 0
+    kind, target = action
+    print(f"{kind} {target} of {where}")
+    if not args.dry_run:
+        gh(f"repos/{args.repo}/actions/runs/{target}/rerun-failed-jobs" if kind == "rerun-failed-jobs"
+           else f"repos/{args.repo}/actions/jobs/{target}/rerun", method="POST")
     return 0
 
 

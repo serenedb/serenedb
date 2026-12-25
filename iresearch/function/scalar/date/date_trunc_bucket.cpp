@@ -499,7 +499,7 @@ std::unique_ptr<BucketRewrite> DateBinBucketRewrite(ClientContext &context, cons
 }
 
 bool CyclicBucketRewrite::TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket_p,
-                                         int64_t &max_bucket_p) const {
+                                         int64_t &max_bucket_p) {
 	return TryConstantRange(min_bucket_p, max_bucket_p);
 }
 
@@ -948,9 +948,7 @@ void ValidateTimeOfDayWidth(int64_t width) {
 
 template <class INPUT>
 int64_t TimeOfDaySlot(INPUT ts, int64_t width) {
-	const auto micros = Micros(ts);
-	const auto day = DateTrunc::FloorDiv(micros, Interval::MICROS_PER_DAY);
-	return (micros - day * Interval::MICROS_PER_DAY) / width;
+	return DateTrunc::FloorMod(Micros(ts), Interval::MICROS_PER_DAY) / width;
 }
 
 template <class INPUT>
@@ -1005,7 +1003,7 @@ optional_ptr<Expression> TimeOfDayBucketRewrite::CustomInput() const {
 }
 
 bool TimeOfDayBucketRewrite::TryBucketRange(const BaseStatistics &input_stats, int64_t &min_bucket,
-                                            int64_t &max_bucket) const {
+                                            int64_t &max_bucket) {
 	int64_t min = 0;
 	int64_t max = 0;
 	bool zoned = false;
@@ -1160,7 +1158,7 @@ bool TryGetMicrosRange(const BaseStatistics &stats, int64_t &min, int64_t &max, 
 	if (stats.GetStatsType() != StatisticsType::NUMERIC_STATS || !NumericStats::HasMinMax(stats)) {
 		return false;
 	}
-	const auto limit = NumericLimits<int64_t>::Maximum() - 2 * Interval::MICROS_PER_WEEK;
+	const auto limit = std::numeric_limits<int64_t>::max() - 2 * Interval::MICROS_PER_WEEK;
 	zoned = stats.GetType().id() == LogicalTypeId::TIMESTAMP_TZ;
 	switch (stats.GetType().id()) {
 	case LogicalTypeId::TIMESTAMP:
@@ -1209,7 +1207,7 @@ bool TryGetMicrosRange(const BaseStatistics &stats, int64_t &min, int64_t &max, 
 	return min <= max && min >= -limit && max <= limit;
 }
 
-bool DateBucketRewrite::TryBucketRange(const BaseStatistics &stats, int64_t &min_bucket, int64_t &max_bucket) const {
+bool DateBucketRewrite::TryBucketRange(const BaseStatistics &stats, int64_t &min_bucket, int64_t &max_bucket) {
 	int64_t min = 0;
 	int64_t max = 0;
 	bool zoned = false;
@@ -1220,7 +1218,7 @@ bool DateBucketRewrite::TryBucketRange(const BaseStatistics &stats, int64_t &min
 		min -= Interval::MICROS_PER_DAY;
 		max += Interval::MICROS_PER_DAY;
 	}
-	const auto limit = NumericLimits<int64_t>::Maximum() - Interval::MICROS_PER_WEEK;
+	const auto limit = std::numeric_limits<int64_t>::max() - Interval::MICROS_PER_WEEK;
 	const auto lower = anno_domini_only && spec.calendar ? DateTrunc::YearStart(1) * Interval::MICROS_PER_DAY : -limit;
 	if (min < lower || max > limit) {
 		return false;

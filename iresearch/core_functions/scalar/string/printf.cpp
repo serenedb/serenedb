@@ -1,7 +1,6 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 #include "iresearch/core_functions/scalar/simple_printf.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/string_format.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 

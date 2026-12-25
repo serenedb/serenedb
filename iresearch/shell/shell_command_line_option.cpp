@@ -144,12 +144,9 @@ MetadataResult PsqlCsvOutput(ShellState &state, const std::vector<std::string> &
 // psql -o FILE / --output=FILE: send query output to FILE. Same effect
 // as ".output FILE" but runs as a pre-init option.
 MetadataResult PsqlOutputFile(ShellState &state, const std::vector<std::string> &args) {
-	std::string cmd = absl::StrCat(".output ", args[1]);
-	auto rc = state.DoMetaCommand(cmd);
-	if (rc != 0) {
-		return MetadataResult::FAIL;
-	}
-	return MetadataResult::SUCCESS;
+	const auto &file = args[1];
+	return state.SetOutputFile({args[0], absl::StrCat(file.starts_with('-') ? "./" : "", file)}, OutputCommand::OUTPUT)
+	           ? MetadataResult::SUCCESS : MetadataResult::FAIL;
 }
 
 // psql -l / --list: list available databases and exit. The shell's
@@ -624,9 +621,9 @@ static const CommandLineOption command_line_options[] = {
     {"V", 0, "", nullptr, ShowVersionAndExit, "alias for --version"},
     {nullptr, 0, nullptr, nullptr, nullptr, nullptr}};
 
-static const CommandLineOption *FindInTable(const CommandLineOption *table, const char *name) {
+static const CommandLineOption *FindInTable(const CommandLineOption *table, std::string_view name) {
 	for (idx_t c = 0; table[c].option; c++) {
-		if (StringUtil::Equals(name, table[c].option)) {
+		if (name == table[c].option) {
 			return &table[c];
 		}
 	}
@@ -636,10 +633,10 @@ static const CommandLineOption *FindInTable(const CommandLineOption *table, cons
 // psql connection-related options. Available only in PSQL mode -- in
 // SHELL mode they'd be meaningless (no auto-connect) and -h is reserved
 // for shell mode's "help" alias.
-static bool IsConnectionOption(const char *name) {
+static bool IsConnectionOption(std::string_view name) {
 	for (const char *conn :
 	     {"h", "host", "p", "port", "d", "dbname", "U", "username", "w", "no-password", "W", "password"}) {
-		if (StringUtil::Equals(name, conn)) {
+		if (name == conn) {
 			return true;
 		}
 	}

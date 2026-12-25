@@ -1,14 +1,13 @@
 #include "iresearch/formats/block_codecs.hpp"
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/message_buffer.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 
 #include "brotli/decode.h"
@@ -23,6 +22,7 @@
 #include "zstd.h"
 
 #define ZLIB_CONST
+#include <limits>
 #include <zlib.h>
 
 namespace duckdb {
@@ -37,7 +37,7 @@ constexpr int DEFLATE_MEMORY_LEVEL = 8;
 constexpr int BROTLI_WRITE_QUALITY = 8;
 
 uInt StreamStep(idx_t size) {
-	return UnsafeNumericCast<uInt>(std::min<idx_t>(size, NumericLimits<uInt>::Maximum()));
+	return UnsafeNumericCast<uInt>(std::min<idx_t>(size, std::numeric_limits<uInt>::max()));
 }
 
 struct LevelRange {
@@ -86,14 +86,12 @@ LZ4F_preferences_t Lz4FramePreferences(int level) {
 bool TryLz4HadoopFrames(const_data_ptr_t src, idx_t src_size, data_ptr_t dst, idx_t room, idx_t &produced) {
 	produced = 0;
 	while (src_size >= 2 * sizeof(uint32_t)) {
-		uint32_t frame[2];
-		memcpy(frame, src, sizeof(frame));
-		const uint32_t decompressed = BSwapIfLE(frame[0]);
-		const uint32_t compressed = BSwapIfLE(frame[1]);
-		src += sizeof(frame);
-		src_size -= sizeof(frame);
+		const uint32_t decompressed = absl::big_endian::Load32(src);
+		const uint32_t compressed = absl::big_endian::Load32(src + sizeof(uint32_t));
+		src += 2 * sizeof(uint32_t);
+		src_size -= 2 * sizeof(uint32_t);
 		if (compressed > src_size || decompressed > room - produced ||
-		    std::max(compressed, decompressed) > static_cast<uint32_t>(NumericLimits<int32_t>::Maximum())) {
+		    std::max(compressed, decompressed) > static_cast<uint32_t>(std::numeric_limits<int32_t>::max())) {
 			return false;
 		}
 		if (duckdb_lz4::LZ4_decompress_safe(const_char_ptr_cast(src), char_ptr_cast(dst + produced),
@@ -345,7 +343,7 @@ bool BlockDecompressor::Lz4(const_data_ptr_t src, idx_t src_size, Output &out, s
 	if (!out.Fixed()) {
 		throw InternalException("An LZ4 block decompresses only into a buffer of its known size");
 	}
-	if (src_size > NumericLimits<int32_t>::Maximum() || out.Room() > NumericLimits<int32_t>::Maximum()) {
+	if (src_size > std::numeric_limits<int32_t>::max() || out.Room() > std::numeric_limits<int32_t>::max()) {
 		error = "the block is larger than LZ4 supports";
 		return false;
 	}
@@ -606,7 +604,7 @@ void BlockCompressor::Deflate(std::span<const data_t> input, int flush, data_ptr
 	auto data = input.data();
 	auto remaining = input.size();
 	while (true) {
-		const auto step = std::min<idx_t>(remaining, NumericLimits<uInt>::Maximum());
+		const auto step = std::min<idx_t>(remaining, std::numeric_limits<uInt>::max());
 		const auto last = step == remaining;
 		stream.next_in = data;
 		stream.avail_in = UnsafeNumericCast<uInt>(step);
@@ -649,7 +647,7 @@ idx_t BlockCompressor::CompressOrStore(const_data_ptr_t src, idx_t size, data_pt
 idx_t BlockCompressor::Lz4Block(std::span<const data_t> input, data_ptr_t dst, idx_t capacity) {
 	const auto source = const_char_ptr_cast(input.data());
 	const auto source_size = NumericCast<int>(input.size());
-	const auto room = NumericCast<int>(std::min<idx_t>(capacity, NumericLimits<int32_t>::Maximum()));
+	const auto room = NumericCast<int>(std::min<idx_t>(capacity, std::numeric_limits<int32_t>::max()));
 	const int lz4_level = level == DEFAULT_LEVEL ? 0 : level;
 	const bool high = lz4_level >= LZ4HC_CLEVEL_MIN;
 	if (!lz4_state) {

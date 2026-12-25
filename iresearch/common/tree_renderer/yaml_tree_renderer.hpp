@@ -13,8 +13,7 @@ class YAMLTreeRenderer : public TreeRenderer {
 public:
 	explicit YAMLTreeRenderer() {
 	}
-	~YAMLTreeRenderer() override {
-	}
+	~YAMLTreeRenderer() override = default;
 
 public:
 	void Render(const ProfilingNode &op, BaseTreeRenderer &ss) override;

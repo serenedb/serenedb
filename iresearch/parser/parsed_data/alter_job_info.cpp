@@ -28,7 +28,7 @@ std::string AlterJobInfo::ToString() const {
 			return {" RENAME TO ", SQLIdentifier::ToString(new_name)};
 		}
 	}();
-	return absl::StrCat("ALTER JOB ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	return absl::StrCat("ALTER JOB ", GetQualifiedName().ToString(),
 	                    action, argument, ";");
 }
 

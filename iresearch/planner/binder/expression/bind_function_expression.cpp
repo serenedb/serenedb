@@ -230,14 +230,44 @@ optional_idx ParameterIndex(const FunctionSignature &signature, const FunctionAr
 	return position < signature.GetPositionalParameterCount() ? optional_idx(position) : optional_idx();
 }
 
-void RejectArrowLambdas(const FunctionExpression &function, const FunctionSignature &signature) {
+bool TakesOnlyLambda(const ScalarFunctionCatalogEntry &func, const FunctionArgument &argument, idx_t position) {
+	bool takes_lambda = false;
+	for (auto &overload : func.functions.functions) {
+		auto &signature = overload->GetSignature();
+		const auto index = ParameterIndex(signature, argument, position);
+		if (!index.IsValid()) {
+			continue;
+		}
+		if (signature.GetParameter(index.GetIndex()).GetType().id() != LogicalTypeId::LAMBDA) {
+			return false;
+		}
+		takes_lambda = true;
+	}
+	return takes_lambda;
+}
+
+void RejectArrowLambdas(const FunctionExpression &function, const ScalarFunctionCatalogEntry &func) {
 	auto &args = function.GetArguments();
 	for (idx_t i = 0; i < args.size(); i++) {
-		const auto index = ParameterIndex(signature, args[i], i);
-		if (index.IsValid() && signature.GetParameter(index.GetIndex()).GetType().id() == LogicalTypeId::LAMBDA) {
-			ExpressionBinder::RejectArrowLambda(args[i].GetExpression());
+		if (TakesOnlyLambda(func, args[i], i)) {
+			ExpressionBinder::RejectArrowLambda(args[i].GetExpression(), false);
 		}
 	}
+}
+
+bool ReadsAsParameterNames(const ParsedExpression &expr, bool takes_value) {
+	if (expr.GetExpressionClass() == ExpressionClass::COLUMN_REF) {
+		auto &name = expr.Cast<ColumnRefExpression>();
+		return !takes_value || !(name.IsQualified() || name.MacroParameter().IsValid());
+	}
+	if (expr.GetExpressionClass() != ExpressionClass::FUNCTION ||
+	    expr.Cast<FunctionExpression>().FunctionName() != "row") {
+		return false;
+	}
+	auto &names = expr.Cast<FunctionExpression>().GetArguments();
+	return !takes_value || (!names.empty() && absl::c_all_of(names, [](const FunctionArgument &name) {
+		       return ReadsAsParameterNames(name.GetExpression(), true);
+	       }));
 }
 
 //! Whether the call passes a lambda, or a list literal holding one, where an overload of the function takes a lambda
@@ -284,20 +314,16 @@ bool TakesLambdaSource(ClientContext &context, const FunctionExpression &functio
 
 } // namespace
 
-void ExpressionBinder::RejectArrowLambda(const ParsedExpression &expr) {
-	if (expr.GetExpressionType() == ExpressionType::ARROW) {
-		auto &left = *expr.Cast<OperatorExpression>().GetChildren().front();
-		const bool names = left.GetExpressionClass() == ExpressionClass::FUNCTION
-		                       ? left.Cast<FunctionExpression>().FunctionName() == "row"
-		                       : left.GetExpressionClass() == ExpressionClass::COLUMN_REF;
-		if (names) {
-			auto extra_info = Exception::InitializeExtraInfo(expr);
-			extra_info["hint"] = LAMBDA_SYNTAX_HINT;
-			throw BinderException(extra_info, "\"->\" is the JSON operator, not a lambda");
-		}
+void ExpressionBinder::RejectArrowLambda(const ParsedExpression &expr, bool takes_value) {
+	if (expr.GetExpressionType() == ExpressionType::ARROW &&
+	    ReadsAsParameterNames(*expr.Cast<OperatorExpression>().GetChildren().front(), takes_value)) {
+		auto extra_info = Exception::InitializeExtraInfo(expr);
+		extra_info["hint"] = LAMBDA_SYNTAX_HINT;
+		throw BinderException(extra_info, "\"->\" is the JSON operator, not a lambda");
 	}
 	if (expr.GetExpressionClass() != ExpressionClass::LAMBDA) {
-		ParsedExpressionIterator::EnumerateChildren(expr, RejectArrowLambda);
+		ParsedExpressionIterator::EnumerateChildren(
+		    expr, [&](const ParsedExpression &child) { RejectArrowLambda(child, takes_value); });
 	}
 }
 
@@ -509,7 +535,7 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 			return BindWithoutSetReturningExpansionImpl(
 			    *this, [&]() { return BindLambdaFunction(function, scalar, depth); });
 		}
-		RejectArrowLambdas(function, scalar.functions.functions.front()->GetSignature());
+		RejectArrowLambdas(function, scalar);
 		return BindFunction(function, scalar, depth);
 	}
 	case CatalogType::MACRO_ENTRY:

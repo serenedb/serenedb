@@ -29,8 +29,7 @@ struct IcebergOrderEntry {
 IcebergScanOrder::IcebergScanOrder() {
 }
 
-IcebergScanOrder::~IcebergScanOrder() {
-}
+IcebergScanOrder::~IcebergScanOrder() = default;
 
 void IcebergScanOrder::Set(std::unique_ptr<RowGroupOrderOptions> new_options) {
 	options = std::move(new_options);

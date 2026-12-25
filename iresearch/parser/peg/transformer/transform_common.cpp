@@ -3,7 +3,6 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
 

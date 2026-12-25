@@ -7,8 +7,6 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/radix.hpp"
@@ -19,6 +17,8 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/main/client_context.hpp"
+
+#include <absl/base/internal/endian.h>
 
 namespace duckdb {
 
@@ -859,7 +859,7 @@ void FinalizeSortData(Vector &result, idx_t size, const SortKeyLengthInfo &key_l
 	case LogicalTypeId::BIGINT: {
 		auto result_data = FlatVector::GetDataMutable<int64_t>(result);
 		for (idx_t r = 0; r < size; r++) {
-			result_data[r] = BSwapIfLE(result_data[r]);
+			result_data[r] = absl::big_endian::ToHost(result_data[r]);
 		}
 		break;
 	}
@@ -926,7 +926,7 @@ static void AssertSortKeyRoundTrip(std::vector<std::unique_ptr<SortKeyVectorData
 		if (result_is_blob) {
 			full_key = result_blob_data[key_idx];
 		} else {
-			bswapped_key = BSwapIfLE(result_int_data[key_idx]);
+			bswapped_key = absl::big_endian::FromHost(result_int_data[key_idx]);
 			full_key = string_t(const_char_ptr_cast(reinterpret_cast<const char *>(&bswapped_key)), sizeof(int64_t));
 		}
 
@@ -1449,13 +1449,13 @@ static void DecodeSortKeyFunction(DataChunk &args, ExpressionState &state, Vecto
 			for (idx_t i = 0; i < count; i++) {
 				const auto idx = sort_key_vec_format.sel->get_index(i);
 				D_ASSERT(sort_key_vec_format.validity.RowIsValid(idx));
-				bswapped_ints[i] = BSwapIfLE(sort_keys[idx]);
+				bswapped_ints[i] = absl::big_endian::FromHost(sort_keys[idx]);
 				decode_data[i] = DecodeSortKeyData(bswapped_ints[i]);
 			}
 		} else {
 			for (idx_t i = 0; i < count; i++) {
 				D_ASSERT(sort_key_vec_format.validity.RowIsValid(i));
-				bswapped_ints[i] = BSwapIfLE(sort_keys[i]);
+				bswapped_ints[i] = absl::big_endian::FromHost(sort_keys[i]);
 				decode_data[i] = DecodeSortKeyData(bswapped_ints[i]);
 			}
 		}

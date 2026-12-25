@@ -37,9 +37,7 @@ struct ByRangeFilterOptions {
 
   range_type range;
 
-  bool operator==(const ByRangeFilterOptions& rhs) const noexcept {
-    return range == rhs.range;
-  }
+  bool operator==(const ByRangeFilterOptions& rhs) const noexcept = default;
 };
 
 struct ByRangeOptions : ByRangeFilterOptions {
@@ -48,9 +46,7 @@ struct ByRangeOptions : ByRangeFilterOptions {
 
   ScoreMergeType merge{ScoreMergeType::Max};
 
-  bool operator==(const ByRangeOptions& rhs) const noexcept {
-    return filter_options::operator==(rhs) && merge == rhs.merge;
-  }
+  bool operator==(const ByRangeOptions& rhs) const noexcept = default;
 };
 
 struct RangeMinAcceptor {

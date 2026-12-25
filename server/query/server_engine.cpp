@@ -118,6 +118,14 @@ void ConfigureEngineDBConfig(duckdb::DBConfig& config,
   config.copy_to_written_type = irs::pg::ColumnarWrittenType;
   config.create_postgres_decoder = irs::pg::MakePostgresDecoder;
   config.SetOptionByName("data_directory", duckdb::Value{layout.directory});
+  // serenedb runs every query on the internal pool (sessions are scheduled as
+  // tasks; the driver is itself a pool worker), so there is no external thread
+  // feeding the scheduler. Default external_threads=1 would over-count
+  // parallelism by one and make `threads`/`cpu_threads` resolve to N-1 internal
+  // workers; zero makes the count exact and `threads=1` a true single worker.
+  // Sessions and background jobs run as tasks on that pool, so it must never be
+  // left empty.
+  config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
 }
 
 }  // namespace
@@ -137,10 +145,6 @@ void ConfigureServerDBConfig(duckdb::DBConfig& config) {
   config.SetOptionByName(
     "secret_directory",
     duckdb::Value{duckdb::FileSystem::JoinPath(layout.temp, "secrets")});
-  // DuckDB's own auto-detect uses std::thread::hardware_concurrency(), which
-  // ignores cgroup CPU limits and would over-thread in a container. Pin it to
-  // our cgroup-aware logical core count when unset, and publish the resolved
-  // value into the flag.
   auto threads = absl::GetFlag(FLAGS_cpu_threads);
   if (threads == 0) {
     threads = std::min<uint64_t>(irs::CountLogicalCores(),
@@ -148,13 +152,6 @@ void ConfigureServerDBConfig(duckdb::DBConfig& config) {
     absl::SetFlag(&FLAGS_cpu_threads, threads);
   }
   config.SetOptionByName("threads", duckdb::Value::UBIGINT(threads));
-  // serenedb runs every query on the internal pool (sessions are scheduled as
-  // tasks; the driver is itself a pool worker), so there is no external thread
-  // feeding the scheduler. Default external_threads=1 would over-count
-  // parallelism by one and make `threads`/`cpu_threads` resolve to N-1 internal
-  // workers; zero makes the count exact and `threads=1` a true single worker.
-  // Sessions run as tasks on that pool, so it must never be left empty.
-  config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
 }
 
 namespace {

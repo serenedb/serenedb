@@ -526,37 +526,7 @@ class PostingLeaf {
     }
   }
 
-  void ReadLeafDelta(doc_id_t prev) {
-    static_assert(Shape.delta);
-    prev = BaseOf(prev);
-    if constexpr (Shape.cursor) {
-      _cursor.base = prev;
-    }
-    auto& in = In();
-    if constexpr (Shape.reads == LeafReads::Grows) {
-      in.Advance();
-    }
-    if (_left_in_list >= kBlock) [[likely]] {
-      const auto bits = block_io::ReadBlockDelta(in, Enc(), _docs, prev);
-      _left_in_leaf = kBlock;
-      _left_in_list -= kBlock;
-      TakeFreqs(kBlock);
-      if constexpr (Shape.scored) {
-        _score.next_last = NextLast();
-        _score.bits = bits;
-      }
-    } else {
-      const auto tail = _left_in_list;
-      block_io::ReadTailDelta(tail, in, Enc(), _docs, prev);
-      _left_in_leaf = tail;
-      _left_in_list = 0;
-      TakeFreqs(tail);
-      if constexpr (Shape.scored) {
-        _score.bits = {};
-      }
-    }
-    _last = *(std::end(_docs) - 1);
-  }
+  void ReadLeafDelta(doc_id_t prev);
 
   template<bool Score = true>
   bool ReadLeafBelow(uint32_t len, doc_id_t min) {
@@ -642,7 +612,7 @@ class PostingLeaf {
   }
 
   template<typename Read>
-  IRS_NO_INLINE bool SeekToLeaf(doc_id_t target, Read&& read) {
+  IRS_FORCE_INLINE bool SeekToLeaf(doc_id_t target, Read&& read) {
     static_assert(Shape.cursor);
     if (_walk.Armed() && !_walk.Pending()) {
       if (_left_in_list == 0) [[unlikely]] {
@@ -696,16 +666,7 @@ class PostingLeaf {
     read(landing.doc);
   }
 
-  IRS_FORCE_INLINE bool ReadToDelta(doc_id_t target) {
-    return SeekToLeaf(target, [this](doc_id_t prev) IRS_FORCE_INLINE {
-      if constexpr (InputType::CONTIGUOUS) {
-        if (prev != _last) [[unlikely]] {
-          In().Landed();
-        }
-      }
-      ReadLeafDelta(prev);
-    });
-  }
+  bool ReadToDelta(doc_id_t target);
 
   uint32_t Landings(const doc_id_t* in, uint32_t n, uint32_t* blocks) {
     static_assert(Shape.cursor);
@@ -858,5 +819,50 @@ class PostingLeaf {
   BlockCursor<InputType> _walk;
   [[no_unique_address]] utils::Need<kLandings, bool> _landed{};
 };
+
+template<typename InputType, LeafShape Shape>
+void PostingLeaf<InputType, Shape>::ReadLeafDelta(doc_id_t prev) {
+  static_assert(Shape.delta);
+  prev = BaseOf(prev);
+  if constexpr (Shape.cursor) {
+    _cursor.base = prev;
+  }
+  auto& in = In();
+  if constexpr (Shape.reads == LeafReads::Grows) {
+    in.Advance();
+  }
+  if (_left_in_list >= kBlock) [[likely]] {
+    const auto bits = block_io::ReadBlockDelta(in, Enc(), _docs, prev);
+    _left_in_leaf = kBlock;
+    _left_in_list -= kBlock;
+    TakeFreqs(kBlock);
+    if constexpr (Shape.scored) {
+      _score.next_last = NextLast();
+      _score.bits = bits;
+    }
+  } else {
+    const auto tail = _left_in_list;
+    block_io::ReadTailDelta(tail, in, Enc(), _docs, prev);
+    _left_in_leaf = tail;
+    _left_in_list = 0;
+    TakeFreqs(tail);
+    if constexpr (Shape.scored) {
+      _score.bits = {};
+    }
+  }
+  _last = *(std::end(_docs) - 1);
+}
+
+template<typename InputType, LeafShape Shape>
+bool PostingLeaf<InputType, Shape>::ReadToDelta(doc_id_t target) {
+  return SeekToLeaf(target, [this](doc_id_t prev) IRS_FORCE_INLINE {
+    if constexpr (InputType::CONTIGUOUS) {
+      if (prev != _last) [[unlikely]] {
+        In().Landed();
+      }
+    }
+    ReadLeafDelta(prev);
+  });
+}
 
 }  // namespace irs::detail

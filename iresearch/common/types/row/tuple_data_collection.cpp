@@ -388,7 +388,7 @@ static inline void ToUnifiedFormatInternal(TupleDataVectorFormat &format, const 
 		    std::max((child_array_total_size + array_size) / array_size, format.unified.validity.Capacity());
 
 		// Create list entries!
-		format.array_list_entries = std::make_unique<list_entry_t[]>(list_entry_t_count);
+		format.array_list_entries = std::make_unique_for_overwrite<list_entry_t[]>(list_entry_t_count);
 		for (idx_t i = 0; i < list_entry_t_count; i++) {
 			format.array_list_entries[i].length = array_size;
 			format.array_list_entries[i].offset = i * array_size;

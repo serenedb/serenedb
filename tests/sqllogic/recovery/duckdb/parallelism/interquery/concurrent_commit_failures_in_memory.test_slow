@@ -20,11 +20,11 @@ loop i 0 3000
 
 onlyif threadid=16
 statement ok
-SET GLOBAL debug_force_commit_failure = true
+SET sdb_faults = 'force_commit_failure'
 
 onlyif threadid=16
 statement ok
-SET GLOBAL debug_force_commit_failure = false
+SET sdb_faults = '-force_commit_failure'
 
 endloop
 
@@ -49,9 +49,6 @@ COMMIT
 endloop
 
 endloop
-
-statement ok
-SET GLOBAL debug_force_commit_failure = false
 
 # every successful commit added one key and 10000 rows
 query

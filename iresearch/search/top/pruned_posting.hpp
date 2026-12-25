@@ -64,8 +64,8 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
 
   template<typename ExcludesArgs, typename... Args>
   PrunedPosting(Table table, ExcludesArgs&& excludes, Args&&... args)
-    : _excludes{std::make_from_tuple<Excludes>(
-        std::forward<ExcludesArgs>(excludes))},
+    : _excludes{
+        std::make_from_tuple<Excludes>(std::forward<ExcludesArgs>(excludes))},
       _admit{table} {
     Prepare(std::forward<Args>(args)...);
   }
@@ -179,9 +179,40 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
       excludes.HintSpans(spans);
     };
 
+  uint32_t HintCompetitive(std::span<uint32_t, detail::kMostSpans> blocks) {
+    const auto& index = _walk.Index();
+    const auto n = index.Size();
+    const auto b = _walk.Block();
+    SDB_ASSERT(b < n);
+    if (b < _hint_at || (_hint_at == 0 && this->InMemory(b))) {
+      return 0;
+    }
+    const auto count = CompetitiveBlocks(
+      index, b, _threshold, [&](uint32_t r) { return this->RunScore(r); },
+      [&](uint32_t c) { return this->BlockScore(c); }, blocks);
+    if (this->InMemory(blocks[count - 1])) {
+      _hint_at = 0;
+      return 0;
+    }
+    _hint_at = count == detail::kMostSpans ? blocks[count / 2] : n;
+    this->HintBlocks(blocks.first(count));
+    HintNorms(index, blocks.first(count));
+    return count;
+  }
+
+  IRS_NO_INLINE void HintNorms(const BlockIndex& index,
+                               std::span<const uint32_t> blocks) noexcept {
+    if (!_score.norms) {
+      return;
+    }
+    for (const auto b : blocks) {
+      _score.norms->Hint(index.First(b), index.Last(b));
+    }
+  }
+
   IRS_FORCE_INLINE void Hint() {
     uint32_t blocks[detail::kMostSpans];
-    const auto count = this->HintCompetitive(blocks);
+    const auto count = HintCompetitive(blocks);
     if constexpr (kHintsExcluded) {
       if (count != 0) {
         HintExcluded({blocks, count});
@@ -294,6 +325,7 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
   score_t _least_score = std::numeric_limits<score_t>::lowest();
   uint32_t _least_freq = 1;
   uint32_t _most_freq = 0;
+  uint32_t _hint_at = 0;
 };
 
 }  // namespace irs::top

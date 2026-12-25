@@ -123,7 +123,7 @@ struct TypeInfo {
 	std::string alias;
 	LogicalTypeId type;
 	hash_t GetHash() const;
-	bool operator==(const TypeInfo &other) const;
+	bool operator==(const TypeInfo &other) const = default;
 };
 
 struct HashTypeInfo {

@@ -2,13 +2,14 @@
 #include "iresearch/catalog/default/default_schemas.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/catalog/dependency_list.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/utils/string_distance.hpp"
 
 namespace duckdb {
 
@@ -48,20 +49,21 @@ optional_ptr<CatalogEntry> SchemaCatalogEntry::CreateIndex(ClientContext &contex
 }
 
 SimilarCatalogEntry SchemaCatalogEntry::GetSimilarEntry(CatalogTransaction transaction,
-                                                        const EntryLookupInfo &lookup_info) {
+                                                        const EntryLookupInfo &lookup_info, double cutoff) {
 	std::vector<std::reference_wrapper<CatalogEntry>> entries;
 	Scan(transaction, lookup_info.GetCatalogType(), [&](CatalogEntry &entry) { entries.push_back(entry); });
 	SimilarCatalogEntry result;
 	for (auto &entry_ref : entries) {
 		auto &entry = entry_ref.get();
-		if (transaction.context && !CatalogEntryRetriever(*transaction.context).Shows(entry)) {
+		const double similarity = irs::JaroSimilarity(irs::JaroMetric::JaroWinkler, irs::TextUnit::Character,
+		                                              entry.name.GetIdentifierName(), lookup_info.GetEntryName(), cutoff);
+		if (similarity < cutoff || similarity <= result.score ||
+		    (transaction.context && !CatalogEntryRetriever(*transaction.context).Shows(entry))) {
 			continue;
 		}
-		auto entry_score = StringUtil::SimilarityRating(entry.name.GetIdentifierName(), lookup_info.GetEntryName());
-		if (entry_score > result.score) {
-			result.score = entry_score;
-			result.name = Identifier(entry.name.GetIdentifierName());
-		}
+		cutoff = similarity;
+		result.score = similarity;
+		result.name = Identifier(entry.name.GetIdentifierName());
 	}
 	return result;
 }
@@ -75,7 +77,7 @@ optional_ptr<CatalogEntry> SchemaCatalogEntry::GetEntry(CatalogTransaction trans
 optional_ptr<CatalogEntry> SchemaCatalogEntry::GetNameHolder(CatalogTransaction transaction, CatalogType type,
                                                              const Identifier &name) {
 	auto entry = GetEntry(transaction, type, name);
-	if (entry || ParentCatalog().Compatibility() != SqlCompatibility::POSTGRES) {
+	if (entry || !ParentCatalog().IsSereneDBCatalog()) {
 		return entry;
 	}
 	for (const auto relation : {CatalogType::TABLE_ENTRY, CatalogType::INDEX_ENTRY, CatalogType::SEQUENCE_ENTRY}) {

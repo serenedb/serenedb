@@ -100,13 +100,12 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
     }
   }
 
-  template<typename Visitor>
-  IRS_FORCE_INLINE void ForEachScoredBlock(doc_id_t max, Visitor&& visit) {
+  void ForEachScoredBlock(doc_id_t max, BlockVisit visit) {
     if (_doc >= max) [[unlikely]] {
       return;
     }
     Unmask(_doc);
-    Base::ForEachScoredBlock(max, std::forward<Visitor>(visit));
+    Base::ForEachScoredBlock(max, visit);
   }
 
   void Fill(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
@@ -146,17 +145,11 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
     }
   }
 
-  template<typename DocsBuffer, typename ScoresBuffer>
-  void ScoreCandidates(DocsBuffer& cand_docs, ScoresBuffer& cand_scores,
-                       bool required) {
-    const auto count = static_cast<uint32_t>(cand_docs.size());
+  uint32_t ScoreCandidates(doc_id_t* cand_docs, score_t* cand_scores,
+                           uint32_t count, bool required) {
     SDB_ASSERT(count != 0);
     if (_doc > cand_docs[count - 1]) {
-      if (required) {
-        cand_docs.resize(0);
-        cand_scores.resize(0);
-      }
-      return;
+      return required ? 0 : count;
     }
     Mask();
     ABSL_CACHELINE_ALIGNED doc_id_t docs[kScoreBlock];
@@ -194,10 +187,7 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
       merge();
     }
     _provider.freq.value = _freqs.data;
-    if (required) {
-      cand_docs.resize(out);
-      cand_scores.resize(out);
-    }
+    return required ? out : count;
   }
 
  private:
@@ -256,5 +246,8 @@ class PostingPrunedDisj : public PrunedProbeBase<InputType> {
   doc_id_t _masked_max = doc_limits::kInvalid;
   bool _masked = false;
 };
+
+extern template class PostingPrunedDisj<duckdb::MemoryReader>;
+extern template class PostingPrunedDisj<duckdb::InputFileReader>;
 
 }  // namespace irs::top

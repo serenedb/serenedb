@@ -32,6 +32,7 @@
 #include "iresearch/utils/levenshtein_default_pdp.hpp"
 #include "iresearch/utils/levenshtein_utils.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/text_unit.hpp"
 
 namespace irs {
 
@@ -55,7 +56,7 @@ struct ByEditDistanceAllOptions {
 
   bool starts_with{false};
 
-  bool bytes{false};
+  TextUnit unit{TextUnit::Character};
 };
 
 struct ByEditDistanceOptions : ByEditDistanceAllOptions {
@@ -68,7 +69,7 @@ struct ByEditDistanceOptions : ByEditDistanceAllOptions {
     return term == rhs.term && prefix == rhs.prefix &&
            max_distance == rhs.max_distance &&
            with_transpositions == rhs.with_transpositions &&
-           starts_with == rhs.starts_with && bytes == rhs.bytes &&
+           starts_with == rhs.starts_with && unit == rhs.unit &&
            max_terms == rhs.max_terms && merge == rhs.merge;
   }
 };
@@ -116,7 +117,7 @@ struct LevenshteinAutomatonOptions {
   byte_type no_distance{1};
   bool with_transpositions{false};
   bool starts_with{false};
-  bool bytes{false};
+  TextUnit unit{TextUnit::Character};
   bool with_ties{false};
   size_t max_terms{};
   ScoreMergeType merge{ScoreMergeType::Max};
@@ -125,17 +126,18 @@ struct LevenshteinAutomatonOptions {
   LevenshteinAutomatonOptions(const ParametricDescription& d,
                               ByEditDistanceAllOptions::pdp_f provider,
                               bool with_transpositions, bool starts_with,
-                              bool bytes, bytes_view prefix, bytes_view term,
+                              TextUnit unit, bytes_view prefix, bytes_view term,
                               size_t max_terms);
   LevenshteinAutomatonOptions(const ParametricDescription&&,
-                              ByEditDistanceAllOptions::pdp_f, bool, bool, bool,
-                              bytes_view, bytes_view, size_t) = delete;
+                              ByEditDistanceAllOptions::pdp_f, bool, bool,
+                              TextUnit, bytes_view, bytes_view,
+                              size_t) = delete;
 
   bool operator==(const LevenshteinAutomatonOptions& rhs) const noexcept {
     return target == rhs.target && utf8_target_size == rhs.utf8_target_size &&
            no_distance == rhs.no_distance &&
            with_transpositions == rhs.with_transpositions &&
-           starts_with == rhs.starts_with && bytes == rhs.bytes &&
+           starts_with == rhs.starts_with && unit == rhs.unit &&
            with_ties == rhs.with_ties && max_terms == rhs.max_terms &&
            merge == rhs.merge;
   }

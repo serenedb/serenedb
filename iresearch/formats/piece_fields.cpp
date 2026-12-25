@@ -22,16 +22,20 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "iresearch/formats/index/term_dict_reader.hpp"
 #include "iresearch/formats/posting/reader.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/conjunction_acceptor.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
+#include "iresearch/utils/string.hpp"
 
 namespace irs {
 namespace {
@@ -141,6 +145,17 @@ class PieceTermIterator : public SeekTermIterator {
   Position _position = Position::Before;
 };
 
+template<bool kHasPayload>
+SeekTermIterator::ptr Only(const PieceTermReader& field,
+                           std::vector<uint32_t> matches,
+                           std::vector<byte_type> payloads) {
+  if (matches.empty()) {
+    return SeekTermIterator::empty();
+  }
+  return std::make_unique<PieceTermIterator<kHasPayload>>(
+    field, std::move(matches), std::move(payloads));
+}
+
 template<typename A>
 SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
   std::vector<uint32_t> matches;
@@ -156,11 +171,47 @@ SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
       matches.push_back(static_cast<uint32_t>(i));
     }
   }
-  if (matches.empty()) {
-    return SeekTermIterator::empty();
+  return Only<A::kHasPayload>(field, std::move(matches), std::move(payloads));
+}
+
+template<typename A>
+SeekTermIterator::ptr Walk(const PieceTermReader& field, const A& a) {
+  std::vector<uint32_t> matches;
+  std::vector<byte_type> payloads;
+  std::vector<typename A::State> states{a.Start()};
+  const bytes_view prefix = a.LowerBound();
+  bytes_view walked;
+  for (size_t i = field.LowerBound(prefix); i != field.size();) {
+    const bytes_view term = field.TermOf(i);
+    const size_t shared = CommonPrefixLength(walked, term);
+    walked = term;
+    states.resize(std::max(states.size(), term.size() + 1));
+    auto state = states[shared];
+    size_t alive = shared;
+    for (; alive != term.size(); ++alive) {
+      state = a.Step(state, term[alive]);
+      if (!A::Alive(state)) {
+        break;
+      }
+      states[alive + 1] = state;
+    }
+    if (alive < std::min(prefix.size(), term.size())) {
+      break;
+    }
+    typename A::PayloadType payload{};
+    if (alive == term.size() && a.Accept(state, payload)) {
+      matches.push_back(static_cast<uint32_t>(i));
+      payloads.push_back(payload);
+    }
+    ++i;
+    if (alive != term.size()) {
+      const bytes_view dead = term.substr(0, alive + 1);
+      i = GallopIndex(i, field.size(), [&](size_t at) IRS_FORCE_INLINE {
+        return field.TermOf(at).starts_with(dead);
+      });
+    }
   }
-  return std::make_unique<PieceTermIterator<A::kHasPayload>>(
-    field, std::move(matches), std::move(payloads));
+  return Only<true>(field, std::move(matches), std::move(payloads));
 }
 
 }  // namespace
@@ -221,12 +272,12 @@ SeekTermIterator::ptr PieceTermReader::iterator(const RegexpAcceptor& a) const {
 
 SeekTermIterator::ptr PieceTermReader::iterator(
   const LevenshteinAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return Filtered(*this, typed); });
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(
   const LevenshteinPrefixAcceptor& a) const {
-  return a.Visit([&](const auto& typed) { return Filtered(*this, typed); });
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(
@@ -236,7 +287,10 @@ SeekTermIterator::ptr PieceTermReader::iterator(
 
 SeekTermIterator::ptr PieceTermReader::iterator(
   const FuzzyConjunction& a) const {
-  return Filtered(*this, a);
+  if (a.HasPatterns()) {
+    return Filtered(*this, a);
+  }
+  return a.Visit([&](const auto& dfa) { return Walk(*this, dfa.Fuzzy()); });
 }
 
 PostingMeta PieceTermReader::Lookup(bytes_view term) const {

@@ -206,7 +206,7 @@ class HitBatcher {
   const duckdb::TableFilter* _score_filter = nullptr;
   duckdb::TableFilterState* _score_state = nullptr;
 
-  duckdb::buffer_ptr<duckdb::SelectionData> _sel_data;
+  std::shared_ptr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;
 
   Pending _ready = Pending::None;

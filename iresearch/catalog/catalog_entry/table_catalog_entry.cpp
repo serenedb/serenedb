@@ -3,7 +3,7 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
@@ -638,8 +638,8 @@ static void RenameExpression(ParsedExpression &root_expr, const RenameColumnInfo
 
 void TableCatalogEntry::RenameColumn(ColumnList &columns, std::vector<std::unique_ptr<Constraint>> &constraints,
                                      const RenameColumnInfo &info) {
-	IdentifierEquality same(columns.IsCaseSensitive());
-	ColumnList renamed(false, columns.IsCaseSensitive());
+	IdentifierEquality same(true);
+	ColumnList renamed(false);
 	renamed.Reserve(columns.LogicalColumnCount());
 	for (auto &col : columns.Logical()) {
 		auto copy = col.Copy();

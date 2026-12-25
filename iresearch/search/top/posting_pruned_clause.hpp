@@ -197,4 +197,7 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
   ABSL_CACHELINE_ALIGNED uint32_t _gather[kScoreBlock]{};
 };
 
+extern template class PostingPrunedClause<duckdb::MemoryReader>;
+extern template class PostingPrunedClause<duckdb::InputFileReader>;
+
 }  // namespace irs::top

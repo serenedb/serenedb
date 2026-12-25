@@ -350,6 +350,9 @@ std::string ScorerName(const irs::Scorer* scorer) {
   if (!scorer) {
     return "none";
   }
+  if (scorer == &irs::DefaultConstScore()) {
+    return "default";
+  }
   return scorer == &irs::ForceConstScore() ? "const" : "other";
 }
 
@@ -360,6 +363,12 @@ const irs::Scorer* ExpectedScorer() noexcept {
     return nullptr;
   } else {
     return &irs::ForceConstScore();
+  }
+}
+
+void SetConstScorer(irs::Filter& filter, BoolTarget parent) {
+  if (parent.occur != irs::Occur::MustNot) {
+    filter.SetScorer(&irs::ForceConstScore());
   }
 }
 
@@ -382,7 +391,6 @@ irs::Filter& AddRangeFilter(Filter&& root, uint64_t column,
                 std::is_same_v<T, std::string>) {
     auto& range = AddChild<irs::ByRange>(root);
     *range.mutable_field_id() = ExpectedFieldId(column);
-    range.SetScorer(ExpectedScorer<T>());
     auto& options = range.mutable_options()->range;
     if (min_value.has_value()) {
       options.min.assign(
@@ -546,6 +554,7 @@ irs::GeoDistanceFilter& AddGeoDistanceFilter(Filter&& root, uint64_t column,
                                              std::optional<double> max_distance,
                                              bool max_inclusive) {
   auto& geo = AddChild<irs::GeoDistanceFilter>(root);
+  SetConstScorer(geo, ToTarget(root));
   *geo.mutable_field_id() = ExpectedFieldId(column);
   auto* options = geo.mutable_options();
   options->origin = origin;
@@ -579,6 +588,7 @@ irs::GeoFilter& AddGeoFilter(Filter&& root, uint64_t column,
                              const S2Point& shape_point,
                              irs::GeoFilterType type) {
   auto& gf = AddChild<irs::GeoFilter>(root);
+  SetConstScorer(gf, ToTarget(root));
   *gf.mutable_field_id() = ExpectedFieldId(column);
   auto* options = gf.mutable_options();
   options->type = type;
@@ -597,6 +607,7 @@ irs::ByWildcardNGram& AddWildcardNGramFilter(Filter&& root, uint64_t column,
                                              bool has_positions) {
   auto column_analyzer = WildcardTokenizerProvider(column);
   auto& wf = AddChild<irs::ByWildcardNGram>(root);
+  SetConstScorer(wf, ToTarget(root));
   *wf.mutable_field_id() = ExpectedFieldId(column);
   auto* opts = wf.mutable_options();
   *opts = {pattern,
@@ -614,6 +625,7 @@ irs::ByWildcardNGram& AddRegexpNGramFilter(
   irs::RegexpSyntax syntax = irs::RegexpSyntax::Perl) {
   auto column_analyzer = WildcardTokenizerProvider(column);
   auto& rf = AddChild<irs::ByWildcardNGram>(root);
+  SetConstScorer(rf, ToTarget(root));
   *rf.mutable_field_id() = ExpectedFieldId(column);
   auto* opts = rf.mutable_options();
   *opts = {
@@ -644,7 +656,9 @@ irs::BooleanFilter& AddTermsFilter(Filter&& root, uint64_t column,
   auto& node =
     sdb::connector::AddTermSet(ToTarget(root), {.id = ExpectedFieldId(column)},
                                ExpectedDict(values.front()), terms, min_match);
-  node.SetScorer(ExpectedScorer<T>());
+  if (ExpectedScorer<T>()) {
+    SetConstScorer(node, ToTarget(root));
+  }
   return node;
 }
 
@@ -875,7 +889,8 @@ class SearchFilterBuilderTest : public ::testing::Test {
           }
           return std::string{f.type()().name()};
         }();
-        out += name + "\n";
+        absl::StrAppend(&out, name, " boost=", f.GetBoost(),
+                        ", scorer=", ScorerName(f.GetScorer()), "\n");
         if (type == irs::Type<irs::BooleanFilter>::id()) {
           const auto& node = irs::utils::downCast<irs::BooleanFilter>(f);
           for (const auto occur : irs::kAllOccur) {
@@ -905,9 +920,8 @@ class SearchFilterBuilderTest : public ::testing::Test {
         dump(f, out, 0);
         return out;
       };
-      ASSERT_EQ(root, expected) << "actual:\n"
-                                << dump_of(root) << "expected:\n"
-                                << dump_of(expected);
+      ASSERT_EQ(dump_of(expected), dump_of(root));
+      ASSERT_EQ(root, expected) << dump_of(root);
     }
   }
 

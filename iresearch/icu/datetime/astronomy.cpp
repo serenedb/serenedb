@@ -4,13 +4,13 @@
 
 #include <cmath>
 #include <limits>
+#include <numbers>
 
 namespace duckdb {
 namespace datetime {
 
-static constexpr double PI = 3.14159265358979323846;
-static constexpr double PI2 = PI * 2.0;
-static constexpr double DEGREES = PI / 180;
+static constexpr double PI2 = std::numbers::pi * 2.0;
+static constexpr double DEGREES = std::numbers::pi / 180;
 
 //! The instant of the Julian day epoch, in milliseconds
 static constexpr double JULIAN_EPOCH_MS = -210866760000000.0;
@@ -38,7 +38,7 @@ static double Norm2PI(double angle) {
 	return Normalize(angle, PI2);
 }
 static double NormPI(double angle) {
-	return Normalize(angle + PI, PI2) - PI;
+	return Normalize(angle + std::numbers::pi, PI2) - std::numbers::pi;
 }
 
 void Astronomer::ClearCache() {

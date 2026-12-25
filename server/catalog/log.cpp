@@ -839,8 +839,8 @@ void Log::PrepareNext() {
 }
 
 RecordBuffer::RecordBuffer()
-  : _buffer{std::make_unique<message::Buffer>(kRecordMinGrowth,
-                                              kRecordMaxGrowth)},
+  : _buffer{
+      std::make_unique<message::Buffer>(kRecordMinGrowth, kRecordMaxGrowth)},
     _writer{std::make_unique<message::Writer>(*_buffer)},
     _frame{_writer->Alloc(kFrameBytes)} {}
 

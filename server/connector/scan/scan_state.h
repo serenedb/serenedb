@@ -708,7 +708,7 @@ struct ColScanLocalState final : public ScanLocalState {
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
   bool has_mask = false;
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
-  duckdb::buffer_ptr<duckdb::SelectionData> live_sel_data;
+  std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
 };
 
@@ -737,7 +737,7 @@ struct RankedLocalState : public ScanLocalState, FetchLocalState {
   std::unique_ptr<duckdb::DataChunk> answer_chunk;
   std::vector<uint32_t> answer_order;
   duckdb::SelectionVector emit_sel;
-  duckdb::buffer_ptr<duckdb::SelectionData> emit_sel_data;
+  std::shared_ptr<duckdb::SelectionData> emit_sel_data;
 };
 
 struct TopKLocalState final : public RankedLocalState {

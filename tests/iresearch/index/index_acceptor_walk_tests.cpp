@@ -29,7 +29,6 @@
 #include <iresearch/search/detail/term_acceptor.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
 #include <iresearch/utils/conjunction_acceptor.hpp>
-#include <iresearch/utils/containers/small_vector.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
 #include <iresearch/utils/regexp_acceptor.hpp>
@@ -48,10 +47,10 @@
 
 using namespace std::literals;
 
-using WholeConjunction =
-  irs::FuzzyConjunctionOf<irs::BasicLevenshteinAcceptor<false>>;
-using PrefixConjunction =
-  irs::FuzzyConjunctionOf<irs::BasicLevenshteinPrefixAcceptor<false>>;
+using WholeConjunction = irs::FuzzyConjunctionOf<
+  irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>;
+using PrefixConjunction = irs::FuzzyConjunctionOf<
+  irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character>>;
 
 class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
  protected:
@@ -217,32 +216,6 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
 
   void AssertRe2Perl(size_t part, size_t parts);
 
-  static size_t RestrictedDamerau(std::span<const uint32_t> lhs,
-                                  std::span<const uint32_t> rhs) {
-    const size_t width = rhs.size() + 1;
-    std::vector<size_t> d((lhs.size() + 1) * width);
-    const auto at = [&](size_t i, size_t j) -> size_t& {
-      return d[i * width + j];
-    };
-    for (size_t i = 0; i <= lhs.size(); ++i) {
-      at(i, 0) = i;
-    }
-    for (size_t j = 0; j <= rhs.size(); ++j) {
-      at(0, j) = j;
-    }
-    for (size_t i = 1; i <= lhs.size(); ++i) {
-      for (size_t j = 1; j <= rhs.size(); ++j) {
-        at(i, j) = std::min({at(i - 1, j) + 1, at(i, j - 1) + 1,
-                             at(i - 1, j - 1) + (lhs[i - 1] != rhs[j - 1])});
-        if (i > 1 && j > 1 && lhs[i - 1] == rhs[j - 2] &&
-            lhs[i - 2] == rhs[j - 1]) {
-          at(i, j) = std::min(at(i, j), at(i - 2, j - 2) + 1);
-        }
-      }
-    }
-    return at(lhs.size(), rhs.size());
-  }
-
   void AssertEditDistanceOracle(std::span<const irs::SegmentView> reader,
                                 const irs::ParametricDescription& description,
                                 std::string_view target) {
@@ -253,10 +226,10 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
                                 const irs::ParametricDescription& description,
                                 bool transpositions, std::string_view prefix,
                                 std::string_view target) {
-    const auto fuzzy =
-      std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-        description, irs::ViewCast<irs::byte_type>(prefix),
-        irs::ViewCast<irs::byte_type>(target));
+    const auto fuzzy = std::make_shared<
+      const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+      description, irs::ViewCast<irs::byte_type>(prefix),
+      irs::ViewCast<irs::byte_type>(target));
     AssertEditDistanceWalk(reader, *fuzzy, description, transpositions, prefix,
                            target);
     const auto dfa = WholeConjunction::Make(fuzzy);
@@ -279,7 +252,7 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
                               std::string_view target) {
     const auto target_bytes = irs::ViewCast<irs::byte_type>(target);
     const auto prefix_bytes = irs::ViewCast<irs::byte_type>(prefix);
-    irs::containers::SmallVector<uint32_t, 16> target_chars;
+    std::u32string target_chars;
     irs::utf8_utils::ToUTF32<false>(target_bytes,
                                     std::back_inserter(target_chars));
 
@@ -302,19 +275,14 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
             continue;
           }
 
-          irs::containers::SmallVector<uint32_t, 16> expected_chars;
+          std::u32string expected_chars;
           if (!irs::utf8_utils::ToUTF32<true>(
                 expected_term.substr(prefix_bytes.size()),
                 std::back_inserter(expected_chars))) {
             continue;
           }
-          const auto edit_distance =
-            transpositions
-              ? RestrictedDamerau(
-                  {expected_chars.data(), expected_chars.size()},
-                  {target_chars.data(), target_chars.size()})
-              : irs::EditDistance(expected_chars.data(), expected_chars.size(),
-                                  target_chars.data(), target_chars.size());
+          const auto edit_distance = tests::ReferenceFuzzyDistance(
+            expected_chars, target_chars, transpositions);
           if (edit_distance > description.max_distance()) {
             continue;
           }
@@ -343,57 +311,35 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
                                   term.size());
   }
 
-  static size_t PrefixDistance(irs::bytes_view term,
-                               std::span<const uint32_t> target,
+  static size_t PrefixDistance(irs::bytes_view term, std::u32string_view target,
                                bool transpositions) {
     auto valid = term.size();
     while (!IsUtf8(term.substr(0, valid))) {
       --valid;
     }
-    irs::containers::SmallVector<uint32_t, 16> chars;
+    std::u32string chars;
     irs::utf8_utils::ToUTF32<false>(term.substr(0, valid),
                                     std::back_inserter(chars));
-    const size_t width = target.size() + 1;
-    std::vector<size_t> d((chars.size() + 1) * width);
-    const auto at = [&](size_t i, size_t j) -> size_t& {
-      return d[i * width + j];
-    };
-    for (size_t j = 0; j <= target.size(); ++j) {
-      at(0, j) = j;
-    }
-    size_t best = at(0, target.size());
-    for (size_t i = 1; i <= chars.size(); ++i) {
-      at(i, 0) = i;
-      for (size_t j = 1; j <= target.size(); ++j) {
-        at(i, j) =
-          std::min({at(i - 1, j) + 1, at(i, j - 1) + 1,
-                    at(i - 1, j - 1) + (chars[i - 1] != target[j - 1])});
-        if (transpositions && i > 1 && j > 1 && chars[i - 1] == target[j - 2] &&
-            chars[i - 2] == target[j - 1]) {
-          at(i, j) = std::min(at(i, j), at(i - 2, j - 2) + 1);
-        }
-      }
-      best = std::min(best, at(i, target.size()));
-    }
-    return best;
+    return tests::ReferenceFuzzyDistance(chars, target, transpositions, true);
   }
 
   void AssertPrefixDistanceOracle(std::span<const irs::SegmentView> reader,
                                   const irs::ParametricDescription& description,
                                   bool transpositions, std::string_view prefix,
                                   std::string_view target, bool check_source) {
-    const auto fuzzy =
-      std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-        description, irs::ViewCast<irs::byte_type>(prefix),
-        irs::ViewCast<irs::byte_type>(target));
-    const auto acceptor =
-      std::make_shared<const irs::BasicLevenshteinPrefixAcceptor<false>>(fuzzy);
+    const auto fuzzy = std::make_shared<
+      const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+      description, irs::ViewCast<irs::byte_type>(prefix),
+      irs::ViewCast<irs::byte_type>(target));
+    const auto acceptor = std::make_shared<
+      const irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character>>(
+      fuzzy);
     const auto dfa = PrefixConjunction::Make(acceptor);
     ASSERT_NE(nullptr, dfa);
     const PrefixConjunction small{{}, acceptor, 16384};
     const PrefixConjunction none{{}, acceptor, 0};
     const auto prefix_bytes = irs::ViewCast<irs::byte_type>(prefix);
-    irs::containers::SmallVector<uint32_t, 16> target_chars;
+    std::u32string target_chars;
     irs::utf8_utils::ToUTF32<false>(irs::ViewCast<irs::byte_type>(target),
                                     std::back_inserter(target_chars));
 
@@ -411,9 +357,8 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
           if (!term.starts_with(prefix_bytes)) {
             continue;
           }
-          const auto distance = PrefixDistance(
-            term.substr(prefix_bytes.size()),
-            {target_chars.data(), target_chars.size()}, transpositions);
+          const auto distance = PrefixDistance(term.substr(prefix_bytes.size()),
+                                               target_chars, transpositions);
           if (distance <= description.max_distance()) {
             expected.emplace_back(term, static_cast<irs::byte_type>(distance));
           }
@@ -441,13 +386,13 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
     }
   }
 
-  template<bool kBytes, typename Oracle>
+  template<irs::TextUnit kUnit, typename Oracle>
   void AssertFuzzyOracle(std::span<const irs::SegmentView> reader,
                          const irs::ParametricDescription& description,
                          std::string_view target, bool starts_with,
                          Oracle&& oracle) {
-    using Fuzzy = irs::BasicLevenshteinAcceptor<kBytes>;
-    using Prefix = irs::BasicLevenshteinPrefixAcceptor<kBytes>;
+    using Fuzzy = irs::BasicLevenshteinAcceptor<kUnit>;
+    using Prefix = irs::BasicLevenshteinPrefixAcceptor<kUnit>;
     const auto fuzzy = std::make_shared<const Fuzzy>(
       description, irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>(target));
@@ -497,24 +442,6 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
         }
       }
     }
-  }
-
-  static size_t SymbolDistance(std::span<const uint32_t> term,
-                               std::span<const uint32_t> target,
-                               bool transpositions, bool starts_with) {
-    const auto whole = [&](std::span<const uint32_t> lhs) {
-      return transpositions ? RestrictedDamerau(lhs, target)
-                            : irs::EditDistance(lhs.data(), lhs.size(),
-                                                target.data(), target.size());
-    };
-    if (!starts_with) {
-      return whole(term);
-    }
-    size_t best = whole({});
-    for (size_t size = 1; size <= term.size(); ++size) {
-      best = std::min(best, whole(term.first(size)));
-    }
-    return best;
   }
 
   static std::string LikeRegex(std::string_view pattern) {
@@ -597,10 +524,10 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_walk_matches_scan) {
       SCOPED_TRACE(testing::Message("Target: '")
                    << target << testing::Message("', Edit distance: ")
                    << size_t(description.max_distance()));
-      const auto fuzzy =
-        std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-          description, irs::kEmptyStringView<irs::byte_type>,
-          irs::ViewCast<irs::byte_type>(target));
+      const auto fuzzy = std::make_shared<
+        const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+        description, irs::kEmptyStringView<irs::byte_type>,
+        irs::ViewCast<irs::byte_type>(target));
       AssertWalk(reader, *fuzzy, true);
       const auto dfa = WholeConjunction::Make(fuzzy);
       ASSERT_NE(nullptr, dfa);
@@ -617,14 +544,14 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_payload_is_edit_distance) {
 
   auto reader = open_reader();
 
-  irs::containers::SmallVector<uint32_t, 16> target_chars;
+  std::u32string target_chars;
   irs::utf8_utils::ToUTF32<false>(irs::ViewCast<irs::byte_type>(kTarget),
                                   std::back_inserter(target_chars));
 
-  const auto fuzzy =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      description, irs::kEmptyStringView<irs::byte_type>,
-      irs::ViewCast<irs::byte_type>(kTarget));
+  const auto fuzzy = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+    description, irs::kEmptyStringView<irs::byte_type>,
+    irs::ViewCast<irs::byte_type>(kTarget));
   const auto dfa = WholeConjunction::Make(fuzzy);
   ASSERT_NE(nullptr, dfa);
 
@@ -641,14 +568,13 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_payload_is_edit_distance) {
       ASSERT_NE(nullptr, payload);
       while (walk->next()) {
         const auto term = walk->value();
-        irs::containers::SmallVector<uint32_t, 16> chars;
+        std::u32string chars;
         ASSERT_TRUE(
           irs::utf8_utils::ToUTF32<true>(term, std::back_inserter(chars)));
         SCOPED_TRACE(testing::Message("Term: '")
                      << irs::ViewCast<char>(term) << "'");
         ASSERT_EQ(1, payload->value.size());
-        ASSERT_EQ(irs::EditDistance(chars.data(), chars.size(),
-                                    target_chars.data(), target_chars.size()),
+        ASSERT_EQ(tests::ReferenceFuzzyDistance(chars, target_chars, false),
                   payload->value[0]);
         ++checked;
       }
@@ -777,10 +703,10 @@ TEST_P(AcceptorWalkIndexTestCase, fuzzy_conjunction_past_a_pattern_row_budget) {
     pattern("b.*", irs::RegexpAcceptor::kDefaultMaxDfaMem),
   };
   const auto description = irs::MakeParametricDescription(2, true);
-  const auto fuzzy =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      description, irs::kEmptyStringView<irs::byte_type>,
-      irs::ViewCast<irs::byte_type>("burden"sv));
+  const auto fuzzy = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+    description, irs::kEmptyStringView<irs::byte_type>,
+    irs::ViewCast<irs::byte_type>("burden"sv));
   const WholeConjunction conjunction{patterns, fuzzy};
   ASSERT_TRUE(irs::FuzzyConjunction::Unknown(conjunction.Start()));
   AssertWalk(reader, conjunction, true);
@@ -1081,7 +1007,7 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_transpositions_and_prefix) {
                      << prefix << "', target: '" << target
                      << "', distance: " << size_t{distance}
                      << ", transpositions: " << transpositions);
-        const irs::BasicLevenshteinAcceptor<false> acceptor{
+        const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character> acceptor{
           description, irs::ViewCast<irs::byte_type>(prefix),
           irs::ViewCast<irs::byte_type>(target)};
         AssertWalk(reader, acceptor, true);
@@ -1160,22 +1086,22 @@ TEST_P(AcceptorWalkIndexTestCase, fuzzy_source_walks_the_parametric_language) {
   auto reader = open_reader();
 
   const auto narrow = irs::MakeParametricDescription(1, false);
-  const auto small =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      narrow, irs::kEmptyStringView<irs::byte_type>,
-      irs::ViewCast<irs::byte_type>("burden"sv));
+  const auto small = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+    narrow, irs::kEmptyStringView<irs::byte_type>,
+    irs::ViewCast<irs::byte_type>("burden"sv));
   EXPECT_NE(nullptr, WholeConjunction::Make(small));
   EXPECT_EQ(nullptr, WholeConjunction::Make(small, 4096));
-  const auto prefixed =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      narrow, irs::ViewCast<irs::byte_type>("bu"sv),
-      irs::ViewCast<irs::byte_type>("rden"sv));
+  const auto prefixed = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+    narrow, irs::ViewCast<irs::byte_type>("bu"sv),
+    irs::ViewCast<irs::byte_type>("rden"sv));
 
   const auto wide = irs::MakeParametricDescription(4, false);
-  const auto large =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      wide, irs::kEmptyStringView<irs::byte_type>,
-      irs::ViewCast<irs::byte_type>("parliamentarians"sv));
+  const auto large = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+    wide, irs::kEmptyStringView<irs::byte_type>,
+    irs::ViewCast<irs::byte_type>("parliamentarians"sv));
   EXPECT_EQ(nullptr, WholeConjunction::Make(large));
 
   for (const auto& fuzzy : {small, prefixed, large}) {
@@ -1217,31 +1143,35 @@ TEST_P(AcceptorWalkIndexTestCase,
   auto reader = open_reader();
 
   const auto prefix_of =
-    [](std::shared_ptr<const irs::BasicLevenshteinAcceptor<false>> fuzzy) {
-      return std::make_shared<const irs::BasicLevenshteinPrefixAcceptor<false>>(
+    [](std::shared_ptr<
+       const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>
+         fuzzy) {
+      return std::make_shared<
+        const irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character>>(
         std::move(fuzzy));
     };
   const auto narrow = irs::MakeParametricDescription(1, false);
-  const auto small =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      narrow, irs::kEmptyStringView<irs::byte_type>,
-      irs::ViewCast<irs::byte_type>("burden"sv));
+  const auto small = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+    narrow, irs::kEmptyStringView<irs::byte_type>,
+    irs::ViewCast<irs::byte_type>("burden"sv));
   EXPECT_NE(nullptr, PrefixConjunction::Make(prefix_of(small)));
   EXPECT_EQ(nullptr, PrefixConjunction::Make(prefix_of(small), 4096));
-  const auto prefixed =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      narrow, irs::ViewCast<irs::byte_type>("bu"sv),
-      irs::ViewCast<irs::byte_type>("rden"sv));
+  const auto prefixed = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+    narrow, irs::ViewCast<irs::byte_type>("bu"sv),
+    irs::ViewCast<irs::byte_type>("rden"sv));
 
   const auto wide = irs::MakeParametricDescription(4, false);
-  const auto large =
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
-      wide, irs::kEmptyStringView<irs::byte_type>,
-      irs::ViewCast<irs::byte_type>("parliamentarians"sv));
+  const auto large = std::make_shared<
+    const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
+    wide, irs::kEmptyStringView<irs::byte_type>,
+    irs::ViewCast<irs::byte_type>("parliamentarians"sv));
   EXPECT_EQ(nullptr, PrefixConjunction::Make(prefix_of(large)));
 
   for (const auto& fuzzy : {small, prefixed, large}) {
-    const irs::BasicLevenshteinPrefixAcceptor<false> acceptor{fuzzy};
+    const irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character>
+      acceptor{fuzzy};
     const auto source = irs::MakeFuzzySource(fuzzy, true);
     ASSERT_NE(nullptr, source);
     size_t total = 0;
@@ -1398,14 +1328,14 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_bytes) {
                        << ", transpositions: " << transpositions
                        << ", starts with: " << starts_with);
           const auto target_view = irs::ViewCast<irs::byte_type>(target);
-          const std::vector<uint32_t> target_bytes{target_view.begin(),
-                                                   target_view.end()};
-          AssertFuzzyOracle<true>(
+          const std::u32string target_bytes{target_view.begin(),
+                                            target_view.end()};
+          AssertFuzzyOracle<irs::TextUnit::Byte>(
             reader, description, target, starts_with,
             [&](irs::bytes_view term) {
-              const std::vector<uint32_t> term_bytes{term.begin(), term.end()};
-              return SymbolDistance(term_bytes, target_bytes, transpositions,
-                                    starts_with);
+              const std::u32string term_bytes{term.begin(), term.end()};
+              return tests::ReferenceFuzzyDistance(term_bytes, target_bytes,
+                                                   transpositions, starts_with);
             });
         }
       }
@@ -1432,10 +1362,10 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_invalid_utf8_targets) {
 
   auto reader = open_reader();
 
-  constexpr uint32_t kNone = std::numeric_limits<uint32_t>::max();
+  constexpr char32_t kNone = std::numeric_limits<uint32_t>::max();
   struct Case {
     std::string_view target;
-    std::vector<uint32_t> symbols;
+    std::u32string symbols;
   };
   const Case cases[]{
     {"\xFF"
@@ -1462,15 +1392,15 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_invalid_utf8_targets) {
                        << target << "', distance: " << size_t{distance}
                        << ", transpositions: " << transpositions
                        << ", starts with: " << starts_with);
-          AssertFuzzyOracle<false>(reader, description, target, starts_with,
-                                   [&](irs::bytes_view term) {
-                                     std::vector<uint32_t> chars;
-                                     EXPECT_TRUE(irs::utf8_utils::ToUTF32<true>(
-                                       term, std::back_inserter(chars)));
-                                     return SymbolDistance(chars, symbols,
-                                                           transpositions,
-                                                           starts_with);
-                                   });
+          AssertFuzzyOracle<irs::TextUnit::Character>(
+            reader, description, target, starts_with,
+            [&](irs::bytes_view term) {
+              std::u32string chars;
+              EXPECT_TRUE(irs::utf8_utils::ToUTF32<true>(
+                term, std::back_inserter(chars)));
+              return tests::ReferenceFuzzyDistance(chars, symbols,
+                                                   transpositions, starts_with);
+            });
         }
       }
     }
@@ -1480,8 +1410,9 @@ TEST_P(AcceptorWalkIndexTestCase, levenshtein_invalid_utf8_targets) {
 TEST(empty_term_reader_test, prefix_walk_is_empty) {
   const irs::EmptyTermReader reader{0};
   const auto description = irs::MakeParametricDescription(1, false);
-  const irs::BasicLevenshteinPrefixAcceptor<false> acceptor{
-    std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+  const irs::BasicLevenshteinPrefixAcceptor<irs::TextUnit::Character> acceptor{
+    std::make_shared<
+      const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
       description, irs::kEmptyStringView<irs::byte_type>,
       irs::ViewCast<irs::byte_type>("abc"sv))};
   const auto walk = reader.iterator(acceptor);
@@ -1940,7 +1871,8 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_walk_is_the_intersection) {
       AssertSourceMatchesWalk(reader, conjunction, *source);
       continue;
     }
-    auto fuzzy = std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+    auto fuzzy = std::make_shared<
+      const irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>>(
       description, irs::ViewCast<irs::byte_type>(prefix),
       irs::ViewCast<irs::byte_type>(target));
     for (const size_t max_mem :

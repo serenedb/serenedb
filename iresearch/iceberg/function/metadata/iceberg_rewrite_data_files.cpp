@@ -56,7 +56,7 @@ static int64_t ParseByteSizeNamedParameter(const Value &value, const char *param
 		throw InvalidInputException("iceberg_rewrite_data_files: '%s' must be >= %lld bytes, got %llu", parameter_name,
 		                            MIN_TARGET_FILE_SIZE_BYTES, static_cast<unsigned long long>(parsed_value));
 	}
-	if (parsed_value > static_cast<idx_t>(NumericLimits<int64_t>::Maximum())) {
+	if (parsed_value > static_cast<idx_t>(std::numeric_limits<int64_t>::max())) {
 		throw InvalidInputException("iceberg_rewrite_data_files: '%s' is too large", parameter_name);
 	}
 	return static_cast<int64_t>(parsed_value);

@@ -111,10 +111,10 @@ struct PlainScan final : SegmentScanState {
               duckdb::ScanVectorType) {
     SDB_ASSERT(!entries.streams);
     entries.Allocate();
-    entries.leaf->Select(entries, result, result_offset, count,
-                         SelectedEntries{static_cast<uint32_t>(start),
-                                         static_cast<uint32_t>(start + span),
-                                         rows.data()});
+    entries.leaf->Select(
+      entries, result, result_offset, count,
+      SelectedEntries{static_cast<uint32_t>(start),
+                      static_cast<uint32_t>(start + span), rows.data()});
   }
 
   void Stream(duckdb::Vector& result, idx_t result_offset, idx_t start,

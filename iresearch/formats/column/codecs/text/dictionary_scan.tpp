@@ -579,10 +579,9 @@ struct Outputs<LeafT, ColumnOutput::Values> {
              duckdb::Vector& result) {
     EnsureEntries(asked, entry_at);
     entries.ReferenceHeap(result);
-    WriteRows<kSurvivors>(
-      asked.count, asked.span, entry_at, row_at, result,
-      [values = entries.values](idx_t code)
-        IRS_FORCE_INLINE { return values[code]; });
+    WriteRows<kSurvivors>(asked.count, asked.span, entry_at, row_at, result,
+                          [values = entries.values](idx_t code)
+                            IRS_FORCE_INLINE { return values[code]; });
   }
 
   void FilterEveryEntry(const duckdb::Expression& expr,
@@ -1057,9 +1056,7 @@ struct Outputs {
     return derived;
   }
 
-  bool ReadsEncoded() {
-    return !kFromSizes<Leaf, O> && strings.ReadsEncoded();
-  }
+  bool ReadsEncoded() { return !kFromSizes<Leaf, O> && strings.ReadsEncoded(); }
 
   bool WholePays(const RowsAsked& asked) {
     return (asked.decodes && asked.count * 2 > STANDARD_VECTOR_SIZE) ||
@@ -1077,9 +1074,7 @@ struct Outputs {
             asked.rest * asked.count >= rows * asked.span);
   }
 
-  bool FiltersAtOnce() const noexcept {
-    return kFromSizes<Leaf, O> || Ready();
-  }
+  bool FiltersAtOnce() const noexcept { return kFromSizes<Leaf, O> || Ready(); }
 
   template<bool kSurvivors = false, typename Entry, typename Row>
   void Write(const RowsAsked& asked, Entry entry_at, Row row_at,
@@ -1119,20 +1114,18 @@ struct Outputs {
         strings.entries.ReferenceHeap(result);
       }
       const auto* values = strings.entries.values;
-      const auto prefetch = [bytes = column.TextBytes()](const string_t& value)
-                              IRS_FORCE_INLINE {
-                                if constexpr (kReadsText<O>) {
-                                  PrefetchText(
-                                    value.GetData(),
-                                    std::min<uint64_t>(value.GetSize(), bytes));
-                                } else {
-                                  __builtin_prefetch(&value);
-                                }
-                              };
-      const auto value_of = [values, args = column.Args()](idx_t code)
-                              IRS_FORCE_INLINE {
-                                return OutputOf<O>(values[code], args);
-                              };
+      const auto prefetch =
+        [bytes = column.TextBytes()](const string_t& value) IRS_FORCE_INLINE {
+          if constexpr (kReadsText<O>) {
+            PrefetchText(value.GetData(),
+                         std::min<uint64_t>(value.GetSize(), bytes));
+          } else {
+            __builtin_prefetch(&value);
+          }
+        };
+      const auto value_of =
+        [values, args = column.Args()](idx_t code)
+          IRS_FORCE_INLINE { return OutputOf<O>(values[code], args); };
       for (idx_t i = 0; i < asked.count; ++i) {
         prefetch(values[entry_at(i)]);
       }
@@ -1384,8 +1377,8 @@ struct DictionaryScan final : SegmentScanState {
 template<typename Leaf, ColumnOutput O>
 inline constexpr DecompressionFunction kDictionaryOutput = [] consteval {
   using Scan = DictionaryScan<Outputs<Leaf, O>>;
-  auto f = kCommonOutput<
-    DictionaryScan<Outputs<Leaf, ColumnOutput::Values>>, O>;
+  auto f =
+    kCommonOutput<DictionaryScan<Outputs<Leaf, ColumnOutput::Values>>, O>;
   f.init_scan = InitScan<Scan>;
   f.scan = ScanVector<Scan>;
   f.select = Select<Scan>;

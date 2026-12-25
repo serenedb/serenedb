@@ -203,8 +203,7 @@ struct EntryFrames {
     };
     uint32_t f = 0;
     enter(f);
-    while (const char* hit =
-             needle.finder.Find(needle.pattern, value, end)) {
+    while (const char* hit = needle.finder.Find(needle.pattern, value, end)) {
       if (hit >= frame_end) {
         while (f + 1 < frames.size() && hit >= heap + frame_off[f + 1]) {
           enter(++f);
@@ -252,10 +251,9 @@ struct EntryFrames {
         ReferenceHeap(result);
       }
     } else {
-      Lengths<O>(count, entry_at, [&](idx_t i, uint64_t length)
-                                    IRS_FORCE_INLINE {
-                                      out[i] = static_cast<int64_t>(length);
-                                    });
+      Lengths<O>(count, entry_at,
+                 [&](idx_t i, uint64_t length)
+                   IRS_FORCE_INLINE { out[i] = static_cast<int64_t>(length); });
     }
   }
 

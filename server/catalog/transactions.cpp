@@ -250,7 +250,6 @@ void Transactions::Close() {
 Transactions::Placed Transactions::Place(
   const std::optional<RecordBuffer>& record) {
   Placed placed;
-  absl::MutexLock sequence{&_sequence_mutex};
   if (record && _log) {
     placed.range = _log->Reserve(record->PayloadBytes());
     placed.end = placed.range.end;
@@ -326,24 +325,6 @@ void Transactions::AwaitPublished(Tick commit) const {
        seen = _last_commit.load(std::memory_order_acquire)) {
     _last_commit.wait(seen, std::memory_order_acquire);
   }
-}
-
-void Transactions::CommitStorage(
-  absl::Mutex& table, absl::FunctionRef<std::optional<RecordBuffer>()> build,
-  absl::FunctionRef<void(Tick)> apply) {
-  std::optional<RecordBuffer> record;
-  Placed placed;
-  {
-    absl::MutexLock lock{&table};
-    record = build();
-    placed = Place(record);
-    PastPlace(placed.commit, [&] { apply(placed.commit); });
-  }
-  if (placed.range.end != 0) {
-    _log->Write(placed.range, *record);
-    _log->Sync(placed.range.end);
-  }
-  Publish(placed.commit, false, false);
 }
 
 std::optional<Lsn> Transactions::CommitEnd(Tick commit) {

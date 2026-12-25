@@ -158,6 +158,12 @@ class Transaction::Commitment final {
     Progress* progress = nullptr;
     ProgressValue value;
   };
+  struct ChangedStores {
+    search::Stores kept;
+    search::Stores dropped;
+
+    bool operator==(const ChangedStores&) const = default;
+  };
 
   bool ChangesObjects() const noexcept { return !_stored.operations.empty(); }
   bool ChangesTemporary() const noexcept {
@@ -173,7 +179,7 @@ class Transaction::Commitment final {
   void MergeStored();
   void MergeTemporary();
   void Encode();
-  search::Stores Tables() const;
+  ChangedStores Tables() const;
   search::NextLayouts Layouts() const;
   void RequireAlone();
   void CheckCounters() const;
@@ -306,33 +312,41 @@ void Transaction::Commitment::Encode() {
   _writer->Oids(Transactions::Get().PeekOid());
 }
 
-search::Stores Transaction::Commitment::Tables() const {
-  search::Stores stores{_transaction._claims.begin(),
-                        _transaction._claims.end()};
-  _transaction._writes.AddLocked(stores);
+Transaction::Commitment::ChangedStores Transaction::Commitment::Tables() const {
+  ChangedStores stores;
+  auto& [kept, dropped] = stores;
+  for (auto* store : _transaction._claims) {
+    if (_transaction.Newest(store->GetId())) {
+      kept.push_back(store);
+    }
+  }
+  _transaction._writes.AddLocked(kept);
   const auto add_changed = [&](const Changes& changes,
                                const CatalogVersion& installed,
                                const CatalogVersion& after) {
-    const auto add = [&](Oid oid) {
-      const auto& was = installed.Find(oid);
-      const auto& relation = was ? was : after.Find(oid);
-      if (relation && relation->running) {
-        stores.push_back(&relation->RunningAs<search::Store>());
+    const auto keep = [&](Oid oid) {
+      if (const auto& relation = after.Find(oid);
+          relation && relation->running) {
+        kept.push_back(&relation->RunningAs<search::Store>());
       }
     };
     for (const auto oid :
          ChangedRelations(installed, after, changes.operations)) {
       const auto* was = installed.Find(oid).get();
       const auto* is = after.Find(oid).get();
-      add(oid);
+      if (is) {
+        keep(oid);
+      } else {
+        dropped.push_back(&was->RunningAs<search::Store>());
+      }
       ForEachForeign(was, [&](const Constraint& key) {
         if (!HasConstraint(is, key.oid)) {
-          add(key.referenced_table);
+          keep(key.referenced_table);
         }
       });
       ForEachForeign(is, [&](const Constraint& key) {
         if (!HasConstraint(was, key.oid)) {
-          add(key.referenced_table);
+          keep(key.referenced_table);
         }
       });
     }
@@ -344,10 +358,10 @@ search::Stores Transaction::Commitment::Tables() const {
     add_changed(_temporary, *_installed_temporary,
                 *_transaction._committing_temporary);
   }
-  absl::c_sort(stores, [](const search::Store* a, const search::Store* b) {
+  absl::c_sort(kept, [](const search::Store* a, const search::Store* b) {
     return a->GetId() < b->GetId();
   });
-  stores.erase(std::ranges::unique(stores).begin(), stores.end());
+  kept.erase(std::ranges::unique(kept).begin(), kept.end());
   return stores;
 }
 
@@ -580,7 +594,7 @@ bool Transaction::Commitment::Attempt() {
   const auto tables = Tables();
   {
     MutexSet locks;
-    for (const auto* store : tables) {
+    for (const auto* store : tables.kept) {
       locks.Lock(store->CommitMutex());
     }
     MergeStored();
@@ -634,7 +648,20 @@ bool Transaction::Commitment::Attempt() {
           ERR_MSG("catalog WAL: could not append the transaction"));
       }
     }
-    placed = transactions.Place(record);
+    const auto* lost = [&] {
+      absl::MutexLock sequence{&transactions.SequenceMutex()};
+      const auto* written = writes.FindDropped();
+      if (!written) {
+        placed = transactions.Place(record);
+        for (auto* store : tables.dropped) {
+          store->Dropped();
+        }
+      }
+      return written;
+    }();
+    if (lost) {
+      writes.Lose(*lost);
+    }
     PastPlace(placed.commit, [&] {
       for (const auto& [_, next] : layouts) {
         next.store->SetLayout(next.layout);
@@ -643,11 +670,8 @@ bool Transaction::Commitment::Attempt() {
       for (const auto& [_, next] : layouts) {
         next.store->PublishLayout(placed.commit);
       }
-      for (auto* store : tables) {
+      for (auto* store : tables.kept) {
         _wrote_rows = _wrote_rows || writes.WritesRows(*store);
-        if (!_transaction.Newest(store->GetId())) {
-          store->Dropped();
-        }
         store->ClaimInstalled(_transaction._id);
       }
       for (const auto oid : _drops) {

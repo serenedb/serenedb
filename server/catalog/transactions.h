@@ -149,15 +149,15 @@ class Transactions final {
   absl::Mutex& ObjectsMutex() noexcept ABSL_LOCK_RETURNED(_objects_mutex) {
     return _objects_mutex;
   }
+  absl::Mutex& SequenceMutex() noexcept ABSL_LOCK_RETURNED(_sequence_mutex) {
+    return _sequence_mutex;
+  }
   Placed Place(const std::optional<RecordBuffer>& record)
-    ABSL_LOCKS_EXCLUDED(_sequence_mutex);
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_sequence_mutex);
   void Install(VersionPtr version, Tick commit)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_objects_mutex);
   void Write(const Placed& placed, std::optional<RecordBuffer>& record);
   void Publish(Tick commit, bool catalog, bool wait);
-  void CommitStorage(absl::Mutex& table,
-                     absl::FunctionRef<std::optional<RecordBuffer>()> build,
-                     absl::FunctionRef<void(Tick)> apply);
   void AwaitPublished(Tick commit) const;
   std::optional<Lsn> CommitEnd(Tick commit)
     ABSL_LOCKS_EXCLUDED(_sequence_mutex);

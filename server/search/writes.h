@@ -378,6 +378,8 @@ class Writes {
   void RequireAlone(const Store& store);
   bool HasChanges() const;
   bool WritesRows(const Store& store) const;
+  const StoreWrites* FindDropped() const noexcept;
+  [[noreturn]] void Lose(const StoreWrites& w);
   void PrepareCommit(duckdb::ClientContext& context);
   void AddLocked(Stores& stores) const;
   bool Validate(duckdb::ClientContext& context, const NextLayouts& layouts);
@@ -404,7 +406,6 @@ class Writes {
   std::vector<ReferencingKey> Referencing(catalog::Oid table) const;
   StoreWrites* Related(const Store& store, StoreWrites& w);
   void WaitFor(Tick commit) noexcept;
-  [[noreturn]] void Lose(const StoreWrites& w);
   LayoutPtr LayoutToPack(const StoreWrites& w);
   void CheckChanged(const StoreWrites& w,
                     std::span<const StoreWrites::ChangedRows> changed);

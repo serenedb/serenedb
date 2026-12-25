@@ -2634,6 +2634,15 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
   }
 }
 
+const StoreWrites* Writes::FindDropped() const noexcept {
+  for (const auto& [_, w] : _writes) {
+    if (w.prepared && w.store->IsDropped()) {
+      return &w;
+    }
+  }
+  return nullptr;
+}
+
 void Writes::CheckLayout(const StoreWrites& w) {
   const auto& layout = *w.layout;
   if (w.store->IsDropped() || !FitsLayout(w, layout) ||

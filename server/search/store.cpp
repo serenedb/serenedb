@@ -230,6 +230,31 @@ irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
   return std::move(*merged);
 }
 
+template<typename Build, typename Apply>
+void CommitOwn(const Store& store, Build&& build, Apply&& apply) {
+  auto& transactions = catalog::Transactions::Get();
+  std::optional<catalog::RecordBuffer> record;
+  catalog::Transactions::Placed placed;
+  {
+    absl::MutexLock lock{&store.CommitMutex()};
+    record = build();
+    {
+      absl::MutexLock sequence{&transactions.SequenceMutex()};
+      if (store.IsDropped()) {
+        record.reset();
+      }
+      placed = transactions.Place(record);
+    }
+    catalog::PastPlace(placed.commit, [&] { apply(placed.commit); });
+  }
+  if (placed.range.end != 0) {
+    auto& log = *transactions.GetLog();
+    log.Write(placed.range, *record);
+    log.Sync(placed.range.end);
+  }
+  transactions.Publish(placed.commit, false, false);
+}
+
 }  // namespace
 
 irs::SegmentWriterOptions Store::MergeOptions(const Layout& layout,
@@ -694,13 +719,13 @@ std::shared_ptr<const StoreVersion> Store::CommitReplace(
   absl::c_sort(maps, irs::kBySourceRank);
   std::optional<Store::Replacement> prepared;
   std::shared_ptr<const StoreVersion> published;
-  catalog::Transactions::Get().CommitStorage(
-    CommitMutex(),
+  CommitOwn(
+    *this,
     [&] {
       prepared.emplace(PrepareReplace(replaced, folded, std::move(added),
                                       std::move(maps), memory_below));
       std::optional<catalog::RecordBuffer> record;
-      if (logged && IsDurable() && !IsDropped() && !Empty(prepared->delta)) {
+      if (logged && IsDurable() && !Empty(prepared->delta)) {
         record = catalog::RowsRecord(_id, prepared->delta);
       }
       return record;
@@ -714,9 +739,8 @@ std::shared_ptr<const StoreVersion> Store::CommitReplace(
 }
 
 void Store::CommitUnlogged(absl::FunctionRef<void(Tick)> apply) {
-  catalog::Transactions::Get().CommitStorage(
-    CommitMutex(), [] { return std::optional<catalog::RecordBuffer>{}; },
-    apply);
+  CommitOwn(
+    *this, [] { return std::optional<catalog::RecordBuffer>{}; }, apply);
 }
 
 void Store::WriteOut() {

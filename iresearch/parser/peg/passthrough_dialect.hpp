@@ -22,19 +22,17 @@ public:
 	PassthroughTokenMatcher() : AtomicMatcher(TYPE) {
 	}
 
-	MatcherResult MatchAtomic(MatchState &state) const override {
-		auto current = state.token_iterator.Current();
-		if (!current || current->type == TokenType::TERMINATOR || current->type == TokenType::END_OF_INPUT ||
-		    current->type == TokenType::END_OF_INPUT_AUTOCOMPLETE) {
-			return MatcherResult::Failure();
+	bool CanStartWith(const GrammarSymbol &symbol) const override {
+		return symbol.id != TokenSymbol::END_OF_INPUT;
+	}
+
+	ParseResult *MatchAtomic(MatchState &state) const override {
+		if (state.tokens[state.position].type == TokenType::TERMINATOR) {
+			return nullptr;
 		}
 		// always advances, so a repeat over this matcher terminates
-		std::string_view text = current->text;
-		auto offset = current->offset;
-		auto length = current->text.size();
-		state.token_iterator.Advance();
-		state.UpdateMaxTokenIndex();
-		return state.AllocateParseResult<TokenParseResult>(text, offset, length);
+		auto &token = state.Consume();
+		return state.MakeResult<TokenParseResult>(token.text);
 	}
 
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {

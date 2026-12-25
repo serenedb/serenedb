@@ -11,7 +11,8 @@ SET warnings_as_errors = False;
 statement error
 SELECT list_transform([1], x -> x + 1);
 ----
-db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
 
 
 # An unknown scope is also diagnosed when the logger is invoked.
@@ -57,4 +58,5 @@ db error: ERROR: test warning
 statement error
 SELECT list_transform([1], x -> x + 1);
 ----
-db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".

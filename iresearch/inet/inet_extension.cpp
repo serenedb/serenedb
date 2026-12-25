@@ -151,17 +151,6 @@ static bool InetToVarcharCast(Vector &source, Vector &result, idx_t count, CastP
 	return true;
 }
 
-static BoundCastInfo BindInetToVarchar(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
-	if (input.context) {
-		auto &context = *input.context;
-		auto db = DatabaseManager::Get(context).GetDatabase(DatabaseManager::TryGetDefaultDatabase(context));
-		if (db && db->GetCatalog().Compatibility() == SqlCompatibility::POSTGRES) {
-			return BoundCastInfo(InetToVarcharCast<true>);
-		}
-	}
-	return BoundCastInfo(InetToVarcharCast<false>);
-}
-
 struct InetResult {
 	explicit InetResult(Vector &result_p)
 	    : result(result_p),
@@ -1046,7 +1035,7 @@ void RegisterInet(BuiltinFunctions &loader) {
 	loader.AddType("CIDR", cidr_type);
 
 	// Register cast functions
-	loader.AddCastFunction(inet_type, LogicalType::VARCHAR, BindInetToVarchar);
+	loader.AddCastFunction(inet_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));
 	loader.AddCastFunction(LogicalType::VARCHAR, inet_type, BoundCastInfo(VarcharToInetCast<false>));
 	loader.AddCastFunction(cidr_type, LogicalType::VARCHAR, BoundCastInfo(InetToVarcharCast<true>));
 	loader.AddCastFunction(LogicalType::VARCHAR, cidr_type, BoundCastInfo(VarcharToInetCast<true>));

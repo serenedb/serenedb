@@ -79,7 +79,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(std::unique_p
 	FilterPushdown child_pushdown(optimizer, options);
 	for (idx_t i = 0; i < filters.size(); i++) {
 		auto &f = *filters[i];
-		if (f.bindings.contains(aggr.aggregate_index)) {
+		if (aggr.grouping_sets.size() <= 1 && f.bindings.contains(aggr.aggregate_index)) {
 			ReadGroupsOfFirstValues(aggr, f.filter);
 			f.ExtractBindings();
 		}

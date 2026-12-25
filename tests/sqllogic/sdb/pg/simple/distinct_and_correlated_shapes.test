@@ -336,3 +336,61 @@ sum
 
 statement ok
 DROP TABLE dcs_rows;
+
+
+# The first value of a group is not the group's key in a grouping set without that key.
+
+statement ok
+CREATE TABLE first_keys(c INT, t TEXT);
+
+
+statement ok
+INSERT INTO first_keys VALUES (1, 'A'), (1, 'a');
+
+
+query
+SELECT c, first(c) AS f, count(*) AS n FROM first_keys GROUP BY ROLLUP(c) HAVING first(c) = 1 ORDER BY c;
+----
+c	f	n
+1	1	2
+NULL	1	2
+
+
+query
+SELECT count(*) AS n FROM first_keys GROUP BY ROLLUP(lower(t)) HAVING lower(first(t)) = 'a';
+----
+n
+2
+2
+
+
+statement ok
+DROP TABLE first_keys;
+
+
+# A cast of a struct's field that is read from the first row of a group runs for that row only.
+
+statement ok
+CREATE TABLE first_fields(k INT, ts INT, s STRUCT(a TEXT));
+
+
+statement ok
+INSERT INTO first_fields VALUES (1, 1, {'a': '1'}), (1, 2, {'a': 'x'});
+
+
+query
+SELECT k, (first(s ORDER BY ts)).a::INT AS a FROM first_fields GROUP BY k;
+----
+k	a
+1	1
+
+
+query
+SELECT k, (s).a::INT AS a FROM (SELECT DISTINCT ON (k) k, s FROM first_fields ORDER BY k, ts) q;
+----
+k	a
+1	1
+
+
+statement ok
+DROP TABLE first_fields;

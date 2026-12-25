@@ -1394,6 +1394,13 @@ void RemoveUnusedColumns::CheckPushdownExtract(LogicalOperator &op) {
 				//! Already explicitly disabled, don't need to check
 				continue;
 			}
+			if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+				for (auto &struct_extract : col.struct_extracts) {
+					for (auto &component : struct_extract.components) {
+						component.cast = nullptr;
+					}
+				}
+			}
 			col.supports_pushdown_extract = PushdownExtractSupport::ENABLED;
 		}
 		return;

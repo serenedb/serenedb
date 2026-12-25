@@ -897,6 +897,22 @@ ArrowIpcBufferSpan CheckedSpan(const ArrowIpcMessage &message, idx_t index, idx_
 	return span;
 }
 
+int64_t UncompressedLength(const ArrowIpcMessage &message, const_data_ptr_t data, idx_t size) {
+	int64_t length;
+	if (size < sizeof(length)) {
+		ThrowIpc("a compressed buffer has no length prefix");
+	}
+	memcpy(&length, data, sizeof(length));
+	if (length < -1) {
+		ThrowIpc("a buffer's uncompressed length is invalid");
+	}
+	if (length > 0 && static_cast<idx_t>(length) >
+	                      MaxUncompressedLength(ArrowIpcBlockCodec(message.codec), size - sizeof(length))) {
+		ThrowIpc("a buffer's uncompressed length is too large");
+	}
+	return length;
+}
+
 idx_t VariadicCount(const ArrowIpcMessage &message, idx_t &variadic) {
 	if (variadic >= message.variadic_counts.Size()) {
 		ThrowIpc("a record batch lists fewer variadic buffer counts than its view fields");
@@ -968,17 +984,10 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 		const_data_ptr_t pointer = body.data + span.offset;
 		idx_t size = static_cast<idx_t>(span.length);
 		if (message.codec != ArrowIpcCodec::NONE && size > 0) {
-			if (size < sizeof(int64_t)) {
-				ThrowIpc("a compressed buffer has no length prefix");
-			}
-			int64_t uncompressed;
-			memcpy(&uncompressed, pointer, sizeof(uncompressed));
+			const auto uncompressed = UncompressedLength(message, pointer, size);
 			pointer += sizeof(int64_t);
 			size -= sizeof(int64_t);
 			if (uncompressed >= 0) {
-				if (uncompressed > (int64_t(1) << 40)) {
-					ThrowIpc("a buffer's uncompressed length is too large");
-				}
 				auto target = allocator.Allocate(std::max<idx_t>(static_cast<idx_t>(uncompressed), 1));
 				std::string error;
 				if (!decompressor->TryDecompress(ArrowIpcBlockCodec(message.codec), pointer, size, target.get(),
@@ -989,8 +998,6 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 				pointer = target.get();
 				size = static_cast<idx_t>(uncompressed);
 				data->owned.push_back(std::move(target));
-			} else if (uncompressed != -1) {
-				ThrowIpc("a buffer's uncompressed length is invalid");
 			}
 		}
 		if (big_endian && swap > 1 && size > 0) {
@@ -1529,13 +1536,10 @@ int64_t ArrowIpcDecoder::CountedLength(const ArrowIpcMessage &message, const Arr
 		if (message.codec == ArrowIpcCodec::NONE || span.length == 0) {
 			return static_cast<idx_t>(span.length);
 		}
-		if (span.length < int64_t(sizeof(int64_t)) || static_cast<idx_t>(span.offset + span.length) > body.size) {
-			ThrowIpc("a compressed buffer has no length prefix");
-		}
-		int64_t uncompressed;
-		memcpy(&uncompressed, body.data + span.offset, sizeof(uncompressed));
-		return uncompressed == -1 ? static_cast<idx_t>(span.length) - sizeof(int64_t)
-		                          : static_cast<idx_t>(std::max<int64_t>(uncompressed, 0));
+		const auto checked = CheckedSpan(message, state.buffer + index, body.size);
+		const auto size = static_cast<idx_t>(checked.length);
+		const auto uncompressed = UncompressedLength(message, body.data + checked.offset, size);
+		return uncompressed == -1 ? size - sizeof(int64_t) : static_cast<idx_t>(uncompressed);
 	};
 	const auto require = [&](idx_t index, int64_t count, int64_t width) {
 		if (buffer_size(index) < static_cast<idx_t>(CheckedProduct(count, width))) {

@@ -21,14 +21,18 @@ namespace {
 enum class RowsOfCopy : uint8_t { None, Same, MayDiffer };
 
 bool DependsOnlyOnRows(const Expression &expression) {
-	static constexpr std::array<std::string_view, 11> EXACT = {
-	    "count",   "count_star",     "min", "max", "sum", "bool_and", "bool_or", "bit_and", "bit_or",
-	    "bit_xor", "sum_no_overflow"};
+	static constexpr std::array<std::string_view, 4> COUNTS = {"count", "count_star", "count_if",
+	                                                           "approx_count_distinct"};
+	static constexpr std::array<std::string_view, 12> EXACT = {
+	    "min",     "max",     "sum",    "sum_no_overflow", "bool_and",      "bool_or",
+	    "bit_and", "bit_or",  "bit_xor", "median",         "quantile_disc", "quantile_cont"};
 	auto &aggregate = expression.Cast<BoundAggregateExpression>();
-	return absl::c_linear_search(EXACT, aggregate.Function().GetName().GetIdentifierName()) &&
-	       absl::c_all_of(aggregate.GetChildren(), [](const std::unique_ptr<Expression> &child) {
-		       return BoundComparisonExpression::EqualityPreservesValueRepresentation(child->GetReturnType());
-	       });
+	const auto &name = aggregate.Function().GetName().GetIdentifierName();
+	return absl::c_linear_search(COUNTS, name) ||
+	       (absl::c_linear_search(EXACT, name) &&
+	        absl::c_all_of(aggregate.GetChildren(), [](const std::unique_ptr<Expression> &child) {
+		        return BoundComparisonExpression::EqualityPreservesValueRepresentation(child->GetReturnType());
+	        }));
 }
 
 bool IsPlainAggregate(const Expression &expression, const Identifier &name) {

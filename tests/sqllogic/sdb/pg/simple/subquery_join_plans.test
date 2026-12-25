@@ -968,5 +968,27 @@ PROJECTION (est=200000) Projections: id, CASE  WHEN (#2) THEN (CASE  WHEN ((#0 I
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, ref
 
 
+# So is one that counts floating-point values below a join: a count doesn't depend on the order of the rows.
+
+query
+EXPLAIN (FORMAT compact) WITH c AS (SELECT p.id, p.v, s.n FROM sj_plain p JOIN (SELECT id, count(grp / 2.0::FLOAT8) AS n FROM sj_few GROUP BY id) s USING (id)) SELECT * FROM c WHERE v = 1 UNION ALL SELECT * FROM c WHERE v = 2 LIMIT 3;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 3
+  CTE (est=133334) CTE Name: __common_subplan_1; Table Index: 44; Execution Mode: PIPELINE_DEPENDENT
+    PERFECT_HASH_GROUP_BY (est=1264) Groups: #0; Aggregates: count(#1)
+      PROJECTION (est=2000) Projections: id, (CAST(grp AS DOUBLE) // 2)
+        IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
+    UNION
+      HASH_JOIN (est=66667) Join Type: INNER; Conditions: id = id
+        FILTER (est=66667) Expression: (id <= 1999)
+          IRESEARCH_SCAN (est=66667) Table: sj_plain; Projections: id, v; Column Filter: (v = 1)
+        CTE_SCAN (est=1264) CTE Index: 44
+      HASH_JOIN (est=66667) Join Type: INNER; Conditions: id = id
+        FILTER (est=66667) Expression: (id <= 1999)
+          IRESEARCH_SCAN (est=66667) Table: sj_plain; Projections: id, v; Column Filter: (v = 2)
+        CTE_SCAN (est=1264) CTE Index: 44
+
+
 statement ok
 DROP TABLE sj_few, sj_keyed, sj_plain, sj_struct, sj_wide;

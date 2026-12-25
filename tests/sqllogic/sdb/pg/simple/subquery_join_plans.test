@@ -881,11 +881,11 @@ CTE (est=400) CTE Name: __correlated_rows_16; Table Index: 16; Execution Mode: P
       Granular Range {Field: id(numeric); Range: <20}
   HASH_JOIN (est=400) Join Type: SINGLE; Conditions: ref IS NOT DISTINCT FROM ref
     CTE_SCAN (est=400) CTE Index: 16
-    HASH_JOIN (est=252) Join Type: SEMI; Conditions: ref = ref
-      HASH_GROUP_BY (est=168679) Groups: #0, #1
-        PROJECTION (est=200000) Projections: v, ref
+    PERFECT_HASH_GROUP_BY (est=168679) Groups: #0, #1
+      PROJECTION (est=50000) Projections: v, ref
+        HASH_JOIN (est=50000) Join Type: SEMI; Conditions: ref = ref
           IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: id, v; Column Filter: (id <= 13993)
-      CTE_SCAN (est=400) CTE Index: 16
+          CTE_SCAN (est=400) CTE Index: 16
 
 
 query
@@ -898,11 +898,60 @@ CTE (est=400) CTE Name: __correlated_rows_20; Table Index: 20; Execution Mode: P
       Granular Range {Field: id(numeric); Range: <20}
   HASH_JOIN (est=400) Join Type: MARK; Conditions: ref IS NOT DISTINCT FROM ref, grp = #0
     CTE_SCAN (est=400) CTE Index: 20
-    HASH_JOIN (est=252) Join Type: SEMI; Conditions: ref = ref
-      HASH_GROUP_BY (est=168679) Groups: #0, #1
+    PERFECT_HASH_GROUP_BY (est=168679) Groups: #0, #1
+      HASH_JOIN (est=50000) Join Type: SEMI; Conditions: ref = ref
         PROJECTION (est=200000) Projections: "\\"nullif\\"(v, 1), ref"
           IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: id, v; Column Filter: (id <= 13993)
-      CTE_SCAN (est=400) CTE Index: 20
+        CTE_SCAN (est=400) CTE Index: 20
+
+
+
+# The keys of the outer rows restrict what is grouped, also when a key of the GROUP BY is computed.
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, (SELECT count(DISTINCT p.v) FROM sj_plain p WHERE p.id + 1 = f.ref) AS n, f.grp IN (SELECT p.v FROM sj_plain p WHERE p.id + 1 = f.ref GROUP BY p.v) AS found FROM sj_few f WHERE f.id < 20;
+----
+QUERY PLAN
+CTE (est=400) CTE Name: __correlated_rows_37; Table Index: 37; Execution Mode: PIPELINE_DEPENDENT
+  CTE (est=400) CTE Name: __correlated_rows_31; Table Index: 31; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=400) Table: sj_few; Projections: id, ref, grp
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: <20}
+    CTE (est=400) CTE Name: __correlated_keys_22; Table Index: 22; Execution Mode: PIPELINE_DEPENDENT
+      PERFECT_HASH_GROUP_BY (est=200) Groups: #0
+        PROJECTION (est=400) Projections: #[0.1]
+          CTE_SCAN (est=400) CTE Index: 31
+      HASH_JOIN (est=400) Join Type: SINGLE; Conditions: ref IS NOT DISTINCT FROM ref
+        CTE_SCAN (est=400) CTE Index: 31
+        PROJECTION (est=200) Projections: CASE  WHEN ((#3 IS NULL)) THEN (#4) ELSE count(DISTINCT v) END, ref
+          CROSS_PRODUCT
+            HASH_JOIN (est=200) Join Type: LEFT; Conditions: ref IS NOT DISTINCT FROM #0
+              CTE_SCAN (est=200) CTE Index: 22
+              CTE (est=50) CTE Name: __aggregate_cte_42; Table Index: 42; Execution Mode: PIPELINE_DEPENDENT
+                PROJECTION (est=200) Projections: #1, #2
+                  HASH_JOIN (est=200) Join Type: INNER; Conditions: (id + 1) = ref
+                    IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: id, v
+                    CTE_SCAN (est=200) CTE Index: 22
+                PROJECTION (est=50) Projections: #2, #3, #1
+                  HASH_JOIN (est=50) Join Type: INNER; Conditions: #0 IS NOT DISTINCT FROM #0
+                    PERFECT_HASH_GROUP_BY (est=100) Groups: #0; Aggregates: count_star()
+                      PROJECTION (est=200) Projections: ref
+                        CTE_SCAN (est=200) CTE Index: 42
+                    PERFECT_HASH_GROUP_BY (est=50) Groups: #0; Aggregates: count_star()
+                      PROJECTION (est=100) Projections: #0
+                        PERFECT_HASH_GROUP_BY (est=100) Groups: #0, #1
+                          PROJECTION (est=200) Projections: ref, v
+                            CTE_SCAN (est=200) CTE Index: 42
+            UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+              EMPTY_RESULT
+  HASH_JOIN (est=400) Join Type: MARK; Conditions: ref IS NOT DISTINCT FROM ref, grp = #0
+    CTE_SCAN (est=400) CTE Index: 37
+    PERFECT_HASH_GROUP_BY (est=168) Groups: #0, #1
+      HASH_JOIN (est=200) Join Type: INNER; Conditions: (id + 1) = ref
+        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: id, v
+        PERFECT_HASH_GROUP_BY (est=200) Groups: #0
+          PROJECTION (est=400) Projections: #[32.1]
+            CTE_SCAN (est=400) CTE Index: 37
 
 
 

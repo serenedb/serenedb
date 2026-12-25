@@ -29,6 +29,7 @@ namespace duckdb {
 
 struct JoinCondition;
 class ClientContext;
+class LogicalAggregate;
 class LogicalComparisonJoin;
 class Optimizer;
 
@@ -43,6 +44,10 @@ public:
 private:
 	class JoinEstimates;
 	class OuterRows;
+	struct GroupedKeys {
+		optional_ptr<LogicalAggregate> aggregate;
+		std::vector<std::unique_ptr<Expression>> keys;
+	};
 
 	void VisitOperator(std::unique_ptr<LogicalOperator> &op) override;
 	void VisitChildren(LogicalOperator &op);
@@ -57,6 +62,7 @@ private:
 	void ReduceInnerSide(LogicalComparisonJoin &join, JoinCondition &inequality, idx_t key_count);
 	void GroupInnerSide(std::unique_ptr<LogicalOperator> &op, idx_t inequality, idx_t key_count);
 	std::vector<ExpressionType> ComparisonsOfKeys(LogicalComparisonJoin &join);
+	static GroupedKeys FindGroupedKeys(LogicalComparisonJoin &join, bool only_null_safe_keys);
 	void RestrictInnerSide(std::unique_ptr<LogicalOperator> &op, idx_t key_count, bool only_null_safe_keys = false);
 	void RestrictByNullSafeKeys(std::unique_ptr<LogicalOperator> &op);
 	void RestrictGroupedSide(std::unique_ptr<LogicalOperator> &op);

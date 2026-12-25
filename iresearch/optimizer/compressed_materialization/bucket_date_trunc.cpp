@@ -573,9 +573,6 @@ void CompressedMaterialization::BucketDateTruncGroups(std::unique_ptr<LogicalOpe
 	if (projection_changed) {
 		op->children[0]->ResolveOperatorTypes();
 	}
-	if (!aggregate.group_limit.filter) {
-		aggregate.group_limit.drops_most_groups = false;
-	}
 	for (idx_t group_idx = groups.size(); group_idx > 0; group_idx--) {
 		if (removed[group_idx - 1]) {
 			groups.erase(groups.begin() + NumericCast<int64_t>(group_idx - 1));
@@ -598,6 +595,14 @@ void CompressedMaterialization::BucketDateTruncGroups(std::unique_ptr<LogicalOpe
 		if (!removed[col_idx]) {
 			kept_position[col_idx] = kept++;
 		}
+	}
+	auto &group_limit = aggregate.group_limit;
+	if (!group_limit.filter) {
+		group_limit.drops_most_groups = false;
+	} else if (removed[group_limit.filter_column]) {
+		group_limit = GroupLimit();
+	} else {
+		group_limit.filter_column = kept_position[group_limit.filter_column];
 	}
 	for (idx_t col_idx = 0; col_idx < old_bindings.size(); col_idx++) {
 		if (removed[col_idx] || kept_bindings[kept_position[col_idx]] == old_bindings[col_idx]) {

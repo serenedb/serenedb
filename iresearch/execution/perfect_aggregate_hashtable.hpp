@@ -84,12 +84,21 @@ protected:
 	idx_t bound_groups = 0;
 	bool bound_counts_nulls = false;
 	bool bound_descends = false;
-	bool has_new_groups = false;
+	idx_t groups_within_bound = 0;
+	optional_idx tracked_bound;
 
 private:
 	bool IsWithinBound(idx_t value, idx_t bound) const {
 		return value == 0 ? bound_counts_nulls : value == bound || IsTighterBound(value, bound);
 	}
+	void AddBoundGroup(idx_t value) {
+		bound_value_groups[value]++;
+		if (value == 0 ? bound_counts_nulls
+		               : !tracked_bound.IsValid() || IsWithinBound(value, tracked_bound.GetIndex())) {
+			groups_within_bound++;
+		}
+	}
+	optional_idx NextBoundValue(idx_t value) const;
 	idx_t BoundColumnValue(idx_t group) const {
 		return (group >> bound_shift) & (bound_value_groups.size() - 1);
 	}
@@ -100,8 +109,7 @@ private:
 		if (!group_is_set[group]) {
 			group_is_set[group] = true;
 			if (!bound_value_groups.empty()) {
-				bound_value_groups[BoundColumnValue(group)]++;
-				has_new_groups = true;
+				AddBoundGroup(BoundColumnValue(group));
 			}
 			FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses)[new_count++] = state;
 		}

@@ -1,10 +1,25 @@
 #include "iresearch/planner/operator/logical_limit.hpp"
 
+#include "iresearch/common/operator/add.hpp"
+
 namespace duckdb {
 
 LogicalLimit::LogicalLimit(BoundLimitNode limit_val, BoundLimitNode offset_val)
     : LogicalOperator(LogicalOperatorType::LOGICAL_LIMIT), limit_val(std::move(limit_val)),
       offset_val(std::move(offset_val)) {
+}
+
+optional_idx LogicalLimit::TotalRows() const {
+	if (limit_val.Type() != LimitNodeType::CONSTANT_VALUE ||
+	    (offset_val.Type() != LimitNodeType::CONSTANT_VALUE && offset_val.Type() != LimitNodeType::UNSET)) {
+		return optional_idx();
+	}
+	idx_t total = limit_val.GetConstantValue();
+	if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE &&
+	    !TryAddOperator::Operation(total, offset_val.GetConstantValue(), total)) {
+		return optional_idx();
+	}
+	return total;
 }
 
 std::vector<ColumnBinding> LogicalLimit::GetColumnBindings() {

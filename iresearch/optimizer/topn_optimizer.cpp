@@ -177,15 +177,11 @@ static bool KeepsFewGroups(ClientContext &context, LogicalAggregate &aggregate, 
 }
 
 void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
-	if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE ||
-	    (limit.offset_val.Type() != LimitNodeType::CONSTANT_VALUE && limit.offset_val.Type() != LimitNodeType::UNSET)) {
+	const auto total_rows = limit.TotalRows();
+	if (!total_rows.IsValid()) {
 		return;
 	}
-	idx_t total = limit.limit_val.GetConstantValue();
-	if (limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE &&
-	    !TryAddOperator::Operation(total, limit.offset_val.GetConstantValue(), total)) {
-		return;
-	}
+	const auto total = total_rows.GetIndex();
 	auto aggregate = GroupLimitAggregate(limit);
 	if (total == 0 || !aggregate || aggregate->expressions.empty() ||
 	    !GroupedAggregateData::LimitCutsGroups(context, total, aggregate->EstimateCardinality(context))) {

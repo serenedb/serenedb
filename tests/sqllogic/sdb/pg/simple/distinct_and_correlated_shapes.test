@@ -469,3 +469,36 @@ n
 
 statement ok
 DROP TABLE skewed;
+
+
+# A date bucket that follows from a finer one is no key of its own; the LIMIT still keeps the groups of the key it orders by.
+
+statement ok
+CREATE TABLE nested_buckets AS SELECT TIMESTAMP '2020-01-01' + i * INTERVAL '1 hour' AS ts, (i % 100)::BIGINT AS k FROM range(8760) r(i);
+
+
+query
+SELECT k, count(*) AS n FROM (SELECT date_trunc('month', ts) AS m, k, date_trunc('day', ts) AS d, count(*) FROM nested_buckets GROUP BY 1, 2, 3 ORDER BY k LIMIT 5) q GROUP BY k;
+----
+k	n
+0	5
+
+
+query
+SELECT k, count(*) AS n FROM (SELECT date_trunc('month', ts) AS m, date_trunc('day', ts) AS d, k, count(*) FROM nested_buckets GROUP BY 1, 2, 3 ORDER BY k DESC LIMIT 5) q GROUP BY k;
+----
+k	n
+99	5
+
+
+statement ok
+DROP TABLE nested_buckets;
+
+
+# With fewer groups than the LIMIT all of them are returned.
+
+query
+SELECT count(*) AS n, sum(c) AS total FROM (SELECT k, count(*) AS c FROM (SELECT (i / 100)::INT * 14 AS k FROM range(100000) r(i)) t GROUP BY k ORDER BY k LIMIT 10000) q;
+----
+n	total
+1000	100000

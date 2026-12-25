@@ -517,16 +517,22 @@ void PartitionedExecutionSplitPipeline(Optimizer &optimizer, std::unique_ptr<Log
 	replacer.VisitOperator(*root);
 }
 
-static bool KeepsFirstGroups(const LogicalOperator &op, optional_ptr<const LogicalOperator> limit) {
+static bool KeepsFirstGroups(ClientContext &context, LogicalOperator &op, optional_ptr<const LogicalOperator> limit) {
 	if (!limit || op.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
 		return false;
 	}
 	auto &aggregate = op.Cast<LogicalAggregate>();
-	if (aggregate.group_limit.limit.IsValid() || aggregate.group_limit.filter ||
-	    aggregate.group_limit.drops_most_groups) {
+	auto &group_limit = aggregate.group_limit;
+	if (group_limit.filter || group_limit.drops_most_groups ||
+	    (group_limit.limit.IsValid() && aggregate.removes_duplicates)) {
 		return true;
 	}
-	return limit->type == LogicalOperatorType::LOGICAL_LIMIT && aggregate.expressions.empty() &&
+	if (limit->type != LogicalOperatorType::LOGICAL_LIMIT || !aggregate.expressions.empty()) {
+		return false;
+	}
+	const auto total = limit->Cast<LogicalLimit>().TotalRows();
+	return total.IsValid() &&
+	       GroupedAggregateData::LimitCutsGroups(context, total.GetIndex(), aggregate.EstimateCardinality(context)) &&
 	       GroupedAggregateData::CanLimitGroups(aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
 	                                            !aggregate.grouping_functions.empty());
 }
@@ -541,7 +547,7 @@ void PartitionedExecution::Optimize(std::unique_ptr<LogicalOperator> &op, option
 	for (auto &child : op->children) {
 		Optimize(child, child_limit); // Depth-first
 	}
-	if (KeepsFirstGroups(*op, limit)) {
+	if (KeepsFirstGroups(optimizer.context, *op, limit)) {
 		return;
 	}
 

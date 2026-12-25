@@ -1403,7 +1403,8 @@ void RemoveUnusedColumns::CheckPushdownExtract(LogicalOperator &op) {
 				continue;
 			}
 			if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY &&
-			    child_columns.size() >= StructType::GetChildCount(expr.GetReturnType())) {
+			    child_columns.size() >= StructType::GetChildCount(expr.GetReturnType()) &&
+			    absl::c_none_of(child_columns, [](const ColumnIndex &child) { return child.HasChildren(); })) {
 				continue;
 			}
 			if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {

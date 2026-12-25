@@ -731,8 +731,48 @@ void SubqueryJoinOptimizer::RestrictByNullSafeKeys(std::unique_ptr<LogicalOperat
 
 void SubqueryJoinOptimizer::RestrictGroupedSide(std::unique_ptr<LogicalOperator> &op) {
 	const JoinEstimates estimates(optimizer.context, op->Cast<LogicalComparisonJoin>());
-	if (estimates.GroupsInnerRows() && estimates.Size(0, estimates.Rows(0)) > estimates.Size(1, estimates.Rows(1))) {
+	if (estimates.GroupsInnerRows() && FindGroupedKeys(op->Cast<LogicalComparisonJoin>(), true).aggregate &&
+	    estimates.Size(0, estimates.Rows(0)) > estimates.Size(1, estimates.Rows(1))) {
 		RestrictByNullSafeKeys(op);
+	}
+}
+
+SubqueryJoinOptimizer::GroupedKeys SubqueryJoinOptimizer::FindGroupedKeys(LogicalComparisonJoin &join,
+                                                                          bool only_null_safe_keys) {
+	GroupedKeys result;
+	for (auto &condition : join.conditions) {
+		if (IsKey(condition, only_null_safe_keys)) {
+			result.keys.push_back(condition.GetRHS().Copy());
+		}
+	}
+	std::reference_wrapper<LogicalOperator> op = *join.children[1];
+	while (true) {
+		optional_ptr<LogicalAggregate> aggregate;
+		if (op.get().type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+			aggregate = op.get().Cast<LogicalAggregate>();
+		}
+		if (aggregate ? aggregate->grouping_sets.size() > 1
+		              : op.get().type != LogicalOperatorType::LOGICAL_PROJECTION) {
+			return GroupedKeys();
+		}
+		for (auto &key : result.keys) {
+			if (key->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+				return GroupedKeys();
+			}
+			const auto binding = key->Cast<BoundColumnRefExpression>().Binding();
+			if (aggregate && binding.table_index != aggregate->group_index) {
+				return GroupedKeys();
+			}
+			key = (aggregate ? aggregate->groups : op.get().expressions)[binding.column_index]->Copy();
+			if (key->IsVolatile()) {
+				return GroupedKeys();
+			}
+		}
+		if (aggregate) {
+			result.aggregate = aggregate;
+			return result;
+		}
+		op = *op.get().children[0];
 	}
 }
 
@@ -740,6 +780,7 @@ void SubqueryJoinOptimizer::RestrictInnerSide(std::unique_ptr<LogicalOperator> &
                                               bool only_null_safe_keys) {
 	auto &join = op->Cast<LogicalComparisonJoin>();
 	const auto comparisons = ComparisonsOfKeys(join);
+	auto grouped = FindGroupedKeys(join, only_null_safe_keys);
 	OuterRows outer(*this, join);
 	ColumnBindingReplacer row_replacer;
 	join.children[0] = outer.Read(row_replacer);
@@ -770,14 +811,17 @@ void SubqueryJoinOptimizer::RestrictInnerSide(std::unique_ptr<LogicalOperator> &
 	for (idx_t i = 0; i < join.conditions.size(); i++) {
 		auto &condition = join.conditions[i];
 		if (IsKey(condition, only_null_safe_keys)) {
-			restricted->conditions.emplace_back(condition.GetRHS().Copy(), std::move(keys[key_index++]),
-			                                    comparisons[i]);
+			auto inner_key = grouped.aggregate ? std::move(grouped.keys[key_index]) : condition.GetRHS().Copy();
+			restricted->conditions.emplace_back(std::move(inner_key), std::move(keys[key_index++]), comparisons[i]);
 		}
 	}
-	restricted->children.push_back(std::move(join.children[1]));
+	auto &inner = grouped.aggregate ? grouped.aggregate->children[0] : join.children[1];
+	const auto restricted_rows =
+	    grouped.aggregate ? inner->EstimateCardinality(optimizer.context) / MIN_INNER_KEYS_PER_OUTER_KEY : key_count;
+	restricted->children.push_back(std::move(inner));
 	restricted->children.push_back(std::move(key_input));
-	restricted->SetEstimatedCardinality(key_count);
-	join.children[1] = std::move(restricted);
+	restricted->SetEstimatedCardinality(restricted_rows);
+	inner = std::move(restricted);
 	outer.Attach(op);
 }
 

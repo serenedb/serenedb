@@ -159,9 +159,6 @@ void PerfectAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload) 
 	idx_t new_count = 0;
 	for (idx_t i = 0; i < count; i++) {
 		const auto group = address_data[i];
-		if (!has_aggregates && i > 0 && group == address_data[i - 1]) {
-			continue;
-		}
 		if (group >= total_groups) {
 			throw InvalidInputException("Perfect hash aggregate: aggregate group %llu exceeded total groups %llu. This "
 			                            "likely means that the statistics in your data source are corrupt.\n* PRAGMA "
@@ -345,20 +342,33 @@ void PerfectAggregateHashTable::TrackBound(idx_t column, const GroupLimit &group
 	bound_value_groups.resize(idx_t(1) << required_bits[column]);
 }
 
-optional_idx PerfectAggregateHashTable::TakeNewBound() {
-	if (!std::exchange(has_new_groups, false)) {
-		return optional_idx();
-	}
-	idx_t groups = bound_counts_nulls ? bound_value_groups[0] : 0;
-	const auto value_count = bound_value_groups.size();
-	for (idx_t i = 1; i < value_count; i++) {
-		const auto value = bound_descends ? value_count - i : i;
-		groups += bound_value_groups[value];
-		if (bound_value_groups[value] > 0 && groups >= bound_groups) {
+optional_idx PerfectAggregateHashTable::NextBoundValue(idx_t value) const {
+	while (true) {
+		value = bound_descends ? value + 1 : value - 1;
+		if (value == 0 || value >= bound_value_groups.size()) {
+			return optional_idx();
+		}
+		if (bound_value_groups[value] > 0) {
 			return value;
 		}
 	}
-	return optional_idx();
+}
+
+optional_idx PerfectAggregateHashTable::TakeNewBound() {
+	if (groups_within_bound < bound_groups || bound_value_groups.empty()) {
+		return optional_idx();
+	}
+	auto bound =
+	    tracked_bound.IsValid() ? tracked_bound : NextBoundValue(bound_descends ? 0 : bound_value_groups.size());
+	while (bound.IsValid() && groups_within_bound - bound_value_groups[bound.GetIndex()] >= bound_groups) {
+		const auto next = NextBoundValue(bound.GetIndex());
+		if (!next.IsValid()) {
+			break;
+		}
+		groups_within_bound -= bound_value_groups[bound.GetIndex()];
+		bound = next;
+	}
+	return std::exchange(tracked_bound, bound) == bound ? optional_idx() : bound;
 }
 
 Value PerfectAggregateHashTable::BoundValue(idx_t bound, const LogicalType &type) {

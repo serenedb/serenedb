@@ -1,4 +1,3 @@
-#include "iresearch/common/operator/add.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/aggregate/physical_limited_distinct.hpp"
 #include "iresearch/execution/operator/aggregate/physical_partitioned_aggregate.hpp"
@@ -59,22 +58,6 @@ bool UseBatchLimit(PhysicalOperator &child_node, BoundLimitNode &limit_val, Boun
 	}
 	return total_offset <= BATCH_LIMIT_THRESHOLD;
 #endif
-}
-
-static optional_idx GetLimit(BoundLimitNode &limit_val, BoundLimitNode &offset_val) {
-	if (limit_val.Type() != LimitNodeType::CONSTANT_VALUE) {
-		return optional_idx();
-	}
-	if (offset_val.Type() != LimitNodeType::CONSTANT_VALUE && offset_val.Type() != LimitNodeType::UNSET) {
-		return optional_idx();
-	}
-
-	idx_t total = limit_val.GetConstantValue();
-	if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE &&
-	    !TryAddOperator::Operation(total, offset_val.GetConstantValue(), total)) {
-		return optional_idx();
-	}
-	return optional_idx(total);
 }
 
 static bool CanUseLimitedDistinct(const PhysicalHashAggregate &hash_aggregate) {
@@ -184,7 +167,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalLimit &op) {
 	}
 	auto &plan = CreatePlan(*op.children[0]);
 	auto *limit_child = &plan;
-	auto total_limit = GetLimit(op.limit_val, op.offset_val);
+	auto total_limit = op.TotalRows();
 	if (op.offset_val.Type() != LimitNodeType::UNSET && !PreserveInsertionOrder(plan)) {
 		context.WarnUser("OFFSET is applied to a query whose row order is not guaranteed - the result may "
 		                 "differ between runs. This happens when the query contains order-breaking operators (e.g. "

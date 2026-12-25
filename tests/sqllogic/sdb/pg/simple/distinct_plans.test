@@ -380,6 +380,23 @@ id	status	body
 
 
 statement ok
+CREATE TABLE ev_nested AS SELECT i % 50 AS id, {'a': {'x': i % 9, 'text': 'a' || i}, 'b': {'z': i % 7, 'text': 'b' || i}} AS doc FROM range(1000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, (doc).a.x, (doc).b.z FROM (SELECT DISTINCT ON (id) id, doc FROM ev_nested) q;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=49) Groups: #0; Aggregates: "\\"first\\"(#1), \\"first\\"(#2)"
+  PROJECTION (est=1000) Projections: id, struct_extract(struct_extract(doc, 'a'), 'x'), struct_extract(struct_extract(doc, 'b'), 'z')
+    IRESEARCH_SCAN (est=1000) Table: ev_nested; Projections: id, doc
+
+
+statement ok
+DROP TABLE ev_nested;
+
+
+statement ok
 DROP TABLE ev_doc;
 
 

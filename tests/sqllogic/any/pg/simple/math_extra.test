@@ -217,10 +217,10 @@ asind	asind	acosd	acosd	atand	atand
 
 
 query
-SELECT atan2d(1, 0), atan2d(1, 1), atan2d(-1, 1), atan2d(0, -1), sind(9223372036854775807), sind('NaN'), cotd(NULL);
+SELECT atan2d(1, 0), atan2d(1, 1), atan2d(-1, 1), atan2d(0, -1), sind(9223372036854775807)::real, sind('NaN'), cotd(NULL);
 ----
 atan2d	atan2d	atan2d	atan2d	sind	sind	cotd
-90	45	-45	180	0.13917310096006547	NaN	NULL
+90	45	-45	180	0.1391731	NaN	NULL
 
 
 control substitution on

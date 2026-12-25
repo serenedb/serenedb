@@ -1464,12 +1464,21 @@ void TsDictFacetPushdown::RebuildProjection() {
 bool TsDictFacetPushdown::WalksFewTerms() const {
   static constexpr uint64_t kMinDocsPerTerm = 4;
   static constexpr uint64_t kMaxFilteredTerms = 256;
+  const bool reads_source =
+    !_found->Bind().relation.IsSearchTable() &&
+    !absl::c_all_of(_keys, [&](const TsDictFacetKey& key) {
+      return IsIncludedColumn(key.col_id, *_found);
+    });
+  if (reads_source && !_filters_documents) {
+    return true;
+  }
   const auto version = _found->Bind().Read(_context).version;
-  const auto max_terms =
-    _filters_documents
-      ? kMaxFilteredTerms
-      : std::max<uint64_t>(STANDARD_VECTOR_SIZE,
-                           version->LiveDocs() / kMinDocsPerTerm);
+  uint64_t max_terms = STANDARD_VECTOR_SIZE;
+  if (!_filters_documents) {
+    max_terms = std::max(max_terms, version->LiveDocs() / kMinDocsPerTerm);
+  } else if (!reads_source) {
+    max_terms = kMaxFilteredTerms;
+  }
   uint64_t terms = 0;
   for (const auto& segment : version->Segments()) {
     for (const auto& key : _keys) {
